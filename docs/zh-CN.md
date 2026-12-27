@@ -1,10 +1,10 @@
 # Tide3D 快速开始
 
-Tide3D 用 Rust 实现场景树和渲染器。应用自己管理窗口、输入和刷新时机，既可以独立开窗，也可以把渲染结果嵌入现有界面。
+Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。应用自己管理窗口或画布、输入和刷新时机。
 
-![灯塔岛](island.png)
+![在 Chrome WebGPU 上运行的灯塔岛](web-island.png)
 
-## 打开示例
+## 在桌面运行
 
 在仓库根目录执行，需要 Rust 工具链、图形桌面和兼容的 GPU。仓库里已包含场景数据。
 
@@ -14,17 +14,40 @@ cargo run --locked --example island
 
 用 **WASD 或方向键** 把帆船开到木栈桥旁。移动方向跟随视角。按住鼠标左键拖动可绕岛旋转，滚轮缩放。靠岸成功后窗口标题会变为 Docked，按 **R** 重置，按 **Esc** 退出。小岛使用近似椭圆碰撞边界，零散礁石目前是装饰。
 
+## 在浏览器运行
+
+前两行只需安装一次。后两行在仓库根目录执行。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+sh tools/build-web.sh
+python3 -m http.server 8040 --bind 127.0.0.1 --directory target/web
+```
+
+用支持 WebGPU 的浏览器打开[本机灯塔岛](http://127.0.0.1:8040/)。构建产物都在 `target/web`。请通过本机 HTTP 或 HTTPS 服务访问，直接双击 HTML 文件无法加载 Wasm。
+
+除了键鼠，也可以拖动左下角摇杆航行，在海面上拖动旋转视角，双指缩放。点击 **航线回放** 可以观看 156 步的示范航线。回放结束后按住 **←**，船会驶向黄色船锚并自动停靠。
+
+## 验证两端一致性
+
+```sh
+cargo run --locked --example island -- --replay
+```
+
+桌面窗口逐帧显示初始姿态和 156 步回放，最后输出帆船的变换矩阵。按[自动验证说明](../tools/web-parity.md)启动浏览器测试，可以比较两端的 16 个矩阵元素。航线特意停在自动靠岸范围之外，避免吸附到固定位置掩盖移动误差。
+
 ## 看代码
 
 1. [场景核心](../crates/tide3d-core/src/lib.rs) 保留父子关系。移动帆船组时，船体、桅杆和船帆会一起更新。直接依赖 `tide3d-core` 可以在没有图形设备的环境里运行场景逻辑。
 2. [渲染器](../src/render.rs) 接收可见实例，找到首尾差异，只上传这一段。示例里船的 47 个实例连续排列。移动船时上传 3,196 字节，初始全场景为 61,064 字节。这是实例缓冲区的写入量，不含相机和其他资源。
-3. [桌面示例](../examples/island.rs) 负责事件、固定步长移动、相机和窗口表面。水面颜色和灯塔发光由[示例着色器](../examples/common/coast.wgsl)定义。
+3. [共享游戏逻辑](../examples/common/game.rs) 处理 60 Hz 固定步长移动、碰撞、相机和回放。[桌面端](../examples/island.rs) 和[浏览器端](../examples/web/src/lib.rs) 分别接入窗口和画布。水面颜色和灯塔发光由[示例着色器](../examples/common/coast.wgsl)定义。
 4. [NSH 适配层](../src/nsh.rs) 可以把一份静态场景快照交给宿主的 GPU 帧接口，默认关闭。下列命令无需窗口，会验证两条渲染路径并生成截图。
 
 ```sh
 cargo run --locked --features nsh --example offscreen -- coast.png
 ```
 
-当前支持单位盒子、正交相机、基础色、定向阴影和多重采样。加载器只覆盖本例使用的 three.js JSON 子集。完整材质、模型、动画和跨平台应用还需要继续开发。
+当前支持单位盒子、正交相机、基础色、定向阴影和多重采样。加载器只覆盖本例使用的 three.js JSON 子集。下一步将加入索引网格、透视相机和 glTF 模型。iOS、Android 仍需原生真机验证。
 
 [返回项目首页](../README.md) · [路线与验证范围](roadmap.md)

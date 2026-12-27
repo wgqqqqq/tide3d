@@ -1,7 +1,10 @@
 //! Run with cargo run --example island. The host owns the window and frame clock.
 mod common;
+#[path = "common/game.rs"]
+mod game;
+use game::Island;
 use std::{collections::HashSet, sync::Arc, time::Instant};
-use tide3d::{Frame, Instance, Mat4, NodeId, Quat, Renderer, Scene, Vec3};
+use tide3d::{Frame, Instance, Renderer, Vec3};
 use wgpu::{self as gpu, CurrentSurfaceTexture as SurfaceFrame};
 use winit::{
     application::ApplicationHandler,
@@ -13,67 +16,12 @@ use winit::{
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const TITLE: &str = "Tide3D   /   Lighthouse Island     ·     WASD to dock     ·     Drag to orbit     ·     R to reset";
-const DELTA: f32 = 1. / 60.;
 
-struct Island {
-    scene: Scene,
-    boat: NodeId,
-    start: Mat4,
-    position: Vec3,
-    yaw: f32,
-    zoom: f32,
-    docked: bool,
-}
-
-impl Island {
-    fn new() -> Self {
-        let scene = common::island();
-        let boat = scene.find("Sailboat").expect("Sailboat group");
-        let start = scene.local(boat);
-        Self {
-            scene,
-            boat,
-            start,
-            position: start.w_axis.truncate(),
-            yaw: 0.,
-            zoom: 1.,
-            docked: false,
-        }
-    }
-    fn reset(&mut self) {
-        self.scene.set_local(self.boat, self.start);
-        self.position = self.start.w_axis.truncate();
-        self.yaw = 0.;
-        self.zoom = 1.;
-        self.docked = false;
-    }
-    /// Screen-relative motion on the sea plane. The island has an approximate
-    /// elliptical boundary. Small offshore rocks are decorative in this demo.
-    fn tick(&mut self, direction: Vec3) {
-        if self.docked || direction == Vec3::ZERO {
-            return;
-        }
-        let angle = self.yaw + 16_f32.atan2(28.);
-        let velocity = Quat::from_rotation_y(angle) * direction.normalize();
-        let mut next = self.position + velocity * (DELTA * 3.2);
-        next.x = next.x.clamp(-7.5, 7.5);
-        next.z = next.z.clamp(-6.5, 7.25);
-        let radius = ((next.x + 0.75) / 5.9).powi(2) + ((next.z + 0.85) / 4.65).powi(2);
-        if radius < 1. {
-            return;
-        }
-        let mut heading = (-velocity.z).atan2(velocity.x);
-        if (next.x + 1.8).hypot(next.z - 6.1) < 2.05 {
-            self.docked = true;
-            next = Vec3::new(-0.42, 0.03, 5.92);
-            heading = std::f32::consts::FRAC_PI_2;
-        }
-        self.position = next;
-        self.scene.set_local(
-            self.boat,
-            Mat4::from_rotation_translation(Quat::from_rotation_y(heading), next),
-        );
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Live,
+    Smoke,
+    Replay,
 }
 
 struct Desktop {
@@ -162,7 +110,7 @@ impl Desktop {
         };
         let uploaded = self
             .renderer
-            .sync(&self.device, &self.queue, world.scene.instances());
+            .sync(&self.device, &self.queue, world.instances());
         let target = output.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.renderer.draw(
@@ -174,7 +122,7 @@ impl Desktop {
                 size: (self.config.width, self.config.height),
                 encoder: &mut encoder,
             },
-            &common::camera(world.yaw, world.zoom),
+            &world.camera(),
         );
         self.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
@@ -215,8 +163,8 @@ struct App {
     world: Island,
     input: Input,
     last: Instant,
-    remainder: f32,
-    smoke: bool,
+    mode: Mode,
+    replay_finished: bool,
     frames: u32,
     error: Option<String>,
 }
@@ -232,7 +180,7 @@ impl App {
             WindowEvent::Occluded(false) => host.window.request_redraw(),
             WindowEvent::Focused(false) => {
                 self.input = Input::default();
-                self.remainder = 0.;
+                self.world.advance(0., 0., 0.);
             }
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
@@ -242,21 +190,23 @@ impl App {
                 self.input.dragging = state == ElementState::Pressed;
                 self.input.last_x = None;
             }
-            WindowEvent::CursorMoved { position, .. } if self.input.dragging => {
+            WindowEvent::CursorMoved { position, .. }
+                if self.mode == Mode::Live && self.input.dragging =>
+            {
                 if let Some(previous) = self.input.last_x.replace(position.x) {
-                    self.world.yaw -= (position.x - previous) as f32 * 0.005;
+                    self.world.orbit((previous - position.x) as f32 * 0.005);
                     host.window.request_redraw();
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if self.mode == Mode::Live => {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.02,
                 };
-                self.world.zoom = (self.world.zoom * (steps * 0.1).exp()).clamp(0.65, 2.2);
+                self.world.zoom_by((steps * 0.1).exp());
                 host.window.request_redraw();
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput { event, .. } if self.mode == Mode::Live => {
                 if let PhysicalKey::Code(key) = event.physical_key {
                     if event.state == ElementState::Pressed {
                         match key {
@@ -282,39 +232,61 @@ impl App {
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
                 let direction = self.input.direction();
-                let was_docked = self.world.docked;
-                if self.smoke {
-                    if self.frames > 0 {
-                        self.world.tick(-Vec3::X);
-                    }
-                } else if direction != Vec3::ZERO {
-                    self.remainder += now.duration_since(self.last).as_secs_f32().min(0.1);
-                    while self.remainder >= DELTA {
-                        self.world.tick(direction);
-                        self.remainder -= DELTA;
-                    }
+                let was_docked = self.world.docked();
+                if self.mode == Mode::Live {
+                    self.world.advance(
+                        now.duration_since(self.last).as_secs_f32(),
+                        direction.x,
+                        direction.z,
+                    );
                 }
                 self.last = now;
-                if !was_docked && self.world.docked {
+                if !was_docked && self.world.docked() {
                     host.window
                         .set_title("Tide3D   /   Docked!     ·     R to sail again");
                 }
                 if let Some(uploaded) = host.draw(&mut self.world)? {
                     self.frames += 1;
-                    if self.smoke {
-                        let expected = if self.frames == 1 { 898 } else { 47 };
-                        assert_eq!(uploaded, expected * size_of::<Instance>());
-                        if self.frames == 8 {
-                            host.device.poll(gpu::PollType::wait_indefinitely())?;
-                            println!(
-                                "Presented 8 frames. Moving the boat uploaded {uploaded} bytes per frame."
-                            );
-                            event_loop.exit();
-                        } else {
-                            host.window.request_redraw();
+                    match self.mode {
+                        Mode::Smoke => {
+                            let expected = if self.frames == 1 { 898 } else { 47 };
+                            assert_eq!(uploaded, expected * size_of::<Instance>());
+                            if self.frames == 8 {
+                                host.device.poll(gpu::PollType::wait_indefinitely())?;
+                                println!(
+                                    "Presented 8 frames. Moving the boat uploaded {uploaded} bytes per frame."
+                                );
+                                event_loop.exit();
+                            } else {
+                                self.world.advance(1. / 60., -1., 0.);
+                                host.window.request_redraw();
+                            }
                         }
-                    } else if direction != Vec3::ZERO && !self.world.docked {
-                        host.window.request_redraw();
+                        Mode::Replay => {
+                            // Advance only after a successful presentation. A retry
+                            // after a surface loss must not skip a simulation tick.
+                            if self.replay_finished {
+                                host.device.poll(gpu::PollType::wait_indefinitely())?;
+                                let matrix = self.world.boat_matrix();
+                                self.world.replay();
+                                assert_eq!(self.world.boat_matrix(), matrix);
+                                println!(
+                                    "Presented {} frames including the initial pose.",
+                                    self.frames
+                                );
+                                // Print exact f32 values as JS numbers for the parity check.
+                                println!("TIDE3D_REPLAY={:?}", matrix.map(f64::from));
+                                event_loop.exit();
+                            } else {
+                                self.replay_finished = self.world.replay_frame(self.frames - 1);
+                                host.window.request_redraw();
+                            }
+                        }
+                        Mode::Live => {
+                            if direction != Vec3::ZERO && !self.world.docked() {
+                                host.window.request_redraw();
+                            }
+                        }
                     }
                 }
             }
@@ -359,13 +331,20 @@ impl ApplicationHandler for App {
     }
 }
 fn main() -> Result<()> {
+    let mode = match std::env::args().nth(1).as_deref() {
+        Some("--smoke") => Mode::Smoke,
+        Some("--replay") => Mode::Replay,
+        None => Mode::Live,
+        Some(arg) => return Err(format!("unknown option {arg}, use --smoke or --replay").into()),
+    };
+    let world = Island::new();
     let mut app = App {
         desktop: None,
-        world: Island::new(),
+        world,
         input: Input::default(),
         last: Instant::now(),
-        remainder: 0.,
-        smoke: std::env::args().any(|a| a == "--smoke"),
+        mode,
+        replay_finished: false,
         frames: 0,
         error: None,
     };
@@ -373,30 +352,11 @@ fn main() -> Result<()> {
     if let Some(e) = app.error {
         return Err(e.into());
     }
-    if app.smoke && app.frames != 8 {
+    if app.mode == Mode::Smoke && app.frames != 8 {
         return Err("smoke run ended before eight frames".into());
     }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn dock_and_reset() {
-        let mut island = Island::new();
-        let original = island.scene.instances().to_vec();
-        // Travel down-screen to open water, then steer towards the pier.
-        let to_camera = Quat::from_rotation_y(-16_f32.atan2(28.));
-        for _ in 0..65 {
-            island.tick(to_camera * Vec3::Z);
-        }
-        for _ in 0..150 {
-            island.tick(to_camera * (-Vec3::X));
-        }
-        assert!(island.docked);
-        island.reset();
-        assert!(!island.docked);
-        assert_eq!(island.scene.instances(), original);
+    if app.mode == Mode::Replay && app.frames != 157 {
+        return Err("replay ended before presenting the final frame".into());
     }
+    Ok(())
 }

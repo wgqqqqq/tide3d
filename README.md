@@ -1,20 +1,39 @@
 # Tide3D
 
-A small, embeddable Rust 3D engine. Build a scene with groups and meshes, then render it into your own GPU target. The host controls the window, input, scheduling and presentation.
+A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same Rust game, scene graph, renderer and shaders. Each host controls its window or canvas, input, scheduling and presentation.
 
 [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
-![Lighthouse Island rendered with Tide3D on Metal](docs/island.png)
+![Lighthouse Island running in Chrome with WebGPU](docs/web-island.png)
 
 ## Sail to the pier
 
-Use a recent stable Rust toolchain. The desktop example needs a display and a wgpu-compatible GPU. Its scene ships with the repository, so you can run it without Node.js or a three.js checkout.
+Use a recent stable Rust toolchain. The island ships with the repository. Neither host needs Node.js or a three.js checkout to run.
+
+### Desktop
+
+The native example needs a display and a wgpu-compatible GPU.
 
 ```sh
 cargo run --locked --example island
 ```
 
 Steer the sailboat to the wooden pier. **WASD** or the arrow keys move relative to the camera. Drag with the left mouse button to orbit, scroll to zoom, press **R** to reset and **Esc** to exit. The title changes when you dock.
+
+### Browser
+
+Install the Wasm target and matching wasm-bindgen CLI once. Run the following from the repository root.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+sh tools/build-web.sh
+python3 -m http.server 8040 --bind 127.0.0.1 --directory target/web
+```
+
+Open [the island on localhost](http://127.0.0.1:8040/) in a WebGPU browser. The build is self-contained. Serve it on loopback or over HTTPS. Opening the HTML file directly will not load the Wasm module.
+
+Use the same steering controls or drag the on-screen stick. Drag on the sea to orbit and pinch to zoom. **航线回放** replays 156 simulation steps and hands back control just before docking. Hold **Left** to finish. The [shared Rust simulation](examples/common/game.rs) advances at 60 Hz, independently of the display refresh rate.
 
 ## Build a scene in Rust
 
@@ -42,10 +61,11 @@ cargo fmt --all -- --check
 cargo test --workspace --locked --all-features --all-targets
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo run --locked --example island -- --smoke
+cargo run --locked --example island -- --replay
 cargo run --locked --features nsh --example offscreen -- coast.png
 ```
 
-The first three commands need no display. The smoke run opens a window for eight frames and checks the upload size as the boat moves. The offscreen run needs a GPU adapter. It compares direct rendering and the NSH path across a resize and a format change, then writes the first frame to a PNG. See [validation and targets](docs/roadmap.md) for coverage.
+The first three commands need no display. The smoke run opens a window for eight frames and checks the upload size as the boat moves. The replay prints the final boat transform for the [desktop and browser check](tools/web-parity.md). The offscreen run needs a GPU adapter. It compares direct rendering and the NSH path across a resize and a format change, then writes the first frame to a PNG. See [validation and targets](docs/roadmap.md) for coverage.
 
 ### Regenerate the fixtures
 

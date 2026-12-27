@@ -19,3 +19,6 @@ jobs:
       - run: cargo +stable test --workspace --locked --all-features --all-targets
       - run: cargo +stable clippy --workspace --locked --all-features --all-targets -- -D warnings
       - run: cargo +stable check --locked --lib --features nsh --target wasm32-unknown-unknown
+      - run: cargo +stable clippy --locked -p tide3d-web --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo +stable build --locked --release -p tide3d-web --target wasm32-unknown-unknown
+      - run: node --check examples/web/island.js && node --check tools/web-parity.mjs
