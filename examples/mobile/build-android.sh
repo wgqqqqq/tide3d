@@ -31,7 +31,12 @@ if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
 fi
 out=$PWD/target/mobile
 target=aarch64-linux-android
-"$cargo_bin" build --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
+case "${TIDE_SCENE:-island}" in
+    island) set -- ;;
+    mission) set -- --features mission ;;
+    *) echo "Expected TIDE_SCENE=island or mission" >&2; exit 1 ;;
+esac
+"$cargo_bin" build "$@" --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$out/apk/lib/arm64-v8a"
 "$tools/aapt2" link -I "$platform" --manifest examples/mobile/android/AndroidManifest.xml \
     -o "$out/apk/unsigned.apk"

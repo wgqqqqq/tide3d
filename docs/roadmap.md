@@ -2,6 +2,19 @@
 
 Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS simulator. Reef exercises animated triangle meshes in a desktop window, a browser, and an NSH GPU view. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
 
+## Runtime work
+
+The four workstreams share a [workspace runner](runner.md). Each row lists an implemented slice and the next testable improvement.
+
+| Area | Implemented | Next validation |
+| --- | --- | --- |
+| GPU | [Two-frustum indirect drawing](culling.md) for boxes and [compute skinning](skinning.md) for meshes | Vary visible fraction, scene scale and device type. Measure memory and submission costs before enabling culling by default. |
+| Game world | [Generational handles, fixed simulation, swept collisions and trigger events](world.md) | Add spatial queries, compare them against a full scan, then profile larger playfields. |
+| Assets | [Shared handles, versioned replacements, native file reads and browser revalidation](resources.md) | Move costly GLB decode work off the render thread and bound upload work per frame. |
+| Hosts | [Build, launch, diagnose and test](runner.md) through `cargo tide` | Validate Vulkan presentation on Android and test native touch, rotation and suspend on devices. |
+
+The new island mission completed on macOS Metal and Chrome WebGPU. Both produced pickups at steps 63, 247 and 509 and docked at step 663. The final matrices were identical. This verifies input timing and the completion state. The separate free-sailing replay below checks movement away from the docking snap.
+
 ## Starting point
 
 The original island fixture has 898 visible cubes with 33 base colors. It uses a single instance batch drawn once into a shadow map and once into the color target. The scene graph is append-only. Transform changes invalidate descendants. A flat batch is rebuilt after edits and reused on reads. The renderer compares CPU snapshots to find a single upload span, so distant edits can include unchanged instances. This is a first implementation for small scenes.
@@ -14,7 +27,7 @@ The original island fixture has 898 visible cubes with 33 base colors. It uses a
 | three.js 189dev fixture | Compared all 14,368 world matrix entries. Maximum absolute error was 8.81 × 10⁻⁷. |
 | Animated glTF 2.0 | Khronos validator reported zero errors and warnings for the generated GLB. The desktop smoke test presented 16 animated frames. In Chrome, seek, playback, camera, resize and scene navigation passed. The reference pose test compared 270 position components with three.js 189dev, with a maximum absolute error of 1.544 × 10⁻⁶. |
 | NSH 0.11 | Eight animated offscreen frames matched direct rendering byte for byte across pause, yaw, resume, remount and resize. Releasing and reloading the GPU mesh reproduced the final frame. |
-| iOS | Native app linked and displayed Lighthouse Island via Metal on an iPhone 16 simulator running iOS 18.6. The host requests limits compatible with that adapter. Device and simulator targets checked. |
+| iOS | Native app linked and displayed both free sailing and the buoy mission via Metal on an iPhone 16 simulator running iOS 18.6. The host requests limits compatible with that adapter. Device and simulator targets checked. |
 | Android | An arm64 debug APK was built. Signature and 16 KiB alignment checks passed. The emulator reported an HVF problem and never came online. Vulkan presentation is unverified. |
 | Wasm, iOS, Android, Windows and Linux | Rust library and optional NSH adapter checked separately for each target. Windows, Linux and physical mobile devices still need runtime tests. |
 

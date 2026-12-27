@@ -1,0 +1,287 @@
+//! Small workspace frontend. Leave compilation, linking and signing to the
+//! platform tools and keep their stdout, stderr and exit status visible.
+#![forbid(unsafe_code)]
+mod web;
+use std::{
+    env,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::{Command, ExitCode},
+};
+type Result<T> = std::result::Result<T, String>;
+const HELP: &str = "Tide3D  /  cargo tide
+
+  doctor                           Inspect available toolchains
+  run desktop [mission|island|reef] Run a native window (mission by default)
+  run web [mission|island|reef]     Build and serve on loopback, optional --port N
+  serve [mission|island|reef]       Serve a previous web build, optional --port N
+  build desktop|web                Compile the examples
+  build android|ios [mission|island]  Build an arm64 debug APK or iOS simulator app
+  run nsh                          Launch the Native Shell reef app
+  check                            Run CPU tests and workspace lints
+  smoke                            Exercise native replays, assets and GPU checks
+
+  Use cargo tide run desktop reef --watch PATH to reload a local GLB.
+  On the web dev server Reef watches examples/data/reef.glb.";
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Scene {
+    Island,
+    Mission,
+    Reef,
+}
+impl Scene {
+    fn parse(s: &str) -> Result<Self> {
+        match s {
+            "island" => Ok(Self::Island),
+            "mission" => Ok(Self::Mission),
+            "reef" => Ok(Self::Reef),
+            _ => Err(format!("Unknown scene {s}")),
+        }
+    }
+    fn url(self) -> &'static str {
+        match self {
+            Self::Island => "/",
+            Self::Mission => "/?mission",
+            Self::Reef => "/reef.html?watch",
+        }
+    }
+}
+fn scene_port(args: &[&str]) -> Result<(Scene, u16)> {
+    let (scene, remaining) = match args {
+        [s, rest @ ..] if *s != "--port" => (Scene::parse(s)?, rest),
+        _ => (Scene::Mission, args),
+    };
+    let port = match remaining {
+        [] => 8042,
+        ["--port", n] => n.parse().map_err(|_| "Expected a port in 0..65535")?,
+        _ => return Err("Expected [scene] [--port N]".into()),
+    };
+    Ok((scene, port))
+}
+
+fn output(mut c: Command) -> Option<String> {
+    let o = c.output().ok()?;
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+fn tool(cmd: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Command {
+    let mut c = Command::new(cmd);
+    c.args(args);
+    c
+}
+fn run(cmd: &mut Command) -> Result<()> {
+    let status = cmd
+        .status()
+        .map_err(|e| format!("Failed to start {:?} ({e})", cmd.get_program()))?;
+    if !status.success() {
+        return Err(format!("{cmd:?} exited with {status}"));
+    }
+    Ok(())
+}
+fn cargo_path() -> OsString {
+    env::var_os("TIDE_CARGO")
+        .or_else(|| output(tool("rustup", &["which", "cargo"])).map(Into::into))
+        .unwrap_or_else(|| env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+}
+fn cargo(args: &[&str]) -> Command {
+    let mut cmd = tool(cargo_path(), args);
+    cmd.arg("--locked");
+    cmd
+}
+fn example(name: &str, args: &[&str]) -> Result<()> {
+    run(cargo(&[
+        "run",
+        "--release",
+        "--target-dir",
+        "target",
+        "--example",
+        name,
+    ])
+    .arg("--")
+    .args(args))
+}
+fn doctor() {
+    let mut ios = tool("xcrun", &["--sdk", "iphonesimulator", "--show-sdk-version"]);
+    let xcode = Path::new("/Applications/Xcode.app/Contents/Developer");
+    if env::var_os("DEVELOPER_DIR").is_none() && xcode.is_dir() {
+        ios.env("DEVELOPER_DIR", xcode);
+    }
+    for (name, c) in [
+        ("Rust", tool("rustc", &["--version"])),
+        ("Cargo", tool(cargo_path(), &["--version"])),
+        ("Web bindings", tool(web::bindgen(), &["--version"])),
+        ("NSH", tool("nsh", &["--version"])),
+        ("Node tests", tool("node", &["--version"])),
+        ("iOS simulator SDK", ios),
+    ] {
+        println!(
+            "{name:20} {}",
+            output(c).unwrap_or_else(|| "unavailable".into())
+        );
+    }
+    let installed = output(tool("rustup", &["target", "list", "--installed"])).unwrap_or_default();
+    for target in [
+        "wasm32-unknown-unknown",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "aarch64-linux-android",
+    ] {
+        if installed.lines().any(|line| line == target) {
+            println!("Installed           {target}");
+        } else {
+            println!("To install          rustup target add {target}");
+        }
+    }
+    let sdk = env::var_os("ANDROID_HOME")
+        .or_else(|| env::var_os("ANDROID_SDK_ROOT"))
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Android/sdk")));
+    let android = sdk.is_some_and(|p| {
+        p.join("platforms/android-35/android.jar").is_file()
+            && {
+                let tools = p
+                    .join("build-tools")
+                    .join(env::var_os("ANDROID_BUILD_TOOLS").unwrap_or_else(|| "36.0.0".into()));
+                ["aapt2", "zipalign", "apksigner"]
+                    .iter()
+                    .all(|tool| tools.join(tool).is_file())
+            }
+            && env::var_os("ANDROID_NDK_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| p.join("ndk/27.2.12479018"))
+                .is_dir()
+    });
+    println!(
+        "Android SDK + NDK   {}",
+        if android {
+            "found"
+        } else {
+            "check docs/mobile.md"
+        }
+    );
+    if output(tool(web::bindgen(), &["--version"])).as_deref() != Some(web::EXPECTED) {
+        println!("{}", web::INSTALL);
+    }
+}
+fn dispatch(args: &[&str]) -> Result<()> {
+    match args {
+        [] | ["help" | "--help" | "-h"] => {
+            println!("{HELP}");
+            Ok(())
+        }
+        ["doctor"] => {
+            doctor();
+            Ok(())
+        }
+        ["run", "desktop"] | ["run", "desktop", "mission"] => example("island", &["--mission"]),
+        ["run", "desktop", "island"] => example("island", &[]),
+        ["run", "desktop", "reef"] => example("island", &["--reef"]),
+        ["run", "desktop", "reef", "--watch", path] => example("island", &["--watch-reef", path]),
+        ["run", "nsh"] => run(&mut tool("nsh", &["run", "examples/nsh-reef"])),
+        ["run", "web", rest @ ..] | ["serve", rest @ ..] => {
+            let (scene, port) = scene_port(rest)?;
+            if args[0] == "run" {
+                web::build()?;
+            }
+            web::serve(scene, port)
+        }
+        ["build", "web"] => web::build(),
+        ["build", "desktop"] => run(&mut cargo(&[
+            "build",
+            "--release",
+            "--target-dir",
+            "target",
+            "--example",
+            "island",
+        ])),
+        ["build", target @ ("android" | "ios"), rest @ ..] => {
+            let mission = match rest {
+                [] | ["mission"] => true,
+                ["island"] => false,
+                _ => return Err("Mobile supports mission or island".into()),
+            };
+            run(Command::new("sh")
+                .arg(format!("examples/mobile/build-{target}.sh"))
+                .env("CARGO", cargo_path())
+                .env("TIDE_SCENE", if mission { "mission" } else { "island" }))
+        }
+        ["check"] => {
+            run(&mut tool(cargo_path(), &["fmt", "--all", "--", "--check"]))?;
+            run(&mut cargo(&[
+                "test",
+                "--workspace",
+                "--all-features",
+                "--all-targets",
+            ]))?;
+            run(&mut cargo(&[
+                "test",
+                "--doc",
+                "-p",
+                "tide3d-world",
+                "-p",
+                "tide3d-assets",
+            ]))?;
+            run(
+                cargo(&["clippy", "--workspace", "--all-features", "--all-targets"])
+                    .args(["--", "-D", "warnings"]),
+            )
+        }
+        ["smoke"] => {
+            for mode in ["--smoke", "--replay", "--mission-replay", "--reef-smoke"] {
+                example("island", &[mode])?;
+            }
+            for name in ["asset_check", "cull_check", "skin_check"] {
+                example(name, &[])?;
+            }
+            Ok(())
+        }
+        _ => Err(format!("Unknown command {}\n{HELP}", args.join(" "))),
+    }
+}
+fn main() -> ExitCode {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if let Err(e) = env::set_current_dir(root) {
+        eprintln!("Cannot locate workspace ({e})");
+        return ExitCode::FAILURE;
+    }
+    let args: Vec<_> = env::args().skip(1).collect();
+    if let Err(e) = dispatch(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
+        eprintln!("{e}");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parse_scene_and_port() {
+        assert_eq!(scene_port(&[]).unwrap(), (Scene::Mission, 8042));
+        assert_eq!(scene_port(&["--port", "0"]).unwrap(), (Scene::Mission, 0));
+        assert_eq!(
+            scene_port(&["reef", "--port", "8001"]).unwrap(),
+            (Scene::Reef, 8001)
+        );
+        for args in [
+            &["unknown"][..],
+            &["--port"],
+            &["--port", "65536"],
+            &["reef", "--port", "1", "extra"],
+        ] {
+            assert!(scene_port(args).is_err());
+        }
+    }
+    #[test]
+    fn wrong_targets_never_launch_a_host() {
+        for args in [
+            &["build", "ios", "reef"][..],
+            &["run", "desktop", "mission", "--watch", "123"],
+            &["build", "web", "extra"],
+        ] {
+            assert!(dispatch(args).is_err());
+        }
+    }
+}

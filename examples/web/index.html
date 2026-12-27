@@ -23,6 +23,9 @@
             <path d="M12 8v13M8 11h8M3 15q2 6 9 6t9-6M3 18v-4h4m10 0h4v4" /></svg
         ></span>
       </div>
+      <div id="marks" aria-hidden="true">
+        <span hidden>1</span><span hidden>2</span><span hidden>3</span>
+      </div>
       <header>
         <div class="brand">
           <svg class="sail" viewBox="0 0 40 34" aria-hidden="true">
@@ -46,8 +49,12 @@
         </nav>
       </header>
       <section class="mission">
-        <h1>灯塔岛</h1>
+        <div class="heading">
+          <h1>灯塔岛</h1>
+          <div id="score" hidden><i></i><i></i><i></i><b>0 / 3</b></div>
+        </div>
         <p id="status" role="status">正在准备航行…</p>
+        <a id="switch" href="?mission">浮标挑战</a>
         <button id="retry" hidden>重新加载</button>
       </section>
       <div id="stick" aria-label="按住并拖动以驾驶帆船" role="group">

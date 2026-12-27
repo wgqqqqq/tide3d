@@ -15,6 +15,61 @@ let last,
   retries = 0,
   failed = false;
 const pointers = new Map();
+const watching = new URLSearchParams(location.search).has('watch');
+let etag, rejectedTag;
+function describe() {
+  const duration = host.duration();
+  bar.max = duration;
+  bar.disabled = button.disabled = get('speed').disabled = duration === 0;
+  get('duration').textContent = duration.toFixed(2) + ' s';
+  canvas.dataset.version = String(host.version());
+  canvas.dataset.skinning = String(host.gpu_skinning());
+  const mode = host.gpu_skinning() ? 'GPU 蒙皮' : 'CPU 路径';
+  get('info').textContent =
+    'glTF 2.0  ·  ' + host.triangles().toLocaleString('en-US') + ' 个三角形  ·  ' + mode;
+  if (watching) {
+    canvas.dataset.watch = 'ready';
+    get('watch').textContent = '自动更新中  ·  v' + host.version();
+  }
+}
+async function poll() {
+  if (failed) return;
+  try {
+    if (document.hidden) return;
+    const response = await fetch('./reef.glb', {
+      cache: 'no-store',
+      headers: { 'If-None-Match': rejectedTag || etag },
+    });
+    if (response.status === 304) {
+      if (!rejectedTag && canvas.dataset.watch === 'error') describe();
+      return;
+    }
+    if (!response.ok) throw Error('GLB HTTP ' + response.status);
+    const tag = response.headers.get('ETag');
+    if (!tag) throw Error('Missing GLB ETag');
+    if (tag === etag) {
+      rejectedTag = undefined;
+      if (canvas.dataset.watch === 'error') describe();
+      return;
+    }
+    if (tag === rejectedTag) return;
+    const bytes = await response.arrayBuffer();
+    rejectedTag = tag;
+    host.reload(new Uint8Array(bytes));
+    rejectedTag = undefined;
+    etag = tag;
+    seconds = 0;
+    last = undefined;
+    describe();
+    request();
+  } catch (e) {
+    if (canvas.dataset.watch !== 'error') console.warn(e);
+    canvas.dataset.watch = 'error';
+    get('watch').textContent = '更新失败，继续使用 v' + host.version();
+  } finally {
+    if (!failed) setTimeout(poll, 1000);
+  }
+}
 function stop(error) {
   failed = true;
   console.error(error);
@@ -33,7 +88,7 @@ function request() {
 function draw(time) {
   scheduled = false;
   if (document.hidden || failed || !canvas.clientWidth || !canvas.clientHeight) return;
-  if (playing && last !== undefined)
+  if (playing && host.duration() > 0 && last !== undefined)
     seconds = (seconds + Math.min(0.1, (time - last) / 1000) * speed) % host.duration();
   last = time;
   try {
@@ -49,7 +104,7 @@ function draw(time) {
     }
     get('timer').textContent = seconds.toFixed(2);
     bar.value = seconds;
-    if (playing) request();
+    if (playing && host.duration() > 0) request();
   } catch (e) {
     stop(e);
   }
@@ -140,10 +195,15 @@ async function start() {
   if (!asset.ok) throw Error('GLB HTTP ' + asset.status);
   const [, bytes] = await Promise.all([init(), asset.arrayBuffer()]);
   host = await createReef(canvas, new Uint8Array(bytes));
-  bar.max = host.duration();
-  get('duration').textContent = host.duration().toFixed(2) + ' s';
-  get('info').textContent =
-    'glTF 2.0  ·  ' + host.triangles().toLocaleString('en-US') + ' 个三角形  ·  5 节骨骼';
+  describe();
+  if (watching) {
+    etag = asset.headers.get('ETag');
+    if (etag) setTimeout(poll, 1000);
+    else {
+      canvas.dataset.watch = 'unavailable';
+      get('watch').textContent = '服务器未提供 ETag，自动更新已关闭';
+    }
+  }
   new ResizeObserver(resize).observe(canvas);
   window.addEventListener('resize', resize);
   resize();

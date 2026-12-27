@@ -1,0 +1,9 @@
+[package]
+name = "tide3d-world"
+description = "Deterministic game world, entity handles and trigger volumes"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+tide3d-core = { path = "../tide3d-core" }

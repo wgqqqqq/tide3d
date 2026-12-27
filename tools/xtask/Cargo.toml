@@ -1,0 +1,10 @@
+[package]
+name = "tide3d-cli"
+description = "Local Tide3D workspace runner"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tide"
+path = "src/main.rs"

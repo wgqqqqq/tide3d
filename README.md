@@ -4,11 +4,26 @@ A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same
 
 [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
+## Collect three buoys and sail home
+
+![Buoy run in Chrome with WebGPU](docs/mission.png)
+
+Run these from the repository root with stable Rust. The [workspace CLI](docs/runner.md) lists installed platform tools and starts the mission by default.
+
+```sh
+cargo tide doctor
+cargo tide run desktop
+```
+
+Steer with **WASD** or the arrow keys. Collect the three striped buoys in any order, then sail back to the wooden pier. Drag to orbit and press **R** to restart. Use `cargo tide run web` after the [browser setup](#browser) and open [Buoy run](http://127.0.0.1:8042/?mission). The replay button demonstrates the whole route. Use `cargo tide run desktop island` for free sailing.
+
+[World and triggers](docs/world.md) · [GPU culling](docs/culling.md) · [Compute skinning](docs/skinning.md) · [Resource loading](docs/resources.md)
+
 ![Reef running in Chrome with WebGPU](docs/reef.png)
 
 ## Inspect an animated model
 
-Run `cargo run --release --locked --example island -- --reef` to inspect a textured, skinned GLB. Drag to orbit, scroll to zoom, press **Space** to pause, or **R** to reset. In a browser, [build the web examples](#browser) and open [Reef](http://127.0.0.1:8040/reef.html). Drag the timeline to examine any pose.
+Run `cargo tide run desktop reef` to inspect a textured, skinned GLB. Drag to orbit, scroll to zoom, press **Space** to pause, or **R** to reset. In a browser, [build the web examples](#browser) and open [Reef](http://127.0.0.1:8042/reef.html). Drag the timeline to examine any pose.
 
 [Animated mesh API and limitations](docs/assets.md) · [Native mobile builds](docs/mobile.md) · [NSH example](docs/nsh.md) · [Performance checks](docs/benchmarks.md)
 
@@ -35,11 +50,10 @@ Install the Wasm target and matching wasm-bindgen CLI once. Run the following fr
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-sh tools/build-web.sh
-python3 -m http.server 8040 --bind 127.0.0.1 --directory target/web
+cargo tide run web island
 ```
 
-Open [the island on localhost](http://127.0.0.1:8040/) in a WebGPU browser. The build is self-contained. Serve it on loopback or over HTTPS. Opening the HTML file directly will not load the Wasm module.
+Open [the island on localhost](http://127.0.0.1:8042/) in a WebGPU browser. The build is self-contained. Serve it on loopback or over HTTPS. Opening the HTML file directly will not load the Wasm module.
 
 Use the same steering controls or drag the on-screen stick. Drag on the sea to orbit and pinch to zoom. **航线回放** replays 156 simulation steps and hands back control just before docking. Hold **Left** to finish. The [shared Rust simulation](examples/common/game.rs) advances at 60 Hz, independently of the display refresh rate.
 
@@ -56,6 +70,8 @@ scene.set_local(boat, Mat4::from_translation(Vec3::X));
 assert_eq!(scene.instances()[0].matrix[12], 1.0);
 ```
 
+- **tide3d-world** manages generational entity IDs, fixed steps, XZ obstacles and trigger entry events. It depends only on `tide3d-core`.
+- **tide3d-assets** shares versioned resources by key, deduplicates loads and retains the last valid revision after a failed replacement. Native files have an optional I/O worker.
 - **tide3d-core** holds the append-only graph, local transforms, inherited visibility and a narrow three.js JSON importer. It has no GPU or window dependencies. A cached instance slice is the boundary between simulation and rendering.
 - **tide3d** re-exports the core and wgpu. Call `Renderer::sync` after editing the scene, then `Renderer::draw` with a camera and a host-owned `Frame`. The host submits once per view update. The renderer reuses GPU buffers and writes the span between the first and last changed instances.
 - **nsh** is optional. Its [GpuRenderer adapter](src/nsh.rs) accepts a static, shareable snapshot and records commands on the host's encoder. The offscreen example exercises the adapter without launching a Native Shell app.
@@ -64,6 +80,8 @@ assert_eq!(scene.instances()[0].matrix[12], 1.0);
 The island renderer draws opaque unit boxes with per-instance color, an orthographic camera, directional shadows and 4× MSAA. It expects an RGBA8Unorm or BGRA8Unorm target. Use positive scales without shear. The scene importer reads one shared unit BoxGeometry, Scene, Group, Mesh, visibility, matrices and the base color of opaque MeshStandardMaterial objects. The glTF path is independent of the three.js JSON importer. General three.js API compatibility and full glTF material support remain future work.
 
 ## Verify a change
+
+`cargo tide check` runs formatting, workspace tests, selected doctests and Clippy. `cargo tide smoke` opens native windows and runs the asset, culling and skinning checks. Use the individual commands below for focused work.
 
 ```sh
 cargo fmt --all -- --check

@@ -8,8 +8,9 @@ mod primitive;
 
 use decode::Decoder;
 use pose::{Hierarchy, Skin, Track};
+pub use primitive::BindVertex;
 use primitive::Part;
-use tide3d_core::Mesh;
+use tide3d_core::{Mat4, Mesh};
 
 /// An owned instance of the default scene (or the first scene) and first clip.
 /// Images are shared across primitives. No file handles or global caches survive
@@ -87,6 +88,30 @@ impl Model {
     /// Seek to an absolute time in seconds, clamped to the clip. Nothing loops
     /// implicitly. Successful samples reuse the pose, palette and vertex buffers.
     pub fn sample(&mut self, seconds: f32) -> Result<(), String> {
+        self.sample_pose(seconds)?;
+        for (part, mesh) in self.parts.iter().zip(&mut self.meshes) {
+            part.deform(mesh, &self.skins)?;
+        }
+        Ok(())
+    }
+
+    /// Joint palette index and immutable rest vertices for a skinned primitive.
+    /// Rigid and out-of-range mesh indices return None.
+    pub fn skin_binding(&self, mesh: usize) -> Option<(usize, &[BindVertex])> {
+        match self.parts.get(mesh)? {
+            Part::Rigid(_) => None,
+            Part::Deformed { skin, bind } => Some((*skin, bind)),
+        }
+    }
+
+    /// Joint world transforms multiplied by inverse bind matrices.
+    pub fn palette(&self, index: usize) -> Option<&[Mat4]> {
+        self.skins.get(index).map(|s| s.palette.as_slice())
+    }
+
+    /// Update joint palettes and rigid transforms without deforming vertices.
+    /// For GPU skinning. Skinned CPU vertices stay at the last full sample.
+    pub fn sample_pose(&mut self, seconds: f32) -> Result<(), String> {
         if !seconds.is_finite() {
             return Err("animation time must be finite".into());
         }
@@ -96,7 +121,9 @@ impl Model {
             skin.update(&self.nodes)?;
         }
         for (part, mesh) in self.parts.iter().zip(&mut self.meshes) {
-            part.update(mesh, &self.nodes, &self.skins)?;
+            if let Part::Rigid(node) = part {
+                mesh.transform = self.nodes.world(*node);
+            }
         }
         Ok(())
     }
@@ -104,3 +131,20 @@ impl Model {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn pose_only_updates_the_palette_and_preserves_cpu_geometry() {
+    let mut model = Model::from_glb(include_bytes!("../../../examples/data/reef.glb")).unwrap();
+    let (skin, bind) = model.skin_binding(0).unwrap();
+    assert_eq!(bind.len(), model.meshes()[0].vertices.len());
+    let initial = model.palette(skin).unwrap().to_vec();
+    let vertices = model.meshes()[0].vertices.clone();
+    let time = model.duration() * 0.25;
+    model.sample_pose(time).unwrap();
+    assert_ne!(model.palette(skin).unwrap(), initial);
+    assert_eq!(model.meshes()[0].vertices, vertices);
+    model.sample(time).unwrap();
+    assert_ne!(model.meshes()[0].vertices, vertices);
+    assert!(model.sample_pose(f32::NAN).is_err());
+}

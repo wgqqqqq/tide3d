@@ -12,6 +12,7 @@ mod reef;
 
 use std::sync::{Arc, OnceLock};
 use tide3d::{Frame, Renderer, wgpu as gpu};
+use tide3d_assets::{AssetCache, Handle};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -189,19 +190,32 @@ pub struct WebIsland {
     surface: Surface,
     renderer: Renderer,
     game: game::Island,
+    mission: bool,
 }
 
 #[wasm_bindgen(js_name = createIsland)]
-pub async fn create_island(canvas: HtmlCanvasElement) -> Result<WebIsland, JsValue> {
+pub async fn create_island(
+    canvas: HtmlCanvasElement,
+    mission: bool,
+    cull: bool,
+) -> Result<WebIsland, JsValue> {
     let surface = open(canvas).await?;
     let validation = surface
         .device
         .push_error_scope(gpu::ErrorFilter::Validation);
-    let renderer = Renderer::with_finish(&surface.device, common::FINISH);
+    let mut renderer = Renderer::with_finish(&surface.device, common::FINISH);
+    if cull {
+        renderer.set_gpu_culling(&surface.device, true);
+    }
     let mut host = WebIsland {
         surface,
         renderer,
-        game: game::Island::new(),
+        game: if mission {
+            game::Island::mission()
+        } else {
+            game::Island::new()
+        },
+        mission,
     };
     host.draw()?;
     if let Some(e) = validation.pop().await {
@@ -249,11 +263,40 @@ impl WebIsland {
     }
 
     pub fn replay(&mut self) {
-        self.game.replay();
+        if self.mission {
+            self.game.reset();
+            for t in 0..self.game.mission_ticks() {
+                self.game.mission_frame(t);
+            }
+        } else {
+            self.game.replay();
+        }
     }
 
     pub fn replay_frame(&mut self, tick: u32) -> bool {
-        self.game.replay_frame(tick)
+        if self.mission {
+            self.game.mission_frame(tick)
+        } else {
+            self.game.replay_frame(tick)
+        }
+    }
+    pub fn collected(&self) -> u32 {
+        self.game.collected()
+    }
+    pub fn gpu_culling(&self) -> bool {
+        self.renderer.gpu_culling()
+    }
+    pub fn buoy_uv(&self, aspect: f32) -> Vec<f32> {
+        let vp = self.game.camera().view_projection(aspect);
+        self.game
+            .buoys()
+            .into_iter()
+            .flat_map(|position| {
+                let Some(p) = position else { return [-1., -1.] };
+                let point = vp.project_point3(p);
+                [0.5 + 0.5 * point.x, 0.5 - 0.5 * point.y]
+            })
+            .collect()
     }
 
     /// Position of the pier in normalized canvas coordinates (top-left origin).
@@ -275,6 +318,8 @@ impl WebIsland {
 pub struct WebReef {
     surface: Surface,
     reef: reef::Reef,
+    cache: AssetCache<Vec<u8>>,
+    asset: Handle<Vec<u8>>,
 }
 
 #[wasm_bindgen(js_name = createReef)]
@@ -283,8 +328,16 @@ pub async fn create_reef(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<We
     let validation = surface
         .device
         .push_error_scope(gpu::ErrorFilter::Validation);
-    let reef = reef::Reef::new(&surface.device, &surface.queue, &bytes).map_err(error)?;
-    let mut host = WebReef { surface, reef };
+    let reef = reef::Reef::with_gpu(&surface.device, &surface.queue, &bytes).map_err(error)?;
+    let cache = AssetCache::new();
+    let (asset, ticket) = cache.request("reef.glb");
+    ticket.expect("new cache").complete(Ok(bytes));
+    let mut host = WebReef {
+        surface,
+        reef,
+        cache,
+        asset,
+    };
     host.draw(0., -0.32, 0.12, 1.)?;
     if let Some(e) = validation.pop().await {
         return Err(error(format!("Mesh pipeline: {e}")));
@@ -294,6 +347,27 @@ pub async fn create_reef(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<We
 
 #[wasm_bindgen]
 impl WebReef {
+    pub fn gpu_skinning(&self) -> bool {
+        self.reef.gpu_skinning()
+    }
+    pub fn version(&self) -> u32 {
+        self.asset.version() as u32
+    }
+    pub fn reload(&mut self, bytes: Vec<u8>) -> Result<(), JsValue> {
+        let (_, ticket) = self.cache.reload("reef.glb");
+        match reef::Reef::with_gpu(&self.surface.device, &self.surface.queue, &bytes) {
+            Ok(candidate) => {
+                if ticket.complete(Ok(bytes)) {
+                    self.reef = candidate;
+                }
+                Ok(())
+            }
+            Err(reason) => {
+                ticket.complete(Err(reason.clone()));
+                Err(error(reason))
+            }
+        }
+    }
     pub fn resize(&mut self, width: u32, height: u32) {
         self.surface.resize(width, height);
     }

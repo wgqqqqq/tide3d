@@ -1,0 +1,2 @@
+[alias]
+tide = "run --locked --quiet --package tide3d-cli --bin tide --"

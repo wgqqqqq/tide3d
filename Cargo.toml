@@ -1,6 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/tide3d-core", "crates/tide3d-gltf", "examples/web", "examples/mobile", "examples/nsh-reef"]
+members = [
+    "crates/tide3d-core",
+    "crates/tide3d-assets",
+    "crates/tide3d-gltf",
+    "crates/tide3d-world",
+    "examples/web",
+    "examples/mobile",
+    "examples/nsh-reef",
+    "tools/xtask",
+]
 
 [workspace.package]
 edition = "2024"
@@ -29,6 +38,8 @@ serde_json = {workspace = true, optional = true}
 nsh-gpu = { version = "=0.11.0", optional = true }
 
 [dev-dependencies]
+tide3d-world = { path = "crates/tide3d-world" }
+tide3d-assets = { path = "crates/tide3d-assets" }
 tide3d-gltf = { path = "crates/tide3d-gltf" }
 serde_json.workspace = true
 

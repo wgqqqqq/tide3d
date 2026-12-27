@@ -2,6 +2,8 @@
 
 The native example uses a winit window and the [same Rust island simulation](../examples/common/game.rs) as the desktop and WebGPU examples. Android requests Vulkan through an arm64 NativeActivity. iOS requests Metal through UIKit. Each build embeds the island JSON and shaders.
 
+Run `cargo tide build android` or `cargo tide build ios` for the three-buoy mission. Both use the toolchains described below. Touch all three red-and-white buoys before returning to the pier. The buoys disappear as they are collected. Append `island` to either command for free sailing. Calling the shell scripts directly retains free sailing by default. Set `TIDE_SCENE=mission` to switch them to the mission.
+
 ## Controls
 
 - Drag from the left half and hold to steer. The starting point acts as the center of a virtual stick. Lift to stop.
@@ -19,7 +21,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
 sh tools/check-mobile.sh
 ```
 
-This runs the host-independent gesture tests and checks all three mobile targets. Linking and running use the separate commands below. The build scripts keep generated files under `target/mobile/`.
+This runs the host-independent gesture tests and checks all three mobile targets in both modes. Linking and running use the separate commands below. The build scripts keep generated files under `target/mobile/`.
 
 ## Android arm64
 
@@ -69,5 +71,7 @@ For a runtime check, steer away from the initial position, suspend while draggin
 ## First validation
 
 An Apple Silicon Mac ran the app on an iPhone 16 simulator with iOS 18.6. Metal presented the island in a 1179 × 2556 BGRA8Unorm view. The simulator exposed a limit of 15 inter-stage shader variables. The host requests wgpu's downlevel limits with the adapter's resolution and alignment, allowing the same shader to run there.
+
+The mission build also launched on a fresh iPhone 16 simulator with iOS 18.6. Metal displayed the island, boat and three buoys. The simulator check covered startup and the initial frame. On-device steering, docking, suspend and resume remain to be exercised.
 
 The arm64 Android APK passed signature and 16 KiB alignment checks. The Android virtual device stayed offline during startup on the test Mac, so Vulkan presentation and Android touch input still need runtime verification. The three host-independent tests cover steering, pinching and cancellation, orbit, reset and input after resize. Gesture tests do not exercise the OS touch event pipeline.

@@ -4,6 +4,8 @@
 
 ## From a GLB to a frame
 
+Desktop and WebGPU Reef select [compute skinning](skinning.md) on capable devices. For live changes, use [asset handles and reload](resources.md). The following example shows the CPU path used by the baseline checks and NSH.
+
 Use the `tide3d-gltf` crate alongside `tide3d`. The asset crate depends on `tide3d-core` and requires no GPU. The application owns the model, clock, camera, device and frame encoder. The following calls fit in a function returning `Result<(), String>`.
 
 ```rust

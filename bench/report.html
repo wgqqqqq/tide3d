@@ -255,7 +255,10 @@
       </div>
       <p id="config" class="muted"></p>
       <div class="plot" id="frames" aria-live="polite"></div>
-      <p>小丑鱼包含骨骼蒙皮和顶点上传。灯塔岛包含实例更新与阴影绘制。两个场景的工作量不同。</p>
+      <p>
+        小丑鱼使用相同的模型和动画。CPU 蒙皮更新顶点，GPU
+        蒙皮上传骨骼矩阵。灯塔岛包含实例更新与阴影绘制。两个场景的工作量不同。
+      </p>
       <details>
         <summary>查看当前阶段的全部分位数</summary>
         <div id="gpuTable"></div>
@@ -263,6 +266,18 @@
           每帧提交后等待设备完成，不含窗口显示和图像读回。等待时间包含主机调度开销。整帧独立计时，各阶段分位数不能相加。
         </p>
       </details>
+    </section>
+    <section id="visibility" hidden>
+      <div class="heading">
+        <h2>视锥剔除的成本与收益</h2>
+        <i>整帧 · 毫秒</i>
+      </div>
+      <p id="cullConfig" class="muted"></p>
+      <div id="cullTable"></div>
+      <p id="pixels"></p>
+      <p class="muted">
+        两组测试保持可见内容一致，增加视野外的物体。相机与光源分别筛选实例。小场景中，筛选工作可能抵消绘制节省的时间。
+      </p>
     </section>
     <footer>
       这次测量来自开发机，其他进程可能影响尾部延迟。渲染器跨引擎对比、移动设备功耗和持续负载仍需单独测试。
@@ -313,8 +328,56 @@
         }
         get(table).replaceChildren(numbers);
       }
+      function showCulling(records) {
+        get('visibility').hidden = !records?.length;
+        if (!records?.length) return;
+        const first = records[0];
+        set(
+          'cullConfig',
+          first.size.join(' × ') +
+            ' · 每条路径预热 ' +
+            first.warmup_per_path +
+            ' 帧，交替测量 ' +
+            first.samples_per_path +
+            ' 帧。下表固定显示 P50 和 P95。',
+        );
+        const table = el('table', '');
+        const header = el('tr', '');
+        for (const title of ['实例数', '绘制方式', 'P50', 'P95'])
+          header.append(el('th', '', title));
+        table.append(header);
+        for (const r of records) {
+          for (const [kind, label] of [
+            ['direct', '直接'],
+            ['indirect', '剔除后间接'],
+          ]) {
+            const timing = r.serialized_frame_ms[kind];
+            const row = el('tr', '');
+            for (const item of [
+              r.instances.toLocaleString('en-US'),
+              label,
+              digits(timing.p50),
+              digits(timing.p95),
+            ])
+              row.append(el('td', '', item));
+            table.append(row);
+          }
+        }
+        get('cullTable').replaceChildren(table);
+        set(
+          'pixels',
+          '每组主视图保留 ' +
+            first.visible +
+            ' 个实例，阴影保留 ' +
+            first.casters.toLocaleString('en-US') +
+            ' 个。两条路径的像素差异总计 ' +
+            records.reduce((n, r) => n + r.changed_pixels, 0) +
+            ' 个。',
+        );
+      }
       function render() {
-        const { cpu, gpu } = data[Number(run.value)];
+        const { cpu, gpu, culling } = data[Number(run.value)];
+        showCulling(culling);
         set('device', [cpu.hardware, gpu.backend, cpu.arch].join(' · '));
         set(
           'versions',
@@ -371,9 +434,12 @@
           'frames',
           'gpuTable',
           [
-            ['小丑鱼', 'fish', '#ca6a36'],
+            ['鱼 · CPU', 'fish', '#ca6a36'],
+            ['鱼 · GPU', 'fish_gpu', '#477298'],
             ['灯塔岛', 'island', '#057b70'],
-          ].map(([name, k, c]) => [name, keys.map((p) => gpu[k].timing_ms[phase.value][p]), c]),
+          ]
+            .filter(([, k]) => gpu[k])
+            .map(([name, k, c]) => [name, keys.map((p) => gpu[k].timing_ms[phase.value][p]), c]),
           'ms',
         );
       }

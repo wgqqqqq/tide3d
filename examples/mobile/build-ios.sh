@@ -14,7 +14,12 @@ cargo_bin=${CARGO:-cargo}
 if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
     cargo_bin=$(rustup which cargo)
 fi
-"$cargo_bin" build --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
+case "${TIDE_SCENE:-island}" in
+    island) set -- ;;
+    mission) set -- --features mission ;;
+    *) echo "Expected TIDE_SCENE=island or mission" >&2; exit 1 ;;
+esac
+"$cargo_bin" build "$@" --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$app"
 cp examples/mobile/ios/Info.plist "$app/"
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -isysroot "$sdk" \

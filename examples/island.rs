@@ -5,9 +5,15 @@ mod game;
 #[path = "common/reef.rs"]
 mod reef;
 use game::Island;
-use std::{collections::HashSet, sync::Arc, time::Instant};
+use std::{
+    collections::HashSet,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tide3d::{Frame, Instance, Renderer, Vec3};
+use tide3d_assets::{FileLoader, Handle};
 use wgpu::{self as gpu, CurrentSurfaceTexture as SurfaceFrame};
+use winit::event_loop::ControlFlow;
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
@@ -22,12 +28,33 @@ const TITLE: &str = "Tide3D   /   Lighthouse Island     ·     WASD to dock     
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Live,
+    Mission,
+    MissionReplay,
     Smoke,
     Replay,
     Reef,
     ReefSmoke,
 }
 impl Mode {
+    fn mission(self) -> bool {
+        matches!(self, Self::Mission | Self::MissionReplay)
+    }
+    fn title(self, collected: u32) -> String {
+        if self.mission() {
+            let action = if collected < 3 {
+                "Collect the buoys"
+            } else {
+                "Return to the pier"
+            };
+            format!(
+                "Tide3D   /   {action}   {collected} / 3     ·     WASD to sail     ·     R to reset"
+            )
+        } else if self.reef() {
+            "Tide3D   /   Saffron     ·     Space to pause     ·     Drag to orbit     ·     R to reset".into()
+        } else {
+            TITLE.into()
+        }
+    }
     fn reef(self) -> bool {
         matches!(self, Self::Reef | Self::ReefSmoke)
     }
@@ -55,7 +82,53 @@ impl Default for Playback {
     }
 }
 
+struct Watch {
+    files: FileLoader<Vec<u8>>,
+    handle: Handle<Vec<u8>>,
+    deadline: Instant,
+    previous_error: Option<String>,
+}
+impl Watch {
+    fn new(path: std::ffi::OsString) -> Self {
+        let mut files = FileLoader::new();
+        let handle = files.watch(path);
+        Self {
+            files,
+            handle,
+            deadline: Instant::now(),
+            previous_error: None,
+        }
+    }
+    fn poll(&mut self, host: &mut Desktop, playback: &mut Playback) {
+        let Content::Fish(view) = &mut host.renderer else {
+            return;
+        };
+        self.deadline = Instant::now() + Duration::from_millis(250);
+        let changed = self.files.poll(|_, bytes| {
+            let candidate = reef::Reef::with_gpu(&host.device, &host.queue, &bytes)?;
+            *view.as_mut() = candidate;
+            Ok(bytes)
+        });
+        if changed > 0 {
+            playback.time = 0.;
+            println!(
+                "Loaded GLB version {} (GPU skinning: {})",
+                self.handle.version(),
+                view.gpu_skinning()
+            );
+        }
+        let error = self.handle.error();
+        if let Some(e) = &error
+            && self.previous_error != error
+        {
+            eprintln!("Keeping the last working model ({e})");
+        }
+        self.previous_error = error;
+    }
+}
 struct Desktop {
+    mode: Mode,
+    source: Option<Handle<Vec<u8>>>,
     window: Arc<Window>,
     surface: gpu::Surface<'static>,
     config: gpu::SurfaceConfiguration,
@@ -64,7 +137,7 @@ struct Desktop {
     renderer: Content,
 }
 impl Desktop {
-    fn new(window: Arc<Window>, fish: bool) -> Result<Self> {
+    fn new(window: Arc<Window>, mode: Mode, source: Option<Handle<Vec<u8>>>) -> Result<Self> {
         let instance = gpu::Instance::default();
         let surface = instance.create_surface(window.clone())?;
         let adapter = pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
@@ -93,16 +166,30 @@ impl Desktop {
             "Tide3D / {} / {:?} / {:?}",
             info.name, info.backend, config.format
         );
-        let renderer = if fish {
-            Content::Fish(Box::new(reef::Reef::new(
+        let renderer = if mode.reef() {
+            let bytes = source.as_ref().and_then(Handle::get);
+            let view = reef::Reef::with_gpu(
                 &device,
                 &queue,
-                include_bytes!("data/reef.glb"),
-            )?))
+                bytes
+                    .as_ref()
+                    .map_or(include_bytes!("data/reef.glb").as_slice(), |v| v.as_slice()),
+            )?;
+            println!("GPU skinning: {}", view.gpu_skinning());
+            Content::Fish(Box::new(view))
         } else {
-            Content::Island(Box::new(Renderer::with_finish(&device, common::FINISH)))
+            let mut renderer = Renderer::with_finish(&device, common::FINISH);
+            if mode == Mode::MissionReplay
+                || std::env::var("TIDE_GPU_CULLING").as_deref() == Ok("1")
+            {
+                renderer.set_gpu_culling(&device, true);
+                println!("GPU culling: {}", renderer.gpu_culling());
+            }
+            Content::Island(Box::new(renderer))
         };
         Ok(Self {
+            mode,
+            source,
             window,
             surface,
             config,
@@ -136,10 +223,7 @@ impl Desktop {
                 return Ok(None);
             }
             SurfaceFrame::Lost => {
-                *self = Self::new(
-                    self.window.clone(),
-                    matches!(self.renderer, Content::Fish(_)),
-                )?;
+                *self = Self::new(self.window.clone(), self.mode, self.source.clone())?;
                 self.window.request_redraw();
                 return Ok(None);
             }
@@ -167,7 +251,12 @@ impl Desktop {
                 uploaded
             }
             Content::Fish(view) => {
-                let t = playback.time.rem_euclid(view.model.duration());
+                let duration = view.model.duration();
+                let t = if duration > 0. {
+                    playback.time.rem_euclid(duration)
+                } else {
+                    0.
+                };
                 view.draw(frame, t, playback.yaw, 0.12, playback.zoom)?;
                 0
             }
@@ -208,6 +297,8 @@ impl Input {
 
 struct App {
     desktop: Option<Desktop>,
+    watch: Option<Watch>,
+    pickups: Vec<u32>,
     world: Island,
     playback: Playback,
     input: Input,
@@ -240,7 +331,8 @@ impl App {
                 self.input.last_x = None;
             }
             WindowEvent::CursorMoved { position, .. }
-                if matches!(self.mode, Mode::Live | Mode::Reef) && self.input.dragging =>
+                if matches!(self.mode, Mode::Live | Mode::Mission | Mode::Reef)
+                    && self.input.dragging =>
             {
                 if let Some(previous) = self.input.last_x.replace(position.x) {
                     let delta = (previous - position.x) as f32 * 0.005;
@@ -253,7 +345,7 @@ impl App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. }
-                if matches!(self.mode, Mode::Live | Mode::Reef) =>
+                if matches!(self.mode, Mode::Live | Mode::Mission | Mode::Reef) =>
             {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -268,7 +360,7 @@ impl App {
                 host.window.request_redraw();
             }
             WindowEvent::KeyboardInput { event, .. }
-                if matches!(self.mode, Mode::Live | Mode::Reef) =>
+                if matches!(self.mode, Mode::Live | Mode::Mission | Mode::Reef) =>
             {
                 if let PhysicalKey::Code(key) = event.physical_key {
                     if self.mode.reef() {
@@ -289,7 +381,7 @@ impl App {
                             KeyCode::Escape => event_loop.exit(),
                             KeyCode::KeyR => {
                                 self.world.reset();
-                                host.window.set_title(TITLE);
+                                host.window.set_title(&self.mode.title(0));
                                 self.input = Input::default();
                             }
                             _ => {
@@ -309,7 +401,13 @@ impl App {
                 let now = Instant::now();
                 let direction = self.input.direction();
                 let was_docked = self.world.docked();
-                if self.mode == Mode::Live {
+                if let Some(watch) = &mut self.watch
+                    && now >= watch.deadline
+                {
+                    watch.poll(host, &mut self.playback);
+                }
+                let previous = self.world.collected();
+                if matches!(self.mode, Mode::Live | Mode::Mission) {
                     self.world.advance(
                         now.duration_since(self.last).as_secs_f32(),
                         direction.x,
@@ -324,10 +422,6 @@ impl App {
                     };
                 }
                 self.last = now;
-                if !was_docked && self.world.docked() {
-                    host.window
-                        .set_title("Tide3D   /   Docked!     ·     R to sail again");
-                }
                 if let Some(uploaded) = host.draw(&mut self.world, &self.playback)? {
                     self.frames += 1;
                     match self.mode {
@@ -336,7 +430,9 @@ impl App {
                                 host.device.poll(gpu::PollType::wait_indefinitely())?;
                                 println!("Presented 16 animated GLB frames.");
                                 event_loop.exit();
-                            } else if !self.playback.paused {
+                            } else if !self.playback.paused
+                                && matches!(&host.renderer, Content::Fish(view) if view.model.duration() > 0.)
+                            {
                                 host.window.request_redraw();
                             }
                         }
@@ -351,6 +447,28 @@ impl App {
                                 event_loop.exit();
                             } else {
                                 self.world.advance(1. / 60., -1., 0.);
+                                host.window.request_redraw();
+                            }
+                        }
+                        Mode::MissionReplay => {
+                            if self.replay_finished {
+                                host.device.poll(gpu::PollType::wait_indefinitely())?;
+                                assert!(self.world.docked());
+                                assert_eq!(self.world.collected(), 3);
+                                assert!(self.world.buoys().iter().all(Option::is_none));
+                                assert_eq!(self.frames, self.world.mission_ticks() + 1);
+                                println!(
+                                    "TIDE3D_MISSION={{\"ticks\":{},\"pickups\":{:?},\"matrix\":{:?}}}",
+                                    self.frames - 1,
+                                    self.pickups,
+                                    self.world.boat_matrix().map(f64::from)
+                                );
+                                event_loop.exit();
+                            } else {
+                                self.replay_finished = self.world.mission_frame(self.frames - 1);
+                                if previous != self.world.collected() {
+                                    self.pickups.push(self.frames);
+                                }
                                 host.window.request_redraw();
                             }
                         }
@@ -374,12 +492,19 @@ impl App {
                                 host.window.request_redraw();
                             }
                         }
-                        Mode::Live => {
+                        Mode::Live | Mode::Mission => {
                             if direction != Vec3::ZERO && !self.world.docked() {
                                 host.window.request_redraw();
                             }
                         }
                     }
+                }
+                if !was_docked && self.world.docked() {
+                    host.window
+                        .set_title("Tide3D   /   Docked!     ·     R to sail again");
+                } else if previous != self.world.collected() {
+                    host.window
+                        .set_title(&self.mode.title(self.world.collected()));
                 }
             }
             _ => {}
@@ -395,10 +520,14 @@ impl ApplicationHandler for App {
         let create = || -> Result<Desktop> {
             let window = event_loop.create_window(
                 Window::default_attributes()
-                    .with_title(if self.mode.reef(){"Tide3D   /   Saffron     ·     Space to pause     ·     Drag to orbit     ·     R to reset"}else{TITLE})
+                    .with_title(self.mode.title(self.world.collected()))
                     .with_inner_size(LogicalSize::new(1040., 650.)),
             )?;
-            Desktop::new(Arc::new(window), self.mode.reef())
+            Desktop::new(
+                Arc::new(window),
+                self.mode,
+                self.watch.as_ref().map(|w| w.handle.clone()),
+            )
         };
         match create() {
             Ok(host) => {
@@ -411,7 +540,18 @@ impl ApplicationHandler for App {
             }
         }
     }
-    fn suspended(&mut self, _: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let (Some(watch), Some(host)) = (&self.watch, &self.desktop) {
+            if Instant::now() >= watch.deadline {
+                event_loop.set_control_flow(ControlFlow::Wait);
+                host.window.request_redraw();
+            } else {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(watch.deadline));
+            }
+        }
+    }
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(ControlFlow::Wait);
         self.desktop = None;
         self.input = Input::default();
     }
@@ -423,7 +563,16 @@ impl ApplicationHandler for App {
     }
 }
 fn main() -> Result<()> {
-    let mode = match std::env::args().nth(1).as_deref() {
+    let mut watch = None;
+    let mut args = std::env::args_os().skip(1);
+    let option = args.next();
+    let mode = match option.as_ref().map(|s| s.to_string_lossy()).as_deref() {
+        Some("--mission") => Mode::Mission,
+        Some("--mission-replay") => Mode::MissionReplay,
+        Some("--watch-reef") => {
+            watch = Some(Watch::new(args.next().ok_or("Expected GLB path")?));
+            Mode::Reef
+        }
         Some("--smoke") => Mode::Smoke,
         Some("--replay") => Mode::Replay,
         Some("--reef") => Mode::Reef,
@@ -431,14 +580,23 @@ fn main() -> Result<()> {
         None => Mode::Live,
         Some(arg) => {
             return Err(format!(
-                "unknown option {arg}, use --smoke, --replay, --reef or --reef-smoke"
+                "unknown option {arg}, use --mission, --mission-replay, --smoke, --replay, --reef, --watch-reef PATH or --reef-smoke"
             )
             .into());
         }
     };
-    let world = Island::new();
+    if args.next().is_some() {
+        return Err("Unexpected extra arguments".into());
+    }
+    let world = if mode.mission() {
+        Island::mission()
+    } else {
+        Island::new()
+    };
     let mut app = App {
         desktop: None,
+        watch,
+        pickups: Vec::new(),
         world,
         playback: Playback::default(),
         input: Input::default(),
@@ -457,6 +615,9 @@ fn main() -> Result<()> {
     }
     if app.mode == Mode::Smoke && app.frames != 8 {
         return Err("smoke run ended before eight frames".into());
+    }
+    if app.mode == Mode::MissionReplay && app.frames != app.world.mission_ticks() + 1 {
+        return Err("mission replay ended before the last frame".into());
     }
     if app.mode == Mode::Replay && app.frames != 157 {
         return Err("replay ended before presenting the final frame".into());

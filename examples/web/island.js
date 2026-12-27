@@ -1,6 +1,21 @@
 // The host maps input to screen axes. Rust owns the camera and every simulation step.
 const get = (id) => document.getElementById(id);
-const verify = new URLSearchParams(location.search).has('verify');
+const options = new URLSearchParams(location.search);
+const verify = options.has('verify');
+const mission = options.has('mission');
+const marks = get('marks').children;
+const score = get('score');
+let recordedCount = -1;
+const pickups = [];
+if (mission) {
+  document.title = '浮标挑战 · 灯塔岛 · Tide3D';
+  get('switch').textContent = '自由航行';
+  get('switch').href = './';
+  get('help-title').textContent = '浮标挑战';
+  document.querySelector('#instructions p').textContent =
+    '驾驶帆船靠近三枚浮标，顺序不限。集齐后驶向黄色船锚，停靠在木栈桥旁。';
+  score.hidden = false;
+}
 const canvas = get('island'),
   status = get('status'),
   berth = get('berth');
@@ -43,6 +58,7 @@ function fail(error) {
   get('retry').hidden = false;
   document.querySelector('main').classList.remove('ready');
   berth.hidden = true;
+  get('marks').hidden = true;
   console.error(error);
 }
 function schedule() {
@@ -73,7 +89,12 @@ function update(time) {
       phase += dt * 60;
       while (phase >= 1 && playing) {
         phase--;
-        if (game.replay_frame(tick++)) {
+        const done = game.replay_frame(tick++);
+        if (verify && mission && game.collected() > pickups.length) {
+          pickups.push(tick);
+          canvas.dataset.pickups = JSON.stringify(pickups);
+        }
+        if (done) {
           setPlayback(false);
         }
       }
@@ -93,28 +114,47 @@ function update(time) {
       canvas.dataset.frames = String(++frames);
       canvas.dataset.matrix = JSON.stringify(Array.from(game.boat_matrix()));
       canvas.dataset.docked = String(docked);
+      canvas.dataset.ticks = String(tick);
     }
     if (!playing && canvas.dataset.replay === 'playing') canvas.dataset.replay = 'done';
-    if (docked) {
-      berth.hidden = true;
-    } else if (cameraDirty) {
-      const [u, v] = game.pier_uv(canvas.width / canvas.height);
-      berth.hidden = u < 0 || u > 1 || v < 0 || v > 1;
-      berth.style.left = 100 * u + '%';
-      berth.style.top = 100 * v + '%';
+    const count = mission ? game.collected() : 0;
+    if (mission && count !== recordedCount) {
+      recordedCount = count;
+      canvas.dataset.collected = String(count);
+      score.querySelector('b').textContent = count + ' / 3';
+      cameraDirty = true;
+    }
+    if (cameraDirty) {
+      const aspect = canvas.width / canvas.height;
+      if (mission) {
+        const points = game.buoy_uv(aspect);
+        for (let i = 0; i < 3; ++i) {
+          const u = points[2 * i],
+            v = points[2 * i + 1];
+          score.children[i].classList.toggle('found', u === -1 && v === -1);
+          project(marks[i], u, v);
+        }
+      }
+      project(berth, ...game.pier_uv(aspect));
       cameraDirty = false;
     }
-    const text = docked
-      ? '已安全靠岸，按重置再次启航'
-      : playing
-        ? '正在回放示范航线'
-        : '驾驶帆船，停靠在木栈桥旁';
+    if (docked || (mission && count < 3)) berth.hidden = true;
+    let text = '驾驶帆船，停靠在木栈桥旁';
+    if (mission) text = count < 3 ? '收集三枚浮标，再回港靠岸' : '浮标已集齐，驶向黄色船锚';
+    if (playing) text = mission ? '正在回放浮标挑战' : '正在回放示范航线';
+    if (docked) text = mission ? '挑战完成，已安全返航！' : '已安全靠岸，按重置再次启航';
     if (status.textContent !== text) status.textContent = text;
     if (playing || (!docked && (x || z))) schedule();
     else last = 0;
   } catch (error) {
     fail(error);
   }
+}
+
+function project(marker, u, v) {
+  marker.hidden = u < 0 || u > 1 || v < 0 || v > 1;
+  marker.style.left = 100 * u + '%';
+  marker.style.top = 100 * v + '%';
 }
 
 function setPlayback(active) {
@@ -147,6 +187,8 @@ function reset() {
   cameraDirty = true;
   setPlayback(false);
   canvas.dataset.replay = 'idle';
+  tick = phase = pickups.length = 0;
+  if (verify) canvas.dataset.pickups = '[]';
   game.reset();
   schedule();
 }
@@ -157,7 +199,6 @@ replay.onclick = () => {
     return;
   }
   reset();
-  tick = phase = 0;
   setPlayback(true);
   canvas.dataset.replay = 'playing';
   schedule();
@@ -293,7 +334,8 @@ async function start() {
   resize();
   canvas.width = width;
   canvas.height = height;
-  game = await createIsland(canvas);
+  game = await createIsland(canvas, mission, options.has('cull'));
+  canvas.dataset.culling = String(game.gpu_culling());
   canvas.dataset.adapter = game.adapter();
   new ResizeObserver(resize).observe(canvas);
   window.addEventListener('resize', resize);

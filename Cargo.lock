@@ -2584,11 +2584,21 @@ dependencies = [
  "png",
  "pollster",
  "serde_json",
+ "tide3d-assets",
  "tide3d-core",
  "tide3d-gltf",
+ "tide3d-world",
  "wgpu",
  "winit",
 ]
+
+[[package]]
+name = "tide3d-assets"
+version = "0.1.0"
+
+[[package]]
+name = "tide3d-cli"
+version = "0.1.0"
 
 [[package]]
 name = "tide3d-core"
@@ -2615,6 +2625,7 @@ version = "0.1.0"
 dependencies = [
  "pollster",
  "tide3d",
+ "tide3d-world",
  "winit",
 ]
 
@@ -2634,10 +2645,19 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "tide3d",
+ "tide3d-assets",
  "tide3d-gltf",
+ "tide3d-world",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "tide3d-world"
+version = "0.1.0"
+dependencies = [
+ "tide3d-core",
 ]
 
 [[package]]

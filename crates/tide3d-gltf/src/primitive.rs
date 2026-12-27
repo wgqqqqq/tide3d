@@ -1,7 +1,4 @@
-use super::{
-    decode::Decoder,
-    pose::{Hierarchy, Skin},
-};
+use super::{decode::Decoder, pose::Skin};
 use gltf::{
     Primitive, Semantic,
     accessor::{DataType::*, Dimensions},
@@ -80,12 +77,13 @@ fn validate(p: &Primitive<'_>, count: usize, skinned: bool) -> Result<(), String
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct BindVertex {
-    position: Vec3,
-    normal: Vec3,
-    joints: [u16; 4],
-    weights: [f32; 4],
+/// One validated rest vertex. Weights sum to one and index the primitive's palette.
+#[derive(Clone, Copy, Debug)]
+pub struct BindVertex {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
 }
 
 impl BindVertex {
@@ -249,13 +247,10 @@ impl Part {
         ))
     }
 
-    pub fn update(&self, mesh: &mut Mesh, nodes: &Hierarchy, skins: &[Skin]) -> Result<(), String> {
-        match self {
-            Self::Rigid(node) => mesh.transform = nodes.world(*node),
-            Self::Deformed { skin, bind } => {
-                for (v, src) in mesh.vertices.iter_mut().zip(bind) {
-                    src.deform(&skins[*skin].palette, v)?;
-                }
+    pub fn deform(&self, mesh: &mut Mesh, skins: &[Skin]) -> Result<(), String> {
+        if let Self::Deformed { skin, bind } = self {
+            for (v, src) in mesh.vertices.iter_mut().zip(bind) {
+                src.deform(&skins[*skin].palette, v)?;
             }
         }
         Ok(())

@@ -1,3 +1,5 @@
+#[path = "cull.rs"]
+mod cull;
 use super::{Instance, Mat4, Vec3};
 use wgpu as gpu;
 
@@ -121,6 +123,7 @@ struct FrameResources {
 /// One renderer per view. The host submits the encoder after each draw.
 pub struct Renderer {
     previous: Vec<Instance>,
+    culling: Option<cull::Culler>,
     instances: gpu::Buffer,
     cameras: gpu::Buffer,
     shader: gpu::ShaderModule,
@@ -161,6 +164,7 @@ impl Renderer {
         });
         Self {
             previous: Vec::new(),
+            culling: None,
             instances,
             cameras,
             shader,
@@ -170,12 +174,60 @@ impl Renderer {
             frame: None,
         }
     }
+    /// Cull the main and shadow passes against their own frusta, retaining
+    /// the original instance order. Returns the effective mode. If
+    /// the current or a future allocation exceeds storage or dispatch limits,
+    /// the renderer keeps drawing directly. Call again to opt back in.
+    pub fn set_gpu_culling(&mut self, device: &gpu::Device, enabled: bool) -> bool {
+        if !enabled || !self.instances.usage().contains(gpu::BufferUsages::STORAGE) {
+            self.culling = None;
+        } else if self.culling.is_none() {
+            self.culling = Some(cull::Culler::new(device, &self.instances, &self.cameras));
+        }
+        self.gpu_culling()
+    }
+
+    pub fn gpu_culling(&self) -> bool {
+        self.culling.is_some()
+    }
+
+    /// Record a diagnostic copy immediately after a nonzero-sized draw.
+    /// The destination must have COPY_DST usage and at least four bytes.
+    /// Direct draws return false and leave the destination untouched.
+    pub fn copy_visible_count(&self, encoder: &mut gpu::CommandEncoder, dst: &gpu::Buffer) -> bool {
+        if let Some(culler) = &self.culling {
+            culler.copy_count(encoder, dst, false);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Like copy_visible_count, with a second u32 for the light frustum.
+    /// Provide at least eight bytes of COPY_DST storage.
+    pub fn copy_draw_counts(&self, encoder: &mut gpu::CommandEncoder, dst: &gpu::Buffer) -> bool {
+        if let Some(culler) = &self.culling {
+            culler.copy_count(encoder, dst, false);
+            culler.copy_count(encoder, dst, true);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Upload only the changed contiguous span, returning its size in bytes.
     /// An unchanged batch or removal of the last instances needs no writes.
     pub fn sync(&mut self, device: &gpu::Device, queue: &gpu::Queue, batch: &[Instance]) -> usize {
         let bytes = std::mem::size_of_val(batch);
         if bytes as u64 > self.instances.size() {
             self.instances = instance_buffer(device, batch.len().next_power_of_two());
+            if let Some(culler) = &mut self.culling {
+                if self.instances.usage().contains(gpu::BufferUsages::STORAGE) {
+                    culler.rebind(device, &self.instances, &self.cameras);
+                } else {
+                    self.culling = None;
+                }
+            }
             self.previous.clear();
         }
         let span = changed_span(&self.previous, batch);
@@ -267,6 +319,9 @@ impl Renderer {
             0,
             bytemuck::cast_slice(&[view.to_cols_array(), light.to_cols_array()]),
         );
+        if let Some(culler) = &self.culling {
+            culler.encode(encoder, queue, self.previous.len() as u32);
+        }
         let frame = self.frame.as_ref().unwrap();
         let colors = [Some(gpu::RenderPassColorAttachment {
             view: &frame.color,
@@ -295,17 +350,26 @@ impl Renderer {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bindings, &[]);
-            pass.set_vertex_buffer(0, self.instances.slice(..));
-            pass.draw(0..36, 0..self.previous.len() as u32);
+            if let Some(culler) = &self.culling {
+                culler.draw(&mut pass, color_attachments.is_empty());
+            } else {
+                pass.set_vertex_buffer(0, self.instances.slice(..));
+                pass.draw(0..36, 0..self.previous.len() as u32);
+            }
         }
     }
 }
 
 fn instance_buffer(device: &gpu::Device, capacity: usize) -> gpu::Buffer {
+    let size = (capacity * size_of::<Instance>()) as u64;
+    let mut usage = gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST;
+    if cull::can_store(device, size) {
+        usage |= gpu::BufferUsages::STORAGE;
+    }
     device.create_buffer(&gpu::BufferDescriptor {
         label: Some("box instances"),
-        size: (capacity * size_of::<Instance>()) as u64,
-        usage: gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST,
+        size,
+        usage,
         mapped_at_creation: false,
     })
 }

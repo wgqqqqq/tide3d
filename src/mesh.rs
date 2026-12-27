@@ -1,5 +1,8 @@
 //! Indexed, opaque triangle rendering for host-owned frames.
+#[path = "skin.rs"]
+mod skin;
 use crate::{Frame, Mat4, Mesh, Texture, Vec3, Vertex};
+pub use skin::{SkinBinding, SkinVertex};
 use std::{collections::HashMap, sync::Arc};
 use wgpu::{self as gpu, util::DeviceExt};
 
@@ -65,6 +68,24 @@ struct Primitive {
     previous: Mesh,
 }
 
+impl Primitive {
+    fn update_object(&mut self, queue: &gpu::Queue, mesh: &Mesh) {
+        let previous = &mut self.previous;
+        // validate_update already checked texture identity. Do not compare
+        // the shared RGBA bytes on the animation path.
+        if previous.transform != mesh.transform
+            || previous.material.base_color != mesh.material.base_color
+            || previous.material.metallic != mesh.material.metallic
+            || previous.material.roughness != mesh.material.roughness
+        {
+            let object = Object::from_mesh(mesh);
+            queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&object));
+            previous.transform = mesh.transform;
+            previous.material = mesh.material.clone();
+        }
+    }
+}
+
 struct Targets {
     size: (u32, u32),
     color: gpu::TextureView,
@@ -88,6 +109,7 @@ pub struct MeshRenderer {
     meshes: Vec<Primitive>,
     pipelines: Option<Pipelines>,
     targets: Option<Targets>,
+    skinning: Option<skin::Skinning>,
 }
 
 impl MeshRenderer {
@@ -147,6 +169,7 @@ impl MeshRenderer {
             meshes: vec![],
             pipelines: None,
             targets: None,
+            skinning: None,
         }
     }
 
@@ -158,9 +181,27 @@ impl MeshRenderer {
         queue: &gpu::Queue,
         meshes: &[Mesh],
     ) -> Result<(), String> {
+        self.upload_skinned(device, queue, meshes, &[]).map(|_| ())
+    }
+
+    /// Upload geometry and opt into compute skinning. Returns false for an
+    /// empty binding list or unsupported limits. In that case the original
+    /// meshes remain available for CPU sampling and update.
+    pub fn upload_skinned(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        meshes: &[Mesh],
+        bindings: &[SkinBinding],
+    ) -> Result<bool, String> {
         let limits = device.limits();
         for (i, mesh) in meshes.iter().enumerate() {
             validate(mesh, &limits).map_err(|reason| format!("mesh {i}: {reason}"))?;
+        }
+        let use_gpu = skin::supported(&limits, meshes, bindings)?;
+        let mut vertex_usage = gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST;
+        if use_gpu {
+            vertex_usage |= gpu::BufferUsages::STORAGE | gpu::BufferUsages::COPY_SRC;
         }
         let mut images = HashMap::new();
         self.meshes = meshes
@@ -179,7 +220,7 @@ impl MeshRenderer {
                 };
                 let vertices = buffer(
                     "mesh vertices",
-                    gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST,
+                    vertex_usage,
                     bytemuck::cast_slice(&mesh.vertices),
                 );
                 let indices = buffer(
@@ -224,9 +265,11 @@ impl MeshRenderer {
                 }
             })
             .collect();
-        Ok(())
+        self.skinning = use_gpu.then(|| skin::Skinning::new(device, &self.meshes, bindings));
+        Ok(use_gpu)
     }
 
+    /// Switch to CPU geometry, releasing any active skin bindings.
     /// Reuse allocations and write only the changed geometry and uniforms.
     /// Changing the indices, vertex count or texture identity requires upload.
     pub fn update(&mut self, queue: &gpu::Queue, meshes: &[Mesh]) -> Result<(), String> {
@@ -237,24 +280,14 @@ impl MeshRenderer {
             validate_update(&primitive.previous, mesh)
                 .map_err(|reason| format!("mesh {i}: {reason}"))?;
         }
+        let restore_vertices = self.skinning.take().is_some();
         for (primitive, mesh) in self.meshes.iter_mut().zip(meshes) {
             let previous = &mut primitive.previous;
-            if mesh.vertices != previous.vertices {
+            if restore_vertices || mesh.vertices != previous.vertices {
                 queue.write_buffer(&primitive.vertices, 0, bytemuck::cast_slice(&mesh.vertices));
                 previous.vertices.copy_from_slice(&mesh.vertices);
             }
-            // validate_update already checked texture identity. Do not compare
-            // the shared RGBA bytes on the animation path.
-            if previous.transform != mesh.transform
-                || previous.material.base_color != mesh.material.base_color
-                || previous.material.metallic != mesh.material.metallic
-                || previous.material.roughness != mesh.material.roughness
-            {
-                let object = Object::from_mesh(mesh);
-                queue.write_buffer(&primitive.uniform, 0, bytemuck::bytes_of(&object));
-                previous.transform = mesh.transform;
-                previous.material = mesh.material.clone();
-            }
+            primitive.update_object(queue, mesh);
         }
         Ok(())
     }
@@ -262,6 +295,7 @@ impl MeshRenderer {
     /// Drop asset buffers, bindings, CPU snapshots and multisampled targets.
     /// Retain the shader and pipeline cache for use by the next asset.
     pub fn clear(&mut self) {
+        self.skinning = None;
         self.meshes.clear();
         self.targets = None;
     }
@@ -484,11 +518,20 @@ fn validate(mesh: &Mesh, limits: &gpu::Limits) -> Result<(), &'static str> {
             return Err("invalid RGBA texture size");
         }
     }
-    validate_pose(mesh)
+    validate_pose(mesh)?;
+    validate_vertices(mesh)
 }
 
 fn validate_update(old: &Mesh, new: &Mesh) -> Result<(), &'static str> {
-    if old.indices != new.indices || old.vertices.len() != new.vertices.len() {
+    if old.indices != new.indices {
+        return Err("topology changed, call upload");
+    }
+    validate_object_update(old, new)?;
+    validate_vertices(new)
+}
+
+fn validate_object_update(old: &Mesh, new: &Mesh) -> Result<(), &'static str> {
+    if old.indices.len() != new.indices.len() || old.vertices.len() != new.vertices.len() {
         return Err("topology changed, call upload");
     }
     if old.material.texture.as_ref().map(Arc::as_ptr)
@@ -513,6 +556,10 @@ fn validate_pose(mesh: &Mesh) -> Result<(), &'static str> {
     {
         return Err("material factors must be in 0..=1");
     }
+    Ok(())
+}
+
+fn validate_vertices(mesh: &Mesh) -> Result<(), &'static str> {
     if !bytemuck::cast_slice::<Vertex, f32>(&mesh.vertices)
         .iter()
         .all(|x| x.is_finite())
@@ -527,7 +574,7 @@ mod tests {
     use super::*;
     use crate::Material;
 
-    fn triangle() -> Mesh {
+    pub(super) fn triangle() -> Mesh {
         Mesh {
             vertices: [[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]]
                 .map(|position| Vertex {

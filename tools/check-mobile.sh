@@ -9,4 +9,5 @@ fi
 "$cargo_bin" test --locked -p tide3d-mobile --lib
 for target in aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android; do
     "$cargo_bin" check --locked -p tide3d-mobile --target "$target" --lib
+    "$cargo_bin" check --locked -p tide3d-mobile --target "$target" --lib --features mission
 done

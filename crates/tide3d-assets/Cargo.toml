@@ -1,0 +1,6 @@
+[package]
+name = "tide3d-assets"
+description = "Host-driven loading, cache invalidation and resource lifetime for Tide3D"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

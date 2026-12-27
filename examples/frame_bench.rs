@@ -87,8 +87,16 @@ impl Host {
         }))
     }
 
-    fn fish(&self) -> Result<Value> {
-        let fish = reef::Reef::new(&self.device, &self.queue, include_bytes!("data/reef.glb"))?;
+    fn fish(&self, gpu: bool) -> Result<Value> {
+        let bytes = include_bytes!("data/reef.glb");
+        let fish = if gpu {
+            reef::Reef::with_gpu(&self.device, &self.queue, bytes)?
+        } else {
+            reef::Reef::new(&self.device, &self.queue, bytes)?
+        };
+        if gpu && !fish.gpu_skinning() {
+            return Ok(Value::Null);
+        }
         let duration = fish.model.duration();
         let triangles = fish
             .model
@@ -100,11 +108,25 @@ impl Host {
         let timing = self.measure(
             fish,
             |fish, i| {
-                fish.model.sample((i as f32 / HZ) % duration)?;
+                let time = (i as f32 / HZ) % duration;
+                if gpu {
+                    fish.model.sample_pose(time)?;
+                } else {
+                    fish.model.sample(time)?;
+                }
                 Ok(())
             },
             |fish, frame| {
-                fish.renderer.update(frame.queue, fish.model.meshes())?;
+                if gpu {
+                    fish.renderer.update_skinned(
+                        frame.queue,
+                        frame.encoder,
+                        fish.model.meshes(),
+                        |i| fish.model.palette(i),
+                    )?;
+                } else {
+                    fish.renderer.update(frame.queue, fish.model.meshes())?;
+                }
                 fish.renderer.draw(frame, &camera);
                 Ok(())
             },
@@ -164,11 +186,12 @@ fn main() -> Result<()> {
         queue,
         target,
     };
-    let fish = host.fish()?;
+    let fish = host.fish(false)?;
+    let fish_gpu = host.fish(true)?;
     let island = host.island()?;
     let result = json!({
         "scope":"Serialized offscreen wall time in milliseconds. Each submission waits for completion. No presentation or readback. Wait includes host overhead and is not a GPU timestamp.",
-        "cpu_update":"CPU skinning or game step and instance extraction",
+        "cpu_update":"Full CPU deformation, joint sampling for GPU deformation, or game step and instance extraction",
         "encode_submit":"Includes buffer updates, encoding and queue submission",
         "adapter":info.name,
         "backend":format!("{:?}",info.backend),
@@ -176,7 +199,7 @@ fn main() -> Result<()> {
         "debug_assertions":cfg!(debug_assertions),
         "size":SIZE,"format":format!("{FORMAT:?}"),"color_samples":4,
         "simulation_hz":HZ,"warmup_frames":WARMUP,"measured_frames":SAMPLES,
-        "fish":fish,"island":island,
+        "fish":fish,"fish_gpu":fish_gpu,"island":island,
     });
     println!("{}", serde_json::to_string_pretty(&result)?);
     Ok(())

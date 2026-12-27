@@ -416,3 +416,88 @@ main:not(.ready) :is(footer, #stick) {
     margin-right: 5px;
   }
 }
+
+.heading,
+#score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+#score {
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 24px;
+  font:
+    600 14px/1 'Avenir Next',
+    sans-serif;
+  background: #07314a77;
+}
+#score i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--foam);
+}
+#score i.found {
+  border-color: var(--buoy);
+  background: var(--buoy);
+}
+#score b {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#marks span {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 12px));
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  border: 2px solid var(--foam);
+  background: var(--ink);
+  color: var(--buoy);
+  font:
+    750 16px/1 'Avenir Next',
+    sans-serif;
+  filter: drop-shadow(0 3px 4px #07314a55);
+  pointer-events: none;
+}
+#marks span::after {
+  content: '';
+  position: absolute;
+  bottom: -7px;
+  border: 5px solid transparent;
+  border-top-color: var(--foam);
+  border-bottom: none;
+}
+#switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--foam);
+  pointer-events: auto;
+}
+#switch::after {
+  content: '→';
+  color: var(--buoy);
+  font-size: 20px;
+}
+#switch:hover,
+#switch:focus-visible {
+  color: var(--buoy);
+}
+@media (max-width: 520px), (max-height: 520px) {
+  #marks span {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
+  #switch {
+    font-size: 13px;
+  }
+}

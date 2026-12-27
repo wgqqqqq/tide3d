@@ -31,3 +31,17 @@ The script adds `?verify=1` to enable transform logging. It samples the sea, red
 After a complete 156-step replay the test compares the boat transform with the desktop log. It permits a maximum absolute difference of 0.00001 per element. The trace stops before automatic docking, which would otherwise replace the integrated position with a constant. Screenshots check scene visibility. Pixel equivalence between Metal and WebGPU is outside this check.
 
 A second pass runs without instrumentation in a 2× mobile viewport and checks rotation, touch navigation and replay. The last check simulates a missing WebGPU API and looks for the retry button. Physical phones require separate testing.
+
+## Buoy run and live GLB replacement
+
+Use `cargo tide run web` to start the development server. Set `PLAYWRIGHT_PATH` and `CHROME_PATH` as needed, then run these checks in another terminal.
+
+```sh
+cargo tide smoke > target/native.log
+node tools/mission-smoke.mjs http://127.0.0.1:8042/ target/native.log target/mission-check
+node tools/web-parity.mjs http://127.0.0.1:8042/ target/native.log target/free-check
+node tools/reef-smoke.mjs http://127.0.0.1:8042/ target/reef-check
+node tools/watch-smoke.mjs http://127.0.0.1:8042/
+```
+
+The mission run requests GPU culling. It checks marker visibility, interruption, reset, return to free sailing and the exact three pickup ticks before docking. The watch check serves valid, unchanged, damaged, restored and unavailable responses through Playwright interception. Source files stay intact.

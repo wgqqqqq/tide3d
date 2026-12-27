@@ -2,7 +2,7 @@
 
 Run `sh bench/run.sh /path/to/three.js` from the repository root on a machine with a working wgpu adapter. Use Node.js 22 and a stable Rust toolchain. The Bevy dependencies have their own manifest and lockfile so the engine and applications do not link a second engine. Both Rust workloads use release builds. Close other GPU-intensive workloads before measuring.
 
-Open `target/results/report.html` for an offline chart. Switch between P50, P95 and P99, or compare the CPU, submit and wait phases of a frame. To compare repeated measurements, save the two JSON files from each run in separate directories. Run `node bench/report.mjs results-a results-b` to write a combined chart to `results-a/report.html`. Keep measurements from busy hosts separate from controlled runs.
+Open `target/results/report.html` for an offline chart. Switch between P50, P95 and P99, or compare the CPU, submit and wait phases of a frame. To compare repeated measurements, save all JSON files from each run in separate directories. Run `node bench/report.mjs results-a results-b` to write a combined chart to `results-a/report.html`. Keep measurements from busy hosts separate from controlled runs.
 
 ## Transform propagation and extraction
 
@@ -16,7 +16,9 @@ Each implementation runs three rounds with the order rotated. Each round has 600
 
 ## Tide3D offscreen latency
 
-[The GPU workload](../examples/frame_bench.rs) runs the animated reef model and the island replay independently into 1280 × 800 RGBA8 textures with 4× MSAA. Each workload warms up 30 frames and measures 180 frames. The island includes its shadow pass. The fish includes CPU skinning and vertex uploads. They are different workloads.
+[The GPU workload](../examples/frame_bench.rs) runs the animated reef model and the island replay independently into 1280 × 800 RGBA8 textures with 4× MSAA. Each workload warms up 30 frames and measures 180 frames. The island includes its shadow pass. The fish runs twice with identical geometry, motion and lighting. `fish` uses CPU skinning and vertex uploads. `fish_gpu` samples joint matrices on the CPU and deforms vertices on the GPU. An unsupported GPU yields `null` for that run. The workloads run sequentially, so repeat the experiment to check sensitivity to host load.
+
+The [culling check](culling.md) writes `cull.json` and `cull-large.json` for two synthetic grids with the same visible content. The chart displays their P50 and P95 values independently from the 1280 × 800 runs. Results with GPU culling unavailable are omitted from the table.
 
 After every frame the host waits for queue completion. `target/results/frames.json` records CPU update, encoding and submission, host wait and total wall time in milliseconds. The phases have independent percentile distributions. Do not add percentiles. Waiting includes scheduling overhead. This measurement excludes a window compositor, readback and presentation, and cannot establish displayed FPS or isolated GPU time.
 

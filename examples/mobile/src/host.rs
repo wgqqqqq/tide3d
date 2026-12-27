@@ -313,7 +313,11 @@ pub fn run(event_loop: std::result::Result<EventLoop<()>, winit::error::EventLoo
     let mut app = App {
         window: None,
         view: None,
-        game: Island::new(),
+        game: if cfg!(feature = "mission") {
+            Island::mission()
+        } else {
+            Island::new()
+        },
         controls: Controls::default(),
         last: None,
         occluded: false,

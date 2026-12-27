@@ -231,3 +231,11 @@ input {
     gap: 8px;
   }
 }
+
+#watch:not(:empty) {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  margin: 10px 0;
+  color: #ffdb82;
+}

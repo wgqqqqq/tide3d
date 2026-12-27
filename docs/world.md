@@ -1,0 +1,51 @@
+# Game worlds and buoy collection
+
+Run `cargo run --locked --example island -- --mission` to collect three striped buoys and return to the wooden pier. Steer with **WASD** or the arrow keys, drag to orbit, scroll to zoom and press **R** to restart. Approach each beacon closely enough to extinguish its lamp and remove the float. Visit them in any order. The pier stays open for sailing until the last pickup, then the next approach docks the boat.
+
+The [shared island simulation](../examples/common/game.rs) uses [tide3d-world](../crates/tide3d-world/src/lib.rs) for timing, movement and interactions. This crate depends only on `tide3d-core`. It accepts elapsed seconds and world-space vectors from the host and runs without a window, GPU or system clock.
+
+## A controller and a pickup
+
+```rust
+use tide3d_world::{FixedClock, Shape, Vec3, World};
+
+let mut world = World::new([-8., -6.], [8., 6.]);
+let player = world.spawn(Vec3::ZERO, Shape::Actor);
+let pickup = world.spawn(Vec3::X, Shape::Trigger { radius: 0.25 });
+let mut clock = FixedClock::default();
+
+// Supply the elapsed interval once per frame. This frame contains two ticks.
+for _ in 0..clock.ticks(1. / 30.) {
+    let motion = world.step(player, Vec3::X * 30.).unwrap();
+    if motion.entered.contains(&pickup) {
+        world.despawn(pickup);
+    }
+}
+assert_eq!(world.position(player), Some(Vec3::X));
+assert_eq!(world.position(pickup), None);
+```
+
+- `FixedClock` runs at **60 Hz**, carries fractional ticks forward and accepts at most six ticks of elapsed time per frame. Zero, negative and nonfinite intervals contribute no time. Call `reset()` on a restart.
+- **Every entity belongs to one world.** A removed entity becomes invalid immediately. Reusing its slot advances the generation, and a slot that reaches the generation limit retires permanently. Lookups and movement return `None` for stale or foreign handles. The scene graph has its own `NodeId` handles. The game keeps a node and trigger together for each buoy.
+- `step` takes **velocity** in units per second. `move_by` takes **displacement**. Both preserve the actor's Y coordinate and clamp the destination to the XZ bounds. Supply finite positions, positive finite radii and a starting position in open space. `teleport` clamps positions but bypasses obstacles and triggers, which lets the island reset or snap to a dock.
+- **The actor is a point.** Include its clearance in each elliptical obstacle's X and Z radii. The swept segment must stay outside the obstacle's interior. Any penetration cancels the entire move and clears its events. `blocked_by` identifies the first blocking slot. Actors pass through one another.
+- Moving from outside a trigger circle into or across its interior emits **one entry**. Starting inside it, staying inside it or touching its rim emits none. The world lends the caller a reusable event slice in slot order. Read it before changing the world.
+
+A move scans the allocated slots once, including free slots. This suits small playfields with a few actors and interaction zones. The implementation has no spatial index, rigid-body dynamics, mesh collisions or vertical collision tests.
+
+## Reproduce the mission
+
+```sh
+cargo test --locked -p tide3d-world
+cargo test --locked --example island game::tests
+cargo run --locked --example island -- --mission-replay
+```
+
+After reset, pass consecutive zero-based ticks to `mission_frame`. It steers through the same controller as live input. The mission starts with 931 visible cubes. Each pickup removes one trigger and hides an 11-cube group. Reset restores the groups and spawns replacements for removed triggers. The baseline `Island::new()` retains its 898 cubes, passable offshore rocks and original 156-tick replay.
+
+| Completed ticks | Collected | Visible cubes | Pier |
+| ---: | ---: | ---: | --- |
+| 63 | 1 | 920 | Locked |
+| 247 | 2 | 909 | Locked even when crossing the harbor |
+| 509 | 3 | 898 | Ready |
+| 663 | 3 | 898 | Docked at `(-0.42, 0.03, 5.92)` |
