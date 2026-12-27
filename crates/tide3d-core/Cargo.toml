@@ -1,0 +1,12 @@
+[package]
+name = "tide3d-core"
+description = "GPU-independent scene graph and three.js scene importer"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam = "0.30"
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
