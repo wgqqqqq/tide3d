@@ -1,0 +1,12 @@
+[package]
+name = "tide3d-nsh-reef"
+description = "An animated Tide3D mesh in a Native Shell GPU view"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+tide3d = { path = "../..", features = ["nsh"] }
+tide3d-gltf = { path = "../../crates/tide3d-gltf" }
+nsh-core = "=0.11.0"
+nsh-gpu = "=0.11.0"

@@ -2,6 +2,8 @@
 mod common;
 #[path = "common/game.rs"]
 mod game;
+#[path = "common/reef.rs"]
+mod reef;
 use game::Island;
 use std::{collections::HashSet, sync::Arc, time::Instant};
 use tide3d::{Frame, Instance, Renderer, Vec3};
@@ -22,6 +24,35 @@ enum Mode {
     Live,
     Smoke,
     Replay,
+    Reef,
+    ReefSmoke,
+}
+impl Mode {
+    fn reef(self) -> bool {
+        matches!(self, Self::Reef | Self::ReefSmoke)
+    }
+}
+
+enum Content {
+    Island(Box<Renderer>),
+    Fish(Box<reef::Reef>),
+}
+
+struct Playback {
+    time: f32,
+    yaw: f32,
+    zoom: f32,
+    paused: bool,
+}
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            time: 0.,
+            yaw: -0.32,
+            zoom: 1.,
+            paused: false,
+        }
+    }
 }
 
 struct Desktop {
@@ -30,10 +61,10 @@ struct Desktop {
     config: gpu::SurfaceConfiguration,
     device: gpu::Device,
     queue: gpu::Queue,
-    renderer: Renderer,
+    renderer: Content,
 }
 impl Desktop {
-    fn new(window: Arc<Window>) -> Result<Self> {
+    fn new(window: Arc<Window>, fish: bool) -> Result<Self> {
         let instance = gpu::Instance::default();
         let surface = instance.create_surface(window.clone())?;
         let adapter = pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
@@ -62,7 +93,15 @@ impl Desktop {
             "Tide3D / {} / {:?} / {:?}",
             info.name, info.backend, config.format
         );
-        let renderer = Renderer::with_finish(&device, common::FINISH);
+        let renderer = if fish {
+            Content::Fish(Box::new(reef::Reef::new(
+                &device,
+                &queue,
+                include_bytes!("data/reef.glb"),
+            )?))
+        } else {
+            Content::Island(Box::new(Renderer::with_finish(&device, common::FINISH)))
+        };
         Ok(Self {
             window,
             surface,
@@ -84,7 +123,7 @@ impl Desktop {
         self.window.request_redraw();
     }
 
-    fn draw(&mut self, world: &mut Island) -> Result<Option<usize>> {
+    fn draw(&mut self, world: &mut Island, playback: &Playback) -> Result<Option<usize>> {
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(None);
@@ -97,7 +136,10 @@ impl Desktop {
                 return Ok(None);
             }
             SurfaceFrame::Lost => {
-                *self = Self::new(self.window.clone())?;
+                *self = Self::new(
+                    self.window.clone(),
+                    matches!(self.renderer, Content::Fish(_)),
+                )?;
                 self.window.request_redraw();
                 return Ok(None);
             }
@@ -108,22 +150,28 @@ impl Desktop {
             SurfaceFrame::Occluded => return Ok(None),
             SurfaceFrame::Validation => return Err("surface validation failed".into()),
         };
-        let uploaded = self
-            .renderer
-            .sync(&self.device, &self.queue, world.instances());
         let target = output.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.renderer.draw(
-            Frame {
-                device: &self.device,
-                queue: &self.queue,
-                target: &target,
-                format: self.config.format,
-                size: (self.config.width, self.config.height),
-                encoder: &mut encoder,
-            },
-            &world.camera(),
-        );
+        let frame = Frame {
+            device: &self.device,
+            queue: &self.queue,
+            target: &target,
+            format: self.config.format,
+            size: (self.config.width, self.config.height),
+            encoder: &mut encoder,
+        };
+        let uploaded = match &mut self.renderer {
+            Content::Island(renderer) => {
+                let uploaded = renderer.sync(&self.device, &self.queue, world.instances());
+                renderer.draw(frame, &world.camera());
+                uploaded
+            }
+            Content::Fish(view) => {
+                let t = playback.time.rem_euclid(view.model.duration());
+                view.draw(frame, t, playback.yaw, 0.12, playback.zoom)?;
+                0
+            }
+        };
         self.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.queue.present(output);
@@ -161,6 +209,7 @@ impl Input {
 struct App {
     desktop: Option<Desktop>,
     world: Island,
+    playback: Playback,
     input: Input,
     last: Instant,
     mode: Mode,
@@ -191,23 +240,50 @@ impl App {
                 self.input.last_x = None;
             }
             WindowEvent::CursorMoved { position, .. }
-                if self.mode == Mode::Live && self.input.dragging =>
+                if matches!(self.mode, Mode::Live | Mode::Reef) && self.input.dragging =>
             {
                 if let Some(previous) = self.input.last_x.replace(position.x) {
-                    self.world.orbit((previous - position.x) as f32 * 0.005);
+                    let delta = (previous - position.x) as f32 * 0.005;
+                    if self.mode.reef() {
+                        self.playback.yaw += delta;
+                    } else {
+                        self.world.orbit(delta);
+                    }
                     host.window.request_redraw();
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } if self.mode == Mode::Live => {
+            WindowEvent::MouseWheel { delta, .. }
+                if matches!(self.mode, Mode::Live | Mode::Reef) =>
+            {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.02,
                 };
-                self.world.zoom_by((steps * 0.1).exp());
+                let factor = (steps * 0.1).exp();
+                if self.mode.reef() {
+                    self.playback.zoom = (self.playback.zoom * factor).clamp(0.65, 1.85);
+                } else {
+                    self.world.zoom_by(factor);
+                }
                 host.window.request_redraw();
             }
-            WindowEvent::KeyboardInput { event, .. } if self.mode == Mode::Live => {
+            WindowEvent::KeyboardInput { event, .. }
+                if matches!(self.mode, Mode::Live | Mode::Reef) =>
+            {
                 if let PhysicalKey::Code(key) = event.physical_key {
+                    if self.mode.reef() {
+                        if event.state == ElementState::Pressed && !event.repeat {
+                            match key {
+                                KeyCode::Escape => event_loop.exit(),
+                                KeyCode::Space => self.playback.paused = !self.playback.paused,
+                                KeyCode::KeyR => self.playback = Playback::default(),
+                                _ => return Ok(()),
+                            }
+                            self.last = Instant::now();
+                            host.window.request_redraw();
+                        }
+                        return Ok(());
+                    }
                     if event.state == ElementState::Pressed {
                         match key {
                             KeyCode::Escape => event_loop.exit(),
@@ -240,14 +316,30 @@ impl App {
                         direction.z,
                     );
                 }
+                if self.mode.reef() && !self.playback.paused && self.frames > 0 {
+                    self.playback.time += if self.mode == Mode::ReefSmoke {
+                        1. / 30.
+                    } else {
+                        now.duration_since(self.last).as_secs_f32().min(0.1)
+                    };
+                }
                 self.last = now;
                 if !was_docked && self.world.docked() {
                     host.window
                         .set_title("Tide3D   /   Docked!     ·     R to sail again");
                 }
-                if let Some(uploaded) = host.draw(&mut self.world)? {
+                if let Some(uploaded) = host.draw(&mut self.world, &self.playback)? {
                     self.frames += 1;
                     match self.mode {
+                        Mode::Reef | Mode::ReefSmoke => {
+                            if self.mode == Mode::ReefSmoke && self.frames == 16 {
+                                host.device.poll(gpu::PollType::wait_indefinitely())?;
+                                println!("Presented 16 animated GLB frames.");
+                                event_loop.exit();
+                            } else if !self.playback.paused {
+                                host.window.request_redraw();
+                            }
+                        }
                         Mode::Smoke => {
                             let expected = if self.frames == 1 { 898 } else { 47 };
                             assert_eq!(uploaded, expected * size_of::<Instance>());
@@ -303,10 +395,10 @@ impl ApplicationHandler for App {
         let create = || -> Result<Desktop> {
             let window = event_loop.create_window(
                 Window::default_attributes()
-                    .with_title(TITLE)
+                    .with_title(if self.mode.reef(){"Tide3D   /   Saffron     ·     Space to pause     ·     Drag to orbit     ·     R to reset"}else{TITLE})
                     .with_inner_size(LogicalSize::new(1040., 650.)),
             )?;
-            Desktop::new(Arc::new(window))
+            Desktop::new(Arc::new(window), self.mode.reef())
         };
         match create() {
             Ok(host) => {
@@ -334,13 +426,21 @@ fn main() -> Result<()> {
     let mode = match std::env::args().nth(1).as_deref() {
         Some("--smoke") => Mode::Smoke,
         Some("--replay") => Mode::Replay,
+        Some("--reef") => Mode::Reef,
+        Some("--reef-smoke") => Mode::ReefSmoke,
         None => Mode::Live,
-        Some(arg) => return Err(format!("unknown option {arg}, use --smoke or --replay").into()),
+        Some(arg) => {
+            return Err(format!(
+                "unknown option {arg}, use --smoke, --replay, --reef or --reef-smoke"
+            )
+            .into());
+        }
     };
     let world = Island::new();
     let mut app = App {
         desktop: None,
         world,
+        playback: Playback::default(),
         input: Input::default(),
         last: Instant::now(),
         mode,
@@ -351,6 +451,9 @@ fn main() -> Result<()> {
     EventLoop::new()?.run_app(&mut app)?;
     if let Some(e) = app.error {
         return Err(e.into());
+    }
+    if app.mode == Mode::ReefSmoke && app.frames != 16 {
+        return Err("reef smoke ended early".into());
     }
     if app.mode == Mode::Smoke && app.frames != 8 {
         return Err("smoke run ended before eight frames".into());

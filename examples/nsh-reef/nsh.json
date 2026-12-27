@@ -1,0 +1,7 @@
+{
+  "name": "Tide3D Reef",
+  "id": "dev.tide3d.reef",
+  "appearance": "dark",
+  "rust": ".",
+  "root": "App"
+}

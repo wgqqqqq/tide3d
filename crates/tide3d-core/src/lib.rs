@@ -1,7 +1,9 @@
 //! Parent-first scene graph. No GPU, browser, event loop or JS runtime.
 #![forbid(unsafe_code)]
+mod mesh;
 mod three;
 pub use glam::{Mat4, Quat, Vec3};
+pub use mesh::{Material, Mesh, Texture, Vertex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_SCENE: AtomicUsize = AtomicUsize::new(1);

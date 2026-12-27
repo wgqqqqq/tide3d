@@ -1,6 +1,6 @@
 # Scope and next milestones
 
-Lighthouse Island runs in a desktop window and on a browser canvas. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
+Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS simulator. Reef exercises animated triangle meshes in a desktop window, a browser, and an NSH GPU view. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
 
 ## Starting point
 
@@ -12,18 +12,22 @@ The original island fixture has 898 visible cubes with 33 base colors. It uses a
 | Native Metal and Chrome WebGPU on the same Mac | The native window presented the starting pose and 156 steering steps. Chrome used an Apple hardware adapter. All 16 final transform elements matched with a maximum absolute difference of 0. The [replay test](../tools/web-parity.md) allows 0.00001 per element. |
 | Chrome input and layout | Verified keyboard, mouse, touch emulation, pinch, interrupted replay, docking, reset, resizing and a simulated missing WebGPU API. A 2× mobile viewport rotated between 390 × 844 and 844 × 390 CSS pixels. Physical phones still need tests. |
 | three.js 189dev fixture | Compared all 14,368 world matrix entries. Maximum absolute error was 8.81 × 10⁻⁷. |
-| Wasm, iOS, Android, Windows and Linux | Rust library and optional NSH adapter checked separately for each target. Only Wasm has run the game among these targets. Native mobile, Windows and Linux still need runtime tests. |
+| Animated glTF 2.0 | Khronos validator reported zero errors and warnings for the generated GLB. The desktop smoke test presented 16 animated frames. In Chrome, seek, playback, camera, resize and scene navigation passed. The reference pose test compared 270 position components with three.js 189dev, with a maximum absolute error of 1.544 × 10⁻⁶. |
+| NSH 0.11 | Eight animated offscreen frames matched direct rendering byte for byte across pause, yaw, resume, remount and resize. Releasing and reloading the GPU mesh reproduced the final frame. |
+| iOS | Native app linked and displayed Lighthouse Island via Metal on an iPhone 16 simulator running iOS 18.6. The host requests limits compatible with that adapter. Device and simulator targets checked. |
+| Android | An arm64 debug APK was built. Signature and 16 KiB alignment checks passed. The emulator reported an HVF problem and never came online. Vulkan presentation is unverified. |
+| Wasm, iOS, Android, Windows and Linux | Rust library and optional NSH adapter checked separately for each target. Windows, Linux and physical mobile devices still need runtime tests. |
 
-The offscreen test constructs NSH frames directly. It does not exercise a complete NSH application. The pixel comparison uses the same Tide3D shader in both paths. The browser test compares simulated movement and checks that the scene is visible. Cross-backend pixel fidelity and performance relative to three.js remain unmeasured.
+The offscreen test constructs NSH frames directly. It does not exercise a complete NSH application. The pixel comparison uses the same Tide3D shader in both paths. The browser test compares simulated movement and checks that the scene is visible. The [benchmark](benchmarks.md) compares CPU scene updates with three.js and Bevy. Cross-backend pixel fidelity and complete rendering comparisons remain unmeasured.
 
 To reproduce the cross-target checks, install the Rust standard library for each target using rustup, then run `sh tools/check-targets.sh`. Separate Cargo invocations isolate native-only Tokio networking features from the browser build.
 
 ## Milestones
 
 1. **A second live host (complete).** The WebGPU canvas shares [game state and movement](../examples/common/game.rs) with the desktop example. One steering trace runs through both hosts and ends in open water so docking cannot hide a movement error.
-2. **A real asset.** Add indexed meshes and perspective cameras. Import one animated glTF asset, define resource ownership and test repeated loading and removal. Measure the cost of scene extraction before changing the storage model.
-3. **Mobile and embedding.** Run a native Android Vulkan build and an iOS Metal build. Mount and unmount an interactive view inside an NSH app. Verify suspend, restore, rotation, device loss and input routing.
-4. **Performance and compatibility.** Replay the same workload against optimized three.js and an existing Rust renderer with identical resolution, lighting and sampling. Report time to first interaction, P50/P95/P99 frame times, peak memory, build size and sustained device behavior. Use these measurements to choose where to invest.
+2. **A real asset (complete).** [Reef](assets.md) uses indexed meshes, a perspective camera, base-color textures and an animated skeleton. Tests cover CPU allocation reuse, image lifetime and GPU resource replacement. The transform benchmark measures scene extraction.
+3. **Mobile and embedding (in progress).** Run on Android Vulkan and physical iOS hardware. Validate native touch, suspend, restore, rotation, device loss and input routing on each. Exercise mounting and interaction inside the [NSH app](nsh.md).
+4. **Performance and compatibility (in progress).** Replay the same workload against optimized three.js and an existing Rust renderer with identical resolution, lighting and sampling. Report time to first interaction, P50/P95/P99 frame times, peak memory, build size and sustained device behavior. Use these measurements to choose where to invest.
 
 ## Constraints for contributors
 

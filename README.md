@@ -4,9 +4,17 @@ A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same
 
 [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
-![Lighthouse Island running in Chrome with WebGPU](docs/web-island.png)
+![Reef running in Chrome with WebGPU](docs/reef.png)
+
+## Inspect an animated model
+
+Run `cargo run --release --locked --example island -- --reef` to inspect a textured, skinned GLB. Drag to orbit, scroll to zoom, press **Space** to pause, or **R** to reset. In a browser, [build the web examples](#browser) and open [Reef](http://127.0.0.1:8040/reef.html). Drag the timeline to examine any pose.
+
+[Animated mesh API and limitations](docs/assets.md) · [Native mobile builds](docs/mobile.md) · [NSH example](docs/nsh.md) · [Performance checks](docs/benchmarks.md)
 
 ## Sail to the pier
+
+![Lighthouse Island running in Chrome with WebGPU](docs/web-island.png)
 
 Use a recent stable Rust toolchain. The island ships with the repository. Neither host needs Node.js or a three.js checkout to run.
 
@@ -51,8 +59,9 @@ assert_eq!(scene.instances()[0].matrix[12], 1.0);
 - **tide3d-core** holds the append-only graph, local transforms, inherited visibility and a narrow three.js JSON importer. It has no GPU or window dependencies. A cached instance slice is the boundary between simulation and rendering.
 - **tide3d** re-exports the core and wgpu. Call `Renderer::sync` after editing the scene, then `Renderer::draw` with a camera and a host-owned `Frame`. The host submits once per view update. The renderer reuses GPU buffers and writes the span between the first and last changed instances.
 - **nsh** is optional. Its [GpuRenderer adapter](src/nsh.rs) accepts a static, shareable snapshot and records commands on the host's encoder. The offscreen example exercises the adapter without launching a Native Shell app.
+- **tide3d-gltf** decodes an in-memory GLB and samples the first animation into reusable mesh buffers. The [indexed mesh renderer](src/mesh.rs) accepts those meshes or your own vertices and indices. It supports a perspective camera, embedded sRGB color maps and metallic-roughness factors. The [animated NSH view](examples/nsh-reef) supports pause, orbit and remount.
 
-The first renderer draws opaque unit boxes with per-instance color, an orthographic camera, directional shadows and 4× MSAA. It expects an RGBA8Unorm or BGRA8Unorm target. Use positive scales without shear. The scene importer reads one shared unit BoxGeometry, Scene, Group, Mesh, visibility, matrices and the base color of opaque MeshStandardMaterial objects. General three.js API compatibility, glTF and full PBR are future work.
+The island renderer draws opaque unit boxes with per-instance color, an orthographic camera, directional shadows and 4× MSAA. It expects an RGBA8Unorm or BGRA8Unorm target. Use positive scales without shear. The scene importer reads one shared unit BoxGeometry, Scene, Group, Mesh, visibility, matrices and the base color of opaque MeshStandardMaterial objects. The glTF path is independent of the three.js JSON importer. General three.js API compatibility and full glTF material support remain future work.
 
 ## Verify a change
 
@@ -62,6 +71,7 @@ cargo test --workspace --locked --all-features --all-targets
 cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 cargo run --locked --example island -- --smoke
 cargo run --locked --example island -- --replay
+cargo run --locked --example island -- --reef-smoke
 cargo run --locked --features nsh --example offscreen -- coast.png
 ```
 
@@ -69,11 +79,13 @@ The first three commands need no display. The smoke run opens a window for eight
 
 ### Regenerate the fixtures
 
-The island is an original procedural scene authored with [three.js at 9f7518675](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956). To regenerate both checked-in fixtures, run the following from the repository root with Node.js 22.
+The island is an original procedural scene authored with [three.js at 9f7518675](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956). To regenerate the island and fish fixtures, run the following from the repository root with Node.js 22.15 or later.
 
 ```sh
 node tools/export.mjs /path/to/three.js
-cargo test --locked --test three -- --nocapture
+node tools/reef.mjs
+node tools/check-skin.mjs /path/to/three.js
+cargo test --locked --test three --test skin -- --nocapture
 ```
 
 The exporter normalizes object IDs, uses a seeded layout and records the visible meshes' world matrices separately. The test checks transform semantics against those matrices. Shading uses original WGSL and intentionally covers a small material subset.

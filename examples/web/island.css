@@ -381,3 +381,38 @@ main:not(.ready) :is(footer, #stick) {
     transition: none;
   }
 }
+.reef-link {
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 0 8px;
+}
+.reef-link:hover {
+  color: var(--buoy);
+}
+@media (max-width: 510px) {
+  .brand span {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .reef-link {
+    padding: 0;
+    font-size: 12px;
+  }
+  nav {
+    gap: 6px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+  .sail {
+    width: 22px;
+    margin-right: 5px;
+  }
+}

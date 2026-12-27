@@ -7,6 +7,8 @@
 mod common;
 #[path = "../../common/game.rs"]
 mod game;
+#[path = "../../common/reef.rs"]
+mod reef;
 
 use std::sync::{Arc, OnceLock};
 use tide3d::{Frame, Renderer, wgpu as gpu};
@@ -26,23 +28,20 @@ fn create_surface(
         .map_err(|e| error(format!("Could not create a WebGPU canvas: {e}")))
 }
 
-#[wasm_bindgen]
-pub struct WebIsland {
-    game: game::Island,
+struct Surface {
     canvas: HtmlCanvasElement,
     instance: gpu::Instance,
     surface: gpu::Surface<'static>,
     config: gpu::SurfaceConfiguration,
     device: gpu::Device,
     queue: gpu::Queue,
-    renderer: Renderer,
+
     adapter: String,
     fault: Arc<OnceLock<String>>,
     reconfigure: bool,
 }
 
-#[wasm_bindgen(js_name = createIsland)]
-pub async fn create_island(canvas: HtmlCanvasElement) -> Result<WebIsland, JsValue> {
+async fn open(canvas: HtmlCanvasElement) -> Result<Surface, JsValue> {
     let instance = gpu::Instance::new(gpu::InstanceDescriptor {
         backends: gpu::Backends::BROWSER_WEBGPU,
         ..gpu::InstanceDescriptor::new_without_display_handle()
@@ -93,33 +92,22 @@ pub async fn create_island(canvas: HtmlCanvasElement) -> Result<WebIsland, JsVal
         let _ = uncaptured.set(format!("WebGPU rendering failed: {e}"));
     }));
 
-    // Validate both the shadow pipeline and the lazily created color pipeline
-    // before resolving the initialization promise.
-    let validation = device.push_error_scope(gpu::ErrorFilter::Validation);
-    let renderer = Renderer::with_finish(&device, common::FINISH);
-    let mut host = WebIsland {
-        game: game::Island::new(),
+    let mut host = Surface {
         canvas,
         instance,
         surface,
         config,
         device,
         queue,
-        renderer,
         adapter: label,
         fault,
         reconfigure: true,
     };
     host.resize(host.canvas.width(), host.canvas.height());
-    host.draw()?;
-    if let Some(e) = validation.pop().await {
-        return Err(error(format!("WebGPU initialization failed: {e}")));
-    }
     Ok(host)
 }
 
-#[wasm_bindgen]
-impl WebIsland {
+impl Surface {
     /// Dimensions are physical pixels. Preserve the aspect ratio if either
     /// dimension exceeds the device limit. A zero-sized canvas suspends drawing.
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -142,7 +130,10 @@ impl WebIsland {
     }
 
     /// Returns true only if a frame has been submitted to the WebGPU queue.
-    pub fn draw(&mut self) -> Result<bool, JsValue> {
+    fn draw(
+        &mut self,
+        record: impl FnOnce(Frame<'_>) -> Result<(), String>,
+    ) -> Result<bool, JsValue> {
         use gpu::CurrentSurfaceTexture as Texture;
 
         if let Some(message) = self.fault.get() {
@@ -176,24 +167,61 @@ impl WebIsland {
             }
             Texture::Validation => return Err(error("WebGPU rejected the canvas configuration.")),
         };
-        self.renderer
-            .sync(&self.device, &self.queue, self.game.instances());
         let target = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.renderer.draw(
-            Frame {
-                device: &self.device,
-                queue: &self.queue,
-                target: &target,
-                format: self.config.format,
-                size,
-                encoder: &mut encoder,
-            },
-            &self.game.camera(),
-        );
+        record(Frame {
+            device: &self.device,
+            queue: &self.queue,
+            target: &target,
+            format: self.config.format,
+            size,
+            encoder: &mut encoder,
+        })
+        .map_err(error)?;
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
         Ok(true)
+    }
+}
+
+#[wasm_bindgen]
+pub struct WebIsland {
+    surface: Surface,
+    renderer: Renderer,
+    game: game::Island,
+}
+
+#[wasm_bindgen(js_name = createIsland)]
+pub async fn create_island(canvas: HtmlCanvasElement) -> Result<WebIsland, JsValue> {
+    let surface = open(canvas).await?;
+    let validation = surface
+        .device
+        .push_error_scope(gpu::ErrorFilter::Validation);
+    let renderer = Renderer::with_finish(&surface.device, common::FINISH);
+    let mut host = WebIsland {
+        surface,
+        renderer,
+        game: game::Island::new(),
+    };
+    host.draw()?;
+    if let Some(e) = validation.pop().await {
+        return Err(error(format!("Island pipeline: {e}")));
+    }
+    Ok(host)
+}
+
+#[wasm_bindgen]
+impl WebIsland {
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.surface.resize(width, height);
+    }
+    pub fn draw(&mut self) -> Result<bool, JsValue> {
+        self.surface.draw(|frame| {
+            self.renderer
+                .sync(frame.device, frame.queue, self.game.instances());
+            self.renderer.draw(frame, &self.game.camera());
+            Ok(())
+        })
     }
 
     pub fn advance(&mut self, seconds: f32, x: f32, z: f32) {
@@ -239,6 +267,52 @@ impl WebIsland {
     }
 
     pub fn adapter(&self) -> String {
-        self.adapter.clone()
+        self.surface.adapter.clone()
+    }
+}
+
+#[wasm_bindgen]
+pub struct WebReef {
+    surface: Surface,
+    reef: reef::Reef,
+}
+
+#[wasm_bindgen(js_name = createReef)]
+pub async fn create_reef(canvas: HtmlCanvasElement, bytes: Vec<u8>) -> Result<WebReef, JsValue> {
+    let surface = open(canvas).await?;
+    let validation = surface
+        .device
+        .push_error_scope(gpu::ErrorFilter::Validation);
+    let reef = reef::Reef::new(&surface.device, &surface.queue, &bytes).map_err(error)?;
+    let mut host = WebReef { surface, reef };
+    host.draw(0., -0.32, 0.12, 1.)?;
+    if let Some(e) = validation.pop().await {
+        return Err(error(format!("Mesh pipeline: {e}")));
+    }
+    Ok(host)
+}
+
+#[wasm_bindgen]
+impl WebReef {
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.surface.resize(width, height);
+    }
+    pub fn duration(&self) -> f32 {
+        self.reef.model.duration()
+    }
+    pub fn triangles(&self) -> usize {
+        self.reef
+            .model
+            .meshes()
+            .iter()
+            .map(|m| m.indices.len() / 3)
+            .sum()
+    }
+    pub fn draw(&mut self, seconds: f32, yaw: f32, pitch: f32, zoom: f32) -> Result<bool, JsValue> {
+        if ![seconds, yaw, pitch, zoom].iter().all(|x| x.is_finite()) {
+            return Err(error("Invalid view parameters"));
+        }
+        self.surface
+            .draw(|frame| self.reef.draw(frame, seconds, yaw, pitch, zoom))
     }
 }

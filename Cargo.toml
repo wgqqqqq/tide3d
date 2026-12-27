@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/tide3d-core", "examples/web"]
+members = ["crates/tide3d-core", "crates/tide3d-gltf", "examples/web", "examples/mobile", "examples/nsh-reef"]
 
 [workspace.package]
 edition = "2024"
@@ -19,15 +19,17 @@ version.workspace = true
 publish.workspace = true
 
 [features]
-nsh = ["dep:nsh-gpu"]
+nsh = ["dep:nsh-gpu", "dep:serde_json"]
 
 [dependencies]
 tide3d-core = { path = "crates/tide3d-core" }
 bytemuck.workspace = true
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan", "dx12", "webgpu"] }
+serde_json = {workspace = true, optional = true}
 nsh-gpu = { version = "=0.11.0", optional = true }
 
 [dev-dependencies]
+tide3d-gltf = { path = "crates/tide3d-gltf" }
 serde_json.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

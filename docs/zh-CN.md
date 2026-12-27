@@ -2,9 +2,23 @@
 
 Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。应用自己管理窗口或画布、输入和刷新时机。
 
+![在 Chrome WebGPU 上运行的珊瑚礁](reef.png)
+
+## 查看骨骼动画
+
+在仓库根目录运行桌面示例。拖动旋转视角，滚轮缩放，空格暂停，按 R 重置。
+
+```sh
+cargo run --release --locked --example island -- --reef
+```
+
+按下方说明启动网页后，打开[珊瑚礁](http://127.0.0.1:8040/reef.html)，可以拖动时间轴查看任意姿态。小丑鱼由 14,784 个三角形、5 节骨骼和两张 PNG 构成。模型来自仓库中的[生成脚本](../tools/reef.mjs)，可以离线重新生成。
+
+[GLB 加载与材质接口](assets.md) · [iOS 和 Android 构建](mobile.md) · [NSH 嵌入示例](nsh.md) · [性能测试](benchmarks.md)
+
 ![在 Chrome WebGPU 上运行的灯塔岛](web-island.png)
 
-## 在桌面运行
+## 在桌面运行灯塔岛
 
 在仓库根目录执行，需要 Rust 工具链、图形桌面和兼容的 GPU。仓库里已包含场景数据。
 
@@ -48,6 +62,11 @@ cargo run --locked --example island -- --replay
 cargo run --locked --features nsh --example offscreen -- coast.png
 ```
 
-当前支持单位盒子、正交相机、基础色、定向阴影和多重采样。加载器只覆盖本例使用的 three.js JSON 子集。下一步将加入索引网格、透视相机和 glTF 模型。iOS、Android 仍需原生真机验证。
+## 当前能力与限制
+
+- **渲染** 已有两条路径。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
+- **资产** 加载内嵌 PNG 的二进制 glTF，采样第一段动画，当前在 CPU 做蒙皮。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
+- **移动端** iOS 18.6 模拟器已通过 Metal 显示灯塔岛。Android arm64 Vulkan 调试包已构建并验证签名及 16 KiB 对齐，运行仍需验证。两端还需真机测试。
+- **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。跨引擎完整渲染性能尚待验证。
 
 [返回项目首页](../README.md) · [路线与验证范围](roadmap.md)

@@ -21,4 +21,11 @@ jobs:
       - run: cargo +stable check --locked --lib --features nsh --target wasm32-unknown-unknown
       - run: cargo +stable clippy --locked -p tide3d-web --target wasm32-unknown-unknown -- -D warnings
       - run: cargo +stable build --locked --release -p tide3d-web --target wasm32-unknown-unknown
-      - run: node --check examples/web/island.js && node --check tools/web-parity.mjs
+      - run: rustup target add --toolchain stable aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
+      - run: RUSTUP_TOOLCHAIN=stable sh tools/check-mobile.sh
+      - run: cargo +stable fmt --manifest-path bench/Cargo.toml -- --check
+      - run: cargo +stable check --locked --manifest-path bench/Cargo.toml
+      - run: |
+          for file in examples/web/*.js tools/*.mjs bench/*.mjs; do
+            node --check "$file"
+          done

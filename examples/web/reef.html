@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>珊瑚礁 · Tide3D</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="reef.css" />
+    <script type="module" src="reef.js"></script>
+  </head>
+  <body>
+    <main>
+      <canvas id="reef" aria-label="小丑鱼三维模型。拖动旋转，滚轮或双指缩放" tabindex="0"></canvas>
+      <header>
+        <a href="./" aria-label="返回灯塔岛"
+          ><svg viewBox="0 0 24 24"><path d="m11 5-7 7 7 7m-7-7h16" /></svg> 灯塔岛</a
+        >
+        <div class="brand">Tide3D <span>WEBGPU</span></div>
+      </header>
+      <div class="title">
+        <p class="label">REEF &nbsp;/&nbsp; 01</p>
+        <h1>小丑鱼</h1>
+        <p class="species">Amphiprion ocellaris</p>
+      </div>
+      <div id="progress" role="status">正在载入珊瑚礁…</div>
+      <section hidden aria-label="动画控制">
+        <div class="notes">
+          <span id="info"></span><span>拖动旋转 &nbsp; · &nbsp; 滚轮或双指缩放</span>
+        </div>
+        <div class="transport">
+          <button id="play" aria-label="暂停" title="播放或暂停 (空格)">
+            <svg viewBox="0 0 24 24"><path id="glyph" d="M8 6v12 M16 6v12" /></svg>
+          </button>
+          <output id="timer" for="position">0.00</output>
+          <input
+            id="position"
+            type="range"
+            min="0"
+            max="2"
+            step=".001"
+            value="0"
+            aria-label="动画进度"
+          />
+          <span id="duration">2.00 s</span>
+          <button id="speed" title="切换速度" aria-label="切换速度">1×</button>
+          <button id="home" title="重置视角 (R)" aria-label="重置视角">
+            <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 0 5M3 4v6h6" /></svg>
+          </button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

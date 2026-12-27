@@ -20,4 +20,5 @@ mkdir -p target/web
 "$bindgen" --target web --no-typescript --out-name tide3d --out-dir target/web \
     target/wasm32-unknown-unknown/release/tide3d_web.wasm
 cp examples/web/index.html examples/web/island.css examples/web/island.js target/web/
+cp examples/web/reef.html examples/web/reef.css examples/web/reef.js examples/data/reef.glb target/web/
 echo "Serve with python3 -m http.server 8040 --bind 127.0.0.1 --directory target/web"

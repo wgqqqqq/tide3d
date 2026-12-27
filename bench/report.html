@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D 性能测量</title>
+    <style>
+      :root {
+        font:
+          15px/1.65 -apple-system,
+          'PingFang SC',
+          sans-serif;
+        background: #f8faf9;
+        color: #0c3041;
+        --accent: #047b71;
+        --line: #dae3e3;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        max-width: 950px;
+        margin: auto;
+        padding: 36px clamp(20px, 4vw, 50px) 64px;
+      }
+      header,
+      nav,
+      .heading,
+      .row,
+      .brand {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 20px;
+      }
+      .brand {
+        font-size: 23px;
+        font-weight: 800;
+        letter-spacing: -0.8px;
+      }
+      svg {
+        width: 34px;
+        fill: var(--accent);
+      }
+      #device,
+      footer,
+      small,
+      .muted {
+        color: #536977;
+      }
+      #device {
+        font:
+          13px/1.6 Menlo,
+          monospace;
+        text-align: right;
+      }
+      h1 {
+        font-size: clamp(30px, 4vw, 42px);
+        line-height: 1.2;
+        margin: 40px 0 12px;
+        letter-spacing: -0.7px;
+      }
+      h2 {
+        font-size: 22px;
+        line-height: 1.3;
+        margin: 0;
+      }
+      p {
+        margin: 8px 0;
+      }
+      nav {
+        justify-content: flex-start;
+        margin: 22px 0 32px;
+        flex-wrap: wrap;
+      }
+      button,
+      select {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid #bacbcd;
+        padding: 6px 14px;
+        border-radius: 8px;
+        background: white;
+        color: #0c3041;
+      }
+      button {
+        font:
+          600 15px/1.6 Menlo,
+          monospace;
+      }
+      button[aria-pressed='true'] {
+        background: #12394d;
+        color: white;
+        border-color: #12394d;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #ec9d55;
+      }
+      section {
+        padding: 28px 0;
+        border-top: 1px solid var(--line);
+      }
+      i {
+        font-style: normal;
+        font-weight: 600;
+        color: var(--accent);
+      }
+      .plot {
+        margin: 22px 0;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 112px 1fr 120px;
+        margin: 18px 0;
+      }
+      .track {
+        height: 18px;
+        background: #e3eaea;
+        overflow: hidden;
+        border-radius: 3px;
+      }
+      .bar {
+        height: 100%;
+        background: var(--accent);
+      }
+      .value {
+        font:
+          600 16px/1.5 Menlo,
+          monospace;
+        text-align: right;
+      }
+      span.name {
+        font-size: 16px;
+        font-weight: 650;
+      }
+      details {
+        border-left: 2px solid var(--line);
+        padding-left: 16px;
+        margin-top: 16px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 7px;
+        border-bottom: 1px solid var(--line);
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      footer {
+        padding-top: 24px;
+        border-top: 1px solid var(--line);
+        font-size: 14px;
+      }
+      @media (max-width: 550px) {
+        body {
+          padding-top: 20px;
+        }
+        .heading {
+          align-items: flex-start;
+          flex-wrap: wrap;
+        }
+        #device {
+          font-size: 11px;
+        }
+        .row {
+          grid-template-columns: 70px 1fr 96px;
+          gap: 8px;
+        }
+        span.name,
+        .value {
+          font-size: 13px;
+        }
+        .track {
+          height: 14px;
+        }
+        nav {
+          gap: 8px;
+        }
+        button {
+          padding: 8px 12px;
+        }
+        nav span {
+          width: 100%;
+        }
+        table {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 34" aria-hidden="true">
+          <path
+            d="M18 2 2 23h16zm4 3v18h13zM3 26q6 4 12 1 4-2 9 0 6 3 13-1v4q-7 4-13 1-5-2-9 0-6 3-12-1z"
+          /></svg
+        >Tide3D
+      </div>
+      <div id="device"></div>
+    </header>
+    <h1>场景更新与帧延迟</h1>
+    <p class="muted">
+      第一项比较三套引擎的 CPU 场景更新。第二项单独测量 Tide3D 的离屏渲染。耗时越短越好。
+    </p>
+    <nav aria-label="选择延迟分位数">
+      <select id="run" aria-label="采样批次"></select>
+      <button aria-pressed="true">P50</button><button aria-pressed="false">P95</button
+      ><button aria-pressed="false">P99</button><span class="muted" id="summary"></span>
+    </nav>
+    <section>
+      <div class="heading">
+        <h2>更新并导出 898 个世界矩阵</h2>
+        <i>CPU · 微秒</i>
+      </div>
+      <p id="samples" class="muted"></p>
+      <div class="plot" id="cpu" aria-live="polite"></div>
+      <p id="error"></p>
+      <details>
+        <summary>查看全部分位数和测试方法</summary>
+        <div id="cpuTable"></div>
+        <p class="muted">
+          每轮移动包含 47 个子网格的帆船组。三套实现都更新层级并按相同顺序输出所有矩阵。three.js
+          关闭本地矩阵自动重算，只标记帆船组。Bevy 运行变换系统并通过查询提取矩阵。Tide3D
+          从实例缓存导出矩阵。计时包含各自的调度和语言运行时开销，排除模型解析和 GPU 渲染。
+        </p>
+      </details>
+    </section>
+    <section>
+      <div class="heading">
+        <h2>Tide3D 离屏帧耗时</h2>
+        <select id="phase" aria-label="帧阶段">
+          <option value="total">整帧</option>
+          <option value="cpu_update">CPU 更新</option>
+          <option value="encode_submit">编码与提交</option>
+          <option value="wait">等待完成</option>
+        </select>
+      </div>
+      <p id="config" class="muted"></p>
+      <div class="plot" id="frames" aria-live="polite"></div>
+      <p>小丑鱼包含骨骼蒙皮和顶点上传。灯塔岛包含实例更新与阴影绘制。两个场景的工作量不同。</p>
+      <details>
+        <summary>查看当前阶段的全部分位数</summary>
+        <div id="gpuTable"></div>
+        <p class="muted">
+          每帧提交后等待设备完成，不含窗口显示和图像读回。等待时间包含主机调度开销。整帧独立计时，各阶段分位数不能相加。
+        </p>
+      </details>
+    </section>
+    <footer>
+      这次测量来自开发机，其他进程可能影响尾部延迟。渲染器跨引擎对比、移动设备功耗和持续负载仍需单独测试。
+      <p id="versions"></p>
+    </footer>
+    <script>
+      const data = /* RESULTS */ null;
+
+      const get = (id) => document.getElementById(id);
+      const set = (name, message) => (get(name).textContent = message);
+      const run = get('run');
+      data.forEach((_, i) => run.append(new Option('采样 ' + (i + 1), String(i))));
+      run.hidden = data.length === 1;
+      run.onchange = render;
+      const phase = get('phase');
+      const buttons = [...document.querySelectorAll('button')];
+      let current = 0;
+      const keys = ['p50', 'p95', 'p99'];
+      const digits = (v) => v.toFixed(3);
+      function el(tag, cls, text) {
+        const item = document.createElement(tag);
+        item.className = cls;
+        if (text !== undefined) item.textContent = text;
+        return item;
+      }
+      function chart(root, table, rows, unit) {
+        const target = get(root),
+          max = Math.max(...rows.map((r) => r[1][current]), 0.00001);
+        target.replaceChildren();
+        const numbers = el('table', ''),
+          header = el('tr', '');
+        for (const title of [unit, 'P50', 'P95', 'P99']) header.append(el('th', '', title));
+        numbers.append(header);
+        for (const [name, values, color] of rows) {
+          const row = el('div', 'row'),
+            track = el('div', 'track'),
+            bar = el('div', 'bar'),
+            v = values[current];
+          bar.style.width = (v / max) * 100 + '%';
+          bar.style.background = color;
+          track.append(bar);
+          row.append(el('span', 'name', name), track, el('span', 'value', digits(v) + ' ' + unit));
+          target.append(row);
+          const tr = el('tr', '');
+          tr.append(el('td', '', name));
+          for (const n of values) tr.append(el('td', '', digits(n)));
+          numbers.append(tr);
+        }
+        get(table).replaceChildren(numbers);
+      }
+      function render() {
+        const { cpu, gpu } = data[Number(run.value)];
+        set('device', [cpu.hardware, gpu.backend, cpu.arch].join(' · '));
+        set(
+          'versions',
+          ['Node ' + cpu.node, 'three.js ' + cpu.three, 'Bevy ' + cpu.bevy, gpu.adapter].join(
+            ' · ',
+          ),
+        );
+        set(
+          'samples',
+          '每套实现轮换顺序测量 ' +
+            cpu.orders.length +
+            ' 轮，每轮预热 ' +
+            cpu.warmup +
+            ' 次，记录 ' +
+            cpu.frames.toLocaleString() +
+            ' 次。',
+        );
+        set(
+          'config',
+          gpu.size.join(' × ') +
+            ' · ' +
+            gpu.color_samples +
+            '× MSAA · 预热 ' +
+            gpu.warmup_frames +
+            ' 帧 · 测量 ' +
+            gpu.measured_frames +
+            ' 帧 · 毫秒',
+        );
+        set(
+          'error',
+          '核对每轮首帧、中间帧与末帧。相对 three.js 的矩阵最大绝对误差为 ' +
+            Math.max(...Object.values(cpu.maxError)).toExponential(2) +
+            '。',
+        );
+
+        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === current)));
+        set(
+          'summary',
+          ['一半样本的耗时不超过该值', '95% 的样本耗时不超过该值', '99% 的样本耗时不超过该值'][
+            current
+          ],
+        );
+        chart(
+          'cpu',
+          'cpuTable',
+          [
+            ['Tide3D', 'tide', '#057b70'],
+            ['Bevy', 'bevy', '#477298'],
+            ['three.js', 'three', '#a56b2e'],
+          ].map(([name, k, c]) => [name, keys.map((p) => cpu.stats[k][p + '_us']), c]),
+          'µs',
+        );
+        chart(
+          'frames',
+          'gpuTable',
+          [
+            ['小丑鱼', 'fish', '#ca6a36'],
+            ['灯塔岛', 'island', '#057b70'],
+          ].map(([name, k, c]) => [name, keys.map((p) => gpu[k].timing_ms[phase.value][p]), c]),
+          'ms',
+        );
+      }
+      buttons.forEach(
+        (button, i) =>
+          (button.onclick = () => {
+            current = i;
+            render();
+          }),
+      );
+      phase.onchange = render;
+      render();
+    </script>
+  </body>
+</html>
