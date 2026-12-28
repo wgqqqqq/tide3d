@@ -1,6 +1,6 @@
 # Alpha-2 · Rust 场景树 3.0 与 Render World
 
-[架构基线](architecture-rfc-v1.zh-CN.md) · [研发计划](engine-plan.zh-CN.md) · [上一轮](scene-tree-2.zh-CN.md) · [程序化世界](native-world.zh-CN.md) · [原生启动与内存](native-startup.zh-CN.md)
+[下一轮 · 增量同步与双端复测](render-world-2.zh-CN.md) · [架构基线](architecture-rfc-v1.zh-CN.md) · [研发计划](engine-plan.zh-CN.md) · [上一轮](scene-tree-2.zh-CN.md) · [程序化世界](native-world.zh-CN.md) · [原生启动与内存](native-startup.zh-CN.md)
 
 本轮重点是让原生渲染直接使用 Rust 已计算的世界矩阵。测量使用 `f2ff5ed` 和 `ff0a265` 的 release 宿主及各自的 SDK。游戏仍使用相同的 three.js 场景写法。三个上游工作树改动为零，宿主提供模块映射、资源加载和输入回放适配。
 

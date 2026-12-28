@@ -69,6 +69,8 @@ Chrome 159 原版 WebGL2 与 Tide3D WebGPU。统计相邻画布提交的时间�
 
 ## 复测方法
 
+日常默认执行 [Web 与 macOS 双端回归](render-world-2.zh-CN.md#验收和后续)。以下为额外的四端回归流程，包含移动应用构建和模拟器操作。
+
 依赖和上游版本按[校园](../tools/campus/replay-probe.md)、[赛车](../tools/three/reference/hill.md)、[摩托](../tools/three/reference/ox.md)准备。全部输出放在私有构建目录。操作本地可信游戏，不提交 JS 包、设备应用或第三方素材。
 
 ```sh
