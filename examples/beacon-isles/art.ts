@@ -1,7 +1,7 @@
 // The island kit uses ordinary three.js meshes. Identical props can share
 // geometry/materials without any code for the underlying render batches.
 import * as T from '@tide3d/three';
-import type { Game, Level } from '@tide3d/engine';
+import { StaticScatter, type Game, type Level } from '@tide3d/engine';
 
 const cube = new T.BoxGeometry();
 const rock = new T.IcosahedronGeometry(1, 0);
@@ -27,7 +27,7 @@ const ink = 0x283755,
   wood = 0x92503d,
   mint = 0x27b898;
 function add(
-  parent: T.Object3D,
+  parent: T.Object3D | StaticScatter,
   color: number,
   x: number,
   y: number,
@@ -188,6 +188,9 @@ function mill(p: T.Object3D) {
 }
 export function scenery(game: Game, level: Level) {
   const root = level.root;
+  // Group the decoration by island. Keep the trees separate for live LOD,
+  // and the tide, boats, gates and other animated objects free to move.
+  const scatter = level.own(new StaticScatter(root, { cellSize: 15 }));
   const sky = new T.HemisphereLight(0xfff7ee, 0xc4dafc, 1.87);
   const sun = new T.DirectionalLight(0xffebcc, 2.15);
   sun.position.set(-10, 16, 7);
@@ -237,8 +240,9 @@ export function scenery(game: Game, level: Level) {
         dz = Math.sin(a);
       if (Math.abs(dx) < 0.33 || Math.abs(dz) < 0.33) continue;
       const b = 0.16 + rnd() * 0.47;
-      add(land, 0x6e8a88, dx * (r + 0.25), -0.28, dz * (r + 0.25), b, b * 0.92, b, rock);
-      if (i % 3 === 0) add(land, 0xf9e8ba, dx * r, -0.23, dz * r, 0.29, 0.46, 0.29, rock);
+      add(scatter, 0x6e8a88, x + dx * (r + 0.25), -0.28, z + dz * (r + 0.25), b, b * 0.92, b, rock);
+      if (i % 3 === 0)
+        add(scatter, 0xf9e8ba, x + dx * r, -0.23, z + dz * r, 0.29, 0.46, 0.29, rock);
     }
     for (let i = 0; i < 24; i++) {
       const a = rnd() * Math.PI * 2,
@@ -246,13 +250,19 @@ export function scenery(game: Game, level: Level) {
         px = d * Math.sin(a),
         pz = d * Math.cos(a);
       if (Math.abs(px) < 1.42 || Math.abs(pz) < 1.36) continue;
+      if (x < 0 && Math.abs(px) < 3.7 && pz > -1.5 && pz < 2.6) continue;
+      const fx = x + px,
+        fz = z + pz;
+      for (const s of [-1, 1])
+        add(scatter, 0x389f55, fx + 0.2 + s * 0.23, 0.14, fz, 0.096, 0.39, 0.1, cone).rotation.z =
+          -s * 0.46;
       for (let j = 0; j < 3; j++)
         add(
-          land,
+          scatter,
           [cream, lemon, coral][j],
-          px + j * 0.15,
-          0.094,
-          pz + Math.sin(i * j) * 0.23,
+          fx + j * 0.15,
+          0.13 + 0.08 * (j % 2),
+          fz + Math.sin(i * j) * 0.23,
           0.102,
           0.116,
           0.102,
@@ -265,7 +275,7 @@ export function scenery(game: Game, level: Level) {
     const n = Math.abs(i);
     if (n > 9 && n < 21) continue;
     add(
-      root,
+      scatter,
       n % 3 ? 0xe4c489 : 0xf8db9a,
       i * 0.5,
       0.009,
@@ -279,7 +289,7 @@ export function scenery(game: Game, level: Level) {
   for (let i = 2; i <= 27; i++) {
     if (i > 10 && i < 22) continue;
     add(
-      root,
+      scatter,
       i % 3 ? 0xe4c489 : 0xf8db9a,
       0.09 * Math.sin(i),
       0.011,
@@ -299,7 +309,7 @@ export function scenery(game: Game, level: Level) {
     [3.4, -3.6],
     [4.44, -2.24],
     [-4.2, 2.2],
-    [-15.5, 3.65],
+    [-13.94, 4.12],
     [2.6, 4.36],
     [-18, -2.85],
     [-17.1, -3.86],
@@ -333,18 +343,13 @@ export function scenery(game: Game, level: Level) {
   cottage(root, 3.13, -16.22, lemon, -0.27);
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 7; j++) {
-      add(
-        root,
-        0xffab24,
-        13.6 + 0.38 * j,
-        0.24,
-        2.1 + i * 0.49,
-        0.21,
-        0.5 + rnd() * 0.33,
-        0.2,
-        cone,
-      );
+      const x = 13.6 + 0.38 * j,
+        z = 2.1 + i * 0.49;
+      const h = 0.5 + rnd() * 0.33;
+      add(scatter, 0xffab24, x, h / 2, z, 0.21, h, 0.2, cone);
+      add(scatter, 0xffe688, x + 0.052, h - 0.04, z, 0.09, 0.17, 0.09, rock).rotation.z = -0.38;
     }
+  scatter.build();
   const boats = [
     sailboat(root, -8, -6, -0.46),
     sailboat(root, 7, 5, 0.33),
@@ -368,6 +373,7 @@ export function scenery(game: Game, level: Level) {
       ).rotation.z = sign * 0.42;
     }
   return {
+    scatter,
     forest,
     flowers,
     rays,

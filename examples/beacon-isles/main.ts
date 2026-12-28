@@ -4,6 +4,7 @@ import { celebration, scenery, traveller, treasure, windSeal } from './art';
 import { crossing, origin } from './world';
 import { panels } from './hud';
 import { portGuard } from './guard';
+import { adventure } from './adventure';
 import { harborCast } from './harbor';
 
 const scene = new T.Scene();
@@ -23,6 +24,12 @@ const game = new Game({
     KeyQ: 'map',
     KeyM: 'sound',
     KeyF: 'assist',
+    KeyB: 'shop',
+    KeyI: 'bag',
+    KeyH: 'crystal',
+    Digit1: 'one',
+    Digit2: 'two',
+    Digit3: 'three',
     KeyX: 'cancel',
     Enter: 'interact',
   },
@@ -67,6 +74,7 @@ try {
 }
 
 let map = true;
+let story: ReturnType<typeof adventure>;
 function restart() {
   clearProgress();
   map = false;
@@ -80,7 +88,7 @@ game.input.on('pause', () => {
   if (!session.resume()) session.pause();
 });
 game.input.on('map', () => {
-  if (!game.npc('lan')?.line) map = !map;
+  if (!story.open && !game.npc('lan')?.line) map = !map;
 });
 
 game.levels.add('isles', (level) => {
@@ -131,9 +139,9 @@ game.levels.add('isles', (level) => {
   const atGate = () => near(gatePos.x, gatePos.z, 2.6);
   const atLamp = () => near(0, -14.6, 2.35);
   const complete = () => game.quests.complete('beacon');
-  const say = (text: string) => {
+  const say = (text: string, duration = 1.42) => {
     notice = text;
-    until = t + 1.42;
+    until = t + duration;
   };
   const cast = harborCast(level, hero.node);
   const lan = portGuard(
@@ -141,17 +149,29 @@ game.levels.add('isles', (level) => {
     gate.grid,
     cast.ranger,
     cast.crab,
-    () => session.playing,
+    () => session.playing && !story?.open,
     (event) => {
       cast.event(event);
       if (event.type === 'attack') game.audio.play(event.assist ? 'jump' : 'hit');
       if (event.type === 'talk') game.audio.play('switch');
       if (event.type === 'reward') {
         game.audio.play('win');
-        say('获得巡港星章！');
+        story.badge();
+        say('获得巡港星章与 12 金币！');
       }
       save();
     },
+  );
+  story = adventure(
+    game,
+    level,
+    gate.grid,
+    hero.node,
+    lan,
+    view.scatter,
+    () => session.playing,
+    save,
+    say,
   );
   level.onInput('cancel', () => {
     if (session.playing && lan.line !== null) {
@@ -178,6 +198,7 @@ game.levels.add('isles', (level) => {
       game.audio.play('switch');
       return;
     }
+    if (story.interact()) return;
     if (!map && lan.talk(hero.node)) return;
     if (atGate() && !gate.open) {
       if (!game.quests.complete('wind')) say('还需要两岛的风印');
@@ -188,6 +209,7 @@ game.levels.add('isles', (level) => {
     } else if (atLamp() && gate.open) {
       if (route.status === 'arrived') {
         game.quests.advance('beacon');
+        story.light();
         game.audio.play('win');
         save();
         session.finish();
@@ -208,7 +230,7 @@ game.levels.add('isles', (level) => {
         lan.quest === 'active' ||
         lan.state === 'returning' ||
         lan.quest === 'failed');
-    const zoom = wide ? 0.46 : close ? 1.68 : 1;
+    const zoom = wide ? 0.46 : close ? 1.68 : story.battle ? 1.46 : 1;
     if (camera.zoom !== zoom) {
       camera.zoom = zoom;
       camera.updateProjectionMatrix();
@@ -222,6 +244,7 @@ game.levels.add('isles', (level) => {
     camera.lookAt(look);
     view.animate(t, complete());
     cast.animate(lan, t, session.playing ? delta : 0);
+    story.animate(t, delta);
     showStars(t, complete());
     charms.forEach((j, i) => {
       j.position.y = 1.72 + 0.19 * Math.sin(3 * t + i);
@@ -286,7 +309,9 @@ game.levels.add('isles', (level) => {
         cta = '交谈  E';
       }
     }
-    if (t < until && !lan.line) task = notice;
+    const questHint = story.hint();
+    if (questHint && (!map || story.open)) [task, hint, cta, actionId] = questHint;
+    if (t < until && !lan.line && !story.open) task = notice;
     if (menu) {
       const continuing = picked.size > 0 || lan.quest !== 'available' || lan.line !== null;
       task = complete() ? '灯塔已点亮' : continuing ? '继续海岛之旅' : '收集风印，点亮北岬灯塔';
@@ -299,7 +324,11 @@ game.levels.add('isles', (level) => {
     } else if (complete()) {
       task = '北岬的灯，亮了！';
       hint =
-        (lan.reward ? '巡港星章已获得' : '信使安全抵达') +
+        (story.completed()
+          ? '小队任务完成 · 获得 10 金币'
+          : lan.reward
+            ? '巡港星章已获得'
+            : '信使安全抵达') +
         '    海贝 ' +
         game.quests.get('shells') +
         ' / 3';
@@ -318,7 +347,7 @@ game.levels.add('isles', (level) => {
   }
   level.onTick(({ delta }) => {
     if (session.phase !== 'paused') t += delta;
-    if (session.playing && !lan.line) {
+    if (session.playing && !story.open && !lan.line) {
       const held = (action: string) => Number(game.input.held(action));
       const dx = held('right') - held('left'),
         dz = held('down') - held('up');
@@ -333,7 +362,7 @@ game.levels.add('isles', (level) => {
         game.quests.advance(kind);
         game.audio.play('pickup');
         save();
-        say(kind === 'wind' ? '获得风印！' : '捡到一枚珊瑚贝');
+        if (!story.battle) say(kind === 'wind' ? '获得风印！' : '捡到一枚珊瑚贝');
       }
       if (raising && gate.lift(delta)) {
         game.quests.advance('gate');
@@ -353,7 +382,12 @@ session.ready();
 try {
   game.levels.go('isles');
 } catch (error) {
-  if ((error as { code?: string })?.code !== 'TIDE_NPC_SAVE') throw error;
+  if (
+    !['TIDE_NPC_SAVE', 'TIDE_RPG_SAVE', 'TIDE_PARTY_SAVE'].includes(
+      (error as { code?: string })?.code ?? '',
+    )
+  )
+    throw error;
   // Keep the existing main quest if an old side quest cannot be restored.
   game.load({ version: 1, quests: game.quests.snapshot(), data: null });
   saved = false;

@@ -138,6 +138,9 @@ export interface GameSnapshot {
   hud: Record<string, number>;
   ui: Record<string, string>;
   level?: string;
+  zones?: Record<string, boolean>;
+  parties?: Record<string, import('./party.js').PartySnapshot>;
+  campaigns?: Record<string, import('./rpg.js').RPGSnapshot>;
   /** Last detail selection. Headless runs may never have rendered. */
   detail?: import('./detail.js').DetailSnapshot;
   quests: Record<string, number>;
@@ -206,3 +209,23 @@ export type { NPCOptions, NPCEvent, NPCQuest, NPCState, NPCSnapshot } from './np
 
 export { DetailLevels } from './detail.js';
 export type { DetailOptions, DetailSnapshot } from './detail.js';
+
+export { Squad } from './squad.js';
+export type {
+  SquadOptions,
+  SquadMember,
+  SquadMemberState,
+  SquadStatus,
+  SquadSnapshot,
+  SquadHit,
+} from './squad.js';
+
+export type { ZoneOptions } from './levels.js';
+export { Party } from './party.js';
+export type { PartyOptions, PartyMember, PartySnapshot } from './party.js';
+
+export { RPG } from './rpg.js';
+export type { RPGItem, RPGSkill, RPGQuest, RPGOptions, RPGSnapshot } from './rpg.js';
+
+export { StaticScatter } from './scatter.js';
+export type { ScatterOptions, ScatterSnapshot } from './scatter.js';

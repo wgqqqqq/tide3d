@@ -1,6 +1,8 @@
 import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { Party } from './party.js';
+import { RPG } from './rpg.js';
 import { NPC } from './npc.js';
 import { Progress, copyState } from './progress.js';
 
@@ -42,6 +44,20 @@ class Level {
   #tags = new Map();
   #saved;
   #writers = new Map();
+  #zones = new Map();
+  #parties = new Map();
+  #campaigns = new Map();
+  gameplay() {
+    const inspect = (list) =>
+      Object.fromEntries(Array.from(list, ([id, item]) => [id, item.snapshot()]));
+    return {
+      ...(this.#zones.size && {
+        zones: Object.fromEntries(Array.from(this.#zones, ([id, zone]) => [id, zone.inside])),
+      }),
+      ...(this.#parties.size && { parties: inspect(this.#parties) }),
+      ...(this.#campaigns.size && { campaigns: inspect(this.#campaigns) }),
+    };
+  }
   #pending = new Map();
   assets = new GameAssets();
   root = new Group();
@@ -102,6 +118,75 @@ class Level {
   npc(id, object, options) {
     this.#live();
     return new NPC(this, id, object, options);
+  }
+  // A level-local proximity trigger. Unlike a body it can track a script-owned
+  // Object3D. A wider release radius prevents cycling on a region boundary.
+  zone(id, object, { center, radius, exitRadius = radius, enabled = () => true, onEnter, onExit }) {
+    this.#live();
+    key(id, 'zone ID');
+    if (this.#zones.has(id)) throw Error('Duplicate zone ID ' + id);
+    if (
+      !object?.isObject3D ||
+      !Array.isArray(center) ||
+      center.length !== 2 ||
+      !center.every(Number.isFinite) ||
+      !Number.isFinite(radius) ||
+      radius <= 0 ||
+      !Number.isFinite(exitRadius) ||
+      exitRadius < radius ||
+      typeof enabled !== 'function' ||
+      [onEnter, onExit].some((cb) => cb !== undefined && typeof cb !== 'function')
+    )
+      throw TypeError('Expected an Object3D, finite XZ center, positive radii and zone callbacks');
+    const [x, z] = center;
+    let inside = false;
+    const zone = {
+      get inside() {
+        return inside;
+      },
+    };
+    this.#zones.set(id, zone);
+    this.onTick(() => {
+      if (!enabled()) return;
+      const p = object.position;
+      const next = (p.x - x) ** 2 + (p.z - z) ** 2 <= (inside ? exitRadius : radius) ** 2;
+      if (next === inside) return;
+      inside = next;
+      if (inside) onEnter?.();
+      else onExit?.();
+    });
+    this.onLeave(() => {
+      inside = false;
+    });
+    return zone;
+  }
+  party(id, options) {
+    this.#live();
+    const party = new Party(this, key(id, 'party ID'), options);
+    this.#parties.set(id, party);
+    return party;
+  }
+  rpg(id, options, { enabled = () => true } = {}) {
+    this.#live();
+    if (typeof enabled !== 'function') throw TypeError('Expected an RPG enabled callback');
+    const rpg = new RPG(options);
+    this.persist('rpg:' + key(id, 'RPG ID'), {
+      save: () => rpg.snapshot(),
+      restore: (state) => {
+        try {
+          rpg.restore(state);
+        } catch (cause) {
+          throw Object.assign(new Error('Cannot restore RPG ' + id, { cause }), {
+            code: 'TIDE_RPG_SAVE',
+          });
+        }
+      },
+    });
+    this.onTick(() => {
+      if (enabled()) rpg.step();
+    });
+    this.#campaigns.set(id, rpg);
+    return rpg;
   }
   // Never hand a component a reference into the last committed checkpoint.
   persist(id, hooks) {
@@ -215,6 +300,9 @@ export class Levels {
   constructor(game, progress = new Progress()) {
     this.#game = game;
     this.#progress = progress;
+  }
+  gameplay() {
+    return this.#active?.gameplay();
   }
   get detail() {
     return this.#active?.detail;

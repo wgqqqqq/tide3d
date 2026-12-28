@@ -176,3 +176,146 @@ export function harborCast(level: Level, player: T.Object3D) {
     },
   };
 }
+
+// The patrol owns horizontal movement. Only the costume, hit sparks and
+// spell rings move locally, so visual effects never write simulation state.
+export function westCrew(level: Level, player: T.Object3D) {
+  const staff = child(player, -0.48, 0.9, 0);
+  piece(staff, round, navy, 0, 0, 0, 0.055, 1.64, 0.055);
+  piece(staff, round, gold, 0, 0.7, 0, 0.13, 0.16, 0.13);
+  piece(staff, shard, 0x37edff, 0, 1, 0, 0.21, 0.41, 0.21);
+  const crown = child(player, 0, 1.58, 0);
+  piece(crown, round, gold, 0, 0, 0, 0.5, 0.19, 0.5);
+  for (let i = 0; i < 6; i++)
+    piece(
+      crown,
+      cone,
+      gold,
+      0.39 * Math.cos((i * Math.PI) / 3),
+      0.21,
+      0.39 * Math.sin((i * Math.PI) / 3),
+      0.14,
+      0.38,
+      0.14,
+    );
+
+  function ally(z: number, coat: number) {
+    const g = new T.Group();
+    g.position.set(-3, 0, z);
+    piece(g, round, navy, 0, 0.05, 0, 0.42, 0.09, 0.42);
+    piece(g, cone, coat, 0, 0.66, 0, 0.58, 1.18, 0.54);
+    piece(g, ball, cream, 0, 1.02, 0, 0.45, 0.43, 0.43);
+    piece(g, ball, coat, 0, 1.28, -0.04, 0.55, 0.38, 0.53);
+    piece(g, round, gold, 0, 1.21, 0, 0.58, 0.11, 0.55);
+    for (const s of [-1, 1]) piece(g, ball, navy, s * 0.15, 1.02, 0.393, 0.048, 0.088, 0.055);
+    if (z < 0) {
+      piece(g, round, navy, -0.42, 0.7, 0.3, 0.06, 1.4, 0.06);
+      piece(g, shard, mint, -0.42, 1.52, 0.3, 0.17, 0.45, 0.15);
+      piece(g, ball, gold, 0.46, 0.65, 0.31, 0.41, 0.48, 0.12);
+      piece(g, ball, coat, 0.46, 0.65, 0.36, 0.34, 0.41, 0.12);
+    } else {
+      piece(g, cone, coat, 0, 1.78, 0, 0.54, 0.97, 0.52).rotation.z = -0.18;
+      piece(g, ball, mint, 0.55, 0.93, 0.35, 0.21, 0.21, 0.21);
+    }
+    return g;
+  }
+  function wisp(z: number, c: number) {
+    const g = new T.Group();
+    g.position.set(-17, 0, z);
+    piece(g, round, navy, 0, 0.04, 0, 0.68, 0.05, 0.52);
+    const body = child(g);
+    piece(body, ball, c, 0, 1, 0, 0.95, 0.9, 0.86);
+    piece(body, ball, navy, 0, 1.08, 0.46, 0.7, 0.54, 0.51);
+    for (const s of [-1, 1]) {
+      piece(body, ball, gold, s * 0.236, 1.22, 0.92, 0.09, 0.17, 0.09).rotation.z = s * -0.36;
+      piece(body, cone, cream, s * 0.54, 1.74, -0.02, 0.22, 0.82, 0.23).rotation.z = s * -0.4;
+      piece(body, shard, c, s * 1.02, 0.93, 0, 0.34, 0.62, 0.32).rotation.z = s * -0.6;
+    }
+    return { g, body };
+  }
+  const purpleMist = wisp(-1, purple),
+    coralMist = wisp(2, red);
+  const models = {
+    reef: ally(-1, 0x009c92),
+    sky: ally(1, 0x324fc8),
+    violet: purpleMist.g,
+    ember: coralMist.g,
+  };
+  const wave = child(level.root);
+  const loop = new T.TorusGeometry(1, 0.036, 6, 32);
+  for (const [i, c] of [0x47f6ff, cream].entries())
+    piece(wave, loop, c, 0, 0.15 + i * 0.19, 0, 1 - i * 0.21, 1 - i * 0.21, 1).rotation.x =
+      Math.PI / 2;
+  const rays = Array.from({ length: 13 }, (_, i) => {
+    const a = (i * 2 * Math.PI) / 13;
+    return piece(
+      wave,
+      shard,
+      i % 2 ? mint : gold,
+      Math.sin(a),
+      0.9,
+      Math.cos(a),
+      0.056,
+      0.5,
+      0.056,
+    );
+  });
+  const bolts = new Map(
+    Object.entries({ ...models, player }).map(([id, source]) => {
+      const g = child(level.root);
+      g.visible = false;
+      const color = id === 'violet' || id === 'ember' ? 0xff6235 : 0x58ffeb;
+      for (let i = 0; i < 4; i++) {
+        const r = 0.18 - i * 0.035;
+        piece(g, ball, i ? color : cream, 0, 0, -i * 0.23, r, r, r);
+      }
+      return [id, { g, source, start: new T.Vector3(), end: new T.Vector3(), time: 0 }];
+    }),
+  );
+  let timer = 0;
+  const pulses = new Map<T.Object3D, number>();
+  return {
+    models,
+    hit(from: string, target: string) {
+      const obj = level.find(target)!;
+      pulses.set(obj, 0.28);
+      const bolt = bolts.get(from)!;
+      bolt.start.copy(bolt.source.position);
+      bolt.end.copy(obj.position);
+      bolt.g.rotation.y = Math.atan2(bolt.end.x - bolt.start.x, bolt.end.z - bolt.start.z);
+      bolt.time = 0.3;
+      if (from === 'player') {
+        wave.position.copy(obj.position);
+        timer = 0.78;
+      }
+    },
+    animate(t: number, dt: number, armed: boolean, crowned: boolean) {
+      staff.visible = armed;
+      crown.visible = crowned;
+      purpleMist.body.position.y = 0.17 + 0.16 * Math.sin(3 * t);
+      coralMist.body.position.y = 0.16 + 0.15 * Math.cos(3 * t);
+      for (const bolt of bolts.values()) {
+        bolt.time = Math.max(0, bolt.time - dt);
+        bolt.g.visible = bolt.time > 0;
+        if (!bolt.time) continue;
+        const k = 1 - bolt.time / 0.3;
+        bolt.g.position.lerpVectors(bolt.start, bolt.end, k);
+        bolt.g.position.y = 1.2 + Math.sin(k * Math.PI) * 0.7;
+      }
+      for (const [obj, d] of pulses) {
+        const next = Math.max(0, d - dt);
+        obj.scale.setScalar(1 + 0.19 * Math.sin(11 * next));
+        if (next) pulses.set(obj, next);
+        else pulses.delete(obj);
+      }
+      timer = Math.max(0, timer - dt);
+      wave.visible = timer > 0;
+      if (timer) {
+        const k = 1 - timer / 0.78;
+        wave.rotation.y = t * 3;
+        wave.scale.set(0.76 + 2 * k, 1, 0.76 + 2 * k);
+        rays.forEach((m, i) => (m.position.y = (1.2 + 0.8 * (i % 3)) * Math.sin(k * Math.PI)));
+      }
+    },
+  };
+}

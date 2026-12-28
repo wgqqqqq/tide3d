@@ -263,3 +263,49 @@ test('the game selects level detail at render time without changing object ident
   assert.equal(mesh.geometry, fine);
   assert.equal(game.levels.detail, undefined);
 });
+
+test('region hysteresis prevents repeated entry, supports pause and retires on exit', () => {
+  const game = createGame();
+  const player = new Group();
+  let zone,
+    enabled = true;
+  const events = [];
+  game.levels.add('lake', (level) => {
+    level.add(player);
+    const config = {
+      center: [-3, 2],
+      radius: 2,
+      exitRadius: 3,
+      enabled: () => enabled,
+      onEnter: () => events.push('enter'),
+      onExit: () => events.push('exit'),
+    };
+    zone = level.zone('dock', player, config);
+    assert.throws(() => level.zone('dock', player, config), /Duplicate/);
+    assert.throws(() => level.zone('bad', player, { ...config, exitRadius: 1 }), /radii/);
+  });
+  game.levels.go('lake');
+  player.position.set(-1, 5, 2);
+  game.step();
+  assert.deepEqual(game.snapshot().zones, { dock: true });
+  player.position.x = -0.2;
+  game.step();
+  assert.ok(zone.inside);
+  enabled = false;
+  player.position.x = 0.1;
+  game.step();
+  assert.ok(zone.inside);
+  enabled = true;
+  game.step();
+  assert.ok(!zone.inside);
+  player.position.x = -0.2;
+  game.step();
+  assert.ok(!zone.inside);
+  player.position.x = -3;
+  game.step();
+  game.levels.clear();
+  game.step();
+  assert.ok(!zone.inside);
+  assert.deepEqual(events, ['enter', 'exit', 'enter']);
+  assert.equal(game.snapshot().zones, undefined);
+});

@@ -10,6 +10,7 @@ pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
     instance.set("createEncounter", Func::from(encounter))?;
+    instance.set("createSquad", Func::from(squad))?;
     instance.set("createNavGrid", Func::from(navigation))?;
     let simulation = RefCell::new(Simulation::default());
     instance.set(
@@ -75,6 +76,36 @@ fn encounter<'js>(ctx: Ctx<'js>, row: TypedArray<'js, f64>) -> rquickjs::Result<
                 .step(distance, assist)
                 .map_err(|e| Exception::throw_message(&ctx, &e))?;
             TypedArray::new(ctx, result)
+        }),
+    )?;
+    Ok(out)
+}
+
+fn squad<'js>(ctx: Ctx<'js>, row: TypedArray<'js, f64>) -> rquickjs::Result<Object<'js>> {
+    if row.as_raw().is_none() {
+        return Err(Exception::throw_message(&ctx, "Detached squad packet"));
+    }
+    let squad = tide3d_three::squad::SquadBattle::new(row.as_ref())
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let battle = Rc::new(RefCell::new(squad));
+    let read = battle.clone();
+    let out = Object::new(ctx)?;
+    out.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, read.borrow().observe())),
+    )?;
+    out.set(
+        "step",
+        Func::from(move |distances: TypedArray<'js, f64>, bonus: f64| {
+            let ctx = distances.ctx();
+            if distances.as_raw().is_none() {
+                return Err(Exception::throw_message(ctx, "Detached squad distances"));
+            }
+            let result = battle
+                .borrow_mut()
+                .step(distances.as_ref(), bonus)
+                .map_err(|e| Exception::throw_message(ctx, &e))?;
+            TypedArray::new(ctx.clone(), result)
         }),
     )?;
     Ok(out)
@@ -218,6 +249,29 @@ fn encounter_in_quickjs_resumes_without_duplicate_hits() {
         "#,
             )
             .unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn squad_in_quickjs_restores_a_shared_focus_without_replaying_hits() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx.eval::<bool, _>(r#"
+            const rules = new Float64Array([0, 1,2,2, 10,2,.5,2, 10,2,.5,2, 10,1,1,1, 10,1,1,1]).subarray(1);
+            const matrix = new Float64Array([0, 2,2, 8,2]).subarray(1);
+            const battle = createSimulation().createSquad(rules);
+            const first = battle.step(matrix, 3);
+            const restored = createSimulation().createSquad(new Float64Array([...rules, ...first.subarray(0,13)]));
+            let rejected = false;
+            try { restored.step(matrix, 0.5); } catch(e) { rejected = true; }
+            rejected && first instanceof Uint32Array &&
+              first.join() === '0,10,4,30,10,4,30,10,1,0,3,1,0,0,4,3,1,4,2,2,4,2' &&
+              restored.observe().join() === first.subarray(0,13).join() &&
+              restored.step(matrix,0).join() === '0,10,4,29,10,4,29,10,1,0,3,1,0'
+        "#).unwrap();
         assert!(passed);
     });
 }

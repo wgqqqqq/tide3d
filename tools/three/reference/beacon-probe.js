@@ -1,6 +1,7 @@
 // Appended to the example only for verification. No game state is written.
 // Each step returns a host input command once its observed predicate holds.
 const readIsles = () => ({
+  ...story.snapshot(),
   tick: game.tick,
   phase: session.phase,
   muted: game.audio.muted,
@@ -70,16 +71,59 @@ const stages =
           ],
           [
             'medal',
-            (s) => s.npc.reward === '巡港星章' && s.npc.quest === 'completed' && s.saved,
-            'KeyP',
+            (s) =>
+              s.npc.reward === '巡港星章' &&
+              s.npc.quest === 'completed' &&
+              s.saved &&
+              s.rpg.coins === 12 &&
+              s.quest === 'arm',
+            'KeyB',
           ],
+          ['shop', (s) => s.page === 'shop', 'Digit1'],
+          ['purchase', (s) => s.rpg.items.staff === 1 && s.rpg.coins === 4, 'Digit2'],
+          ['supplies', (s) => s.rpg.items.spark === 1 && s.rpg.coins === 2, 'Digit3'],
+          ['sell', (s) => s.rpg.coins === 3 && !s.rpg.items.spark, 'Digit2'],
+          ['restock', (s) => s.rpg.coins === 1 && s.rpg.items.spark === 1, 'Digit2'],
+          [
+            'short',
+            (s) => s.rpg.coins === 1 && s.rpg.items.spark === 1 && s.message === '金币不足',
+            'KeyI',
+          ],
+          ['bag', (s) => s.page === 'bag' && !s.rpg.equipment.hand, 'Digit1'],
+          ['equip', (s) => s.rpg.equipment.hand === 'staff' && s.quest === 'grove', 'KeyX'],
+          ['rally', (s) => !s.page && s.party.positions.reef[0] < -5, 'KeyP'],
           ['paused', (s) => s.phase === 'paused', 'KeyM'],
           ['muted', (s) => s.muted && s.phase === 'paused', 'KeyM', 'KeyP', '+ArrowUp'],
           ['locked', (s) => s.z < -6.19, 'KeyE'],
           ['denied', (s) => !s.gate && s.z > -6.3 && s.courier === -4, '-ArrowUp', '+KeyS'],
           ['shell', (s) => s.shells === 1 && s.z >= 4.9, '-KeyS', '+KeyW'],
           ['home', (s) => s.z <= 0.2, '-KeyW', '+KeyA'],
-          ['grove', (s) => s.x <= -14.7 && s.wind === 1 && s.saved, '-KeyA'],
+          ['west', (s) => s.grove && s.x <= -14.7 && s.wind === 1 && s.saved, '-KeyA'],
+          [
+            'focus',
+            (s) =>
+              s.canAssist &&
+              s.party.allies.every((a) => a.target === 'violet') &&
+              s.party.enemies[0].hp < 20,
+            'KeyF',
+          ],
+          ['wave', (s) => s.rpg.cooldowns.wave > 0 && s.party.enemies[0].hp <= 9, 'KeyH'],
+          [
+            'turn',
+            (s) =>
+              !s.rpg.items.spark &&
+              s.party.enemies[0].hp === 0 &&
+              s.party.allies.every((a) => a.target === 'ember'),
+          ],
+          [
+            'second',
+            (s) => s.canAssist && !s.rpg.cooldowns.wave && s.party.enemies[0].hp === 0,
+            'KeyF',
+          ],
+          [
+            'grove',
+            (s) => s.quest === 'report' && s.party.status === 'won' && s.rpg.coins === 7 && s.saved,
+          ],
         ]
       : [
           [
@@ -91,10 +135,16 @@ const stages =
               s.shells === 1 &&
               s.items.includes('grove.wind') &&
               s.npc.reward === '巡港星章' &&
-              !s.crab,
+              !s.crab &&
+              s.party.status === 'won' &&
+              s.rpg.equipment.hand === 'staff' &&
+              s.quest === 'report' &&
+              s.rpg.coins === 7,
             'Space',
-            '+KeyD',
           ],
+          ['report', (s) => s.phase === 'playing' && s.quest === 'report', 'KeyE'],
+          ['crown', (s) => s.quest === 'light' && s.rpg.equipment.head === 'crown', 'KeyI'],
+          ['loadout', (s) => s.page === 'bag' && s.rpg.items.crown === 1, 'KeyX', '+KeyD'],
           ['mill', (s) => s.x >= 14.7 && s.wind === 2, '-KeyD', '+ArrowLeft'],
           ['crossing', (s) => s.x < 0.2, '-ArrowLeft', '+KeyQ', '-KeyQ'],
           ['map', (s) => s.wide && s.detail.low === 26, 'KeyQ', '+ArrowUp'],
@@ -102,7 +152,12 @@ const stages =
           ['open', (s) => s.gate && s.courier < -4.3, '+ArrowUp'],
           ['escort', (s) => s.z < -13.7, '-ArrowUp'],
           ['arrival', (s) => s.courier === -14 && !s.beacon, 'KeyE'],
-          ['finish', (s) => s.phase === 'finished' && s.beacon === 1 && s.saved, 'KeyR'],
+          [
+            'finish',
+            (s) =>
+              s.phase === 'finished' && s.beacon === 1 && s.saved && !s.quest && s.rpg.coins === 17,
+            'KeyR',
+          ],
           [
             'restart',
             (s) =>
@@ -116,6 +171,10 @@ const stages =
               s.friends === 1 &&
               s.npcCount === 1 &&
               s.npc.quest === 'available' &&
+              s.quest === 'badge' &&
+              !s.rpg.coins &&
+              !s.rpg.items.staff &&
+              s.party.status === 'active' &&
               s.npc.hp === 6 &&
               s.npc.enemyHp === 16 &&
               !s.npc.reward &&

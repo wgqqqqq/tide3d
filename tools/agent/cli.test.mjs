@@ -42,6 +42,9 @@ async function fixture(t) {
         scene: [{ x: tick }],
         materials: [{ id: 9 }],
         hud: { score: tick },
+        campaigns: { hero: { coins: tick } },
+        parties: { guards: { status: 'active' } },
+        zones: { gate: tick === 0 },
       });
       return {
         snapshots: [snapshot(0), snapshot(request.ticks)],
@@ -143,14 +146,18 @@ test('archives input and exact code, replays only the requested prefix, reads en
   const start = (await run('inspect', 'scene', '--run', id, '--tick', '0')).report;
   assert.deepEqual(start.scene, [{ x: 0 }]);
   assert.deepEqual(start.events, []);
+  assert.deepEqual(start.zones, { gate: true });
+  assert.equal(start.parties.guards.status, 'active');
   const end = (await run('inspect', 'materials', '--run', id)).report;
   assert.equal(end.tick, 4);
   assert.deepEqual(end.materials, [{ id: 9 }]);
+  assert.equal(end.campaigns, undefined);
   assert.equal(calls.length, 1);
   assert.equal((await run('inspect', 'scene', '--run', id, '--tick', '5')).status, 1);
   const mid = (await run('inspect', 'scene', '--run', id, '--tick', '1')).report;
   assert.equal(mid.source, 'replay');
   assert.deepEqual(mid.scene, [{ x: 1 }]);
+  assert.equal(mid.campaigns.hero.coins, 1);
   assert.deepEqual(mid.events, input.events.slice(0, 2));
   assert.deepEqual(calls.at(-1).bundle, calls[0].bundle);
   assert.equal(calls.at(-1).headless, true);

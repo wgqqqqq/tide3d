@@ -22,6 +22,7 @@ pub mod render_graph;
 pub mod render_world;
 pub mod scene_state;
 pub mod simulation;
+pub mod squad;
 pub mod terrain;
 pub mod transform_tree;
 pub mod visibility;

@@ -1,4 +1,4 @@
-import { GridNavigator } from './navigator.js';
+import { GridNavigator, clear } from './navigator.js';
 import { Encounter } from './encounter.js';
 
 const controls = new WeakMap();
@@ -9,32 +9,6 @@ export function controllerFor(object) {
 const text = (s) => typeof s === 'string' && s.trim();
 const positive = (n) => Number.isFinite(n) && n > 0;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-
-// Walk the cells crossed by a segment between cell centres. Check both
-// neighbours on a corner crossing so dialogue and melee cannot cut a wall.
-function clear(grid, [x, z], [endX, endZ]) {
-  const dx = Math.abs(endX - x),
-    dz = Math.abs(endZ - z);
-  const sx = Math.sign(endX - x),
-    sz = Math.sign(endZ - z);
-  let i = 0,
-    j = 0;
-  if (grid.isBlocked(x, z)) return false;
-  while (i < dx || j < dz) {
-    const d = (2 * i + 1) * dz - (2 * j + 1) * dx;
-    if (!d && (grid.isBlocked(x + sx, z) || grid.isBlocked(x, z + sz))) return false;
-    if (d <= 0) {
-      x += sx;
-      i++;
-    }
-    if (d >= 0) {
-      z += sz;
-      j++;
-    }
-    if (grid.isBlocked(x, z)) return false;
-  }
-  return true;
-}
 
 // The level owns the controller. Patrol and pursuit share a single writer
 // for local XZ. Combat, including timers and HP, lives in the Rust encounter.

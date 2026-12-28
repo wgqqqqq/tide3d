@@ -98,3 +98,29 @@ export class GridNavigator {
     return (this.#status = 'arrived');
   }
 }
+
+// Walk the cells crossed by a segment between cell centres. Check both
+// neighbours on a corner crossing so dialogue and melee cannot cut a wall.
+export function clear(grid, [x, z], [endX, endZ]) {
+  const dx = Math.abs(endX - x),
+    dz = Math.abs(endZ - z);
+  const sx = Math.sign(endX - x),
+    sz = Math.sign(endZ - z);
+  let i = 0,
+    j = 0;
+  if (grid.isBlocked(x, z)) return false;
+  while (i < dx || j < dz) {
+    const d = (2 * i + 1) * dz - (2 * j + 1) * dx;
+    if (!d && (grid.isBlocked(x + sx, z) || grid.isBlocked(x, z + sz))) return false;
+    if (d <= 0) {
+      x += sx;
+      i++;
+    }
+    if (d >= 0) {
+      z += sz;
+      j++;
+    }
+    if (grid.isBlocked(x, z)) return false;
+  }
+  return true;
+}

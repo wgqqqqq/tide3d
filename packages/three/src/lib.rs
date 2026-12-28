@@ -5,6 +5,7 @@ pub mod capture;
 pub mod encounter;
 pub mod navigation;
 pub mod packet;
+pub mod squad;
 #[cfg(any(
     target_arch = "wasm32",
     feature = "pass-packet",

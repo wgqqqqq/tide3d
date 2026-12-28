@@ -2,9 +2,21 @@ import type { DetailLevels } from './detail.js';
 import type { Object3D, Group } from '@tide3d/three';
 import type { Game, Body, BoxBodyOptions, GameAssets, GameInput } from './index.js';
 import type { Actor, ActorOptions } from './gameplay.js';
+import type { RPG, RPGOptions } from './rpg.js';
+import type { Party, PartyOptions } from './party.js';
 import type { NPC, NPCOptions } from './npc.js';
 import type { Progress } from './progress.js';
 
+export interface ZoneOptions {
+  /** Parent-local XZ. Evaluated at fixed ticks, before the physics step. */
+  center: readonly [number, number];
+  radius: number;
+  /** Stay inside until crossing this radius. Defaults to radius. */
+  exitRadius?: number;
+  enabled?: () => boolean;
+  onEnter?: () => void;
+  onExit?: () => void;
+}
 export interface Level {
   readonly name: string;
   readonly root: Group;
@@ -21,6 +33,12 @@ export interface Level {
   objectIndex(): Map<Object3D, { gameIds: string[]; tags: string[] }>;
   /** Attach a level-owned NPC identified by a stable gameplay ID. */
   npc<T extends Object3D>(id: string, object: T, options: NPCOptions): NPC<T>;
+  /** First eligible tick may trigger entry. Leaving the level retires the zone silently. */
+  zone(id: string, object: Object3D, options: ZoneOptions): { readonly inside: boolean };
+  /** Bind a squad to level actors, rally points, navigation and checkpoints. */
+  party(id: string, options: PartyOptions): Party;
+  /** Automatically register the campaign for saves and fixed-step skill cooldowns. */
+  rpg(id: string, options: RPGOptions, clock?: { enabled?: () => boolean }): RPG;
   /** Register once per level. Callbacks run synchronously. Restore receives a detached JSON value on registration. */
   persist<T>(id: string, hooks: { save(): T; restore(data: T): void }): void;
   /** Mount optional content synchronously when ready. Resolves false after exit, without cancelling shared loads. */

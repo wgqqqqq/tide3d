@@ -32,7 +32,7 @@ const test = await bundleGame(entry, {
 assert.notEqual(test.buildId, game.buildId);
 const report = { build: game.buildId, verificationBuild: test.buildId };
 const expected =
-  'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal paused muted locked denied shell home grove restored mill crossing map gate open escort arrival finish restart'.split(
+  'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal shop purchase supplies sell restock short bag equip rally paused muted locked denied shell home west focus wave turn second grove restored report crown loadout mill crossing map gate open escort arrival finish restart'.split(
     ' ',
   );
 
@@ -140,6 +140,11 @@ if (platform === 'all') {
     friends,
     npcCount,
     npc,
+    page,
+    quest,
+    rpg,
+    party,
+    scatter,
     crab,
     detail,
   }) => ({
@@ -155,6 +160,12 @@ if (platform === 'all') {
     saved,
     friends,
     npcCount,
+    page,
+    quest,
+    scatter,
+    campaign: { items: rpg.items, coins: rpg.coins, equipment: rpg.equipment, quests: rpg.quests },
+    battle: party.status,
+    survivors: party.status === 'won' ? party.allies.map((a) => a.hp > 0) : undefined,
     crab,
     detail: { high: detail.high, low: detail.low, triangles: detail.selectedTriangles },
     state: npc.state,
@@ -164,6 +175,13 @@ if (platform === 'all') {
     hp: npc.hp,
     enemyHp: npc.enemyHp,
   });
+  for (const records of [report.web, report.macos.map((m) => m.state)]) {
+    const at = (name) => records.find((r) => r.capture === name);
+    assert.deepEqual(at('grove').party, at('restored').party, 'west squad checkpoint');
+    assert.deepEqual(at('grove').rpg, at('restored').rpg, 'campaign checkpoint');
+    assert.equal(at('menu').scatter.objects, 351);
+    assert.ok(at('menu').scatter.drawables < 40);
+  }
   assert.deepEqual(
     report.web.map(logic),
     report.macos.map((m) => logic(m.state)),

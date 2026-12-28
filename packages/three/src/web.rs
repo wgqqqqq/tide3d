@@ -27,6 +27,11 @@ impl Simulation {
         super::encounter::Duel::new(row).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = createSquad)]
+    pub fn create_squad(&self, row: &[f64]) -> Result<super::squad::SquadBattle, JsValue> {
+        super::squad::SquadBattle::new(row).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createNavGrid)]
     pub fn create_nav_grid(
         &self,

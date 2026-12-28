@@ -94,6 +94,61 @@ level.onInput('assist', () => guard.assist(player));
 
 `level.detail.add(mesh, coarseGeometry, { size: 2, below: 0.1 })` 让 `Game.render` 在物体的投影直径低于视口高度约 10% 时自动使用指定低模。`size` 是局部直径。成组预制体可以传入 `Map<原几何, 低模几何>`。默认阈值两侧有 8% 迟滞。`game.levels.detail?.snapshot()` 统计最近一次选档，包含屏幕外登记物体。只支持静态网格，几何由调用方持有，离开关卡恢复原几何。切档可触发上传。
 
+## 组队、区域与任务奖励
+
+在关卡构建器里声明一次规则。下面的 `hero`、`guard`、`scout` 和 `wisp` 是已放到可走格子的 three.js 对象，后三者交给小队控制位置。`grid` 的原点为 `[0, 0]`。示例沿用默认的互动和跳跃按键，实际游戏使用 F、H 和独立背包面板。
+
+```ts
+const heroRPG = level.rpg('hero', {
+  coins: 8,
+  items: { staff: { slot: 'hand', price: 8, power: 3 } },
+  skills: { wave: { power: 6, cooldown: 1.6, requires: 'staff' } },
+  quests: [{ id: 'arm' }, { id: 'clear', reward: { coins: 6 } }],
+});
+const grove = level.zone('grove', hero, { center: [8, 4], radius: 3, exitRadius: 4 });
+const stats = { hp: 14, damage: 2, range: 1.5, cooldown: 0.7 };
+const team = level.party('north', {
+  grid,
+  deploy: () => heroRPG.complete('arm'),
+  engage: () => grove.inside,
+  allies: [
+    { ...stats, id: 'guard', object: guard, rally: [5, 3] },
+    { ...stats, id: 'scout', object: scout, range: 3, rally: [5, 5] },
+  ],
+  enemies: [{ ...stats, id: 'mist', object: wisp }],
+  onHits(_hits, state) {
+    if (state.status === 'won') heroRPG.advance('clear');
+    game.save();
+  },
+});
+level.onInput('interact', () => {
+  if (heroRPG.buy('staff') && heroRPG.equip('staff')) {
+    heroRPG.advance('arm');
+    game.save();
+  }
+});
+level.onInput('jump', () => {
+  if (team.canAssist) team.assist(heroRPG.cast('wave'));
+});
+```
+
+- `level.rpg` 在固定步推进技能冷却。`level.party` 将模型注册到关卡，可调用 `game.query('ally')`、`game.find('mist')`。两者在 `game.save()` 时自动写入 `rpg:hero` 和 `party:north`。`game.load()` 后进入关卡恢复。将游戏的暂停判定传给 `enabled`，见 [实际装配](../../examples/beacon-isles/adventure.ts)。
+- `buy`、`sell`、`give`、`use` 支持数量。装备唯一，占用槽位时需要先 `unequip(slot)` 才能卖出。价格未定义的物品只能通过奖励等途径获得。`advance` 只推进当前任务，奖励发放一次。`cast` 在未解锁或冷却中返回 0。`cooldown` 的查询值为剩余模拟步数，配置值为秒。`new RPG(options)` 可独立使用，此时自行调用 `step` 和存档。
+- `level.zone` 使用角色父节点局部 XZ，首次有效固定步可触发 `onEnter`，走出外圈触发 `onExit`。`deploy` 控制显示与集结，`engage` 控制战斗。友军追击，敌人驻防，双方依据网格遮挡决定是否可命中。`team.retry()` 仅在败退时重置。已有移动系统可独立用 `new Squad({ allies, enemies })`，每个固定步按友军行、敌人列提交距离表。上限每方 32 个，见 [底层接口](squad.d.ts)。
+- `game.snapshot()` 与 `cargo tide inspect scene` 在有相关组件时返回 `campaigns`、`parties` 和 `zones`。存档和关卡索引使用稳定 ID，运行时观察不推进游戏。
+
+### 静态装饰
+
+```ts
+import { StaticScatter } from '@tide3d/engine';
+
+const rocks = level.own(new StaticScatter(level.root, { cellSize: 15 }));
+rocks.add(...unattachedRockMeshes).build();
+const counts = rocks.snapshot();
+```
+
+只交给它不再需要单独控制的、尚未挂载的静态网格。使用相同几何和材质引用且绘制状态兼容的物体才能合批。有子节点、名字、变形、透明度或自定义绘制等情况时保留原物体。构建一次，退出时清理生成的实例缓冲，原几何和材质仍由调用者持有。角色、碰撞、交互点和需要独立切换 LOD 的树留在原场景层。`drawables` 统计生成的场景节点。
+
 ## 验证
 
 在仓库根目录中使用 Node.js 22.15+。按 [Three SDK 构建说明](../three/README.md) 准备 r188 与 Wasm 工具链。测试直接加载构建出的 Three 核心与 Rust/Wasm 模拟模块。

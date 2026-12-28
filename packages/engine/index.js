@@ -961,6 +961,7 @@ export class Game {
       hud: this.hud.snapshot(),
       ui: this.ui.snapshot(),
       level: this.levels.current,
+      ...this.levels.gameplay(),
       detail: this.levels.detail?.size ? this.levels.detail.snapshot() : undefined,
       quests: this.quests.snapshot(),
       sceneSync: query.sceneSync,
@@ -979,3 +980,11 @@ export { GridNavigator } from './navigator.js';
 export { NPC } from './npc.js';
 
 export { DetailLevels } from './detail.js';
+
+export { Squad } from './squad.js';
+
+export { Party } from './party.js';
+
+export { RPG } from './rpg.js';
+
+export { StaticScatter } from './scatter.js';
