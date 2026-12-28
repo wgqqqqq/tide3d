@@ -1,4 +1,6 @@
-# Tide3D 设计讨论稿
+# Tide3D 设计讨论稿（历史记录）
+
+> 本文保留 RFC 形成前的讨论。后续以[已采纳的 RFC v1](architecture-rfc-v1.zh-CN.md) 为准。优先 AI 创作闭环，默认以 TypeScript 创作，Rust 独立执行。兼容性状态还包括未测试的 `untested`。
 
 用熟悉的 three.js 写法降低人和 AI 的创作成本。让同一套 Rust 引擎承担运行时工作。对外提供两种入口，独立验收纯 Rust 游戏和 JavaScript 兼容性。以下约定中，标为提议的部分尚未实现。
 

@@ -1,5 +1,7 @@
 # Scope and next milestones
 
+[Architecture RFC v1](architecture-rfc-v1.zh-CN.md) sets the release order. Alpha-1 proves the TypeScript authoring and agent verification loop on macOS and Web. Alpha-2 adds mobile interaction. Beta validates rendering quality and performance at matched workloads. The following subsystem records and benchmarks support those milestones.
+
 Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS simulator. Reef exercises animated triangle meshes in a desktop window, a browser, and an NSH GPU view. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
 
 ## Current architecture
@@ -43,7 +45,7 @@ The offscreen test constructs NSH frames directly. It does not exercise a comple
 
 To reproduce the cross-target checks, install the Rust standard library for each target using rustup, then run `sh tools/check-targets.sh`. Separate Cargo invocations isolate native-only Tokio networking features from the browser build.
 
-## Milestones
+## Historical subsystem milestones
 
 1. **A second live host (complete).** The WebGPU canvas shares [game state and movement](../examples/common/game.rs) with the desktop example. One steering trace runs through both hosts and ends in open water so docking cannot hide a movement error.
 2. **A real asset (complete).** [Reef](assets.md) uses indexed meshes, a perspective camera, base-color textures and an animated skeleton. Tests cover CPU allocation reuse, image lifetime and GPU resource replacement. The transform benchmark measures scene extraction.
