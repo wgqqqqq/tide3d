@@ -2,6 +2,8 @@
 
 [架构基线](architecture-rfc-v1.zh-CN.md) · [研发计划](engine-plan.zh-CN.md) · [上一轮原生执行与复测方法](native-execution.zh-CN.md) · [程序化几何](native-primitives.zh-CN.md)
 
+后续进展见[场景树 3.0 与 Rust Render World](render-world.zh-CN.md)。
+
 本轮以 `8a53d5e` 为对照。Rust 核心只处理数据，QuickJS 对象访问放在独立的宿主包。三个第三方项目的工作树没有改动。应用照常使用 `@tide3d/three`，无需手工标脏、创建镜像树或注册批处理。
 
 ```ts
