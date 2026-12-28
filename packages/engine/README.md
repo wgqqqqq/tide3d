@@ -114,6 +114,30 @@ game.levels.go('dock');
 - `game.audio.play('pickup')` 等短音效在原生端进入独立混音线程，浏览器需要真实按键或触摸解锁。支持 `pickup / switch / hit / jump / portal / win`、`define(name, { frequency, endFrequency, duration, volume })` 和 `muted`。返回值表示成功排队，播放设备和权限会影响实际输出。
 - 先异步加载资源，再同步执行 `game.levels.go(name)`。关卡构建函数通过 `level.add` 挂接场景，通过 `body`、`onTick`、`onLeave` 管理句柄和订阅。离开时逆序执行清理并清空 `level.assets`。`level.own(resource)` 用于关卡独占的可释放资源。保留在 `game.assets` 的对象可以跨关卡复用。构建异常会清理新关卡登记的资源，调用方对共享对象做的修改需自行恢复。`game.levels.clear()` 退出当前关卡。
 
+## 给已有渲染循环加菜单、暂停和持续音
+
+`GameSession` 管理一局的状态，保留原有游戏循环。资源就绪时调用 `ready()`，开赛时调用 `start()`。暂停期间继续绘制界面，只有 `playing` 为真时推进模拟。默认失焦自动暂停，显式 `resume()` 才继续。用 `finish()` 进入结算，`restart()` 重新开始，`menu()` 回到菜单。重复或不合法的状态转换返回 false。游戏负责重置自己的关卡和车辆。
+
+```ts
+import { GamePanel, GameSession, GameAudio } from '@tide3d/engine'
+
+const run = new GameSession()
+const sound = new GameAudio()
+const panel = new GamePanel(200, 80)
+  .rect(0, 0, 200, 80, 0x102030)
+  .text('START', 44, 26, { scale: 4 })
+  .button('start', 0, 0, 200, 80)
+
+sound.start()
+run.ready()
+```
+
+`panel.hit(x, y)` 接收面板内的像素坐标，返回动作名或 null。绘制前调用 `const detach = panel.overlay(scene, camera, bounds)`，在 `finally` 中调用 `detach()`。面板位置和尺寸用视口比例表示。内置位图字体适合英文大写、数字和短提示。释放时调用 `panel.dispose()`、`run.dispose()` 和 `sound.stop()`。
+
+`sound.sustain([{ wave: 'sawtooth', frequency: 120, volume: 0.07 }])` 更新连续音，`sound.sustain([])` 停止连续音且保留单次提示。支持 8 层正弦、锯齿、方波或噪声，同一槽的波形不变时保留相位。驾驶时可以用转速更新频率。浏览器需用户手势开启音频。返回值仅表示本次提交是否被接受。
+
+[双端游戏入口](../../tools/three/reference/hill-game.ts)展示运行时接线，[比赛面板](../../tools/three/reference/race-ui.js)展示布局、命中检测和资源复用。
+
 ## Agent 宿主
 
 宿主安装 `globalThis.__tideHost.createSimulation()`，每个游戏拥有独立的 [v1 模拟实例](../../docs/simulation-protocol.md)。回放时宿主在导入创作代码前设置 `__tideAgent = true`、`__tideSeed`。此时 `start()` 仅初始化并注册 `globalThis.__tideGame`，无需 DOM、渲染器或 GPU。种子由宿主应用于随机数序列，`game.seed` 记录其数值。

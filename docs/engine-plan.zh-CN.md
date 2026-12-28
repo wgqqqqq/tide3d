@@ -26,7 +26,7 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 以玩家能否亲手完成一局为验收目标。原创项目检验创作体验，外部游戏检验兼容性，分开报告。
 
 1. **让玩家能开始、暂停和重开一局。** 在[《潮汐秘境》](tide-vault.zh-CN.md)上补可操作的菜单、加载反馈、暂停与恢复。焦点丢失不残留按键，恢复后计时与声音同步。通过公开 SDK 实现，游戏无需区分 Web 与 macOS。
-2. **用 [Hillclimb](../tools/three/reference/hill.md) 检查同一套能力。** 原生端先从启动进入可控制的赛道，展示速度与计时，验证实时转向、制动、暂停和重置。再接入音效、完整比赛、结算与重玩。区分原作 UI 直接运行、宿主适配与替代实现。记录源文件改动、打包替换和宿主适配，三者分列。
+2. **用 [Hillclimb 单人计时赛](hillclimb-play.zh-CN.md) 检查同一套能力。** 同一 TS 入口接入加载、实时转向与制动、比赛 HUD、声音、暂停、重开与结算。保留 [36 步短测](../tools/three/reference/hill.md)定位引擎问题。区分原作 UI 直接运行、宿主适配与替代实现。记录源文件改动、打包替换和宿主适配，三者分列。
 3. **用真实画面核对表现。** 求是之城检查路面纹理、门廊光照和角色阴影。OX Alpha 检查多遍后处理、计分与小地图叠加。先保留可复现视角，修复能跨项目复用的缺口，再扩大回归范围。
 
 [最近一次回放](native-extraction.zh-CN.md#hillclimb)中，Hillclimb 的赛道构建从 37.55 秒降到 10.61 秒。这段只覆盖赛道生成。下次用已构建的应用，从启动时刻开始计时，分别记录首个可见反馈、菜单可操作、赛道就绪和首次输入产生可见车辆响应的时刻。分开记录冷启动与本次会话内重开。加载过程能否响应输入、失败能否重试也要验收。端到端时间尚未验证。
@@ -45,7 +45,7 @@ cargo tide play examples/tide-vault/main.ts --platform desktop
 
 在两端走完收集、踩机关、传送、避障与通关，核对存档恢复和重开。记录真实按键或点击、状态变化、含 HUD 的实际画面及声音输出。逻辑测试、离屏绘制和真实宿主交互分列。静音替代、音效排队、测试脚本注入和缺失的网页界面都要明确标记。未验证项保持 `untested`。
 
-[第三方游戏](external-games.zh-CN.md)按受影响范围验证。例如 `sh tools/three/reference/desktop.sh hill both` 能检查浏览器驾驶与原生离屏车辆状态。原生菜单、实时操作和声音还需另验。保留[场景提取](native-extraction.zh-CN.md)、[材质表](material-palette.zh-CN.md)、[地形索引](native-point-index.zh-CN.md)与[堆内存](quickjs-scene-memory.zh-CN.md)基线供定位问题。
+[第三方游戏](external-games.zh-CN.md)按受影响范围验证。例如 `sh tools/three/reference/desktop.sh hill both` 能检查浏览器驾驶与原生离屏车辆状态。原生菜单、实时操作和声音使用[单人计时赛](hillclimb-play.zh-CN.md)另验。保留[场景提取](native-extraction.zh-CN.md)、[材质表](material-palette.zh-CN.md)、[地形索引](native-point-index.zh-CN.md)与[堆内存](quickjs-scene-memory.zh-CN.md)基线供定位问题。
 
 日常回归不要求三款游戏全跑、新旧版反向交叉跑分或微基准。性能问题阻断玩法时随功能修复，记录复现条件、工作量、画质与修复结果。几毫秒的波动、尾延迟精调和系统性对照留到 Beta。
 

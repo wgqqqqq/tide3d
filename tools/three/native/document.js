@@ -239,6 +239,19 @@ export function installDocument(markup, fonts = [], search = '', trackStartup = 
       }),
     );
   };
+  // The document adapter replaces the host event target. Route desktop
+  // focus and pointer edges to the same target as keyboard input.
+  root.__blur = () => root.dispatchEvent(new DOM.Event('blur'));
+  root.__pointerButton = (x, y, down) =>
+    root.dispatchEvent(
+      Object.assign(new DOM.Event(down ? 'pointerdown' : 'pointerup', { cancelable: true }), {
+        clientX: x,
+        clientY: y,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+      }),
+    );
   const size = root.__resize;
   root.__resize = (w, h) => {
     size(w, h);

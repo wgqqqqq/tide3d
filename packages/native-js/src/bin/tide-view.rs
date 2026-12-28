@@ -15,7 +15,7 @@ mod desktop {
         env, fs,
         path::{Path, PathBuf},
         sync::Arc,
-        time::Instant,
+        time::{Duration, Instant},
     };
     use tide3d::{
         Frame,
@@ -25,8 +25,8 @@ mod desktop {
     use winit::{
         application::ApplicationHandler,
         dpi::LogicalSize,
-        event::{ElementState, WindowEvent},
-        event_loop::{ActiveEventLoop, EventLoop},
+        event::{ElementState, MouseButton, WindowEvent},
+        event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
         keyboard::{KeyCode, PhysicalKey},
         window::{Window, WindowId},
     };
@@ -96,7 +96,13 @@ mod desktop {
         scene: Option<NativeScene>,
         start: Instant,
         pointer: Option<(f64, f64)>,
+        cursor: Option<(f64, f64)>,
+        record: Option<PathBuf>,
         hidden: bool,
+        // Desktop capture only. A covered Metal window has no drawable.
+        offscreen: Option<gpu::Texture>,
+        next_capture: Option<Instant>,
+        offscreen_frames: u64,
     }
 
     impl View {
@@ -111,6 +117,18 @@ mod desktop {
             let mut config = surface
                 .get_default_config(&adapter, 1, 1)
                 .ok_or("No surface configuration")?;
+            let record = env::var_os("TIDE_VIEW_RECORD").map(PathBuf::from);
+            if let Some(dir) = &record {
+                if !surface
+                    .get_capabilities(&adapter)
+                    .usages
+                    .contains(gpu::TextureUsages::COPY_SRC)
+                {
+                    return Err("This surface cannot capture presented frames".into());
+                }
+                fs::create_dir_all(dir)?;
+                config.usage |= gpu::TextureUsages::COPY_SRC;
+            }
             config.format = surface
                 .get_capabilities(&adapter)
                 .formats
@@ -142,7 +160,12 @@ mod desktop {
                 scene: None,
                 start: Instant::now(),
                 pointer: None,
+                cursor: None,
+                record,
                 hidden: false,
+                offscreen: None,
+                next_capture: None,
+                offscreen_frames: 0,
             })
         }
 
@@ -154,12 +177,13 @@ mod desktop {
         ) -> Result<()> {
             let size = self.window.inner_size();
             let size = (size.width, size.height);
-            if self.hidden || size.0 == 0 || size.1 == 0 {
+            if (self.hidden && self.record.is_none()) || size.0 == 0 || size.1 == 0 {
                 return Ok(());
             }
             if size != (self.config.width, self.config.height) {
                 (self.config.width, self.config.height) = size;
                 self.surface.configure(&self.device, &self.config);
+                self.offscreen = None;
             }
             let path = &list.files[list.index];
             if self.scene.is_none() {
@@ -192,29 +216,58 @@ mod desktop {
                 }
                 eprintln!("Loaded {}", path.display());
             }
-            let image = match self.surface.get_current_texture() {
-                Image::Success(image) => image,
-                Image::Suboptimal(image) => {
-                    self.config.width = 0;
-                    image
+            let image = if self.hidden {
+                None
+            } else {
+                match self.surface.get_current_texture() {
+                    Image::Success(image) => Some(image),
+                    Image::Suboptimal(image) => {
+                        self.config.width = 0;
+                        Some(image)
+                    }
+                    Image::Outdated | Image::Timeout => {
+                        self.config.width = 0;
+                        self.window.request_redraw();
+                        return Ok(());
+                    }
+                    Image::Lost => {
+                        *self = Self::open(self.window.clone())?;
+                        return Ok(());
+                    }
+                    Image::Occluded if self.record.is_some() => None,
+                    Image::Occluded => return Ok(()),
+                    Image::Validation => return Err("Invalid presentation surface".into()),
                 }
-                Image::Outdated | Image::Timeout => {
-                    self.config.width = 0;
-                    self.window.request_redraw();
-                    return Ok(());
-                }
-                Image::Lost => {
-                    *self = Self::open(self.window.clone())?;
-                    return Ok(());
-                }
-                Image::Occluded => return Ok(()),
-                Image::Validation => return Err("Invalid presentation surface".into()),
+            };
+            let texture = if let Some(frame) = &image {
+                self.next_capture = None;
+                self.offscreen = None;
+                &frame.texture
+            } else {
+                self.offscreen_frames += 1;
+                self.next_capture = Some(Instant::now() + Duration::from_millis(17));
+                self.offscreen.get_or_insert_with(|| {
+                    self.device.create_texture(&gpu::TextureDescriptor {
+                        label: Some("Covered window capture"),
+                        size: gpu::Extent3d {
+                            width: size.0,
+                            height: size.1,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: gpu::TextureDimension::D2,
+                        format: self.config.format,
+                        usage: self.config.usage,
+                        view_formats: &[],
+                    })
+                })
             };
             let scene = self.scene.as_mut().unwrap();
             if let Some((x, y)) = self.pointer.take() {
                 scene.pointer_move(x, y)?;
             }
-            let target = image.texture.create_view(&Default::default());
+            let target = texture.create_view(&Default::default());
             let mut encoder = self.device.create_command_encoder(&Default::default());
             let stats = scene
                 .draw(
@@ -230,8 +283,44 @@ mod desktop {
                 )
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             self.queue.submit([encoder.finish()]);
-            self.window.pre_present_notify();
-            self.queue.present(image);
+            // Opt-in verification includes overlays and records which target was
+            // sampled. Normal play never polls the probe or draws when hidden.
+            if let Some(dir) = &self.record {
+                let state = scene.probe()?;
+                if let Some(tag) = state["capture"].as_str() {
+                    if tag.is_empty()
+                        || tag.len() > 64
+                        || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    {
+                        return Err("Invalid capture label".into());
+                    }
+                    let pixels = tide3d_three::capture::readback(
+                        &self.device,
+                        &self.queue,
+                        texture,
+                        &|| {},
+                    )?;
+                    fs::write(dir.join(format!("{tag}.rgba")), pixels)?;
+                    let data = serde_json::json!({
+                        "size":size, "state":state, "draws":stats.draws,
+                        "instances":stats.instances, "surface":image.is_some(),
+                        "offscreenFrames":self.offscreen_frames,
+                        "backend":format!("{:?}",self.device.adapter_info().backend)
+                    });
+                    fs::write(
+                        dir.join(format!("{tag}.json")),
+                        serde_json::to_vec_pretty(&data)?,
+                    )?;
+                    eprintln!("Captured {tag}");
+                }
+                if state["done"] == true {
+                    event_loop.exit();
+                }
+            }
+            if let Some(frame) = image {
+                self.window.pre_present_notify();
+                self.queue.present(frame);
+            }
             if let Some(n) = remaining {
                 *n -= 1;
                 if *n == 0 {
@@ -244,7 +333,9 @@ mod desktop {
                     return Ok(());
                 }
             }
-            self.window.request_redraw();
+            if self.next_capture.is_none() {
+                self.window.request_redraw();
+            }
             Ok(())
         }
     }
@@ -273,6 +364,26 @@ mod desktop {
                     event_loop.exit();
                 }
             }
+        }
+
+        fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+            let Some(view) = self.view.as_mut() else {
+                return;
+            };
+            if let Some(next) = view.next_capture
+                && Instant::now() >= next
+            {
+                view.next_capture = None;
+                if let Err(e) = view.draw(&self.list, &mut self.remaining, event_loop) {
+                    self.result = Err(e);
+                    event_loop.exit();
+                    return;
+                }
+            }
+            event_loop.set_control_flow(
+                view.next_capture
+                    .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+            );
         }
 
         fn suspended(&mut self, _: &ActiveEventLoop) {
@@ -332,11 +443,28 @@ mod desktop {
                     }
                 }
                 WindowEvent::CursorMoved { position, .. } => {
-                    view.pointer = Some((position.x, position.y))
+                    view.cursor = Some((position.x, position.y));
+                    view.pointer = view.cursor;
+                }
+                WindowEvent::CursorLeft { .. } => view.cursor = None,
+                WindowEvent::MouseInput {
+                    state,
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    if let (Some((x, y)), Some(scene)) = (view.cursor, &view.scene)
+                        && let Err(e) = scene.pointer_button(x, y, state == ElementState::Pressed)
+                    {
+                        self.result = Err(e.into());
+                        event_loop.exit();
+                    }
                 }
                 WindowEvent::Occluded(hidden) => {
                     view.hidden = hidden;
-                    if !hidden {
+                    if hidden && view.record.is_some() {
+                        view.next_capture = Some(Instant::now());
+                    } else if !hidden {
+                        view.next_capture = None;
                         view.window.request_redraw();
                     }
                 }

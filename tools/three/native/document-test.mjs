@@ -68,6 +68,17 @@ let pressed;
 root.addEventListener('keydown', (e) => (pressed = e.code));
 root.__keyboard('Enter', true);
 assert.equal(pressed, 'Enter');
+const edges = [];
+for (const type of ['pointerdown', 'pointerup', 'blur'])
+  root.addEventListener(type, (e) => edges.push([type, e.clientX, e.clientY]));
+root.__pointerButton(16, 24, true);
+root.__pointerButton(17, 25, false);
+root.__blur();
+assert.deepEqual(edges, [
+  ['pointerdown', 16, 24],
+  ['pointerup', 17, 25],
+  ['blur', undefined, undefined],
+]);
 const canvas = document.getElementById('board');
 assert.equal(canvas.width, 99);
 assert.equal(canvas.getContext('2d'), canvas.getContext('2d'));

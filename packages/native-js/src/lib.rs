@@ -526,6 +526,11 @@ impl NativeScene {
         )
     }
 
+    /// Primary pointer edge in the same surface pixels as pointer_move.
+    pub fn pointer_button(&self, x: f64, y: f64, down: bool) -> Result<(), String> {
+        self.call("__pointerButton", (x, y, down))
+    }
+
     pub fn pointer_move(&self, x: f64, y: f64) -> Result<(), String> {
         self.call("__pointer", (x, y))
     }

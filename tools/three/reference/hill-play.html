@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Hillclimb · Borbera Sprint · Tide3D</title>
+<style>
+  body { display:grid; place-items:center; margin:0; height:100dvh; background:#090e15; color:#d4e0ed; font:16px system-ui,sans-serif }
+  canvas { display:block; width:min(100vw,160dvh); height:min(62.5vw,100dvh); touch-action:none }
+  p { position:absolute;margin:0 2rem;text-align:center }
+</style>
+</head>
+<body>
+<canvas aria-label="Borbera Sprint. Enter to start, arrows to drive, P to pause, M to mute, R to restart."></canvas>
+<p>Starting Tide3D · WebGPU</p>
+<script type="module">
+  import init, { connect, Simulation } from './backend.js';
+  const info=document.querySelector('p');
+  try {
+    if (!navigator.gpu) throw Error('Open a WebGPU-capable browser on localhost.');
+    await init();
+    globalThis.__tideHost = {init(){},connect,createSimulation:()=>new Simulation()};
+    try { globalThis.__tideStorage=localStorage; } catch {}
+    await import('./hill.js');
+    info.remove();
+  } catch (error) { info.textContent=String(error); throw error; }
+</script>
+</body>
+</html>

@@ -142,6 +142,16 @@
   };
   root.__pointer = (x, y) =>
     document.dispatchEvent({ type: 'mousemove', clientX: x, clientY: y, preventDefault() {} });
+  root.__pointerButton = (x, y, down) =>
+    windowEvents.dispatchEvent({
+      type: down ? 'pointerdown' : 'pointerup',
+      clientX: x,
+      clientY: y,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      preventDefault() {},
+    });
   root.__keyboard = (code, pressed) =>
     windowEvents.dispatchEvent({
       type: pressed ? 'keydown' : 'keyup',
@@ -157,6 +167,8 @@
     loadImage,
     imageSource,
     playSound: (from, to, seconds, volume) => __native.playSound(from, to, seconds, volume),
+    sustainSounds: (packet) => __native.sustainSounds?.(packet) ?? false,
+    soundStatus: () => __native.soundStatus?.(),
     stopSounds: () => __native.stopSounds(),
     createSimulation: () => __native.createSimulation(),
     init() {},

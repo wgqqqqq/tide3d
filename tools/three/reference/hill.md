@@ -1,5 +1,7 @@
 # Hillclimb client verification
 
+For a playable single-player run, use [the live Web and macOS entry](../../../docs/hillclimb-play.zh-CN.md). The original browser page and short native diagnostic below remain independent compatibility checks.
+
 For Alpha-2, test a local checkout of [Hillclimb at d96aff3](https://github.com/flawnull/hillclimb/tree/d96aff341aef9ce7e31f3fe7f741f42d114af35a). Use a clean working tree at this exact revision. The harness reads the committed `app/page.tsx`, `app/globals.css` and pinned Tailwind config directly from Git. A sparse checkout needs the full `src` directory on disk, including the procedural engine audio module. No game bundle or external game assets are checked into this repository.
 
 Run from the Tide3D root with the [browser prerequisites](../../../docs/compare.md), the matching three.js checkout and Node 22.15+.

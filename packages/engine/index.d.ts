@@ -1,10 +1,10 @@
 import type { Camera, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
 import type { SaveSnapshot, StorageAdapter, Quests } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
-export type { LabelStyle } from './ui.js';
+export type { LabelStyle, PanelTextStyle, PanelBounds } from './ui.js';
 export type { GameModel } from './models.js';
 export type { Level } from './levels.js';
-export type { SoundOptions } from './audio.js';
+export type { SoundOptions, SoundLayer } from './audio.js';
 export type { SaveSnapshot, StorageAdapter, Quests };
 import { Levels } from './levels.js';
 import { Models } from './models.js';
@@ -170,3 +170,7 @@ export class Game {
   snapshot(): GameSnapshot;
   render(renderer?: Pick<TideRenderer, 'render'>, options?: { diagnostic?: boolean }): void;
 }
+
+export { GamePanel } from './ui.js';
+export { GameSession } from './session.js';
+export type { SessionPhase } from './session.js';

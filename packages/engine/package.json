@@ -24,6 +24,8 @@
     "models.d.ts",
     "audio.js",
     "audio.d.ts",
+    "session.js",
+    "session.d.ts",
     "ui.js",
     "ui.d.ts",
     "README.md"

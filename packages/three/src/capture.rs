@@ -1,4 +1,4 @@
-//! Common fixed-size offscreen readback for native replay tests.
+//! Common RGBA8 readback for fixed-size replays and live desktop captures.
 use tide3d::wgpu as gpu;
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 400;
@@ -27,10 +27,17 @@ pub fn readback(
     target: &gpu::Texture,
     stage: &impl Fn(),
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    const { assert!(STRIDE.is_multiple_of(gpu::COPY_BYTES_PER_ROW_ALIGNMENT)) };
+    let bgra = match target.format() {
+        gpu::TextureFormat::Rgba8Unorm => false,
+        gpu::TextureFormat::Bgra8Unorm => true,
+        _ => return Err("Expected an 8-bit RGBA or BGRA target".into()),
+    };
+    let size = target.size();
+    let row = size.width * 4;
+    let stride = row.next_multiple_of(gpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let buffer = device.create_buffer(&gpu::BufferDescriptor {
         label: Some("RGBA readback"),
-        size: u64::from(STRIDE * HEIGHT),
+        size: u64::from(stride) * u64::from(size.height),
         usage: gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -40,11 +47,11 @@ pub fn readback(
         gpu::TexelCopyBufferInfo {
             buffer: &buffer,
             layout: gpu::TexelCopyBufferLayout {
-                bytes_per_row: Some(STRIDE),
+                bytes_per_row: Some(stride),
                 ..Default::default()
             },
         },
-        SIZE,
+        size,
     );
     stage();
     queue.submit([encoder.finish()]);
@@ -55,7 +62,15 @@ pub fn readback(
     });
     device.poll(gpu::PollType::wait_indefinitely())?;
     rx.recv()??;
-    let data = slice.get_mapped_range()?.to_vec();
+    let mut data = Vec::with_capacity(row as usize * size.height as usize);
+    for line in slice.get_mapped_range()?.chunks_exact(stride as usize) {
+        data.extend_from_slice(&line[..row as usize]);
+    }
+    if bgra {
+        for pixel in data.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+        }
+    }
     buffer.unmap();
     Ok(data)
 }

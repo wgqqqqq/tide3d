@@ -7,7 +7,10 @@ import { createRequire } from 'node:module';
 const requireNative = createRequire(import.meta.url);
 const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 
-export async function bundleGame(entry, { before = [], after = [], reference = false } = {}) {
+export async function bundleGame(
+  entry,
+  { before = [], after = [], reference = false, plugins = [] } = {},
+) {
   const { build } = process.env.ESBUILD
     ? await import(process.env.ESBUILD)
     : requireNative('esbuild');
@@ -34,6 +37,7 @@ export async function bundleGame(entry, { before = [], after = [], reference = f
     inject: [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
     loader: { '.glb': 'binary', '.bin': 'binary' },
     plugins: [
+      ...plugins,
       {
         name: 'tide-game',
         setup(api) {
@@ -73,6 +77,13 @@ export async function bundleGame(entry, { before = [], after = [], reference = f
           api.onResolve(
             { namespace: 'gltf', filter: /^\.\.\/utils\/(BufferGeometryUtils|SkeletonUtils)\.js$/ },
             ({ path }) => ({ namespace: 'gltf', path: 'examples/jsm/' + path.slice(3) }),
+          );
+          api.onResolve(
+            { filter: /^three\/(addons|examples\/jsm)\/utils\/BufferGeometryUtils\.js$/ },
+            () => ({
+              namespace: 'gltf',
+              path: 'examples/jsm/utils/BufferGeometryUtils.js',
+            }),
           );
           api.onLoad({ namespace: 'gltf', filter: /.*/ }, ({ path }) => ({ contents: git(path) }));
           const sdk = resolve('packages/three');

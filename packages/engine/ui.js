@@ -10,7 +10,7 @@ import {
   Vector3,
 } from '@tide3d/three';
 
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /-:+.!?';
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /-:+.!?%';
 const columns = [
   '7e0909097e',
   '7f49494936',
@@ -56,6 +56,7 @@ const columns = [
   '0000606000',
   '00005f0000',
   '0201510906',
+  '2313086462',
 ].map((code) => code.match(/../g).map((byte) => parseInt(byte, 16)));
 const anchors = ['top-left', 'top-right', 'bottom', 'center'];
 function draw(text, color, progress) {
@@ -80,12 +81,50 @@ function draw(text, color, progress) {
       dot(x, y, c);
     }
   for (let i = 0; i < text.length; i++) {
-    const bits = columns[alphabet.indexOf(text[i])] ?? columns.at(-1);
+    const bits = columns[alphabet.indexOf(text[i])] ?? columns[alphabet.indexOf('?')];
     for (let x = 0; x < 15; x++)
       for (let y = 0; y < 21; y++)
         if (bits[Math.floor(x / 3)] & (1 << Math.floor(y / 3))) dot(17 + i * 18 + x, 10 + y, color);
   }
   return { data, width, height };
+}
+
+function plane() {
+  const mesh = new Mesh(
+    new PlaneGeometry(),
+    new MeshBasicMaterial({
+      fog: false,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = 10000;
+  return mesh;
+}
+
+function viewport(scene, camera) {
+  camera.updateWorldMatrix(true, false);
+  scene.updateWorldMatrix(true, false);
+  const a = new Vector3(-1, 1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
+  const b = new Vector3(1, -1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
+  const view = new Matrix4().copy(scene.matrixWorld).invert().multiply(camera.matrixWorld);
+  const add = (mesh, x, y, width, height) => {
+    mesh.layers.mask = camera.layers.mask;
+    mesh.matrix.makeScale(width, height, 1).setPosition(x, y, a.z).premultiply(view);
+    mesh.matrixWorldNeedsUpdate = true;
+    scene.add(mesh);
+  };
+  return { a, b, add };
+}
+
+function release(mesh) {
+  mesh.removeFromParent();
+  mesh.material.map.dispose();
+  mesh.material.dispose();
+  mesh.geometry.dispose();
 }
 
 export class GameUI {
@@ -116,18 +155,7 @@ export class GameUI {
     )
       return;
     if (!row) {
-      const mesh = new Mesh(
-        new PlaneGeometry(),
-        new MeshBasicMaterial({
-          fog: false,
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-        }),
-      );
-      mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = 10000;
-      row = { mesh };
+      row = { mesh: plane() };
       this.#labels.set(id, row);
     }
     const image = draw(text, color, progress);
@@ -145,10 +173,7 @@ export class GameUI {
   remove(id) {
     const row = this.#labels.get(id);
     if (!row) return;
-    row.mesh.removeFromParent();
-    row.mesh.material.map.dispose();
-    row.mesh.material.dispose();
-    row.mesh.geometry.dispose();
+    release(row.mesh);
     this.#labels.delete(id);
   }
   clear() {
@@ -159,11 +184,7 @@ export class GameUI {
   }
   overlay(scene, camera) {
     if (!this.#labels.size) return;
-    camera.updateWorldMatrix(true, false);
-    scene.updateWorldMatrix(true, false);
-    const a = new Vector3(-1, 1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
-    const b = new Vector3(1, -1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
-    const view = new Matrix4().copy(scene.matrixWorld).invert().multiply(camera.matrixWorld);
+    const { a, b, add } = viewport(scene, camera);
     const offsets = new Map();
     const attached = [];
     for (const { anchor, mesh } of this.#labels.values()) {
@@ -183,17 +204,130 @@ export class GameUI {
             ? b.y + (26 + h / 2 + offset) * u
             : a.y - (22 + h / 2 + offset) * u;
       offsets.set(anchor, offset + h + 7);
-      mesh.layers.mask = camera.layers.mask;
-      mesh.matrix
-        .makeScale(w * u, h * u, 1)
-        .setPosition(x, y, a.z)
-        .premultiply(view);
-      mesh.matrixWorldNeedsUpdate = true;
-      scene.add(mesh);
+      add(mesh, x, y, w * u, h * u);
       attached.push(mesh);
     }
     return () => {
       for (const mesh of attached) mesh.removeFromParent();
     };
+  }
+}
+
+// One packed word per pixel so large fills stay in the runtime's typed array code.
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+function rgba(rgb) {
+  if (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff) throw RangeError('Expected RGB color');
+  return littleEndian ? (rgb << 16) | (rgb & 0xff00) | (rgb >> 16) | 0xff000000 : (rgb << 8) | 0xff;
+}
+
+export class GamePanel {
+  #mesh;
+  #pixels;
+  #buttons = [];
+  #dirty = true;
+  constructor(width, height) {
+    if (![width, height].every((n) => Number.isInteger(n) && n >= 1 && n <= 4096))
+      throw RangeError('Expected panel dimensions in [1, 4096]');
+    this.#mesh = plane();
+    this.#pixels = new Uint32Array(width * height);
+    const map = new DataTexture(new Uint8Array(this.#pixels.buffer), width, height);
+    map.flipY = true;
+    map.colorSpace = SRGBColorSpace;
+    this.#mesh.material.map = map;
+  }
+  get width() {
+    return this.#mesh.material.map.image.width;
+  }
+  get height() {
+    return this.#mesh.material.map.image.height;
+  }
+  clear() {
+    this.#buttons.length = 0;
+    this.#pixels.fill(0);
+    this.#dirty = true;
+    return this;
+  }
+  #fill(x, y, w, h, word) {
+    const stride = this.width;
+    const left = Math.max(0, x);
+    const right = Math.min(stride, x + w);
+    if (left >= right) return;
+    const bottom = Math.min(this.height, y + h);
+    for (let j = Math.max(0, y); j < bottom; j++)
+      this.#pixels.fill(word, j * stride + left, j * stride + right);
+    this.#dirty = true;
+  }
+  rect(x, y, width, height, color) {
+    if (![x, y, width, height].every(Number.isFinite)) throw RangeError('Expected finite bounds');
+    this.#fill(Math.round(x), Math.round(y), Math.round(width), Math.round(height), rgba(color));
+    return this;
+  }
+  text(value, x, y, { color = 0xffffff, scale = 2, gap = scale, italic = false } = {}) {
+    if (
+      ![x, y].every(Number.isFinite) ||
+      !Number.isInteger(scale) ||
+      scale < 1 ||
+      scale > 128 ||
+      !Number.isInteger(gap) ||
+      gap < 0
+    )
+      throw RangeError('Invalid text position, scale or letter gap');
+    const word = rgba(color);
+    x = Math.round(x);
+    y = Math.round(y);
+    for (const c of value.toUpperCase()) {
+      if (x >= this.width) break;
+      const bits = columns[alphabet.indexOf(c)] ?? columns[alphabet.indexOf('?')];
+      for (let j = 0; j < 7; j++) {
+        const skew = italic ? Math.round(((6 - j) * scale) / 4) : 0;
+        for (let i = 0; i < 5; i++)
+          if (bits[i] & (1 << j))
+            this.#fill(x + i * scale + skew, y + j * scale, scale, scale, word);
+      }
+      x += 5 * scale + gap;
+    }
+    return this;
+  }
+  button(action, x, y, width, height) {
+    if (
+      typeof action !== 'string' ||
+      !action ||
+      ![x, y, width, height].every(Number.isFinite) ||
+      width <= 0 ||
+      height <= 0
+    )
+      throw TypeError('Expected an action and a positive button area');
+    this.#buttons.push({ action, x, y, width, height });
+    return this;
+  }
+  hit(x, y) {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return null;
+    for (let i = this.#buttons.length - 1; i >= 0; i--) {
+      const b = this.#buttons[i];
+      if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) return b.action;
+    }
+    return null;
+  }
+  overlay(scene, camera, { x = 0, y = 0, width = 1, height = 1 } = {}) {
+    if (!this.#pixels) throw Error('Panel disposed');
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
+      throw RangeError('Expected positive panel bounds');
+    const { a, b, add } = viewport(scene, camera);
+    const w = b.x - a.x,
+      h = a.y - b.y;
+    const mesh = this.#mesh;
+    if (this.#dirty) {
+      mesh.material.map.needsUpdate = true;
+      this.#dirty = false;
+    }
+    add(mesh, a.x + (x + width / 2) * w, a.y - (y + height / 2) * h, width * w, height * h);
+    return () => mesh.removeFromParent();
+  }
+  dispose() {
+    if (!this.#pixels) return;
+    release(this.#mesh);
+    this.#mesh.material.map.image.data = null;
+    this.#pixels = null;
+    this.#buttons.length = 0;
   }
 }

@@ -2,7 +2,7 @@
 
 [研发计划](engine-plan.zh-CN.md) · [架构基线](architecture-rfc-v1.zh-CN.md) · [自制基准](tide-vault.zh-CN.md)
 
-当前交付见[Alpha-2 可玩性目标](engine-plan.zh-CN.md#下一项交付)。[后续原生执行](native-execution.zh-CN.md)与[最近的 Web 和 macOS 对照](native-extraction.zh-CN.md)记录了后续实现与回放边界。下文保留首轮历史数据。
+当前交付见[Alpha-2 可玩性目标](engine-plan.zh-CN.md#下一项交付)。[后续原生执行](native-execution.zh-CN.md)与[最近的 Web 和 macOS 对照](native-extraction.zh-CN.md)记录了后续实现与回放边界。[Hillclimb 单人计时赛](hillclimb-play.zh-CN.md)另行验证实际游戏窗口、声音和完整比赛。下文保留首轮历史数据。
 
 这轮的三个上游工作树都保持干净。对照版本为 Tide3D `207a967`。开发者继续调用 `new THREE.WebGLRenderer()`、`renderer.render(scene, camera)` 与 `setRenderTarget`。测试在构建阶段映射模块并接入本地宿主。游戏、私有测试包、资源及捕获帧不放入本仓库。
 

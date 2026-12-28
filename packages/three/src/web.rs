@@ -180,8 +180,8 @@ impl Backend {
             .draw(|frame| self.bridge.draw(frame, view, palette))
     }
     /// Wait for queued work and callback delivery. This includes host latency.
-    pub async fn completion(&self) {
-        wait_for_queue(&self.surface.queue).await
+    pub fn completion(&self) -> JsValue {
+        wait_for_queue(&self.surface.queue)
     }
 
     pub fn path(&self) -> String {
@@ -226,8 +226,8 @@ impl PacketRenderer {
     }
 
     /// Wait for queued work and callback delivery. This includes host latency.
-    pub async fn completion(&self) {
-        wait_for_queue(&self.surface.queue).await
+    pub fn completion(&self) -> JsValue {
+        wait_for_queue(&self.surface.queue)
     }
 
     pub fn path(&self) -> String {
@@ -247,7 +247,10 @@ impl PacketRenderer {
     }
 }
 
-async fn wait_for_queue(queue: &tide3d::wgpu::Queue) {
+// Register before returning, but retain only the notification state. Holding
+// a wasm-bindgen borrow of the renderer across await would reject the next
+// mutable draw while compileAsync is waiting for its uploads to finish.
+fn wait_for_queue(queue: &tide3d::wgpu::Queue) -> JsValue {
     let shared = Arc::new(Mutex::new((false, None::<Waker>)));
     let done = shared.clone();
     queue.on_submitted_work_done(move || {
@@ -260,13 +263,17 @@ async fn wait_for_queue(queue: &tide3d::wgpu::Queue) {
             waker.wake();
         }
     });
-    std::future::poll_fn(|cx| {
-        let mut state = shared.lock().unwrap();
-        if state.0 {
-            return Poll::Ready(());
-        }
-        state.1 = Some(cx.waker().clone());
-        Poll::Pending
+    wasm_bindgen_futures::future_to_promise(async move {
+        std::future::poll_fn(|cx| {
+            let mut state = shared.lock().unwrap();
+            if state.0 {
+                return Poll::Ready(());
+            }
+            state.1 = Some(cx.waker().clone());
+            Poll::Pending
+        })
+        .await;
+        Ok(JsValue::UNDEFINED)
     })
-    .await
+    .into()
 }

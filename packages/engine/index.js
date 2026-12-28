@@ -902,3 +902,6 @@ export class Game {
     };
   }
 }
+
+export { GamePanel } from './ui.js';
+export { GameSession } from './session.js';
