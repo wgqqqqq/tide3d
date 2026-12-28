@@ -8,6 +8,10 @@ mod graph;
 mod grouped;
 mod occlusion;
 pub use graph::{FrameGraph, RenderPath, Stage};
+#[cfg(feature = "models")]
+mod pages;
+mod post;
+pub use post::PostProcess;
 mod raster;
 mod terrain;
 
@@ -394,6 +398,7 @@ pub struct DrivenRenderer {
     grouped: grouped::Grouped,
     clusters: clusters::Cache,
     terrain: Option<terrain::Surface>,
+    post: Option<post::Chain>,
     graph: FrameGraph,
     #[cfg(feature = "models")]
     pub(crate) crowds: crate::crowd::scene::SceneBatches,
@@ -416,6 +421,7 @@ impl DrivenRenderer {
             grouped: grouped::Grouped::default(),
             clusters: clusters::Cache::default(),
             terrain: None,
+            post: None,
             graph: FrameGraph::default(),
             #[cfg(feature = "models")]
             crowds: Default::default(),
@@ -691,8 +697,20 @@ impl DrivenRenderer {
         stats
     }
 
-    pub(crate) fn set_shadows(&mut self, app: &crate::App) -> Result<(), String> {
-        self.raster.set_shadows(app)
+    pub(crate) fn prepare_post(
+        &mut self,
+        frame: &mut Frame<'_>,
+        settings: PostProcess,
+    ) -> Result<(), String> {
+        post::Chain::prepare(&mut self.post, frame, settings)?;
+        if self.post.is_some() {
+            frame.format = post::HDR;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_view(&mut self, frame: &Frame<'_>, app: &crate::App) -> Result<(), String> {
+        self.raster.set_view(frame, app)
     }
 
     pub(crate) fn prepare_terrain(
@@ -824,6 +842,9 @@ impl DrivenRenderer {
             animated,
             self.raster.shadows_active(),
             self.terrain.as_ref().is_some_and(|s| s.stats.indirect),
+            self.post
+                .as_ref()
+                .map_or(post::Mode::Off, post::Chain::mode),
         );
         if let Some(surface) = &self.terrain {
             self.graph.terrain = surface.stats;
@@ -869,7 +890,20 @@ impl DrivenRenderer {
                     self.terrain.as_ref(),
                     &mut self.graph,
                 ),
-                Stage::Color => self.color(encoder, target, driven, levels),
+                Stage::Color => self.color(
+                    encoder,
+                    self.post.as_ref().map_or(target, |p| &p.scene),
+                    driven,
+                    levels,
+                ),
+                Stage::Bloom => {
+                    self.post.as_ref().unwrap().bloom(encoder);
+                    self.graph.post_draws += 3;
+                }
+                Stage::ToneMap => {
+                    self.post.as_ref().unwrap().display(encoder, target);
+                    self.graph.post_draws += 1;
+                }
             }
         }
     }

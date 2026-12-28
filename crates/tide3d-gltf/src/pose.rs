@@ -28,7 +28,33 @@ struct Node {
     world: Mat4,
 }
 
+#[derive(Clone, Copy)]
+struct Local {
+    translation: Vec3,
+    rotation: Quat,
+    scale: Vec3,
+}
+impl Local {
+    fn rest(n: &Node) -> Self {
+        Self {
+            translation: n.translation,
+            rotation: n.rotation,
+            scale: n.scale,
+        }
+    }
+    fn evaluate(buffer: &mut [Self], nodes: &[Node], tracks: &[Track], time: f32) {
+        for (local, node) in buffer.iter_mut().zip(nodes) {
+            *local = Self::rest(node);
+        }
+        for track in tracks {
+            track.apply(&mut buffer[track.node], time);
+        }
+    }
+}
+
 pub(super) struct Hierarchy {
+    current: Vec<Local>,
+    previous: Vec<Local>,
     nodes: Vec<Node>,
     order: Vec<usize>,
 }
@@ -89,7 +115,13 @@ impl Hierarchy {
         if order.len() != nodes.len() {
             return Err("node hierarchy contains a cycle".into());
         }
-        Ok(Self { nodes, order })
+        let current = nodes.iter().map(Local::rest).collect();
+        Ok(Self {
+            current,
+            previous: Vec::new(),
+            nodes,
+            order,
+        })
     }
 
     pub fn active(&self, i: usize) -> bool {
@@ -100,14 +132,30 @@ impl Hierarchy {
         self.nodes[i].world
     }
 
-    pub fn sample(&mut self, tracks: &[Track], time: f32) -> Result<(), String> {
-        for track in tracks {
-            track.apply(&mut self.nodes[track.node], time);
+    pub fn sample(
+        &mut self,
+        tracks: &[Track],
+        time: f32,
+        blend: Option<(&[Track], f32, f32)>,
+    ) -> Result<(), String> {
+        // Restore every missing channel from the immutable bind pose, even on a hard cut.
+        Local::evaluate(&mut self.current, &self.nodes, tracks, time);
+        if let Some((old, t, weight)) = blend {
+            if self.previous.is_empty() {
+                self.previous.clone_from(&self.current);
+            }
+            Local::evaluate(&mut self.previous, &self.nodes, old, t);
+            for (dst, src) in self.current.iter_mut().zip(&self.previous) {
+                dst.translation = src.translation.lerp(dst.translation, weight);
+                dst.scale = src.scale.lerp(dst.scale, weight);
+                dst.rotation = src.rotation.slerp(dst.rotation, weight).normalize();
+            }
         }
         for &i in &self.order {
             let n = &self.nodes[i];
+            let pose = self.current[i];
             let local = n.matrix.unwrap_or_else(|| {
-                Mat4::from_scale_rotation_translation(n.scale, n.rotation, n.translation)
+                Mat4::from_scale_rotation_translation(pose.scale, pose.rotation, pose.translation)
             });
             let world = n.parent.map_or(local, |p| self.world(p) * local);
             if !world.is_finite() {
@@ -133,12 +181,13 @@ pub(super) struct Track {
 }
 
 impl Track {
-    pub fn first_clip(doc: &Document, decoder: &mut Decoder<'_>) -> Result<Vec<Self>, String> {
+    pub fn read(
+        clip: gltf::Animation<'_>,
+        doc: &Document,
+        decoder: &mut Decoder<'_>,
+    ) -> Result<Vec<Self>, String> {
         let mut tracks = Vec::new();
-        let Some(clip) = doc.animations().next() else {
-            return Ok(tracks);
-        };
-        let mut seen = vec![[false; 3]; doc.nodes().len()];
+        let mut seen = std::collections::HashSet::new();
         for channel in clip.channels() {
             let node = channel.target().node().index();
             let (slot, shape) = match channel.target().property() {
@@ -147,10 +196,10 @@ impl Track {
                 Property::Scale => (2, Dimensions::Vec3),
                 Property::MorphTargetWeights => return Err("morph animation is unsupported".into()),
             };
-            if doc.as_json().nodes[node].matrix.is_some() || seen[node][slot] {
+            if doc.as_json().nodes[node].matrix.is_some() || !seen.insert((node, slot)) {
                 return Err("invalid or repeated TRS target".into());
             }
-            seen[node][slot] = true;
+
             let sampler = channel.sampler();
             let step = match sampler.interpolation() {
                 Interpolation::Linear => false,
@@ -209,7 +258,7 @@ impl Track {
         self.times[self.times.len() - 1]
     }
 
-    fn apply(&self, node: &mut Node, time: f32) {
+    fn apply(&self, node: &mut Local, time: f32) {
         let next = self.times.partition_point(|&t| t <= time);
         let a = next.saturating_sub(1);
         let b = next.min(self.times.len() - 1);

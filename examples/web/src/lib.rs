@@ -6,6 +6,9 @@
 #[allow(dead_code)]
 #[path = "../../atoll.rs"]
 mod atoll;
+#[allow(dead_code)]
+#[path = "../../aurora.rs"]
+mod aurora;
 mod effects;
 #[allow(dead_code)]
 #[path = "../../expedition.rs"]
@@ -38,6 +41,23 @@ pub fn start_expedition(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
     app.run(move |app, time| {
         run.advance(app, time);
         let state = (run.game.collected(), run.game.finished());
+        if last != Some(state) {
+            let _ =
+                canvas.set_attribute("data-state", &format!("{},{}", state.0, u8::from(state.1)));
+            last = Some(state);
+        }
+    })
+    .map_err(error)
+}
+
+#[wasm_bindgen]
+pub fn start_aurora(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    let (app, game) = aurora::build().map_err(error)?;
+    let mut run = tide3d::GameLoop::new(game);
+    let mut last = None;
+    app.run(move |app, time| {
+        run.advance(app, time);
+        let state = run.game.progress();
         if last != Some(state) {
             let _ =
                 canvas.set_attribute("data-state", &format!("{},{}", state.0, u8::from(state.1)));

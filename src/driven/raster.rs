@@ -15,7 +15,8 @@ struct View {
     eye: [f32; 4],
     // Physical width, height, LOD threshold and sRGB output flag.
     settings: [f32; 4],
-    shadow_clip: [f32; 16],
+    shadow_clip: [[f32; 16]; 3],
+    environment: [f32; 4],
     fog: [f32; 8],
 }
 
@@ -51,33 +52,57 @@ pub(super) struct Raster {
     pipeline: Option<Pipeline>,
     targets: Option<Targets>,
     sample_depth: bool,
-    shadow_clip: Mat4,
+    shadow_clip: [Mat4; 3],
+    cascades: u32,
+    environment: crate::environment::Maps,
+    depth: gpu::TextureView,
     fog: [f32; 8],
     shadow: Option<Shadow>,
 }
 
 struct Shadow {
-    map: gpu::TextureView,
     pipeline: gpu::RenderPipeline,
+    layers: Vec<Layer>,
+}
+struct Layer {
+    depth: gpu::TextureView,
+    camera: gpu::Buffer,
     group: gpu::BindGroup,
 }
-fn shadow_map(device: &gpu::Device, side: u32) -> gpu::TextureView {
-    device
-        .create_texture(&gpu::TextureDescriptor {
-            label: Some("directional shadow map"),
-            size: gpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: gpu::TextureDimension::D2,
-            format: DEPTH,
-            usage: gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        })
-        .create_view(&Default::default())
+fn shadow_map(device: &gpu::Device, side: u32, layers: u32) -> gpu::Texture {
+    device.create_texture(&gpu::TextureDescriptor {
+        label: Some("directional shadow map"),
+        size: gpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: gpu::TextureDimension::D2,
+        format: DEPTH,
+        usage: gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    })
+}
+
+fn array(texture: &gpu::Texture) -> gpu::TextureView {
+    texture.create_view(&gpu::TextureViewDescriptor {
+        dimension: Some(gpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    })
+}
+fn cube(binding: u32) -> gpu::BindGroupLayoutEntry {
+    gpu::BindGroupLayoutEntry {
+        binding,
+        visibility: gpu::ShaderStages::FRAGMENT,
+        ty: gpu::BindingType::Texture {
+            sample_type: gpu::TextureSampleType::Float { filterable: true },
+            view_dimension: gpu::TextureViewDimension::Cube,
+            multisampled: false,
+        },
+        count: None,
+    }
 }
 
 fn view_bind(
@@ -86,6 +111,7 @@ fn view_bind(
     camera: &gpu::Buffer,
     lighting: &LightBuffer,
     depth: &gpu::TextureView,
+    env: &crate::environment::Maps,
 ) -> gpu::BindGroup {
     device.create_bind_group(&gpu::BindGroupDescriptor {
         label: Some("view"),
@@ -102,6 +128,14 @@ fn view_bind(
             gpu::BindGroupEntry {
                 binding: 2,
                 resource: gpu::BindingResource::TextureView(depth),
+            },
+            gpu::BindGroupEntry {
+                binding: 3,
+                resource: gpu::BindingResource::TextureView(&env.views[0]),
+            },
+            gpu::BindGroupEntry {
+                binding: 4,
+                resource: gpu::BindingResource::TextureView(&env.views[1]),
             },
         ],
     })
@@ -147,11 +181,13 @@ impl Raster {
                     visibility: gpu::ShaderStages::FRAGMENT,
                     ty: gpu::BindingType::Texture {
                         sample_type: gpu::TextureSampleType::Depth,
-                        view_dimension: gpu::TextureViewDimension::D2,
+                        view_dimension: gpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,
                 },
+                cube(3),
+                cube(4),
             ],
         });
         let source_layout = capable.then(|| {
@@ -200,12 +236,15 @@ impl Raster {
             usage: Usage::UNIFORM | Usage::COPY_DST,
             mapped_at_creation: false,
         });
+        let depth = array(&shadow_map(device, 1, 1));
+        let environment = crate::environment::Maps::new(device);
         let view_group = view_bind(
             device,
             &view_layout,
             &camera,
             &lighting,
-            &shadow_map(device, 1),
+            &depth,
+            &environment,
         );
         Self {
             view_group,
@@ -220,7 +259,10 @@ impl Raster {
             pipeline: None,
             targets: None,
             sample_depth: false,
-            shadow_clip: Mat4::ZERO,
+            shadow_clip: [Mat4::ZERO; 3],
+            cascades: 0,
+            depth,
+            environment,
             fog: [0.; 8],
             shadow: None,
         }
@@ -440,9 +482,16 @@ impl Raster {
         &self.targets.as_ref().unwrap().depth
     }
 
-    pub(super) fn set_shadows(&mut self, app: &App) -> Result<(), String> {
+    pub(super) fn set_view(&mut self, frame: &crate::Frame<'_>, app: &App) -> Result<(), String> {
         self.fog = crate::Fog::pack(app.fog)?;
-        self.shadow_clip = Mat4::ZERO;
+        if self
+            .environment
+            .update(frame.device, frame.queue, app.environment.as_ref())?
+        {
+            self.rebind(frame.device);
+        }
+        self.shadow_clip = [Mat4::ZERO; 3];
+        self.cascades = 0;
         if app.shadows && app.lighting.sun.intensity > 0. {
             let r = app.shadow_radius;
             if !r.is_finite() || r <= 0. {
@@ -455,44 +504,97 @@ impl Raster {
                 .try_normalize()
                 .ok_or("Expected a nonzero sun direction")?;
             let up = if dir.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
-            let clip = Mat4::orthographic_rh(-r, r, -r, r, 0.01 * r, 4. * r)
-                * Mat4::look_to_rh(app.camera.target + dir * (2. * r), -dir, up);
-            if !clip.is_finite() {
-                return Err("Invalid shadow projection".into());
+            if !(1..=3).contains(&app.shadow_cascades) {
+                return Err("Expected one to three shadow cascades".into());
             }
-            self.shadow_clip = clip;
+            self.cascades = app.shadow_cascades;
+            let eye = Mat4::look_to_rh(app.camera.target + dir * (2. * r), -dir, up);
+            for i in 0..self.cascades {
+                let size = r / (1 << (self.cascades - 1 - i)) as f32;
+                let clip = Mat4::orthographic_rh(-size, size, -size, size, 0.01 * r, 4. * r) * eye;
+                if !clip.is_finite() {
+                    return Err("Invalid shadow projection".into());
+                }
+                self.shadow_clip[i as usize] = clip;
+            }
         }
         Ok(())
     }
-
-    pub(super) fn shadows_active(&self) -> bool {
-        self.shadow_clip != Mat4::ZERO
-    }
-
-    fn prepare_shadow(&mut self, device: &gpu::Device) {
-        let map = shadow_map(device, 2048.min(device.limits().max_texture_dimension_2d));
+    fn rebind(&mut self, device: &gpu::Device) {
         self.view_group = view_bind(
             device,
             &self.view_layout,
             &self.camera,
             &self.lighting,
-            &map,
+            &self.depth,
+            &self.environment,
         );
-        // Auto layout binds only the camera. Never sample the map as we write it.
-        let pipeline = self.make_pipeline(device, None, Mode::Shadow);
-        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
-            label: Some("shadow camera"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[gpu::BindGroupEntry {
-                binding: 0,
-                resource: self.camera.as_entire_binding(),
-            }],
-        });
-        self.shadow = Some(Shadow {
-            map,
-            pipeline,
-            group,
-        });
+    }
+    pub(super) fn shadows_active(&self) -> bool {
+        self.cascades > 0
+    }
+
+    fn prepare_shadow(&mut self, device: &gpu::Device, queue: &gpu::Queue) {
+        if self
+            .shadow
+            .as_ref()
+            .is_none_or(|s| s.layers.len() != self.cascades as usize)
+        {
+            // Keep the number of depth texels at or below the single-map budget.
+            let side: u32 = if self.cascades == 1 { 2048 } else { 1024 };
+            let texture = shadow_map(
+                device,
+                side.min(device.limits().max_texture_dimension_2d),
+                self.cascades,
+            );
+            self.depth = array(&texture);
+            self.rebind(device);
+            let pipeline = self.make_pipeline(device, None, Mode::Shadow);
+            let layers = (0..self.cascades)
+                .map(|index| {
+                    let camera = device.create_buffer(&gpu::BufferDescriptor {
+                        label: Some("cascade matrix"),
+                        size: 64,
+                        usage: Usage::UNIFORM | Usage::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+                        label: Some("shadow camera"),
+                        layout: &pipeline.get_bind_group_layout(0),
+                        entries: &[gpu::BindGroupEntry {
+                            binding: 5,
+                            resource: camera.as_entire_binding(),
+                        }],
+                    });
+                    let depth = texture.create_view(&gpu::TextureViewDescriptor {
+                        dimension: Some(gpu::TextureViewDimension::D2),
+                        base_array_layer: index,
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    });
+                    Layer {
+                        depth,
+                        camera,
+                        group,
+                    }
+                })
+                .collect();
+            self.shadow = Some(Shadow { pipeline, layers });
+        }
+        for (layer, clip) in self
+            .shadow
+            .as_ref()
+            .unwrap()
+            .layers
+            .iter()
+            .zip(&self.shadow_clip)
+        {
+            queue.write_buffer(
+                &layer.camera,
+                0,
+                bytemuck::cast_slice(&clip.to_cols_array()),
+            );
+        }
     }
 
     pub(super) fn shadows(
@@ -503,31 +605,34 @@ impl Raster {
         graph: &mut super::FrameGraph,
     ) {
         let shadow = self.shadow.as_ref().unwrap();
-        let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
-            label: Some("directional shadows"),
-            color_attachments: &[],
-            depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
-                view: &shadow.map,
-                depth_ops: Some(gpu::Operations {
-                    load: gpu::LoadOp::Clear(1.),
-                    store: gpu::StoreOp::Store,
+        for layer in &shadow.layers {
+            graph.shadow_maps += 1;
+            let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
+                label: Some("directional shadows"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
+                    view: &layer.depth,
+                    depth_ops: Some(gpu::Operations {
+                        load: gpu::LoadOp::Clear(1.),
+                        store: gpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
                 }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
-        pass.set_pipeline(&shadow.pipeline);
-        pass.set_bind_group(0, &shadow.group, &[]);
-        // Offscreen objects can cast visible shadows. Don't use eye visibility here.
-        for b in batches.iter().filter(|b| !b.previous.is_empty()) {
-            b.meshes[0].bind(&mut pass);
-            pass.set_vertex_buffer(1, b.data.as_ref().unwrap().source.slice(..));
-            pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
-            graph.shadow_draws += 1;
-        }
-        if let Some(tiles) = terrain {
-            tiles.draw_resident(&mut pass);
-            graph.shadow_draws += tiles.stats.cells;
+                ..Default::default()
+            });
+            pass.set_pipeline(&shadow.pipeline);
+            pass.set_bind_group(0, &layer.group, &[]);
+            // Offscreen objects can cast visible shadows. Don't use eye visibility here.
+            for b in batches.iter().filter(|b| !b.previous.is_empty()) {
+                b.meshes[0].bind(&mut pass);
+                pass.set_vertex_buffer(1, b.data.as_ref().unwrap().source.slice(..));
+                pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
+                graph.shadow_draws += 1;
+            }
+            if let Some(tiles) = terrain {
+                tiles.draw_resident(&mut pass);
+                graph.shadow_draws += tiles.stats.cells;
+            }
         }
     }
 
@@ -540,8 +645,8 @@ impl Raster {
         camera: &PerspectiveCamera,
         lod: f32,
     ) {
-        if self.shadows_active() && self.shadow.is_none() {
-            self.prepare_shadow(device);
+        if self.shadows_active() {
+            self.prepare_shadow(device, queue);
         }
         if self.pipeline.as_ref().is_none_or(|p| p.format != format) {
             self.pipeline = Some(Pipeline {
@@ -589,13 +694,20 @@ impl Raster {
                 .view_projection(size.0 as f32 / size.1 as f32)
                 .to_cols_array(),
             eye: camera.eye.extend(1.).to_array(),
-            shadow_clip: self.shadow_clip.to_cols_array(),
+            shadow_clip: self.shadow_clip.map(|m| m.to_cols_array()),
+            environment: self.environment.params,
             fog: self.fog,
             settings: [
                 size.0 as f32,
                 size.1 as f32,
                 lod,
-                if format.is_srgb() { 1. } else { 0. },
+                if format == super::post::HDR {
+                    2.
+                } else if format.is_srgb() {
+                    1.
+                } else {
+                    0.
+                },
             ],
         };
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&camera));
@@ -612,7 +724,7 @@ impl Raster {
         let t = self.targets.as_ref().unwrap();
         let channel = |shift: u32| {
             let x = ((background >> shift) & 255) as f64 / 255.;
-            if !p.format.is_srgb() {
+            if !p.format.is_srgb() && p.format != super::post::HDR {
                 x
             } else if x <= 0.04045 {
                 x / 12.92

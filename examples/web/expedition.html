@@ -76,6 +76,14 @@ canvas[data-ready]~#boot:has(#error:empty){display:none}
 .atoll #won{box-shadow:0 4px 0 #11a8ba}
 @media(max-width:820px){#audio{height:40px;width:40px}.atoll .brand svg{height:38px}}
 @media(max-width:450px){.atoll #shards{display:none}.atoll .meter{padding:0 14px}}
+.aurora{--sun:#ffcf62;--paper:#f3faff;background:#0e1432}
+.aurora #boot{background:#0e1432}
+.aurora .plate{background:#0c1739d9;box-shadow:inset 0 0 0 1px #99e4ff4b,0 4px 16px #0002}
+.aurora .hud{background:linear-gradient(#050a2c80,transparent 19%,transparent 76%,#050a2c88)}
+.aurora small{color:#90f8ff}
+.aurora .goal{filter:drop-shadow(0 2px 3px #111539)}
+.aurora #won{box-shadow:0 4px 0 #ff9147}
+@media(max-width:420px){.aurora #shards{display:none}}
 </style>
 </head>
 <body>
@@ -116,8 +124,19 @@ canvas[data-ready]~#boot:has(#error:empty){display:none}
 <script type="module">
 const get = id => document.getElementById(id);
 const canvas=document.querySelector('canvas');
+const aurora = new URLSearchParams(location.search).has('aurora');
 const atoll = new URLSearchParams(location.search).has('atoll');
-if(atoll){
+if(aurora){
+ document.body.classList.add('aurora');
+ document.title='极光星门 · Aurora Gate | Tide3D';
+ document.querySelector('h1').textContent=get('boot').querySelector('strong').textContent='极光星门';
+ document.querySelector('small').textContent='AURORA GATE';
+ document.querySelector('#boot span').textContent='正在准备极光雪原…';
+ canvas.setAttribute('aria-label','极光星门，WASD 移动，空格挥手，Shift 加速，E 重玩');
+ document.querySelector('.legend .tip:nth-child(3)').lastChild.textContent='挥手';
+ document.querySelector('[data-key=Space]').textContent='挥手';
+ get('won').textContent='星门已激活 · 挑战完成';
+}else if(atoll){
  document.body.classList.add('atoll');
  document.title='珊瑚寻珠 · Pearl Passage | Tide3D';
  document.querySelector('h1').textContent=get('boot').querySelector('strong').textContent='珊瑚寻珠';
@@ -136,7 +155,7 @@ function sync() {
  get('count').textContent=n;
  get('shards').querySelectorAll('i').forEach((el,i)=>el.classList.toggle('on',i<n));
  get('won').hidden=!won;
- get('goal').textContent=atoll?(won?'珍珠已集齐 · 按 E 重玩':n===6?'穿过前方石门':'收集 6 颗珍珠，开启海底石门'):won?'日光芯片已集齐 · 按 E 重玩':n===6?'大门已开启，穿过绿色灯光下方':'收集 6 枚日光芯片，开启林间大门';
+ get('goal').textContent=aurora?(won?'穿越成功 · 按 E 重玩':n===6?'向前穿过星门':'收集 6 颗星晶，穿过星门'):atoll?(won?'珍珠已集齐 · 按 E 重玩':n===6?'穿过前方石门':'收集 6 颗珍珠，开启海底石门'):won?'日光芯片已集齐 · 按 E 重玩':n===6?'大门已开启，穿过绿色灯光下方':'收集 6 枚日光芯片，开启林间大门';
 }
 new MutationObserver(sync).observe(canvas,{attributes:true,attributeFilter:['data-state']});
 function send(code,down){window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code,cancelable:true}));}
@@ -162,9 +181,10 @@ new MutationObserver(()=>{if(error.textContent)document.querySelector('#boot spa
 try{
  if(location.protocol==='file:')throw new Error('请通过本地服务器或 HTTPS 打开游戏。');
  if(!navigator.gpu)throw new Error('当前浏览器不支持 WebGPU。请使用支持硬件加速的新版 Chrome 或 Edge，并通过本机地址或 HTTPS 打开。');
- const {default:init,start_expedition,start_atoll,set_effects}=await import('./tide3d.js');
+ const {default:init,start_expedition,start_atoll,start_aurora,set_effects}=await import('./tide3d.js');
  await init();
- if(atoll){
+ if(aurora) start_aurora(canvas);
+ else if(atoll){
    start_atoll(canvas);
    const toggle=get('audio');
    toggle.hidden=false;

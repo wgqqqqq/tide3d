@@ -4,6 +4,7 @@ use crate::{
     App, Instance, Mat4, MaterialId, Mesh, NodeId, Object, Scene, StandardMaterial,
     driven::{DrivenRenderer, Key, SyncStats},
     lighting::MAX_MATERIALS,
+    virtual_geometry::{GeometryBudget, Proxy},
     wgpu,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,12 +26,13 @@ pub struct ModelStats {
     pub cache_hits: usize,
 }
 
-struct Asset {
-    id: usize,
+pub(crate) struct Asset {
+    pub(crate) proxies: Option<Vec<Option<Proxy>>>,
+    pub(crate) id: usize,
     key: String,
-    meshes: Vec<Mesh>,
-    materials: Vec<MaterialId>,
-    roots: Vec<NodeId>,
+    pub(crate) meshes: Vec<Mesh>,
+    pub(crate) materials: Vec<MaterialId>,
+    pub(crate) roots: Vec<NodeId>,
 }
 
 #[derive(Default)]
@@ -38,18 +40,36 @@ pub(crate) struct Models {
     scene: Option<usize>,
     assets: Vec<Asset>,
     hits: usize,
+    pub(crate) budget: GeometryBudget,
     transforms: Vec<Mat4>,
     instances: Vec<Instance>,
 }
 
+impl Asset {
+    pub(crate) fn fallback(&self, index: usize) -> &Mesh {
+        self.proxies
+            .as_ref()
+            .and_then(|v| v[index].as_ref())
+            .map_or(&self.meshes[index], |p| &p.mesh)
+    }
+}
 impl Models {
     pub(crate) fn mesh(&self, asset: usize, primitive: usize) -> &Mesh {
-        &self
+        let a = self
             .assets
             .iter()
             .find(|a| a.id == asset)
-            .expect("live model")
-            .meshes[primitive]
+            .expect("live model");
+        if let Some(index) = primitive.checked_sub(a.meshes.len()) {
+            a.fallback(index)
+        } else {
+            &a.meshes[primitive]
+        }
+    }
+    pub(crate) fn live(&self, scene_id: usize) -> impl Iterator<Item = &Asset> {
+        self.assets
+            .iter()
+            .filter(move |a| self.scene == Some(scene_id) && !a.roots.is_empty())
     }
     fn attach(&mut self, scene: &mut Scene, index: usize) -> NodeId {
         let id = scene.revision().0;
@@ -88,7 +108,11 @@ impl Models {
         if !current {
             return Ok(stats);
         }
-        for asset in self.assets.iter().filter(|a| !a.roots.is_empty()) {
+        for asset in self
+            .assets
+            .iter()
+            .filter(|a| a.proxies.is_none() && !a.roots.is_empty())
+        {
             self.transforms.clear();
             for &root in &asset.roots {
                 if scene.is_visible(root) {
@@ -121,6 +145,63 @@ impl Models {
 }
 
 impl App {
+    /// Install an indexed mesh in the model cache. Repeating a key adds a
+    /// placement of the original data, just like [Self::load_bytes].
+    pub fn add_mesh(&mut self, key: &str, mesh: Mesh) -> Result<NodeId, String> {
+        if let Some(root) = self.models.cached(&mut self.scene, key) {
+            return Ok(root);
+        }
+        if mesh.vertices.is_empty()
+            || mesh.indices.is_empty()
+            || mesh.indices.len() > u32::MAX as usize
+            || mesh.vertices.len() > u32::MAX as usize
+            || !mesh.indices.len().is_multiple_of(3)
+            || mesh
+                .indices
+                .iter()
+                .any(|&v| v as usize >= mesh.vertices.len())
+            || !mesh.transform.is_finite()
+            || mesh.vertices.iter().any(|v| {
+                !v.position
+                    .iter()
+                    .chain(&v.normal)
+                    .chain(&v.uv)
+                    .all(|x| x.is_finite())
+                    || v.normal == [0.; 3]
+            })
+        {
+            return Err("Expected finite indexed geometry with nonzero normals".into());
+        }
+        self.install(key, vec![mesh])
+    }
+
+    /// Prepare a two-level hierarchy for every placement of this model.
+    /// Simplification runs synchronously once, so call this during loading.
+    pub fn virtualize(&mut self, root: NodeId) -> Result<(), String> {
+        let asset = self
+            .models
+            .assets
+            .iter_mut()
+            .find(|a| self.models.scene == Some(self.scene.revision().0) && a.roots.contains(&root))
+            .ok_or("Expected a live model root")?;
+        if asset.proxies.is_none() {
+            // A fresh ID retires full-detail batches built before this opt-in
+            // on every view, including views with unchanged scene revisions.
+            let id = NEXT_ASSET
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .map_err(|_| "model IDs exhausted")?;
+            asset.proxies = Some(
+                asset
+                    .meshes
+                    .iter()
+                    .map(crate::virtual_geometry::simplify::proxy)
+                    .collect(),
+            );
+            asset.id = id;
+        }
+        Ok(())
+    }
+
     /// Load the initial pose of a GLB. Native paths are relative to the process
     /// directory. The browser resolves URLs relative to the document.
     /// Loading the same key again adds a new node without reading the file.
@@ -172,6 +253,7 @@ impl App {
             meshes,
             materials,
             roots: vec![],
+            proxies: None,
         });
         Ok(self.models.attach(&mut self.scene, index))
     }

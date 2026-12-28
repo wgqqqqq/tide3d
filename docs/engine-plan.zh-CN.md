@@ -12,13 +12,24 @@
 | 可控制的角色 | `app.run_fixed` 每秒 60 个模拟步 | [游戏模板](../examples/starter.rs)，使用 `cargo tide new ../my-trail --example game` 创建 |
 | 完整关卡 | `app.run_game` 分开处理固定步和表现，已有宿主直接驱动 `GameLoop` | [日光小径](expedition.md)，同一份游戏在原生窗口、WebGPU 画布和离屏回放运行 |
 
-## 四条主线
+## 本轮四条主线
+
+[《极光星门》](aurora.md)与[自动回放](../examples/aurora_check.rs)共用关卡源代码。默认的旋转方块用法保持不变，只有需要相应能力的场景才开启几何分页和后处理。
+
+| 方向 | 本轮入口 | 已验证的范围 | 下一步和验收方式 |
+| --- | --- | --- | --- |
+| [虚拟化几何](virtual-geometry.md) | `app.virtualize(root)?` | 普通静态索引网格按图元生成粗层，CPU 选页并在分帧上传后整页切换。珊瑚礁 5 页共 439,136 字节，16 KiB 预算下 27 帧完成，精细层与直接渲染逐像素一致 | 离线分簇、层级误差和独立子页，先用 Sponza 跑前进、折返、缩预算和淘汰回放。记录裂缝、超预算帧数和屏幕误差 |
+| [现代渲染](modern.md) | `app.post`、`app.environment`、`app.shadow_cascades` | 线性 HDR、四分之一宽高的泛光、拟合色调曲线、预过滤环境光和最多三层同心阴影。切回默认管线时回读与原图一致 | 统一角色光照与投影，按通道记录 GPU 时间、显存和整帧 P50 / P95，增加真实纹理建筑 |
+| [复杂角色](characters.md) | `app.load_character`、`app.play`、`app.play_once`、`NavGrid` | 11 关节机器人使用三个片段、过渡与四方向寻路。群组共享动作，个体保留速度和相位。万人基准仍是五关节鱼群 | 支持分组重排、共享姿态、动画 LOD、近场避障。逐级扩大人形密度并对照 CPU 骨骼矩阵与帧时间 |
+| [跨端产品化](platform.md) | `GameHost::new(game)` 和统一构建命令 | 共享固定步、触控、暂停和恢复。桌面、Web、iOS 与 Android 共用示例源码，构建检查与实际呈现分开记录 | 在移动真机运行相同路径，对照丢帧、重建次数和持续负载。保留模拟器冒烟测试 |
+
+## 前一轮基线
 
 [《珊瑚寻珠》](atoll.md)使用同一份 Rust 代码连接四个系统。角色从十亿量级的世界坐标出发，沿海底石阶收集珍珠。画面中可见的鱼群来自 1 万个独立更新的实体。
 
 | 方向 | 已接入 | 验证与边界 |
 | --- | --- | --- |
-| GPU Driven 2.0 | [静态模型](pipeline.md)按图元分层剔除。[分页地形](terrain.md)按屏幕尺寸选粗细层，剔除子簇并压紧索引 | Sponza 1,222 个父节点管理 59,099 个几何簇。25 格地形的颜色绘制从 25 次降到 1 次，最高已驻留细节下四组视图与直接绘制逐像素一致。自动生成细节层目前用于高度场 |
+| GPU Driven 2.0 | [静态模型](pipeline.md)按图元分层剔除。[分页地形](terrain.md)按屏幕尺寸选粗细层，剔除子簇并压紧索引 | Sponza 1,222 个父节点管理 59,099 个几何簇。25 格地形的颜色绘制从 25 次降到 1 次，最高已驻留细节下四组视图与直接绘制逐像素一致。该项基准使用高度场细节层 |
 | 统一区域生命周期 | [Regions](regions.md) 管理区域实体、实例槽、资源引用、过期工单和页池需求。`with_terrain` 同步地形，`transfer` 保留实体身份跨区转移 | [75 次提交](regions-report.json) 核对 491 次页回读，卸载后活动区域、可见实例、受管 CPU 字节和已发布 GPU 页均归零。保留的槽位供后续复用 |
 | 万人动态角色 | [World 和调度](ecs.md) 驱动 [ActorsMut](actors.md) 更新实例、时钟和可见集。GPU 间接调度蒙皮姿态和绘制 | 1 万条五关节鱼都在运动，近景 96 条入选，姿态调度从 157 个工作组降到 2 个。测试不含人形角色、寻路或密集碰撞，近景最大通道差 6/255 |
 | 游戏基础设施 | [Physics 与 SoundMixer](playground.md) 支持箱体碰撞和冲量、角色台阶、局部关节姿态过渡、立体声混音及 Web Audio 音效 | 三种帧率下逐步回放一致。刚体仅支持轴对齐箱体平移，角色可踩固定台阶。桌面音频输出由宿主提供 |
@@ -26,7 +37,15 @@
 ## 验证入口
 
 ```sh
-cargo tide run desktop atoll\ncargo tide run web atoll\ncargo tide bench horizon\ncargo tide run desktop expedition
+cargo tide run desktop aurora
+cargo tide run web aurora
+cargo tide bench aurora
+cargo tide build ios aurora
+cargo tide build android aurora
+cargo tide run desktop atoll
+cargo tide run web atoll
+cargo tide bench horizon
+cargo tide run desktop expedition
 cargo tide run web expedition
 cargo tide bench engine
 cargo tide bench runtime
@@ -36,7 +55,7 @@ cargo tide bench architecture
 cargo tide bench meshlets
 ```
 
-`bench horizon` 依次运行 `regions`、`terrain`、`actors`、`playground` 和综合关卡回放。`bench engine` 保留上一轮基线。`bench ecs`、`bench gameplay` 和 `bench paging` 可单独运行。最后三项使用 Intel Sponza。`bench pipeline` 核对保留材质的有序索引流，`bench architecture` 测图元级路径，`bench meshlets` 测独立深度通道。三份报告的三角形数和耗时需要按各自口径比较。
+`bench aurora` 运行四组系统检查与综合关卡回放。`bench horizon` 依次运行 `regions`、`terrain`、`actors`、`playground` 和综合关卡回放。`bench engine` 保留上一轮基线。`bench ecs`、`bench gameplay` 和 `bench paging` 可单独运行。最后三项使用 Intel Sponza。`bench pipeline` 核对保留材质的有序索引流，`bench architecture` 测图元级路径，`bench meshlets` 测独立深度通道。三份报告的三角形数和耗时需要按各自口径比较。
 
 [Chrome 回放](expedition-web.json)在 Apple M4 上通过实际 WebGPU 绘制，验证了通关、重置和窄屏指针操作。WebAssembly、iOS、Android、Windows、Linux 都做了库级编译检查。触摸屏和移动设备仍需真机验证。
 
@@ -57,15 +76,15 @@ cargo tide bench meshlets
 | C · 动态角色 | 共享骨骼和动画数据，为各个体保留独立时间状态，批处理 GPU 动画 | 异步相位、循环边界和不同速度对照 CPU，区分采样、蒙皮和真实绘制 | 分别记录角色、关节、顶点、调度、每帧传输和阻塞时间 |
 | D · 流式资源与世界 | 网格分区、按距离请求、预算内驻留与逐帧发布，结合现有资产缓存 | 快速折返、负坐标、过期任务、预算不足、共享句柄和替换失败均可重复验证 | 分别记录请求、待处理、发布、淘汰、受管字节与外部持有 |
 
-## 下一轮集成顺序
+## 后续集成顺序
 
 继续保持简单场景的 API。下一阶段沿用现有回放，逐步提高场景复杂度。
 
 1. **区域与资源**。把 CPU 生成地形的工作迁移到后台请求，给资产包、持久化和异步重访确定统一版本。让动态角色槽位随区域自动迁移。
-2. **几何与渲染**。把高度场的分层选择扩展到离线处理的任意网格。记录可接受的屏幕误差、缺页、几何与纹理上传、阴影和整帧 P50 / P95。分别验证静态建筑和连续移动的地形。
-3. **角色规模**。在稳定可见集上加入多段骨骼动画、共享姿态、动画 LOD 与近场交互。独立记录 CPU 行为、实例更新、GPU 采样、蒙皮和实际绘制成本。
+2. **几何与渲染**。把整图元切换扩展到离线处理的分簇网格。记录可接受的屏幕误差、缺页、几何与纹理上传、阴影和整帧 P50 / P95。分别验证静态建筑和连续移动的地形。
+3. **角色规模**。在稳定可见集上加入分组动作重排、共享姿态、动画 LOD 与近场交互。独立记录 CPU 行为、实例更新、GPU 采样、蒙皮和实际绘制成本。
 4. **玩法与宿主**。优先补地形碰撞、坡面与动态推箱。给原生宿主增加可选音频设备适配层。在 iOS 和 Android 真机上回放触控、失焦、恢复和持续负载。
-5. **长期对标**。继续以 [three.js 示例](compare.md)、[Khronos 模型](khronos.md) 和 [Sponza](architecture.md) 检验易用性和渲染质量。优先补环境光、材质兼容和真实纹理场景，保留代码量、像素、完整帧时间和内存对照。原生网格着色、光追、超分辨率和编辑器等扩展按实际需求接入。
+5. **长期对标**。继续以 [three.js 示例](compare.md)、[Khronos 模型](khronos.md) 和 [Sponza](architecture.md) 检验易用性和渲染质量。优先补角色环境光、材质兼容和真实纹理场景，保留代码量、像素、完整帧时间和内存对照。原生网格着色、光追、超分辨率和编辑器等扩展按实际需求接入。
 
 ## 能力与验收
 

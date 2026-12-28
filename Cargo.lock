@@ -2603,6 +2603,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "gif",
+ "half",
  "jpeg-decoder",
  "js-sys",
  "nsh-gpu",

@@ -22,7 +22,7 @@ renderer.draw(frame, &camera);
 ```
 
 - The default scene, or the first scene if unspecified, is traversed in a parent-first order for transforms. Each instantiated triangle primitive becomes an owned mesh. Rigid meshes retain a world matrix. Skinned vertices are already in world space and use the identity matrix.
-- The first animation supports LINEAR and STEP translation, quaternion rotation and scale channels. The sampler clamps the time to the clip. Skinning transforms positions and normals on the CPU with up to four joint influences. Buffers are reused across poses.
+- All animations support LINEAR and STEP translation, quaternion rotation and scale channels. `model.sample(t)` clamps to the first clip. Use `model.clips()`, `sample_clip` and `sample_blend` for [multiple animations](characters.md). Unsupported channels in any clip reject the asset. Skinning transforms positions and normals on the CPU with up to four joint influences. Buffers are reused across poses.
 - `upload` builds GPU resources and deduplicates shared texture references within the batch. `update` retains the index buffers and writes changed vertex buffers and uniforms. It checks that topology and texture identity are unchanged. Call `upload` to replace them. Submit before drawing the next pose. `clear` drops the buffers, bindings, attachments and CPU snapshots while preserving pipeline state. Dropping the renderer releases that state too.
 - The perspective camera is right-handed, with Y up and a vertical field of view in radians. The render pass uses a 4× multisampled color and depth target and resolves to the host texture. The mesh shader evaluates GGX direct lights, hemispheric ambient light, and a procedural sky reflection. The underwater background and lighting rig are currently fixed in the shader. The separate island renderer still specializes in instanced unit boxes.
 
@@ -30,7 +30,7 @@ renderer.draw(frame, &camera);
 
 Use an opaque GLB with one embedded binary buffer. Indexed and unindexed triangle lists are supported. Use a static embedded PNG or 8-bit RGB/grayscale JPEG for base color, UV set 0, and numeric metallic and roughness factors. The renderer draws both sides and uses a repeating linear sampler. Input GLBs are limited to 128 MiB and images to 4096 × 4096. Author assets with non-singular transforms. Keep untrusted uploads outside this example.
 
-External files, blend shapes, sparse accessors, required glTF extensions, multiple simultaneous clips, cubic spline interpolation, normal maps, metallic-roughness maps, transparent rendering, and independent glTF sampler settings are outside this version. The three.js JSON loader has a separate, narrower box-only scope.
+External files, blend shapes, sparse accessors, required glTF extensions, layered or additive animation, cubic spline interpolation, normal maps, metallic-roughness maps, transparent rendering, and independent glTF sampler settings are outside this version. The three.js JSON loader has a separate, narrower box-only scope.
 
 ## Reproduce the reference
 

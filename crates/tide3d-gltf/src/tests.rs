@@ -176,3 +176,57 @@ fn clip_view_retains_hierarchy_and_original_channels_across_seeks() {
     model.sample_pose(0.73).unwrap();
     assert_eq!(initial, sample(&model));
 }
+
+#[test]
+fn scout_restores_omitted_tracks_and_blends_before_parent_transforms() {
+    let mut model = Model::from_glb(include_bytes!("../tests/data/scout.glb")).unwrap();
+    assert_eq!(
+        model
+            .clips()
+            .iter()
+            .map(|c| (c.name.as_str(), c.duration))
+            .collect::<Vec<_>>(),
+        [("Idle", 2.), ("Walk", 1.), ("Wave", 1.6)]
+    );
+    assert_eq!(model.clip_index("Wave"), Ok(2));
+    model.sample_clip(0, 0.).unwrap();
+    let initial = model.palette(0).unwrap().to_owned();
+    model.sample_clip(2, 0.4).unwrap();
+    let raised = model.palette(0).unwrap().to_owned();
+    assert_ne!(raised, initial);
+    model.sample(0.).unwrap();
+    assert_eq!(model.palette(0).unwrap(), initial);
+    model.sample_blend((0, 0.), (2, 0.4), 0.5).unwrap();
+    // The left shoulder turns 110 degrees around Z. An equal-weight
+    // blend rotates the child forearm through 55 degrees without shrinking.
+    let joint = model.palette(0).unwrap()[5];
+    let expected = Mat4::from_rotation_z(55_f32.to_radians());
+    assert!(
+        joint
+            .transform_vector3(Vec3::Y)
+            .abs_diff_eq(expected.transform_vector3(Vec3::Y), 1e-5)
+    );
+    assert!((joint.determinant() - 1.).abs() < 1e-5);
+    assert!(model.sample_blend((0, 0.), (2, 0.4), f32::NAN).is_err());
+    assert!(model.sample_clip(3, 0.).is_err());
+}
+
+#[test]
+fn validates_later_clips_and_resolves_unnamed_clips_by_source_index() {
+    let mut doc: serde_json::Value = serde_json::from_str(TRIANGLE).unwrap();
+    let animation = doc["animations"][0].clone();
+    doc["animations"] = serde_json::json!([animation, animation, animation]);
+    for i in [0, 1] {
+        doc["animations"][i]["name"] = "Turn".into();
+    }
+    let model = Model::from_glb(&triangle(&doc.to_string())).unwrap();
+    assert_eq!(model.clip_index("Animation 2"), Ok(2));
+    assert!(model.clip_index("Turn").is_err());
+    doc["animations"][2]["samplers"][0]["interpolation"] = "CUBICSPLINE".into();
+    assert!(Model::from_glb(&triangle(&doc.to_string())).is_err());
+    doc["animations"] = serde_json::json!([]);
+    let mut model = Model::from_glb(&triangle(&doc.to_string())).unwrap();
+    assert_eq!(model.duration(), 0.);
+    assert!(model.clips().is_empty());
+    assert!(model.sample(2.).is_ok());
+}

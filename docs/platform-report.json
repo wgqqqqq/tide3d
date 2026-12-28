@@ -1,0 +1,9 @@
+{
+  "forward_millimeters": 6000,
+  "jumps": 1,
+  "landscape_aspect": 2.0,
+  "moving_after_rotation": false,
+  "source": "headless input and lifecycle replay",
+  "ticks_at_resume": 60,
+  "ticks_before_suspend": 60
+}

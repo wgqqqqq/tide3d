@@ -1,0 +1,269 @@
+//! Small reusable lighting probes. Bake during setup, then freely animate
+//! intensity and rotation without filtering or uploading any new images.
+use crate::{Texture, Vec3, wgpu as gpu};
+use gpu::util::{DeviceExt, TextureDataOrder};
+use std::{
+    f32::consts::{PI, TAU},
+    sync::Arc,
+};
+
+const SIDE: u32 = 64;
+const LAST: u32 = SIDE.ilog2();
+const DIFFUSE: u32 = 8;
+
+#[derive(Clone)]
+pub struct Environment {
+    /// Multiplier applied to both irradiance and reflections.
+    pub intensity: f32,
+    /// Radians about the vertical axis.
+    pub rotation: f32,
+    data: Arc<Probe>,
+}
+struct Probe {
+    diffuse: Vec<u16>,
+    specular: Vec<u16>,
+}
+impl Environment {
+    /// Bake an sRGB latitude/longitude texture. The north pole is at the top.
+    pub fn from_equirectangular(map: &Texture) -> Result<Self, String> {
+        let w = map.width as usize;
+        let h = map.height as usize;
+        if w == 0
+            || h == 0
+            || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(map.rgba.len())
+        {
+            return Err("expected a nonempty RGBA environment texture".into());
+        }
+        let lut: [f32; 256] = std::array::from_fn(|i| {
+            let v = i as f32 / 255.;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        Ok(Self::from_fn(|d| {
+            let u = d.z.atan2(d.x) / TAU + 0.5;
+            let v = d.y.clamp(-1., 1.).acos() / PI;
+            let offset = 4
+                * ((v * h as f32).floor().min((h - 1) as f32) as usize * w
+                    + ((u * w as f32) as usize % w));
+            std::array::from_fn(|i| lut[map.rgba[offset + i] as usize])
+        }))
+    }
+
+    /// Sample a directional function returning linear radiance, including HDR.
+    /// The closure runs during construction only.
+    pub fn from_fn(radiance: impl Fn(Vec3) -> [f32; 3]) -> Self {
+        let sample = |d| {
+            Vec3::from_array(radiance(d).map(|x| {
+                if x.is_finite() {
+                    x.clamp(0., 65504.)
+                } else {
+                    0.
+                }
+            }))
+        };
+        Self {
+            intensity: 1.,
+            rotation: 0.,
+            data: Arc::new(Probe {
+                diffuse: convolve(DIFFUSE, 0, true, &sample),
+                specular: convolve(SIDE, LAST, false, &sample),
+            }),
+        }
+    }
+    pub fn intensity(mut self, value: f32) -> Self {
+        self.intensity = value;
+        self
+    }
+    pub fn rotation(mut self, radians: f32) -> Self {
+        self.rotation = radians;
+        self
+    }
+}
+
+fn axis(face: u32, u: f32, v: f32) -> Vec3 {
+    match face {
+        0 => Vec3::new(1., -v, -u),
+        1 => Vec3::new(-1., -v, u),
+        2 => Vec3::new(u, 1., v),
+        3 => Vec3::new(u, -1., -v),
+        4 => Vec3::new(u, -v, 1.),
+        _ => Vec3::new(-u, -v, -1.),
+    }
+    .normalize()
+}
+
+// Cosine-weighted diffuse and GGX-filtered reflected directions with V=N.
+// Use the same low-discrepancy sample set in each texel's tangent space.
+fn kernel(rough: f32, diffuse: bool) -> Vec<(Vec3, f32)> {
+    let count = if diffuse { 256u32 } else { 64 };
+    let mut taps = Vec::new();
+    for i in 0..count {
+        let phi = TAU * (i as f32 / count as f32);
+        let xi = (i.reverse_bits() as f32) / 4294967296.;
+        let z = if diffuse {
+            (1. - xi).sqrt()
+        } else {
+            2. * (1. - xi) / (1. + (rough.powi(4) - 1.) * xi) - 1.
+        };
+        if z > 0. {
+            let r = (1. - z * z).max(0.).sqrt();
+            taps.push((
+                Vec3::new(r * phi.cos(), r * phi.sin(), z),
+                if diffuse { 1. } else { z },
+            ));
+        }
+    }
+    let weight = taps.iter().map(|(_, w)| w).sum::<f32>();
+    for (_, w) in &mut taps {
+        *w /= weight;
+    }
+    taps
+}
+fn convolve(side: u32, last: u32, diffuse: bool, sample: &impl Fn(Vec3) -> Vec3) -> Vec<u16> {
+    let mut data = Vec::new();
+    let kernels: Vec<_> = (0..=last)
+        .map(|level| kernel(level as f32 / LAST as f32, diffuse))
+        .collect();
+    for face in 0..6 {
+        for (level, taps) in kernels.iter().enumerate() {
+            let width = side >> level;
+            let coord = |x: u32| (2. * x as f32 + 1.) / width as f32 - 1.;
+            for y in 0..width {
+                for x in 0..width {
+                    let n = axis(face, coord(x), coord(y));
+                    let rgb = if !diffuse && level == 0 {
+                        sample(n)
+                    } else {
+                        let (t, b) = n.any_orthonormal_pair();
+                        taps.iter()
+                            .map(|(l, w)| sample(t * l.x + b * l.y + n * l.z) * *w)
+                            .sum()
+                    };
+                    data.extend(
+                        rgb.extend(1.)
+                            .to_array()
+                            .map(|f| half::f16::from_f32(f.min(65504.)).to_bits()),
+                    );
+                }
+            }
+        }
+    }
+    data
+}
+
+fn cube(
+    device: &gpu::Device,
+    side: u32,
+    levels: u32,
+    source: Option<(&gpu::Queue, &[u16])>,
+) -> gpu::TextureView {
+    let descriptor = gpu::TextureDescriptor {
+        label: Some("environment cube"),
+        size: gpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 6,
+        },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: gpu::TextureDimension::D2,
+        format: gpu::TextureFormat::Rgba16Float,
+        usage: gpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    };
+    let texture = if let Some((queue, data)) = source {
+        device.create_texture_with_data(
+            queue,
+            &descriptor,
+            TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(data),
+        )
+    } else {
+        device.create_texture(&descriptor)
+    };
+    texture.create_view(&gpu::TextureViewDescriptor {
+        dimension: Some(gpu::TextureViewDimension::Cube),
+        ..Default::default()
+    })
+}
+
+pub(crate) struct Maps {
+    probe: Option<Arc<Probe>>,
+    pub views: [gpu::TextureView; 2],
+    pub params: [f32; 4],
+}
+impl Maps {
+    pub fn new(device: &gpu::Device) -> Self {
+        let empty = cube(device, 1, 1, None);
+        Self {
+            probe: None,
+            views: [empty.clone(), empty],
+            params: [0.; 4],
+        }
+    }
+    pub fn update(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        env: Option<&Environment>,
+    ) -> Result<bool, String> {
+        let Some(env) = env else {
+            if self.probe.is_none() {
+                return Ok(false);
+            }
+            *self = Self::new(device);
+            return Ok(true);
+        };
+        if !env.intensity.is_finite() || env.intensity < 0. || !env.rotation.is_finite() {
+            return Err("expected nonnegative intensity and finite environment settings".into());
+        }
+        let (s, c) = env.rotation.sin_cos();
+        self.params = [env.intensity, s, c, LAST as f32];
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|old| Arc::ptr_eq(old, &env.data))
+        {
+            return Ok(false);
+        }
+        self.views = [
+            cube(device, DIFFUSE, 1, Some((queue, &env.data.diffuse))),
+            cube(device, SIDE, LAST + 1, Some((queue, &env.data.specular))),
+        ];
+        self.probe = Some(env.data.clone());
+        Ok(true)
+    }
+}
+
+#[test]
+fn constant_light_survives_both_filters() {
+    let probe = Environment::from_fn(|_| [3., 0.125, 0.]);
+    assert_eq!(
+        probe.data.specular.len(),
+        6 * 4 * (0..=LAST).map(|i| (SIDE >> i).pow(2)).sum::<u32>() as usize
+    );
+    for p in probe
+        .data
+        .diffuse
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .chain(probe.data.specular.as_chunks::<4>().0)
+    {
+        assert_eq!(
+            *p,
+            [3., 0.125, 0., 1.].map(|x| half::f16::from_f32(x).to_bits())
+        );
+    }
+    assert!(
+        Environment::from_equirectangular(&Texture {
+            width: 1,
+            height: 1,
+            rgba: vec![]
+        })
+        .is_err()
+    );
+}

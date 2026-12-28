@@ -1,0 +1,33 @@
+{
+  "asset": "examples/data/reef.glb",
+  "bytes": {
+    "fine": 439136,
+    "peak_per_frame": 16384,
+    "pinned": 163168,
+    "upload_cap": 16384,
+    "warm_upload": 0
+  },
+  "different_pixels": {
+    "after_eviction_vs_coarse": 0,
+    "coarse_vs_direct": 35034,
+    "fine_vs_direct": 0,
+    "second_path_vs_direct": 0
+  },
+  "frames_to_full": 27,
+  "pages": {
+    "cancelled_in_flight": 1,
+    "evicted": 5,
+    "primitives": 5,
+    "refined": 5
+  },
+  "path": "Meshlets",
+  "second_path": "Instanced",
+  "size": [
+    768,
+    448
+  ],
+  "triangles": {
+    "coarse": 4928,
+    "fine": 14784
+  }
+}

@@ -5,7 +5,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { launch } from './compare/browser.mjs';
 
-const atoll = process.argv.includes('--atoll');
+const aurora = process.argv.includes('--aurora');
+const atoll = !aurora && process.argv.includes('--atoll');
 const files = new Map([
   ['/expedition.html', 'text/html'],
   ['/tide3d.js', 'text/javascript'],
@@ -27,7 +28,7 @@ try {
   await new Promise((resolve, reject) =>
     site.once('error', reject).listen(0, '127.0.0.1', resolve),
   );
-  const out = atoll ? 'target/atoll/' : 'target/expedition/';
+  const out = aurora ? 'target/aurora/' : atoll ? 'target/atoll/' : 'target/expedition/';
   await mkdir(out, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
@@ -48,9 +49,9 @@ try {
       };
     });
   }
-  const url = 'http://127.0.0.1:' + site.address().port + '/expedition.html' + (atoll ? '?atoll' : '');
-  const offline = atoll && process.argv.includes('--offline');
-  await page.goto(offline ? pathToFileURL('target/web/atoll.html').href : url);
+  const url = 'http://127.0.0.1:' + site.address().port + '/expedition.html' + (aurora ? '?aurora' : atoll ? '?atoll' : '');
+  const offline = (aurora || atoll) && process.argv.includes('--offline');
+  await page.goto(offline ? pathToFileURL(aurora ? 'target/web/aurora.html' : 'target/web/atoll.html').href : url);
   const check = async (selector) => {
     await page.waitForSelector(selector + ', #error:not(:empty)', { timeout: 20000 });
     assert.equal(await page.textContent('#error'), '');
@@ -60,7 +61,7 @@ try {
   const start = 'canvas[data-ready=true][data-state="0,0"]';
   await check(start);
   const initial = await page.locator('canvas').evaluate((c) => ({ ...c.dataset }));
-  assert(Number(initial.instances) > (atoll ? 1700 : 3000));
+  assert(Number(initial.instances) > (aurora ? 1000 : atoll ? 1700 : 3000));
   if (atoll) {
     await page.click('#audio');
     await check('#audio[aria-pressed=true]');

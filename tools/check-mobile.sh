@@ -10,4 +10,6 @@ fi
 for target in aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android; do
     "$cargo_bin" check --locked -p tide3d-mobile --target "$target" --lib
     "$cargo_bin" check --locked -p tide3d-mobile --target "$target" --lib --features mission
+    "$cargo_bin" check --locked -p tide3d-mobile --target "$target" --lib --features expedition
+    "$cargo_bin" check --locked -p tide3d-mobile --target "$target" --lib --features aurora
 done

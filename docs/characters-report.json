@@ -1,0 +1,55 @@
+{
+  "asset": "Scout",
+  "clips": [
+    "Idle",
+    "Walk",
+    "Wave"
+  ],
+  "joints": 11,
+  "max_palette_element_error": 5.960464477539062e-7,
+  "movement_ticks": 70,
+  "palette_bytes_per_actor": 704,
+  "path": [
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      4,
+      1
+    ],
+    [
+      4,
+      2
+    ]
+  ],
+  "poses": [
+    "idle",
+    "transition",
+    "walk",
+    "wave",
+    "held"
+  ],
+  "rendered_frames": 27,
+  "scratch_bytes_per_actor": 704
+}

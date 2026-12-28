@@ -1,0 +1,14 @@
+{
+    "adapter": "Apple M4",
+    "direct_delta": 0,
+    "pixels_changed": {
+        "bloom": 19530,
+        "exposure": 249088,
+        "hdr": 249296,
+        "ibl": 182797,
+        "rotation": 188423,
+        "shadows": 18258
+    },
+    "restore_delta": 0,
+    "shadow_maps": 3
+}

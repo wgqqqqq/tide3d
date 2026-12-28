@@ -2,6 +2,22 @@
 
 Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。可以让引擎创建窗口、管理画布和刷新时机，也可以嵌入已有的应用。
 
+## 试玩《极光星门》
+
+```sh
+cargo tide run desktop aurora
+cargo tide run web aurora
+cargo tide build ios aurora
+cargo tide build android aurora
+cargo tide bench aurora
+```
+
+[关卡源码](../examples/aurora.rs)把机器人、分页星门、夜空反射和泛光放进同一个场景。按 W 一路收集六颗星晶，Shift 冲刺，空格挥手，E 重新开始。网页窄屏显示触控按钮。原生移动端在左侧拖动，右下挥手，右上重置。这个关卡需要计算蒙皮，浏览器需支持 WebGPU。构建网页后执行 `node tools/atoll.mjs --aurora`，得到可离线打开的 `target/web/aurora.html`。
+
+![WebGPU 实际运行画面](aurora.png)
+
+常用功能直接在 `App` 设置。`app.virtualize(root)?` 为静态模型开启分页，`app.play(hero, "Walk", 0.2)?` 切换动作并过渡 0.2 秒，`app.post = PostProcess::aces().bloom(0.4)` 给整个场景加泛光。`app.run`、`GameLoop` 和 `GameHost` 自动更新动画时间，手动录制离屏帧时可自行设置 `app.animation_time`。参见[研发计划](engine-plan.zh-CN.md)和[完整回放](aurora.md)。
+
 ## 试玩《珊瑚寻珠》
 
 ```sh
@@ -235,7 +251,7 @@ cargo run --locked --features nsh --example offscreen -- coast.png
 ## 当前能力与限制
 
 - **渲染** 星环用透视相机、GPU 实例剔除与两级细节切换。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
-- **资产** 桌面查看器可以在后台读取和解码模型，加载失败会保留上一次有效版本。加载内嵌 PNG 或 8 位灰度、RGB JPEG 的二进制 glTF，采样第一段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
+- **资产** 桌面查看器可以在后台读取和解码模型，加载失败会保留上一次有效版本。加载内嵌 PNG 或 8 位灰度、RGB JPEG 的二进制 glTF，可以按名称选择、混合多段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
 - **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。模拟器只验证了启动与场景显示。Android arm64 Vulkan 调试包已构建并验证签名及 16 KiB 对齐，运行仍需验证。两端还需真机测试。
 - **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。跨引擎完整渲染性能尚待验证。
 

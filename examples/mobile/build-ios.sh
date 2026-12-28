@@ -17,11 +17,19 @@ fi
 case "${TIDE_SCENE:-island}" in
     island) set -- ;;
     mission) set -- --features mission ;;
-    *) echo "Expected TIDE_SCENE=island or mission" >&2; exit 1 ;;
+    expedition) set -- --features expedition; app=$out/TideExpedition.app ;;
+    aurora) set -- --features aurora; app=$out/TideAurora.app ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition or aurora" >&2; exit 1 ;;
 esac
 "$cargo_bin" build "$@" --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$app"
 cp examples/mobile/ios/Info.plist "$app/"
+case "${TIDE_SCENE:-island}" in
+    expedition|aurora)
+        plutil -replace CFBundleIdentifier -string "dev.tide3d.$TIDE_SCENE" "$app/Info.plist"
+        plutil -replace CFBundleDisplayName -string "Tide3D $TIDE_SCENE" "$app/Info.plist"
+        ;;
+esac
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -isysroot "$sdk" \
     examples/mobile/ios/main.c "$out/$target/debug/libtide3d_mobile.a" -o "$app/TideIsland" \
     -Wl,-dead_strip -lobjc -lc++ -framework CoreFoundation -framework Foundation \

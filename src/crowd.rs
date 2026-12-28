@@ -6,15 +6,15 @@ mod visibility;
 pub use actors::{ActorUploads, ActorsMut};
 use visibility::Visibility;
 pub(crate) mod scene;
-use crate::{Mat4, Quat, Vec3};
+use crate::{Mat4, Quat, Vec3, characters::AnimationMixer};
 use bytemuck::{Pod, Zeroable};
 use tide3d_gltf::{Channel, Model};
 use wgpu::{self as gpu, BufferUsages as Usage, util::DeviceExt};
 
 const LANES: u32 = 64;
 
-/// Phase offset in clip seconds at host time zero and signed playback rate.
-/// A zero speed holds the pose. Playback always wraps at the clip boundary.
+/// Phase offset in clip seconds at the action start and signed playback rate.
+/// A zero speed holds the pose. Looping actions wrap at the clip boundary.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Playback {
@@ -64,6 +64,8 @@ struct Key {
 }
 
 struct Clip {
+    node_count: usize,
+    durations: Vec<f32>,
     nodes: Vec<Node>,
     joints: Vec<Joint>,
     keys: Vec<Key>,
@@ -101,24 +103,33 @@ fn channel<T: Copy>(
 
 impl Clip {
     fn pack(model: &Model, skin: usize) -> Result<Self, String> {
-        if model.duration() <= 0. {
-            return Err("crowd requires a clip with positive duration".into());
+        if model.clips().is_empty() {
+            return Err("crowd requires an animation clip".into());
         }
         let skeleton = model.skeleton(skin).ok_or("unknown skeleton")?;
         let mut keys = Vec::new();
         let vector = |v: Vec3| v.extend(0.).to_array();
-        let nodes = skeleton
-            .nodes
-            .iter()
-            .map(|node| Node {
+        let node_count = skeleton.nodes.len();
+        // A file can have many tiny clips referencing the same hierarchy.
+        // Bound expansion of constant channels before allocating device data.
+        if node_count.saturating_mul(model.clips().len()) > (128 << 20) / size_of::<Node>() {
+            return Err("crowd animation hierarchy too large".into());
+        }
+        let mut nodes = Vec::with_capacity(node_count * model.clips().len());
+        let mut append = |skeleton: &tide3d_gltf::Skeleton<'_>| {
+            nodes.extend(skeleton.nodes.iter().map(|node| Node {
                 matrix: node.matrix.unwrap_or(Mat4::IDENTITY).to_cols_array(),
                 parent: node.parent.map_or(u32::MAX, |i| i as u32),
                 fixed: node.matrix.is_some() as u32,
                 translation: channel(&mut keys, node.translation, vector),
                 rotation: channel(&mut keys, node.rotation, |q: Quat| q.to_array()),
                 scale: channel(&mut keys, node.scale, vector),
-            })
-            .collect();
+            }));
+        };
+        append(&skeleton);
+        for index in 1..model.clips().len() {
+            append(&model.skeleton_for_clip(skin, index).ok_or("missing clip")?);
+        }
         let joints = skeleton
             .joints
             .iter()
@@ -129,6 +140,8 @@ impl Clip {
             })
             .collect();
         Ok(Self {
+            node_count,
+            durations: model.clips().iter().map(|c| c.duration).collect(),
             nodes,
             joints,
             keys,
@@ -148,7 +161,7 @@ impl Clip {
             || limits.max_buffers_and_acceleration_structures_per_shader_stage < 7
             || limits.max_bindings_per_bind_group < 7
             || limits.max_bind_groups == 0
-            || limits.max_uniform_buffer_binding_size < 16
+            || limits.max_uniform_buffer_binding_size < 48
         {
             return None;
         }
@@ -170,11 +183,11 @@ impl Clip {
         }
         Some(CrowdStats {
             actors,
-            nodes: self.nodes.len() as u32,
+            nodes: self.node_count as u32,
             joints: self.joints.len() as u32,
             clip_bytes: sizes.into_iter().map(|s| s as u64).sum(),
             playback_bytes: array(1, size_of::<Playback>() as u64)?,
-            scratch_bytes: array(self.nodes.len(), 64)?,
+            scratch_bytes: array(self.node_count, 64)?,
             palette_bytes: array(self.joints.len(), 64)?,
         })
     }
@@ -192,12 +205,12 @@ pub struct CrowdStats {
     pub palette_bytes: u64,
 }
 
-/// One immutable clip, one skin and a fixed number of actor slots.
+/// A shared animation library, one skin and a fixed number of actor slots.
 /// The host owns command submission and may reuse this crowd across frames.
 pub struct Crowd {
     shared: [gpu::Buffer; 4],
     stats: CrowdStats,
-    duration: f32,
+    durations: Vec<f32>,
     playback: gpu::Buffer,
     time: gpu::Buffer,
     palette: gpu::Buffer,
@@ -292,7 +305,7 @@ impl Crowd {
             stats.palette_bytes,
             Usage::STORAGE | Usage::COPY_SRC,
         );
-        let time = allocate("Crowd time", 16, Usage::UNIFORM | Usage::COPY_DST);
+        let time = allocate("Crowd time", 48, Usage::UNIFORM | Usage::COPY_DST);
         let pipeline = device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
             label: Some("Crowd animation"),
             layout: None,
@@ -306,7 +319,7 @@ impl Crowd {
         Ok(Self {
             shared,
             stats,
-            duration: model.duration(),
+            durations: clip.durations,
             playback,
             time,
             palette,
@@ -345,23 +358,30 @@ impl Crowd {
         encoder: &mut gpu::CommandEncoder,
         seconds: f32,
     ) -> Result<(), String> {
-        self.sample_selected(queue, encoder, seconds, None)
+        self.sample_mixer(queue, encoder, &AnimationMixer::default(), seconds)
+    }
+
+    /// Record one dispatch for a named action or a two-action fade.
+    /// Uploads 16 bytes for a single action, 48 bytes during a transition.
+    pub fn sample_mixer(
+        &self,
+        queue: &gpu::Queue,
+        encoder: &mut gpu::CommandEncoder,
+        mixer: &AnimationMixer,
+        seconds: f32,
+    ) -> Result<(), String> {
+        let (data, len) = mixer.timing(&self.durations, self.stats.nodes, seconds)?;
+        self.sample_selected(queue, encoder, &data[..len], None);
+        Ok(())
     }
     fn sample_selected(
         &self,
         queue: &gpu::Queue,
         encoder: &mut gpu::CommandEncoder,
-        seconds: f32,
+        timing: &[u32],
         selection: Option<&Visibility>,
-    ) -> Result<(), String> {
-        if !seconds.is_finite() {
-            return Err("expected finite crowd time".into());
-        }
-        queue.write_buffer(
-            &self.time,
-            0,
-            bytemuck::cast_slice(&[seconds, self.duration, 0., 0.]),
-        );
+    ) {
+        queue.write_buffer(&self.time, 0, bytemuck::cast_slice(timing));
         let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
             label: Some("Crowd poses"),
             timestamp_writes: None,
@@ -374,7 +394,6 @@ impl Crowd {
             pass.set_bind_group(0, &self.group, &[]);
             pass.dispatch_workgroups(self.stats.actors.div_ceil(LANES), 1, 1);
         }
-        Ok(())
     }
 
     /// Storage and COPY_SRC buffer of column-major world times inverse-bind
@@ -503,7 +522,7 @@ impl CrowdBatch {
         let mut params = [0_u32; 44];
         params[..16].copy_from_slice(&Mat4::IDENTITY.to_cols_array().map(f32::to_bits));
         params[16] = animation.stats.joints;
-        params[17] = u32::from(format.is_srgb());
+        params[17] = u32::from(format.is_srgb() || format == gpu::TextureFormat::Rgba16Float);
         params[20..36].copy_from_slice(&Mat4::IDENTITY.to_cols_array().map(f32::to_bits));
         let view = upload(
             "Crowd view",

@@ -75,8 +75,14 @@ pub struct App {
     pub meshlets: bool,
     /// Directional shadows from ordinary opaque geometry, centered on the camera target.
     pub shadows: bool,
+    /// One to three nested maps around the camera target. Outer coverage is shadow_radius.
+    pub shadow_cascades: u32,
+    /// Optional prefiltered image-based light for standard materials.
+    pub environment: Option<crate::Environment>,
     /// Half-width of the shadow coverage in world units.
     pub shadow_radius: f32,
+    /// Optional linear HDR effects and final display transform.
+    pub post: crate::PostProcess,
     /// Use a second level of GPU prefix sums above 32,768 instances per batch.
     /// Profile the tradeoff with cargo tide bench million before enabling it.
     pub hierarchical_scan: bool,
@@ -90,7 +96,9 @@ pub struct App {
     pub(crate) models: crate::models::Models,
     #[cfg(feature = "models")]
     pub(crate) crowds: Vec<crate::crowd::scene::Group>,
-    /// Shared time in seconds for the independently phased actors of App::add_crowd.
+    /// Animation time in seconds. App::run updates it before the frame callback.
+    /// GameLoop uses the fixed simulation clock. Override inside the callback
+    /// for custom playback or set it yourself when rendering offscreen.
     #[cfg(feature = "models")]
     pub animation_time: f32,
 }
@@ -108,7 +116,10 @@ impl Default for App {
             occlusion_culling: false,
             meshlets: false,
             shadows: false,
+            shadow_cascades: 1,
+            environment: None,
             shadow_radius: 24.,
+            post: Default::default(),
             hierarchical_scan: false,
             lod_pixels: 28.,
             title: "Tide3D".into(),
@@ -245,8 +256,18 @@ impl App {
     /// Hand the frame loop to Tide3D. In the browser this schedules startup
     /// asynchronously on the first canvas. The callback runs before each draw.
     #[cfg(all(feature = "app", not(any(target_os = "android", target_os = "ios"))))]
-    pub fn run(self, update: impl FnMut(&mut App, Time) + 'static) -> AppResult {
-        host::run(self, update, true)
+    pub fn run(self, mut update: impl FnMut(&mut App, Time) + 'static) -> AppResult {
+        host::run(
+            self,
+            move |app, time| {
+                #[cfg(feature = "models")]
+                {
+                    app.animation_time = time.elapsed;
+                }
+                update(app, time);
+            },
+            true,
+        )
     }
     /// Present a static scene. A resize or surface change refreshes the view.
     #[cfg(all(feature = "app", not(any(target_os = "android", target_os = "ios"))))]
@@ -258,6 +279,8 @@ impl App {
 /// One view per device. Scene edits are tracked by revision. Camera motion
 /// changes only uniforms, leaving instance buffers and geometry on the GPU.
 pub struct SceneRenderer {
+    #[cfg(feature = "models")]
+    pub(crate) pages: crate::virtual_geometry::PageCache,
     pub(crate) renderer: DrivenRenderer,
     geometry: GeometryCache,
     versions: std::collections::BTreeMap<Geometry, (usize, u64)>,
@@ -273,6 +296,8 @@ impl SceneRenderer {
         renderer.set_visibility_cache(true);
         Self {
             renderer,
+            #[cfg(feature = "models")]
+            pages: Default::default(),
             geometry: GeometryCache::default(),
             versions: Default::default(),
             synced: None,
@@ -308,12 +333,12 @@ impl SceneRenderer {
     }
 
     /// Record the scene on the supplied encoder. Submit before reusing this view.
-    pub fn render(&mut self, frame: Frame<'_>, app: &mut App) -> AppResult {
+    pub fn render(&mut self, mut frame: Frame<'_>, app: &mut App) -> AppResult {
         app.camera.validate()?;
         if !app.lod_pixels.is_finite() || app.lod_pixels < 0. {
             return Err("LOD threshold must be a finite non-negative pixel diameter".into());
         }
-        self.renderer.set_shadows(app)?;
+        self.renderer.set_view(&frame, app)?;
         self.renderer.set_occlusion_culling(app.occlusion_culling);
         self.renderer.set_hierarchical_scan(app.hierarchical_scan);
         self.renderer.set_background(app.background);
@@ -375,9 +400,13 @@ impl SceneRenderer {
             )?);
             self.synced = Some(revision);
         }
+        #[cfg(feature = "models")]
+        self.sync
+            .add(self.pages.prepare(app, &mut self.renderer, &frame)?);
         // A map can change independently of the scene journal, even on a still frame.
         self.renderer
             .sync_maps(frame.device, frame.queue, &app.maps)?;
+        self.renderer.prepare_post(&mut frame, app.post)?;
         #[cfg(feature = "models")]
         self.renderer
             .crowds

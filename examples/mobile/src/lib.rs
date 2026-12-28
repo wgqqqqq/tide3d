@@ -1,18 +1,37 @@
-//! Lighthouse Island on an Android NativeActivity or an iOS UIWindow.
+//! Tide3D games on an Android NativeActivity or an iOS UIWindow.
 //! Only the exported platform entry points require unmangled symbols.
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(all(feature = "expedition", any(target_os = "ios", target_os = "android")))]
+#[cfg_attr(feature = "aurora", path = "../../aurora.rs")]
+#[cfg_attr(not(feature = "aurora"), path = "../../expedition.rs")]
+#[allow(dead_code)]
+mod adventure;
+#[cfg(all(
+    not(feature = "expedition"),
+    any(target_os = "ios", target_os = "android")
+))]
 #[path = "../../common/mod.rs"]
 mod common;
-#[cfg(any(test, target_os = "ios", target_os = "android"))]
+#[cfg(any(
+    test,
+    all(
+        not(feature = "expedition"),
+        any(target_os = "ios", target_os = "android")
+    )
+))]
 mod controls;
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(all(
+    not(feature = "expedition"),
+    any(target_os = "ios", target_os = "android")
+))]
 #[path = "../../common/game.rs"]
 #[allow(dead_code)] // The desktop and browser also use the replay API.
 mod game;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod host;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+mod session;
 
 #[cfg(target_os = "android")]
 // SAFETY: android-activity calls this single Rust ABI entry with AndroidApp.

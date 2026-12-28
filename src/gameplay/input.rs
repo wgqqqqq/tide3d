@@ -36,11 +36,13 @@ pub enum Key {
 struct Edges {
     pressed: bool,
     released: bool,
+    touch_only: bool,
 }
 
 #[derive(Default)]
 struct State {
     manual: bool,
+    touch: bool,
     held: bool,
     fixed: Edges,
     frame: Edges,
@@ -48,7 +50,12 @@ struct State {
 
 impl State {
     fn update(&mut self, key_active: bool) {
-        let active = self.manual || key_active;
+        let digital = self.manual || key_active;
+        if digital {
+            self.frame.touch_only = false;
+            self.fixed.touch_only = false;
+        }
+        let active = digital || self.touch;
         if active == self.held {
             return;
         }
@@ -134,11 +141,32 @@ impl Input {
         self.refresh(action);
     }
 
+    // The built-in host owns a separate channel. Releasing the last contact
+    // must not release a keyboard key or an application-defined virtual button.
+    pub(crate) fn touch(&mut self, action: Action, down: bool, cancelled: bool) {
+        let state = self.states.entry(action).or_default();
+        if state.touch == down {
+            return;
+        }
+        for edges in [&mut state.fixed, &mut state.frame] {
+            // Do not erase an earlier tap or another input source when the OS
+            // claims a gesture between two simulation ticks.
+            if down {
+                edges.touch_only = !edges.pressed && !state.held;
+            } else if cancelled && edges.touch_only {
+                edges.pressed = false;
+            }
+        }
+        state.touch = down;
+        self.refresh(action);
+    }
+
     /// Release every device on blur or suspension and cancel pending presses.
     pub fn release_all(&mut self) {
         self.keys.clear();
         for state in self.states.values_mut() {
             state.manual = false;
+            state.touch = false;
             state.update(false);
             state.fixed.pressed = false;
             state.frame.pressed = false;

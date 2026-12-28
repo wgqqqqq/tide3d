@@ -26,6 +26,12 @@ Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. 
 
 ## Run a game or animate a crowd
 
+[**Aurora Gate**](docs/aurora.md) connects a skinned robot, streamed geometry and HDR in a single Rust game. Run `cargo tide run desktop aurora` or `cargo tide run web aurora`. Hold W to collect all six crystals, Shift to sprint, Space to wave and E to restart. Build the same game with `cargo tide build ios aurora` or `cargo tide build android aurora`. Check all four subsystems and the replay with `cargo tide bench aurora`.
+
+![Scout waving at the Aurora Gate on WebGPU](docs/aurora.png)
+
+[Virtual geometry](docs/virtual-geometry.md) · [HDR, environment lighting and shadows](docs/modern.md) · [Characters](docs/characters.md) · [Embedded hosts](docs/platform.md)
+
 [**Pearl Passage**](docs/atoll.md) uses paged terrain, a moving school of 10,000 animated fish, physics and optional Web Audio. Run `cargo tide run desktop atoll` or `cargo tide run web atoll`. Press W to follow the path, Shift to sprint, Space to jump and E to restart. Use `cargo tide bench horizon` to replay the four systems and the game on a compute-capable GPU.
 
 [Hierarchical terrain](docs/terrain.md) · [Region ownership](docs/regions.md) · [Dynamic actors](docs/actors.md) · [Physics and effects](docs/playground.md)
@@ -182,7 +188,7 @@ assert_eq!(scene.instances()[0].matrix[12], 1.0);
 - **tide3d-core** holds the append-only graph, local transforms, inherited visibility and a narrow three.js JSON importer. It has no GPU or window dependencies. It exposes cached instance batches grouped by shape.
 - **tide3d** re-exports the core and wgpu. For the original island pipeline, call `Renderer::sync` after editing the scene, then `Renderer::draw` with a camera and a host-owned `Frame`. The host submits once per view update. The renderer reuses GPU buffers and writes the span between the first and last changed instances.
 - **nsh** is optional. Its [GpuRenderer adapter](src/nsh.rs) accepts a static, shareable snapshot and records commands on the host's encoder. The offscreen example exercises the adapter without launching a Native Shell app.
-- **tide3d-gltf** decodes an in-memory GLB and samples the first animation into reusable mesh buffers. The [indexed mesh renderer](src/mesh.rs) accepts those meshes or your own vertices and indices. It supports a perspective camera, embedded sRGB color maps and metallic-roughness factors. The [animated NSH view](examples/nsh-reef) supports pause, orbit and remount.
+- **tide3d-gltf** decodes an in-memory GLB and samples and blends named animation clips into reusable mesh buffers. The [indexed mesh renderer](src/mesh.rs) accepts those meshes or your own vertices and indices. It supports a perspective camera, embedded sRGB color maps and metallic-roughness factors. The [animated NSH view](examples/nsh-reef) supports pause, orbit and remount.
 
 The island renderer draws opaque unit boxes with per-instance color, an orthographic camera, directional shadows and 4× MSAA. It expects an RGBA8Unorm or BGRA8Unorm target. Use positive scales without shear. The scene importer reads one shared unit BoxGeometry, Scene, Group, Mesh, visibility, matrices and the base color of opaque MeshStandardMaterial objects. The glTF path is independent of the three.js JSON importer. General three.js API compatibility and full glTF material support remain future work.
 

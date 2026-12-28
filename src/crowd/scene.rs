@@ -1,6 +1,6 @@
 //! Scene-level API. CPU data belongs to the application, GPU objects to each view.
 use super::actors::{ActorUploads, Revisions};
-use super::{CrowdBatch, Model, Playback, Visibility};
+use super::{AnimationMixer, CrowdBatch, Model, Playback, Visibility};
 use crate::{App, AppResult, Frame, Instance, NodeId, Object, driven::FrameGraph, wgpu as gpu};
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ pub(crate) struct Group {
     pub(super) scene: usize,
     pub(super) node: NodeId,
     model: Arc<Model>,
+    mixer: AnimationMixer,
     path: Option<String>,
     skin: usize,
     pub(super) playback: Vec<Playback>,
@@ -18,7 +19,58 @@ pub(crate) struct Group {
     pub(super) pending: Vec<(Instance, Playback)>,
 }
 
+fn first_skin(model: &Model) -> Result<usize, String> {
+    (0..model.meshes().len())
+        .find_map(|i| model.skin_binding(i).map(|b| b.0))
+        .ok_or_else(|| "no skinned mesh in GLB".into())
+}
+
 impl App {
+    /// Loop a named animation on this crowd. Fade in from the current action
+    /// over the supplied seconds. A zero duration switches immediately.
+    pub fn play(&mut self, node: NodeId, name: &str, fade: f32) -> Result<(), String> {
+        self.play_action(node, name, fade, false)
+    }
+
+    /// Play a named clip once on this crowd, then hold its final pose.
+    pub fn play_once(&mut self, node: NodeId, name: &str, fade: f32) -> Result<(), String> {
+        self.play_action(node, name, fade, true)
+    }
+
+    fn play_action(
+        &mut self,
+        node: NodeId,
+        name: &str,
+        fade: f32,
+        once: bool,
+    ) -> Result<(), String> {
+        let scene = self.scene.revision().0;
+        let group = self
+            .crowds
+            .iter_mut()
+            .find(|group| group.scene == scene && group.node == node)
+            .ok_or("expected a live crowd node")?;
+        group
+            .mixer
+            .start(&group.model, name, self.animation_time, fade, once)
+    }
+
+    /// Add one character with a neutral tint and normal playback speed.
+    /// Move and rotate its node with App::object. The first skin is selected.
+    pub fn add_character(&mut self, model: impl Into<Arc<Model>>) -> Result<NodeId, String> {
+        let model = model.into();
+        let skin = first_skin(&model)?;
+        self.add_crowd(model, skin, 1, |_| {
+            (Instance::new(0xffffff), Playback::default())
+        })
+    }
+
+    /// Load one character using the native or browser GLB loader.
+    pub async fn load_character(&mut self, path: &str) -> Result<NodeId, String> {
+        self.load_crowd(path, 1, |_| (Instance::new(0xffffff), Playback::default()))
+            .await
+    }
+
     /// Read a GLB using the same native or browser loader as App::load.
     /// Repeated paths share an animated source in this scene. Select the
     /// first skinned mesh. Use add_crowd for an explicit skin or embedded GLB.
@@ -42,9 +94,7 @@ impl App {
                     .map_err(|e| format!("{path}: {e}"))?,
             )
         };
-        let skin = (0..model.meshes().len())
-            .find_map(|i| model.skin_binding(i).map(|b| b.0))
-            .ok_or("no animated mesh in GLB")?;
+        let skin = first_skin(&model)?;
         let node = self.add_crowd(model, skin, count, make)?;
         self.crowds.last_mut().unwrap().path = Some(path.to_owned());
         Ok(node)
@@ -63,7 +113,7 @@ impl App {
         let model = model.into();
         if count == 0
             || count > u32::MAX as usize
-            || model.duration() <= 0.
+            || model.clips().is_empty()
             || model.skeleton(skin).is_none()
         {
             return Err("expected a nonempty crowd and an animated skin".into());
@@ -84,6 +134,7 @@ impl App {
             node,
             model,
             path: None,
+            mixer: AnimationMixer::default(),
             skin,
             playback,
             placements,
@@ -99,6 +150,7 @@ impl App {
 struct Entry {
     node: NodeId,
     batch: CrowdBatch,
+    timing: ([u32; 12], usize),
     selection: Option<Visibility>,
     culling: bool,
     visible: bool,
@@ -110,7 +162,7 @@ struct Entry {
 pub(crate) struct SceneBatches {
     entries: Vec<Entry>,
     format: Option<gpu::TextureFormat>,
-    seconds: f32,
+
     pub(super) uploads: ActorUploads,
 }
 
@@ -131,7 +183,7 @@ impl SceneBatches {
         if !app.animation_time.is_finite() {
             return Err("expected finite animation time".into());
         }
-        self.seconds = app.animation_time;
+
         let camera = app
             .camera
             .view_projection(frame.size.0 as f32 / frame.size.1 as f32);
@@ -151,6 +203,7 @@ impl SceneBatches {
                 self.entries.push(Entry {
                     node: group.node,
                     batch,
+                    timing: ([0; 12], 0),
                     selection: None,
                     culling: false,
                     visible: false,
@@ -161,6 +214,11 @@ impl SceneBatches {
             let entry = &mut self.entries[index];
             entry.visible = app.scene.is_visible(group.node);
             if entry.visible {
+                let crowd = entry.batch.animation();
+                entry.timing =
+                    group
+                        .mixer
+                        .timing(&crowd.durations, crowd.stats.nodes, app.animation_time)?;
                 let root = app.scene.world_matrix(group.node);
                 if !root.is_finite() {
                     return Err("invalid crowd root".into());
@@ -220,11 +278,14 @@ impl SceneBatches {
             .map(|s| &s.commands)
     }
 
-    fn visible(&self) -> impl Iterator<Item = (&CrowdBatch, Option<&Visibility>)> {
-        self.entries
-            .iter()
-            .filter(|e| e.visible)
-            .map(|e| (&e.batch, e.selection.as_ref().filter(|_| e.culling)))
+    fn visible(&self) -> impl Iterator<Item = (&CrowdBatch, Option<&Visibility>, &[u32])> {
+        self.entries.iter().filter(|e| e.visible).map(|e| {
+            (
+                &e.batch,
+                e.selection.as_ref().filter(|_| e.culling),
+                &e.timing.0[..e.timing.1],
+            )
+        })
     }
     pub fn active(&self) -> bool {
         self.visible().next().is_some()
@@ -235,20 +296,19 @@ impl SceneBatches {
         encoder: &mut gpu::CommandEncoder,
         graph: &mut FrameGraph,
     ) {
-        for (batch, selection) in self.visible() {
+        for (batch, selection, timing) in self.visible() {
             if let Some(v) = selection {
                 v.compact(encoder, batch.animation().stats().actors);
             }
             batch
                 .animation()
-                .sample_selected(queue, encoder, self.seconds, selection)
-                .expect("validated animation time");
+                .sample_selected(queue, encoder, timing, selection);
             graph.crowd_actors += batch.animation().stats().actors as usize;
             graph.crowd_draws += 1;
         }
     }
     pub fn draw(&self, pass: &mut gpu::RenderPass<'_>) {
-        for (batch, selection) in self.visible() {
+        for (batch, selection, _) in self.visible() {
             batch.draw_selected(pass, selection);
         }
     }

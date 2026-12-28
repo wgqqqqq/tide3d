@@ -1,6 +1,7 @@
 //! Precompiled schedules for the perspective renderer. The selected color path determines
 //! which producers must run. Cached command buffers are imported resources.
 
+use super::post::Mode;
 use crate::render_graph::RenderGraph;
 use std::sync::OnceLock;
 
@@ -24,10 +25,18 @@ enum Resource {
     ShadowMap,
     Terrain,
     Commands,
+    Hdr,
+    Bloom,
     Output,
 }
 
-fn schedule(path: RenderPath, animated: bool, shadows: bool, terrain: bool) -> Vec<Stage> {
+fn schedule(
+    path: RenderPath,
+    animated: bool,
+    shadows: bool,
+    terrain: bool,
+    post: Mode,
+) -> Vec<Stage> {
     let mut graph = RenderGraph::default();
     graph.pass(Stage::Depth, [], Resource::Depth);
     graph.pass(Stage::Pyramid, [Resource::Depth], Resource::Pyramid);
@@ -50,8 +59,24 @@ fn schedule(path: RenderPath, animated: bool, shadows: bool, terrain: bool) -> V
             Resource::Poses,
             Resource::ShadowMap,
         ],
-        Resource::Output,
+        if post == Mode::Off {
+            Resource::Output
+        } else {
+            Resource::Hdr
+        },
     );
+    if post == Mode::Bloom {
+        graph.pass(Stage::Bloom, [Resource::Hdr], Resource::Bloom);
+    }
+    if post != Mode::Off {
+        graph.pass(
+            Stage::ToneMap,
+            [Resource::Hdr]
+                .into_iter()
+                .chain((post == Mode::Bloom).then_some(Resource::Bloom)),
+            Resource::Output,
+        );
+    }
     let mut imports = Vec::new();
     if path == RenderPath::Direct {
         imports.push(Resource::Commands);
@@ -82,6 +107,8 @@ pub enum Stage {
     Animation,
     Shadows,
     Color,
+    Bloom,
+    ToneMap,
 }
 
 /// Diagnostics for the last perspective frame. DrawStats counts color calls only.
@@ -96,6 +123,8 @@ pub struct FrameGraph {
     pub crowd_draws: usize,
     pub crowd_actors: usize,
     pub shadow_draws: usize,
+    pub shadow_maps: usize,
+    pub post_draws: usize,
     pub depth_draws: usize,
     pub depth_triangles: u64,
     pub pyramid_dispatches: u32,
@@ -112,20 +141,22 @@ impl FrameGraph {
         animated: bool,
         shadows: bool,
         terrain: bool,
+        post: Mode,
     ) -> Self {
         // A cache hit imports the same command resource as the direct path.
         // Keep the actual draw path in diagnostics even when its producer is pruned.
-        static PLANS: [OnceLock<Vec<Stage>>; 48] = [const { OnceLock::new() }; 48];
+        static PLANS: [OnceLock<Vec<Stage>>; 144] = [const { OnceLock::new() }; 144];
         let producer = if needs_visibility {
             path
         } else {
             RenderPath::Direct
         };
-        let stages = PLANS[8 * (producer as usize)
+        let stages = PLANS[48 * post as usize
+            + 8 * (producer as usize)
             + 4 * usize::from(animated)
             + 2 * usize::from(shadows)
             + usize::from(terrain)]
-        .get_or_init(|| schedule(producer, animated, shadows, terrain));
+        .get_or_init(|| schedule(producer, animated, shadows, terrain, post));
         Self {
             stages,
             path,
@@ -138,44 +169,57 @@ impl FrameGraph {
 fn schedule_prunes_depth_and_visibility_on_cache_hits() {
     use Stage::*;
     assert_eq!(
-        FrameGraph::compile(RenderPath::Direct, false, false, true, true).stages(),
+        FrameGraph::compile(RenderPath::Direct, false, false, true, true, Mode::Off).stages(),
         [Terrain, Shadows, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::Direct, false, false, true, false).stages(),
+        FrameGraph::compile(RenderPath::Direct, false, false, true, false, Mode::Off).stages(),
         [Shadows, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::MeshletsHiZ, true, true, false, false).stages(),
+        FrameGraph::compile(RenderPath::MeshletsHiZ, true, true, false, false, Mode::Off).stages(),
         [Depth, Pyramid, MeshletVisibility, Animation, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::Meshlets, true, false, false, false).stages(),
+        FrameGraph::compile(RenderPath::Meshlets, true, false, false, false, Mode::Off).stages(),
         [MeshletVisibility, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::HiZ, false, true, false, false).stages(),
+        FrameGraph::compile(RenderPath::HiZ, false, true, false, false, Mode::Off).stages(),
         [Animation, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::HiZ, true, true, false, false).stages(),
+        FrameGraph::compile(RenderPath::HiZ, true, true, false, false, Mode::Off).stages(),
         [Depth, Pyramid, GroupedVisibility, Animation, Color]
     );
-    let plan = FrameGraph::compile(RenderPath::HiZ, true, false, false, false);
+    let plan = FrameGraph::compile(RenderPath::HiZ, true, false, false, false, Mode::Off);
     assert_eq!(plan.stages(), [Depth, Pyramid, GroupedVisibility, Color]);
-    let reused = FrameGraph::compile(RenderPath::HiZ, false, false, false, false);
+    let reused = FrameGraph::compile(RenderPath::HiZ, false, false, false, false, Mode::Off);
     assert_eq!(reused.path, RenderPath::HiZ);
     assert_eq!(reused.stages(), [Color]);
     assert_eq!(
-        FrameGraph::compile(RenderPath::Grouped, true, false, false, false).stages(),
+        FrameGraph::compile(RenderPath::Grouped, true, false, false, false, Mode::Off).stages(),
         [GroupedVisibility, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::Instanced, true, false, false, false).stages(),
+        FrameGraph::compile(RenderPath::Instanced, true, false, false, false, Mode::Off).stages(),
         [InstanceVisibility, Color]
     );
     assert_eq!(
-        FrameGraph::compile(RenderPath::Instanced, false, false, false, false).stages(),
+        FrameGraph::compile(RenderPath::Instanced, false, false, false, false, Mode::Off).stages(),
         [Color]
     );
+}
+
+#[test]
+fn post_process_consumes_the_scene_after_visibility() {
+    use Stage::*;
+    let stages =
+        |mode| FrameGraph::compile(RenderPath::Grouped, true, false, false, false, mode).stages();
+    assert_eq!(stages(Mode::Hdr), [GroupedVisibility, Color, ToneMap]);
+    assert_eq!(
+        stages(Mode::Bloom),
+        [GroupedVisibility, Color, Bloom, ToneMap]
+    );
+    assert_eq!(stages(Mode::Off), [GroupedVisibility, Color]);
 }

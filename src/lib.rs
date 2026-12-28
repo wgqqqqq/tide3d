@@ -20,7 +20,9 @@ pub mod terrain;
 pub use game::{Game, GameLoop, Step};
 pub use terrain::{Terrain, TerrainStats};
 pub mod driven;
-pub use driven::SyncStats;
+mod environment;
+pub use driven::{PostProcess, SyncStats};
+pub use environment::Environment;
 pub mod lighting;
 pub use lighting::{AmbientLight, Fog, Lighting, PointLight, StandardMaterial, SunLight};
 #[cfg(feature = "models")]
@@ -43,20 +45,32 @@ pub use mesh::PerspectiveCamera;
 /// Common types for building a scene without importing a GPU backend.
 pub mod prelude {
     pub use crate::assets::AssetStream;
-    #[cfg(feature = "models")]
-    pub use crate::crowd::Playback;
     pub use crate::gameplay::{Action, AnimationState, Character, Input, Locomotion, SoundEvents};
     pub use crate::paging::{FloatingOrigin, Regions};
+    pub use crate::platform::{GameHost, TouchPhase};
     pub use crate::world::{Cell, Entity, Jobs, Schedule, Shape, Tick, World, WorldPartition};
     pub use crate::{
-        AmbientLight, App, AppResult, Fog, Geometry, Instance, InstanceHit, InstancesMut, Light,
-        Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera, PointLight, Raycaster,
-        Scene, SceneRenderer, StandardMaterial, SunLight, Texture, Time, Vec3,
+        AmbientLight, App, AppResult, Environment, Fog, Geometry, Instance, InstanceHit,
+        InstancesMut, Light, Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera,
+        PointLight, PostProcess, Raycaster, Scene, SceneRenderer, StandardMaterial, SunLight,
+        Texture, Time, Vec3,
     };
     pub use crate::{Game, GameLoop, Step};
     pub use crate::{
         Terrain,
         gameplay::{JointPose, Physics, RigidBody, SoundMixer},
     };
+    #[cfg(feature = "models")]
+    pub use crate::{
+        characters::{AnimationMixer, NavGrid},
+        crowd::Playback,
+        virtual_geometry::GeometryBudget,
+    };
 }
 pub mod paging;
+
+#[cfg(feature = "models")]
+pub mod characters;
+pub mod platform;
+#[cfg(feature = "models")]
+pub mod virtual_geometry;

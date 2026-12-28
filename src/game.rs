@@ -48,6 +48,10 @@ impl<G: Game> GameLoop<G> {
     pub fn advance(&mut self, app: &mut App, time: Time) {
         for _ in 0..self.clock.ticks(time.delta) {
             self.tick += 1;
+            #[cfg(feature = "models")]
+            {
+                app.animation_time = self.tick as f32 / HZ;
+            }
             app.input.begin_tick();
             self.game.fixed_update(
                 app,
@@ -57,6 +61,11 @@ impl<G: Game> GameLoop<G> {
                 },
             );
             app.input.end_tick();
+        }
+        // Even a zero-tick frame may come from App::run's wall clock.
+        #[cfg(feature = "models")]
+        {
+            app.animation_time = self.tick as f32 / HZ;
         }
         self.game.update(app, time);
         app.input.end_frame();
@@ -126,4 +135,28 @@ fn fixed_updates_precede_frames_and_resume_is_bounded() {
         },
     );
     assert_eq!(game.tick(), 8);
+}
+
+#[cfg(all(test, feature = "models"))]
+#[test]
+fn animation_time_uses_the_fixed_clock_across_suspension() {
+    struct Timed;
+    impl Game for Timed {
+        fn fixed_update(&mut self, app: &mut App, step: Step) {
+            assert_eq!(app.animation_time, step.tick as f32 / HZ);
+        }
+    }
+    let mut run = GameLoop::new(Timed);
+    let mut app = App::new();
+    run.advance(
+        &mut app,
+        Time {
+            delta: 1. / 30.,
+            ..Default::default()
+        },
+    );
+    run.reset_clock();
+    app.animation_time = 90.;
+    run.advance(&mut app, Time::default());
+    assert_eq!(app.animation_time, 2. / HZ);
 }

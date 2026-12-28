@@ -2,7 +2,8 @@ struct View {
     clip: mat4x4f,
     eye: vec4f,
     settings: vec4f,
-    shadow_clip: mat4x4f,
+    shadow_clip: array<mat4x4f,3>,
+    environment: vec4f,
     fog:vec4f, fog_end:vec4f,
 }
 struct PointSource {
@@ -27,7 +28,10 @@ struct Illumination {
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> lighting: Illumination;
-@group(0) @binding(2) var sun_depth: texture_depth_2d;
+@group(0) @binding(2) var sun_depth: texture_depth_2d_array;
+@group(0) @binding(3) var irradiance_map: texture_cube<f32>;
+@group(0) @binding(4) var reflection_map: texture_cube<f32>;
+@group(0) @binding(5) var<uniform> caster: mat4x4f;
 // Bindings 0..3 of group 2 are used only by the compute pipelines.
 @group(2) @binding(4) var base_map: texture_2d<f32>;
 @group(2) @binding(5) var base_sampler: sampler;
@@ -66,28 +70,43 @@ fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 @vertex
 fn cast_shadow(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
                @location(4) z:vec4f, @location(5) t:vec4f) -> @builtin(position) vec4f {
-    return view.shadow_clip*(mat4x4f(x,y,z,t)*vec4f(v.position,1.));
+    return caster*(mat4x4f(x,y,z,t)*vec4f(v.position,1.));
 }
 
 // Shadow coverage is independent of the eye frustum. Outside the map, keep
 // full direct lighting. Filter comparisons instead of averaging depth.
 fn sunlight(world:vec3f)->f32 {
-    if (view.shadow_clip[3].w == 0.) { return 1.; }
-    let q=(view.shadow_clip*vec4f(world,1.)).xyz;
-    let uv=q.xy*vec2f(0.5,-0.5)+0.5;
-    if (q.z <= 0. || q.z >= 1. || any(uv<=vec2f(0.)) || any(uv>=vec2f(1.))) { return 1.; }
-    let size=vec2i(textureDimensions(sun_depth));
-    let center=vec2i(uv*vec2f(size));
-    var lit=0.;
-    for(var y=-1; y<=1; y++) {
-        for (var x=-1;x<=1;x++) {
-            let xy=clamp(center+vec2i(x,y),vec2i(0),size-1);
-            let z=textureLoad(sun_depth,xy,0);
-            lit+=select(0.,1.,q.z-0.00035 <= z);
+    var visibility=0.;
+    var remaining=1.;
+    for(var layer=0;layer<3;layer++){
+        let clip=view.shadow_clip[layer];
+        if (clip[3].w==0.) { break; }
+        let q=(clip*vec4f(world,1.)).xyz;
+        let uv=q.xy*vec2f(0.5,-0.5)+0.5;
+        if (q.z<=0. || q.z>=1. || any(uv<=vec2f(0.)) || any(uv>=vec2f(1.))) { continue; }
+        let size=vec2i(textureDimensions(sun_depth));
+        let center=vec2i(uv*vec2f(size));
+        var lit=0.;
+        for(var y=-1; y<=1; y++) {
+            for (var x=-1;x<=1;x++) {
+                let xy=clamp(center+vec2i(x,y),vec2i(0),size-1);
+                let z=textureLoad(sun_depth,xy,layer,0);
+                lit+=select(0.,1.,q.z-0.00035<=z);
+            }
         }
+        let edge=min(uv,1.-uv);
+        let weight=remaining*smoothstep(0.,0.035,min(edge.x,edge.y));
+        visibility+=weight*(lit/9.);
+        remaining-=weight;
+        if (remaining<=0.) {break;}
     }
-    let edge=min(uv,1.-uv);
-    return mix(1.,lit/9.,smoothstep(0.,0.035,min(edge.x,edge.y)));
+    return visibility+remaining;
+}
+
+fn rotate_probe(d:vec3f)->vec3f{
+    let s=view.environment.y;
+    let c=view.environment.z;
+    return vec3f(d.x*c-d.z*s,d.y,d.z*c+d.x*s);
 }
 
 fn linear(s:vec3f) -> vec3f {
@@ -174,6 +193,12 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
     let grazing = pow5(1.-clamp(dot(n,v),0.,1.));
     let specular = mix(f0,max(vec3f(1.-rough),f0),grazing);
     color += lighting.ambient*((0.8+0.2*n.y)*diffuse + sky*specular);
+    if (view.environment.x>0.) {
+        let irradiance=textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
+        let reflection=textureSampleLevel(reflection_map,base_sampler,rotate_probe(reflect(-v,n)),rough*view.environment.w).rgb;
+        color+=view.environment.x*((1.-specular)*diffuse*irradiance+specular*reflection);
+    }
+    if (view.settings.w>1.5) { return min(color,vec3f(65504.)); }
     // Soft highlight rolloff with a common RGB scale to preserve hue.
     let peak = max(color.x,max(color.y,color.z));
     let shoulder = 0.75+0.25*(1.-exp(-4.*max(peak-0.75,0.)));
@@ -188,7 +213,7 @@ fn studio(s:Surface) -> @location(0) vec4f {
     // Sample before divergent control flow so implicit derivatives stay valid.
     let base = linear(s.color)*textureSample(base_map,base_sampler,s.uv).rgb;
     var color: vec3f;
-    if (s.material == 255u && lighting.use_studio != 0u) {
+    if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world));
     } else {
         color = standard(s,n,v,base);

@@ -1,8 +1,4 @@
-use crate::{
-    common,
-    controls::{Controls, Gesture},
-    game::Island,
-};
+use crate::session::{Renderer, Session};
 use std::{
     sync::{
         Arc,
@@ -11,12 +7,12 @@ use std::{
     time::Instant,
 };
 use tide3d::{
-    Frame, Renderer,
+    Frame,
     wgpu::{self as gpu, CurrentSurfaceTexture as Image},
 };
 use winit::{
     application::ApplicationHandler,
-    event::{Touch, TouchPhase, WindowEvent},
+    event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop},
     window::{Window, WindowId},
 };
@@ -42,6 +38,7 @@ struct View {
     queue: gpu::Queue,
     renderer: Renderer,
     configured: bool,
+    presented: bool,
     lost: Arc<AtomicBool>,
 }
 
@@ -73,10 +70,28 @@ impl View {
         // Mobile adapters can expose 15 inter-stage variables, one fewer
         // than wgpu's desktop defaults. Use the limits this renderer needs
         // while allowing the native display resolution.
+        let available = adapter.limits();
+        let mut required_limits = gpu::Limits::downlevel_defaults()
+            .using_resolution(available.clone())
+            .using_alignment(available.clone());
+        // Character palettes bind six storage buffers and one uniform. Keep
+        // the lower inter-stage variable limit for the iOS simulator.
+        if cfg!(feature = "aurora") {
+            if available.max_storage_buffers_per_shader_stage < 6
+                || available.max_buffers_and_acceleration_structures_per_shader_stage < 7
+            {
+                return Err(
+                    "Aurora needs six storage buffers and one uniform per shader stage".into(),
+                );
+            }
+            required_limits.max_storage_buffers_per_shader_stage = 6;
+            required_limits.max_buffers_and_acceleration_structures_per_shader_stage =
+                required_limits
+                    .max_buffers_and_acceleration_structures_per_shader_stage
+                    .max(7);
+        }
         let descriptor = gpu::DeviceDescriptor {
-            required_limits: gpu::Limits::downlevel_defaults()
-                .using_resolution(adapter.limits())
-                .using_alignment(adapter.limits()),
+            required_limits,
             ..Default::default()
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))?;
@@ -88,7 +103,7 @@ impl View {
             "Tide3D mobile / {:?} / {} / {:?}",
             info.backend, info.name, config.format
         );
-        let renderer = Renderer::with_finish(&device, common::FINISH);
+        let renderer = Session::renderer(&device);
         Ok(Self {
             surface,
             config,
@@ -96,11 +111,12 @@ impl View {
             queue,
             renderer,
             configured: false,
+            presented: false,
             lost,
         })
     }
 
-    fn draw(&mut self, window: &Window, game: &mut Island) -> Result<Draw> {
+    fn draw(&mut self, window: &Window, session: &mut Session) -> Result<Draw> {
         if self.lost.load(Ordering::Acquire) {
             return Ok(Draw::Lost);
         }
@@ -131,11 +147,10 @@ impl View {
             }
             Image::Validation => return Err("Invalid surface".into()),
         };
-        self.renderer
-            .sync(&self.device, &self.queue, game.instances());
         let target = image.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.renderer.draw(
+        session.draw(
+            &mut self.renderer,
             Frame {
                 device: &self.device,
                 queue: &self.queue,
@@ -144,11 +159,14 @@ impl View {
                 size: (size.width, size.height),
                 encoder: &mut encoder,
             },
-            &game.camera(),
-        );
+        )?;
         self.queue.submit([encoder.finish()]);
         window.pre_present_notify();
         self.queue.present(image);
+        if !self.presented {
+            self.presented = true;
+            eprintln!("Tide3D presented {}x{}", size.width, size.height);
+        }
         Ok(Draw::Presented)
     }
 }
@@ -157,77 +175,42 @@ struct App {
     // Surface and GPU handles are released together while the CPU game survives.
     view: Option<View>,
     window: Option<Arc<Window>>,
-    game: Island,
-    controls: Controls,
-    last: Option<Instant>,
+    session: Session,
+    start: Instant,
+    focused: bool,
     occluded: bool,
     failures: u32,
 }
 
 impl App {
-    fn pause_motion(&mut self) {
-        self.controls = Controls::default();
-        self.last = None;
-        self.game.advance(0., 0., 0.);
-    }
-
     fn suspend(&mut self) {
-        self.pause_motion();
+        self.session.suspend();
         self.view = None;
         self.window = None;
     }
 
-    fn touch(&mut self, touch: Touch, size: [f32; 2]) {
-        let point = [touch.location.x as f32, touch.location.y as f32];
-        let gesture = match touch.phase {
-            TouchPhase::Started if self.game.docked() => Gesture::Reset,
-            TouchPhase::Started => self.controls.start(touch.id, point),
-            TouchPhase::Moved => self.controls.drag(touch.id, point, size),
-            TouchPhase::Ended | TouchPhase::Cancelled => {
-                self.controls.end(touch.id);
-                Gesture::None
-            }
-        };
-        match gesture {
-            Gesture::None => (),
-            Gesture::Zoom(factor) => self.game.zoom_by(factor),
-            Gesture::Orbit(angle) => self.game.orbit(angle),
-            Gesture::Reset => {
-                self.pause_motion();
-                self.game.reset();
-            }
-        }
-    }
-
     fn redraw(&mut self, window: &Arc<Window>) -> Result<()> {
         let size = window.inner_size();
-        if self.occluded || size.width == 0 || size.height == 0 {
+        if !self.focused || self.occluded || size.width == 0 || size.height == 0 {
             return Ok(());
         }
         if self.view.is_none() {
             self.view = Some(View::new(window.clone())?);
         }
         let view = self.view.as_mut().expect("active view");
-        let now = Instant::now();
-        let [x, z] = self.controls.steering;
-        let elapsed = self
-            .last
-            .map_or(0., |t| now.duration_since(t).as_secs_f32());
-        self.game.advance(elapsed, x, z);
-        self.last = Some(now);
-        match view.draw(window, &mut self.game)? {
+        self.session.resize(size.width, size.height);
+        let animate = self.session.advance(self.start.elapsed().as_secs_f64());
+        match view.draw(window, &mut self.session)? {
             Draw::Presented => {
                 self.failures = 0;
-                if [x, z] != [0., 0.] && !self.game.docked() {
+                if animate {
                     window.request_redraw();
-                } else {
-                    self.last = None;
                 }
             }
-            Draw::Wait => self.pause_motion(),
+            Draw::Wait => self.session.reset(),
             state => {
-                self.last = None;
                 if matches!(state, Draw::Lost) {
+                    self.session.reset();
                     self.view = None;
                 }
                 self.failures += 1;
@@ -249,6 +232,10 @@ impl ApplicationHandler for App {
         match events.create_window(Window::default_attributes().with_title("Tide3D")) {
             Ok(window) => {
                 self.occluded = false;
+                self.focused = true;
+                self.session.resume();
+                let size = window.inner_size();
+                self.session.resize(size.width, size.height);
                 self.failures = 0;
                 window.request_redraw();
                 self.window = Some(Arc::new(window));
@@ -275,26 +262,32 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Destroyed => self.suspend(),
-            WindowEvent::Focused(false) => self.pause_motion(),
-            WindowEvent::Focused(true) => window.request_redraw(),
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                self.session.focus(focused);
+                if focused {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::Occluded(hidden) => {
                 self.occluded = hidden;
-                if hidden {
-                    self.pause_motion()
-                } else {
-                    window.request_redraw()
+                self.session.visible(!hidden);
+                if !hidden {
+                    window.request_redraw();
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                self.pause_motion();
+                let size = window.inner_size();
+                self.session.resize(size.width, size.height);
                 if let Some(view) = &mut self.view {
                     view.configured = false;
                 }
                 window.request_redraw();
             }
-            WindowEvent::Touch(touch) if !self.occluded => {
+            WindowEvent::Touch(touch) if self.focused && !self.occluded => {
                 let size = window.inner_size();
-                self.touch(touch, [size.width as f32, size.height as f32]);
+                self.session.resize(size.width, size.height);
+                self.session.touch(touch);
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
@@ -313,13 +306,15 @@ pub fn run(event_loop: std::result::Result<EventLoop<()>, winit::error::EventLoo
     let mut app = App {
         window: None,
         view: None,
-        game: if cfg!(feature = "mission") {
-            Island::mission()
-        } else {
-            Island::new()
+        session: match Session::new() {
+            Ok(session) => session,
+            Err(e) => {
+                eprintln!("Tide3D game error: {e}");
+                return;
+            }
         },
-        controls: Controls::default(),
-        last: None,
+        start: Instant::now(),
+        focused: true,
         occluded: false,
         failures: 0,
     };

@@ -496,6 +496,7 @@ impl Game for Expedition {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn main() -> AppResult {
     let (app, game) = build()?;
     app.run_game(game)

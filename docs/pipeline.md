@@ -26,9 +26,9 @@ This keeps a command per material batch and allocates space for the original and
 
 ## Lighting
 
-The [shadow pass](../src/driven/raster.rs) renders full-detail ordinary opaque instances from the sun, including potential casters outside the camera frustum. The single depth map covers a square centered on `app.camera.target` with a half-width of `app.shadow_radius` (default 24 world units). Its side is at most 2,048 texels. The [color shader](../src/driven/shading.wgsl) filters nine depth comparisons, fades at the edges and applies the result to direct sunlight. Ambient, emission, unlit materials and local lights remain independent.
+The [shadow pass](../src/driven/raster.rs) renders full-detail ordinary opaque instances from the sun, including potential casters outside the camera frustum. The default single depth map covers a square centered on `app.camera.target` with a half-width of `app.shadow_radius` (default 24 world units). Its side is at most 2,048 texels. The [color shader](../src/driven/shading.wgsl) filters nine depth comparisons, fades at the edges and applies the result to direct sunlight. Ambient, emission, unlit materials and local lights remain independent.
 
-The pass is skipped with shadows disabled or a dark sun. Its depth texture is allocated on first use and retained for reuse. Enabling it adds geometry work every frame, recorded in `shadow_draws`. Cascades, transparent casters and animated crowd shadows are outside this pass. In [Expedition](expedition.md) the robot is composed of ordinary scene nodes.
+The pass is skipped with shadows disabled or a dark sun. Its depth texture is allocated on first use and retained for reuse. Enabling it adds geometry work every frame, recorded in `shadow_draws`. Set `app.shadow_cascades` to 2 or 3 for [nested coverage, HDR and lighting options](modern.md). Transparent casters and animated crowd shadows remain outside this pass. In [Expedition](expedition.md) the robot is composed of ordinary scene nodes.
 
 ## Reproduce
 

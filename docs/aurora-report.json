@@ -1,0 +1,137 @@
+{
+    "adapter": "Apple M4",
+    "frames": [
+        {
+            "fine": 0,
+            "frame": 0,
+            "page_bytes": 65536,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 3072
+        },
+        {
+            "fine": 0,
+            "frame": 1,
+            "page_bytes": 65536,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 3072
+        },
+        {
+            "fine": 0,
+            "frame": 2,
+            "page_bytes": 65536,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 3072
+        },
+        {
+            "fine": 1,
+            "frame": 3,
+            "page_bytes": 61440,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 4,
+            "page_bytes": 0,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 5,
+            "page_bytes": 0,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 6,
+            "page_bytes": 0,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 7,
+            "page_bytes": 0,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 35,
+            "page_bytes": 0,
+            "progress": [
+                0,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 132,
+            "page_bytes": 0,
+            "progress": [
+                1,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 192,
+            "page_bytes": 0,
+            "progress": [
+                3,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 260,
+            "page_bytes": 0,
+            "progress": [
+                6,
+                false
+            ],
+            "triangles": 9216
+        },
+        {
+            "fine": 1,
+            "frame": 350,
+            "page_bytes": 0,
+            "progress": [
+                6,
+                true
+            ],
+            "triangles": 9216
+        }
+    ],
+    "reset": true,
+    "resume": true
+}

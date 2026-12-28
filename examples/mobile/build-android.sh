@@ -31,14 +31,26 @@ if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
 fi
 out=$PWD/target/mobile
 target=aarch64-linux-android
+apk="$out/TideIsland-debug.apk"
 case "${TIDE_SCENE:-island}" in
     island) set -- ;;
     mission) set -- --features mission ;;
-    *) echo "Expected TIDE_SCENE=island or mission" >&2; exit 1 ;;
+    expedition) set -- --features expedition; apk="$out/TideExpedition-debug.apk" ;;
+    aurora) set -- --features aurora; apk="$out/TideAurora-debug.apk" ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition or aurora" >&2; exit 1 ;;
 esac
 "$cargo_bin" build "$@" --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$out/apk/lib/arm64-v8a"
-"$tools/aapt2" link -I "$platform" --manifest examples/mobile/android/AndroidManifest.xml \
+manifest=examples/mobile/android/AndroidManifest.xml
+case "${TIDE_SCENE:-island}" in
+    expedition|aurora)
+        sed -e "s/dev.tide3d.island/dev.tide3d.$TIDE_SCENE/" \
+            -e "s/android:label=\"Tide3D\"/android:label=\"Tide3D $TIDE_SCENE\"/" \
+            "$manifest" > "$out/apk/AndroidManifest.xml"
+        manifest="$out/apk/AndroidManifest.xml"
+        ;;
+esac
+"$tools/aapt2" link -I "$platform" --manifest "$manifest" \
     -o "$out/apk/unsigned.apk"
 cd "$out/apk"
 "$bin/llvm-strip" --strip-unneeded "$out/$target/debug/libtide3d_mobile.so" -o lib/arm64-v8a/libtide3d_mobile.so
@@ -48,7 +60,6 @@ if [ ! -f local-debug.p12 ]; then
     keytool -genkeypair -keystore local-debug.p12 -storetype PKCS12 -storepass android \
         -alias local-debug -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Tide3D Local Debug"
 fi
-apk="$out/TideIsland-debug.apk"
 "$tools/apksigner" sign --ks local-debug.p12 --ks-pass pass:android --out "$apk" aligned.apk
 "$tools/apksigner" verify "$apk"
 "$tools/zipalign" -c -P 16 4 "$apk"
