@@ -14,7 +14,7 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 | --- | --- | --- |
 | 已有基础 | [《灯塔值夜人》](gameplay-foundations.zh-CN.md) | 从 JS 或 TS 模板创建项目。同一份游戏脚本在桌面、iOS、Android 与 Web 运行，覆盖资源复用、角色巡逻、交互、任务、存档与触摸输入 |
 | P0 · 当前 | [《潮汐秘境》与外部项目](tide-vault.zh-CN.md) | 保持同一份游戏脚本，联测模型与动画、物理与机关、UI 与音效、资源与关卡。自制游戏和第三方应用分别验收 |
-| P0 · 当前 | [第三方游戏](external-games.zh-CN.md) · [Rust Scene Ownership 与 Render World 2.0](render-world-2.zh-CN.md) · [原生道路](native-roads.zh-CN.md) · [启动与内存](native-startup.zh-CN.md) | Rust 复用层级、实例和多遍绘制描述，按改动读写矩阵。保留 GPU Driven、流送、标准蒙皮与原有 three.js 写法。继续减少 JS 可见性遍历和材质提取，控制订阅成本，复测赛车与赛道细分 |
+| P0 · 当前 | [第三方游戏](external-games.zh-CN.md) · [原生场景提取与双端验证](native-extraction.zh-CN.md) · [材质表](material-palette.zh-CN.md) · [地形索引](native-point-index.zh-CN.md) · [QuickJS 堆](quickjs-scene-memory.zh-CN.md) | Rust 维护可见候选列表，计算骨骼矩阵，保留材质槽和实例。继续减少 QuickJS 的逐物体读取与分组成本，批量处理地形投影。用相同输入核对玩法、画面、启动、堆和每步 CPU 耗时 |
 | P1 | 跨端产品化及 three.js 兼容 | iOS、Android 真机的输入、存储、签名和生命周期，保留既有四端项目回归 |
 | P2 | 扩展自主开发工具 | 统一更多检查器、跨语言探针、自动修改与验证、MCP。保留现有命令，新能力无需等待这些工具 |
 

@@ -48,6 +48,8 @@ node tools/three/reference/hill-native.mjs ../hillclimb
 node tools/three/reference/hill-native.mjs --verify target/reference/hill/quickjs/hill.json
 ```
 
+The native benchmark substitutes one spatial index constructor in memory at bundle time. The default `TIDE_HILL_INDEX=1` uses the SDK's Rust point index when available. `TIDE_HILL_INDEX=0` keeps the upstream index. `TIDE_HILL_INDEX=verify` runs both to check every query, including result order. Use separate output directories and keep verification out of timing comparisons. The web run uses the upstream index. See [terrain queries](../../../docs/native-point-index.zh-CN.md) for coverage and [the desktop comparison](../../../docs/native-extraction.zh-CN.md) for results.
+
 The desktop runner uses a POSIX named pipe. On a trusted local checkout it can take minutes to generate the entire course on QuickJS. `probe.stageMs` measures synchronous track generation separately from overall `setupMs`. Both use elapsed time and can include system scheduling delays. The separate diagnostic `--road-only` calls the pinned revision's internal `prepareTrack` without adding terrain or vegetation. Its output is under `quickjs-road`.
 
 The client advances the original countdown at 60 Hz, then schedules the application's render loop with 36 host callbacks spaced 1/30 s apart on the simulation clock. It presses the accelerator, steers right, releases steering, then brakes. The six samples test speed, steering, position and braking. Frames 5 and 35 should show the chase camera moving and the tail lamps turning on. This short offscreen run omits player-facing UI and does not measure live presentation speed. Randomized procedural textures may vary.

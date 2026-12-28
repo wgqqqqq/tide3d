@@ -1,6 +1,6 @@
 # Alpha-2 · Rust Scene Ownership 与 Render World 2.0
 
-[架构基线](architecture-rfc-v1.zh-CN.md) · [研发计划](engine-plan.zh-CN.md) · [上轮对照](render-world.zh-CN.md) · [场景变更追踪](scene-ownership.zh-CN.md) · [多遍提交](render-passes.zh-CN.md) · [道路地形](native-roads.zh-CN.md)
+[架构基线](architecture-rfc-v1.zh-CN.md) · [研发计划](engine-plan.zh-CN.md) · [上轮对照](render-world.zh-CN.md) · [后续原生提取与地形实测](native-extraction.zh-CN.md) · [场景变更追踪](scene-ownership.zh-CN.md) · [多遍提交](render-passes.zh-CN.md) · [道路地形](native-roads.zh-CN.md)
 
 本轮以 `2b4cf5a` 和 `468ba1d` 分别构建原生 release 宿主和 SDK。Hillclimb 加跑上次回退前的 `f2ff5ed`。三个上游 Git 工作树均无改动。游戏使用原来的 three.js 写法，入口打包、模块别名、输入回放、音频排除与分段计时由测试工具负责。
 
