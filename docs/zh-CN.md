@@ -14,6 +14,10 @@ npm run play -- --platform desktop
 
 在 `main.ts` 写场景和玩法，运行时将 `desktop` 换成 `ios`、`android` 或 `web`。移动端开发需要先启动相应模拟器。也可以在引擎根目录直接运行 `cargo tide play examples/night-watch/main.ts --platform desktop`。参阅[《灯塔值夜人》与跨端开发指南](gameplay-foundations.zh-CN.md)。
 
+## 运行双关卡游戏
+
+`cargo tide play examples/tide-vault/main.ts --platform desktop` 启动[《潮汐秘境》](tide-vault.zh-CN.md)。示例用同一个角色模型穿过两座岛，包含动画、物理机关、文字提示、音效与存档。文档还列出了独立第三方项目的验证方法。
+
 ## 复跑 Alpha-1 验收
 
 [《灯塔快递》](../examples/alpha-1/main.ts) 用 `@tide3d/three` 创建物体，用 [`@tide3d/engine`](../packages/engine/README.md) 在相同物体上增加输入、物理、拾取与 HUD。完成[工具准备](runner.md#agent-cli--alpha-1)后，从仓库根目录启动。
