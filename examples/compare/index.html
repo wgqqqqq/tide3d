@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D · 渲染对照台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="compare.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="./"
+          ><svg viewBox="0 0 34 34" fill="currentColor">
+            <path
+              d="M17 1 4 22h13zm3 4v17h11L20 5ZM1 24q5 2 10 1.2T22 25q6 1.5 11-1l-6 6.3H7Z"
+            /></svg
+          >Tide3D</a
+        >
+        <span class="section">示例实验室</span>
+        <nav>
+          <a id="upstream" target="_blank" rel="noreferrer">three.js 原例 ↗</a>
+          <a href="https://github.com/wgqqqqq/tide3d" target="_blank" rel="noreferrer">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <h1>渲染对照台</h1>
+        <div class="scenes" aria-label="场景">
+          <a href="?scene=instancing_dynamic" id="instancing_dynamic"
+            ><svg viewBox="0 0 20 20" fill="currentColor">
+              <path
+                d="M2 2h4v4H2zm6 0h4v4H8zm6 0h4v4h-4zM2 8h4v4H2zm6 0h4v4H8zm6 0h4v4h-4zM2 14h4v4H2zm6 0h4v4H8zm6 0h4v4h-4z"
+              /></svg
+            >动态方阵</a
+          >
+          <a href="?scene=geometry_cube" id="geometry_cube"
+            ><svg viewBox="0 0 20 20">
+              <path d="M2 5.5 10 1l8 4.5v9L10 19l-8-4.5z M2 5.5l8 4.3 8-4.3M10 10v9" /></svg
+            >贴图立方体</a
+          >
+          <a href="?scene=instancing_raycast" id="instancing_raycast"
+            ><svg viewBox="0 0 20 20">
+              <circle cx="10" cy="10" r="7" />
+              <path d="M10 0v6m0 8v6M0 10h6m8 0h6" /></svg
+            >实例拾取</a
+          >
+        </div>
+      </div>
+      <section class="stage">
+        <div class="panes">
+          <article>
+            <div class="title">
+              <b><i></i>three.js</b><span>JavaScript · WebGL 2</span
+              ><button data-src="js">查看代码</button>
+            </div>
+            <canvas width="768" height="512" id="js" aria-label="three.js 画面"></canvas>
+          </article>
+          <article>
+            <div class="title">
+              <b><i></i>Tide3D</b><span>Rust · WebGPU</span><button data-src="rs">查看代码</button>
+            </div>
+            <canvas width="768" height="512" id="rs" aria-label="Tide3D 画面"></canvas>
+          </article>
+        </div>
+        <div class="player">
+          <button type="button" id="play" aria-label="播放" disabled>
+            <svg viewBox="0 0 20 20">
+              <path id="symbol" fill="currentColor" d="M5 3v14l12-7z" />
+            </svg>
+          </button>
+          <button id="reset" aria-label="复位">
+            <svg viewBox="0 0 20 20"><path d="M3 8a7.1 7.1 0 1 1 1 7M3 2v6h6" /></svg>
+          </button>
+          <output id="tick">准备中</output>
+          <input id="timeline" aria-label="同步帧" type="range" min="0" max="720" value="228" />
+          <span id="end">720 帧</span>
+          <span class="pixels">768 × 512</span>
+        </div>
+      </section>
+      <div id="error" role="alert" hidden></div>
+      <div class="caption">
+        <span id="note"></span
+        ><span class="reading"
+          ><span id="summary"></span> <button id="images" hidden>查看差异图</button></span
+        >
+      </div>
+      <section id="compare">
+        <div class="heading stats">
+          <h2>独立运行实测</h2>
+          <span id="machine"></span> <a href="results.json" download>下载数据 ↓</a>
+        </div>
+        <div class="scroller">
+          <table>
+            <thead>
+              <tr>
+                <th>运行端</th>
+                <th>场景代码</th>
+                <th>平均 FPS</th>
+                <th>帧间隔 P95</th>
+                <th>提交 P50</th>
+                <th>JS 堆</th>
+                <th>Wasm 线性内存</th>
+              </tr>
+            </thead>
+            <tbody id="measure"></tbody>
+          </table>
+        </div>
+        <p>
+          两端在独立页面分别采样，帧率受刷新率限制。提交耗时包含场景更新和绘制调用。内存为采样快照，不含显存。<button
+            id="method"
+          >
+            测量说明
+          </button>
+        </p>
+      </section>
+      <p id="pending" hidden>
+        当前构建暂无测量记录。在仓库运行 <code>cargo tide bench examples</code> 生成数据。
+      </p>
+    </main>
+    <dialog>
+      <div class="bar">
+        <strong id="dialog-title"></strong><button id="copy">复制</button
+        ><button id="close" aria-label="关闭">×</button>
+      </div>
+      <pre id="text"></pre>
+      <div id="stills" hidden></div>
+    </dialog>
+    <script type="module" src="compare.js"></script>
+  </body>
+</html>

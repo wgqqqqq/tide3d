@@ -58,9 +58,12 @@ pub(super) fn parse(bytes: &[u8]) -> Result<(Document, &[u8]), String> {
     for image in &root.images {
         if image.uri.is_some()
             || image.buffer_view.is_none()
-            || image.mime_type.as_ref().map(|m| m.0.as_str()) != Some("image/png")
+            || !matches!(
+                image.mime_type.as_ref().map(|m| m.0.as_str()),
+                Some("image/png" | "image/jpeg")
+            )
         {
-            return Err("only embedded PNG images are supported".into());
+            return Err("only embedded PNG and JPEG images are supported".into());
         }
     }
     let doc = Document::from_json(root).map_err(|e| e.to_string())?;
@@ -124,10 +127,53 @@ impl<'a> Decoder<'a> {
         if let Some(texture) = &self.images[image.index()] {
             return Ok(texture.clone());
         }
-        let gltf::image::Source::View { view, .. } = image.source() else {
+        let gltf::image::Source::View { view, mime_type } = image.source() else {
             return Err("external image".into());
         };
         let bytes = &self.bin[view.offset()..view.offset() + view.length()];
+        let texture = Arc::new(match mime_type {
+            "image/jpeg" => self.jpeg(bytes)?,
+            "image/png" => self.png(bytes)?,
+            _ => return Err("unsupported image MIME type".into()),
+        });
+        self.images[image.index()] = Some(texture.clone());
+        Ok(texture)
+    }
+
+    fn jpeg(&mut self, bytes: &[u8]) -> Result<Texture, String> {
+        use jpeg_decoder::PixelFormat::{L8, RGB24};
+        let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
+        decoder.read_info().map_err(|e| format!("JPEG: {e}"))?;
+        let info = decoder.info().ok_or("missing JPEG header")?;
+        let (width, height) = (u32::from(info.width), u32::from(info.height));
+        if width > 4096 || height > 4096 || !matches!(info.pixel_format, L8 | RGB24) {
+            return Err("expected an 8-bit grayscale or RGB JPEG up to 4096 x 4096".into());
+        }
+        let pixels = (width * height) as usize;
+        self.charge(pixels, 4)?;
+        let len = pixels * info.pixel_format.pixel_bytes();
+        decoder.set_max_decoding_buffer_size(len);
+        let raw = decoder.decode().map_err(|e| format!("JPEG: {e}"))?;
+        if raw.len() != len {
+            return Err("unexpected JPEG pixel count".into());
+        }
+        let rgba = if info.pixel_format == L8 {
+            raw.into_iter().flat_map(|c| [c, c, c, 255]).collect()
+        } else {
+            raw.as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2], 255])
+                .collect()
+        };
+        Ok(Texture {
+            width,
+            height,
+            rgba,
+        })
+    }
+
+    fn png(&mut self, bytes: &[u8]) -> Result<Texture, String> {
         let mut decoder = png::Decoder::new(Cursor::new(bytes));
         decoder.set_transformations(png::Transformations::normalize_to_color8());
         let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -159,12 +205,42 @@ impl<'a> Decoder<'a> {
                 .collect(),
             Indexed => return Err("PNG palette was not expanded".into()),
         };
-        let texture = Arc::new(Texture {
+        Ok(Texture {
             width,
             height,
             rgba,
-        });
-        self.images[image.index()] = Some(texture.clone());
-        Ok(texture)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A single neutral grayscale block. Both Huffman tables encode only zero.
+    fn gray(width: u16) -> Vec<u8> {
+        let mut data = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+        data.extend([1; 64]);
+        data.extend([0xff, 0xc0, 0, 11, 8, 0, 1]);
+        data.extend(width.to_be_bytes());
+        data.extend([1, 1, 0x11, 0]);
+        for table in [0, 0x10] {
+            data.extend([0xff, 0xc4, 0, 20, table, 1]);
+            data.extend([0; 16]);
+        }
+        data.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x3f, 0xff, 0xd9]);
+        data
+    }
+
+    #[test]
+    fn jpeg_expands_luma_and_checks_limits_before_decoding() {
+        let mut decoder = Decoder::new(&[], 0);
+        let image = decoder.jpeg(&gray(1)).unwrap();
+        assert_eq!((image.width, image.height), (1, 1));
+        assert_eq!(image.rgba, [128, 128, 128, 255]);
+        assert!(decoder.jpeg(&gray(4097)).unwrap_err().contains("4096"));
+        assert!(decoder.jpeg(b"not jpeg").is_err());
+        decoder.remaining = 3;
+        assert!(decoder.jpeg(&gray(1)).unwrap_err().contains("256 MiB"));
     }
 }

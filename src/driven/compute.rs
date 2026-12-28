@@ -1,6 +1,6 @@
 use super::{Bounds, Raster, STRIDE, Usage, gpu};
 
-const LANES: u32 = 64;
+pub(super) const LANES: u32 = 64;
 const BLOCKS_PER_SEGMENT: u32 = 256; // Kept in sync with visibility.wgsl.
 
 fn segment_count(blocks: u32, hierarchical: bool) -> u32 {
@@ -12,7 +12,7 @@ fn segment_count(blocks: u32, hierarchical: bool) -> u32 {
     }
 }
 
-const COMMAND: u64 = 20; // DrawIndexedIndirectArgs
+pub(super) const COMMAND: u64 = 20; // DrawIndexedIndirectArgs
 
 pub(super) fn available(device: &gpu::Device) -> bool {
     // Browser devices do not expose wgpu Device::adapter_info. WebGPU

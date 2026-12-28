@@ -109,7 +109,13 @@ fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32) -> vec3f {
 fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
     let m = lighting.materials[s.material];
     let base = albedo*m.base;
-    if (m.flags.x != 0u) { return base + m.emission; }
+    if (m.flags.x == 1u) { return base + m.emission; }
+    if (m.flags.x == 2u) {
+        let sky = linear(unpack4x8unorm(m.flags.y).bgr);
+        let ground = linear(unpack4x8unorm(m.flags.z).bgr);
+        let irradiance = mix(ground, sky, n.y*0.5+0.5) * bitcast<f32>(m.flags.w);
+        return base * irradiance / PI + m.emission;
+    }
     let diffuse = base*(1.-m.metallic);
     let f0 = mix(vec3f(0.04),base,m.metallic);
     let rough = max(m.roughness,0.08);

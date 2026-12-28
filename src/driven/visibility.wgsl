@@ -48,14 +48,14 @@ struct Command {
 var<workgroup> mask_bits:array<atomic<u32>,4>;
 var<workgroup> offsets_by_lane:array<vec2u,64>;
 
-fn detail(i:u32) -> u32 {
+fn detail(model:mat4x4f, center:vec3f, extent:vec3f, has_lod:bool) -> u32 {
     // Conservative clip-space box for both meshes. Keep the W extent for
     // perspective clipping, including geometry that crosses the near plane.
-    let m = view.clip * model_at(i);
-    let p = m * vec4f(batch.center,1.);
-    let a = m[0]*batch.extent.x;
-    let b = m[1]*batch.extent.y;
-    let c = m[2]*batch.extent.z;
+    let m = view.clip * model;
+    let p = m * vec4f(center,1.);
+    let a = m[0]*extent.x;
+    let b = m[1]*extent.y;
+    let c = m[2]*extent.z;
     let r = abs(a) + abs(b) + abs(c);
     // Test each clip plane against the three projected half axes. Taking
     // the difference before abs is especially important for the far plane.
@@ -65,17 +65,37 @@ fn detail(i:u32) -> u32 {
     if (any(p.xyz-hi > vec3f(w)) || any(-p.xy-lo > vec2f(w)) || p.z+r.z < -0.00001) {
         return 2u;
     }
-    if (batch.index_counts.y == 0u || p.w <= r.w || view.settings.z <= 0.) { return 0u; }
+    if (!has_lod || p.w <= r.w || view.settings.z <= 0.) { return 0u; }
     // Bound the deviation from the projected center in each axis.
     let pixels = view.settings.xy * (r.xy+abs(p.xy/p.w)*r.w)/(p.w-r.w);
     return select(0u,1u,max(pixels.x,pixels.y)<view.settings.z);
+}
+
+// One lane per single-instance mesh. Each command references local instance
+// zero, so no compaction or nonzero first-instance feature is needed.
+struct Single {
+    model: mat4x4f,
+    center: vec3f,
+    indices: u32,
+    extent: vec3f,
+    count: u32,
+}
+@group(1) @binding(1) var<storage,read> singles: array<Single>;
+@group(1) @binding(2) var<storage,read_write> commands: array<Command>;
+
+@compute @workgroup_size(64)
+fn grouped(@builtin(global_invocation_id) id:vec3u) {
+    if (id.x >= singles[0].count) { return; }
+    let row = singles[id.x];
+    let shown = detail(row.model,row.center,row.extent,false) == 0u;
+    commands[id.x] = Command(row.indices,select(0u,1u,shown),0u,0,0u);
 }
 
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_index) lane:u32,
             @builtin(workgroup_id) group:vec3u) {
     if (id.x < batch.count) {
-        let level = detail(id.x);
+        let level = detail(model_at(id.x),batch.center,batch.extent,batch.index_counts.y != 0u);
         if (level < 2u) {
             atomicOr(&mask_bits[level*2u+lane/32u],1u<<(lane%32u));
         }

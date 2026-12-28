@@ -28,9 +28,9 @@ renderer.draw(frame, &camera);
 
 ## Format boundaries
 
-Use an opaque GLB with one embedded binary buffer. Indexed and unindexed triangle lists are supported. Use a static embedded PNG for base color, UV set 0, and numeric metallic and roughness factors. The renderer draws both sides and uses a repeating linear sampler. Input GLBs are limited to 128 MiB and PNGs to 4096 × 4096. Author assets with non-singular transforms. Keep untrusted uploads outside this example.
+Use an opaque GLB with one embedded binary buffer. Indexed and unindexed triangle lists are supported. Use a static embedded PNG or 8-bit RGB/grayscale JPEG for base color, UV set 0, and numeric metallic and roughness factors. The renderer draws both sides and uses a repeating linear sampler. Input GLBs are limited to 128 MiB and images to 4096 × 4096. Author assets with non-singular transforms. Keep untrusted uploads outside this example.
 
-External files, JPEG, blend shapes, sparse accessors, required glTF extensions, multiple simultaneous clips, cubic spline interpolation, normal maps, metallic-roughness maps, transparent rendering, and independent glTF sampler settings are outside this version. The three.js JSON loader has a separate, narrower box-only scope.
+External files, blend shapes, sparse accessors, required glTF extensions, multiple simultaneous clips, cubic spline interpolation, normal maps, metallic-roughness maps, transparent rendering, and independent glTF sampler settings are outside this version. The three.js JSON loader has a separate, narrower box-only scope.
 
 ## Reproduce the reference
 

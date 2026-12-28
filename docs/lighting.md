@@ -63,3 +63,9 @@ cargo run --release --locked --example light_check -- --direct-only
 The [check](../examples/light_check.rs) draws ten objects in two batches. It tests point lighting, emission, invalid updates, texture orientation, sRGB conversion, the last material slot and clearing the table. On a GPU-driven device it requires the full-detail output to match direct drawing pixel for pixel. The second command requests a device profile with no compute or storage buffers. Omit the PNG path to run without saving an image.
 
 A release run on an Apple M4 with Metal found zero differing pixels between full-detail GPU-driven and direct rendering. Enabling the two point lights changed 85,955 pixels. Both device profiles passed the four texture probes and reported 304 bytes for the light edit, 48 bytes for a single material edit and zero bytes for an unchanged lighting state.
+
+## Built-in shape maps and diffuse shading
+
+`app.set_texture(Geometry::Box, texture)` accepts a `Texture` or `Arc<Texture>` with top-left RGBA8 pixels. This replaces the shared sRGB map for every built-in box in the app. `app.clear_texture(Geometry::Box)` restores white. Changing the binding leaves instance buffers and visibility intact. A map with power-of-two dimensions uses a linear-light mip chain and trilinear sampling. Other sizes and GLB textures retain single-level filtering. The renderer ignores alpha.
+
+For a diffuse material lit only by a sky and ground, use `StandardMaterial::new().hemisphere(0xffffff, 0x888888, 3.)`. This mixes the linear sky and ground colors by surface normal Y and multiplies diffuse reflectance by the incident irradiance divided by π. The mode replaces the scene lights. Calling `unlit()` selects unlit shading instead. See the [instancing and raycasting port](../examples/common/instancing_raycast.rs).

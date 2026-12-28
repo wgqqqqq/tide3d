@@ -9,3 +9,7 @@ publish.workspace = true
 tide3d-core = { path = "../tide3d-core" }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 png = "0.18"
+jpeg-decoder = { version = "0.3.2", default-features = false }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -114,6 +114,7 @@ impl Raster {
             address_mode_v: gpu::AddressMode::Repeat,
             mag_filter: gpu::FilterMode::Linear,
             min_filter: gpu::FilterMode::Linear,
+            mipmap_filter: gpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let lighting = LightBuffer::new(device);
@@ -166,6 +167,7 @@ impl Raster {
         device: &gpu::Device,
         queue: &gpu::Queue,
         image: Option<&Texture>,
+        mipmaps: bool,
     ) -> Result<gpu::BindGroup, String> {
         if image.is_none()
             && let Some(group) = &self.white
@@ -183,6 +185,13 @@ impl Raster {
         {
             return Err("Expected a nonempty RGBA8 texture within device limits".into());
         }
+        // Shape maps opt into trilinear sampling. Other upload paths retain their
+        // original memory budget. Odd dimensions stay on the single-level path.
+        let chain = (mipmaps
+            && width.is_power_of_two()
+            && height.is_power_of_two()
+            && width.max(height) > 1)
+            .then(|| mip_chain(width as usize, height as usize, pixels));
         let view = device
             .create_texture_with_data(
                 queue,
@@ -193,7 +202,11 @@ impl Raster {
                         height,
                         depth_or_array_layers: 1,
                     },
-                    mip_level_count: 1,
+                    mip_level_count: if chain.is_some() {
+                        1 + width.max(height).ilog2()
+                    } else {
+                        1
+                    },
                     sample_count: 1,
                     dimension: gpu::TextureDimension::D2,
                     format: gpu::TextureFormat::Rgba8UnormSrgb,
@@ -201,7 +214,7 @@ impl Raster {
                     view_formats: &[],
                 },
                 gpu::util::TextureDataOrder::LayerMajor,
-                pixels,
+                chain.as_deref().unwrap_or(pixels),
             )
             .create_view(&Default::default());
         let group = device.create_bind_group(&gpu::BindGroupDescriptor {
@@ -406,4 +419,55 @@ impl Raster {
         pass.set_bind_group(0, &self.view_group, &[]);
         pass
     }
+}
+
+// Downsample in linear light. The shader uses opaque RGB. Layout follows
+// wgpu's LayerMajor order with tightly packed mip levels.
+fn mip_chain(mut width: usize, mut height: usize, rgba: &[u8]) -> Vec<u8> {
+    let linear = std::array::from_fn::<_, 256, _>(|i| {
+        let s = i as f32 / 255.;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let mut data = rgba.to_vec();
+    let mut start = 0;
+    while width > 1 || height > 1 {
+        let (w, h) = ((width / 2).max(1), (height / 2).max(1));
+        let next = data.len();
+        for y in 0..h {
+            for x in 0..w {
+                let a = start + 4 * (2 * y * width + 2 * x);
+                let b = a + 4 * usize::from(width > 1);
+                let dy = 4 * width * usize::from(height > 1);
+                for c in 0..3 {
+                    let v = [a, b, a + dy, b + dy]
+                        .map(|i| linear[data[i + c] as usize])
+                        .iter()
+                        .sum::<f32>()
+                        * 0.25;
+                    let s = if v <= 0.0031308 {
+                        12.92 * v
+                    } else {
+                        1.055 * v.powf(1. / 2.4) - 0.055
+                    };
+                    data.push((255. * s).round() as u8);
+                }
+                data.push(255);
+            }
+        }
+        (start, width, height) = (next, w, h);
+    }
+    data
+}
+
+#[test]
+fn mips_average_linear_light_and_include_thin_levels() {
+    let row = [0, 0, 0, 255, 255, 255, 255, 255];
+    let result = mip_chain(4, 2, &row.repeat(4));
+    assert_eq!(result.len(), (8 + 2 + 1) * 4);
+    assert_eq!(result[32..], [188, 188, 188, 255].repeat(3));
+    assert_eq!(mip_chain(1, 2, &row)[8..], [188, 188, 188, 255]);
 }

@@ -391,4 +391,5 @@ impl WebReef {
     }
 }
 
+mod compare;
 mod observatory;

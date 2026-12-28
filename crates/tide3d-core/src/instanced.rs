@@ -200,6 +200,16 @@ pub struct InstancesMut<'a> {
 }
 
 impl InstancesMut<'_> {
+    pub(super) fn visible_instances(&self) -> (Geometry, &[Instance]) {
+        let range = self.set.start..self.set.start + self.set.count;
+        let instances = if self.shown {
+            &self.batch.instances[range]
+        } else {
+            &[][..]
+        };
+        (self.batch.geometry, instances)
+    }
+
     pub fn len(&self) -> usize {
         self.set.count
     }

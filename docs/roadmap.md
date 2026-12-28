@@ -15,6 +15,10 @@ The four workstreams share a [workspace runner](runner.md). Each row lists an im
 
 The new island mission completed on macOS Metal and Chrome WebGPU. Both produced pickups at steps 63, 247 and 509 and docked at step 663. The final matrices were identical. This verifies input timing and the completion state. The separate free-sailing replay below checks movement away from the docking snap.
 
+## External reference scenes
+
+The [three.js comparison](compare.md) covers texture sampling, animated instances and picking. The next image-quality gap is the dynamic field's room environment lighting and tone mapping. The [Khronos suite](khronos.md) records specific missing features for vertex colors, normal textures and morph animation. Keep each case as an expected rejection until its visual behavior can be checked. The [Intel Sponza traversal](architecture.md) measures many distinct batches with simplified materials. Future tests can isolate texture residency, overdraw and occlusion by using the same camera path and checking the resulting images.
+
 ## Starting point
 
 The original island fixture has 898 visible cubes with 33 base colors. It uses a single instance batch drawn once into a shadow map and once into the color target. The scene graph is append-only. Transform changes invalidate descendants. The original renderer compares CPU snapshots to find a single upload span, so distant edits can include unchanged instances. This is a first implementation for small scenes.

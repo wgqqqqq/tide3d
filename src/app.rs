@@ -72,6 +72,7 @@ pub struct App {
     pub title: String,
     pub lighting: Lighting,
     pub(crate) materials: Vec<StandardMaterial>,
+    maps: std::collections::BTreeMap<Geometry, std::sync::Arc<crate::Texture>>,
     #[cfg(feature = "models")]
     pub(crate) models: crate::models::Models,
 }
@@ -88,6 +89,7 @@ impl Default for App {
             title: "Tide3D".into(),
             lighting: Lighting::default(),
             materials: Vec::new(),
+            maps: Default::default(),
             #[cfg(feature = "models")]
             models: Default::default(),
         }
@@ -166,6 +168,20 @@ impl App {
         self.scene.instanced(id)
     }
 
+    /// Bind a top-left-origin sRGB RGBA8 map to all instances of a built-in shape.
+    /// The map multiplies each material tint. GLB primitives keep their own maps.
+    pub fn set_texture(
+        &mut self,
+        geometry: Geometry,
+        texture: impl Into<std::sync::Arc<crate::Texture>>,
+    ) {
+        self.maps.insert(geometry, texture.into());
+    }
+    /// Restore the white fallback without rebuilding geometry or visibility.
+    pub fn clear_texture(&mut self, geometry: Geometry) {
+        self.maps.remove(&geometry);
+    }
+
     /// Allocate a material shared by any number of objects in this app.
     /// Panics if the 255-entry palette is full. For imported data use try_add_material.
     pub fn add_material(&mut self, m: StandardMaterial) -> MaterialId {
@@ -241,6 +257,18 @@ impl SceneRenderer {
     pub fn set_visibility_cache(&mut self, enabled: bool) {
         self.renderer.set_visibility_cache(enabled)
     }
+    /// Cull many single-instance, single-detail batches in a single dispatch.
+    pub fn set_grouped_culling(&mut self, enabled: bool) {
+        self.renderer.set_grouped_culling(enabled)
+    }
+    /// Whether the last draw used the shared visibility commands.
+    pub fn grouped_culling_active(&self) -> bool {
+        self.renderer.grouped_culling_active()
+    }
+    /// Bytes uploaded to the grouped bounds table by the last draw.
+    pub fn grouped_upload_bytes(&self) -> usize {
+        self.renderer.grouped_upload_bytes()
+    }
     /// Batches that needed a fresh GPU visibility list this frame.
     pub fn classified_batches(&self) -> usize {
         self.renderer.classified_batches()
@@ -312,6 +340,9 @@ impl SceneRenderer {
             )?);
             self.synced = Some(revision);
         }
+        // A map can change independently of the scene journal, even on a still frame.
+        self.renderer
+            .sync_maps(frame.device, frame.queue, &app.maps)?;
         self.renderer.draw(frame, &app.camera);
         Ok(())
     }

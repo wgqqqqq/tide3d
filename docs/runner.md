@@ -31,6 +31,9 @@ cargo tide doctor
 | `cargo tide build ios` | Build `target/mobile/TideIsland.app` for an arm64 iOS simulator. |
 | `cargo tide build android` | Create `target/mobile/TideIsland-debug.apk` for an arm64 Vulkan device. |
 | `cargo tide run nsh` | Run the [Native Shell example](nsh.md) with the installed NSH CLI. |
+| `cargo tide compare [--port N]` | Prepare the [comparison](compare.md) from a local three.js checkout and serve on loopback, default port 8047. |
+| `cargo tide bench examples` | Build the comparison and run the isolated Chrome benchmark with Playwright. |
+| `cargo tide bench architecture` | Run the [Intel Sponza](architecture.md) benchmark after `python3 tools/architecture.py`. |
 | `cargo tide check` | Check formatting, test all workspace targets and core, asset and world doctests, then run Clippy with warnings denied. |
 | `cargo tide smoke` | Open the native smoke and replay windows, check asset replacement, and run GPU visibility, skinning, scene, lighting and model checks. |
 | `cargo tide bench million` | Run the [million-instance scan comparison](million.md) and the scene update benchmark in release mode. |

@@ -115,8 +115,75 @@ fn changed(a: &[u8], b: &[u8]) -> [usize; 2] {
     count
 }
 
+// Frame every accepted Khronos asset using its initial world-space bounds.
+// Consecutive files share a renderer to exercise scene and texture replacement.
+fn khronos(host: &Host) -> Result<()> {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../tools/khronos.json"))?;
+    let mut view = SceneRenderer::new(&host.device);
+    let empty = host.capture(&mut view, &mut App::new())?;
+    let mut results = Vec::new();
+    for item in manifest["samples"]
+        .as_array()
+        .ok_or("missing sample list")?
+    {
+        if item["expect"]["reject"].is_string() {
+            continue;
+        }
+        let name = item["name"].as_str().ok_or("missing asset name")?;
+        let bytes = std::fs::read(format!("target/khronos/{name}.glb"))
+            .map_err(|e| format!("{e}. Prepare the samples using python3 tools/khronos.py"))?;
+        let model = tide3d_gltf::Model::from_glb(&bytes)?;
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = -lo;
+        for mesh in model.meshes() {
+            for v in &mesh.vertices {
+                let pos = mesh
+                    .transform
+                    .transform_point3(Vec3::from_array(v.position));
+                lo = lo.min(pos);
+                hi = hi.max(pos);
+            }
+        }
+        drop(model);
+        let center = (lo + hi) * 0.5;
+        let r = (hi - lo).length() * 0.5;
+        let eye = center + r * Vec3::new(0.85, 0.52, 2.8);
+        let mut app = App::new();
+        app.camera = PerspectiveCamera::new(42., r * 0.01, r * 10.);
+        app.camera.eye = eye;
+        app.camera.target = center;
+        app.load_bytes(name, &bytes)?;
+        app.gpu_driven = false;
+        let direct = host.capture(&mut view, &mut app)?;
+        let covered = changed(&empty, &direct).iter().sum::<usize>();
+        assert!(covered > 0, "empty image for {name}");
+        let batches = view.stats().batches;
+        assert_eq!(item["expect"]["primitives"], batches);
+        app.gpu_driven = true;
+        for grouped in [false, true] {
+            view.set_grouped_culling(grouped);
+            let gpu = host.capture(&mut view, &mut app)?;
+            assert!(view.gpu_driven(), "GPU visibility unsupported");
+            assert_eq!(view.grouped_culling_active(), grouped && batches >= 16);
+            assert_eq!(changed(&direct, &gpu), [0, 0], "{name} grouped={grouped}");
+        }
+        results.push(json!({"name":name, "coverage":covered,"batches":batches,
+            "grouped":view.grouped_culling_active(),"different_pixels":0}));
+    }
+    assert!(!results.is_empty());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({"revision":manifest["revision"],
+        "adapter":host.device.adapter_info().name,"size":[SIZE.width,SIZE.height],"models":results}))?
+    );
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let host = Host::new()?;
+    if std::env::args().nth(1).as_deref() == Some("--khronos") {
+        return khronos(&host);
+    }
     let mut view = SceneRenderer::new(&host.device);
     let mut app = App::new();
     app.camera = PerspectiveCamera::new(42., 0.1, 100.).at(0., 0., 8.);

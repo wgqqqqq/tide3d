@@ -26,7 +26,7 @@ pub struct Model {
 
 impl Model {
     /// Decode a GLB with one embedded BIN chunk. The supported subset is opaque
-    /// triangles, base-color PNGs, four joint influences and LINEAR/STEP TRS.
+    /// triangles, PNG or JPEG base color, four joint influences and LINEAR/STEP TRS.
     /// The initial pose is the first animation evaluated at zero seconds.
     pub fn from_glb(bytes: &[u8]) -> Result<Self, String> {
         let (doc, bin) = decode::parse(bytes)?;

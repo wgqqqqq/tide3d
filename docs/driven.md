@@ -92,3 +92,9 @@ A release run of this check on a shared development machine produced these measu
 | GPU culling and LOD | 432 | 730 | 3.742 | 8.674 |
 
 The lower-detail cylinder has 32 triangles, down from 192. The mixed view changed 82,273 pixels relative to full detail. Most of the measured savings came from rejecting offscreen geometry. The extra detail level had a higher P95 in this run. An earlier run on this machine measured 3.707 ms P50 at full detail and 4.326 ms with LOD. LOD can cost more than it saves in this view. Test a representative camera path before selecting a threshold.
+
+## Many single-instance meshes
+
+`SceneRenderer::set_grouped_culling(true)` or `DrivenRenderer::set_grouped_culling(true)` opts into the [Sponza path](architecture.md). At least 16 active batches must each contain one instance and one detail mesh. If this condition or the buffer and workgroup limits fail, the renderer retains the ordinary per-batch path. Check `grouped_culling_active()` after drawing.
+
+The GPU reads a persistent table of transforms, bounds and index counts. A single compute dispatch writes one 20-byte indexed indirect command per batch. The renderer still binds each mesh and issues its own draw in upload order. An edit updates the contiguous range from first to last differing table row. `grouped_upload_bytes()` measures those writes separately from the regular instance stream. Camera motion invalidates visibility and leaves the table intact. Grouped and per-batch commands have independent visibility caches.

@@ -20,6 +20,8 @@ pub enum Geometry {
     Torus,
     /// A unit square in the XY plane facing +Z.
     Plane,
+    /// Radius 0.5, four subdivisions along each edge, 320 smooth triangles.
+    Icosahedron,
 }
 
 impl Geometry {
@@ -53,6 +55,7 @@ impl Geometry {
                 }
             }
             Self::Plane => b.face(Vec3::ZERO, X, Y),
+            Self::Icosahedron => b.icosahedron(if coarse { 2 } else { 4 }),
             Self::Sphere => b.grid(sides, sides / 2, Poles::Both, |u, v| {
                 let normal = if v == 0. {
                     Y
@@ -225,6 +228,62 @@ impl Builder {
         }
     }
 
+    fn icosahedron(&mut self, divisions: u32) {
+        use glam::DVec3;
+        let phi = (5_f64.sqrt() + 1.) / 2.;
+        let mut corners = Vec::with_capacity(12);
+        for x in [-1., 1.] {
+            for y in [-phi, phi] {
+                corners.extend([
+                    DVec3::new(x, y, 0.),
+                    DVec3::new(0., x, y),
+                    DVec3::new(y, 0., x),
+                ]);
+            }
+        }
+        // The 20 equilateral faces consist of triples at pairwise distance 2.
+        let adjacent = |a: DVec3, b: DVec3| a.distance_squared(b) < 4.01;
+        for (i, &a) in corners.iter().enumerate() {
+            for (j, &b) in corners.iter().enumerate().skip(i + 1) {
+                if !adjacent(a, b) {
+                    continue;
+                }
+                for &c in &corners[j + 1..] {
+                    if !adjacent(a, c) || !adjacent(b, c) {
+                        continue;
+                    }
+                    let (b, c) = if a.dot(b.cross(c)) > 0. {
+                        (b, c)
+                    } else {
+                        (c, b)
+                    };
+                    // Project a triangular grid onto the sphere. Integer
+                    // barycentric weights keep shared edge positions identical.
+                    let mut top = 0;
+                    for row in 0..=divisions {
+                        let bottom = self.vertices.len() as u32;
+                        let last = divisions - row;
+                        for col in 0..=last {
+                            let p =
+                                a * f64::from(last - col) + b * f64::from(col) + c * f64::from(row);
+                            let n = p.normalize().as_vec3();
+                            let uv = [col, row].map(|i| i as f32 / divisions as f32);
+                            self.vertex(0.5 * n, n, uv);
+                            if row > 0 {
+                                let (u, v) = (top + col, bottom + col);
+                                self.indices.extend([u, u + 1, v]);
+                                if col < last {
+                                    self.indices.extend([u + 1, v + 1, v]);
+                                }
+                            }
+                        }
+                        top = bottom;
+                    }
+                }
+            }
+        }
+    }
+
     fn cap(&mut self, sides: u32, upper: bool) {
         let sign = if upper { 1. } else { -1. };
         let normal = sign * Vec3::Y;
@@ -246,13 +305,14 @@ impl Builder {
 mod tests {
     use super::*;
 
-    const SHAPES: [(Geometry, usize, usize); 6] = [
+    const SHAPES: [(Geometry, usize, usize); 7] = [
         (Geometry::Box, 12, 12),
         (Geometry::Sphere, 2208, 48),
         (Geometry::Cylinder, 192, 32),
         (Geometry::Cone, 96, 16),
         (Geometry::Torus, 1536, 192),
         (Geometry::Plane, 2, 2),
+        (Geometry::Icosahedron, 320, 80),
     ];
 
     #[test]
@@ -274,7 +334,9 @@ mod tests {
                     assert!(v.uv.iter().all(|c| (0.0..=1.0).contains(c)));
                     match shape {
                         Geometry::Plane => assert_eq!(n, Vec3::Z),
-                        Geometry::Sphere => assert!(n.abs_diff_eq(p * 2., 1e-6)),
+                        Geometry::Sphere | Geometry::Icosahedron => {
+                            assert!(n.abs_diff_eq(p * 2., 1e-6))
+                        }
                         Geometry::Torus => {
                             let center = Vec3::new(p.x, p.y, 0.).normalize() * 0.37;
                             assert!((p - center).abs_diff_eq(n * 0.13, 1e-6));

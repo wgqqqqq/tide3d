@@ -3,6 +3,7 @@
 //! the host. Call `upload` for new geometry, `sync` for edited batches and
 //! `draw` for each camera frame.
 mod compute;
+mod grouped;
 mod raster;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
@@ -383,6 +384,7 @@ pub struct DrivenRenderer {
     background: u32,
     cache_visibility: bool,
     classified: usize,
+    grouped: grouped::Grouped,
 }
 
 impl DrivenRenderer {
@@ -399,6 +401,7 @@ impl DrivenRenderer {
             background: 0x10223b,
             cache_visibility: false,
             classified: 0,
+            grouped: grouped::Grouped::default(),
         }
     }
 
@@ -407,9 +410,27 @@ impl DrivenRenderer {
     /// Disable this if a host may discard a recorded frame without submission.
     pub fn set_visibility_cache(&mut self, enabled: bool) {
         self.cache_visibility = enabled;
+        self.grouped.visible_for = None;
         for batch in &mut self.batches {
             batch.visible_for = None;
         }
+    }
+
+    /// Opt into a shared visibility dispatch when every active batch has one
+    /// instance and one mesh, at least 16 batches are active and the table fits.
+    /// The default is off. Both paths retain their own visibility caches.
+    pub fn set_grouped_culling(&mut self, enabled: bool) {
+        self.grouped.enabled = enabled;
+    }
+
+    /// Whether the last draw used the shared command buffer, including cache hits.
+    pub fn grouped_culling_active(&self) -> bool {
+        self.grouped.active
+    }
+
+    /// Bytes written to the shared bounds table for the last draw.
+    pub fn grouped_upload_bytes(&self) -> usize {
+        self.grouped.uploaded
     }
 
     /// Number of batches classified on the GPU during the last draw.
@@ -480,15 +501,43 @@ impl DrivenRenderer {
 
     #[cfg(feature = "models")]
     pub(crate) fn retain_models(&mut self, keep: impl Fn(usize) -> bool) {
+        let before = self.batches.len();
         self.batches.retain(|b| match b.key {
             Key::Shape(_) => true,
             Key::Model { asset, .. } => keep(asset),
         });
+        self.grouped.dirty |= self.batches.len() != before;
     }
 
     #[cfg(feature = "models")]
     pub(crate) fn has_key(&self, key: Key) -> bool {
         self.batches.iter().any(|b| b.key == key)
+    }
+
+    pub(crate) fn sync_maps(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        maps: &std::collections::BTreeMap<Geometry, Arc<crate::Texture>>,
+    ) -> Result<(), String> {
+        for batch in &mut self.batches {
+            let key = match batch.key {
+                Key::Shape(key) => key,
+                #[cfg(feature = "models")]
+                Key::Model { .. } => continue,
+            };
+            let map = maps.get(&key);
+            match (&batch.image, map) {
+                (None, None) => continue,
+                (Some(old), Some(new)) if Arc::ptr_eq(old, new) => continue,
+                _ => {}
+            }
+            batch.texture = self
+                .raster
+                .texture(device, queue, map.map(Arc::as_ref), true)?;
+            batch.image = map.cloned();
+        }
+        Ok(())
     }
 
     pub(crate) fn upload_key(
@@ -503,15 +552,17 @@ impl DrivenRenderer {
         let image = high.material.texture.clone();
         let shared = image.as_ref().and_then(|image| {
             self.batches.iter().find(|b| {
-                b.image
-                    .as_ref()
-                    .is_some_and(|other| Arc::ptr_eq(image, other))
+                std::mem::discriminant(&b.key) == std::mem::discriminant(&key)
+                    && b.image
+                        .as_ref()
+                        .is_some_and(|other| Arc::ptr_eq(image, other))
             })
         });
         let texture = if let Some(shared) = shared {
             shared.texture.clone()
         } else {
-            self.raster.texture(device, queue, image.as_deref())?
+            self.raster
+                .texture(device, queue, image.as_deref(), false)?
         };
         let mut meshes = vec![GeometryBuffers::new(device, high)];
         if !std::ptr::eq(high, low)
@@ -535,6 +586,7 @@ impl DrivenRenderer {
         } else {
             self.batches.push(batch);
         }
+        self.grouped.dirty = true;
         Ok(())
     }
 
@@ -566,12 +618,15 @@ impl DrivenRenderer {
             .iter_mut()
             .find(|b| b.key == key)
             .ok_or("upload this geometry before syncing instances")?;
+        let resized = batch.previous.len() != instances.len();
+        // Color and palette edits leave the grouped visibility table intact.
+        self.grouped.dirty |=
+            resized || (instances.len() == 1 && batch.previous[0].matrix != instances[0].matrix);
         if let Some(slots) = changed
-            && instances.len() == batch.previous.len()
+            && !resized
         {
             return batch.patch(queue, instances, slots);
         }
-        let resized = batch.previous.len() != instances.len();
         let bytes = batch.sync(device, queue, self.compute.as_ref(), instances)?;
         if resized || bytes > 0 {
             batch.visible_for = None;
@@ -621,6 +676,8 @@ impl DrivenRenderer {
             encoder,
         } = frame;
         self.classified = 0;
+        self.grouped.active = false;
+        self.grouped.uploaded = 0;
         if size.0 == 0 || size.1 == 0 {
             return;
         }
@@ -636,35 +693,50 @@ impl DrivenRenderer {
                 size,
                 lod: self.lod_pixels,
             });
-            let mut changed = self
-                .batches
-                .iter_mut()
-                .filter(|b| !b.previous.is_empty() && (view.is_none() || b.visible_for != view))
-                .peekable();
-            if changed.peek().is_some() {
-                let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
-                    label: Some("Tide3D visibility and LOD"),
-                    timestamp_writes: None,
-                });
-                pass.set_bind_group(0, &self.raster.view_group, &[]);
-                for batch in changed {
-                    let data = batch.data.as_ref().unwrap();
-                    compute.encode(
-                        &mut pass,
-                        data.lists.as_ref().unwrap(),
-                        batch.previous.len() as u32,
-                    );
-                    batch.visible_for = view;
-                    self.classified += 1;
+            self.grouped
+                .prepare(device, queue, &self.raster, &self.batches);
+            if self.grouped.active {
+                self.classified = self.grouped.encode(encoder, &self.raster, view);
+            } else {
+                let mut changed = self
+                    .batches
+                    .iter_mut()
+                    .filter(|b| !b.previous.is_empty() && (view.is_none() || b.visible_for != view))
+                    .peekable();
+                if changed.peek().is_some() {
+                    let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
+                        label: Some("Tide3D visibility and LOD"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_bind_group(0, &self.raster.view_group, &[]);
+                    for batch in changed {
+                        let data = batch.data.as_ref().unwrap();
+                        compute.encode(
+                            &mut pass,
+                            data.lists.as_ref().unwrap(),
+                            batch.previous.len() as u32,
+                        );
+                        batch.visible_for = view;
+                        self.classified += 1;
+                    }
                 }
             }
         }
         let mut pass = self.raster.begin(encoder, target, self.background, driven);
-        for (b, a) in self.active() {
+        let grouped = self.grouped.current();
+        if let Some(commands) = grouped {
+            commands.bind(&mut pass);
+        }
+        for (i, (b, a)) in self.active().enumerate() {
             pass.set_bind_group(2, &b.texture, &[]);
             if driven {
                 let lists = a.lists.as_ref().unwrap();
                 pass.set_bind_group(1, &lists.source_group, &[]);
+                if let Some(commands) = grouped {
+                    b.meshes[0].bind(&mut pass);
+                    commands.draw(&mut pass, i);
+                    continue;
+                }
                 for (level, mesh) in b.meshes.iter().take(levels).enumerate() {
                     mesh.bind(&mut pass);
                     lists.draw(&mut pass, level as u64);
@@ -686,6 +758,10 @@ impl DrivenRenderer {
             || dst.size() < self.stats().batches as u64 * 8
         {
             return false;
+        }
+        if let Some(commands) = self.grouped.current() {
+            commands.copy_counts(encoder, dst, self.stats().batches);
+            return true;
         }
         for (i, (_, a)) in self.active().enumerate() {
             a.lists

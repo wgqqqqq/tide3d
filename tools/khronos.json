@@ -1,0 +1,237 @@
+{
+  "revision": "6927e3f720516e33929f0361d564a2c075f4b3d2",
+  "samples": [
+    {
+      "name": "AnimatedMorphCube",
+      "bytes": 6752,
+      "sha256": "214ee56160a50dbf22543a1d66dbf860986e87f0efac3d89feac1359d0e6aeab",
+      "expect": {
+        "reject": "morph animation is unsupported"
+      }
+    },
+    {
+      "name": "Box",
+      "bytes": 1664,
+      "sha256": "ed52f7192b8311d700ac0ce80644e3852cd01537e4d62241b9acba023da3d54e",
+      "expect": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxAnimated",
+      "bytes": 11944,
+      "sha256": "ad0d18d9a21df0d7c2bd3890e60ce69d60d39a55d9b82bacea7e77ac9e583839",
+      "expect": {
+        "deformed": false,
+        "first_clip_ms": 3708,
+        "pbr_pairs": 1,
+        "primitives": 2,
+        "rigid_motion": true,
+        "triangles": 254,
+        "vertices": 320
+      }
+    },
+    {
+      "name": "BoxInterleaved",
+      "bytes": 1632,
+      "sha256": "b2ae631f118f1d13f829cdf9d9dc0fe7cb582de20b8c51d17f81f77a1cbf290c",
+      "expect": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxTextured",
+      "bytes": 5956,
+      "sha256": "b510eca2e2ef33f62f9ed57d6e7ce2d10ebb2bdebc4a8e59d347719ba81abdf4",
+      "expect": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "texture_sizes": [
+          [
+            256,
+            256
+          ]
+        ],
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxTexturedNonPowerOfTwo",
+      "bytes": 4696,
+      "sha256": "624621d7885bb418ac64e99c994b45634a32c87caeefae67b06c5c0531c57115",
+      "expect": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "texture_sizes": [
+          [
+            211,
+            211
+          ]
+        ],
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxVertexColors",
+      "bytes": 1924,
+      "sha256": "9c48227f33b0ba2fbcf23b98ebf60d1c8ae0c6e6c5281e0aa3cc58affee10382",
+      "expect": {
+        "reject": "node 0 mesh 0: invalid or unsupported vertex attribute Colors(0)"
+      }
+    },
+    {
+      "name": "CesiumMan",
+      "bytes": 438044,
+      "sha256": "b7001eaeea8254bd44773bcd247e78696d94169388fbb2a1800fc69434e777d9",
+      "expect": {
+        "deformed": true,
+        "first_clip_ms": 2000,
+        "joints": 19,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "texture_sizes": [
+          [
+            1024,
+            1024
+          ]
+        ],
+        "triangles": 4672,
+        "vertices": 3273
+      }
+    },
+    {
+      "name": "Duck",
+      "bytes": 120484,
+      "sha256": "65bf938f54d6073e619e76e007820bbf980cdc3dc0daec0d94830ffc4ae54ab5",
+      "expect": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "texture_sizes": [
+          [
+            512,
+            512
+          ]
+        ],
+        "triangles": 4212,
+        "vertices": 2399
+      }
+    },
+    {
+      "name": "Fox",
+      "bytes": 162852,
+      "sha256": "d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7",
+      "expect": {
+        "deformed": true,
+        "first_clip_ms": 3417,
+        "joints": 24,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "texture_sizes": [
+          [
+            1024,
+            1024
+          ]
+        ],
+        "triangles": 576,
+        "vertices": 1728
+      }
+    },
+    {
+      "name": "InterpolationTest",
+      "bytes": 7952,
+      "sha256": "a86eb331b4a083715e75fe19a1f747eac5692d5b9ff120f1eaa457c23ba72bca",
+      "expect": {
+        "deformed": false,
+        "first_clip_ms": 2000,
+        "pbr_pairs": 1,
+        "primitives": 10,
+        "rigid_motion": true,
+        "texture_sizes": [
+          [
+            1000,
+            100
+          ]
+        ],
+        "triangles": 110,
+        "vertices": 220
+      }
+    },
+    {
+      "name": "MetalRoughSpheresNoTextures",
+      "bytes": 291316,
+      "sha256": "5e677f260ec0f366967a6e9545de2f3dab2a160e307b9bcb9d050cd2028f63f8",
+      "expect": {
+        "pbr_pairs": 49,
+        "primitives": 123,
+        "triangles": 1040409,
+        "vertices": 528291
+      }
+    },
+    {
+      "name": "NegativeScaleTest",
+      "bytes": 62568,
+      "sha256": "ea8c41fd0630f03adcf7a5c06bf86d7b850fa510b6f07cc51eb1fccc205a50f2",
+      "expect": {
+        "mirrored": 4,
+        "pbr_pairs": 4,
+        "primitives": 11,
+        "texture_sizes": [
+          [
+            512,
+            512
+          ]
+        ],
+        "triangles": 7724,
+        "vertices": 3958
+      }
+    },
+    {
+      "name": "NormalTangentTest",
+      "bytes": 1796996,
+      "sha256": "5ac0932355ae1ea05a7485eeddcc3f1fbe56c678e00b519075feced80e9e9d6a",
+      "expect": {
+        "reject": "node 1 mesh 0: expected opaque PBR factors and optional base color map"
+      }
+    },
+    {
+      "name": "RiggedFigure",
+      "bytes": 50116,
+      "sha256": "d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5",
+      "expect": {
+        "deformed": true,
+        "first_clip_ms": 1250,
+        "joints": 19,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "triangles": 256,
+        "vertices": 370
+      }
+    },
+    {
+      "name": "RiggedSimple",
+      "bytes": 15104,
+      "sha256": "3a79dabb67bb0cd598a18d08b954d9d357c27c30672f82ef5d3f4e7fe6ca3401",
+      "expect": {
+        "deformed": true,
+        "first_clip_ms": 2083,
+        "joints": 2,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "triangles": 188,
+        "vertices": 160
+      }
+    }
+  ]
+}

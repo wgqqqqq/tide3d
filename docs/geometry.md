@@ -6,6 +6,7 @@ Use a shape as the key for a batch of instances. Each vertex has a unit normal a
 | --- | --- | ---: | ---: |
 | `Geometry::Box` | Unit cube with sharp edges | 12 | 12 |
 | `Geometry::Sphere` | Radius 0.5, poles on Y | 2,208 | 48 |
+| `Geometry::Icosahedron` | Radius 0.5, subdivided regular icosahedron with a triangular UV patch per face | 320 | 80 |
 | `Geometry::Cylinder` | Radius 0.5, height 1, Y axis, both caps closed | 192 | 32 |
 | `Geometry::Cone` | Radius 0.5 at the base, tip at Y = 0.5, height 1 | 96 | 16 |
 | `Geometry::Torus` | XY ring around Z, major radius 0.37, tube radius 0.13 | 1,536 | 192 |

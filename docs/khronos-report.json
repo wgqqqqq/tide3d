@@ -1,0 +1,208 @@
+{
+  "decoded": 13,
+  "expected_rejections": 3,
+  "failed": 0,
+  "revision": "6927e3f720516e33929f0361d564a2c075f4b3d2",
+  "samples": [
+    {
+      "name": "AnimatedMorphCube",
+      "observed": {
+        "reject": "morph animation is unsupported"
+      }
+    },
+    {
+      "name": "Box",
+      "observed": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxAnimated",
+      "observed": {
+        "deformed": false,
+        "first_clip_ms": 3708,
+        "pbr_pairs": 1,
+        "primitives": 2,
+        "rigid_motion": true,
+        "triangles": 254,
+        "vertices": 320
+      }
+    },
+    {
+      "name": "BoxInterleaved",
+      "observed": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxTextured",
+      "observed": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "texture_sizes": [
+          [
+            256,
+            256
+          ]
+        ],
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxTexturedNonPowerOfTwo",
+      "observed": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "texture_sizes": [
+          [
+            211,
+            211
+          ]
+        ],
+        "triangles": 12,
+        "vertices": 24
+      }
+    },
+    {
+      "name": "BoxVertexColors",
+      "observed": {
+        "reject": "node 0 mesh 0: invalid or unsupported vertex attribute Colors(0)"
+      }
+    },
+    {
+      "name": "CesiumMan",
+      "observed": {
+        "deformed": true,
+        "first_clip_ms": 2000,
+        "joints": 19,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "texture_sizes": [
+          [
+            1024,
+            1024
+          ]
+        ],
+        "triangles": 4672,
+        "vertices": 3273
+      }
+    },
+    {
+      "name": "Duck",
+      "observed": {
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "texture_sizes": [
+          [
+            512,
+            512
+          ]
+        ],
+        "triangles": 4212,
+        "vertices": 2399
+      }
+    },
+    {
+      "name": "Fox",
+      "observed": {
+        "deformed": true,
+        "first_clip_ms": 3417,
+        "joints": 24,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "texture_sizes": [
+          [
+            1024,
+            1024
+          ]
+        ],
+        "triangles": 576,
+        "vertices": 1728
+      }
+    },
+    {
+      "name": "InterpolationTest",
+      "observed": {
+        "deformed": false,
+        "first_clip_ms": 2000,
+        "pbr_pairs": 1,
+        "primitives": 10,
+        "rigid_motion": true,
+        "texture_sizes": [
+          [
+            1000,
+            100
+          ]
+        ],
+        "triangles": 110,
+        "vertices": 220
+      }
+    },
+    {
+      "name": "MetalRoughSpheresNoTextures",
+      "observed": {
+        "pbr_pairs": 49,
+        "primitives": 123,
+        "triangles": 1040409,
+        "vertices": 528291
+      }
+    },
+    {
+      "name": "NegativeScaleTest",
+      "observed": {
+        "mirrored": 4,
+        "pbr_pairs": 4,
+        "primitives": 11,
+        "texture_sizes": [
+          [
+            512,
+            512
+          ]
+        ],
+        "triangles": 7724,
+        "vertices": 3958
+      }
+    },
+    {
+      "name": "NormalTangentTest",
+      "observed": {
+        "reject": "node 1 mesh 0: expected opaque PBR factors and optional base color map"
+      }
+    },
+    {
+      "name": "RiggedFigure",
+      "observed": {
+        "deformed": true,
+        "first_clip_ms": 1250,
+        "joints": 19,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "triangles": 256,
+        "vertices": 370
+      }
+    },
+    {
+      "name": "RiggedSimple",
+      "observed": {
+        "deformed": true,
+        "first_clip_ms": 2083,
+        "joints": 2,
+        "pbr_pairs": 1,
+        "primitives": 1,
+        "rigid_motion": false,
+        "triangles": 188,
+        "vertices": 160
+      }
+    }
+  ]
+}

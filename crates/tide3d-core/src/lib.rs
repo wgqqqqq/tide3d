@@ -5,6 +5,7 @@ mod geometry;
 mod instanced;
 mod mesh;
 mod object;
+mod pick;
 mod three;
 pub use batch::Batch;
 pub use geometry::{Geometry, GeometryCache};
@@ -14,6 +15,7 @@ use instanced::Packed;
 pub use mesh::{Material, Mesh, Texture, Vertex};
 use object::Local;
 pub use object::{Object, ObjectMut};
+pub use pick::{InstanceHit, Raycaster};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_SCENE: AtomicUsize = AtomicUsize::new(1);

@@ -1,0 +1,101 @@
+{
+  "adapter": "Apple M4",
+  "models": [
+    {
+      "batches": 1,
+      "coverage": 39806,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "Box"
+    },
+    {
+      "batches": 2,
+      "coverage": 39691,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "BoxAnimated"
+    },
+    {
+      "batches": 1,
+      "coverage": 39806,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "BoxInterleaved"
+    },
+    {
+      "batches": 1,
+      "coverage": 39806,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "BoxTextured"
+    },
+    {
+      "batches": 1,
+      "coverage": 39806,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "BoxTexturedNonPowerOfTwo"
+    },
+    {
+      "batches": 1,
+      "coverage": 9369,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "CesiumMan"
+    },
+    {
+      "batches": 1,
+      "coverage": 22748,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "Duck"
+    },
+    {
+      "batches": 1,
+      "coverage": 8814,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "Fox"
+    },
+    {
+      "batches": 10,
+      "coverage": 25526,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "InterpolationTest"
+    },
+    {
+      "batches": 123,
+      "coverage": 22559,
+      "different_pixels": 0,
+      "grouped": true,
+      "name": "MetalRoughSpheresNoTextures"
+    },
+    {
+      "batches": 11,
+      "coverage": 36934,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "NegativeScaleTest"
+    },
+    {
+      "batches": 1,
+      "coverage": 14141,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "RiggedFigure"
+    },
+    {
+      "batches": 1,
+      "coverage": 10081,
+      "different_pixels": 0,
+      "grouped": false,
+      "name": "RiggedSimple"
+    }
+  ],
+  "revision": "6927e3f720516e33929f0361d564a2c075f4b3d2",
+  "size": [
+    512,
+    320
+  ]
+}

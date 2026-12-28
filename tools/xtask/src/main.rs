@@ -25,6 +25,9 @@ const HELP: &str = "Tide3D  /  cargo tide
   run nsh                          Launch the Native Shell reef app
   check                            Run CPU tests and workspace lints
   smoke                            Exercise native replays, assets and GPU checks
+  compare [--port N]               Build and serve local three.js comparisons
+  bench examples                   Capture isolated Chrome frame, memory and image data
+  bench architecture               Run the prepared Intel Sponza benchmark
   bench million                    Run both million-instance release benchmarks
 
   Use cargo tide run desktop reef --watch PATH to reload a local GLB.
@@ -112,8 +115,9 @@ fn example_args(name: &str) -> Vec<&str> {
         name,
     ];
     match name {
-        "hello" | "orbit" | "lagoon" => args.extend(["--features", "app"]),
-        "model_check" => args.extend(["--features", "models"]),
+        "hello" | "orbit" | "lagoon" | "geometry_cube" | "instancing_dynamic"
+        | "instancing_raycast" => args.extend(["--features", "app"]),
+        "model_check" | "architecture" => args.extend(["--features", "models"]),
         _ => {}
     }
     args
@@ -203,7 +207,29 @@ fn dispatch(args: &[&str]) -> Result<()> {
             Path::new(path),
             n.parse().map_err(|_| "Expected port 0..65535")?,
         ),
-        ["run", "desktop", name @ ("hello" | "orbit" | "lagoon")] => example(name, &[]),
+        [
+            "run",
+            "desktop",
+            name @ ("hello" | "orbit" | "lagoon" | "geometry_cube" | "instancing_dynamic"
+            | "instancing_raycast"),
+        ] => example(name, &[]),
+        ["bench", "examples"] | ["compare"] | ["compare", "--port", _] => {
+            let port = match args {
+                [_, _, value] => value.parse::<u16>().map_err(|_| "Expected port 0..65535")?,
+                _ => 8047,
+            };
+            web::build()?;
+            run(&mut tool("node", &["tools/compare/prepare.mjs"]))?;
+            if args[0] == "compare" {
+                run(&mut tool(
+                    "node",
+                    &["tools/compare/serve.mjs", &port.to_string()],
+                ))
+            } else {
+                run(&mut tool("node", &["tools/compare/bench.mjs"]))
+            }
+        }
+        ["bench", "architecture"] => example("architecture", &[]),
         ["bench", "million"] => {
             example("million", &[])?;
             example("million_scene", &[])
@@ -345,6 +371,10 @@ mod tests {
         for name in [
             "million",
             "million_scene",
+            "geometry_cube",
+            "instancing_dynamic",
+            "instancing_raycast",
+            "architecture",
             "lagoon",
             "model_check",
             "light_check",
@@ -362,8 +392,10 @@ mod tests {
                 ]
             );
             let expected: &[&str] = match name {
-                "lagoon" => &["--features", "app"],
-                "model_check" => &["--features", "models"],
+                "geometry_cube" | "instancing_dynamic" | "instancing_raycast" | "lagoon" => {
+                    &["--features", "app"]
+                }
+                "architecture" | "model_check" => &["--features", "models"],
                 _ => &[],
             };
             assert_eq!(&args[6..], expected);
@@ -379,6 +411,8 @@ mod tests {
             &["new", "test", "--example"],
             &["run", "desktop", "lagoon", "--port", "8042"],
             &["bench", "other"],
+            &["bench", "examples", "extra"],
+            &["compare", "--port", "70000"],
             &["bench", "million", "extra"],
         ] {
             assert!(dispatch(args).is_err());

@@ -24,6 +24,18 @@ To make your own app, run `cargo tide new ../my-game`. Edit `../my-game/src/main
 
 Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. Add objects with `app.add`, use `app.add_to` to build a hierarchy and keep each returned handle to change the object later. See the [object API](docs/objects.md) and [built-in geometries](docs/geometry.md).
 
+## Compare a scene to three.js
+
+Run `cargo tide compare` with a [pinned three.js checkout and the Web tools](docs/compare.md). Scrub both implementations together, inspect the Rust and JavaScript, and paint individual instances with the mouse. Run `cargo tide bench examples` with Playwright and Chrome to populate the table and difference views. The runner isolates each engine in a fresh page.
+
+![Dynamic instancing comparison in Chrome](docs/compare.png)
+
+| Suite | What it checks |
+| --- | --- |
+| [three.js examples](docs/compare.md) | A textured cube, 10,000 animated boxes and raycasting against 1,000 instances. Includes source line counts, callback cadence, CPU submission time, memory snapshots and RGB differences. |
+| [Khronos glTF](docs/khronos.md) | 16 pinned GLBs with explicit expected results, including rejected features. |
+| [Intel Sponza](docs/architecture.md) | 3.75 million original triangles with simplified opaque materials. Compares direct draws with two GPU frustum culling paths in nine views. |
+
 ## Build a scene with models, lights and a million particles
 
 ![Lagoon running in Chrome with WebGPU](docs/lagoon.png)

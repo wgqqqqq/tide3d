@@ -57,6 +57,8 @@ tide3d-gltf = { path = "crates/tide3d-gltf" }
 serde_json.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+gif = "0.14.2"
+jpeg-decoder = { version = "0.3.2", default-features = false }
 pollster = "0.4"
 png = "0.18"
 winit = "0.30"
@@ -86,4 +88,20 @@ required-features = ["app"]
 
 [[example]]
 name = "model_check"
+required-features = ["models"]
+
+[[example]]
+name = "geometry_cube"
+required-features = ["app"]
+
+[[example]]
+name = "instancing_dynamic"
+required-features = ["app"]
+
+[[example]]
+name = "instancing_raycast"
+required-features = ["app"]
+
+[[example]]
+name = "architecture"
 required-features = ["models"]

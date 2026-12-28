@@ -18,6 +18,8 @@ pub struct StandardMaterial {
     pub emissive_intensity: f32,
     /// Skip all light sources. Emission is still added to the base color.
     pub unlit: bool,
+    /// A fixed diffuse hemisphere (sky, ground, intensity), in place of scene lighting.
+    pub hemisphere: Option<(u32, u32, f32)>,
 }
 
 impl Default for StandardMaterial {
@@ -29,6 +31,7 @@ impl Default for StandardMaterial {
             emissive: 0,
             emissive_intensity: 0.,
             unlit: false,
+            hemisphere: None,
         }
     }
 }
@@ -70,7 +73,16 @@ impl StandardMaterial {
         self.emissive_intensity = intensity;
         self
     }
+    /// Diffuse shading under a +Y sky and a -Y ground. Colors are sRGB.
+    /// This replaces the scene lights and ignores metallic and roughness.
+    pub fn hemisphere(mut self, sky: u32, ground: u32, intensity: f32) -> Self {
+        self.hemisphere = Some((sky, ground, intensity));
+        self.unlit = false;
+        self
+    }
+
     pub fn unlit(mut self) -> Self {
+        self.hemisphere = None;
         self.unlit = true;
         self
     }
@@ -241,8 +253,7 @@ struct PackedMaterial {
     metallic: f32,
     emission: [f32; 3],
     roughness: f32,
-    unlit: u32,
-    padding: [u32; 3],
+    flags: [u32; 4],
 }
 
 impl TryFrom<StandardMaterial> for PackedMaterial {
@@ -261,8 +272,14 @@ impl TryFrom<StandardMaterial> for PackedMaterial {
             metallic: value.metallic,
             emission: radiance(value.emissive, value.emissive_intensity)?,
             roughness: value.roughness,
-            unlit: u32::from(value.unlit),
-            padding: [0; 3],
+            flags: if value.unlit {
+                [1, 0, 0, 0]
+            } else if let Some((sky, ground, strength)) = value.hemisphere {
+                radiance(sky, strength)?;
+                [2, sky, ground, strength.to_bits()]
+            } else {
+                [0; 4]
+            },
         })
     }
 }
@@ -367,6 +384,15 @@ mod tests {
         .unwrap();
         assert!((material.base_color[0] - 0.21586).abs() < 1e-5);
         assert_eq!(material.emission, [2., 0., 0.]);
+    }
+
+    #[test]
+    fn diffuse_hemisphere_shares_the_material_row() {
+        let mat = StandardMaterial::new().hemisphere(0xaabbcc, 0x102030, 3.);
+        let packed = PackedMaterial::try_from(mat).unwrap();
+        assert_eq!(packed.flags, [2, 0xaabbcc, 0x102030, 3f32.to_bits()]);
+        assert_eq!(PackedMaterial::try_from(mat.unlit()).unwrap().flags[0], 1);
+        assert!(PackedMaterial::try_from(mat.hemisphere(1, 2, -1.)).is_err());
     }
 
     #[test]
