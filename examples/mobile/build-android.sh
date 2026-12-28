@@ -51,7 +51,7 @@ case "${TIDE_SCENE:-island}" in
         mkdir -p "$out/packet-assets"
         cp "${TIDE_PACKET:?Set TIDE_PACKET to a trusted local .tide file}" "$out/packet-assets/view.tide"
         ;;
-    js)
+    js|game)
         set -- --features js --release
         profile=release
         apk="$out/TideThree-debug.apk"
@@ -59,9 +59,13 @@ case "${TIDE_SCENE:-island}" in
             export LIBCLANG_PATH=${LIBCLANG_PATH:-$(dirname "$(xcrun --find clang)")/../lib}
         fi
         export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--target=aarch64-linux-android26 --sysroot=$bin/../sysroot ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android:-}"
-        node examples/mobile/js.mjs stage "$out/js-assets"
+        if [ "$TIDE_SCENE" = game ]; then
+            apk="$out/TideGame-debug.apk"
+        else
+            node examples/mobile/js.mjs stage "$out/js-assets"
+        fi
         ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, packet or compare" >&2; exit 1 ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, game, packet or compare" >&2; exit 1 ;;
 esac
 if [ "${TIDE_ANDROID_EMULATOR:-0}" = 1 ]; then
     apk="${apk%-debug.apk}-emulator.apk"
@@ -71,16 +75,21 @@ mkdir -p "$out/apk/lib/arm64-v8a"
 manifest=examples/mobile/android/AndroidManifest.xml
 set --
 case "${TIDE_SCENE:-island}" in
-    compare|js|packet)
+    compare|js|game|packet)
         label=Compare
+        assets="$out/$TIDE_SCENE-assets"
         if [ "$TIDE_SCENE" = packet ]; then label=Packet; fi
         if [ "$TIDE_SCENE" = js ]; then label=JS; fi
+        if [ "$TIDE_SCENE" = game ]; then
+            label=Game
+            assets=${TIDE_JS_OUT:?Run tools/three/native/mobile-game.mjs with a trusted bundle}
+        fi
         sed -e "s/dev.tide3d.island/dev.tide3d.$TIDE_SCENE/" \
             -e "s/android:label=\"Tide3D\"/android:label=\"Tide3D $label\" android:debuggable=\"true\"/" \
             -e 's/<activity /<activity android:screenOrientation="sensorLandscape" /' \
             "$manifest" > "$out/apk/AndroidManifest.xml"
         manifest="$out/apk/AndroidManifest.xml"
-        set -- -A "$out/$TIDE_SCENE-assets"
+        set -- -A "$assets"
         ;;
     expedition|aurora)
         sed -e "s/dev.tide3d.island/dev.tide3d.$TIDE_SCENE/" \

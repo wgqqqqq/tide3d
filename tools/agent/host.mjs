@@ -4,14 +4,12 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { readdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { bundleGame } from '../three/native/game-bundle.mjs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { png } from '../compare/frame-metrics.mjs';
 
-const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 const stdio = ['ignore', 2, 2];
-const requireNative = createRequire(new URL('../three/native/package.json', import.meta.url));
 
 export function engineId() {
   // Bundle identity separately covers the entry, its modules and the SDK.
@@ -37,59 +35,11 @@ export function engineId() {
   return hash.digest('hex');
 }
 
-export async function build(entry) {
-  const { build } = process.env.ESBUILD
-    ? await import(process.env.ESBUILD)
-    : requireNative('esbuild');
-  const core = execFileSync(
-    'git',
-    [
-      '-C',
-      resolve(process.env.THREE_DIR || '../three.js'),
-      'show',
-      revision + ':build/three.core.js',
-    ],
-    { maxBuffer: 4 << 20 },
-  );
-  const result = await build({
-    stdin: {
-      contents:
-        'import "./tools/agent/seed.js"; import ' +
-        JSON.stringify(resolve(entry)) +
-        '; import "./tools/agent/driver.js";',
-      resolveDir: process.cwd(),
-    },
-    bundle: true,
-    platform: 'neutral',
-    format: 'iife',
-    target: 'es2022',
-    minify: true,
-    write: false,
-    inject: [resolve('tools/three/text-decoder.js')],
-    plugins: [
-      {
-        name: 'tide-agent',
-        setup(api) {
-          api.onResolve({ filter: /^(three|@tide3d\/three)$/ }, () => ({
-            path: resolve('packages/three/index.js'),
-          }));
-          api.onResolve({ filter: /^@tide3d\/engine$/ }, () => ({
-            path: resolve('packages/engine/index.js'),
-          }));
-          api.onResolve({ filter: /^\.\/three\.core\.js$/ }, () => ({
-            path: 'r188',
-            namespace: 'core',
-          }));
-          api.onLoad({ filter: /.*/, namespace: 'core' }, () => ({ contents: core }));
-          api.onResolve({ filter: /^\.\/backend\.js$/ }, () => ({
-            path: resolve('tools/three/native/binding.js'),
-          }));
-        },
-      },
-    ],
+export function build(entry) {
+  return bundleGame(entry, {
+    before: ['tools/agent/seed.js'],
+    after: ['tools/agent/driver.js'],
   });
-  const bundle = Buffer.from(result.outputFiles[0].contents);
-  return { bundle, buildId: createHash('sha256').update(bundle).digest('hex') };
 }
 
 async function native(bundle, config) {

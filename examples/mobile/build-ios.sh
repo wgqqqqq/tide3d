@@ -30,9 +30,10 @@ case "${TIDE_SCENE:-island}" in
     aurora) set -- --features aurora; app=$out/TideAurora.app ;;
     compare) set -- --features compare --release; app=$out/TideCompare.app ;;
     packet) set -- --features packet --release; app=$out/TidePacket.app ;;
-    js)
+    js|game)
         set -- --features js --release
         app=$out/TideThree.app
+        if [ "$TIDE_SCENE" = game ]; then app=$out/TideGame.app; fi
         # rquickjs-sys generates bindings from the target SDK on mobile.
         export LIBCLANG_PATH=${LIBCLANG_PATH:-$(dirname "$(xcrun --find clang)")/../lib}
         if [ "$platform" = iphoneos ]; then
@@ -41,13 +42,13 @@ case "${TIDE_SCENE:-island}" in
             export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=$triple -isysroot $sdk ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim:-}"
         fi
         ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, packet or compare" >&2; exit 1 ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, game, packet or compare" >&2; exit 1 ;;
 esac
 "$cargo_bin" build "$@" --target-dir "$build" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$app"
 cp examples/mobile/ios/Info.plist "$app/"
 case "${TIDE_SCENE:-island}" in
-    expedition|aurora|compare|js|packet)
+    expedition|aurora|compare|js|game|packet)
         plutil -replace CFBundleIdentifier -string "dev.tide3d.$TIDE_SCENE" "$app/Info.plist"
         plutil -replace CFBundleDisplayName -string "Tide3D $TIDE_SCENE" "$app/Info.plist"
         ;;
@@ -61,6 +62,11 @@ elif [ "${TIDE_SCENE:-island}" = packet ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
     cp "${TIDE_PACKET:?Set TIDE_PACKET to a trusted local .tide file}" "$app/view.tide"
+elif [ "${TIDE_SCENE:-island}" = game ]; then
+    profile=release
+    plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
+    assets=${TIDE_JS_OUT:?Run tools/three/native/mobile-game.mjs with a trusted bundle}
+    cp "$assets/manifest.json" "$assets/game.js" "$assets/THREE-LICENSE.txt" "$app/"
 elif [ "${TIDE_SCENE:-island}" = js ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"

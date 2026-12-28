@@ -1,0 +1,73 @@
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
+
+const [dir, lang] = process.argv.slice(2);
+if (!dir || !['js', 'ts'].includes(lang)) throw Error('Expected new PATH --lang ts|js');
+const root = resolve(import.meta.dirname, '../../..');
+const sdk = relative(dir, root).replaceAll('\\', '/');
+const entry = 'main.' + lang;
+await mkdir(dir); // Refuse to overwrite an existing project.
+await copyFile(join(import.meta.dirname, 'starter.js'), join(dir, entry));
+const json = (file, object) => writeFile(join(dir, file), JSON.stringify(object, null, 2) + '\n');
+await json('package.json', {
+  private: true,
+  type: 'module',
+  scripts: { play: 'node tide.mjs play', build: 'node tide.mjs build' },
+  dependencies: {
+    '@tide3d/three': 'file:' + sdk + '/packages/three',
+    '@tide3d/engine': 'file:' + sdk + '/packages/engine',
+  },
+});
+await json(lang === 'ts' ? 'tsconfig.json' : 'jsconfig.json', {
+  compilerOptions: {
+    target: 'ES2022',
+    module: 'ESNext',
+    moduleResolution: 'Bundler',
+    strict: true,
+    noEmit: true,
+  },
+  include: [entry],
+});
+await writeFile(join(dir, '.gitignore'), 'node_modules/\n');
+await writeFile(
+  join(dir, 'tide.mjs'),
+  [
+    "import { resolve } from 'node:path';",
+    "import { pathToFileURL } from 'node:url';",
+    'const root = resolve(import.meta.dirname, ' + JSON.stringify(sdk) + ');',
+    'process.chdir(root);',
+    'process.argv.splice(3, 0, resolve(import.meta.dirname, ' + JSON.stringify(entry) + '));',
+    "await import(pathToFileURL(resolve(root, 'tools/three/native/game.mjs')));",
+    '',
+  ].join('\n'),
+);
+await writeFile(
+  join(dir, 'README.md'),
+  [
+    '# Tide3D game',
+    '',
+    'Edit ' +
+      entry +
+      '. Run commands from this directory. The host uses your local Tide3D checkout.',
+    'Run npm install --install-links for editor types. No package install is needed here to play.',
+    '',
+    '```sh',
+    'npm run play -- --platform desktop',
+    'npm run play -- --platform web',
+    'npm run play -- --platform ios',
+    'npm run play -- --platform android',
+    'npm run build -- --platform web',
+    '```',
+    '',
+    'Use a booted iOS simulator or Android arm64 emulator. The mobile development slot dev.tide3d.game is shared across projects.',
+    'Set a unique saveKey when saving progress. To relocate the engine, update tide.mjs and package.json.',
+    '',
+  ].join('\n'),
+);
+console.log(
+  'Created ' +
+    join(dir, entry) +
+    '\n  cd ' +
+    JSON.stringify(dir) +
+    '\n  npm run play -- --platform desktop',
+);

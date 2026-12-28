@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tide3D</title>
+<style>
+  body { margin: 0; display: grid; height: 100dvh; place-items: center; background: #091d31; color: #fee; }
+  canvas { display: block; }
+</style>
+<script type="module">
+  import init, { connect, Simulation } from './backend.js';
+  try {
+    await init();
+    globalThis.__tideHost = { init() {}, connect, createSimulation: () => new Simulation() };
+    try { globalThis.__tideStorage = localStorage; } catch { /* Some origins disallow persistence. */ }
+    await import('./game.js');
+  } catch (error) {
+    document.body.textContent = String(error);
+    throw error;
+  }
+</script>
+</html>

@@ -12,12 +12,14 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 const HELP: &str = "Tide3D  /  cargo tide
 
+  new PATH --lang ts|js             Create a portable game
   new PATH [--example hello|fish|game]  Create a standalone Rust scene
   web PATH [--port N]              Build and preview a generated project
   run desktop hello|orbit|lagoon   Run a native app example
   run web orbit|lagoon [--port N]  Run an example in a WebGPU browser
   doctor                           Inspect available toolchains
-  play [ENTRY.ts]                  Serve a local TypeScript game on WebGPU
+  play [ENTRY] [--platform NAME]   Run one JS/TS game on web, desktop, ios or android
+  build --platform NAME [ENTRY]    Package a JS/TS game without launching
   verify alpha-1                   Check the game, fault and repair on macOS and Web
   simulate [--headless] [--json]   Run a fixed-step TS game and archive its inputs
   inspect scene|materials --run ID [--tick N] [--json]
@@ -244,12 +246,20 @@ fn dispatch(args: &[&str]) -> Result<()> {
             println!("{HELP}");
             Ok(())
         }
+        ["new", path, "--lang", lang @ ("js" | "ts")] if !path.is_empty() => run(&mut tool(
+            "node",
+            &["tools/three/native/new.mjs", path, lang],
+        )),
         ["new", path, rest @ ..] if !path.is_empty() => {
             let template = match rest {
                 [] | ["--example", "hello"] => project::Template::Hello,
                 ["--example", "game"] => project::Template::Game,
                 ["--example", "fish"] => project::Template::Fish,
-                _ => return Err("Expected new PATH [--example hello|fish|game]".into()),
+                _ => {
+                    return Err(
+                        "Expected new PATH [--lang ts|js | --example hello|fish|game]".into(),
+                    );
+                }
             };
             project::new(Path::new(path), template)
         }
@@ -337,12 +347,10 @@ fn dispatch(args: &[&str]) -> Result<()> {
             example("million", &[])?;
             example("million_scene", &[])
         }
-        ["play", paths @ ..] if paths.len() <= 1 && paths.iter().all(|p| !p.starts_with('-')) => {
-            run(Command::new("node")
-                .env("CARGO", cargo_path())
-                .arg("tools/agent/play.mjs")
-                .args(paths))
-        }
+        ["play", ..] | ["build", "--platform", ..] => run(Command::new("node")
+            .env("CARGO", cargo_path())
+            .arg("tools/three/native/game.mjs")
+            .args(args)),
         ["verify", "alpha-1"] => run(Command::new("node")
             .env("CARGO", cargo_path())
             .arg("tools/agent/verify.mjs")),
@@ -593,6 +601,8 @@ mod tests {
             &["build", "ios", "reef"][..],
             &["run", "desktop", "mission", "--watch", "123"],
             &["build", "web", "extra"],
+            &["new", "test", "--lang", "unknown"],
+            &["new", "test", "--lang"],
             &["new", "test", "--example", "unknown"],
             &["new", "test", "--example"],
             &["run", "desktop", "lagoon", "--port", "8042"],
