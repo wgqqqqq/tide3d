@@ -467,6 +467,15 @@ impl NativeScene {
         self.game
     }
 
+    /// Games may opt into using Escape for their own pause and navigation.
+    pub fn handles_escape(&self) -> bool {
+        self.game
+            && self.context.with(|ctx| {
+                ctx.eval::<bool, _>("globalThis.__tideHost?.captureEscape === true")
+                    .unwrap_or(false)
+            })
+    }
+
     /// Time 120 live draw callbacks after a 30-frame warmup. These intervals
     /// include host pacing. They are neither GPU timings nor presentation fences.
     pub fn sample_frames(&mut self) {

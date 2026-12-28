@@ -1,0 +1,43 @@
+/* The live document delegates its visible controls to the game HUD. */
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #122234;
+  color: white;
+  font: 16px system-ui;
+}
+#game {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+}
+body > :not(#game):not(#loading),
+#loading.hidden {
+  display: none !important;
+}
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: #101f2d;
+}
+.load-title {
+  font-size: clamp(32px, 6vw, 72px);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+}
+.load-title span {
+  color: #ffac56;
+}
+.load-bar {
+  height: 6px;
+  width: min(56vw, 380px);
+  background: #253747;
+}
+#load-fill {
+  height: 100%;
+  background: #ffac56;
+}

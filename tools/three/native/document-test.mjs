@@ -4,6 +4,34 @@ import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import { Storage } from './document.js';
+
+const values = new Map();
+const disk = {
+  getItem: (key) => values.get(key),
+  setItem: (key, value) => values.set(key, value),
+};
+const storage = new Storage(disk);
+storage.setItem('../slot', 0);
+storage.setItem('名字', '旅人');
+assert.deepEqual([...values.keys()], ['document.v1']);
+const reopened = new Storage(disk);
+assert.equal(reopened.getItem('../slot'), '0');
+assert.equal(reopened.key(1), '名字');
+assert.equal(reopened.key(2), null);
+reopened.removeItem('../slot');
+assert.equal(new Storage(disk).getItem('../slot'), null);
+const full = new Storage({
+  ...disk,
+  setItem() {
+    throw Error('quota');
+  },
+});
+assert.throws(() => full.clear(), /quota/);
+assert.equal(full.getItem('名字'), '旅人');
+reopened.clear();
+assert.equal(new Storage(disk).length, 0);
+
 const draws = [];
 const root = vm.createContext({
   __native: {

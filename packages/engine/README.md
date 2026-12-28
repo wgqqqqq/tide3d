@@ -114,6 +114,38 @@ game.levels.go('dock');
 - `game.audio.play('pickup')` 等短音效在原生端进入独立混音线程，浏览器需要真实按键或触摸解锁。支持 `pickup / switch / hit / jump / portal / win`、`define(name, { frequency, endFrequency, duration, volume })` 和 `muted`。返回值表示成功排队，播放设备和权限会影响实际输出。
 - 先异步加载资源，再同步执行 `game.levels.go(name)`。关卡构建函数通过 `level.add` 挂接场景，通过 `body`、`onTick`、`onLeave` 管理句柄和订阅。离开时逆序执行清理并清空 `level.assets`。`level.own(resource)` 用于关卡独占的可释放资源。保留在 `game.assets` 的对象可以跨关卡复用。构建异常会清理新关卡登记的资源，调用方对共享对象做的修改需自行恢复。`game.levels.clear()` 退出当前关卡。
 
+## 给 Game 加可点击的中文面板
+
+将面板挂到 `game.ui` 一次，普通渲染和截图都会带上它。面板内部按像素绘制，挂载位置按视口比例指定。
+
+```ts
+import { GamePanel } from '@tide3d/engine'
+
+const panel = new GamePanel(380, 100)
+  .rect(0, 0, 380, 100, 0x102646)
+  .text('云港空邮', 22, 32, { size: 30 })
+  .button('drop', 202, 16, 160, 68, {
+    label: '投递', size: 26, color: 0x102646, background: 0xffc952,
+  })
+const unmount = game.ui.mount(panel, { x: 0.3, y: 0.8, width: 0.4, height: 0.16 })
+
+function press(e: PointerEvent) {
+  const rect = game.renderer!.domElement.getBoundingClientRect()
+  const action = game.ui.hit((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
+  if (action === 'drop') {
+    game.input.set('drop', true)
+    game.input.set('drop', false)
+  }
+}
+window.addEventListener('pointerdown', press)
+```
+
+用 `game.input.on('drop', callback)` 消费按键边沿。离开关卡时调用 `window.removeEventListener('pointerdown', press)`、`unmount()` 和 `panel.dispose()`。面板由调用方持有，`game.ui.clear()` 移除全部挂载并清空标签。多个按钮重叠时，后挂载的面板及后登记的按钮优先。逻辑快照的 `ui` 字段仅包含 `label()`，可用任务计数和合成截图分别验证玩法和界面。
+
+- 设置 `size` 可以使用宿主字体。Web 通过 Canvas2D 排字，桌面 QuickJS 使用本地字体和 Rust 字形绘制。字形和宽度会随宿主变化，中文覆盖取决于已安装的字体。缺少绘字接口时使用内置 5 × 7 位图，未收录字符显示问号。只使用 `scale` 可保持像素风格。单行文字支持 `align` 和 `maxWidth`，字体模式按最大宽度压缩，位图模式按整字截短。
+- `panel.image(imageData, x, y)` 按原尺寸覆盖面板像素。可以传入 `getImageData()` 返回的 RGBA8 数据，用于小地图等动态内容。内容变化后再 `clear()` 并重绘，保持静态贴图可复用。
+- [云港空邮](../../examples/sky-post/README.md)演示三个面板共享一个 `Game`，从起飞到暂停、投递、结算和重开。
+
 ## 给已有渲染循环加菜单、暂停和持续音
 
 `GameSession` 管理一局的状态，保留原有游戏循环。资源就绪时调用 `ready()`，开赛时调用 `start()`。暂停期间继续绘制界面，只有 `playing` 为真时推进模拟。默认失焦自动暂停，显式 `resume()` 才继续。用 `finish()` 进入结算，`restart()` 重新开始，`menu()` 回到菜单。重复或不合法的状态转换返回 false。游戏负责重置自己的关卡和车辆。
@@ -132,7 +164,7 @@ sound.start()
 run.ready()
 ```
 
-`panel.hit(x, y)` 接收面板内的像素坐标，返回动作名或 null。绘制前调用 `const detach = panel.overlay(scene, camera, bounds)`，在 `finally` 中调用 `detach()`。面板位置和尺寸用视口比例表示。内置位图字体适合英文大写、数字和短提示。释放时调用 `panel.dispose()`、`run.dispose()` 和 `sound.stop()`。
+`panel.hit(x, y)` 接收面板内的像素坐标，返回动作名或 null。绘制前调用 `const detach = panel.overlay(scene, camera, bounds)`，在 `finally` 中调用 `detach()`。面板位置和尺寸用视口比例表示。可将同一组位置尺寸传给 `panel.hitViewport(u, v, bounds)`，直接按归一化画布坐标命中按钮。释放时调用 `panel.dispose()`、`run.dispose()` 和 `sound.stop()`。
 
 `sound.sustain([{ wave: 'sawtooth', frequency: 120, volume: 0.07 }])` 更新连续音，`sound.sustain([])` 停止连续音且保留单次提示。支持 8 层正弦、锯齿、方波或噪声，同一槽的波形不变时保留相位。驾驶时可以用转速更新频率。浏览器需用户手势开启音频。返回值仅表示本次提交是否被接受。
 

@@ -46,8 +46,20 @@ function fixture() {
       return true;
     },
   };
-  const draw = (exposure = null) => {
-    sync.draw(backend, scene, camera, 200, 200, 0, info, { enabled: true }, false, exposure);
+  const draw = (exposure = null, target = 0) => {
+    sync.draw(
+      backend,
+      scene,
+      camera,
+      200,
+      200,
+      0,
+      info,
+      { enabled: true },
+      false,
+      exposure,
+      target,
+    );
     return info.tide;
   };
   const m = new T.MeshStandardMaterial();
@@ -113,4 +125,37 @@ test('a rejected or thrown submission forces a full retry, including empty scene
   assert.equal(backend.data.length, 0);
   scene.add(mesh);
   assert.equal(draw().materialBytes, 36);
+});
+
+test('a secondary camera can hide main geometry without evicting its buffers', () => {
+  const { mesh, backend, draw } = fixture();
+  const count = [],
+    removed = [];
+  backend.sync = (id, slot, parent, matrices) => {
+    count.push(matrices.length / 16);
+    return 0;
+  };
+  backend.remove = (id) => removed.push(id);
+  backend.target_scene = (id, view, palette) => {
+    assert.equal(id, 42);
+    return true;
+  };
+  assert.equal(draw().geometryUploads, 1);
+  mesh.visible = false;
+  assert.equal(draw(null, 42).cameraTarget, 42);
+  assert.deepEqual(count, [1, 0]);
+  mesh.visible = true;
+  assert.equal(draw().geometryUploads, 0);
+  assert.equal(backend.full, true);
+  assert.deepEqual(count, [1, 0, 1]);
+  assert.equal(removed.length, 0);
+  mesh.visible = false;
+  draw();
+  assert.equal(removed.length, 1);
+  mesh.visible = true;
+  draw(null, 42);
+  mesh.visible = false;
+  for (let i = 0; i < 5; i++) draw();
+  assert.equal(removed.length, 2);
+  assert.deepEqual(count, [1, 0, 1, 1, 0]);
 });

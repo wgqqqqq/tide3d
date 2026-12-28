@@ -12,7 +12,7 @@ const hooks = registerHooks({
     };
   },
 });
-const { GamePanel } = await import('./ui.js');
+const { GamePanel, GameUI } = await import('./ui.js');
 const { createRaceUI } = await import('../../tools/three/reference/race-ui.js');
 hooks.deregister();
 
@@ -133,4 +133,95 @@ test('race presentation tracks phase, hit regions and instrument invalidation wi
   assert.equal(ui.hit(0.2, 0.743), null);
   ui.dispose();
   assert.equal(primary(), null);
+});
+
+function pixels(panel) {
+  const scene = new THREE.Scene();
+  const remove = panel.overlay(scene, new THREE.PerspectiveCamera());
+  const data = scene.children[0].material.map.image.data;
+  remove();
+  return [...data];
+}
+
+test('host type uses original Unicode, aligned top-left box and straight alpha', (t) => {
+  const host = globalThis.__tideHost;
+  t.after(() => {
+    if (host) globalThis.__tideHost = host;
+    else delete globalThis.__tideHost;
+  });
+  const calls = [];
+  globalThis.__tideHost = {
+    textMask(...args) {
+      calls.push(args);
+      const data = new Uint8Array(2 * 3 * 4);
+      data[11] = 128;
+      data[15] = 255;
+      return { width: 2, height: 3, data };
+    },
+  };
+  const panel = new GamePanel(4, 1);
+  panel.text('图a', 2, 0, { color: 0x112233, size: 1, align: 'center', maxWidth: 3 });
+  assert.deepEqual(calls, [['图a', 1, 3]]);
+  assert.deepEqual(pixels(panel), [0, 0, 0, 0, 17, 34, 51, 128, 17, 34, 51, 255, 0, 0, 0, 0]);
+  panel.rect(0, 0, 4, 1, 0x0000ff).text('Aa', 4, 0, { color: 0xff0000, size: 1, align: 'right' });
+  assert.deepEqual(pixels(panel).slice(-8), [128, 0, 127, 255, 255, 0, 0, 255]);
+  panel.text('A', -1, 0, { size: 1 });
+  assert.deepEqual(pixels(panel).slice(0, 4), [255, 255, 255, 255]);
+  assert.throws(() => panel.text('A', 0, 0, { size: 513 }), RangeError);
+  assert.throws(() => panel.text('A', 0, 0, { align: 'start' }), RangeError);
+  globalThis.__tideHost.textMask = () => null;
+  assert.deepEqual(
+    pixels(new GamePanel(20, 7).text('图', 0, 0, { size: 7 })),
+    pixels(new GamePanel(20, 7).text('?', 0, 0, { scale: 1 })),
+  );
+});
+
+test('image copies only intersecting RGBA rows without retaining the source', () => {
+  const data = new Uint8ClampedArray(3 * 3 * 4).map((_, i) => i);
+  const panel = new GamePanel(2, 2).image({ data, width: 3, height: 3 }, -1, -1);
+  const expected = [...data.slice(16, 24), ...data.slice(28, 36)];
+  data.fill(0);
+  assert.deepEqual(pixels(panel), expected);
+  panel.image({ data, width: 3, height: 3 }, 1, 1);
+  assert.deepEqual(pixels(panel), [...expected.slice(0, 12), 0, 0, 0, 0]);
+  assert.throws(() => panel.image({ data, width: 2, height: 3 }, 1, 1), TypeError);
+});
+
+test('a painted button is centered and receives normalized hits through its mounted bounds', () => {
+  const panel = new GamePanel(15, 11).button('play', 0, 0, 15, 11, {
+    label: 'A',
+    background: 0x082238,
+    scale: 1,
+  });
+  assert.deepEqual(
+    pixels(panel),
+    pixels(new GamePanel(15, 11).rect(0, 0, 15, 11, 0x082238).text('A', 5, 2, { scale: 1 })),
+  );
+  const bounds = { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
+  assert.equal(panel.hitViewport(0.25, 0.25, bounds), 'play');
+  assert.equal(panel.hitViewport(0.75, 0.25, bounds), null);
+  assert.throws(() => panel.hitViewport(0.2, 0.1, { width: 0 }), RangeError);
+  const ui = new GameUI();
+  ui.mount(panel, bounds);
+  assert.throws(() => ui.mount(panel), TypeError);
+  const top = new GamePanel(1, 1).button('pause', 0, 0, 1, 1);
+  const off = ui.mount(top);
+  assert.equal(ui.hit(0.5, 0.5), 'pause');
+  const scene = new THREE.Scene(),
+    camera = new THREE.PerspectiveCamera();
+  const detach = ui.overlay(scene, camera);
+  assert.equal(scene.children.length, 2);
+  detach();
+  assert.equal(scene.children.length, 0);
+  off();
+  assert.equal(ui.hit(0.5, 0.5), 'play');
+  ui.mount(top);
+  off();
+  assert.equal(ui.hit(0.5, 0.5), 'pause');
+  top.dispose();
+  assert.throws(() => ui.overlay(scene, camera), /disposed/);
+  assert.equal(scene.children.length, 0);
+  ui.clear();
+  assert.equal(ui.hit(0.5, 0.5), null);
+  assert.equal(panel.hit(0, 0), 'play');
 });

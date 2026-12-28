@@ -1,7 +1,13 @@
 import type { Camera, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
 import type { SaveSnapshot, StorageAdapter, Quests } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
-export type { LabelStyle, PanelTextStyle, PanelBounds } from './ui.js';
+export type {
+  LabelStyle,
+  PanelTextStyle,
+  PanelButtonStyle,
+  PanelImage,
+  PanelBounds,
+} from './ui.js';
 export type { GameModel } from './models.js';
 export type { Level } from './levels.js';
 export type { SoundOptions, SoundLayer } from './audio.js';

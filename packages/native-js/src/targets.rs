@@ -235,6 +235,33 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
             },
         ),
     )?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let state = host.clone();
+        api.set(
+            "target_scene",
+            Func::from(
+                move |ctx: Ctx, id: u32, view: TypedArray<f32>, palette: TypedArray<f32>| {
+                    let mut host = state.borrow_mut();
+                    if host.pending {
+                        return Err(Exception::throw_message(
+                            &ctx,
+                            "Camera pass after final presentation",
+                        ));
+                    }
+                    let Host { bridge, passes, .. } = &mut *host;
+                    passes.flush_offscreen();
+                    passes
+                        .targets
+                        .scene(bridge, id, view.as_ref(), palette.as_ref())
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    passes.draws += bridge.draws();
+                    passes.instances += bridge.instances();
+                    Ok(true)
+                },
+            ),
+        )?;
+    }
     let state = host.clone();
     api.set(
         "target_draw",
@@ -255,7 +282,9 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                 host.passes
                     .submit(id, commands.as_ref(), data.as_ref())
                     .map_err(|e| Exception::throw_message(&ctx, &e))?;
-                host.pending = id == 0;
+                // An explicit clear is a replaceable presentation until a
+                // real draw follows. A shader pass itself remains final.
+                host.pending = id == 0 && !commands.is_empty();
                 Ok(true)
             },
         ),

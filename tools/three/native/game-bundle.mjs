@@ -68,12 +68,18 @@ export async function bundleGame(
           api.onResolve({ filter: /^@tide3d\/engine$/ }, () => ({
             path: resolve('packages/engine/index.js'),
           }));
-          // Resolve only the r188 GLTFLoader and its two utility modules. They
+          // The pinned r188 loaders, objects and their utility modules
           // import 'three' through the same alias as the rest of the game.
-          api.onResolve({ filter: /^three\/addons\/loaders\/GLTFLoader\.js$/ }, () => ({
-            namespace: 'gltf',
-            path: 'examples/jsm/loaders/GLTFLoader.js',
-          }));
+          api.onResolve(
+            {
+              filter:
+                /^three\/(?:addons|examples\/jsm)\/(?:loaders\/(?:GLTFLoader|SVGLoader)|objects\/MarchingCubes)\.js$/,
+            },
+            ({ path }) => ({
+              namespace: 'gltf',
+              path: path.replace(/^three\/(addons|examples\/jsm)\//, 'examples/jsm/'),
+            }),
+          );
           api.onResolve(
             { namespace: 'gltf', filter: /^\.\.\/utils\/(BufferGeometryUtils|SkeletonUtils)\.js$/ },
             ({ path }) => ({ namespace: 'gltf', path: 'examples/jsm/' + path.slice(3) }),
@@ -103,6 +109,7 @@ export async function bundleGame(
   const bundle = Buffer.from(result.outputFiles[0].contents);
   return {
     bundle,
+    css: result.outputFiles.find((f) => f.path.endsWith('.css'))?.contents,
     license: git('LICENSE'),
     buildId: createHash('sha256').update(bundle).digest('hex'),
   };

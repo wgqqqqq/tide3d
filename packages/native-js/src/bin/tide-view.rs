@@ -408,7 +408,10 @@ mod desktop {
                         return;
                     };
                     let pressed = event.state == ElementState::Pressed;
-                    if code == KeyCode::Escape && pressed {
+                    if code == KeyCode::Escape
+                        && pressed
+                        && !view.scene.as_ref().is_some_and(NativeScene::handles_escape)
+                    {
                         return event_loop.exit();
                     }
                     let n = self.list.files.len();

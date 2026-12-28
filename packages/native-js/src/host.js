@@ -141,7 +141,12 @@
     windowEvents.dispatchEvent({ type: 'resize' });
   };
   root.__pointer = (x, y) =>
-    document.dispatchEvent({ type: 'mousemove', clientX: x, clientY: y, preventDefault() {} });
+    document.dispatchEvent({
+      type: 'mousemove',
+      clientX: x,
+      clientY: y,
+      preventDefault() {},
+    });
   root.__pointerButton = (x, y, down) =>
     windowEvents.dispatchEvent({
       type: down ? 'pointerdown' : 'pointerup',
@@ -164,6 +169,38 @@
   let connected = false;
   root.__tideHost = {
     native: true,
+    // Small, bounded alpha masks for the optional UI module. No HTML host required.
+    textMask(value, size, maxWidth) {
+      if (
+        !Number.isInteger(size) ||
+        !Number.isInteger(maxWidth) ||
+        size < 1 ||
+        size > 512 ||
+        maxWidth < 1 ||
+        maxWidth > 8192 ||
+        !__native.panelFont?.()
+      )
+        return null;
+      const pad = Math.ceil(size / 4),
+        height = size + pad * 2;
+      const image = __native.canvas(maxWidth, height);
+      const width = Math.min(
+        maxWidth,
+        Math.ceil(
+          image.draw(
+            JSON.stringify({
+              op: 'fill',
+              matrix: [1, 0, 0, 1, 0, 0],
+              style: '#fff',
+              alpha: 1,
+              text: [String(value), 0, pad + size / 2, size, 'left', 'middle', maxWidth],
+            }),
+          ),
+        ),
+      );
+      if (!width) return null;
+      return { width, height, data: image.read(0, 0, width, height) };
+    },
     loadImage,
     imageSource,
     playSound: (from, to, seconds, volume) => __native.playSound(from, to, seconds, volume),

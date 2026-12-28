@@ -61,6 +61,10 @@ export interface WebGLRendererParameters {
   powerPreference?: 'high-performance' | 'low-power' | 'default';
 }
 export interface TideFrameInfo {
+  /** Lit camera attachment handle. Zero is the main view. */
+  readonly cameraTarget?: number;
+  /** Shader-driven points and lines omitted by the opt-in skip policy. */
+  readonly skippedShaderPrimitives?: number;
   readonly adapter: string;
   readonly path: string;
   readonly instances: number;
@@ -208,6 +212,10 @@ export class TideRenderer {
     activeCubeFace?: 0,
     activeMipmapLevel?: 0,
   ): void;
+  /** Explicit opt-in for unsupported custom GLSL points and segments. Counts omissions in info.tide. */
+  unsupportedPrimitives: 'error' | 'skip';
+  /** Opaque color and depth are cleared together. Await ready first. */
+  clear(color?: boolean, depth?: boolean, stencil?: boolean): void;
   getClearAlpha(): 1;
   setClearAlpha(alpha: 1): void;
   setClearColor(value: ColorRepresentation, alpha?: 1): void;

@@ -1,5 +1,7 @@
 # 用 JS 或 TS 写一次游戏，跨端原生运行
 
+[Alpha-2 双端可玩入口、操作和验证边界](playable-games.zh-CN.md) 覆盖求是之城、OX Alpha 和原创样例《云港空邮》。
+
 [架构基线](architecture-rfc-v1.zh-CN.md) · [游戏 SDK](../packages/engine/README.md) · [入门代码](../tools/three/native/starter.js) · [《灯塔值夜人》](../examples/night-watch/main.ts)
 
 Agent 和开发者只写场景与玩法。用 `@tide3d/three` 创建相机、网格和灯光，用 `@tide3d/engine` 给同一批对象加物理、控制和任务。换平台只改运行参数。下面的命令从 Tide3D 仓库根目录开始，只运行可信的本地项目。

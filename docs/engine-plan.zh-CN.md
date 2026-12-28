@@ -21,6 +21,21 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 [架构基线](architecture-rfc-v1.zh-CN.md#1-优先级与取舍)中的 P1 存量兼容与当前 P0 通用 API 分开排期。新游戏也会用到的接口和阻断玩法的通用缺口优先。特定网页、插件或浏览器行为按需放入可选宿主。沿用 `@tide3d/three` 和 `@tide3d/engine`，Rust 核心独立。保留现有 Agent 工具、GPU Driven、大世界和跨端构建能力。
 
+### 遇到能力缺口时
+
+以玩家的失败步骤和最小 TS 场景立项。先读固定版本的 three.js 源码、官方示例和测试，确定应该发生什么，再用商业引擎公开文档或可合法查阅的代码核对资源归属、更新时机、性能代价和降级方式。外部设计是参考，保留 Tide3D 的两包 API 和独立 Rust 执行层。复用实现前单独检查许可证。常规修复已有契约和测试时直接验证。
+
+每个共性缺口交付一条最小行为回归和一条真实玩法证据。区分完整支持、近似、明确跳过和未验证。下面是 [Web 和 macOS 实例与复现命令](playable-games.zh-CN.md)。
+
+| 方向 | 已有验证 | 接下来优先验证 |
+| --- | --- | --- |
+| 游戏基础设施 | 原生中文面板、按钮命中、暂停静音、存档恢复 | 用同一份键鼠输入跑完整比赛，补焦点切换和存档失败反馈 |
+| 渲染表现 | 清屏、第二台相机绘制带光照的场景、缩放再采样 | 为材质提供可移植的反射采样，分别对比水面、玻璃和透视裁剪。补点线着色器与雨丝 |
+| 游戏世界 | 校园移动、载具、任务到重试，越野赛经过三个检查点、回放 | 验证切换任务后计时、碰撞、相机和声音的清理，覆盖无救援比赛和不同路线 |
+| 开发者体验 | 原创单入口[《云港空邮》](../examples/sky-post/README.md)和两个真实项目启动器 | 用一份新 TS 玩法核对还需要哪些宿主分支，把多项目重复的适配移进 SDK |
+
+多相机是本轮实例。先查 three.js [清屏](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/renderers/WebGLRenderer.js#L976-L1046)、[切换目标](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/renderers/WebGLRenderer.js#L2928-L2980)、[反射前后的状态恢复](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/examples/jsm/objects/Reflector.js#L223-L255)。Unity 说明了相机写入整张目标纹理的行为。[Camera.targetTexture](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Camera-targetTexture.html) Unreal 说明平面反射会从另一视角再次渲染场景，降低分辨率仍需承担几何和绘制提交成本。[Planar Reflections](https://dev.epicgames.com/documentation/en-us/unreal-engine/planar-reflections-in-unreal-engine) 因此把「相机产出正确像素」「最后的材质正确采样」「切换视角后没有反复上传同一地形」分开验收。
+
 ### 下一项交付
 
 以玩家能否亲手完成一局为验收目标。原创项目检验创作体验，外部游戏检验兼容性，分开报告。

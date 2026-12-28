@@ -491,6 +491,45 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
     let fonts = Fonts::default();
     let rasters = Rasters::default();
     let pool = CanvasPool(rasters.clone());
+    // Lazy desktop fallback for the optional panel text path. Bundled faces
+    // take precedence. Keep font files on the device, outside game bundles.
+    let fallback = fonts.clone();
+    let loaded = std::cell::Cell::new(None);
+    api.set(
+        "panelFont",
+        Func::from(move || {
+            let available = loaded.get().unwrap_or_else(|| {
+                let paths: &[&str] = if cfg!(target_os = "macos") {
+                    &[
+                        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+                        "/System/Library/Fonts/STHeiti Light.ttc",
+                    ]
+                } else if cfg!(target_os = "linux") {
+                    &[
+                        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                    ]
+                } else if cfg!(target_os = "windows") {
+                    &["C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/arial.ttf"]
+                } else {
+                    &[]
+                };
+                let found = paths.iter().any(|path| {
+                    let Ok(bytes) = std::fs::read(path) else {
+                        return false;
+                    };
+                    if Face::parse(&bytes, 0).is_err() {
+                        return false;
+                    }
+                    fallback.borrow_mut().push(bytes);
+                    true
+                });
+                loaded.set(Some(found));
+                found
+            });
+            available || !fallback.borrow().is_empty()
+        }),
+    )?;
     let db = fonts.clone();
     api.set(
         "addFont",

@@ -305,3 +305,46 @@ test('compact ShaderMaterial keeps mutable uniforms and texture changes identica
   old.dispose();
   next.dispose();
 });
+
+test('lit cameras use a scene pass and clear reuses the recorded attachment until resize', async () => {
+  const { requiresScenePass, readsTarget } = await import('../../../packages/three/targets.js');
+  const scene = new T.Scene();
+  const target = new T.WebGLRenderTarget(80, 40);
+  const screen = new T.Mesh(
+    new T.PlaneGeometry(),
+    new T.MeshBasicMaterial({ map: target.texture }),
+  );
+  const model = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  scene.add(screen, model);
+  assert.ok(requiresScenePass(scene));
+  model.visible = false;
+  assert.ok(!requiresScenePass(scene));
+  assert.ok(readsTarget(scene));
+  const history = [],
+    drops = [];
+  const passes = new TargetPasses({
+    target_image() {},
+    target_buffer() {},
+    target_release(id) {
+      drops.push(id);
+    },
+    target_draw(id, w, h, cmd, values) {
+      history.push([id, cmd.length, ...values]);
+      return true;
+    },
+  });
+  const id = passes.attachment(target);
+  const clear = (t) => passes.clear(t, { width: 640, height: 480 }, new T.Color(0xff0000));
+  clear(target);
+  clear(null);
+  assert.deepEqual(history, [
+    [id, 0, 1, 0, 0, 1],
+    [0, 0, 1, 0, 0, 1],
+  ]);
+  target.setSize(160, 80);
+  assert.deepEqual(drops, [id]);
+  assert.notEqual(passes.attachment(target), id);
+  target.dispose();
+  passes.dispose();
+  assert.equal(drops.length, 2);
+});

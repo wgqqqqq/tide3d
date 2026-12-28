@@ -45,6 +45,18 @@ export function validateTarget(t) {
     'only full, non-empty targets are supported',
   );
 }
+// Full-scene camera renders require the lighting/material pipeline. A
+// ShaderMaterial-only composition chain retains its own GLSL pass path.
+export function requiresScenePass(scene) {
+  let found = false;
+  scene.traverseVisible((o) => {
+    const m = scene.overrideMaterial ?? o.material;
+    if (!m?.visible) return;
+    if (o.isPoints || o.isLine || (o.isMesh && !m.isShaderMaterial && !m.isMeshBasicMaterial))
+      found = true;
+  });
+  return found;
+}
 export function readsTarget(scene) {
   let found = false;
   scene.traverseVisible((o) => {
@@ -214,6 +226,7 @@ const identity = new Float32Array(new Matrix4().elements);
 const eye = new Vector3();
 const noMap = { image: { width: 1, height: 1, data: new Uint8Array(4) }, version: 0 };
 export class TargetPasses {
+  counters = { textureUploads: 0, textureBytes: 0, transferCalls: 0 };
   #tree = new TransformSync();
   #visibility = new Visibility();
   #uniforms = new Float32Array(1024);
@@ -282,6 +295,20 @@ export class TargetPasses {
     this.counters.textureBytes += data.byteLength;
     this.counters.transferCalls++;
     return id;
+  }
+  attachment(target) {
+    validateTarget(target);
+    return this.#image(target.texture, target);
+  }
+  clear(target, canvas, color) {
+    const id = target ? this.attachment(target) : 0;
+    return this.backend.target_draw(
+      id,
+      canvas.width,
+      canvas.height,
+      new Uint32Array(0),
+      new Float32Array([color.r, color.g, color.b, 1]),
+    );
   }
   #mesh(mesh, p) {
     const g = mesh.geometry,

@@ -667,6 +667,8 @@ export class SceneSync {
     shadowMap,
     diagnostics = false,
     exposure = null,
+    target = 0,
+    unsupportedPrimitives = 'error',
   ) {
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
@@ -679,7 +681,9 @@ export class SceneSync {
     const matrixMs = start == null ? null : clock() - start;
     const pass = ++this.#materialPass;
     const previous =
-      backend.render_materials && this.#committed?.backend === backend ? this.#committed.styles : null;
+      !target && backend.render_materials && this.#committed?.backend === backend
+        ? this.#committed.styles
+        : null;
     const slots = new Map(),
       styles = [],
       palette = [],
@@ -688,6 +692,8 @@ export class SceneSync {
     const counters = {
       ...matrix,
       matrixMs,
+      cameraTarget: target,
+      skippedShaderPrimitives: 0,
       materialVariants: 0,
       materialReused: 0,
       materialEdits: 0,
@@ -774,6 +780,10 @@ export class SceneSync {
         return;
       }
       if (!diagnostic && (object.isPoints || object.isLineSegments)) {
+        if (unsupportedPrimitives === 'skip' && object.material?.isShaderMaterial) {
+          counters.skippedShaderPrimitives++;
+          return;
+        }
         object = expandPrimitive(
           object,
           camera,
@@ -957,6 +967,19 @@ export class SceneSync {
       uploads = 0;
     for (const [key, b] of this.#batches) {
       if (!b.objects.length) {
+        // A mirror and the main camera often see disjoint terrain. Hide a
+        // batch for the other view without rebuilding its mesh on return.
+        // Release on a miss in its own view, or after four intervening
+        // passes if that view stops rendering. Never retain failed uploads.
+        if (b.lastTarget !== target && pass - b.lastPass <= 4) {
+          if (!b.hidden) {
+            b.state = null;
+            counters.transferCalls++;
+            backend.sync(b.id, 0, none, none, none);
+            b.hidden = true;
+          }
+          continue;
+        }
         if (b.image) b.image.refs--;
         counters.transferCalls++;
         backend.remove(b.id);
@@ -966,6 +989,9 @@ export class SceneSync {
       const mesh = b.objects[0];
       if (geometry(backend, b, mesh, b.material, b.start, b.count, this.#images, counters))
         uploads++;
+      b.lastTarget = target;
+      b.lastPass = pass;
+      b.hidden = false;
       if (!runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
       triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
     }
@@ -986,15 +1012,19 @@ export class SceneSync {
     // or a warmup backend forces a complete replacement on the next draw.
     this.#committed = null;
     const synced = clock();
-    const accepted = previous
-      ? backend.render_materials(
-          Float32Array.from(view),
-          slots.size,
-          counters.materialEdits ? this.#materialEdits.subarray(0, 9 * counters.materialEdits) : none,
-        )
-      : backend.render(width, height, view, palette);
+    const accepted = target
+      ? backend.target_scene(target, Float32Array.from(view), Float32Array.from(palette))
+      : previous
+        ? backend.render_materials(
+            Float32Array.from(view),
+            slots.size,
+            counters.materialEdits
+              ? this.#materialEdits.subarray(0, 9 * counters.materialEdits)
+              : none,
+          )
+        : backend.render(width, height, view, palette);
     if (!accepted) return;
-    if (backend.render_materials) this.#committed = { backend, styles };
+    if (!target && backend.render_materials) this.#committed = { backend, styles };
     const submitted = clock();
     info.render.frame++;
     info.render.calls = backend.draws();

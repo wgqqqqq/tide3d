@@ -6,20 +6,39 @@ export interface LabelStyle {
   progress?: number;
 }
 export class GameUI {
+  /** Display a caller-owned panel on every frame. The returned function detaches it. */
+  mount(panel: GamePanel, bounds?: PanelBounds): () => void;
+  /** Test normalized viewport coordinates. Later mounts receive input first. */
+  hit(u: number, v: number): string | null;
   label(id: string, text: string, style?: LabelStyle): void;
   remove(id: string): void;
   clear(): void;
   snapshot(): Record<string, string>;
   /** @internal */
-  overlay(scene: Scene, camera: Camera): () => void;
+  overlay(scene: Scene, camera: Camera): (() => void) | undefined;
 }
 export interface PanelTextStyle {
   color?: number;
+  /** Optional host font size in pixels, including CJK where installed. Replaces pixel scale. */
+  size?: number;
+  /** Limit a single line to this many panel pixels. */
+  maxWidth?: number;
+  /** Horizontal alignment. The y coordinate is always the top of the line. */
+  align?: 'left' | 'center' | 'right';
   /** Integer size of a dot in the built-in 5 by 7 font. */
   scale?: number;
   /** Extra space between letters, in panel pixels. */
   gap?: number;
   italic?: boolean;
+}
+export interface PanelButtonStyle extends Omit<PanelTextStyle, 'align' | 'maxWidth'> {
+  label: string;
+  background?: number;
+}
+export interface PanelImage {
+  width: number;
+  height: number;
+  data: Uint8Array | Uint8ClampedArray;
 }
 export interface PanelBounds {
   /** Position and size in fractions of the viewport, from the top left. */
@@ -34,11 +53,22 @@ export class GamePanel {
   readonly width: number;
   readonly height: number;
   clear(): this;
+  /** Copy straight-alpha RGBA8 pixels one to one. Pixels beyond the panel are clipped. */
+  image(image: PanelImage, x: number, y: number): this;
   rect(x: number, y: number, width: number, height: number, color: number): this;
   text(value: string, x: number, y: number, style?: PanelTextStyle): this;
   /** Registers a local hit region. Later regions take priority. */
-  button(action: string, x: number, y: number, width: number, height: number): this;
+  button(
+    action: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    style?: PanelButtonStyle,
+  ): this;
   hit(x: number, y: number): string | null;
+  /** Normalized coordinates in the same viewport used for overlay. */
+  hitViewport(u: number, v: number, bounds?: PanelBounds): string | null;
   /** Attach before rendering. Run the returned cleanup after rendering. */
   overlay(scene: Scene, camera: Camera, bounds?: PanelBounds): () => void;
   dispose(): void;

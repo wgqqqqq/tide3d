@@ -15,7 +15,7 @@ import { installNativeGeometry, geometryStats } from './geometry.js';
 export { geometryStats };
 export { heightfieldGeometry, PointIndex2D } from './geometry.js';
 
-import { TargetPasses, validateTarget, readsTarget } from './targets.js';
+import { TargetPasses, validateTarget, readsTarget, requiresScenePass } from './targets.js';
 
 // Report only offscreen renderbuffer capabilities that this renderer
 // actually exposes. Native surface MSAA is separate from user-created targets.
@@ -43,6 +43,7 @@ export class TideRenderer {
   // Explicit diagnostic pass for compatibility testing. Default rendering
   // must still reject features that cannot be faithfully represented.
   diagnostics = false;
+  unsupportedPrimitives = 'error';
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
   toneMappingExposure = 1;
@@ -182,6 +183,14 @@ export class TideRenderer {
     }
     this.#target = target;
   }
+  clear(color = true, depth = true, stencil = true) {
+    if (this.#disposed) throw Error('Cannot clear after dispose()');
+    if (!color && !depth && !stencil) return;
+    if (!color || !depth) throw Error('Tide3D currently clears color and depth together');
+    if (!this.#backend) throw Error('Await renderer.ready before clear()');
+    this.#passes ??= new TargetPasses(this.#backend);
+    this.#passes.clear(this.#target, this.domElement, this.#clear);
+  }
   getClearAlpha() {
     return 1;
   }
@@ -246,6 +255,8 @@ export class TideRenderer {
         this.shadowMap,
         this.diagnostics,
         this.#exposure(),
+        0,
+        this.unsupportedPrimitives,
       );
     return materials;
   }
@@ -268,22 +279,30 @@ export class TideRenderer {
     const exposure = this.#exposure();
     const { render, autoReset } = this.info;
     const { frame, calls, triangles } = render;
-    if (this.#target || (this.#multipass && readsTarget(scene))) {
+    const cameraPass = this.#target && requiresScenePass(scene);
+    if (cameraPass && !this.#backend.target_scene)
+      throw Error('Lit camera targets unavailable on this host');
+    if (!cameraPass && (this.#target || (this.#multipass && readsTarget(scene)))) {
       this.#passes ??= new TargetPasses(this.#backend);
       this.#passes.draw(this.#target, scene, camera, this.domElement, this.#clear, this.info);
-    } else
+    } else {
+      const target = this.#target;
+      if (target) this.#passes ??= new TargetPasses(this.#backend);
       this.#sync.draw(
         this.#backend,
         scene,
         camera,
-        this.domElement.width,
-        this.domElement.height,
+        target?.width ?? this.domElement.width,
+        target?.height ?? this.domElement.height,
         this.#clear.getHex(),
         this.info,
         this.shadowMap,
         this.diagnostics,
         exposure,
+        target ? this.#passes.attachment(target) : 0,
+        this.unsupportedPrimitives,
       );
+    }
     // Replay collects references here. Rust reads them only after the
     // queue has drained, outside of the CPU submission measurement.
     if (globalThis.__tideHost?.frameStats && render.frame !== frame) {

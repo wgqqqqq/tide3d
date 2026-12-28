@@ -129,6 +129,22 @@ function release(mesh) {
 
 export class GameUI {
   #labels = new Map();
+  #panels = new Map();
+  mount(panel, { x = 0, y = 0, width = 1, height = 1 } = {}) {
+    if (!(panel instanceof GamePanel) || this.#panels.has(panel))
+      throw TypeError('Expected an unmounted GamePanel');
+    checkBounds(x, y, width, height);
+    const bounds = { x, y, width, height };
+    this.#panels.set(panel, bounds);
+    return () => {
+      if (this.#panels.get(panel) === bounds) this.#panels.delete(panel);
+    };
+  }
+  hit(u, v) {
+    let action = null;
+    for (const [panel, bounds] of this.#panels) action = panel.hitViewport(u, v, bounds) ?? action;
+    return action;
+  }
   label(id, text, { anchor = 'top-left', color = 0xf7fbff, progress } = {}) {
     if (
       typeof id !== 'string' ||
@@ -177,13 +193,14 @@ export class GameUI {
     this.#labels.delete(id);
   }
   clear() {
+    this.#panels.clear();
     for (const key of this.#labels.keys()) this.remove(key);
   }
   snapshot() {
     return Object.fromEntries([...this.#labels].map(([id, row]) => [id, row.text]));
   }
   overlay(scene, camera) {
-    if (!this.#labels.size) return;
+    if (!this.#labels.size && !this.#panels.size) return;
     const { a, b, add } = viewport(scene, camera);
     const offsets = new Map();
     const attached = [];
@@ -207,9 +224,18 @@ export class GameUI {
       add(mesh, x, y, w * u, h * u);
       attached.push(mesh);
     }
-    return () => {
+    const panels = [];
+    const detach = () => {
+      for (const remove of panels) remove();
       for (const mesh of attached) mesh.removeFromParent();
     };
+    try {
+      for (const [panel, bounds] of this.#panels) panels.push(panel.overlay(scene, camera, bounds));
+    } catch (error) {
+      detach();
+      throw error;
+    }
+    return detach;
   }
 }
 
@@ -218,6 +244,32 @@ const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 function rgba(rgb) {
   if (!Number.isInteger(rgb) || rgb < 0 || rgb > 0xffffff) throw RangeError('Expected RGB color');
   return littleEndian ? (rgb << 16) | (rgb & 0xff00) | (rgb >> 16) | 0xff000000 : (rgb << 8) | 0xff;
+}
+
+// The same monochrome coverage mask works over a transparent or a painted
+// panel. A game can also run without a document (logic tests, native hosts).
+function textMask(value, size, maxWidth) {
+  const host = globalThis.__tideHost;
+  if (host?.textMask) return host.textMask(value, size, maxWidth);
+  const canvas = globalThis.document?.createElement?.('canvas');
+  const ctx = canvas?.getContext?.('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  const font = size + 'px sans-serif';
+  ctx.font = font;
+  const width = Math.min(maxWidth, Math.ceil(ctx.measureText(value).width));
+  if (width < 1) return null;
+  const height = size + 2 * Math.ceil(size / 4);
+  canvas.width = width;
+  canvas.height = height;
+  ctx.font = font;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(value, 0, height / 2, maxWidth);
+  return ctx.getImageData(0, 0, width, height);
+}
+
+function checkBounds(x, y, width, height) {
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
+    throw RangeError('Expected positive panel bounds');
 }
 
 export class GamePanel {
@@ -262,8 +314,69 @@ export class GamePanel {
     this.#fill(Math.round(x), Math.round(y), Math.round(width), Math.round(height), rgba(color));
     return this;
   }
-  text(value, x, y, { color = 0xffffff, scale = 2, gap = scale, italic = false } = {}) {
+  image({ data, width, height }, x, y) {
     if (
+      ![width, height].every((n) => Number.isInteger(n) && n > 0) ||
+      !(data instanceof Uint8Array || data instanceof Uint8ClampedArray) ||
+      data.length !== width * height * 4 ||
+      ![x, y].every(Number.isFinite)
+    )
+      throw TypeError('Expected RGBA8 pixels, dimensions and a finite position');
+    x = Math.round(x);
+    y = Math.round(y);
+    const left = Math.max(0, -x);
+    const right = Math.min(width, this.width - x);
+    const bottom = Math.min(height, this.height - y);
+    if (left >= right || bottom <= Math.max(0, -y)) return this;
+    const pixels = this.#mesh.material.map.image.data;
+    for (let j = Math.max(0, -y); j < bottom; j++) {
+      const offset = 4 * j * width;
+      pixels.set(
+        data.subarray(offset + left * 4, offset + right * 4),
+        4 * ((y + j) * this.width + x + left),
+      );
+    }
+    this.#dirty = true;
+    return this;
+  }
+  #stamp({ data, width, height }, x, y, color) {
+    const pixels = this.#mesh.material.map.image.data;
+    const rgb = [color >> 16, (color >> 8) & 255, color & 255];
+    const right = Math.min(width, this.width - x);
+    const bottom = Math.min(height, this.height - y);
+    for (let j = Math.max(0, -y); j < bottom; j++) {
+      for (let i = Math.max(0, -x); i < right; i++) {
+        const src = data[4 * (j * width + i) + 3];
+        if (!src) continue;
+        const k = 4 * ((y + j) * this.width + x + i);
+        const dst = (pixels[k + 3] * (255 - src)) / 255;
+        for (let c = 0; c < 3; c++)
+          pixels[k + c] = Math.round((rgb[c] * src + pixels[k + c] * dst) / (src + dst));
+        pixels[k + 3] = Math.round(src + dst);
+      }
+    }
+    this.#dirty = true;
+    return this;
+  }
+  text(
+    value,
+    x,
+    y,
+    {
+      color = 0xffffff,
+      scale = 2,
+      gap = scale,
+      italic = false,
+      align = 'left',
+      size,
+      maxWidth,
+    } = {},
+  ) {
+    if (
+      typeof value !== 'string' ||
+      !['left', 'center', 'right'].includes(align) ||
+      (size !== undefined && (!Number.isInteger(size) || size < 1 || size > 512)) ||
+      (maxWidth !== undefined && (!Number.isFinite(maxWidth) || maxWidth < 1)) ||
       ![x, y].every(Number.isFinite) ||
       !Number.isInteger(scale) ||
       scale < 1 ||
@@ -271,12 +384,32 @@ export class GamePanel {
       !Number.isInteger(gap) ||
       gap < 0
     )
-      throw RangeError('Invalid text position, scale or letter gap');
+      throw RangeError('Invalid text, position or style');
     const word = rgba(color);
-    x = Math.round(x);
+    if (!value) return this;
+    const offset = align === 'center' ? 0.5 : align === 'right' ? 1 : 0;
+    if (size !== undefined) {
+      const mask = textMask(value, size, Math.min(this.width, Math.floor(maxWidth ?? this.width)));
+      if (mask)
+        return this.#stamp(
+          mask,
+          Math.round(x - offset * mask.width),
+          Math.round(y - (mask.height - size) / 2),
+          color,
+        );
+      scale = Math.max(1, Math.floor(size / 7));
+      gap = scale;
+    }
+    const letters = [...value.toUpperCase()];
+    const count =
+      maxWidth === undefined
+        ? letters.length
+        : Math.min(letters.length, Math.floor((maxWidth + gap) / (5 * scale + gap)));
+    x = Math.round(x - offset * (count * (5 * scale + gap) - gap));
     y = Math.round(y);
-    for (const c of value.toUpperCase()) {
+    for (let k = 0; k < count; k++) {
       if (x >= this.width) break;
+      const c = letters[k];
       const bits = columns[alphabet.indexOf(c)] ?? columns[alphabet.indexOf('?')];
       for (let j = 0; j < 7; j++) {
         const skew = italic ? Math.round(((6 - j) * scale) / 4) : 0;
@@ -288,7 +421,7 @@ export class GamePanel {
     }
     return this;
   }
-  button(action, x, y, width, height) {
+  button(action, x, y, width, height, style) {
     if (
       typeof action !== 'string' ||
       !action ||
@@ -297,6 +430,16 @@ export class GamePanel {
       height <= 0
     )
       throw TypeError('Expected an action and a positive button area');
+    if (style) {
+      const { label, background, ...text } = style;
+      if (background !== undefined) this.rect(x, y, width, height, background);
+      const line = text.size ?? (text.scale ?? 2) * 7;
+      this.text(label, x + width / 2, y + (height - line) / 2, {
+        ...text,
+        align: 'center',
+        maxWidth: width,
+      });
+    }
     this.#buttons.push({ action, x, y, width, height });
     return this;
   }
@@ -308,10 +451,14 @@ export class GamePanel {
     }
     return null;
   }
+  hitViewport(u, v, { x = 0, y = 0, width = 1, height = 1 } = {}) {
+    checkBounds(x, y, width, height);
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) return null;
+    return this.hit(((u - x) * this.width) / width, ((v - y) * this.height) / height);
+  }
   overlay(scene, camera, { x = 0, y = 0, width = 1, height = 1 } = {}) {
     if (!this.#pixels) throw Error('Panel disposed');
-    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
-      throw RangeError('Expected positive panel bounds');
+    checkBounds(x, y, width, height);
     const { a, b, add } = viewport(scene, camera);
     const w = b.x - a.x,
       h = a.y - b.y;

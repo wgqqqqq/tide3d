@@ -3,8 +3,20 @@
 import * as DOM from 'linkedom/worker';
 import { bindCanvas } from './canvas.js';
 
-class Storage {
+// One checkpoint per document origin. Keys are arbitrary strings and never
+// become filesystem paths. Commit before swapping the in-memory snapshot.
+export class Storage {
   #entries = new Map();
+  #backend;
+  constructor(backend) {
+    this.#backend = backend;
+    const raw = backend?.getItem('document.v1');
+    if (raw) this.#entries = new Map(JSON.parse(raw));
+  }
+  #commit(next) {
+    this.#backend?.setItem('document.v1', JSON.stringify([...next]));
+    this.#entries = next;
+  }
   get length() {
     return this.#entries.size;
   }
@@ -12,13 +24,15 @@ class Storage {
     return this.#entries.get(String(k)) ?? null;
   }
   setItem(k, v) {
-    this.#entries.set(String(k), String(v));
+    const value = String(v);
+    if (this.getItem(k) !== value) this.#commit(new Map(this.#entries).set(String(k), value));
   }
   removeItem(k) {
-    this.#entries.delete(String(k));
+    const next = new Map(this.#entries);
+    if (next.delete(String(k))) this.#commit(next);
   }
   clear() {
-    this.#entries.clear();
+    if (this.length) this.#commit(new Map());
   }
   key(i) {
     return [...this.#entries.keys()][i] ?? null;
@@ -119,7 +133,7 @@ export function installDocument(markup, fonts = [], search = '', trackStartup = 
   document.visibilityState = 'visible';
   root.location = { href: 'app://local/' + search, protocol: 'app:', search };
   root.screen = { width: innerWidth, height: innerHeight };
-  root.localStorage = new Storage();
+  root.localStorage = new Storage(root.__tideStorage);
   root.sessionStorage = new Storage();
   root.matchMedia = (query) =>
     Object.assign(new DOM.EventTarget(), {
@@ -198,6 +212,8 @@ export function installDocument(markup, fonts = [], search = '', trackStartup = 
     return animation;
   };
   const pointers = new Map();
+  // A texture-backed document has no scrollable CSS viewport.
+  proto.scrollIntoView ??= function () {};
   proto.setPointerCapture = function (id) {
     pointers.set(id, this);
   };

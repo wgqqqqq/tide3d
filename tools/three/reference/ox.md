@@ -1,5 +1,7 @@
 # OX Alpha · 原入口和多遍渲染回归
 
+[Alpha-2 双端可玩入口、操作和验证边界](../../../docs/playable-games.zh-CN.md) 覆盖求是之城、OX Alpha 和原创样例《云港空邮》。
+
 本地使用 [固定版本](https://github.com/Imirushik/ox-alpha-3d-game/tree/20e5ca2299e95b0a99a01241e7b14db5e5786836) 的干净仓库。测试读取 Git 里的 index.html、src/style.css 和工作树内 TS 文件，构建时把 src/core/audio.ts 替换为静音接口。游戏仍使用上游世界生成、赛道、物理、追逐相机、界面、AI、后处理和键盘输入。测试只在内存中链接，所有页面请求限定在本地白名单。
 
 运行前安装 tools/campus 的锁定依赖并按 docs/compare.md 配好 Playwright、Chrome 和 WebGPU。

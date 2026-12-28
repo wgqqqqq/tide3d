@@ -95,6 +95,18 @@ impl Backend {
             )
             .map_err(error)
     }
+    pub fn target_scene(
+        &mut self,
+        id: u32,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<bool, JsValue> {
+        self.targets
+            .scene(&mut self.bridge, id, view, palette)
+            .map_err(error)?;
+        Ok(true)
+    }
+
     pub fn target_draw(
         &mut self,
         id: u32,

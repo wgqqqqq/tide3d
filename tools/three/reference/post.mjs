@@ -44,6 +44,7 @@ try {
           'backend_bg.wasm',
           'skin.js',
           'tree.js',
+          'instances.js',
           'visibility.js',
           'geometry.js',
           'primitives.js',
@@ -101,7 +102,40 @@ try {
           await new Promise(requestAnimationFrame);
         }
         post.dispose();
-        return { phase, passed: true, center, revision: T.REVISION };
+        phase = 'camera';
+        const view = new T.Scene();
+        view.add(new T.AmbientLight(0xffffff, 2));
+        view.add(new T.Mesh(new T.BoxGeometry(), new T.MeshLambertMaterial({ color: 0x22df44 })));
+        const target = new T.WebGLRenderTarget(80, 50);
+        const screen = new T.Scene();
+        screen.add(
+          new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map: target.texture })),
+        );
+        const ortho = new T.OrthographicCamera(-1, 1, 1, -1, 0, 10);
+        ortho.position.z = 1;
+        const sample = () => {
+          renderer.setRenderTarget(null);
+          renderer.render(screen, ortho);
+          ctx.drawImage(renderer.domElement, 0, 0);
+          return [...ctx.getImageData(96, 50, 1, 1).data];
+        };
+        const samples = [];
+        for (const w of [80, 128]) {
+          target.setSize(w, 50);
+          renderer.setRenderTarget(target);
+          renderer.setClearColor(0xff0000);
+          renderer.clear();
+          const red = sample();
+          if (red[0] < 180 || red[1] > 50) throw Error('Expected red clear, got ' + red);
+          renderer.setRenderTarget(target);
+          renderer.render(view, camera);
+          const green = sample();
+          if (green[1] < 75 || green[1] <= green[0] || green[1] <= green[2])
+            throw Error('Expected green lit box, got ' + green);
+          samples.push({ w, red, green });
+        }
+        target.dispose();
+        return { phase, passed: true, center, samples, revision: T.REVISION };
       } catch (e) {
         return { phase, passed: false, reason: e.message, revision: T.REVISION };
       } finally {
@@ -109,7 +143,7 @@ try {
       }
     });
     console.log(JSON.stringify({ engine, rev, ...result, errors }));
-    if (engine === 'three') assert.ok(result.passed && !errors.length, 'Control must render');
+    assert.ok(result.passed && !errors.length, engine + ' must render post and camera passes');
     await page.close();
   }
 } finally {

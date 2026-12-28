@@ -1,5 +1,7 @@
 # 三款第三方游戏的兼容与性能
 
+[Alpha-2 双端可玩入口、操作和验证边界](playable-games.zh-CN.md) 覆盖求是之城、OX Alpha 和原创样例《云港空邮》。
+
 [研发计划](engine-plan.zh-CN.md) · [架构基线](architecture-rfc-v1.zh-CN.md) · [自制基准](tide-vault.zh-CN.md)
 
 当前交付见[Alpha-2 可玩性目标](engine-plan.zh-CN.md#下一项交付)。[后续原生执行](native-execution.zh-CN.md)与[最近的 Web 和 macOS 对照](native-extraction.zh-CN.md)记录了后续实现与回放边界。[Hillclimb 单人计时赛](hillclimb-play.zh-CN.md)另行验证实际游戏窗口、声音和完整比赛。下文保留首轮历史数据。

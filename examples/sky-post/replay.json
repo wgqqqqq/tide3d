@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "events": [
+    { "tick": 1, "action": "jump", "pressed": true },
+    { "tick": 2, "action": "jump", "pressed": false },
+    { "tick": 41, "action": "jump", "pressed": true },
+    { "tick": 42, "action": "jump", "pressed": false },
+    { "tick": 140, "action": "jump", "pressed": true },
+    { "tick": 141, "action": "jump", "pressed": false },
+    { "tick": 239, "action": "jump", "pressed": true },
+    { "tick": 240, "action": "jump", "pressed": false }
+  ]
+}

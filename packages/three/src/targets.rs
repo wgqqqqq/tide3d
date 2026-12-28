@@ -350,6 +350,41 @@ impl Targets {
         Ok(())
     }
 
+    /// A lit camera pass uses the resident scene renderer and the same texture
+    /// registry as full-screen shaders. Submit before the next camera changes
+    /// the bridge's shared lighting, visibility and instance buffers.
+    #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+    pub fn scene(
+        &self,
+        bridge: &mut super::Bridge,
+        id: u32,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<()> {
+        let image = self
+            .images
+            .get(&id)
+            .filter(|i| i.target)
+            .ok_or("Missing scene target")?;
+        let device = bridge.device.clone();
+        let queue = bridge.queue.clone();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        bridge.draw(
+            Frame {
+                device: &device,
+                queue: &queue,
+                target: &image.view,
+                format: image.format,
+                size: image.size,
+                encoder: &mut encoder,
+            },
+            view,
+            palette,
+        )?;
+        queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
     /// Record into the host encoder. Each pass owns its uniform snapshot.
     /// The native host can stage and submit a whole pass chain at once.
     pub fn encode_offscreen(
