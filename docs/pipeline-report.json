@@ -1,0 +1,73 @@
+{
+  "adapter": "Apple M4",
+  "cache_hit": true,
+  "color_draws": 405,
+  "depth_draws": 64,
+  "depth_triangles": 24438,
+  "meshlets": 59099,
+  "msaa": 4,
+  "pyramid_dispatches": 10,
+  "resolution": [
+    1280,
+    720
+  ],
+  "scene": "Intel Sponza Base Scene 003, geometry only",
+  "selection_dispatches": 3,
+  "triangles": 3747018,
+  "views": [
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 1877571,
+      "hiz_triangles": 1464514,
+      "view": 1
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 2655329,
+      "hiz_triangles": 2041526,
+      "view": 2
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 520573,
+      "hiz_triangles": 408999,
+      "view": 3
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 2262819,
+      "hiz_triangles": 1135173,
+      "view": 4
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 627695,
+      "hiz_triangles": 528494,
+      "view": 5
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 1370480,
+      "hiz_triangles": 1056378,
+      "view": 6
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 1826622,
+      "hiz_triangles": 1433044,
+      "view": 7
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 884640,
+      "hiz_triangles": 739040,
+      "view": 8
+    },
+    {
+      "different_pixels": 0,
+      "frustum_triangles": 151963,
+      "hiz_triangles": 114628,
+      "view": 9
+    }
+  ]
+}

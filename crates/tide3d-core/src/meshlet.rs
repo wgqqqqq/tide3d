@@ -18,6 +18,57 @@ pub struct Meshlet {
 }
 
 impl Meshlet {
+    /// Partition an existing primitive in index order. Bounds are local so
+    /// the renderer can reuse them across placement edits. No vertex remap.
+    pub fn ordered(mesh: &Mesh) -> Result<Vec<Self>, &'static str> {
+        let (triangles, tail) = mesh.indices.as_chunks::<3>();
+        if !tail.is_empty() || mesh.indices.len() > u32::MAX as usize {
+            return Err("expected an indexed triangle list");
+        }
+        let mut result = vec![];
+        let mut stamp = vec![usize::MAX; mesh.vertices.len()];
+        let mut first = 0;
+        while first < triangles.len() {
+            let mut lo = Vec3::splat(f32::INFINITY);
+            let mut hi = -lo;
+            let mut used = 0;
+            let mut count = 0;
+            for triangle in triangles[first..].iter().take(MAX_TRIANGLES) {
+                let mut extra = 0;
+                for &v in triangle {
+                    let last = stamp.get(v as usize).ok_or("index out of bounds")?;
+                    if *last != first {
+                        extra += 1;
+                    }
+                }
+                if used + extra > MAX_VERTICES {
+                    break;
+                }
+                for &v in triangle {
+                    if stamp[v as usize] == first {
+                        continue;
+                    }
+                    stamp[v as usize] = first;
+                    used += 1;
+                    let p = Vec3::from_array(mesh.vertices[v as usize].position);
+                    if !p.is_finite() {
+                        return Err("non-finite cluster position");
+                    }
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                count += 1;
+            }
+            result.push(Self {
+                min: lo.to_array(),
+                max: hi.to_array(),
+                first_index: (first * 3) as u32,
+                index_count: (count * 3) as u32,
+            });
+            first += count;
+        }
+        Ok(result)
+    }
     pub fn indices(self) -> Range<usize> {
         let start = self.first_index as usize;
         start..start + self.index_count as usize
@@ -260,4 +311,33 @@ mod tests {
         c.transform = Mat4::perspective_rh(1., 1., 0.1, 100.);
         assert!(Meshlets::build(&[c]).is_err());
     }
+}
+
+#[test]
+fn ordered_partition_keeps_local_positions_and_triangle_order() {
+    let mut mesh = crate::Geometry::Sphere.mesh();
+    mesh.transform = Mat4::from_translation(Vec3::splat(100.));
+    let clusters = Meshlet::ordered(&mesh).unwrap();
+    assert!(clusters.len() > 1);
+    let mut i = 0;
+    for c in clusters {
+        assert_eq!(c.first_index as usize, i);
+        let indices = &mesh.indices[c.indices()];
+        assert!(indices.len() <= 3 * MAX_TRIANGLES);
+        assert!(
+            indices
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                <= MAX_VERTICES
+        );
+        for &v in indices {
+            let p = Vec3::from(mesh.vertices[v as usize].position);
+            assert!(p.cmpge(c.min.into()).all() && p.cmple(c.max.into()).all());
+        }
+        i += indices.len();
+    }
+    assert_eq!(i, mesh.indices.len());
+    mesh.indices[2] = u32::MAX;
+    assert!(Meshlet::ordered(&mesh).is_err());
 }

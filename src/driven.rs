@@ -2,6 +2,7 @@
 //! visible instance IDs and mesh detail. Submission and any readback stay with
 //! the host. Call `upload` for new geometry, `sync` for edited batches and
 //! `draw` for each camera frame.
+mod clusters;
 mod compute;
 mod graph;
 mod grouped;
@@ -390,6 +391,7 @@ pub struct DrivenRenderer {
     cache_visibility: bool,
     classified: usize,
     grouped: grouped::Grouped,
+    clusters: clusters::Cache,
     graph: FrameGraph,
     #[cfg(feature = "models")]
     pub(crate) crowds: crate::crowd::scene::SceneBatches,
@@ -410,6 +412,7 @@ impl DrivenRenderer {
             cache_visibility: false,
             classified: 0,
             grouped: grouped::Grouped::default(),
+            clusters: clusters::Cache::default(),
             graph: FrameGraph::default(),
             #[cfg(feature = "models")]
             crowds: Default::default(),
@@ -685,6 +688,45 @@ impl DrivenRenderer {
         stats
     }
 
+    pub(crate) fn set_shadows(&mut self, app: &crate::App) -> Result<(), String> {
+        self.raster.set_shadows(app)
+    }
+
+    pub(crate) fn prepare_clusters(
+        &mut self,
+        device: &gpu::Device,
+        app: &crate::App,
+        geometry: &mut crate::GeometryCache,
+    ) {
+        let driven = app.meshlets && self.gpu_driven();
+        if self
+            .clusters
+            .prepare(device, &self.batches, app, geometry, driven)
+        {
+            self.grouped.clustered = self.clusters.streams.is_some();
+            self.grouped.dirty = true;
+            self.grouped.visible_for = None;
+        }
+    }
+
+    pub(crate) fn copy_meshlet_counts(
+        &self,
+        encoder: &mut gpu::CommandEncoder,
+        dst: &gpu::Buffer,
+    ) -> bool {
+        let Some(commands) = self.grouped.current() else {
+            return false;
+        };
+        if self.graph.meshlets == 0
+            || !dst.usage().contains(Usage::COPY_DST)
+            || dst.size() < (self.stats().batches * 4) as u64
+        {
+            return false;
+        }
+        commands.copy_indices(encoder, dst, self.stats().batches);
+        true
+    }
+
     /// Encode one camera view. Submit this frame before recording another
     /// view with this renderer. No CPU visibility or counter reads occur.
     pub fn draw(&mut self, frame: Frame<'_>, camera: &PerspectiveCamera) {
@@ -736,7 +778,14 @@ impl DrivenRenderer {
                 self.active()
                     .any(|(b, _)| view.is_none() || b.visible_for != view)
             };
-        let path = if occlusion {
+        let clustered = self.grouped.active && self.grouped.clustered;
+        let path = if clustered {
+            if occlusion {
+                RenderPath::MeshletsHiZ
+            } else {
+                RenderPath::Meshlets
+            }
+        } else if occlusion {
             RenderPath::HiZ
         } else if self.grouped.active {
             RenderPath::Grouped
@@ -749,7 +798,15 @@ impl DrivenRenderer {
         let animated = self.crowds.active();
         #[cfg(not(feature = "models"))]
         let animated = false;
-        self.graph = FrameGraph::compile(path, needs_visibility, animated);
+        self.graph = FrameGraph::compile(
+            path,
+            needs_visibility,
+            animated,
+            self.raster.shadows_active(),
+        );
+        if clustered {
+            self.graph.meshlets = self.clusters.streams.as_ref().unwrap().count();
+        }
         for stage in self.graph.stages() {
             match stage {
                 Stage::Depth => self.grouped.depth().depth(
@@ -759,6 +816,18 @@ impl DrivenRenderer {
                     &mut self.graph,
                 ),
                 Stage::Pyramid => self.grouped.depth().reduce(encoder, &mut self.graph),
+                Stage::MeshletVisibility => {
+                    self.clusters.streams.as_mut().unwrap().encode(
+                        device,
+                        encoder,
+                        &self.raster,
+                        self.grouped.current().unwrap(),
+                        occlusion.then(|| self.grouped.depth()),
+                    );
+                    self.graph.meshlet_dispatches = 3;
+                    self.classified = self.active().count();
+                    self.grouped.visible_for = view;
+                }
                 Stage::GroupedVisibility => {
                     self.classified = self.grouped.encode(encoder, &self.raster, view, occlusion);
                 }
@@ -767,6 +836,7 @@ impl DrivenRenderer {
                     #[cfg(feature = "models")]
                     self.crowds.sample(queue, encoder, &mut self.graph);
                 }
+                Stage::Shadows => self.raster.shadows(encoder, &self.batches, &mut self.graph),
                 Stage::Color => self.color(encoder, target, driven, levels),
             }
         }
@@ -812,7 +882,12 @@ impl DrivenRenderer {
                 let lists = a.lists.as_ref().unwrap();
                 pass.set_bind_group(1, &lists.source_group, &[]);
                 if let Some(commands) = grouped {
-                    b.meshes[0].bind(&mut pass);
+                    if let Some(streams) = &self.clusters.streams {
+                        pass.set_vertex_buffer(0, b.meshes[0].vertices.slice(..));
+                        streams.bind(&mut pass, i);
+                    } else {
+                        b.meshes[0].bind(&mut pass);
+                    }
                     commands.draw(&mut pass, i);
                     continue;
                 }

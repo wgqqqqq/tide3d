@@ -2,6 +2,7 @@ struct View {
     clip: mat4x4f,
     eye: vec4f,
     settings: vec4f,
+    shadow_clip: mat4x4f,
 }
 struct PointSource {
     position_range: vec4f,
@@ -25,6 +26,7 @@ struct Illumination {
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> lighting: Illumination;
+@group(0) @binding(2) var sun_depth: texture_depth_2d;
 // Bindings 0..3 of group 2 are used only by the compute pipelines.
 @group(2) @binding(4) var base_map: texture_2d<f32>;
 @group(2) @binding(5) var base_sampler: sampler;
@@ -60,6 +62,33 @@ fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
     return project(v,mat4x4f(x,y,z,t),color);
 }
 
+@vertex
+fn cast_shadow(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
+               @location(4) z:vec4f, @location(5) t:vec4f) -> @builtin(position) vec4f {
+    return view.shadow_clip*(mat4x4f(x,y,z,t)*vec4f(v.position,1.));
+}
+
+// Shadow coverage is independent of the eye frustum. Outside the map, keep
+// full direct lighting. Filter comparisons instead of averaging depth.
+fn sunlight(world:vec3f)->f32 {
+    if (view.shadow_clip[3].w == 0.) { return 1.; }
+    let q=(view.shadow_clip*vec4f(world,1.)).xyz;
+    let uv=q.xy*vec2f(0.5,-0.5)+0.5;
+    if (q.z <= 0. || q.z >= 1. || any(uv<=vec2f(0.)) || any(uv>=vec2f(1.))) { return 1.; }
+    let size=vec2i(textureDimensions(sun_depth));
+    let center=vec2i(uv*vec2f(size));
+    var lit=0.;
+    for(var y=-1; y<=1; y++) {
+        for (var x=-1;x<=1;x++) {
+            let xy=clamp(center+vec2i(x,y),vec2i(0),size-1);
+            let z=textureLoad(sun_depth,xy,0);
+            lit+=select(0.,1.,q.z-0.00035 <= z);
+        }
+    }
+    let edge=min(uv,1.-uv);
+    return mix(1.,lit/9.,smoothstep(0.,0.035,min(edge.x,edge.y)));
+}
+
 fn linear(s:vec3f) -> vec3f {
     return select(pow((s+0.055)/1.055,vec3f(2.4)), s/12.92, s<=vec3f(0.04045));
 }
@@ -68,16 +97,16 @@ fn srgb(c:vec3f) -> vec3f {
 }
 
 // Keep the original studio response for scenes without lighting overrides.
-fn studio_light(n: vec3f, v: vec3f, base: vec3f) -> vec3f {
+fn studio_light(n: vec3f, v: vec3f, base: vec3f, sun:f32) -> vec3f {
     let key = normalize(vec3f(-0.53,0.78,0.42));
     let fill = normalize(vec3f(0.76,0.48,-0.57));
     let sky = mix(vec3f(0.16,0.125,0.155),vec3f(0.50,0.57,0.70),n.y*0.5+0.5);
     let wrap = max((dot(n,key)+0.16)/1.16,0.);
     let rim = pow(1.-clamp(dot(n,v),0.,1.),3.);
     let back = max(dot(n,fill),0.);
-    let diffuse = sky+vec3f(0.78,0.71,0.62)*wrap+vec3f(0.16,0.24,0.40)*back;
+    let diffuse = sky+vec3f(0.78,0.71,0.62)*wrap*sun+vec3f(0.16,0.24,0.40)*back;
     let glint = pow(max(dot(normalize(key+v),n),0.),48.);
-    return base*diffuse + vec3f(1.,0.94,0.85)*glint*0.16
+    return base*diffuse + vec3f(1.,0.94,0.85)*glint*0.16*sun
         + vec3f(0.55,0.74,1.)*rim*(0.026+0.19*back);
 }
 
@@ -121,7 +150,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
     let rough = max(m.roughness,0.08);
     let alpha = rough*rough;
     let a2 = alpha*alpha;
-    var color = m.emission + lighting.sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
+    var color = m.emission + sunlight(s.world)*lighting.sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
     for (var i=0u; i<lighting.count; i++) {
         let point = lighting.points[i];
         let delta = point.position_range.xyz-s.world;
@@ -159,7 +188,7 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let base = linear(s.color)*textureSample(base_map,base_sampler,s.uv).rgb;
     var color: vec3f;
     if (s.material == 255u && lighting.use_studio != 0u) {
-        color = studio_light(n,v,base);
+        color = studio_light(n,v,base,sunlight(s.world));
     } else {
         color = standard(s,n,v,base);
     }

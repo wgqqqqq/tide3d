@@ -61,12 +61,19 @@ impl From<PointLight> for Light {
 /// The camera looks at the origin, with +Y up. Colors are 0xRRGGBB in sRGB.
 pub struct App {
     pub scene: Scene,
+    pub input: crate::gameplay::Input,
     pub camera: PerspectiveCamera,
     pub background: u32,
     pub gpu_driven: bool,
     /// Request current-frame Hi-Z for eligible opaque single-mesh batches.
     /// Defaults to off. Inspect SceneRenderer::frame_graph for the chosen path.
     pub occlusion_culling: bool,
+    /// Select ordered meshlets for eligible opaque scenes. Off by default.
+    pub meshlets: bool,
+    /// Directional shadows from ordinary opaque geometry, centered on the camera target.
+    pub shadows: bool,
+    /// Half-width of the shadow coverage in world units.
+    pub shadow_radius: f32,
     /// Use a second level of GPU prefix sums above 32,768 instances per batch.
     /// Profile the tradeoff with cargo tide bench million before enabling it.
     pub hierarchical_scan: bool,
@@ -89,10 +96,14 @@ impl Default for App {
     fn default() -> Self {
         Self {
             scene: Scene::new(),
+            input: Default::default(),
             camera: PerspectiveCamera::default(),
             background: 0x101932,
             gpu_driven: true,
             occlusion_culling: false,
+            meshlets: false,
+            shadows: false,
+            shadow_radius: 24.,
             hierarchical_scan: false,
             lod_pixels: 28.,
             title: "Tide3D".into(),
@@ -297,6 +308,7 @@ impl SceneRenderer {
         if !app.lod_pixels.is_finite() || app.lod_pixels < 0. {
             return Err("LOD threshold must be a finite non-negative pixel diameter".into());
         }
+        self.renderer.set_shadows(app)?;
         self.renderer.set_occlusion_culling(app.occlusion_culling);
         self.renderer.set_hierarchical_scan(app.hierarchical_scan);
         self.renderer.set_background(app.background);
@@ -365,6 +377,8 @@ impl SceneRenderer {
         self.renderer
             .crowds
             .prepare(app, &frame, crate::driven::SAMPLES)?;
+        self.renderer
+            .prepare_clusters(frame.device, app, &mut self.geometry);
         self.renderer.draw(frame, &app.camera);
         Ok(())
     }
@@ -386,6 +400,14 @@ impl SceneRenderer {
     /// Uniform bytes uploaded for lights and materials, excluding the camera.
     pub fn lighting_bytes(&self) -> usize {
         self.uniform_bytes
+    }
+    /// One index count per ordinary color batch in upload order on the meshlet path.
+    pub fn copy_meshlet_counts(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        dst: &wgpu::Buffer,
+    ) -> bool {
+        self.renderer.copy_meshlet_counts(encoder, dst)
     }
     /// Optional instrumentation for hosts that want delayed visibility totals.
     pub fn copy_draw_counts(&self, encoder: &mut wgpu::CommandEncoder, dst: &wgpu::Buffer) -> bool {

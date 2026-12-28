@@ -1,0 +1,201 @@
+{
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "cellSize": 16,
+  "cpuReservedBytes": 936,
+  "differentPixels": 0,
+  "frames": [
+    {
+      "action": "arrive",
+      "coverage": 3,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 3,
+      "uploaded": 216
+    },
+    {
+      "action": "arrive",
+      "coverage": 6,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 6,
+      "uploaded": 216
+    },
+    {
+      "action": "arrive",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 9,
+      "uploaded": 216
+    },
+    {
+      "action": "refine",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 216,
+      "published": 0,
+      "resident": 9,
+      "uploaded": 216
+    },
+    {
+      "action": "refine",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": true,
+      "partial": 0,
+      "published": 1,
+      "resident": 10,
+      "uploaded": 72
+    },
+    {
+      "action": "still",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": true,
+      "partial": 0,
+      "published": 0,
+      "resident": 10,
+      "uploaded": 0
+    },
+    {
+      "action": "east",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 4,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 9,
+      "uploaded": 216
+    },
+    {
+      "action": "refine",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 216,
+      "published": 0,
+      "resident": 9,
+      "uploaded": 216
+    },
+    {
+      "action": "refine",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": true,
+      "partial": 0,
+      "published": 1,
+      "resident": 10,
+      "uploaded": 72
+    },
+    {
+      "action": "replace",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": true,
+      "partial": 216,
+      "published": 0,
+      "resident": 10,
+      "uploaded": 216
+    },
+    {
+      "action": "jump",
+      "coverage": 0,
+      "discarded": true,
+      "evicted": 10,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 0,
+      "resident": 0,
+      "uploaded": 0
+    },
+    {
+      "action": "return",
+      "coverage": 3,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 3,
+      "uploaded": 216
+    },
+    {
+      "action": "return",
+      "coverage": 6,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 6,
+      "uploaded": 216
+    },
+    {
+      "action": "return",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 0,
+      "published": 3,
+      "resident": 9,
+      "uploaded": 216
+    },
+    {
+      "action": "refine",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": false,
+      "partial": 216,
+      "published": 0,
+      "resident": 9,
+      "uploaded": 216
+    },
+    {
+      "action": "refine",
+      "coverage": 9,
+      "discarded": false,
+      "evicted": 0,
+      "fineCenter": true,
+      "partial": 0,
+      "published": 1,
+      "resident": 10,
+      "uploaded": 72
+    }
+  ],
+  "gpuBufferBytes": 3168,
+  "lateTicketRejected": true,
+  "localPosition": [
+    0.125,
+    5.0,
+    15.875
+  ],
+  "pixelsVerified": 589824,
+  "slotBytes": 288,
+  "slots": 10,
+  "uploadBytesPerFrame": 216,
+  "worldPosition": [
+    1000000000.125,
+    5.0,
+    -1000000000.125
+  ]
+}

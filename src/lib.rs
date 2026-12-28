@@ -14,6 +14,7 @@ pub use tide3d_gltf as gltf;
 pub use tide3d_world as world;
 pub use wgpu;
 mod game;
+pub mod gameplay;
 pub mod render_graph;
 pub use game::{Game, GameLoop, Step};
 pub mod driven;
@@ -42,7 +43,9 @@ pub mod prelude {
     pub use crate::assets::AssetStream;
     #[cfg(feature = "models")]
     pub use crate::crowd::Playback;
-    pub use crate::world::{Cell, Entity, Shape, World, WorldPartition};
+    pub use crate::gameplay::{Action, AnimationState, Character, Input, Locomotion, SoundEvents};
+    pub use crate::paging::FloatingOrigin;
+    pub use crate::world::{Cell, Entity, Jobs, Schedule, Shape, Tick, World, WorldPartition};
     pub use crate::{
         AmbientLight, App, AppResult, Geometry, Instance, InstanceHit, InstancesMut, Light,
         Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera, PointLight, Raycaster,
@@ -50,3 +53,4 @@ pub mod prelude {
     };
     pub use crate::{Game, GameLoop, Step};
 }
+pub mod paging;

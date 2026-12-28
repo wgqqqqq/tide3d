@@ -1,0 +1,26 @@
+{
+  "actors": 100000,
+  "actors_moved": 100000,
+  "arch": "aarch64",
+  "batched": {
+    "p50_ms": 0.5708329999999999,
+    "p95_ms": 1.098125,
+    "threads_seen_during_first_steering_step": 4
+  },
+  "compared_actor_steps": 10400000,
+  "hz": 60.0,
+  "measured_ticks": 96,
+  "mismatches": 0,
+  "os": "macos",
+  "serial": {
+    "p50_ms": 0.6835829999999999,
+    "p95_ms": 1.676667,
+    "threads_seen_during_first_steering_step": 1
+  },
+  "systems": [
+    "steer",
+    "move"
+  ],
+  "warmup_ticks": 8,
+  "worker_limit": 4
+}

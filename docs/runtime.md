@@ -1,6 +1,6 @@
 # Runtime and rendering
 
-A simple [animation](../examples/hello.rs) needs only `App::run`. Use [Frontier](../examples/frontier.rs) for fixed simulation and tile streaming, or [School](../examples/school.rs) for independently timed actors. All three import `tide3d::prelude::*`. The root crate also exposes `world`, `assets`, `render_graph` and `meshlets`. The `models` feature exposes `gltf` and `crowd`. The `app` feature includes `models`.
+A simple [animation](../examples/hello.rs) needs only `App::run`. A [controllable cube](../examples/starter.rs) uses `App::run_fixed`. [Expedition](expedition.md) uses `Game` to combine [fixed input and movement](gameplay.md), [components and jobs](ecs.md), cell recycling and [shadows](pipeline.md). Use [Frontier](../examples/frontier.rs) for fixed simulation and tile streaming, or [School](../examples/school.rs) for independently timed actors. All three import `tide3d::prelude::*`. The root crate also exposes `world`, `assets`, `render_graph` and `meshlets`. The `models` feature exposes `gltf` and `crowd`. The `app` feature includes `models`.
 
 ## One frame
 
@@ -12,9 +12,10 @@ host time / input
    │
    └─ SceneRenderer
         ├─ synchronize changed geometry, transforms and materials
-        ├─ choose direct, instanced, grouped or Hi-Z visibility
+        ├─ choose direct, instanced, grouped or meshlet visibility
         ├─ encode reachable passes on the host encoder
         │    opaque depth → max depth pyramid → indirect commands ─┐
+        │    directional depth → filtered shadows ────────────────┤
         │    independent clocks → joint palettes ──────────────────┤
         │                                                          ▼
         └────────────────────────────── shared depth and color → MSAA resolve
@@ -42,10 +43,14 @@ The [perspective renderer](../src/driven/graph.rs) reuses compiled schedules. In
 | `renderer.set_grouped_culling(true)` | One command-table dispatch with at least 16 active single-instance, single-detail batches. Otherwise normal instancing. |
 | `app.occlusion_culling = true` | Requests grouped drawing and a [current-frame depth pyramid](driven.md#current-frame-occlusion). Falls back to grouped, instanced or direct drawing. |
 | `app.load_crowd(...)` | Requires storage, compute and an animated GLB. Returns errors on invalid data or, during renderer preparation, insufficient limits. A constrained host can use [CPU sampling](skinning.md). |
-| `GpuMeshlets` | Independent [indexed geometry path](meshlets.md) for compatible static batches. A host can use the CPU reference if creation returns None. Automatic replacement of App materials and LOD is future work. |
+| `app.meshlets = true` | [Ordered GPU selection](pipeline.md) for single-instance, single-detail batches. Retains material and texture bindings. Optional Hi-Z. |
+| `app.shadows = true` | Single directional map of ordinary opaque batches centered on the camera target. |
+| `GpuMeshlets` | Independent [depth experiment](meshlets.md) with spatially sorted triangles. |
 
 ## Reproduce
 
-Run `cargo tide bench runtime` from the repository on a compute-capable GPU. It needs only checked-in models. It checks the fixed-step replay, GLB streaming, meshlet depth, keyed occluder movement and 10,000 animated Reef actors. [The integration check](../examples/model_check.rs) moves a wall across three animated actors and 20 static primitives, checks 12 direct and Hi-Z image pairs, tests cached visibility during animation and replaces the scene. See [recorded results](runtime-report.json).
+Run `cargo tide bench engine` to exercise ECS, gameplay, [large-world geometry paging](paging.md), the textured meshlet path and Expedition. For Sponza color comparisons see the [pipeline report](pipeline.md).
+
+Run `cargo tide bench runtime` from the repository on a compute-capable GPU. It needs only checked-in models. It checks the fixed-step replay, GLB streaming, meshlet depth, keyed occluder movement and 10,000 animated Reef actors. [The integration check](../examples/model_check.rs) moves a wall across three animated actors and 20 static primitives, checks 12 direct and meshlet Hi-Z image pairs, tests cached visibility during animation and replaces the scene. See [recorded results](runtime-report.json).
 
 For the larger workloads run `python3 tools/architecture.py` once, then `cargo tide bench architecture` and `cargo tide bench meshlets`. The [architectural traversal](architecture.md) uses all original triangles and simplified materials. The meshlet test measures a separate depth pass. Timing numbers from these two tests are not interchangeable.

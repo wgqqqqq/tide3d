@@ -15,8 +15,12 @@
 //! assert!(world.position(buoy).is_none());
 //! ```
 #![forbid(unsafe_code)]
+mod ecs;
+mod jobs;
 mod partition;
 mod spatial;
+pub use ecs::Component;
+pub use jobs::{Jobs, Schedule, Tick};
 pub use partition::{Cell, WorldPartition};
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tide3d_core::Vec3;
@@ -93,6 +97,7 @@ pub struct World {
     id: usize,
     slots: Vec<Slot>,
     free: Vec<usize>,
+    components: ecs::Components,
     entered: Vec<Entity>,
     neighbors: Vec<Entity>,
     grid: Option<spatial::Grid>,
@@ -112,6 +117,7 @@ impl World {
                 .expect("world id space exhausted"),
             slots: Vec::new(),
             free: Vec::new(),
+            components: ecs::Components::default(),
             entered: Vec::new(),
             neighbors: Vec::new(),
             grid: None,
@@ -176,6 +182,7 @@ impl World {
         let Some(position) = self.position(entity) else {
             return false;
         };
+        self.components.despawn(entity);
         if let Some(grid) = &mut self.grid {
             grid.remove(entity.index, position);
         }

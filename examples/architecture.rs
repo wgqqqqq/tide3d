@@ -16,6 +16,8 @@ enum Mode {
     PerBatch,
     Grouped,
     Occlusion,
+    Clusters,
+    ClustersHiZ,
 }
 use Mode::*;
 
@@ -34,7 +36,8 @@ impl Bench {
         self.renderer.set_grouped_culling(mode == Grouped);
         self.app.camera = camera;
         self.app.gpu_driven = driven;
-        self.app.occlusion_culling = mode == Occlusion;
+        self.app.occlusion_culling = matches!(mode, Occlusion | ClustersHiZ);
+        self.app.meshlets = matches!(mode, Clusters | ClustersHiZ);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.renderer.render(
             Frame {
@@ -52,12 +55,20 @@ impl Bench {
         }
         assert_eq!(
             self.renderer.grouped_culling_active(),
-            matches!(mode, Grouped | Occlusion)
+            matches!(mode, Grouped | Occlusion | Clusters | ClustersHiZ)
         );
         assert_eq!(
             self.renderer.frame_graph().path == tide3d::driven::RenderPath::HiZ,
             mode == Occlusion
         );
+        if self.app.meshlets {
+            let graph = self.renderer.frame_graph();
+            assert!(graph.meshlets > 0);
+            assert_eq!(
+                graph.path == tide3d::driven::RenderPath::MeshletsHiZ,
+                mode == ClustersHiZ
+            );
+        }
         Ok(encoder)
     }
 
@@ -76,7 +87,9 @@ impl Bench {
             usage: gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        if driven {
+        if self.app.meshlets {
+            assert!(self.renderer.copy_meshlet_counts(&mut encoder, &readback));
+        } else if driven {
             assert!(self.renderer.copy_draw_counts(&mut encoder, &readback));
         }
         encoder.copy_texture_to_buffer(
@@ -98,6 +111,19 @@ impl Bench {
         self.device.poll(gpu::PollType::wait_indefinitely())?;
         rx.recv()??;
         let bytes = slice.get_mapped_range()?;
+        if self.app.meshlets {
+            let counts = bytes[..offset / 2]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| {
+                    let indices = u32::from_le_bytes(*p);
+                    assert!(indices.is_multiple_of(3));
+                    indices / 3
+                })
+                .collect();
+            return Ok((counts, bytes[offset..].to_vec()));
+        }
         let counts = bytes[..offset]
             .as_chunks::<8>()
             .0
@@ -113,6 +139,62 @@ impl Bench {
             })
             .collect();
         Ok((counts, bytes[offset..].to_vec()))
+    }
+
+    fn pipeline(&mut self, cameras: &[PerspectiveCamera], triangles: &[u32]) -> Result<()> {
+        let mut references = Vec::new();
+        for &camera in cameras {
+            let (_, pixels) = self.capture(camera, Direct)?;
+            references.push(pixels);
+        }
+        let mut views = vec![];
+        for (i, &camera) in cameras.iter().enumerate() {
+            let (plain, pixels) = self.capture(camera, Clusters)?;
+            let (culled, hiz) = self.capture(camera, ClustersHiZ)?;
+            for (path, frame) in [("meshlets", pixels), ("meshlets+Hi-Z", hiz)] {
+                let different = frame
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(references[i].as_chunks::<4>().0)
+                    .filter(|(p, q)| p != q)
+                    .count();
+                assert_eq!(different, 0, "view {} {path}", i + 1);
+            }
+            assert_eq!(plain.len(), triangles.len());
+            assert_eq!(culled.len(), triangles.len());
+            for ((a, b), limit) in plain.iter().zip(&culled).zip(triangles) {
+                assert!(b <= a && a <= limit);
+            }
+            views.push(
+                json!({"view":i+1, "frustum_triangles":plain.iter().sum::<u32>(),
+                 "hiz_triangles":culled.iter().sum::<u32>(),"different_pixels":0}),
+            );
+        }
+        self.renderer.set_visibility_cache(true);
+        let (original, pixels) = self.capture(cameras[0], ClustersHiZ)?;
+        let graph = self.renderer.frame_graph();
+        assert_eq!(graph.meshlet_dispatches, 3);
+        let (counts, cached) = self.capture(cameras[0], ClustersHiZ)?;
+        assert!(original == counts && pixels == cached);
+        assert_eq!(
+            self.renderer.frame_graph().stages(),
+            [tide3d::driven::Stage::Color]
+        );
+        let report = json!({
+            "scene":"Intel Sponza Base Scene 003, geometry only",
+            "adapter":self.device.adapter_info().name,"resolution":SIDE,"msaa":4,
+            "triangles":triangles.iter().sum::<u32>(),"meshlets":graph.meshlets,
+            "color_draws":self.renderer.stats().draw_calls,"depth_draws":graph.depth_draws,
+            "depth_triangles":graph.depth_triangles,"pyramid_dispatches":graph.pyramid_dispatches,
+            "selection_dispatches":graph.meshlet_dispatches,"cache_hit":true,"views":views
+        });
+        fs::write(
+            "target/architecture/pipeline.json",
+            serde_json::to_vec_pretty(&report)?,
+        )?;
+        println!("{report}");
+        Ok(())
     }
 
     fn measure(&mut self) -> Result<Value> {
@@ -246,6 +328,9 @@ fn main() -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     assert_eq!(cameras.len(), 6);
     cameras.extend([traversal(0.), traversal(0.5), traversal(1.)]);
+    if std::env::args().nth(1).as_deref() == Some("--pipeline") {
+        return bench.pipeline(&cameras, &triangles);
+    }
     let mut graph = tide3d::driven::FrameGraph::default();
     let mut saved_triangles = 0;
     for (i, camera) in cameras.into_iter().enumerate() {

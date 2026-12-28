@@ -12,7 +12,7 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 const HELP: &str = "Tide3D  /  cargo tide
 
-  new PATH [--example hello|fish]  Create a standalone Rust scene
+  new PATH [--example hello|fish|game]  Create a standalone Rust scene
   web PATH [--port N]              Build and preview a generated project
   run desktop hello|orbit|lagoon   Run a native app example
   run web orbit|lagoon [--port N]  Run an example in a WebGPU browser
@@ -28,6 +28,10 @@ const HELP: &str = "Tide3D  /  cargo tide
   compare [--port N]               Build and serve local three.js comparisons
   bench examples                   Capture isolated Chrome frame, memory and image data
   run desktop frontier|school      Stream terrain or animate a school of fish
+  run desktop|web expedition       Explore the forest trail with WASD, Shift and Space
+  bench engine                     Check ECS, gameplay, paging, rendering and Expedition
+  bench ecs|gameplay|paging        Run a single simulation or streaming check
+  bench pipeline                   Compare direct and GPU color on prepared Sponza
   bench runtime                    Run the game loop, streaming and GPU crowd checks
   bench streaming|crowd            Run just one runtime check
   bench architecture|meshlets      Run a prepared Intel Sponza benchmark
@@ -38,6 +42,7 @@ const HELP: &str = "Tide3D  /  cargo tide
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Scene {
+    Expedition,
     Lagoon,
     Orbit,
     Island,
@@ -47,6 +52,7 @@ enum Scene {
 impl Scene {
     fn parse(s: &str) -> Result<Self> {
         match s {
+            "expedition" => Ok(Self::Expedition),
             "lagoon" => Ok(Self::Lagoon),
             "orbit" => Ok(Self::Orbit),
             "island" => Ok(Self::Island),
@@ -57,6 +63,7 @@ impl Scene {
     }
     fn url(self) -> &'static str {
         match self {
+            Self::Expedition => "/expedition.html",
             Self::Lagoon => "/lagoon.html",
             Self::Orbit => "/orbit.html",
             Self::Island => "/",
@@ -118,8 +125,9 @@ fn example_args(name: &str) -> Vec<&str> {
         name,
     ];
     match name {
-        "hello" | "orbit" | "school" | "frontier" | "lagoon" | "geometry_cube"
+        "hello" | "expedition" | "orbit" | "school" | "frontier" | "lagoon" | "geometry_cube"
         | "instancing_dynamic" | "instancing_raycast" => args.extend(["--features", "app"]),
+        "expedition_check" => args.extend(["--features", "app"]),
         "model_check" | "crowd" | "architecture" => args.extend(["--features", "models"]),
         _ => {}
     }
@@ -200,8 +208,9 @@ fn dispatch(args: &[&str]) -> Result<()> {
         ["new", path, rest @ ..] if !path.is_empty() => {
             let template = match rest {
                 [] | ["--example", "hello"] => project::Template::Hello,
+                ["--example", "game"] => project::Template::Game,
                 ["--example", "fish"] => project::Template::Fish,
-                _ => return Err("Expected new PATH [--example hello|fish]".into()),
+                _ => return Err("Expected new PATH [--example hello|fish|game]".into()),
             };
             project::new(Path::new(path), template)
         }
@@ -213,8 +222,8 @@ fn dispatch(args: &[&str]) -> Result<()> {
         [
             "run",
             "desktop",
-            name @ ("hello" | "orbit" | "school" | "frontier" | "lagoon" | "geometry_cube"
-            | "instancing_dynamic" | "instancing_raycast"),
+            name @ ("hello" | "expedition" | "orbit" | "school" | "frontier" | "lagoon"
+            | "geometry_cube" | "instancing_dynamic" | "instancing_raycast"),
         ] => example(name, &[]),
         ["bench", "examples"] | ["compare"] | ["compare", "--port", _] => {
             let port = match args {
@@ -233,7 +242,18 @@ fn dispatch(args: &[&str]) -> Result<()> {
             }
         }
         ["bench", "meshlets"] => example("meshlets", &["--sponza"]),
-        ["bench", name @ ("architecture" | "streaming" | "crowd")] => example(name, &[]),
+        ["bench", "pipeline"] => example("architecture", &["--pipeline"]),
+        ["bench", "engine"] => {
+            example("ecs", &[])?;
+            example("gameplay", &[])?;
+            example("paging", &[])?;
+            example("model_check", &["--runtime"])?;
+            example("expedition_check", &[])
+        }
+        [
+            "bench",
+            name @ ("ecs" | "gameplay" | "paging" | "architecture" | "streaming" | "crowd"),
+        ] => example(name, &[]),
         ["bench", "runtime"] => {
             example("frontier", &["--check"])?;
             example("streaming", &[])?;
@@ -362,6 +382,10 @@ mod tests {
             (Scene::Reef, 8001)
         );
         assert_eq!(scene_port(&["orbit"]).unwrap(), (Scene::Orbit, 8042));
+        assert_eq!(
+            scene_port(&["expedition"]).unwrap().0.url(),
+            "/expedition.html"
+        );
         assert_eq!(Scene::Orbit.url(), "/orbit.html");
         assert_eq!(
             scene_port(&["lagoon", "--port", "0"]).unwrap(),
@@ -394,6 +418,11 @@ mod tests {
             "lagoon",
             "model_check",
             "light_check",
+            "expedition",
+            "expedition_check",
+            "ecs",
+            "gameplay",
+            "paging",
         ] {
             let args = example_args(name);
             assert_eq!(
@@ -409,7 +438,9 @@ mod tests {
             );
             let expected: &[&str] = match name {
                 "geometry_cube" | "instancing_dynamic" | "instancing_raycast" | "school"
-                | "frontier" | "lagoon" => &["--features", "app"],
+                | "frontier" | "lagoon" | "expedition" | "expedition_check" => {
+                    &["--features", "app"]
+                }
                 "architecture" | "crowd" | "model_check" => &["--features", "models"],
                 _ => &[],
             };

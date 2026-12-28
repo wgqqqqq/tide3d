@@ -1,9 +1,124 @@
 use super::*;
+use crate::gameplay::{Input, Key};
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{JsCast, prelude::*};
-use web_sys::{HtmlCanvasElement, Window};
+use web_sys::{Event, HtmlCanvasElement, KeyboardEvent, Window};
 
 type Animation = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
+
+fn button(code: &str) -> Option<Key> {
+    Some(match code {
+        "KeyW" => Key::KeyW,
+        "KeyA" => Key::KeyA,
+        "KeyS" => Key::KeyS,
+        "KeyD" => Key::KeyD,
+        "KeyE" => Key::KeyE,
+        "ArrowLeft" => Key::ArrowLeft,
+        "ArrowRight" => Key::ArrowRight,
+        "ArrowUp" => Key::ArrowUp,
+        "ArrowDown" => Key::ArrowDown,
+        "Space" => Key::Space,
+        "Enter" => Key::Enter,
+        "ShiftLeft" => Key::ShiftLeft,
+        "ShiftRight" => Key::ShiftRight,
+        _ => return None,
+    })
+}
+
+// The RAF callback owns the bindings. Every exit path breaks the RAF cycle,
+// also removing handlers on setup failure and when a canvas is detached.
+struct Listener {
+    window: Window,
+    kind: &'static str,
+    callback: Closure<dyn FnMut(Event)>,
+}
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let _ = self
+            .window
+            .remove_event_listener_with_callback(self.kind, self.callback.as_ref().unchecked_ref());
+    }
+}
+
+enum Change {
+    Button(Key, bool),
+    Blur,
+}
+#[derive(Default)]
+struct Keyboard {
+    changes: Rc<RefCell<Vec<Change>>>,
+    listeners: Vec<Listener>,
+}
+
+impl Keyboard {
+    fn listen(window: &Window) -> Result<Self, String> {
+        let mut keyboard = Self::default();
+        for kind in ["keydown", "keyup", "blur"] {
+            let changes = keyboard.changes.clone();
+            let callback = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
+                let mut queue = changes.borrow_mut();
+                if kind == "blur" {
+                    queue.clear();
+                    queue.push(Change::Blur);
+                    return;
+                }
+                let Some(event) = event.dyn_ref::<KeyboardEvent>() else {
+                    return;
+                };
+                let Some(key) = button(&event.code()) else {
+                    return;
+                };
+                let down = kind == "keydown";
+                if down {
+                    if event.ctrl_key()
+                        || event.meta_key()
+                        || event.alt_key()
+                        || event.default_prevented()
+                        || event.is_composing()
+                    {
+                        return;
+                    }
+                    // Leave page controls and text editing alone. Still process
+                    // their key-up events in case focus changed during a hold.
+                    if let Some(element) = event
+                        .target()
+                        .and_then(|el| el.dyn_into::<web_sys::Element>().ok())
+                        && !matches!(element.tag_name().as_str(), "BODY" | "CANVAS" | "HTML")
+                    {
+                        return;
+                    }
+                    event.prevent_default();
+                    if event.repeat() {
+                        return;
+                    }
+                }
+                // A hidden tab can pause animation callbacks indefinitely.
+                if queue.len() >= 128 {
+                    queue.clear();
+                    queue.push(Change::Blur);
+                }
+                queue.push(Change::Button(key, down));
+            });
+            window
+                .add_event_listener_with_callback(kind, callback.as_ref().unchecked_ref())
+                .map_err(|e| format!("Could not install {kind} handler ({e:?})"))?;
+            keyboard.listeners.push(Listener {
+                window: window.clone(),
+                kind,
+                callback,
+            });
+        }
+        Ok(keyboard)
+    }
+    fn apply(&self, input: &mut Input) {
+        for change in self.changes.borrow_mut().drain(..) {
+            match change {
+                Change::Button(key, down) => input.key(key, down),
+                Change::Blur => input.release_all(),
+            }
+        }
+    }
+}
 
 fn report(canvas: &HtmlCanvasElement, message: &str) {
     let _ = canvas.set_attribute("data-error", message);
@@ -57,6 +172,11 @@ async fn start(
         .create_surface(gpu::SurfaceTarget::Canvas(canvas.clone()))
         .map_err(|e| e.to_string())?;
     let mut host = Surface::open(&instance, source).await?;
+    let keyboard = if animated {
+        Keyboard::listen(&window)?
+    } else {
+        Keyboard::default()
+    };
     let callback: Animation = Rc::new(RefCell::new(None));
     let next = callback.clone();
     let mut clock = Clock::default();
@@ -74,6 +194,8 @@ async fn start(
         let height = (f64::from(css.1) * ratio).round() as u32;
         let size = (width, height);
         if width == 0 || height == 0 {
+            keyboard.changes.borrow_mut().clear();
+            app.input.release_all();
             clock.last = None;
             presented = None;
             return Ok(());
@@ -81,7 +203,9 @@ async fn start(
         if !animated && presented == Some(size) {
             return Ok(());
         }
+        keyboard.apply(&mut app.input);
         update(&mut app, clock.tick(ms * 0.001, size));
+        app.input.end_frame();
         let outcome = host.draw(&mut app, size)?;
         if presented != Some(size) {
             preserve_layout(&canvas, css)?;

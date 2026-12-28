@@ -48,6 +48,7 @@ impl<G: Game> GameLoop<G> {
     pub fn advance(&mut self, app: &mut App, time: Time) {
         for _ in 0..self.clock.ticks(time.delta) {
             self.tick += 1;
+            app.input.begin_tick();
             self.game.fixed_update(
                 app,
                 Step {
@@ -55,13 +56,27 @@ impl<G: Game> GameLoop<G> {
                     delta: 1. / HZ,
                 },
             );
+            app.input.end_tick();
         }
         self.game.update(app, time);
+        app.input.end_frame();
     }
 }
 
 #[cfg(all(feature = "app", not(any(target_os = "android", target_os = "ios"))))]
 impl App {
+    /// Run a small game at 60 simulation ticks per second. Render once per
+    /// host frame. Use [App::run_game] to add a separate presentation update.
+    pub fn run_fixed(self, update: impl FnMut(&mut App, Step) + 'static) -> crate::AppResult {
+        struct Fixed<F>(F);
+        impl<F: FnMut(&mut App, Step)> Game for Fixed<F> {
+            fn fixed_update(&mut self, app: &mut App, step: Step) {
+                (self.0)(app, step)
+            }
+        }
+        self.run_game(Fixed(update))
+    }
+
     /// Start a game with a fixed-step simulation on the built-in host.
     /// For a simple animation, keep using [App::run].
     pub fn run_game(self, game: impl Game + 'static) -> crate::AppResult {

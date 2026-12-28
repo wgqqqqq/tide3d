@@ -18,6 +18,7 @@ pub const EXPECTED: &str = "wasm-bindgen 0.2.130";
 pub const INSTALL: &str = "Install with cargo install wasm-bindgen-cli --version 0.2.130 --locked";
 const FILES: &[&str] = &[
     "index.html",
+    "expedition.html",
     "lagoon.html",
     "lagoon.css",
     "lagoon.js",

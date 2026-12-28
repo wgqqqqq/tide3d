@@ -1,8 +1,10 @@
 //! cargo run --release --locked --features models --example model_check
 //! Read back real GLB placements and procedural geometry in the same depth pass.
 use serde_json::json;
-use std::sync::mpsc;
-use tide3d::{Frame, prelude::*, wgpu as gpu};
+#[path = "common/capture.rs"]
+mod capture;
+use capture::Host;
+use tide3d::{prelude::*, wgpu as gpu};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/data/reef.glb");
@@ -12,91 +14,6 @@ const SIZE: gpu::Extent3d = gpu::Extent3d {
     height: 320,
     depth_or_array_layers: 1,
 };
-const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
-
-struct Host {
-    device: gpu::Device,
-    queue: gpu::Queue,
-    target: gpu::Texture,
-    readback: gpu::Buffer,
-}
-
-impl Host {
-    fn new() -> Result<Self> {
-        let adapter =
-            pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
-        let limits = adapter.limits();
-        let required_limits = if gpu::Limits::default().check_limits(&limits) {
-            gpu::Limits::default()
-        } else {
-            gpu::Limits::downlevel_webgl2_defaults()
-                .using_resolution(limits.clone())
-                .using_alignment(limits)
-        };
-        let (device, queue) = pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
-            required_limits,
-            ..Default::default()
-        }))?;
-        let target = device.create_texture(&gpu::TextureDescriptor {
-            label: Some("models and built-in geometry"),
-            size: SIZE,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: gpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let readback = device.create_buffer(&gpu::BufferDescriptor {
-            label: Some("model pixels"),
-            size: u64::from(SIZE.width * SIZE.height * 4),
-            usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        Ok(Self {
-            device,
-            queue,
-            target,
-            readback,
-        })
-    }
-
-    fn capture(&self, view: &mut SceneRenderer, app: &mut App) -> Result<Vec<u8>> {
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        view.render(
-            Frame {
-                device: &self.device,
-                queue: &self.queue,
-                encoder: &mut encoder,
-                target: &self.target.create_view(&Default::default()),
-                format: FORMAT,
-                size: (SIZE.width, SIZE.height),
-            },
-            app,
-        )?;
-        encoder.copy_texture_to_buffer(
-            self.target.as_image_copy(),
-            gpu::TexelCopyBufferInfo {
-                buffer: &self.readback,
-                layout: gpu::TexelCopyBufferLayout {
-                    bytes_per_row: Some(SIZE.width * 4),
-                    ..Default::default()
-                },
-            },
-            SIZE,
-        );
-        self.queue.submit([encoder.finish()]);
-        let (tx, rx) = mpsc::channel();
-        let slice = self.readback.slice(..);
-        slice.map_async(gpu::MapMode::Read, move |result| tx.send(result).unwrap());
-        self.device.poll(gpu::PollType::wait_indefinitely())?;
-        rx.recv()??;
-        let pixels = slice.get_mapped_range()?.to_vec();
-        self.readback.unmap();
-        Ok(pixels)
-    }
-}
-
 // The two fish stay in opposite halves, so we can test independent transforms
 // and shared material edits without hardcoding a particular GPU's pixel colors.
 fn changed(a: &[u8], b: &[u8]) -> [usize; 2] {
@@ -214,12 +131,14 @@ fn runtime(host: &Host) -> Result<()> {
     assert_eq!(path, RenderPath::HiZ);
     assert_eq!(view.frame_graph().crowd_actors, 3);
     assert_eq!(view.frame_graph().crowd_draws, 1);
+    app.meshlets = true;
     for z in [2., -3., 8.94] {
         // Move the wall through the near clip and partially uncover the fish.
         for x in [0., 12., -12.5, 28.] {
             app.object(wall).set_position(x, 0., z);
             app.gpu_driven = true;
             let gpu = host.capture(&mut view, &mut app)?;
+            assert_eq!(view.frame_graph().path, RenderPath::MeshletsHiZ);
             app.gpu_driven = false;
             let direct = host.capture(&mut view, &mut app)?;
             assert_eq!(changed(&direct, &gpu), [0, 0], "wall x={x} z={z}");
@@ -227,6 +146,7 @@ fn runtime(host: &Host) -> Result<()> {
     }
     app.gpu_driven = true;
     let still = host.capture(&mut view, &mut app)?;
+    let clustered = view.frame_graph().path;
     app.animation_time = 0.375;
     let swam = host.capture(&mut view, &mut app)?;
     assert_eq!(
@@ -248,7 +168,7 @@ fn runtime(host: &Host) -> Result<()> {
     assert!(!view.grouped_culling_active());
     println!(
         "{}",
-        json!({"adapter":host.device.adapter_info().name,"path":format!("{path:?}"),
+        json!({"adapter":host.device.adapter_info().name,"path":format!("{path:?}"), "wall_path":format!("{clustered:?}"),
         "wall_positions":12,"different_pixels":0,"actors":3,"animated_pixels":animated_pixels,
         "cache_reuse":true,"shared_depth":true,"scene_reset":true})
     );

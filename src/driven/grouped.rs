@@ -22,7 +22,11 @@ struct Single {
     count: u32,
 }
 
-fn eligible(limits: &gpu::Limits, sizes: impl Iterator<Item = (usize, usize)>) -> Option<usize> {
+fn eligible(
+    limits: &gpu::Limits,
+    sizes: impl Iterator<Item = (usize, usize)>,
+    minimum: usize,
+) -> Option<usize> {
     let mut count = 0;
     for (instances, meshes) in sizes {
         match (instances, meshes) {
@@ -34,7 +38,7 @@ fn eligible(limits: &gpu::Limits, sizes: impl Iterator<Item = (usize, usize)>) -
     let cap = limits
         .max_buffer_size
         .min(limits.max_storage_buffer_binding_size);
-    (count >= MIN_BATCHES
+    (count >= minimum
         && count as u64 <= cap / size_of::<Single>() as u64
         && compute::fits(limits, count as u64))
     .then_some(count)
@@ -71,6 +75,7 @@ fn update(
 pub(super) struct Grouped {
     pub enabled: bool,
     pub occlusion: bool,
+    pub clustered: bool,
     pub dirty: bool,
     pub active: bool,
     pub uploaded: usize,
@@ -87,7 +92,7 @@ impl Grouped {
         raster: &Raster,
         batches: &[Batch],
     ) {
-        if !self.enabled && !self.occlusion {
+        if !self.enabled && !self.occlusion && !self.clustered {
             return;
         }
         if self.dirty {
@@ -101,7 +106,11 @@ impl Grouped {
                 }
             }
             let sizes = batches.iter().map(|b| (b.previous.len(), b.meshes.len()));
-            let Some(count) = eligible(&device.limits(), sizes) else {
+            let Some(count) = eligible(
+                &device.limits(),
+                sizes,
+                if self.clustered { 1 } else { MIN_BATCHES },
+            ) else {
                 self.rows.clear();
                 self.visible_for = None;
                 return;
@@ -205,8 +214,8 @@ pub(super) struct Commands {
     select: bool,
     hiz: Option<HiZ>,
     layout: gpu::BindGroupLayout,
-    table: gpu::Buffer,
-    args: gpu::Buffer,
+    pub(super) table: gpu::Buffer,
+    pub(super) args: gpu::Buffer,
     zero: gpu::Buffer,
     group: gpu::BindGroup,
     pipeline: gpu::ComputePipeline,
@@ -299,6 +308,12 @@ impl Commands {
         pass.draw_indexed_indirect(&self.args, index as u64 * COMMAND);
     }
 
+    pub fn copy_indices(&self, encoder: &mut gpu::CommandEncoder, dst: &gpu::Buffer, count: usize) {
+        for i in 0..count as u64 {
+            encoder.copy_buffer_to_buffer(&self.args, i * COMMAND, dst, i * 4, 4);
+        }
+    }
+
     pub fn copy_counts(&self, encoder: &mut gpu::CommandEncoder, dst: &gpu::Buffer, count: usize) {
         // instance_count and first_index (always zero) are adjacent. They
         // already match the diagnostic format [high_count, low_count].
@@ -313,6 +328,12 @@ mod tests {
     use super::*;
     #[test]
     fn require_a_full_set_of_single_mesh_batches_within_limits() {
+        fn eligible(
+            limits: &gpu::Limits,
+            sizes: impl Iterator<Item = (usize, usize)>,
+        ) -> Option<usize> {
+            super::eligible(limits, sizes, MIN_BATCHES)
+        }
         assert_eq!(size_of::<Single>(), 96);
         let singles = |n| std::iter::repeat_n((1, 1), n);
         let mut limits = gpu::Limits::downlevel_defaults();

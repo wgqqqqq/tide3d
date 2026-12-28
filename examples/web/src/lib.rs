@@ -3,6 +3,10 @@
 #![cfg(target_arch = "wasm32")]
 #![forbid(unsafe_code)]
 
+#[allow(dead_code)]
+#[path = "../../expedition.rs"]
+mod expedition;
+
 #[path = "../../common/mod.rs"]
 mod common;
 #[path = "../../common/game.rs"]
@@ -18,6 +22,25 @@ use web_sys::HtmlCanvasElement;
 
 fn error(message: impl AsRef<str>) -> JsValue {
     js_sys::Error::new(message.as_ref()).into()
+}
+
+/// The HUD only needs a notification on pickup, finish or restart.
+#[wasm_bindgen]
+pub fn start_expedition(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    use tide3d::GameLoop;
+    let (app, game) = expedition::build().map_err(error)?;
+    let mut run = GameLoop::new(game);
+    let mut last = None;
+    app.run(move |app, time| {
+        run.advance(app, time);
+        let state = (run.game.collected(), run.game.finished());
+        if last != Some(state) {
+            let _ =
+                canvas.set_attribute("data-state", &format!("{},{}", state.0, u8::from(state.1)));
+            last = Some(state);
+        }
+    })
+    .map_err(error)
 }
 
 fn create_surface(

@@ -1,12 +1,35 @@
 use super::*;
+use crate::gameplay::Key as Button;
 use std::time::Instant;
 use winit::{
     application::ApplicationHandler,
     event::{ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
-    keyboard::{Key, NamedKey},
+    keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
     window::{Window, WindowId},
 };
+
+fn button(key: PhysicalKey) -> Option<Button> {
+    let PhysicalKey::Code(code) = key else {
+        return None;
+    };
+    Some(match code {
+        KeyCode::KeyW => Button::KeyW,
+        KeyCode::KeyA => Button::KeyA,
+        KeyCode::KeyS => Button::KeyS,
+        KeyCode::KeyD => Button::KeyD,
+        KeyCode::KeyE => Button::KeyE,
+        KeyCode::ArrowLeft => Button::ArrowLeft,
+        KeyCode::ArrowRight => Button::ArrowRight,
+        KeyCode::ArrowUp => Button::ArrowUp,
+        KeyCode::ArrowDown => Button::ArrowDown,
+        KeyCode::Space => Button::Space,
+        KeyCode::Enter => Button::Enter,
+        KeyCode::ShiftLeft => Button::ShiftLeft,
+        KeyCode::ShiftRight => Button::ShiftRight,
+        _ => return None,
+    })
+}
 
 struct Desktop<F> {
     app: App,
@@ -38,6 +61,7 @@ impl<F: FnMut(&mut App, Time)> Desktop<F> {
         let size = (size.width, size.height);
         let time = self.clock.tick(self.start.elapsed().as_secs_f64(), size);
         (self.update)(&mut self.app, time);
+        self.app.input.end_frame();
         match surface.draw(&mut self.app, size)? {
             Outcome::Lost => {
                 *surface = open(window.clone())?;
@@ -104,6 +128,7 @@ impl<F: FnMut(&mut App, Time)> ApplicationHandler for Desktop<F> {
         }
     }
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.app.input.release_all();
         self.host = None;
         self.clock.last = None;
     }
@@ -128,7 +153,23 @@ impl<F: FnMut(&mut App, Time)> ApplicationHandler for Desktop<F> {
             {
                 event_loop.exit()
             }
-            WindowEvent::Occluded(true) => self.clock.last = None,
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                let down = event.state == ElementState::Pressed;
+                if !event.repeat
+                    && !(down && is_synthetic)
+                    && let Some(key) = button(event.physical_key)
+                {
+                    self.app.input.key(key, down);
+                }
+            }
+            WindowEvent::Focused(false) | WindowEvent::Occluded(true) => {
+                self.app.input.release_all();
+                self.clock.last = None;
+            }
             WindowEvent::Occluded(false) | WindowEvent::Resized(_) => window.request_redraw(),
             _ => {}
         }

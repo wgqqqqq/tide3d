@@ -26,6 +26,16 @@ Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. 
 
 ## Run a game or animate a crowd
 
+[Sun Cell Trail](docs/expedition.md) uses the same Rust world and renderer on desktop and WebGPU. Move with WASD, sprint with Shift and jump with Space to collect six cells and open the gate.
+
+```sh
+cargo tide run desktop expedition
+cargo tide run web expedition
+cargo tide new ../my-trail --example game
+```
+
+The [small game template](examples/starter.rs) uses `app.run_fixed` for input and movement in one closure. Use `app.run_game` for separate simulation and presentation callbacks. Run `cargo tide bench engine` to check the [ECS and jobs](docs/ecs.md), [gameplay](docs/gameplay.md), [GPU geometry pages](docs/paging.md), and [render pipeline](docs/pipeline.md).
+
 `cargo tide run desktop frontier` follows a fixed-step pilot over streamed terrain. `cargo tide run desktop school` plays independent clocks on a shared skeleton. Run `cargo tide bench runtime` to exercise both subsystems, meshlet selection and occlusion on the bundled models.
 
 [Runtime and render graph](docs/runtime.md) · [GPU crowds](docs/crowd.md) · [Streaming](docs/streaming.md) · [Meshlets](docs/meshlets.md) · [研发计划](docs/engine-plan.zh-CN.md)

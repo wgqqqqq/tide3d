@@ -1,6 +1,6 @@
 # Static meshlet selection
 
-The [meshlet example](../examples/meshlets.rs) builds spatial triangle clusters, tests them against the camera frustum in one compute dispatch and draws the compacted result with one indexed indirect command. The example uses a depth-only pass to measure geometry work independently of materials. The usual App renderer keeps its existing batching and shading paths.
+The [meshlet example](../examples/meshlets.rs) builds spatial triangle clusters, tests them against the camera frustum in one compute dispatch and draws the compacted result with one indexed indirect command. The example uses a depth-only pass to measure geometry work independently of materials. The App renderer has a separate [ordered color path](pipeline.md) enabled with `app.meshlets = true`. Its cluster counts and timings differ from this depth experiment.
 
 ## Reproduce
 

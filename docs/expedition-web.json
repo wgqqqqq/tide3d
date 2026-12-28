@@ -1,0 +1,14 @@
+{
+  "browser": "159.0.8154.113",
+  "initial": {
+    "state": "0,0",
+    "ready": "true",
+    "driven": "true",
+    "instances": "3895"
+  },
+  "collected": 6,
+  "crossed": true,
+  "keyboardReset": true,
+  "pointerReset": true,
+  "errors": []
+}

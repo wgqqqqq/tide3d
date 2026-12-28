@@ -1,0 +1,90 @@
+{
+  "adapter": "Apple M4",
+  "frames": [
+    {
+      "cell": [
+        125000000,
+        125000000
+      ],
+      "collected": 0,
+      "different_pixels": 0,
+      "frame": 0,
+      "path": "Instanced",
+      "position": [
+        0.0,
+        0.0,
+        4.0
+      ],
+      "shadow_draws": 5
+    },
+    {
+      "cell": [
+        125000000,
+        124999999
+      ],
+      "collected": 2,
+      "different_pixels": 0,
+      "frame": 60,
+      "path": "Instanced",
+      "position": [
+        0.0,
+        0.0,
+        -1.2999985218048096
+      ],
+      "shadow_draws": 5
+    },
+    {
+      "cell": [
+        125000000,
+        124999999
+      ],
+      "collected": 3,
+      "different_pixels": 0,
+      "frame": 105,
+      "path": "Instanced",
+      "position": [
+        0.0,
+        0.7874999642372131,
+        -5.799995422363281
+      ],
+      "shadow_draws": 5
+    },
+    {
+      "cell": [
+        125000000,
+        124999998
+      ],
+      "collected": 6,
+      "different_pixels": 0,
+      "frame": 185,
+      "path": "Instanced",
+      "position": [
+        0.0,
+        0.0,
+        -13.800015449523926
+      ],
+      "shadow_draws": 4
+    },
+    {
+      "cell": [
+        125000000,
+        124999997
+      ],
+      "collected": 6,
+      "different_pixels": 0,
+      "frame": 222,
+      "path": "Instanced",
+      "position": [
+        0.0,
+        0.0,
+        -17.500028610229492
+      ],
+      "shadow_draws": 4
+    }
+  ],
+  "shadow_changed_pixels": 152643,
+  "size": [
+    1280,
+    720
+  ]
+}

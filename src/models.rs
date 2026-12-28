@@ -43,6 +43,14 @@ pub(crate) struct Models {
 }
 
 impl Models {
+    pub(crate) fn mesh(&self, asset: usize, primitive: usize) -> &Mesh {
+        &self
+            .assets
+            .iter()
+            .find(|a| a.id == asset)
+            .expect("live model")
+            .meshes[primitive]
+    }
     fn attach(&mut self, scene: &mut Scene, index: usize) -> NodeId {
         let id = scene.revision().0;
         if self.scene != Some(id) {

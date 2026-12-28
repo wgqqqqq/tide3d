@@ -25,6 +25,7 @@ Cargo.toml if you move the engine. This starter is an independent workspace.
 #[derive(Clone, Copy)]
 pub enum Template {
     Hello,
+    Game,
     Fish,
 }
 
@@ -49,6 +50,10 @@ pub fn new(path: &Path, template: Template) -> Result<()> {
     // Read the example at generation time so edits to the checked-out
     // example do not require rebuilding the CLI.
     let (main, model) = match template {
+        Template::Game => (
+            include_str!("../../../examples/starter.rs").to_owned(),
+            None,
+        ),
         Template::Hello => (MAIN.to_owned(), None),
         Template::Fish => {
             let source = fs::read_to_string(root.join("examples/fish.rs"))
@@ -295,6 +300,14 @@ mod tests {
             fs::read_to_string(project.out.join("index.html")).unwrap(),
             HTML
         );
+    }
+
+    #[test]
+    fn game_starter_shares_the_fixed_step_example() {
+        let project = Project::create(&["--example", "game"]);
+        let main = fs::read_to_string(project.dir.join("src/main.rs")).unwrap();
+        assert_eq!(main, include_str!("../../../examples/starter.rs"));
+        assert!(!project.dir.join("assets").exists());
     }
 
     #[test]

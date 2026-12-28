@@ -32,6 +32,16 @@ cargo run --release
 
 ## 运行游戏世界
 
+要给方块加上移动、冲刺、跳跃和方向光阴影，用 `cargo tide new ../my-trail --example game` 创建[游戏模板](../examples/starter.rs)。`app.run_fixed` 的闭包每秒执行 60 个模拟步，画面由宿主独立刷新。
+
+[《日光小径》](expedition.md)把这些能力接进了完整的小关卡。按住 W 前进，Shift 冲刺，空格跳跃，收集六枚芯片穿过大门，E 重玩。浏览器还支持屏幕按钮。
+
+```sh
+cargo tide run desktop expedition
+cargo tide run web expedition
+cargo tide bench engine
+```
+
 普通动画继续用 `app.run`。对需要固定时间步的游戏，实现 `Game`，让 `fixed_update` 负责运动、触发器和输入，让 `update` 处理相机、资产发布和画面。`app.run_game(game)` 使用内置宿主，嵌入其他框架时使用 `GameLoop::advance`。
 
 - `cargo tide run desktop frontier` 运行[飞行示例](../examples/frontier.rs)，动态回收 25 个地形分区。
@@ -58,7 +68,7 @@ cargo tide bench examples
 cargo tide compare
 ```
 
-[Khronos 资产报告](khronos.md) 覆盖 16 个原版 GLB 的几何、纹理、材质参数与首段动画。[Intel Sponza](architecture.md) 用原始几何和简化材质测试 405 个图元，分别比较直接绘制、逐批剔除、合并剔除和 Hi-Z 遮挡。原始贴图和阴影尚未接入。`cargo tide bench meshlets` 单独测试同一场景的簇级视锥剔除和间接深度绘制。
+[Khronos 资产报告](khronos.md) 覆盖 16 个原版 GLB 的几何、纹理、材质参数与首段动画。[Intel Sponza](architecture.md) 用原始几何和简化材质测试 405 个图元，分别比较直接绘制、逐批剔除、合并剔除和 Hi-Z 遮挡。该基准未启用原始贴图和阴影。`cargo tide bench pipeline` 额外验证[保留材质的几何簇剔除](pipeline.md)。`cargo tide bench meshlets` 单独测试同一场景的簇级视锥剔除和间接深度绘制。
 
 ## 用同一套 API 加载模型与灯光
 
