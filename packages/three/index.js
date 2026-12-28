@@ -13,7 +13,7 @@ import init, { connect } from './backend.js';
 import { SceneSync } from './scene.js';
 import { installNativeGeometry, geometryStats } from './geometry.js';
 export { geometryStats };
-export { heightfieldGeometry } from './geometry.js';
+export { heightfieldGeometry, PointIndex2D } from './geometry.js';
 
 import { TargetPasses, validateTarget, readsTarget } from './targets.js';
 

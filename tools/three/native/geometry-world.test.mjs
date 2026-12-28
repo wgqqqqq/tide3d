@@ -90,3 +90,24 @@ test('road profiles grade both sides of tile edges, preserve inputs and blend sh
   ])
     assert.throws(() => heightfieldGeometry(2, 2, { road: { ...road, ...opt } }), RangeError);
 });
+
+test('static point queries preserve input order, subarrays and ties', async () => {
+  const { PointIndex2D } = await import('../../../packages/three/geometry.js');
+  const xy = new Float64Array([33, 1, 0, 0, -1, -1, 0, 1, 0, 99]).subarray(1, 9);
+  const index = new PointIndex2D(xy);
+  xy.fill(8);
+  assert.equal(index.isNative, false);
+  assert.equal(index.nearest(0, 0), 0);
+  assert.deepEqual(index.within(0, 0, 1), Uint32Array.of(0, 1, 2, 3));
+  assert.deepEqual(index.within(1, 0, 0), Uint32Array.of(0, 3));
+  assert.deepEqual(
+    index.nearestBatch(Float64Array.of(-9, 0, 0, -1, 1, 0)),
+    Uint32Array.of(2, 1, 0),
+  );
+  assert.deepEqual(index.nearestBatch(new Float64Array()), new Uint32Array());
+  for (const xy of [[], [1], [NaN, 0], [1e10, 0]])
+    assert.throws(() => new PointIndex2D(new Float64Array(xy)), RangeError);
+  assert.throws(() => index.nearest(0, Infinity), RangeError);
+  assert.throws(() => index.within(0, 0, -1), RangeError);
+  assert.throws(() => index.nearestBatch(Float64Array.of(0)), RangeError);
+});

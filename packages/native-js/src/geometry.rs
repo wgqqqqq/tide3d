@@ -8,6 +8,7 @@ use tide3d::{
 
 pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     api.set("generateGeometry", Func::from(generate))?;
+    api.set("geometryPointIndex", Func::from(point_index))?;
     let jobs = Jobs::new(4).with_grain(8192);
     api.set(
         "geometryTransform",
@@ -100,6 +101,46 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     )
 }
 
+// Keep the immutable index alive exactly as long as the host methods are
+// reachable. No QuickJS array or context enters the worker pool.
+fn point_index<'js>(points: TypedArray<'js, f64>) -> rquickjs::Result<Object<'js>> {
+    let ctx = points.ctx().clone();
+    let index = points
+        .as_raw()
+        .and_then(|_| geometry::PointIndex2D::new(points.as_ref()))
+        .ok_or_else(|| rquickjs::Exception::throw_message(&ctx, "Invalid point index"))?;
+    let index = std::rc::Rc::new(index);
+    let out = Object::new(ctx)?;
+    let nearest = index.clone();
+    out.set(
+        "nearest",
+        Func::from(move |x: f64, y: f64| nearest.nearest(x, y)),
+    )?;
+    let within = index.clone();
+    out.set(
+        "within",
+        Func::from(
+            move |ctx: rquickjs::Ctx<'js>, x: f64, y: f64, radius: f64| {
+                within
+                    .within(x, y, radius)
+                    .map(|ids| TypedArray::new(ctx, ids))
+                    .transpose()
+            },
+        ),
+    )?;
+    let jobs = Jobs::new(4).with_grain(2048);
+    out.set(
+        "nearestBatch",
+        Func::from(move |xy: TypedArray<'js, f64>| {
+            xy.as_raw()
+                .and_then(|_| index.nearest_batch(jobs, xy.as_ref()))
+                .map(|ids| TypedArray::new(xy.ctx().clone(), ids))
+                .transpose()
+        }),
+    )?;
+    Ok(out)
+}
+
 fn build_field<'js>(
     jobs: Jobs,
     params: Object<'js>,
@@ -189,6 +230,31 @@ fn encode<'js>(ctx: rquickjs::Ctx<'js>, mesh: PrimitiveMesh) -> rquickjs::Result
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn geometry_static_point_queries() {
+        let rt = rquickjs::Runtime::new().unwrap();
+        let ctx = rquickjs::Context::full(&rt).unwrap();
+        ctx.with(|ctx| {
+            super::bind(&ctx.globals()).unwrap();
+            assert!(
+                ctx.eval::<bool, _>(
+                    r#"
+            const xy = new Float64Array([91,0,0,-2,0,2,0,0,0,99]).subarray(1,9);
+            const index = geometryPointIndex(xy);
+            xy.fill(123);
+            index.nearest(-1,0)===0 && index.within(0,0,0).join()==='0,3' &&
+            index.within(0,0,2).join()==='0,1,2,3' &&
+            index.nearestBatch(new Float64Array([0,0,321,0,-99,0])).join()==='0,2,1' &&
+            index.nearestBatch(new Float64Array(0)).length===0 &&
+            index.nearestBatch(new Float64Array([1])) == null &&
+            index.within(0,0,NaN)==null && index.nearest(Infinity,0)==null
+            "#
+                )
+                .unwrap()
+            );
+        });
+    }
+
     #[test]
     fn geometry_views_and_indices() {
         let rt = rquickjs::Runtime::new().unwrap();

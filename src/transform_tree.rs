@@ -55,6 +55,19 @@ impl Transform {
     }
 }
 
+/// Compose a GPU palette row with the same order and precision as Matrix4.
+/// Round once, after the entire bind-space transformation.
+pub fn skin_matrix(
+    inverse_bind: &Matrix,
+    bone_world: &Matrix,
+    bone_inverse: &Matrix,
+    bind: &Matrix,
+) -> [f32; 16] {
+    let local = product(inverse_bind, bone_world);
+    let rest = product(&local, bone_inverse);
+    product(&rest, bind).map(|v| v as f32)
+}
+
 fn product(a: &Matrix, b: &Matrix) -> Matrix {
     // Do not reassociate these operations. JS reads back the same precision.
     std::array::from_fn(|i| {

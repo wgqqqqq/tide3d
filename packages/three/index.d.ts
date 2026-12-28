@@ -11,6 +11,15 @@ import type {
   WebGLRenderTarget,
 } from 'three/src/Three.Core.js';
 
+export class PointIndex2D {
+  /** Snapshot packed XY pairs. Results index the original point order. */
+  constructor(points: Float64Array);
+  readonly isNative: boolean;
+  nearest(x: number, y: number): number;
+  nearestBatch(xy: Float64Array): Uint32Array;
+  within(x: number, y: number, radius: number): Uint32Array;
+}
+
 export function heightfieldGeometry(
   width: number,
   depth: number,
@@ -58,6 +67,15 @@ export interface TideFrameInfo {
   readonly geometryUploads: number;
   readonly geometryBytes: number;
   readonly nodesVisited: number;
+  readonly extractionPasses: number;
+  readonly extractionReuses: number;
+  readonly extractionCandidates: number;
+  readonly extractionEdits: number;
+  readonly extractionBytes: number;
+  readonly materialVariants: number;
+  readonly materialReused: number;
+  readonly materialEdits: number;
+  readonly materialBytes: number;
   /** Includes geometry, index, palette, instance, removal and render calls, excluding stats queries. */
   readonly transferCalls: number;
   /** Array payload bytes for those calls, excluding scalar arguments. */
@@ -109,6 +127,8 @@ export interface TideFrameInfo {
   readonly packedBatches: number;
   readonly packedVertices: number;
   readonly gpuSkins: number;
+  readonly nativeBones: number;
+  readonly nativePoseBytes: number;
   readonly poseUpdates: number;
   readonly poseBytes: number;
   readonly indexUpdates: number;

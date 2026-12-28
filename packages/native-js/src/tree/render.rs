@@ -11,6 +11,7 @@ use tide3d::{
 pub(super) struct State {
     pub scanner: Scanner,
     pub world: RenderWorld,
+    pub scene: Option<tide3d::render_world::SceneIndex>,
     changes: Vec<(usize, Candidate)>,
 }
 

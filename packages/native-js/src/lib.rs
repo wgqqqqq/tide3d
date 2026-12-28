@@ -7,11 +7,15 @@ pub mod agent;
 mod audio;
 mod canvas;
 mod geometry;
+#[cfg(test)]
+mod heap_probe;
 mod image;
+mod materials;
 mod packing;
 mod points;
 pub mod replay;
 mod simulation;
+mod skin;
 mod storage;
 mod targets;
 mod tree;
@@ -176,6 +180,8 @@ fn bind(
     )?;
     audio::bind(&api)?;
     agent::bind(&api)?;
+    materials::bind(&api, host)?;
+    skin::bind(&api, Rc::downgrade(host))?;
     packing::bind(&api)?;
     points::bind(&api, Rc::downgrade(host))?;
     tree::bind_host(&api, Rc::downgrade(host))?;

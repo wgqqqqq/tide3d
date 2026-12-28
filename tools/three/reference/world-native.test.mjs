@@ -79,6 +79,16 @@ test('native scene updates, per-instance tints and textured point quads match th
     assert.equal(a.instances, b.instances);
     const stats = b.trace.map((t) => t.passes[0]);
     assert.equal(stats[0].matrixFullPasses, 1);
+    assert.equal(stats[0].extractionPasses, 1);
+    assert.equal(stats[0].extractionCandidates, 49);
+    assert.equal(stats[1].extractionReuses, 1);
+    assert.equal(stats[1].extractionBytes, 0);
+    assert.equal(stats[14].extractionReuses, 0);
+    assert.equal(stats[27].extractionEdits, 1);
+    assert.equal(stats[27].extractionCandidates, 48);
+    assert.equal(stats[28].extractionReuses, 1);
+    assert.equal(stats[29].extractionCandidates, 49);
+    assert.equal(a.trace[1].passes[0].extractionPasses, 0);
     assert.ok(stats[1].worldSkipped > 0);
     assert.equal(stats[1].nativePoints, 26);
     assert.equal(stats[1].nativeQuadBytes, 26 * 152);
@@ -92,6 +102,79 @@ test('native scene updates, per-instance tints and textured point quads match th
       const [x, y] = await Promise.all(modes.map((k) => readFile(join(out, k + suffix + '.rgba'))));
       assert.ok(x.equals(y), 'native and reference pixels differ at ' + (suffix || 'last tick'));
       assert.ok(new Set(x).size > 4);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Rust bone palettes match JS for bind edits, still poses and custom storage', async () => {
+  const root = await mkdtemp(resolve('target/skin-smoke-'));
+  try {
+    const file = join(root, 'scene.js');
+    await writeFile(
+      file,
+      `
+import * as T from 'three';
+const r = new T.WebGLRenderer(), s = new T.Scene(), c = new T.PerspectiveCamera(55,1.6,0.1,40);
+c.position.z = 4;
+const g = new T.PlaneGeometry(1.6, 1.6);
+const joints = new T.Uint16BufferAttribute(new Uint16Array(16),4);
+const weights = new T.Float32BufferAttribute(new Float32Array(16),4);
+for (let i=0;i<4;i++) {
+  joints.setY(i,1);
+  weights.setXY(i,0.25,0.75);
+}
+g.setAttribute('skinWeight', weights);
+g.setAttribute('skinIndex', joints);
+const a=new T.Bone(), b=new T.Bone();
+const mesh = new T.SkinnedMesh(g, new T.MeshBasicMaterial({color:0x4080fa}));
+mesh.add(a); a.add(b); s.add(mesh);
+mesh.position.x = 0.21;
+b.position.y = 0.15;
+mesh.bind(new T.Skeleton([a,b]));
+const offset = mesh.skeleton.boneInverses[1];
+let t=0;
+r.setAnimationLoop(() => {
+  if (t===4) b.rotation.z = Math.PI/7;
+  if (t===8) offset.elements[12] += 0.25;
+  if (t===12) offset.elements = new Float64Array(offset.elements);
+  if (t===16) offset.elements = Array.from(offset.elements);
+  if (t===22) mesh.bindMatrix.elements[13] += 0.33;
+  if (t===24) a.position.x += 0.31;
+  r.render(s,c); t++;
+});`,
+    );
+    const { bundle } = await bundleGame(file);
+    const modes = ['js', 'rust'];
+    await writeFile(join(root, 'rust.js'), bundle);
+    await writeFile(
+      join(root, 'js.js'),
+      Buffer.concat([Buffer.from('delete __native.createSkinPalette;\n'), bundle]),
+    );
+    await writeFile(
+      join(root, 'manifest.json'),
+      JSON.stringify({ cases: modes.map((name) => ({ name })) }),
+    );
+    execFileSync(process.env.TIDE_JS_BIN || resolve('target/release/tide-js'), [root]);
+    const host = { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform;
+    const out = join(root, 'results', host);
+    const stats = JSON.parse(await readFile(join(out, 'rust.json'), 'utf8')).trace.map(
+      (t) => t.passes[0],
+    );
+    assert.equal(stats[0].nativeBones, 2);
+    assert.equal(stats[1].poseUpdates, 0);
+    assert.equal(stats[4].nativePoseBytes, 128);
+    assert.equal(stats[8].poseUpdates, 1);
+    assert.equal(stats[12].nativeBones, 0);
+    assert.equal(stats[16].nativePoseBytes, 128);
+    assert.equal(stats[22].poseUpdates, 1);
+    let first;
+    for (const suffix of ['-5', '']) {
+      const [x, y] = await Promise.all(modes.map((k) => readFile(join(out, k + suffix + '.rgba'))));
+      assert.ok(x.equals(y) && new Set(x).size > 3);
+      if (first) assert.ok(!x.equals(first));
+      first = x;
     }
   } finally {
     await rm(root, { recursive: true, force: true });

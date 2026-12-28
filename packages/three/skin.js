@@ -127,8 +127,31 @@ const matrix = new Matrix4(),
   empty = new Float32Array();
 export function syncPose(mesh, batch, backend, counters, rest = empty) {
   const { bones, boneInverses } = mesh.skeleton;
-  const palette = rest.length ? new Float32Array(16 * bones.length) : batch.palette;
-  let changed = rest.length > 0;
+  if (backend.createSkinPalette && Array.isArray(bones) && Array.isArray(boneInverses)) {
+    if (rest.length || !batch.skin) batch.skin = backend.createSkinPalette(batch.id);
+    const revision = batch.geometry;
+    batch.geometry = null;
+    const sent = batch.skin(rest, bones, boneInverses, mesh.bindMatrixInverse, mesh.bindMatrix);
+    batch.geometry = revision;
+    counters.transferCalls++;
+    if (sent != null) {
+      batch.palette = null;
+      counters.gpuSkins++;
+      counters.nativeBones += bones.length;
+      if (sent) {
+        counters.poseUpdates++;
+        counters.poseBytes += bones.length * 64;
+        counters.nativePoseBytes += bones.length * 64;
+        counters.geometryBytes += rest.byteLength;
+      }
+      return;
+    }
+  }
+  // Custom matrix storage and backends without a native palette retain the
+  // original JS path. Switching representations requires one full upload.
+  batch.skin = null;
+  let changed = rest.length > 0 || !batch.palette;
+  const palette = changed ? new Float32Array(16 * bones.length) : batch.palette;
   for (let i = 0; i < bones.length; i++) {
     matrix
       .multiplyMatrices(mesh.bindMatrixInverse, bones[i].matrixWorld)

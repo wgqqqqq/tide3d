@@ -71,6 +71,10 @@ thread_local! {
 }
 
 impl Scanner {
+    pub(super) fn poses(&self) -> Option<&[Transform]> {
+        self.ready.then_some(&self.previous)
+    }
+
     pub(super) fn world(&self) -> &TransformTree {
         &self.tree
     }

@@ -9,6 +9,9 @@ import {
   DetachedBindMode,
 } from './three.core.js';
 
+const traverse = Object3D.prototype.traverseVisible;
+const emptyFlags = new Uint8Array(0);
+const emptyEdits = new Uint32Array(0);
 const ordinary = Object3D.prototype.updateMatrixWorld;
 const compose = Object3D.prototype.updateMatrix;
 const camera = Camera.prototype.updateMatrixWorld;
@@ -73,6 +76,15 @@ function restore(a, b, i) {
 export class TransformSync {
   #roots = new WeakMap();
 
+  // Keep the layer and material filters live. Neither can prune descendants.
+  visit(scene, counters, visit) {
+    if (counters.matrixNativeScan && this.#roots.get(scene)?.visit(counters, visit)) return;
+    scene.traverseVisible((object) => {
+      counters.nodesVisited++;
+      visit(object);
+    });
+  }
+
   nativeTree(scene) {
     return this.#roots.get(scene)?.nativeTree();
   }
@@ -95,6 +107,13 @@ class Subscription {
 
   touch() {
     this.owner.dirty?.add(this.slot);
+  }
+
+  visibility() {
+    // Only transitions across the exact false boundary matter. A second
+    // toggle before the next draw cancels the first, even in a hidden subtree.
+    const changes = this.owner.visChanges;
+    if (changes && !changes.delete(this.slot)) changes.add(this.slot);
   }
 
   expose() {
@@ -122,16 +141,22 @@ function observed(fields, transform = false) {
           return this[value];
         },
         set(v) {
-          if (Object.is(this[value], v)) return;
+          const previous = this[value];
+          if (Object.is(previous, v)) return;
           this[value] = v;
-          if (transform) this.__tideHandle.touch();
-          else if (key === 'matrixWorldNeedsUpdate') {
-            if (v) this.__tideHandle.touch();
-          } else this.__tideHandle.reset();
+          const handle = this.__tideHandle;
+          if (!handle) return;
+          if (transform) handle.touch();
+          else if (key === 'visible') {
+            if ((previous === false) !== (v === false)) handle.visibility();
+          } else if (key === 'matrixWorldNeedsUpdate') {
+            if (v) handle.touch();
+          } else handle.reset();
         },
       },
     };
   }
+  Object.defineProperty(properties, 'marker', { value: properties[fields[0]].value });
   return properties;
 }
 
@@ -146,7 +171,35 @@ const nodeFields = observed([
   'matrix',
   'matrixWorld',
   'pivot',
+  'visible',
 ]);
+
+// Keep a single QuickJS shape for equivalent native objects. Changing existing
+// data properties to accessors at first render makes QuickJS clone the shape
+// of every subscribed object. The pinned native constructor can install the
+// same descriptors on first assignment, before a renderer owns the object.
+function field(object, fields, key, initial) {
+  const { value, descriptor } = fields[key];
+  Object.defineProperty(object, value, { writable: true, value: initial });
+  Object.defineProperty(object, key, descriptor);
+}
+
+const layout = Symbol.for('tide3d.objectLayout');
+if (globalThis.__native?.createTransformTree && !Object.hasOwn(Object3D, layout)) {
+  Object.defineProperty(Object3D, layout, {
+    value: {
+      node(object, key, initial) {
+        field(object, nodeFields, key, initial);
+      },
+      vector(object, key, initial) {
+        field(object, vectorFields, key, initial);
+      },
+      rotation(object, key, initial) {
+        field(object, rotationFields, key, initial);
+      },
+    },
+  });
+}
 
 function subscribe(object, handle, fields) {
   const old = object.__tideHandle;
@@ -158,19 +211,22 @@ function subscribe(object, handle, fields) {
   }
   if (!Object.isExtensible(object)) return false;
   if (fields) {
+    // A constructor hook is optional. Objects created before the SDK loads or
+    // in older bundles still use the ordinary per-property installation.
+    const ready = Object.hasOwn(object, fields.marker);
     for (const key in fields) {
       const d = Object.getOwnPropertyDescriptor(object, key);
-      if (!d?.configurable || !d.writable || !d.enumerable) return false;
+      if (!d?.configurable || !d.enumerable) return false;
+      if (ready) {
+        const { get, set } = fields[key].descriptor;
+        if (d.get !== get || d.set !== set) return false;
+      } else if (!d.writable) return false;
+    }
+    if (!ready) {
+      for (const key in fields) field(object, fields, key, object[key]);
     }
   }
   Object.defineProperty(object, '__tideHandle', { writable: true, value: handle });
-  if (fields) {
-    for (const key in fields) {
-      const { value, descriptor } = fields[key];
-      Object.defineProperty(object, value, { writable: true, value: object[key] });
-      Object.defineProperty(object, key, descriptor);
-    }
-  }
   return true;
 }
 
@@ -179,6 +235,7 @@ function watchOverrides() {
   if (hooked) return;
   hooked = true;
   for (const [prototype, name] of [
+    [Object3D.prototype, 'traverseVisible'],
     [Object3D.prototype, 'updateMatrix'],
     [Object3D.prototype, 'updateMatrixWorld'],
     [SkinnedMesh.prototype, 'updateMatrixWorld'],
@@ -215,6 +272,9 @@ function automatic(node) {
 class SceneOwner {
   dirty = new Set();
   check = new Set();
+  visChanges = new Set();
+  customTraversal = false;
+  selection = null;
 
   bind(result) {
     watchOverrides();
@@ -223,6 +283,8 @@ class SceneOwner {
     this.skins = result.skins;
     for (let i = 0; i < this.nodes.length; i++) {
       const node = this.nodes[i];
+      if (node.traverseVisible !== traverse || Object.hasOwn(node, 'traverseVisible'))
+        this.customTraversal = true;
       const token = new Subscription(this, i);
       if (
         !subscribe(node, token, nodeFields) ||
@@ -250,6 +312,57 @@ class SceneOwner {
   release() {
     // A detached branch or a retained Vector3 must not pin the old scene.
     this.nodes = this.branches = this.skins = this.dirty = this.check = null;
+    this.visChanges = this.selection = null;
+  }
+
+  visit(tree, counters, visit) {
+    const nodes = this.nodes;
+    if (
+      !tree?.extract ||
+      !nodes ||
+      this.branches.length ||
+      this.customTraversal ||
+      Object3D.prototype.traverseVisible !== traverse ||
+      nodes.length < 16 ||
+      nodes.length > 0x7fffffff
+    )
+      return false;
+
+    // Static three.js type tags classify candidates once per topology. Each
+    // subsequent visibility edit is one (slot << 1 | visible) word.
+    const dirty = this.visChanges;
+    let selection = this.selection;
+    if (!selection || dirty.size) {
+      let flags = emptyFlags, edits = emptyEdits;
+      if (!selection) {
+        flags = new Uint8Array(nodes.length);
+        for (let i = 0; i < nodes.length; i++) {
+          const o = nodes[i];
+          const emit = o.isLight || o.isMesh || o.isPoints || o.isLine || o.isSprite;
+          flags[i] = (o.visible === false ? 0 : 1) | (emit ? 2 : 0);
+        }
+      } else {
+        edits = new Uint32Array(dirty.size);
+        let i = 0;
+        for (const slot of dirty)
+          edits[i++] = (slot << 1) | (nodes[slot].visible === false ? 0 : 1);
+      }
+      if (!this.nodes) return false;
+      selection = tree.extract(flags, edits);
+      const bytes = flags.byteLength + edits.byteLength + selection.slots.byteLength;
+      counters.transferBytes += bytes;
+      counters.transferCalls++;
+      counters.extractionBytes = bytes;
+      counters.extractionEdits = edits.length;
+      this.selection = selection;
+      dirty.clear();
+    } else counters.extractionReuses++;
+    const slots = selection.slots;
+    counters.extractionPasses++;
+    counters.extractionCandidates = slots.length;
+    counters.nodesVisited = selection.visited;
+    for (let i = 0; i < slots.length; i++) visit(nodes[slots[i]]);
+    return true;
   }
 
   update(tree) {
@@ -276,6 +389,10 @@ class SceneTransforms {
   #owner;
   #unsupported = false;
   #tree;
+
+  visit(counters, visit) {
+    return this.#owner?.visit(this.#tree, counters, visit);
+  }
 
   nativeTree() {
     return this.#tree;

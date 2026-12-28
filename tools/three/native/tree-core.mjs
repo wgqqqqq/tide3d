@@ -46,7 +46,91 @@ function trackInternalWrites(core) {
   return core;
 }
 
-export function nativeTreeCore(source) {
+// Scene and camera matrices used for a particular shader pass are often never
+// read on a group or a bone. Keep Object3D's read-only, non-enumerable handle
+// stable. Store the matrix on its owner so it dies in the same collection.
+// Only a sealed/frozen object needs the weak fallback.
+function deferredMatrix(Type) {
+  const cached = Symbol();
+  const sealed = new WeakMap();
+  return {
+    get() {
+      const existing = this[cached];
+      if (existing) return existing;
+      if (!Object.isExtensible(this)) {
+        let m = sealed.get(this);
+        if (!m) sealed.set(this, (m = new Type()));
+        return m;
+      }
+      const matrix = new Type();
+      Object.defineProperty(this, cached, { value: matrix });
+      return matrix;
+    },
+  };
+}
+
+// Only transform objects owned by Object3D need setters. Other vectors keep
+// their original constructors and data properties. A module-private marker
+// selects this overload without changing user calls or constructor arity.
+function localTransform() {}
+function prepareLayout(source, { sharedFields, lazyMatrices }) {
+  if (!source.includes("const REVISION = '188';")) return source;
+  const start = source.indexOf('class Object3D extends EventDispatcher {');
+  const end = source.indexOf('this.pivot = null;', start) + 'this.pivot = null;'.length;
+  if (start < 0 || end <= start || end - start > 16384) return source;
+  let prefix = source.slice(0, start);
+  let body = source.slice(start, end);
+  if (sharedFields) {
+    for (const [type, names] of [
+      ['Vector3', ['x', 'y', 'z']],
+      ['Quaternion', ['_x', '_y', '_z', '_w']],
+    ]) {
+      const at = prefix.indexOf('class ' + type + ' {');
+      const target = 'this.' + names[0] + ' = x;';
+      const assignment = prefix.indexOf(target, at);
+      if (at < 0 || assignment < at || assignment - at > 2048) return source;
+      const init = names.map((name) => "y(this, '" + name + "', " + (name === '_w' ? '1' : 'z') + ');');
+      prefix = prefix.slice(0, assignment) +
+        'if (x === localTransform) { ' + init.join(' ') + ' return; }\n' +
+        prefix.slice(assignment);
+    }
+    prefix += '\n' + localTransform + '\n';
+    const locals = [
+      ['position', 'new Vector3()', 'new Vector3(localTransform, layout.vector, 0)'],
+      ['scale', 'new Vector3( 1, 1, 1 )', 'new Vector3(localTransform, layout.vector, 1)'],
+      ['quaternion', 'new Quaternion()', 'new Quaternion(localTransform, layout.rotation, 0)'],
+    ];
+    for (const [name, ordinary, tracked] of locals) {
+      const line = 'const ' + name + ' = ' + ordinary + ';';
+      if (!body.includes(line)) return source;
+      body = body.replace(line, 'const ' + name + ' = layout ? ' + tracked + ' : ' + ordinary + ';');
+    }
+    body = body.replace('super();', 'super();\nconst layout = Object3D[Symbol.for("tide3d.objectLayout")];');
+    let count = 0;
+    body = body.replace(
+      /this\.(parent|children|matrixAutoUpdate|matrixWorldAutoUpdate|matrixWorldNeedsUpdate|matrix|matrixWorld|pivot|visible) = ([^;]*);/g,
+      (line, key, expr) => {
+        count++;
+        return "if (layout) layout.node(this, '" + key + "', " + expr + '); else ' + line;
+      },
+    );
+    if (count !== 9) return source;
+  }
+  if (lazyMatrices) {
+    prefix += '\n' + deferredMatrix + '\n';
+    for (const [name, type] of [['modelViewMatrix', 'Matrix4'], ['normalMatrix', 'Matrix3']]) {
+      prefix += 'const lazy' + type + ' = deferredMatrix(' + type + ');\n';
+      const line = name + ': {\n\t\t\t\tvalue: new ' + type + '()\n\t\t\t}';
+      if (!body.includes(line)) return source;
+      body = body.replace(line, name + ': globalThis.__native?.createTransformTree ? lazy' + type + ' : ' + line.slice(name.length + 2));
+    }
+  }
+  return prefix + body + source.slice(end);
+}
+
+export function nativeTreeCore(source, { sharedFields = true, lazyMatrices = true } = {}) {
+  if (source.includes('function watchElements(')) return source;
+  source = prepareLayout(source, { sharedFields, lazyMatrices });
   const begin = source.indexOf('class Object3D extends EventDispatcher {');
   const target = 'this.matrixWorld = new Matrix4();';
   const at = source.indexOf(target, begin);

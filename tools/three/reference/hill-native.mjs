@@ -19,6 +19,16 @@ function verify(result, roadOnly) {
   assert.equal(result.probe.car, 'weiss-blau-30');
   assert.equal(result.probe.samples, 1941);
   assert.equal(result.probe.terrain, !roadOnly);
+  const index = result.probe.terrainIndex;
+  if (index?.mode === 'verify') assert.equal(index.path, 'rust');
+  if (index?.path === 'rust') {
+    assert.ok(index.nearest > 0 && index.radius > 0 && index.candidates > 0);
+    assert.equal(index.mismatches, 0);
+    if (index.mode === 'verify') {
+      assert.equal(index.checkedQueries, index.nearest + index.radius);
+      assert.equal(index.checkedHits, index.nearest + index.candidates);
+    }
+  }
   if (result.probe.stageParts) {
     const parts = Object.values(result.probe.stageParts);
     assert.equal(parts.length, roadOnly ? 2 : 8);
@@ -82,8 +92,10 @@ const check = () => {
 check();
 assert(relative(repo, output).startsWith('..'));
 const { build } = createRequire(new URL('../native/package.json', import.meta.url))('esbuild');
-// Time existing statements in the pinned local QA input. These annotations
-// neither replace functions nor alter the on-disk upstream checkout.
+// The opt-out leaves the original index untouched. In audit mode each actual
+// terrain query also runs against the original implementation before use.
+const indexMode = process.env.TIDE_HILL_INDEX ?? '1';
+assert(['0', '1', 'verify'].includes(indexMode), 'TIDE_HILL_INDEX must be 0, 1 or verify');
 const detail = process.env.TIDE_HILL_STAGES === '1';
 const checkpoints = {
   'GameRenderer.ts': [
@@ -103,6 +115,8 @@ const checkpoints = {
 };
 const input = `
 import { installDocument } from './document.js';
+import { connectHillIndex } from '../reference/hill-index.mjs';
+import { PointIndex2D } from 'three';
 import { Engine } from '@/game/Engine';
 import { TrackSpline } from '@/game/track/TrackSpline';
 import { getStageDef } from '@/game/track/stages';
@@ -118,6 +132,11 @@ engine.setSpline(spline);
 const view=new GameRenderer(canvas,CAR_DEFS[DEFAULT_CAR_ID],0,spline);
 const carReady=Date.now();
 const stageParts={}, samples={};
+const terrainIndex={
+  mode:${JSON.stringify(indexMode)}, path:'original', nearest:0, radius:0, candidates:0,
+  checkedQueries:0, checkedHits:0, mismatches:0
+};
+globalThis.__hillIndex=(original, samples, hit)=>connectHillIndex(original, samples, hit, PointIndex2D, terrainIndex);
 const clock=globalThis.__native?.clock ?? Date.now;
 let lastTime=clock();
 globalThis.__hillMark=(name)=>{
@@ -132,12 +151,13 @@ globalThis.__hillMeasure=(name,start,count=0)=>{
 };
 ${roadOnly ? 'view.prepareTrack(spline);' : 'view.rebuildTrack(spline);'}
 __hillMark('${roadOnly ? 'roadAndProps' : 'attach'}');
+delete globalThis.__hillIndex;
 delete globalThis.__hillMark;
 delete globalThis.__hillMeasure;
 const stageReady=Date.now();
 const report=globalThis.__tideReplayProbe={
   stage:spline.stage.id,car:DEFAULT_CAR_ID,terrain:view.hasTrack(),
-  stageParts, samplesProfile:samples, setupMs:carReady-started,stageMs:stageReady-carReady,samples:spline.getAllSamples().length,snapshots:[]
+  stageParts, terrainIndex, samplesProfile:samples, setupMs:carReady-started,stageMs:stageReady-carReady,samples:spline.getAllSamples().length,snapshots:[]
 };
 engine.startCountdown();
 for(let step=0;step<300 && engine.timer.state!=='running';step++)engine.update(1/60);
@@ -184,6 +204,15 @@ const bundle = await build({
               contents = contents.replace(
                 pattern,
                 (m) => m + '\nglobalThis.__hillMark?.("' + name + '");',
+              );
+            }
+            if (indexMode !== '0' && file === 'heightField.ts') {
+              const source = 'const index = buildRoadIndex(spline, 1);';
+              assert.equal(contents.split(source).length, 2, 'Unsupported terrain index source');
+              contents = contents.replace(
+                source,
+                'const __sourceIndex = buildRoadIndex(spline, 1);' +
+                  'const index = globalThis.__hillIndex?.(__sourceIndex, spline.getAllSamples(), hit) ?? __sourceIndex;',
               );
             }
             if (detail && file === 'heightField.ts') {
@@ -243,6 +272,7 @@ const code = bundle.outputFiles[0].contents;
 const meta = {
   rev,
   roadOnly,
+  indexMode,
   sha256: createHash('sha256').update(code).digest('hex'),
   modules: Object.keys(bundle.metafile.inputs).filter((f) => resolve(f).startsWith(src + '/'))
     .length,

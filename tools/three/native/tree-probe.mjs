@@ -333,7 +333,75 @@ function probe(T, TransformSync, Visibility) {
   immutable.position.x = 5;
   const safe = sync.update(__native, small);
   same &&= safe.matrixScanned === 2 && immutable.matrixWorld.elements[12] === 5;
+  // Hidden parents prune subtrees. Layers only suppress a single item.
+  const garden = new T.Scene();
+  const groups = [new T.Group(), new T.Group()];
+  garden.add(...groups, new T.AmbientLight());
+  const leaves = Array.from({ length: 64 }, (_, i) => {
+    const child = new T.Mesh();
+    groups[i & 1].add(child);
+    return child;
+  });
+  const extract = () => {
+    const c = {
+      ...sync.update(__native, garden),
+      nodesVisited: 0,
+      extractionPasses: 0,
+      extractionReuses: 0,
+      transferBytes: 0,
+      transferCalls: 0,
+    };
+    const expected = [], actual = [];
+    let visited = 0;
+    function push(items, node) {
+      if ((node.isMesh || node.isLight) && node.layers.test(camera.layers)) items.push(node.id);
+    }
+    garden.traverseVisible((o) => {
+      visited++;
+      push(expected, o);
+    });
+    sync.visit(garden, c, (o) => push(actual, o));
+    same &&= JSON.stringify(actual) === JSON.stringify(expected) && visited === c.nodesVisited;
+    return c;
+  };
+  const firstView = extract();
+  groups[0].visible = false;
+  groups[0].visible = true;
+  groups[1].visible = undefined;
+  groups[1].visible = true;
+  const cachedView = extract();
+  groups[0].visible = false;
+  groups[1].layers.set(2);
+  leaves[1].layers.set(3);
+  const hidden = extract();
+  leaves[2].visible = false;
+  leaves[2].visible = true;
+  leaves[2].visible = false;
+  const edit = extract();
+  groups[0].visible = true;
+  extract();
+  camera.layers.set(3);
+  const layer = extract();
+  groups[0].add(leaves[3]);
+  const changedParent = extract();
+  groups[0].traverseVisible = function (fn) { fn(this); };
+  const overridden = extract();
+  delete groups[0].traverseVisible;
+  groups[0].matrixAutoUpdate = false;
+  const customBranch = extract();
+  groups[0].matrixAutoUpdate = true;
+  const resumedView = extract();
+  garden.visible = false;
+  const emptyView = extract();
+  same &&= firstView.extractionPasses === 1 && firstView.extractionCandidates === 65 &&
+    cachedView.extractionReuses === 1 && cachedView.transferBytes === 0 &&
+    hidden.extractionEdits === 1 && hidden.extractionCandidates === 33 &&
+    edit.extractionEdits === 1 && layer.extractionReuses === 1 &&
+    changedParent.extractionReuses === 0 && overridden.extractionPasses === 0 &&
+    customBranch.extractionPasses === 0 && resumedView.extractionPasses === 1 &&
+    emptyView.nodesVisited === 0 && emptyView.extractionCandidates === 0;
   globalThis.__tideReplayProbe = {
+    extraction: { firstView, cachedView, hidden, edit, overridden, resumedView },
     mixed,
     fixed,
     recovered,

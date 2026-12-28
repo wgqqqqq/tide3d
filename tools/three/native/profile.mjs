@@ -39,6 +39,16 @@ export function profile(r) {
   const total = (name) =>
     r.trace.flatMap((t) => t.passes).reduce((sum, p) => sum + (p[name] ?? 0), 0);
   const fields = [
+    'nodesVisited',
+    'extractionPasses',
+    'extractionReuses',
+    'extractionCandidates',
+    'extractionEdits',
+    'extractionBytes',
+    'materialVariants',
+    'materialReused',
+    'materialEdits',
+    'materialBytes',
     'matrixMs',
     'batchMs',
     'syncMs',
@@ -82,6 +92,10 @@ export function profile(r) {
     'gpuShaderBatches',
     'gpuShaderUpdates',
     'bakedShaders',
+    'nativeBones',
+    'nativePoseBytes',
+    'poseUpdates',
+    'poseBytes',
     'gpuSkins',
     'transferBytes',
     'transferCalls',

@@ -2,10 +2,12 @@
 //! The caller chooses a worker budget. No GPU, JS, or scene state is needed.
 use crate::world::Jobs;
 mod heightfield;
+mod point_index;
 mod primitives;
 mod road;
 mod transform;
 pub use heightfield::Heightfield;
+pub use point_index::PointIndex2D;
 pub use primitives::PrimitiveMesh;
 pub use road::RoadProfile;
 pub use transform::AttributeTransform;

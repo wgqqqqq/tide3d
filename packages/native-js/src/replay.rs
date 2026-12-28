@@ -108,7 +108,8 @@ pub fn run(
     let report = json!({
         "nativeImages":images,
         "startup":{"hostMs":host_ms,"evalMs":eval_ms,"jobsMs":jobs_ms,"collectMs":collect_ms,"sourceBytes":source.len()},
-        "quickJsEnd":{"objects":mem.obj_count,"objectBytes":mem.obj_size,"propertyBytes":mem.prop_size,
+        "quickJsEnd":{"shapes":mem.shape_count,"shapeBytes":mem.shape_size,
+            "objects":mem.obj_count,"objectBytes":mem.obj_size,"propertyBytes":mem.prop_size,
             "arrayElements":mem.fast_array_elements,"stringBytes":mem.str_size,"allocatedBytes":mem.malloc_size},
         "name":name,"width":WIDTH,"height":HEIGHT,"frames":FRAMES,"warmup":WARMUP,
         "backend":format!("{:?}",info.backend),"adapter":info.name,

@@ -1,5 +1,7 @@
 //! One scanner per scene root. JS owns the graph and local TRS. The scanner
 //! reads them in place. Older SDKs can still submit sparse numeric packets.
+#[path = "tree/extraction.rs"]
+mod extraction;
 #[path = "tree/instances.rs"]
 mod instances;
 #[path = "tree/render.rs"]
@@ -27,6 +29,7 @@ pub(crate) fn bind_host(api: &Object<'_>, host: HostRef) -> rquickjs::Result<()>
 fn create<'js>(ctx: Ctx<'js>, host: HostRef) -> rquickjs::Result<Object<'js>> {
     let api = Object::new(ctx)?;
     let state = std::rc::Rc::new(RefCell::new(render::State::default()));
+    extraction::bind(&api, state.clone())?;
     let delta = state.clone();
     api.set(
         "delta",
@@ -59,6 +62,7 @@ fn create<'js>(ctx: Ctx<'js>, host: HostRef) -> rquickjs::Result<Object<'js>> {
                     .try_borrow_mut()
                     .map_err(|_| Exception::throw_message(scene.ctx(), "Reentrant matrix scan"))?;
                 let state = &mut *scan;
+                state.scene = None;
                 let result = state.scanner.scan(
                     scene,
                     ordinary,

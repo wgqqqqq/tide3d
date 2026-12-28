@@ -473,7 +473,10 @@ function sync(backend, batch, slot, counters) {
 
 const byte = (x) => Math.round(Math.max(0, Math.min(x, 1)) * 255);
 const white = new Color(0xffffff);
-function materialRow(m, perBatch, hdr, farDepth) {
+const colorHex = Color.prototype.getHex;
+// Reading the factors every pass is intentional. three.js does not increment
+// material.version on basic edits such as roughness, opacity or color.set().
+function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, old) {
   if (
     m.wireframe ||
     m.normalMap ||
@@ -500,6 +503,7 @@ function materialRow(m, perBatch, hdr, farDepth) {
   // five bits encode lighting model, shadow participation and vertex tint.
   const flags =
     kind |
+    flagsForMesh |
     (m.transparent ? 32 : 0) |
     (m.depthWrite === false ? 64 : 0) |
     (m.depthTest === false ? 128 : 0) |
@@ -515,16 +519,27 @@ function materialRow(m, perBatch, hdr, farDepth) {
     (m.map?.wrapT === ClampToEdgeWrapping ? 64 : 0) |
     (m.polygonOffset && (m.polygonOffsetFactor < 0 || m.polygonOffsetUnits < 0) ? 128 : 0) |
     (hdr ? 512 : 0);
-  return [
-    base.r,
-    base.g,
-    base.b,
-    flags,
-    (m.metalness ?? 0) + switches,
-    rough,
-    m.emissive?.getHex() ?? 0,
-    m.emissiveIntensity ?? 0,
-  ];
+  let metal = (m.metalness ?? 0) + switches;
+  if (exposure !== null && m.toneMapped === false) metal += 256;
+  const e = m.emissive;
+  const emission =
+    !e || (e.getHex === colorHex && e.r === 0 && e.g === 0 && e.b === 0) ? 0 : (e.getHex() ?? 0);
+  const intensity = m.emissiveIntensity ?? 0;
+  const a = old?.row;
+  if (
+    a &&
+    a[0] === base.r &&
+    a[1] === base.g &&
+    a[2] === base.b &&
+    a[3] === flags &&
+    a[4] === metal &&
+    a[5] === rough &&
+    a[6] === emission &&
+    a[7] === intensity
+  )
+    return old;
+  const row = [base.r, base.g, base.b, flags, metal, rough, emission, intensity];
+  return { row, style: row.join(','), pass: 0, slot: -1 };
 }
 function clipMatrix(camera) {
   // Convert OpenGL clip depth to WebGPU only once, preserving camera roll,
@@ -631,6 +646,10 @@ function viewData(scene, camera, background, lights, shadows) {
 export class SceneSync {
   #visibility = new Visibility();
   #instances = new InstanceRuns();
+  #materialKeys = [];
+  #materialPass = 0;
+  #materialEdits = none;
+  #committed;
   #tree = new TransformSync();
   #batches = new Map();
   #id = 0;
@@ -658,21 +677,35 @@ export class SceneSync {
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
 
     const matrixMs = start == null ? null : clock() - start;
+    const pass = ++this.#materialPass;
+    const previous =
+      backend.render_materials && this.#committed?.backend === backend ? this.#committed.styles : null;
     const slots = new Map(),
-      materialKeys = [],
+      styles = [],
       palette = [],
       lights = [],
       objects = [];
     const counters = {
       ...matrix,
       matrixMs,
+      materialVariants: 0,
+      materialReused: 0,
+      materialEdits: 0,
+      materialBytes: 0,
       nodesVisited: 0,
+      extractionPasses: 0,
+      extractionReuses: 0,
+      extractionCandidates: 0,
+      extractionEdits: 0,
+      extractionBytes: 0,
       transferCalls: matrix.matrixCalls,
       transferBytes: matrix.matrixBytes,
       geometryBytes: 0,
       packedBatches: 0,
       packedVertices: 0,
       gpuSkins: 0,
+      nativeBones: 0,
+      nativePoseBytes: 0,
       poseUpdates: 0,
       poseBytes: 0,
       indexUpdates: 0,
@@ -715,8 +748,7 @@ export class SceneSync {
       vertexAO: 0,
     };
     for (const b of this.#batches.values()) b.objects.length = 0;
-    scene.traverseVisible((object) => {
-      counters.nodesVisited++;
+    this.#tree.visit(scene, counters, (object) => {
       if (!object.layers.test(camera.layers)) return;
       if (object.isLight) lights.push(object);
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
@@ -854,20 +886,38 @@ export class SceneSync {
       // A shared material can occur in several shader variants within one
       // pass. Group by all per-mesh flags without retaining stale uniforms.
       const variant = (shadowFlags >> 2) | (colored ? 4 : 0) | (hdr ? 8 : 0) | (perBatch ? 16 : 0);
-      const keys = (materialKeys[variant] ??= new Map());
+      const keys = (this.#materialKeys[variant] ??= new WeakMap());
       const materialKey = baked ? object : m;
-      let style = keys.get(materialKey);
-      if (style === undefined) {
-        const row = materialRow(m, perBatch, hdr, baked?.farDepth);
-        if (exposure !== null && m.toneMapped === false) row[4] += 256;
-        row[3] |= shadowFlags | (colored ? 16 : 0);
-        style = row.join(',');
-        keys.set(materialKey, style);
-        if (!slots.has(style)) {
-          if (slots.size >= 255) fail('at most 255 visible material variants per frame');
-          slots.set(style, slots.size);
-          palette.push(...row);
+      let entry = keys.get(materialKey);
+      if (entry?.pass !== pass) {
+        counters.materialVariants++;
+        const flags = shadowFlags | (colored ? 16 : 0);
+        const next = materialRow(m, perBatch, hdr, baked?.farDepth, flags, exposure, entry);
+        if (entry === next) counters.materialReused++;
+        else keys.set(materialKey, next);
+        entry = next;
+        entry.pass = pass;
+        let slot = slots.get(entry.style);
+        if (slot === undefined) {
+          slot = slots.size;
+          if (slot >= 255) fail('at most 255 visible material variants per frame');
+          slots.set(entry.style, slot);
+          if (backend.render_materials) styles.push(entry.style);
+          if (!previous) {
+            palette.push(...entry.row);
+            counters.materialEdits++;
+          } else if (previous[slot] !== entry.style) {
+            const offset = 9 * counters.materialEdits++;
+            if (offset + 9 > this.#materialEdits.length) {
+              const dst = new Float32Array(Math.max(72, offset * 2));
+              dst.set(this.#materialEdits);
+              this.#materialEdits = dst;
+            }
+            this.#materialEdits[offset] = slot;
+            this.#materialEdits.set(entry.row, offset + 1);
+          }
         }
+        entry.slot = slot;
       }
       // Distinct material state can share geometry across changing frame
       // parameters. Do not invalidate the vertex buffers for a light fade.
@@ -876,7 +926,7 @@ export class SceneSync {
           ? 'o' + object.id
           : m.transparent || m.emissiveMap || perBatch
             ? 'm' + m.id + ':' + shadowFlags
-            : style;
+            : entry.style;
       const key = g.id + ':' + (m.map?.id ?? '-') + ':' + (m.aoMap?.id ?? '-') + ':' + batchKey;
       let b = this.#batches.get(key);
       if (!b) {
@@ -893,7 +943,7 @@ export class SceneSync {
         b.white = perBatch;
         b.hdr = hdr;
         b.source = g;
-        b.slot = slots.get(style);
+        b.slot = entry.slot;
       }
       b.objects.push(object);
     });
@@ -923,15 +973,28 @@ export class SceneSync {
     // Data submission methods only. Count array payloads separately from
     // scalar arguments, read-only statistics and actual GPU instance writes.
     counters.transferCalls += uploads + 1;
+    counters.materialBytes = counters.materialEdits * (previous ? 36 : 32);
     counters.transferBytes +=
       counters.geometryBytes -
       counters.nativeQuadBytes +
       counters.textureBytes -
       counters.canvasUploadBytes -
       counters.imageUploadBytes +
-      4 * (view.length + palette.length);
+      4 * view.length +
+      counters.materialBytes;
+    // Publish only after the host accepted the submission. A rejected frame
+    // or a warmup backend forces a complete replacement on the next draw.
+    this.#committed = null;
     const synced = clock();
-    if (!backend.render(width, height, view, palette)) return;
+    const accepted = previous
+      ? backend.render_materials(
+          Float32Array.from(view),
+          slots.size,
+          counters.materialEdits ? this.#materialEdits.subarray(0, 9 * counters.materialEdits) : none,
+        )
+      : backend.render(width, height, view, palette);
+    if (!accepted) return;
+    if (backend.render_materials) this.#committed = { backend, styles };
     const submitted = clock();
     info.render.frame++;
     info.render.calls = backend.draws();

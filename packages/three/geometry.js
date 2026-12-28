@@ -433,3 +433,79 @@ export function heightfieldGeometry(
   stats.heightfieldMilliseconds += now() - start;
   return result;
 }
+
+// Static samples in any 2D plane. Keep input order for ties and radius
+// candidates so a caller can safely index its own metadata and reduce in order.
+function pointPairs(values, allowEmpty) {
+  if (
+    !(values instanceof Float64Array) ||
+    (!allowEmpty && !values.length) ||
+    values.length % 2 ||
+    values.length > 2 ** 21
+  )
+    throw new RangeError('Expected up to 1,048,576 packed Float64 coordinate pairs');
+}
+function checkPoint(x, y) {
+  if (!Number.isFinite(x) || Math.abs(x) > 1e9 || !Number.isFinite(y) || Math.abs(y) > 1e9)
+    throw new RangeError('Expected finite coordinates within ±1e9');
+}
+
+export class PointIndex2D {
+  #native;
+  #points;
+
+  constructor(points) {
+    pointPairs(points, false);
+    for (let i = 0; i < points.length; i += 2) checkPoint(points[i], points[i + 1]);
+    this.#native = globalThis.__native?.geometryPointIndex?.(points);
+    if (!this.#native) this.#points = new Float64Array(points);
+  }
+
+  get isNative() {
+    return !!this.#native;
+  }
+
+  nearest(x, y) {
+    checkPoint(x, y);
+    if (this.#native) return this.#native.nearest(x, y);
+    const points = this.#points;
+    let best = Infinity;
+    let id = 0;
+    for (let i = 0; i < points.length; i += 2) {
+      const dx = points[i] - x;
+      const dy = points[i + 1] - y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < best) {
+        best = d;
+        id = i / 2;
+      }
+    }
+    return id;
+  }
+
+  nearestBatch(xy) {
+    pointPairs(xy, true);
+    if (this.#native) {
+      const ids = this.#native.nearestBatch(xy);
+      if (!ids) throw new RangeError('Invalid point coordinates');
+      return ids;
+    }
+    const ids = new Uint32Array(xy.length / 2);
+    for (let i = 0; i < ids.length; i++) ids[i] = this.nearest(xy[2 * i], xy[2 * i + 1]);
+    return ids;
+  }
+
+  within(x, y, radius) {
+    checkPoint(x, y);
+    if (!Number.isFinite(radius) || radius < 0) throw new RangeError('Invalid search radius');
+    if (this.#native) return this.#native.within(x, y, radius);
+    const points = this.#points;
+    const ids = [];
+    for (let i = 0; i < points.length; i += 2) {
+      const dx = points[i] - x;
+      const dy = points[i + 1] - y;
+      if (Math.sqrt(dx * dx + dy * dy) <= radius) ids.push(i / 2);
+    }
+    return new Uint32Array(ids);
+  }
+}

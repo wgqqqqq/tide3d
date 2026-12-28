@@ -465,12 +465,24 @@ export class TargetPasses {
       packedBatches: 0,
       packedVertices: 0,
       gpuSkins: 0,
+      nativeBones: 0,
+      nativePoseBytes: 0,
       poseUpdates: 0,
       poseBytes: 0,
       indexUpdates: 0,
       indexBytes: 0,
       nodesVisited: 0,
+      extractionPasses: 0,
+      extractionReuses: 0,
+      extractionCandidates: 0,
+      extractionEdits: 0,
+      extractionBytes: 0,
+      materialVariants: 0,
+      materialReused: 0,
+      materialEdits: 0,
+      materialBytes: 0,
       transferCalls: 1,
+      transferBytes: 0,
       geometryBytes: 0,
       textureBytes: 0,
       instanceBytes: 0,
@@ -515,8 +527,7 @@ export class TargetPasses {
     this.#frustum.setFromProjectionMatrix(
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    scene.traverseVisible((o) => {
-      c.nodesVisited++;
+    this.#tree.visit(scene, c, (o) => {
       if (!o.layers.test(camera.layers)) return;
       requireValue(!o.isLine && !o.isPoints && !o.isSprite, 'expected triangle meshes');
       if (!o.isMesh || (o.isInstancedMesh && !o.count)) return;
@@ -669,6 +680,7 @@ export class TargetPasses {
     c.passBytes = 4 * (commands.length + used);
     c.passExpandedBytes = 4 * (commandWords + expanded);
     c.transferBytes =
+      c.extractionBytes +
       c.nativeCullBytes +
       c.matrixBytes +
       c.geometryBytes +
