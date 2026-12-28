@@ -21,6 +21,23 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 [架构基线](architecture-rfc-v1.zh-CN.md#1-优先级与取舍)中的 P1 存量兼容与当前 P0 通用 API 分开排期。新游戏也会用到的接口和阻断玩法的通用缺口优先。特定网页、插件或浏览器行为按需放入可选宿主。沿用 `@tide3d/three` 和 `@tide3d/engine`，Rust 核心独立。保留现有 Agent 工具、GPU Driven、大世界和跨端构建能力。
 
+### Alpha-2 第五轮 · 跨品类游戏基础
+
+本轮起，新增引擎接口先找两个不同品类的复用场景。通用运行时负责资源、输入、渲染、物理、生命周期和可观察状态。玩法规则由游戏或可选模块组合。每轮至少保留一个非 RPG 入口与一个已有游戏的交互回归。外部游戏同时记录上游改动、适配器、打包替换和未支持效果。暂停 NPC 日程与阵营、随机装备制作和世界事件扩展。水面、通用粒子与微优化排在基础物理和 PBR 贴图之后。
+
+本轮把[《珊瑚中继站》](../examples/reef-relay/README.md)的潜艇驾驶和[《风灯群岛》](../examples/beacon-isles/README.md)的小队探索并列验收。两个项目都使用既有 SDK，游戏代码不分平台。
+
+| 方向 | 本轮交付 | 检验与限制 |
+| --- | --- | --- |
+| UI 与增量同步 | 主场景与 HUD 分开提取，屏幕网格最后参与同一次表面提交。游戏、校园、竞速、摩托的面板使用独立节点 | [原生窗口回归](../tools/three/native/overlay.test.mjs)检查 24 个静态网格挂载、更新和撤下 4 个面板。矩阵扫描计数不包含材质遍历，不据此推断 FPS |
+| 模型和光照 | QuickJS 复用 Rust PNG/JPEG 解码，保留 glTF 的采样器、颜色空间和动画。`Atmosphere` 可启用一盏平行光投影 | [带贴图样例](../examples/reef-relay/main.ts)验证两张 PNG 和 `Swim`。尚未覆盖通用 PBR 纹理栈或级联阴影 |
+| 宿主与输入 | 面板优先消费指针，摇杆和交互分指处理。支持注册字体。iOS 由 Core Text 绘制默认面板文字 | [双端回归](../tools/three/reference/reef-relay.mjs)检查唯一触发和读档。移动应用另走触控验收，模拟器只证明该运行环境的行为 |
+| 分层 | 战斗结算迁入独立 `tide3d-combat`，根 crate 默认通过 `combat` 特性保留原导入。`level.inspect` 允许任意组件提供只读快照 | `cargo check --locked -p tide3d --no-default-features`。TS 暂保留 RFC 的两包入口和 `level.npc/party/rpg`，玩法装配独立成模块。尚未实现可独立卸载的 TS RPG 包 |
+
+**第五轮验证记录**。`reef-relay` 的两个 TS 文件共 318 行，无平台判断，四个原始包中的 `game.js` 校验一致。WebGPU 与 macOS Metal 的回归包在原入口附加输入和观察，各通过 13 个检查点。iOS 26.3 模拟器与 Android API 37 模拟器运行未注入包，分别用 XCTest 与 ADB 触控完成开闸、杀进程、恢复、通关、重开，逐端核对七张画面。iOS 首版读取系统字体文件失败，改用 Core Text 后中文显示正常。`cargo tide inspect scene` 第 0 步在 Web 与 macOS 无窗口模拟中均读到 91 个节点、5 个蒙皮网格和 `components.dive.ready = true`。《风灯群岛》两条路线分别在 Web 与 macOS 通过每端 63 个检查点。检查点和矩阵计数不构成性能对比。
+
+**下一步验收**。在至少一台物理手机完成带贴图模型、中文按钮、移动、开闸、重启恢复和结算重开，记录冷启动反馈、内存曲线和带 HUD 画面。独立创作者只拿公开文档和空白模板做非 RPG 盲测，记录首次失败与修补轮次。本轮样例由引擎开发者编写，独立盲测仍待执行。后续优先射线与坡面碰撞、法线与粗糙度贴图、采样音频。已有玩法路线按下方历史记录保留回归。
+
 ### 遇到能力缺口时
 
 以玩家的失败步骤和最小 TS 场景立项。先读固定版本的 three.js 源码、官方示例和测试，确定应该发生什么，再用商业引擎公开文档或可合法查阅的代码核对资源归属、更新时机、性能代价和降级方式。外部设计是参考，保留 Tide3D 的两包 API 和独立 Rust 执行层。复用实现前单独检查许可证。常规修复已有契约和测试时直接验证。
@@ -36,7 +53,7 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 多相机是本轮实例。先查 three.js [清屏](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/renderers/WebGLRenderer.js#L976-L1046)、[切换目标](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/renderers/WebGLRenderer.js#L2928-L2980)、[反射前后的状态恢复](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/examples/jsm/objects/Reflector.js#L223-L255)。Unity 说明了相机写入整张目标纹理的行为。[Camera.targetTexture](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Camera-targetTexture.html) Unreal 说明平面反射会从另一视角再次渲染场景，降低分辨率仍需承担几何和绘制提交成本。[Planar Reflections](https://dev.epicgames.com/documentation/en-us/unreal-engine/planar-reflections-in-unreal-engine) 因此把「相机产出正确像素」「最后的材质正确采样」「切换视角后没有反复上传同一地形」分开验收。
 
-### Alpha-2 当前交付 · 四条 P0
+### Alpha-2 第一轮 · 四条 P0
 
 **让 AI 用 three.js 的开发成本，创造具有现代原生游戏引擎性能和能力的游戏。** 把“写得出、改得动、能跨端玩完一局”作为同一项交付的三个条件。四条 P0 共用原创小型开放世界[《风灯群岛》（Beacon Isles）](../examples/beacon-isles/README.md)。把成熟游戏引擎中的对象归属、导航、预制体和资源管理做成简短的 TS 接口，保留 three.js 的场景表达。先让 AI 写出的游戏在持续修改、跨区、重进后依然正确。完整编辑器、自主巡图和自动改写工程延后。沿用上面的精力分配，下面按交付对象拆分。
 
@@ -83,7 +100,7 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 **交付目标。** 在同一个 TS 游戏中，创作者可以把职业、装备、技能依赖和两条互斥路线写成[规则声明](../examples/beacon-isles/campaign.ts)。玩家看得见治疗效果和仇恨，能用战利品强化下一场战斗，能选另一条路救助幼鸟。通用层保留 three.js 的对象身份。关卡统一接管时钟、护送、输入和存档，游戏中没有平台分支。
 
-| P0 | 第四轮交付与验收 | 后续方向 |
+| P0 | 第四轮交付与验收 | 当时的候选方向，按第五轮重排 |
 | --- | --- | --- |
 | NPC 4.0 | Rust `Squad` 处理仇恨、坦克、治疗和输出。治疗者在射程和视线内按剩余生命比例选目标，过量不计，死亡不可治疗。验证治疗抢仇恨、旧协议、战中读档和隔墙阻挡 | 仇恨衰减、敌人移动、嘲讽与团队站位 |
 | RPG 2.0 | 经验阈值、技能点和先修约束、每来源一次的掉落、互斥路线和奖励。实际走完雷鸟与幼鸟两条路，覆盖缺点数、重复领奖与 v1 迁移 | 组合触发条件、任务图、随机词缀与掉落表版本化 |

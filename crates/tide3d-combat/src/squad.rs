@@ -17,7 +17,13 @@ pub struct Unit {
 pub enum Role {
     Damage,
     Tank,
-    Healer { heal: u32 },
+    /// A defender with a game-defined threat multiplier, including zero.
+    Defender {
+        multiplier: u32,
+    },
+    Healer {
+        heal: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,7 +245,11 @@ impl Squad {
         if let Some(i) = from
             && let Some(role) = self.roles[i]
         {
-            let factor = if role == Role::Tank { 4 } else { 1 };
+            let factor = match role {
+                Role::Defender { multiplier } => multiplier,
+                Role::Tank => 4, // original v2 preset
+                _ => 1,
+            };
             self.state[i].threat = self.state[i]
                 .threat
                 .saturating_add(damage.saturating_mul(factor));

@@ -36,6 +36,12 @@ game.onPickup(() => game.hud.set('score', ++score));
 game.start();
 ```
 
+## 同一份 TS 在四个宿主上玩
+
+[珊瑚中继站](../../examples/reef-relay/README.md)展示如何把中文按钮、带贴图的骨骼模型、盒碰撞和进度存档接到同一关卡。面板使用独立的 `renderer.overlayRoot`，不会改变 `scene.children`。`renderer.info.tide.overlayMeshes` 只统计本次提取的屏幕网格。普通 three.js 渲染器沿用兼容路径。
+
+给关卡提供观察数据时调用 `level.inspect('sonar', () => ({ stage }))`。回调须同步返回 JSON 值，按需采集，结果可从 `game.snapshot().components?.sonar` 和 `cargo tide inspect scene` 读取。返回值是取消函数。离开关卡自动清理。持久化仍用 `level.persist` 或 `game.save`。
+
 ## 关卡对象与动态通道
 
 在上例的 `game.start()` 前可以给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。
@@ -135,6 +141,7 @@ level.onInput('jump', () => {
 - `level.rpg` 在固定步推进技能冷却。`level.party` 将模型注册到关卡，可调用 `game.query('ally')`、`game.find('mist')`。两者在 `game.save()` 时自动写入 `rpg:hero` 和 `party:north`。`game.load()` 后进入关卡恢复。将游戏的暂停判定传给 `enabled`，见 [实际装配](../../examples/beacon-isles/adventure.ts)。
 - `buy`、`sell`、`give`、`use` 支持数量。装备唯一，占用槽位时需要先 `unequip(slot)` 才能卖出。价格未定义的物品只能通过奖励等途径获得。`advance` 只推进当前任务，奖励发放一次。`cast` 在未解锁或冷却中返回 0。`cooldown` 的查询值为剩余模拟步数，配置值为秒。`new RPG(options)` 可独立使用，此时自行调用 `step` 和存档。
 - `level.zone` 使用角色父节点局部 XZ，首次有效固定步可触发 `onEnter`，走出外圈触发 `onExit`。`deploy` 控制显示与集结，`engage` 控制战斗。友军追击，敌人驻防，双方依据网格遮挡决定是否可命中。`team.retry()` 仅在败退时重置。已有移动系统可独立用 `new Squad({ allies, enemies })`，每个固定步按友军行、敌人列提交距离表。上限每方 32 个，见 [底层接口](squad.d.ts)。
+- 坦克可设 `threatMultiplier`，默认 4。物品可设 `sellPrice`，默认买价的一半向下取整，0 禁止出售，也可给只有掉落来源的物品定回收价。
 - `game.snapshot()` 与 `cargo tide inspect scene` 在有相关组件时返回 `campaigns`、`parties` 和 `zones`。存档和关卡索引使用稳定 ID，运行时观察不推进游戏。
 
 ### 静态装饰
@@ -205,7 +212,7 @@ level.onInput('interact', () => {
 
 `clock.advanceTo` 只向前跳时，`setWeather` 省略时长时持续到下次改动。`level.clock` 与 `level.escort` 均可传入 `enabled` 统一暂停。护送的终点是关卡局部 XZ，跟随者和主角位于同一层级。开始时主角需要在半径内，离开后跟随者停下等候。`status` 可为 `idle`、`moving`、`waiting`、`blocked` 或 `arrived`。`game.save()` 时按组件 ID 保存，`game.snapshot()` 和 `inspect scene` 可查 `clocks`、`escorts`。
 
-`Atmosphere` 提供一对灯光与可选实例雨丝。接入时替换原来的通用照明，避免叠加。由场景传入动画秒、世界小时和 `clear` 或 `storm`。见[完整示例](../../examples/beacon-isles/art.ts)。
+`Atmosphere` 提供一对灯光与可选实例雨丝。传入 `{ shadows: true, center, size }` 开启单平行光投影，设置网格 `castShadow` 和接收面 `receiveShadow`。自行传入渲染器时需启用 `renderer.shadowMap.enabled`。接入时替换原来的通用照明，避免叠加。由场景传入动画秒、世界小时和 `clear` 或 `storm`。见[完整示例](../../examples/beacon-isles/art.ts)。
 
 ## 验证
 
@@ -279,13 +286,17 @@ game.levels.add('dock', level => {
 game.levels.go('dock');
 ```
 
-- 游戏宿主使用固定 r188 的 GLTFLoader 解析内含几何与动画的 GLB。禁止外链，原生端暂不解码内嵌图片。`play(name, { fade: 0.1 })` 按固定步更新 Three AnimationMixer，重复选择相同动作会继续播放。`stop()` 停止，`dispose()` 解除订阅并释放导入图的自有资源。
+- 游戏宿主使用固定 r188 的 GLTFLoader 解析内含几何与动画的 GLB。禁止外链。原生端支持二进制 `bufferView` 内的 PNG/JPEG，按模型限制解码后的 RGBA 总量为 256 MiB，单边最多 4096。原生不接收图片 URI。解码失败会报告 `TIDE_GLB_IMAGE`，不会静默丢掉贴图。`play(name, { fade: 0.1 })` 按固定步更新 Three AnimationMixer，重复选择相同动作会继续播放。`stop()` 停止，`dispose()` 解除订阅并释放导入图的自有资源。
 - `trigger` 是可反复经过的非阻挡区域，`onEnter` 和 `onExit` 收到动态物体的句柄。穿越时可在同一步送出两个事件，销毁不派发离开事件。`sensor` 保持一次性拾取语义。
 - `game.ui.label(id,text,options)` 更新单行位图。`anchor` 支持 `top-left`、`top-right`、`bottom`、`center`。`progress` 是 0 到 1 的比例。内置字形支持拉丁大写、数字与少量标点，其他字符回退到问号。可用 `remove(id)` 或 `clear()`。数字 HUD 与标签使用独立布局。
 - `game.audio.play('pickup')` 等短音效在原生端进入独立混音线程，浏览器需要真实按键或触摸解锁。支持 `pickup / switch / hit / jump / portal / win`、`define(name, { frequency, endFrequency, duration, volume })` 和 `muted`。返回值表示成功排队，播放设备和权限会影响实际输出。
 - 先异步加载资源，再同步执行 `game.levels.go(name)`。关卡构建函数通过 `level.add` 挂接场景，通过 `body`、`onTick`、`onLeave` 管理句柄和订阅。离开时逆序执行清理并清空 `level.assets`。`level.own(resource)` 用于关卡独占的可释放资源。保留在 `game.assets` 的对象可以跨关卡复用。构建异常会清理新关卡登记的资源，调用方对共享对象做的修改需自行恢复。`game.levels.clear()` 退出当前关卡。
 
 ## 给 Game 加可点击的中文面板
+
+启用 `touch: true, panelInput: true` 时，命中按钮的手指只发送按钮动作。其余手指在左半屏控制移动，右半屏触发 `interact`。数字坐标以左上角为原点。
+
+字体可以通过 `import font from './panel.ttf'` 引入。在第一次绘制前 `await game.ui.registerFont(font)`，再用 `panel.text('出发', 8, 8, { size: 24 })`。TTF/OTF 字节由打包器内联，注册在当前宿主中生效。需要变更已有面板时重绘文字。未注册字体时 Web 使用浏览器字体，iOS 使用 Core Text，其他原生端查找系统字体。缺少字形时请提供覆盖目标语言的字体。
 
 将面板挂到 `game.ui` 一次，普通渲染和截图都会带上它。构造 `new Game({ scene, camera, panelInput: true, keys: { KeyD: 'drop' } })` 后，点击投递按钮或按 D 均触发 `drop`。同一动作可绑定多个键。面板内部按像素绘制，挂载位置按视口比例指定。
 

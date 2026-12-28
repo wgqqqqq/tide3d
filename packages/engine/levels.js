@@ -2,9 +2,7 @@ import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
 import { WorldClock, Escort } from './world.js';
-import { Party } from './party.js';
-import { RPG } from './rpg.js';
-import { NPC } from './npc.js';
+import { addParty, addCampaign, addNPC } from './roleplay.js';
 import { Progress, copyState } from './progress.js';
 
 function key(value, kind) {
@@ -45,23 +43,35 @@ class Level {
   #tags = new Map();
   #saved;
   #writers = new Map();
-  #clocks = new Map();
-  #escorts = new Map();
+  #observations = new Map();
   #zones = new Map();
-  #parties = new Map();
-  #campaigns = new Map();
-  gameplay() {
-    const inspect = (list) =>
-      Object.fromEntries(Array.from(list, ([id, item]) => [id, item.snapshot()]));
-    return {
-      ...(this.#clocks.size && { clocks: inspect(this.#clocks) }),
-      ...(this.#escorts.size && { escorts: inspect(this.#escorts) }),
-      ...(this.#zones.size && {
-        zones: Object.fromEntries(Array.from(this.#zones, ([id, zone]) => [id, zone.inside])),
-      }),
-      ...(this.#parties.size && { parties: inspect(this.#parties) }),
-      ...(this.#campaigns.size && { campaigns: inspect(this.#campaigns) }),
+  // Level-local readbacks are separate from checkpoints. Custom data lives
+  // under components so it cannot overwrite core fields such as tick or seed.
+  inspect(id, read) {
+    return this.#observe('components', id, read);
+  }
+  #observe(group, id, read) {
+    this.#live();
+    key(id, 'inspection ID');
+    if (typeof read !== 'function') throw TypeError('Expected an inspection callback');
+    const entries = this.#observations.get(group) ?? new Map();
+    if (entries.has(id)) throw Error('Duplicate inspection ID ' + id);
+    const entry = () => read();
+    entries.set(id, entry);
+    this.#observations.set(group, entries);
+    return () => {
+      if (entries.get(id) === entry) entries.delete(id);
     };
+  }
+  gameplay() {
+    const state = {};
+    for (const [group, entries] of this.#observations) {
+      if (!entries.size) continue;
+      const rows = Array.from(entries, ([id, read]) => [id, synchronous(read(), 'inspection', id)]);
+      state[group] = Object.fromEntries(rows);
+    }
+    if (state.components) state.components = copyState(state.components);
+    return state;
   }
   #pending = new Map();
   assets = new GameAssets();
@@ -122,7 +132,7 @@ class Level {
   }
   npc(id, object, options) {
     this.#live();
-    return new NPC(this, id, object, options);
+    return addNPC(this, id, object, options);
   }
   // A level-local proximity trigger. Unlike a body it can track a script-owned
   // Object3D. A wider release radius prevents cycling on a region boundary.
@@ -151,6 +161,7 @@ class Level {
       },
     };
     this.#zones.set(id, zone);
+    this.#observe('zones', id, () => zone.inside);
     this.onTick(() => {
       if (!enabled()) return;
       const p = object.position;
@@ -181,7 +192,7 @@ class Level {
         }
       },
     });
-    this.#clocks.set(id, clock);
+    this.#observe('clocks', id, () => clock.snapshot());
     this.onTick(() => {
       if (enabled()) clock.step();
     });
@@ -190,36 +201,20 @@ class Level {
   escort(id, object, options) {
     this.#live();
     const escort = new Escort(this, key(id, 'escort ID'), object, options);
-    this.#escorts.set(id, escort);
+    this.#observe('escorts', id, () => escort.snapshot());
     return escort;
   }
   party(id, options) {
     this.#live();
-    const party = new Party(this, key(id, 'party ID'), options);
-    this.#parties.set(id, party);
+    const party = addParty(this, key(id, 'party ID'), options);
+    this.#observe('parties', id, () => party.snapshot());
     return party;
   }
-  rpg(id, options, { enabled = () => true } = {}) {
+  rpg(id, options, clock) {
     this.#live();
-    if (typeof enabled !== 'function') throw TypeError('Expected an RPG enabled callback');
-    const rpg = new RPG(options);
-    this.persist('rpg:' + key(id, 'RPG ID'), {
-      save: () => rpg.snapshot(),
-      restore: (state) => {
-        try {
-          rpg.restore(state);
-        } catch (cause) {
-          throw Object.assign(new Error('Cannot restore RPG ' + id, { cause }), {
-            code: 'TIDE_RPG_SAVE',
-          });
-        }
-      },
-    });
-    this.onTick(() => {
-      if (enabled()) rpg.step();
-    });
-    this.#campaigns.set(id, rpg);
-    return rpg;
+    const campaign = addCampaign(this, key(id, 'RPG ID'), options, clock);
+    this.#observe('campaigns', id, () => campaign.snapshot());
+    return campaign;
   }
   // Never hand a component a reference into the last committed checkpoint.
   persist(id, hooks) {
@@ -319,6 +314,8 @@ class Level {
     this.#objects.clear();
     this.#tags.clear();
     this.#writers.clear();
+    this.#observations.clear();
+    this.#zones.clear();
     this.#saved = undefined;
     if (errors.length) throw new AggregateError(errors, 'Level cleanup failed');
   }

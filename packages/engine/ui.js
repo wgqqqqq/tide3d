@@ -127,7 +127,39 @@ function release(mesh) {
   mesh.geometry.dispose();
 }
 
+// Font lifetime matches the host's text rasterizer, including across levels.
+// A panel may be authored before mounting, so face selection cannot depend on
+// a particular scene. Load before drawing the first label.
+let fontFamily = 'sans-serif';
+let fontNumber = 0;
+const registrations = new WeakMap();
+async function register(bytes) {
+  const host = globalThis.__tideHost;
+  if (host?.native) {
+    if (!host.registerFont?.(bytes)) throw Error('TIDE_FONT: expected a supported TTF or OTF');
+    return;
+  }
+  if (!globalThis.FontFace || !globalThis.document?.fonts)
+    throw Error('TIDE_FONT: this host has no font rasterizer');
+  const family = 'TidePanel' + ++fontNumber;
+  const face = await new FontFace(family, bytes).load();
+  document.fonts.add(face);
+  fontFamily = family + ', ' + fontFamily;
+}
+
 export class GameUI {
+  async registerFont(bytes) {
+    if (!(bytes instanceof Uint8Array) || !bytes.byteLength)
+      throw TypeError('TIDE_FONT: expected non-empty Uint8Array font data');
+    if (!registrations.has(bytes)) registrations.set(bytes, register(bytes));
+    try {
+      await registrations.get(bytes);
+    } catch (error) {
+      registrations.delete(bytes);
+      throw error;
+    }
+  }
+
   #labels = new Map();
   #panels = new Map();
   mount(panel, { x = 0, y = 0, width = 1, height = 1 } = {}) {
@@ -254,7 +286,7 @@ function textMask(value, size, maxWidth) {
   const canvas = globalThis.document?.createElement?.('canvas');
   const ctx = canvas?.getContext?.('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  const font = size + 'px sans-serif';
+  const font = size + 'px ' + fontFamily;
   ctx.font = font;
   const width = Math.min(maxWidth, Math.ceil(ctx.measureText(value).width));
   if (width < 1) return null;

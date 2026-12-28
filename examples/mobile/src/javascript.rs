@@ -5,6 +5,35 @@ use tide3d::{AppResult, Frame, platform::TouchPhase as Phase, wgpu as gpu};
 use tide3d_js::{NativeScene, replay};
 use winit::event::{Touch, TouchPhase};
 
+#[cfg(target_os = "ios")]
+fn panel_mask(text: &str, size: u32, limit: u32, height: u32, pixels: &mut [u8]) -> u32 {
+    unsafe extern "C" {
+        fn tide_panel_mask(
+            bytes: *const u8,
+            len: usize,
+            size: u32,
+            limit: u32,
+            height: u32,
+            pixels: *mut u8,
+        ) -> u32;
+    }
+    if size > 512 || limit > 8192 || height > 768 || pixels.len() < (4 * limit * height) as usize {
+        return 0;
+    }
+    // SAFETY: ios/panel.c borrows UTF-8 and writes at most limit * height
+    // tightly packed RGBA pixels. Neither pointer escapes this call.
+    unsafe {
+        tide_panel_mask(
+            text.as_ptr(),
+            text.len(),
+            size,
+            limit,
+            height,
+            pixels.as_mut_ptr(),
+        )
+    }
+}
+
 pub type Renderer = Option<NativeScene>;
 type Load = Box<dyn Fn(&str) -> Result<String, String>>;
 pub struct Session {
@@ -43,6 +72,7 @@ impl Session {
     }
     #[cfg(target_os = "ios")]
     pub fn new() -> Result<Self, String> {
+        let _ = tide3d_js::install_panel_rasterizer(panel_mask);
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let root = exe.parent().ok_or("Missing application bundle")?.to_owned();
         let load = move |name: &str| fs::read_to_string(root.join(name)).map_err(|e| e.to_string());

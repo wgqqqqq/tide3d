@@ -170,7 +170,7 @@ export function installCity() {
     const render = city.renderer.render.bind(city.renderer);
     city.renderer.render = (scene, camera) => {
       if (city.renderer.getRenderTarget()) return render(scene, camera);
-      const dispose = ui?.show(c, audio.bank.muted, scene, camera);
+      const dispose = ui?.show(c, audio.bank.muted, city.renderer.overlayRoot ?? scene, camera);
       try {
         return render(scene, camera);
       } finally {

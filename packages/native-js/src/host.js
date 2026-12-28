@@ -177,10 +177,10 @@
         size < 1 ||
         size > 512 ||
         maxWidth < 1 ||
-        maxWidth > 8192 ||
-        !__native.panelFont?.()
+        maxWidth > 8192
       )
         return null;
+      if (!__native.panelFont?.()) return __native.panelMask?.(String(value), size, maxWidth) ?? null;
       const pad = Math.ceil(size / 4),
         height = size + pad * 2;
       const image = __native.canvas(maxWidth, height);
@@ -203,6 +203,8 @@
     },
     loadImage,
     imageSource,
+    decodeGLBImage: (bytes, mime, remaining) => __native.decodeGLBImage(bytes, mime, remaining),
+    registerFont: (bytes) => __native.addFont(bytes),
     playSound: (from, to, seconds, volume) => __native.playSound(from, to, seconds, volume),
     sustainSounds: (packet) => __native.sustainSounds?.(packet) ?? false,
     soundStatus: () => __native.soundStatus?.(),

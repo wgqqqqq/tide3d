@@ -2,6 +2,8 @@ export interface RPGItem {
   name?: string;
   /** Omit to keep this item out of the shop. */
   price?: number;
+  /** Default half the buy price, rounded down. Set zero for no resale, or supply a loot-only price. */
+  sellPrice?: number;
   /** Gear is unique and cannot be consumed. Other items stack. */
   slot?: string;
   /** Added to attack power while equipped. */

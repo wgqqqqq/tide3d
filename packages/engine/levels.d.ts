@@ -44,6 +44,8 @@ export interface Level {
   party(id: string, options: PartyOptions): Party;
   /** Automatically register the campaign for saves and fixed-step skill cooldowns. */
   rpg(id: string, options: RPGOptions, clock?: { enabled?: () => boolean }): RPG;
+  /** Read JSON on demand under snapshot.components. Stops automatically on exit. */
+  inspect(id: string, read: () => unknown): () => void;
   /** Register once per level. Callbacks run synchronously. Restore receives a detached JSON value on registration. */
   persist<T>(id: string, hooks: { save(): T; restore(data: T): void }): void;
   /** Mount optional content synchronously when ready. Resolves false after exit, without cancelling shared loads. */

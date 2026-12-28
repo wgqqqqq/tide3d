@@ -225,3 +225,25 @@ test('a painted button is centered and receives normalized hits through its moun
   assert.equal(ui.hit(0.5, 0.5), null);
   assert.equal(panel.hit(0, 0), 'play');
 });
+
+test('panel fonts are registered once per byte view and failed attempts can retry', async () => {
+  const previous = globalThis.__tideHost;
+  const ui = new GameUI();
+  const font = new Uint8Array([5, 6, 7]);
+  let calls = 0;
+  try {
+    globalThis.__tideHost = {
+      native: true,
+      registerFont(bytes) {
+        assert.equal(bytes, font);
+        return ++calls > 1;
+      },
+    };
+    await assert.rejects(ui.registerFont(new Uint8Array()), /TIDE_FONT/);
+    await assert.rejects(ui.registerFont(font), /TIDE_FONT/);
+    await Promise.all([ui.registerFont(font), ui.registerFont(font)]);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.__tideHost = previous;
+  }
+});

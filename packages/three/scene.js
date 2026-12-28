@@ -669,6 +669,7 @@ export class SceneSync {
     exposure = null,
     target = 0,
     unsupportedPrimitives = 'error',
+    overlay = null,
   ) {
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
@@ -772,8 +773,20 @@ export class SceneSync {
       ?.shadow.getFrustum();
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
+    // Separate overlay extraction, shared surface submission. Never insert
+    // screen meshes in the world's visibility index or its instance packets.
+    const worldCount = objects.length;
+    if (overlay?.children.length) {
+      overlay.updateMatrixWorld();
+      overlay.traverseVisible((mesh) => {
+        if (mesh.isMesh && mesh.layers.test(camera.layers)) objects.push(mesh);
+      });
+    }
+    counters.overlayMeshes = objects.length - worldCount;
     objects.forEach((object, index) => {
-      const state = visible?.[index];
+      const screen = index >= worldCount;
+      const state = screen ? 1 : visible?.[index];
+      const override = screen ? null : scene.overrideMaterial;
       if (state === 2) {
         counters.nativeCulled++;
         counters.culled++;
@@ -790,7 +803,7 @@ export class SceneSync {
           width,
           height,
           counters,
-          scene.overrideMaterial ? null : backend,
+          override ? null : backend,
         );
         if (!object) return;
       }
@@ -803,7 +816,7 @@ export class SceneSync {
       }
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
-      let m = scene.overrideMaterial ?? object.material;
+      let m = override ?? object.material;
       let g = object.geometry,
         baked;
       if (object.isInstancedMesh && object.count === 0) return;
@@ -937,7 +950,15 @@ export class SceneSync {
           : m.transparent || m.emissiveMap || perBatch
             ? 'm' + m.id + ':' + shadowFlags
             : entry.style;
-      const key = g.id + ':' + (m.map?.id ?? '-') + ':' + (m.aoMap?.id ?? '-') + ':' + batchKey;
+      const key =
+        (screen ? 'ui:' : '') +
+        g.id +
+        ':' +
+        (m.map?.id ?? '-') +
+        ':' +
+        (m.aoMap?.id ?? '-') +
+        ':' +
+        batchKey;
       let b = this.#batches.get(key);
       if (!b) {
         b = { id: ++this.#id, objects: [] };
@@ -947,7 +968,8 @@ export class SceneSync {
         b.start = start;
         b.count = count;
         b.material = m;
-        b.override = baked?.material ?? scene.overrideMaterial;
+        b.screen = screen;
+        b.override = baked?.material ?? override;
         b.shade = baked?.shade;
         if (b.shade) b.shade.camera = camera;
         b.white = perBatch;
@@ -992,7 +1014,7 @@ export class SceneSync {
       b.lastTarget = target;
       b.lastPass = pass;
       b.hidden = false;
-      if (!runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
+      if (b.screen || !runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
       triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
     }
     if (runs) bytes += runs.flush(tree, backend, counters, sync);

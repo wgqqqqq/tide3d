@@ -42,6 +42,7 @@ async function fixture(t) {
         scene: [{ x: tick }],
         materials: [{ id: 9 }],
         hud: { score: tick },
+        components: { sonar: { stage: tick } },
         campaigns: { hero: { coins: tick } },
         parties: { guards: { status: 'active' } },
         zones: { gate: tick === 0 },
@@ -158,6 +159,8 @@ test('archives input and exact code, replays only the requested prefix, reads en
   assert.equal(mid.source, 'replay');
   assert.deepEqual(mid.scene, [{ x: 1 }]);
   assert.equal(mid.campaigns.hero.coins, 1);
+  assert.equal(mid.components.sonar.stage, 1);
+  assert.equal(mid.materials, undefined);
   assert.deepEqual(mid.events, input.events.slice(0, 2));
   assert.deepEqual(calls.at(-1).bundle, calls[0].bundle);
   assert.equal(calls.at(-1).headless, true);

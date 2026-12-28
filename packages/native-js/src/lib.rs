@@ -6,6 +6,7 @@
 pub mod agent;
 mod audio;
 mod canvas;
+pub use canvas::{PanelRasterizer, install_panel_rasterizer};
 mod geometry;
 #[cfg(test)]
 mod heap_probe;
@@ -103,6 +104,24 @@ pub struct NativeScene {
     step_ms: f64,
     startup_ms: [f64; 4],
     sample: Option<Vec<std::time::Instant>>,
+}
+
+fn decode_embedded_image<'js>(
+    ctx: Ctx<'js>,
+    bytes: TypedArray<'js, u8>,
+    mime: String,
+    remaining: u32,
+) -> rquickjs::Result<Object<'js>> {
+    let bytes = bytes
+        .as_bytes()
+        .ok_or_else(|| Exception::throw_message(&ctx, "Detached image source"))?;
+    let image = tide3d_gltf::decode_embedded_image(bytes, &mime, remaining as usize)
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let out = Object::new(ctx.clone())?;
+    out.set("width", image.width)?;
+    out.set("height", image.height)?;
+    out.set("data", TypedArray::new(ctx, image.rgba)?)?;
+    Ok(out)
 }
 
 fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Object<'js>> {
@@ -212,6 +231,7 @@ fn bind(
     )?;
     targets::bind(&api, host)?;
     api.set("decode", Func::from(decode))?;
+    api.set("decodeGLBImage", Func::from(decode_embedded_image))?;
     image::bind(&api, Rc::downgrade(host))?;
     api.set("adapterName", adapter)?;
     let state = host.clone();

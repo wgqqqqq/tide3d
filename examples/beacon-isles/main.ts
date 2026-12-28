@@ -15,6 +15,7 @@ const game = new Game({
   gravity: 0,
   saveKey: 'beacon-isles.v1',
   panelInput: true,
+  touch: true,
   keys: {
     KeyA: 'left',
     KeyD: 'right',

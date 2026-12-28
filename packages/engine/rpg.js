@@ -68,9 +68,19 @@ export class RPG {
     for (const [id, item] of Object.entries(record(items, 'items'))) {
       const { name = id, price, slot, power = 0 } = record(item, 'item');
       if (price !== undefined) integer(price, 'price', 1);
+      const sellPrice =
+        item.sellPrice === undefined
+          ? Math.floor((price ?? 0) / 2)
+          : integer(item.sellPrice, 'sell price');
       if (slot !== undefined) text(slot, 'slot');
       if (slot === undefined && power !== 0) throw TypeError('Item power requires a slot');
-      this.#items.set(text(id, 'item ID'), { name, price, slot, power: integer(power, 'power') });
+      this.#items.set(text(id, 'item ID'), {
+        name,
+        price,
+        sellPrice,
+        slot,
+        power: integer(power, 'power'),
+      });
     }
     for (const [id, skill] of Object.entries(record(skills, 'skills'))) {
       const {
@@ -244,12 +254,13 @@ export class RPG {
     return !lookup(this.#items, id, 'item').slot && this.#change(id, -quantity);
   }
   #trade(id, quantity, sequence, buying) {
-    const { price } = lookup(this.#items, id, 'item');
+    const { price, sellPrice } = lookup(this.#items, id, 'item');
     integer(quantity, 'quantity', 1);
     if (sequence !== undefined && integer(sequence, 'trade sequence', 1) <= this.#lastTrade)
       return false;
-    if (price === undefined || (!buying && price === 1)) return false;
-    const total = integer((buying ? price : Math.floor(price / 2)) * quantity, 'trade value');
+    const unit = buying ? price : sellPrice;
+    if (!unit) return false;
+    const total = integer(unit * quantity, 'trade value');
     if (!this.#change(id, buying ? quantity : -quantity, buying ? total : -total)) return false;
     if (sequence !== undefined) this.#lastTrade = sequence;
     return true;

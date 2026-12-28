@@ -39,6 +39,7 @@ node tools/three/native/run.mjs macos tools/three/native/loader.ts --asset=reef.
 
 `--asset` 可重复传入。Web 将这些文件放在静态服务目录，原生端只读取编入包内的资源。也可直接 `import buffer from './model.glb'` 然后 `loader.parseAsync(buffer, '')`。内置演示模型来自 [自制 GLB](../../../examples/data/reef-crowd.glb)。
 
+- 使用 `game.models.load(bytes)` 的[游戏入口](../../../examples/reef-relay/README.md)支持 GLB 中的二进制 PNG/JPEG 贴图。QuickJS 由 Rust 解码，Web 走浏览器。`.ttf` 和 `.otf` 可作为字节导入后交给 `game.ui.registerFont`。以下为通用 three.js 加载器路径的独立限制。
 - [GLB 与动画](../gltf.md) 支持自包含、无外部贴图的 GLB，CPU 执行骨骼和变形目标采样。活动姿态会重新上传相应网格及其颜色贴图。原生 TextureLoader 支持打包 GIF 的第一幅全尺寸图。还支持 RGBA8 DataTexture。
 - [材质与光影](../pbr.md) 支持基础材质、近似 PBR、半球灯、环境光、点光源和一盏带阴影的平行光。金属和高光与 WebGL 有色差。尚未接入法线、金属度、粗糙度和环境贴图。
 - 原生宿主提供单画布、单次场景提交、帧回调、尺寸与鼠标移动事件。没有完整 DOM、网络、WebGL 上下文或通用浏览器插件环境。跨端打包会用空实现替代 Stats 和 lil-gui 的调试面板。OrbitControls 可以更新相机，当前原生输入只向场景传递指针移动，未覆盖完整拖拽、滚轮与多点手势。

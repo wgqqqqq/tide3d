@@ -19,6 +19,7 @@
     "progress.js",
     "progress.d.ts",
     "levels.js",
+    "roleplay.js",
     "levels.d.ts",
     "navigation.js",
     "navigation.d.ts",

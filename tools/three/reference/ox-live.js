@@ -116,7 +116,7 @@ export function installOx() {
     const draw = renderer.render.bind(renderer);
     renderer.render = (scene, camera) => {
       if (renderer.getRenderTarget()) return draw(scene, camera);
-      const detach = ui.overlay(scene, camera, session);
+      const detach = ui.overlay(renderer.overlayRoot ?? scene, camera, session);
       try {
         return draw(scene, camera);
       } finally {

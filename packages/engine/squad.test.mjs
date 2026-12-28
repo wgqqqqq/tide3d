@@ -211,3 +211,19 @@ test('an existing encounter can opt into roles, invalid role data and support ro
   old.dispose();
   a.dispose();
 });
+
+test('custom tank threat uses the Rust rules packet without changing other roles', () => {
+  const options = (threatMultiplier, role = 'tank') => ({
+    allies: [{ ...config.allies[0], role, threatMultiplier }],
+    enemies: [config.enemies[0]],
+  });
+  for (const multiplier of [0, 7]) {
+    const squad = new Squad(options(multiplier));
+    squad.step([0]);
+    assert.equal(squad.snapshot().allies[0].threat, multiplier * 2);
+    squad.dispose();
+  }
+  for (const invalid of [-1, 1.5, 2 ** 32])
+    assert.throws(() => new Squad(options(invalid)), /multiplier/);
+  assert.throws(() => new Squad(options(7, 'damage')), /multiplier/);
+});

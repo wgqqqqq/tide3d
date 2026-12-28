@@ -5,10 +5,12 @@ export interface SquadMember {
   /** Attack period in seconds, rounded up to whole simulation ticks. */
   cooldown: number;
   range: number;
-  /** Declaring any role enables threat for that team. Tank damage draws 4x threat. */
+  /** Declaring any role enables threat for that team. Tank damage draws 4x threat by default. */
   role?: 'damage' | 'tank' | 'healer';
   /** Effective healing per action, healer only. Defaults to damage. */
   heal?: number;
+  /** Tank only. Threat per point of damage, an unsigned integer. Defaults to 4. */
+  threatMultiplier?: number;
 }
 export interface SquadOptions {
   allies: readonly SquadMember[];

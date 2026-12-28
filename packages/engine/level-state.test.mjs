@@ -221,3 +221,26 @@ test('active load and mount failures are reported, retired load failures are ign
   assert.equal(await pending, false);
   assert.throws(() => room.whenReady(1, () => {}), /Inactive/);
 });
+
+test('inspectors are scoped, detached from mutable state and independent of checkpoints', () => {
+  const game = create();
+  const row = { depth: [5] };
+  let stop;
+  game.levels.add('sea', (level) => {
+    stop = level.inspect('tick', () => row);
+    assert.throws(() => level.inspect('tick', () => 12), /Duplicate/);
+  });
+  game.levels.add('port', () => {});
+  game.levels.go('sea');
+  const first = game.levels.gameplay();
+  row.depth[0] = 7;
+  assert.deepEqual(first.components, { tick: { depth: [5] } });
+  assert.deepEqual(game.levels.gameplay().components.tick, row);
+  assert.equal(first.tick, undefined);
+  stop();
+  assert.equal(game.levels.gameplay().components, undefined);
+  game.levels.go('sea');
+  assert.deepEqual(game.levels.gameplay().components.tick, row);
+  game.levels.go('port');
+  assert.equal(game.levels.gameplay().components, undefined);
+});

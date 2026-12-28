@@ -35,7 +35,7 @@ export async function bundleGame(
     minify: true,
     write: false,
     inject: [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
-    loader: { '.glb': 'binary', '.bin': 'binary' },
+    loader: { '.glb': 'binary', '.bin': 'binary', '.ttf': 'binary', '.otf': 'binary' },
     plugins: [
       ...plugins,
       {

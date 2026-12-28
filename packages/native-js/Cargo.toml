@@ -7,6 +7,7 @@ publish.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tide3d = { path = "../.." }
+tide3d-gltf = { path = "../../crates/tide3d-gltf" }
 tide3d-three = { path = "../three", features = ["live-targets"] }
 rquickjs = { version = "0.9", features = ["array-buffer"] }
 serde_json.workspace = true

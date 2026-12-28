@@ -92,9 +92,10 @@ class Input {
 
 // One floating directional pad and independent interaction fingers. Both
 // hosts use normalized top-left coordinates; keep each finger's original role.
-function touchControls(canvas, set) {
+function touchControls(canvas, set, hitPanel, allowPad) {
   let stick;
   const buttons = new Set();
+  const panels = new Set();
   function move(dx, dy) {
     set('left', dx < -0.04);
     set('right', dx > 0.04);
@@ -103,7 +104,12 @@ function touchControls(canvas, set) {
   }
   function touch(id, phase, x, y) {
     if (phase === 'start') {
-      if (stick?.id === id || buttons.has(id)) return;
+      if (stick?.id === id || buttons.has(id) || panels.has(id)) return;
+      if (hitPanel(x, y)) {
+        panels.add(id);
+        return;
+      }
+      if (!allowPad) return;
       if (x < 0.5) stick ??= { id, x, y };
       else {
         buttons.add(id);
@@ -112,6 +118,7 @@ function touchControls(canvas, set) {
     } else if (phase === 'move' && stick?.id === id) {
       move(x - stick.x, y - stick.y);
     } else if (phase === 'end' || phase === 'cancel') {
+      if (panels.delete(id)) return;
       if (stick?.id === id) {
         stick = undefined;
         move(0, 0);
@@ -132,7 +139,7 @@ function touchControls(canvas, set) {
     if (phase === 'start') {
       if (event.button > 0) return;
       if (event.isTrusted !== false) canvas.setPointerCapture?.(id);
-    } else if (stick?.id !== id && !buttons.has(id)) return;
+    } else if (stick?.id !== id && !buttons.has(id) && !panels.has(id)) return;
     const rect = canvas.getBoundingClientRect();
     touch(
       id,
@@ -151,6 +158,7 @@ function touchControls(canvas, set) {
     reset() {
       stick = undefined;
       buttons.clear();
+      panels.clear();
     },
     detach() {
       if (!canvas) return;
@@ -716,11 +724,25 @@ export class Game {
       held.set(action, after);
       if (!!before !== !!after) this.input.set(action, !!after);
     };
-    const pad = this.#touch
-      ? touchControls(host?.native ? null : this.renderer.domElement, (action, pressed) =>
-          control(2, action, pressed),
-        )
-      : null;
+    const hitPanel = (u, v) => {
+      const action = this.#panelInput && this.ui.hit(u, v);
+      if (!action) return false;
+      control(4, action, true);
+      control(4, action, false);
+      return true;
+    };
+    // Native fingers arrive without pointerdown. On Web the canvas handles
+    // both UI and gestures, so its bubbling event must not hit the UI twice.
+    const canvas = this.#touch && !host?.native ? this.renderer.domElement : null;
+    const pad =
+      this.#touch || (host?.native && this.#panelInput)
+        ? touchControls(
+            canvas,
+            (action, pressed) => control(2, action, pressed),
+            hitPanel,
+            this.#touch,
+          )
+        : null;
     if (host && pad) host.touch = pad.touch;
     const pressedKeys = new Set();
     const key = (e) => {
@@ -743,14 +765,10 @@ export class Game {
     const bindings = { keydown: key, keyup: key, blur: release };
     if (this.#panelInput) {
       bindings.pointerdown = (event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || (canvas && event.target === canvas)) return;
         const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect();
         if (!width || !height) return;
-        const action = this.ui.hit((event.clientX - left) / width, (event.clientY - top) / height);
-        if (action) {
-          control(4, action, true);
-          control(4, action, false);
-        }
+        hitPanel((event.clientX - left) / width, (event.clientY - top) / height);
       };
     }
     if (this.#autoSize) {
@@ -893,11 +911,12 @@ export class Game {
     if (this.levels.detail?.size) this.levels.detail.update(this.camera);
     const { invalid } = this.#materials();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
-    const overlay = this.hud.overlay(this.scene, this.camera);
+    const uiRoot = renderer.overlayRoot ?? this.scene;
+    const overlay = this.hud.overlay(uiRoot, this.camera);
     let detachUI;
     try {
       for (const entry of invalid) entry.material[entry.property] = entry.safe;
-      detachUI = this.ui.overlay(this.scene, this.camera);
+      detachUI = this.ui.overlay(uiRoot, this.camera);
       renderer.render(this.scene, this.camera);
     } finally {
       detachUI?.();

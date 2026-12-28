@@ -232,7 +232,7 @@ renderer.render = (scene, camera) => {
   const data = model();
   data.audioReady = audioReady = sound.update(data);
   ui.update(data);
-  const detach = ui.attach(scene, camera);
+  const detach = ui.attach(renderer.overlayRoot ?? scene, camera);
   try {
     render(scene, camera);
   } finally {

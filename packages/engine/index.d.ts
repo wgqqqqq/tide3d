@@ -34,7 +34,7 @@ export interface GameOptions {
   touch?: boolean;
   /** Add or override KeyboardEvent.code bindings. Keys may share an action. */
   keys?: Readonly<Record<string, string>>;
-  /** Send a press and release for a primary pointer hit on a mounted GamePanel button. */
+  /** Press a mounted GamePanel button before routing remaining fingers to movement/interact. */
   panelInput?: boolean;
   /** Defaults to a synchronous storage adapter supplied by the host, if any. */
   storage?: StorageAdapter;
@@ -142,6 +142,7 @@ export interface GameSnapshot {
   escorts?: Record<string, import('./world.js').EscortSnapshot>;
   zones?: Record<string, boolean>;
   parties?: Record<string, import('./party.js').PartySnapshot>;
+  components?: Record<string, unknown>;
   campaigns?: Record<string, import('./rpg.js').RPGSnapshot>;
   /** Last detail selection. Headless runs may never have rendered. */
   detail?: import('./detail.js').DetailSnapshot;

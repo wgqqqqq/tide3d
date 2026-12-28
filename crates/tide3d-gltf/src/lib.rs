@@ -7,6 +7,7 @@ mod pose;
 mod primitive;
 
 use decode::Decoder;
+pub use decode::decode_embedded_image;
 pub use pose::{Channel, PoseNode, Skeleton};
 use pose::{Hierarchy, Skin, Track};
 pub use primitive::BindVertex;

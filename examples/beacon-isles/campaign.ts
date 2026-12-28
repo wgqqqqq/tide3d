@@ -13,7 +13,7 @@ export function campaign(level: Level, enabled: () => boolean) {
         plume: { name: '雷羽披风', slot: 'back', power: 4 },
         bell: { name: '风铃', slot: 'back', power: 2 },
         staff: { name: '潮声杖', slot: 'hand', price: 8, power: 3 },
-        spark: { name: '雷晶', price: 2 },
+        spark: { name: '雷晶', price: 2, sellPrice: 1 },
         crown: { name: '绯樱冠', slot: 'head', power: 2 },
       },
       skills: {
@@ -62,6 +62,7 @@ export function expedition(
       {
         id: 'reef',
         role: 'tank',
+        threatMultiplier: 4,
         object: models.reef,
         hp: 21,
         damage: 2,

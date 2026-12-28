@@ -73,7 +73,11 @@ elif [ "${TIDE_SCENE:-island}" = js ] || [ "${TIDE_SCENE:-island}" = probe ]; th
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
     node examples/mobile/js.mjs stage "$app"
 fi
-xcrun --sdk "$platform" clang -target "$triple" -isysroot "$sdk" \
+set --
+case "${TIDE_SCENE:-island}" in
+    js|game|probe) set -- -framework CoreText ;;
+esac
+xcrun --sdk "$platform" clang -target "$triple" -isysroot "$sdk" "$@" \
     examples/mobile/ios/main.c "$build/$target/$profile/libtide3d_mobile.a" -o "$app/TideIsland" \
     -Wl,-dead_strip -lobjc -lc++ -framework CoreFoundation -framework Foundation \
     -framework CoreGraphics -framework Metal -framework UIKit -framework QuartzCore \

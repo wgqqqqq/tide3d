@@ -3,6 +3,8 @@ import type { Object3D } from '@tide3d/three';
 export interface AtmosphereOptions {
   /** Storm streak count (0..8192). Set 0 for lighting only. Default 256. */
   rain?: number;
+  /** Single directional shadow covering the configured bounds. Enable mesh castShadow / receiveShadow. */
+  shadows?: boolean;
   /** Bottom centre of the rain field in root coordinates. Default [0,0,0]. */
   center?: readonly [number, number, number];
   /** Width, height and depth of the field, in scene units. Default [32,6,32]. */

@@ -1,0 +1,6 @@
+[package]
+name = "tide3d-combat"
+description = "Optional deterministic duel and squad rules for Tide3D"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true

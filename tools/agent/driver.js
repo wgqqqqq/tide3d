@@ -3,6 +3,14 @@ import { WebGLRenderer, REVISION } from '@tide3d/three';
 // The interactive path leaves Game in control. For deterministic runs the
 // driver owns both clocks. Fast-forward without rendering until the sample.
 if (globalThis.__tideConfig) {
+  const loads = globalThis.__tideEndSetup?.() ?? [];
+  delete globalThis.__tideEndSetup;
+  // Let the SDK install the initial models before snapshot zero. Individual
+  // games own their error handlers, including recovery from a failed load.
+  globalThis.__tideReady = loads.length ? Promise.allSettled(loads).then(replay) : replay();
+}
+
+function replay() {
   const { ticks, events, frames, headless } = globalThis.__tideConfig;
   const now = globalThis.__native?.clock ?? (() => performance.now());
   const game = globalThis.__tideGame;
@@ -66,7 +74,7 @@ if (globalThis.__tideConfig) {
       renderer.ready.then(() => requestAnimationFrame(frame));
     }
     globalThis.__tideDraw = draw;
-    globalThis.__tideReady = renderer.ready;
     globalThis.__tideFinish = finish;
+    return renderer.ready;
   }
 }

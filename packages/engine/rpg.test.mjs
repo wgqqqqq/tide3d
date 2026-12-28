@@ -484,3 +484,25 @@ test('level.rpg owns ticks, pause, departure, re-entry and explicit save restora
   assert.throws(() => game.levels.go('dock'), { code: 'TIDE_RPG_SAVE' });
   assert.equal(game.levels.current, undefined);
 });
+
+test('buyback can be configured independently for shop stock, loot and bound items', () => {
+  const shop = new RPG({
+    coins: 20,
+    items: {
+      fuel: { price: 8, sellPrice: 3 },
+      key: { price: 2, sellPrice: 0 },
+      relic: { sellPrice: 17 },
+    },
+  });
+  assert.ok(shop.buy('fuel'));
+  assert.ok(shop.sell('fuel'));
+  assert.equal(shop.coins, 15);
+  assert.ok(shop.buy('key'));
+  assert.equal(shop.sell('key'), false);
+  assert.equal(shop.count('key'), 1);
+  assert.equal(shop.buy('relic'), false);
+  shop.give('relic');
+  assert.ok(shop.sell('relic'));
+  assert.equal(shop.coins, 30);
+  assert.throws(() => new RPG({ items: { key: { sellPrice: -1 } } }));
+});

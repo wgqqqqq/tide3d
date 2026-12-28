@@ -6,6 +6,8 @@ export interface LabelStyle {
   progress?: number;
 }
 export class GameUI {
+  /** Register a host-wide TTF/OTF before painting panel text. Reusing the bytes is idempotent. */
+  registerFont(bytes: Uint8Array): Promise<void>;
   /** Display a caller-owned panel on every frame. The returned function detaches it. */
   mount(panel: GamePanel, bounds?: PanelBounds): () => void;
   /** Test normalized viewport coordinates. Later mounts receive input first. */

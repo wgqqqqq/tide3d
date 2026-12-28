@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 /// CPU asset handles, bounded streaming and native background decoding.
 pub use tide3d_assets as assets;
+#[cfg(feature = "combat")]
+pub use tide3d_combat::{encounter, squad};
 pub use tide3d_core::{
     Batch, Geometry, GeometryCache, InstanceHit, InstancesMut, MaterialId, Object, ObjectMut,
     Raycaster,
@@ -13,7 +15,6 @@ pub use tide3d_gltf as gltf;
 /// Fixed-step simulation, spatial queries and world partitioning.
 pub use tide3d_world as world;
 pub use wgpu;
-pub mod encounter;
 mod game;
 pub mod gameplay;
 pub mod geometry;
@@ -22,7 +23,6 @@ pub mod render_graph;
 pub mod render_world;
 pub mod scene_state;
 pub mod simulation;
-pub mod squad;
 pub mod terrain;
 pub mod transform_tree;
 pub mod visibility;

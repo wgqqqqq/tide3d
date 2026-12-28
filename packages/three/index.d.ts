@@ -63,6 +63,8 @@ export interface WebGLRendererParameters {
 export interface TideFrameInfo {
   /** Lit camera attachment handle. Zero is the main view. */
   readonly cameraTarget?: number;
+  /** Screen-space meshes submitted separately from world extraction. */
+  readonly overlayMeshes?: number;
   /** Shader-driven points and lines omitted by the opt-in skip policy. */
   readonly skippedShaderPrimitives?: number;
   readonly adapter: string;
@@ -160,6 +162,8 @@ export interface TideFrameInfo {
 export class TideRenderer {
   constructor(parameters?: WebGLRendererParameters);
   readonly isTideRenderer: true;
+  /** @internal Screen-space root for GamePanel and HUD composition. */
+  readonly overlayRoot: import('three/src/Three.Core.js').Scene;
   diagnostics: boolean;
   readonly domElement: HTMLCanvasElement;
   readonly ready: Promise<void>;

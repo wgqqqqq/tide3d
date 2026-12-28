@@ -99,6 +99,19 @@ pub(super) fn parse(bytes: &[u8]) -> Result<(Document, &[u8]), String> {
     Ok((doc, bin))
 }
 
+/// Decode a single embedded glTF image when the scene graph belongs to a
+/// different frontend. Charge RGBA storage against its remaining model budget
+/// before expanding the bitstream, just as for Model::from_glb.
+pub fn decode_embedded_image(
+    bytes: &[u8],
+    mime_type: &str,
+    remaining: usize,
+) -> Result<Texture, String> {
+    let mut decoder = Decoder::new(&[], 0);
+    decoder.remaining = decoder.remaining.min(remaining);
+    decoder.decode_image(bytes, mime_type)
+}
+
 pub(super) struct Decoder<'a> {
     pub bin: &'a [u8],
     images: Vec<Option<Arc<Texture>>>,
@@ -131,13 +144,17 @@ impl<'a> Decoder<'a> {
             return Err("external image".into());
         };
         let bytes = &self.bin[view.offset()..view.offset() + view.length()];
-        let texture = Arc::new(match mime_type {
-            "image/jpeg" => self.jpeg(bytes)?,
-            "image/png" => self.png(bytes)?,
-            _ => return Err("unsupported image MIME type".into()),
-        });
+        let texture = Arc::new(self.decode_image(bytes, mime_type)?);
         self.images[image.index()] = Some(texture.clone());
         Ok(texture)
+    }
+
+    fn decode_image(&mut self, bytes: &[u8], mime_type: &str) -> Result<Texture, String> {
+        match mime_type {
+            "image/jpeg" => self.jpeg(bytes),
+            "image/png" => self.png(bytes),
+            _ => Err("unsupported image MIME type".into()),
+        }
     }
 
     fn jpeg(&mut self, bytes: &[u8]) -> Result<Texture, String> {
@@ -230,6 +247,16 @@ mod tests {
         }
         data.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x3f, 0xff, 0xd9]);
         data
+    }
+
+    #[test]
+    fn embedded_image_budget_is_charged_in_rgba_bytes() {
+        let jpeg = gray(1);
+        let image = decode_embedded_image(&jpeg, "image/jpeg", 4).unwrap();
+        assert_eq!(image.rgba, [128, 128, 128, 255]);
+        assert!(decode_embedded_image(&jpeg, "image/jpeg", 3).is_err());
+        assert!(decode_embedded_image(&jpeg, "image/png", 4).is_err());
+        assert!(decode_embedded_image(&jpeg, "image/gif", 4).is_err());
     }
 
     #[test]

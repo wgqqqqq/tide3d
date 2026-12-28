@@ -14,7 +14,7 @@ pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 }
 
 /// Run a trusted logic entry. The same driver and simulation binding are used
-/// for rendered frames. There is deliberately no renderer or image decoder.
+/// for rendered frames. Assets and text can initialize without a renderer.
 pub fn simulate(source: &str) -> Result<serde_json::Value, String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_memory_limit(256 << 20);
@@ -24,6 +24,9 @@ pub fn simulate(source: &str) -> Result<serde_json::Value, String> {
         let setup = || -> rquickjs::Result<()> {
             let api = Object::new(ctx.clone())?;
             bind(&api)?;
+            // Model loading and UI setup can gate gameplay even in a logic run.
+            super::canvas::bind(&api)?;
+            api.set("decodeGLBImage", Func::from(super::decode_embedded_image))?;
             ctx.globals().set("__native", api)?;
             ctx.eval::<(), _>(include_str!("host.js"))?;
             ctx.eval::<(), _>(source)
@@ -45,6 +48,12 @@ fn logic_only_has_simulation_but_no_renderer() {
     let result = simulate(
         r#"
         if (__native.render) throw Error("unexpected GPU");
+        if (typeof __native.addFont !== "function" || typeof __native.decodeGLBImage !== "function")
+            throw Error("missing asset bindings");
+        let rejected = false;
+        try { __tideHost.decodeGLBImage(new Uint8Array(4), "image/png", 1024); }
+        catch (e) { rejected = true; }
+        if (!rejected) throw Error("corrupt image accepted");
         const world = __tideHost.createSimulation();
         Promise.resolve().then(() => globalThis.__tideReplayProbe =
             Array.from(world.submit(new Float32Array([1,0]))));

@@ -23,11 +23,28 @@ export class Squad {
     this.#rules = [tactical ? 2 : 1, allies.length, enemies.length];
     for (const side of [allies, enemies]) {
       const team = specialized(side);
-      for (const { id, hp, damage, cooldown, range, role = 'damage', heal } of side) {
+      for (const {
+        id,
+        hp,
+        damage,
+        cooldown,
+        range,
+        role = 'damage',
+        heal,
+        threatMultiplier,
+      } of side) {
         if (typeof id !== 'string' || !id.trim() || this.#ids.includes(id))
           throw TypeError('Expected unique fighter IDs other than player');
         if (roles.indexOf(role) < 1 || (heal !== undefined && role !== 'healer'))
           throw TypeError('Expected a squad role and healing only on a healer');
+        if (
+          threatMultiplier !== undefined &&
+          (role !== 'tank' ||
+            !Number.isInteger(threatMultiplier) ||
+            threatMultiplier < 0 ||
+            threatMultiplier > 0xffffffff)
+        )
+          throw TypeError('Expected an unsigned tank threat multiplier');
         this.#ids.push(id);
         this.#rules.push(hp, damage, cooldown, range);
         if (tactical) {
@@ -35,8 +52,8 @@ export class Squad {
           const healer = role === 'healer';
           if (healer) this.#supportSize += side.length;
           this.#rules.push(
-            team ? roles.indexOf(role) : 0,
-            healer && heal === undefined ? damage : healer ? heal : 0,
+            threatMultiplier !== undefined ? 4 : team ? roles.indexOf(role) : 0,
+            threatMultiplier ?? (healer && heal === undefined ? damage : healer ? heal : 0),
           );
         }
       }

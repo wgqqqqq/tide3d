@@ -3,6 +3,7 @@
 export * from './three.core.js';
 import {
   Color,
+  Scene,
   SRGBColorSpace,
   NoToneMapping,
   ACESFilmicToneMapping,
@@ -57,6 +58,12 @@ export class TideRenderer {
     },
   };
   #sync = new SceneSync();
+  #overlay;
+  // Screen-space meshes change independently of the persistent world. Avoid
+  // allocating a scene (and generating its UUID) for ordinary three.js games.
+  get overlayRoot() {
+    return (this.#overlay ??= new Scene());
+  }
   #target = null;
   #passes;
   #multipass = false;
@@ -301,6 +308,7 @@ export class TideRenderer {
         exposure,
         target ? this.#passes.attachment(target) : 0,
         this.unsupportedPrimitives,
+        target ? null : this.#overlay,
       );
     }
     // Replay collects references here. Rust reads them only after the
@@ -320,6 +328,7 @@ export class TideRenderer {
     this.#disposed = true;
     this.#pending = null;
     this.#sync = null;
+    this.#overlay = null;
     this.#passes?.dispose();
     this.#passes = null;
     this.#target = null;

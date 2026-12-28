@@ -90,6 +90,27 @@ function parse(argv) {
   return { command, target, ...values };
 }
 
+// A scene snapshot can include level-defined inspections. Keep engine
+// bookkeeping and other inspect targets out of the scene report. Copy the
+// details before the CLI envelope so a snapshot cannot override its metadata.
+function sceneDetails(snapshot) {
+  const details = { ...snapshot };
+  for (const key of [
+    'tick',
+    'seed',
+    'scene',
+    'materials',
+    'hud',
+    'ui',
+    'sceneSync',
+    'events',
+    'diagnostics',
+    'bridge',
+  ])
+    delete details[key];
+  return details;
+}
+
 function validate(input) {
   check(input?.version === 1 && Array.isArray(input.events), 'Expected {version:1,events:[...]}');
   let previous = 1;
@@ -275,6 +296,7 @@ export async function execute(argv, { root = process.cwd(), runtime } = {}) {
       return {
         status: 0,
         report: {
+          ...(target === 'scene' && sceneDetails(final)),
           ...meta,
           ok: true,
           runId: args.run,
@@ -282,16 +304,6 @@ export async function execute(argv, { root = process.cwd(), runtime } = {}) {
           target,
           source: cached ? 'archive' : 'replay',
           [target]: final[target],
-          ...(target === 'scene' && {
-            level: final.level,
-            quests: final.quests,
-            zones: final.zones,
-            clocks: final.clocks,
-            escorts: final.escorts,
-            campaigns: final.campaigns,
-            parties: final.parties,
-            detail: final.detail,
-          }),
           hud: final.hud,
           events,
           diagnostics,

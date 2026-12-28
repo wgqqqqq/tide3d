@@ -487,11 +487,50 @@ impl CanvasPool {
         Some(result)
     }
 }
+/// Hosts without file-based system fonts can supply a platform text shaper.
+/// It fills tightly packed RGBA rows and returns the actual width (0 on failure).
+pub type PanelRasterizer = fn(&str, u32, u32, u32, &mut [u8]) -> u32;
+static PANEL_RASTERIZER: std::sync::OnceLock<PanelRasterizer> = std::sync::OnceLock::new();
+
+/// Install once before opening the first native scene.
+pub fn install_panel_rasterizer(draw: PanelRasterizer) -> Result<(), PanelRasterizer> {
+    PANEL_RASTERIZER.set(draw)
+}
+
+fn panel_mask<'js>(
+    ctx: Ctx<'js>,
+    text: String,
+    size: u32,
+    limit: u32,
+) -> rquickjs::Result<Option<Object<'js>>> {
+    let Some(draw) = PANEL_RASTERIZER.get() else {
+        return Ok(None);
+    };
+    if !(1..=512).contains(&size) || !(1..=8192).contains(&limit) {
+        return Ok(None);
+    }
+    let height = size + 2 * size.div_ceil(4);
+    let mut rgba = vec![0; (4 * limit * height) as usize];
+    let width = draw(&text, size, limit, height, &mut rgba);
+    if !(1..=limit).contains(&width) {
+        return Ok(None);
+    }
+    rgba.truncate((4 * width * height) as usize);
+    let out = Object::new(ctx.clone())?;
+    out.set("width", width)?;
+    out.set("height", height)?;
+    out.set("data", TypedArray::new(ctx, rgba)?)?;
+    Ok(Some(out))
+}
+
 pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
+    if PANEL_RASTERIZER.get().is_some() {
+        api.set("panelMask", Func::from(panel_mask))?;
+    }
     let fonts = Fonts::default();
     let rasters = Rasters::default();
     let pool = CanvasPool(rasters.clone());
-    // Lazy desktop fallback for the optional panel text path. Bundled faces
+    // Lazy system fallback for the optional panel text path. Bundled faces
     // take precedence. Keep font files on the device, outside game bundles.
     let fallback = fonts.clone();
     let loaded = std::cell::Cell::new(None);
@@ -503,6 +542,12 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
                     &[
                         "/System/Library/Fonts/Hiragino Sans GB.ttc",
                         "/System/Library/Fonts/STHeiti Light.ttc",
+                    ]
+                } else if cfg!(target_os = "android") {
+                    &[
+                        "/system/fonts/NotoSansCJK-Regular.ttc",
+                        "/system/fonts/NotoSansSC-Regular.otf",
+                        "/system/fonts/Roboto-Regular.ttf",
                     ]
                 } else if cfg!(target_os = "linux") {
                     &[
@@ -538,7 +583,10 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
             if Face::parse(bytes, 0).is_err() {
                 return false;
             }
-            db.borrow_mut().push(bytes.to_vec());
+            let mut faces = db.borrow_mut();
+            if !faces.iter().any(|face| face == bytes) {
+                faces.insert(0, bytes.to_vec());
+            }
             true
         }),
     )?;

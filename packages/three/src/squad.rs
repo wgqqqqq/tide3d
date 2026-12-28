@@ -2,7 +2,7 @@
 //! A save is the prefix of every readback: [status, (hp, target, ticks)*].
 //! Each step appends (from, to, damage) triples. One-based slots reserve
 //! zero for the player's attack or an absent target.
-//! v2 appends (role, heal) to each rule, (threat, effective healing) to each
+//! v2 appends (role, heal or defender multiplier) to each rule, (threat, effective healing) to each
 //! state and the amount healed to each hit. Version 1 keeps its exact layout.
 use tide3d::{
     encounter::Fighter,
@@ -61,6 +61,7 @@ impl SquadBattle {
                     (0, 0) => None,
                     (1, 0) => Some(Role::Damage),
                     (2, 0) => Some(Role::Tank),
+                    (4, multiplier) => Some(Role::Defender { multiplier }),
                     (3, heal) if heal > 0 => Some(Role::Healer { heal }),
                     _ => return Err("Invalid squad role or healing".into()),
                 };

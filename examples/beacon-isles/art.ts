@@ -40,6 +40,7 @@ function add(
   if (!paint.has(color))
     paint.set(color, new T.MeshStandardMaterial({ color, roughness: 1, flatShading: true }));
   const m = new T.Mesh(geo, paint.get(color)!);
+  m.castShadow = y >= 0 && h >= 0.08;
   m.position.set(x, y, z);
   m.scale.set(w, h, d);
   parent.add(m);
@@ -51,12 +52,8 @@ function group(root: T.Object3D, x: number, y: number, z: number) {
   root.add(node);
   return node;
 }
-function shadow(p: T.Object3D, x: number, z: number, r: number, color = 0x66a953) {
-  add(p, color, x, 0.014, z, r, 0.018, r * 0.68, disc);
-}
 function pine() {
   const g = new T.Group();
-  shadow(g, 0.19, 0.05, 0.87);
   add(g, wood, 0, 0.56, 0, 0.24, 1, 0.24);
   for (let k = 0; k < 3; k++)
     add(
@@ -74,7 +71,6 @@ function pine() {
 }
 function blossom() {
   const g = new T.Group();
-  shadow(g, 0.23, 0, 1.12);
   add(g, wood, 0, 0.83, 0, 0.27, 1.64, 0.27);
   for (const i of [-1, 1]) {
     add(g, wood, i * 0.35, 1.3, 0, 0.17, 1.2, 0.17).rotation.z = -i * 0.7;
@@ -93,7 +89,6 @@ function cottage(
 ) {
   const g = group(p, x, 0, z);
   g.rotation.y = angle;
-  shadow(g, 0.2, 0, 1.7);
   add(g, cream, 0, 0.77, 0, 2.24, 1.48, 1.65);
   for (const i of [-1, 1]) {
     add(g, c, 0, 1.73, i * 0.56, 2.7, 0.21, 1.54).rotation.x = i * 0.63;
@@ -149,7 +144,6 @@ function bridge(p: T.Object3D, x: number, z: number, angle: number, lamp: T.Mesh
 }
 function tower(p: T.Object3D) {
   const g = group(p, 0, 0, -17.25);
-  shadow(g, 0.3, 0, 2.2);
   add(g, ink, 0, 0.31, 0, 1.57, 0.62, 1.57, taper);
   for (let i = 0; i < 5; i++) {
     const r = 1.29 - i * 0.086;
@@ -182,7 +176,6 @@ function tower(p: T.Object3D) {
 }
 function mill(p: T.Object3D) {
   const g = group(p, 16.7, 0, -2.87);
-  shadow(g, 0, 0, 1.42);
   add(g, cream, 0, 1.47, 0, 1, 2.94, 1, taper);
   add(g, coral, 0, 3.38, 0, 1.17, 1.51, 1.17, cone);
   const rotor = group(g, 0, 2.63, 1.06);
@@ -206,6 +199,7 @@ export function scenery(game: Game, level: Level) {
       center: [0, -0.72, -5],
       size: [58, 8, 44],
       rain: 480,
+      shadows: true,
       seed: 131,
     }),
   );
@@ -249,7 +243,7 @@ export function scenery(game: Game, level: Level) {
       [r, -0.27, 0.41, 0xc18d53],
       [r - 0.08, -0.073, 0.14, color],
     ]) {
-      add(land, c, 0, y, 0, radius, h, radius, disc);
+      add(land, c, 0, y, 0, radius, h, radius, disc).receiveShadow = true;
     }
     for (let i = 0; i < 18; i++) {
       const a = i * 0.35 + 0.17,
@@ -417,7 +411,6 @@ export function traveller(courier = false) {
   const g = new T.Group();
   const skin = courier ? 0x49e2ca : 0xffba79,
     coat = courier ? 0x057b9e : coral;
-  shadow(g, 0, 0, 0.69, 0x658348);
   const unit = group(g, 0, 0, 0);
   add(unit, coat, 0, 0.61, 0, 0.46, 0.52, 0.37, taper);
   for (const s of [-1, 1]) {
@@ -436,7 +429,6 @@ export function traveller(courier = false) {
 }
 export function windSeal(root: T.Object3D, x: number, tint: number) {
   const node = group(root, x, 0, 0);
-  shadow(node, 0, 0, 1.25);
   add(node, ink, 0, 0.153, 0, 0.98, 0.31, 0.98, disc);
   add(node, cream, 0, 0.32, 0, 0.89, 0.11, 0.89, disc);
   const jewel = group(node, 0, 1.6, 0);

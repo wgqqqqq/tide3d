@@ -2847,6 +2847,7 @@ dependencies = [
  "pollster",
  "serde_json",
  "tide3d-assets",
+ "tide3d-combat",
  "tide3d-core",
  "tide3d-gltf",
  "tide3d-world",
@@ -2870,6 +2871,10 @@ dependencies = [
 
 [[package]]
 name = "tide3d-cli"
+version = "0.1.0"
+
+[[package]]
+name = "tide3d-combat"
 version = "0.1.0"
 
 [[package]]
@@ -2906,6 +2911,7 @@ dependencies = [
  "svgtypes",
  "tide3d",
  "tide3d-audio-device",
+ "tide3d-gltf",
  "tide3d-three",
  "tiny-skia",
  "ttf-parser",

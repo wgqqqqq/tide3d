@@ -180,3 +180,18 @@ if (process.env.TIDE_ATMOSPHERE_GPU === '1')
       await browser.close();
     }
   });
+
+test('directional shadows cover the requested center and the rig owns its target', () => {
+  const root = new T.Group();
+  assert.throws(() => new Atmosphere(root, { shadows: 1 }), TypeError);
+  const rig = new Atmosphere(root, { shadows: true, center: [120, 0, -5], size: [4, 4, 4] });
+  const sun = root.children.find((light) => light.isDirectionalLight);
+  assert.equal(sun.castShadow, true);
+  assert.equal(sun.target.parent, root);
+  assert.deepEqual(sun.target.position.toArray(), [120, 0, -5]);
+  assert.ok(sun.shadow.camera.right >= Math.sqrt(12));
+  rig.update(10, 21);
+  assert.ok(sun.position.distanceTo(sun.target.position) < sun.shadow.camera.far);
+  rig.dispose();
+  assert.equal(root.children.length, 0);
+});

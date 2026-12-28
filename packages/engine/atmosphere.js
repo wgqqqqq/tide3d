@@ -71,12 +71,35 @@ export class Atmosphere {
   #state;
   #disposed = false;
 
-  constructor(root, { rain = 256, center = [0, 0, 0], size = [32, 6, 32], seed = 1 } = {}) {
+  constructor(
+    root,
+    { rain = 256, center = [0, 0, 0], size = [32, 6, 32], seed = 1, shadows = false } = {},
+  ) {
     if (!root?.isObject3D) throw TypeError('Expected an Object3D for the light rig');
     if (!Number.isSafeInteger(rain) || rain < 0 || rain > 8192 || !Number.isSafeInteger(seed))
       throw RangeError('Expected 0..8192 streaks and an integer seed');
     if (!triple(center) || !triple(size) || size.some((n) => n <= 0))
       throw RangeError('Expected a finite center and positive volume dimensions');
+    if (typeof shadows !== 'boolean') throw TypeError('Expected a boolean shadows flag');
+    if (shadows) {
+      const sun = this.#sun;
+      const radius = Math.hypot(...size) / 2;
+      sun.castShadow = true;
+      sun.target.position.fromArray(center);
+      sun.shadow.mapSize.set(1024, 1024);
+      Object.assign(sun.shadow.camera, {
+        left: -radius,
+        right: radius,
+        top: radius,
+        bottom: -radius,
+        near: 0.01,
+        far: 4 * radius,
+      });
+      sun.shadow.bias = -0.0005;
+      sun.shadow.normalBias = radius / 1024;
+      sun.shadow.intensity = 0.65;
+      root.add(sun.target);
+    }
     if (rain) this.#rain = shower(rain, center, size, seed);
     root.add(this.#sky, this.#sun);
     if (this.#rain) root.add(this.#rain.mesh);
@@ -115,6 +138,11 @@ export class Atmosphere {
       .lerp(overcastSun, cloud);
     sun.intensity = (1.23 + 0.92 * daylight + 1.28 * dusk) * (1 - 0.6 * cloud);
     sun.position.set(-10 - 9 * Math.cos(angle), 6 + 10 * Math.abs(altitude), 7);
+    if (sun.castShadow)
+      sun.position
+        .normalize()
+        .multiplyScalar(sun.shadow.camera.far / 2)
+        .add(sun.target.position);
     if (this.#rain) {
       this.#rain.mesh.visible = storm;
       if (storm) this.#rain.update(seconds);
@@ -136,6 +164,7 @@ export class Atmosphere {
     this.#disposed = true;
     this.#sky.removeFromParent();
     this.#sun.removeFromParent();
+    this.#sun.target.removeFromParent();
     this.#sun.dispose();
     if (this.#rain) {
       const { mesh } = this.#rain;
