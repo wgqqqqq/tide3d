@@ -15,6 +15,7 @@ enum Mode {
     Direct,
     PerBatch,
     Grouped,
+    Occlusion,
 }
 use Mode::*;
 
@@ -33,6 +34,7 @@ impl Bench {
         self.renderer.set_grouped_culling(mode == Grouped);
         self.app.camera = camera;
         self.app.gpu_driven = driven;
+        self.app.occlusion_culling = mode == Occlusion;
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.renderer.render(
             Frame {
@@ -48,7 +50,14 @@ impl Bench {
         if self.renderer.gpu_driven() != driven {
             return Err("architecture requires GPU culling with indexed indirect draws".into());
         }
-        assert_eq!(self.renderer.grouped_culling_active(), mode == Grouped);
+        assert_eq!(
+            self.renderer.grouped_culling_active(),
+            matches!(mode, Grouped | Occlusion)
+        );
+        assert_eq!(
+            self.renderer.frame_graph().path == tide3d::driven::RenderPath::HiZ,
+            mode == Occlusion
+        );
         Ok(encoder)
     }
 
@@ -107,23 +116,17 @@ impl Bench {
     }
 
     fn measure(&mut self) -> Result<Value> {
-        let mut times: [Vec<f64>; 3] = Default::default();
+        let mut times: [Vec<f64>; 4] = Default::default();
         let mut uploads = 0;
         for i in 0..WARMUP + FRAMES {
             let t = i.saturating_sub(WARMUP) as f32 / (FRAMES - 1) as f32;
             let camera = traversal(t);
-            // Rotate through all six permutations to balance warm cache and ordering effects.
-            let orders = [
-                [0, 1, 2],
-                [2, 1, 0],
-                [1, 2, 0],
-                [0, 2, 1],
-                [2, 0, 1],
-                [1, 0, 2],
-            ];
-            for mode in orders[i % 6] {
+            // Balanced Latin square. Each path occupies every position and
+            // follows every other path equally often across the timed frames.
+            let orders = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]];
+            for mode in orders[i % 4] {
                 let start = Instant::now();
-                let encoder = self.encode(camera, [Direct, PerBatch, Grouped][mode])?;
+                let encoder = self.encode(camera, [Direct, PerBatch, Grouped, Occlusion][mode])?;
                 self.queue.submit([encoder.finish()]);
                 self.device.poll(gpu::PollType::wait_indefinitely())?;
                 let ms = start.elapsed().as_secs_f64() * 1000.;
@@ -141,7 +144,7 @@ impl Bench {
             }
         }
         assert_eq!(uploads, 0);
-        let [direct, gpu, grouped] = times.map(|mut v| {
+        let [direct, gpu, grouped, hiz] = times.map(|mut v| {
             let samples = v.clone();
             v.sort_unstable_by(f64::total_cmp);
             let p = |q: usize| v[(q * v.len()).div_ceil(100) - 1];
@@ -149,7 +152,7 @@ impl Bench {
         });
         Ok(
             json!({"warmup":WARMUP,"frames":FRAMES,"instance_bytes":uploads,
-            "grouped_table_bytes":0,"serialized_frame_ms":{"direct":direct,"per_batch":gpu,"grouped":grouped}}),
+            "grouped_table_bytes":0,"serialized_frame_ms":{"direct":direct,"per_batch":gpu,"grouped":grouped,"occlusion":hiz}}),
         )
     }
 }
@@ -243,6 +246,8 @@ fn main() -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     assert_eq!(cameras.len(), 6);
     cameras.extend([traversal(0.), traversal(0.5), traversal(1.)]);
+    let mut graph = tide3d::driven::FrameGraph::default();
+    let mut saved_triangles = 0;
     for (i, camera) in cameras.into_iter().enumerate() {
         let (_, direct) = bench.capture(camera, Direct)?;
         initial_bytes += bench.renderer.uploaded_bytes();
@@ -263,10 +268,23 @@ fn main() -> Result<()> {
             "grouped image differs at view {}",
             i + 1
         );
+        let (hiz_counts, hiz_pixels) = bench.capture(camera, Occlusion)?;
+        assert!(
+            hiz_pixels == direct,
+            "occlusion image differs at view {}",
+            i + 1
+        );
+        assert_eq!(hiz_counts.len(), counts.len());
+        assert!(hiz_counts.iter().zip(&counts).all(|(a, b)| a <= b));
+        graph = bench.renderer.frame_graph();
+        assert!(graph.depth_draws > 0 && graph.pyramid_dispatches > 0);
+        let hiz_visible = hiz_counts.iter().sum::<u32>();
+        let hiz_triangles: u32 = hiz_counts.iter().zip(&triangles).map(|(a, b)| a * b).sum();
         assert_eq!(bench.renderer.uploaded_bytes(), 0);
         assert_eq!(counts.len(), triangles.len());
         let visible = counts.iter().sum::<u32>();
         let submitted: u32 = counts.iter().zip(&triangles).map(|(a, b)| a * b).sum();
+        saved_triangles += submitted - hiz_triangles;
         let different = direct
             .as_chunks::<4>()
             .0
@@ -281,9 +299,12 @@ fn main() -> Result<()> {
         views.push(
             json!({"png":file,"eye":camera.eye.to_array(),"target":camera.target.to_array(),
             "vertical_fov_degrees":camera.fov_y.to_degrees(),"visible_primitives":visible,
-            "submitted_triangles":submitted,"different_pixels":different}),
+            "submitted_triangles":submitted,"different_pixels":different,
+            "occlusion_visible":hiz_visible,"occlusion_color_triangles":hiz_triangles,
+            "occlusion_different_pixels":0}),
         );
     }
+    assert!(saved_triangles > 0, "expected a hidden primitive");
     // A repeated view must also work with caching, after switching render paths.
     bench.renderer.set_visibility_cache(true);
     let camera = traversal(0.5);
@@ -293,6 +314,19 @@ fn main() -> Result<()> {
     assert_eq!(bench.renderer.classified_batches(), 0);
     assert!(reused == reference && cached == pixels);
     assert_eq!(bench.renderer.grouped_upload_bytes(), 0);
+    let (hiz_counts, hiz) = bench.capture(camera, Occlusion)?;
+    assert_eq!(bench.renderer.classified_batches(), triangles.len());
+    assert_eq!(bench.renderer.frame_graph(), graph);
+    let (hiz_cached_counts, hiz_cached) = bench.capture(camera, Occlusion)?;
+    assert!(hiz_cached == hiz && hiz == pixels && hiz_cached_counts == hiz_counts);
+    assert_eq!(bench.renderer.classified_batches(), 0);
+    assert_eq!(
+        bench.renderer.frame_graph().stages(),
+        [tide3d::driven::Stage::Color]
+    );
+    let (restored, restored_pixels) = bench.capture(camera, Grouped)?;
+    assert!(restored == reference && restored_pixels == pixels);
+    assert_eq!(bench.renderer.classified_batches(), triangles.len());
     bench.renderer.set_visibility_cache(false);
     let vertex_bytes = meta["vertices"].as_u64().unwrap() * size_of::<tide3d::Vertex>() as u64;
     let index_bytes = u64::from(triangles.iter().sum::<u32>()) * 3 * size_of::<u32>() as u64;
@@ -300,10 +334,13 @@ fn main() -> Result<()> {
         "scene":"Intel Sponza Base Scene 003, geometry only", "adapter":info.name,
         "backend":format!("{:?}",info.backend),"resolution":SIDE,"msaa":4,
         "glb_bytes":bytes,"vertices":meta["vertices"],"triangles":triangles.iter().sum::<u32>(),
-        "primitive_batches":triangles.len(),"draw_calls_per_path":bench.renderer.stats().draw_calls,
+        "primitive_batches":triangles.len(),"color_draw_calls_per_path":bench.renderer.stats().draw_calls,
+        "depth_draw_calls":graph.depth_draws, "depth_triangles":graph.depth_triangles,
+        "pyramid_dispatches":graph.pyramid_dispatches,"occlusion_images_match":true,
+        "skipped_color_triangles_across_views":saved_triangles,
         "initial_instance_bytes":initial_bytes,"initial_grouped_bytes":triangles.len()*96,
         "geometry_buffer_bytes":vertex_bytes+index_bytes,"grouped_images_match":true,
-        "dispatches_per_moving_view":{"per_batch":3*triangles.len(),"grouped":1},"views":views,"traversal":bench.measure()?,
+        "dispatches_per_moving_view":{"per_batch":3*triangles.len(),"grouped":1,"occlusion":graph.pyramid_dispatches+1},"views":views,"traversal":bench.measure()?,
     });
     fs::write(dir.join("result.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("{report}");

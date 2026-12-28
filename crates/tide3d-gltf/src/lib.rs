@@ -7,6 +7,7 @@ mod pose;
 mod primitive;
 
 use decode::Decoder;
+pub use pose::{Channel, PoseNode, Skeleton};
 use pose::{Hierarchy, Skin, Track};
 pub use primitive::BindVertex;
 use primitive::Part;
@@ -107,6 +108,13 @@ impl Model {
             Part::Rigid(_) => None,
             Part::Deformed { skin, bind } => Some((*skin, bind)),
         }
+    }
+
+    /// Borrow the first clip and the parent-first hierarchy needed by one skin.
+    /// Animated channels expose the original keys independent of the current pose.
+    pub fn skeleton(&self, index: usize) -> Option<Skeleton<'_>> {
+        let skin = self.skins.get(index)?;
+        Some(skin.skeleton(&self.nodes, &self.tracks))
     }
 
     /// Joint world transforms multiplied by inverse bind matrices.

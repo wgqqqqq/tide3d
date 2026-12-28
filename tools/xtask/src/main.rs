@@ -27,7 +27,10 @@ const HELP: &str = "Tide3D  /  cargo tide
   smoke                            Exercise native replays, assets and GPU checks
   compare [--port N]               Build and serve local three.js comparisons
   bench examples                   Capture isolated Chrome frame, memory and image data
-  bench architecture               Run the prepared Intel Sponza benchmark
+  run desktop frontier|school      Stream terrain or animate a school of fish
+  bench runtime                    Run the game loop, streaming and GPU crowd checks
+  bench streaming|crowd            Run just one runtime check
+  bench architecture|meshlets      Run a prepared Intel Sponza benchmark
   bench million                    Run both million-instance release benchmarks
 
   Use cargo tide run desktop reef --watch PATH to reload a local GLB.
@@ -115,9 +118,9 @@ fn example_args(name: &str) -> Vec<&str> {
         name,
     ];
     match name {
-        "hello" | "orbit" | "lagoon" | "geometry_cube" | "instancing_dynamic"
-        | "instancing_raycast" => args.extend(["--features", "app"]),
-        "model_check" | "architecture" => args.extend(["--features", "models"]),
+        "hello" | "orbit" | "school" | "frontier" | "lagoon" | "geometry_cube"
+        | "instancing_dynamic" | "instancing_raycast" => args.extend(["--features", "app"]),
+        "model_check" | "crowd" | "architecture" => args.extend(["--features", "models"]),
         _ => {}
     }
     args
@@ -210,8 +213,8 @@ fn dispatch(args: &[&str]) -> Result<()> {
         [
             "run",
             "desktop",
-            name @ ("hello" | "orbit" | "lagoon" | "geometry_cube" | "instancing_dynamic"
-            | "instancing_raycast"),
+            name @ ("hello" | "orbit" | "school" | "frontier" | "lagoon" | "geometry_cube"
+            | "instancing_dynamic" | "instancing_raycast"),
         ] => example(name, &[]),
         ["bench", "examples"] | ["compare"] | ["compare", "--port", _] => {
             let port = match args {
@@ -229,7 +232,15 @@ fn dispatch(args: &[&str]) -> Result<()> {
                 run(&mut tool("node", &["tools/compare/bench.mjs"]))
             }
         }
-        ["bench", "architecture"] => example("architecture", &[]),
+        ["bench", "meshlets"] => example("meshlets", &["--sponza"]),
+        ["bench", name @ ("architecture" | "streaming" | "crowd")] => example(name, &[]),
+        ["bench", "runtime"] => {
+            example("frontier", &["--check"])?;
+            example("streaming", &[])?;
+            example("meshlets", &["--reef"])?;
+            example("model_check", &["--runtime"])?;
+            example("crowd", &[])
+        }
         ["bench", "million"] => {
             example("million", &[])?;
             example("million_scene", &[])
@@ -371,6 +382,11 @@ mod tests {
         for name in [
             "million",
             "million_scene",
+            "frontier",
+            "school",
+            "crowd",
+            "meshlets",
+            "streaming",
             "geometry_cube",
             "instancing_dynamic",
             "instancing_raycast",
@@ -392,10 +408,9 @@ mod tests {
                 ]
             );
             let expected: &[&str] = match name {
-                "geometry_cube" | "instancing_dynamic" | "instancing_raycast" | "lagoon" => {
-                    &["--features", "app"]
-                }
-                "architecture" | "model_check" => &["--features", "models"],
+                "geometry_cube" | "instancing_dynamic" | "instancing_raycast" | "school"
+                | "frontier" | "lagoon" => &["--features", "app"],
+                "architecture" | "crowd" | "model_check" => &["--features", "models"],
                 _ => &[],
             };
             assert_eq!(&args[6..], expected);

@@ -98,3 +98,13 @@ The lower-detail cylinder has 32 triangles, down from 192. The mixed view change
 `SceneRenderer::set_grouped_culling(true)` or `DrivenRenderer::set_grouped_culling(true)` opts into the [Sponza path](architecture.md). At least 16 active batches must each contain one instance and one detail mesh. If this condition or the buffer and workgroup limits fail, the renderer retains the ordinary per-batch path. Check `grouped_culling_active()` after drawing.
 
 The GPU reads a persistent table of transforms, bounds and index counts. A single compute dispatch writes one 20-byte indexed indirect command per batch. The renderer still binds each mesh and issues its own draw in upload order. An edit updates the contiguous range from first to last differing table row. `grouped_upload_bytes()` measures those writes separately from the regular instance stream. Camera motion invalidates visibility and leaves the table intact. Grouped and per-batch commands have independent visibility caches.
+
+## Current-frame occlusion
+
+Set `app.occlusion_culling = true` to request Hi-Z. The low-level equivalent is `DrivenRenderer::set_occlusion_culling(true)`. This implies grouped selection. Unsupported layouts or limits fall back to existing paths. [Frame diagnostics](runtime.md) distinguish a cache hit from disabled occlusion.
+
+The depth stage ranks opaque meshes by transformed box surface area divided by the square root of triangle count. It selects at most 64 meshes and 65,536 triangles, excluding individual meshes above 8,192 triangles. Only real source triangles write depth. The selector runs on geometry and transform changes. It can miss good occluders, which reduces savings.
+
+The prepass writes the current camera's four-sample depth. Each base tile stores the farthest sample of a 2 × 2 pixel block, including the clear depth of 1. Each subsequent mip takes the maximum and folds odd tails into the last parent. The visibility shader projects all eight box corners, skips boxes crossing the near or eye plane, expands the rectangle by one pixel and checks every intersecting tile at the chosen mip. Only strictly farther boxes with a depth margin are rejected. The color pass clears depth again. Only ordinary opaque, single-detail batches take part in the occluder table. Animated groups share the color pass and depth test.
+
+The [Sponza traversal](architecture.md) records depth-only work separately. A result with fewer color triangles can still cost more due to attachments, dispatches and depth calls. Profile on each device.

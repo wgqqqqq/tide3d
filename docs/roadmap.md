@@ -2,6 +2,10 @@
 
 Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS simulator. Reef exercises animated triangle meshes in a desktop window, a browser, and an NSH GPU view. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
 
+## Current architecture
+
+The [runtime](runtime.md) connects fixed-step games, world partitioning and resource budgets to the same application facade. The perspective graph schedules optional occlusion, visibility and [crowd animation](crowd.md). Static [meshlets](meshlets.md) have their own depth benchmark. See the [staged plan](engine-plan.zh-CN.md) for acceptance criteria and subsequent integration.
+
 ## Runtime work
 
 The four workstreams share a [workspace runner](runner.md). Each row lists an implemented slice and the next testable improvement.
@@ -10,14 +14,14 @@ The four workstreams share a [workspace runner](runner.md). Each row lists an im
 | --- | --- | --- |
 | GPU | [GPU-driven perspective rendering](driven.md), [two-frustum island drawing](culling.md) and [compute skinning](skinning.md) | Test [million-instance scans](million.md) on other GPUs, evaluate tail latency and profile larger mesh clusters. |
 | Game world | [Object hierarchy, compact instance sets and incremental updates](objects.md), [fixed simulation, triggers and indexed nearby queries](world.md) | Compare a spatial broad phase with the current collision scan during moving and despawning workloads. |
-| Assets | [Model loading](models.md), [materials and lights](lighting.md), [reusable geometry](geometry.md), [native background GLB decode and budgeted publication](resources.md) | Bound GPU upload sizes, support per-placement skeletal animation and profile browser decode latency. |
+| Assets | [Model loading](models.md), [materials and lights](lighting.md), [reusable geometry](geometry.md), [native background GLB decode and budgeted publication](resources.md) | Bound GPU upload sizes, connect animated placements to tile lifetime and profile browser decode latency. |
 | Hosts | [Standalone app generation, desktop and browser frame loops](runner.md) | Exercise the same object scene on mobile. Validate Vulkan presentation on Android and test rotation and suspend on devices. |
 
 The new island mission completed on macOS Metal and Chrome WebGPU. Both produced pickups at steps 63, 247 and 509 and docked at step 663. The final matrices were identical. This verifies input timing and the completion state. The separate free-sailing replay below checks movement away from the docking snap.
 
 ## External reference scenes
 
-The [three.js comparison](compare.md) covers texture sampling, animated instances and picking. The next image-quality gap is the dynamic field's room environment lighting and tone mapping. The [Khronos suite](khronos.md) records specific missing features for vertex colors, normal textures and morph animation. Keep each case as an expected rejection until its visual behavior can be checked. The [Intel Sponza traversal](architecture.md) measures many distinct batches with simplified materials. Future tests can isolate texture residency, overdraw and occlusion by using the same camera path and checking the resulting images.
+The [three.js comparison](compare.md) covers texture sampling, animated instances and picking. The next image-quality gap is the dynamic field's room environment lighting and tone mapping. The [Khronos suite](khronos.md) records specific missing features for vertex colors, normal textures and morph animation. Keep each case as an expected rejection until its visual behavior can be checked. The [Intel Sponza traversal](architecture.md) measures many distinct batches with simplified materials. A fourth path measures current-frame Hi-Z. Future tests should measure texture residency and clustered color draws along the same path.
 
 ## Starting point
 

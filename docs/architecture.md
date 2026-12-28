@@ -31,13 +31,26 @@ Intel lists these sample downloads under Creative Commons Attribution. The archi
 
 The script preserves the original index, position and normal byte ranges, primitive order, 115 meshes, node hierarchy and transforms. It repacks them as an embedded GLB for `App::load_bytes`. The engine decodes 2,049,137 vertices and 3,747,018 triangles. Opaque flat-color material factors distinguish stone, wood, glass and other surface categories. The renderer uses an ambient light, a sun and one point light.
 
-The test omits the original texture maps, UVs, tangents, vertex colors, transparency, decal blending, authored lighting and shadows. All geometry remains present, including opaque replacements for transparent surfaces. No triangle simplification, occlusion test, light baking or LOD substitution is used. The output is a geometry and visibility test. It cannot establish the performance or appearance of the full textured Intel scene.
+The test omits the original texture maps, UVs, tangents, vertex colors, transparency, decal blending, authored lighting and shadows. All geometry remains present, including opaque replacements for transparent surfaces. No triangle simplification, light baking or LOD substitution is used. The output is a geometry and visibility test. It cannot establish the performance or appearance of the full textured Intel scene.
 
-All three paths render the same 1280 × 720 view with 4× MSAA. The direct path submits every primitive. The per-batch path runs three compute dispatches per batch, a total of 1,215 dispatches. The [grouped path](driven.md#many-single-instance-meshes) culls the 405 primitives in a single dispatch. All paths still issue 405 graphics draws. A rejected indirect draw has zero instances. Submitted triangles are computed from the GPU's indirect counts and the source index counts, before any occlusion.
+Four paths render each 1280 × 720 view with 4× MSAA. Direct drawing submits every primitive. Per-batch frustum testing runs 1,215 dispatches. [Grouped testing](driven.md#many-single-instance-meshes) runs one. The [Hi-Z path](driven.md#current-frame-occlusion) renders a bounded subset into depth, reduces it with ten compute dispatches and tests the grouped commands in one more dispatch. All paths encode 405 color calls. A rejected indirect command has zero instances.
 
-The example separately reads back all three resolved images from nine views. It checks exact image and indirect counter equality and the reuse of a repeated view. Visibility caching is disabled for the timed camera traversal. Each path gets four warmup frames and 36 measured views. All six order permutations occur equally often. Host time includes encoding, submission and blocking for completion. Model preparation, upload, counter and pixel readback, PNG encoding and presentation stay outside the measured frames. P50 and P95 use nearest ranks. This method includes host synchronization.
+The host compares all four resolved images from nine views and reads GPU command counts separately. The two frustum paths must agree on every primitive. Occlusion may only remove primitives. Tests also cover repeated views and switching between the two grouped modes. Camera traversal disables visibility caching, warms up four frames and measures 36 frames per path. A balanced four-order schedule rotates each path through every position equally often. Host time includes encoding, submission and blocking for completion. Model preparation, upload, counter and pixel readback, PNG encoding and presentation stay outside timed frames. P50 and P95 use nearest ranks.
 
-## Observations on an Apple M4 with Metal
+## Four paths on Apple M4 Metal
+
+In the [four-path run](occlusion-report.json) the nine images matched exactly. Across those nine views Hi-Z removed 237 primitive submissions and 755,724 of 16,261,085 color triangles relative to grouped frustum culling. Each fresh view added 64 depth-only calls with 24,438 triangles. Neither path uploaded instance or bounds data during the timed camera traversal.
+
+| Path | P50 ms | P95 ms |
+| --- | ---: | ---: |
+| Direct | 9.96 | 14.40 |
+| Per-batch frustum | 18.28 | 26.09 |
+| Grouped frustum | 10.63 | 16.10 |
+| Grouped with Hi-Z | 9.98 | 15.04 |
+
+An earlier development pass on the shared machine took 13.90 ms for grouped frustum culling and 15.91 ms for Hi-Z at P50. The relative timing varied with load. Hi-Z remains opt-in. The [meshlet benchmark](meshlets.md) uses a separate single-sample depth path, so its timings cannot be substituted into this table.
+
+## Earlier three-path baseline
 
 In each of three runs the grouped and per-batch paths submitted identical triangle counts. The [recorded final run](architecture-report.json) shows 2,309,408, 1,363,868 and 504,250 triangles at the start, middle and end of the aisle. The three paths had zero different pixels across all nine views.
 

@@ -107,6 +107,11 @@ impl<T, U, D> DecodeQueue<T, U, D> {
         Ok(())
     }
 
+    /// Maximum number of outstanding slots, including completed results.
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
     /// Number of slots occupied until the host drains the corresponding results.
     pub fn in_flight(&self) -> usize {
         self.in_flight

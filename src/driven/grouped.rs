@@ -4,6 +4,7 @@ use super::{
     Batch, CullView, Raster, Usage,
     compute::{self, COMMAND, LANES},
     gpu,
+    occlusion::HiZ,
 };
 use gpu::util::DeviceExt;
 use std::ops::Range;
@@ -69,6 +70,7 @@ fn update(
 #[derive(Default)]
 pub(super) struct Grouped {
     pub enabled: bool,
+    pub occlusion: bool,
     pub dirty: bool,
     pub active: bool,
     pub uploaded: usize,
@@ -85,11 +87,19 @@ impl Grouped {
         raster: &Raster,
         batches: &[Batch],
     ) {
-        if !self.enabled {
+        if !self.enabled && !self.occlusion {
             return;
         }
         if self.dirty {
             self.dirty = false;
+            // Equal bounds can still hide different geometry. Rebuild depth
+            // on geometry replacement even if every grouped row matches.
+            if let Some(commands) = &mut self.commands {
+                commands.select = true;
+                if commands.hiz.is_some() {
+                    self.visible_for = None;
+                }
+            }
             let sizes = batches.iter().map(|b| (b.previous.len(), b.meshes.len()));
             let Some(count) = eligible(&device.limits(), sizes) else {
                 self.rows.clear();
@@ -132,21 +142,52 @@ impl Grouped {
         self.active = !self.rows.is_empty();
     }
 
+    pub fn prepare_depth(
+        &mut self,
+        device: &gpu::Device,
+        raster: &Raster,
+        batches: &[Batch],
+        size: (u32, u32),
+    ) -> bool {
+        let commands = self.commands.as_mut().unwrap();
+        if commands
+            .hiz
+            .as_ref()
+            .is_none_or(|depth| !depth.matches(raster))
+        {
+            commands.hiz = Some(HiZ::new(device, raster, &commands.layout, size));
+            commands.select = true;
+        }
+        let depth = commands.hiz.as_mut().unwrap();
+        if commands.select {
+            depth.select(batches);
+            commands.select = false;
+        }
+        depth.has_casters()
+    }
+
+    pub fn depth(&self) -> &HiZ {
+        self.commands.as_ref().unwrap().hiz.as_ref().unwrap()
+    }
+
     pub fn encode(
         &mut self,
         encoder: &mut gpu::CommandEncoder,
         raster: &Raster,
         view: Option<CullView>,
+        occlusion: bool,
     ) -> usize {
-        if view.is_some() && self.visible_for == view {
-            return 0;
-        }
         let commands = self.commands.as_ref().unwrap();
         let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
             label: Some("Grouped visibility"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&commands.pipeline);
+        if occlusion {
+            pass.set_pipeline(&self.depth().visibility);
+            pass.set_bind_group(2, &self.depth().sampled, &[]);
+        } else {
+            pass.set_pipeline(&commands.pipeline);
+        }
         pass.set_bind_group(0, &raster.view_group, &[]);
         pass.set_bind_group(1, &commands.group, &[]);
         pass.dispatch_workgroups((self.rows.len() as u32).div_ceil(LANES), 1, 1);
@@ -161,6 +202,9 @@ impl Grouped {
 
 pub(super) struct Commands {
     capacity: usize,
+    select: bool,
+    hiz: Option<HiZ>,
+    layout: gpu::BindGroupLayout,
     table: gpu::Buffer,
     args: gpu::Buffer,
     zero: gpu::Buffer,
@@ -236,6 +280,9 @@ impl Commands {
         });
         Self {
             capacity,
+            select: true,
+            hiz: None,
+            layout,
             table,
             args,
             zero,

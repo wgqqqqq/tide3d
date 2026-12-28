@@ -14,6 +14,8 @@ cargo tide doctor
 | `cargo tide new ../my-game` | Generate an independent Cargo package with a local engine dependency and the `app` feature. |
 | `cargo tide new ../my-reef --example fish` | Generate a project that loads and rotates a fish model from `assets/reef.glb`. |
 | `cargo tide web ../my-game` | Build its `src/main.rs` for Wasm and serve the generated page on port 8044. |
+| `cargo tide run desktop frontier` | Follow the pilot over streamed terrain with a fixed simulation step. |
+| `cargo tide run desktop school` | Load an animated group through the App API. |
 | `cargo tide run desktop hello` | Animate a cube with the built-in host. |
 | `cargo tide run desktop orbit` | Fly around a procedural planet. |
 | `cargo tide run desktop lagoon` | Open the Lagoon scene with a GLB model and instanced geometry. |
@@ -33,12 +35,16 @@ cargo tide doctor
 | `cargo tide run nsh` | Run the [Native Shell example](nsh.md) with the installed NSH CLI. |
 | `cargo tide compare [--port N]` | Prepare the [comparison](compare.md) from a local three.js checkout and serve on loopback, default port 8047. |
 | `cargo tide bench examples` | Build the comparison and run the isolated Chrome benchmark with Playwright. |
+| `cargo tide bench runtime` | Run the [integrated runtime checks](runtime.md) on the bundled assets. |
+| `cargo tide bench streaming` | Exercise native decoding, admission and eviction. |
+| `cargo tide bench crowd` | Sample and draw 10,000 Reef actors. |
+| `cargo tide bench meshlets` | Check clustered Sponza depth after `python3 tools/architecture.py`. |
 | `cargo tide bench architecture` | Run the [Intel Sponza](architecture.md) benchmark after `python3 tools/architecture.py`. |
 | `cargo tide check` | Check formatting, test all workspace targets and core, asset and world doctests, then run Clippy with warnings denied. |
 | `cargo tide smoke` | Open the native smoke and replay windows, check asset replacement, and run GPU visibility, skinning, scene, lighting and model checks. |
 | `cargo tide bench million` | Run the [million-instance scan comparison](million.md) and the scene update benchmark in release mode. |
 
-The optional scene argument is `mission`, `island`, `reef`, `orbit` or `lagoon` for desktop and WebGPU. Desktop also accepts `hello`. Both mobile commands support `mission` or `island`. All four hosts default to `mission` through the CLI. The lower-level island example and mobile shell scripts retain free sailing by default. Mobile builds require the [platform toolchains](mobile.md) and a POSIX shell. The runner only builds packages. Device selection and installation remain separate.
+The optional scene argument is `mission`, `island`, `reef`, `orbit` or `lagoon` for desktop and WebGPU. Desktop also accepts `hello`, `school`, `frontier` and the [comparison examples](compare.md). Both mobile commands support `mission` or `island`. All four hosts default to `mission` through the CLI. The lower-level island example and mobile shell scripts retain free sailing by default. Mobile builds require the [platform toolchains](mobile.md) and a POSIX shell. The runner only builds packages. Device selection and installation remain separate.
 
 ## Standalone projects
 

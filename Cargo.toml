@@ -33,6 +33,8 @@ models = ["dep:tide3d-gltf", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "de
 nsh = ["dep:nsh-gpu", "dep:serde_json"]
 
 [dependencies]
+tide3d-world = { path = "crates/tide3d-world" }
+tide3d-assets = { path = "crates/tide3d-assets" }
 tide3d-core = { path = "crates/tide3d-core" }
 tide3d-gltf = { path = "crates/tide3d-gltf", optional = true }
 bytemuck.workspace = true
@@ -51,8 +53,6 @@ js-sys = { version = "0.3.107", optional = true }
 web-sys = {version = "0.3.107", optional = true, features = ["Window", "Document", "Response", "Headers", "HtmlCanvasElement", "CssStyleDeclaration", "Element", "Node", "console"]}
 
 [dev-dependencies]
-tide3d-world = { path = "crates/tide3d-world" }
-tide3d-assets = { path = "crates/tide3d-assets" }
 tide3d-gltf = { path = "crates/tide3d-gltf" }
 serde_json.workspace = true
 
@@ -105,3 +105,15 @@ required-features = ["app"]
 [[example]]
 name = "architecture"
 required-features = ["models"]
+
+[[example]]
+name = "crowd"
+required-features = ["models"]
+
+[[example]]
+name = "frontier"
+required-features = ["app"]
+
+[[example]]
+name = "school"
+required-features = ["app"]

@@ -15,7 +15,9 @@
 //! assert!(world.position(buoy).is_none());
 //! ```
 #![forbid(unsafe_code)]
+mod partition;
 mod spatial;
+pub use partition::{Cell, WorldPartition};
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tide3d_core::Vec3;
 

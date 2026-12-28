@@ -1,0 +1,77 @@
+{
+  "budgetBytes": 13992160,
+  "cellSize": 16.0,
+  "fixture": "reef.glb",
+  "maxResultsPerPump": 1,
+  "maxWorkerSlots": 2,
+  "payloadPerTile": 2798432,
+  "published": 14,
+  "radius": 1,
+  "rejected": 1,
+  "residentBytes": 13992160,
+  "retiredBytes": 0,
+  "stale": 5,
+  "stops": [
+    {
+      "center": [
+        -1,
+        0
+      ],
+      "evictedTotal": 0,
+      "newPublications": 5,
+      "queued": 0,
+      "residentBytes": 13992160,
+      "retiredBytes": 0,
+      "skipped": 4,
+      "stop": "home",
+      "ticketsTotal": 5,
+      "workerSlots": 0
+    },
+    {
+      "center": [
+        0,
+        0
+      ],
+      "evictedTotal": 3,
+      "newPublications": 3,
+      "queued": 0,
+      "residentBytes": 13992160,
+      "retiredBytes": 0,
+      "skipped": 4,
+      "stop": "east",
+      "ticketsTotal": 8,
+      "workerSlots": 0
+    },
+    {
+      "center": [
+        20,
+        0
+      ],
+      "evictedTotal": 8,
+      "newPublications": 0,
+      "queued": 3,
+      "residentBytes": 0,
+      "retiredBytes": 2798432,
+      "skipped": 4,
+      "stop": "jump",
+      "ticketsTotal": 13,
+      "workerSlots": 2
+    },
+    {
+      "center": [
+        -1,
+        0
+      ],
+      "evictedTotal": 13,
+      "newPublications": 5,
+      "queued": 0,
+      "residentBytes": 13992160,
+      "retiredBytes": 2798432,
+      "skipped": 4,
+      "stop": "return",
+      "ticketsTotal": 18,
+      "workerSlots": 0
+    }
+  ],
+  "tickets": 20
+}

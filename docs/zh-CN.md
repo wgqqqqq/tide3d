@@ -30,6 +30,16 @@ cargo run --release
 
 修改生成的 `src/main.rs` 即可开发。完成[浏览器环境配置](#在浏览器运行)后，回到引擎仓库根目录执行 `cargo tide web ../my-game`，打开终端打印的地址。两端使用同一份 Rust 入口。
 
+## 运行游戏世界
+
+普通动画继续用 `app.run`。对需要固定时间步的游戏，实现 `Game`，让 `fixed_update` 负责运动、触发器和输入，让 `update` 处理相机、资产发布和画面。`app.run_game(game)` 使用内置宿主，嵌入其他框架时使用 `GameLoop::advance`。
+
+- `cargo tide run desktop frontier` 运行[飞行示例](../examples/frontier.rs)，动态回收 25 个地形分区。
+- `cargo tide run desktop school` 运行[鱼群示例](../examples/school.rs)，每条鱼有独立的速度和相位。
+- `cargo tide bench runtime` 使用自带资源验证定步回放、流式加载、Meshlet、遮挡和万人骨骼动画。
+
+`app.load_crowd` 使用和 `app.load` 相同的文件与浏览器加载入口。返回的节点可以直接移动、旋转或隐藏。`app.animation_time` 以秒为单位。动画组当前要求 GPU 计算能力，采用简化顶点光照。更多细节见[运行时](runtime.md)和[研发计划](engine-plan.zh-CN.md)。
+
 ## 对照 three.js 官方示例
 
 在仓库根目录运行 `cargo tide compare`，访问 [渲染对照台](http://127.0.0.1:8047/)。需要 Node.js 22、Web 构建环境和同级目录下的 three.js Git 仓库。可用 `THREE_DIR` 指定其他位置。对照脚本只读取固定提交的文件，无需切换 three.js 分支。安装 Playwright 和 Chrome 后运行 `cargo tide bench examples`，刷新页面查看独立实测、原始数据和差异图。完整说明见[对照方法](compare.md)。
@@ -48,7 +58,7 @@ cargo tide bench examples
 cargo tide compare
 ```
 
-[Khronos 资产报告](khronos.md) 覆盖 16 个原版 GLB 的几何、纹理、材质参数与首段动画。[Intel Sponza](architecture.md) 用原始几何和简化材质测试 405 个图元，分别比较直接绘制、逐批和合并 GPU 剔除。当前测试不包含遮挡剔除、原始贴图和阴影。
+[Khronos 资产报告](khronos.md) 覆盖 16 个原版 GLB 的几何、纹理、材质参数与首段动画。[Intel Sponza](architecture.md) 用原始几何和简化材质测试 405 个图元，分别比较直接绘制、逐批剔除、合并剔除和 Hi-Z 遮挡。原始贴图和阴影尚未接入。`cargo tide bench meshlets` 单独测试同一场景的簇级视锥剔除和间接深度绘制。
 
 ## 用同一套 API 加载模型与灯光
 

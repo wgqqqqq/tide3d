@@ -286,3 +286,101 @@ impl Skin {
         Ok(())
     }
 }
+
+/// One TRS component, either constant or a borrowed animation channel.
+#[derive(Clone, Copy, Debug)]
+pub enum Channel<'a, T> {
+    Constant(T),
+    Keys {
+        times: &'a [f32],
+        values: &'a [T],
+        step: bool,
+    },
+}
+
+/// A node needed by a skin. A static matrix takes precedence over TRS.
+#[derive(Debug)]
+pub struct PoseNode<'a> {
+    pub parent: Option<usize>,
+    pub matrix: Option<Mat4>,
+    pub translation: Channel<'a, Vec3>,
+    pub rotation: Channel<'a, Quat>,
+    pub scale: Channel<'a, Vec3>,
+}
+
+/// Parent indices refer to this compact array. Joint order matches the
+/// primitive's vertex influences, even when the hierarchy has non-joint parents.
+#[derive(Debug)]
+pub struct Skeleton<'a> {
+    pub nodes: Vec<PoseNode<'a>>,
+    pub joints: Vec<(usize, Mat4)>,
+}
+
+impl Skin {
+    pub(super) fn skeleton<'a>(&self, hierarchy: &Hierarchy, tracks: &'a [Track]) -> Skeleton<'a> {
+        let mut required = vec![false; hierarchy.nodes.len()];
+        for &joint in &self.joints {
+            required[joint] = true;
+        }
+        for &index in hierarchy.order.iter().rev() {
+            if required[index]
+                && let Some(parent) = hierarchy.nodes[index].parent
+            {
+                required[parent] = true;
+            }
+        }
+        let mut nodes = Vec::new();
+        let mut slots = vec![None; required.len()];
+        for &index in &hierarchy.order {
+            if required[index] {
+                let n = &hierarchy.nodes[index];
+                slots[index] = Some(nodes.len());
+                nodes.push(PoseNode {
+                    parent: n.parent.map(|p| slots[p].unwrap()),
+                    matrix: n.matrix,
+                    translation: Channel::Constant(n.translation),
+                    rotation: Channel::Constant(n.rotation),
+                    scale: Channel::Constant(n.scale),
+                });
+            }
+        }
+        for track in tracks {
+            let Some(slot) = slots[track.node] else {
+                continue;
+            };
+            let node = &mut nodes[slot];
+            let times = &track.times;
+            let step = track.step;
+            match &track.keys {
+                Keys::Translation(values) => {
+                    node.translation = Channel::Keys {
+                        times,
+                        values,
+                        step,
+                    }
+                }
+                Keys::Rotation(values) => {
+                    node.rotation = Channel::Keys {
+                        times,
+                        values,
+                        step,
+                    }
+                }
+                Keys::Scale(values) => {
+                    node.scale = Channel::Keys {
+                        times,
+                        values,
+                        step,
+                    }
+                }
+            }
+        }
+        let joints = self
+            .joints
+            .iter()
+            .zip(&self.inverse_bind)
+            .map(|(&joint, &bind)| (slots[joint].unwrap(), bind))
+            .collect();
+        Skeleton { nodes, joints }
+    }
+}

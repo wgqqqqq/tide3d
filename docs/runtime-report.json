@@ -1,0 +1,29 @@
+{
+  "frontier": {
+    "cells": 25,
+    "end": [
+      88.00003051757812,
+      5.0,
+      -3.4150283336639404
+    ],
+    "evictions": 30,
+    "managed_bytes": 435200,
+    "presentation_hz": [
+      30,
+      120
+    ],
+    "terrain_instances": 6400,
+    "ticks": 720
+  },
+  "mixed_scene": {
+    "actors": 3,
+    "adapter": "Apple M4",
+    "animated_pixels": 20865,
+    "cache_reuse": true,
+    "different_pixels": 0,
+    "path": "HiZ",
+    "scene_reset": true,
+    "shared_depth": true,
+    "wall_positions": 12
+  }
+}

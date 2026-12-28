@@ -143,3 +143,36 @@ fn invalid_ranges_references_and_formats_return_errors() {
     file[8..12].fill(0);
     assert!(Model::from_glb(&file).is_err());
 }
+
+#[test]
+fn clip_view_retains_hierarchy_and_original_channels_across_seeks() {
+    use crate::Channel;
+    let mut model = Model::from_glb(REEF).unwrap();
+    assert!(model.skeleton(1).is_none());
+    let sample = |model: &Model| {
+        let skin = model.skeleton(0).unwrap();
+        assert_eq!(skin.joints.len(), 5);
+        for (i, node) in skin.nodes.iter().enumerate() {
+            assert!(node.parent.is_none_or(|p| p < i));
+        }
+        assert!(skin.joints.iter().all(|(i, _)| *i < skin.nodes.len()));
+        skin.nodes
+            .iter()
+            .filter_map(|n| match n.rotation {
+                Channel::Keys {
+                    times,
+                    values,
+                    step: false,
+                } => {
+                    assert_eq!(times.len(), values.len());
+                    Some(values.to_vec())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let initial = sample(&model);
+    assert!(!initial.is_empty());
+    model.sample_pose(0.73).unwrap();
+    assert_eq!(initial, sample(&model));
+}

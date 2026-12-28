@@ -1,0 +1,100 @@
+[
+  {
+    "actors": 10000,
+    "adapter": "Apple M4",
+    "asset": "RiggedFigure",
+    "backend": "Metal",
+    "checks": {
+      "changed_pixels": 201226,
+      "covered_pixels": 343931,
+      "maximum_absolute_component_error": 1.2516975402832031e-06,
+      "occupied_grid_cells": 10000,
+      "palette_matrices_checked": 760000,
+      "times": [
+        0.0,
+        1.25,
+        -0.125,
+        0.4375
+      ]
+    },
+    "clip_seconds": 1.25,
+    "compute_dispatches": 1,
+    "frame_upload_bytes": 16,
+    "full_draws": 1,
+    "joints_per_actor": 19,
+    "nodes_per_actor": 21,
+    "palette_matrices": 190000,
+    "pose_and_draw_ms": {
+      "p50": 6.862542,
+      "p95": 10.669333
+    },
+    "pose_only_draws": 0,
+    "pose_only_ms": {
+      "p50": 2.173125,
+      "p95": 5.335999999999999
+    },
+    "samples_per_path": 24,
+    "size": [
+      1600,
+      1600
+    ],
+    "source_vertices_per_actor": 370,
+    "storage_bytes": {
+      "clip": 5936,
+      "palettes": 12160000,
+      "playback": 80000,
+      "scratch": 13440000
+    },
+    "submitted_triangles": 2560000,
+    "warmup_per_path": 4
+  },
+  {
+    "actors": 10000,
+    "adapter": "Apple M4",
+    "asset": "Reef",
+    "backend": "Metal",
+    "checks": {
+      "changed_pixels": 638132,
+      "covered_pixels": 663337,
+      "maximum_absolute_component_error": 2.0265579223632812e-06,
+      "occupied_grid_cells": 10000,
+      "palette_matrices_checked": 200000,
+      "times": [
+        0.0,
+        2.0,
+        -0.125,
+        0.4375
+      ]
+    },
+    "clip_seconds": 2.0,
+    "compute_dispatches": 1,
+    "frame_upload_bytes": 16,
+    "full_draws": 1,
+    "joints_per_actor": 5,
+    "nodes_per_actor": 6,
+    "palette_matrices": 50000,
+    "pose_and_draw_ms": {
+      "p50": 76.769208,
+      "p95": 81.692667
+    },
+    "pose_only_draws": 0,
+    "pose_only_ms": {
+      "p50": 1.5354999999999999,
+      "p95": 5.572583
+    },
+    "samples_per_path": 24,
+    "size": [
+      1600,
+      1600
+    ],
+    "source_vertices_per_actor": 8179,
+    "storage_bytes": {
+      "clip": 5176,
+      "palettes": 3200000,
+      "playback": 80000,
+      "scratch": 3840000
+    },
+    "submitted_triangles": 147840000,
+    "warmup_per_path": 4
+  }
+]

@@ -4,6 +4,7 @@ mod batch;
 mod geometry;
 mod instanced;
 mod mesh;
+pub mod meshlet;
 mod object;
 mod pick;
 mod three;

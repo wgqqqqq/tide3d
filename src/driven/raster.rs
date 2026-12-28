@@ -5,7 +5,7 @@ use crate::{
 };
 use gpu::util::DeviceExt;
 
-const SAMPLES: u32 = 4;
+use super::SAMPLES;
 const DEPTH: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
 
 #[repr(C)]
@@ -41,6 +41,7 @@ pub(super) struct Raster {
     white: Option<gpu::BindGroup>,
     pipeline: Option<Pipeline>,
     targets: Option<Targets>,
+    sample_depth: bool,
 }
 
 impl Raster {
@@ -48,6 +49,7 @@ impl Raster {
         let mut wgsl = include_str!("shading.wgsl").to_owned();
         if capable {
             wgsl.push_str(include_str!("visibility.wgsl"));
+            wgsl.push_str(include_str!("occlusion.wgsl"));
         }
         let shader = device.create_shader_module(gpu::ShaderModuleDescriptor {
             label: Some("Tide3D indexed instances"),
@@ -150,6 +152,7 @@ impl Raster {
             white: None,
             pipeline: None,
             targets: None,
+            sample_depth: false,
         }
     }
 
@@ -237,10 +240,10 @@ impl Raster {
         Ok(group)
     }
 
-    fn pipeline(
+    pub(super) fn pipeline(
         &self,
         device: &gpu::Device,
-        format: gpu::TextureFormat,
+        format: Option<gpu::TextureFormat>,
         indirect: bool,
     ) -> gpu::RenderPipeline {
         let groups = [
@@ -254,7 +257,11 @@ impl Raster {
         ];
         let layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
             label: Some("indexed instances"),
-            bind_group_layouts: &groups,
+            bind_group_layouts: if format.is_some() {
+                &groups
+            } else {
+                &groups[..1]
+            },
             ..Default::default()
         });
         let vertex = gpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,7=>Float32x2];
@@ -273,6 +280,7 @@ impl Raster {
                 attributes: if indirect { &ids } else { &direct },
             }),
         ];
+        let targets = [format.map(gpu::ColorTargetState::from)];
         device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
             label: Some("Tide3D studio"),
             layout: Some(&layout),
@@ -294,15 +302,27 @@ impl Raster {
                 count: SAMPLES,
                 ..Default::default()
             },
-            fragment: Some(gpu::FragmentState {
+            fragment: format.map(|_| gpu::FragmentState {
                 module: &self.shader,
                 entry_point: Some("studio"),
                 compilation_options: Default::default(),
-                targets: &[Some(gpu::ColorTargetState::from(format))],
+                targets: &targets,
             }),
             multiview_mask: None,
             cache: None,
         })
+    }
+
+    // Once requested keep the depth attachment sampleable across mode changes.
+    pub(super) fn enable_depth_sampling(&mut self) {
+        if !self.sample_depth {
+            self.sample_depth = true;
+            self.targets = None;
+        }
+    }
+
+    pub(super) fn depth(&self) -> &gpu::TextureView {
+        &self.targets.as_ref().unwrap().depth
     }
 
     pub(super) fn prepare(
@@ -317,11 +337,11 @@ impl Raster {
         if self.pipeline.as_ref().is_none_or(|p| p.format != format) {
             self.pipeline = Some(Pipeline {
                 format,
-                direct: self.pipeline(device, format, false),
+                direct: self.pipeline(device, Some(format), false),
                 indirect: self
                     .source_layout
                     .as_ref()
-                    .map(|_| self.pipeline(device, format, true)),
+                    .map(|_| self.pipeline(device, Some(format), true)),
             });
             self.targets = None;
         }
@@ -339,7 +359,12 @@ impl Raster {
                         sample_count: SAMPLES,
                         dimension: gpu::TextureDimension::D2,
                         format,
-                        usage: gpu::TextureUsages::RENDER_ATTACHMENT,
+                        usage: gpu::TextureUsages::RENDER_ATTACHMENT
+                            | if self.sample_depth && format == DEPTH {
+                                gpu::TextureUsages::TEXTURE_BINDING
+                            } else {
+                                gpu::TextureUsages::empty()
+                            },
                         view_formats: &[],
                     })
                     .create_view(&Default::default())

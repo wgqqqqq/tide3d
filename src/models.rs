@@ -10,10 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 static NEXT_ASSET: AtomicUsize = AtomicUsize::new(1);
-type Decoded = Result<Vec<Mesh>, String>;
+type Decoded = Result<tide3d_gltf::Model, String>;
 
 fn decode(bytes: &[u8]) -> Decoded {
-    Ok(tide3d_gltf::Model::from_glb(bytes)?.into_meshes())
+    tide3d_gltf::Model::from_glb(bytes)
 }
 
 /// Counts of loaded GLBs and their placements in the current scene.
@@ -120,8 +120,8 @@ impl App {
         if let Some(root) = self.models.cached(&mut self.scene, path) {
             return Ok(root);
         }
-        let meshes = read(path).await.map_err(|e| format!("{path}: {e}"))?;
-        self.install(path, meshes)
+        let model = read(path).await.map_err(|e| format!("{path}: {e}"))?;
+        self.install(path, model.into_meshes())
     }
 
     /// Load embedded bytes, using the same per-app key space as load().
@@ -130,8 +130,8 @@ impl App {
         if let Some(root) = self.models.cached(&mut self.scene, key) {
             return Ok(root);
         }
-        let meshes = decode(bytes).map_err(|e| format!("{key}: {e}"))?;
-        self.install(key, meshes)
+        let model = decode(bytes).map_err(|e| format!("{key}: {e}"))?;
+        self.install(key, model.into_meshes())
     }
 
     fn install(&mut self, key: &str, meshes: Vec<Mesh>) -> Result<NodeId, String> {
@@ -224,7 +224,7 @@ impl App {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn read(path: &str) -> Decoded {
+pub(crate) async fn read(path: &str) -> Decoded {
     use std::{
         io::Read,
         sync::{Arc, Mutex},
@@ -273,7 +273,7 @@ async fn read(path: &str) -> Decoded {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn read(path: &str) -> Decoded {
+pub(crate) async fn read(path: &str) -> Decoded {
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
     let error = |e: JsValue| format!("Web request failed ({e:?})");

@@ -179,8 +179,87 @@ fn khronos(host: &Host) -> Result<()> {
     Ok(())
 }
 
+// Exercise the public scene API, including the dependency between animated
+// geometry and color when the static visibility commands come from cache.
+fn runtime(host: &Host) -> Result<()> {
+    use tide3d::driven::{RenderPath, Stage};
+    let mut view = SceneRenderer::new(&host.device);
+    let mut app = App::new();
+    app.camera = PerspectiveCamera::new(46., 0.1, 80.).at(0., 0., 9.);
+    let blank = host.capture(&mut view, &mut app)?;
+    let wall = app.add(Object::plane(0x104f70).at(0., 0., 2.).scale(24., 24., 1.));
+    let solid = host.capture(&mut view, &mut app)?;
+    // Distinct assets intentionally exercise the single-mesh command table.
+    for i in 0..4 {
+        let fish = app.load_bytes(&format!("reef-{i}"), REEF)?;
+        app.object(fish)
+            .set_position(i as f32 * 2.4 - 3.6, -1.55, 0.)
+            .set_scale(0.52, 0.52, 0.52);
+    }
+    let school = pollster::block_on(app.load_crowd(PATH, 3, |i| {
+        let placement = Instance::new(0xffda97)
+            .at(3. * i as f32 - 3., 1.3, 0.)
+            .scale(0.66, 0.66, 0.66);
+        (
+            placement,
+            Playback {
+                offset: i as f32 * 0.4,
+                speed: 1. + i as f32 * 0.2,
+            },
+        )
+    }))?;
+    app.occlusion_culling = true;
+    assert!(host.capture(&mut view, &mut app)? == solid);
+    let path = view.frame_graph().path;
+    assert_eq!(path, RenderPath::HiZ);
+    assert_eq!(view.frame_graph().crowd_actors, 3);
+    assert_eq!(view.frame_graph().crowd_draws, 1);
+    for z in [2., -3., 8.94] {
+        // Move the wall through the near clip and partially uncover the fish.
+        for x in [0., 12., -12.5, 28.] {
+            app.object(wall).set_position(x, 0., z);
+            app.gpu_driven = true;
+            let gpu = host.capture(&mut view, &mut app)?;
+            app.gpu_driven = false;
+            let direct = host.capture(&mut view, &mut app)?;
+            assert_eq!(changed(&direct, &gpu), [0, 0], "wall x={x} z={z}");
+        }
+    }
+    app.gpu_driven = true;
+    let still = host.capture(&mut view, &mut app)?;
+    app.animation_time = 0.375;
+    let swam = host.capture(&mut view, &mut app)?;
+    assert_eq!(
+        view.frame_graph().stages(),
+        [Stage::Animation, Stage::Color]
+    );
+    let animated_pixels = changed(&still, &swam).iter().sum::<usize>();
+    assert!(animated_pixels > 0);
+    app.object(school).set_position(1.2, 0., 0.);
+    let moved = host.capture(&mut view, &mut app)?;
+    assert!(moved != swam);
+    app.object(school).set_visible(false);
+    let hidden = host.capture(&mut view, &mut app)?;
+    assert!(hidden != moved);
+    assert_eq!(view.frame_graph().crowd_draws, 0);
+    app.scene = Scene::new();
+    assert!(host.capture(&mut view, &mut app)? == blank);
+    assert_eq!(view.frame_graph().crowd_actors, 0);
+    assert!(!view.grouped_culling_active());
+    println!(
+        "{}",
+        json!({"adapter":host.device.adapter_info().name,"path":format!("{path:?}"),
+        "wall_positions":12,"different_pixels":0,"actors":3,"animated_pixels":animated_pixels,
+        "cache_reuse":true,"shared_depth":true,"scene_reset":true})
+    );
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let host = Host::new()?;
+    if std::env::args().nth(1).as_deref() == Some("--runtime") {
+        return runtime(&host);
+    }
     if std::env::args().nth(1).as_deref() == Some("--khronos") {
         return khronos(&host);
     }

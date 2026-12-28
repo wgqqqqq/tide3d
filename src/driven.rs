@@ -3,7 +3,10 @@
 //! the host. Call `upload` for new geometry, `sync` for edited batches and
 //! `draw` for each camera frame.
 mod compute;
+mod graph;
 mod grouped;
+mod occlusion;
+pub use graph::{FrameGraph, RenderPath, Stage};
 mod raster;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
@@ -12,6 +15,7 @@ use raster::Raster;
 use std::{ops::Range, sync::Arc};
 use wgpu::{self as gpu, BufferUsages as Usage, util::DeviceExt};
 
+pub(crate) const SAMPLES: u32 = 4;
 const STRIDE: u64 = size_of::<Instance>() as u64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,6 +121,7 @@ struct CullView {
     clip: [f32; 16],
     size: (u32, u32),
     lod: f32,
+    occlusion: bool,
 }
 
 struct Batch {
@@ -385,6 +390,9 @@ pub struct DrivenRenderer {
     cache_visibility: bool,
     classified: usize,
     grouped: grouped::Grouped,
+    graph: FrameGraph,
+    #[cfg(feature = "models")]
+    pub(crate) crowds: crate::crowd::scene::SceneBatches,
 }
 
 impl DrivenRenderer {
@@ -402,6 +410,9 @@ impl DrivenRenderer {
             cache_visibility: false,
             classified: 0,
             grouped: grouped::Grouped::default(),
+            graph: FrameGraph::default(),
+            #[cfg(feature = "models")]
+            crowds: Default::default(),
         }
     }
 
@@ -421,6 +432,17 @@ impl DrivenRenderer {
     /// The default is off. Both paths retain their own visibility caches.
     pub fn set_grouped_culling(&mut self, enabled: bool) {
         self.grouped.enabled = enabled;
+    }
+
+    /// Request conservative current-frame occlusion for eligible grouped scenes.
+    /// Implies grouped visibility. Falls back to normal culling or direct draws.
+    pub fn set_occlusion_culling(&mut self, enabled: bool) {
+        self.grouped.occlusion = enabled;
+    }
+
+    /// Inspect the stages and extra depth work recorded by the last draw.
+    pub fn frame_graph(&self) -> FrameGraph {
+        self.graph
     }
 
     /// Whether the last draw used the shared command buffer, including cache hits.
@@ -521,11 +543,10 @@ impl DrivenRenderer {
         maps: &std::collections::BTreeMap<Geometry, Arc<crate::Texture>>,
     ) -> Result<(), String> {
         for batch in &mut self.batches {
-            let key = match batch.key {
-                Key::Shape(key) => key,
-                #[cfg(feature = "models")]
-                Key::Model { .. } => continue,
-            };
+            #[cfg(not(feature = "models"))]
+            let Key::Shape(key) = batch.key;
+            #[cfg(feature = "models")]
+            let Key::Shape(key) = batch.key else { continue };
             let map = maps.get(&key);
             match (&batch.image, map) {
                 (None, None) => continue,
@@ -675,6 +696,7 @@ impl DrivenRenderer {
             size,
             encoder,
         } = frame;
+        self.graph = FrameGraph::default();
         self.classified = 0;
         self.grouped.active = false;
         self.grouped.uploaded = 0;
@@ -683,45 +705,102 @@ impl DrivenRenderer {
         }
         let driven = self.gpu_driven();
         let levels = self.levels();
-        self.raster
-            .prepare(device, queue, format, size, camera, self.lod_pixels);
-        if driven && let Some(compute) = &self.compute {
-            let view = self.cache_visibility.then(|| CullView {
-                clip: camera
-                    .view_projection(size.0 as f32 / size.1 as f32)
-                    .to_cols_array(),
-                size,
-                lod: self.lod_pixels,
-            });
+        if driven {
             self.grouped
                 .prepare(device, queue, &self.raster, &self.batches);
-            if self.grouped.active {
-                self.classified = self.grouped.encode(encoder, &self.raster, view);
+        }
+        let sample_depth = self.grouped.active
+            && self.grouped.occlusion
+            && occlusion::supported(&device.limits(), size);
+        if sample_depth {
+            self.raster.enable_depth_sampling();
+        }
+        self.raster
+            .prepare(device, queue, format, size, camera, self.lod_pixels);
+        let occlusion = sample_depth
+            && self
+                .grouped
+                .prepare_depth(device, &self.raster, &self.batches, size);
+        let view = (driven && self.cache_visibility).then(|| CullView {
+            clip: camera
+                .view_projection(size.0 as f32 / size.1 as f32)
+                .to_cols_array(),
+            size,
+            lod: self.lod_pixels,
+            occlusion,
+        });
+        let needs_visibility = driven
+            && if self.grouped.active {
+                view.is_none() || self.grouped.visible_for != view
             } else {
-                let mut changed = self
-                    .batches
-                    .iter_mut()
-                    .filter(|b| !b.previous.is_empty() && (view.is_none() || b.visible_for != view))
-                    .peekable();
-                if changed.peek().is_some() {
-                    let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
-                        label: Some("Tide3D visibility and LOD"),
-                        timestamp_writes: None,
-                    });
-                    pass.set_bind_group(0, &self.raster.view_group, &[]);
-                    for batch in changed {
-                        let data = batch.data.as_ref().unwrap();
-                        compute.encode(
-                            &mut pass,
-                            data.lists.as_ref().unwrap(),
-                            batch.previous.len() as u32,
-                        );
-                        batch.visible_for = view;
-                        self.classified += 1;
-                    }
+                self.active()
+                    .any(|(b, _)| view.is_none() || b.visible_for != view)
+            };
+        let path = if occlusion {
+            RenderPath::HiZ
+        } else if self.grouped.active {
+            RenderPath::Grouped
+        } else if driven {
+            RenderPath::Instanced
+        } else {
+            RenderPath::Direct
+        };
+        #[cfg(feature = "models")]
+        let animated = self.crowds.active();
+        #[cfg(not(feature = "models"))]
+        let animated = false;
+        self.graph = FrameGraph::compile(path, needs_visibility, animated);
+        for stage in self.graph.stages() {
+            match stage {
+                Stage::Depth => self.grouped.depth().depth(
+                    encoder,
+                    &self.raster,
+                    &self.batches,
+                    &mut self.graph,
+                ),
+                Stage::Pyramid => self.grouped.depth().reduce(encoder, &mut self.graph),
+                Stage::GroupedVisibility => {
+                    self.classified = self.grouped.encode(encoder, &self.raster, view, occlusion);
                 }
+                Stage::InstanceVisibility => self.classify(encoder, view),
+                Stage::Animation => {
+                    #[cfg(feature = "models")]
+                    self.crowds.sample(queue, encoder, &mut self.graph);
+                }
+                Stage::Color => self.color(encoder, target, driven, levels),
             }
         }
+    }
+
+    fn classify(&mut self, encoder: &mut gpu::CommandEncoder, view: Option<CullView>) {
+        let compute = self.compute.as_ref().unwrap();
+        let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
+            label: Some("Tide3D visibility and LOD"),
+            timestamp_writes: None,
+        });
+        pass.set_bind_group(0, &self.raster.view_group, &[]);
+        for batch in &mut self.batches {
+            if batch.previous.is_empty() || (view.is_some() && batch.visible_for == view) {
+                continue;
+            }
+            let data = batch.data.as_ref().unwrap();
+            compute.encode(
+                &mut pass,
+                data.lists.as_ref().unwrap(),
+                batch.previous.len() as u32,
+            );
+            batch.visible_for = view;
+            self.classified += 1;
+        }
+    }
+
+    fn color(
+        &self,
+        encoder: &mut gpu::CommandEncoder,
+        target: &gpu::TextureView,
+        driven: bool,
+        levels: usize,
+    ) {
         let mut pass = self.raster.begin(encoder, target, self.background, driven);
         let grouped = self.grouped.current();
         if let Some(commands) = grouped {
@@ -747,6 +826,8 @@ impl DrivenRenderer {
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
             }
         }
+        #[cfg(feature = "models")]
+        self.crowds.draw(&mut pass);
     }
 
     /// Optional diagnostic copy immediately after a nonzero-sized GPU draw.

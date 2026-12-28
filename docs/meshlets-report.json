@@ -1,0 +1,190 @@
+{
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "baseline_index_bytes": 44964216,
+  "build_ms": 384.026667,
+  "empty_view": {
+    "covered_pixels": 0,
+    "cpu_triangles_match": true,
+    "depth_mismatches": 0,
+    "indices": 0,
+    "triangles": 0,
+    "visible_meshlets": 0
+  },
+  "extra_bytes": 46899852,
+  "indices": 11241054,
+  "meshlet_buffer_bytes": 91864068,
+  "meshlets": 60485,
+  "pipeline": "depth32float 1x",
+  "position_bytes": 24589644,
+  "primitives": 405,
+  "resolution": [
+    1280,
+    720
+  ],
+  "scene": "Intel Sponza 003",
+  "serialized_frame_ms": {
+    "direct": {
+      "p50": 7.182209,
+      "p95": 10.866958,
+      "samples": [
+        11.152917,
+        7.841542,
+        7.324666,
+        7.314209,
+        8.264083,
+        10.09,
+        7.448665999999999,
+        5.8532910000000005,
+        9.737167,
+        6.893542,
+        8.443833,
+        6.256,
+        8.73325,
+        6.091374999999999,
+        7.366875,
+        5.4415000000000004,
+        6.507917,
+        6.609083,
+        10.260334,
+        8.115167,
+        5.537834,
+        9.210542,
+        5.4853749999999994,
+        6.676915999999999,
+        8.5275,
+        4.136709,
+        3.4137500000000003,
+        7.835625,
+        7.779709,
+        7.182209,
+        5.931292,
+        4.265,
+        3.924083,
+        6.5865,
+        10.866958,
+        3.186917
+      ]
+    },
+    "frames": 36,
+    "meshlets": {
+      "p50": 5.607958,
+      "p95": 8.186250000000001,
+      "samples": [
+        5.607958,
+        8.100249999999999,
+        6.115708,
+        9.295083,
+        7.394708,
+        5.144374999999999,
+        5.840042,
+        6.653708,
+        7.832083999999999,
+        6.453875,
+        4.815625,
+        6.789375000000001,
+        7.0325,
+        8.186250000000001,
+        3.914208,
+        5.814083999999999,
+        6.920958,
+        2.6063750000000003,
+        7.4962919999999995,
+        4.344125,
+        4.525958,
+        6.811875000000001,
+        4.70825,
+        5.175792,
+        3.1765,
+        2.9694589999999996,
+        4.493583,
+        6.024167,
+        1.806583,
+        3.052125,
+        5.791625,
+        6.160042,
+        4.049958999999999,
+        2.009583,
+        4.269625,
+        1.1440000000000001
+      ]
+    },
+    "warmup": 4
+  },
+  "triangles": 3747018,
+  "vertices": 2049137,
+  "views": [
+    {
+      "covered_pixels": 921532,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 5608275,
+      "triangles": 1869425,
+      "visible_meshlets": 30125
+    },
+    {
+      "covered_pixels": 908312,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 7939719,
+      "triangles": 2646573,
+      "visible_meshlets": 42088
+    },
+    {
+      "covered_pixels": 921600,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 1518465,
+      "triangles": 506155,
+      "visible_meshlets": 7977
+    },
+    {
+      "covered_pixels": 921600,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 6745437,
+      "triangles": 2248479,
+      "visible_meshlets": 36064
+    },
+    {
+      "covered_pixels": 921432,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 1887804,
+      "triangles": 629268,
+      "visible_meshlets": 10449
+    },
+    {
+      "covered_pixels": 921583,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 4080147,
+      "triangles": 1360049,
+      "visible_meshlets": 21583
+    },
+    {
+      "covered_pixels": 921587,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 5473215,
+      "triangles": 1824405,
+      "visible_meshlets": 29386
+    },
+    {
+      "covered_pixels": 921586,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 2690679,
+      "triangles": 896893,
+      "visible_meshlets": 14586
+    },
+    {
+      "covered_pixels": 921595,
+      "cpu_triangles_match": true,
+      "depth_mismatches": 0,
+      "indices": 409302,
+      "triangles": 136434,
+      "visible_meshlets": 2249
+    }
+  ]
+}

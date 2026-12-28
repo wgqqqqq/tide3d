@@ -1,12 +1,21 @@
 //! Host-driven rendering. The application owns its device, render target, frame
 //! clock and submission. Use tide3d-core directly for GPU-free simulation.
 #![forbid(unsafe_code)]
+/// CPU asset handles, bounded streaming and native background decoding.
+pub use tide3d_assets as assets;
 pub use tide3d_core::{
     Batch, Geometry, GeometryCache, InstanceHit, InstancesMut, MaterialId, Object, ObjectMut,
     Raycaster,
 };
 pub use tide3d_core::{Instance, Mat4, Material, Mesh, NodeId, Quat, Scene, Texture, Vec3, Vertex};
+#[cfg(feature = "models")]
+pub use tide3d_gltf as gltf;
+/// Fixed-step simulation, spatial queries and world partitioning.
+pub use tide3d_world as world;
 pub use wgpu;
+mod game;
+pub mod render_graph;
+pub use game::{Game, GameLoop, Step};
 pub mod driven;
 pub use driven::SyncStats;
 pub mod lighting;
@@ -15,7 +24,10 @@ pub use lighting::{AmbientLight, Lighting, PointLight, StandardMaterial, SunLigh
 mod models;
 #[cfg(feature = "models")]
 pub use models::ModelStats;
+#[cfg(feature = "models")]
+pub mod crowd;
 pub mod mesh;
+pub mod meshlets;
 mod render;
 pub use render::{Camera, Frame, Renderer};
 #[cfg(feature = "nsh")]
@@ -27,9 +39,14 @@ pub use mesh::PerspectiveCamera;
 
 /// Common types for building a scene without importing a GPU backend.
 pub mod prelude {
+    pub use crate::assets::AssetStream;
+    #[cfg(feature = "models")]
+    pub use crate::crowd::Playback;
+    pub use crate::world::{Cell, Entity, Shape, World, WorldPartition};
     pub use crate::{
         AmbientLight, App, AppResult, Geometry, Instance, InstanceHit, InstancesMut, Light,
         Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera, PointLight, Raycaster,
         Scene, SceneRenderer, StandardMaterial, SunLight, Texture, Time, Vec3,
     };
+    pub use crate::{Game, GameLoop, Step};
 }

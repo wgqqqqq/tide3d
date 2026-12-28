@@ -22,6 +22,8 @@ pub use decode::DecodeQueue;
 mod file;
 #[cfg(not(target_arch = "wasm32"))]
 pub use file::FileLoader;
+mod stream;
+pub use stream::{AssetStream, Resident, StreamJob, StreamStats};
 
 use std::{
     collections::HashMap,

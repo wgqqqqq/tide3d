@@ -64,6 +64,9 @@ pub struct App {
     pub camera: PerspectiveCamera,
     pub background: u32,
     pub gpu_driven: bool,
+    /// Request current-frame Hi-Z for eligible opaque single-mesh batches.
+    /// Defaults to off. Inspect SceneRenderer::frame_graph for the chosen path.
+    pub occlusion_culling: bool,
     /// Use a second level of GPU prefix sums above 32,768 instances per batch.
     /// Profile the tradeoff with cargo tide bench million before enabling it.
     pub hierarchical_scan: bool,
@@ -75,6 +78,11 @@ pub struct App {
     maps: std::collections::BTreeMap<Geometry, std::sync::Arc<crate::Texture>>,
     #[cfg(feature = "models")]
     pub(crate) models: crate::models::Models,
+    #[cfg(feature = "models")]
+    pub(crate) crowds: Vec<crate::crowd::scene::Group>,
+    /// Shared time in seconds for the independently phased actors of App::add_crowd.
+    #[cfg(feature = "models")]
+    pub animation_time: f32,
 }
 
 impl Default for App {
@@ -84,6 +92,7 @@ impl Default for App {
             camera: PerspectiveCamera::default(),
             background: 0x101932,
             gpu_driven: true,
+            occlusion_culling: false,
             hierarchical_scan: false,
             lod_pixels: 28.,
             title: "Tide3D".into(),
@@ -92,6 +101,10 @@ impl Default for App {
             maps: Default::default(),
             #[cfg(feature = "models")]
             models: Default::default(),
+            #[cfg(feature = "models")]
+            crowds: Vec::new(),
+            #[cfg(feature = "models")]
+            animation_time: 0.,
         }
     }
 }
@@ -261,6 +274,10 @@ impl SceneRenderer {
     pub fn set_grouped_culling(&mut self, enabled: bool) {
         self.renderer.set_grouped_culling(enabled)
     }
+    /// Stages, depth-only draw overhead and the effective occlusion mode.
+    pub fn frame_graph(&self) -> crate::driven::FrameGraph {
+        self.renderer.frame_graph()
+    }
     /// Whether the last draw used the shared visibility commands.
     pub fn grouped_culling_active(&self) -> bool {
         self.renderer.grouped_culling_active()
@@ -280,6 +297,7 @@ impl SceneRenderer {
         if !app.lod_pixels.is_finite() || app.lod_pixels < 0. {
             return Err("LOD threshold must be a finite non-negative pixel diameter".into());
         }
+        self.renderer.set_occlusion_culling(app.occlusion_culling);
         self.renderer.set_hierarchical_scan(app.hierarchical_scan);
         self.renderer.set_background(app.background);
         self.renderer.set_lod_pixels(app.lod_pixels);
@@ -343,6 +361,10 @@ impl SceneRenderer {
         // A map can change independently of the scene journal, even on a still frame.
         self.renderer
             .sync_maps(frame.device, frame.queue, &app.maps)?;
+        #[cfg(feature = "models")]
+        self.renderer
+            .crowds
+            .prepare(app, &frame, crate::driven::SAMPLES)?;
         self.renderer.draw(frame, &app.camera);
         Ok(())
     }
