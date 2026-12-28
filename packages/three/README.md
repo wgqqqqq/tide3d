@@ -94,6 +94,12 @@ Pass a scene, group or mesh to `render(root, camera)`. The active camera is requ
 
 Use `vertexColors: true` on an untextured mesh with an RGB color attribute and linear values in [0, 1]. Normalized integer attributes and instance tints can be combined. The bridge packs RGB16 into two unused UV lanes and the vertex shader decodes the values before interpolation. Mark the color attribute with `needsUpdate` after edits. Alpha, HDR vertex colors and simultaneous texture and vertex color input are unsupported. Verify this path and full-canvas operations with `node tools/three/renderer-test.mjs`.
 
+### Runtime diagnostics
+
+The object returned by `getContext()` only exposes renderbuffer sample queries for RGBA8, SRGB8_ALPHA8 and DEPTH_COMPONENT24. The empty set indicates that user-created multisampled offscreen targets are unavailable. There is no underlying WebGL context. Surface MSAA is independent.
+
+The default path rejects unsupported drawing features. Set `renderer.diagnostics = true` explicitly for an opaque geometry inspection pass. This ignores all maps and shader hooks, limits vertex colors to [0, 1], and uses basic or Lambert shading. Shader materials, alpha-tested objects, transparent draws and some other types are omitted. Inspect `renderer.info.tide.diagnostics` for the number of simplified or skipped objects. Keep diagnostic performance results separate from full rendering.
+
 ### Fog
 
 `scene.fog = new THREE.FogExp2(0x9bc6de, 0.025)` accepts a finite, nonnegative density. The falloff uses camera-space depth on both perspective and orthographic cameras. Updating `density` changes the next frame. Set it to zero or assign `scene.fog = null` to remove the effect. Fog applies to all scene meshes. Per-material opt-out is not yet supported.

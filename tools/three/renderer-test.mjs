@@ -61,6 +61,13 @@ assert.throws(() => renderer.setDrawingBufferSize(10, 10, 0), RangeError);
 assert.equal(renderer.getPixelRatio(), 1.5);
 assert.deepEqual(renderer.getViewport(rect).toArray(), [0, 0, 101, 55]);
 assert.deepEqual(renderer.getCurrentViewport(rect).toArray(), [0, 0, 151, 82]);
+const caps = renderer.getContext();
+for (const format of [caps.DEPTH_COMPONENT24, caps.SRGB8_ALPHA8, caps.RGBA8])
+  assert.deepEqual(
+    caps.getInternalformatParameter(caps.RENDERBUFFER, format, caps.SAMPLES),
+    new Int32Array(),
+  );
+assert.throws(() => caps.getInternalformatParameter(0, 0, 0), RangeError);
 assert.equal(renderer.getRenderTarget(), null);
 renderer.setRenderTarget(null);
 assert.throws(() => renderer.setRenderTarget({}), /default render target/);
@@ -130,6 +137,25 @@ box.material.map = null;
 box.geometry.deleteAttribute('color');
 renderer.render(box, camera);
 assert.equal(backend.palette[3], 0);
+// Diagnostics must be explicit and leave the source material tree untouched.
+const color = new T.BufferAttribute(
+  new Float32Array(3 * box.geometry.attributes.position.count),
+  3,
+);
+color.setXYZ(0, 1.25, 0, -0.2);
+box.geometry.setAttribute('color', color);
+assert.throws(() => renderer.render(box, camera), /linear channels/);
+const map = new T.Texture();
+box.material.map = map;
+scene.add(box, new T.Mesh(new T.PlaneGeometry(), new T.ShaderMaterial()));
+renderer.diagnostics = true;
+renderer.render(scene, camera);
+assert.deepEqual(unpack(), [65535, 0, 0]);
+assert.deepEqual(renderer.info.tide.diagnostics, { skipped: 1, simplified: 1 });
+assert.equal(box.material.map, map);
+assert.equal(color.getX(0), 1.25);
+renderer.diagnostics = false;
+assert.throws(() => renderer.render(scene, camera), /unsupported material/);
 renderer.dispose();
 console.log(
   'Renderer sizing, viewport, default target, counters, Object3D and vertex colours passed.',

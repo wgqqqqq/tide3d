@@ -17,9 +17,17 @@ registerHooks({
 });
 
 // Exercise the minimal native host dependencies, including non-ASCII GLB JSON.
+delete globalThis.atob;
 delete globalThis.TextDecoder;
 delete globalThis.AbortController;
 await import('./text-decoder.js');
+const alphabet = Uint8Array.from({ length: 256 }, (_, i) => i);
+const encoded = Buffer.from(alphabet).toString('base64');
+assert.deepEqual(new Uint8Array(Array.from(atob(encoded), (c) => c.charCodeAt(0))), alphabet);
+assert.equal(atob('Y Q'), 'a');
+assert.equal(atob('YQ=='), 'a');
+for (const bad of ['Z', 'YQ=', 'Y=Q=', 'YW!j'])
+  assert.throws(() => atob(bad), { name: 'InvalidCharacterError' });
 const T = await import('three');
 const { GLTFLoader } = await import(upstream('examples/jsm/loaders/GLTFLoader.js'));
 const { clone } = await import(upstream('examples/jsm/utils/SkeletonUtils.js'));

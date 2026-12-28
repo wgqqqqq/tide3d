@@ -5,9 +5,31 @@ import { Color, SRGBColorSpace, NoToneMapping } from './three.core.js';
 import init, { connect } from './backend.js';
 import { SceneSync } from './scene.js';
 
+// Report only offscreen renderbuffer capabilities that this renderer
+// actually exposes. Native surface MSAA is separate from user-created targets.
+const renderbufferQueries = Object.freeze({
+  RENDERBUFFER: 0x8d41,
+  SAMPLES: 0x80a9,
+  SRGB8_ALPHA8: 0x8c43,
+  RGBA8: 0x8058,
+  DEPTH_COMPONENT24: 0x81a6,
+  getInternalformatParameter(target, format, pname) {
+    if (
+      target !== this.RENDERBUFFER ||
+      pname !== this.SAMPLES ||
+      ![this.SRGB8_ALPHA8, this.RGBA8, this.DEPTH_COMPONENT24].includes(format)
+    )
+      throw new RangeError('Unsupported renderbuffer capability query');
+    return new Int32Array(0);
+  },
+});
+
 let moduleReady;
 export class TideRenderer {
   isTideRenderer = true;
+  // Explicit diagnostic pass for compatibility testing. Default rendering
+  // must still reject features that cannot be faithfully represented.
+  diagnostics = false;
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
   shadowMap = { enabled: false };
@@ -127,6 +149,9 @@ export class TideRenderer {
     if (x !== 0 || y !== 0 || width !== this.#width || height !== this.#height)
       throw new RangeError('Tide3D supports only the full canvas viewport');
   }
+  getContext() {
+    return renderbufferQueries;
+  }
   getRenderTarget() {
     return null;
   }
@@ -166,6 +191,7 @@ export class TideRenderer {
       this.#clear.getHex(),
       this.info,
       this.shadowMap,
+      this.diagnostics,
     );
     // SceneSync updates draw counters only when the surface accepts a frame.
     if (!autoReset && render.frame !== frame) {

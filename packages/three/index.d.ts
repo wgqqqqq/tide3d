@@ -19,12 +19,14 @@ export interface TideFrameInfo {
   readonly path: string;
   readonly instances: number;
   readonly geometryUploads: number;
+  readonly diagnostics?: { readonly skipped: number; readonly simplified: number };
   readonly instanceBytes: number;
   readonly visibilityDispatches: number;
 }
 export class TideRenderer {
   constructor(parameters?: WebGLRendererParameters);
   readonly isTideRenderer: true;
+  diagnostics: boolean;
   readonly domElement: HTMLCanvasElement;
   readonly ready: Promise<void>;
   readonly info: {
@@ -54,6 +56,15 @@ export class TideRenderer {
   setViewport(x: number, y: number, width: number, height: number): void;
   setPixelRatio(value: number): void;
   getPixelRatio(): number;
+  /** Only renderbuffer sample queries are available. There is no underlying GL context. */
+  getContext(): Readonly<
+    Pick<
+      WebGL2RenderingContext,
+      'RENDERBUFFER' | 'SAMPLES' | 'SRGB8_ALPHA8' | 'RGBA8' | 'DEPTH_COMPONENT24'
+    > & {
+      getInternalformatParameter(target: number, format: number, pname: number): Int32Array;
+    }
+  >;
   getRenderTarget(): null;
   setRenderTarget(target: null, activeCubeFace?: 0, activeMipmapLevel?: 0): void;
   getClearAlpha(): 1;

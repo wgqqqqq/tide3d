@@ -25,3 +25,28 @@ globalThis.AbortController ??= class AbortController {
     if (!this.signal.aborted) Object.assign(this.signal, { aborted: true, reason });
   }
 };
+
+// Forgiving base64 decoding for embedded binary data. Return a binary string,
+// not UTF-8. Preserve the browser implementation where one is available.
+globalThis.atob ??= function atob(value) {
+  let input = String(value).replace(/[\t\n\f\r ]/g, '');
+  if (input.length % 4 === 0) input = input.replace(/={1,2}$/, '');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  if (input.length % 4 === 1 || /[^a-zA-Z0-9+/]/.test(input)) {
+    const error = new Error('Invalid base64 input');
+    error.name = 'InvalidCharacterError';
+    throw error;
+  }
+  let bits = 0,
+    n = 0,
+    out = '';
+  for (let i = 0; i < input.length; i++) {
+    bits = (bits << 6) | alphabet.indexOf(input[i]);
+    n += 6;
+    if (n >= 8) {
+      n -= 8;
+      out += String.fromCharCode((bits >>> n) & 255);
+    }
+  }
+  return out;
+};

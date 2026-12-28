@@ -32,14 +32,16 @@ function pixels(map) {
 
 // Preserve the 32-byte vertex layout on every backend. On untextured
 // geometry the two unused UV floats can each represent a 24-bit integer.
-function channel(v) {
+function channel(v, clamp) {
+  if (clamp) v = Math.max(0, Math.min(1, v));
   if (!(v >= 0 && v <= 1)) fail('vertex colors require linear channels in [0, 1]');
   return Math.round(v * 65535);
 }
 
 function geometry(backend, batch, mesh, material, start, count) {
   let g = mesh.geometry;
-  const map = material.map, ix = g.index;
+  const map = material.map,
+    ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
   if (rgb && (map || rgb.itemSize !== 3 || rgb.count !== p.count))
@@ -54,6 +56,7 @@ function geometry(backend, batch, mesh, material, start, count) {
     version(uv),
     rgb,
     version(rgb),
+    !!material.diagnostic,
     ix,
     version(ix),
     start,
@@ -106,9 +109,9 @@ function geometry(backend, batch, mesh, material, start, count) {
     }
     if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
     if (rgb) {
-      const blue = channel(rgb.getZ(i));
-      data[o + 6] = channel(rgb.getX(i)) | ((blue & 255) << 16);
-      data[o + 7] = channel(rgb.getY(i)) | ((blue >> 8) << 16);
+      const blue = channel(rgb.getZ(i), material.diagnostic);
+      data[o + 6] = channel(rgb.getX(i), material.diagnostic) | ((blue & 255) << 16);
+      data[o + 7] = channel(rgb.getY(i), material.diagnostic) | ((blue >> 8) << 16);
     } else if (uv) {
       coord.fromBufferAttribute(uv, i);
       if (map) coord.applyMatrix3(map.matrix);
@@ -282,7 +285,15 @@ function viewData(scene, camera, background, lights, shadows) {
           fail('expected a positive square shadow map');
         shadow.camera.updateProjectionMatrix();
         shadow.updateMatrices(light);
-        data.splice(33, 20, x, shadow.bias, shadow.normalBias, shadow.intensity, ...clipMatrix(shadow.camera));
+        data.splice(
+          33,
+          20,
+          x,
+          shadow.bias,
+          shadow.normalBias,
+          shadow.intensity,
+          ...clipMatrix(shadow.camera),
+        );
       }
     } else if (light.isHemisphereLight) {
       if (hemi || pos.y <= 0 || pos.x !== 0 || pos.z !== 0) fail('use one +Y hemisphere light');
@@ -304,7 +315,8 @@ function viewData(scene, camera, background, lights, shadows) {
 export class SceneSync {
   #batches = new Map();
   #id = 0;
-  draw(backend, scene, camera, width, height, background, info, shadowMap) {
+  draw(backend, scene, camera, width, height, background, info, shadowMap, diagnostics = false) {
+    const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
@@ -321,13 +333,46 @@ export class SceneSync {
         return;
       }
       if (!object.isMesh) {
+        if (diagnostic && (object.isLine || object.isPoints || object.isSprite)) {
+          diagnostic.skipped++;
+          return;
+        }
         if (object.isLine || object.isPoints || object.isSprite)
           fail('unsupported drawable ' + object.type);
         return;
       }
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
-      const m = scene.overrideMaterial ?? object.material;
+      let m = scene.overrideMaterial ?? object.material;
+      if (diagnostic) {
+        if (
+          !m.visible ||
+          !m.color ||
+          m.isShaderMaterial ||
+          m.transparent ||
+          m.alphaTest ||
+          m.side === 1 ||
+          m.depthTest === false ||
+          m.depthWrite === false
+        ) {
+          diagnostic.skipped++;
+          return;
+        }
+        // Position, instance transforms, normals and vertex tints still come
+        // from the app. Ignore all maps and shader hooks in this pass.
+        diagnostic.simplified++;
+        m = {
+          diagnostic: true,
+          visible: true,
+          color: m.color,
+          opacity: 1,
+          emissive: m.emissive,
+          emissiveIntensity: m.emissiveIntensity,
+          vertexColors: m.vertexColors && object.geometry.attributes.color?.itemSize === 3,
+          isMeshBasicMaterial: m.isMeshBasicMaterial,
+          isMeshLambertMaterial: !m.isMeshBasicMaterial,
+        };
+      }
       if (Array.isArray(m)) fail('material groups are not supported');
       if (!m.visible || (object.isInstancedMesh && object.count === 0)) return;
       const g = object.geometry;
@@ -346,7 +391,9 @@ export class SceneSync {
         fail('invalid triangle draw range');
       // Distinct materials with the same shader factors can share a draw.
       // Keep per-object tints in the instance stream, including on color edits.
-      const shadowFlags = shadows ? (object.castShadow ? 4 : 0) | (object.receiveShadow ? 8 : 0) : 0;
+      const shadowFlags = shadows
+        ? (object.castShadow ? 4 : 0) | (object.receiveShadow ? 8 : 0)
+        : 0;
       const colored = m.vertexColors && !!g.attributes.color;
       const materialKey = object.isInstancedMesh || shadowFlags || colored ? object : m;
       let style = materialKeys.get(materialKey);
@@ -404,6 +451,7 @@ export class SceneSync {
       instanceBytes: bytes,
       geometryUploads: uploads,
       adapter: backend.adapter(),
+      ...(diagnostic ? { diagnostics: diagnostic } : {}),
     };
   }
 }

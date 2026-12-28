@@ -16,6 +16,8 @@ TIDE_JS_OUT=target/campus/before node tools/campus/audit.mjs ../qiushi-city/game
 
 ## 《求是之城》只读快照
 
+下表比较 248d01d 和 12bc77c。后续的[运行测试](runtime.md)补充了离屏采样数查询，使原作能够继续初始化。复查这一历史表格时请把 12bc77c 的声明文件作为脚本第二个参数。
+
 [固定版本 4e04504](https://github.com/jc371115833-cmd/qiushi-city/tree/4e04504aff259f905a7be6004753080e827ae1d7/game/src) 的稀疏工作区只检出 `game/src/**/*.ts`、`game/package.json`、`LICENSE`。两次审计前后 Git 状态干净，源码摘要相同。449 个文件共 60,201 行，包含注释和空行，每个文件去除末尾空白。语法诊断为 0。符号解析识别出 799 处 three.js 构造表达式，覆盖 65 个类和 136 个文件。唯一的 [WebGLRenderer 构造位置](https://github.com/jc371115833-cmd/qiushi-city/blob/4e04504aff259f905a7be6004753080e827ae1d7/game/src/art/city.ts#L37) 位于城市初始化代码中。
 
 | 静态检查 | 248d01d | 本次适配后 |
