@@ -54,6 +54,8 @@ The [small game template](examples/starter.rs) uses `app.run_fixed` for input an
 
 Run `cargo tide compare` with a [pinned three.js checkout and the Web tools](docs/compare.md). Scrub both implementations together, inspect the Rust and JavaScript, and paint individual instances with the mouse. Run `cargo tide bench examples` with Playwright and Chrome to populate the table and difference views. The runner isolates each engine in a fresh page. Open `target/compare-results/advanced.html` offline to slide between matching frames, inspect amplified differences and read both implementations.
 
+Replay the [three larger scenes on four platforms](docs/compare.md#four-platform-replay) to check iOS and Android simulators against macOS and WebGPU. The offline report pairs fixed-frame images with batch throughput and CPU submission times.
+
 ![Surface sampling and animated flowers in Chrome](docs/compare.png)
 
 | Suite | What it checks |

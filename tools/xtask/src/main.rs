@@ -21,7 +21,7 @@ const HELP: &str = "Tide3D  /  cargo tide
   run web [mission|island|reef]     Build and serve on loopback, optional --port N
   serve [scene] [--port N]         Serve an existing web build, including lagoon
   build desktop|web                Compile the examples
-  build android compare            Package the prepared three.js comparison scenes
+  build android|ios compare        Package the prepared three.js comparison scenes
   build android|ios [mission|island|expedition|aurora]  Build a debug APK or iOS simulator app
   run nsh                          Launch the Native Shell reef app
   check                            Run CPU tests and workspace lints
@@ -353,11 +353,9 @@ fn dispatch(args: &[&str]) -> Result<()> {
             let scene = match rest {
                 [] => "mission",
                 [scene @ ("mission" | "island" | "expedition" | "aurora")] => *scene,
-                ["compare"] if *target == "android" => "compare",
+                ["compare"] => "compare",
                 _ => {
-                    return Err(
-                        "Expected mission, island, expedition, aurora or Android compare".into(),
-                    );
+                    return Err("Expected mission, island, expedition, aurora or compare".into());
                 }
             };
             run(Command::new("sh")

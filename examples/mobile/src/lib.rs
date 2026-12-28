@@ -4,7 +4,7 @@
 
 #[cfg(all(
     feature = "expedition",
-    not(all(target_os = "android", feature = "compare")),
+    not(feature = "compare"),
     any(target_os = "ios", target_os = "android")
 ))]
 #[cfg_attr(feature = "aurora", path = "../../aurora.rs")]
@@ -13,7 +13,7 @@
 mod adventure;
 #[cfg(all(
     not(feature = "expedition"),
-    not(all(target_os = "android", feature = "compare")),
+    not(feature = "compare"),
     any(target_os = "ios", target_os = "android")
 ))]
 #[path = "../../common/mod.rs"]
@@ -22,7 +22,7 @@ mod common;
     test,
     all(
         not(feature = "expedition"),
-        not(all(target_os = "android", feature = "compare")),
+        not(feature = "compare"),
         any(target_os = "ios", target_os = "android")
     )
 ))]
@@ -31,7 +31,7 @@ mod controls;
 mod emulator;
 #[cfg(all(
     not(feature = "expedition"),
-    not(all(target_os = "android", feature = "compare")),
+    not(feature = "compare"),
     any(target_os = "ios", target_os = "android")
 ))]
 #[path = "../../common/game.rs"]
@@ -40,10 +40,7 @@ mod game;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod host;
 #[cfg(any(target_os = "ios", target_os = "android"))]
-#[cfg_attr(
-    all(target_os = "android", feature = "compare"),
-    path = "comparison.rs"
-)]
+#[cfg_attr(feature = "compare", path = "comparison.rs")]
 mod session;
 
 #[cfg(target_os = "android")]

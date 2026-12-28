@@ -1,5 +1,7 @@
 //! Shared RGBA8 render target. Choose a width divisible by 64 for row alignment.
-use super::{Result, SIZE};
+use super::SIZE;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc;
 use tide3d::{App, Frame, SceneRenderer, wgpu as gpu};
 const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
@@ -12,6 +14,7 @@ pub struct Host {
 }
 
 impl Host {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new() -> Result<Self> {
         let adapter =
             pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
@@ -55,7 +58,7 @@ impl Host {
         }
     }
 
-    pub fn capture(&self, view: &mut SceneRenderer, app: &mut App) -> Result<Vec<u8>> {
+    pub fn encode(&self, view: &mut SceneRenderer, app: &mut App) -> Result<gpu::CommandEncoder> {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         view.render(
             Frame {
@@ -68,6 +71,9 @@ impl Host {
             },
             app,
         )?;
+        Ok(encoder)
+    }
+    pub fn copy(&self, mut encoder: gpu::CommandEncoder) -> gpu::BufferSlice<'_> {
         encoder.copy_texture_to_buffer(
             self.target.as_image_copy(),
             gpu::TexelCopyBufferInfo {
@@ -80,13 +86,23 @@ impl Host {
             SIZE,
         );
         self.queue.submit([encoder.finish()]);
-        let (tx, rx) = mpsc::channel();
-        let slice = self.readback.slice(..);
-        slice.map_async(gpu::MapMode::Read, move |result| tx.send(result).unwrap());
-        self.device.poll(gpu::PollType::wait_indefinitely())?;
-        rx.recv()??;
-        let pixels = slice.get_mapped_range()?.to_vec();
+        self.readback.slice(..)
+    }
+    pub fn pixels(&self) -> Result<Vec<u8>> {
+        let pixels = self.readback.slice(..).get_mapped_range()?.to_vec();
         self.readback.unmap();
         Ok(pixels)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn capture(&self, view: &mut SceneRenderer, app: &mut App) -> Result<Vec<u8>> {
+        let encoder = self.encode(view, app)?;
+        let slice = self.copy(encoder);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(gpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        self.device.poll(gpu::PollType::wait_indefinitely())?;
+        rx.recv()??;
+        self.pixels()
     }
 }

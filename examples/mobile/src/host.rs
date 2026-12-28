@@ -154,6 +154,13 @@ impl View {
             self.surface.configure(&self.device, &self.config);
             self.configured = true;
         }
+        #[cfg(feature = "compare")]
+        session.measure(&self.device, &self.queue, || {
+            #[cfg(target_os = "android")]
+            if let Some(t) = &self.emulator {
+                t.stage();
+            }
+        })?;
         let image = match self.surface.get_current_texture() {
             Image::Success(image) => image,
             Image::Suboptimal(image) => {
@@ -224,7 +231,18 @@ impl App {
         self.window = None;
     }
 
-    fn redraw(&mut self, window: &Arc<Window>) -> Result<()> {
+    fn redraw(&mut self, window: &Arc<Window>, events: &ActiveEventLoop) -> Result<()> {
+        // UIKit coalesces redraws requested inside the current draw callback.
+        // Wake the next iteration and request a frame from new_events instead.
+        let next_frame = || {
+            #[cfg(target_os = "ios")]
+            events.set_control_flow(winit::event_loop::ControlFlow::Poll);
+            #[cfg(target_os = "android")]
+            {
+                let _ = events;
+                window.request_redraw();
+            }
+        };
         let size = window.inner_size();
         if !self.focused || self.occluded || size.width == 0 || size.height == 0 {
             return Ok(());
@@ -239,7 +257,7 @@ impl App {
             Draw::Presented => {
                 self.failures = 0;
                 if animate {
-                    window.request_redraw();
+                    next_frame();
                 }
             }
             Draw::Wait => self.session.reset(),
@@ -252,7 +270,7 @@ impl App {
                 if self.failures > 12 {
                     return Err("Could not recover the mobile surface".into());
                 }
-                window.request_redraw();
+                next_frame();
             }
         }
         Ok(())
@@ -260,6 +278,17 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    #[cfg(target_os = "ios")]
+    fn new_events(&mut self, events: &ActiveEventLoop, _: winit::event::StartCause) {
+        use winit::event_loop::ControlFlow;
+        if events.control_flow() == ControlFlow::Poll {
+            events.set_control_flow(ControlFlow::Wait);
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
+        }
+    }
+
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -326,7 +355,7 @@ impl ApplicationHandler for App {
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => {
-                if let Err(e) = self.redraw(&window) {
+                if let Err(e) = self.redraw(&window, events) {
                     eprintln!("Tide3D GPU error: {e}");
                     self.suspend();
                     events.exit();

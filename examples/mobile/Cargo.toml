@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 mission = []
-compare = ["tide3d/models"]
+compare = ["tide3d/models","dep:serde_json"]
 expedition = []
 aurora = ["expedition", "tide3d/models"]
 
@@ -21,5 +21,6 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tide3d = { path = "../.." }
 tide3d-world = { path = "../../crates/tide3d-world" }
+serde_json = {workspace = true, optional=true}
 pollster = "0.4"
 winit = { version = "0.30", features = ["android-native-activity"] }

@@ -31,6 +31,7 @@ if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
 fi
 out=$PWD/target/mobile
 target=aarch64-linux-android
+profile=debug
 apk="$out/TideIsland-debug.apk"
 case "${TIDE_SCENE:-island}" in
     island) set -- ;;
@@ -38,7 +39,8 @@ case "${TIDE_SCENE:-island}" in
     expedition) set -- --features expedition; apk="$out/TideExpedition-debug.apk" ;;
     aurora) set -- --features aurora; apk="$out/TideAurora-debug.apk" ;;
     compare)
-        set -- --features compare
+        profile=release
+        set -- --features compare --release
         apk="$out/TideCompare-debug.apk"
         mkdir -p "$out/compare-assets"
         for name in instancing_scatter performance_renderbundle lights_dynamic Flower; do
@@ -75,7 +77,7 @@ esac
 "$tools/aapt2" link "$@" -I "$platform" --manifest "$manifest" \
     -o "$out/apk/unsigned.apk"
 cd "$out/apk"
-"$bin/llvm-strip" --strip-unneeded "$out/$target/debug/libtide3d_mobile.so" -o lib/arm64-v8a/libtide3d_mobile.so
+"$bin/llvm-strip" --strip-unneeded "$out/$target/$profile/libtide3d_mobile.so" -o lib/arm64-v8a/libtide3d_mobile.so
 zip -q -0 unsigned.apk lib/arm64-v8a/libtide3d_mobile.so
 "$tools/zipalign" -f -P 16 4 unsigned.apk aligned.apk
 if [ ! -f local-debug.p12 ]; then

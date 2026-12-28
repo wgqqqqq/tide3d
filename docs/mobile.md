@@ -101,6 +101,16 @@ xcrun simctl install "$UDID" target/mobile/TideIsland.app
 xcrun simctl launch "$UDID" dev.tide3d.island
 ```
 
+For the [three comparison scenes](compare.md#four-platform-replay), prepare the GLBs with `cargo tide bench examples`. Reuse the booted simulator above.
+
+```sh
+cargo tide build ios compare
+xcrun simctl install "$UDID" target/mobile/TideCompare.app
+xcrun simctl launch "$UDID" dev.tide3d.compare
+```
+
+The comparison app uses the same landscape controls on both mobile hosts. Tap the left third to cycle the reference frames, the middle to play or pause and the right third to switch scenes. Both comparison builds use optimized Rust. Android still uses a development signature and enables `run-as` for retrieving captures.
+
 The bundle targets an arm64 simulator. For a physical iPhone, build the Rust static library for `aarch64-apple-ios`, use [main.c](../examples/mobile/ios/main.c) in a signed iOS application target and link that target to the device library and the frameworks listed in [build-ios.sh](../examples/mobile/build-ios.sh). Physical deployment needs the app owner's provisioning and signing setup.
 
 ## Repeatable simulator check

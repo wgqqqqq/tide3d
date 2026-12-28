@@ -36,6 +36,7 @@ cargo tide doctor
 | `cargo tide build web` | Create a self-contained `target/web/` directory. |
 | `cargo tide serve island` | Start the local server using an existing bundle. |
 | `cargo tide build ios` | Build `target/mobile/TideIsland.app` for an arm64 iOS simulator. |
+| `cargo tide build ios compare` | Package the three [comparison scenes](compare.md#four-platform-replay) for the arm64 iOS simulator in `target/mobile/TideCompare.app`. |
 | `cargo tide build android compare` | Package the three prepared comparison scenes. See the [emulator setup](mobile.md#android-emulator-with-host-vulkan) for the opt-in GFXStream build. |
 | `cargo tide build android` | Create `target/mobile/TideIsland-debug.apk` for an arm64 Vulkan device. |
 | `cargo tide run nsh` | Run the [Native Shell example](nsh.md) with the installed NSH CLI. |

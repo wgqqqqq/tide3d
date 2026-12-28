@@ -91,6 +91,8 @@ cargo tide bench engine
 
 安装好桌面构建工具后，运行 `cargo run --release --features app --example compare_native`，可在本机 GPU 上复现这九帧并与浏览器的 Tide3D 截图核对。运行 `cargo tide run desktop lights_dynamic` 可以直接打开原生窗口。
 
+在 Apple Silicon 上运行 `cargo tide build ios compare` 可以构建 `TideCompare.app`。使用[四端复测脚本](compare.md#four-platform-replay)让 iOS、Android、macOS 和 Web 渲染相同的 9 个固定帧，并对比默认路径与直接绘制的耗时。生成的 `target/platforms/report.html` 可离线打开，支持逐像素对比和查看每轮数据。模拟器与浏览器共享 Mac 的 GPU，结果仅代表这套环境。
+
 在 Apple Silicon 上使用 Android 37.1 arm64 模拟器时，先完成上述浏览器基准，再运行 `TIDE_ANDROID_EMULATOR=1 cargo tide build android compare`。安装 `TideCompare-emulator.apk` 后，横屏点左侧切换固定帧，中间播放或暂停，右侧切换场景。详见[模拟器配置](mobile.md#android-emulator-with-host-vulkan)和[像素核对结果](compare-android.json)。
 
 在仓库安装好 Rust 和浏览器工具之后，可以组合使用以下命令。前两项各自下载并校验外部资源，模型仅保存在本机 `target` 子目录。

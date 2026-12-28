@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Tide3D · 四端渲染实测</title>
+    <style>
+      :root {
+        --paper: #f4f7fc;
+        --ink: #102a44;
+        --muted: #516983;
+        --blue: #1358c3;
+        --line: #d9e3f0;
+        --tint: #e9eff7;
+        --mono: Menlo, Consolas, monospace;
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          15px/1.6 -apple-system,
+          'PingFang SC',
+          'Microsoft Yahei',
+          system-ui,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid var(--line);
+      }
+      main,
+      nav {
+        width: min(1380px, 94%);
+        margin: auto;
+      }
+      nav,
+      .row,
+      .group,
+      .line,
+      figcaption,
+      .brand,
+      .picker,
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      nav,
+      .row,
+      .line,
+      figcaption {
+        justify-content: space-between;
+      }
+      nav {
+        min-height: 58px;
+        padding: 8px 0;
+      }
+      .brand,
+      h1,
+      h2 {
+        font-family: 'Avenir Next', 'PingFang SC', sans-serif;
+        letter-spacing: -0.5px;
+      }
+      .brand {
+        font-size: 23px;
+        font-weight: 800;
+        gap: 7px;
+      }
+      .brand svg {
+        width: 29px;
+        fill: var(--blue);
+      }
+      .brand span {
+        border-left: 1px solid var(--line);
+        padding-left: 14px;
+        margin-left: 8px;
+        font-size: 14px;
+        color: var(--muted);
+        letter-spacing: 0;
+        font-weight: 550;
+      }
+      main {
+        padding: 20px 0 46px;
+      }
+      h1 {
+        font-size: 26px;
+      }
+      h2 {
+        font-size: 20px;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 600;
+        border: 0;
+        padding: 0;
+        background: transparent;
+      }
+      button:hover,
+      summary:hover {
+        color: var(--blue);
+      }
+      :focus-visible {
+        outline: 3px solid #64a4ff;
+        outline-offset: 3px;
+      }
+      small,
+      .sub,
+      .desc,
+      .note,
+      footer,
+      summary {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .desc {
+        margin: 3px 0 14px;
+      }
+      .group {
+        gap: 2px;
+        background: #e4ebf4;
+        padding: 3px;
+        border-radius: 9px;
+      }
+      .group button {
+        border-radius: 6px;
+        padding: 5px 14px;
+        white-space: nowrap;
+      }
+      .group button[aria-pressed='true'] {
+        color: var(--blue);
+        background: white;
+        box-shadow: 0 1px 4px #10397d1c;
+      }
+      #ticks button {
+        font-family: var(--mono);
+      }
+      #scenes {
+        gap: 6px;
+      }
+      #scenes button {
+        font-size: 14px;
+        display: flex;
+        gap: 9px;
+        align-items: center;
+        border: 1px solid transparent;
+        padding: 5px 10px 5px 5px;
+        border-radius: 9px;
+      }
+      #scenes button[aria-pressed='true'] {
+        background: white;
+        color: var(--blue);
+        border-color: #b8cee9;
+      }
+      #scenes img {
+        width: 43px;
+        height: 32px;
+        object-fit: cover;
+        border-radius: 5px;
+      }
+      .wall {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+      figure {
+        background: white;
+        box-shadow: 0 0 0 1px var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      figcaption {
+        font-size: 15px;
+        line-height: 1.3;
+        padding: 12px 14px;
+        gap: 2px;
+      }
+      figcaption b,
+      .legend b {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      figcaption b:before,
+      .legend b:before {
+        content: '';
+        display: block;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      .image,
+      .image img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.5;
+        cursor: zoom-in;
+      }
+      .image {
+        position: relative;
+      }
+      .image:after {
+        content: '⤢';
+        position: absolute;
+        right: 9px;
+        bottom: 9px;
+        width: 27px;
+        line-height: 27px;
+        border-radius: 6px;
+        background: #102a44c9;
+        color: white;
+        opacity: 0;
+      }
+      .image:hover:after,
+      .image:focus-visible:after {
+        opacity: 1;
+      }
+      .measure {
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .measure strong {
+        font: 600 16px var(--mono);
+        color: var(--ink);
+      }
+      .foot {
+        margin: 12px 0 23px;
+      }
+      .action {
+        color: var(--blue);
+        background: white;
+        padding: 6px 15px;
+        border: 1px solid #c7d9ef;
+        border-radius: 7px;
+      }
+      .chart {
+        margin: 13px 0;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: white;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      th,
+      td {
+        padding: 12px 17px;
+        text-align: left;
+        position: relative;
+      }
+      th {
+        font-weight: 600;
+        font-size: 13px;
+        background: #e9eff7;
+      }
+      td {
+        border-top: 1px solid #e4ebf4;
+      }
+      td:first-child,
+      th:first-child {
+        width: 13%;
+      }
+      td:first-child button {
+        font-size: 14px;
+      }
+      tr.active td:first-child {
+        box-shadow: inset 3px 0 var(--blue);
+        color: var(--blue);
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 146px;
+      }
+      .track {
+        background: #edf1f8;
+        flex: 1;
+        height: 9px;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .track i {
+        display: block;
+        height: 100%;
+        background: var(--c);
+        border-radius: 3px;
+      }
+      .num {
+        font: 600 14px var(--mono);
+        min-width: 6ch;
+        text-align: right;
+      }
+      .note {
+        margin: 9px 0 14px;
+      }
+      .panel {
+        margin-top: 22px;
+        border-top: 1px solid var(--line);
+        padding-top: 15px;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        padding: 11px 0;
+      }
+      details p {
+        max-width: 960px;
+        font-size: 14px;
+        color: var(--muted);
+        margin: 10px 0;
+      }
+      summary {
+        font-weight: 650;
+        cursor: pointer;
+      }
+      dialog {
+        width: min(860px, 97%);
+        border: 0;
+        border-radius: 14px;
+        color: inherit;
+        padding: 17px;
+        max-height: 96vh;
+        overflow: auto;
+      }
+      dialog::backdrop {
+        background: #07172ebe;
+      }
+      select {
+        padding: 6px 9px;
+        background: #edf2f9;
+        border-radius: 6px;
+      }
+      #glass {
+        margin: 13px auto 0;
+        background: #0b1e33;
+        position: relative;
+        max-width: 768px;
+        touch-action: none;
+        --clip: 50%;
+        overflow: hidden;
+        border-radius: 6px;
+      }
+      #glass img,
+      #glass canvas {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.5;
+      }
+      #glass img + img {
+        position: absolute;
+        inset: 0;
+        clip-path: inset(0 0 0 var(--clip));
+      }
+      #glass i {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: white;
+        width: 2px;
+        left: var(--clip);
+        box-shadow: 0 0 4px #0006;
+      }
+      #glass i:before {
+        content: '‹  ›';
+        position: absolute;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        white-space: pre;
+        font: bold 19px/32px Arial;
+        text-align: center;
+        width: 32px;
+        background: white;
+        border-radius: 50%;
+      }
+      #glass input {
+        opacity: 0;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        cursor: ew-resize;
+      }
+      #glass canvas {
+        position: absolute;
+        inset: 0;
+      }
+      #glass:focus-within {
+        box-shadow: 0 0 0 3px #6bacff;
+      }
+      #metrics {
+        text-align: center;
+        margin-top: 12px;
+        font-size: 13px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 1060px) {
+        .wall {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .bar {
+          min-width: 130px;
+        }
+        th,
+        td {
+          padding: 10px;
+        }
+      }
+      @media (max-width: 660px) {
+        nav {
+          gap: 3px;
+        }
+        .brand span {
+          font-size: 12px;
+        }
+        .brand {
+          font-size: 20px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        h2 {
+          font-size: 18px;
+        }
+        main {
+          padding-top: 12px;
+        }
+        .wall {
+          gap: 8px;
+        }
+        #scenes button {
+          flex: 1;
+          padding: 3px;
+          font-size: 12px;
+          gap: 5px;
+          white-space: nowrap;
+          justify-content: center;
+        }
+        #scenes {
+          width: 100%;
+          gap: 2px;
+        }
+        #scenes img {
+          width: 27px;
+          height: 24px;
+        }
+        figcaption,
+        .measure {
+          padding: 8px;
+          gap: 3px;
+          flex-wrap: wrap;
+        }
+        figcaption small {
+          font-size: 11px;
+        }
+        .measure strong {
+          font-size: 13px;
+        }
+        .group button {
+          padding: 5px 9px;
+          font-size: 12px;
+        }
+        .picker {
+          gap: 5px;
+        }
+        .desc {
+          margin-top: 8px;
+        }
+        .note,
+        small,
+        .sub,
+        .desc {
+          font-size: 12px;
+        }
+        th:first-child,
+        td:first-child {
+          position: sticky;
+          left: 0;
+          background: white;
+          z-index: 1;
+        }
+        th:first-child {
+          background: #e9eff7;
+        }
+        .foot {
+          margin-bottom: 15px;
+        }
+        .foot .line {
+          gap: 9px;
+        }
+        dialog {
+          padding: 10px;
+        }
+        .legend {
+          gap: 8px;
+        }
+        .row {
+          gap: 8px;
+        }
+        .panel {
+          margin-top: 13px;
+        }
+      }
+      #finding {
+        padding: 11px 15px;
+        background: #e9f1fc;
+        border-left: 3px solid var(--blue);
+        font-size: 13px;
+        line-height: 1.75;
+      }
+      .mae {
+        margin-left: 14px;
+        font-size: 12px;
+      }
+      @media (max-width: 1060px) {
+        .mae {
+          display: none;
+        }
+        .bar {
+          min-width: 100px;
+        }
+      }
+      @media (max-width: 760px) {
+        #speed,
+        #quality {
+          table-layout: fixed;
+        }
+        #speed td,
+        #speed th,
+        #quality td,
+        #quality th {
+          padding: 8px 3px;
+          text-align: center;
+          font-size: 12px;
+        }
+        #speed button,
+        #quality button {
+          font-size: 12px;
+        }
+        #speed :is(td, th):first-child,
+        #quality :is(td, th):first-child {
+          width: 20%;
+        }
+        .bar {
+          min-width: 0;
+          flex-direction: column-reverse;
+          gap: 4px;
+        }
+        .num {
+          font-size: 12px;
+          min-width: 0;
+        }
+        .track {
+          width: 86%;
+          flex: none;
+          height: 4px;
+        }
+        .legend {
+          justify-content: center;
+          gap: 2px;
+        }
+        .legend b {
+          gap: 4px;
+        }
+        .legend b:before {
+          width: 6px;
+          height: 6px;
+        }
+      }
+      @media (max-width: 369px) {
+        .legend b:before {
+          display: none;
+        }
+        .num {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <div class="brand">
+          <svg viewBox="0 0 34 34" aria-hidden="true">
+            <path d="M17 1 4 22h13zm3 4v17h11L20 5ZM1 24q13 4 32 0l-6 7H7Z" /></svg
+          >Tide3D <span>跨端渲染实验室</span>
+        </div>
+        <small id="machine"></small>
+      </nav>
+    </header>
+    <main>
+      <div class="row">
+        <h1>四端同帧对照</h1>
+        <div id="scenes" class="picker"></div>
+      </div>
+      <p class="desc" id="description"></p>
+      <section class="wall" id="shots"></section>
+      <div class="row foot">
+        <div class="line">
+          <div class="group" id="ticks"></div>
+          <small id="hint"></small>
+        </div>
+        <button class="action" id="inspect">叠图与像素差异 ↗</button>
+      </div>
+      <section>
+        <div class="row">
+          <h2>运行性能 <small>毫秒 / 帧 · 越低越快</small></h2>
+          <div class="picker">
+            <div class="group" id="mode"></div>
+            <div class="group" id="metric"></div>
+            <div class="group" id="percentile"></div>
+          </div>
+        </div>
+        <div class="chart"><table id="speed"></table></div>
+        <p class="note" id="definition"></p>
+        <p id="finding"></p>
+      </section>
+      <div class="panel">
+        <div class="row">
+          <h2>画面一致性</h2>
+          <small>默认路径 · 与 Web 相比有 RGB 差异的像素数</small>
+        </div>
+        <div class="chart"><table id="quality"></table></div>
+        <p class="note" id="diffnote"></p>
+      </div>
+      <details open>
+        <summary>测试方法与适用范围</summary>
+        <div id="notes"></div>
+      </details>
+      <details>
+        <summary>逐轮耗时与渲染路径</summary>
+        <p>
+          表格跟随上方场景和渲染模式，列出各轮批量单帧 P50。每轮 8 批，P95 会对少数慢批次较敏感。
+        </p>
+        <div class="chart"><table id="repeat"></table></div>
+      </details>
+    </main>
+    <dialog>
+      <div class="row">
+        <div class="group" id="operation"></div>
+        <button id="close" class="action">关闭</button>
+      </div>
+      <div class="line" style="margin-top: 12px">
+        <select id="left" aria-label="左侧平台"></select
+        ><small id="frozen"></small
+        ><select id="right" aria-label="右侧平台"></select>
+      </div>
+      <div id="glass">
+        <img alt="左侧图" /><img alt="右侧图" /><i></i
+        ><input type="range" min="0" max="100" value="50" aria-label="拖动分界线" /><canvas
+          width="768"
+          height="512"
+          hidden
+        ></canvas>
+      </div>
+      <p id="metrics"></p>
+    </dialog>
+    <script id="data" type="application/json">
+      PLATFORM_DATA
+    </script>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const D = JSON.parse($('#data').textContent);
+      const runs = D.sweeps * 2;
+      const names = Object.keys(D.scenes),
+        hosts = D.hosts;
+      const devices = {
+        ios: ['iOS', 'Metal · 模拟器', '#1358c3'],
+        android: ['Android', 'Vulkan · 模拟器', '#008371'],
+        macos: ['macOS', 'Metal', '#7554ba'],
+        web: ['Web', 'WebGPU', '#b75a0d'],
+      };
+      const labels = {
+        instancing_scatter: ['花朵散布', '2,000 株花 · 曲面采样与生长动画'],
+        performance_renderbundle: ['批量提交', '4,010 个物体 · 15 组绘制 · 相机环绕'],
+        lights_dynamic: ['动态光照', '100 个高细分物体 · 50 种材质 · 2 盏移动点光源'],
+      };
+      const state = {
+        scene: names[0],
+        tick: 221,
+        mode: 'auto',
+        metric: 'batch',
+        percentile: 'p50',
+        operation: 'split',
+      };
+      const img = (n, t, h) => D.images[[n, t, h].join('-')];
+      const source = (h) => img(state.scene, state.tick, h);
+      const fmt = (x) => (x ? x.toFixed(8) : '0');
+      const legend = (h) =>
+        `<span class="legend" style="--c:${devices[h][2]}"><b>${devices[h][0]}</b></span>`;
+      const path = (r) => (r.driven ? 'GPU 剔除' : '直接绘制');
+      function controls(id, key, pairs, refresh = render) {
+        const root = $(id);
+        const buttons = pairs.map(([value, content]) => {
+          const b = document.createElement('button');
+          b.innerHTML = content;
+          b.onclick = () => {
+            state[key] = value;
+            refresh();
+          };
+          root.append(b);
+          return b;
+        });
+        return () =>
+          buttons.forEach((b, i) => b.setAttribute('aria-pressed', pairs[i][0] === state[key]));
+      }
+      const selectors = [
+        controls(
+          '#scenes',
+          'scene',
+          names.map((n) => [n, `<img alt="" src="${img(n, 221, 'macos')}">${labels[n][0]}`]),
+        ),
+        controls(
+          '#ticks',
+          'tick',
+          D.ticks.map((t) => [t, '#' + t]),
+        ),
+        controls('#mode', 'mode', [
+          ['auto', '默认路径'],
+          ['direct', '统一直接绘制'],
+        ]),
+        controls('#metric', 'metric', [
+          ['batch', '批量单帧'],
+          ['cpu', 'CPU 提交'],
+        ]),
+        controls('#percentile', 'percentile', [
+          ['p50', 'P50'],
+          ['p95', 'P95'],
+        ]),
+      ];
+      function table(id, cell) {
+        const head = hosts.map((h) => `<th>${legend(h)}</th>`).join('');
+        const rows = names
+          .map(
+            (n) =>
+              `<tr class="${state.scene === n ? 'active' : ''}"><td><button data-scene="${n}">${labels[n][0]}</button></td>${hosts.map((h) => `<td style="--c:${devices[h][2]}">${cell(n, h)}</td>`).join('')}</tr>`,
+          )
+          .join('');
+        $(id).innerHTML = `<thead><tr><th>场景</th>${head}</tr></thead><tbody>${rows}</tbody>`;
+        for (const b of $(id).querySelectorAll('button'))
+          b.onclick = () => {
+            state.scene = b.dataset.scene;
+            render();
+            $('#scenes').scrollIntoView({ block: 'center' });
+          };
+      }
+      $('#machine').textContent =
+        `${D.devices.macos.adapter}  ·  ${D.width} × ${D.height}  ·  Chrome ${D.devices.web.chrome.split('.')[0]}  ·  Release`;
+      function render() {
+        const { scene, tick, mode, metric, percentile } = state;
+        const row = (n, h) => D.scenes[n][mode][h],
+          value = (n, h) => row(n, h)[metric][percentile];
+        const max = Math.max(...names.flatMap((n) => hosts.map((h) => value(n, h))));
+        selectors.forEach((update) => update());
+        $('#description').textContent =
+          labels[scene][1] + '　/　' + scene + '　·　点击画面放大对比';
+        $('#shots').innerHTML = hosts
+          .map(
+            (h) => `<figure style="--c:${devices[h][2]}">
+   <figcaption><b>${devices[h][0]}</b><small>${devices[h][1]}</small></figcaption>
+   <button data-host="${h}" class="image"><img src="${source(h)}" alt="${devices[h][0]} · ${labels[scene][0]} · 第 ${tick} 帧"></button>
+   <div class="measure">默认批量 P50<strong>${D.scenes[scene].auto[h].batch.p50.toFixed(3)} ms</strong></div>
+ </figure>`,
+          )
+          .join('');
+        for (const b of document.querySelectorAll('#shots button'))
+          b.onclick = () => inspect(b.dataset.host);
+        const againstWeb = hosts.slice(0, 3).map((h) => D.scenes[scene].auto[h].frames[tick].web);
+        const changed = Math.max(...againstWeb.map((e) => e.changed));
+        $('#hint').textContent = changed
+          ? `各端与 Web 相比最多 ${changed.toLocaleString()} 个像素不同 · 最大通道差 ${Math.max(...againstWeb.map((e) => e.peak))} / 255`
+          : '四端 RGB 逐像素一致';
+        table(
+          '#speed',
+          (n, h) =>
+            `<div class="bar"><span class="track"><i style="width:${(100 * value(n, h)) / max}%"></i></span><b class="num">${value(n, h).toFixed(3)}</b></div>`,
+        );
+        const paths = hosts.map((h) => devices[h][0] + ' ' + path(row(scene, h))).join('，');
+        $('#definition').textContent =
+          (metric === 'batch'
+            ? '每批连续提交 12 帧，等待队列完成后折算单帧时间。'
+            : '逐帧统计更新、编码至提交返回的墙钟时间，可能包含队列背压。') +
+          '每格取' +
+          (metric === 'batch' ? ` ${runs * 8} 批` : ` ${runs * 96} 帧`) +
+          '的 ' +
+          percentile.toUpperCase() +
+          '。' +
+          labels[scene][0] +
+          '使用的路径为 ' +
+          paths +
+          '。';
+        const current = D.scenes[scene];
+        const android = current.auto.android.batch;
+        const same = hosts.every((h) =>
+          D.ticks.every((t) => current.auto[h].frames[t].direct.changed === 0),
+        );
+        $('#finding').textContent =
+          `${labels[scene][0]} · 批量单帧　Web 默认路径 P50 为 ${current.auto.web.batch.p50.toFixed(3)} ms，直接绘制为 ${current.direct.web.batch.p50.toFixed(3)} ms。Android 模拟器默认路径 P50 为 ${android.p50.toFixed(3)} ms，P95 为 ${android.p95.toFixed(3)} ms。` +
+          (same ? '每端在两种设置下的三个固定帧 RGB 均一致。' : '');
+        table('#quality', (n, h) =>
+          h === 'web'
+            ? '<small>基准</small>'
+            : `<span class="num">${D.scenes[n].auto[h].frames[tick].web.changed.toLocaleString()}</span><small class="mae">平均绝对差 ${fmt(D.scenes[n].auto[h].frames[tick].web.mae)}</small>`,
+        );
+        $('#diffnote').textContent =
+          `当前比较第 ${tick} 帧，共 ${(D.width * D.height).toLocaleString()} 个像素。数值越小越接近。上方切换帧号同步更新此表，性能切换仅影响计时表。`;
+        $('#repeat').innerHTML =
+          `<thead><tr><th>平台</th><th>渲染路径</th>${Array.from({ length: runs }, (_, i) => `<th>第 ${i + 1} 轮 ms</th>`).join('')}</tr></thead><tbody>` +
+          hosts
+            .map(
+              (h) =>
+                `<tr><td>${legend(h)}</td><td>${path(row(scene, h))}</td>${row(scene, h)
+                  .repeats.map((x) => `<td class="num">${x.toFixed(3)}</td>`)
+                  .join('')}</tr>`,
+            )
+            .join('') +
+          '</tbody>';
+      }
+      for (const text of [
+        `四端在同一台 ${D.devices.macos.adapter} 上依次运行 Tide3D，共测 ${D.sweeps} 遍。iOS 和 Android 使用模拟器，共享主机 GPU，数据仅适用于这套环境，无法推算手机真机帧率、功耗或散热表现。`,
+        hosts
+          .map(
+            (h) =>
+              devices[h][0] +
+              ' · ' +
+              D.devices[h].environment +
+              ' · ' +
+              D.devices[h].backend +
+              ' · ' +
+              D.devices[h].adapter +
+              (h === 'web' ? ' · Chrome ' + D.devices[h].chrome : ''),
+          )
+          .join('　/　'),
+        '各端以相同动画步长渲染 768 × 512 的 RGBA8 离屏目标。每场景依次运行默认、直接、直接、默认。每轮预热 24 帧，接着采集 96 帧。每 12 帧等待一次队列完成。首帧加载、图片回读、截屏、系统合成与显示刷新均不计入耗时。',
+        '批量单帧衡量 CPU 与 GPU 重叠工作的吞吐耗时，不能当作纯 GPU 时间或屏幕帧率。原生端用 Instant 与 device.poll，浏览器用 performance.now 与 onSubmittedWorkDone。P50 为中位附近的实测值，P95 反映较慢的批次或帧。计时均使用最近秩法。',
+        '画面在固定动画帧单独回读，比较所有 RGB 字节，忽略 Alpha。Web 只用作统一参考。可在叠图中选择任意两端，差异图将各通道绝对差放大 8 倍。选择定位可以在原图中查看有差异的像素，圆圈标出前 32 处。',
+      ]) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        $('#notes').append(p);
+      }
+      const dialog = $('dialog'),
+        left = $('#left'),
+        right = $('#right'),
+        glass = $('#glass'),
+        slider = $('#glass input'),
+        canvas = $('#glass canvas');
+      const [a, b] = glass.querySelectorAll('img');
+      const markOperation = controls(
+        '#operation',
+        'operation',
+        [
+          ['split', '滑动对比'],
+          ['diff', '差异 ×8'],
+          ['locate', '定位'],
+        ],
+        overlay,
+      );
+      let version = 0;
+      async function overlay() {
+        const job = ++version;
+        const l = left.value,
+          r = right.value;
+        const show = state.operation !== 'split';
+        markOperation();
+        a.src = source(l);
+        b.src = source(r);
+        const diff = D.scenes[state.scene].auto[l].frames[state.tick][r] || {
+          mae: 0,
+          peak: 0,
+          changed: 0,
+          over16: 0,
+        };
+        $('#metrics').textContent =
+          `RGB 平均绝对差 ${fmt(diff.mae)}　峰值 ${diff.peak}　变化 ${diff.changed.toLocaleString()} 像素　通道差 > 16 共 ${diff.over16.toLocaleString()} 像素`;
+        slider.hidden = $('#glass i').hidden = show;
+        canvas.hidden = true;
+        if (!show) return;
+        await Promise.all([a.decode(), b.decode()]).catch(() => {});
+        if (job !== version) return;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const read = (image) => {
+          ctx.clearRect(0, 0, D.width, D.height);
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, D.width, D.height);
+        };
+        const first = read(a),
+          second = read(b);
+        if (state.operation === 'locate') {
+          ctx.putImageData(first, 0, 0);
+          let count = 0;
+          for (let i = 0; i < first.data.length && count < 32; i += 4) {
+            if (
+              first.data[i] === second.data[i] &&
+              first.data[i + 1] === second.data[i + 1] &&
+              first.data[i + 2] === second.data[i + 2]
+            )
+              continue;
+            const x = (i / 4) % D.width,
+              y = Math.floor(i / 4 / D.width);
+            ctx.beginPath();
+            ctx.arc(x + 0.5, y + 0.5, 10, 0, 2 * Math.PI);
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#12283a';
+            ctx.stroke();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#ffff51';
+            ctx.stroke();
+            count++;
+          }
+          $('#metrics').textContent += count ? '　黄圈标出 ' + count + ' 处差异' : '　两图完全一致';
+        } else {
+          for (let i = 0; i < first.data.length; i++)
+            first.data[i] = i % 4 === 3 ? 255 : 8 * Math.abs(first.data[i] - second.data[i]);
+          ctx.putImageData(first, 0, 0);
+        }
+        canvas.hidden = false;
+      }
+      for (const select of [left, right]) {
+        hosts.forEach((h) => select.add(new Option(devices[h][0], h)));
+        select.onchange = overlay;
+      }
+      slider.oninput = () => glass.style.setProperty('--clip', slider.value + '%');
+      function inspect(host) {
+        left.value = host;
+        right.value = host === 'web' ? 'ios' : 'web';
+        $('#frozen').textContent = labels[state.scene][0] + ' · #' + state.tick;
+        slider.value = 50;
+        slider.oninput();
+        state.operation = 'split';
+        dialog.showModal();
+        overlay();
+      }
+      $('#inspect').onclick = () => inspect('ios');
+      $('#close').onclick = () => dialog.close();
+      render();
+    </script>
+  </body>
+</html>

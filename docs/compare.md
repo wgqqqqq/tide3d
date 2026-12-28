@@ -41,6 +41,45 @@ cargo tide run desktop instancing_raycast
 
 For the [Android emulator](mobile.md#android-emulator-with-host-vulkan), the [recorded captures](compare-android.json) use the same three Rust modules. All six flower and bundle images matched Tide3D WebGPU RGB exactly. The three lighting images differed by at most 0.000004 out of 255 in mean absolute RGB error, rounded to six decimals. The reference WebGPU run and Android emulator shared the same Apple M4 host.
 
+## Four-platform replay
+
+This sweep compares Tide3D to itself on four hosts. The upstream JavaScript comparisons above are separate. All hosts share the three Rust scenes and the prepared GLBs. Install the [mobile toolchains](mobile.md) on an Apple Silicon Mac. Boot an iOS simulator and an [arm64 Android emulator with host Vulkan](mobile.md#android-emulator-with-host-vulkan). Use their specific identifiers for `UDID` and `serial`. Start with `cargo tide bench examples` above to build the Wasm and prepare the assets.
+
+```sh
+cargo build --locked --release --features app --example compare_platforms
+cargo tide build ios compare
+TIDE_ANDROID_EMULATOR=1 cargo tide build android compare
+xcrun simctl install "$UDID" target/mobile/TideCompare.app
+adb -s "$serial" install --no-incremental -r target/mobile/TideCompare-emulator.apk
+
+node tools/compare/platforms.mjs ios "$UDID"
+node tools/compare/platforms.mjs android "$serial"
+node tools/compare/platforms.mjs macos
+node tools/compare/platforms.mjs web
+node tools/compare/platform-report.mjs
+node tools/compare/platform-smoke.mjs
+```
+
+Run the hosts sequentially on an idle Mac. The mobile commands restart only `dev.tide3d.compare` on the selected simulator. The browser uses the current optimized `target/web` bindings and the prepared `target/compare` assets. Rebuild with `cargo tide build web` if the Wasm changed. Open `target/platforms/report.html` offline. The smoke test checks the viewer at two viewport sizes and saves `overview.png`. Each platform folder holds the raw timing JSON, RGBA8 captures and lossless PNGs. Mobile folders also contain full-display screenshots, which have different aspect ratios and are excluded from the pixel metrics.
+
+Each scene runs in the order default, direct, direct, default. Each pass renders ticks 181–300 into the same 768 × 512 format. It warms up for 24 frames, then measures eight batches of 12. A batch spans update, encoding, submission and one wait for queue completion, divided by 12. The separate CPU measurement ends at each submission and may include backpressure. We report nearest-rank P50 and P95 over 16 batches or 192 CPU samples per mode. Loading, readbacks and presentation are outside both timers. These numbers describe throughput on one host with a shared GPU. They cannot predict physical phone performance, display FPS or isolated GPU time.
+
+Captures come from ticks 90, 221 and 420 in both modes. The report checks draw and instance counts, pairs each platform with every other one, and compares default to direct rendering within each platform. RGB differences include the background and exclude alpha. The second mode disables the engine’s GPU culling on all platforms to control for [backend eligibility](driven.md). On the iOS simulator both modes use direct drawing.
+
+### Recorded four-platform run
+
+The [timing and image summary](compare-platforms.json) combines two sweeps on one Apple M4. The first followed the order above. The second reversed it. To combine two runs, save a copy of `target/platforms` after the first sweep, repeat the four host commands, then pass the saved directory to `node tools/compare/platform-report.mjs`. The script requires matching device metadata and byte-identical RGBA captures between sweeps. It combines the raw samples before computing percentiles. The table uses 32 batches per cell and reports P50 in ms per frame. Each entry lists the default path followed by forced direct drawing.
+
+| Scene | iPhone 16 simulator · Metal | Android 17 emulator · Vulkan | macOS · Metal | Chrome 159 · WebGPU |
+| --- | ---: | ---: | ---: | ---: |
+| Flower scatter | 1.571 / 1.444 | 3.485 / 2.349 | 1.604 / 1.445 | 1.622 / 1.321 |
+| Render bundle | 1.092 / 0.861 | 2.303 / 1.673 | 1.024 / 0.666 | 2.462 / 0.618 |
+| Dynamic lights | 3.384 / 3.155 | 3.525 / 3.493 | 2.504 / 2.948 | 2.862 / 2.966 |
+
+All six flower and bundle frames matched across the four hosts. A lighting pair differed at most at five of 393,216 pixels per frame, with a peak channel difference of one on a 0–255 scale. All 36 default versus direct RGB pairs matched.
+
+On WebGPU the four default bundle passes took 2.208–2.515 ms at P50, versus 0.482–0.647 ms for direct draws. The workload already groups 4,010 instances into 15 draws. Profile the visibility dispatches and indirect draws before choosing a threshold for this workload. Dynamic lights favored the default path on macOS. The emulator timings have substantial variance. Android default bundle P95 reached 8.625 ms. Both iOS settings run the same path, so differences there reflect variability. Small gaps between hosts are inconclusive.
+
 ## Scene contracts
 
 | Official example at the pinned revision | Shared Rust scene | Common inputs and checks |

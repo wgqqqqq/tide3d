@@ -19,6 +19,14 @@ mod raycast;
 #[path = "../../common/instancing_scatter.rs"]
 mod scatter;
 
+#[path = "../../common/capture.rs"]
+mod capture;
+const SIZE: tide3d::wgpu::Extent3d = tide3d::wgpu::Extent3d {
+    width: 768,
+    height: 512,
+    depth_or_array_layers: 1,
+};
+
 enum Example {
     Scatter(App, scatter::Field),
     Bundle(App),
@@ -33,6 +41,7 @@ pub struct Comparison {
     surface: Surface,
     view: SceneRenderer,
     scene: Example,
+    probe: Option<(capture::Host, bool)>,
 }
 
 #[wasm_bindgen(js_name = createComparison)]
@@ -76,6 +85,7 @@ pub async fn create(
         surface,
         view,
         scene,
+        probe: None,
     })
 }
 
@@ -119,12 +129,48 @@ impl Comparison {
                 &mut scene.app
             }
         };
+        if let Some((target, auto)) = &self.probe {
+            app.gpu_driven = *auto;
+            let encoder = target
+                .encode(&mut self.view, app)
+                .map_err(|e| error(e.to_string()))?;
+            target.queue.submit([encoder.finish()]);
+            return Ok(id);
+        }
         if !self.surface.draw(|frame| self.view.render(frame, app))? {
             return Err(error("WebGPU surface unavailable"));
         }
         Ok(id)
     }
 
+    /// Benchmark pages opt into the same offscreen texture as the native hosts.
+    pub fn offscreen(&mut self, auto: bool) {
+        self.view = SceneRenderer::new(&self.surface.device);
+        self.probe = Some((
+            capture::Host::on_device(self.surface.device.clone(), self.surface.queue.clone()),
+            auto,
+        ));
+    }
+
+    /// Read back the last completed offscreen frame outside the timed region.
+    pub async fn pixels(&self) -> Result<Vec<u8>, JsValue> {
+        use tide3d::wgpu as gpu;
+        let (target, _) = self
+            .probe
+            .as_ref()
+            .ok_or_else(|| error("No offscreen target"))?;
+        let slice = target.copy(target.device.create_command_encoder(&Default::default()));
+        let ready = js_sys::Promise::new(&mut |resolve, reject| {
+            slice.map_async(gpu::MapMode::Read, move |result| {
+                let _ = match result {
+                    Ok(()) => resolve.call0(&JsValue::NULL),
+                    Err(e) => reject.call1(&JsValue::NULL, &error(e.to_string())),
+                };
+            });
+        });
+        wasm_bindgen_futures::JsFuture::from(ready).await?;
+        target.pixels().map_err(|e| error(e.to_string()))
+    }
     pub fn stats(&self) -> Vec<u32> {
         let s = self.view.stats();
         vec![

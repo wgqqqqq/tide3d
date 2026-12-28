@@ -1,45 +1,16 @@
-//! Android viewer for the same three Rust modules used by the browser benchmark.
-//! Paused frames also render to an RGBA8 target for pixel checks without system UI.
-#[path = "../../common/advanced.rs"]
-mod advanced;
-#[path = "../../common/performance_renderbundle.rs"]
-mod bundle;
-#[allow(dead_code)]
-#[path = "../../common/capture.rs"]
-mod capture;
-#[path = "../../common/lights_dynamic.rs"]
-mod lights;
-#[path = "../../common/instancing_scatter.rs"]
-mod scatter;
-
-use std::{ffi::CStr, fs, io::Read, path::PathBuf};
+//! Native comparison viewer. Preset captures exclude system UI.
+#[path = "../../common/platform_run.rs"]
+mod platform;
+use platform::{Demo, Replay, TICKS, capture};
+use std::{fs, path::PathBuf};
 pub use tide3d::SceneRenderer as Renderer;
-use tide3d::{App, AppResult, Frame, wgpu as gpu};
-use winit::{
-    event::{Touch, TouchPhase},
-    platform::android::activity::AndroidApp,
-};
-
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const SIZE: gpu::Extent3d = gpu::Extent3d {
-    width: 768,
-    height: 512,
-    depth_or_array_layers: 1,
-};
-const TICKS: [u32; 3] = [221, 90, 420];
-
-enum Animation {
-    Flowers(Box<scatter::Field>),
-    Bundle,
-    Lights(lights::Lights),
-}
-struct Demo {
-    name: &'static str,
-    app: App,
-    animation: Animation,
-}
+use tide3d::{AppResult, Frame, wgpu as gpu};
+use winit::event::{Touch, TouchPhase};
+#[cfg(target_os = "android")]
+use winit::platform::android::activity::AndroidApp;
 
 pub struct Session {
+    replay: Option<Replay>,
     demos: [Demo; 3],
     current: usize,
     width: u32,
@@ -50,46 +21,71 @@ pub struct Session {
     files: Option<PathBuf>,
 }
 impl Session {
+    #[cfg(target_os = "android")]
     pub fn new(android: &AndroidApp) -> std::result::Result<Self, String> {
+        use std::{ffi::CString, io::Read};
         let manager = android.asset_manager();
-        let load = |name: &CStr| -> std::result::Result<Vec<u8>, String> {
+        let load = |name: &str| -> std::result::Result<Vec<u8>, String> {
             let mut asset = manager
-                .open(name)
+                .open(&CString::new(name).map_err(|e| e.to_string())?)
                 .ok_or_else(|| format!("Missing {name:?}"))?;
             let mut bytes = Vec::with_capacity(asset.length());
             asset.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
             Ok(bytes)
         };
-        let (flowers, field) =
-            scatter::create(&load(c"instancing_scatter.glb")?, &load(c"Flower.glb")?)?;
-        let bundle = bundle::create(&load(c"performance_renderbundle.glb")?)?;
-        let (lights, orbits) = lights::create(&load(c"lights_dynamic.glb")?)?;
+        Self::open(Demo::load(load)?, android.internal_data_path())
+    }
+    #[cfg(target_os = "ios")]
+    pub fn new() -> Result<Self, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let root = exe.parent().ok_or("Missing application bundle")?;
+        let demos = Demo::load(|name| fs::read(root.join(name)).map_err(|e| e.to_string()))?;
+        let files = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Documents"));
+        Self::open(demos, files)
+    }
+    fn open(demos: [Demo; 3], files: Option<PathBuf>) -> Result<Self, String> {
+        let mut replay = None;
+        let mut current = 0;
+        // The benchmark runner can request exactly one scene on a cold launch.
+        if let Some(dir) = &files {
+            let path = dir.join("replay.txt");
+            if path.is_file() {
+                let request = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                fs::remove_file(path).map_err(|e| e.to_string())?;
+                current = demos
+                    .iter()
+                    .position(|d| d.name == request.trim())
+                    .ok_or("Invalid scene")?;
+                replay = Some(Replay::default());
+            }
+        }
         Ok(Self {
-            demos: [
-                Demo {
-                    name: "instancing_scatter",
-                    app: flowers,
-                    animation: Animation::Flowers(Box::new(field)),
-                },
-                Demo {
-                    name: "performance_renderbundle",
-                    app: bundle,
-                    animation: Animation::Bundle,
-                },
-                Demo {
-                    name: "lights_dynamic",
-                    app: lights,
-                    animation: Animation::Lights(orbits),
-                },
-            ],
-            current: 0,
+            demos,
+            current,
+            replay,
             width: 0,
             playing: false,
             tick: TICKS[0] as f64,
             last: None,
             capture: true,
-            files: android.internal_data_path(),
+            files,
         })
+    }
+    pub fn measure(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        stage: impl Fn(),
+    ) -> AppResult {
+        if let (Some(run), Some(dir)) = (&mut self.replay, &self.files)
+            && run
+                .pass(&mut self.demos[self.current], device, queue, stage, dir)
+                .map_err(|e| e.to_string())?
+        {
+            self.replay = None;
+            eprintln!("Tide3D replay complete {}", self.demos[self.current].name);
+        }
+        Ok(())
     }
     pub fn renderer(device: &gpu::Device) -> Renderer {
         Renderer::new(device)
@@ -97,11 +93,7 @@ impl Session {
     pub fn draw(&mut self, renderer: &mut Renderer, frame: Frame<'_>) -> AppResult {
         let demo = &mut self.demos[self.current];
         let tick = self.tick as u32;
-        match &mut demo.animation {
-            Animation::Flowers(f) => f.frame(&mut demo.app, tick),
-            Animation::Bundle => bundle::frame(&mut demo.app, tick),
-            Animation::Lights(l) => l.frame(&mut demo.app, tick),
-        }
+        demo.update(tick);
         if std::mem::take(&mut self.capture)
             && !self.playing
             && let Some(dir) = &self.files
@@ -153,10 +145,10 @@ impl Session {
         {
             self.tick = (self.tick + (seconds - previous).clamp(0., 0.1) * 60.) % 720.;
         }
-        self.playing
+        self.playing || self.replay.is_some()
     }
     pub fn touch(&mut self, touch: Touch) {
-        if touch.phase != TouchPhase::Started || self.width == 0 {
+        if self.replay.is_some() || touch.phase != TouchPhase::Started || self.width == 0 {
             return;
         }
         let x = touch.location.x / f64::from(self.width);
