@@ -11,6 +11,9 @@ import {
 } from './three.core.js';
 import init, { connect } from './backend.js';
 import { SceneSync } from './scene.js';
+import { installNativeGeometry, geometryStats } from './geometry.js';
+export { geometryStats };
+
 import { TargetPasses, validateTarget, readsTarget } from './targets.js';
 
 // Report only offscreen renderbuffer capabilities that this renderer
@@ -32,6 +35,7 @@ const renderbufferQueries = Object.freeze({
   },
 });
 
+installNativeGeometry();
 let moduleReady;
 export class TideRenderer {
   isTideRenderer = true;
@@ -221,6 +225,9 @@ export class TideRenderer {
         {
           upload: backend.upload.bind(backend),
           pose: backend.pose?.bind(backend),
+          shade: backend.shade?.bind(backend),
+          packVertices: backend.packVertices?.bind(backend),
+          createTransformTree: backend.createTransformTree?.bind(backend),
           update_indices: backend.update_indices?.bind(backend),
           sync: backend.sync.bind(backend),
           remove: backend.remove.bind(backend),
@@ -273,6 +280,12 @@ export class TideRenderer {
         this.diagnostics,
         exposure,
       );
+    // Replay collects references here. Rust reads them only after the
+    // queue has drained, outside of the CPU submission measurement.
+    if (globalThis.__tideHost?.frameStats && render.frame !== frame) {
+      globalThis.__tideHost.frameStats.push(this.info.tide);
+      globalThis.__tideHost.geometryStats = geometryStats;
+    }
     // SceneSync updates draw counters only when the surface accepts a frame.
     if (!autoReset && render.frame !== frame) {
       render.calls += calls;

@@ -1,0 +1,208 @@
+// Keep the public Object3D graph authoritative. Only the renderer's implicit
+// matrix update is accelerated. Explicit updates and queries remain immediate.
+import { Object3D, Camera, SkinnedMesh } from './three.core.js';
+
+const ordinary = Object3D.prototype.updateMatrixWorld;
+const compose = Object3D.prototype.updateMatrix;
+const camera = Camera.prototype.updateMatrixWorld;
+const skin = SkinnedMesh.prototype.updateMatrixWorld;
+
+function builtInBranch(node) {
+  const method = node.updateMatrixWorld;
+  if (
+    node.updateMatrix !== compose ||
+    !(
+      method === ordinary ||
+      (node.isCamera && method === camera) ||
+      (node.isSkinnedMesh && method === skin)
+    )
+  )
+    return false;
+  return node.children.every(builtInBranch);
+}
+
+function grow(array, min) {
+  if (array.length >= min) return array;
+  const next = new Float64Array(Math.max(min, array.length * 2, 256));
+  next.set(array);
+  return next;
+}
+
+// A copy is intentional: game code retains the same Matrix4 and elements
+// references, and may have called updateWorldMatrix or edited them in between.
+function restore(a, b, i) {
+  a[0] = b[i];
+  a[1] = b[i + 1];
+  a[2] = b[i + 2];
+  a[3] = b[i + 3];
+  a[4] = b[i + 4];
+  a[5] = b[i + 5];
+  a[6] = b[i + 6];
+  a[7] = b[i + 7];
+  a[8] = b[i + 8];
+  a[9] = b[i + 9];
+  a[10] = b[i + 10];
+  a[11] = b[i + 11];
+  a[12] = b[i + 12];
+  a[13] = b[i + 13];
+  a[14] = b[i + 14];
+  a[15] = b[i + 15];
+}
+
+// Main draw and offscreen passes can alternate a world with many UI scenes.
+// Keep their native states independent and release them with the public roots.
+export class TransformSync {
+  #roots = new WeakMap();
+
+  update(backend, scene) {
+    let state = this.#roots.get(scene);
+    if (!state) this.#roots.set(scene, (state = new SceneTransforms()));
+    return state.update(backend, scene);
+  }
+}
+
+class SceneTransforms {
+  #tree;
+  #nodes = [];
+  #fallback = [];
+  #local = new Float64Array(0);
+  #matrices = new Float64Array(0);
+  #changes = new Float64Array(0);
+  #written = 0;
+  #count = 0;
+
+  #collect(node, parent) {
+    const method = node.updateMatrixWorld;
+    if (
+      method !== ordinary ||
+      node.updateMatrix !== compose ||
+      !node.matrixAutoUpdate ||
+      node.matrixWorldAutoUpdate !== true ||
+      node.pivot != null
+    ) {
+      // Built-in cameras and skins also derive an inverse matrix. Process their
+      // branches via three.js after restoring all accelerated ancestors.
+      if (parent !== -1 && builtInBranch(node)) {
+        this.#fallback.push(node);
+        return true;
+      }
+      // An arbitrary override may observe siblings or change the hierarchy.
+      // No Matrix4 has been touched yet; restart in normal traversal order.
+      return false;
+    }
+    const index = this.#nodes.length;
+    this.#nodes.push(node);
+    const i = index * 11;
+    let a = this.#local;
+    if (i + 11 > a.length) a = this.#local = grow(a, i + 11);
+    const p = node.position,
+      q = node.quaternion,
+      s = node.scale;
+    if (
+      index >= this.#count ||
+      a[i] !== parent ||
+      a[i + 1] !== p.x ||
+      a[i + 2] !== p.y ||
+      a[i + 3] !== p.z ||
+      a[i + 4] !== q._x ||
+      a[i + 5] !== q._y ||
+      a[i + 6] !== q._z ||
+      a[i + 7] !== q._w ||
+      a[i + 8] !== s.x ||
+      a[i + 9] !== s.y ||
+      a[i + 10] !== s.z
+    ) {
+      // Keep JS coercion and non-finite transforms on the ordinary path.
+      if (
+        !Number.isFinite(p.x) ||
+        !Number.isFinite(p.y) ||
+        !Number.isFinite(p.z) ||
+        !Number.isFinite(q._x) ||
+        !Number.isFinite(q._y) ||
+        !Number.isFinite(q._z) ||
+        !Number.isFinite(q._w) ||
+        !Number.isFinite(s.x) ||
+        !Number.isFinite(s.y) ||
+        !Number.isFinite(s.z)
+      )
+        return false;
+      const j = this.#written;
+      const changes = (this.#changes = grow(this.#changes, j + 12));
+      changes[j] = index;
+      changes[j + 1] = a[i] = parent;
+      changes[j + 2] = a[i + 1] = p.x;
+      changes[j + 3] = a[i + 2] = p.y;
+      changes[j + 4] = a[i + 3] = p.z;
+      changes[j + 5] = a[i + 4] = q._x;
+      changes[j + 6] = a[i + 5] = q._y;
+      changes[j + 7] = a[i + 6] = q._z;
+      changes[j + 8] = a[i + 7] = q._w;
+      changes[j + 9] = a[i + 8] = s.x;
+      changes[j + 10] = a[i + 9] = s.y;
+      changes[j + 11] = a[i + 10] = s.z;
+      this.#written += 12;
+    }
+    const children = node.children;
+    for (let k = 0; k < children.length; k++) {
+      if (children[k].parent !== node || !this.#collect(children[k], index)) return false;
+    }
+    return true;
+  }
+
+  update(backend, scene) {
+    const stats = {
+      matrixPath: 'manual',
+      matrixNodes: 0,
+      matrixUpdates: 0,
+      matrixBytes: 0,
+      matrixFallbacks: 0,
+      matrixCalls: 0,
+    };
+    if (!scene.matrixWorldAutoUpdate) return stats;
+    if (!backend.createTransformTree || scene.parent !== null || !this.#collect(scene, -1)) {
+      this.#count = 0;
+      this.#nodes.length = this.#fallback.length = this.#written = 0;
+      scene.updateMatrixWorld();
+      stats.matrixPath = 'js';
+      stats.matrixFallbacks = 1;
+      return stats;
+    }
+    const n = this.#nodes.length;
+    stats.matrixPath = 'rust';
+    stats.matrixNodes = n;
+    stats.matrixFallbacks = this.#fallback.length;
+    try {
+      const cache = (this.#matrices = grow(this.#matrices, n * 32));
+      if (this.#written || n !== this.#count) {
+        this.#tree ??= backend.createTransformTree();
+        const input = this.#changes.subarray(0, this.#written);
+        const output = this.#tree.update(n, input);
+        stats.matrixUpdates = output.length / 33;
+        stats.matrixBytes = input.byteLength + output.byteLength;
+        stats.matrixCalls = 1;
+        for (let i = 0; i < output.length; i += 33) {
+          const j = output[i] * 32;
+          restoreOffset(cache, j, output, i + 1);
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const node = this.#nodes[i];
+        restore(node.matrix.elements, cache, i * 32);
+        restore(node.matrixWorld.elements, cache, i * 32 + 16);
+        node.matrixWorldNeedsUpdate = false;
+      }
+      for (const node of this.#fallback) node.updateMatrixWorld(true);
+      this.#count = n;
+      return stats;
+    } catch (error) {
+      this.#count = 0;
+      throw error;
+    } finally {
+      this.#nodes.length = this.#fallback.length = this.#written = 0;
+    }
+  }
+}
+
+function restoreOffset(cache, j, output, i) {
+  for (let k = 0; k < 32; k++) cache[j + k] = output[i + k];
+}

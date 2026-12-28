@@ -6,10 +6,13 @@
 pub mod agent;
 mod audio;
 mod canvas;
+mod geometry;
+mod packing;
 pub mod replay;
 mod simulation;
 mod storage;
 mod targets;
+mod tree;
 
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
@@ -90,6 +93,7 @@ pub struct NativeScene {
     host: Rc<RefCell<Host>>,
     size: (u32, u32),
     game: bool,
+    step_ms: f64,
     sample: Option<Vec<std::time::Instant>>,
 }
 
@@ -155,6 +159,32 @@ fn bind(
     canvas::bind(&api)?;
     audio::bind(&api)?;
     agent::bind(&api)?;
+    packing::bind(&api)?;
+    tree::bind(&api)?;
+    let state = host.clone();
+    api.set(
+        "shade",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  program: String,
+                  rest: TypedArray<f32>,
+                  uniforms: TypedArray<f32>,
+                  pixels: TypedArray<u8>| {
+                state
+                    .borrow_mut()
+                    .bridge
+                    .shade(
+                        id,
+                        &program,
+                        rest.as_ref(),
+                        uniforms.as_ref(),
+                        pixels.as_ref(),
+                    )
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
     targets::bind(&api, host)?;
     api.set("decode", Func::from(decode))?;
     api.set("adapterName", adapter)?;
@@ -351,6 +381,7 @@ impl NativeScene {
             rejected,
             size: (width, height),
             game,
+            step_ms: 0.,
             sample: None,
         })
     }
@@ -459,7 +490,9 @@ impl NativeScene {
             self.call("__resize", frame.size)?;
         }
         self.record_frame();
+        let step = std::time::Instant::now();
         self.call("__step", (time_ms,))?;
+        self.step_ms = step.elapsed().as_secs_f64() * 1000.;
         let mut state = self.host.borrow_mut();
         let Host {
             passes,

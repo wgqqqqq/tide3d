@@ -21,6 +21,8 @@ pub struct Session {
     storage_dir: Option<PathBuf>,
     pointer: Option<(f64, f64)>,
     replay: Option<PathBuf>,
+    ticket: Option<String>,
+    finished_probe: bool,
     last: Option<f64>,
     ms: f64,
 }
@@ -63,10 +65,22 @@ impl Session {
         let storage_dir = files.as_ref().map(|dir| dir.join("tide-saves"));
         let replay = files.filter(|dir| !game && dir.join("replay.txt").is_file());
         let mut current = 0;
+        let mut ticket = None;
         if let Some(dir) = &replay {
             let request = dir.join("replay.txt");
             let name = fs::read_to_string(&request).map_err(|e| e.to_string())?;
             fs::remove_file(request).map_err(|e| e.to_string())?;
+            let mut fields = name.split_whitespace();
+            let name = fields.next().ok_or("Missing replay name")?;
+            if let Some(token) = fields.next() {
+                if token.len() != 32
+                    || !token.bytes().all(|x| x.is_ascii_hexdigit())
+                    || fields.next().is_some()
+                {
+                    return Err("Invalid probe ticket".into());
+                }
+                ticket = Some(token.to_owned());
+            }
             current = names
                 .iter()
                 .position(|n| n == name.trim())
@@ -86,6 +100,8 @@ impl Session {
             storage_dir,
             pointer: None,
             replay,
+            ticket,
+            finished_probe: false,
             last: None,
             ms: 0.,
         })
@@ -97,11 +113,29 @@ impl Session {
         queue: &gpu::Queue,
         stage: impl Fn(),
     ) -> Result<bool, String> {
+        // A one-shot probe should not build the whole game again just
+        // to present an unrelated live frame while its files are being read.
+        if self.finished_probe {
+            return Ok(true);
+        }
         if let Some(dir) = self.replay.take() {
             let name = &self.names[self.current];
             let source = (self.load)(&format!("{name}.js"))?;
             replay::run(device, queue, &source, &dir, name, stage).map_err(|e| e.to_string())?;
+            if let Some(ticket) = self.ticket.take() {
+                let manifest: serde_json::Value =
+                    serde_json::from_str(&(self.load)("manifest.json")?)
+                        .map_err(|e| e.to_string())?;
+                let case = &manifest["cases"][self.current];
+                let receipt =
+                    serde_json::json!({"ticket":ticket,"name":name,"sha256":case["sha256"]});
+                let tmp = dir.join("probe.tmp");
+                fs::write(&tmp, receipt.to_string()).map_err(|e| e.to_string())?;
+                fs::rename(tmp, dir.join("probe.json")).map_err(|e| e.to_string())?;
+                self.finished_probe = true;
+            }
             eprintln!("Tide3D JS replay complete {name}");
+            return Ok(self.finished_probe);
         }
         Ok(false)
     }

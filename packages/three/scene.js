@@ -1,9 +1,11 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
+import { TransformSync } from './tree.js';
 import { expandPrimitive } from './primitives.js';
-import { bakeShader } from './shaders.js';
+import { bakeShader, syncShade } from './shaders.js';
 import {
   Material,
+  BufferAttribute,
   Frustum,
   DynamicDrawUsage,
   AdditiveBlending,
@@ -123,14 +125,30 @@ function remap(ix, start, count, size, compact = true) {
   return { indices, vertices };
 }
 
+function plain(a) {
+  return (
+    !a.normalized &&
+    !a.isInterleavedBufferAttribute &&
+    a.getX === BufferAttribute.prototype.getX &&
+    a.getY === BufferAttribute.prototype.getY &&
+    a.getZ === BufferAttribute.prototype.getZ &&
+    a.array.length === a.itemSize * a.count
+  );
+}
+
 function indexRange(ix, start, count, size) {
   if (
-    ix.array instanceof Uint32Array &&
+    (ix.array instanceof Uint32Array ||
+      ix.array instanceof Uint16Array ||
+      ix.array instanceof Uint8Array) &&
+    plain(ix) &&
     !ix.normalized &&
     ix.itemSize === 1 &&
     !ix.isInterleavedBufferAttribute
-  )
-    return ix.array.subarray(start, start + count);
+  ) {
+    const a = ix.array.subarray(start, start + count);
+    return a instanceof Uint32Array ? a : new Uint32Array(a);
+  }
   return remap(ix, start, count, size, false).indices;
 }
 
@@ -164,6 +182,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     rgb,
     version(rgb),
     batch.hdr,
+    batch.shade?.stamp,
     ix,
     dynamic ? 'dynamic' : version(ix),
     dynamic ? 0 : start,
@@ -185,6 +204,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   const gpuSkin = skinStream(mesh, backend, material, stamp, version);
   if (!gpuSkin && hasPose(mesh)) appendPose(mesh, stamp, version);
   if (unchanged(batch.geometry, stamp)) {
+    syncShade(backend, batch, counters);
     if (gpuSkin) syncPose(mesh, batch, backend, counters);
     if (
       dynamic &&
@@ -222,6 +242,48 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     p = g.attributes.position;
     n = g.attributes.normal;
   }
+  // Keep special attribute getters, texture transforms and animated streams
+  // on the general path. The native adapter returns owned packed arrays.
+  if (
+    backend.packVertices &&
+    !batch.shade &&
+    !map &&
+    !ao &&
+    !hasPose(mesh) &&
+    (n || material.isMeshBasicMaterial) &&
+    ix &&
+    ix.itemSize === 1 &&
+    plain(ix) &&
+    (ix.array instanceof Uint32Array ||
+      ix.array instanceof Uint16Array ||
+      ix.array instanceof Uint8Array) &&
+    p.count >= 128 &&
+    p.count <= 1048576 &&
+    count <= 6291456 &&
+    [p, n, rgb, uv].every((a) => !a || (plain(a) && a.array instanceof Float32Array))
+  ) {
+    const packed = backend.packVertices(
+      p.array,
+      n?.array ?? none,
+      rgb?.array ?? none,
+      uv?.array ?? none,
+      indexRange(ix, start, count, p.count),
+      !dynamic && count < p.count,
+      !!batch.hdr,
+    );
+    const actual = packed.data.length / 8;
+    counters.verticesSaved += p.count - actual;
+    counters.packedVertices += actual;
+    counters.packedBatches++;
+    images.upload(backend, batch, packed.data, packed.indices, map, counters);
+    batch.state = null;
+    batch.palette = null;
+    batch.geometry = stamp;
+    batch.indexVersion = version(ix);
+    batch.indexStart = start;
+    batch.triangles = count / 3;
+    return true;
+  }
   const { indices, vertices } = remap(ix, start, count, p.count, !dynamic);
   let normals = n;
   if (!n && !material.isMeshBasicMaterial) {
@@ -246,6 +308,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
       data[o + 5] = normals.getZ(i);
     }
     if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
+    if (batch.shade) continue;
     if (rgb || sample) {
       const gain = (sample ? sample(i) : 1) * (batch.hdr ? 0.25 : 1);
       const max = map ? 255 : 65535;
@@ -275,6 +338,18 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     }
   }
   images.upload(backend, batch, data, indices, map, counters);
+  if (syncShade(backend, batch, counters, data, vertices) === false) {
+    // Backend storage limits can be smaller than the source geometry. Reuse
+    // the original interpreter if the compute path cannot bind this mesh.
+    const cpu = bakeShader(mesh, batch.shade.material, batch.shade.camera, pixels);
+    if (cpu.reason) fail(cpu.reason);
+    counters.bakedShaders++;
+    if (cpu.updated) counters.shaderUpdates++;
+    batch.shade = null;
+    batch.geometry = null;
+    batch.source = cpu.geometry;
+    return geometry(backend, batch, mesh, material, start, count, images, counters);
+  }
   batch.state = null;
   if (gpuSkin) syncPose(mesh, batch, backend, counters, restPose(mesh, data, vertices));
   else batch.palette = null;
@@ -492,6 +567,7 @@ function viewData(scene, camera, background, lights, shadows) {
 }
 
 export class SceneSync {
+  #tree = new TransformSync();
   #batches = new Map();
   #id = 0;
   #images = new Images();
@@ -514,7 +590,7 @@ export class SceneSync {
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
     const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
     const start = clock();
-    if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+    const matrix = this.#tree.update(backend, scene);
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
 
     const matrixMs = start == null ? null : clock() - start;
@@ -524,11 +600,14 @@ export class SceneSync {
       lights = [],
       objects = [];
     const counters = {
+      ...matrix,
       matrixMs,
       nodesVisited: 0,
-      transferCalls: 0,
-      transferBytes: 0,
+      transferCalls: matrix.matrixCalls,
+      transferBytes: matrix.matrixBytes,
       geometryBytes: 0,
+      packedBatches: 0,
+      packedVertices: 0,
       gpuSkins: 0,
       poseUpdates: 0,
       poseBytes: 0,
@@ -539,6 +618,8 @@ export class SceneSync {
       textureUploads: 0,
       textureBytes: 0,
       textureReuses: 0,
+      gpuShaderBatches: 0,
+      gpuShaderUpdates: 0,
       bakedShaders: 0,
       shaderUpdates: 0,
       customHooks: 0,
@@ -632,11 +713,11 @@ export class SceneSync {
 
       if (!m.visible) return;
       if (m.isShaderMaterial) {
-        baked = bakeShader(object, m, camera, pixels);
+        baked = bakeShader(object, m, camera, pixels, backend);
         if (baked.reason) fail('unsupported material ' + m.type + ': ' + baked.reason);
         g = baked.geometry;
         m = baked.material;
-        counters.bakedShaders++;
+        if (!baked.shade) counters.bakedShaders++;
         if (baked.updated) counters.shaderUpdates++;
       }
       if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
@@ -701,6 +782,8 @@ export class SceneSync {
         b.count = count;
         b.material = m;
         b.override = baked?.material ?? scene.overrideMaterial;
+        b.shade = baked?.shade;
+        if (b.shade) b.shade.camera = camera;
         b.white = perBatch;
         b.hdr = hdr;
         b.source = g;

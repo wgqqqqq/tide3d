@@ -1,7 +1,7 @@
 // Run from the repository root. The build scripts use "stage" to embed the
 // exact same set of trusted bundles as the macOS JavaScript runner.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile, copyFile, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -21,8 +21,23 @@ assert(
 assert.deepEqual([width, height, frames, warmup], [640, 400, 36, 6]);
 if (host === 'stage') {
   await mkdir(id, { recursive: true });
-  for (const file of ['manifest.json', ...names.map((name) => name + '.js')])
-    await copyFile(src(file), join(id, file));
+  // Reusing a build directory must not ship an earlier game's bundle.
+  assert(resolve(id) !== root, 'Stage into a separate directory');
+  const dest = join(id, 'manifest.json');
+  const prior = await readFile(dest, 'utf8').catch((e) => {
+    if (e.code !== 'ENOENT') throw e;
+    return '{}';
+  });
+  for (const { name, sha256 } of cases) {
+    const data = await readFile(src(name + '.js'));
+    assert.equal(createHash('sha256').update(data).digest('hex'), sha256, 'Stale ' + name);
+    await writeFile(join(id, name + '.js'), data);
+  }
+  for (const { name } of JSON.parse(prior).cases ?? []) {
+    if (/^[a-zA-Z0-9_-]+$/.test(name) && !names.includes(name))
+      await rm(join(id, name + '.js'), { force: true });
+  }
+  await copyFile(src('manifest.json'), dest);
   await copyFile(src('THREE-LICENSE.txt'), join(id, 'THREE-LICENSE.txt'));
   process.exit(0);
 }
@@ -116,15 +131,17 @@ async function replay(name) {
     log = out(name + '.log');
   await rm(out(result), { force: true });
   await rm(log, { force: true });
+  const ticket = probe ? randomBytes(16).toString('hex') : '';
+  const request = probe ? name + ' ' + ticket : name;
   let pid;
   if (ios) {
     await rm(join(directory, result), { force: true });
-    await writeFile(join(directory, 'replay.txt'), name);
+    await writeFile(join(directory, 'replay.txt'), request);
     sim('launch', '--terminate-running-process', '--stderr=' + log, id, pkg);
   } else {
     shell('am', 'force-stop', pkg);
     shell(
-      `run-as ${pkg} sh -c 'mkdir -p files && rm -f files/${result} && echo ${name} > files/replay.txt'`,
+      `run-as ${pkg} sh -c 'mkdir -p files && rm -f files/${result} && echo ${request} > files/replay.txt'`,
     );
     shell('am', 'start', ...(probe ? [] : ['-W']), '-n', pkg + '/android.app.NativeActivity');
     for (let i = 0; i < 40; i++) {
@@ -144,7 +161,17 @@ async function replay(name) {
       : adb('logcat', '-d', '--pid', pid, '-s', 'RustStdoutStderr').toString();
     if (!ios) await writeFile(log, logs);
     if (/Tide3D (GPU|game|window) error|panicked at/.test(logs)) throw Error(logs.slice(-1200));
-    if (data && (probe || logs.includes('Tide3D presented'))) break;
+    if (data && probe) {
+      const receipt = await read('probe.json');
+      if (receipt) {
+        const r = JSON.parse(receipt);
+        assert.equal(r.name, name);
+        assert.equal(r.ticket, ticket);
+        assert.equal(r.sha256, hashes[name]);
+        break;
+      }
+      data = null;
+    } else if (data && logs.includes('Tide3D presented')) break;
     if (probe && !ios && !shell('pidof ' + pkg + ' || true'))
       throw Error('Application exited before the probe completed. Check ' + log);
   } while (Date.now() < timeout);
@@ -179,6 +206,7 @@ async function replay(name) {
     JSON.stringify({
       ...report,
       environment,
+      deviceKind: ios ? 'simulator' : 'emulator',
       bundleSHA256: hashes[name],
       presentationVerified: !probe,
     }),

@@ -1,6 +1,7 @@
 // The render-target path supports MeshBasicMaterial and a subset of GLSL ES
 // ShaderMaterial. Naga validates both stages. Keep geometry, texture and
 // program handles persistent, with one command stream per render() pass.
+import { TransformSync } from './tree.js';
 import {
   RGBAFormat,
   Frustum,
@@ -211,6 +212,7 @@ const identity = new Float32Array(new Matrix4().elements);
 const eye = new Vector3();
 const noMap = { image: { width: 1, height: 1, data: new Uint8Array(4) }, version: 0 };
 export class TargetPasses {
+  #tree = new TransformSync();
   #next = 0;
   #cache = new WeakMap();
   #dispose = new Set();
@@ -402,6 +404,10 @@ export class TargetPasses {
       batchMs: null,
       syncMs: null,
       submitMs: null,
+      gpuShaderBatches: 0,
+      gpuShaderUpdates: 0,
+      packedBatches: 0,
+      packedVertices: 0,
       gpuSkins: 0,
       poseUpdates: 0,
       poseBytes: 0,
@@ -434,8 +440,12 @@ export class TargetPasses {
     const data = [bg.r, bg.g, bg.b, 1],
       commands = [],
       objects = [];
-    if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+    const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
+    const start = clock();
+    Object.assign(c, this.#tree.update(backend, scene));
+    c.transferCalls += c.matrixCalls;
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    c.matrixMs = start == null ? null : clock() - start;
     eye.setFromMatrixPosition(camera.matrixWorld);
     this.#frustum.setFromProjectionMatrix(
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
@@ -514,7 +524,11 @@ export class TargetPasses {
       return;
     c.materialSlots = this.#programs.size;
     c.transferBytes =
-      c.geometryBytes + c.textureBytes + c.instanceBytes + 4 * (commands.length + data.length);
+      c.matrixBytes +
+      c.geometryBytes +
+      c.textureBytes +
+      c.instanceBytes +
+      4 * (commands.length + data.length);
     info.render.frame++;
     info.render.calls = calls;
     info.render.triangles = triangles;

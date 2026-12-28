@@ -11,6 +11,14 @@ import type {
   WebGLRenderTarget,
 } from 'three/src/Three.Core.js';
 
+export function geometryStats(): {
+  normals: number;
+  boxes: number;
+  spheres: number;
+  vertices: number;
+  milliseconds: number;
+};
+
 export interface WebGLRendererParameters {
   canvas?: HTMLCanvasElement;
   antialias?: boolean;
@@ -33,6 +41,16 @@ export interface TideFrameInfo {
   readonly batchMs: number | null;
   readonly syncMs: number | null;
   readonly submitMs: number | null;
+  readonly matrixPath: 'rust' | 'js' | 'manual';
+  readonly matrixNodes: number;
+  readonly matrixUpdates: number;
+  readonly matrixBytes: number;
+  readonly matrixCalls: number;
+  readonly matrixFallbacks: number;
+  readonly gpuShaderBatches: number;
+  readonly gpuShaderUpdates: number;
+  readonly packedBatches: number;
+  readonly packedVertices: number;
   readonly gpuSkins: number;
   readonly poseUpdates: number;
   readonly poseBytes: number;

@@ -2,6 +2,8 @@
 
 [研发计划](engine-plan.zh-CN.md) · [架构基线](architecture-rfc-v1.zh-CN.md) · [自制基准](tide-vault.zh-CN.md)
 
+后续的 [Alpha-2 原生执行与外部游戏回放](native-execution.zh-CN.md) 记录了新旧版本复测、矩阵同步与着色器路径。下文保留首轮历史数据。
+
 这轮的三个上游工作树都保持干净。对照版本为 Tide3D `207a967`。开发者继续调用 `new THREE.WebGLRenderer()`、`renderer.render(scene, camera)` 与 `setRenderTarget`。测试在构建阶段映射模块并接入本地宿主。游戏、私有测试包、资源及捕获帧不放入本仓库。
 
 | 项目与上游提交 | Web 交互 | 原生范围与边界 |

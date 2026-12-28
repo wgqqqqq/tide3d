@@ -15,6 +15,7 @@ pub use graph::{FrameGraph, RenderPath, Stage};
 mod pages;
 pub(crate) mod pose;
 mod post;
+pub(crate) mod shade;
 pub use post::PostProcess;
 mod raster;
 pub(crate) use raster::HostView;

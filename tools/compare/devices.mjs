@@ -68,7 +68,7 @@ export function iosTargets(devices) {
     }));
 }
 
-function discover(platform, selectedId) {
+export function discover(platform, selectedId) {
   const targets = [];
   const errors = [];
   function add(tool, read) {

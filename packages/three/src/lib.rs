@@ -120,6 +120,24 @@ impl Bridge {
         self.renderer.upload(&self.device, &self.queue, id, &mesh)
     }
 
+    pub fn shade(
+        &mut self,
+        id: u32,
+        program: &str,
+        rest: &[f32],
+        uniforms: &[f32],
+        pixels: &[u8],
+    ) -> Result<(), String> {
+        self.renderer.shade(
+            &self.device,
+            &self.queue,
+            id,
+            program,
+            rest,
+            uniforms,
+            pixels,
+        )
+    }
     pub fn pose(&mut self, id: u32, rest: &[f32], bones: &[f32]) -> Result<(), String> {
         self.renderer
             .pose(&self.device, &self.queue, id, rest, bones)

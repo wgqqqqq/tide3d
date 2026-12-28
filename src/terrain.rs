@@ -2,7 +2,9 @@
 //! Both resolutions share identical edge vertices, even across rebases.
 use crate::{
     Vec3, Vertex,
+    assets::AssetStream,
     paging::{Detail, FloatingOrigin, PageKey},
+    world::Jobs,
 };
 use std::sync::Arc;
 
@@ -20,6 +22,7 @@ pub(crate) type Source = Arc<dyn Fn(f64, f64) -> f32 + Send + Sync>;
 pub struct Terrain {
     pub(crate) view: FloatingOrigin,
     pub(crate) height: Source,
+    jobs: Jobs,
     /// Surface color in sRGB, 0xRRGGBB.
     pub color: u32,
     /// Refine a resident cell above this projected diameter. Zero keeps fine data.
@@ -44,11 +47,19 @@ impl Terrain {
         Self {
             view,
             height,
+            jobs: Jobs::new(4).with_grain(3),
             color: 0x80b960,
             lod_pixels: 160.,
             upload_bytes: 256 * 1024,
         }
     }
+    /// Choose the worker budget for sampling independent pages. The default
+    /// uses at most four participants. Use Jobs::serial() for a single thread.
+    pub fn jobs(mut self, policy: Jobs) -> Self {
+        self.jobs = policy;
+        self
+    }
+
     pub fn color(mut self, hex: u32) -> Self {
         self.color = hex;
         self
@@ -66,6 +77,46 @@ impl Terrain {
     }
     pub fn view(&self) -> &FloatingOrigin {
         &self.view
+    }
+
+    // Select the same priority prefix and allow the same last whole page
+    // as serial generation. Only the owning thread publishes to the stream.
+    pub(crate) fn prepare_pages(
+        &self,
+        stream: &mut AssetStream<Vec<u8>, PageKey>,
+        bounds: &mut std::collections::HashMap<PageKey, [f32; 2]>,
+    ) -> Result<(), String> {
+        let mut issued = Vec::new();
+        let mut pages = Vec::new();
+        let mut remaining = self.upload_bytes;
+        while remaining > 0
+            && let Some(job) = stream.next_job()
+        {
+            let key = *job.key();
+            let n = match key.detail {
+                Detail::Coarse => ROOT,
+                Detail::Fine => FINE,
+            };
+            remaining = remaining.saturating_sub((n + 1).pow(2) * size_of::<Vertex>());
+            pages.push((key, Ok((Vec::new(), [0.; 2]))));
+            issued.push(job);
+        }
+        self.jobs
+            .for_each(&mut pages, |_, (key, page)| *page = self.generate(*key));
+        // An invalid sample invalidates the whole surface. Publish nothing on failure.
+        for (_, page) in &pages {
+            if let Err(e) = page {
+                return Err(e.clone());
+            }
+        }
+        for (job, (key, page)) in issued.into_iter().zip(pages) {
+            let (bytes, range) = page?;
+            if !job.complete(Ok(bytes)) {
+                return Err("Cancelled terrain page".into());
+            }
+            bounds.insert(key, range);
+        }
+        Ok(())
     }
 
     pub(crate) fn generate(&self, key: PageKey) -> Result<(Vec<u8>, [f32; 2]), String> {
@@ -196,6 +247,47 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn terrain_stream_publishes_the_same_priority_prefix_with_any_worker_budget() {
+        let mut t = Terrain::new(8., |x, z| (x.sin() + z.cos()) as f32).unwrap();
+        let keys = t.view.pages()[..12].to_vec();
+        let page_size = |key: PageKey| {
+            if key.detail == Detail::Fine {
+                PAGE
+            } else {
+                (ROOT + 1).pow(2) * size_of::<Vertex>()
+            }
+        };
+        t.upload_bytes = keys[..6].iter().copied().map(page_size).sum::<usize>() + 4;
+        let stream = || {
+            let mut s = AssetStream::new(keys.len() * PAGE, Vec::len);
+            s.plan(keys.iter().map(|&k| (k, PAGE))).unwrap();
+            s
+        };
+        let check = |budget| {
+            let mut s = stream();
+            let mut b = std::collections::HashMap::new();
+            t.clone()
+                .jobs(budget)
+                .prepare_pages(&mut s, &mut b)
+                .unwrap();
+            assert_eq!(s.stats().queued, 5);
+            assert_eq!(b.len(), 7);
+            for key in &keys[..7] {
+                let (bytes, h) = t.generate(*key).unwrap();
+                assert_eq!(s.get(key).unwrap().as_slice(), bytes);
+                assert_eq!(b[key], h);
+            }
+        };
+        check(Jobs::serial());
+        check(Jobs::new(4).with_grain(1));
+        let mut invalid = stream();
+        let mut b = std::collections::HashMap::new();
+        let bad = Terrain::new(8., |_, _| f32::NAN).unwrap();
+        assert!(bad.prepare_pages(&mut invalid, &mut b).is_err());
+        assert!(b.is_empty() && keys.iter().all(|k| invalid.get(k).is_none()));
+    }
+
     #[test]
     fn shared_edge_matches_across_negative_billion_unit_boundary() {
         let t = Terrain::new(8., |x, z| (x.sin() + z.cos()) as f32).unwrap();

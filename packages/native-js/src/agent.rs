@@ -5,6 +5,7 @@ use std::time::Instant;
 
 pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
     simulation::bind(api)?;
+    super::geometry::bind(api)?;
     let start = Instant::now();
     api.set(
         "clock",

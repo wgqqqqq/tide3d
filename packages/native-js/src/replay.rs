@@ -42,6 +42,12 @@ pub fn run(
     let setup_ms = setup.elapsed().as_secs_f64() * 1000.;
     let mut cpu = Vec::with_capacity(FRAMES - WARMUP);
     let mut completion = Vec::with_capacity(FRAMES - WARMUP);
+    // Keep first-use work visible even though the timing percentiles
+    // exclude warmup. Read JS counters after the queue fence.
+    let mut trace = Vec::with_capacity(FRAMES);
+    scene
+        .context
+        .with(|ctx| ctx.eval::<(), _>("globalThis.__tideHost.frameStats = [];"))?;
     let mut last = None;
     for tick in 0..FRAMES {
         let start = Instant::now();
@@ -73,6 +79,11 @@ pub fn run(
             // Serialized frame latency, not a GPU timestamp or a presentation interval.
             completion.push(start.elapsed().as_secs_f64() * 1000.);
         }
+        let encoded: String = scene
+            .context
+            .with(|ctx| ctx.eval("JSON.stringify(globalThis.__tideHost.frameStats.splice(0))"))?;
+        let passes: serde_json::Value = serde_json::from_str(&encoded)?;
+        trace.push(json!({"tick":tick, "stepMs":scene.step_ms, "cpuMs":elapsed, "passes":passes}));
         if tick == WARMUP - 1 || tick == FRAMES - 1 {
             let suffix = if tick == WARMUP - 1 { "-5" } else { "" };
             fs::write(
@@ -81,12 +92,17 @@ pub fn run(
             )?;
         }
     }
+    let geometry: String = scene
+        .context
+        .with(|ctx| ctx.eval("JSON.stringify(globalThis.__tideHost.geometryStats?.() ?? null)"))?;
+    let resources: serde_json::Value = serde_json::from_str(&geometry)?;
     let stats = last.unwrap();
     let info = device.adapter_info();
     let (median, p95) = percentiles(cpu.clone());
     let report = json!({
         "name":name,"width":WIDTH,"height":HEIGHT,"frames":FRAMES,"warmup":WARMUP,
         "backend":format!("{:?}",info.backend),"adapter":info.name,
+        "trace":trace,"geometry":resources,"quickJsEndBytes":scene.runtime.memory_usage().memory_used_size,
         "setupMs":setup_ms,"cpu":cpu,"median":median,"p95":p95,
         "draws":stats.draws,"instances":stats.instances,"path":stats.path,
         "dispatches":stats.dispatches,"instanceBytes":stats.instance_bytes,"uploads":stats.uploads,

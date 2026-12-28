@@ -115,7 +115,7 @@ Use `vertexColors: true` on meshes with RGB attributes. Mark the attribute with 
 | --- | --- |
 | Alpha | Alpha cutout, including the shadow pass. Conventional and additive blending. Sort transparent batches by the first instance, without per-instance sorting. Opacity and threshold use 8 bits. |
 | Occlusion and emission | AO uses the selected UV channel, sampled per vertex and folded into the tint. Emission supports the same texture as the base map. A separate emissive map is ignored. |
-| ShaderMaterial | A restricted GLSL evaluator bakes opaque fragment math and sampler2D values into vertex colors. Uniform-only updates are rate limited. Includes pass-through projection and far depth. Unsupported statements and layouts throw. This does not compile general GLSL or apply `onBeforeCompile` edits. |
+| ShaderMaterial | A restricted GLSL evaluator bakes opaque fragment math into linear vertex colors. Eligible pass-through shaders with one RGBA8 sampler and numeric uniforms run as WGSL compute on QuickJS and WebGPU. Changed uniforms update a resident vertex buffer each frame. See `gpuShaderBatches` and `gpuShaderUpdates`. Other supported layouts use the CPU evaluator with rate-limited uniform updates. Both paths interpolate vertex samples and use nearest sampling at the base mip level. Nonlinear details can differ from per-pixel GLSL. Unsupported statements and layouts throw. No `onBeforeCompile` edits. |
 | Depth | Supports depth test/write flags and a coarse negative depth bias. Geometry is two-sided. |
 | Metrics | `info.tide` includes culled objects, avoided vertex packing, texture bytes and reuses, baked shader objects, AO objects and counts of objects with unexecuted custom hooks or separate active emissive maps. |
 

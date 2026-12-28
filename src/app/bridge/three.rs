@@ -19,6 +19,7 @@ impl BatchRenderer {
         let host = decode(settings, view, palette)?;
         self.prepare(&frame, settings)?;
         self.poses.encode(frame.encoder);
+        self.shades.encode(frame.encoder);
         self.renderer.set_host_view(host);
         self.renderer.draw_projected(
             frame,

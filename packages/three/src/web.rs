@@ -135,6 +135,18 @@ impl Backend {
             .upload(id, vertices, indices, width, height, rgba, map_id)
             .map_err(error)
     }
+    pub fn shade(
+        &mut self,
+        id: u32,
+        program: &str,
+        rest: &[f32],
+        uniforms: &[f32],
+        pixels: &[u8],
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .shade(id, program, rest, uniforms, pixels)
+            .map_err(error)
+    }
     pub fn pose(&mut self, id: u32, rest: &[f32], bones: &[f32]) -> Result<(), JsValue> {
         self.bridge.pose(id, rest, bones).map_err(error)
     }

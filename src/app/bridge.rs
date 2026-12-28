@@ -13,6 +13,7 @@ use crate::{
 pub struct BatchRenderer {
     renderer: DrivenRenderer,
     poses: crate::driven::pose::Poses,
+    shades: crate::driven::shade::Shades,
     selector: adaptive::Selector,
 }
 
@@ -24,6 +25,7 @@ impl BatchRenderer {
         Self {
             renderer,
             poses: Default::default(),
+            shades: Default::default(),
             selector: Default::default(),
         }
     }
@@ -39,6 +41,7 @@ impl BatchRenderer {
         self.renderer
             .upload_key(device, queue, Key::External(id), mesh, mesh)?;
         self.poses.remove(id);
+        self.shades.remove(id);
         Ok(())
     }
 
@@ -51,6 +54,31 @@ impl BatchRenderer {
         indices: &[u32],
     ) -> AppResult {
         self.renderer.update_indices(device, queue, id, indices)
+    }
+
+    /// Submit a trusted, SDK-generated compute program and immutable inputs.
+    /// Supply just the uniforms with an empty program to refresh the same mesh.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shade(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        program: &str,
+        rest: &[f32],
+        uniforms: &[f32],
+        pixels: &[u8],
+    ) -> AppResult {
+        self.renderer.shade(
+            &mut self.shades,
+            device,
+            queue,
+            id,
+            program,
+            rest,
+            uniforms,
+            pixels,
+        )
     }
 
     /// Bind 16 floats per rest vertex (xyz, normal, uv, joints, weights).
@@ -81,6 +109,7 @@ impl BatchRenderer {
 
     pub fn remove(&mut self, id: u32) {
         self.poses.remove(id);
+        self.shades.remove(id);
         self.renderer.remove_external(id);
     }
 
@@ -93,6 +122,7 @@ impl BatchRenderer {
         }
         self.prepare(&frame, settings)?;
         self.poses.encode(frame.encoder);
+        self.shades.encode(frame.encoder);
         self.renderer.draw_projected(frame, clip, eye);
         Ok(())
     }

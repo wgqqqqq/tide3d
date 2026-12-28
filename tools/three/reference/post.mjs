@@ -43,6 +43,8 @@ try {
           'backend.js',
           'backend_bg.wasm',
           'skin.js',
+          'tree.js',
+          'geometry.js',
           'primitives.js',
           'scene.js',
           'shaders.js',

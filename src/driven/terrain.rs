@@ -213,21 +213,9 @@ impl Surface {
             s.window = Some(origin);
         }
         // Bound generation too. A single page may take several transfer frames.
-        let mut made = 0;
-        while made < s.limit
-            && let Some(job) = s.stream.next_job()
-        {
-            let key = *job.key();
-            let (bytes, bounds) = match t.generate(key) {
-                Ok(v) => v,
-                Err(e) => {
-                    *state = None;
-                    return Err(e);
-                }
-            };
-            made += bytes.len();
-            s.bounds.insert(key, bounds);
-            job.complete(Ok(bytes));
+        if let Err(error) = t.prepare_pages(&mut s.stream, &mut s.bounds) {
+            *state = None;
+            return Err(error);
         }
         // A complete immutable window has no pending requests. Avoid probing
         // every resident key again on camera motion inside the same cell.
