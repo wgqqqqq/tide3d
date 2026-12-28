@@ -1,4 +1,4 @@
-struct Camera { clip:mat4x4f, joints:u32, srgb:u32, root:mat4x4f }
+struct Camera { clip:mat4x4f, joints:u32, srgb:u32, root:mat4x4f, fog:vec4f, fog_end:vec4f }
 @group(0) @binding(0) var<storage,read> palettes:array<mat4x4f>;
 @group(0) @binding(1) var<uniform> camera:Camera;
 
@@ -25,7 +25,10 @@ fn deform(@builtin(instance_index) actor:u32,
 }
 
 @fragment fn color(input:Out)->@location(0) vec4f {
-    let c = max(input.rgb,vec3f(0.));
+    var c = max(input.rgb,vec3f(0.));
+    if (camera.fog_end.x>0.) {
+        c=mix(c,camera.fog.xyz,smoothstep(camera.fog.w,camera.fog_end.x,1./input.clip.w));
+    }
     if (camera.srgb != 0u) { return vec4f(c,1.); }
     return vec4f(select(1.055*pow(c,vec3f(1./2.4))-0.055,12.92*c,c<=vec3f(0.0031308)),1.);
 }

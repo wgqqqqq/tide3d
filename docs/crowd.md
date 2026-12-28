@@ -2,6 +2,8 @@
 
 The [crowd example](../examples/crowd.rs) animates a grid of 100 × 100 actors. Each actor has a placement, tint, playback speed and phase. One compute dispatch evaluates the original glTF animation tracks and skeletons. One indexed instanced draw applies four-weight skinning to the selected skin's full geometry.
 
+For editable groups, sparse placement and playback changes, ECS motion and optional GPU culling, see [dynamic actors](actors.md). The standalone baseline below uses a fixed placement grid.
+
 ## Reproduce
 
 Run these commands from the repository root on a device supporting the storage and compute limits below. Reef is checked in. The second run uses the pinned [Khronos sample](khronos.md).

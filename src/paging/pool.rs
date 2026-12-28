@@ -103,10 +103,19 @@ impl Table {
         &mut self,
         view: &FloatingOrigin,
         stream: &Source,
+        write: impl FnMut(usize, &[u8]),
+    ) -> PageFrame {
+        self.upload_keys(view.pages(), stream, false, write)
+    }
+
+    fn upload_keys(
+        &mut self,
+        demand: &[PageKey],
+        stream: &Source,
+        scoped: bool,
         mut write: impl FnMut(usize, &[u8]),
     ) -> PageFrame {
         let mut stats = PageFrame::default();
-        let demand = view.pages();
         let wanted = &demand[..demand.len().min(self.capacity)];
         stats.skipped = demand.len() - wanted.len();
         if self.active != wanted {
@@ -119,6 +128,24 @@ impl Table {
                 } else {
                     self.free.push(p.slot);
                     stats.evicted += 1;
+                    false
+                }
+            });
+        }
+        // A region might leave and return between two GPU frames. Matching
+        // coordinates alone must never resurrect an earlier region's payload.
+        // A scoped stream only retries failed loads, so no live replacement
+        // relies on a previous page. Plain upload keeps its atomic fallback.
+        if scoped {
+            self.ready.retain(|key, page| {
+                if stream
+                    .get(key)
+                    .is_some_and(|data| page.version.ptr_eq(&Arc::downgrade(&data)))
+                {
+                    true
+                } else {
+                    stats.evicted += 1;
+                    self.free.push(page.slot);
                     false
                 }
             });
@@ -237,6 +264,30 @@ impl PagePool {
         self.table.upload(view, stream, |offset, data| {
             queue.write_buffer(&self.buffer, offset as u64, data)
         })
+    }
+
+    pub(super) fn upload_regions(
+        &mut self,
+        queue: &gpu::Queue,
+        demand: &[PageKey],
+        stream: &Source,
+    ) -> PageFrame {
+        self.table
+            .upload_keys(demand, stream, true, |offset, data| {
+                queue.write_buffer(&self.buffer, offset as u64, data)
+            })
+    }
+
+    /// Shared vertex and index storage. Resolve ranges again after every upload.
+    pub fn buffer(&self) -> &gpu::Buffer {
+        &self.buffer
+    }
+
+    /// Exact byte range of a published representation. Partial uploads are hidden.
+    pub fn range(&self, key: PageKey) -> Option<std::ops::Range<u64>> {
+        let page = self.table.ready.get(&key)?;
+        let start = page.slot * self.table.budget.page_bytes;
+        Some(start as u64..(start + page.len) as u64)
     }
 
     /// Resolve the best complete page in this view. Obtain a fresh slice

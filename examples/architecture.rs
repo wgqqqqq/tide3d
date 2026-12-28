@@ -184,7 +184,7 @@ impl Bench {
         let report = json!({
             "scene":"Intel Sponza Base Scene 003, geometry only",
             "adapter":self.device.adapter_info().name,"resolution":SIDE,"msaa":4,
-            "triangles":triangles.iter().sum::<u32>(),"meshlets":graph.meshlets,
+            "triangles":triangles.iter().sum::<u32>(),"meshlets":graph.meshlets,"parents":graph.meshlet_parents,
             "color_draws":self.renderer.stats().draw_calls,"depth_draws":graph.depth_draws,
             "depth_triangles":graph.depth_triangles,"pyramid_dispatches":graph.pyramid_dispatches,
             "selection_dispatches":graph.meshlet_dispatches,"cache_hit":true,"views":views

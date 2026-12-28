@@ -26,6 +26,10 @@ Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. 
 
 ## Run a game or animate a crowd
 
+[**Pearl Passage**](docs/atoll.md) uses paged terrain, a moving school of 10,000 animated fish, physics and optional Web Audio. Run `cargo tide run desktop atoll` or `cargo tide run web atoll`. Press W to follow the path, Shift to sprint, Space to jump and E to restart. Use `cargo tide bench horizon` to replay the four systems and the game on a compute-capable GPU.
+
+[Hierarchical terrain](docs/terrain.md) · [Region ownership](docs/regions.md) · [Dynamic actors](docs/actors.md) · [Physics and effects](docs/playground.md)
+
 [Sun Cell Trail](docs/expedition.md) uses the same Rust world and renderer on desktop and WebGPU. Move with WASD, sprint with Shift and jump with Space to collect six cells and open the gate.
 
 ```sh

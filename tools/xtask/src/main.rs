@@ -28,6 +28,9 @@ const HELP: &str = "Tide3D  /  cargo tide
   compare [--port N]               Build and serve local three.js comparisons
   bench examples                   Capture isolated Chrome frame, memory and image data
   run desktop frontier|school      Stream terrain or animate a school of fish
+  run desktop|web atoll            Dive for pearls with a school of 10,000 fish
+  bench horizon                    Test regions, terrain, actors, physics and Atoll
+  bench regions|terrain|actors|playground  Run a single subsystem check
   run desktop|web expedition       Explore the forest trail with WASD, Shift and Space
   bench engine                     Check ECS, gameplay, paging, rendering and Expedition
   bench ecs|gameplay|paging        Run a single simulation or streaming check
@@ -42,6 +45,7 @@ const HELP: &str = "Tide3D  /  cargo tide
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Scene {
+    Atoll,
     Expedition,
     Lagoon,
     Orbit,
@@ -52,6 +56,7 @@ enum Scene {
 impl Scene {
     fn parse(s: &str) -> Result<Self> {
         match s {
+            "atoll" => Ok(Self::Atoll),
             "expedition" => Ok(Self::Expedition),
             "lagoon" => Ok(Self::Lagoon),
             "orbit" => Ok(Self::Orbit),
@@ -63,6 +68,7 @@ impl Scene {
     }
     fn url(self) -> &'static str {
         match self {
+            Self::Atoll => "/expedition.html?atoll",
             Self::Expedition => "/expedition.html",
             Self::Lagoon => "/lagoon.html",
             Self::Orbit => "/orbit.html",
@@ -125,10 +131,14 @@ fn example_args(name: &str) -> Vec<&str> {
         name,
     ];
     match name {
-        "hello" | "expedition" | "orbit" | "school" | "frontier" | "lagoon" | "geometry_cube"
-        | "instancing_dynamic" | "instancing_raycast" => args.extend(["--features", "app"]),
-        "expedition_check" => args.extend(["--features", "app"]),
-        "model_check" | "crowd" | "architecture" => args.extend(["--features", "models"]),
+        "hello" | "atoll" | "expedition" | "orbit" | "school" | "frontier" | "lagoon"
+        | "geometry_cube" | "instancing_dynamic" | "instancing_raycast" => {
+            args.extend(["--features", "app"])
+        }
+        "expedition_check" | "atoll_check" => args.extend(["--features", "app"]),
+        "model_check" | "crowd" | "actors" | "architecture" => {
+            args.extend(["--features", "models"])
+        }
         _ => {}
     }
     args
@@ -222,7 +232,7 @@ fn dispatch(args: &[&str]) -> Result<()> {
         [
             "run",
             "desktop",
-            name @ ("hello" | "expedition" | "orbit" | "school" | "frontier" | "lagoon"
+            name @ ("hello" | "atoll" | "expedition" | "orbit" | "school" | "frontier" | "lagoon"
             | "geometry_cube" | "instancing_dynamic" | "instancing_raycast"),
         ] => example(name, &[]),
         ["bench", "examples"] | ["compare"] | ["compare", "--port", _] => {
@@ -243,6 +253,12 @@ fn dispatch(args: &[&str]) -> Result<()> {
         }
         ["bench", "meshlets"] => example("meshlets", &["--sponza"]),
         ["bench", "pipeline"] => example("architecture", &["--pipeline"]),
+        ["bench", "horizon"] => {
+            for example_name in ["regions", "terrain", "actors", "playground", "atoll_check"] {
+                example(example_name, &[])?;
+            }
+            Ok(())
+        }
         ["bench", "engine"] => {
             example("ecs", &[])?;
             example("gameplay", &[])?;
@@ -252,7 +268,8 @@ fn dispatch(args: &[&str]) -> Result<()> {
         }
         [
             "bench",
-            name @ ("ecs" | "gameplay" | "paging" | "architecture" | "streaming" | "crowd"),
+            name @ ("regions" | "terrain" | "actors" | "playground" | "ecs" | "gameplay" | "paging"
+            | "architecture" | "streaming" | "crowd"),
         ] => example(name, &[]),
         ["bench", "runtime"] => {
             example("frontier", &["--check"])?;
@@ -386,6 +403,10 @@ mod tests {
             scene_port(&["expedition"]).unwrap().0.url(),
             "/expedition.html"
         );
+        assert_eq!(
+            scene_port(&["atoll"]).unwrap().0.url(),
+            "/expedition.html?atoll"
+        );
         assert_eq!(Scene::Orbit.url(), "/orbit.html");
         assert_eq!(
             scene_port(&["lagoon", "--port", "0"]).unwrap(),
@@ -418,6 +439,12 @@ mod tests {
             "lagoon",
             "model_check",
             "light_check",
+            "atoll",
+            "atoll_check",
+            "actors",
+            "regions",
+            "playground",
+            "terrain",
             "expedition",
             "expedition_check",
             "ecs",
@@ -438,10 +465,9 @@ mod tests {
             );
             let expected: &[&str] = match name {
                 "geometry_cube" | "instancing_dynamic" | "instancing_raycast" | "school"
-                | "frontier" | "lagoon" | "expedition" | "expedition_check" => {
-                    &["--features", "app"]
-                }
-                "architecture" | "crowd" | "model_check" => &["--features", "models"],
+                | "frontier" | "lagoon" | "expedition" | "expedition_check" | "atoll"
+                | "atoll_check" => &["--features", "app"],
+                "architecture" | "crowd" | "model_check" | "actors" => &["--features", "models"],
                 _ => &[],
             };
             assert_eq!(&args[6..], expected);

@@ -6,7 +6,7 @@ const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
 
 pub struct Host {
     pub device: gpu::Device,
-    queue: gpu::Queue,
+    pub queue: gpu::Queue,
     target: gpu::Texture,
     readback: gpu::Buffer,
 }

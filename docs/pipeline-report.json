@@ -6,6 +6,7 @@
   "depth_triangles": 24438,
   "meshlets": 59099,
   "msaa": 4,
+  "parents": 1222,
   "pyramid_dispatches": 10,
   "resolution": [
     1280,

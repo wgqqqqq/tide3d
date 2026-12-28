@@ -9,6 +9,7 @@ mod grouped;
 mod occlusion;
 pub use graph::{FrameGraph, RenderPath, Stage};
 mod raster;
+mod terrain;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
 use compute::{Compute, Lists};
@@ -392,6 +393,7 @@ pub struct DrivenRenderer {
     classified: usize,
     grouped: grouped::Grouped,
     clusters: clusters::Cache,
+    terrain: Option<terrain::Surface>,
     graph: FrameGraph,
     #[cfg(feature = "models")]
     pub(crate) crowds: crate::crowd::scene::SceneBatches,
@@ -413,6 +415,7 @@ impl DrivenRenderer {
             classified: 0,
             grouped: grouped::Grouped::default(),
             clusters: clusters::Cache::default(),
+            terrain: None,
             graph: FrameGraph::default(),
             #[cfg(feature = "models")]
             crowds: Default::default(),
@@ -692,6 +695,23 @@ impl DrivenRenderer {
         self.raster.set_shadows(app)
     }
 
+    pub(crate) fn prepare_terrain(
+        &mut self,
+        frame: &Frame<'_>,
+        source: Option<&crate::Terrain>,
+    ) -> Result<(), String> {
+        let driven = self.gpu_driven();
+        terrain::Surface::prepare(&mut self.terrain, frame, &mut self.raster, source, driven)
+    }
+    pub(crate) fn copy_terrain_counts(
+        &self,
+        encoder: &mut gpu::CommandEncoder,
+        dst: &gpu::Buffer,
+    ) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(|terrain| terrain.copy(encoder, dst))
+    }
     pub(crate) fn prepare_clusters(
         &mut self,
         device: &gpu::Device,
@@ -803,9 +823,15 @@ impl DrivenRenderer {
             needs_visibility,
             animated,
             self.raster.shadows_active(),
+            self.terrain.as_ref().is_some_and(|s| s.stats.indirect),
         );
+        if let Some(surface) = &self.terrain {
+            self.graph.terrain = surface.stats;
+        }
         if clustered {
-            self.graph.meshlets = self.clusters.streams.as_ref().unwrap().count();
+            let streams = self.clusters.streams.as_ref().unwrap();
+            self.graph.meshlets = streams.count();
+            self.graph.meshlet_parents = streams.parent_count;
         }
         for stage in self.graph.stages() {
             match stage {
@@ -836,7 +862,13 @@ impl DrivenRenderer {
                     #[cfg(feature = "models")]
                     self.crowds.sample(queue, encoder, &mut self.graph);
                 }
-                Stage::Shadows => self.raster.shadows(encoder, &self.batches, &mut self.graph),
+                Stage::Terrain => self.terrain.as_ref().unwrap().encode(encoder, &self.raster),
+                Stage::Shadows => self.raster.shadows(
+                    encoder,
+                    &self.batches,
+                    self.terrain.as_ref(),
+                    &mut self.graph,
+                ),
                 Stage::Color => self.color(encoder, target, driven, levels),
             }
         }
@@ -903,6 +935,9 @@ impl DrivenRenderer {
         }
         #[cfg(feature = "models")]
         self.crowds.draw(&mut pass);
+        if let Some(tiles) = &self.terrain {
+            tiles.draw(&mut pass, &self.raster);
+        }
     }
 
     /// Optional diagnostic copy immediately after a nonzero-sized GPU draw.

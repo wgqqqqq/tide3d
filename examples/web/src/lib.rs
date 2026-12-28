@@ -4,6 +4,10 @@
 #![forbid(unsafe_code)]
 
 #[allow(dead_code)]
+#[path = "../../atoll.rs"]
+mod atoll;
+mod effects;
+#[allow(dead_code)]
 #[path = "../../expedition.rs"]
 mod expedition;
 
@@ -37,6 +41,27 @@ pub fn start_expedition(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
         if last != Some(state) {
             let _ =
                 canvas.set_attribute("data-state", &format!("{},{}", state.0, u8::from(state.1)));
+            last = Some(state);
+        }
+    })
+    .map_err(error)
+}
+
+#[wasm_bindgen]
+pub fn start_atoll(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    let (app, game) = atoll::build().map_err(error)?;
+    let mut run = tide3d::GameLoop::new(game);
+    let mut last = None;
+    app.run(move |app, time| {
+        run.advance(app, time);
+        let listener = run.game.position();
+        effects::play(&mut run.game.sounds, listener);
+        let (count, won) = run.game.progress();
+        let cell = run.game.cell();
+        let state = (count, won, cell);
+        if last != Some(state) {
+            let _ = canvas.set_attribute("data-state", &format!("{count},{}", u8::from(won)));
+            let _ = canvas.set_attribute("data-cell", &format!("{},{}", cell.x, cell.z));
             last = Some(state);
         }
     })

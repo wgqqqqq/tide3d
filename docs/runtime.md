@@ -2,6 +2,8 @@
 
 A simple [animation](../examples/hello.rs) needs only `App::run`. A [controllable cube](../examples/starter.rs) uses `App::run_fixed`. [Expedition](expedition.md) uses `Game` to combine [fixed input and movement](gameplay.md), [components and jobs](ecs.md), cell recycling and [shadows](pipeline.md). Use [Frontier](../examples/frontier.rs) for fixed simulation and tile streaming, or [School](../examples/school.rs) for independently timed actors. All three import `tide3d::prelude::*`. The root crate also exposes `world`, `assets`, `render_graph` and `meshlets`. The `models` feature exposes `gltf` and `crowd`. The `app` feature includes `models`.
 
+[Pearl Passage](atoll.md) combines [paged terrain](terrain.md), [region lifetimes](regions.md), [dynamic actors](actors.md) and [physics and sound](playground.md). Run `cargo tide bench horizon` for the complete replay. `app.fog = Some(Fog::new(0x247fa1, 8., 31.))` fades ordinary geometry, terrain and skinned crowds toward the same sRGB color in linear light, using positive camera-space depth.
+
 ## One frame
 
 ```text
@@ -16,6 +18,7 @@ host time / input
         ├─ encode reachable passes on the host encoder
         │    opaque depth → max depth pyramid → indirect commands ─┐
         │    directional depth → filtered shadows ────────────────┤
+        │    resident terrain → LOD → compact indices ─────────────┤
         │    independent clocks → joint palettes ──────────────────┤
         │                                                          ▼
         └────────────────────────────── shared depth and color → MSAA resolve

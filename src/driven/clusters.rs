@@ -21,13 +21,13 @@ struct Span {
     capacity: u32,
 }
 
-struct Pass {
+pub(super) struct Pass {
     pipeline: gpu::ComputePipeline,
     group: gpu::BindGroup,
 }
 
 impl Pass {
-    fn new(
+    pub(super) fn new(
         device: &gpu::Device,
         raster: &Raster,
         entry: &str,
@@ -82,7 +82,7 @@ impl Pass {
         Self { pipeline, group }
     }
 
-    fn bind(&self, pass: &mut gpu::ComputePass<'_>, raster: &Raster) {
+    pub(super) fn bind(&self, pass: &mut gpu::ComputePass<'_>, raster: &Raster) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &raster.view_group, &[]);
         pass.set_bind_group(1, &self.group, &[]);
@@ -102,6 +102,8 @@ pub(super) struct Streams {
     count: u32,
     grid: (u32, u32),
     clusters: gpu::Buffer,
+    parents: gpu::Buffer,
+    pub parent_count: u32,
     ranges: gpu::Buffer,
     ranks: gpu::Buffer,
     source: gpu::Buffer,
@@ -166,6 +168,7 @@ impl Streams {
             return None;
         }
         let mut clusters = Vec::new();
+        let mut parents = Vec::new();
         let mut spans = Vec::new();
         let mut indices = Vec::new();
         for (row, &key) in layout.iter().enumerate() {
@@ -184,6 +187,27 @@ impl Streams {
             let total = clusters.len().checked_add(parts.len())?;
             if total as u64 > bytes / size_of::<Cluster>() as u64 || total > u32::MAX as usize {
                 return None;
+            }
+            // Keep every parent within one primitive, so transforms,
+            // admission and material order remain independent.
+            if parts.is_empty() {
+                return None;
+            }
+            for (group, leaves) in parts.chunks(64).enumerate() {
+                let mut bounds = leaves[0];
+                for leaf in &leaves[1..] {
+                    for i in 0..3 {
+                        bounds.min[i] = bounds.min[i].min(leaf.min[i]);
+                        bounds.max[i] = bounds.max[i].max(leaf.max[i]);
+                    }
+                }
+                bounds.first_index = begin + group as u32 * 64;
+                bounds.index_count = leaves.len() as u32;
+                parents.push(Cluster {
+                    bounds,
+                    row: row as u32,
+                    pad: [0; 3],
+                });
             }
             for mut bounds in parts {
                 bounds.first_index += offset;
@@ -204,7 +228,7 @@ impl Streams {
         let count = clusters.len() as u32;
         let y = count.div_ceil(max);
         let x = count.div_ceil(y);
-        if y > max || x.checked_mul(y).is_none() || count.div_ceil(64) > max {
+        if y > max || x.checked_mul(y).is_none() || parents.len() > max as usize {
             return None;
         }
         let upload = |label, contents| {
@@ -224,6 +248,8 @@ impl Streams {
         };
         Some(Self {
             clusters: upload("Ordered meshlet bounds", bytemuck::cast_slice(&clusters)),
+            parent_count: parents.len() as u32,
+            parents: upload("Meshlet parent bounds", bytemuck::cast_slice(&parents)),
             ranges: upload("Primitive spans", bytemuck::cast_slice(&spans)),
             ranks: scratch("Meshlet ranks", u64::from(count) * 4, Usage::empty()),
             source: upload("Source indices", bytemuck::cast_slice(&indices)),
@@ -266,7 +292,12 @@ impl Streams {
                     device,
                     raster,
                     mark,
-                    &[(1, &commands.table), (3, &self.clusters), (4, &self.ranks)],
+                    &[
+                        (1, &commands.table),
+                        (3, &self.clusters),
+                        (4, &self.ranks),
+                        (5, &self.parents),
+                    ],
                     layout.as_ref(),
                 ),
                 rank: Pass::new(
@@ -299,7 +330,7 @@ impl Streams {
         if let Some(depth) = depth {
             pass.set_bind_group(2, &depth.sampled, &[]);
         }
-        pass.dispatch_workgroups(self.count.div_ceil(64), 1, 1);
+        pass.dispatch_workgroups(self.parent_count, 1, 1);
         k.rank.bind(&mut pass, raster);
         pass.dispatch_workgroups(self.spans.len() as u32, 1, 1);
         k.pack.bind(&mut pass, raster);

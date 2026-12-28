@@ -129,3 +129,15 @@ required-features = ["app"]
 [[example]]
 name = "starter"
 required-features = ["app"]
+
+[[example]]
+name = "actors"
+required-features = ["models"]
+
+[[example]]
+name = "atoll"
+required-features = ["app"]
+
+[[example]]
+name = "atoll_check"
+required-features = ["app"]

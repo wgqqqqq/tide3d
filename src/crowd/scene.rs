@@ -1,16 +1,21 @@
 //! Scene-level API. CPU data belongs to the application, GPU objects to each view.
-use super::{CrowdBatch, Model, Playback};
+use super::actors::{ActorUploads, Revisions};
+use super::{CrowdBatch, Model, Playback, Visibility};
 use crate::{App, AppResult, Frame, Instance, NodeId, Object, driven::FrameGraph, wgpu as gpu};
 use std::sync::Arc;
 
 pub(crate) struct Group {
-    scene: usize,
-    node: NodeId,
+    pub(super) radius: Option<f32>,
+    pub(super) scene: usize,
+    pub(super) node: NodeId,
     model: Arc<Model>,
     path: Option<String>,
     skin: usize,
-    playback: Vec<Playback>,
-    placements: Vec<Instance>,
+    pub(super) playback: Vec<Playback>,
+    pub(super) placements: Vec<Instance>,
+    pub(super) moved: Revisions,
+    pub(super) retimed: Revisions,
+    pub(super) pending: Vec<(Instance, Playback)>,
 }
 
 impl App {
@@ -82,6 +87,10 @@ impl App {
             skin,
             playback,
             placements,
+            moved: Revisions::new(count),
+            retimed: Revisions::new(count),
+            pending: vec![],
+            radius: None,
         });
         Ok(node)
     }
@@ -90,7 +99,11 @@ impl App {
 struct Entry {
     node: NodeId,
     batch: CrowdBatch,
+    selection: Option<Visibility>,
+    culling: bool,
     visible: bool,
+    moved: u64,
+    retimed: u64,
 }
 
 #[derive(Default)]
@@ -98,10 +111,12 @@ pub(crate) struct SceneBatches {
     entries: Vec<Entry>,
     format: Option<gpu::TextureFormat>,
     seconds: f32,
+    pub(super) uploads: ActorUploads,
 }
 
 impl SceneBatches {
     pub fn prepare(&mut self, app: &mut App, frame: &Frame<'_>, samples: u32) -> AppResult {
+        self.uploads = ActorUploads::default();
         let scene = app.scene.revision().0;
         app.crowds.retain(|g| g.scene == scene);
         if self.format != Some(frame.format)
@@ -136,7 +151,11 @@ impl SceneBatches {
                 self.entries.push(Entry {
                     node: group.node,
                     batch,
+                    selection: None,
+                    culling: false,
                     visible: false,
+                    moved: group.moved.current(),
+                    retimed: group.retimed.current(),
                 });
             }
             let entry = &mut self.entries[index];
@@ -146,7 +165,42 @@ impl SceneBatches {
                 if !root.is_finite() {
                     return Err("invalid crowd root".into());
                 }
+                let moved = group.moved.sync(
+                    frame.queue,
+                    &entry.batch.instances,
+                    &group.placements,
+                    &mut entry.moved,
+                    &mut self.uploads,
+                );
+                let retimed = group.retimed.sync(
+                    frame.queue,
+                    &entry.batch.animation.playback,
+                    &group.playback,
+                    &mut entry.retimed,
+                    &mut self.uploads,
+                );
+                self.uploads.placement_bytes += moved;
+                self.uploads.playback_bytes += retimed;
                 entry.batch.set_view_projection(frame.queue, camera)?;
+                frame.queue.write_buffer(
+                    &entry.batch.view,
+                    144,
+                    bytemuck::cast_slice(&crate::Fog::pack(app.fog)?),
+                );
+                entry.culling = false;
+                if app.gpu_driven
+                    && let Some(radius) = group.radius
+                    && (entry.selection.is_some()
+                        || Visibility::supported(frame.device, &entry.batch))
+                {
+                    entry
+                        .selection
+                        .get_or_insert_with(|| Visibility::new(frame.device, &entry.batch));
+                    frame
+                        .queue
+                        .write_buffer(&entry.batch.view, 72, bytemuck::bytes_of(&radius));
+                    entry.culling = true;
+                }
                 frame.queue.write_buffer(
                     &entry.batch.view,
                     80,
@@ -157,8 +211,20 @@ impl SceneBatches {
         Ok(())
     }
 
-    fn visible(&self) -> impl Iterator<Item = &CrowdBatch> {
-        self.entries.iter().filter(|e| e.visible).map(|e| &e.batch)
+    pub(super) fn commands(&self, node: NodeId) -> Option<&gpu::Buffer> {
+        self.entries
+            .iter()
+            .find(|e| e.node == node && e.visible && e.culling)?
+            .selection
+            .as_ref()
+            .map(|s| &s.commands)
+    }
+
+    fn visible(&self) -> impl Iterator<Item = (&CrowdBatch, Option<&Visibility>)> {
+        self.entries
+            .iter()
+            .filter(|e| e.visible)
+            .map(|e| (&e.batch, e.selection.as_ref().filter(|_| e.culling)))
     }
     pub fn active(&self) -> bool {
         self.visible().next().is_some()
@@ -169,18 +235,21 @@ impl SceneBatches {
         encoder: &mut gpu::CommandEncoder,
         graph: &mut FrameGraph,
     ) {
-        for batch in self.visible() {
+        for (batch, selection) in self.visible() {
+            if let Some(v) = selection {
+                v.compact(encoder, batch.animation().stats().actors);
+            }
             batch
                 .animation()
-                .sample(queue, encoder, self.seconds)
+                .sample_selected(queue, encoder, self.seconds, selection)
                 .expect("validated animation time");
             graph.crowd_actors += batch.animation().stats().actors as usize;
             graph.crowd_draws += 1;
         }
     }
     pub fn draw(&self, pass: &mut gpu::RenderPass<'_>) {
-        for batch in self.visible() {
-            batch.draw(pass);
+        for (batch, selection) in self.visible() {
+            batch.draw_selected(pass, selection);
         }
     }
 }

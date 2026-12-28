@@ -1,10 +1,14 @@
-//! Actions, fixed-step movement, animation state and host-owned sound events.
+//! Actions, fixed-step dynamics, joint fades and host-owned sound effects.
 mod input;
+mod physics;
+mod presentation;
 use crate::{
     Vec3,
     world::{Entity, HZ, World},
 };
 pub use input::{Action, Input, Key};
+pub use physics::{Contact, Physics, RigidBody};
+pub use presentation::{JointPose, SoundMixer};
 
 /// Clock and linear cross-fade between application-defined states.
 /// Repeating a state leaves its clock running.
@@ -128,8 +132,8 @@ impl Default for Movement {
     }
 }
 
-/// One actor's kinematic state. The XZ foot position lives in World. The
-/// character adds vertical displacement above the actor's ground height.
+/// One actor's kinematic state. Choose [Character::step] for flat XZ
+/// movement or [Character::step_on] for world-space feet on raised surfaces.
 pub struct Character {
     actor: Entity,
     movement: Movement,
@@ -137,6 +141,7 @@ pub struct Character {
     vertical: f32,
     height: f32,
     animation: AnimationState<Locomotion>,
+    entered: Vec<Entity>,
 }
 
 pub struct CharacterMotion<'a> {
@@ -157,6 +162,7 @@ impl Character {
             vertical: 0.,
             height: 0.,
             animation: AnimationState::new(Locomotion::Idle),
+            entered: Vec::new(),
         }
     }
     pub fn with_movement(actor: Entity, config: Movement) -> Result<Self, &'static str> {
@@ -187,9 +193,7 @@ impl Character {
         self.actor
     }
 
-    /// Call once per fixed tick. XZ sweeps include obstacles and triggers while
-    /// jumping. World rejects an entire obstructed step. Stale IDs return None.
-    pub fn step<'a>(&mut self, world: &'a mut World, input: &Input) -> Option<CharacterMotion<'a>> {
+    fn desired_velocity(&self, input: &Input) -> Vec3 {
         let config = self.movement;
         let sprint = input.held(Action::Sprint);
         let speed = if sprint {
@@ -198,23 +202,11 @@ impl Character {
             config.walk_speed
         };
         let target = input.direction() * speed;
-        let velocity = self
-            .horizontal
-            .move_towards(target, config.acceleration / HZ);
-        let previous = world.position(self.actor)?;
-        let motion = world.step(self.actor, velocity)?;
-        self.horizontal = (motion.position - previous) * HZ;
-        let above = self.height > 0.;
-        let jumped = !above && input.pressed(Action::Jump);
-        if jumped {
-            self.vertical = config.jump_speed;
-        }
-        self.vertical -= config.gravity / HZ;
-        self.height = (self.height + self.vertical / HZ).max(0.);
-        if self.height == 0. {
-            self.vertical = 0.;
-        }
-        let landed = above && self.height == 0.;
+        self.horizontal
+            .move_towards(target, config.acceleration / HZ)
+    }
+    fn advance_animation(&mut self, input: &Input) -> Locomotion {
+        let sprint = input.held(Action::Sprint);
         let state = if self.height > 0. {
             if self.vertical > 0. {
                 Locomotion::Jump
@@ -230,6 +222,29 @@ impl Character {
         };
         self.animation.transition(state, 0.1);
         self.animation.advance(1. / HZ);
+        state
+    }
+
+    /// Call once per fixed tick. XZ sweeps include obstacles and triggers while
+    /// jumping. World rejects an entire obstructed step. Stale IDs return None.
+    pub fn step<'a>(&mut self, world: &'a mut World, input: &Input) -> Option<CharacterMotion<'a>> {
+        let config = self.movement;
+        let velocity = self.desired_velocity(input);
+        let previous = world.position(self.actor)?;
+        let motion = world.step(self.actor, velocity)?;
+        self.horizontal = (motion.position - previous) * HZ;
+        let above = self.height > 0.;
+        let jumped = !above && input.pressed(Action::Jump);
+        if jumped {
+            self.vertical = config.jump_speed;
+        }
+        self.vertical -= config.gravity / HZ;
+        self.height = (self.height + self.vertical / HZ).max(0.);
+        if self.height == 0. {
+            self.vertical = 0.;
+        }
+        let landed = above && self.height == 0.;
+        let state = self.advance_animation(input);
         Some(CharacterMotion {
             position: motion.position + Vec3::Y * self.height,
             blocked_by: motion.blocked_by,

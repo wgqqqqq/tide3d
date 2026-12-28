@@ -1,0 +1,127 @@
+{
+  "actors": 10000,
+  "actors_moved": 10000,
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "checks": [
+    {
+      "pixel_check": {
+        "different_pixels": 945,
+        "max_channel_delta": 6,
+        "mean_channel_delta": 0.0006708780924479167,
+        "pixels_over_8": 0
+      },
+      "view": "near",
+      "visible": 96
+    },
+    {
+      "pixel_check": {
+        "different_pixels": 0,
+        "max_channel_delta": 0,
+        "mean_channel_delta": 0.0,
+        "pixels_over_8": 0
+      },
+      "view": "all",
+      "visible": 10000
+    },
+    {
+      "pixel_check": {
+        "different_pixels": 0,
+        "max_channel_delta": 0,
+        "mean_channel_delta": 0.0,
+        "pixels_over_8": 0
+      },
+      "view": "empty",
+      "visible": 0
+    }
+  ],
+  "dense_placement_bytes": 680000,
+  "dense_writes": 1,
+  "draws_per_group": 1,
+  "dynamic_snapshots": [
+    {
+      "pose_workgroups": 2,
+      "tick": 5,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 10,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 15,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 20,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 25,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 30,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 35,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 40,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 45,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 50,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 55,
+      "visible": 96
+    },
+    {
+      "pose_workgroups": 2,
+      "tick": 60,
+      "visible": 96
+    }
+  ],
+  "hidden_catch_up": true,
+  "late_view": {
+    "different_pixels": 0,
+    "max_channel_delta": 0,
+    "mean_channel_delta": 0.0,
+    "pixels_over_8": 0
+  },
+  "mean_cpu_publication_ms": 0.6707749999999997,
+  "mean_simulation_ms": 1.5270694333333332,
+  "msaa": 4,
+  "repeated_view": {
+    "different_pixels": 13,
+    "max_channel_delta": 1,
+    "mean_channel_delta": 0.00001068115234375,
+    "pixels_over_8": 0
+  },
+  "size": [
+    1024,
+    640
+  ],
+  "sparse_bytes": 76,
+  "sparse_writes": 2,
+  "ticks": 60,
+  "unchanged_bytes": 0
+}

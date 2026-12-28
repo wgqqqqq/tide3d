@@ -64,6 +64,18 @@ canvas[data-ready]~#boot:has(#error:empty){display:none}
 @media(max-width:345px){.brand svg{display:none}}
 @media(max-height:500px){.goal{display:none}#won{top:20%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#audio[hidden]{display:none}
+#audio{width:52px;height:52px}
+#audio svg{width:23px;height:23px}
+#strike,#waves{display:none}
+#audio[aria-pressed=false] #strike,#audio[aria-pressed=true] #waves{display:block}
+.atoll{--sun:#84fff0}
+.atoll #shards i{border-radius:50%}
+.atoll #shards i.on{border-color:#faffec;box-shadow:0 0 10px #3cf6d375,inset -3px -3px 0 #1aafb2}
+.atoll .brand svg{height:55px}
+.atoll #won{box-shadow:0 4px 0 #11a8ba}
+@media(max-width:820px){#audio{height:40px;width:40px}.atoll .brand svg{height:38px}}
+@media(max-width:450px){.atoll #shards{display:none}.atoll .meter{padding:0 14px}}
 </style>
 </head>
 <body>
@@ -81,6 +93,7 @@ canvas[data-ready]~#boot:has(#error:empty){display:none}
 </div>
 <div class="stats">
 <div class="meter plate" aria-label="收集进度"><div id="shards" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="score" aria-live="polite"><b id="count">0</b> / 6</span></div>
+<button id="audio" hidden aria-label="开启音效" aria-pressed="false" class="plate" title="开启音效"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="strike" d="M16 9l6 6m-6 0 6-6"/><path id="waves" d="M16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/></svg></button>
 <button id="restart" class="plate" title="重新开始 (E)" aria-label="重新开始"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8.2 8.2 0 1 1 1.2 7M4 4v6h6"/></svg></button>
 </div>
 </header>
@@ -103,12 +116,27 @@ canvas[data-ready]~#boot:has(#error:empty){display:none}
 <script type="module">
 const get = id => document.getElementById(id);
 const canvas=document.querySelector('canvas');
+const atoll = new URLSearchParams(location.search).has('atoll');
+if(atoll){
+ document.body.classList.add('atoll');
+ document.title='珊瑚寻珠 · Pearl Passage | Tide3D';
+ document.querySelector('h1').textContent=get('boot').querySelector('strong').textContent='珊瑚寻珠';
+ document.querySelector('small').textContent='PEARL PASSAGE';
+ document.querySelector('#boot span').textContent='正在准备珊瑚礁…';
+ canvas.setAttribute('aria-label','珊瑚寻珠，WASD 移动，空格跳跃，Shift 加速，E 重玩');
+ document.querySelector('.brand svg').innerHTML=`
+ <circle cx="28" cy="28" r="25" fill="#fead22" stroke="#442d25" stroke-width="2"/>
+ <rect x="3" y="17" width="50" height="29" rx="14" fill="#122b41"/>
+ <rect x="7" y="20" width="42" height="22" rx="11" fill="#09607a"/>
+ <path d="M20 28v6m16-6v6" stroke="#84fff0" stroke-width="5" stroke-linecap="round"/>
+ <circle cx="28" cy="8" r="7" fill="#17344c"/><circle cx="28" cy="8" r="4" fill="#acffff"/>`;
+}
 function sync() {
  const [n,won]=canvas.dataset.state.split(',').map(Number);
  get('count').textContent=n;
  get('shards').querySelectorAll('i').forEach((el,i)=>el.classList.toggle('on',i<n));
  get('won').hidden=!won;
- get('goal').textContent=won?'日光芯片已集齐 · 按 E 重玩':n===6?'大门已开启，穿过绿色灯光下方':'收集 6 枚日光芯片，开启林间大门';
+ get('goal').textContent=atoll?(won?'珍珠已集齐 · 按 E 重玩':n===6?'穿过前方石门':'收集 6 颗珍珠，开启海底石门'):won?'日光芯片已集齐 · 按 E 重玩':n===6?'大门已开启，穿过绿色灯光下方':'收集 6 枚日光芯片，开启林间大门';
 }
 new MutationObserver(sync).observe(canvas,{attributes:true,attributeFilter:['data-state']});
 function send(code,down){window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code,cancelable:true}));}
@@ -134,9 +162,20 @@ new MutationObserver(()=>{if(error.textContent)document.querySelector('#boot spa
 try{
  if(location.protocol==='file:')throw new Error('请通过本地服务器或 HTTPS 打开游戏。');
  if(!navigator.gpu)throw new Error('当前浏览器不支持 WebGPU。请使用支持硬件加速的新版 Chrome 或 Edge，并通过本机地址或 HTTPS 打开。');
- const {default:init,start_expedition}=await import('./tide3d.js');
+ const {default:init,start_expedition,start_atoll,set_effects}=await import('./tide3d.js');
  await init();
- start_expedition(canvas);
+ if(atoll){
+   start_atoll(canvas);
+   const toggle=get('audio');
+   toggle.hidden=false;
+   toggle.onclick=()=>{
+     const on=set_effects(toggle.getAttribute('aria-pressed')!=='true');
+     toggle.setAttribute('aria-pressed',String(on));
+     toggle.title=on?'关闭音效':'开启音效';
+     toggle.setAttribute('aria-label',toggle.title);
+     canvas.focus({preventScroll:true});
+   };
+ }else start_expedition(canvas);
 }catch(e){failed(e.message||e);}
 </script>
 </body>

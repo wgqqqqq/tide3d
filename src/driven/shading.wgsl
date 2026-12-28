@@ -3,6 +3,7 @@ struct View {
     eye: vec4f,
     settings: vec4f,
     shadow_clip: mat4x4f,
+    fog:vec4f, fog_end:vec4f,
 }
 struct PointSource {
     position_range: vec4f,
@@ -191,6 +192,9 @@ fn studio(s:Surface) -> @location(0) vec4f {
         color = studio_light(n,v,base,sunlight(s.world));
     } else {
         color = standard(s,n,v,base);
+    }
+    if (view.fog_end.x>0.) {
+        color=mix(color,view.fog.xyz,smoothstep(view.fog.w,view.fog_end.x,1./s.clip.w));
     }
     return vec4f(select(srgb(color),color,view.settings.w>0.5),1.);
 }

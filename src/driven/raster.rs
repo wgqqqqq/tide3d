@@ -16,6 +16,14 @@ struct View {
     // Physical width, height, LOD threshold and sRGB output flag.
     settings: [f32; 4],
     shadow_clip: [f32; 16],
+    fog: [f32; 8],
+}
+
+enum Mode {
+    Direct,
+    Indirect,
+    Shadow,
+    Terrain,
 }
 
 struct Pipeline {
@@ -44,6 +52,7 @@ pub(super) struct Raster {
     targets: Option<Targets>,
     sample_depth: bool,
     shadow_clip: Mat4,
+    fog: [f32; 8],
     shadow: Option<Shadow>,
 }
 
@@ -104,6 +113,7 @@ impl Raster {
             wgsl.push_str(include_str!("visibility.wgsl"));
             wgsl.push_str(include_str!("occlusion.wgsl"));
             wgsl.push_str(include_str!("clusters.wgsl"));
+            wgsl.push_str(include_str!("terrain.wgsl"));
         }
         let shader = device.create_shader_module(gpu::ShaderModuleDescriptor {
             label: Some("Tide3D indexed instances"),
@@ -211,6 +221,7 @@ impl Raster {
             targets: None,
             sample_depth: false,
             shadow_clip: Mat4::ZERO,
+            fog: [0.; 8],
             shadow: None,
         }
     }
@@ -305,15 +316,34 @@ impl Raster {
         format: Option<gpu::TextureFormat>,
         indirect: bool,
     ) -> gpu::RenderPipeline {
-        self.make_pipeline(device, format, indirect, false)
+        self.make_pipeline(
+            device,
+            format,
+            if indirect {
+                Mode::Indirect
+            } else {
+                Mode::Direct
+            },
+        )
+    }
+    pub(super) fn direct(&self) -> &gpu::RenderPipeline {
+        &self.pipeline.as_ref().unwrap().direct
+    }
+    pub(super) fn terrain_pipeline(
+        &self,
+        device: &gpu::Device,
+        format: gpu::TextureFormat,
+    ) -> gpu::RenderPipeline {
+        self.make_pipeline(device, Some(format), Mode::Terrain)
     }
     fn make_pipeline(
         &self,
         device: &gpu::Device,
         format: Option<gpu::TextureFormat>,
-        indirect: bool,
-        shadow: bool,
+        mode: Mode,
     ) -> gpu::RenderPipeline {
+        let indirect = matches!(mode, Mode::Indirect | Mode::Terrain);
+        let shadow = matches!(mode, Mode::Shadow);
         let groups = [
             Some(&self.view_layout),
             if indirect {
@@ -354,15 +384,18 @@ impl Raster {
             layout: if shadow { None } else { Some(&layout) },
             vertex: gpu::VertexState {
                 module: &self.shader,
-                entry_point: Some(if shadow {
-                    "cast_shadow"
-                } else if indirect {
-                    "from_id"
-                } else {
-                    "direct"
+                entry_point: Some(match mode {
+                    Mode::Shadow => "cast_shadow",
+                    Mode::Terrain => "terrain_vertex",
+                    Mode::Direct => "direct",
+                    Mode::Indirect => "from_id",
                 }),
                 compilation_options: Default::default(),
-                buffers: &buffers,
+                buffers: if matches!(mode, Mode::Terrain) {
+                    &buffers[..1]
+                } else {
+                    &buffers
+                },
             },
             primitive: Default::default(),
             depth_stencil: Some(gpu::DepthStencilState {
@@ -408,6 +441,7 @@ impl Raster {
     }
 
     pub(super) fn set_shadows(&mut self, app: &App) -> Result<(), String> {
+        self.fog = crate::Fog::pack(app.fog)?;
         self.shadow_clip = Mat4::ZERO;
         if app.shadows && app.lighting.sun.intensity > 0. {
             let r = app.shadow_radius;
@@ -445,7 +479,7 @@ impl Raster {
             &map,
         );
         // Auto layout binds only the camera. Never sample the map as we write it.
-        let pipeline = self.make_pipeline(device, None, false, true);
+        let pipeline = self.make_pipeline(device, None, Mode::Shadow);
         let group = device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("shadow camera"),
             layout: &pipeline.get_bind_group_layout(0),
@@ -465,6 +499,7 @@ impl Raster {
         &self,
         encoder: &mut gpu::CommandEncoder,
         batches: &[super::Batch],
+        terrain: Option<&super::terrain::Surface>,
         graph: &mut super::FrameGraph,
     ) {
         let shadow = self.shadow.as_ref().unwrap();
@@ -489,6 +524,10 @@ impl Raster {
             pass.set_vertex_buffer(1, b.data.as_ref().unwrap().source.slice(..));
             pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
             graph.shadow_draws += 1;
+        }
+        if let Some(tiles) = terrain {
+            tiles.draw_resident(&mut pass);
+            graph.shadow_draws += tiles.stats.cells;
         }
     }
 
@@ -551,6 +590,7 @@ impl Raster {
                 .to_cols_array(),
             eye: camera.eye.extend(1.).to_array(),
             shadow_clip: self.shadow_clip.to_cols_array(),
+            fog: self.fog,
             settings: [
                 size.0 as f32,
                 size.1 as f32,

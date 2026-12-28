@@ -15,6 +15,8 @@ cargo tide doctor
 | `cargo tide new ../my-trail --example game` | Generate a controllable cube with a fixed-step [character controller](gameplay.md). |
 | `cargo tide new ../my-reef --example fish` | Generate a project that loads and rotates a fish model from `assets/reef.glb`. |
 | `cargo tide web ../my-game` | Build its `src/main.rs` for Wasm and serve the generated page on port 8044. |
+| `cargo tide run desktop atoll` | Play [Pearl Passage](atoll.md) with 10,000 moving fish and paged terrain. |
+| `cargo tide run web atoll` | Play the same game in WebGPU, with optional Web Audio effects. |
 | `cargo tide run desktop expedition` | Play [Sun Cell Trail](expedition.md) in a native window. |
 | `cargo tide run web expedition` | Build the same game for WebGPU and serve it locally with a touch and keyboard HUD. |
 | `cargo tide run desktop frontier` | Follow the pilot over streamed terrain with a fixed simulation step. |
@@ -38,6 +40,8 @@ cargo tide doctor
 | `cargo tide run nsh` | Run the [Native Shell example](nsh.md) with the installed NSH CLI. |
 | `cargo tide compare [--port N]` | Prepare the [comparison](compare.md) from a local three.js checkout and serve on loopback, default port 8047. |
 | `cargo tide bench examples` | Build the comparison and run the isolated Chrome benchmark with Playwright. |
+| `cargo tide bench horizon` | Run the regions, terrain, dynamic actors, playground and Atoll checks. |
+| `cargo tide bench regions`, `terrain`, `actors` or `playground` | Run a single part of the Horizon suite. |
 | `cargo tide bench engine` | Check ECS motion, gameplay, GPU pages, textured visibility and the shadowed Expedition replay. |
 | `cargo tide bench ecs`, `gameplay` or `paging` | Run one of the three subsystem checks. |
 | `cargo tide bench pipeline` | Verify [Sponza color and meshlet selection](pipeline.md) after `python3 tools/architecture.py`. |
@@ -50,7 +54,7 @@ cargo tide doctor
 | `cargo tide smoke` | Open the native smoke and replay windows, check asset replacement, and run GPU visibility, skinning, scene, lighting and model checks. |
 | `cargo tide bench million` | Run the [million-instance scan comparison](million.md) and the scene update benchmark in release mode. |
 
-The optional scene argument is `mission`, `island`, `reef`, `orbit`, `lagoon` or `expedition` for desktop and WebGPU. Desktop also accepts `hello`, `school`, `frontier` and the [comparison examples](compare.md). Both mobile commands support `mission` or `island`. All four hosts default to `mission` through the CLI. The lower-level island example and mobile shell scripts retain free sailing by default. Mobile builds require the [platform toolchains](mobile.md) and a POSIX shell. The runner only builds packages. Device selection and installation remain separate.
+The optional scene argument is `mission`, `island`, `reef`, `orbit`, `lagoon`, `atoll` or `expedition` for desktop and WebGPU. Desktop also accepts `hello`, `school`, `frontier` and the [comparison examples](compare.md). Both mobile commands support `mission` or `island`. All four hosts default to `mission` through the CLI. The lower-level island example and mobile shell scripts retain free sailing by default. Mobile builds require the [platform toolchains](mobile.md) and a POSIX shell. The runner only builds packages. Device selection and installation remain separate.
 
 ## Standalone projects
 

@@ -61,9 +61,12 @@ impl From<PointLight> for Light {
 /// The camera looks at the origin, with +Y up. Colors are 0xRRGGBB in sRGB.
 pub struct App {
     pub scene: Scene,
+    /// Optional paged height field shared by all scene views.
+    pub terrain: Option<crate::Terrain>,
     pub input: crate::gameplay::Input,
     pub camera: PerspectiveCamera,
     pub background: u32,
+    pub fog: Option<crate::Fog>,
     pub gpu_driven: bool,
     /// Request current-frame Hi-Z for eligible opaque single-mesh batches.
     /// Defaults to off. Inspect SceneRenderer::frame_graph for the chosen path.
@@ -96,9 +99,11 @@ impl Default for App {
     fn default() -> Self {
         Self {
             scene: Scene::new(),
+            terrain: None,
             input: Default::default(),
             camera: PerspectiveCamera::default(),
             background: 0x101932,
+            fog: None,
             gpu_driven: true,
             occlusion_culling: false,
             meshlets: false,
@@ -253,7 +258,7 @@ impl App {
 /// One view per device. Scene edits are tracked by revision. Camera motion
 /// changes only uniforms, leaving instance buffers and geometry on the GPU.
 pub struct SceneRenderer {
-    renderer: DrivenRenderer,
+    pub(crate) renderer: DrivenRenderer,
     geometry: GeometryCache,
     versions: std::collections::BTreeMap<Geometry, (usize, u64)>,
     synced: Option<(usize, u64)>,
@@ -379,8 +384,21 @@ impl SceneRenderer {
             .prepare(app, &frame, crate::driven::SAMPLES)?;
         self.renderer
             .prepare_clusters(frame.device, app, &mut self.geometry);
+        self.renderer
+            .prepare_terrain(&frame, app.terrain.as_ref())?;
         self.renderer.draw(frame, &app.camera);
         Ok(())
+    }
+
+    /// Copy eight u32 words to a host diagnostic buffer. The first five are
+    /// DrawIndexedIndirectArgs, followed by visible cells, refined cells and
+    /// visible fine meshlets. Returns false if no indirect terrain ran.
+    pub fn copy_terrain_counts(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        dst: &wgpu::Buffer,
+    ) -> bool {
+        self.renderer.copy_terrain_counts(encoder, dst)
     }
 
     pub fn stats(&self) -> DrawStats {

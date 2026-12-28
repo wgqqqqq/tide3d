@@ -7,7 +7,9 @@ use crate::{
 };
 
 mod pool;
+mod regions;
 pub use pool::{PageBudget, PageFrame, PagePool};
+pub use regions::{Region, RegionFrame, Regions};
 
 /// Independent representations of one cell. Coarse pages cover the full
 /// window. Fine pages are requested only in the inner square.
@@ -36,6 +38,7 @@ pub struct PageKey {
 /// assert_eq!(world.cells().len(), 25);
 /// assert_eq!(world.pages().len(), 25 + 9);
 /// ```
+#[derive(Clone)]
 pub struct FloatingOrigin {
     size: f64,
     radius: i32,
@@ -132,6 +135,10 @@ impl FloatingOrigin {
             0.,
             f64::from(cell.z) * self.size,
         ])
+    }
+    /// Side length of a square cell in world units.
+    pub fn cell_size(&self) -> f32 {
+        self.size as f32
     }
     pub fn center(&self) -> Cell {
         self.cells[0]

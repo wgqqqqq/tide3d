@@ -1,6 +1,10 @@
 //! Evaluate one glTF skeleton for a crowd in one compute dispatch.
 //! Each actor owns a clock. Meshes, original animation tracks and inverse
 //! binds are shared. A vertex or compute pass consumes the resulting palettes.
+mod actors;
+mod visibility;
+pub use actors::{ActorUploads, ActorsMut};
+use visibility::Visibility;
 pub(crate) mod scene;
 use crate::{Mat4, Quat, Vec3};
 use bytemuck::{Pod, Zeroable};
@@ -12,7 +16,7 @@ const LANES: u32 = 64;
 /// Phase offset in clip seconds at host time zero and signed playback rate.
 /// A zero speed holds the pose. Playback always wraps at the clip boundary.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Playback {
     pub offset: f32,
     pub speed: f32,
@@ -191,6 +195,7 @@ pub struct CrowdStats {
 /// One immutable clip, one skin and a fixed number of actor slots.
 /// The host owns command submission and may reuse this crowd across frames.
 pub struct Crowd {
+    shared: [gpu::Buffer; 4],
     stats: CrowdStats,
     duration: f32,
     playback: gpu::Buffer,
@@ -200,7 +205,37 @@ pub struct Crowd {
     pipeline: gpu::ComputePipeline,
 }
 
+fn pose_group(
+    device: &gpu::Device,
+    pipeline: &gpu::ComputePipeline,
+    shared: &[gpu::Buffer; 4],
+    playback: &gpu::Buffer,
+    palette: &gpu::Buffer,
+    time: &gpu::Buffer,
+) -> gpu::BindGroup {
+    let [nodes, keys, joints, scratch] = shared;
+    let buffers = [nodes, keys, joints, playback, scratch, palette, time];
+    device.create_bind_group(&gpu::BindGroupDescriptor {
+        label: Some("Crowd pose resources"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &std::array::from_fn::<_, 7, _>(|i| gpu::BindGroupEntry {
+            binding: i as u32,
+            resource: buffers[i].as_entire_binding(),
+        }),
+    })
+}
 impl Crowd {
+    fn bind_clocks(&self, device: &gpu::Device, clocks: &gpu::Buffer) -> gpu::BindGroup {
+        pose_group(
+            device,
+            &self.pipeline,
+            &self.shared,
+            clocks,
+            &self.palette,
+            &self.time,
+        )
+    }
+
     /// Upload the selected skin and its ancestor tracks once. On a device
     /// without the required limits, use Model::sample as a CPU fallback.
     pub fn new(
@@ -266,16 +301,10 @@ impl Crowd {
             compilation_options: Default::default(),
             cache: None,
         });
-        let buffers = [&nodes, &keys, &joints, &playback, &scratch, &palette, &time];
-        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
-            label: Some("Crowd pose resources"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &std::array::from_fn::<_, 7, _>(|i| gpu::BindGroupEntry {
-                binding: i as u32,
-                resource: buffers[i].as_entire_binding(),
-            }),
-        });
+        let shared = [nodes, keys, joints, scratch];
+        let group = pose_group(device, &pipeline, &shared, &playback, &palette, &time);
         Ok(Self {
+            shared,
             stats,
             duration: model.duration(),
             playback,
@@ -316,6 +345,15 @@ impl Crowd {
         encoder: &mut gpu::CommandEncoder,
         seconds: f32,
     ) -> Result<(), String> {
+        self.sample_selected(queue, encoder, seconds, None)
+    }
+    fn sample_selected(
+        &self,
+        queue: &gpu::Queue,
+        encoder: &mut gpu::CommandEncoder,
+        seconds: f32,
+        selection: Option<&Visibility>,
+    ) -> Result<(), String> {
         if !seconds.is_finite() {
             return Err("expected finite crowd time".into());
         }
@@ -329,8 +367,13 @@ impl Crowd {
             timestamp_writes: None,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.group, &[]);
-        pass.dispatch_workgroups(self.stats.actors.div_ceil(LANES), 1, 1);
+        if let Some(visible) = selection {
+            pass.set_bind_group(0, &visible.animate, &[]);
+            pass.dispatch_workgroups_indirect(&visible.commands, 20);
+        } else {
+            pass.set_bind_group(0, &self.group, &[]);
+            pass.dispatch_workgroups(self.stats.actors.div_ceil(LANES), 1, 1);
+        }
         Ok(())
     }
 
@@ -397,7 +440,7 @@ impl CrowdBatch {
         if limits.max_vertex_buffers < 2
             || limits.max_vertex_attributes < 10
             || limits.max_vertex_buffer_array_stride < 68
-            || limits.max_uniform_buffer_binding_size < 144
+            || limits.max_uniform_buffer_binding_size < 176
             || size_of_val(instances) as u64 > limits.max_buffer_size
         {
             return Err("crowd placement or vertex layout exceeds device limits".into());
@@ -455,13 +498,13 @@ impl CrowdBatch {
         let instances = upload(
             "Crowd placements",
             bytemuck::cast_slice(instances),
-            Usage::VERTEX | Usage::COPY_DST,
+            Usage::VERTEX | Usage::COPY_DST | Usage::STORAGE,
         );
-        let mut params = [0_u32; 36];
+        let mut params = [0_u32; 44];
         params[..16].copy_from_slice(&Mat4::IDENTITY.to_cols_array().map(f32::to_bits));
         params[16] = animation.stats.joints;
         params[17] = u32::from(format.is_srgb());
-        params[20..].copy_from_slice(&Mat4::IDENTITY.to_cols_array().map(f32::to_bits));
+        params[20..36].copy_from_slice(&Mat4::IDENTITY.to_cols_array().map(f32::to_bits));
         let view = upload(
             "Crowd view",
             bytemuck::cast_slice(&params),
@@ -557,11 +600,19 @@ impl CrowdBatch {
     /// Call animation().sample() before beginning this pass. All actors draw
     /// at full detail. Sampling and drawing use the same palette buffer.
     pub fn draw(&self, pass: &mut gpu::RenderPass<'_>) {
+        self.draw_selected(pass, None)
+    }
+    fn draw_selected(&self, pass: &mut gpu::RenderPass<'_>, selection: Option<&Visibility>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), gpu::IndexFormat::Uint32);
+        if let Some(visible) = selection {
+            pass.set_vertex_buffer(1, visible.placements.slice(..));
+            pass.draw_indexed_indirect(&visible.commands, 0);
+            return;
+        }
+        pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.draw_indexed(
             0..(self.indices.size() / 4) as u32,
             0,

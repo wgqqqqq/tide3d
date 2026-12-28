@@ -49,6 +49,9 @@ var<workgroup> mask_bits:array<atomic<u32>,4>;
 var<workgroup> offsets_by_lane:array<vec2u,64>;
 
 fn detail(model:mat4x4f, center:vec3f, extent:vec3f, has_lod:bool) -> u32 {
+    return choose_detail(model,center,extent,select(0.,view.settings.z,has_lod));
+}
+fn choose_detail(model:mat4x4f, center:vec3f, extent:vec3f, threshold:f32) -> u32 {
     // Conservative clip-space box for both meshes. Keep the W extent for
     // perspective clipping, including geometry that crosses the near plane.
     let m = view.clip * model;
@@ -65,10 +68,10 @@ fn detail(model:mat4x4f, center:vec3f, extent:vec3f, has_lod:bool) -> u32 {
     if (any(p.xyz-hi > vec3f(w)) || any(-p.xy-lo > vec2f(w)) || p.z+r.z < -0.00001) {
         return 2u;
     }
-    if (!has_lod || p.w <= r.w || view.settings.z <= 0.) { return 0u; }
+    if (p.w <= r.w || threshold <= 0.) { return 0u; }
     // Bound the deviation from the projected center in each axis.
     let pixels = view.settings.xy * (r.xy+abs(p.xy/p.w)*r.w)/(p.w-r.w);
-    return select(0u,1u,max(pixels.x,pixels.y)<view.settings.z);
+    return select(0u,1u,max(pixels.x,pixels.y)<threshold);
 }
 
 // One lane per single-instance mesh. Each command references local instance

@@ -16,11 +16,13 @@ pub use wgpu;
 mod game;
 pub mod gameplay;
 pub mod render_graph;
+pub mod terrain;
 pub use game::{Game, GameLoop, Step};
+pub use terrain::{Terrain, TerrainStats};
 pub mod driven;
 pub use driven::SyncStats;
 pub mod lighting;
-pub use lighting::{AmbientLight, Lighting, PointLight, StandardMaterial, SunLight};
+pub use lighting::{AmbientLight, Fog, Lighting, PointLight, StandardMaterial, SunLight};
 #[cfg(feature = "models")]
 mod models;
 #[cfg(feature = "models")]
@@ -44,13 +46,17 @@ pub mod prelude {
     #[cfg(feature = "models")]
     pub use crate::crowd::Playback;
     pub use crate::gameplay::{Action, AnimationState, Character, Input, Locomotion, SoundEvents};
-    pub use crate::paging::FloatingOrigin;
+    pub use crate::paging::{FloatingOrigin, Regions};
     pub use crate::world::{Cell, Entity, Jobs, Schedule, Shape, Tick, World, WorldPartition};
     pub use crate::{
-        AmbientLight, App, AppResult, Geometry, Instance, InstanceHit, InstancesMut, Light,
+        AmbientLight, App, AppResult, Fog, Geometry, Instance, InstanceHit, InstancesMut, Light,
         Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera, PointLight, Raycaster,
         Scene, SceneRenderer, StandardMaterial, SunLight, Texture, Time, Vec3,
     };
     pub use crate::{Game, GameLoop, Step};
+    pub use crate::{
+        Terrain,
+        gameplay::{JointPose, Physics, RigidBody, SoundMixer},
+    };
 }
 pub mod paging;

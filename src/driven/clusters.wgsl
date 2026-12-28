@@ -17,20 +17,38 @@ fn cluster_box(c:Cluster)->Single {
     return Single(singles[c.row].model, c.lo*0.5+c.hi*0.5,c.count,c.hi*0.5-c.lo*0.5,0u);
 }
 
-@compute @workgroup_size(64)
-fn test_clusters(@builtin(global_invocation_id) id:vec3u) {
-    if (id.x >= arrayLength(&clusters)) {return;}
-    let row = cluster_box(clusters[id.x]);
-    let shown = detail(row.model,row.center,row.extent,false)==0u;
-    ranks[id.x]=select(0u,row.indices,shown);
+// The rank pass uses the same binding number for its primitive spans.
+@group(1) @binding(5) var<storage,read> parents:array<Cluster>;
+var<workgroup> parent_in_view:u32;
+fn inside(row:Single)->bool {return detail(row.model,row.center,row.extent,false)==0u;}
+fn visit_parent(group:u32,lane:u32)->bool {
+    if (lane==0u) { parent_in_view=select(0u,1u,inside(cluster_box(parents[group]))); }
+    workgroupBarrier();
+    return parent_in_view!=0u;
 }
 
 @compute @workgroup_size(64)
-fn test_clusters_hiz(@builtin(global_invocation_id) id:vec3u) {
-    if (id.x >= arrayLength(&clusters)) {return;}
-    let row = cluster_box(clusters[id.x]);
-    let shown = detail(row.model,row.center,row.extent,false)==0u && !hidden(row);
-    ranks[id.x]=select(0u,row.indices,shown);
+fn test_clusters(@builtin(workgroup_id) id:vec3u,@builtin(local_invocation_index) lane:u32) {
+    let parent=parents[id.x];
+    let live=visit_parent(id.x,lane);
+    if (lane>=parent.count) {return;}
+    let index=parent.first+lane;
+    ranks[index]=0u;
+    if (!live) {return;}
+    let row=cluster_box(clusters[index]);
+    if (inside(row)) {ranks[index]=row.indices;}
+}
+
+@compute @workgroup_size(64)
+fn test_clusters_hiz(@builtin(workgroup_id) id:vec3u,@builtin(local_invocation_index) lane:u32) {
+    let parent=parents[id.x];
+    let live=visit_parent(id.x,lane);
+    if (lane>=parent.count) {return;}
+    let index=parent.first+lane;
+    ranks[index]=0u;
+    if (!live) {return;}
+    let row=cluster_box(clusters[index]);
+    if (inside(row) && !hidden(row)) {ranks[index]=row.indices;}
 }
 
 const REJECTED = 0xffffffffu;

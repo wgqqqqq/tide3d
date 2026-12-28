@@ -18,11 +18,11 @@ The [selector](../src/driven/clusters.rs) works on a scene whose active ordinary
 
 Three [compute dispatches](../src/driven/clusters.wgsl) feed the existing graphics pass.
 
-1. Test transformed bounds against the frustum and, when available, the current frame's conservative depth pyramid.
+1. Test each parent against the frustum once per workgroup. A parent bounds up to 64 consecutive children within a primitive. Surviving groups test individual leaves against the frustum and optionally the current frame's conservative depth pyramid. Rejected groups clear their previous counts.
 2. Compute per-primitive offsets in source order and update the indirect index and instance counts.
 3. Copy surviving triangles to disjoint index ranges. The color pass consumes these buffers directly. No normal frame needs a CPU count readback.
 
-This keeps a command per material batch and allocates space for the original and compacted index streams. It reduces submitted geometry when enough of the scene is hidden. It does not merge material draws, stream pages or choose hierarchical cluster LOD.
+This keeps a command per material batch and allocates space for the original and compacted index streams. It reduces submitted geometry when enough of the scene is hidden. For imported geometry it preserves full detail and separate material draws. [Paged terrain](terrain.md) adds its own two-level selection, compaction and indirect draw to the same render graph.
 
 ## Lighting
 
@@ -43,7 +43,7 @@ The first command uses bundled examples, including textured fish with a moving w
 | Sponza workload | Result |
 | --- | ---: |
 | Original triangles per view | 3,747,018 |
-| Ordered clusters | 59,099 |
+| Parent bounds | 1,222 |\n| Ordered clusters | 59,099 |
 | Color calls per view | 405 |
 | Frustum, summed over nine views | 12,177,692 triangles |
 | Frustum and Hi-Z, summed over nine views | 8,921,796 triangles |

@@ -194,6 +194,27 @@ fn linear(hex: u32, intensity: f32) -> [f32; 3] {
     })
 }
 
+/// Smooth distance fog, measured in positive camera-space depth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fog {
+    pub color: u32,
+    pub near: f32,
+    pub far: f32,
+}
+impl Fog {
+    pub fn new(color: u32, near: f32, far: f32) -> Self {
+        Self { color, near, far }
+    }
+    pub(crate) fn pack(fog: Option<Self>) -> Result<[f32; 8], String> {
+        let Some(f) = fog else { return Ok([0.; 8]) };
+        if !f.near.is_finite() || !f.far.is_finite() || f.near < 0. || f.near >= f.far {
+            return Err("Expected 0 <= fog near < fog far".into());
+        }
+        let [r, g, b] = linear(f.color, 1.);
+        Ok([r, g, b, f.near, f.far, 0., 0., 0.])
+    }
+}
+
 fn radiance(hex: u32, intensity: f32) -> Result<[f32; 3], String> {
     if intensity < 0. || !intensity.is_finite() {
         return Err("Expected finite, nonnegative light and emission intensities".into());

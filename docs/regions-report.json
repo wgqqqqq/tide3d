@@ -1,0 +1,32 @@
+{
+  "active_instances": 144,
+  "adapter": "Apple M4",
+  "after_clear": {
+    "active_regions": 0,
+    "cpu_bytes": 0,
+    "published_pages": 0,
+    "visible_instances": 0
+  },
+  "allocated_gpu_bytes": 176,
+  "backend": "Metal",
+  "edge_crossings": 64,
+  "edge_reused_slots": 192,
+  "external_snapshot_bytes": 16,
+  "late_result_rejected": true,
+  "origin": [
+    1000000000.25,
+    3.0,
+    -1000000000.25
+  ],
+  "partial_upload_discarded": true,
+  "peak_upload_bytes": 20,
+  "reserved_bytes": 160,
+  "submitted_frames": 75,
+  "teleport_reused_slots": [
+    9,
+    9
+  ],
+  "verified_gpu_pages": 491,
+  "window_cells": 9,
+  "wrong_payloads": 0
+}

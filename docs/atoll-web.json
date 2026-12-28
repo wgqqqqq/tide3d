@@ -1,0 +1,16 @@
+{
+  "played": 13,
+  "browser": "159.0.8154.113",
+  "initial": {
+    "state": "0,0",
+    "cell": "125000000,125000000",
+    "ready": "true",
+    "driven": "true",
+    "instances": "2647"
+  },
+  "collected": 6,
+  "crossed": true,
+  "keyboardReset": true,
+  "pointerReset": true,
+  "errors": []
+}

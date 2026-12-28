@@ -2,6 +2,16 @@
 
 Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。可以让引擎创建窗口、管理画布和刷新时机，也可以嵌入已有的应用。
 
+## 试玩《珊瑚寻珠》
+
+```sh
+cargo tide run desktop atoll
+cargo tide run web atoll
+cargo tide bench horizon
+```
+
+[同一份 Rust 游戏](../examples/atoll.rs)连接自动分页地形、区域实例、1 万条独立游动的骨骼鱼、角色台阶和箱体碰撞。按 W 前进，Shift 冲刺，空格跳跃。收集六颗珍珠，穿过石门后按 E 重玩。网页右上角可以开启音效。Web 构建后运行 `node tools/atoll.mjs` 可生成单文件 `target/web/atoll.html`。
+
 ## 从一个方块开始
 
 在引擎仓库根目录执行 `cargo tide run desktop hello`。下面是[完整的 Rust 程序](../examples/hello.rs)，默认相机、光照和动画循环由引擎提供。
