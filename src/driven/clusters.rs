@@ -174,6 +174,8 @@ impl Streams {
         for (row, &key) in layout.iter().enumerate() {
             let mesh = match key {
                 Key::Shape(shape) => geometry.get(shape).0,
+                // Imported vertex streams need not retain a CPU mesh.
+                Key::External(_) => return None,
                 #[cfg(feature = "models")]
                 Key::Model { asset, primitive } => _app.models.mesh(asset, primitive),
             };

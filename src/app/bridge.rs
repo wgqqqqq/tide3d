@@ -1,0 +1,77 @@
+//! Render mesh batches from a host-owned scene graph, including JS bindings.
+use super::{App, AppResult, DrivenRenderer, Frame, Instance, Key, Vec3, adaptive, wgpu};
+use crate::{
+    Mat4, Mesh,
+    driven::{DrawStats, FrameGraph, SyncStats},
+};
+
+/// A retained renderer for external scene graphs. Each host-assigned ID
+/// identifies an indexed mesh, a shared base-color map and a world-space
+/// instance stream. Reuse it for the lifetime of one view.
+pub struct BatchRenderer {
+    renderer: DrivenRenderer,
+    selector: adaptive::Selector,
+}
+
+impl BatchRenderer {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let mut renderer = DrivenRenderer::new(device);
+        renderer.set_visibility_cache(true);
+        renderer.set_lod_pixels(0.);
+        Self {
+            renderer,
+            selector: Default::default(),
+        }
+    }
+
+    /// Upload once, or replace a changed mesh. Replacement clears its instances.
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        mesh: &Mesh,
+    ) -> AppResult {
+        self.renderer
+            .upload_key(device, queue, Key::External(id), mesh, mesh)
+    }
+
+    /// Change transforms, colors or palette indices. Skip on camera-only frames.
+    pub fn sync(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        instances: &[Instance],
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_key(device, queue, Key::External(id), instances, None)
+    }
+
+    pub fn remove(&mut self, id: u32) {
+        self.renderer.remove_external(id);
+    }
+
+    /// Use the supplied world-to-clip matrix for both rasterization and culling.
+    /// Depth is in 0..1. Only the palette, lighting, clear color, fog and render
+    /// mode come from `settings`. Submit before recording the next frame.
+    pub fn render(&mut self, frame: Frame<'_>, settings: &App, clip: Mat4, eye: Vec3) -> AppResult {
+        if !clip.is_finite() || !eye.is_finite() {
+            return Err("Camera matrix and eye must be finite".into());
+        }
+        self.renderer.set_background(settings.background);
+        self.renderer.set_view(&frame, settings)?;
+        self.renderer
+            .set_lighting(frame.queue, &settings.lighting, &settings.materials)?;
+        self.selector.apply(&mut self.renderer, settings, false);
+        self.renderer.draw_projected(frame, clip, eye);
+        Ok(())
+    }
+
+    pub fn stats(&self) -> DrawStats {
+        self.renderer.stats()
+    }
+    pub fn frame_graph(&self) -> FrameGraph {
+        self.renderer.frame_graph()
+    }
+}

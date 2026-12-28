@@ -375,3 +375,6 @@ mod tests {
         assert_eq!(host.tick(), 6);
     }
 }
+
+#[cfg(all(target_arch = "wasm32", feature = "browser"))]
+pub mod browser;

@@ -13,7 +13,9 @@ use crate::{
 mod host;
 
 mod adaptive;
+mod bridge;
 pub use adaptive::RenderMode;
+pub use bridge::BatchRenderer;
 
 pub type AppResult = Result<(), String>;
 
@@ -423,16 +425,8 @@ impl SceneRenderer {
         self.sync
             .add(self.pages.prepare(app, &mut self.renderer, &frame)?);
         // Include the current frame's model and page swaps in the budget.
-        let selection = self.selector.select(
-            app,
-            self.renderer.indirect_available(),
-            self.request_grouped,
-            self.renderer.workload(),
-        );
-        self.renderer
-            .set_gpu_driven(selection != adaptive::Selection::Direct);
-        self.renderer
-            .set_grouped_culling(selection == adaptive::Selection::Grouped);
+        self.selector
+            .apply(&mut self.renderer, app, self.request_grouped);
         // A map can change independently of the scene journal, even on a still frame.
         self.renderer
             .sync_maps(frame.device, frame.queue, &app.maps)?;

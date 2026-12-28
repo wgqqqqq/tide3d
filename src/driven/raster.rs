@@ -1,4 +1,4 @@
-use super::{PerspectiveCamera, STRIDE, Usage, gpu};
+use super::{STRIDE, Usage, gpu};
 use crate::{
     App, Mat4, Texture, Vec3, Vertex,
     lighting::{LightBuffer, Lighting, StandardMaterial},
@@ -648,7 +648,7 @@ impl Raster {
         queue: &gpu::Queue,
         format: gpu::TextureFormat,
         size: (u32, u32),
-        camera: &PerspectiveCamera,
+        (clip, eye): (Mat4, Vec3),
         lod: f32,
     ) {
         if self.shadows_active() {
@@ -696,10 +696,8 @@ impl Raster {
             });
         }
         let camera = View {
-            clip: camera
-                .view_projection(size.0 as f32 / size.1 as f32)
-                .to_cols_array(),
-            eye: camera.eye.extend(1.).to_array(),
+            clip: clip.to_cols_array(),
+            eye: eye.extend(1.).to_array(),
             shadow_clip: self.shadow_clip.map(|m| m.to_cols_array()),
             environment: self.environment.params,
             fog: self.fog,

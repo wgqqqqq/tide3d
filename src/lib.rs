@@ -39,7 +39,7 @@ pub use render::{Camera, Frame, Renderer};
 pub mod nsh;
 
 mod app;
-pub use app::{App, AppResult, Light, RenderMode, SceneRenderer, Time};
+pub use app::{App, AppResult, BatchRenderer, Light, RenderMode, SceneRenderer, Time};
 pub use mesh::PerspectiveCamera;
 
 /// Common types for building a scene without importing a GPU backend.

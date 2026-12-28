@@ -168,6 +168,7 @@ impl Allocation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Key {
     Shape(Geometry),
+    External(u32),
     #[cfg(feature = "models")]
     Model {
         asset: usize,
@@ -342,6 +343,18 @@ impl Batch {
             && let Some(lists) = &data.lists
         {
             lists.configure(queue, self.bounds, input.len() as u32, self.index_counts());
+        }
+        // Visibility contains indices into the resident source. Color and
+        // palette writes leave those indices valid, including on full sync.
+        if self.visible_for.is_some()
+            && (allocate
+                || input.len() != self.previous.len()
+                || writes.ranges().iter().any(|r| {
+                    r.clone()
+                        .any(|i| self.previous[i].matrix != input[i].matrix)
+                }))
+        {
+            self.visible_for = None;
         }
         let mut bytes_written = 0;
         self.previous.truncate(input.len());
@@ -604,7 +617,7 @@ impl DrivenRenderer {
     pub(crate) fn retain_models(&mut self, keep: impl Fn(usize) -> bool) {
         let before = self.batches.len();
         self.batches.retain(|b| match b.key {
-            Key::Shape(_) => true,
+            Key::Shape(_) | Key::External(_) => true,
             Key::Model { asset, .. } => keep(asset),
         });
         if self.batches.len() != before {
@@ -618,6 +631,14 @@ impl DrivenRenderer {
         self.batches.iter().any(|b| b.key == key)
     }
 
+    pub(crate) fn remove_external(&mut self, id: u32) {
+        if let Some(i) = self.batches.iter().position(|b| b.key == Key::External(id)) {
+            self.batches.remove(i);
+            self.workload.take();
+            self.grouped.dirty = true;
+        }
+    }
+
     pub(crate) fn sync_maps(
         &mut self,
         device: &gpu::Device,
@@ -625,9 +646,6 @@ impl DrivenRenderer {
         maps: &std::collections::BTreeMap<Geometry, Arc<crate::Texture>>,
     ) -> Result<(), String> {
         for batch in &mut self.batches {
-            #[cfg(not(feature = "models"))]
-            let Key::Shape(key) = batch.key;
-            #[cfg(feature = "models")]
             let Key::Shape(key) = batch.key else { continue };
             let map = maps.get(&key);
             match (&batch.image, map) {
@@ -735,7 +753,7 @@ impl DrivenRenderer {
             return batch.patch(queue, instances, slots);
         }
         let bytes = batch.sync(device, queue, self.compute.as_ref(), instances)?;
-        if resized || bytes > 0 {
+        if resized {
             batch.visible_for = None;
         }
         Ok(SyncStats {
@@ -865,6 +883,11 @@ impl DrivenRenderer {
     /// Encode one camera view. Submit this frame before recording another
     /// view with this renderer. No CPU visibility or counter reads occur.
     pub fn draw(&mut self, frame: Frame<'_>, camera: &PerspectiveCamera) {
+        let clip = camera.view_projection(frame.size.0.max(1) as f32 / frame.size.1.max(1) as f32);
+        self.draw_projected(frame, clip, camera.eye);
+    }
+
+    pub(crate) fn draw_projected(&mut self, frame: Frame<'_>, clip: crate::Mat4, eye: Vec3) {
         let Frame {
             device,
             queue,
@@ -894,15 +917,13 @@ impl DrivenRenderer {
             self.raster.enable_depth_sampling();
         }
         self.raster
-            .prepare(device, queue, format, size, camera, self.lod_pixels);
+            .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
         let occlusion = sample_depth
             && self
                 .grouped
                 .prepare_depth(device, &self.raster, &self.batches, size);
         let view = (driven && self.cache_visibility).then(|| CullView {
-            clip: camera
-                .view_projection(size.0 as f32 / size.1 as f32)
-                .to_cols_array(),
+            clip: clip.to_cols_array(),
             size,
             lod: self.lod_pixels,
             occlusion,

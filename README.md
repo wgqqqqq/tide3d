@@ -4,6 +4,10 @@ A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same
 
 [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
+## Use JavaScript or TypeScript
+
+The experimental [Three.js adapter](packages/three/README.md) runs existing r188 scene scripts through Rust, Wasm and WebGPU. Change the exact `three` import-map entry or Vite alias to keep `Scene`, `Mesh`, `OrbitControls` and `new THREE.WebGLRenderer()`. The package includes TypeScript declarations. The renderer currently targets opaque triangle meshes and instancing.
+
 ## Start with one cube
 
 From this checkout, run `cargo tide run desktop hello` with stable Rust. The [entire program](examples/hello.rs) uses a default camera, lighting and frame loop.

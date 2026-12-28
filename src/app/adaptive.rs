@@ -51,6 +51,22 @@ pub(super) struct Selector {
 }
 
 impl Selector {
+    pub(super) fn apply(
+        &mut self,
+        renderer: &mut crate::driven::DrivenRenderer,
+        app: &App,
+        grouped: bool,
+    ) {
+        let selection = self.select(
+            app,
+            renderer.indirect_available(),
+            grouped,
+            renderer.workload(),
+        );
+        renderer.set_gpu_driven(selection != Selection::Direct);
+        renderer.set_grouped_culling(selection == Selection::Grouped);
+    }
+
     pub(super) fn select(
         &mut self,
         app: &App,

@@ -1,0 +1,28 @@
+{
+  "name": "@tide3d/three",
+  "version": "0.1.0",
+  "description": "Three.js scene objects with the Tide3D Rust/WebGPU renderer",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+    "./backend_bg.wasm": "./backend_bg.wasm"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "scene.js",
+    "three.core.js",
+    "backend.js",
+    "backend_bg.wasm",
+    "THREE-LICENSE.txt",
+    "README.md"
+  ],
+  "dependencies": {
+    "@types/three": "0.188.0"
+  }
+}

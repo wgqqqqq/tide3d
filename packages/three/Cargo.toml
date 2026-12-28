@@ -1,0 +1,15 @@
+[package]
+name = "tide3d-three"
+description = "Tide3D renderer for JS and TS scene graphs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+tide3d = { path = "../..", features = ["browser"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = { version = "0.3.107", features = ["HtmlCanvasElement"] }
