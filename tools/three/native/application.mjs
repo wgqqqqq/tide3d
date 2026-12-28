@@ -1,6 +1,7 @@
 // Package an existing trusted local Vite application's entry for native QA.
 // HTML nodes and canvas textures are live. No CSS painting, inline scripts,
 // network, audio or disk-backed browser storage.
+import { nativeGeometryCore } from './geometry-core.mjs';
 import { readFile, mkdir, writeFile, copyFile, readdir } from 'node:fs/promises';
 import { join, resolve, relative, basename, extname } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -59,6 +60,10 @@ const result = await build({
     {
       name: 'native-runtime-probe',
       setup(api) {
+        api.onLoad({ filter: /\/three\.core\.js$/, namespace: 'file' }, async ({ path }) => ({
+          contents: nativeGeometryCore(await readFile(path)),
+          loader: 'js',
+        }));
         api.onResolve({ filter: /\/bootstrap\.js$/ }, (a) =>
           a.path === join(here, 'bootstrap.js') ? { path: a.path, namespace: 'bootstrap' } : null,
         );

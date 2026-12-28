@@ -466,9 +466,31 @@ fn raster<'js>(
     Ok(obj)
 }
 
-pub fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
+pub(super) struct CanvasPool(Rasters);
+
+impl CanvasPool {
+    // The JS host holds the source canvas alive across this synchronous call.
+    // Keep the pixmap premultiplied for drawing and create one owned copy for
+    // the texture. No pixel snapshot is cached on a JS object.
+    pub(super) fn texture(&self, id: usize, width: u32, height: u32) -> Option<Vec<u8>> {
+        let surface = self.0.borrow().get(id)?.upgrade()?;
+        let state = surface.borrow();
+        let image = &state.pixels;
+        if (image.width(), image.height()) != (width, height) {
+            return None;
+        }
+        let mut result = Vec::with_capacity(image.data().len());
+        for pixel in image.pixels() {
+            let c = pixel.demultiply();
+            result.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+        }
+        Some(result)
+    }
+}
+pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
     let fonts = Fonts::default();
     let rasters = Rasters::default();
+    let pool = CanvasPool(rasters.clone());
     let db = fonts.clone();
     api.set(
         "addFont",
@@ -486,13 +508,38 @@ pub fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
         Func::from(move |ctx: Ctx<'js>, w: u32, h: u32| {
             raster(ctx, w, h, fonts.clone(), rasters.clone())
         }),
-    )
+    )?;
+    Ok(pool)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rquickjs::{CatchResultExt, Context, Runtime};
+
+    #[test]
+    fn upload_pixels_match_the_straight_alpha_readback() {
+        let rt = Runtime::new().unwrap();
+        let js = Context::full(&rt).unwrap();
+        js.with(|ctx| {
+            let pool = bind(&ctx.globals()).unwrap();
+            let id: usize = ctx
+                .eval(
+                    r#"
+                    globalThis.s = canvas(2, 1);
+                    s.solid(new Float32Array([1,0,0,1,0,0,0,0,1,1,0.5,0]), '#ff0000');
+                    s.id
+                    "#,
+                )
+                .unwrap();
+            let pixels: TypedArray<u8> = ctx.eval("s.read(0,0,2,1)").unwrap();
+            let expected: &[u8] = pixels.as_ref();
+            assert_eq!(pool.texture(id, 2, 1).unwrap(), expected);
+            assert!(pool.texture(id, 1, 2).is_none());
+            ctx.eval::<(), _>("delete globalThis.s;void 0").unwrap();
+            assert!(pool.texture(id, 2, 1).is_none());
+        });
+    }
 
     #[test]
     fn surface_lifetime_clipping_and_straight_alpha() {

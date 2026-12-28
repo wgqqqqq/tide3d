@@ -1,6 +1,8 @@
-//! One stateful native transform tree per SceneSync. Application JS owns the
-//! object graph and local TRS. Only edited slots and recomputed matrices cross.
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+//! One scanner per scene root. JS owns the graph and local TRS. The scanner
+//! reads them in place. Older SDKs can still submit sparse numeric packets.
+#[path = "tree/scan.rs"]
+mod scan;
+use rquickjs::{Ctx, Exception, Function, Object, TypedArray, Value, function::Func};
 use std::cell::RefCell;
 use tide3d::transform_tree::{Transform, TransformTree};
 
@@ -10,6 +12,22 @@ pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let api = Object::new(ctx)?;
+    let scanner = RefCell::new(scan::Scanner::default());
+    api.set(
+        "scan",
+        Func::from(
+            move |scene: Object<'js>,
+                  ordinary: Value<'js>,
+                  compose: Value<'js>,
+                  validate: Function<'js>,
+                  skin: rquickjs::function::Opt<Value<'js>>| {
+                let mut scan = scanner
+                    .try_borrow_mut()
+                    .map_err(|_| Exception::throw_message(scene.ctx(), "Reentrant matrix scan"))?;
+                scan.scan(scene, ordinary, compose, validate, skin.0)
+            },
+        ),
+    )?;
     let tree = RefCell::new(TransformTree::default());
     api.set(
         "update",
@@ -75,4 +93,98 @@ fn quickjs_sparse_updates() {
             .unwrap()
         );
     });
+}
+
+#[test]
+fn quickjs_scan() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        assert!(
+            ctx.eval::<bool, _>(
+                r#"
+            const tree = createTransformTree();
+            const ordinary = () => {}, compose = () => {};
+            function node(parent, x) {
+              const obj = {
+                updateMatrixWorld: ordinary, updateMatrix: compose,
+                matrixAutoUpdate: true, matrixWorldAutoUpdate: true,
+                children: [], parent, pivot: null,
+                position: {x, y:0, z:0}, scale: {x:1, y:1, z:1},
+                quaternion: {_x:0, _y:0, _z:0, _w:1},
+                matrix: {elements: []}, matrixWorld: {elements: []},
+              };
+              if (parent) parent.children.push(obj);
+              return obj;
+            }
+            const root = node(null, 2), leaf = node(root, 4);
+            const world = leaf.matrixWorld.elements;
+            const sync = () => tree.scan(root, ordinary, compose,
+                deferred => deferred.every(obj => obj.updateMatrixWorld === ordinary));
+            const init = sync(), idle = sync();
+            world[12] = 90;
+            leaf.matrix.elements[0] = -1;
+            const repair = sync();
+            const ok = world[12] === 6 && leaf.matrix.elements[0] === 1;
+            root.position.x = 5;
+            const sub = node(leaf, 0);
+            sub.updateMatrixWorld = () => {};
+            const untouched = !sync() && world[12] === 6;
+            sub.updateMatrixWorld = ordinary;
+            sub.matrixAutoUpdate = false;
+            const moved = sync();
+            init.nodes === 2 && !idle.writes && !idle.updates && repair.writes === 2 &&
+              !repair.updates && ok && untouched && moved.updates === 2 &&
+              moved.branches[0] === sub && world === leaf.matrixWorld.elements &&
+              world[12] === 9 && leaf.matrixWorldNeedsUpdate === false
+        "#
+            )
+            .unwrap()
+        );
+    });
+}
+
+#[test]
+#[ignore = "requires tools/three/native npm dependencies and a three.core.js build"]
+fn tree_sdk() {
+    let output = std::process::Command::new("node")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .arg("tools/three/native/tree-probe.mjs")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    let result: serde_json::Value = context.with(|ctx| {
+        let api = Object::new(ctx.clone()).unwrap();
+        bind(&api).unwrap();
+        let start = std::time::Instant::now();
+        api.set(
+            "clock",
+            Func::from(move || start.elapsed().as_secs_f64() * 1000.),
+        )
+        .unwrap();
+        ctx.globals().set("__native", api).unwrap();
+        ctx.eval::<(), _>(output.stdout).unwrap();
+        let json = ctx
+            .eval::<String, _>("JSON.stringify(__tideReplayProbe)")
+            .unwrap();
+        serde_json::from_str(&json).unwrap()
+    });
+    println!("{result}");
+    assert_eq!(result["same"], true);
+    assert_eq!(result["cases"][0]["stats"]["matrixNativeScan"], false);
+    assert_eq!(result["cases"][1]["stats"]["matrixNativeScan"], true);
+    assert_eq!(result["cases"][1]["stats"]["matrixUpdates"], 148);
+    for case in [1, 2] {
+        let stats = &result["cases"][case]["stats"];
+        assert_eq!(stats["matrixBytes"], 0);
+        assert_eq!(stats["matrixWrites"], 592);
+        assert_eq!(stats["matrixFallbacks"], 364);
+    }
 }

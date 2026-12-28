@@ -1,6 +1,13 @@
 // Keep the public Object3D graph authoritative. Only the renderer's implicit
 // matrix update is accelerated. Explicit updates and queries remain immediate.
-import { Object3D, Camera, SkinnedMesh } from './three.core.js';
+import {
+  Object3D,
+  Camera,
+  SkinnedMesh,
+  Matrix4,
+  AttachedBindMode,
+  DetachedBindMode,
+} from './three.core.js';
 
 const ordinary = Object3D.prototype.updateMatrixWorld;
 const compose = Object3D.prototype.updateMatrix;
@@ -19,6 +26,18 @@ function builtInBranch(node) {
   )
     return false;
   return node.children.every(builtInBranch);
+}
+
+function builtInBranches(branches, skins = []) {
+  for (const mesh of skins)
+    if (
+      !mesh.isSkinnedMesh ||
+      (mesh.bindMode !== AttachedBindMode && mesh.bindMode !== DetachedBindMode) ||
+      mesh.bindMatrixInverse?.copy !== Matrix4.prototype.copy ||
+      mesh.bindMatrixInverse?.invert !== Matrix4.prototype.invert
+    )
+      return false;
+  return branches.every(builtInBranch);
 }
 
 function grow(array, min) {
@@ -152,6 +171,9 @@ class SceneTransforms {
   update(backend, scene) {
     const stats = {
       matrixPath: 'manual',
+      matrixNativeScan: false,
+      matrixSkins: 0,
+      matrixWrites: 0,
       matrixNodes: 0,
       matrixUpdates: 0,
       matrixBytes: 0,
@@ -159,6 +181,36 @@ class SceneTransforms {
       matrixCalls: 0,
     };
     if (!scene.matrixWorldAutoUpdate) return stats;
+    if (backend.createTransformTree && scene.parent === null) {
+      this.#tree ??= backend.createTransformTree();
+      if (this.#tree.scan) {
+        stats.matrixCalls = 1;
+        const result = this.#tree.scan(scene, ordinary, compose, builtInBranches, skin);
+        if (result) {
+          stats.matrixPath = 'rust';
+          stats.matrixNativeScan = true;
+          stats.matrixNodes = result.nodes;
+          stats.matrixUpdates = result.updates;
+          stats.matrixFallbacks = result.branches.length;
+          stats.matrixWrites = result.writes;
+          for (const node of result.branches) node.updateMatrixWorld(true);
+          // Keep three.core's exact inverse, including singular matrices.
+          // Descendant transforms and all deferred branches are ready here.
+          for (let i = (result.skins?.length ?? 0) - 1; i >= 0; i--) {
+            const node = result.skins[i];
+            node.bindMatrixInverse
+              .copy(node.bindMode === AttachedBindMode ? node.matrixWorld : node.bindMatrix)
+              .invert();
+          }
+          stats.matrixSkins = result.skins?.length ?? 0;
+          return stats;
+        }
+        stats.matrixPath = 'js';
+        stats.matrixFallbacks = 1;
+        scene.updateMatrixWorld();
+        return stats;
+      }
+    }
     if (!backend.createTransformTree || scene.parent !== null || !this.#collect(scene, -1)) {
       this.#count = 0;
       this.#nodes.length = this.#fallback.length = this.#written = 0;
@@ -174,7 +226,6 @@ class SceneTransforms {
     try {
       const cache = (this.#matrices = grow(this.#matrices, n * 32));
       if (this.#written || n !== this.#count) {
-        this.#tree ??= backend.createTransformTree();
         const input = this.#changes.subarray(0, this.#written);
         const output = this.#tree.update(n, input);
         stats.matrixUpdates = output.length / 33;
@@ -185,6 +236,7 @@ class SceneTransforms {
           restoreOffset(cache, j, output, i + 1);
         }
       }
+      stats.matrixWrites = 32 * n;
       for (let i = 0; i < n; i++) {
         const node = this.#nodes[i];
         restore(node.matrix.elements, cache, i * 32);

@@ -1,4 +1,5 @@
 // The exact same bytes run on the QuickJS and WebGPU game hosts.
+import { nativeGeometryCore } from './geometry-core.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -78,7 +79,9 @@ export async function bundleGame(entry, { before = [], after = [], reference = f
           api.onResolve({ filter: /^\.\/three\.core\.js$/ }, ({ resolveDir }) => {
             if (resolveDir === sdk) return { path: 'r188', namespace: 'core' };
           });
-          api.onLoad({ filter: /.*/, namespace: 'core' }, () => ({ contents: core }));
+          api.onLoad({ filter: /.*/, namespace: 'core' }, () => ({
+            contents: reference ? core : nativeGeometryCore(core),
+          }));
           api.onResolve({ filter: /^\.\/backend\.js$/ }, ({ resolveDir }) => {
             if (resolveDir === sdk) return { path: resolve('tools/three/native/binding.js') };
           });

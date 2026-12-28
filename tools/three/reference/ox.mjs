@@ -1,5 +1,6 @@
 // Read the pinned upstream entry in memory. The test host supplies a silent
 // AudioEngine boundary. The optional native mode produces a private local QA bundle.
+import { nativeGeometryCore } from '../native/geometry-core.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -57,6 +58,10 @@ async function probe(mode) {
         name: 'local-only',
         setup(api) {
           if (native) {
+            api.onLoad({ filter: /\/three\.core\.js$/, namespace: 'file' }, async ({ path }) => ({
+              contents: nativeGeometryCore(await readFile(path)),
+              loader: 'js',
+            }));
             api.onResolve({ filter: /^\.\/backend\.js$/ }, ({ resolveDir }) =>
               resolveDir === sdk ? { path: join(host, 'binding.js') } : null,
             );

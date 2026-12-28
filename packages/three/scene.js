@@ -6,6 +6,7 @@ import { bakeShader, syncShade } from './shaders.js';
 import {
   Material,
   BufferAttribute,
+  BufferGeometry,
   Frustum,
   DynamicDrawUsage,
   AdditiveBlending,
@@ -71,7 +72,7 @@ class Images {
   #records = new WeakMap();
   #next = 0;
   upload(backend, batch, data, indices, map, counters) {
-    let record, decoded;
+    let record, decoded, surface;
     if (map?.image?.width && map.image.height) {
       const source = map.source ?? map;
       record = this.#records.get(source);
@@ -81,15 +82,29 @@ class Images {
         record.version !== source.version ||
         record.image !== map.image
       ) {
-        decoded = pixels(map);
+        surface = backend.uploadCanvas ? globalThis.__tideHost?.canvasSource?.(map.image) : null;
+        if (surface == null) decoded = pixels(map);
         record = { id: ++this.#next, refs: 0, version: source.version, image: map.image };
         this.#records.set(source, record);
         counters.textureUploads++;
-        counters.textureBytes += decoded[2].byteLength;
+        const bytes = decoded ? decoded[2].byteLength : map.image.width * map.image.height * 4;
+        counters.textureBytes += bytes;
+        if (surface != null) counters.canvasUploadBytes += bytes;
       } else counters.textureReuses++;
     }
     counters.geometryBytes += data.byteLength + indices.byteLength;
-    backend.upload(batch.id, data, indices, ...(decoded ?? [0, 0, noPixels]), record?.id ?? 0);
+    if (surface != null) {
+      backend.uploadCanvas(
+        batch.id,
+        data,
+        indices,
+        map.image.width,
+        map.image.height,
+        surface,
+        record.id,
+      );
+    } else
+      backend.upload(batch.id, data, indices, ...(decoded ?? [0, 0, noPixels]), record?.id ?? 0);
     if (batch.image) batch.image.refs--;
     if (record) record.refs++;
     batch.image = record;
@@ -566,7 +581,102 @@ function viewData(scene, camera, background, lights, shadows) {
   return data;
 }
 
+// Keep tiny scenes on the existing path. One native call tests ordinary mesh
+// bounds against both camera and shadow planes. Only scratch space is retained:
+// object membership, sphere values and world matrices can all change in place.
+const minCullBatch = 16;
+
+function writePlanes(dst, at, frustum) {
+  for (const { normal, constant } of frustum.planes) {
+    dst[at++] = normal.x;
+    dst[at++] = normal.y;
+    dst[at++] = normal.z;
+    dst[at++] = constant;
+  }
+}
+
+class Visibility {
+  #planes = new Float64Array(48);
+  #records = new Float64Array(0);
+  #indices = new Uint32Array(0);
+  #result = new Uint8Array(0);
+
+  test(backend, objects, camera, shadow, counters) {
+    if (
+      !backend.cullSpheres ||
+      objects.length < minCullBatch ||
+      (shadow && shadow.intersectsObject !== Frustum.prototype.intersectsObject)
+    )
+      return null;
+
+    if (this.#indices.length < objects.length)
+      this.#indices = new Uint32Array(Math.max(objects.length, this.#indices.length * 2));
+    const indices = this.#indices;
+    let n = 0;
+    for (let i = 0; i < objects.length; i++) {
+      const o = objects[i];
+      if (
+        o.isMesh &&
+        o.frustumCulled &&
+        !o.isInstancedMesh &&
+        !o.isBatchedMesh &&
+        !hasPose(o) &&
+        o.geometry.attributes.position
+      )
+        indices[n++] = i;
+    }
+    if (n < minCullBatch) return null;
+
+    if (this.#records.length < n * 21)
+      this.#records = new Float64Array(Math.max(n * 21, this.#records.length * 2));
+    const records = this.#records;
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      const index = indices[i];
+      const o = objects[index];
+      const owner = o.boundingSphere === undefined ? o.geometry : o;
+      if (owner.boundingSphere === null) {
+        // Custom bounds hooks can observe traversal order. Leave them to the
+        // regular intersectsObject call at the object's original position.
+        if (owner.computeBoundingSphere !== BufferGeometry.prototype.computeBoundingSphere)
+          continue;
+        owner.computeBoundingSphere();
+      }
+      const sphere = owner.boundingSphere;
+      const matrix = o.matrixWorld.elements;
+      if (!sphere || matrix.length !== 16) continue;
+      indices[count] = index;
+      const j = count++ * 21;
+      records[j] = sphere.center.x;
+      records[j + 1] = sphere.center.y;
+      records[j + 2] = sphere.center.z;
+      records[j + 3] = sphere.radius;
+      records[j + 4] = o.castShadow ? 1 : 0;
+      records.set(matrix, j + 5);
+    }
+    if (count < minCullBatch) return null;
+    writePlanes(this.#planes, 0, camera);
+    if (shadow) writePlanes(this.#planes, 24, shadow);
+    const planes = shadow ? this.#planes : this.#planes.subarray(0, 24);
+    const rows = records.subarray(0, count * 21);
+    const visible = backend.cullSpheres(planes, rows);
+    if (visible.length !== count) fail('invalid native visibility result');
+    counters.nativeCullTests = count;
+    counters.nativeCullBytes = planes.byteLength + rows.byteLength + visible.byteLength;
+    counters.transferBytes += counters.nativeCullBytes;
+    counters.transferCalls++;
+
+    // 0 = JS path (including expanded primitives), 1 = retained, 2 = culled.
+    if (this.#result.length < objects.length) this.#result = new Uint8Array(indices.length);
+    const result = this.#result;
+    result.fill(0, 0, objects.length);
+    for (let i = 0; i < count; i++) result[indices[i]] = visible[i] ? 1 : 2;
+    return result;
+  }
+}
+
 export class SceneSync {
+  #visibility = new Visibility();
   #tree = new TransformSync();
   #batches = new Map();
   #id = 0;
@@ -614,9 +724,13 @@ export class SceneSync {
       indexUpdates: 0,
       indexBytes: 0,
       culled: 0,
+      nativeCullTests: 0,
+      nativeCulled: 0,
+      nativeCullBytes: 0,
       verticesSaved: 0,
       textureUploads: 0,
       textureBytes: 0,
+      canvasUploadBytes: 0,
       textureReuses: 0,
       gpuShaderBatches: 0,
       gpuShaderUpdates: 0,
@@ -648,7 +762,14 @@ export class SceneSync {
     const shadowVolume = lights
       .find((l) => l.isDirectionalLight && shadows && l.castShadow)
       ?.shadow.getFrustum();
-    objects.forEach((object) => {
+    const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters);
+    objects.forEach((object, index) => {
+      const state = visible?.[index];
+      if (state === 2) {
+        counters.nativeCulled++;
+        counters.culled++;
+        return;
+      }
       if (!diagnostic && (object.isPoints || object.isLineSegments)) {
         object = expandPrimitive(object, camera, width, height, counters);
         if (!object) return;
@@ -671,6 +792,7 @@ export class SceneSync {
       // Preserve off-camera shadow casters and deformed meshes. Instanced
       // draws are handled by the GPU visibility path.
       if (
+        !state &&
         object.frustumCulled &&
         !object.isInstancedMesh &&
         !hasPose(object) &&
@@ -813,7 +935,10 @@ export class SceneSync {
     // scalar arguments, read-only statistics and actual GPU instance writes.
     counters.transferCalls += uploads + 1;
     counters.transferBytes +=
-      counters.geometryBytes + counters.textureBytes + 4 * (view.length + palette.length);
+      counters.geometryBytes +
+      counters.textureBytes -
+      counters.canvasUploadBytes +
+      4 * (view.length + palette.length);
     const synced = clock();
     if (!backend.render(width, height, view, palette)) return;
     const submitted = clock();

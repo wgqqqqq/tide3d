@@ -1,9 +1,26 @@
 // Keep the same BufferGeometry class for loaders, helpers and application code.
 // A native host can borrow dense typed arrays for a complete operation. Other
 // layouts retain three.core's accessor, morph-target and diagnostic behavior.
-import { Box3, BufferAttribute, BufferGeometry, Sphere } from './three.core.js';
+import {
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  Sphere,
+  Float32BufferAttribute,
+  Uint16BufferAttribute,
+  Uint32BufferAttribute,
+} from './three.core.js';
 
-const stats = { normals: 0, boxes: 0, spheres: 0, vertices: 0, milliseconds: 0 };
+const stats = {
+  normals: 0,
+  boxes: 0,
+  spheres: 0,
+  vertices: 0,
+  milliseconds: 0,
+  generated: 0,
+  generatedVertices: 0,
+  generationMilliseconds: 0,
+};
 let installed = false;
 
 export function geometryStats() {
@@ -26,6 +43,47 @@ function positions(a) {
   return packed(a, 3) && a.count >= 128 && a.array instanceof Float32Array;
 }
 
+// The concrete three.js typed-attribute constructors copy typed arrays.
+// Start empty and adopt the Rust allocation while preserving class identity.
+function attribute(Type, array, size) {
+  const out = new Type([], size);
+  out.array = array;
+  out.count = array.length / size;
+  return out;
+}
+
+function installConstructors(host, now) {
+  Object.defineProperty(BufferGeometry.prototype, Symbol.for('tide3d.generateGeometry'), {
+    configurable: true,
+    value() {
+      const p = this.parameters;
+      for (const k of Object.keys(p)) {
+        if (k === 'openEnded' ? typeof p[k] !== 'boolean' : !Number.isFinite(p[k])) return false;
+      }
+      const start = now();
+      const data = host.generateGeometry(this.type, p);
+      if (!data) return false;
+      const { groups, index, position, normal, uv } = data;
+      for (let i = 0; i < groups.length; i += 3)
+        this.addGroup(groups[i], groups[i + 1], groups[i + 2]);
+      this.setIndex(
+        attribute(
+          index instanceof Uint16Array ? Uint16BufferAttribute : Uint32BufferAttribute,
+          index,
+          1,
+        ),
+      );
+      this.setAttribute('position', attribute(Float32BufferAttribute, position, 3));
+      this.setAttribute('normal', attribute(Float32BufferAttribute, normal, 3));
+      this.setAttribute('uv', attribute(Float32BufferAttribute, uv, 2));
+      stats.generated++;
+      stats.generatedVertices += position.length / 3;
+      stats.generationMilliseconds += now() - start;
+      return true;
+    },
+  });
+}
+
 export function installNativeGeometry() {
   const host = globalThis.__native;
   if (installed || !host?.geometryNormals || !host.geometryBounds) return;
@@ -33,6 +91,7 @@ export function installNativeGeometry() {
   const proto = BufferGeometry.prototype;
   const { computeVertexNormals, normalizeNormals } = proto;
   const now = host.clock || Date.now;
+  if (host.generateGeometry) installConstructors(host, now);
 
   function record(name, count, start) {
     stats[name]++;

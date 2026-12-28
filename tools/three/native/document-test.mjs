@@ -11,6 +11,7 @@ const root = vm.createContext({
     decode: (data) => ({ width: 1, height: 1, data }),
     canvas: () => ({
       id: 42,
+      read: () => new Uint8Array([1, 2, 3, 4]),
       draw: (s) => draws.push(JSON.parse(s)),
       solid: (p, style) => draws.push({ matrix: [...p], style }),
       blit: (id, s) => draws.push({ id, ...JSON.parse(s) }),
@@ -84,6 +85,20 @@ assert.deepEqual(draws[0], { style: '#0f0', matrix: [1, 0, 0, 1, 2, 3, 1, 4, 2, 
 assert.equal(draws[1].id, 42);
 assert.equal(draws[2].style, '#000');
 assert.equal(draws[2].d.match(/A/g).length, 2);
+// Native uploads must observe application writes to a retrieved snapshot.
+// Drawing again invalidates that snapshot. Zero is also a valid surface ID.
+const source = root.__tideHost.canvasSource;
+assert.equal(source(canvas), 42);
+assert.equal(source(button), null);
+assert.equal(ctx.cache, null);
+canvas.data[2] = 155;
+assert.equal(source(canvas), null);
+assert.equal(canvas.data[2], 155);
+ctx.fillRect(0, 0, 1, 1);
+ctx.surface.id = 0;
+assert.equal(source(canvas), 0);
+Object.defineProperty(canvas, 'data', { value: new Uint8Array(4) });
+assert.equal(source(canvas), null);
 const image = document.createElementNS('http://www.w3.org/1999/xhtml', 'img');
 let loaded = false;
 root.__tideAssets = { test: new Uint8Array([255, 127, 0, 255]) };

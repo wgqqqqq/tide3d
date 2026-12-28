@@ -13,6 +13,7 @@ mod simulation;
 mod storage;
 mod targets;
 mod tree;
+mod visibility;
 
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
@@ -94,6 +95,7 @@ pub struct NativeScene {
     size: (u32, u32),
     game: bool,
     step_ms: f64,
+    startup_ms: [f64; 4],
     sample: Option<Vec<std::time::Instant>>,
 }
 
@@ -156,11 +158,41 @@ fn bind(
     globals.set("innerWidth", width)?;
     globals.set("innerHeight", height)?;
     let api = Object::new(ctx.clone())?;
-    canvas::bind(&api)?;
+    let canvases = canvas::bind(&api)?;
+    let state = host.clone();
+    api.set(
+        "uploadCanvas",
+        Func::from(
+            move |id: u32,
+                  vertices: TypedArray<f32>,
+                  indices: TypedArray<u32>,
+                  w: u32,
+                  h: u32,
+                  surface: usize,
+                  map_id: u32| {
+                let ctx = vertices.ctx();
+                let fail = |s: &str| Exception::throw_message(ctx, s);
+                if vertices.as_raw().is_none() || indices.as_raw().is_none() {
+                    return Err(fail("Detached canvas geometry"));
+                }
+                let rgba = canvases
+                    .texture(surface, w, h)
+                    .ok_or_else(|| fail("Invalid canvas source"))?;
+                let ix: &[u32] = indices.as_ref();
+                let mut host = state.borrow_mut();
+                host.bridge
+                    .upload(id, vertices.as_ref(), ix.to_vec(), w, h, rgba, map_id)
+                    .map_err(|e| fail(&e))?;
+                host.uploads += 1;
+                Ok::<_, rquickjs::Error>(())
+            },
+        ),
+    )?;
     audio::bind(&api)?;
     agent::bind(&api)?;
     packing::bind(&api)?;
     tree::bind(&api)?;
+    visibility::bind(&api)?;
     let state = host.clone();
     api.set(
         "shade",
@@ -327,6 +359,8 @@ impl NativeScene {
         height: u32,
         storage_dir: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
+        let start = std::time::Instant::now();
+        let mut eval_start = start;
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
         // Larger trusted local apps opt in via the generated bundle header.
         let heap_mb = if source.starts_with("/* tide3d:large-scene */") {
@@ -335,6 +369,9 @@ impl NativeScene {
             256
         };
         runtime.set_memory_limit(heap_mb * 1024 * 1024);
+        // Startup creates many short-lived temporaries. Avoid repeated cycle
+        // scans while the first modules are still being loaded.
+        runtime.set_gc_threshold(if heap_mb > 256 { 32 << 20 } else { 8 << 20 });
         let rejected = track_rejections(&runtime);
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let host = Rc::new(RefCell::new(Host {
@@ -364,11 +401,26 @@ impl NativeScene {
             ctx.eval::<(), _>(include_str!("host.js"))
                 .catch(&ctx)
                 .map_err(|e| e.to_string())?;
+            eval_start = std::time::Instant::now();
             ctx.eval::<(), _>(source)
                 .catch(&ctx)
                 .map_err(|e| e.to_string())
         })?;
+        let eval_end = std::time::Instant::now();
         drain_jobs(&runtime, &rejected)?;
+        let ready = std::time::Instant::now();
+        // Dispose of cycles left by staging large applications before the
+        // first render. Small bundles retain the normal incremental policy.
+        if heap_mb > 256 {
+            runtime.run_gc();
+        }
+        let startup_ms = [
+            eval_start - start,
+            eval_end - eval_start,
+            ready - eval_end,
+            ready.elapsed(),
+        ]
+        .map(|d| d.as_secs_f64() * 1000.);
         let game = context.with(|ctx| {
             ctx.eval::<bool, _>("globalThis.__tideHost?.game === true")
                 .catch(&ctx)
@@ -382,6 +434,7 @@ impl NativeScene {
             size: (width, height),
             game,
             step_ms: 0.,
+            startup_ms,
             sample: None,
         })
     }

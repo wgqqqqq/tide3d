@@ -21,6 +21,7 @@ pub mod scene_state;
 pub mod simulation;
 pub mod terrain;
 pub mod transform_tree;
+pub mod visibility;
 pub use game::{Game, GameLoop, Step};
 pub use terrain::{Terrain, TerrainStats};
 pub mod driven;

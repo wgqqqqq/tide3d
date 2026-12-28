@@ -1,5 +1,6 @@
 // Run the original Hillclimb engine, stage, input and renderer in the local
 // QuickJS test host. Keep the transient JS bundle in memory via a named pipe.
+import { nativeGeometryCore } from '../native/geometry-core.mjs';
 import { createRequire } from 'node:module';
 import { constants } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
@@ -133,6 +134,10 @@ const bundle = await build({
     {
       name: 'native-client',
       setup(api) {
+        api.onLoad({ filter: /\/three\.core\.js$/, namespace: 'file' }, async ({ path }) => ({
+          contents: nativeGeometryCore(await readFile(path)),
+          loader: 'js',
+        }));
         api.onResolve({ filter: /^three$/ }, () => ({ path: join(sdk, 'index.js') }));
         api.onResolve({ filter: /^\.\/three\.core\.js$/ }, () => ({
           path: resolve('target/tide3d-three/three.core.js'),

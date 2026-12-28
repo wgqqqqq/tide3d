@@ -79,7 +79,7 @@ function check(expected) {
 check({ matrixPath: 'rust', matrixUpdates: 3, matrixFallbacks: 2 });
 assert.equal(sync.update(backend, ui).matrixUpdates, 1);
 elements.fill(28);
-check({ matrixCalls: 0, matrixBytes: 0 });
+check({ matrixCalls: 0, matrixBytes: 0, matrixNativeScan: false, matrixWrites: 96 });
 group.position.z = 2;
 check({ matrixUpdates: 2, matrixBytes: 96 + 2 * 264 });
 scene.add(item);
@@ -103,7 +103,10 @@ check({ matrixPath: 'js' });
 delete item.updateMatrixWorld;
 check({ matrixPath: 'rust' });
 scene.matrixWorldAutoUpdate = false;
-assert.equal(sync.update(backend, scene).matrixPath, 'manual');
+const manual = sync.update(backend, scene);
+assert.equal(manual.matrixPath, 'manual');
+assert.equal(manual.matrixNativeScan, false);
+assert.equal(manual.matrixWrites, 0);
 scene.matrixWorldAutoUpdate = true;
 assert.equal(sync.update({}, scene).matrixPath, 'js');
 

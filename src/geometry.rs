@@ -1,6 +1,8 @@
 //! Bulk resource preparation for packed xyz geometry, including terrain tiles.
 //! The caller chooses a worker budget. No GPU, JS, or scene state is needed.
 use crate::world::Jobs;
+mod primitives;
+pub use primitives::PrimitiveMesh;
 
 /// Triangle topology. Non-indexed positions form consecutive triples.
 #[derive(Clone, Copy)]

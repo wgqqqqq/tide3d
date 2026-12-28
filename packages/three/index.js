@@ -227,6 +227,8 @@ export class TideRenderer {
           pose: backend.pose?.bind(backend),
           shade: backend.shade?.bind(backend),
           packVertices: backend.packVertices?.bind(backend),
+          cullSpheres: backend.cullSpheres?.bind(backend),
+          uploadCanvas: backend.uploadCanvas?.bind(backend),
           createTransformTree: backend.createTransformTree?.bind(backend),
           update_indices: backend.update_indices?.bind(backend),
           sync: backend.sync.bind(backend),

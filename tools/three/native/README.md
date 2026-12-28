@@ -42,7 +42,7 @@ node tools/three/native/run.mjs macos tools/three/native/loader.ts --asset=reef.
 - [GLB 与动画](../gltf.md) 支持自包含、无外部贴图的 GLB，CPU 执行骨骼和变形目标采样。活动姿态会重新上传相应网格及其颜色贴图。原生 TextureLoader 支持打包 GIF 的第一幅全尺寸图。还支持 RGBA8 DataTexture。
 - [材质与光影](../pbr.md) 支持基础材质、近似 PBR、半球灯、环境光、点光源和一盏带阴影的平行光。金属和高光与 WebGL 有色差。尚未接入法线、金属度、粗糙度和环境贴图。
 - 原生宿主提供单画布、单次场景提交、帧回调、尺寸与鼠标移动事件。没有完整 DOM、网络、WebGL 上下文或通用浏览器插件环境。跨端打包会用空实现替代 Stats 和 lil-gui 的调试面板。OrbitControls 可以更新相机，当前原生输入只向场景传递指针移动，未覆盖完整拖拽、滚轮与多点手势。
-- 大量独立 Mesh 的遍历、矩阵计算和 Raycaster 仍会占用 QuickJS 时间。相同几何体的大批对象可优先尝试 InstancedMesh。原生的 renderer.info 绘制计数来自上一次渲染，回放报告由 Rust 直接采集当前帧。
+- 普通变换与标准蒙皮的矩阵传播可由 Rust 完成。大量独立 Mesh 的对象访问、分批和 Raycaster 仍会占用 QuickJS 时间。相同几何体的大批对象可优先尝试 InstancedMesh。原生的 renderer.info 绘制计数来自上一次渲染，回放报告由 Rust 直接采集当前帧。
 - 此路径不覆盖透明、材质数组、后处理、任意 ShaderMaterial 或 Three.js WebGPU 节点材质。
 
 ## 复现四端对照
@@ -88,3 +88,7 @@ cargo test --locked -p tide3d-js --lib
 - `--walk` 只用于提供对应开发检查接口的《求是之城》。第 2 个回放时刻向窗口派发 Enter 和 W 按键，最后一个时刻释放 W。脚本要求标题状态切换至游戏、坐标实际改变。成功时 `results/macos/entry.json` 中的 `probe` 会记录模式、坐标、位移和渲染器统计。未提供开发检查接口的应用请省略此参数。
 - 原生宿主用 LinkeDOM 建立节点、查找元素、分派事件。定时器跟随回放时钟，存储只在本次会话内保留。纹理可使用打包的 WebP 或 Canvas 2D 的常用路径、图像、文字和像素操作。TTF、WOFF2 字形来自本地应用的 `src/fonts`，缺少的字体没有系统字体回退。用 Rust 的 tiny-skia 在 CPU 上绘制纹理。
 - 暂无 CSS 版面和 DOM 叠加层合成。元素尺寸只依据显式尺寸和窗口估算，手势、音频、网络、内联脚本不在回放范围。纹理的文字排版、渐变、合成和路径变换只支持子集。成功运行仅表示通过了实际执行的回放检查，不能证明所有页面或玩法均可用。
+
+## 原生阶段统计
+
+在回放结束后运行 `node tools/three/native/profile.mjs "$TIDE_JS_OUT"/results/*/entry.json`。每步累加各遍计数，再给出预热后的 P50 和 P95。初始化分段、QuickJS 内存快照、局部与世界矩阵回写、蒙皮、批量视锥检测和原生画布上传的定义见[场景树 2.0](../../../docs/scene-tree-2.zh-CN.md)。

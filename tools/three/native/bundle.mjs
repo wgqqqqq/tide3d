@@ -1,5 +1,6 @@
 // Compile the entry *once*. Every host gets the very same JS bytes. Only
 // __tideHost (renderer binding) and the platform event loop are injected.
+import { nativeGeometryCore } from './geometry-core.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, basename, extname, resolve, dirname } from 'node:path';
@@ -116,7 +117,9 @@ for (const scene of scenes) {
             path: 'r188',
             namespace: 'core',
           }));
-          api.onLoad({ filter: /.*/, namespace: 'core' }, () => ({ contents: core }));
+          api.onLoad({ filter: /.*/, namespace: 'core' }, () => ({
+            contents: nativeGeometryCore(core),
+          }));
           api.onResolve({ filter: /^\.\/backend\.js$/ }, (arg) =>
             arg.resolveDir === kit ? { path: join(bindings, 'binding.js') } : null,
           );

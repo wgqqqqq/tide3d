@@ -287,6 +287,26 @@ export function bindCanvas(Canvas) {
   globalThis.CanvasRenderingContext2D = Context;
   const prototype = Canvas.prototype;
   const contexts = new WeakMap();
+  // Skip the JS pixel snapshot only for the host's own, unmodified canvas.
+  // Once a caller has requested .data it may have changed its contents.
+  if (globalThis.__tideHost) {
+    const lookup = (image) => {
+      const ctx = contexts.get(image);
+      if (
+        !ctx ||
+        ctx.cache ||
+        Object.hasOwn(image, 'data') ||
+        Object.getPrototypeOf(image) !== prototype ||
+        Object.getOwnPropertyDescriptor(prototype, 'data')?.get !== readPixels
+      )
+        return null;
+      return ctx.surface.id;
+    };
+    globalThis.__tideHost.canvasSource = lookup;
+  }
+  function readPixels() {
+    return this.getContext('2d').pixels;
+  }
   for (const key of ['width', 'height']) {
     const fallback = key === 'width' ? 300 : 150;
     Object.defineProperty(prototype, key, {
@@ -307,8 +327,6 @@ export function bindCanvas(Canvas) {
   };
   Object.defineProperty(prototype, 'data', {
     configurable: true,
-    get() {
-      return this.getContext('2d').pixels;
-    },
+    get: readPixels,
   });
 }

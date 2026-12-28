@@ -99,10 +99,15 @@ pub fn run(
     let stats = last.unwrap();
     let info = device.adapter_info();
     let (median, p95) = percentiles(cpu.clone());
+    let [host_ms, eval_ms, jobs_ms, collect_ms] = scene.startup_ms;
+    let mem = scene.runtime.memory_usage();
     let report = json!({
+        "startup":{"hostMs":host_ms,"evalMs":eval_ms,"jobsMs":jobs_ms,"collectMs":collect_ms,"sourceBytes":source.len()},
+        "quickJsEnd":{"objects":mem.obj_count,"objectBytes":mem.obj_size,"propertyBytes":mem.prop_size,
+            "arrayElements":mem.fast_array_elements,"stringBytes":mem.str_size,"allocatedBytes":mem.malloc_size},
         "name":name,"width":WIDTH,"height":HEIGHT,"frames":FRAMES,"warmup":WARMUP,
         "backend":format!("{:?}",info.backend),"adapter":info.name,
-        "trace":trace,"geometry":resources,"quickJsEndBytes":scene.runtime.memory_usage().memory_used_size,
+        "trace":trace,"geometry":resources,"quickJsEndBytes":mem.memory_used_size,
         "setupMs":setup_ms,"cpu":cpu,"median":median,"p95":p95,
         "draws":stats.draws,"instances":stats.instances,"path":stats.path,
         "dispatches":stats.dispatches,"instanceBytes":stats.instance_bytes,"uploads":stats.uploads,

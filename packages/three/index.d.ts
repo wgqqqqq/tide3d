@@ -12,6 +12,9 @@ import type {
 } from 'three/src/Three.Core.js';
 
 export function geometryStats(): {
+  generated: number;
+  generatedVertices: number;
+  generationMilliseconds: number;
   normals: number;
   boxes: number;
   spheres: number;
@@ -46,6 +49,13 @@ export interface TideFrameInfo {
   readonly matrixUpdates: number;
   readonly matrixBytes: number;
   readonly matrixCalls: number;
+  readonly matrixNativeScan: boolean;
+  readonly matrixSkins: number;
+  readonly matrixWrites: number;
+  readonly nativeCullTests: number;
+  readonly nativeCulled: number;
+  readonly nativeCullBytes: number;
+  readonly canvasUploadBytes: number;
   readonly matrixFallbacks: number;
   readonly gpuShaderBatches: number;
   readonly gpuShaderUpdates: number;
