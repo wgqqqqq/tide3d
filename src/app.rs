@@ -284,6 +284,8 @@ pub struct SceneRenderer {
     pub(crate) renderer: DrivenRenderer,
     geometry: GeometryCache,
     versions: std::collections::BTreeMap<Geometry, (usize, u64)>,
+    #[cfg(feature = "models")]
+    model_revision: u64,
     synced: Option<(usize, u64)>,
     mode: Option<bool>,
     sync: SyncStats,
@@ -300,6 +302,8 @@ impl SceneRenderer {
             pages: Default::default(),
             geometry: GeometryCache::default(),
             versions: Default::default(),
+            #[cfg(feature = "models")]
+            model_revision: 0,
             synced: None,
             mode: None,
             sync: Default::default(),
@@ -352,7 +356,10 @@ impl SceneRenderer {
         self.uniform_bytes =
             self.renderer
                 .set_lighting(frame.queue, &app.lighting, &app.materials)?;
-        if self.synced != Some(revision) {
+        let dirty = self.synced != Some(revision);
+        #[cfg(feature = "models")]
+        let dirty = dirty || app.models.revision != self.model_revision;
+        if dirty {
             // Invalidate first so a failed partial replacement can be retried
             // with either the previous scene or a corrected one.
             let same_scene = self.synced.is_some_and(|(id, _)| id == revision.0);
@@ -398,6 +405,10 @@ impl SceneRenderer {
                 frame.device,
                 frame.queue,
             )?);
+            #[cfg(feature = "models")]
+            {
+                self.model_revision = app.models.revision;
+            }
             self.synced = Some(revision);
         }
         #[cfg(feature = "models")]

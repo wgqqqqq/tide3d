@@ -17,12 +17,30 @@ export async function openScene(canvas, name, engine) {
     ctx.drawImage(img, 0, 0);
     pixels = new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
   }
-  const host = await createComparison(canvas, name, width, height, pixels);
+  const asset = async (url) => {
+    const r = await fetch(url);
+    if (!r.ok) throw Error('Missing ' + url);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  const [data, flower] = await Promise.all([
+    ['lights_dynamic', 'performance_renderbundle', 'instancing_scatter'].includes(name)
+      ? asset(name + '.glb')
+      : pixels,
+    name === 'instancing_scatter' ? asset('Flower.glb') : new Uint8Array(),
+  ]);
+  const host = await createComparison(canvas, name, width, height, data, flower);
   return {
     frame: host.frame.bind(host),
     stats() {
       const [instances, draws, bytes, driven] = host.stats();
-      return { instances, draws, bytes, driven, wasmBytes: wasm.memory.buffer.byteLength };
+      return {
+        instances,
+        draws,
+        bytes,
+        driven,
+        backend: 'WebGPU',
+        wasmBytes: wasm.memory.buffer.byteLength,
+      };
     },
   };
 }
@@ -34,6 +52,9 @@ export function input(name, tick) {
   return [tick, 0.53 * Math.sin(a), 0.65 * Math.sin(2 * a), 0, 0];
 }
 export const labels = {
+  instancing_scatter: '花朵散布',
+  performance_renderbundle: '批量提交',
+  lights_dynamic: '动态光照',
   geometry_cube: '贴图立方体',
   instancing_dynamic: '动态方阵',
   instancing_raycast: '实例拾取',

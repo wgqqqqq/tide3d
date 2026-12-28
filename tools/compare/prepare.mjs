@@ -2,12 +2,18 @@
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { advanced, dependencies, geometry, instrumentAdvanced } from './advanced.mjs';
 import { resolve } from 'node:path';
 
 const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 const checkout = resolve(process.env.THREE_DIR || '../three.js');
 const out = 'target/compare/';
-const scenes = ['geometry_cube', 'instancing_dynamic', 'instancing_raycast'];
+const scenes = [
+  'geometry_cube',
+  'instancing_dynamic',
+  'instancing_raycast',
+  ...Object.keys(advanced),
+];
 function upstream(file) {
   try {
     return execFileSync('git', ['-C', checkout, 'show', revision + ':' + file], {
@@ -110,21 +116,33 @@ await writeFile(
     .toString()
     .replace("from 'three'", "from './three.module.js'"),
 );
+const assets = await dependencies(upstream, out);
 const lines = (src) => src.split('\n').filter((l) => l.trim() && !l.trim().startsWith('//')).length;
 const manifest = { revision, three: JSON.parse(upstream('package.json')).version, scenes: {} };
 for (const name of scenes) {
-  const file = 'examples/webgl_' + name + '.html';
+  const file = 'examples/' + (advanced[name] || 'webgl') + '_' + name + '.html';
   const raw = cut(upstream(file).toString(), '<script type="module">', '</script>')
     .split('\n')
     .slice(1)
     .map((l) => l.replace(/^\t{3}/, ''))
     .join('\n')
     .trim();
+  const shapes = advanced[name] ? await geometry(out, name, raw) : undefined;
+  if (shapes) assets.push(name + '.glb');
   const rust = (await readFile('examples/common/' + name + '.rs', 'utf8'))
     .split('#[cfg(test)]')[0]
     .trim();
-  const js = instrument(name, raw);
-  manifest.scenes[name] = { file, official: lines(raw), js: lines(js), rs: lines(rust) };
+  const js = advanced[name] ? instrumentAdvanced(name, raw, cut) : instrument(name, raw);
+  const shared = advanced[name] ? lines(await readFile('examples/common/advanced.rs', 'utf8')) : 0;
+  manifest.scenes[name] = {
+    file,
+    shapes,
+    shared,
+    backend: advanced[name] === 'webgpu' ? 'WebGPU' : 'WebGL 2',
+    official: lines(raw),
+    js: lines(js),
+    rs: lines(rust),
+  };
   await writeFile(out + name + '.js', js);
   await writeFile(out + name + '.txt', raw);
   await writeFile(out + name + '.rs.txt', rust);
@@ -136,9 +154,16 @@ for (const file of ['tide3d.js', 'tide3d_bg.wasm'])
   await copyFile('target/web/' + file, out + file);
 // Do not display measurements from an older binary or a different input sequence.
 const hash = createHash('sha256').update(JSON.stringify(manifest));
-for (const file of ['tide3d_bg.wasm', 'tide3d.js', 'host.js', ...scenes.map((n) => n + '.js')])
+for (const file of [
+  'tide3d_bg.wasm',
+  'tide3d.js',
+  'host.js',
+  ...assets,
+  ...scenes.map((n) => n + '.js'),
+])
   hash.update(await readFile(out + file));
-hash.update(await readFile('tools/compare/bench.mjs'));
+for (const script of ['bench', 'serve', 'advanced', 'prepare'])
+  hash.update(await readFile('tools/compare/' + script + '.mjs'));
 manifest.build = hash.digest('hex').slice(0, 16);
 await writeFile(out + 'manifest.json', JSON.stringify(manifest, null, 2));
 const previous = await readFile(out + 'results.json', 'utf8')

@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D × three.js · 三场景对照</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --ink: #132f4c;
+        --blue: #1355c9;
+        --sea: #007863;
+        --sky: #e7eff7;
+        --dim: #516983;
+        --white: #fff;
+        --mono: 'SFMono-Regular', Menlo, Consolas, monospace;
+        font:
+          15px/1.55 'PingFang SC',
+          'Microsoft Yahei',
+          system-ui,
+          sans-serif;
+        color: var(--ink);
+        background: #f4f8fc;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      p,
+      figure {
+        margin: 0;
+      }
+      nav,
+      main {
+        width: min(1152px, 94vw);
+        margin: auto;
+      }
+      header {
+        background: white;
+        border-bottom: 1px solid #dce6f2;
+      }
+      nav,
+      .brand,
+      .head,
+      .tools,
+      .pills,
+      .choice,
+      .foot,
+      .mark,
+      .codehead,
+      .select {
+        display: flex;
+        align-items: center;
+      }
+      nav,
+      .head,
+      .foot,
+      .codehead {
+        justify-content: space-between;
+        gap: 14px;
+      }
+      nav {
+        height: 57px;
+      }
+      .brand,
+      h1,
+      h2 {
+        font-family: 'Avenir Next', 'PingFang SC', sans-serif;
+      }
+      .brand {
+        gap: 8px;
+        font-weight: 800;
+        font-size: 22px;
+        letter-spacing: -0.8px;
+      }
+      .brand span {
+        font-weight: 500;
+        color: var(--dim);
+      }
+      .brand svg {
+        width: 27px;
+        fill: var(--blue);
+      }
+      button,
+      a {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        appearance: none;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        padding: 0;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      summary:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #4a91f4;
+        outline-offset: 3px;
+      }
+      button:hover,
+      a:hover {
+        color: var(--blue);
+      }
+      .meta,
+      .spec,
+      .foot,
+      summary,
+      .caption,
+      .codehead button,
+      small,
+      .tools {
+        font-size: 13px;
+        color: var(--dim);
+        font-weight: 500;
+      }
+      .head {
+        margin: 19px 0 14px;
+      }
+      h1 {
+        font-size: 26px;
+        letter-spacing: -0.5px;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      .select {
+        gap: 6px;
+      }
+      .choice {
+        gap: 9px;
+        border-radius: 9px;
+        padding: 5px 13px 5px 6px;
+        border: 1px solid transparent;
+        font-size: 14px;
+        font-weight: 620;
+      }
+      .choice img {
+        width: 42px;
+        height: 31px;
+        object-fit: cover;
+        border-radius: 5px;
+      }
+      .choice[aria-pressed='true'] {
+        color: var(--blue);
+        background: white;
+        box-shadow: 0 2px 5px #132f4c0e;
+        border-color: #bbd0ed;
+      }
+      .inspector {
+        background: var(--white);
+        border-radius: 14px;
+        box-shadow: 0 0 0 1px #dce6f2;
+        overflow: hidden;
+      }
+      .tools {
+        padding: 10px 15px;
+        gap: 12px;
+        justify-content: space-between;
+      }
+      .pills {
+        border-radius: 8px;
+        padding: 3px;
+        background: var(--sky);
+        gap: 1px;
+      }
+      .pills button {
+        min-height: 27px;
+        padding: 1px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .pills button[aria-pressed='true'] {
+        color: var(--blue);
+        background: white;
+        box-shadow: 0 1px 3px #132f4c21;
+      }
+      #frames {
+        font-family: var(--mono);
+      }
+      #desc {
+        font-size: 13px;
+        color: var(--dim);
+        text-align: center;
+      }
+      #stage {
+        position: relative;
+        display: flex;
+        gap: 1px;
+        background: var(--ink);
+        align-items: center;
+        justify-content: center;
+      }
+      #stage figure {
+        position: relative;
+        width: calc(50% - 0.5px);
+      }
+      #stage img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 3/2;
+      }
+      figcaption {
+        display: flex;
+        gap: 9px;
+        width: 100%;
+        font-size: 14px;
+        line-height: 34px;
+        background: var(--ink);
+        color: white;
+        padding: 0 14px;
+        font-weight: 700;
+        align-items: center;
+      }
+      figcaption small {
+        color: #cedced;
+      }
+      figcaption:before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        background: #ffce62;
+        border-radius: 50%;
+      }
+      #right figcaption:before {
+        background: #53e1d6;
+      }
+      #overlay,
+      #diff {
+        position: relative;
+        width: min(768px, 100%);
+        margin: auto;
+        --cut: 50%;
+      }
+      #overlay img:nth-child(2) {
+        position: absolute;
+        inset: 0;
+        clip-path: inset(0 0 0 var(--cut));
+      }
+      #overlay input {
+        opacity: 0;
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        cursor: ew-resize;
+      }
+      #overlay:focus-within {
+        outline: 3px solid var(--blue);
+        outline-offset: 2px;
+      }
+      #overlay b {
+        position: absolute;
+        left: var(--cut);
+        background: white;
+        width: 2px;
+        top: 0;
+        bottom: 0;
+        box-shadow: 0 0 4px #132f4c70;
+      }
+      #overlay b:after {
+        content: '‹  ›';
+        font: 800 20px/34px sans-serif;
+        white-space: pre;
+        position: absolute;
+        top: 50%;
+        left: 1px;
+        transform: translate(-50%, -50%);
+        border-radius: 100%;
+        color: var(--ink);
+        text-align: center;
+        width: 34px;
+        background: white;
+        box-shadow: 0 1px 6px #132f4c60;
+      }
+      #overlay span,
+      #diff span {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        border-radius: 6px;
+        padding: 5px 9px;
+        color: white;
+        background: #132f4cde;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      #overlay span + span {
+        right: 12px;
+        left: auto;
+      }
+      .foot {
+        padding: 11px 17px;
+        flex-wrap: wrap;
+      }
+      .mark {
+        gap: 15px;
+        color: var(--blue);
+        font-weight: 600;
+      }
+      .mark a {
+        text-decoration: none;
+      }
+      #numbers strong {
+        font-family: var(--mono);
+        color: var(--ink);
+      }
+      .summary {
+        padding: 0 1px 26px;
+      }
+      .scroll {
+        border-radius: 11px;
+        background: white;
+        border: 1px solid #dce6f2;
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        white-space: nowrap;
+        text-align: right;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 10px 15px;
+      }
+      th {
+        color: var(--dim);
+        font-weight: 550;
+        background: var(--sky);
+        font-size: 12px;
+      }
+      td {
+        font: 13px var(--mono);
+        border-top: 1px solid var(--sky);
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        font-family: inherit;
+        font-weight: 650;
+      }
+      td:first-child button {
+        text-align: left;
+      }
+      tr[aria-current='true'] td:first-child {
+        box-shadow: inset 3px 0 var(--blue);
+        color: var(--blue);
+      }
+      td em {
+        font-style: normal;
+        color: var(--blue);
+        font-weight: 600;
+      }
+      td span {
+        color: #96a5b8;
+      }
+      .caption {
+        margin: 11px 0;
+      }
+      details {
+        padding: 10px 0;
+        border-top: 1px solid #d8e4f1;
+        color: var(--dim);
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      details p {
+        margin: 10px 0;
+        max-width: 89ch;
+      }
+      details a,
+      .more {
+        color: var(--blue);
+      }
+      dialog {
+        width: min(950px, 96vw);
+        padding: 0;
+        border: 0;
+        border-radius: 13px;
+        color: inherit;
+      }
+      dialog::backdrop {
+        background: #132f4c85;
+      }
+      .codehead {
+        padding: 14px;
+        flex-wrap: wrap;
+      }
+      pre {
+        white-space: pre;
+        overflow: auto;
+        max-height: 68vh;
+        tab-size: 3;
+        font: 13px/1.65 var(--mono);
+        padding: 18px;
+        margin: 0;
+        color: white;
+        background: var(--ink);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 930px) {
+        #desc {
+          order: 3;
+          width: 100%;
+        }
+        .tools {
+          flex-wrap: wrap;
+        }
+        .choice {
+          padding: 4px 7px;
+          gap: 5px;
+        }
+        .choice img {
+          width: 29px;
+          height: 25px;
+        }
+        th,
+        td {
+          padding: 9px;
+        }
+      }
+      @media (max-width: 720px) {
+        .meta {
+          font-size: 11px;
+          text-align: right;
+          max-width: 40%;
+        }
+        .brand {
+          font-size: 18px;
+          gap: 6px;
+        }
+        h1 {
+          font-size: 22px;
+        }
+        .head {
+          align-items: start;
+          flex-direction: column;
+          gap: 8px;
+          margin: 15px 0 10px;
+        }
+        .select {
+          width: 100%;
+          gap: 3px;
+        }
+        .choice {
+          padding: 5px 3px;
+          flex: 1;
+          justify-content: center;
+          font-size: 13px;
+        }
+        .tools,
+        .foot {
+          padding: 9px;
+          gap: 7px;
+        }
+        .pills button {
+          font-size: 12px;
+          padding: 2px 7px;
+        }
+        #desc,
+        #numbers {
+          font-size: 12px;
+        }
+        .foot {
+          justify-content: center;
+        }
+        #stage {
+          display: block;
+        }
+        #stage figure {
+          width: 100%;
+        }
+        figcaption {
+          font-size: 13px;
+          line-height: 26px;
+        }
+        .head small {
+          font-size: 12px;
+        }
+        #stage img {
+          max-height: none;
+        }
+      }
+      @media (max-width: 360px) {
+        .choice img {
+          display: none;
+        }
+        .pills button {
+          padding: 2px 4px;
+        }
+      }
+      @media (max-width: 720px) {
+        td:first-child,
+        th:first-child {
+          position: sticky;
+          left: 0;
+          z-index: 1;
+          background: white;
+        }
+        th:first-child {
+          background: var(--sky);
+        }
+        .codehead .pills {
+          max-width: 100%;
+          overflow-x: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <div class="brand">
+          <svg viewBox="0 0 34 34" aria-hidden="true">
+            <path d="M17 1 4 22h13zm3 4v17h11L20 5ZM1 24q13 4 32 0l-6 7H7Z" /></svg
+          >Tide3D <span>×</span> three.js
+        </div>
+        <div class="meta" id="machine"></div>
+      </nav>
+    </header>
+    <main>
+      <div class="head">
+        <h1>同帧渲染对照</h1>
+        <div class="select" id="scenes" aria-label="选择场景"></div>
+      </div>
+      <section class="inspector">
+        <div class="tools">
+          <div class="pills" id="modes">
+            <button data-key="pair" aria-pressed="true">并排</button
+            ><button data-key="overlay" aria-pressed="false">叠图</button
+            ><button data-key="diff" aria-pressed="false">差异 ×4</button>
+          </div>
+          <span id="desc"></span>
+          <div class="pills" id="frames"></div>
+        </div>
+        <div id="stage">
+          <figure id="left">
+            <figcaption>three.js <small id="api"></small></figcaption>
+            <img alt="three.js 固定帧" />
+          </figure>
+          <figure id="right">
+            <figcaption>Tide3D <small>Rust · WebGPU</small></figcaption>
+            <img alt="Tide3D 固定帧" />
+          </figure>
+          <div id="overlay" hidden>
+            <img alt="左侧 three.js" /><img alt="右侧 Tide3D" /><b></b><span>three.js</span
+            ><span>Tide3D</span
+            ><input aria-label="左右拖动比较两个引擎" type="range" min="0" max="100" value="50" />
+          </div>
+          <div id="diff" hidden><img alt="四倍颜色差" /><span>RGB 绝对差 × 4</span></div>
+        </div>
+        <div class="foot">
+          <span id="numbers"></span>
+          <div class="mark">
+            <button id="code">查看源码</button
+            ><a target="_blank" rel="noreferrer" id="original">官方原例 ↗</a>
+          </div>
+        </div>
+      </section>
+      <section class="summary">
+        <div class="head">
+          <h2>独立运行实测</h2>
+          <small
+            >每格依次为 <b>three.js</b> 和
+            <b style="color: var(--blue)">Tide3D</b>　·　时间单位为毫秒</small
+          >
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>场景</th>
+                <th>场景代码行数</th>
+                <th>平均 FPS</th>
+                <th>提交 P50</th>
+                <th>帧间隔 P95</th>
+                <th>批量单帧 P50</th>
+                <th>批量单帧 P95</th>
+              </tr>
+            </thead>
+            <tbody id="stats"></tbody>
+          </table>
+        </div>
+        <p class="caption">
+          代码行数取自官方脚本和 Rust 场景文件。批量测试仅比较两端同用 WebGPU 的场景，包含 CPU
+          提交和等待 GPU 完成的时间。
+        </p>
+        <details open>
+          <summary>如何读这组结果</summary>
+          <p id="reading"></p>
+          <p id="visual"></p>
+          <p id="native" hidden></p>
+        </details>
+        <details>
+          <summary>计时方法与可比范围</summary>
+          <p id="timing"></p>
+          <p>
+            提交 P50 包含逻辑更新与发出绘制指令。批量耗时把连续 12 帧提交后等待 GPU
+            队列完成的总时长除以 12，每端每轮 6 组。它反映连续工作吞吐，不能当作纯 GPU
+            时间或屏幕帧率。
+          </p>
+          <p>
+            两端使用相同静态几何。three.js 在运行时构造网格，Rust 加载预先导出的几何
+            GLB，各自计算场景与动画。生成资产、下载和启动不计时。页面使用各自独立的实现，没有一方读取另一方的画面或变换数据。
+          </p>
+          <p>
+            批量提交场景使用静态物体和自动环绕相机。three.js 重放渲染包，Tide3D 按网格合批并做 GPU
+            可见性筛选。动态光照使用两盏移动点光源，保留高细分几何。两端光照和抗锯齿实现有差异。
+          </p>
+          <p>
+            花朵模型源自 Kenney 的 CC0 Nature Pack，Don McCurdy
+            拆分并调整配色。画面源自本机实测。three.js 代码许可见源码窗口。
+          </p>
+        </details>
+        <details>
+          <summary>代码量及内存口径</summary>
+          <p>
+            排除空行和整行注释。官方原稿包含交互和调试
+            UI，受控版保留参与测试的场景逻辑并加入时序适配。Rust
+            场景不含共用宿主、随机数工具与通用引擎设施。代码行数受文件拆分和格式化影响。
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>场景</th>
+                  <th>官方 JS</th>
+                  <th>受控 JS</th>
+                  <th>Rust 场景</th>
+                  <th>共用随机数工具</th>
+                  <th>JS 堆快照 MiB</th>
+                  <th>Wasm MiB</th>
+                </tr>
+              </thead>
+              <tbody id="extra"></tbody>
+            </table>
+          </div>
+          <p>
+            JS 堆在强制垃圾回收后读取两轮中的较大值。Wasm
+            为线性内存容量。两者都不代表进程总内存或显存。
+          </p>
+        </details>
+      </section>
+    </main>
+    <dialog>
+      <div class="codehead">
+        <div class="pills" id="sources"></div>
+        <button id="close">关闭</button>
+      </div>
+      <pre id="text"></pre>
+    </dialog>
+    <script type="application/json" id="data">
+      REPORT_DATA
+    </script>
+    <script>
+      const $ = (selector) => document.querySelector(selector);
+      const D = JSON.parse($('#data').textContent);
+      const labels = {
+        instancing_scatter: ['花朵散布', '2,000 株花 · 曲面采样与生长动画'],
+        performance_renderbundle: ['批量提交', '4,010 个物体 · 15 种几何体 · 相机环绕'],
+        lights_dynamic: ['动态光照', '100 个高细分物体 · 50 种材质 · 2 盏移动点光源'],
+      };
+      const scenes = Object.entries(D.scenes);
+      let scene = scenes[0][0],
+        tick = D.scenes[scene].frames[0].tick;
+      function button(parent, key, label, callback) {
+        const b = document.createElement('button');
+        b.dataset.key = key;
+        b.textContent = label;
+        b.onclick = callback;
+        $(parent).append(b);
+        return b;
+      }
+      function select(parent, key) {
+        for (const b of document.querySelectorAll(parent + ' button'))
+          b.setAttribute('aria-pressed', b.dataset.key === String(key));
+      }
+      function change(name) {
+        scene = name;
+        const { images, frames, loc } = D.scenes[scene];
+        const f = frames.find((v) => v.tick === tick);
+        const { js, rs, diff } = images[tick];
+        $('#left img').src = $('#overlay img').src = js;
+        $('#right img').src = $('#overlay img+img').src = rs;
+        $('#diff img').src = diff;
+        $('#api').textContent = 'JavaScript · ' + loc.backend;
+        $('#desc').textContent = labels[scene][1];
+        $('#original').href =
+          'https://github.com/mrdoob/three.js/blob/' + D.revision + '/' + loc.file;
+        $('#numbers').innerHTML =
+          '第 ' +
+          tick +
+          ' 帧　RGB 平均绝对差 <strong>' +
+          f.mae.toFixed(3) +
+          ' / 255</strong> · 任一通道差值超过 16 的像素占 <strong>' +
+          f.over16.toFixed(2) +
+          '%</strong>';
+        select('#scenes', scene);
+        select('#frames', tick);
+        for (const tr of document.querySelectorAll('#stats tr'))
+          tr.setAttribute('aria-current', tr.dataset.scene === name);
+      }
+      function source(key) {
+        const code = D.scenes[scene].code;
+        $('#text').textContent =
+          key === 'license' ? D.license : key === 'random' ? D.random : code[key];
+        $('#text').scrollTo(0, 0);
+        select('#sources', key);
+      }
+      for (const [key, name] of Object.entries({
+        upstream: '官方 JS',
+        js: '受控 JS',
+        rs: 'Rust',
+        random: '共用工具',
+        license: '许可',
+      }))
+        button('#sources', key, name, () => source(key));
+      $('#code').onclick = () => {
+        $('dialog').showModal();
+        source('rs');
+      };
+      $('#close').onclick = () => $('dialog').close();
+      for (const b of document.querySelectorAll('#modes button'))
+        b.onclick = () => {
+          const key = b.dataset.key;
+          select('#modes', key);
+          for (const id of ['left', 'right', 'overlay', 'diff']) {
+            $('#' + id).hidden = key !== (['left', 'right'].includes(id) ? 'pair' : id);
+          }
+        };
+      $('#overlay input').oninput = (event) =>
+        $('#overlay').style.setProperty('--cut', event.target.value + '%');
+      for (const { tick: t } of [...D.scenes[scene].frames].sort((a, b) => a.tick - b.tick)) {
+        button('#frames', t, '#' + t, () => {
+          tick = t;
+          change(scene);
+        });
+      }
+      const pair = (a, b, digits = 0) =>
+        a == null || b == null
+          ? '—'
+          : a.toFixed(digits) + ' <span>/</span> <em>' + b.toFixed(digits) + '</em>';
+      for (const [name, { js, rs, images, loc }] of scenes) {
+        const label = labels[name][0];
+        const b = button('#scenes', name, label, () => change(name));
+        b.className = 'choice';
+        const img = new Image();
+        img.src = images[tick].js;
+        img.alt = '';
+        b.prepend(img);
+        const row = $('#stats').insertRow();
+        row.dataset.scene = name;
+        const jump = document.createElement('button');
+        jump.textContent = label;
+        jump.onclick = () => {
+          change(name);
+          $('#scenes').scrollIntoView({ block: 'nearest' });
+        };
+        row.insertCell().append(jump);
+        for (const value of [
+          pair(loc.official, loc.rs),
+          pair(js.fps, rs.fps, 1),
+          pair(js.submitP50, rs.submitP50, 3),
+          pair(js.rafP95, rs.rafP95, 2),
+          pair(js.batchP50, rs.batchP50, 3),
+          pair(js.batchP95, rs.batchP95, 3),
+        ])
+          row.insertCell().innerHTML = value;
+        const extra = $('#extra').insertRow();
+        for (const value of [
+          label,
+          loc.official,
+          loc.js,
+          loc.rs,
+          loc.shared,
+          pair(js.heapBytes / 2 ** 20, rs.heapBytes / 2 ** 20, 2),
+          (rs.wasmBytes / 2 ** 20).toFixed(2),
+        ])
+          extra.insertCell().innerHTML = value;
+      }
+      function delta({ js, rs }, metric) {
+        const percent = (rs[metric] / js[metric] - 1) * 100;
+        return (percent < 0 ? '低' : '高') + Math.abs(percent).toFixed(1) + '%';
+      }
+      const {
+        performance_renderbundle: bundle,
+        lights_dynamic: lights,
+        instancing_scatter: scatter,
+      } = D.scenes;
+      $('#machine').textContent =
+        'three.js r' +
+        D.three.split('.')[1] +
+        ' · Chrome ' +
+        D.chrome.split('.')[0] +
+        ' · ' +
+        (D.native?.adapter || D.adapter.vendor) +
+        ' ' +
+        D.adapter.architecture;
+      $('#reading').textContent =
+        '相比 three.js，Tide3D 在批量提交场景的批量单帧耗时中位数' +
+        delta(bundle, 'batchP50') +
+        '。动态光照的 CPU 提交耗时中位数' +
+        delta(lights, 'submitP50') +
+        '，但计入队列完成时间后，批量单帧耗时中位数' +
+        delta(lights, 'batchP50') +
+        '。花朵散布的 CPU 提交耗时中位数' +
+        delta(scatter, 'submitP50') +
+        '，该组跨图形 API。';
+      const errors = scenes.flatMap(([, s]) => s.frames.map((f) => f.mae));
+      $('#visual').textContent =
+        errors.length +
+        ' 组画面的全图 RGB 平均绝对差为 ' +
+        Math.min(...errors).toFixed(3) +
+        ' 至 ' +
+        Math.max(...errors).toFixed(3) +
+        '。背景也参与计算。选中“差异 ×4”可检查局部的亮度、轮廓和高光差异。';
+      $('#timing').textContent =
+        D.os +
+        ' · Chrome ' +
+        D.chrome +
+        ' · three.js ' +
+        D.three +
+        ' @ ' +
+        D.revision.slice(0, 7) +
+        ' · ' +
+        D.viewport.width +
+        ' × ' +
+        D.viewport.height +
+        '。每个场景按 JS、Rust、Rust、JS 顺序独立运行，每轮预热 ' +
+        D.warmup +
+        ' 帧、记录 ' +
+        D.count +
+        ' 帧。帧率受屏幕刷新率限制。P50 是中位数，P95 表示 95% 的样本不超过该值。';
+      if (D.native) {
+        const values = D.native.frames.map((f) => f.mae);
+        $('#native').hidden = false;
+        $('#native').textContent =
+          '跨端核对 · 在 ' +
+          D.native.adapter +
+          ' 上，Tide3D 原生 ' +
+          D.native.backend +
+          ' 和浏览器 WebGPU 的 ' +
+          values.length +
+          ' 组画面中，有 ' +
+          values.filter((x) => x === 0).length +
+          ' 组 RGB 完全相同。单帧全图平均绝对差最大为 ' +
+          Math.max(...values).toFixed(7) +
+          ' / 255。此项只比较画面。';
+      }
+      change(scene);
+    </script>
+  </body>
+</html>

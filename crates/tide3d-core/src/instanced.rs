@@ -34,7 +34,8 @@ impl Instance {
         self
     }
 
-    fn transformed(mut self, world: Mat4) -> Self {
+    /// Pre-multiply this instance by a local-to-parent transform.
+    pub fn transformed(mut self, world: Mat4) -> Self {
         self.matrix = (world * Mat4::from_cols_array(&self.matrix)).to_cols_array();
         self
     }

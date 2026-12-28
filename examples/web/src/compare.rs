@@ -4,14 +4,25 @@ use tide3d::prelude::*;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+#[path = "../../common/advanced.rs"]
+mod advanced;
+#[path = "../../common/performance_renderbundle.rs"]
+mod bundle;
 #[path = "../../common/geometry_cube.rs"]
 mod cube;
 #[path = "../../common/instancing_dynamic.rs"]
 mod dynamic;
+#[path = "../../common/lights_dynamic.rs"]
+mod lights;
 #[path = "../../common/instancing_raycast.rs"]
 mod raycast;
+#[path = "../../common/instancing_scatter.rs"]
+mod scatter;
 
 enum Example {
+    Scatter(App, scatter::Field),
+    Bundle(App),
+    Lights(App, lights::Lights),
     Cube(App, NodeId),
     Field(App, dynamic::Field),
     Pick(Box<raycast::Raycast>),
@@ -31,6 +42,7 @@ pub async fn create(
     width: u32,
     height: u32,
     rgba: Vec<u8>,
+    flower: Vec<u8>,
 ) -> Result<Comparison, JsValue> {
     let tex = Texture {
         width,
@@ -38,6 +50,15 @@ pub async fn create(
         rgba,
     };
     let scene = match name {
+        "instancing_scatter" => {
+            let (app, field) = scatter::create(&tex.rgba, &flower).map_err(error)?;
+            Example::Scatter(app, field)
+        }
+        "performance_renderbundle" => Example::Bundle(bundle::create(&tex.rgba).map_err(error)?),
+        "lights_dynamic" => {
+            let (app, lights) = lights::create(&tex.rgba).map_err(error)?;
+            Example::Lights(app, lights)
+        }
         "geometry_cube" => {
             let (app, cube) = cube::create(tex);
             Example::Cube(app, cube)
@@ -71,6 +92,18 @@ impl Comparison {
         let s = &self.surface.config;
         let mut id = -1;
         let app = match &mut self.scene {
+            Example::Bundle(app) => {
+                bundle::frame(app, tick);
+                app
+            }
+            Example::Lights(app, lights) => {
+                lights.frame(app, tick);
+                app
+            }
+            Example::Scatter(app, field) => {
+                field.frame(app, tick);
+                app
+            }
             Example::Cube(app, cube) => {
                 cube::frame(app, *cube, tick);
                 app

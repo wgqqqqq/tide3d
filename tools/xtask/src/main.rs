@@ -26,6 +26,7 @@ const HELP: &str = "Tide3D  /  cargo tide
   check                            Run CPU tests and workspace lints
   smoke                            Exercise native replays, assets and GPU checks
   compare [--port N]               Build and serve local three.js comparisons
+  run desktop instancing_scatter|performance_renderbundle|lights_dynamic   Use prepared geometry
   bench examples                   Capture isolated Chrome frame, memory and image data
   run desktop frontier|school      Stream terrain or animate a school of fish
   run desktop|web aurora           Collect six crystals with an animated robot
@@ -136,10 +137,20 @@ fn example_args(name: &str) -> Vec<&str> {
         name,
     ];
     match name {
-        "hello" | "aurora" | "atoll" | "expedition" | "orbit" | "school" | "frontier"
-        | "lagoon" | "geometry_cube" | "instancing_dynamic" | "instancing_raycast" => {
-            args.extend(["--features", "app"])
-        }
+        "hello"
+        | "aurora"
+        | "atoll"
+        | "expedition"
+        | "orbit"
+        | "school"
+        | "frontier"
+        | "lagoon"
+        | "geometry_cube"
+        | "instancing_dynamic"
+        | "instancing_raycast"
+        | "instancing_scatter"
+        | "performance_renderbundle"
+        | "lights_dynamic" => args.extend(["--features", "app"]),
         "expedition_check" | "aurora_check" | "atoll_check" => args.extend(["--features", "app"]),
         "virtual_geometry" | "characters" | "model_check" | "crowd" | "actors" | "architecture" => {
             args.extend(["--features", "models"])
@@ -237,8 +248,20 @@ fn dispatch(args: &[&str]) -> Result<()> {
         [
             "run",
             "desktop",
-            name @ ("hello" | "aurora" | "atoll" | "expedition" | "orbit" | "school" | "frontier"
-            | "lagoon" | "geometry_cube" | "instancing_dynamic" | "instancing_raycast"),
+            name @ ("hello"
+            | "aurora"
+            | "atoll"
+            | "expedition"
+            | "orbit"
+            | "school"
+            | "frontier"
+            | "lagoon"
+            | "geometry_cube"
+            | "instancing_dynamic"
+            | "instancing_raycast"
+            | "instancing_scatter"
+            | "performance_renderbundle"
+            | "lights_dynamic"),
         ] => example(name, &[]),
         ["bench", "examples"] | ["compare"] | ["compare", "--port", _] => {
             let port = match args {
@@ -253,7 +276,8 @@ fn dispatch(args: &[&str]) -> Result<()> {
                     &["tools/compare/serve.mjs", &port.to_string()],
                 ))
             } else {
-                run(&mut tool("node", &["tools/compare/bench.mjs"]))
+                run(&mut tool("node", &["tools/compare/bench.mjs"]))?;
+                run(&mut tool("node", &["tools/compare/report.mjs"]))
             }
         }
         ["bench", "meshlets"] => example("meshlets", &["--sponza"]),
@@ -456,6 +480,9 @@ mod tests {
             "geometry_cube",
             "instancing_dynamic",
             "instancing_raycast",
+            "instancing_scatter",
+            "performance_renderbundle",
+            "lights_dynamic",
             "architecture",
             "lagoon",
             "model_check",
@@ -491,9 +518,21 @@ mod tests {
                 ]
             );
             let expected: &[&str] = match name {
-                "geometry_cube" | "instancing_dynamic" | "instancing_raycast" | "school"
-                | "frontier" | "lagoon" | "expedition" | "expedition_check" | "atoll"
-                | "atoll_check" | "aurora" | "aurora_check" => &["--features", "app"],
+                "geometry_cube"
+                | "instancing_dynamic"
+                | "instancing_raycast"
+                | "instancing_scatter"
+                | "performance_renderbundle"
+                | "lights_dynamic"
+                | "school"
+                | "frontier"
+                | "lagoon"
+                | "expedition"
+                | "expedition_check"
+                | "atoll"
+                | "atoll_check"
+                | "aurora"
+                | "aurora_check" => &["--features", "app"],
                 "architecture" | "crowd" | "model_check" | "actors" | "virtual_geometry"
                 | "characters" => &["--features", "models"],
                 _ => &[],

@@ -1,5 +1,5 @@
 {
-  "build": "b6cea1c5615a50e3",
+  "build": "d1253626c7ce6d87",
   "revision": "9f75186752b0f456519e854f49f326e368bfa956",
   "three": "0.188.0",
   "chrome": "159.0.8154.113",
@@ -11,16 +11,21 @@
   "warmup": 24,
   "count": 90,
   "passes": 2,
+  "batchFrames": 12,
+  "batchesPerPass": 6,
   "scenes": {
     "geometry_cube": {
       "js": {
         "fps": 60,
-        "rafP50": 16.7,
-        "rafP95": 16.8,
-        "submitP50": 0.2,
-        "submitP95": 0.4,
-        "heapBytes": 2678332,
-        "backingBytes": 2193848,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.17,
+        "submitP95": 0.255,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 1,
+        "heapBytes": 2687948,
+        "backingBytes": 2194446,
         "instances": 1,
         "draws": 1,
         "triangles": 12,
@@ -28,17 +33,21 @@
       },
       "rs": {
         "fps": 60,
-        "rafP50": 16.7,
-        "rafP95": 16.8,
-        "submitP50": 0.3,
-        "submitP95": 0.6,
-        "heapBytes": 1223416,
-        "backingBytes": 92808,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.27,
+        "submitP95": 0.415,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 1,
+        "heapBytes": 1274752,
+        "backingBytes": 104360,
         "instances": 1,
         "draws": 1,
         "bytes": 68,
         "driven": 1,
-        "wasmBytes": 3014656
+        "backend": "WebGPU",
+        "wasmBytes": 3735552
       },
       "visual": {
         "mae": 0.022,
@@ -47,20 +56,33 @@
       },
       "loc": {
         "file": "examples/webgl_geometry_cube.html",
+        "shared": 0,
+        "backend": "WebGL 2",
         "official": 31,
         "js": 29,
         "rs": 14
-      }
+      },
+      "frames": [
+        {
+          "tick": 78,
+          "mae": 0.022,
+          "over16": 0.011,
+          "nonblack": 58192
+        }
+      ]
     },
     "instancing_dynamic": {
       "js": {
         "fps": 60,
-        "rafP50": 16.7,
-        "rafP95": 16.7,
-        "submitP50": 2.1,
-        "submitP95": 3.7,
-        "heapBytes": 3470684,
-        "backingBytes": 2963130,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 2.41,
+        "submitP95": 4.535,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 1,
+        "heapBytes": 3476944,
+        "backingBytes": 2963728,
         "instances": 10000,
         "draws": 1,
         "triangles": 120000,
@@ -68,17 +90,21 @@
       },
       "rs": {
         "fps": 60,
-        "rafP50": 16.7,
-        "rafP95": 16.7,
-        "submitP50": 1,
-        "submitP95": 1.8,
-        "heapBytes": 1232188,
-        "backingBytes": 92808,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 1.505,
+        "submitP95": 2.05,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 1,
+        "heapBytes": 1283488,
+        "backingBytes": 104360,
         "instances": 10000,
         "draws": 1,
         "bytes": 680000,
         "driven": 1,
-        "wasmBytes": 3473408
+        "backend": "WebGPU",
+        "wasmBytes": 4325376
       },
       "visual": {
         "mae": 12.756,
@@ -87,20 +113,33 @@
       },
       "loc": {
         "file": "examples/webgl_instancing_dynamic.html",
+        "shared": 0,
+        "backend": "WebGL 2",
         "official": 112,
         "js": 93,
         "rs": 63
-      }
+      },
+      "frames": [
+        {
+          "tick": 228,
+          "mae": 12.756,
+          "over16": 68.774,
+          "nonblack": 393216
+        }
+      ]
     },
     "instancing_raycast": {
       "js": {
         "fps": 60,
-        "rafP50": 16.7,
-        "rafP95": 16.7,
-        "submitP50": 0.3,
-        "submitP95": 0.9,
-        "heapBytes": 2912748,
-        "backingBytes": 2301016,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.5,
+        "submitP95": 1.165,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 1,
+        "heapBytes": 2922516,
+        "backingBytes": 2301614,
         "instances": 1000,
         "draws": 1,
         "triangles": 320000,
@@ -108,17 +147,21 @@
       },
       "rs": {
         "fps": 60,
-        "rafP50": 16.7,
-        "rafP95": 16.8,
-        "submitP50": 0.3,
-        "submitP95": 0.5,
-        "heapBytes": 1189608,
-        "backingBytes": 92803,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.325,
+        "submitP95": 0.475,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 1,
+        "heapBytes": 1240964,
+        "backingBytes": 104355,
         "instances": 1000,
         "draws": 1,
         "bytes": 0,
         "driven": 1,
-        "wasmBytes": 2031616
+        "backend": "WebGPU",
+        "wasmBytes": 2752512
       },
       "visual": {
         "mae": 0.273,
@@ -127,11 +170,258 @@
       },
       "loc": {
         "file": "examples/webgl_instancing_raycast.html",
+        "shared": 0,
+        "backend": "WebGL 2",
         "official": 79,
         "js": 64,
         "rs": 85
       },
+      "frames": [
+        {
+          "tick": 240,
+          "mae": 0.273,
+          "over16": 0.663,
+          "nonblack": 109456
+        }
+      ],
       "distinctHits": 22
+    },
+    "instancing_scatter": {
+      "js": {
+        "fps": 60,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.845,
+        "submitP95": 1.265,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 3,
+        "heapBytes": 3550552,
+        "backingBytes": 3000093,
+        "instances": 4001,
+        "draws": 3,
+        "triangles": 163200,
+        "backend": "WebGL 2"
+      },
+      "rs": {
+        "fps": 60,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 1.025,
+        "submitP95": 1.345,
+        "batchP50": null,
+        "batchP95": null,
+        "firstDraws": 3,
+        "heapBytes": 1283592,
+        "backingBytes": 104361,
+        "instances": 4001,
+        "draws": 3,
+        "bytes": 272068,
+        "driven": 1,
+        "backend": "WebGPU",
+        "wasmBytes": 4259840
+      },
+      "visual": {
+        "mae": 1.101,
+        "over16": 4.162,
+        "nonblack": 393216
+      },
+      "loc": {
+        "file": "examples/webgl_instancing_scatter.html",
+        "shapes": [
+          3200
+        ],
+        "shared": 13,
+        "backend": "WebGL 2",
+        "official": 156,
+        "js": 133,
+        "rs": 122
+      },
+      "frames": [
+        {
+          "tick": 221,
+          "mae": 1.101,
+          "over16": 4.162,
+          "nonblack": 393216
+        },
+        {
+          "tick": 90,
+          "mae": 1.133,
+          "over16": 4.144,
+          "nonblack": 393216
+        },
+        {
+          "tick": 420,
+          "mae": 0.948,
+          "over16": 3.533,
+          "nonblack": 393216
+        }
+      ]
+    },
+    "performance_renderbundle": {
+      "js": {
+        "fps": 60,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 2.09,
+        "submitP95": 3.845,
+        "batchP50": 5.835,
+        "batchP95": 7.157,
+        "firstDraws": 4002,
+        "heapBytes": 32089868,
+        "backingBytes": 4658689,
+        "instances": 4010,
+        "draws": 1,
+        "triangles": 1,
+        "backend": "WebGPU"
+      },
+      "rs": {
+        "fps": 60,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.345,
+        "submitP95": 0.65,
+        "batchP50": 2.181,
+        "batchP95": 3.486,
+        "firstDraws": 15,
+        "heapBytes": 1294144,
+        "backingBytes": 104351,
+        "instances": 4010,
+        "draws": 15,
+        "bytes": 0,
+        "driven": 1,
+        "backend": "WebGPU",
+        "wasmBytes": 3342336
+      },
+      "visual": {
+        "mae": 1.409,
+        "over16": 6.797,
+        "nonblack": 392568
+      },
+      "loc": {
+        "file": "examples/webgpu_performance_renderbundle.html",
+        "shapes": [
+          6,
+          12,
+          2,
+          144,
+          3,
+          12,
+          36,
+          20,
+          8,
+          1,
+          6,
+          6,
+          4,
+          18,
+          120
+        ],
+        "shared": 13,
+        "backend": "WebGPU",
+        "official": 153,
+        "js": 106,
+        "rs": 44
+      },
+      "frames": [
+        {
+          "tick": 221,
+          "mae": 1.409,
+          "over16": 6.797,
+          "nonblack": 392568
+        },
+        {
+          "tick": 90,
+          "mae": 1.369,
+          "over16": 6.683,
+          "nonblack": 393205
+        },
+        {
+          "tick": 420,
+          "mae": 1.436,
+          "over16": 6.889,
+          "nonblack": 393056
+        }
+      ]
+    },
+    "lights_dynamic": {
+      "js": {
+        "fps": 60,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 1.165,
+        "submitP95": 1.925,
+        "batchP50": 2.561,
+        "batchP95": 3.102,
+        "firstDraws": 71,
+        "heapBytes": 6577700,
+        "backingBytes": 8169874,
+        "instances": 104,
+        "draws": 71,
+        "triangles": 1917411,
+        "backend": "WebGPU"
+      },
+      "rs": {
+        "fps": 60,
+        "rafP50": 16.665,
+        "rafP95": 16.67,
+        "submitP50": 0.4,
+        "submitP95": 0.73,
+        "batchP50": 2.751,
+        "batchP95": 3.045,
+        "firstDraws": 8,
+        "heapBytes": 1313548,
+        "backingBytes": 104351,
+        "instances": 104,
+        "draws": 8,
+        "bytes": 136,
+        "driven": 1,
+        "backend": "WebGPU",
+        "wasmBytes": 12124160
+      },
+      "visual": {
+        "mae": 1.636,
+        "over16": 2.782,
+        "nonblack": 196206
+      },
+      "loc": {
+        "file": "examples/webgpu_lights_dynamic.html",
+        "shapes": [
+          2,
+          32512,
+          49152,
+          32768,
+          16640,
+          16384,
+          32512,
+          112
+        ],
+        "shared": 13,
+        "backend": "WebGPU",
+        "official": 177,
+        "js": 121,
+        "rs": 115
+      },
+      "frames": [
+        {
+          "tick": 221,
+          "mae": 1.636,
+          "over16": 2.782,
+          "nonblack": 196206
+        },
+        {
+          "tick": 90,
+          "mae": 2.417,
+          "over16": 5.781,
+          "nonblack": 197329
+        },
+        {
+          "tick": 420,
+          "mae": 1.901,
+          "over16": 4.272,
+          "nonblack": 225761
+        }
+      ]
     }
   },
   "webgl": {

@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { serve } from './serve.mjs';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -21,7 +22,7 @@ try {
     assert.deepEqual(errors, []);
   };
   const shot = async (f) => page.screenshot({ path: out + f + '.png', fullPage: true });
-  await page.goto(server.url);
+  await page.goto(server.url + '?scene=instancing_dynamic');
   await ready();
   await shot('comparison');
   assert.equal(await page.locator('#measure tr').count(), 2);
@@ -64,6 +65,51 @@ try {
   await page.mouse.up();
   assert.doesNotMatch(await page.textContent('#summary'), /差异/);
   await shot('pick');
+  for (const name of ['instancing_scatter', 'lights_dynamic', 'performance_renderbundle']) {
+    await page.click('#' + name);
+    await ready();
+    await shot(name + '-portrait');
+    await page.setViewportSize({ width: 1360, height: 944 });
+    const initial = await page.locator('#rs').screenshot();
+    await shot(name + '-pair');
+    await page.locator('#timeline').press('End');
+    await page.click('#reset');
+    assert.equal(await page.getAttribute('body', 'data-tick'), '221');
+    assert(initial.equals(await page.locator('#rs').screenshot()), 'seek mismatch in ' + name);
+    assert.equal(await page.locator('#measure tr').count(), 2);
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  // Open the same file as a reader would, without a server or a GPU dependency.
+  await page.setViewportSize({ width: 1360, height: 944 });
+  await page.goto(pathToFileURL(out + 'advanced.html').href);
+  const fits = async () => {
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.evaluate(() => Promise.all(Array.from(document.images, (img) => img.decode())));
+  };
+  await fits();
+  assert.equal(await page.locator('#stats tr').count(), 3);
+  await shot('report');
+  await page.click('#modes [data-key=overlay]');
+  await page.locator('#overlay input').press('ArrowRight');
+  assert.equal(
+    await page.evaluate(() => document.querySelector('#overlay').style.getPropertyValue('--cut')),
+    '51%',
+  );
+  await page.click('#modes [data-key=diff]');
+  await page.click('#frames [data-key="420"]');
+  await page.click('#scenes [data-key=lights_dynamic]');
+  await fits();
+  assert.match(await page.textContent('#numbers'), /420/);
+  assert(await page.isVisible('#diff img'));
+  await page.click('#code');
+  assert.match(await page.textContent('#text'), /PointLight/);
+  await page.click('#sources [data-key=js]');
+  assert.match(await page.textContent('#text'), /DynamicLighting/);
+  await page.click('#close');
+  await page.click('#modes [data-key=pair]');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits();
+  await shot('report-portrait');
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
@@ -73,6 +119,7 @@ try {
       code: true,
       timeline: true,
       orbit: true,
+      offline: true,
       centerHit: 0,
     }),
   );

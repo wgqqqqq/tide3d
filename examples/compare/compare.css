@@ -557,3 +557,44 @@ pre.info {
     flex-wrap: wrap;
   }
 }
+
+/* Preserve six reachable tabs on small screens without a horizontal page scroll. */
+.scenes a {
+  white-space: nowrap;
+}
+@media (min-width: 721px) {
+  .scenes a {
+    padding-inline: 11px;
+    gap: 6px;
+  }
+  td,
+  th {
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 1020px) {
+  .heading:not(.stats) {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .scenes {
+    width: 100%;
+    justify-content: space-around;
+  }
+}
+@media (max-width: 760px) {
+  .scenes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .scenes a {
+    justify-content: center;
+    padding: 7px 3px;
+  }
+  .scroller td,
+  .scroller th {
+    padding-inline: 12px;
+  }
+}

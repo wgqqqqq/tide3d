@@ -41,7 +41,9 @@ pub(crate) struct Models {
     assets: Vec<Asset>,
     hits: usize,
     pub(crate) budget: GeometryBudget,
-    transforms: Vec<Mat4>,
+    transforms: Vec<Instance>,
+    copies: std::collections::HashMap<NodeId, Vec<Instance>>,
+    pub(crate) revision: u64,
     instances: Vec<Instance>,
 }
 
@@ -74,6 +76,7 @@ impl Models {
     fn attach(&mut self, scene: &mut Scene, index: usize) -> NodeId {
         let id = scene.revision().0;
         if self.scene != Some(id) {
+            self.copies.clear();
             for a in &mut self.assets {
                 a.roots.clear();
             }
@@ -116,7 +119,22 @@ impl Models {
             self.transforms.clear();
             for &root in &asset.roots {
                 if scene.is_visible(root) {
-                    self.transforms.push(scene.world_matrix(root));
+                    let world = scene.world_matrix(root);
+                    if let Some(copies) = self.copies.get(&root) {
+                        if world == Mat4::IDENTITY {
+                            self.transforms.extend_from_slice(copies);
+                        } else {
+                            self.transforms.extend(copies.iter().map(|i| Instance {
+                                matrix: (world * Mat4::from_cols_array(&i.matrix)).to_cols_array(),
+                                ..*i
+                            }));
+                        }
+                    } else {
+                        self.transforms.push(Instance {
+                            matrix: world.to_cols_array(),
+                            color: [255; 4],
+                        });
+                    }
                 }
             }
             for (primitive, mesh) in asset.meshes.iter().enumerate() {
@@ -132,11 +150,17 @@ impl Models {
                     renderer.upload_key(device, queue, key, mesh, mesh)?;
                 }
                 self.instances.clear();
-                self.instances
-                    .extend(self.transforms.iter().map(|root| Instance {
-                        matrix: (*root * mesh.transform).to_cols_array(),
-                        color: [255, 255, 255, asset.materials[primitive].0],
-                    }));
+                self.instances.extend(self.transforms.iter().map(|root| {
+                    let mut row = *root;
+                    if row.color[3] == 255 {
+                        row.color[3] = asset.materials[primitive].0;
+                    }
+                    if mesh.transform != Mat4::IDENTITY {
+                        row.matrix =
+                            (Mat4::from_cols_array(&root.matrix) * mesh.transform).to_cols_array();
+                    }
+                    row
+                }));
                 stats.add(renderer.sync_key(device, queue, key, &self.instances, None)?);
             }
         }
@@ -175,6 +199,39 @@ impl App {
         self.install(key, vec![mesh])
     }
 
+    /// Replace one model placement with a batch in the root's local space.
+    /// Each primitive retains its base material unless an instance overrides it.
+    /// Empty input hides the batch. The storage is reused on subsequent calls.
+    pub fn set_mesh_instances(
+        &mut self,
+        root: NodeId,
+        instances: &[Instance],
+    ) -> Result<(), String> {
+        let models = &mut self.models;
+        if models.scene != Some(self.scene.revision().0) {
+            return Err("Expected a live model root".into());
+        }
+        let asset = models
+            .assets
+            .iter()
+            .find(|a| a.roots.contains(&root))
+            .ok_or("Expected a live model root")?;
+        if asset.proxies.is_some() {
+            return Err("Instance batches require a non-paged model".into());
+        }
+        if instances.iter().any(|i| {
+            !Mat4::from_cols_array(&i.matrix).is_finite()
+                || (i.color[3] != 255 && i.color[3] as usize >= self.materials.len())
+        }) {
+            return Err("Expected finite transforms and valid material IDs".into());
+        }
+        let rows = models.copies.entry(root).or_default();
+        rows.clear();
+        rows.extend_from_slice(instances);
+        models.revision = models.revision.wrapping_add(1);
+        Ok(())
+    }
+
     /// Prepare a two-level hierarchy for every placement of this model.
     /// Simplification runs synchronously once, so call this during loading.
     pub fn virtualize(&mut self, root: NodeId) -> Result<(), String> {
@@ -184,6 +241,13 @@ impl App {
             .iter_mut()
             .find(|a| self.models.scene == Some(self.scene.revision().0) && a.roots.contains(&root))
             .ok_or("Expected a live model root")?;
+        if asset
+            .roots
+            .iter()
+            .any(|id| self.models.copies.contains_key(id))
+        {
+            return Err("This model already has instance batches".into());
+        }
         if asset.proxies.is_none() {
             // A fresh ID retires full-detail batches built before this opt-in
             // on every view, including views with unchanged scene revisions.
@@ -440,4 +504,27 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(app.model_stats().cache_hits, 1);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn model_batches_are_scoped_to_a_root_and_view_revision() {
+    use crate::Geometry;
+    let mut app = App::new();
+    let a = app.add_mesh("shape", Geometry::Sphere.mesh()).unwrap();
+    let b = app.add_mesh("shape", Geometry::Sphere.mesh()).unwrap();
+    app.set_mesh_instances(a, &[Instance::new(0xffaa10); 3])
+        .unwrap();
+    assert_eq!(app.models.revision, 1);
+    assert!(app.virtualize(b).is_err());
+    assert!(!app.models.copies.contains_key(&b));
+    assert!(
+        app.set_mesh_instances(a, &[Instance::new(0).at(f32::NAN, 0., 0.)])
+            .is_err()
+    );
+    assert_eq!(app.models.copies[&a].len(), 3);
+    app.set_mesh_instances(a, &[]).unwrap();
+    assert_eq!(app.models.revision, 2);
+    app.scene = Scene::new();
+    assert!(app.set_mesh_instances(b, &[]).is_err());
 }

@@ -53,7 +53,7 @@ pub mod prelude {
         AmbientLight, App, AppResult, Environment, Fog, Geometry, Instance, InstanceHit,
         InstancesMut, Light, Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera,
         PointLight, PostProcess, Raycaster, Scene, SceneRenderer, StandardMaterial, SunLight,
-        Texture, Time, Vec3,
+        SurfaceSampler, Texture, Time, Vec3,
     };
     pub use crate::{Game, GameLoop, Step};
     pub use crate::{
@@ -72,5 +72,7 @@ pub mod paging;
 #[cfg(feature = "models")]
 pub mod characters;
 pub mod platform;
+mod surface_sampler;
+pub use surface_sampler::SurfaceSampler;
 #[cfg(feature = "models")]
 pub mod virtual_geometry;

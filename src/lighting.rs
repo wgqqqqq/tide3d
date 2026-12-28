@@ -7,6 +7,15 @@ pub const MAX_POINT_LIGHTS: usize = 8;
 /// The last byte value, 255, is reserved for objects without an assigned material.
 pub const MAX_MATERIALS: usize = 255;
 
+/// Response to scene lighting on opaque materials.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    #[default]
+    Standard,
+    Lambert,
+    Toon,
+}
+
 /// Surface factors multiply the instance color and the geometry's base color map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StandardMaterial {
@@ -18,6 +27,7 @@ pub struct StandardMaterial {
     pub emissive_intensity: f32,
     /// Skip all light sources. Emission is still added to the base color.
     pub unlit: bool,
+    pub shading: Shading,
     /// A fixed diffuse hemisphere (sky, ground, intensity), in place of scene lighting.
     pub hemisphere: Option<(u32, u32, f32)>,
 }
@@ -31,6 +41,7 @@ impl Default for StandardMaterial {
             emissive: 0,
             emissive_intensity: 0.,
             unlit: false,
+            shading: Shading::Standard,
             hemisphere: None,
         }
     }
@@ -47,6 +58,21 @@ impl From<&Material> for StandardMaterial {
 }
 
 impl StandardMaterial {
+    /// Use diffuse reflectance without a specular lobe.
+    pub fn lambert(mut self) -> Self {
+        self.unlit = false;
+        self.hemisphere = None;
+        self.shading = Shading::Lambert;
+        self
+    }
+    /// Two bands from the sun and constant ambient fill.
+    pub fn toon(mut self) -> Self {
+        self.unlit = false;
+        self.hemisphere = None;
+        self.shading = Shading::Toon;
+        self
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -130,6 +156,8 @@ pub struct PointLight {
     pub intensity: f32,
     pub position: Vec3,
     pub range: f32,
+    /// Disable distance attenuation for stylized lights. Range clipping is retained.
+    pub constant: bool,
 }
 
 impl PointLight {
@@ -139,6 +167,7 @@ impl PointLight {
             intensity,
             position: Vec3::ZERO,
             range: 0.,
+            constant: false,
         }
     }
     pub fn at(mut self, x: f32, y: f32, z: f32) -> Self {
@@ -254,6 +283,7 @@ impl TryFrom<&Lighting> for PackedLights {
                 );
             }
             row[0] = light.position.extend(light.range).to_array();
+            row[1][3] = if light.constant { 1. } else { 0. };
             row[1][..3].copy_from_slice(&radiance(light.color, light.intensity)?);
         }
         Ok(Self {
@@ -299,7 +329,11 @@ impl TryFrom<StandardMaterial> for PackedMaterial {
                 radiance(sky, strength)?;
                 [2, sky, ground, strength.to_bits()]
             } else {
-                [0; 4]
+                match value.shading {
+                    Shading::Standard => [0; 4],
+                    Shading::Toon => [3, 0, 0, 0],
+                    Shading::Lambert => [4, 0, 0, 0],
+                }
             },
         })
     }
@@ -434,4 +468,15 @@ mod tests {
             assert!(PackedMaterial::try_from(m).is_err());
         }
     }
+}
+
+#[test]
+fn shading_builders_select_one_lighting_response() {
+    let m = StandardMaterial::new().unlit().toon();
+    assert_eq!(PackedMaterial::try_from(m).unwrap().flags[0], 3);
+    let m = m.hemisphere(0, 0, 1.);
+    assert_eq!(PackedMaterial::try_from(m).unwrap().flags[0], 2);
+    let m = m.lambert();
+    assert_eq!(PackedMaterial::try_from(m).unwrap().flags[0], 4);
+    assert_eq!(PackedMaterial::try_from(m.unlit()).unwrap().flags[0], 1);
 }

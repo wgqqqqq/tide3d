@@ -80,9 +80,16 @@ cargo tide bench engine
 
 在仓库根目录运行 `cargo tide compare`，访问 [渲染对照台](http://127.0.0.1:8047/)。需要 Node.js 22、Web 构建环境和同级目录下的 three.js Git 仓库。可用 `THREE_DIR` 指定其他位置。对照脚本只读取固定提交的文件，无需切换 three.js 分支。安装 Playwright 和 Chrome 后运行 `cargo tide bench examples`，刷新页面查看独立实测、原始数据和差异图。完整说明见[对照方法](compare.md)。
 
+- **花朵散布** · 在环面结上按面积选择位置，使用 `SurfaceSampler` 给 2,000 株花设置朝向，花茎和花瓣分别合批。左侧 WebGL 2，右侧 WebGPU。
+- **批量提交** · 4,010 个物体共用 15 种几何体。three.js 使用静态渲染包，Tide3D 使用 `app.set_mesh_instances`，按几何体合批并在 GPU 上剔除。
+- **动态光照** · 两盏移动点光源照亮 100 个高细分物体。两边都复用 50 种 PBR 材质，可以对比高光、阴影面和暗部。
 - **贴图立方体** · 拖动进度条，检查木纹方向、旋转姿态与缩小采样。`app.set_texture(Geometry::Box, texture)` 为所有内置方块绑定同一张贴图。
 - **动态方阵** · 10,000 个实例按同一组种子运动。每 3 秒启动一次颜色扩散。双方使用不同的环境光实现，注意对比顶面和侧面。
 - **实例拾取** · 移动指针给 1,000 个球体逐个着色。拖动改变视角，查看两端命中的局部实例编号。播放时旋转相机，时间轴只改变方位，复位会清空颜色。
+
+`cargo tide bench examples` 会额外生成离线报告 `target/compare-results/advanced.html`，包含三个复杂场景的第 90、221、420 帧、可拖动的叠图、源码和实测数据。这三个 Rust 场景使用预先导出的静态几何，在运行时独立更新动画和相机。计时排除了准备和启动，原始示例代码量包含界面，Rust 场景的行数不含公共宿主。
+
+安装好桌面构建工具后，运行 `cargo run --release --features app --example compare_native`，可在本机 GPU 上复现这九帧并与浏览器的 Tide3D 截图核对。运行 `cargo tide run desktop lights_dynamic` 可以直接打开原生窗口。
 
 在仓库安装好 Rust 和浏览器工具之后，可以组合使用以下命令。前两项各自下载并校验外部资源，模型仅保存在本机 `target` 子目录。
 
@@ -253,6 +260,6 @@ cargo run --locked --features nsh --example offscreen -- coast.png
 - **渲染** 星环用透视相机、GPU 实例剔除与两级细节切换。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
 - **资产** 桌面查看器可以在后台读取和解码模型，加载失败会保留上一次有效版本。加载内嵌 PNG 或 8 位灰度、RGB JPEG 的二进制 glTF，可以按名称选择、混合多段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
 - **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。模拟器只验证了启动与场景显示。Android arm64 Vulkan 调试包已构建并验证签名及 16 KiB 对齐，运行仍需验证。两端还需真机测试。
-- **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。跨引擎完整渲染性能尚待验证。
+- **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。同用 WebGPU 的两组[官方示例](compare.md)另测了连续提交并等待 GPU 完成的每帧耗时，不能从中推断所有后端和场景的表现。
 
 [返回项目首页](../README.md) · [路线与验证范围](roadmap.md)

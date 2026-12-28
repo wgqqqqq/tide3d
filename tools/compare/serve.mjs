@@ -14,6 +14,7 @@ const types = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.gif': 'image/gif',
+  '.glb': 'model/gltf-binary',
 };
 export async function serve(port = 0) {
   const server = createServer(async (req, res) => {
@@ -22,7 +23,14 @@ export async function serve(port = 0) {
     if (type && /^[a-zA-Z0-9_-][\w.-]*$/.test(path)) {
       try {
         const bytes = await readFile('target/compare/' + path);
-        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(bytes);
+        res
+          .writeHead(200, {
+            'Content-Type': type,
+            'Cache-Control': 'no-store',
+            'Cross-Origin-Opener-Policy': 'same-origin',
+            'Cross-Origin-Embedder-Policy': 'require-corp',
+          })
+          .end(bytes);
         return;
       } catch {
         /* fall through to 404 */

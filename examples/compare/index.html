@@ -28,6 +28,21 @@
       <div class="heading">
         <h1>渲染对照台</h1>
         <div class="scenes" aria-label="场景">
+          <a href="?scene=instancing_scatter" id="instancing_scatter"
+            ><svg viewBox="0 0 20 20">
+              <path d="M10 8C4-2 16-2 10 8c10-6 10 6 0 3 6 10-6 10 0 0-10 4-10-8 0-3Z" /></svg
+            >花朵散布</a
+          >
+          <a href="?scene=performance_renderbundle" id="performance_renderbundle"
+            ><svg viewBox="0 0 20 20"><path d="m1 6 9-4 9 4-9 4zM1 10l9 4 9-4M1 14l9 4 9-4" /></svg
+            >批量提交</a
+          >
+          <a href="?scene=lights_dynamic" id="lights_dynamic"
+            ><svg viewBox="0 0 20 20">
+              <circle cx="10" cy="10" r="4" />
+              <path d="M10 0v4m0 12v4M0 10h4m12 0h4M3 3l3 3m8 8 3 3M3 17l3-3m8-8 3-3" /></svg
+            >动态光照</a
+          >
           <a href="?scene=instancing_dynamic" id="instancing_dynamic"
             ><svg viewBox="0 0 20 20" fill="currentColor">
               <path
@@ -52,7 +67,7 @@
         <div class="panes">
           <article>
             <div class="title">
-              <b><i></i>three.js</b><span>JavaScript · WebGL 2</span
+              <b><i></i>three.js</b><span id="backend">JavaScript · WebGL 2</span
               ><button data-src="js">查看代码</button>
             </div>
             <canvas width="768" height="512" id="js" aria-label="three.js 画面"></canvas>
@@ -100,6 +115,7 @@
                 <th>平均 FPS</th>
                 <th>帧间隔 P95</th>
                 <th>提交 P50</th>
+                <th>批量单帧 P50</th>
                 <th>JS 堆</th>
                 <th>Wasm 线性内存</th>
               </tr>
@@ -108,9 +124,8 @@
           </table>
         </div>
         <p>
-          两端在独立页面分别采样，帧率受刷新率限制。提交耗时包含场景更新和绘制调用。内存为采样快照，不含显存。<button
-            id="method"
-          >
+          两端在独立页面分别采样，帧率受刷新率限制。提交耗时包含场景更新和绘制调用。批量测试等待 GPU
+          完成，仅限同为 WebGPU 的场景。内存为采样快照，不含显存。<button id="method">
             测量说明
           </button>
         </p>

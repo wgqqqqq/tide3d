@@ -52,13 +52,13 @@ The [small game template](examples/starter.rs) uses `app.run_fixed` for input an
 
 ## Compare a scene to three.js
 
-Run `cargo tide compare` with a [pinned three.js checkout and the Web tools](docs/compare.md). Scrub both implementations together, inspect the Rust and JavaScript, and paint individual instances with the mouse. Run `cargo tide bench examples` with Playwright and Chrome to populate the table and difference views. The runner isolates each engine in a fresh page.
+Run `cargo tide compare` with a [pinned three.js checkout and the Web tools](docs/compare.md). Scrub both implementations together, inspect the Rust and JavaScript, and paint individual instances with the mouse. Run `cargo tide bench examples` with Playwright and Chrome to populate the table and difference views. The runner isolates each engine in a fresh page. Open `target/compare-results/advanced.html` offline to slide between matching frames, inspect amplified differences and read both implementations.
 
-![Dynamic instancing comparison in Chrome](docs/compare.png)
+![Surface sampling and animated flowers in Chrome](docs/compare.png)
 
 | Suite | What it checks |
 | --- | --- |
-| [three.js examples](docs/compare.md) | A textured cube, 10,000 animated boxes and raycasting against 1,000 instances. Includes source line counts, callback cadence, CPU submission time, memory snapshots and RGB differences. |
+| [three.js examples](docs/compare.md) | Six ports including 2,000 growing flowers, a 4,010-object render bundle and 50 PBR materials under moving lights. Compares source size, CPU submission, queue completion on WebGPU, memory snapshots and RGB differences. |
 | [Khronos glTF](docs/khronos.md) | 16 pinned GLBs with explicit expected results, including rejected features. |
 | [Intel Sponza](docs/architecture.md) | 3.75 million original triangles with simplified opaque materials. Nine views compare direct draws, two GPU frustum paths and current-frame Hi-Z. |
 

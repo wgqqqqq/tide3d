@@ -39,7 +39,7 @@ cargo tide doctor
 | `cargo tide build android` | Create `target/mobile/TideIsland-debug.apk` for an arm64 Vulkan device. |
 | `cargo tide run nsh` | Run the [Native Shell example](nsh.md) with the installed NSH CLI. |
 | `cargo tide compare [--port N]` | Prepare the [comparison](compare.md) from a local three.js checkout and serve on loopback, default port 8047. |
-| `cargo tide bench examples` | Build the comparison and run the isolated Chrome benchmark with Playwright. |
+| `cargo tide bench examples` | Build the comparison and run the isolated Chrome benchmark with Playwright. Open `target/compare-results/advanced.html` for offline inspection. |
 | `cargo tide bench horizon` | Run the regions, terrain, dynamic actors, playground and Atoll checks. |
 | `cargo tide bench regions`, `terrain`, `actors` or `playground` | Run a single part of the Horizon suite. |
 | `cargo tide bench engine` | Check ECS motion, gameplay, GPU pages, textured visibility and the shadowed Expedition replay. |

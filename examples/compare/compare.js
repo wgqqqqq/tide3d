@@ -1,14 +1,27 @@
 import { openScene, labels } from './host.js';
 const $ = (id) => document.getElementById(id);
 const requested = new URLSearchParams(location.search).get('scene');
-const name = Object.hasOwn(labels, requested) ? requested : 'instancing_dynamic';
+const name = Object.hasOwn(labels, requested) ? requested : 'instancing_scatter';
 const pick = name === 'instancing_raycast';
-const initial = { geometry_cube: 78, instancing_dynamic: 228, instancing_raycast: 0 }[name];
+const initial = {
+  instancing_scatter: 221,
+  performance_renderbundle: 221,
+  lights_dynamic: 221,
+  geometry_cube: 78,
+  instancing_dynamic: 228,
+  instancing_raycast: 0,
+}[name];
 $(name).setAttribute('aria-current', 'page');
 document.title = labels[name] + ' · Tide3D 对照台';
 const slider = $('timeline');
 const codes = { js: 'three.js · 上游原始脚本', rs: 'Tide3D · Rust 场景' };
 const notes = {
+  instancing_scatter:
+    '2,000 朵花沿环面结生长。两边共用 Flower.glb，左侧为 WebGL 2，右侧为 WebGPU。',
+  performance_renderbundle:
+    '4,010 个物体，15 种几何。左侧重放渲染包，右侧按网格合批并在 GPU 剔除。',
+  lights_dynamic: '两盏点光源照亮 100 个高细分物体。两侧共用 50 组材质参数，可观察高光与暗部。',
+
   geometry_cube: '两端使用同一张 crate.gif。观察旋转时的木纹和远处边缘。',
   instancing_dynamic: '10,000 个立方体共用运动轨迹。左侧用室内环境贴图，右侧用环境光和方向光。',
   instancing_raycast: '在任一画面划过球体着色，拖动可旋转。两端同步测试最近交点。',
@@ -149,6 +162,7 @@ if (pick)
   }
 function details(manifest, result) {
   const loc = manifest.scenes[name];
+  $('backend').textContent = 'JavaScript · ' + loc.backend;
   $('upstream').href =
     'https://github.com/mrdoob/three.js/blob/' + manifest.revision + '/' + loc.file;
   if (
@@ -165,7 +179,7 @@ function details(manifest, result) {
   $('images').hidden = false;
   $('images').onclick = () => {
     const stills = $('stills');
-    const frame = { geometry_cube: 78, instancing_dynamic: 228, instancing_raycast: 240 }[name];
+    const frame = test.frames[0].tick;
     show(
       '第 ' + frame + ' 帧 · 视觉差异',
       '下方大图将逐通道绝对差放大 4 倍。黑色表示完全一致。任一通道相差超过 16 的像素占 ' +
@@ -211,7 +225,8 @@ function details(manifest, result) {
       (engine === 'js' ? loc.official : loc.rs) + ' 行',
       s.fps.toFixed(1),
       s.rafP95.toFixed(2) + ' ms',
-      s.submitP50.toFixed(2) + ' ms',
+      s.submitP50.toFixed(3) + ' ms',
+      s.batchP50 == null ? '—' : s.batchP50.toFixed(3) + ' ms',
       mib(s.heapBytes),
       engine === 'js' ? '—' : mib(s.wasmBytes),
     ]) {
@@ -225,15 +240,17 @@ function details(manifest, result) {
     show(
       '如何读这组数据',
       `three.js ${manifest.three} · ${manifest.revision.slice(0, 10)}
-webgl_${name} · ${test.js.instances.toLocaleString()} 个实例
+${loc.file.split('/').pop()} · ${test.js.instances.toLocaleString()} 个实例
 
 每端各 ${result.passes} 轮，每轮在新页面预热 ${result.warmup} 帧，采集 ${result.count} 帧。顺序先 JS 后 Rust，再反向。两端都使用 768 × 512 画布。页面只加载对应引擎。上面的双画面不参与计时。
 
 平均 FPS 由相邻浏览器动画回调的时间差计算。P95 表示 95% 的帧间隔不超过该值。提交 P50 是 CPU 更新并发出渲染调用的中位耗时，未同步等待 GPU。
 
+同为 WebGPU 时，额外连续提交 ${result.batchFrames} 帧，等待渲染队列完成，再除以帧数。每轮 ${result.batchesPerPass} 组，报告中位数，包含 CPU 和 GPU 工作，不含等待屏幕刷新。
+
 JS 堆为两次主动回收后使用量的较大值。Wasm 单列当前线性内存容量。浏览器还报告后备存储，可能包含 Wasm。三者不相加，均无法代表显存或总进程内存。
 
-上游脚本 ${loc.official} 行，受控 JS 适配版 ${loc.js} 行，Rust 场景 ${loc.rs} 行。均去掉空行和整行注释。上游包含浏览器初始化，Rust 由公共宿主负责窗口与输入，代码量只能作为参考。
+上游脚本 ${loc.official} 行，受控 JS 适配版 ${loc.js} 行，Rust 场景 ${loc.rs} 行，另有可复用的随机数工具 ${loc.shared} 行。均去掉空行和整行注释。上游包含浏览器初始化，Rust 由公共宿主负责窗口与输入，代码量只能作为参考。
 
 固定帧各 RGB 通道绝对差均值为 ${test.visual.mae} / 255。任一通道差超过 16 的像素占 ${test.visual.over16}%。${pick ? '两轮定时路径逐帧校验拾取编号。' : ''}`,
       true,

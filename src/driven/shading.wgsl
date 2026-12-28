@@ -165,12 +165,26 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
         let irradiance = mix(ground, sky, n.y*0.5+0.5) * bitcast<f32>(m.flags.w);
         return base * irradiance / PI + m.emission;
     }
+    if (m.flags.x==3u) {
+        let band=select(0.7,1.,dot(n,lighting.direction.xyz)>0.4);
+        return base*(lighting.ambient+lighting.sun*band*sunlight(s.world))/PI+m.emission;
+    }
     let diffuse = base*(1.-m.metallic);
     let f0 = mix(vec3f(0.04),base,m.metallic);
     let rough = max(m.roughness,0.08);
     let alpha = rough*rough;
     let a2 = alpha*alpha;
-    var color = m.emission + sunlight(s.world)*lighting.sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
+    let lambert = m.flags.x==4u;
+    var color = m.emission;
+    let sun = sunlight(s.world)*lighting.sun;
+    if (lambert) {
+        color += base*(lighting.ambient + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
+        if(view.environment.x>0.){
+            color += base*view.environment.x*textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
+        }
+    } else {
+        color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
+    }
     for (var i=0u; i<lighting.count; i++) {
         let point = lighting.points[i];
         let delta = point.position_range.xyz-s.world;
@@ -183,9 +197,14 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
             fade = 1.-t*t;
         }
         let l = delta*inverseSqrt(max(d2,1.e-12));
-        let attenuation = fade*fade/max(d2,1.e-4);
-        color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2);
+        let attenuation = fade*fade*select(1./max(d2,1.e-4),1.,point.radiance.w>0.);
+        if (lambert) {
+            color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
+        } else {
+            color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2);
+        }
     }
+    if (lambert) { return color; }
     // Approximate a broad sky reflection, blurring the horizon with roughness.
     let ry = reflect(-v,n).y;
     let blur = 0.08 + rough;

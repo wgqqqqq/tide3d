@@ -1,0 +1,52 @@
+{
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "build": "d1253626c7ce6d87",
+  "frames": [
+    {
+      "mae": 0.0,
+      "scene": "instancing_scatter",
+      "tick": 221
+    },
+    {
+      "mae": 0.0,
+      "scene": "instancing_scatter",
+      "tick": 90
+    },
+    {
+      "mae": 0.0,
+      "scene": "instancing_scatter",
+      "tick": 420
+    },
+    {
+      "mae": 0.0,
+      "scene": "performance_renderbundle",
+      "tick": 221
+    },
+    {
+      "mae": 0.0,
+      "scene": "performance_renderbundle",
+      "tick": 90
+    },
+    {
+      "mae": 0.0,
+      "scene": "performance_renderbundle",
+      "tick": 420
+    },
+    {
+      "mae": 8.477105034722222e-7,
+      "scene": "lights_dynamic",
+      "tick": 221
+    },
+    {
+      "mae": 8.477105034722222e-7,
+      "scene": "lights_dynamic",
+      "tick": 90
+    },
+    {
+      "mae": 1.6954210069444444e-6,
+      "scene": "lights_dynamic",
+      "tick": 420
+    }
+  ]
+}

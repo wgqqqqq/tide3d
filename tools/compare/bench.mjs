@@ -11,6 +11,15 @@ const manifest = JSON.parse(await readFile(root + 'manifest.json', 'utf8'));
 const viewport = { width: 768, height: 512 };
 const warmup = 24,
   count = 90;
+// Camera times are deterministic. The primary capture is also used in the UI.
+const contracts = {
+  geometry_cube: [1, 1, [78]],
+  instancing_dynamic: [10000, 1, [228]],
+  instancing_raycast: [1000, 1, [240]],
+  instancing_scatter: [4001, 3, [221, 90, 420]],
+  performance_renderbundle: [4010, 15, [221, 90, 420]],
+  lights_dynamic: [104, 8, [221, 90, 420]],
+};
 const errors = [];
 const browser = await launch();
 const host = await serve();
@@ -24,6 +33,8 @@ const report = {
   warmup,
   count,
   passes: 2,
+  batchFrames: 12,
+  batchesPerPass: 6,
   scenes: {},
 };
 const percentile = (values, q) =>
@@ -37,6 +48,19 @@ const summary = (runs) => {
     rafP95: percentile(raf, 0.95),
     submitP50: percentile(cpu, 0.5),
     submitP95: percentile(cpu, 0.95),
+    batchP50: runs[0].batches.length
+      ? percentile(
+          runs.flatMap((r) => r.batches),
+          0.5,
+        )
+      : null,
+    batchP95: runs[0].batches.length
+      ? percentile(
+          runs.flatMap((r) => r.batches),
+          0.95,
+        )
+      : null,
+    firstDraws: runs[0].firstDraws,
     heapBytes: Math.max(...runs.map((r) => r.memory.usedSize)),
     backingBytes: Math.max(...runs.map((r) => r.memory.backingStorageSize)),
     ...runs[0].stats,
@@ -54,7 +78,20 @@ async function measure(name, engine, pass) {
   try {
     await page.goto(host.url + 'sample.html');
     const run = await page.evaluate(
-      async ({ name, engine, warmup, count }) => {
+      async ({ name, engine, warmup, count, sameBackend, batchFrames, batchCount }) => {
+        if (!crossOriginIsolated)
+          throw Error('Cross-origin isolation required for high-resolution timings');
+        let queue;
+        // Capture the actual device once at setup, never intercept the timed draws.
+        if (sameBackend) {
+          const request = GPUAdapter.prototype.requestDevice;
+          GPUAdapter.prototype.requestDevice = async function (...args) {
+            const device = await request.apply(this, args);
+            queue = device.queue;
+            GPUAdapter.prototype.requestDevice = request;
+            return device;
+          };
+        }
         const { openScene, input } = await import('./host.js');
         const canvas = document.querySelector('canvas');
         const scene = await openScene(canvas, name, engine);
@@ -62,10 +99,13 @@ async function measure(name, engine, pass) {
         const ids = [],
           cpu = [],
           intervals = [];
-        let tick = 181;
+        let tick = 181,
+          stats,
+          firstDraws;
         for (let i = 0; i < warmup; i++, tick++) {
           await frame();
           scene.frame(...input(name, tick));
+          if (i === 0) firstDraws = scene.stats().draws;
         }
         let prev = await frame();
         for (let i = 0; i < count; i++, tick++) {
@@ -73,27 +113,58 @@ async function measure(name, engine, pass) {
           const start = performance.now();
           const id = scene.frame(...args);
           cpu.push(performance.now() - start);
+          // three.js resets WebGPU statistics at the beginning of the next RAF.
+          if (i === count - 1) stats = scene.stats();
           ids.push(id);
           const now = await frame();
           intervals.push(now - prev);
           prev = now;
         }
-        const stats = scene.stats();
+        const batches = [];
+        // Throughput on the two WebGPU pairs only. Include CPU + submission
+        // and GPU completion, exclude presentation pacing. A batch is not FPS.
+        if (sameBackend) {
+          if (!queue) throw Error('Expected WebGPU queue');
+          await queue.onSubmittedWorkDone();
+          for (let b = 0; b < batchCount; b++) {
+            const before = performance.now();
+            for (let j = 0; j < batchFrames; j++, tick++) scene.frame(...input(name, tick));
+            await queue.onSubmittedWorkDone();
+            batches.push((performance.now() - before) / batchFrames);
+          }
+        }
         window.renderAt = (tick) => scene.frame(...input(name, tick));
-        return { ids, cpu, intervals, stats };
+        return { ids, cpu, intervals, stats, batches, firstDraws };
       },
-      { name, engine, warmup, count },
+      {
+        name,
+        engine,
+        warmup,
+        count,
+        sameBackend: manifest.scenes[name].backend === 'WebGPU',
+        batchFrames: report.batchFrames,
+        batchCount: report.batchesPerPass,
+      },
     );
     await cdp.send('HeapProfiler.collectGarbage');
     run.memory = await cdp.send('Runtime.getHeapUsage');
     assert(Number.isFinite(run.memory.backingStorageSize));
-    assert.equal(run.stats.draws, 1);
+    const [, draws, ticks] = contracts[name];
+    if (engine === 'rs' || manifest.scenes[name].backend === 'WebGL 2')
+      assert.equal(run.stats.draws, draws);
+    else {
+      assert.equal(run.stats.backend, 'WebGPU');
+      assert(run.firstDraws > 0);
+    }
+    assert(run.intervals.every((x) => x > 0));
     if (engine === 'rs') assert.equal(run.stats.driven, 1);
     if (pass === 0) {
-      const tick = { geometry_cube: 78, instancing_dynamic: 228, instancing_raycast: 240 }[name];
-      run.checkId = await page.evaluate((t) => window.renderAt(t), tick);
-      await page.screenshot({ path: out + name + '-' + engine + '.png' });
-      if (!report.webgl && engine === 'js') {
+      for (const tick of ticks) {
+        run.checkId = await page.evaluate((t) => window.renderAt(t), tick);
+        const label = tick === ticks[0] ? name : name + '-' + tick;
+        await page.screenshot({ path: out + label + '-' + engine + '.png' });
+      }
+      if (!report.webgl && engine === 'js' && manifest.scenes[name].backend === 'WebGL 2') {
         report.webgl = await page.evaluate(() => {
           const gl = document.querySelector('canvas').getContext('webgl2');
           return { samples: gl.getParameter(gl.SAMPLES), version: gl.getParameter(gl.VERSION) };
@@ -183,12 +254,13 @@ try {
     }
     await writeFile(out + name + '.json', JSON.stringify(runs, null, 2));
     const entry = { js: summary(runs.js), rs: summary(runs.rs), visual: await visual(name), loc };
-    console.log(name, entry.visual);
+    const [instances, , ticks] = contracts[name];
+    entry.frames = [{ tick: ticks[0], ...entry.visual }];
+    for (const tick of ticks.slice(1))
+      entry.frames.push({ tick, ...(await visual(name + '-' + tick)) });
+    console.log(name, entry.frames);
     assert.equal(entry.js.instances, entry.rs.instances);
-    assert.equal(
-      entry.js.instances,
-      { geometry_cube: 1, instancing_dynamic: 10000, instancing_raycast: 1000 }[name],
-    );
+    assert.equal(entry.js.instances, instances);
     if (name === 'instancing_raycast') {
       assert.equal(runs.js[0].checkId, 0);
       assert.equal(runs.rs[0].checkId, 0);
@@ -196,8 +268,18 @@ try {
       entry.distinctHits = new Set(runs.js[0].ids.filter((i) => i >= 0)).size;
       assert(entry.distinctHits > 10);
     }
-    const thresholds = { geometry_cube: 4, instancing_dynamic: 30, instancing_raycast: 3 };
-    assert(entry.visual.mae < thresholds[name], name + ' visual regression');
+    const thresholds = {
+      geometry_cube: 4,
+      instancing_dynamic: 30,
+      instancing_raycast: 3,
+      instancing_scatter: 6,
+      performance_renderbundle: 4,
+      lights_dynamic: 5,
+    };
+    for (const v of entry.frames) {
+      assert(v.mae < thresholds[name], name + ' visual regression on frame ' + v.tick);
+      if (ticks.length > 1) assert(v.over16 < 22, name + ' pixel regression on frame ' + v.tick);
+    }
     report.scenes[name] = entry;
   }
   assert.deepEqual(errors, []);

@@ -158,3 +158,19 @@ required-features = ["app"]
 [[example]]
 name = "aurora_check"
 required-features = ["app"]
+
+[[example]]
+name = "lights_dynamic"
+required-features = ["app"]
+
+[[example]]
+name = "performance_renderbundle"
+required-features = ["app"]
+
+[[example]]
+name = "instancing_scatter"
+required-features = ["app"]
+
+[[example]]
+name = "compare_native"
+required-features = ["app"]
