@@ -109,7 +109,7 @@ impl Visibility {
                 layout: None,
                 module: &module,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: crate::mask_options(entry == "select_actors"),
                 cache: None,
             });
             let group = device.create_bind_group(&gpu::BindGroupDescriptor {

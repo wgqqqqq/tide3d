@@ -7,8 +7,12 @@ publish.workspace = true
 
 [features]
 mission = []
+compare = ["tide3d/models"]
 expedition = []
 aurora = ["expedition", "tide3d/models"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+ash = {version = "0.38", default-features = false}
 
 [lib]
 name = "tide3d_mobile"

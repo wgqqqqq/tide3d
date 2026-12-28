@@ -31,7 +31,14 @@ enum Draw {
     Lost,
 }
 
+#[cfg(target_os = "android")]
+fn emulator_build() -> bool {
+    option_env!("TIDE_ANDROID_EMULATOR") == Some("1")
+}
+
 struct View {
+    #[cfg(target_os = "android")]
+    emulator: Option<crate::emulator::Timeline>,
     surface: gpu::Surface<'static>,
     config: gpu::SurfaceConfiguration,
     device: gpu::Device,
@@ -46,6 +53,15 @@ impl View {
     fn new(window: Arc<Window>) -> Result<Self> {
         let instance = gpu::Instance::new(gpu::InstanceDescriptor {
             backends: BACKEND,
+            // Some gfxstream emulator images return 0.0.0.0 for Vulkan driver
+            // conformance. Only allow them in explicitly opted-in test APKs.
+            #[cfg(target_os = "android")]
+            flags: if emulator_build() {
+                gpu::InstanceFlags::default()
+                    | gpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER
+            } else {
+                gpu::InstanceFlags::default()
+            },
             ..gpu::InstanceDescriptor::new_without_display_handle()
         });
         let surface = instance.create_surface(window)?;
@@ -105,6 +121,12 @@ impl View {
         );
         let renderer = Session::renderer(&device);
         Ok(Self {
+            #[cfg(target_os = "android")]
+            emulator: if emulator_build() && info.name.contains("GFXStream") {
+                Some(crate::emulator::Timeline::new(&device, &queue)?)
+            } else {
+                None
+            },
             surface,
             config,
             device,
@@ -149,6 +171,10 @@ impl View {
         };
         let target = image.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        #[cfg(target_os = "android")]
+        if let Some(t) = &self.emulator {
+            t.stage();
+        }
         session.draw(
             &mut self.renderer,
             Frame {
@@ -160,8 +186,17 @@ impl View {
                 encoder: &mut encoder,
             },
         )?;
+        #[cfg(target_os = "android")]
+        if let Some(t) = &self.emulator {
+            t.stage();
+        }
         self.queue.submit([encoder.finish()]);
         window.pre_present_notify();
+        // wgpu may submit a separate texture transition at presentation.
+        #[cfg(target_os = "android")]
+        if let Some(t) = &self.emulator {
+            t.stage();
+        }
         self.queue.present(image);
         if !self.presented {
             self.presented = true;
@@ -302,11 +337,14 @@ impl ApplicationHandler for App {
     }
 }
 
-pub fn run(event_loop: std::result::Result<EventLoop<()>, winit::error::EventLoopError>) {
+pub fn run(
+    event_loop: std::result::Result<EventLoop<()>, winit::error::EventLoopError>,
+    session: std::result::Result<Session, String>,
+) {
     let mut app = App {
         window: None,
         view: None,
-        session: match Session::new() {
+        session: match session {
             Ok(session) => session,
             Err(e) => {
                 eprintln!("Tide3D game error: {e}");

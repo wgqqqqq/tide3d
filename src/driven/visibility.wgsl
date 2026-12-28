@@ -45,6 +45,7 @@ struct Command {
 @group(2) @binding(1) var<storage,read_write> blocks: array<Block>;
 @group(2) @binding(2) var<storage,read_write> visible: array<u32>;
 @group(2) @binding(3) var<storage,read_write> draws: array<Command,2>;
+override explicit_mask_clear:bool = false;
 var<workgroup> mask_bits:array<atomic<u32>,4>;
 var<workgroup> offsets_by_lane:array<vec2u,64>;
 
@@ -97,6 +98,10 @@ fn grouped(@builtin(global_invocation_id) id:vec3u) {
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_index) lane:u32,
             @builtin(workgroup_id) group:vec3u) {
+    if (explicit_mask_clear) {
+        if (lane < 4u) { atomicStore(&mask_bits[lane],0u); }
+        workgroupBarrier();
+    }
     if (id.x < batch.count) {
         let level = detail(model_at(id.x),batch.center,batch.extent,batch.index_counts.y != 0u);
         if (level < 2u) {

@@ -31,10 +31,15 @@ fn outside(plane:vec4f) -> bool {
 
 struct Block { mask:vec2u, start:u32, pad:u32 }
 @group(0) @binding(6) var<storage,read_write> blocks:array<Block>;
+override explicit_mask_clear:bool = false;
 var<workgroup> mask:array<atomic<u32>,2>;
 
 @compute @workgroup_size(64)
 fn select_actors(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_index) lane:u32) {
+    if (explicit_mask_clear) {
+        if (lane < 2u) { atomicStore(&mask[lane],0u); }
+        workgroupBarrier();
+    }
     let i = id.x;
     if (i < arrayLength(&actors)) {
         let model = mat4x4f(column(i,0u),column(i,4u),column(i,8u),column(i,12u));

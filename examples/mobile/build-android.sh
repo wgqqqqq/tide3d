@@ -37,12 +37,34 @@ case "${TIDE_SCENE:-island}" in
     mission) set -- --features mission ;;
     expedition) set -- --features expedition; apk="$out/TideExpedition-debug.apk" ;;
     aurora) set -- --features aurora; apk="$out/TideAurora-debug.apk" ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition or aurora" >&2; exit 1 ;;
+    compare)
+        set -- --features compare
+        apk="$out/TideCompare-debug.apk"
+        mkdir -p "$out/compare-assets"
+        for name in instancing_scatter performance_renderbundle lights_dynamic Flower; do
+            glb="target/compare/$name.glb"
+            [ -f "$glb" ] || { echo "Prepare $glb with cargo tide bench examples first" >&2; exit 1; }
+            cp "$glb" "$out/compare-assets/"
+        done
+        ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora or compare" >&2; exit 1 ;;
 esac
+if [ "${TIDE_ANDROID_EMULATOR:-0}" = 1 ]; then
+    apk="${apk%-debug.apk}-emulator.apk"
+fi
 "$cargo_bin" build "$@" --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$out/apk/lib/arm64-v8a"
 manifest=examples/mobile/android/AndroidManifest.xml
+set --
 case "${TIDE_SCENE:-island}" in
+    compare)
+        sed -e 's/dev.tide3d.island/dev.tide3d.compare/' \
+            -e 's/android:label="Tide3D"/android:label="Tide3D Compare" android:debuggable="true"/' \
+            -e 's/<activity /<activity android:screenOrientation="sensorLandscape" /' \
+            "$manifest" > "$out/apk/AndroidManifest.xml"
+        manifest="$out/apk/AndroidManifest.xml"
+        set -- -A "$out/compare-assets"
+        ;;
     expedition|aurora)
         sed -e "s/dev.tide3d.island/dev.tide3d.$TIDE_SCENE/" \
             -e "s/android:label=\"Tide3D\"/android:label=\"Tide3D $TIDE_SCENE\"/" \
@@ -50,7 +72,7 @@ case "${TIDE_SCENE:-island}" in
         manifest="$out/apk/AndroidManifest.xml"
         ;;
 esac
-"$tools/aapt2" link -I "$platform" --manifest "$manifest" \
+"$tools/aapt2" link "$@" -I "$platform" --manifest "$manifest" \
     -o "$out/apk/unsigned.apk"
 cd "$out/apk"
 "$bin/llvm-strip" --strip-unneeded "$out/$target/debug/libtide3d_mobile.so" -o lib/arm64-v8a/libtide3d_mobile.so

@@ -1,0 +1,67 @@
+{
+  "build": "d1253626c7ce6d87",
+  "api": "37",
+  "pageBytes": 16384,
+  "frames": [
+    {
+      "name": "instancing_scatter",
+      "tick": 221,
+      "webgpuMAE": 0,
+      "threeMAE": 1.100845
+    },
+    {
+      "name": "instancing_scatter",
+      "tick": 90,
+      "webgpuMAE": 0,
+      "threeMAE": 1.132748
+    },
+    {
+      "name": "instancing_scatter",
+      "tick": 420,
+      "webgpuMAE": 0,
+      "threeMAE": 0.948122
+    },
+    {
+      "name": "performance_renderbundle",
+      "tick": 221,
+      "webgpuMAE": 0,
+      "threeMAE": 1.408549
+    },
+    {
+      "name": "performance_renderbundle",
+      "tick": 90,
+      "webgpuMAE": 0,
+      "threeMAE": 1.369036
+    },
+    {
+      "name": "performance_renderbundle",
+      "tick": 420,
+      "webgpuMAE": 0,
+      "threeMAE": 1.4362
+    },
+    {
+      "name": "lights_dynamic",
+      "tick": 221,
+      "webgpuMAE": 0.000004,
+      "threeMAE": 1.636059
+    },
+    {
+      "name": "lights_dynamic",
+      "tick": 90,
+      "webgpuMAE": 0.000003,
+      "threeMAE": 2.41651
+    },
+    {
+      "name": "lights_dynamic",
+      "tick": 420,
+      "webgpuMAE": 0.000004,
+      "threeMAE": 1.900902
+    }
+  ],
+  "adapter": "Goldfish GFXStream (Apple M4)",
+  "window": [
+    2400,
+    1080
+  ],
+  "sameProcessResume": true
+}

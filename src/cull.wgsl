@@ -24,11 +24,15 @@ fn intersects(camera: mat4x4f, i: u32) -> bool {
     return all(p+r >= vec3f(-1.,-1.,0.)) && all(p-r <= vec3f(1.));
 }
 
-// WGSL initializes workgroup atomics to zero for each dispatch.
+override explicit_mask_clear:bool = false;
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id: vec3u,
             @builtin(local_invocation_index) lane: u32,
             @builtin(workgroup_id) group: vec3u) {
+    if (explicit_mask_clear) {
+        if (lane < 2u) { atomicStore(&bits[lane],0u); }
+        workgroupBarrier();
+    }
     if (id.x < counts.x && intersects(cameras[group.y], id.x)) {
         atomicOr(&bits[lane / 32u], 1u << (lane % 32u));
     }

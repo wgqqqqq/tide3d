@@ -54,6 +54,34 @@ adb -s "$serial" install -r target/mobile/TideIsland-debug.apk
 adb -s "$serial" shell am start -n dev.tide3d.island/android.app.NativeActivity
 ```
 
+### Android emulator with host Vulkan
+
+The comparison APK packages the four prepared GLBs from [the three.js benchmark](compare.md). It runs the same Rust scenes in a native landscape window. Tap the left third to cycle ticks 221, 90 and 420, the middle to play or pause, and the right third to change scenes. Changing scenes selects tick 221. Only preset captures read pixels back from the GPU.
+
+Use an arm64 test AVD, put the SDK emulator and platform-tools directories on PATH, and open the AVD in a separate terminal. Replace the AVD name and serial with your own. A read-only run discards installed apps on exit.
+
+```sh
+emulator -list-avds
+emulator -avd YOUR_AVD -read-only -no-snapshot -gpu host -no-boot-anim
+```
+
+```sh
+adb devices
+serial=emulator-5554
+adb -s "$serial" shell getprop sys.boot_completed  # wait for 1
+cargo tide bench examples
+TIDE_ANDROID_EMULATOR=1 cargo tide build android compare
+adb -s "$serial" install --no-incremental -r target/mobile/TideCompare-emulator.apk
+adb -s "$serial" shell am start -n dev.tide3d.compare/android.app.NativeActivity
+node tools/compare/android.mjs "$serial"
+```
+
+The last command restarts only the comparison app, sends taps to the emulator, exercises Home and resume and checks the same PID. It checks draw counts, instance counts and nine 768 × 512 RGBA8 captures against the browser run. The output under `target/compare-results/android` also includes full-window screenshots. The time spent sampling, transferring and decoding the captures is excluded from the browser benchmark.
+
+The test flag enables three workarounds for Android Emulator 37.1 on Apple Silicon. It permits the adapter with a zero Vulkan conformance version, clears workgroup masks explicitly and stages a zero-valued timeline semaphore wait on GFXStream before queue submissions, including surface presentation. This last step avoids a driver crash observed with binary-only waits on a submit that also signals a timeline. The [helper](../examples/mobile/src/emulator.rs) checks Vulkan 1.2 and timeline support. The app still uses Vulkan for rendering and presentation. Recheck these workarounds when updating the emulator or wgpu.
+
+The same flag builds `TideAurora-emulator.apk` with `cargo tide build android aurora`. Ordinary `cargo tide build android compare` creates `TideCompare-debug.apk` for an arm64 Vulkan device without these workarounds. Keep the emulator option off on physical devices.
+
 ## iOS on an Apple Silicon Mac
 
 Install Xcode and an iOS Simulator runtime. Set `DEVELOPER_DIR` if Xcode lives outside `/Applications/Xcode.app`. Use a specific simulator ID from the list below.
@@ -93,12 +121,14 @@ An Apple Silicon Mac ran the app on an iPhone 16 simulator with iOS 18.6. Metal 
 
 The mission build also launched on a fresh iPhone 16 simulator with iOS 18.6. Metal displayed the island, boat and three buoys. The simulator check covered startup and the initial frame. On-device steering, docking, suspend and resume remain to be exercised.
 
-The arm64 Android APK passed signature and 16 KiB alignment checks. The Android virtual device stayed offline during startup on the test Mac, so Vulkan presentation and Android touch input still need runtime verification. The three host-independent tests cover steering, pinching and cancellation, orbit, reset and input after resize. Gesture tests do not exercise the OS touch event pipeline.
+The arm64 Android APK passed signature and 16 KiB alignment checks. The first island APK was checked at build time only. The three host-independent tests cover steering, pinching and cancellation, orbit, reset and input after resize. Gesture tests do not exercise the OS touch event pipeline.
 
 ## Character scene validation
 
-Expedition launched on a fresh iPhone 16 simulator running iOS 18.6. The Metal device reported BGRA8Unorm. A screenshot showed the robot, bridge and tokens. After switching to Calendar and back, the same process acquired a new Metal view and displayed the scene again. The Android arm64 Expedition APK passed the signature and 16 KiB ZIP alignment checks. Two cold starts of a fresh Android 37.1 arm64 virtual device stayed offline. Android presentation, native touch delivery and physical-device performance remain unverified.
+Expedition launched on a fresh iPhone 16 simulator running iOS 18.6. The Metal device reported BGRA8Unorm. A screenshot showed the robot, bridge and tokens. After switching to Calendar and back, the same process acquired a new Metal view and displayed the scene again. The Android arm64 Expedition APK passed the signature and 16 KiB ZIP alignment checks. The Expedition APK has not been exercised on a physical Android device.
 
 Aurora initially failed on the same simulator profile. The character palette needs six storage buffers per stage and the original downlevel profile requested four. The Aurora host now checks for six storage buffers and one uniform before opening the device. It retains the lower inter-stage limit. After this change Metal presented a 1179 × 2277 view showing the scout, crystals and star gate. This check covered the first frame before the portrait camera adjustment. The Android arm64 Aurora APK passed the same signature and 16 KiB ZIP alignment checks.
+
+The Android 37.1 arm64 emulator with 16 KiB pages presented Aurora at 1080 × 2400 and the comparison viewer at 2400 × 1080 on Goldfish GFXStream (Apple M4). The [Android comparison](compare-android.json) covers three scenes, nine fixed frames, touch input and re-creating the Vulkan view after resume. These measurements cover rendering correctness on the emulator. Physical-device performance remains unverified.
 
 The [headless replay](platform-report.json) exercises the action and timing path separately from native event delivery.

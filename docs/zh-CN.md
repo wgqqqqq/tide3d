@@ -91,6 +91,8 @@ cargo tide bench engine
 
 安装好桌面构建工具后，运行 `cargo run --release --features app --example compare_native`，可在本机 GPU 上复现这九帧并与浏览器的 Tide3D 截图核对。运行 `cargo tide run desktop lights_dynamic` 可以直接打开原生窗口。
 
+在 Apple Silicon 上使用 Android 37.1 arm64 模拟器时，先完成上述浏览器基准，再运行 `TIDE_ANDROID_EMULATOR=1 cargo tide build android compare`。安装 `TideCompare-emulator.apk` 后，横屏点左侧切换固定帧，中间播放或暂停，右侧切换场景。详见[模拟器配置](mobile.md#android-emulator-with-host-vulkan)和[像素核对结果](compare-android.json)。
+
 在仓库安装好 Rust 和浏览器工具之后，可以组合使用以下命令。前两项各自下载并校验外部资源，模型仅保存在本机 `target` 子目录。
 
 ```sh
@@ -259,7 +261,7 @@ cargo run --locked --features nsh --example offscreen -- coast.png
 
 - **渲染** 星环用透视相机、GPU 实例剔除与两级细节切换。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
 - **资产** 桌面查看器可以在后台读取和解码模型，加载失败会保留上一次有效版本。加载内嵌 PNG 或 8 位灰度、RGB JPEG 的二进制 glTF，可以按名称选择、混合多段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
-- **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。模拟器只验证了启动与场景显示。Android arm64 Vulkan 调试包已构建并验证签名及 16 KiB 对齐，运行仍需验证。两端还需真机测试。
+- **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。模拟器只验证了启动与场景显示。Android arm64 模拟器已通过 Vulkan 显示 Aurora 和三个对照场景，验证了触控和切回前台。两端还需真机测试。
 - **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。同用 WebGPU 的两组[官方示例](compare.md)另测了连续提交并等待 GPU 完成的每帧耗时，不能从中推断所有后端和场景的表现。
 
 [返回项目首页](../README.md) · [路线与验证范围](roadmap.md)

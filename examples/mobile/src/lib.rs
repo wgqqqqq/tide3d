@@ -2,13 +2,18 @@
 //! Only the exported platform entry points require unmangled symbols.
 #![deny(unsafe_op_in_unsafe_fn)]
 
-#[cfg(all(feature = "expedition", any(target_os = "ios", target_os = "android")))]
+#[cfg(all(
+    feature = "expedition",
+    not(all(target_os = "android", feature = "compare")),
+    any(target_os = "ios", target_os = "android")
+))]
 #[cfg_attr(feature = "aurora", path = "../../aurora.rs")]
 #[cfg_attr(not(feature = "aurora"), path = "../../expedition.rs")]
 #[allow(dead_code)]
 mod adventure;
 #[cfg(all(
     not(feature = "expedition"),
+    not(all(target_os = "android", feature = "compare")),
     any(target_os = "ios", target_os = "android")
 ))]
 #[path = "../../common/mod.rs"]
@@ -17,12 +22,16 @@ mod common;
     test,
     all(
         not(feature = "expedition"),
+        not(all(target_os = "android", feature = "compare")),
         any(target_os = "ios", target_os = "android")
     )
 ))]
 mod controls;
+#[cfg(target_os = "android")]
+mod emulator;
 #[cfg(all(
     not(feature = "expedition"),
+    not(all(target_os = "android", feature = "compare")),
     any(target_os = "ios", target_os = "android")
 ))]
 #[path = "../../common/game.rs"]
@@ -31,6 +40,10 @@ mod game;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod host;
 #[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg_attr(
+    all(target_os = "android", feature = "compare"),
+    path = "comparison.rs"
+)]
 mod session;
 
 #[cfg(target_os = "android")]
@@ -39,13 +52,17 @@ mod session;
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     use winit::{event_loop::EventLoop, platform::android::EventLoopBuilderExtAndroid};
 
+    #[cfg(feature = "compare")]
+    let session = session::Session::new(&app);
+    #[cfg(not(feature = "compare"))]
+    let session = session::Session::new();
     let event_loop = EventLoop::builder().with_android_app(app).build();
-    host::run(event_loop);
+    host::run(event_loop, session);
 }
 
 #[cfg(target_os = "ios")]
 // SAFETY: ios/main.c calls this uniquely named, no-argument entry on the main thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn tide3d_ios_main() {
-    host::run(winit::event_loop::EventLoop::new());
+    host::run(winit::event_loop::EventLoop::new(), session::Session::new());
 }

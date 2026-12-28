@@ -39,6 +39,8 @@ cargo tide run desktop instancing_dynamic
 cargo tide run desktop instancing_raycast
 ```
 
+For the [Android emulator](mobile.md#android-emulator-with-host-vulkan), the [recorded captures](compare-android.json) use the same three Rust modules. All six flower and bundle images matched Tide3D WebGPU RGB exactly. The three lighting images differed by at most 0.000004 out of 255 in mean absolute RGB error, rounded to six decimals. The reference WebGPU run and Android emulator shared the same Apple M4 host.
+
 ## Scene contracts
 
 | Official example at the pinned revision | Shared Rust scene | Common inputs and checks |

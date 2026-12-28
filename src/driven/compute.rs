@@ -101,7 +101,7 @@ impl Compute {
                 layout: Some(&pipeline_layout),
                 module: &raster.shader,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: crate::mask_options(entry == "classify"),
                 cache: None,
             })
         });

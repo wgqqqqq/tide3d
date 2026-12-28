@@ -76,3 +76,21 @@ mod surface_sampler;
 pub use surface_sampler::SurfaceSampler;
 #[cfg(feature = "models")]
 pub mod virtual_geometry;
+
+// Gfxstream on Apple Silicon can miscompile implicit workgroup array
+// clears. These mask kernels explicitly clear all words on that path, and
+// the parallel prefix scan writes every lane before its first read.
+fn mask_options(classify: bool) -> wgpu::PipelineCompilationOptions<'static> {
+    if cfg!(target_os = "android") && option_env!("TIDE_ANDROID_EMULATOR") == Some("1") {
+        wgpu::PipelineCompilationOptions {
+            constants: if classify {
+                &[("explicit_mask_clear", 1.)]
+            } else {
+                &[]
+            },
+            zero_initialize_workgroup_memory: false,
+        }
+    } else {
+        Default::default()
+    }
+}

@@ -27,6 +27,10 @@ impl Host {
             required_limits,
             ..Default::default()
         }))?;
+        Ok(Self::on_device(device, queue))
+    }
+
+    pub fn on_device(device: gpu::Device, queue: gpu::Queue) -> Self {
         let target = device.create_texture(&gpu::TextureDescriptor {
             label: Some("scene readback"),
             size: SIZE,
@@ -43,12 +47,12 @@ impl Host {
             usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        Ok(Self {
+        Self {
             device,
             queue,
             target,
             readback,
-        })
+        }
     }
 
     pub fn capture(&self, view: &mut SceneRenderer, app: &mut App) -> Result<Vec<u8>> {

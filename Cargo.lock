@@ -2654,6 +2654,7 @@ dependencies = [
 name = "tide3d-mobile"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "pollster",
  "tide3d",
  "tide3d-world",

@@ -143,7 +143,7 @@ impl Culler {
                 layout: Some(&pipelines),
                 module: &module,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: crate::mask_options(entry == "classify"),
                 cache: None,
             })
         };
