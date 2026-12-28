@@ -93,7 +93,11 @@ impl Observatory {
             self.app = orbit::system(total as usize);
         }
         self.app.lod_pixels = lod;
-        self.app.gpu_driven = driven;
+        self.app.set_render_mode(if driven {
+            tide3d::RenderMode::GpuDriven
+        } else {
+            tide3d::RenderMode::Direct
+        });
         self.generation = self.generation.wrapping_add(1);
         Ok(())
     }

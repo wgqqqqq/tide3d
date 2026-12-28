@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link rel="icon" href="data:," />
-    <title>Tide3D · 四端渲染实测</title>
+    <title>Tide3D · 自适应渲染四端复测</title>
     <style>
       :root {
         --paper: #f4f7fc;
@@ -599,6 +599,78 @@
           font-size: 11px;
         }
       }
+      .change {
+        color: #107363;
+        display: inline-block;
+        font: 600 13px var(--mono);
+        margin-left: 9px;
+      }
+      .change.up {
+        color: #aa451d;
+      }
+      .pair {
+        font: 500 13px var(--mono);
+      }
+      #paths td {
+        font-variant-numeric: tabular-nums;
+      }
+      @media (max-width: 1060px) {
+        .change {
+          margin-left: 0;
+          display: block;
+        }
+        .pair {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 760px) {
+        #baseline {
+          table-layout: fixed;
+        }
+        #baseline th,
+        #baseline td {
+          padding: 7px 2px;
+          text-align: center;
+          font-size: 12px;
+        }
+        #baseline :is(td, th):first-child {
+          width: 20%;
+        }
+        #baseline button {
+          font-size: 12px;
+        }
+        .pair {
+          font-size: 11px;
+          white-space: normal;
+          display: block;
+        }
+        .pair span {
+          display: block;
+          color: var(--muted);
+        }
+        .change {
+          font-size: 11px;
+          margin-top: 5px;
+        }
+      }
+      @media (max-width: 650px) {
+        #paths td,
+        #paths th {
+          font-size: 11px;
+          padding: 9px 2px;
+          text-align: center;
+        }
+        #paths .legend b {
+          gap: 3px;
+        }
+        #paths .legend b:before {
+          width: 5px;
+          height: 5px;
+        }
+        #paths td:nth-child(2) {
+          white-space: normal;
+        }
+      }
     </style>
   </head>
   <body>
@@ -614,7 +686,7 @@
     </header>
     <main>
       <div class="row">
-        <h1>四端同帧对照</h1>
+        <h1>自适应渲染 · 四端复测</h1>
         <div id="scenes" class="picker"></div>
       </div>
       <p class="desc" id="description"></p>
@@ -639,6 +711,25 @@
         <p class="note" id="definition"></p>
         <p id="finding"></p>
       </section>
+      <section id="comparison" class="panel" hidden>
+        <div class="row">
+          <h2>默认路径优化前后</h2>
+          <small>每批折算单帧 P50 · 毫秒</small>
+        </div>
+        <div class="chart"><table id="baseline"></table></div>
+        <p class="note">
+          数值依次为旧版、当前自动模式与耗时变化。绿色代表耗时下降。旧版来自同一台 Mac 上的
+          532d288，采样顺序与本次不同，小幅波动不宜当作优化收益。
+        </p>
+      </section>
+      <div class="panel">
+        <div class="row">
+          <h2 id="path-title"></h2>
+          <small>第 300 帧 · 从 GPU 回读</small>
+        </div>
+        <div class="chart"><table id="paths"></table></div>
+        <p class="note" id="path-note"></p>
+      </div>
       <div class="panel">
         <div class="row">
           <h2>画面一致性</h2>
@@ -712,7 +803,14 @@
       const fmt = (x) => (x ? x.toFixed(8) : '0');
       const legend = (h) =>
         `<span class="legend" style="--c:${devices[h][2]}"><b>${devices[h][0]}</b></span>`;
-      const path = (r) => (r.driven ? 'GPU 剔除' : '直接绘制');
+      const path = (r) =>
+        ({ Direct: '直接绘制', Instanced: 'GPU 间接绘制', Masked: 'GPU 剔除 + 遮罩' })[r.path];
+      const compare = (n, h) => {
+        const before = D.baseline.scenes[n].auto.timings[h].batch.p50;
+        const after = D.scenes[n].auto[h].batch.p50;
+        const delta = (after / before - 1) * 100;
+        return `<span class="pair"><span>${before.toFixed(3)} →</span> ${after.toFixed(3)}</span><span class="change ${delta > 0 ? 'up' : ''}">${delta > 0 ? '+' : ''}${delta.toFixed(1)}%</span>`;
+      };
       function controls(id, key, pairs, refresh = render) {
         const root = $(id);
         const buttons = pairs.map(([value, content]) => {
@@ -740,8 +838,9 @@
           D.ticks.map((t) => [t, '#' + t]),
         ),
         controls('#mode', 'mode', [
-          ['auto', '默认路径'],
-          ['direct', '统一直接绘制'],
+          ['auto', '自动'],
+          ['direct', '直接绘制'],
+          ['gpu', '请求 GPU'],
         ]),
         controls('#metric', 'metric', [
           ['batch', '批量单帧'],
@@ -777,13 +876,18 @@
         const max = Math.max(...names.flatMap((n) => hosts.map((h) => value(n, h))));
         selectors.forEach((update) => update());
         $('#description').textContent =
-          labels[scene][1] + '　/　' + scene + '　·　点击画面放大对比';
+          labels[scene][1] +
+          '　/　' +
+          (metric === 'batch' ? '批量单帧' : 'CPU 提交') +
+          ' ' +
+          percentile.toUpperCase() +
+          '　·　点击画面放大对比';
         $('#shots').innerHTML = hosts
           .map(
             (h) => `<figure style="--c:${devices[h][2]}">
    <figcaption><b>${devices[h][0]}</b><small>${devices[h][1]}</small></figcaption>
    <button data-host="${h}" class="image"><img src="${source(h)}" alt="${devices[h][0]} · ${labels[scene][0]} · 第 ${tick} 帧"></button>
-   <div class="measure">默认批量 P50<strong>${D.scenes[scene].auto[h].batch.p50.toFixed(3)} ms</strong></div>
+   <div class="measure">${path(row(scene, h))}<strong>${value(scene, h).toFixed(3)} ms</strong></div>
  </figure>`,
           )
           .join('');
@@ -814,20 +918,39 @@
           paths +
           '。';
         const current = D.scenes[scene];
-        const android = current.auto.android.batch;
-        const same = hosts.every((h) =>
-          D.ticks.every((t) => current.auto[h].frames[t].direct.changed === 0),
-        );
+        if (D.baseline) {
+          $('#comparison').hidden = false;
+          table('#baseline', compare);
+        }
+        const gpu = current.gpu;
+        const total = {
+          instancing_scatter: 4001,
+          performance_renderbundle: 4010,
+          lights_dynamic: 104,
+        }[scene];
         $('#finding').textContent =
-          `${labels[scene][0]} · 批量单帧　Web 默认路径 P50 为 ${current.auto.web.batch.p50.toFixed(3)} ms，直接绘制为 ${current.direct.web.batch.p50.toFixed(3)} ms。Android 模拟器默认路径 P50 为 ${android.p50.toFixed(3)} ms，P95 为 ${android.p95.toFixed(3)} ms。` +
-          (same ? '每端在两种设置下的三个固定帧 RGB 均一致。' : '');
+          `${labels[scene][0]} · Web 批量单帧 P50　自动 ${current.auto.web.batch.p50.toFixed(3)} ms，直接绘制 ${current.direct.web.batch.p50.toFixed(3)} ms，请求 GPU ${gpu.web.batch.p50.toFixed(3)} ms。每端的三种设置在三个固定帧上 RGB 完全一致。`;
+        $('#path-title').textContent = labels[scene][0] + ' · 请求 GPU 时';
+        $('#paths').innerHTML =
+          '<thead><tr><th>平台</th><th>实际路径</th><th>可见 / 总实例</th><th>重算批次</th><th>调度次数</th></tr></thead><tbody>' +
+          hosts
+            .map((h) => {
+              const r = gpu[h];
+              return `<tr><td>${legend(h)}</td><td>${path(r)}</td><td>${r.visible?.toLocaleString() ?? '—'} / ${total.toLocaleString()}</td><td>${r.classified}</td><td>${r.dispatches}</td></tr>`;
+            })
+            .join('') +
+          '</tbody>';
+        $('#path-note').textContent =
+          (gpu.ios.path === 'Masked'
+            ? '这台 iOS 模拟器不支持间接绘制，显式请求 GPU 时通过计算剔除和顶点遮罩隐藏不可见实例，绘制数量固定。'
+            : '') + '已缓存的可见列表不需要重新计算。计数器在计时结束后回读。';
         table('#quality', (n, h) =>
           h === 'web'
             ? '<small>基准</small>'
             : `<span class="num">${D.scenes[n].auto[h].frames[tick].web.changed.toLocaleString()}</span><small class="mae">平均绝对差 ${fmt(D.scenes[n].auto[h].frames[tick].web.mae)}</small>`,
         );
         $('#diffnote').textContent =
-          `当前比较第 ${tick} 帧，共 ${(D.width * D.height).toLocaleString()} 个像素。数值越小越接近。上方切换帧号同步更新此表，性能切换仅影响计时表。`;
+          `当前比较第 ${tick} 帧，共 ${(D.width * D.height).toLocaleString()} 个像素。数值越小越接近。上方切换帧号同步更新此表，模式切换会同步更新画面下方的实际路径与计时。`;
         $('#repeat').innerHTML =
           `<thead><tr><th>平台</th><th>渲染路径</th>${Array.from({ length: runs }, (_, i) => `<th>第 ${i + 1} 轮 ms</th>`).join('')}</tr></thead><tbody>` +
           hosts
@@ -855,7 +978,7 @@
               (h === 'web' ? ' · Chrome ' + D.devices[h].chrome : ''),
           )
           .join('　/　'),
-        '各端以相同动画步长渲染 768 × 512 的 RGBA8 离屏目标。每场景依次运行默认、直接、直接、默认。每轮预热 24 帧，接着采集 96 帧。每 12 帧等待一次队列完成。首帧加载、图片回读、截屏、系统合成与显示刷新均不计入耗时。',
+        '各端以相同动画步长渲染 768 × 512 的 RGBA8 离屏目标。每遍依次运行三种模式再按相反顺序重复。连续三遍轮换起始模式。每轮预热 24 帧，接着采集 96 帧。每 12 帧等待一次队列完成。首帧加载、图片回读、截屏、系统合成与显示刷新均不计入耗时。',
         '批量单帧衡量 CPU 与 GPU 重叠工作的吞吐耗时，不能当作纯 GPU 时间或屏幕帧率。原生端用 Instant 与 device.poll，浏览器用 performance.now 与 onSubmittedWorkDone。P50 为中位附近的实测值，P95 反映较慢的批次或帧。计时均使用最近秩法。',
         '画面在固定动画帧单独回读，比较所有 RGB 字节，忽略 Alpha。Web 只用作统一参考。可在叠图中选择任意两端，差异图将各通道绝对差放大 8 倍。选择定位可以在原图中查看有差异的像素，圆圈标出前 32 处。',
       ]) {

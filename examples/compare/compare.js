@@ -19,7 +19,7 @@ const notes = {
   instancing_scatter:
     '2,000 朵花沿环面结生长。两边共用 Flower.glb，左侧为 WebGL 2，右侧为 WebGPU。',
   performance_renderbundle:
-    '4,010 个物体，15 种几何。左侧重放渲染包，右侧按网格合批并在 GPU 剔除。',
+    '4,010 个物体，15 种几何。左侧重放渲染包，右侧自动选择直接绘制，按几何体合并成 15 次绘制。',
   lights_dynamic: '两盏点光源照亮 100 个高细分物体。两侧共用 50 组材质参数，可观察高光与暗部。',
 
   geometry_cube: '两端使用同一张 crate.gif。观察旋转时的木纹和远处边缘。',

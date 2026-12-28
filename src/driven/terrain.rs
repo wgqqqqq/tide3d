@@ -41,7 +41,8 @@ impl Selection {
         let device = frame.device;
         let lim = device.limits();
         let capacity = (cells * FINE_INDICES * 4) as u64;
-        if capacity > lim.max_storage_buffer_binding_size.min(lim.max_buffer_size)
+        if raster.masked
+            || capacity > lim.max_storage_buffer_binding_size.min(lim.max_buffer_size)
             || transforms.size() > lim.max_storage_buffer_binding_size
             || cells > lim.max_compute_workgroups_per_dimension as usize
             || lim.max_bindings_per_bind_group < 8

@@ -157,7 +157,11 @@ async function measure(name, engine, pass) {
       assert(run.firstDraws > 0);
     }
     assert(run.intervals.every((x) => x > 0));
-    if (engine === 'rs') assert.equal(run.stats.driven, 1);
+    if (engine === 'rs') {
+      // Small draws can stay direct. Keep the large and small Auto fixtures explicit.
+      if (name === 'instancing_dynamic') assert.equal(run.stats.driven, 1);
+      if (name === 'geometry_cube') assert.equal(run.stats.driven, 0);
+    }
     if (pass === 0) {
       for (const tick of ticks) {
         run.checkId = await page.evaluate((t) => window.renderAt(t), tick);

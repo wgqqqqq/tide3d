@@ -109,6 +109,8 @@ xcrun simctl install "$UDID" target/mobile/TideCompare.app
 xcrun simctl launch "$UDID" dev.tide3d.compare
 ```
 
+The host requests [optional iOS Metal features](driven.md#limits-and-counters). With indirect execution the automatic renderer can use GPU visibility on eligible workloads. The iOS 18.6 simulator tested here reports compute and vertex storage, but lacks indirect execution. Explicit GPU tests use fixed-size draws with a vertex mask. Automatic selection stays direct on this simulator. The hardware device target was checked by cross-compilation only.
+
 The comparison app uses the same landscape controls on both mobile hosts. Tap the left third to cycle the reference frames, the middle to play or pause and the right third to switch scenes. Both comparison builds use optimized Rust. Android still uses a development signature and enables `run-as` for retrieving captures.
 
 The bundle targets an arm64 simulator. For a physical iPhone, build the Rust static library for `aarch64-apple-ios`, use [main.c](../examples/mobile/ios/main.c) in a signed iOS application target and link that target to the device library and the frameworks listed in [build-ios.sh](../examples/mobile/build-ios.sh). Physical deployment needs the app owner's provisioning and signing setup.

@@ -35,7 +35,11 @@ impl Bench {
         let driven = mode != Direct;
         self.renderer.set_grouped_culling(mode == Grouped);
         self.app.camera = camera;
-        self.app.gpu_driven = driven;
+        self.app.set_render_mode(if driven {
+            tide3d::RenderMode::GpuDriven
+        } else {
+            tide3d::RenderMode::Direct
+        });
         self.app.occlusion_culling = matches!(mode, Occlusion | ClustersHiZ);
         self.app.meshlets = matches!(mode, Clusters | ClustersHiZ);
         let mut encoder = self.device.create_command_encoder(&Default::default());

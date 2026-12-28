@@ -9,7 +9,7 @@ let instance_bytes = renderer.sync(device, queue, &boxes);
 renderer.draw(frame, &camera);
 ```
 
-`set_gpu_culling` returns the effective mode. Pass `false` to release the compute resources. `gpu_culling()` reports the current mode after a resize or sync. The renderer checks storage binding size, compute limits, and dispatch dimensions against the allocated capacity. If an expansion exceeds those limits, it falls back to direct drawing. It also uses direct drawing on unrecognized backends and iOS Metal, where the device-only API cannot establish indirect draw support on older chips. Vulkan, DX12, macOS Metal and browser WebGPU are eligible.
+`set_gpu_culling` returns the effective mode. Pass `false` to release the compute resources. `gpu_culling()` reports the current mode after a resize or sync. The renderer checks storage binding size, compute limits, and dispatch dimensions against the allocated capacity. If an expansion exceeds those limits, it falls back to direct drawing. Vulkan, DX12, macOS Metal and browser WebGPU are eligible. On iOS Metal, [request the adapter features](driven.md#limits-and-counters) when creating the device. A missing indirect feature, an unsupported simulator or an unrecognized backend falls back to direct box drawing.
 
 For the desktop demo set `TIDE_GPU_CULLING=1` and run `cargo tide run desktop`. In a browser open [the opt-in mission](http://127.0.0.1:8042/?mission&cull) on the development server. The automated native mission replay requests culling as well.
 

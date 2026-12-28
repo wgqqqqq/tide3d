@@ -46,15 +46,7 @@ pub(super) struct Visibility {
 
 impl Visibility {
     pub fn supported(device: &gpu::Device, batch: &CrowdBatch) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        let backend = gpu::Backend::BrowserWebGpu;
-        #[cfg(not(target_arch = "wasm32"))]
-        let backend = device.adapter_info().backend;
-        let indirect = matches!(
-            backend,
-            gpu::Backend::BrowserWebGpu | gpu::Backend::Dx12 | gpu::Backend::Vulkan
-        ) || (backend == gpu::Backend::Metal && cfg!(target_os = "macos"));
-        indirect
+        crate::driven::indirect(device)
             && device.limits().max_compute_workgroup_storage_size >= 8
             && batch.instances.size() <= device.limits().max_storage_buffer_binding_size
     }

@@ -52,7 +52,7 @@ fn main() -> Result<()> {
         if !matches!(frame, 0 | 60 | 105 | 185 | 222) {
             continue;
         }
-        app.gpu_driven = true;
+        app.set_render_mode(RenderMode::GpuDriven);
         let pixels = host.capture(&mut view, &mut app)?;
         let graph = view.frame_graph();
         assert!(graph.shadow_draws > 0);

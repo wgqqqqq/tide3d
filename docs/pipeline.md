@@ -1,6 +1,6 @@
 # GPU-driven color and directional shadows
 
-Use the ordinary `App` camera, scene nodes, materials, textures and lights. GPU-driven instancing is on by default. These options are independent and default to off.
+Use the ordinary `App` camera, scene nodes, materials, textures and lights. [Automatic path selection](driven.md#automatic-selection) is on by default. These options are independent and default to off.
 
 ```rust
 app.meshlets = true;

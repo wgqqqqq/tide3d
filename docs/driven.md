@@ -4,7 +4,7 @@
 
 ## Start with a scene
 
-The application API enables GPU-driven rendering where supported. With the `app` feature, call `show()` for a static scene or `run` with an update callback. Hosts that already have an event loop can give the same app to `SceneRenderer::render` and submit their own frame.
+The application API chooses a submission path for the current scene. With the `app` feature, call `show()` for a static scene or `run` with an update callback. Hosts that already have an event loop can give the same app to `SceneRenderer::render` and submit their own frame.
 
 ```rust
 use tide3d::prelude::*;
@@ -18,7 +18,21 @@ fn main() -> AppResult {
 }
 ```
 
-Set `app.gpu_driven = false` for full-detail direct rendering. Keep it enabled and set `app.lod_pixels = 0.` to isolate GPU culling at full detail. A positive threshold permits lower-detail geometry for small objects. The default threshold is 28 physical pixels. The GPU uses a conservative projected size, so the cutoff can change with orientation, distance from the center of the view, and device pixel ratio.
+## Automatic selection
+
+Ordinary scenes need no switches. `App::new()` defaults to `RenderMode::Auto`. After synchronizing active geometry, each view selects a path from device support, active instance counts, full-detail triangle counts and batch density. This is a cost estimate. It never times a frame, reads GPU counters or scans transforms to make the decision.
+
+| Request | Behavior |
+| --- | --- |
+| `app.set_render_mode(RenderMode::Auto)` | Return to automatic selection. |
+| `app.set_render_mode(RenderMode::Direct)` | Draw every ordinary instance at full detail. |
+| `app.set_render_mode(RenderMode::GpuDriven)` | Request GPU visibility even for a small batch. Device limits and fallbacks still apply. |
+
+`app.render_mode()` returns the request. After rendering, `renderer.frame_graph().path` shows the executed path. The legacy `app.gpu_driven = false` switch still disables GPU visibility. Restoring it to `true` restores Auto or a previous explicit GPU request. The low-level `DrivenRenderer` keeps its explicit policy. Standalone crowd and skinning workloads retain their existing capability requirements.
+
+The [selector](../src/app/adaptive.rs) enters GPU mode for at least `max(8192, 512 × batches)` instances or `max(1048576, 65536 × batches)` full-detail triangles. Native mobile builds multiply the triangle threshold by four pending physical-device calibration. The exit thresholds are 25% lower to limit oscillation near a boundary. Switching scenes or overriding the policy clears the previous automatic state. Explicit grouped culling, Hi-Z, meshlets, hierarchical scans or terrain keep their GPU path on eligible devices.
+
+For a full-detail culling comparison, request `RenderMode::GpuDriven` and set `app.lod_pixels = 0.`. A positive threshold permits lower-detail geometry for small objects. The default threshold is 28 physical pixels. The GPU uses a conservative projected size, so the cutoff can change with orientation, distance from the center of the view, and device pixel ratio.
 
 ## Embed only the indexed renderer
 
@@ -52,7 +66,7 @@ renderer.draw(frame, &camera);
 
 `sync_stats()` distinguishes full-batch input (`scanned`) from distinct journaled slots (`sparse`) and actual transfer bytes (`bytes`). The journal is bounded. A reader that falls behind or encounters a layout change performs a full diff. Journaled updates coalesce small gaps directly and bypass the full-input eight-write planner. Multiple views consume the same changes independently.
 
-The [visibility kernel](../src/driven/visibility.wgsl) runs three dispatches per classified batch by default. Above 32,768 instances the optional [hierarchical scan](million.md) adds a fourth dispatch. No optional multi-draw or nonzero indirect first-instance feature is required.
+The [visibility kernel](../src/driven/visibility.wgsl) fuses classification, prefix scan and scatter into one 64-lane workgroup for batches of up to 512 instances. Each lane owns a consecutive range of up to eight instances. Lane order and low-to-high bit iteration preserve the two detail streams. Bigger batches use the three dispatches below. Above 32,768 instances the optional [hierarchical scan](million.md) adds a fourth dispatch. Draw commands always use first instance zero.
 
 1. **Classify.** A group of 64 threads tests 64 transformed boxes. The local bounding box covers both detail meshes. For each clip plane, the shader projects the center and three half axes, then adds the absolute contributions along that plane. This handles rotated, skewed and unevenly scaled shapes. Conservative intersections can keep some invisible geometry. There is no occlusion test.
 2. **Scan.** Each group emits two 64-bit visibility masks. A 64-lane workgroup scans consecutive ranges of masks and computes exclusive prefixes for both detail levels. For large batches each segment covers 256 blocks. Its total and prefix reuse padding in the block storage. A second scan combines the segment totals. The final scan writes two 20-byte indexed draw commands. A fully rejected batch receives zero instance counts.
@@ -66,9 +80,11 @@ Per allocated instance the GPU holds a 68-byte source record and space for two 4
 
 ## Limits and counters
 
-The renderer checks compute workgroups, storage bindings, dispatch dimensions and buffer limits. Browser WebGPU, macOS Metal, Vulkan and DX12 are eligible. Other backends, including iOS Metal with its device-only capability information, use full-detail direct draws. If an active batch fits a vertex buffer but exceeds compute limits, the whole view draws directly. Shrinking or hiding that batch permits GPU mode again. Exceeding the vertex buffer limit returns a `sync` error.
+The renderer checks compute workgroups, storage bindings, dispatch dimensions and buffer limits. Browser WebGPU, macOS Metal, Vulkan and DX12 are eligible. On iOS use `required_features: tide3d::driven::optional_features(&adapter)` in the device descriptor. The bundled host already does this. For iOS Metal, [capability checks](../src/driven/capabilities.rs) require compute, vertex storage, indirect execution and the corresponding Metal indirect feature exposed by wgpu 30. Other devices can fall back to full-detail direct draws. If an active batch fits a vertex buffer but exceeds compute limits, the whole view draws directly. Shrinking or hiding that batch permits GPU mode again. Exceeding the vertex buffer limit returns a `sync` error.
 
-`gpu_driven()` reports the effective mode. `stats()` reports source instances, nonempty geometry batches and encoded draw calls, including zero-instance indirect calls. For optional per-level diagnostics, call `copy_draw_counts` on the same encoder after a nonzero-sized GPU draw. Provide a buffer with `COPY_DST | MAP_READ` usage and at least `stats().batches * 8` bytes. Submit and map asynchronously. Each nonempty batch contributes two little-endian u32s in upload order, high then low. Direct mode, missing copy usage or an undersized destination returns false. A delayed reader should associate each sample with the batch layout at the time of encoding.
+On the iPhone 16 simulator used here, Metal exposes compute and vertex storage without indirect execution. Auto draws directly. With the simulator's optional storage feature an explicit GPU request runs the same visibility pass, then [masks unused IDs](../src/driven/masked.wgsl) and issues fixed-count draws. `RenderPath::Masked` still invokes vertex shaders for the hidden tail. It cannot measure the throughput of a physical iPhone's indirect draws. The mask path is limited to ordinary instances and excludes grouped culling, terrain and meshlet indirect submission.
+
+`gpu_driven()` reports GPU visibility, including masked visibility. `frame_graph().instance_dispatches` counts actual work submissions for ordinary instance visibility, including mask passes and excluding cached lists and separate grouped or meshlet kernels. `stats()` reports source instances, nonempty geometry batches and encoded draw calls, including zero-instance indirect calls. For optional per-level diagnostics, call `copy_draw_counts` on the same encoder after a nonzero-sized GPU draw. Provide a buffer with `COPY_DST | MAP_READ` usage and at least `stats().batches * 8` bytes. Submit and map asynchronously. Each nonempty batch contributes two little-endian u32s in upload order, high then low. Direct mode, missing copy usage or an undersized destination returns false. A delayed reader should associate each sample with the batch layout at the time of encoding.
 
 ## Check correctness and timing
 

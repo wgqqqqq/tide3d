@@ -41,7 +41,7 @@ pub struct Comparison {
     surface: Surface,
     view: SceneRenderer,
     scene: Example,
-    probe: Option<(capture::Host, bool)>,
+    probe: Option<(capture::Host, RenderMode)>,
 }
 
 #[wasm_bindgen(js_name = createComparison)]
@@ -129,8 +129,8 @@ impl Comparison {
                 &mut scene.app
             }
         };
-        if let Some((target, auto)) = &self.probe {
-            app.gpu_driven = *auto;
+        if let Some((target, mode)) = &self.probe {
+            app.set_render_mode(*mode);
             let encoder = target
                 .encode(&mut self.view, app)
                 .map_err(|e| error(e.to_string()))?;
@@ -144,22 +144,70 @@ impl Comparison {
     }
 
     /// Benchmark pages opt into the same offscreen texture as the native hosts.
-    pub fn offscreen(&mut self, auto: bool) {
+    pub fn offscreen(&mut self, mode: &str) -> Result<(), JsValue> {
+        let mode = match mode {
+            "direct" => RenderMode::Direct,
+            "auto" => RenderMode::Auto,
+            "gpu" => RenderMode::GpuDriven,
+            _ => return Err(error("Unknown render mode")),
+        };
         self.view = SceneRenderer::new(&self.surface.device);
         self.probe = Some((
             capture::Host::on_device(self.surface.device.clone(), self.surface.queue.clone()),
-            auto,
+            mode,
         ));
+        Ok(())
+    }
+
+    pub fn path(&self) -> String {
+        format!("{:?}", self.view.frame_graph().path)
     }
 
     /// Read back the last completed offscreen frame outside the timed region.
     pub async fn pixels(&self) -> Result<Vec<u8>, JsValue> {
-        use tide3d::wgpu as gpu;
         let (target, _) = self
             .probe
             .as_ref()
             .ok_or_else(|| error("No offscreen target"))?;
         let slice = target.copy(target.device.create_command_encoder(&Default::default()));
+        Self::map(slice).await?;
+        target.pixels().map_err(|e| error(e.to_string()))
+    }
+
+    /// The same final-tick visibility counters as the native harness.
+    pub async fn visible(&self) -> Result<Option<u32>, JsValue> {
+        use tide3d::wgpu as gpu;
+        if !self.view.gpu_driven() {
+            return Ok(None);
+        }
+        let device = &self.surface.device;
+        let counts = device.create_buffer(&gpu::BufferDescriptor {
+            label: Some("Comparison visibility"),
+            size: self.view.stats().batches as u64 * 8,
+            usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        if !self.view.copy_draw_counts(&mut encoder, &counts) {
+            return Err(error("Missing visibility counts"));
+        }
+        self.surface.queue.submit([encoder.finish()]);
+        let slice = counts.slice(..);
+        Self::map(slice).await?;
+        let sum = slice
+            .get_mapped_range()
+            .map_err(|e| error(e.to_string()))?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .sum();
+        counts.unmap();
+        Ok(Some(sum))
+    }
+
+    async fn map(slice: tide3d::wgpu::BufferSlice<'_>) -> Result<(), JsValue> {
+        use tide3d::wgpu as gpu;
         let ready = js_sys::Promise::new(&mut |resolve, reject| {
             slice.map_async(gpu::MapMode::Read, move |result| {
                 let _ = match result {
@@ -169,7 +217,7 @@ impl Comparison {
             });
         });
         wasm_bindgen_futures::JsFuture::from(ready).await?;
-        target.pixels().map_err(|e| error(e.to_string()))
+        Ok(())
     }
     pub fn stats(&self) -> Vec<u32> {
         let s = self.view.stats();
@@ -178,6 +226,8 @@ impl Comparison {
             s.draw_calls as u32,
             self.view.uploaded_bytes() as u32,
             u32::from(self.view.gpu_driven()),
+            self.view.classified_batches() as u32,
+            self.view.frame_graph().instance_dispatches,
         ]
     }
 }

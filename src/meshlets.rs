@@ -56,11 +56,8 @@ impl GpuMeshlets {
     /// Returns None on an empty stream, unsupported backend or exceeded device
     /// limits. The original mesh and CPU selection remain available.
     pub fn new(device: &gpu::Device, source: &Meshlets) -> Option<Self> {
-        #[cfg(not(target_arch = "wasm32"))]
-        match device.adapter_info().backend {
-            gpu::Backend::Vulkan | gpu::Backend::Dx12 => {}
-            gpu::Backend::Metal if cfg!(target_os = "macos") => {}
-            _ => return None,
+        if !crate::driven::indirect(device) {
+            return None;
         }
         let grid = grid(
             &device.limits(),

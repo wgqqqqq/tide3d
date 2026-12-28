@@ -141,6 +141,36 @@ fn finish_counts() {
     draws[1] = Command(batch.index_counts.y,counts.y,0u,0,0u);
 }
 
+// One workgroup for short batches. Each lane classifies a consecutive
+// range, so its exclusive prefix and the set bits in ascending order
+// reproduce the multi-dispatch output without touching the block buffer.
+@compute @workgroup_size(64)
+fn compact(@builtin(local_invocation_index) lane:u32) {
+    let chunk = (batch.count+63u)/64u;
+    let begin = lane*chunk;
+    let end = min(begin+chunk,batch.count);
+    var masks = vec2u(0u);
+    for (var i=begin; i<end; i++) {
+        let level = detail(model_at(i),batch.center,batch.extent,batch.index_counts.y!=0u);
+        let bit = 1u << (i-begin);
+        masks.x |= select(0u,bit,level==0u);
+        masks.y |= select(0u,bit,level==1u);
+    }
+    // All lanes participate, including empty lanes at the end of a batch.
+    var next = prefix(lane,countOneBits(masks)) + vec2u(0u,batch.capacity);
+    if (lane == 63u) { finish_counts(); }
+    while (masks.x != 0u) {
+        visible[next.x] = begin + firstTrailingBit(masks.x);
+        masks.x &= masks.x - 1u;
+        next.x += 1u;
+    }
+    while (masks.y != 0u) {
+        visible[next.y] = begin + firstTrailingBit(masks.y);
+        masks.y &= masks.y - 1u;
+        next.y += 1u;
+    }
+}
+
 // A single dispatch handles both the original small-batch scan and the
 // segmented path. Order follows consecutive lanes, never atomic scheduling.
 @compute @workgroup_size(64)

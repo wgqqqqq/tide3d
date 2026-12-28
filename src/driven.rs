@@ -2,6 +2,9 @@
 //! visible instance IDs and mesh detail. Submission and any readback stay with
 //! the host. Call `upload` for new geometry, `sync` for edited batches and
 //! `draw` for each camera frame.
+mod capabilities;
+pub(crate) use capabilities::indirect;
+pub use capabilities::optional_features;
 mod clusters;
 mod compute;
 mod graph;
@@ -407,13 +410,14 @@ pub struct DrivenRenderer {
 impl DrivenRenderer {
     pub fn new(device: &gpu::Device) -> Self {
         let capable = compute::available(device);
-        let raster = Raster::new(device, capable);
+        let masked = capable && capabilities::masked(device);
+        let raster = Raster::new(device, capable, masked);
         let compute = capable.then(|| Compute::new(device, &raster));
         Self {
             batches: Vec::new(),
             compute,
             raster,
-            enabled: true,
+            enabled: !masked,
             lod_pixels: 28.,
             background: 0x10223b,
             cache_visibility: false,
@@ -492,6 +496,10 @@ impl DrivenRenderer {
         materials: &[crate::StandardMaterial],
     ) -> Result<usize, String> {
         self.raster.set_lighting(queue, lights, materials)
+    }
+
+    pub(crate) fn requires_visibility_mask(&self) -> bool {
+        self.raster.masked
     }
 
     /// Toggle GPU visibility and LOD without re-uploading instances.
@@ -686,6 +694,20 @@ impl DrivenRenderer {
         }
     }
 
+    pub(crate) fn indirect_available(&self) -> bool {
+        self.compute.is_some() && !self.requires_visibility_mask()
+    }
+
+    pub(crate) fn grouped_requested(&self) -> bool {
+        self.grouped.enabled
+    }
+
+    /// Instance count and triangles per full-detail mesh for each active draw.
+    pub(crate) fn active_geometry(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.active()
+            .map(|(b, _)| (b.previous.len() as u64, u64::from(b.meshes[0].count / 3)))
+    }
+
     pub fn stats(&self) -> DrawStats {
         let levels = self.levels();
         let mut stats = DrawStats::default();
@@ -718,7 +740,7 @@ impl DrivenRenderer {
         frame: &Frame<'_>,
         source: Option<&crate::Terrain>,
     ) -> Result<(), String> {
-        let driven = self.gpu_driven();
+        let driven = self.gpu_driven() && !self.requires_visibility_mask();
         terrain::Surface::prepare(&mut self.terrain, frame, &mut self.raster, source, driven)
     }
     pub(crate) fn copy_terrain_counts(
@@ -736,7 +758,7 @@ impl DrivenRenderer {
         app: &crate::App,
         geometry: &mut crate::GeometryCache,
     ) {
-        let driven = app.meshlets && self.gpu_driven();
+        let driven = app.meshlets && self.gpu_driven() && !self.requires_visibility_mask();
         if self
             .clusters
             .prepare(device, &self.batches, app, geometry, driven)
@@ -785,7 +807,7 @@ impl DrivenRenderer {
         }
         let driven = self.gpu_driven();
         let levels = self.levels();
-        if driven {
+        if driven && !self.requires_visibility_mask() {
             self.grouped
                 .prepare(device, queue, &self.raster, &self.batches);
         }
@@ -827,6 +849,8 @@ impl DrivenRenderer {
             RenderPath::HiZ
         } else if self.grouped.active {
             RenderPath::Grouped
+        } else if driven && self.requires_visibility_mask() {
+            RenderPath::Masked
         } else if driven {
             RenderPath::Instanced
         } else {
@@ -920,7 +944,7 @@ impl DrivenRenderer {
                 continue;
             }
             let data = batch.data.as_ref().unwrap();
-            compute.encode(
+            self.graph.instance_dispatches += compute.encode(
                 &mut pass,
                 data.lists.as_ref().unwrap(),
                 batch.previous.len() as u32,
@@ -959,7 +983,7 @@ impl DrivenRenderer {
                 }
                 for (level, mesh) in b.meshes.iter().take(levels).enumerate() {
                     mesh.bind(&mut pass);
-                    lists.draw(&mut pass, level as u64);
+                    lists.draw(&mut pass, level as u64, mesh.count, b.previous.len() as u32);
                 }
             } else {
                 b.meshes[0].bind(&mut pass);

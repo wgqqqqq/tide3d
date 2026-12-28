@@ -10,7 +10,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fs::read(Path::new("target/compare").join(name)).map_err(|e| e.to_string())
     })?;
     for scene in &mut demos {
-        let mut replay = platform::Replay::default();
+        let mut replay =
+            platform::Replay::new(&std::env::var("TIDE_SWEEP").unwrap_or_else(|_| "0".into()))?;
         while !replay.pass(scene, &host.device, &host.queue, || {}, out)? {}
         println!("{} complete", scene.name);
     }

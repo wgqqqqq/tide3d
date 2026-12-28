@@ -240,6 +240,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     assert_eq!(both.counts, [[1, 1], [1, 0]]);
+    assert_eq!(r.frame_graph().instance_dispatches, 2);
     assert_eq!(r.stats().draw_calls, 3);
     r.set_lod_pixels(0.);
     assert_eq!(host.capture(&mut r, &center)?.counts, [[2, 0], [1, 0]]);
@@ -268,6 +269,44 @@ fn main() -> Result<()> {
     sync(&mut r, sphere, &[])?;
     assert_eq!(host.capture(&mut r, &center)?.counts, [[1, 0]]);
     sync(&mut r, cube, &[])?;
+
+    // Cross both a lane boundary and the fused/parallel kernel boundary.
+    // Repeated positions with different colors make source order observable.
+    let short: Vec<_> = (0..513)
+        .map(|i| {
+            let color = [i as u8, (i >> 8) as u8 * 127, 200, 255];
+            match i % 3 {
+                0 => object(-1., 0., -3., color),
+                1 => object(3., 0., -15., color),
+                _ => object(0., 0., 2., color),
+            }
+        })
+        .collect();
+    r.set_visibility_cache(true);
+    for n in [64u32, 65, 277, 512, 513, 511] {
+        sync(&mut r, cylinder, &short[..n as usize])?;
+        r.set_lod_pixels(28.);
+        let mixed = host.capture(&mut r, &center)?;
+        assert_eq!(mixed.counts, [[n.div_ceil(3), (n + 1) / 3]]);
+        assert_eq!(
+            r.frame_graph().instance_dispatches,
+            if n <= 512 { 1 } else { 3 }
+        );
+        assert_eq!(host.capture(&mut r, &center)?.different(&mixed), 0);
+        assert_eq!(r.frame_graph().instance_dispatches, 0);
+        let hidden = host.capture(&mut r, &camera(300.))?;
+        assert_eq!(hidden.counts, [[0, 0]]);
+        assert_eq!(hidden.different(&empty), 0);
+        r.set_lod_pixels(0.);
+        let full = host.capture(&mut r, &center)?;
+        assert_eq!(full.counts, [[n - n / 3, 0]]);
+        r.set_gpu_driven(false);
+        assert_eq!(host.capture(&mut r, &center)?.different(&full), 0);
+        assert_eq!(r.frame_graph().instance_dispatches, 0);
+        assert!(r.set_gpu_driven(true));
+    }
+    r.set_visibility_cache(false);
+    r.set_lod_pixels(28.);
 
     // Permute a 256x256 grid, then repeat its first item with a different
     // color at equal depth to expose unstable output ordering across blocks.

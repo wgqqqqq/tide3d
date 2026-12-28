@@ -39,7 +39,7 @@ pub use render::{Camera, Frame, Renderer};
 pub mod nsh;
 
 mod app;
-pub use app::{App, AppResult, Light, SceneRenderer, Time};
+pub use app::{App, AppResult, Light, RenderMode, SceneRenderer, Time};
 pub use mesh::PerspectiveCamera;
 
 /// Common types for building a scene without importing a GPU backend.
@@ -52,8 +52,8 @@ pub mod prelude {
     pub use crate::{
         AmbientLight, App, AppResult, Environment, Fog, Geometry, Instance, InstanceHit,
         InstancesMut, Light, Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera,
-        PointLight, PostProcess, Raycaster, Scene, SceneRenderer, StandardMaterial, SunLight,
-        SurfaceSampler, Texture, Time, Vec3,
+        PointLight, PostProcess, Raycaster, RenderMode, Scene, SceneRenderer, StandardMaterial,
+        SunLight, SurfaceSampler, Texture, Time, Vec3,
     };
     pub use crate::{Game, GameLoop, Step};
     pub use crate::{

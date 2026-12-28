@@ -107,6 +107,7 @@ impl View {
                     .max(7);
         }
         let descriptor = gpu::DeviceDescriptor {
+            required_features: tide3d::driven::optional_features(&adapter),
             required_limits,
             ..Default::default()
         };

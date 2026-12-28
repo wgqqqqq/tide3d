@@ -15,6 +15,8 @@ pub enum RenderPath {
     HiZ,
     Meshlets,
     MeshletsHiZ,
+    /// GPU visibility with fixed-size, vertex-masked draws on the iOS simulator.
+    Masked,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -120,6 +122,9 @@ pub struct FrameGraph {
     pub meshlet_parents: u32,
     pub meshlets: u32,
     pub meshlet_dispatches: u32,
+    /// Actual dispatches in the per-batch instance visibility stage.
+    /// Reused visibility lists require no dispatches.
+    pub instance_dispatches: u32,
     pub crowd_draws: usize,
     pub crowd_actors: usize,
     pub shadow_draws: usize,
@@ -146,7 +151,9 @@ impl FrameGraph {
         // A cache hit imports the same command resource as the direct path.
         // Keep the actual draw path in diagnostics even when its producer is pruned.
         static PLANS: [OnceLock<Vec<Stage>>; 144] = [const { OnceLock::new() }; 144];
-        let producer = if needs_visibility {
+        let producer = if path == RenderPath::Masked && needs_visibility {
+            RenderPath::Instanced
+        } else if needs_visibility {
             path
         } else {
             RenderPath::Direct
@@ -192,6 +199,12 @@ fn schedule_prunes_depth_and_visibility_on_cache_hits() {
         FrameGraph::compile(RenderPath::HiZ, true, true, false, false, Mode::Off).stages(),
         [Depth, Pyramid, GroupedVisibility, Animation, Color]
     );
+    let masked = FrameGraph::compile(RenderPath::Masked, true, false, false, false, Mode::Off);
+    assert_eq!(masked.path, RenderPath::Masked);
+    assert_eq!(masked.stages(), [InstanceVisibility, Color]);
+    let cached = FrameGraph::compile(RenderPath::Masked, false, false, false, false, Mode::Off);
+    assert_eq!(cached.path, RenderPath::Masked);
+    assert_eq!(cached.stages(), [Color]);
     let plan = FrameGraph::compile(RenderPath::HiZ, true, false, false, false, Mode::Off);
     assert_eq!(plan.stages(), [Depth, Pyramid, GroupedVisibility, Color]);
     let reused = FrameGraph::compile(RenderPath::HiZ, false, false, false, false, Mode::Off);

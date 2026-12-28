@@ -15,17 +15,7 @@ fn segment_count(blocks: u32, hierarchical: bool) -> u32 {
 pub(super) const COMMAND: u64 = 20; // DrawIndexedIndirectArgs
 
 pub(super) fn available(device: &gpu::Device) -> bool {
-    // Browser devices do not expose wgpu Device::adapter_info. WebGPU
-    // requires compute, vertex storage and indirect execution.
-    #[cfg(target_arch = "wasm32")]
-    let backend = gpu::Backend::BrowserWebGpu;
-    #[cfg(not(target_arch = "wasm32"))]
-    let backend = device.adapter_info().backend;
-    let eligible = matches!(
-        backend,
-        gpu::Backend::Vulkan | gpu::Backend::Dx12 | gpu::Backend::BrowserWebGpu
-    ) || (backend == gpu::Backend::Metal && cfg!(target_os = "macos"));
-    eligible && fits(&device.limits(), 1)
+    (super::indirect(device) || super::capabilities::masked(device)) && fits(&device.limits(), 1)
 }
 
 pub(super) fn fits(l: &gpu::Limits, n: u64) -> bool {
@@ -46,6 +36,10 @@ pub(super) fn fits(l: &gpu::Limits, n: u64) -> bool {
         && l.max_buffers_and_acceleration_structures_per_shader_stage >= 6
 }
 
+// A single workgroup compacts short streams. Limit the serial work per
+// lane, then switch to the parallel block scan for larger batches.
+const FUSED_PER_LANE: u32 = 8;
+
 // Two 16-byte vectors with xyz bounds plus u32 count and capacity.
 // The third vector contains both mesh index counts and padding.
 #[repr(C)]
@@ -62,7 +56,8 @@ struct BatchInfo {
 pub(super) struct Compute {
     source_layout: gpu::BindGroupLayout,
     layout: gpu::BindGroupLayout,
-    stages: [gpu::ComputePipeline; 4],
+    stages: [gpu::ComputePipeline; 5],
+    mask_tail: Option<gpu::ComputePipeline>,
     pub(super) hierarchical: bool,
 }
 
@@ -95,7 +90,7 @@ impl Compute {
             ],
             ..Default::default()
         });
-        let stages = ["classify", "offsets", "segment_offsets", "scatter"].map(|entry| {
+        let pipeline = |entry| {
             device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
@@ -104,33 +99,52 @@ impl Compute {
                 compilation_options: crate::mask_options(entry == "classify"),
                 cache: None,
             })
-        });
+        };
+        let stages = [
+            "compact",
+            "classify",
+            "offsets",
+            "segment_offsets",
+            "scatter",
+        ]
+        .map(pipeline);
         Self {
             source_layout,
             layout,
             stages,
+            mask_tail: raster.masked.then(|| pipeline("mask_tail")),
             // Opt in after profiling. On M4 the extra dispatch raised P95 in
             // most million-instance views even when it improved the median.
             hierarchical: false,
         }
     }
 
-    pub(super) fn encode(&self, pass: &mut gpu::ComputePass<'_>, lists: &Lists, count: u32) {
+    pub(super) fn encode(&self, pass: &mut gpu::ComputePass<'_>, lists: &Lists, count: u32) -> u32 {
         pass.set_bind_group(1, &lists.source_group, &[]);
         pass.set_bind_group(2, &lists.group, &[]);
         let groups = count.div_ceil(LANES);
-        let segments = segment_count(groups, self.hierarchical);
-        let [classify, offsets, segment_offsets, scatter] = &self.stages;
+        let [compact, classify, offsets, segment_offsets, scatter] = &self.stages;
+        let mut dispatches = 0;
         let mut dispatch = |pipeline: &gpu::ComputePipeline, n| {
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(n, 1, 1);
+            dispatches += 1;
         };
-        dispatch(classify, groups);
-        dispatch(offsets, segments);
-        if segments > 1 {
-            dispatch(segment_offsets, 1);
+        if groups <= FUSED_PER_LANE {
+            dispatch(compact, 1);
+        } else {
+            let segments = segment_count(groups, self.hierarchical);
+            dispatch(classify, groups);
+            dispatch(offsets, segments);
+            if segments > 1 {
+                dispatch(segment_offsets, 1);
+            }
+            dispatch(scatter, groups);
         }
-        dispatch(scatter, groups);
+        if let Some(tail) = &self.mask_tail {
+            dispatch(tail, groups);
+        }
+        dispatches
     }
 }
 
@@ -172,7 +186,13 @@ impl Lists {
         let args = make(
             "indexed draw commands",
             2 * COMMAND,
-            Usage::STORAGE | Usage::INDIRECT | Usage::COPY_SRC,
+            Usage::STORAGE
+                | Usage::COPY_SRC
+                | if compute.mask_tail.is_none() {
+                    Usage::INDIRECT
+                } else {
+                    Usage::empty()
+                },
         );
         let source_group = device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("resident instances"),
@@ -217,10 +237,20 @@ impl Lists {
         };
         queue.write_buffer(&self.info, 0, bytemuck::bytes_of(&info));
     }
-    pub(super) fn draw(&self, pass: &mut gpu::RenderPass<'_>, level: u64) {
+    pub(super) fn draw(
+        &self,
+        pass: &mut gpu::RenderPass<'_>,
+        level: u64,
+        indices: u32,
+        count: u32,
+    ) {
         let stride = self.capacity as u64 * 4;
         pass.set_vertex_buffer(1, self.ids.slice(level * stride..(level + 1) * stride));
-        pass.draw_indexed_indirect(&self.args, level * COMMAND);
+        if self.args.usage().contains(Usage::INDIRECT) {
+            pass.draw_indexed_indirect(&self.args, level * COMMAND);
+        } else {
+            pass.draw_indexed(0..indices, 0, 0..count);
+        }
     }
     pub(super) fn copy_counts(
         &self,

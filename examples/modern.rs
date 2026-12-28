@@ -20,6 +20,7 @@ fn main() -> Result<()> {
     let host = capture::Host::new()?;
     let mut view = SceneRenderer::new(&host.device);
     let mut app = App::new();
+    app.set_render_mode(RenderMode::GpuDriven);
     app.camera = PerspectiveCamera::new(40., 0.1, 50.).at(1., 2., 6.);
     app.lighting = Lighting::dark();
     app.add_light(SunLight::new(0xffdfb0, 2.).from(-1., 2., 1.))?;

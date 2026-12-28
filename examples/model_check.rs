@@ -66,6 +66,7 @@ fn khronos(host: &Host) -> Result<()> {
         let r = (hi - lo).length() * 0.5;
         let eye = center + r * Vec3::new(0.85, 0.52, 2.8);
         let mut app = App::new();
+        app.set_render_mode(RenderMode::GpuDriven);
         app.camera = PerspectiveCamera::new(42., r * 0.01, r * 10.);
         app.camera.eye = eye;
         app.camera.target = center;
@@ -102,6 +103,7 @@ fn runtime(host: &Host) -> Result<()> {
     use tide3d::driven::{RenderPath, Stage};
     let mut view = SceneRenderer::new(&host.device);
     let mut app = App::new();
+    app.set_render_mode(RenderMode::GpuDriven);
     app.camera = PerspectiveCamera::new(46., 0.1, 80.).at(0., 0., 9.);
     let blank = host.capture(&mut view, &mut app)?;
     let wall = app.add(Object::plane(0x104f70).at(0., 0., 2.).scale(24., 24., 1.));
@@ -185,6 +187,7 @@ fn main() -> Result<()> {
     }
     let mut view = SceneRenderer::new(&host.device);
     let mut app = App::new();
+    app.set_render_mode(RenderMode::GpuDriven);
     app.camera = PerspectiveCamera::new(42., 0.1, 100.).at(0., 0., 8.);
     app.lod_pixels = 0.;
     let empty = host.capture(&mut view, &mut app)?;

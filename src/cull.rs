@@ -40,18 +40,7 @@ fn supported(limits: &gpu::Limits, bytes: u64) -> bool {
 }
 
 pub(super) fn can_store(device: &gpu::Device, bytes: u64) -> bool {
-    // WebGPU, Vulkan and DX12 require compute and indirect execution. Apple1/2
-    // lack indirect drawing, so the device-only path leaves iOS on direct draws.
-    let backend = if cfg!(target_arch = "wasm32") {
-        gpu::Backend::BrowserWebGpu
-    } else {
-        device.adapter_info().backend
-    };
-    let indirect = matches!(
-        backend,
-        gpu::Backend::Vulkan | gpu::Backend::Dx12 | gpu::Backend::BrowserWebGpu
-    ) || (backend == gpu::Backend::Metal && cfg!(target_os = "macos"));
-    indirect && supported(&device.limits(), bytes)
+    crate::driven::indirect(device) && supported(&device.limits(), bytes)
 }
 
 impl Batch {

@@ -81,7 +81,7 @@ cargo tide bench engine
 在仓库根目录运行 `cargo tide compare`，访问 [渲染对照台](http://127.0.0.1:8047/)。需要 Node.js 22、Web 构建环境和同级目录下的 three.js Git 仓库。可用 `THREE_DIR` 指定其他位置。对照脚本只读取固定提交的文件，无需切换 three.js 分支。安装 Playwright 和 Chrome 后运行 `cargo tide bench examples`，刷新页面查看独立实测、原始数据和差异图。完整说明见[对照方法](compare.md)。
 
 - **花朵散布** · 在环面结上按面积选择位置，使用 `SurfaceSampler` 给 2,000 株花设置朝向，花茎和花瓣分别合批。左侧 WebGL 2，右侧 WebGPU。
-- **批量提交** · 4,010 个物体共用 15 种几何体。three.js 使用静态渲染包，Tide3D 使用 `app.set_mesh_instances`，按几何体合批并在 GPU 上剔除。
+- **批量提交** · 4,010 个物体共用 15 种几何体。three.js 使用静态渲染包，Tide3D 使用 `app.set_mesh_instances`，按几何体合批，自动模式对这组小批次使用直接绘制。
 - **动态光照** · 两盏移动点光源照亮 100 个高细分物体。两边都复用 50 种 PBR 材质，可以对比高光、阴影面和暗部。
 - **贴图立方体** · 拖动进度条，检查木纹方向、旋转姿态与缩小采样。`app.set_texture(Geometry::Box, texture)` 为所有内置方块绑定同一张贴图。
 - **动态方阵** · 10,000 个实例按同一组种子运动。每 3 秒启动一次颜色扩散。双方使用不同的环境光实现，注意对比顶面和侧面。
@@ -91,7 +91,17 @@ cargo tide bench engine
 
 安装好桌面构建工具后，运行 `cargo run --release --features app --example compare_native`，可在本机 GPU 上复现这九帧并与浏览器的 Tide3D 截图核对。运行 `cargo tide run desktop lights_dynamic` 可以直接打开原生窗口。
 
-在 Apple Silicon 上运行 `cargo tide build ios compare` 可以构建 `TideCompare.app`。使用[四端复测脚本](compare.md#four-platform-replay)让 iOS、Android、macOS 和 Web 渲染相同的 9 个固定帧，并对比默认路径与直接绘制的耗时。生成的 `target/platforms/report.html` 可离线打开，支持逐像素对比和查看每轮数据。模拟器与浏览器共享 Mac 的 GPU，结果仅代表这套环境。
+`App::new()` 默认自动选择渲染路径。一般无需配置。引擎根据设备支持、活跃批次的实例数和三角形数进行估算，切回直接绘制的阈值比进入 GPU 路径低 25%，避免在临界值附近反复切换。它不依赖每帧 GPU 回读。需要做对照实验时，可用一行代码指定模式。
+
+```rust
+app.set_render_mode(RenderMode::Direct);    // 全精度直接绘制
+app.set_render_mode(RenderMode::GpuDriven); // 请求 GPU 剔除
+app.set_render_mode(RenderMode::Auto);      // 恢复自动选择
+```
+
+使用 `app.render_mode()` 查看请求模式，渲染后通过 `renderer.frame_graph().path` 查看实际路径。普通实例批次不超过 512 个时，GPU 剔除、前缀扫描和写出可见 ID 在一个工作组中完成。[实现和阈值](driven.md#automatic-selection)可供进一步调优。
+
+在 Apple Silicon 上运行 `cargo tide build ios compare` 可以构建 `TideCompare.app`。使用[四端复测脚本](compare.md#four-platform-replay)让 iOS、Android、macOS 和 Web 渲染相同的 9 个固定帧，并对比自动、直接绘制、请求 GPU 三种模式的耗时。生成的 `target/platforms/report.html` 可离线打开，支持逐像素对比和查看每轮数据。模拟器与浏览器共享 Mac 的 GPU，结果仅代表这套环境。
 
 在 Apple Silicon 上使用 Android 37.1 arm64 模拟器时，先完成上述浏览器基准，再运行 `TIDE_ANDROID_EMULATOR=1 cargo tide build android compare`。安装 `TideCompare-emulator.apk` 后，横屏点左侧切换固定帧，中间播放或暂停，右侧切换场景。详见[模拟器配置](mobile.md#android-emulator-with-host-vulkan)和[像素核对结果](compare-android.json)。
 
@@ -263,7 +273,7 @@ cargo run --locked --features nsh --example offscreen -- coast.png
 
 - **渲染** 星环用透视相机、GPU 实例剔除与两级细节切换。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
 - **资产** 桌面查看器可以在后台读取和解码模型，加载失败会保留上一次有效版本。加载内嵌 PNG 或 8 位灰度、RGB JPEG 的二进制 glTF，可以按名称选择、混合多段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
-- **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。模拟器只验证了启动与场景显示。Android arm64 模拟器已通过 Vulkan 显示 Aurora 和三个对照场景，验证了触控和切回前台。两端还需真机测试。
+- **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。该模拟器可运行 GPU 剔除并用顶点遮罩隐藏不可见实例，缺少间接绘制能力。iOS 真机在支持所需能力时使用间接绘制。Android arm64 模拟器已通过 Vulkan 显示 Aurora 和三个对照场景，验证了触控和切回前台。两端还需真机测试。
 - **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。同用 WebGPU 的两组[官方示例](compare.md)另测了连续提交并等待 GPU 完成的每帧耗时，不能从中推断所有后端和场景的表现。
 
 [返回项目首页](../README.md) · [路线与验证范围](roadmap.md)

@@ -10,6 +10,10 @@ import { advanced } from './advanced.mjs';
 
 const [, , host, id] = process.argv;
 const names = Object.keys(advanced);
+const modes = ['auto', 'direct', 'gpu'];
+const rotation = Number(process.env.TIDE_SWEEP ?? 0);
+assert([0, 1, 2].includes(rotation));
+const order = [...modes.slice(rotation), ...modes.slice(0, rotation)];
 const pkg = 'dev.tide3d.compare';
 const targets = ['ios', 'android', 'web', 'macos'];
 assert(targets.includes(host), 'Expected ios UDID, android emulator-PORT, web or macos');
@@ -62,7 +66,7 @@ async function mobile(name) {
     directory = join(ios('get_app_container', id, pkg, 'data'), 'Documents');
     await mkdir(directory, { recursive: true });
     await rm(join(directory, result), { force: true });
-    await writeFile(join(directory, 'replay.txt'), name);
+    await writeFile(join(directory, 'replay.txt'), name + ':' + rotation);
     await rm(file(name + '.log'), { force: true });
     console.log(
       ios('launch', '--terminate-running-process', '--stderr=' + file(name + '.log'), id, pkg),
@@ -72,7 +76,7 @@ async function mobile(name) {
     adb('shell', 'am', 'force-stop', pkg);
     adb(
       'shell',
-      `run-as ${pkg} sh -c 'mkdir -p files && rm -f files/${result} && echo ${name} > files/replay.txt'`,
+      `run-as ${pkg} sh -c 'mkdir -p files && rm -f files/${result} && echo ${name}:${rotation} > files/replay.txt'`,
     );
     adb('shell', 'am', 'start', '-n', pkg + '/android.app.NativeActivity');
   }
@@ -88,13 +92,14 @@ async function mobile(name) {
   const data = await waitFor(() => read(result));
   const report = JSON.parse(data);
   assert.equal(report.name, name);
+  assert.equal(report.rotation, rotation, 'Install the current comparison app first');
   await sleep(700);
   if (host === 'ios') ios('io', id, 'screenshot', file(name + '-screen.png'));
   else {
     assert(adb('shell', 'dumpsys window | grep mCurrentFocus').toString().includes(pkg));
     await writeFile(file(name + '-screen.png'), adb('exec-out', 'screencap', '-p'));
   }
-  for (const mode of ['auto', 'direct'])
+  for (const mode of modes)
     for (const tick of [221, 90, 420]) {
       const n = `${name}-${mode}-${tick}.rgba`;
       const bytes = await read(n);
@@ -130,62 +135,75 @@ async function web() {
         );
       await page.goto(server.url + 'sample.html');
       await page.exposeFunction('saveImage', async (mode, tick, encoded) => {
-        assert(['auto', 'direct'].includes(mode) && [90, 221, 420].includes(tick));
+        assert(modes.includes(mode) && [90, 221, 420].includes(tick));
         const raw = Buffer.from(encoded, 'base64');
         assert.equal(raw.length, 768 * 512 * 4);
         await writeFile(file(name + '-' + mode + '-' + tick + '.rgba'), raw);
       });
-      const report = await page.evaluate(async (name) => {
-        if (!crossOriginIsolated) throw Error('Need isolated high-resolution timers');
-        const { default: init, createComparison } = await import('./tide3d.js');
-        await init();
-        let device;
-        const request = GPUAdapter.prototype.requestDevice;
-        GPUAdapter.prototype.requestDevice = async function (...args) {
-          device = await request.apply(this, args);
-          GPUAdapter.prototype.requestDevice = request;
-          return device;
-        };
-        const load = async (n) => new Uint8Array(await (await fetch(n + '.glb')).arrayBuffer());
-        const scene = await createComparison(
-          document.querySelector('canvas'),
-          name,
-          0,
-          0,
-          await load(name),
-          name === 'instancing_scatter' ? await load('Flower') : new Uint8Array(),
-        );
-        const queue = device.queue;
-        const passes = [];
-        const adapter = device.adapterInfo.vendor + ' ' + device.adapterInfo.architecture;
-        for (const auto of [true, false, false, true]) {
-          const mode = auto ? 'auto' : 'direct';
-          scene.offscreen(auto);
-          let tick = 181;
-          const batches = [],
-            cpu = [];
-          for (let b = 0; b < 10; b++) {
-            const begin = performance.now();
-            for (let i = 0; i < 12; i++) {
-              const start = performance.now();
-              scene.frame(tick++, 1, 1, 0, 0);
-              const elapsed = performance.now() - start;
-              if (b >= 2) cpu.push(elapsed);
+      const report = await page.evaluate(
+        async ({ name, order, rotation }) => {
+          if (!crossOriginIsolated) throw Error('Need isolated high-resolution timers');
+          const { default: init, createComparison } = await import('./tide3d.js');
+          await init();
+          let device;
+          const request = GPUAdapter.prototype.requestDevice;
+          GPUAdapter.prototype.requestDevice = async function (...args) {
+            device = await request.apply(this, args);
+            GPUAdapter.prototype.requestDevice = request;
+            return device;
+          };
+          const load = async (n) => new Uint8Array(await (await fetch(n + '.glb')).arrayBuffer());
+          const scene = await createComparison(
+            document.querySelector('canvas'),
+            name,
+            0,
+            0,
+            await load(name),
+            name === 'instancing_scatter' ? await load('Flower') : new Uint8Array(),
+          );
+          const queue = device.queue;
+          const passes = [];
+          const adapter = device.adapterInfo.vendor + ' ' + device.adapterInfo.architecture;
+          for (const mode of [...order, ...order.toReversed()]) {
+            scene.offscreen(mode);
+            let tick = 181;
+            const batches = [],
+              cpu = [];
+            for (let b = 0; b < 10; b++) {
+              const begin = performance.now();
+              for (let i = 0; i < 12; i++) {
+                const start = performance.now();
+                scene.frame(tick++, 1, 1, 0, 0);
+                const elapsed = performance.now() - start;
+                if (b >= 2) cpu.push(elapsed);
+              }
+              await queue.onSubmittedWorkDone();
+              if (b >= 2) batches.push((performance.now() - begin) / 12);
             }
-            await queue.onSubmittedWorkDone();
-            if (b >= 2) batches.push((performance.now() - begin) / 12);
+            const [instances, draws, , driven, classified, dispatches] = scene.stats();
+            passes.push({
+              cpu,
+              batches,
+              instances,
+              draws,
+              mode,
+              driven: !!driven,
+              classified,
+              dispatches,
+              path: scene.path(),
+              visible: (await scene.visible()) ?? null,
+            });
+            if (passes.length <= order.length)
+              for (const frame of [221, 90, 420]) {
+                scene.frame(frame, 1, 1, 0, 0);
+                const bytes = await scene.pixels();
+                await window.saveImage(mode, frame, bytes.toBase64());
+              }
           }
-          const [instances, draws, , driven] = scene.stats();
-          passes.push({ cpu, batches, instances, draws, mode, driven: !!driven });
-          if (passes.length <= 2)
-            for (const frame of [221, 90, 420]) {
-              scene.frame(frame, 1, 1, 0, 0);
-              const bytes = await scene.pixels();
-              await window.saveImage(mode, frame, bytes.toBase64());
-            }
-        }
-        return { passes, adapter, backend: 'WebGPU', name };
-      }, name);
+          return { passes, adapter, backend: 'WebGPU', name, rotation };
+        },
+        { name, order, rotation },
+      );
       assert.deepEqual(errors, []);
       await writeFile(
         file(name + '.json'),

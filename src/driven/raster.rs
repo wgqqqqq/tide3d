@@ -40,6 +40,7 @@ struct Targets {
 }
 
 pub(super) struct Raster {
+    pub(super) masked: bool,
     pub(super) view_group: gpu::BindGroup,
     pub(super) view_layout: gpu::BindGroupLayout,
     pub(super) source_layout: Option<gpu::BindGroupLayout>,
@@ -141,10 +142,13 @@ fn view_bind(
     })
 }
 impl Raster {
-    pub(super) fn new(device: &gpu::Device, capable: bool) -> Self {
+    pub(super) fn new(device: &gpu::Device, capable: bool, masked: bool) -> Self {
         let mut wgsl = include_str!("shading.wgsl").to_owned();
         if capable {
             wgsl.push_str(include_str!("visibility.wgsl"));
+            if masked {
+                wgsl.push_str(include_str!("masked.wgsl"));
+            }
             wgsl.push_str(include_str!("occlusion.wgsl"));
             wgsl.push_str(include_str!("clusters.wgsl"));
             wgsl.push_str(include_str!("terrain.wgsl"));
@@ -247,6 +251,7 @@ impl Raster {
             &environment,
         );
         Self {
+            masked,
             view_group,
             view_layout,
             source_layout,
@@ -430,6 +435,7 @@ impl Raster {
                     Mode::Shadow => "cast_shadow",
                     Mode::Terrain => "terrain_vertex",
                     Mode::Direct => "direct",
+                    Mode::Indirect if self.masked => "from_masked_id",
                     Mode::Indirect => "from_id",
                 }),
                 compilation_options: Default::default(),

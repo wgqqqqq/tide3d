@@ -52,11 +52,15 @@ impl Session {
             if path.is_file() {
                 let request = fs::read_to_string(&path).map_err(|e| e.to_string())?;
                 fs::remove_file(path).map_err(|e| e.to_string())?;
+                let (name, rotation) = request
+                    .trim()
+                    .split_once(':')
+                    .unwrap_or((request.trim(), "0"));
                 current = demos
                     .iter()
-                    .position(|d| d.name == request.trim())
+                    .position(|d| d.name == name)
                     .ok_or("Invalid scene")?;
-                replay = Some(Replay::default());
+                replay = Some(Replay::new(rotation)?);
             }
         }
         Ok(Self {

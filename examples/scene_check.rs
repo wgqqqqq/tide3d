@@ -157,6 +157,7 @@ fn main() -> Result<()> {
     };
     let mut app = App::new();
     let capable = view.renderer.gpu_driven();
+    app.set_render_mode(RenderMode::GpuDriven);
     app.camera = camera(4.);
     app.lod_pixels = 24.;
     let group = app.add(Object::group());
@@ -197,12 +198,23 @@ fn main() -> Result<()> {
     second.camera = camera(4.);
     let other = second.add(Object::sphere(0xff44aa));
     view.check(&mut second, STRIDE, 1, &[[1, 0]])?;
+    assert!(
+        !view.renderer.gpu_driven(),
+        "Auto must reconsider a new small scene"
+    );
+    second.set_render_mode(RenderMode::GpuDriven);
+    view.check(&mut second, 0, 1, &[[1, 0]])?;
+    assert_eq!(view.renderer.gpu_driven(), capable);
+    second.set_render_mode(RenderMode::Auto);
+    view.check(&mut second, 0, 1, &[[1, 0]])?;
+    assert!(!view.renderer.gpu_driven());
     second.object(other).set_position(f32::NAN, 0., 0.);
     assert!(view.encoder(&mut second).is_err());
     view.check(&mut app, 3 * STRIDE, 3, &visible)?;
     view.check(&mut App::new(), 0, 0, &[])?;
 
     let timing = view.measure()?;
+    assert_eq!(view.renderer.gpu_driven(), capable, "Auto on a large scene");
     println!(
         "{}",
         json!({

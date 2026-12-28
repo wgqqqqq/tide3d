@@ -12,6 +12,9 @@ use crate::{
 #[cfg(all(feature = "app", not(any(target_os = "android", target_os = "ios"))))]
 mod host;
 
+mod adaptive;
+pub use adaptive::RenderMode;
+
 pub type AppResult = Result<(), String>;
 
 /// Timing and viewport information for the current frame, before drawing.
@@ -67,7 +70,11 @@ pub struct App {
     pub camera: PerspectiveCamera,
     pub background: u32,
     pub fog: Option<crate::Fog>,
+    /// Permit GPU visibility. False forces direct draws. Setting this back to
+    /// true restores auto selection or a prior explicit GPU request.
+    /// Use [Self::set_render_mode] to explicitly select or reset the policy.
     pub gpu_driven: bool,
+    force_gpu: bool,
     /// Request current-frame Hi-Z for eligible opaque single-mesh batches.
     /// Defaults to off. Inspect SceneRenderer::frame_graph for the chosen path.
     pub occlusion_culling: bool,
@@ -113,6 +120,7 @@ impl Default for App {
             background: 0x101932,
             fog: None,
             gpu_driven: true,
+            force_gpu: false,
             occlusion_culling: false,
             meshlets: false,
             shadows: false,
@@ -287,7 +295,7 @@ pub struct SceneRenderer {
     #[cfg(feature = "models")]
     model_revision: u64,
     synced: Option<(usize, u64)>,
-    mode: Option<bool>,
+    selector: adaptive::Selector,
     sync: SyncStats,
     uniform_bytes: usize,
 }
@@ -305,7 +313,7 @@ impl SceneRenderer {
             #[cfg(feature = "models")]
             model_revision: 0,
             synced: None,
-            mode: None,
+            selector: adaptive::Selector::default(),
             sync: Default::default(),
             uniform_bytes: 0,
         }
@@ -347,10 +355,6 @@ impl SceneRenderer {
         self.renderer.set_hierarchical_scan(app.hierarchical_scan);
         self.renderer.set_background(app.background);
         self.renderer.set_lod_pixels(app.lod_pixels);
-        if self.mode != Some(app.gpu_driven) {
-            self.renderer.set_gpu_driven(app.gpu_driven);
-            self.mode = Some(app.gpu_driven);
-        }
         let revision = app.scene.revision();
         self.sync = SyncStats::default();
         self.uniform_bytes =
@@ -414,6 +418,14 @@ impl SceneRenderer {
         #[cfg(feature = "models")]
         self.sync
             .add(self.pages.prepare(app, &mut self.renderer, &frame)?);
+        // Count the current frame's active batches after model and page swaps.
+        let driven = self.selector.select(
+            app,
+            self.renderer.indirect_available(),
+            self.renderer.grouped_requested(),
+            self.renderer.active_geometry(),
+        );
+        self.renderer.set_gpu_driven(driven);
         // A map can change independently of the scene journal, even on a still frame.
         self.renderer
             .sync_maps(frame.device, frame.queue, &app.maps)?;

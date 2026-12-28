@@ -24,6 +24,8 @@ To make your own app, run `cargo tide new ../my-game`. Edit `../my-game/src/main
 
 Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. Add objects with `app.add`, use `app.add_to` to build a hierarchy and keep each returned handle to change the object later. See the [object API](docs/objects.md) and [built-in geometries](docs/geometry.md).
 
+[Automatic rendering](docs/driven.md#automatic-selection) is on by default. Small scenes can use direct draws, while larger scenes can use GPU visibility and indirect draws. You can request either path for profiling with `app.set_render_mode(RenderMode::Direct)` or `app.set_render_mode(RenderMode::GpuDriven)`.
+
 ## Run a game or animate a crowd
 
 [**Aurora Gate**](docs/aurora.md) connects a skinned robot, streamed geometry and HDR in a single Rust game. Run `cargo tide run desktop aurora` or `cargo tide run web aurora`. Hold W to collect all six crystals, Shift to sprint, Space to wave and E to restart. Build the same game with `cargo tide build ios aurora` or `cargo tide build android aurora`. Check all four subsystems and the replay with `cargo tide bench aurora`.

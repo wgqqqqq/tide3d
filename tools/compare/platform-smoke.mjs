@@ -52,6 +52,15 @@ try {
   await page.waitForSelector('#glass canvas:visible');
   assert.match(await page.textContent('#metrics'), /黄圈|完全一致/);
   await page.click('#close');
+  await click('#mode', 2);
+  assert.equal(await page.locator('#paths tbody tr').count(), 4);
+  assert.equal(
+    await page.locator('#speed .num').first().textContent(),
+    await page.evaluate(() => {
+      const data = JSON.parse(document.querySelector('#data').textContent);
+      return data.scenes.instancing_scatter.gpu.ios.batch.p50.toFixed(3);
+    }),
+  );
   for (const group of ['#mode', '#metric', '#percentile']) await click(group, 1);
   const values = await page.locator('#speed .num').allTextContents();
   assert.deepEqual(
@@ -73,7 +82,7 @@ try {
     const main = document.querySelector('main');
     const grid = document.createElement('div');
     grid.innerHTML =
-      '<div class="row"><h1>三组场景 · 四端同帧对照</h1><small>第 221 帧　/　默认路径　/　批量耗时 P50，越低越快</small></div>';
+      '<div class="row"><h1>自适应渲染 · 四端复测</h1><small>第 221 帧　/　自动模式　/　批量耗时 P50，越低越快</small></div>';
     for (const button of document.querySelectorAll('#scenes button')) {
       button.click();
       const row = document.querySelector('#shots').cloneNode(true);
@@ -92,6 +101,11 @@ try {
     note.className = 'note';
     note.textContent =
       '每 12 帧等待一次队列完成，耗时折算至单帧。画面回读、系统合成和屏幕刷新不计时。两台模拟器共用 Mac 的 GPU，数据仅用于比较本机的渲染路径。';
+    const before = document.querySelector('#comparison');
+    if (!before.hidden) {
+      before.querySelectorAll('.active').forEach((row) => row.classList.remove('active'));
+      grid.append(before);
+    }
     main.replaceChildren(grid, note);
     main.style.paddingBottom = '5px';
     await Promise.all([...main.querySelectorAll('img')].map((image) => image.decode()));

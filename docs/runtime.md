@@ -41,8 +41,9 @@ The [perspective renderer](../src/driven/graph.rs) reuses compiled schedules. In
 
 | Requested behavior | Selection and fallback |
 | --- | --- |
+| `app.set_render_mode(RenderMode::Auto)` | [Automatic choice](driven.md#automatic-selection) is the default. Use `Direct` or `GpuDriven` for controlled comparisons. |
 | `app.gpu_driven = false` | Ordinary objects use direct full-detail drawing. Explicit compute crowds have separate device requirements. |
-| Default | Indirect instancing with LOD if the device and all active batches fit. Otherwise direct. |
+| `RenderMode::GpuDriven` | Request GPU visibility and LOD. The iOS simulator may use fixed-size masked draws. The renderer draws directly on unsupported devices or if an active batch exceeds the limits. |
 | `renderer.set_grouped_culling(true)` | One command-table dispatch with at least 16 active single-instance, single-detail batches. Otherwise normal instancing. |
 | `app.occlusion_culling = true` | Requests grouped drawing and a [current-frame depth pyramid](driven.md#current-frame-occlusion). Falls back to grouped, instanced or direct drawing. |
 | `app.load_crowd(...)` | Requires storage, compute and an animated GLB. Returns errors on invalid data or, during renderer preparation, insufficient limits. A constrained host can use [CPU sampling](skinning.md). |
