@@ -923,6 +923,8 @@ impl DrivenRenderer {
         }
         self.raster
             .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
+        self.raster
+            .prepare_variants(device, driven && !self.grouped.active);
         let occlusion = sample_depth
             && self
                 .grouped
@@ -1022,6 +1024,7 @@ impl DrivenRenderer {
                     self.post.as_ref().map_or(target, |p| &p.scene),
                     driven,
                     levels,
+                    clip,
                 ),
                 Stage::Bloom => {
                     self.post.as_ref().unwrap().bloom(encoder);
@@ -1073,6 +1076,7 @@ impl DrivenRenderer {
         target: &gpu::TextureView,
         driven: bool,
         levels: usize,
+        clip: crate::Mat4,
     ) {
         let grouped = self.grouped.current();
         // Grouped commands always draw zero or one instance, starting at
@@ -1081,7 +1085,12 @@ impl DrivenRenderer {
         let mut pass = self
             .raster
             .begin(encoder, target, self.background, indexed_ids);
-        for (i, (b, a)) in self.active().enumerate() {
+        let mut current = raster::DrawState::default();
+        let mut draw = |i, b: &Batch, a: &Allocation, state| {
+            if current != state {
+                pass.set_pipeline(self.raster.variant(state, indexed_ids));
+                current = state;
+            }
             pass.set_bind_group(2, &b.texture, &[]);
             if indexed_ids {
                 let lists = a.lists.as_ref().unwrap();
@@ -1090,7 +1099,7 @@ impl DrivenRenderer {
                     mesh.bind(&mut pass);
                     lists.draw(&mut pass, level as u64, mesh.count, b.previous.len() as u32);
                 }
-                continue;
+                return;
             }
             pass.set_vertex_buffer(1, a.source.slice(..));
             if let Some(commands) = grouped {
@@ -1105,6 +1114,25 @@ impl DrivenRenderer {
                 b.meshes[0].bind(&mut pass);
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
             }
+        };
+        // Keep the command index assigned by the visibility pass. Sort draws,
+        // never instances inside an InstancedMesh, for alpha compositing.
+        let mut blended = Vec::new();
+        for (i, (b, a)) in self.active().enumerate() {
+            let instance = &b.previous[0];
+            let state = self.raster.state(instance.color[3]);
+            if state.blended() {
+                let world = crate::Mat4::from_cols_array(&instance.matrix);
+                let point = world.transform_point3(Vec3::from_array(b.bounds.center));
+                let depth = clip.project_point3(point).z;
+                blended.push((depth, i, b, a, state));
+            } else {
+                draw(i, b, a, state);
+            }
+        }
+        blended.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, i, b, a, state) in blended {
+            draw(i, b, a, state);
         }
         #[cfg(feature = "models")]
         self.crowds.draw(&mut pass);

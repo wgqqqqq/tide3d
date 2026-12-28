@@ -3,12 +3,15 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![forbid(unsafe_code)]
 
+mod canvas;
 pub mod replay;
 
 use rquickjs::{
-    CatchResultExt, Context, Ctx, Exception, Function, Object, Runtime, TypedArray, function::Func,
+    CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
+    Value,
+    function::{Func, Opt},
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tide3d::{Frame, wgpu};
 use tide3d_three::Bridge;
 
@@ -31,16 +34,84 @@ struct Host {
     pending: bool,
 }
 
+// QuickJS can notify us twice for a single promise if a catch is attached
+// after rejection. Retain the JS identity only until this turn's job queue
+// drains. Using the rejection reason as the key would conflate two promises
+// that rejected with the same Error.
+type Rejections = Rc<RefCell<HashMap<Persistent<Value<'static>>, String>>>;
+
+fn track_rejections(runtime: &Runtime) -> Rejections {
+    let pending = Rejections::default();
+    let weak = Rc::downgrade(&pending);
+    runtime.set_host_promise_rejection_tracker(Some(Box::new(
+        move |ctx, promise, reason, handled| {
+            let Some(pending) = weak.upgrade() else {
+                return;
+            };
+            let key = Persistent::save(&ctx, promise);
+            if handled {
+                pending.borrow_mut().remove(&key);
+            } else {
+                let message = reason
+                    .as_exception()
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| format!("{reason:?}"));
+                pending.borrow_mut().insert(key, message);
+            }
+        },
+    )));
+    pending
+}
+
+fn drain_jobs(runtime: &Runtime, rejected: &Rejections) -> Result<(), String> {
+    for _ in 0..4096 {
+        if !runtime.execute_pending_job().map_err(|e| e.to_string())? {
+            let errors = std::mem::take(&mut *rejected.borrow_mut());
+            if errors.is_empty() {
+                return Ok(());
+            }
+            return Err(errors.into_values().collect::<Vec<_>>().join("\n"));
+        }
+    }
+    Err("Excessive pending JS jobs".into())
+}
+
 pub struct NativeScene {
+    // Persistent promise handles must be dropped before their context and runtime.
+    rejected: Rejections,
     context: Context,
     runtime: Runtime,
     host: Rc<RefCell<Host>>,
-    rejected: Rc<RefCell<Option<String>>>,
     size: (u32, u32),
 }
 
 fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Object<'js>> {
-    // TextureLoader currently accepts the first full frame of a bundled GIF.
+    let bytes: &[u8] = input.as_ref();
+    if bytes.get(8..12) == Some(b"WEBP") {
+        let fail = |err| Exception::throw_message(&ctx, &format!("WebP decode failed: {err}"));
+        let mut reader = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(fail)?;
+        let (w, h) = reader.dimensions();
+        let size = reader
+            .output_buffer_size()
+            .filter(|n| *n <= 64 * 1024 * 1024)
+            .ok_or_else(|| {
+                Exception::throw_message(&ctx, "WebP dimensions exceed the texture limit")
+            })?;
+        let mut data = vec![0u8; size];
+        reader.read_image(&mut data).map_err(fail)?;
+        if !reader.has_alpha() {
+            data = data
+                .chunks_exact(3)
+                .flat_map(|v| [v[0], v[1], v[2], 255])
+                .collect();
+        }
+        let image = Object::new(ctx.clone())?;
+        image.set("width", w)?;
+        image.set("height", h)?;
+        image.set("data", TypedArray::new(ctx, data)?)?;
+        return Ok(image);
+    }
+    // GIF support is limited to the first full frame.
     let mut options = gif::DecodeOptions::new();
     options.set_color_output(gif::ColorOutput::RGBA);
     let data: &[u8] = input.as_ref();
@@ -71,25 +142,34 @@ fn bind(
     globals.set("innerWidth", width)?;
     globals.set("innerHeight", height)?;
     let api = Object::new(ctx.clone())?;
+    canvas::bind(&api)?;
     api.set("decode", Func::from(decode))?;
     api.set("adapterName", adapter)?;
     let state = host.clone();
     api.set(
         "upload",
         Func::from(
-            move |ctx: Ctx,
-                  id: u32,
+            move |id: u32,
                   vertices: TypedArray<f32>,
                   indices: TypedArray<u32>,
                   w: u32,
                   h: u32,
-                  image: TypedArray<u8>| {
+                  image: TypedArray<u8>,
+                  map_id: Opt<u32>| {
                 let mut host = state.borrow_mut();
                 let ix: &[u32] = indices.as_ref();
                 let rgba: &[u8] = image.as_ref();
                 host.bridge
-                    .upload(id, vertices.as_ref(), ix.to_vec(), w, h, rgba.to_vec())
-                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    .upload(
+                        id,
+                        vertices.as_ref(),
+                        ix.to_vec(),
+                        w,
+                        h,
+                        rgba.to_vec(),
+                        map_id.0.unwrap_or_default(),
+                    )
+                    .map_err(|e| Exception::throw_message(vertices.as_value().ctx(), &e))?;
                 host.uploads += 1;
                 Ok::<_, rquickjs::Error>(())
             },
@@ -167,20 +247,14 @@ impl NativeScene {
         height: u32,
     ) -> Result<Self, String> {
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
-        runtime.set_memory_limit(256 * 1024 * 1024);
-        let rejected = Rc::new(RefCell::new(None));
-        let failure = rejected.clone();
-        runtime.set_host_promise_rejection_tracker(Some(Box::new(
-            move |_ctx, _, reason, handled| {
-                if !handled {
-                    let message = reason
-                        .as_exception()
-                        .map(|e| e.to_string())
-                        .unwrap_or_else(|| format!("{reason:?}"));
-                    *failure.borrow_mut() = Some(message);
-                }
-            },
-        )));
+        // Larger trusted local apps opt in via the generated bundle header.
+        let heap_mb = if source.starts_with("/* tide3d:large-scene */") {
+            1024
+        } else {
+            256
+        };
+        runtime.set_memory_limit(heap_mb * 1024 * 1024);
+        let rejected = track_rejections(&runtime);
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let host = Rc::new(RefCell::new(Host {
             bridge: Bridge::new(device, queue),
@@ -219,16 +293,7 @@ impl NativeScene {
     }
 
     fn drain(&self) -> Result<(), String> {
-        for _ in 0..4096 {
-            if !self
-                .runtime
-                .execute_pending_job()
-                .map_err(|e| e.to_string())?
-            {
-                return self.rejected.borrow_mut().take().map_or(Ok(()), Err);
-            }
-        }
-        Err("Excessive pending JS jobs".into())
+        drain_jobs(&self.runtime, &self.rejected)
     }
 
     fn call<A>(&self, name: &str, args: A) -> Result<(), String>
@@ -243,6 +308,17 @@ impl NativeScene {
                 .map_err(|e| e.to_string())
         })?;
         self.drain()
+    }
+
+    /// Optional data recorded by an instrumented replay. Ordinary scenes return null.
+    pub fn probe(&self) -> Result<serde_json::Value, String> {
+        self.context.with(|ctx| {
+            let json = ctx
+                .eval::<String, _>("JSON.stringify(globalThis.__tideReplayProbe ?? null)")
+                .catch(&ctx)
+                .map_err(|e| e.to_string())?;
+            serde_json::from_str(&json).map_err(|e| e.to_string())
+        })
     }
 
     pub fn pointer_move(&self, x: f64, y: f64) -> Result<(), String> {
@@ -279,5 +355,59 @@ impl NativeScene {
             instance_bytes: std::mem::take(bytes),
             uploads: std::mem::take(uploads),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image_webp::{ColorType, WebPEncoder};
+
+    #[test]
+    fn only_promises_still_unhandled_after_drain_fail() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let rejected = track_rejections(&runtime);
+        let run = |source: &str| {
+            context.with(|ctx| ctx.eval::<(), _>(source).unwrap());
+            drain_jobs(&runtime, &rejected)
+        };
+        // Covers immediate .catch() on a rejected asynchronous operation.
+        run("(async()=>{throw Error('immediate')})().catch(()=>{})").unwrap();
+        // A microtask may attach a handler before the rejection checkpoint.
+        run("const p=Promise.reject('late'); Promise.resolve().then(()=>p.catch(()=>{}))").unwrap();
+        let e = run("const e=Error('shared');Promise.reject(e);Promise.reject(e).catch(()=>{})")
+            .unwrap_err();
+        assert!(e.contains("shared"));
+        let e = run("Promise.reject('old').catch(()=>{throw Error('rethrown')})").unwrap_err();
+        assert!(e.contains("rethrown"));
+        run("Promise.resolve()").unwrap();
+    }
+
+    #[test]
+    fn webp_textures_have_straight_rgba_bytes() {
+        let runtime = Runtime::new().unwrap();
+        Context::full(&runtime).unwrap().with(|ctx| {
+            for (color, input, expected) in [
+                (ColorType::Rgb8, &[35, 91, 16][..], [35, 91, 16, 255]),
+                (
+                    ColorType::Rgba8,
+                    &[229, 43, 82, 191][..],
+                    [229, 43, 82, 191],
+                ),
+            ] {
+                let mut bytes = Vec::new();
+                WebPEncoder::new(&mut bytes)
+                    .encode(input, 1, 1, color)
+                    .unwrap();
+                let img =
+                    decode(ctx.clone(), TypedArray::new(ctx.clone(), bytes).unwrap()).unwrap();
+                assert_eq!(img.get::<_, u32>("width").unwrap(), 1);
+                assert_eq!(img.get::<_, u32>("height").unwrap(), 1);
+                let data: TypedArray<u8> = img.get("data").unwrap();
+                let pixels: &[u8] = data.as_ref();
+                assert_eq!(pixels, expected);
+            }
+        });
     }
 }

@@ -28,6 +28,7 @@ const base = 'http://127.0.0.1:8039';
 const browser = await launch();
 async function probe(mode) {
   assert(['three', 'strict', 'diagnostic'].includes(mode));
+  const capture = mode === 'strict' && process.env.TIDE_CAPTURE === '1';
   const tide = mode !== 'three';
   const renderer = tide ? join(bindings, 'index.js') : join(dep, 'three/build/three.module.js');
   const assets = new Map(),
@@ -44,6 +45,7 @@ async function probe(mode) {
     nodePaths: [dep],
     define: {
       'import.meta.env.DEV': 'true',
+      __TIDE_CAPTURE__: JSON.stringify(capture),
       __TIDE_DIAGNOSTIC__: JSON.stringify(mode === 'diagnostic'),
     },
     plugins: [
@@ -63,6 +65,18 @@ async function probe(mode) {
             contents: await readFile(a.path, 'utf8'),
             loader: 'text',
           }));
+          api.onResolve({ filter: /^probe:packet$/ }, () =>
+            capture
+              ? { path: join(here, '../three/packet.js') }
+              : { path: 'empty', namespace: 'empty' },
+          );
+          api.onLoad({ filter: /.*/, namespace: 'empty' }, () => ({
+            contents: 'export function prepare(){}',
+          }));
+          if (capture)
+            api.onResolve({ filter: /^\.\/three\.core\.js$/ }, () => ({
+              path: join(bindings, 'three.core.js'),
+            }));
           api.onResolve({ filter: /^three$/ }, () => ({ path: join(here, 'observe.js') }));
           api.onResolve({ filter: /^probe:renderer$/ }, () => ({ path: renderer }));
           api.onResolve({ filter: /\.(mp3|ogg|wav|aac|m4a)$/i }, ({ path }) => {
@@ -183,6 +197,33 @@ async function probe(mode) {
         { timeout: 20000 },
       );
       await page.screenshot({ path: join(dir, mode + '-idle.png') });
+      if (capture) {
+        // Read chunks locally, avoiding network or a second application build.
+        const size = await page.evaluate(() => {
+          window.__packet = window.__prepare();
+          return window.__packet.size;
+        });
+        const chunk = 1024 * 1024;
+        const file = join(dir, 'view.tide');
+        for (let i = 0; i < size; i += chunk) {
+          const encoded = await page.evaluate(
+            async ([offset, len]) => {
+              const buf = new Uint8Array(
+                await window.__packet.slice(offset, offset + len).arrayBuffer(),
+              );
+              let str = '';
+              for (let j = 0; j < buf.length; j += 16384)
+                str += String.fromCharCode(...buf.subarray(j, j + 16384));
+              return btoa(str);
+            },
+            [i, chunk],
+          );
+          await writeFile(file, Buffer.from(encoded, 'base64'), { flag: i ? 'a' : 'w' });
+        }
+        await page.evaluate(() => {
+          window.__packet = null;
+        });
+      }
       await page.evaluate(() => {
         window.__start = window.__times.length;
         window.__from = { x: client.g.p.x, z: client.g.p.z };
@@ -216,6 +257,7 @@ async function probe(mode) {
         tide: r?.isTideRenderer ?? false,
         backendReady: !!window.__ready,
         info: r?.info?.tide,
+        firstInfo: window.__firstInfo,
         attempts: window.__attempts,
         frame: r?.info?.render?.frame,
         renderMs: window.__times.slice(0, 12),
@@ -225,7 +267,12 @@ async function probe(mode) {
         failures: window.__failures,
       };
     });
+    // V8 endpoint counters, not process RSS, Wasm total or GPU residency.
+    const session = await page.context().newCDPSession(page);
+    const heap = await session.send('Runtime.getHeapUsage');
+    await session.detach();
     const report = {
+      heap,
       mode,
       rev,
       entryHash: hash(await readFile(join(app, entry))),
@@ -242,13 +289,14 @@ async function probe(mode) {
     assert.equal(report.unchanged, true);
     assert.equal(report.tide, tide);
     assert.equal(blocked.length, 0);
-    if (mode !== 'strict') {
+    if (mode !== 'strict' || process.env.TIDE_REQUIRE_GAME === '1') {
       assert.deepEqual(errors, []);
       assert.deepEqual(state.failures, []);
       assert.equal(state.gameState, 'game');
       assert(state.displacement > 0);
       assert.equal(state.intervals.length, 30);
-      if (tide) assert(state.info?.instances > 0 && state.info.adapter === 'WebGPU');
+      if (tide) assert(state.info?.instances > 0 && state.info.adapter.startsWith('WebGPU'));
+      if (mode === 'strict') assert(!state.info?.diagnostics);
     }
   } finally {
     await page.close();

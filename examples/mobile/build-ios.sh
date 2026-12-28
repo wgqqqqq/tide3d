@@ -29,6 +29,7 @@ case "${TIDE_SCENE:-island}" in
     expedition) set -- --features expedition; app=$out/TideExpedition.app ;;
     aurora) set -- --features aurora; app=$out/TideAurora.app ;;
     compare) set -- --features compare --release; app=$out/TideCompare.app ;;
+    packet) set -- --features packet --release; app=$out/TidePacket.app ;;
     js)
         set -- --features js --release
         app=$out/TideThree.app
@@ -40,13 +41,13 @@ case "${TIDE_SCENE:-island}" in
             export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=$triple -isysroot $sdk ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim:-}"
         fi
         ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js or compare" >&2; exit 1 ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, packet or compare" >&2; exit 1 ;;
 esac
 "$cargo_bin" build "$@" --target-dir "$build" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$app"
 cp examples/mobile/ios/Info.plist "$app/"
 case "${TIDE_SCENE:-island}" in
-    expedition|aurora|compare|js)
+    expedition|aurora|compare|js|packet)
         plutil -replace CFBundleIdentifier -string "dev.tide3d.$TIDE_SCENE" "$app/Info.plist"
         plutil -replace CFBundleDisplayName -string "Tide3D $TIDE_SCENE" "$app/Info.plist"
         ;;
@@ -56,6 +57,10 @@ if [ "${TIDE_SCENE:-island}" = compare ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
     sh examples/mobile/compare-assets.sh "$app"
+elif [ "${TIDE_SCENE:-island}" = packet ]; then
+    profile=release
+    plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
+    cp "${TIDE_PACKET:?Set TIDE_PACKET to a trusted local .tide file}" "$app/view.tide"
 elif [ "${TIDE_SCENE:-island}" = js ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"

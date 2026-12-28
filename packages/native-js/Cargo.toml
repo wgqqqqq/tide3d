@@ -11,6 +11,10 @@ tide3d-three = { path = "../three" }
 rquickjs = { version = "0.9", features = ["array-buffer"] }
 serde_json.workspace = true
 gif = "0.14.2"
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
+svgtypes = "0.16"
+ttf-parser = "0.25"
+image-webp = "0.2.5"
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))'.dependencies]
 pollster = "0.4"

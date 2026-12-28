@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 mission = []
+packet = ["dep:tide3d-three", "dep:serde_json"]
 js = ["dep:tide3d-js", "dep:serde_json"]
 compare = ["tide3d/models","dep:serde_json"]
 expedition = []
@@ -29,3 +30,16 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 
 [build-dependencies]
 cc = "1"
+
+
+[dependencies]
+tide3d-three = {path = "../../packages/three", optional = true}
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tide3d = { path = "../.." }
+serde_json.workspace = true
+pollster = "0.4"
+
+[[example]]
+name = "packet"
+required-features = ["packet"]

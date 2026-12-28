@@ -62,7 +62,7 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 - Compatible opaque meshes sharing geometry, map and shading factors batch automatically. Color stays per instance. Use `renderer.info.render.calls` for draws and `renderer.info.tide` for the path, submitted instances, geometry uploads, GPU instance-buffer bytes and visibility dispatches. The byte counter excludes WebAssembly copies, textures and uniforms. Counts are per submitted frame before visibility filtering.
 - Solid backgrounds, linear `Fog`, exponential squared `FogExp2`, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong is approximated with a roughness conversion. Ambient, one directional light, inverse-square point lights and one upward hemisphere light can be combined. Enable directional shadows with `renderer.shadowMap.enabled`, `sun.castShadow`, `mesh.castShadow` and `floor.receiveShadow`. Filtering uses a fixed 3×3 kernel. Maximum 255 concurrent material variants. Color, shading, texture filtering and edge coverage can differ.
 - Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. Skinning and position/normal morph targets run on the CPU. Animated meshes can re-upload their attributes and color maps. Physically based lighting is approximate.
-- The browser adapter requires WebGPU. Opaque canvas, fixed 4× MSAA, sRGB output and no tone mapping. No raw GL API, transparent materials, custom shaders, material arrays, lines, points, normal or metallic-roughness maps, environment maps, render targets or postprocessing in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+- The browser adapter requires WebGPU. Opaque canvas, fixed 4× MSAA, sRGB output and no tone mapping. No raw GL API, general GLSL pipeline, material arrays, lines, points, normal or metallic-roughness maps, environment maps, render targets or postprocessing in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
 
 ### Canvas, viewport and counters
 
@@ -92,7 +92,17 @@ The staged Vite starter is a separate consumer of the packed tarball. Run `npm i
 
 Pass a scene, group or mesh to `render(root, camera)`. The active camera is required even for a single mesh. The renderer uses the canvas clear color and no scene lighting for a bare unlit mesh.
 
-Use `vertexColors: true` on an untextured mesh with an RGB color attribute and linear values in [0, 1]. Normalized integer attributes and instance tints can be combined. The bridge packs RGB16 into two unused UV lanes and the vertex shader decodes the values before interpolation. Mark the color attribute with `needsUpdate` after edits. Alpha, HDR vertex colors and simultaneous texture and vertex color input are unsupported. Verify this path and full-canvas operations with `node tools/three/renderer-test.mjs`.
+Use `vertexColors: true` on meshes with RGB attributes. Mark the attribute with `needsUpdate` after edits. Normalized integer tints use [0,1], float32 tints use [0,4]. Values are clamped at both ends. Untextured meshes use two UV lanes for RGB16. Mapped meshes store RGB8 in one normal lane, reconstructing the normal from XY and a hemisphere sign. A shared image revision uploads once while a batch owns it.
+
+| Feature | Behavior |
+| --- | --- |
+| Alpha | Alpha cutout, including the shadow pass. Conventional and additive blending. Sort transparent batches by the first instance, without per-instance sorting. Opacity and threshold use 8 bits. |
+| Occlusion and emission | AO uses the selected UV channel, sampled per vertex and folded into the tint. Emission supports the same texture as the base map. A separate emissive map is ignored. |
+| ShaderMaterial | A restricted GLSL evaluator bakes opaque fragment math and sampler2D values into vertex colors. Uniform-only updates are rate limited. Includes pass-through projection and far depth. Unsupported statements and layouts throw. This does not compile general GLSL or apply `onBeforeCompile` edits. |
+| Depth | Supports depth test/write flags and a coarse negative depth bias. Geometry is two-sided. |
+| Metrics | `info.tide` includes culled objects, avoided vertex packing, texture bytes and reuses, baked shader objects, AO objects and counts of objects with unexecuted custom hooks or separate active emissive maps. |
+
+Run `node tools/three/renderer-test.mjs` and `node tools/three/shaders-test.mjs` to verify these paths.
 
 ### Runtime diagnostics
 

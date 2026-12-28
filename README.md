@@ -4,6 +4,10 @@ A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same
 
 [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
+## Rust first
+
+Build a complete scene and its behavior in Rust, with no JS engine in the native binary. Compose reusable subtrees with `Object::group().with_children([...])`. The optional compatibility SDK lets existing JS/TS programs drive the same Rust renderer. [Architecture discussion](docs/architecture-direction.zh-CN.md) · [Application and frozen-view checks](tools/campus/runtime.md).
+
 ## Use JavaScript or TypeScript
 
 The [cross-platform JS runner](tools/three/native/README.md) packages a three.js r188 scene once for macOS, iOS, Android and the web. QuickJS executes the bundle on native hosts. A shared Rust renderer submits to Metal, Vulkan or WebGPU. Keep `import * as THREE from 'three'`, `new THREE.WebGLRenderer()` and the original scene code for the supported subset. The [browser package](packages/three/README.md) also works independently with import maps or Vite.

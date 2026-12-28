@@ -1,0 +1,106 @@
+// Unit test the native application host without a GPU. Pixel compositing is
+// tested separately in packages/native-js/src/canvas.rs using real QuickJS.
+import { readFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const draws = [];
+const root = vm.createContext({
+  __native: {
+    addFont: () => true,
+    decode: (data) => ({ width: 1, height: 1, data }),
+    canvas: () => ({
+      id: 42,
+      draw: (s) => draws.push(JSON.parse(s)),
+      solid: (p, style) => draws.push({ matrix: [...p], style }),
+      blit: (id, s) => draws.push({ id, ...JSON.parse(s) }),
+    }),
+  },
+  innerWidth: 640,
+  innerHeight: 400,
+});
+const script = await build({
+  stdin: {
+    contents: `import {installDocument} from './document.js';
+  Date.now=()=>globalThis.now;
+  globalThis.now=100;
+  installDocument('<html><body><section id="root"><canvas width="99" id="board"></canvas></section></body></html>', [], '', true);`,
+    resolveDir: import.meta.dirname,
+  },
+  write: false,
+  bundle: true,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2022',
+});
+vm.runInContext(
+  await readFile(new URL('../../../packages/native-js/src/host.js', import.meta.url), 'utf8'),
+  root,
+);
+vm.runInContext(script.outputFiles[0].text, root);
+const { document } = root;
+root.now += 4500;
+assert.equal(root.performance.now(), 4500);
+let first;
+root.requestAnimationFrame((now) => (first = now));
+root.__step(0);
+assert.equal(first, 4500);
+// Wall-clock time after startup does not affect fixed-step playback.
+root.now += 100000;
+assert.equal(root.performance.now(), 4500);
+const svg = new root.DOMParser().parseFromString(
+  '<svg><path d="M0 0L1 1"/></svg>',
+  'image/svg+xml',
+);
+assert.equal(svg.querySelector('path').style.fill, '');
+document
+  .getElementById('root')
+  .insertAdjacentHTML('beforeend', '<button data-action="open"><b>Go</b></button>');
+const button = document.querySelector('[data-action=open]');
+assert.equal(button.querySelector('b').textContent, 'Go');
+assert.equal(button.style.fill, '');
+button.style.setProperty('--text', '#888');
+assert.equal(button.style.getPropertyValue('--text'), '#888');
+button.classList.toggle('active', true);
+assert.equal(document.querySelector('button.active'), button);
+let pressed;
+root.addEventListener('keydown', (e) => (pressed = e.code));
+root.__keyboard('Enter', true);
+assert.equal(pressed, 'Enter');
+const canvas = document.getElementById('board');
+assert.equal(canvas.width, 99);
+assert.equal(canvas.getContext('2d'), canvas.getContext('2d'));
+const ctx = canvas.getContext('2d');
+ctx.save();
+ctx.translate(2, 3);
+ctx.fillStyle = '#0f0';
+ctx.fillRect(3, 4, -2, 1);
+ctx.restore();
+ctx.drawImage(document.createElement('canvas'), 0, 0);
+ctx.beginPath();
+ctx.arc(1, 1, 1, 0, 2 * Math.PI);
+ctx.fill();
+assert.deepEqual(draws[0], { style: '#0f0', matrix: [1, 0, 0, 1, 2, 3, 1, 4, 2, 1, 1, 0] });
+assert.equal(draws[1].id, 42);
+assert.equal(draws[2].style, '#000');
+assert.equal(draws[2].d.match(/A/g).length, 2);
+const image = document.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+let loaded = false;
+root.__tideAssets = { test: new Uint8Array([255, 127, 0, 255]) };
+image.addEventListener('load', () => (loaded = true));
+image.src = 'test';
+await Promise.resolve();
+assert(loaded && image.complete);
+const animation = button.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80 });
+root.__step(40);
+assert.equal(button.style.opacity, '0.5');
+root.__step(81);
+assert.equal(animation.playState, 'finished');
+let fired = false;
+const id = root.setTimeout(() => (fired = true), 0);
+root.clearTimeout(id);
+await Promise.resolve();
+assert.equal(fired, false);
+root.localStorage.setItem('x', 7);
+assert.equal(root.localStorage.getItem('x'), '7');
+console.log('Native document probe passed');

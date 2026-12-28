@@ -66,3 +66,23 @@ node tools/three/native/report.mjs
 `target/three-native/report.html` 可离线查看。`manifest.json` 保存模块源码和编译后脚本分别对应的 SHA-256。原生端核对发布包内的脚本，Web 核对浏览器收到的响应。比较以 macOS 为参考，度量 640 × 400 全画面各 RGB 通道的平均绝对误差，0 为完全一致。两次截取使用从 0 开始的第 5、35 帧，动画时钟每步推进 1/30 秒。实例拾取场景在没有输入时静止。CPU 时间涵盖脚本、场景同步、渲染编码和提交，预热 6 帧、采样 30 帧。显式 GPU 等待和截图在计时之外。移动数据来自模拟器，不能替代真机测试，也不能用这些时间直接推算帧率。
 
 默认四个官方样例直接提取 upstream HTML 的 module 脚本，固定随机种子，不修改这些源码。另两个场景由 Tide3D 自制。独立复测上游 WebGL2 原版与 WebGPU 适配版时，执行 `node tools/three/prepare.mjs` 和 `node tools/three/smoke.mjs`。这组测试保留调试面板，只替换模块映射。用 `node tools/three/gltf-test.mjs` 核对变形结果，用 `node tools/three/pbr-smoke.mjs` 核对阴影开关及材质差异。
+
+## 本地 HTML 应用的原生兼容性探针
+
+`application.mjs` 是供现有可信应用使用的独立原生测试入口，默认六个场景仍使用上文的轻量宿主。以下命令用本地检出的应用源文件生成临时回放包。运行时需要 64 位环境，首次生成大型场景可能较慢。打包产物含本地应用代码和它引用的资源，仅用于本机测试，请勿提交或分发。
+
+```sh
+npm ci --prefix tools/three/native
+npm ci --prefix tools/campus
+node tools/three/build.mjs
+cargo build --release --locked -p tide3d-js --bin tide-js
+TIDE_JS_OUT=target/app-probe node tools/three/native/application.mjs ../qiushi-city/game --walk
+target/release/tide-js target/app-probe
+node tools/three/native/document-test.mjs
+cargo test --locked -p tide3d-js --lib
+```
+
+- 入口读取 `index.html` 与 `src/main.ts`，将 three 模块映射到 Tide3D。测试包记录原始入口和打包结果的 SHA-256。页面资源必须来自本地，音频导入不读取内容。
+- `--walk` 只用于提供对应开发检查接口的《求是之城》。第 2 个回放时刻向窗口派发 Enter 和 W 按键，最后一个时刻释放 W。脚本要求标题状态切换至游戏、坐标实际改变。成功时 `results/macos/entry.json` 中的 `probe` 会记录模式、坐标、位移和渲染器统计。未提供开发检查接口的应用请省略此参数。
+- 原生宿主用 LinkeDOM 建立节点、查找元素、分派事件。定时器跟随回放时钟，存储只在本次会话内保留。纹理可使用打包的 WebP 或 Canvas 2D 的常用路径、图像、文字和像素操作。TTF、WOFF2 字形来自本地应用的 `src/fonts`，缺少的字体没有系统字体回退。用 Rust 的 tiny-skia 在 CPU 上绘制纹理。
+- 暂无 CSS 版面和 DOM 叠加层合成。元素尺寸只依据显式尺寸和窗口估算，手势、音频、网络、内联脚本不在回放范围。纹理的文字排版、渐变、合成和路径变换只支持子集。成功运行仅表示通过了实际执行的回放检查，不能证明所有页面或玩法均可用。

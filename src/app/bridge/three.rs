@@ -77,10 +77,21 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     for (i, &[r, g, b, flags, metal, rough, emission, intensity]) in
         palette.as_chunks::<8>().0.iter().enumerate()
     {
-        if !(0.0..=31.0).contains(&flags) || flags.fract() != 0. {
+        if !(0.0..=16_777_215.0).contains(&flags) || flags.fract() != 0. {
             return Err("Invalid material flags".into());
         }
+        // Lower 24 bits are exact integers in f32 (shader/shadow bits,
+        // transparent, !depthWrite, !depthTest, inverse opacity, alphaTest).
+        // Keep metallic in 0..=1 and use multiples of 2 for material switches.
         let flags = flags as u32;
+        let switches = (metal * 0.5).floor();
+        let metal = metal - switches * 2.;
+        if !(0.0..=383.0).contains(&switches) || switches as u32 & 128 != 0 || metal > 1. {
+            return Err("Invalid metallic factor or material switches".into());
+        }
+        // +256 is reserved. +512 restores the linear vertex color gain.
+        let options = switches as u32;
+        host.options[i / 32][i % 32] = flags | ((options & 127) << 24) | ((options & 256) << 23);
         if flags & 4 != 0 {
             host.casters[i / 32] |= 1 << (i % 32);
         }
@@ -183,6 +194,24 @@ mod tests {
     }
 
     #[test]
+    fn coverage_and_surface_switches_survive_float_transport() {
+        let mut app = App::new();
+        let view = [0.; 56];
+        let mut rows = [0.; 8 * 255];
+        let flags = 32 | 64 | (96 << 8) | (134 << 16);
+        rows[254 * 8 + 3] = flags as f32;
+        rows[254 * 8 + 4] = 2. + 4. + 128. + 0.75;
+        let host = decode(&mut app, &view, &rows).unwrap();
+        assert_eq!(host.options[7][30], flags | (67 << 24));
+        assert_eq!(app.materials[254].metallic, 0.75);
+        assert_eq!(decode(&mut app, &view, &[]).unwrap().options, [[0; 32]; 8]);
+        for invalid in [-1., 1.5, 256.] {
+            rows[4] = invalid;
+            assert!(decode(&mut app, &view, &rows).is_err());
+        }
+    }
+
+    #[test]
     fn reject_truncated_or_invalid_views_and_palettes() {
         let mut app = App::new();
         for n in [0, 33, 55, 57] {
@@ -193,7 +222,7 @@ mod tests {
         assert!(decode(&mut app, &view, &[0.; 8 * 256]).is_err());
         assert!(decode(&mut app, &view, &[f32::NAN; 8]).is_err());
         let mut row = [0.; 8];
-        for flags in [-1., 0.5, 32.] {
+        for flags in [-1., 0.5, 16_777_216.] {
             row[3] = flags;
             assert!(decode(&mut app, &view, &row).is_err());
         }

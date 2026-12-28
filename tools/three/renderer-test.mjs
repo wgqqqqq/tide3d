@@ -19,7 +19,9 @@ let frame,
   accept = true;
 const backend = {
   free() {},
-  upload(id, vertices) {
+  uploads: [],
+  upload(id, vertices, indices, w, h, data, map) {
+    backend.uploads.push({ id, indices, w, h, data, map });
     backend.vertices = vertices;
   },
   remove() {},
@@ -131,8 +133,34 @@ rgb.needsUpdate = true;
 renderer.render(box, camera);
 assert.equal(renderer.info.tide.geometryUploads, 1);
 assert.deepEqual(unpack(), [0, 65535, 65535]);
-box.material.map = new T.Texture();
-assert.throws(() => renderer.render(box, camera), /untextured RGB/);
+const texture = new T.DataTexture(Uint8Array.of(100, 120, 140, 188), 1, 1);
+box.material.map = texture;
+box.material.alphaTest = 0.4;
+box.material.transparent = true;
+box.material.opacity = 0.5;
+box.material.depthWrite = false;
+renderer.render(box, camera);
+assert.equal(backend.palette[3], 16 | 32 | 64 | (127 << 8) | (102 << 16));
+assert.equal(backend.vertices[5], (255 << 8) | (255 << 16));
+assert.ok(Math.abs(backend.vertices[3]) >= 3);
+assert.equal(backend.uploads.at(-1).w, 1);
+assert.equal(renderer.info.tide.textureBytes, 4);
+const other = new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({ map: texture }));
+scene.add(box, other);
+renderer.render(scene, camera);
+assert.equal(backend.uploads.at(-1).w, 0);
+assert.equal(backend.uploads.at(-1).map, backend.uploads.at(-2).map);
+assert.equal(renderer.info.tide.textureReuses, 1);
+texture.needsUpdate = true;
+renderer.render(scene, camera);
+assert.equal(renderer.info.tide.textureReuses, 1);
+assert.equal(renderer.info.tide.textureUploads, 1);
+assert.notEqual(backend.uploads.at(-1).map, backend.uploads.at(-3).map);
+scene.clear();
+box.material.alphaTest = 0;
+box.material.transparent = false;
+box.material.opacity = 1;
+box.material.depthWrite = true;
 box.material.map = null;
 box.geometry.deleteAttribute('color');
 renderer.render(box, camera);
@@ -144,7 +172,9 @@ const color = new T.BufferAttribute(
 );
 color.setXYZ(0, 1.25, 0, -0.2);
 box.geometry.setAttribute('color', color);
-assert.throws(() => renderer.render(box, camera), /linear channels/);
+renderer.render(box, camera);
+assert.equal(backend.palette[4], 512);
+assert.deepEqual(unpack(), [20480, 0, 0]);
 const map = new T.Texture();
 box.material.map = map;
 scene.add(box, new T.Mesh(new T.PlaneGeometry(), new T.ShaderMaterial()));
@@ -155,7 +185,31 @@ assert.deepEqual(renderer.info.tide.diagnostics, { skipped: 1, simplified: 1 });
 assert.equal(box.material.map, map);
 assert.equal(color.getX(0), 1.25);
 renderer.diagnostics = false;
+renderer.render(scene, camera);
+assert.equal(renderer.info.tide.bakedShaders, 1);
+scene.children[1].material.fragmentShader = 'void main() { discard; }';
 assert.throws(() => renderer.render(scene, camera), /unsupported material/);
+scene.clear();
+const sector = new T.BufferGeometry();
+sector.setAttribute(
+  'position',
+  new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 2, 0, 3, 3, 0], 3),
+);
+sector.setIndex([2, 0, 1]);
+const part = new T.Mesh(sector, new T.MeshBasicMaterial());
+scene.add(part);
+renderer.render(scene, camera);
+assert.equal(renderer.info.tide.verticesSaved, 2);
+assert.equal(backend.vertices.length, 24);
+assert.deepEqual(Array.from(backend.uploads.at(-1).indices), [0, 1, 2]);
+assert.deepEqual(Array.from(backend.vertices.slice(0, 3)), [0, 1, 0]);
+assert.deepEqual(Array.from(sector.index.array), [2, 0, 1]);
+part.position.x = 100;
+renderer.render(scene, camera);
+assert.equal(renderer.info.tide.culled, 1);
+part.frustumCulled = false;
+renderer.render(scene, camera);
+assert.equal(renderer.info.tide.culled, 0);
 renderer.dispose();
 console.log(
   'Renderer sizing, viewport, default target, counters, Object3D and vertex colours passed.',

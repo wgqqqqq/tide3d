@@ -1,6 +1,7 @@
 //! High-level, local-space authoring helpers.
 use crate::{Draw, Geometry, Mat4, MaterialId, NodeId, Quat, Scene, Vec3};
 use glam::EulerRot;
+use std::sync::Arc;
 
 pub(super) fn rgb(hex: u32) -> [u8; 3] {
     let [_, r, g, b] = hex.to_be_bytes();
@@ -81,6 +82,9 @@ pub struct Object {
     pose: Pose,
     visible: bool,
     shape: Option<(Geometry, [u8; 4])>,
+    // Leaves need no allocation. Cloning a template shares its whole subtree
+    // until the author adds children to a particular copy.
+    children: Option<Arc<Vec<Object>>>,
 }
 
 impl Object {
@@ -91,6 +95,7 @@ impl Object {
             pose: Pose::default(),
             visible: true,
             shape: None,
+            children: None,
         }
     }
     pub fn new(geometry: Geometry, color: u32) -> Self {
@@ -117,6 +122,39 @@ impl Object {
     }
     pub fn plane(color: u32) -> Self {
         Self::new(Geometry::Plane, color)
+    }
+
+    /// Append a child in this object's local coordinate system.
+    pub fn with_child(self, child: Object) -> Self {
+        self.with_children([child])
+    }
+
+    /// Append a collection of children in order. Shapes can have children too.
+    ///
+    /// Clone the description to place it more than once. The descriptions
+    /// share child data, but each call to [Scene::add] creates independent
+    /// nodes that can be moved, hidden and recolored separately.
+    ///
+    /// ```
+    /// use tide3d_core::{Object, Scene};
+    /// let lamp = Object::group().with_children([
+    ///     Object::cube(0x405060).scale(0.1, 2., 0.1),
+    ///     Object::sphere(0xffdd99).named("bulb").at(0., 1., 0.),
+    /// ]);
+    /// let mut scene = Scene::new();
+    /// let left = scene.add(lamp.clone().at(-2., 0., 0.));
+    /// let right = scene.add(lamp.at(2., 0., 0.));
+    /// let bulb = scene.find_in(right, "bulb").unwrap();
+    /// scene.object(bulb).set_color(0x99ddff);
+    /// scene.object(left).set_visible(false);
+    /// assert!(scene.is_visible(bulb));
+    /// ```
+    pub fn with_children(mut self, children: impl IntoIterator<Item = Object>) -> Self {
+        let mut children = children.into_iter().peekable();
+        if children.peek().is_some() {
+            Arc::make_mut(self.children.get_or_insert_default()).extend(children);
+        }
+        self
     }
 
     /// Select a material table slot for this shape. Groups ignore this call.
@@ -150,22 +188,66 @@ impl Object {
 }
 
 impl Scene {
-    /// Append an object at the scene root.
+    /// Append a description and its descendants, returning the root handle.
     pub fn add(&mut self, object: Object) -> NodeId {
         self.add_child(None, object)
     }
-    /// Append a child with a local transform relative to its parent.
+    /// Append a subtree with local transforms relative to its parent.
+    /// Returns the handle of the new subtree's root.
     pub fn add_to(&mut self, parent: NodeId, object: Object) -> NodeId {
         self.add_child(Some(parent), object)
     }
     fn add_child(&mut self, parent: Option<NodeId>, object: Object) -> NodeId {
-        self.insert(
+        let root = self.insert(
             parent,
             object.name,
             Local::Parts(object.pose),
             object.visible,
             object.shape,
-        )
+        );
+        let Some(children) = object.children else {
+            return root;
+        };
+        // Depth-first insertion preserves sibling order in the render batches.
+        // Keep one iterator per level, independent of the number of siblings.
+        let mut pending = vec![(root, children.iter())];
+        while let Some((parent, siblings)) = pending.last_mut() {
+            let Some(child) = siblings.next() else {
+                pending.pop();
+                continue;
+            };
+            let id = self.insert(
+                Some(*parent),
+                child.name.clone(),
+                Local::Parts(child.pose),
+                child.visible,
+                child.shape,
+            );
+            if let Some(children) = &child.children {
+                pending.push((id, children.iter()));
+            }
+        }
+        root
+    }
+
+    /// Find a named node within a mounted subtree, including its root.
+    /// Searches depth first in authoring order, so separate instances of a
+    /// description can use the same child names.
+    pub fn find_in(&self, root: NodeId, name: &str) -> Option<NodeId> {
+        let mut pending = vec![self.index(root)];
+        while let Some(index) = pending.pop() {
+            let node = &self.nodes[index];
+            if node.name == name {
+                return Some(self.key(index));
+            }
+            // The sibling list is newest first. The stack visits oldest first.
+            let mut next = node.first_child;
+            while let Some(child) = next {
+                pending.push(child);
+                next = self.nodes[child].next_sibling;
+            }
+        }
+        None
     }
     /// Edit a local pose, color or visibility using a handle from this scene.
     pub fn object(&mut self, id: NodeId) -> ObjectMut<'_> {
@@ -288,6 +370,77 @@ impl ObjectMut<'_> {
 mod tests {
     use super::*;
     use std::f32::consts::FRAC_PI_2;
+
+    #[test]
+    fn mounted_descriptions_share_data_but_not_scene_state() {
+        let lamp = Object::group().with_children([
+            Object::cube(0x010203)
+                .named("pole")
+                .at(0., 1., 0.)
+                .with_child(
+                    Object::sphere(0xffee99)
+                        .named("bulb")
+                        .material(MaterialId(7))
+                        .at(0., 1., 0.),
+                ),
+            Object::cube(0xaabbcc).named("base"),
+        ]);
+        let copy = lamp.clone();
+        assert!(Arc::ptr_eq(
+            lamp.children.as_ref().unwrap(),
+            copy.children.as_ref().unwrap()
+        ));
+        let mut scene = Scene::new();
+        let pivot = scene.add(Object::group().at(10., 0., 0.));
+        scene.object(pivot).set_rotation(0., 0., FRAC_PI_2);
+        let first = scene.add_to(pivot, lamp.named("left").scale(1., 2., 1.));
+        let second = scene.add(
+            copy.at(5., 0., 0.)
+                .with_child(Object::cone(0).named("shade")),
+        );
+        let a = scene.find_in(first, "bulb").unwrap();
+        let b = scene.find_in(second, "bulb").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(scene.find_in(first, "left"), Some(first));
+        assert!(scene.find_in(first, "shade").is_none());
+        assert!(scene.find_in(second, "shade").is_some());
+        assert!(
+            scene
+                .world_matrix(a)
+                .w_axis
+                .truncate()
+                .abs_diff_eq(Vec3::new(6., 0., 0.), 1e-5)
+        );
+        assert_eq!(
+            scene.world_matrix(b).w_axis.truncate(),
+            Vec3::new(5., 2., 0.)
+        );
+        scene.object(a).set_color(0x0000ff);
+        assert_eq!(scene.object(a).material(), Some(MaterialId(7)));
+        assert_eq!(scene.object(b).color(), Some(0xffee99));
+        scene.object(first).set_visible(false);
+        assert!(!scene.is_visible(a));
+        assert!(scene.is_visible(b));
+        assert_eq!(scene.instances().len(), 2);
+        assert_eq!(scene.instances()[0].color, [1, 2, 3, 255]);
+        assert_eq!(scene.instances()[1].color, [0xaa, 0xbb, 0xcc, 255]);
+    }
+
+    #[test]
+    fn child_iterators_append_in_order_and_empty_descriptions_allocate_no_children() {
+        let group = Object::group().with_children([]);
+        assert!(group.children.is_none());
+        assert!(Object::sphere(0).children.is_none());
+        let mut scene = Scene::new();
+        let root = scene.add(
+            group
+                .with_child(Object::group().with_child(Object::cube(1).named("item")))
+                .with_children((2..=4).map(|i| Object::cube(i).named("item"))),
+        );
+        assert_eq!(scene.find_in(root, "item"), scene.find("item"));
+        let colors: Vec<_> = scene.instances().iter().map(|i| i.color[2]).collect();
+        assert_eq!(colors, [1, 2, 3, 4]);
+    }
 
     #[test]
     fn shapes_share_batches_and_box_views_keep_insertion_order() {

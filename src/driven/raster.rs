@@ -23,6 +23,7 @@ struct View {
     ortho: [f32; 4],
     receivers: [u32; 8],
     vertex_colors: [u32; 8],
+    options: [[u32; 32]; 8],
 }
 
 /// Host batches use one material per draw. Bitsets hold one flag per palette
@@ -35,15 +36,58 @@ pub(crate) struct HostView {
     pub ortho: [f32; 4],
     pub receivers: [u32; 8],
     pub vertex_colors: [u32; 8],
+    pub options: [[u32; 32]; 8],
     pub casters: [u32; 8],
     pub shadow: Mat4,
     pub side: u32,
+}
+
+/// Only fixed pipeline state participates in this key. Animating opacity
+/// and alphaTest or changing the texture never compiles a new pipeline.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct DrawState(u8);
+impl DrawState {
+    fn from_options(options: u32) -> Self {
+        let mut state = ((options >> 5) & 7) as u8;
+        if options & (1 << 26) != 0 && state & 1 != 0 {
+            state |= 8; // additive
+        }
+        if options & (1 << 25) != 0 {
+            state |= 16; // far depth
+        }
+        if options & (1 << 30) != 0 {
+            state |= 32; // polygon offset
+        }
+        Self(state)
+    }
+    pub(super) fn blended(self) -> bool {
+        self.0 & 1 != 0
+    }
+    fn blend(self) -> Option<gpu::BlendState> {
+        self.blended().then(|| {
+            let mut blend = gpu::BlendState::ALPHA_BLENDING;
+            if self.0 & 8 != 0 {
+                blend.color.dst_factor = gpu::BlendFactor::One;
+            }
+            blend
+        })
+    }
+    fn compare(self) -> gpu::CompareFunction {
+        if self.0 & 4 != 0 {
+            gpu::CompareFunction::Always
+        } else if self.0 & 16 != 0 {
+            gpu::CompareFunction::LessEqual
+        } else {
+            gpu::CompareFunction::Less
+        }
+    }
 }
 
 enum Mode {
     Direct,
     Indirect,
     Shadow,
+    ShadowCutout,
     Terrain,
 }
 
@@ -51,6 +95,7 @@ struct Pipeline {
     format: gpu::TextureFormat,
     direct: gpu::RenderPipeline,
     indirect: Option<gpu::RenderPipeline>,
+    variants: std::collections::HashMap<(DrawState, bool), gpu::RenderPipeline>,
 }
 
 struct Targets {
@@ -85,6 +130,7 @@ pub(super) struct Raster {
 struct Shadow {
     side: u32,
     pipeline: gpu::RenderPipeline,
+    cutout: Option<gpu::RenderPipeline>,
     layers: Vec<Layer>,
 }
 struct Layer {
@@ -394,6 +440,7 @@ impl Raster {
             } else {
                 Mode::Direct
             },
+            DrawState::default(),
         )
     }
     pub(super) fn direct(&self) -> &gpu::RenderPipeline {
@@ -404,18 +451,37 @@ impl Raster {
         device: &gpu::Device,
         format: gpu::TextureFormat,
     ) -> gpu::RenderPipeline {
-        self.make_pipeline(device, Some(format), Mode::Terrain)
+        self.make_pipeline(device, Some(format), Mode::Terrain, DrawState::default())
     }
     fn make_pipeline(
         &self,
         device: &gpu::Device,
         format: Option<gpu::TextureFormat>,
         mode: Mode,
+        state: DrawState,
     ) -> gpu::RenderPipeline {
         let indirect = matches!(mode, Mode::Indirect | Mode::Terrain);
-        let shadow = matches!(mode, Mode::Shadow);
+        let shadow = matches!(mode, Mode::Shadow | Mode::ShadowCutout);
+        let cutout = matches!(mode, Mode::ShadowCutout);
+        // The depth attachment cannot also be bound as a sampled texture.
+        // Both caster pipelines share the same camera and material table.
+        let shadow_layout = shadow.then(|| {
+            device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+                label: Some("shadow camera and material options"),
+                entries: &[0, 5].map(|binding| gpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: gpu::ShaderStages::VERTEX,
+                    ty: gpu::BindingType::Buffer {
+                        ty: gpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }),
+            })
+        });
         let groups = [
-            Some(&self.view_layout),
+            Some(shadow_layout.as_ref().unwrap_or(&self.view_layout)),
             if indirect {
                 self.source_layout.as_ref()
             } else {
@@ -425,7 +491,7 @@ impl Raster {
         ];
         let layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
             label: Some("indexed instances"),
-            bind_group_layouts: if format.is_some() {
+            bind_group_layouts: if format.is_some() || cutout {
                 &groups
             } else {
                 &groups[..1]
@@ -448,14 +514,19 @@ impl Raster {
                 attributes: if indirect { &ids } else { &direct },
             }),
         ];
-        let targets = [format.map(gpu::ColorTargetState::from)];
+        let targets = [format.map(|format| gpu::ColorTargetState {
+            format,
+            blend: state.blend(),
+            write_mask: gpu::ColorWrites::ALL,
+        })];
         device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
             label: Some("Tide3D studio"),
-            layout: if shadow { None } else { Some(&layout) },
+            layout: Some(&layout),
             vertex: gpu::VertexState {
                 module: &self.shader,
                 entry_point: Some(match mode {
                     Mode::Shadow => "cast_shadow",
+                    Mode::ShadowCutout => "cast_cutout",
                     Mode::Terrain => "terrain_vertex",
                     Mode::Direct => "direct",
                     Mode::Indirect if self.masked => "from_masked_id",
@@ -471,13 +542,19 @@ impl Raster {
             primitive: Default::default(),
             depth_stencil: Some(gpu::DepthStencilState {
                 format: DEPTH,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(gpu::CompareFunction::Less),
+                depth_write_enabled: Some(state.0 & 6 == 0),
+                depth_compare: Some(state.compare()),
                 stencil: Default::default(),
                 bias: if shadow {
                     gpu::DepthBiasState {
                         constant: 2,
                         slope_scale: 1.6,
+                        clamp: 0.,
+                    }
+                } else if state.0 & 32 != 0 {
+                    gpu::DepthBiasState {
+                        constant: -1,
+                        slope_scale: -1.,
                         clamp: 0.,
                     }
                 } else {
@@ -488,11 +565,11 @@ impl Raster {
                 count: if shadow { 1 } else { SAMPLES },
                 ..Default::default()
             },
-            fragment: format.map(|_| gpu::FragmentState {
+            fragment: (format.is_some() || cutout).then_some(gpu::FragmentState {
                 module: &self.shader,
-                entry_point: Some("studio"),
+                entry_point: Some(if cutout { "shadow_cutout" } else { "studio" }),
                 compilation_options: Default::default(),
-                targets: &targets,
+                targets: if cutout { &[] } else { &targets },
             }),
             multiview_mask: None,
             cache: None,
@@ -592,7 +669,7 @@ impl Raster {
             let texture = shadow_map(device, side, self.cascades);
             self.depth = array(&texture);
             self.rebind(device);
-            let pipeline = self.make_pipeline(device, None, Mode::Shadow);
+            let pipeline = self.make_pipeline(device, None, Mode::Shadow, DrawState::default());
             let layers = (0..self.cascades)
                 .map(|index| {
                     let camera = device.create_buffer(&gpu::BufferDescriptor {
@@ -604,10 +681,16 @@ impl Raster {
                     let group = device.create_bind_group(&gpu::BindGroupDescriptor {
                         label: Some("shadow camera"),
                         layout: &pipeline.get_bind_group_layout(0),
-                        entries: &[gpu::BindGroupEntry {
-                            binding: 5,
-                            resource: camera.as_entire_binding(),
-                        }],
+                        entries: &[
+                            gpu::BindGroupEntry {
+                                binding: 0,
+                                resource: self.camera.as_entire_binding(),
+                            },
+                            gpu::BindGroupEntry {
+                                binding: 5,
+                                resource: camera.as_entire_binding(),
+                            },
+                        ],
                     });
                     let depth = texture.create_view(&gpu::TextureViewDescriptor {
                         dimension: Some(gpu::TextureViewDimension::D2),
@@ -624,9 +707,21 @@ impl Raster {
                 .collect();
             self.shadow = Some(Shadow {
                 pipeline,
+                cutout: None,
                 layers,
                 side,
             });
+        }
+        if self.shadow.as_ref().unwrap().cutout.is_none()
+            && self
+                .host
+                .options
+                .iter()
+                .flatten()
+                .any(|&bits| bits & 4 != 0 && bits & 0xff0000 != 0)
+        {
+            let cutout = self.make_pipeline(device, None, Mode::ShadowCutout, DrawState::default());
+            self.shadow.as_mut().unwrap().cutout = Some(cutout);
         }
         for (layer, clip) in self
             .shadow
@@ -670,11 +765,24 @@ impl Raster {
             pass.set_pipeline(&shadow.pipeline);
             pass.set_bind_group(0, &layer.group, &[]);
             // Offscreen objects can cast visible shadows. Don't use eye visibility here.
+            let mut masked = false;
             for b in batches.iter().filter(|b| !b.previous.is_empty()) {
                 if self.host.side > 0 {
                     let slot = usize::from(b.previous[0].color[3]);
                     if self.host.casters[slot / 32] & (1 << (slot % 32)) == 0 {
                         continue;
+                    }
+                    let cutout = self.host.options[slot / 32][slot % 32] & 0xff0000 != 0;
+                    if masked != cutout {
+                        pass.set_pipeline(if cutout {
+                            shadow.cutout.as_ref().unwrap()
+                        } else {
+                            &shadow.pipeline
+                        });
+                        masked = cutout;
+                    }
+                    if masked {
+                        pass.set_bind_group(2, &b.texture, &[]);
                     }
                 }
                 b.meshes[0].bind(&mut pass);
@@ -683,6 +791,9 @@ impl Raster {
                 graph.shadow_draws += 1;
             }
             if let Some(tiles) = terrain {
+                if masked {
+                    pass.set_pipeline(&shadow.pipeline);
+                }
                 tiles.draw_resident(&mut pass);
                 graph.shadow_draws += tiles.stats.cells;
             }
@@ -704,6 +815,7 @@ impl Raster {
         if self.pipeline.as_ref().is_none_or(|p| p.format != format) {
             self.pipeline = Some(Pipeline {
                 format,
+                variants: Default::default(),
                 direct: self.pipeline(device, Some(format), false),
                 indirect: self
                     .source_layout
@@ -753,6 +865,7 @@ impl Raster {
             ortho: self.host.ortho,
             receivers: self.host.receivers,
             vertex_colors: self.host.vertex_colors,
+            options: self.host.options,
             settings: [
                 size.0 as f32,
                 size.1 as f32,
@@ -767,6 +880,47 @@ impl Raster {
             ],
         };
         queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&camera));
+    }
+
+    pub(super) fn state(&self, slot: u8) -> DrawState {
+        let i = usize::from(slot);
+        DrawState::from_options(self.host.options[i / 32][i % 32])
+    }
+
+    pub(super) fn prepare_variants(&mut self, device: &gpu::Device, indirect: bool) {
+        if self.host.sky[3] == 0. {
+            return;
+        }
+        for &options in self.host.options.iter().flatten() {
+            let state = DrawState::from_options(options);
+            let key = (state, indirect);
+            let p = self.pipeline.as_ref().unwrap();
+            if state == DrawState::default() || p.variants.contains_key(&key) {
+                continue;
+            }
+            let mode = if indirect {
+                Mode::Indirect
+            } else {
+                Mode::Direct
+            };
+            let variant = self.make_pipeline(device, Some(p.format), mode, state);
+            self.pipeline
+                .as_mut()
+                .unwrap()
+                .variants
+                .insert(key, variant);
+        }
+    }
+
+    pub(super) fn variant(&self, state: DrawState, indirect: bool) -> &gpu::RenderPipeline {
+        let p = self.pipeline.as_ref().unwrap();
+        if state != DrawState::default() {
+            &p.variants[&(state, indirect)]
+        } else if indirect {
+            p.indirect.as_ref().unwrap()
+        } else {
+            &p.direct
+        }
     }
 
     pub(super) fn begin<'a>(
@@ -815,11 +969,7 @@ impl Raster {
             }),
             ..Default::default()
         });
-        pass.set_pipeline(if indirect {
-            p.indirect.as_ref().unwrap()
-        } else {
-            &p.direct
-        });
+        pass.set_pipeline(self.variant(DrawState::default(), indirect));
         pass.set_bind_group(0, &self.view_group, &[]);
         pass
     }

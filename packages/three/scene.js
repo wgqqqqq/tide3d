@@ -1,6 +1,17 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
-import { Color, Matrix4, Vector2, Vector3, WebGLCoordinateSystem } from './three.core.js';
+import { bakeShader } from './shaders.js';
+import {
+  Material,
+  Frustum,
+  AdditiveBlending,
+  ClampToEdgeWrapping,
+  Color,
+  Matrix4,
+  Vector2,
+  Vector3,
+  WebGLCoordinateSystem,
+} from './three.core.js';
 import { appendPose, hasPose, posedGeometry } from './skin.js';
 
 const none = new Float32Array(0);
@@ -30,23 +41,97 @@ function pixels(map) {
   return [width, height, new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer)];
 }
 
-// Preserve the 32-byte vertex layout on every backend. On untextured
-// geometry the two unused UV floats can each represent a 24-bit integer.
-function channel(v, clamp) {
-  if (clamp) v = Math.max(0, Math.min(1, v));
-  if (!(v >= 0 && v <= 1)) fail('vertex colors require linear channels in [0, 1]');
-  return Math.round(v * 65535);
+// Sample AO on upload, using its own UV channel. The result modulates the
+// interpolated tint, so this is per-vertex occlusion, not a second GPU map.
+const aoPixels = new WeakMap();
+function readAO(map, coords, amount) {
+  let entry = aoPixels.get(map);
+  if (!entry || entry.version !== map.version || entry.image !== map.image) {
+    entry = { version: map.version, image: map.image, data: pixels(map) };
+    aoPixels.set(map, entry);
+  }
+  const [w, h, bytes] = entry.data,
+    uv = new Vector2();
+  return (i) => {
+    if (!w) return 1;
+    map.transformUv(uv.fromBufferAttribute(coords, i));
+    const x = Math.min(w - 1, Math.max(0, Math.floor(uv.x * w)));
+    const y = Math.min(h - 1, Math.max(0, Math.floor(uv.y * h)));
+    return 1 + amount * (bytes[(y * w + x) * 4] / 255 - 1);
+  };
 }
 
-function geometry(backend, batch, mesh, material, start, count) {
-  let g = mesh.geometry;
+// The GPU cache is weak. Track the batches that still own a revision, even
+// when two versions are briefly resident during a multi-batch update.
+class Images {
+  #records = new WeakMap();
+  #next = 0;
+  upload(backend, batch, data, indices, map, counters) {
+    let record, decoded;
+    if (map?.image?.width && map.image.height) {
+      const source = map.source ?? map;
+      record = this.#records.get(source);
+      if (
+        !record ||
+        !record.refs ||
+        record.version !== source.version ||
+        record.image !== map.image
+      ) {
+        decoded = pixels(map);
+        record = { id: ++this.#next, refs: 0, version: source.version, image: map.image };
+        this.#records.set(source, record);
+        counters.textureUploads++;
+        counters.textureBytes += decoded[2].byteLength;
+      } else counters.textureReuses++;
+    }
+    backend.upload(batch.id, data, indices, ...(decoded ?? [0, 0, noPixels]), record?.id ?? 0);
+    if (batch.image) batch.image.refs--;
+    if (record) record.refs++;
+    batch.image = record;
+  }
+}
+
+function channel(v, max) {
+  if (!Number.isFinite(v)) fail('vertex colors must be finite');
+  return Math.round(Math.max(0, Math.min(1, v)) * max);
+}
+
+// Sectors can share one giant position stream but reference just a few
+// triangles. Compact sparse index sets before interleaving attributes.
+function remap(ix, start, count, size) {
+  const indices = new Uint32Array(count);
+  const sparse = count < size;
+  const local = sparse ? new Map() : null;
+  const vertices = sparse ? [] : null;
+  for (let k = 0; k < count; k++) {
+    const i = ix ? ix.getX(start + k) : start + k;
+    if (!Number.isInteger(i) || i < 0 || i >= size) fail('invalid vertex index');
+    if (!local) indices[k] = i;
+    else {
+      let mapped = local.get(i);
+      if (mapped === undefined) {
+        mapped = vertices.length;
+        vertices.push(i);
+        local.set(i, mapped);
+      }
+      indices[k] = mapped;
+    }
+  }
+  return { indices, vertices };
+}
+
+function geometry(backend, batch, mesh, material, start, count, images, counters) {
+  let g = batch.source;
   const map = material.map,
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
-  if (rgb && (map || rgb.itemSize !== 3 || rgb.count !== p.count))
-    fail('expected untextured RGB vertex colors matching position count');
+  if (rgb && (rgb.itemSize !== 3 || rgb.count !== p.count))
+    fail('expected RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate) map.updateMatrix();
+  const ao = material.aoMap;
+  const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
+  if (ao?.matrixAutoUpdate) ao.updateMatrix();
   const stamp = [
     p,
     version(p),
@@ -56,23 +141,32 @@ function geometry(backend, batch, mesh, material, start, count) {
     version(uv),
     rgb,
     version(rgb),
-    !!material.diagnostic,
+    batch.hdr,
     ix,
     version(ix),
     start,
     count,
     map,
     map?.version,
+    map?.source?.version,
     map?.image,
     map?.flipY,
     ...(map?.matrix.elements || []),
+    ao,
+    ao?.version,
+    aoUV,
+    version(aoUV),
+    material.aoMapIntensity,
+    ao?.flipY,
+    ...(ao?.matrix.elements || []),
   ];
   if (hasPose(mesh)) appendPose(mesh, stamp, version);
   if (unchanged(batch.geometry, stamp)) return false;
   if (
     p.itemSize !== 3 ||
     (n && (n.itemSize !== 3 || n.count !== p.count)) ||
-    (uv && (uv.itemSize !== 2 || uv.count !== p.count))
+    (uv && (uv.itemSize !== 2 || uv.count !== p.count)) ||
+    (ao && (!aoUV || aoUV.itemSize !== 2 || aoUV.count !== p.count))
   )
     fail('invalid position, normal or UV attribute');
   if (map && !uv) fail('mapped materials need UVs');
@@ -86,19 +180,21 @@ function geometry(backend, batch, mesh, material, start, count) {
     p = g.attributes.position;
     n = g.attributes.normal;
   }
-  const indices = new Uint32Array(count);
-  for (let i = 0; i < count; i++) indices[i] = ix ? ix.getX(start + i) : start + i;
-  // Match flat triangles when the source omits normals, without editing it.
+  const { indices, vertices } = remap(ix, start, count, p.count);
   let normals = n;
   if (!n && !material.isMeshBasicMaterial) {
     const copy = g.clone();
     copy.computeVertexNormals();
     normals = copy.attributes.normal;
   }
-  const data = new Float32Array(p.count * 8),
+  const size = vertices?.length ?? p.count;
+  counters.verticesSaved += p.count - size;
+  const data = new Float32Array(size * 8),
     coord = new Vector2();
-  for (let i = 0; i < p.count; i++) {
-    const o = i * 8;
+  const sample = ao && readAO(ao, aoUV, material.aoMapIntensity);
+  for (let k = 0; k < size; k++) {
+    const i = vertices ? vertices[k] : k;
+    const o = k * 8;
     data[o] = p.getX(i);
     data[o + 1] = p.getY(i);
     data[o + 2] = p.getZ(i);
@@ -108,24 +204,40 @@ function geometry(backend, batch, mesh, material, start, count) {
       data[o + 5] = normals.getZ(i);
     }
     if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
-    if (rgb) {
-      const blue = channel(rgb.getZ(i), material.diagnostic);
-      data[o + 6] = channel(rgb.getX(i), material.diagnostic) | ((blue & 255) << 16);
-      data[o + 7] = channel(rgb.getY(i), material.diagnostic) | ((blue >> 8) << 16);
-    } else if (uv) {
+    if (rgb || sample) {
+      const gain = (sample ? sample(i) : 1) * (batch.hdr ? 0.25 : 1);
+      const max = map ? 255 : 65535;
+      const r = channel((rgb ? rgb.getX(i) : 1) * gain, max);
+      const green = channel((rgb ? rgb.getY(i) : 1) * gain, max);
+      const b = channel((rgb ? rgb.getZ(i) : 1) * gain, max);
+      if (!map) {
+        data[o + 6] = r | ((b & 255) << 16);
+        data[o + 7] = green | ((b >> 8) << 16);
+        continue;
+      }
+      // Keep the 32-byte stride. Signed hemisphere and XY reconstruct
+      // a unit normal, leaving one exact 24-bit lane for linear RGB8.
+      const x = data[o + 3],
+        y = data[o + 4],
+        z = data[o + 5],
+        length = Math.hypot(x, y, z);
+      data[o + 3] = x / length + (z < 0 ? -4 : 4);
+      data[o + 4] = y / length;
+      data[o + 5] = r | (green << 8) | (b << 16);
+    }
+    if (uv) {
       coord.fromBufferAttribute(uv, i);
       if (map) coord.applyMatrix3(map.matrix);
       data[o + 6] = coord.x;
       data[o + 7] = map?.flipY ? 1 - coord.y : coord.y;
     }
   }
-  backend.upload(batch.id, data, indices, ...pixels(map));
+  images.upload(backend, batch, data, indices, map, counters);
   batch.geometry = stamp;
   batch.state = null;
   batch.triangles = count / 3;
   return true;
 }
-
 function sync(backend, batch, slot) {
   const mesh = batch.objects[0];
   if (mesh.isInstancedMesh) {
@@ -152,7 +264,7 @@ function sync(backend, batch, slot) {
   let j = 0,
     k = 0;
   for (const object of batch.objects) {
-    const color = (batch.override ?? object.material).color;
+    const color = batch.white ? white : (batch.override ?? object.material).color;
     for (const component of [color.r, color.g, color.b]) {
       const value = Math.fround(component);
       if (batch.colors[k] !== value) changed = true;
@@ -172,22 +284,17 @@ function sync(backend, batch, slot) {
   return bytes;
 }
 
-function materialRow(m, instanced) {
+const byte = (x) => Math.round(Math.max(0, Math.min(x, 1)) * 255);
+const white = new Color(0xffffff);
+function materialRow(m, perBatch, hdr, farDepth) {
   if (
-    m.transparent ||
-    m.opacity !== 1 ||
-    m.alphaTest ||
     m.wireframe ||
     m.normalMap ||
     m.roughnessMap ||
     m.metalnessMap ||
     m.envMap ||
     m.alphaMap ||
-    m.emissiveMap ||
-    m.displacementMap ||
-    m.side === 1 ||
-    m.depthTest === false ||
-    m.depthWrite === false
+    m.displacementMap
   )
     fail('unsupported material flags or maps on ' + m.type);
   let kind;
@@ -198,18 +305,37 @@ function materialRow(m, instanced) {
     kind = 3;
   else fail('unsupported material ' + m.type);
   const rough = m.roughness ?? (m.isMeshPhongMaterial ? Math.sqrt(2 / (m.shininess + 2)) : 1);
+  const base = perBatch ? m.color : white;
+  // Pack flags into one exactly representable 24-bit integer. The low
+  // five bits encode lighting model, shadow participation and vertex tint.
+  const flags =
+    kind |
+    (m.transparent ? 32 : 0) |
+    (m.depthWrite === false ? 64 : 0) |
+    (m.depthTest === false ? 128 : 0) |
+    ((255 - byte(m.opacity)) << 8) |
+    (byte(m.alphaTest ?? 0) << 16);
+  // Integral multiples of two keep metallic = 1 unambiguous.
+  const switches =
+    (m.fog === false ? 2 : 0) |
+    (farDepth ? 4 : 0) |
+    (m.transparent && m.blending === AdditiveBlending ? 8 : 0) |
+    (m.emissiveMap && m.emissiveMap === m.map ? 16 : 0) |
+    (m.map?.wrapS === ClampToEdgeWrapping ? 32 : 0) |
+    (m.map?.wrapT === ClampToEdgeWrapping ? 64 : 0) |
+    (m.polygonOffset && (m.polygonOffsetFactor < 0 || m.polygonOffsetUnits < 0) ? 128 : 0) |
+    (hdr ? 512 : 0);
   return [
-    instanced ? m.color.r : 1,
-    instanced ? m.color.g : 1,
-    instanced ? m.color.b : 1,
-    kind,
-    m.metalness ?? 0,
+    base.r,
+    base.g,
+    base.b,
+    flags,
+    (m.metalness ?? 0) + switches,
     rough,
     m.emissive?.getHex() ?? 0,
     m.emissiveIntensity ?? 0,
   ];
 }
-
 function clipMatrix(camera) {
   // Convert OpenGL clip depth to WebGPU only once, preserving camera roll,
   // off-axis matrices, orthographic cameras and custom view offsets.
@@ -315,35 +441,77 @@ function viewData(scene, camera, background, lights, shadows) {
 export class SceneSync {
   #batches = new Map();
   #id = 0;
+  #images = new Images();
+  #frustum = new Frustum();
+  #clip = new Matrix4();
   draw(backend, scene, camera, width, height, background, info, shadowMap, diagnostics = false) {
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+
     const slots = new Map(),
       materialKeys = new Map(),
       palette = [],
-      lights = [];
+      lights = [],
+      objects = [];
+    const counters = {
+      culled: 0,
+      verticesSaved: 0,
+      textureUploads: 0,
+      textureBytes: 0,
+      textureReuses: 0,
+      bakedShaders: 0,
+      shaderUpdates: 0,
+      customHooks: 0,
+      independentEmissiveMaps: 0,
+      vertexAO: 0,
+    };
     for (const b of this.#batches.values()) b.objects.length = 0;
     scene.traverseVisible((object) => {
       if (!object.layers.test(camera.layers)) return;
-      if (object.isLight) {
-        lights.push(object);
-        return;
-      }
+      if (object.isLight) lights.push(object);
+      else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
+        objects.push(object);
+    });
+    const view = viewData(scene, camera, background, lights, shadows);
+    const frustum = this.#frustum;
+    frustum.setFromProjectionMatrix(
+      this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      camera.coordinateSystem,
+    );
+    const shadowVolume = lights
+      .find((l) => l.isDirectionalLight && shadows && l.castShadow)
+      ?.shadow.getFrustum();
+    objects.forEach((object) => {
       if (!object.isMesh) {
-        if (diagnostic && (object.isLine || object.isPoints || object.isSprite)) {
+        if (diagnostic) {
           diagnostic.skipped++;
           return;
         }
-        if (object.isLine || object.isPoints || object.isSprite)
-          fail('unsupported drawable ' + object.type);
-        return;
+        fail('unsupported drawable ' + object.type);
       }
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
       let m = scene.overrideMaterial ?? object.material;
+      let g = object.geometry,
+        baked;
+      if (object.isInstancedMesh && object.count === 0) return;
+      if (!g.attributes.position) return;
+      // Coarse CPU rejection precedes costly material work and uploads.
+      // Preserve off-camera shadow casters and deformed meshes. Instanced
+      // draws are handled by the GPU visibility path.
+      if (
+        object.frustumCulled &&
+        !object.isInstancedMesh &&
+        !hasPose(object) &&
+        !frustum.intersectsObject(object) &&
+        !(object.castShadow && shadowVolume?.intersectsObject(object))
+      ) {
+        counters.culled++;
+        return;
+      }
       if (diagnostic) {
         if (
           !m.visible ||
@@ -374,9 +542,21 @@ export class SceneSync {
         };
       }
       if (Array.isArray(m)) fail('material groups are not supported');
-      if (!m.visible || (object.isInstancedMesh && object.count === 0)) return;
-      const g = object.geometry;
-      if (!g.attributes.position) return;
+
+      if (!m.visible) return;
+      if (m.isShaderMaterial) {
+        baked = bakeShader(object, m, camera, pixels);
+        if (baked.reason) fail('unsupported material ' + m.type + ': ' + baked.reason);
+        g = baked.geometry;
+        m = baked.material;
+        counters.bakedShaders++;
+        if (baked.updated) counters.shaderUpdates++;
+      }
+      if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
+        counters.customHooks++;
+      if (m.emissiveMap && m.emissiveMap !== m.map && m.emissiveIntensity > 0)
+        counters.independentEmissiveMaps++;
+      if (m.aoMap) counters.vertexAO++;
       const range = g.drawRange,
         start = range.start;
       const available = (g.index?.count ?? g.attributes.position.count) - start;
@@ -394,11 +574,15 @@ export class SceneSync {
       const shadowFlags = shadows
         ? (object.castShadow ? 4 : 0) | (object.receiveShadow ? 8 : 0)
         : 0;
-      const colored = m.vertexColors && !!g.attributes.color;
-      const materialKey = object.isInstancedMesh || shadowFlags || colored ? object : m;
+
+      const rgb = m.vertexColors && g.attributes.color;
+      const colored = !!rgb || !!m.aoMap;
+      const hdr = rgb && !diagnostic && rgb.array instanceof Float32Array;
+      const perBatch = object.isInstancedMesh || Math.max(m.color.r, m.color.g, m.color.b) > 1;
+      const materialKey = perBatch || shadowFlags || colored || baked ? object : m;
       let style = materialKeys.get(materialKey);
       if (style === undefined) {
-        const row = materialRow(m, object.isInstancedMesh);
+        const row = materialRow(m, perBatch, hdr, baked?.farDepth);
         row[3] |= shadowFlags | (colored ? 16 : 0);
         style = row.join(',');
         materialKeys.set(materialKey, style);
@@ -408,9 +592,15 @@ export class SceneSync {
           palette.push(...row);
         }
       }
-      // Identical source geometry may have many independent skeletons and morph poses.
-      const batchKey = object.isInstancedMesh || hasPose(object) ? 'o' + object.id : style;
-      const key = g.id + ':' + (m.map?.id ?? '-') + ':' + batchKey;
+      // Distinct material state can share geometry across changing frame
+      // parameters. Do not invalidate the vertex buffers for a light fade.
+      const batchKey =
+        object.isInstancedMesh || hasPose(object) || baked
+          ? 'o' + object.id
+          : m.transparent || m.emissiveMap || perBatch
+            ? 'm' + m.id + ':' + shadowFlags
+            : style;
+      const key = g.id + ':' + (m.map?.id ?? '-') + ':' + (m.aoMap?.id ?? '-') + ':' + batchKey;
       let b = this.#batches.get(key);
       if (!b) {
         b = { id: ++this.#id, objects: [] };
@@ -420,23 +610,27 @@ export class SceneSync {
         b.start = start;
         b.count = count;
         b.material = m;
-        b.override = scene.overrideMaterial;
+        b.override = baked?.material ?? scene.overrideMaterial;
+        b.white = perBatch;
+        b.hdr = hdr;
+        b.source = g;
         b.slot = slots.get(style);
       }
       b.objects.push(object);
     });
-    const view = viewData(scene, camera, background, lights, shadows);
     let bytes = 0,
       triangles = 0,
       uploads = 0;
     for (const [key, b] of this.#batches) {
       if (!b.objects.length) {
+        if (b.image) b.image.refs--;
         backend.remove(b.id);
         this.#batches.delete(key);
         continue;
       }
       const mesh = b.objects[0];
-      if (geometry(backend, b, mesh, b.material, b.start, b.count)) uploads++;
+      if (geometry(backend, b, mesh, b.material, b.start, b.count, this.#images, counters))
+        uploads++;
       bytes += sync(backend, b, b.slot);
       triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
     }
@@ -445,6 +639,8 @@ export class SceneSync {
     info.render.calls = backend.draws();
     info.render.triangles = triangles;
     info.tide = {
+      ...counters,
+      materialSlots: slots.size,
       path: backend.path(),
       instances: backend.instances(),
       visibilityDispatches: backend.dispatches(),

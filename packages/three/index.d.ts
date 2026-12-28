@@ -19,6 +19,18 @@ export interface TideFrameInfo {
   readonly path: string;
   readonly instances: number;
   readonly geometryUploads: number;
+  readonly materialSlots: number;
+  readonly culled: number;
+  readonly verticesSaved: number;
+  readonly textureUploads: number;
+  readonly textureReuses: number;
+  readonly textureBytes: number;
+  readonly bakedShaders: number;
+  readonly shaderUpdates: number;
+  /** Visible objects with custom material hooks not yet evaluated by this backend. */
+  readonly customHooks: number;
+  readonly independentEmissiveMaps: number;
+  readonly vertexAO: number;
   readonly diagnostics?: { readonly skipped: number; readonly simplified: number };
   readonly instanceBytes: number;
   readonly visibilityDispatches: number;

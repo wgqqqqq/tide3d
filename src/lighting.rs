@@ -310,13 +310,19 @@ struct PackedMaterial {
 impl TryFrom<StandardMaterial> for PackedMaterial {
     type Error = String;
     fn try_from(value: StandardMaterial) -> Result<Self, String> {
+        // Linear material factors can amplify a texture beyond display white.
         if !value
             .base_color
             .into_iter()
-            .chain([value.metallic, value.roughness])
+            .all(|v| (0.0..=65504.0).contains(&v))
+        {
+            return Err("Expected finite material RGB in 0..=65504".into());
+        }
+        if ![value.metallic, value.roughness]
+            .into_iter()
             .all(|v| (0.0..=1.0).contains(&v))
         {
-            return Err("Expected material RGB, metallic and roughness values in 0..=1".into());
+            return Err("Expected metallic and roughness values in 0..=1".into());
         }
         Ok(Self {
             base_color: value.base_color,

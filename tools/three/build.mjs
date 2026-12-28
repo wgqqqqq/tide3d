@@ -54,6 +54,14 @@ execFileSync(
 );
 await copyFile(join(upstream, 'build/three.core.js'), join(out, 'three.core.js'));
 await copyFile(join(upstream, 'LICENSE'), join(out, 'THREE-LICENSE.txt'));
-for (const file of ['package.json', 'README.md', 'index.js', 'index.d.ts', 'scene.js', 'skin.js'])
+for (const file of [
+  'package.json',
+  'README.md',
+  'index.js',
+  'index.d.ts',
+  'scene.js',
+  'skin.js',
+  'shaders.js',
+])
   await copyFile(join(pkg, file), join(out, file));
 console.log('Built ' + out);

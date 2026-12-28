@@ -44,6 +44,13 @@ case "${TIDE_SCENE:-island}" in
         apk="$out/TideCompare-debug.apk"
         sh examples/mobile/compare-assets.sh "$out/compare-assets"
         ;;
+    packet)
+        set -- --features packet --release
+        profile=release
+        apk="$out/TidePacket-debug.apk"
+        mkdir -p "$out/packet-assets"
+        cp "${TIDE_PACKET:?Set TIDE_PACKET to a trusted local .tide file}" "$out/packet-assets/view.tide"
+        ;;
     js)
         set -- --features js --release
         profile=release
@@ -54,7 +61,7 @@ case "${TIDE_SCENE:-island}" in
         export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--target=aarch64-linux-android26 --sysroot=$bin/../sysroot ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android:-}"
         node examples/mobile/js.mjs stage "$out/js-assets"
         ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js or compare" >&2; exit 1 ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, packet or compare" >&2; exit 1 ;;
 esac
 if [ "${TIDE_ANDROID_EMULATOR:-0}" = 1 ]; then
     apk="${apk%-debug.apk}-emulator.apk"
@@ -64,8 +71,9 @@ mkdir -p "$out/apk/lib/arm64-v8a"
 manifest=examples/mobile/android/AndroidManifest.xml
 set --
 case "${TIDE_SCENE:-island}" in
-    compare|js)
+    compare|js|packet)
         label=Compare
+        if [ "$TIDE_SCENE" = packet ]; then label=Packet; fi
         if [ "$TIDE_SCENE" = js ]; then label=JS; fi
         sed -e "s/dev.tide3d.island/dev.tide3d.$TIDE_SCENE/" \
             -e "s/android:label=\"Tide3D\"/android:label=\"Tide3D $label\" android:debuggable=\"true\"/" \

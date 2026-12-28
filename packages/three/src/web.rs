@@ -1,4 +1,8 @@
-use super::Bridge;
+use super::{Bridge, packet::PreparedScene};
+use std::{
+    sync::{Arc, Mutex},
+    task::{Poll, Waker},
+};
 use tide3d::platform::browser::{Surface, error, open};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -18,6 +22,7 @@ pub async fn connect(canvas: HtmlCanvasElement) -> Result<Backend, JsValue> {
 
 #[wasm_bindgen]
 impl Backend {
+    #[allow(clippy::too_many_arguments)]
     pub fn upload(
         &mut self,
         id: u32,
@@ -26,9 +31,10 @@ impl Backend {
         width: u32,
         height: u32,
         rgba: Vec<u8>,
+        map_id: u32,
     ) -> Result<(), JsValue> {
         self.bridge
-            .upload(id, vertices, indices, width, height, rgba)
+            .upload(id, vertices, indices, width, height, rgba, map_id)
             .map_err(error)
     }
     pub fn remove(&mut self, id: u32) {
@@ -68,6 +74,73 @@ impl Backend {
     }
     pub fn dispatches(&self) -> u32 {
         self.bridge.dispatches()
+    }
+    pub fn adapter(&self) -> String {
+        self.surface.adapter.clone()
+    }
+}
+
+/// A fixed view with GPU resources retained across submissions. JavaScript
+/// only supplies the packet once and controls the measurement clock.
+#[wasm_bindgen]
+pub struct PacketRenderer {
+    surface: Surface,
+    scene: PreparedScene,
+}
+
+#[wasm_bindgen(js_name = preparePacket)]
+pub async fn prepare_packet(
+    canvas: HtmlCanvasElement,
+    bytes: Vec<u8>,
+) -> Result<PacketRenderer, JsValue> {
+    let surface = open(canvas).await?;
+    let scene = PreparedScene::new(&surface.device, &surface.queue, &bytes).map_err(error)?;
+    Ok(PacketRenderer { surface, scene })
+}
+
+#[wasm_bindgen]
+impl PacketRenderer {
+    pub fn draw(&mut self) -> Result<bool, JsValue> {
+        self.surface.draw(|frame| self.scene.draw(frame))
+    }
+
+    /// Drain the actual rendering queue after stopping the CPU submit timer.
+    /// This includes callback delivery latency, not a GPU timestamp.
+    pub async fn completion(&self) {
+        let shared = Arc::new(Mutex::new((false, None::<Waker>)));
+        let done = shared.clone();
+        self.surface.queue.on_submitted_work_done(move || {
+            let waker = {
+                let mut state = done.lock().unwrap();
+                state.0 = true;
+                state.1.take()
+            };
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        });
+        std::future::poll_fn(|cx| {
+            let mut state = shared.lock().unwrap();
+            if state.0 {
+                return Poll::Ready(());
+            }
+            state.1 = Some(cx.waker().clone());
+            Poll::Pending
+        })
+        .await
+    }
+
+    pub fn path(&self) -> String {
+        self.scene.bridge().path()
+    }
+    pub fn draws(&self) -> usize {
+        self.scene.bridge().draws()
+    }
+    pub fn instances(&self) -> usize {
+        self.scene.bridge().instances()
+    }
+    pub fn dispatches(&self) -> u32 {
+        self.scene.bridge().dispatches()
     }
     pub fn adapter(&self) -> String {
         self.surface.adapter.clone()

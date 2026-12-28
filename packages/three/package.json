@@ -17,6 +17,7 @@
     "index.d.ts",
     "scene.js",
     "skin.js",
+    "shaders.js",
     "three.core.js",
     "backend.js",
     "backend_bg.wasm",

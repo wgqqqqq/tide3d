@@ -10,6 +10,7 @@ struct View {
     sky: vec4f, ground: vec4f, ortho: vec4f,
     receivers: array<vec4u,2>,
     vertex_colors: array<vec4u,2>,
+    options: array<vec4u,64>,
 }
 struct PointSource {
     position_range: vec4f,
@@ -57,6 +58,9 @@ struct Surface {
     @interpolate(flat) @location(4) material: u32,
     @location(5) tint: vec3f,
 }
+fn material_options(slot: u32) -> u32 {
+    return view.options[slot / 4u][slot % 4u];
+}
 fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let world = model * vec4f(v.position, 1.);
     let x = model[0].xyz;
@@ -64,20 +68,34 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let z = model[2].xyz;
     let yz = cross(y,z);
     let cofactor = mat3x3f(yz, cross(z,x), cross(x,y));
-    let n = cofactor * v.normal * select(-1.,1.,dot(x,yz) >= 0.);
+    var normal = v.normal;
     let slot = color >> 24u;
+    let options = material_options(slot);
     let mask = view.vertex_colors[slot / 128u][(slot / 32u) % 4u];
     var tint = vec3f(1.);
     var uv = v.uv;
     if ((mask & (1u << (slot % 32u))) != 0u) {
-        // The two otherwise unused UV lanes contain exact 24-bit integers.
-        // Decode linear RGB16 before perspective interpolation.
-        let words = vec2u(v.uv);
-        let blue = (words.x >> 16u) | ((words.y >> 16u) << 8u);
-        tint = vec3f(vec3u(words & vec2u(65535u), blue)) / 65535.;
-        uv = vec2f(0.);
+        if (abs(normal.x) >= 2.5) {
+            // UV and RGB coexist on a 32-byte vertex. The signed X offset
+            // encodes the Z hemisphere of a unit normal, freeing Z for RGB8.
+            let hemisphere = sign(normal.x);
+            let xy = normal.xy - vec2f(4.*hemisphere,0.);
+            tint = unpack4x8unorm(u32(normal.z)).rgb;
+            normal = vec3f(xy,hemisphere*sqrt(max(0.,1.-dot(xy,xy))));
+        } else {
+            // The two otherwise unused UV lanes contain exact 24-bit integers.
+            // Decode linear RGB16 before perspective interpolation.
+            let words = vec2u(v.uv);
+            let blue = (words.x >> 16u) | ((words.y >> 16u) << 8u);
+            tint = vec3f(vec3u(words & vec2u(65535u), blue)) / 65535.;
+            uv = vec2f(0.);
+        }
+        if ((options & 0x80000000u) != 0u) { tint *= 4.; }
     }
-    return Surface(view.clip * world, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint);
+    let n = cofactor * normal * select(-1.,1.,dot(x,yz) >= 0.);
+    var clip = view.clip * world;
+    if ((options & 0x02000000u) != 0u) { clip.z = clip.w; }
+    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint);
 }
 @vertex
 fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
@@ -89,6 +107,25 @@ fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 fn cast_shadow(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
                @location(4) z:vec4f, @location(5) t:vec4f) -> @builtin(position) vec4f {
     return caster*(mat4x4f(x,y,z,t)*vec4f(v.position,1.));
+}
+
+struct ShadowSurface {
+    @builtin(position) clip: vec4f,
+    @location(0) uv: vec2f,
+    @interpolate(flat) @location(1) options: u32,
+}
+@vertex
+fn cast_cutout(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
+               @location(4) z:vec4f, @location(5) t:vec4f, @location(6) color:u32) -> ShadowSurface {
+    let clip = caster*(mat4x4f(x,y,z,t)*vec4f(v.position,1.));
+    return ShadowSurface(clip,v.uv,material_options(color >> 24u));
+}
+
+@fragment
+fn shadow_cutout(s:ShadowSurface) {
+    let texel = textureSample(base_map,base_sampler,map_uv(s.uv,s.options));
+    let mask = coverage(s.options,texel.a);
+    if (mask.x < mask.y) { discard; }
 }
 
 // Shadow coverage is independent of the eye frustum. Outside the map, keep
@@ -182,8 +219,9 @@ fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32) -> vec3f {
     return nl*((1.-fresnel)*diffuse/PI + distribution*visibility*fresnel);
 }
 
-fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
-    let m = lighting.materials[s.material];
+fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> vec3f {
+    var m = lighting.materials[s.material];
+    m.emission *= emissive_texel;
     let base = albedo*m.base;
     if (m.flags.x == 1u) { return base + m.emission; }
     if (m.flags.x == 2u) {
@@ -256,6 +294,19 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
     return color*min(1.,shoulder/max(peak,0.0001));
 }
 
+// The sampler repeats. Clamping at half a texel replicates edge texels
+// under bilinear filtering without adding a separate sampler per axis.
+fn map_uv(uv: vec2f, options:u32) -> vec2f {
+    let half_texel = 0.5 / vec2f(textureDimensions(base_map));
+    let edges = (vec2u(options) & vec2u(0x10000000u,0x20000000u)) != vec2u(0u);
+    return select(uv,clamp(uv,half_texel,1.-half_texel),edges);
+}
+fn coverage(options:u32, sample_alpha:f32) -> vec2f {
+    let opacity = f32(255u - ((options >> 8u) & 255u)) / 255.;
+    let cutoff = f32((options >> 16u) & 255u) / 255.;
+    return vec2f(sample_alpha*opacity,cutoff);
+}
+
 @fragment
 fn studio(s:Surface) -> @location(0) vec4f {
     let delta = view.eye.xyz-s.world;
@@ -264,15 +315,22 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
     let n = select(-n0,n0,dot(n0,v)>=0.);
     // Sample before divergent control flow so implicit derivatives stay valid.
-    let base = linear(s.color)*s.tint*textureSample(base_map,base_sampler,s.uv).rgb;
+    let options = material_options(s.material);
+    let texel = textureSample(base_map,base_sampler,map_uv(s.uv,options));
+    let mask = coverage(options,texel.a);
+    if (mask.x < mask.y) { discard; }
+    let alpha = select(1.,mask.x,(options & 32u) != 0u);
+    let base = linear(s.color)*s.tint*texel.rgb;
     var color: vec3f;
     if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
-        color = standard(s,n,v,base);
+        let emissive_texel = select(vec3f(1.),texel.rgb,(options & 0x08000000u) != 0u);
+        color = standard(s,n,v,base,emissive_texel);
     }
     let depth=select(1./s.clip.w,dot(delta,v),orthographic);
-    if (view.sky.w>0. && (view.fog_end.y>0. || view.fog_end.x>0.)) {
+    let fog = (options & 0x01000000u) == 0u;
+    if (fog && view.sky.w>0. && (view.fog_end.y>0. || view.fog_end.x>0.)) {
         // Three.js applies both fog modes after the output colour transform.
         var amount: f32;
         if (view.fog_end.y>0.) {
@@ -282,10 +340,10 @@ fn studio(s:Surface) -> @location(0) vec4f {
             amount=smoothstep(view.fog.w,view.fog_end.x,depth);
         }
         let display=mix(srgb(color),srgb(view.fog.xyz),amount);
-        return vec4f(select(display,linear(display),view.settings.w>0.5),1.);
+        return vec4f(select(display,linear(display),view.settings.w>0.5),alpha);
     }
-    if (view.fog_end.x>0.) {
+    if (fog && view.fog_end.x>0.) {
         color=mix(color,view.fog.xyz,smoothstep(view.fog.w,view.fog_end.x,depth));
     }
-    return vec4f(select(srgb(color),color,view.settings.w>0.5),1.);
+    return vec4f(select(srgb(color),color,view.settings.w>0.5),alpha);
 }

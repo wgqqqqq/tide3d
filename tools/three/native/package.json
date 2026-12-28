@@ -2,5 +2,9 @@
   "name": "tide3d-scene-tools",
   "private": true,
   "type": "module",
-  "dependencies": { "esbuild": "0.25.12" }
+  "dependencies": {
+    "esbuild": "0.25.12",
+    "linkedom": "0.18.12",
+    "wawoff2": "2.0.1"
+  }
 }

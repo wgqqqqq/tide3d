@@ -1,3 +1,4 @@
+import { prepare } from 'probe:packet';
 import { WebGLRenderer as Renderer } from 'probe:renderer';
 export * from 'probe:renderer';
 export class WebGLRenderer extends Renderer {
@@ -9,7 +10,7 @@ export class WebGLRenderer extends Renderer {
         () => (window.__ready = true),
         (e) => console.error(e),
       );
-    this.diagnostics = __TIDE_DIAGNOSTIC__;
+    if (__TIDE_DIAGNOSTIC__) this.diagnostics = true;
     // r180 installs render on the instance, so a prototype override misses it.
     const draw = this.render.bind(this);
     this.render = (...args) => {
@@ -42,7 +43,11 @@ export class WebGLRenderer extends Renderer {
       }
       const start = performance.now();
       window.__attempts++;
+      const before = this.info.render.frame;
       const res = draw(...args);
+      if (this.isTideRenderer && before === this.info.render.frame) return res;
+      if (__TIDE_CAPTURE__) window.__prepare = () => prepare(args[0], args[1], this);
+      if (this.isTideRenderer) window.__firstInfo ??= this.info.tide;
       if (!this.isTideRenderer || window.__ready) {
         const now = performance.now();
         window.__total += now - start;

@@ -1,8 +1,15 @@
 //! Shared typed-array renderer for the browser and embedded JavaScript.
 #![forbid(unsafe_code)]
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;
+pub mod packet;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
 use tide3d::{BatchRenderer, Frame, Mesh, Vertex, prelude::*, wgpu};
 
 pub struct Bridge {
@@ -11,6 +18,7 @@ pub struct Bridge {
     renderer: BatchRenderer,
     settings: App,
     scratch: Vec<Instance>,
+    images: HashMap<u32, Weak<Texture>>,
 }
 
 fn srgb(v: f32) -> u8 {
@@ -30,11 +38,15 @@ impl Bridge {
             renderer: BatchRenderer::new(device),
             settings: App::new(),
             scratch: Vec::new(),
+            images: HashMap::new(),
         }
     }
 
     // Cold path. Positions, normals and UVs are interleaved only on a new
     // geometry or a buffer version change. Indices are always 32 bit here.
+    // A nonzero handle identifies one immutable texture revision. Batches own
+    // the pixels. No-payload references are valid only while a batch still owns it.
+    #[allow(clippy::too_many_arguments)]
     pub fn upload(
         &mut self,
         id: u32,
@@ -43,13 +55,23 @@ impl Bridge {
         width: u32,
         height: u32,
         rgba: Vec<u8>,
+        map_id: u32,
     ) -> Result<(), String> {
         let (rows, rest) = vertices.as_chunks::<8>();
         if !rest.is_empty() {
             return Err(String::from("Invalid vertex stride"));
         }
         let texture = if width == 0 && height == 0 && rgba.is_empty() {
-            None
+            if map_id == 0 {
+                None
+            } else {
+                Some(
+                    self.images
+                        .get(&map_id)
+                        .and_then(Weak::upgrade)
+                        .ok_or("Expired texture handle")?,
+                )
+            }
         } else {
             if width == 0
                 || height == 0
@@ -58,14 +80,18 @@ impl Bridge {
             {
                 return Err(String::from("Expected tightly packed RGBA8 pixels"));
             }
-            Some(
-                Texture {
-                    width,
-                    height,
-                    rgba,
+            let image = Arc::new(Texture {
+                width,
+                height,
+                rgba,
+            });
+            if map_id != 0 {
+                if self.images.len() >= 512 && self.images.len().is_multiple_of(64) {
+                    self.images.retain(|_, image| image.strong_count() > 0);
                 }
-                .into(),
-            )
+                self.images.insert(map_id, Arc::downgrade(&image));
+            }
+            Some(image)
         };
         let mesh = Mesh {
             vertices: rows
