@@ -31,7 +31,28 @@ assert_eq!(world.position(pickup), None);
 - **The actor is a point.** Include its clearance in each elliptical obstacle's X and Z radii. The swept segment must stay outside the obstacle's interior. Any penetration cancels the entire move and clears its events. `blocked_by` identifies the first blocking slot. Actors pass through one another.
 - Moving from outside a trigger circle into or across its interior emits **one entry**. Starting inside it, staying inside it or touching its rim emits none. The world lends the caller a reusable event slice in slot order. Read it before changing the world.
 
-A move scans the allocated slots once, including free slots. This suits small playfields with a few actors and interaction zones. The implementation has no spatial index, rigid-body dynamics, mesh collisions or vertical collision tests.
+A move scans the allocated slots once, including free slots. This suits small playfields with a few actors and interaction zones. The movement solver has no rigid-body dynamics, mesh collisions or vertical collision tests.
+
+## Find nearby entities
+
+Use `World::nearby` for a circular query in the XZ plane. It checks the center of every matching actor, obstacle and trigger. The circle includes its rim and ignores Y coordinates and shape radii. A zero radius finds exact XZ matches. A negative radius or a nonfinite argument yields an empty slice.
+
+```rust
+use tide3d_world::{Shape, Vec3, World};
+
+let mut world = World::new([-100., -100.], [100., 100.]);
+let boat = world.spawn(Vec3::ZERO, Shape::Actor);
+let lamp = world.spawn(Vec3::new(3., 9., 4.), Shape::Trigger { radius: 1. });
+let center = world.position(boat).unwrap();
+let hits = world.nearby(center, 5.);
+assert_eq!(hits, &[boat, lamp]);
+```
+
+The result is a borrowed slice in slot order. It can include the querying actor. Copy handles that must survive the next world operation. Despawning or reusing a slot invalidates the previous handle.
+
+The [sparse grid](../crates/tide3d-world/src/spatial.rs) is built on the first selective query in a world with at least 128 allocated slots. Each cell spans eight world units per axis. Initial construction scans the slots once. Spawn, despawn, teleport and motion keep the index current. Moving inside one cell leaves its membership unchanged. Candidates pass an exact distance check and the matching handles are sorted by slot. The world reuses its output buffer.
+
+Small worlds and broad queries covering more than one cell per eight allocated slots use a linear scan. This bounds the cost of large radii and avoids building a grid for the island's handful of entities. Local queries benefit most from sparse, evenly distributed centers. Dense clusters can concentrate many candidates in one cell. The swept collision solver still scans every slot to preserve its handling of long movements and obstacles of arbitrary size.
 
 ## Reproduce the mission
 

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        background: #101932;
+        color: #f7f7ff;
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+      }
+      #error {
+        position: fixed;
+        top: 10%;
+        margin: 0 10%;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas aria-label="Tide3D"></canvas>
+    <div id="error" role="alert"></div>
+    <script type="module">
+      try {
+        if (!isSecureContext || !navigator.gpu)
+          throw new Error('请用支持 WebGPU 的浏览器通过本机地址或 HTTPS 访问。');
+        const { default: init } = await import('./tide3d.js');
+        await init();
+      } catch (error) {
+        document.getElementById('error').textContent = error.message;
+        console.error(error);
+      }
+    </script>
+  </body>
+</html>

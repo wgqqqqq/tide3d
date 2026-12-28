@@ -7,11 +7,12 @@ mod reef;
 use game::Island;
 use std::{
     collections::HashSet,
-    sync::Arc,
+    sync::{Arc, mpsc::TrySendError},
     time::{Duration, Instant},
 };
 use tide3d::{Frame, Instance, Renderer, Vec3};
-use tide3d_assets::{FileLoader, Handle};
+use tide3d_assets::{DecodeQueue, FileLoader, Handle, Request};
+use tide3d_gltf::Model;
 use wgpu::{self as gpu, CurrentSurfaceTexture as SurfaceFrame};
 use winit::event_loop::ControlFlow;
 use winit::{
@@ -83,39 +84,59 @@ impl Default for Playback {
 }
 
 struct Watch {
-    files: FileLoader<Vec<u8>>,
-    handle: Handle<Vec<u8>>,
+    // The cache tracks the accepted version. The mutable model belongs to the view.
+    files: FileLoader<()>,
+    handle: Handle<()>,
+    jobs: DecodeQueue<(), Vec<u8>, Model>,
+    pending: Option<(Request<()>, Vec<u8>)>,
     deadline: Instant,
     previous_error: Option<String>,
 }
 impl Watch {
-    fn new(path: std::ffi::OsString) -> Self {
+    fn new(path: std::ffi::OsString) -> Result<Self> {
         let mut files = FileLoader::new();
         let handle = files.watch(path);
-        Self {
+        Ok(Self {
             files,
             handle,
+            jobs: DecodeQueue::staged(2, |bytes: Vec<u8>| Model::from_glb(&bytes))?,
+            pending: None,
             deadline: Instant::now(),
             previous_error: None,
-        }
+        })
     }
     fn poll(&mut self, host: &mut Desktop, playback: &mut Playback) {
         let Content::Fish(view) = &mut host.renderer else {
             return;
         };
-        self.deadline = Instant::now() + Duration::from_millis(250);
-        let changed = self.files.poll(|_, bytes| {
-            let candidate = reef::Reef::with_gpu(&host.device, &host.queue, &bytes)?;
-            *view.as_mut() = candidate;
-            Ok(bytes)
+        // Notice newer edits before checking the worker, including I/O failures.
+        // Only the latest waiting edit of this single watched file needs a slot.
+        self.files
+            .poll_reads(|_, ticket, bytes| self.pending = Some((ticket, bytes)));
+        let mut candidate = None;
+        let changed = self.jobs.poll_with(1, |model| {
+            candidate = Some(reef::Reef::from_model(&host.device, &host.queue, model)?);
+            Ok(())
         });
         if changed > 0 {
+            *view.as_mut() = candidate.expect("published GLB has GPU resources");
             playback.time = 0.;
             println!(
                 "Loaded GLB version {} (GPU skinning: {})",
                 self.handle.version(),
                 view.gpu_skinning()
             );
+        }
+        if let Some((ticket, bytes)) = self.pending.take()
+            && ticket.is_current()
+        {
+            match self.jobs.submit(ticket, bytes) {
+                Ok(()) => {}
+                Err(TrySendError::Full(job)) => self.pending = Some(job),
+                Err(TrySendError::Disconnected((ticket, _))) => {
+                    ticket.complete(Err("GLB decoder disconnected".into()));
+                }
+            }
         }
         let error = self.handle.error();
         if let Some(e) = &error
@@ -124,11 +145,17 @@ impl Watch {
             eprintln!("Keeping the last working model ({e})");
         }
         self.previous_error = error;
+        let delay = if self.handle.loading() { 16 } else { 250 };
+        self.deadline = Instant::now() + Duration::from_millis(delay);
     }
 }
+
+enum Draw {
+    Presented(usize),
+    Retry,
+    Lost,
+}
 struct Desktop {
-    mode: Mode,
-    source: Option<Handle<Vec<u8>>>,
     window: Arc<Window>,
     surface: gpu::Surface<'static>,
     config: gpu::SurfaceConfiguration,
@@ -137,7 +164,7 @@ struct Desktop {
     renderer: Content,
 }
 impl Desktop {
-    fn new(window: Arc<Window>, mode: Mode, source: Option<Handle<Vec<u8>>>) -> Result<Self> {
+    fn new(window: Arc<Window>, mode: Mode, source: Option<Model>) -> Result<Self> {
         let instance = gpu::Instance::default();
         let surface = instance.create_surface(window.clone())?;
         let adapter = pollster::block_on(instance.request_adapter(&gpu::RequestAdapterOptions {
@@ -167,14 +194,10 @@ impl Desktop {
             info.name, info.backend, config.format
         );
         let renderer = if mode.reef() {
-            let bytes = source.as_ref().and_then(Handle::get);
-            let view = reef::Reef::with_gpu(
-                &device,
-                &queue,
-                bytes
-                    .as_ref()
-                    .map_or(include_bytes!("data/reef.glb").as_slice(), |v| v.as_slice()),
-            )?;
+            let view = match source {
+                Some(model) => reef::Reef::from_model(&device, &queue, model)?,
+                None => reef::Reef::with_gpu(&device, &queue, include_bytes!("data/reef.glb"))?,
+            };
             println!("GPU skinning: {}", view.gpu_skinning());
             Content::Fish(Box::new(view))
         } else {
@@ -188,8 +211,6 @@ impl Desktop {
             Content::Island(Box::new(renderer))
         };
         Ok(Self {
-            mode,
-            source,
             window,
             surface,
             config,
@@ -197,6 +218,15 @@ impl Desktop {
             queue,
             renderer,
         })
+    }
+
+    // Rebuild GPU objects from the last accepted model on resume or loss.
+    // The watched path may have since become unreadable or invalid.
+    fn into_model(self) -> Option<Model> {
+        match self.renderer {
+            Content::Fish(view) => Some(view.model),
+            Content::Island(_) => None,
+        }
     }
 
     fn resize(&mut self) {
@@ -210,28 +240,24 @@ impl Desktop {
         self.window.request_redraw();
     }
 
-    fn draw(&mut self, world: &mut Island, playback: &Playback) -> Result<Option<usize>> {
+    fn draw(&mut self, world: &mut Island, playback: &Playback) -> Result<Draw> {
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
-            return Ok(None);
+            return Ok(Draw::Retry);
         }
         let (output, reconfigure) = match self.surface.get_current_texture() {
             SurfaceFrame::Success(frame) => (frame, false),
             SurfaceFrame::Suboptimal(frame) => (frame, true),
             SurfaceFrame::Outdated => {
                 self.resize();
-                return Ok(None);
+                return Ok(Draw::Retry);
             }
-            SurfaceFrame::Lost => {
-                *self = Self::new(self.window.clone(), self.mode, self.source.clone())?;
-                self.window.request_redraw();
-                return Ok(None);
-            }
+            SurfaceFrame::Lost => return Ok(Draw::Lost),
             SurfaceFrame::Timeout => {
                 self.window.request_redraw();
-                return Ok(None);
+                return Ok(Draw::Retry);
             }
-            SurfaceFrame::Occluded => return Ok(None),
+            SurfaceFrame::Occluded => return Ok(Draw::Retry),
             SurfaceFrame::Validation => return Err("surface validation failed".into()),
         };
         let target = output.texture.create_view(&Default::default());
@@ -267,7 +293,7 @@ impl Desktop {
         if reconfigure {
             self.resize();
         }
-        Ok(Some(uploaded))
+        Ok(Draw::Presented(uploaded))
     }
 }
 
@@ -297,6 +323,7 @@ impl Input {
 
 struct App {
     desktop: Option<Desktop>,
+    suspended_model: Option<Model>,
     watch: Option<Watch>,
     pickups: Vec<u32>,
     world: Island,
@@ -422,7 +449,16 @@ impl App {
                     };
                 }
                 self.last = now;
-                if let Some(uploaded) = host.draw(&mut self.world, &self.playback)? {
+                let draw = host.draw(&mut self.world, &self.playback)?;
+                if matches!(draw, Draw::Lost) {
+                    let window = host.window.clone();
+                    let source = self.desktop.take().and_then(Desktop::into_model);
+                    let replacement = Desktop::new(window, self.mode, source)?;
+                    replacement.window.request_redraw();
+                    self.desktop = Some(replacement);
+                    return Ok(());
+                }
+                if let Draw::Presented(uploaded) = draw {
                     self.frames += 1;
                     match self.mode {
                         Mode::Reef | Mode::ReefSmoke => {
@@ -517,17 +553,13 @@ impl ApplicationHandler for App {
         if self.desktop.is_some() {
             return;
         }
-        let create = || -> Result<Desktop> {
+        let mut create = || -> Result<Desktop> {
             let window = event_loop.create_window(
                 Window::default_attributes()
                     .with_title(self.mode.title(self.world.collected()))
                     .with_inner_size(LogicalSize::new(1040., 650.)),
             )?;
-            Desktop::new(
-                Arc::new(window),
-                self.mode,
-                self.watch.as_ref().map(|w| w.handle.clone()),
-            )
+            Desktop::new(Arc::new(window), self.mode, self.suspended_model.take())
         };
         match create() {
             Ok(host) => {
@@ -552,7 +584,9 @@ impl ApplicationHandler for App {
     }
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
         event_loop.set_control_flow(ControlFlow::Wait);
-        self.desktop = None;
+        if let Some(host) = self.desktop.take() {
+            self.suspended_model = host.into_model();
+        }
         self.input = Input::default();
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -570,7 +604,7 @@ fn main() -> Result<()> {
         Some("--mission") => Mode::Mission,
         Some("--mission-replay") => Mode::MissionReplay,
         Some("--watch-reef") => {
-            watch = Some(Watch::new(args.next().ok_or("Expected GLB path")?));
+            watch = Some(Watch::new(args.next().ok_or("Expected GLB path")?)?);
             Mode::Reef
         }
         Some("--smoke") => Mode::Smoke,
@@ -595,6 +629,7 @@ fn main() -> Result<()> {
     };
     let mut app = App {
         desktop: None,
+        suspended_model: None,
         watch,
         pickups: Vec::new(),
         world,

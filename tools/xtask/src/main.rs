@@ -1,6 +1,7 @@
 //! Small workspace frontend. Leave compilation, linking and signing to the
 //! platform tools and keep their stdout, stderr and exit status visible.
 #![forbid(unsafe_code)]
+mod project;
 mod web;
 use std::{
     env,
@@ -11,10 +12,14 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 const HELP: &str = "Tide3D  /  cargo tide
 
+  new PATH                         Create a standalone Rust scene
+  web PATH [--port N]              Build and preview a generated project
+  run desktop hello|orbit          Run a rotating cube or an instanced planet
+  run web orbit [--port N]         Inspect GPU visibility and LOD in a browser
   doctor                           Inspect available toolchains
   run desktop [mission|island|reef] Run a native window (mission by default)
   run web [mission|island|reef]     Build and serve on loopback, optional --port N
-  serve [mission|island|reef]       Serve a previous web build, optional --port N
+  serve [mission|island|reef|orbit] Serve a previous web build, optional --port N
   build desktop|web                Compile the examples
   build android|ios [mission|island]  Build an arm64 debug APK or iOS simulator app
   run nsh                          Launch the Native Shell reef app
@@ -26,6 +31,7 @@ const HELP: &str = "Tide3D  /  cargo tide
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Scene {
+    Orbit,
     Island,
     Mission,
     Reef,
@@ -33,6 +39,7 @@ enum Scene {
 impl Scene {
     fn parse(s: &str) -> Result<Self> {
         match s {
+            "orbit" => Ok(Self::Orbit),
             "island" => Ok(Self::Island),
             "mission" => Ok(Self::Mission),
             "reef" => Ok(Self::Reef),
@@ -41,6 +48,7 @@ impl Scene {
     }
     fn url(self) -> &'static str {
         match self {
+            Self::Orbit => "/orbit.html",
             Self::Island => "/",
             Self::Mission => "/?mission",
             Self::Reef => "/reef.html?watch",
@@ -171,6 +179,22 @@ fn dispatch(args: &[&str]) -> Result<()> {
             println!("{HELP}");
             Ok(())
         }
+        ["new", path] if !path.is_empty() => project::new(Path::new(path)),
+        ["web", path] if !path.is_empty() => project::serve(Path::new(path), 8044),
+        ["web", path, "--port", n] if !path.is_empty() => project::serve(
+            Path::new(path),
+            n.parse().map_err(|_| "Expected port 0..65535")?,
+        ),
+        ["run", "desktop", name @ ("hello" | "orbit")] => run(&mut cargo(&[
+            "run",
+            "--release",
+            "--target-dir",
+            "target",
+            "--features",
+            "app",
+            "--example",
+            name,
+        ])),
         ["doctor"] => {
             doctor();
             Ok(())
@@ -219,6 +243,8 @@ fn dispatch(args: &[&str]) -> Result<()> {
                 "test",
                 "--doc",
                 "-p",
+                "tide3d-core",
+                "-p",
                 "tide3d-world",
                 "-p",
                 "tide3d-assets",
@@ -232,21 +258,38 @@ fn dispatch(args: &[&str]) -> Result<()> {
             for mode in ["--smoke", "--replay", "--mission-replay", "--reef-smoke"] {
                 example("island", &[mode])?;
             }
-            for name in ["asset_check", "cull_check", "skin_check"] {
+            for name in [
+                "asset_check",
+                "cull_check",
+                "skin_check",
+                "driven_check",
+                "scene_check",
+            ] {
                 example(name, &[])?;
             }
-            Ok(())
+            example("driven_check", &["--direct-only"])
         }
         _ => Err(format!("Unknown command {}\n{HELP}", args.join(" "))),
     }
 }
 fn main() -> ExitCode {
+    let mut args: Vec<_> = env::args().skip(1).collect();
+    // Project paths are relative to the invoking shell, even in a workspace member.
+    if let [op, path, ..] = args.as_mut_slice()
+        && matches!(op.as_str(), "web" | "new")
+        && !path.is_empty()
+    {
+        let Ok(full) = std::path::absolute(&*path) else {
+            eprintln!("Cannot resolve project path {path}");
+            return ExitCode::FAILURE;
+        };
+        *path = full.to_string_lossy().into_owned();
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     if let Err(e) = env::set_current_dir(root) {
         eprintln!("Cannot locate workspace ({e})");
         return ExitCode::FAILURE;
     }
-    let args: Vec<_> = env::args().skip(1).collect();
     if let Err(e) = dispatch(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
         eprintln!("{e}");
         ExitCode::FAILURE
@@ -265,6 +308,8 @@ mod tests {
             scene_port(&["reef", "--port", "8001"]).unwrap(),
             (Scene::Reef, 8001)
         );
+        assert_eq!(scene_port(&["orbit"]).unwrap(), (Scene::Orbit, 8042));
+        assert_eq!(Scene::Orbit.url(), "/orbit.html");
         for args in [
             &["unknown"][..],
             &["--port"],

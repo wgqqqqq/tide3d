@@ -1,8 +1,36 @@
 # Tide3D
 
-A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same Rust game, scene graph, renderer and shaders. Each host controls its window or canvas, input, scheduling and presentation.
+A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same Rust game, scene graph, renderer and shaders. Use the built-in desktop and browser loop, or embed the renderer in an existing application.
 
 [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
+
+## Start with one cube
+
+From this checkout, run `cargo tide run desktop hello` with stable Rust. The [entire program](examples/hello.rs) uses a default camera, lighting and frame loop.
+
+```rust
+use tide3d::prelude::*;
+
+fn main() -> AppResult {
+    let mut app = App::new();
+    let cube = app.add(Object::cube(0xff8844));
+    app.run(move |app, time| {
+        app.object(cube).rotate_y(time.delta);
+    })
+}
+```
+
+To make your own app, run `cargo tide new ../my-game`. Edit `../my-game/src/main.rs` and run `cargo run --release` inside the new directory. After [browser setup](#browser), run `cargo tide web ../my-game` from the engine checkout to preview the same source in a browser. The generated project depends on the current checkout by path.
+
+Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. Add objects with `app.add`, use `app.add_to` to build a hierarchy and keep each returned handle to change the object later. See the [object API](docs/objects.md) and [built-in geometries](docs/geometry.md).
+
+## Inspect 65,536 objects
+
+![Orbit in Chrome with WebGPU](docs/orbit.png)
+
+Run `cargo tide run web orbit --port 8043` and open [Orbit](http://127.0.0.1:8043/orbit.html). Drag to orbit and scroll to zoom. Compare direct drawing, GPU culling at full detail and automatic detail selection. The panel samples GPU counts asynchronously. Open **查看代码** to copy the Rust programs. The [desktop version](examples/orbit.rs) runs with `cargo tide run desktop orbit`.
+
+The [perspective renderer](docs/driven.md) uses indexed indirect draws on compatible hardware. It batches by shape, retains source instances across frames and falls back to direct instancing. This path covers opaque, solid-color primitives. The GLB viewer, island and mobile examples use their own renderer or host integrations.
 
 ## Collect three buoys and sail home
 
@@ -70,10 +98,10 @@ scene.set_local(boat, Mat4::from_translation(Vec3::X));
 assert_eq!(scene.instances()[0].matrix[12], 1.0);
 ```
 
-- **tide3d-world** manages generational entity IDs, fixed steps, XZ obstacles and trigger entry events. It depends only on `tide3d-core`.
-- **tide3d-assets** shares versioned resources by key, deduplicates loads and retains the last valid revision after a failed replacement. Native files have an optional I/O worker.
-- **tide3d-core** holds the append-only graph, local transforms, inherited visibility and a narrow three.js JSON importer. It has no GPU or window dependencies. A cached instance slice is the boundary between simulation and rendering.
-- **tide3d** re-exports the core and wgpu. Call `Renderer::sync` after editing the scene, then `Renderer::draw` with a camera and a host-owned `Frame`. The host submits once per view update. The renderer reuses GPU buffers and writes the span between the first and last changed instances.
+- **tide3d-world** manages generational entity IDs, fixed steps, nearby queries, XZ obstacles and trigger entry events. It depends only on `tide3d-core`.
+- **tide3d-assets** shares versioned resources by key, deduplicates loads and retains the last valid revision after a failed replacement. The native GLB viewer reads and decodes on workers, then prepares replacements on the main thread.
+- **tide3d-core** holds the append-only graph, local transforms, inherited visibility and a narrow three.js JSON importer. It has no GPU or window dependencies. It exposes cached instance batches grouped by shape.
+- **tide3d** re-exports the core and wgpu. For the original island pipeline, call `Renderer::sync` after editing the scene, then `Renderer::draw` with a camera and a host-owned `Frame`. The host submits once per view update. The renderer reuses GPU buffers and writes the span between the first and last changed instances.
 - **nsh** is optional. Its [GpuRenderer adapter](src/nsh.rs) accepts a static, shareable snapshot and records commands on the host's encoder. The offscreen example exercises the adapter without launching a Native Shell app.
 - **tide3d-gltf** decodes an in-memory GLB and samples the first animation into reusable mesh buffers. The [indexed mesh renderer](src/mesh.rs) accepts those meshes or your own vertices and indices. It supports a perspective camera, embedded sRGB color maps and metallic-roughness factors. The [animated NSH view](examples/nsh-reef) supports pause, orbit and remount.
 
@@ -81,7 +109,7 @@ The island renderer draws opaque unit boxes with per-instance color, an orthogra
 
 ## Verify a change
 
-`cargo tide check` runs formatting, workspace tests, selected doctests and Clippy. `cargo tide smoke` opens native windows and runs the asset, culling and skinning checks. Use the individual commands below for focused work.
+`cargo tide check` runs formatting, workspace tests, selected doctests and Clippy. `cargo tide smoke` opens native windows and runs the asset, culling, skinning, GPU-driven and scene checks. Use the individual commands below for focused work.
 
 ```sh
 cargo fmt --all -- --check

@@ -1,0 +1,230 @@
+use super::{Bounds, Raster, STRIDE, Usage, gpu};
+
+const LANES: u32 = 64;
+const COMMAND: u64 = 20; // DrawIndexedIndirectArgs
+
+pub(super) fn available(device: &gpu::Device) -> bool {
+    // Browser devices do not expose wgpu Device::adapter_info. WebGPU
+    // requires compute, vertex storage and indirect execution.
+    #[cfg(target_arch = "wasm32")]
+    let backend = gpu::Backend::BrowserWebGpu;
+    #[cfg(not(target_arch = "wasm32"))]
+    let backend = device.adapter_info().backend;
+    let eligible = matches!(
+        backend,
+        gpu::Backend::Vulkan | gpu::Backend::Dx12 | gpu::Backend::BrowserWebGpu
+    ) || (backend == gpu::Backend::Metal && cfg!(target_os = "macos"));
+    eligible && fits(&device.limits(), 1)
+}
+
+pub(super) fn fits(l: &gpu::Limits, n: u64) -> bool {
+    let cap = l.max_buffer_size.min(l.max_storage_buffer_binding_size);
+    n > 0
+        && n <= u32::MAX as u64 / 2
+        && n <= cap / STRIDE
+        && n.div_ceil(LANES as u64) <= l.max_compute_workgroups_per_dimension as u64
+        && l.max_compute_invocations_per_workgroup >= LANES
+        && l.max_compute_workgroup_size_x >= LANES
+        && l.max_compute_workgroup_size_y > 0
+        && l.max_compute_workgroup_size_z > 0
+        && l.max_compute_workgroup_storage_size >= 528
+        && l.max_bind_groups >= 3
+        && l.max_bindings_per_bind_group >= 4
+        && l.max_storage_buffers_per_shader_stage >= 4
+        && l.max_uniform_buffers_per_shader_stage >= 2
+        && l.max_buffers_and_acceleration_structures_per_shader_stage >= 6
+}
+
+// Two 16-byte vectors with xyz bounds plus u32 count and capacity.
+// The third vector contains both mesh index counts and padding.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct BatchInfo {
+    center: [f32; 3],
+    count: u32,
+    half: [f32; 3],
+    capacity: u32,
+    index_counts: [u32; 2],
+    padding: [u32; 2],
+}
+
+pub(super) struct Compute {
+    source_layout: gpu::BindGroupLayout,
+    layout: gpu::BindGroupLayout,
+    stages: [gpu::ComputePipeline; 3],
+}
+
+impl Compute {
+    pub(super) fn new(device: &gpu::Device, raster: &Raster) -> Self {
+        let source_layout = raster.source_layout.as_ref().unwrap().clone();
+        let layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+            label: Some("LOD work buffers"),
+            entries: &std::array::from_fn::<_, 4, _>(|i| gpu::BindGroupLayoutEntry {
+                binding: i as u32,
+                visibility: gpu::ShaderStages::COMPUTE,
+                ty: gpu::BindingType::Buffer {
+                    ty: if i == 0 {
+                        gpu::BufferBindingType::Uniform
+                    } else {
+                        gpu::BufferBindingType::Storage { read_only: false }
+                    },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
+            label: Some("LOD layout"),
+            bind_group_layouts: &[
+                Some(&raster.view_layout),
+                Some(&source_layout),
+                Some(&layout),
+            ],
+            ..Default::default()
+        });
+        let stages = ["classify", "offsets", "scatter"].map(|entry| {
+            device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &raster.shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        });
+        Self {
+            source_layout,
+            layout,
+            stages,
+        }
+    }
+
+    pub(super) fn encode(&self, pass: &mut gpu::ComputePass<'_>, lists: &Lists, count: u32) {
+        pass.set_bind_group(1, &lists.source_group, &[]);
+        pass.set_bind_group(2, &lists.group, &[]);
+        let groups = count.div_ceil(LANES);
+        for (pipeline, n) in self.stages.iter().zip([groups, 1, groups]) {
+            pass.set_pipeline(pipeline);
+            pass.dispatch_workgroups(n, 1, 1);
+        }
+    }
+}
+
+pub(super) struct Lists {
+    pub(super) source_group: gpu::BindGroup,
+    group: gpu::BindGroup,
+    info: gpu::Buffer,
+    ids: gpu::Buffer,
+    args: gpu::Buffer,
+    capacity: u32,
+}
+
+impl Lists {
+    pub(super) fn new(device: &gpu::Device, compute: &Compute, source: &gpu::Buffer) -> Self {
+        let capacity = source.size() / STRIDE;
+        let make = |label, size, usage| {
+            device.create_buffer(&gpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let info = make(
+            "LOD batch dimensions",
+            size_of::<BatchInfo>() as u64,
+            Usage::UNIFORM | Usage::COPY_DST,
+        );
+        let blocks = make(
+            "LOD masks and offsets",
+            capacity.div_ceil(LANES as u64) * 32,
+            Usage::STORAGE,
+        );
+        let ids = make(
+            "visible instance IDs",
+            capacity * 8,
+            Usage::VERTEX | Usage::STORAGE,
+        );
+        let args = make(
+            "indexed draw commands",
+            2 * COMMAND,
+            Usage::STORAGE | Usage::INDIRECT | Usage::COPY_SRC,
+        );
+        let source_group = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("resident instances"),
+            layout: &compute.source_layout,
+            entries: &[gpu::BindGroupEntry {
+                binding: 0,
+                resource: source.as_entire_binding(),
+            }],
+        });
+        let resources = [&info, &blocks, &ids, &args];
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("LOD scratch"),
+            layout: &compute.layout,
+            entries: &std::array::from_fn::<_, 4, _>(|i| gpu::BindGroupEntry {
+                binding: i as u32,
+                resource: resources[i].as_entire_binding(),
+            }),
+        });
+        Self {
+            source_group,
+            group,
+            info,
+            ids,
+            args,
+            capacity: capacity as u32,
+        }
+    }
+    pub(super) fn configure(
+        &self,
+        queue: &gpu::Queue,
+        bounds: Bounds,
+        count: u32,
+        index_counts: [u32; 2],
+    ) {
+        let info = BatchInfo {
+            center: bounds.center,
+            count,
+            half: bounds.half,
+            capacity: self.capacity,
+            index_counts,
+            padding: [0; 2],
+        };
+        queue.write_buffer(&self.info, 0, bytemuck::bytes_of(&info));
+    }
+    pub(super) fn draw(&self, pass: &mut gpu::RenderPass<'_>, level: u64) {
+        let stride = self.capacity as u64 * 4;
+        pass.set_vertex_buffer(1, self.ids.slice(level * stride..(level + 1) * stride));
+        pass.draw_indexed_indirect(&self.args, level * COMMAND);
+    }
+    pub(super) fn copy_counts(
+        &self,
+        encoder: &mut gpu::CommandEncoder,
+        dst: &gpu::Buffer,
+        offset: u64,
+    ) {
+        for i in 0..2 {
+            encoder.copy_buffer_to_buffer(&self.args, i * COMMAND + 4, dst, offset + 4 * i, 4);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn storage_and_dispatch_include_partial_groups() {
+        assert_eq!(size_of::<BatchInfo>(), 48);
+        assert_eq!(STRIDE, 68);
+        let mut limits = gpu::Limits::downlevel_defaults();
+        limits.max_compute_workgroups_per_dimension = 2;
+        assert!(fits(&limits, 128));
+        assert!(!fits(&limits, 129));
+        limits.max_storage_buffer_binding_size = 68 * 65;
+        assert!(fits(&limits, 65));
+        assert!(!fits(&limits, 66));
+        assert!(!fits(&gpu::Limits::downlevel_webgl2_defaults(), 1));
+    }
+}

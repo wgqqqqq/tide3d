@@ -1,0 +1,90 @@
+# GPU-driven perspective instancing
+
+[App](../src/app.rs) groups visible scene objects by shape and feeds the [indexed renderer](../src/driven.rs). Camera changes need one 96-byte uniform write. The renderer keeps each mesh and its source instances on the device. The host can rotate the camera without visiting the objects again or reading visibility results.
+
+## Start with a scene
+
+The application API enables GPU-driven rendering where supported. With the `app` feature, call `show()` for a static scene or `run` with an update callback. Hosts that already have an event loop can give the same app to `SceneRenderer::render` and submit their own frame.
+
+```rust
+use tide3d::prelude::*;
+
+fn main() -> AppResult {
+    let mut app = App::new();
+    app.camera = PerspectiveCamera::new(45., 0.1, 500.).at(0., 1., 6.);
+    app.lod_pixels = 28.;
+    app.add(Object::sphere(0xff8538));
+    app.show()
+}
+```
+
+Set `app.gpu_driven = false` for full-detail direct rendering. Keep it enabled and set `app.lod_pixels = 0.` to isolate GPU culling at full detail. A positive threshold permits lower-detail geometry for small objects. The default threshold is 28 physical pixels. The GPU uses a conservative projected size, so the cutoff can change with orientation, distance from the center of the view, and device pixel ratio.
+
+## Embed only the indexed renderer
+
+```rust
+use tide3d::{Geometry, GeometryCache, Instance, Mat4, driven::DrivenRenderer};
+
+let mut renderer = DrivenRenderer::new(device);
+renderer.set_background(0x10223b);
+let key = Geometry::Sphere;
+let mut cache = GeometryCache::new();
+let (high, low) = cache.get(key);
+renderer.upload(device, queue, key, high, low)?;
+let instances = [Instance {
+    matrix: Mat4::IDENTITY.to_cols_array(),
+    color: [255, 133, 56, 255],
+}];
+let uploaded_bytes = renderer.sync(device, queue, key, &instances)?;
+
+// For each frame, supply a perspective camera and a host-owned Frame.
+renderer.draw(frame, &camera);
+```
+
+- Upload geometry once per key. The renderer takes vertex positions, normals and triangle indices from each mesh. The instance supplies a column-major affine transform and an opaque sRGB color. Mesh material, texture and local matrix fields are ignored. Use finite transforms and normals. The [shading pass](../src/driven/shading.wgsl) uses two-sided studio lighting, inverse-transpose normals, depth testing and 4× MSAA.
+- A successful replacement of a geometry key empties its old instance list. Invalid geometry leaves the old batch untouched. Call `sync` with the replacement instances before drawing.
+- Call `sync` only for edited batches. It compares against a CPU snapshot and issues at most eight writes per batch. It skips unchanged ends and up to seven of the largest unchanged gaps of eight or more records. Smaller gaps are folded into nearby writes. Replacing the entire batch requires one write. Growth can reallocate a batch and upload its full contents. An empty slice hides the batch and retains its capacity.
+- Render every geometry batch into a single shared color and depth pass. The host supplies a single-sampled, renderable target with 4× MSAA resolve support. Submit before recording another frame with the same renderer. Use a separate renderer per device and concurrent view.
+
+## GPU data flow
+
+The [visibility kernel](../src/driven/visibility.wgsl) runs three dispatches per nonempty batch. No optional multi-draw or nonzero indirect first-instance feature is required.
+
+1. **Classify.** A group of 64 threads tests 64 transformed boxes. The local bounding box covers both detail meshes. For each clip plane, the shader projects the center and three half axes, then adds the absolute contributions along that plane. This handles rotated, skewed and unevenly scaled shapes. Conservative intersections can keep some invisible geometry. There is no occlusion test.
+2. **Scan.** Each group emits two 64-bit visibility masks. A 64-lane workgroup scans consecutive ranges of masks and computes exclusive prefixes for both detail levels. Its final lane writes two 20-byte indexed draw commands. A fully rejected batch receives zero instance counts.
+3. **Scatter.** Each surviving lane computes its rank within its mask using population counts and writes just one 32-bit source index. Each detail stream retains its original source order. The vertex shader fetches the matrix and color by that index from the resident buffer.
+
+For the detail test, let `p` be the clip-space center and `r` the componentwise sum of absolute clip-space half axes. When `p.w <= r.w`, the box may cross the eye plane, so it stays at full detail. Otherwise the shader bounds the screen extent per axis using `viewport * (r.xy + abs(p.xy / p.w) * r.w) / (p.w - r.w)`. It selects the lower-detail mesh only if both bounds fall below the threshold. This approximation can choose extra detail for off-axis geometry.
+
+The renderer emits up to two indirect draws per active batch. Identical high and low geometry, including the built-in box and plane, uses one vertex/index pair and one draw with all visible instances in the high stream. When using distinct levels, high detail draws before low detail. Avoid relying on draw order for coplanar surfaces split across levels or batches.
+
+Per allocated instance the GPU holds a 68-byte source record and space for two 4-byte output IDs. Each block of 64 records needs another 32 bytes of scratch storage. Per batch there are 48 bytes of parameters and 40 bytes of draw arguments. The CPU keeps a snapshot for incremental synchronization. This renderer is separate from the [orthographic box and shadow path](culling.md). Skinned meshes use the [animated mesh pipeline](skinning.md).
+
+## Limits and counters
+
+The renderer checks compute workgroups, storage bindings, dispatch dimensions and buffer limits. Browser WebGPU, macOS Metal, Vulkan and DX12 are eligible. Other backends, including iOS Metal with its device-only capability information, use full-detail direct draws. If an active batch fits a vertex buffer but exceeds compute limits, the whole view draws directly. Shrinking or hiding that batch permits GPU mode again. Exceeding the vertex buffer limit returns a `sync` error.
+
+`gpu_driven()` reports the effective mode. `stats()` reports source instances, nonempty geometry batches and encoded draw calls, including zero-instance indirect calls. For optional per-level diagnostics, call `copy_draw_counts` on the same encoder after a nonzero-sized GPU draw. Provide a buffer with `COPY_DST | MAP_READ` usage and at least `stats().batches * 8` bytes. Submit and map asynchronously. Each nonempty batch contributes two little-endian u32s in upload order, high then low. Direct mode, missing copy usage or an undersized destination returns false. A delayed reader should associate each sample with the batch layout at the time of encoding.
+
+## Check correctness and timing
+
+```sh
+cargo run --release --locked --example driven_check
+cargo run --release --locked --example driven_check -- --direct-only
+```
+
+The [offscreen check](../examples/driven_check.rs) verifies empty views, two geometry batches, objects behind the eye and beyond the far plane, a partially visible edge object, a one-record edit, clearing a batch, capacity growth, camera motion and mode switches. On direct-only hardware or with `--direct-only`, the check verifies the background, two direct draws and non-background pixels before exiting. On GPU-driven hardware, a permuted 256 × 256 grid plus one equal-depth duplicate exercises stable compaction across 1,025 groups. Moving just the first and last records out of view must transfer 136 bytes and reduce visibility by two. Restoring them must reproduce the original image. The camera starts with 1,162 candidates, moves to 513 and then rejects the whole batch. At full detail the check requires exact pixel agreement with direct rendering. At reduced detail it expects a change in the image.
+
+The benchmark rotates the order of three paths on a 512 × 320 RGBA8 target. Each path warms up three frames and times sixteen. One measurement includes encoding, submission and a host wait for completion. Pipeline construction, geometry upload, instance synchronization, pixel readback and presentation are outside the measurement. These serialized host times measure one synthetic view with many offscreen objects. Record hardware and visible fraction when comparing different scenes.
+
+### Sample run on Apple M4 with Metal
+
+A release run of this check on a shared development machine produced these measurements. The 65,537 source records required 4,456,516 bytes on initial upload. During camera movement the example submitted only the camera uniform. The full-detail result matched direct rendering pixel for pixel, including an extra test with a rotated, nonuniformly scaled sphere.
+
+| Mode | High instances | Low instances | P50 ms | P95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 65,537 | 0 | 10.108 | 14.230 |
+| GPU culling | 1,162 | 0 | 4.251 | 7.102 |
+| GPU culling and LOD | 432 | 730 | 3.742 | 8.674 |
+
+The lower-detail cylinder has 32 triangles, down from 192. The mixed view changed 82,273 pixels relative to full detail. Most of the measured savings came from rejecting offscreen geometry. The extra detail level had a higher P95 in this run. An earlier run on this machine measured 3.707 ms P50 at full detail and 4.326 ms with LOD. LOD can cost more than it saves in this view. Test a representative camera path before selecting a threshold.

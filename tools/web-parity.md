@@ -45,3 +45,14 @@ node tools/watch-smoke.mjs http://127.0.0.1:8042/
 ```
 
 The mission run requests GPU culling. It checks marker visibility, interruption, reset, return to free sailing and the exact three pickup ticks before docking. The watch check serves valid, unchanged, damaged, restored and unavailable responses through Playwright interception. Source files stay intact.
+
+## Orbit and standalone apps
+
+Use a Chrome WebGPU adapter and the same Playwright setup. Start the examples with `cargo tide run web orbit --port 8043`. For the second check, start an unmodified starter using `cargo tide new ../my-game` followed by `cargo tide web ../my-game --port 8044`.
+
+```sh
+node tools/orbit-smoke.mjs http://127.0.0.1:8043/ target/orbit-check
+node tools/starter-smoke.mjs http://127.0.0.1:8044/ target/starter-check
+```
+
+Orbit checks visible counts, geometry batches, upload bytes and draws through LOD, direct mode, population changes, camera motion, reset, resize and playback. It compares all three displayed Rust files to the checkout. The starter check tests animation and resize at 2× pixel density, removes CSS sizing through request interception to exercise an intrinsic canvas, then detaches the canvas.

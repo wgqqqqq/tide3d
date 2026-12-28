@@ -1,5 +1,5 @@
-//! Native file reads are isolated on one worker. Parsing and publication run
-//! on the caller's thread, so the decoder can borrow render-thread resources.
+//! Native file reads are isolated on one worker. The host may decode on its
+//! own thread or forward changed bytes and a cache ticket to a CPU worker.
 use super::{AssetCache, Entry, Handle, Request, Stats};
 use std::{
     collections::HashMap,
@@ -194,8 +194,22 @@ impl<T> FileLoader<T> {
     /// number of successful publications. No file operations run on this
     /// thread. The supplied decoder runs synchronously for changed files.
     pub fn poll(&mut self, mut decode: impl FnMut(&Path, Vec<u8>) -> Result<T, String>) -> usize {
-        self.collect();
         let mut published = 0;
+        self.poll_reads(|path, request, bytes| {
+            let result = decode(path, bytes);
+            let success = result.is_ok();
+            if request.complete(result) && success {
+                published += 1;
+            }
+        });
+        published
+    }
+
+    /// Hand changed bytes and their publication ticket to an asynchronous
+    /// decoder. A subsequent edit or I/O failure invalidates earlier tickets.
+    /// Complete each request once, or drop it to cancel the load.
+    pub fn poll_reads(&mut self, mut submit: impl FnMut(&Path, Request<T>, Vec<u8>)) {
+        self.collect();
         if let Ok(worker) = &self.worker {
             loop {
                 let Update { probe, data } = match worker.receive.try_recv() {
@@ -238,10 +252,11 @@ impl<T> FileLoader<T> {
                     .ticket
                     .take()
                     .unwrap_or_else(|| self.cache.reload(path.clone()).1);
-                let result = bytes.and_then(|bytes| decode(&path, bytes));
-                let success = result.is_ok();
-                if request.complete(result) && success {
-                    published += 1;
+                match bytes {
+                    Ok(bytes) => submit(&path, request, bytes),
+                    Err(error) => {
+                        request.complete(Err(error));
+                    }
                 }
                 watch.checked = Some(Instant::now());
             }
@@ -255,7 +270,6 @@ impl<T> FileLoader<T> {
                 }
             }
         }
-        published
     }
 
     /// Stop watching paths with no live handles. Polling calls this too.

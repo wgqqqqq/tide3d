@@ -1,5 +1,7 @@
 # Performance checks
 
+See the [GPU-driven benchmark](driven.md) for the 65,537-instance perspective test and [scene synchronization](objects.md) for per-edit upload checks. Those tests exercise the new App renderer. The island measurements below use the original box renderer.
+
 Run `sh bench/run.sh /path/to/three.js` from the repository root on a machine with a working wgpu adapter. Use Node.js 22 and a stable Rust toolchain. The Bevy dependencies have their own manifest and lockfile so the engine and applications do not link a second engine. Both Rust workloads use release builds. Close other GPU-intensive workloads before measuring.
 
 Open `target/results/report.html` for an offline chart. Switch between P50, P95 and P99, or compare the CPU, submit and wait phases of a frame. To compare repeated measurements, save all JSON files from each run in separate directories. Run `node bench/report.mjs results-a results-b` to write a combined chart to `results-a/report.html`. Keep measurements from busy hosts separate from controlled runs.

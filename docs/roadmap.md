@@ -8,16 +8,16 @@ The four workstreams share a [workspace runner](runner.md). Each row lists an im
 
 | Area | Implemented | Next validation |
 | --- | --- | --- |
-| GPU | [Two-frustum indirect drawing](culling.md) for boxes and [compute skinning](skinning.md) for meshes | Vary visible fraction, scene scale and device type. Measure memory and submission costs before enabling culling by default. |
-| Game world | [Generational handles, fixed simulation, swept collisions and trigger events](world.md) | Add spatial queries, compare them against a full scan, then profile larger playfields. |
-| Assets | [Shared handles, versioned replacements, native file reads and browser revalidation](resources.md) | Move costly GLB decode work off the render thread and bound upload work per frame. |
-| Hosts | [Build, launch, diagnose and test](runner.md) through `cargo tide` | Validate Vulkan presentation on Android and test native touch, rotation and suspend on devices. |
+| GPU | [GPU-driven perspective rendering](driven.md), [two-frustum island drawing](culling.md) and [compute skinning](skinning.md) | Measure more visibility ratios and GPUs. Profile sparse edits inside a large single batch. |
+| Game world | [Object hierarchy and incremental updates](objects.md), [fixed simulation, triggers and indexed nearby queries](world.md) | Compare a spatial broad phase with the current collision scan during moving and despawning workloads. |
+| Assets | [Reusable geometry](geometry.md), [native background GLB decode and budgeted publication](resources.md) | Bound individual GPU upload sizes and profile browser decode latency. |
+| Hosts | [Standalone app generation, desktop and browser frame loops](runner.md) | Exercise the same object scene on mobile. Validate Vulkan presentation on Android and test rotation and suspend on devices. |
 
 The new island mission completed on macOS Metal and Chrome WebGPU. Both produced pickups at steps 63, 247 and 509 and docked at step 663. The final matrices were identical. This verifies input timing and the completion state. The separate free-sailing replay below checks movement away from the docking snap.
 
 ## Starting point
 
-The original island fixture has 898 visible cubes with 33 base colors. It uses a single instance batch drawn once into a shadow map and once into the color target. The scene graph is append-only. Transform changes invalidate descendants. A flat batch is rebuilt after edits and reused on reads. The renderer compares CPU snapshots to find a single upload span, so distant edits can include unchanged instances. This is a first implementation for small scenes.
+The original island fixture has 898 visible cubes with 33 base colors. It uses a single instance batch drawn once into a shadow map and once into the color target. The scene graph is append-only. Transform changes invalidate descendants. The original renderer compares CPU snapshots to find a single upload span, so distant edits can include unchanged instances. This is a first implementation for small scenes.
 
 | Path | Initial verification |
 | --- | --- |

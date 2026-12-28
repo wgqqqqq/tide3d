@@ -1,0 +1,277 @@
+use super::{PerspectiveCamera, STRIDE, Usage, gpu};
+use crate::Vertex;
+
+const SAMPLES: u32 = 4;
+const DEPTH: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct View {
+    clip: [f32; 16],
+    eye: [f32; 4],
+    // Physical width, height, LOD threshold and sRGB output flag.
+    settings: [f32; 4],
+}
+
+struct Pipeline {
+    format: gpu::TextureFormat,
+    direct: gpu::RenderPipeline,
+    indirect: Option<gpu::RenderPipeline>,
+}
+
+struct Targets {
+    size: (u32, u32),
+    color: gpu::TextureView,
+    depth: gpu::TextureView,
+}
+
+pub(super) struct Raster {
+    pub(super) view_group: gpu::BindGroup,
+    pub(super) view_layout: gpu::BindGroupLayout,
+    pub(super) source_layout: Option<gpu::BindGroupLayout>,
+    pub(super) shader: gpu::ShaderModule,
+    camera: gpu::Buffer,
+    pipeline: Option<Pipeline>,
+    targets: Option<Targets>,
+}
+
+impl Raster {
+    pub(super) fn new(device: &gpu::Device, capable: bool) -> Self {
+        let mut wgsl = include_str!("shading.wgsl").to_owned();
+        if capable {
+            wgsl.push_str(include_str!("visibility.wgsl"));
+        }
+        let shader = device.create_shader_module(gpu::ShaderModuleDescriptor {
+            label: Some("Tide3D indexed instances"),
+            source: gpu::ShaderSource::Wgsl(wgsl.into()),
+        });
+        let binding = |label, visibility, ty| {
+            device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &[gpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility,
+                    ty: gpu::BindingType::Buffer {
+                        ty,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            })
+        };
+        let mut stages = gpu::ShaderStages::VERTEX_FRAGMENT;
+        if capable {
+            stages |= gpu::ShaderStages::COMPUTE;
+        }
+        let view_layout = binding("view", stages, gpu::BufferBindingType::Uniform);
+        let source_layout = capable.then(|| {
+            binding(
+                "resident transforms",
+                gpu::ShaderStages::VERTEX | gpu::ShaderStages::COMPUTE,
+                gpu::BufferBindingType::Storage { read_only: true },
+            )
+        });
+        let camera = device.create_buffer(&gpu::BufferDescriptor {
+            label: Some("view"),
+            size: size_of::<View>() as u64,
+            usage: Usage::UNIFORM | Usage::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let view_group = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("view"),
+            layout: &view_layout,
+            entries: &[gpu::BindGroupEntry {
+                binding: 0,
+                resource: camera.as_entire_binding(),
+            }],
+        });
+        Self {
+            view_group,
+            view_layout,
+            source_layout,
+            shader,
+            camera,
+            pipeline: None,
+            targets: None,
+        }
+    }
+
+    fn pipeline(
+        &self,
+        device: &gpu::Device,
+        format: gpu::TextureFormat,
+        indirect: bool,
+    ) -> gpu::RenderPipeline {
+        let mut groups = vec![Some(&self.view_layout)];
+        if indirect {
+            groups.push(self.source_layout.as_ref());
+        }
+        let layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
+            label: Some("indexed instances"),
+            bind_group_layouts: &groups,
+            ..Default::default()
+        });
+        let vertex = gpu::vertex_attr_array![0=>Float32x3,1=>Float32x3];
+        let direct =
+            gpu::vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Uint32];
+        let ids = gpu::vertex_attr_array![2=>Uint32];
+        let buffers = [
+            Some(gpu::VertexBufferLayout {
+                array_stride: size_of::<Vertex>() as u64,
+                step_mode: gpu::VertexStepMode::Vertex,
+                attributes: &vertex,
+            }),
+            Some(gpu::VertexBufferLayout {
+                array_stride: if indirect { 4 } else { STRIDE },
+                step_mode: gpu::VertexStepMode::Instance,
+                attributes: if indirect { &ids } else { &direct },
+            }),
+        ];
+        device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
+            label: Some("Tide3D studio"),
+            layout: Some(&layout),
+            vertex: gpu::VertexState {
+                module: &self.shader,
+                entry_point: Some(if indirect { "from_id" } else { "direct" }),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(gpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(gpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: gpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(gpu::FragmentState {
+                module: &self.shader,
+                entry_point: Some("studio"),
+                compilation_options: Default::default(),
+                targets: &[Some(gpu::ColorTargetState::from(format))],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        format: gpu::TextureFormat,
+        size: (u32, u32),
+        camera: &PerspectiveCamera,
+        lod: f32,
+    ) {
+        if self.pipeline.as_ref().is_none_or(|p| p.format != format) {
+            self.pipeline = Some(Pipeline {
+                format,
+                direct: self.pipeline(device, format, false),
+                indirect: self
+                    .source_layout
+                    .as_ref()
+                    .map(|_| self.pipeline(device, format, true)),
+            });
+            self.targets = None;
+        }
+        if self.targets.as_ref().is_none_or(|t| t.size != size) {
+            let attachment = |format| {
+                device
+                    .create_texture(&gpu::TextureDescriptor {
+                        label: Some("indexed MSAA"),
+                        size: gpu::Extent3d {
+                            width: size.0,
+                            height: size.1,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: SAMPLES,
+                        dimension: gpu::TextureDimension::D2,
+                        format,
+                        usage: gpu::TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            };
+            self.targets = Some(Targets {
+                size,
+                color: attachment(format),
+                depth: attachment(DEPTH),
+            });
+        }
+        let camera = View {
+            clip: camera
+                .view_projection(size.0 as f32 / size.1 as f32)
+                .to_cols_array(),
+            eye: camera.eye.extend(1.).to_array(),
+            settings: [
+                size.0 as f32,
+                size.1 as f32,
+                lod,
+                if format.is_srgb() { 1. } else { 0. },
+            ],
+        };
+        queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&camera));
+    }
+
+    pub(super) fn begin<'a>(
+        &self,
+        encoder: &'a mut gpu::CommandEncoder,
+        target: &gpu::TextureView,
+        background: u32,
+        indirect: bool,
+    ) -> gpu::RenderPass<'a> {
+        let p = self.pipeline.as_ref().unwrap();
+        let t = self.targets.as_ref().unwrap();
+        let channel = |shift: u32| {
+            let x = ((background >> shift) & 255) as f64 / 255.;
+            if !p.format.is_srgb() {
+                x
+            } else if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let clear = gpu::Color {
+            r: channel(16),
+            g: channel(8),
+            b: channel(0),
+            a: 1.,
+        };
+        let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
+            label: Some("Tide3D indexed scene"),
+            color_attachments: &[Some(gpu::RenderPassColorAttachment {
+                view: &t.color,
+                resolve_target: Some(target),
+                depth_slice: None,
+                ops: gpu::Operations {
+                    load: gpu::LoadOp::Clear(clear),
+                    store: gpu::StoreOp::Discard,
+                },
+            })],
+            depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
+                view: &t.depth,
+                depth_ops: Some(gpu::Operations {
+                    load: gpu::LoadOp::Clear(1.),
+                    store: gpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_pipeline(if indirect {
+            p.indirect.as_ref().unwrap()
+        } else {
+            &p.direct
+        });
+        pass.set_bind_group(0, &self.view_group, &[]);
+        pass
+    }
+}

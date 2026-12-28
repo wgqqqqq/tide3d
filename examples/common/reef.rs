@@ -40,7 +40,15 @@ impl Reef {
         queue: &wgpu::Queue,
         glb: &[u8],
     ) -> Result<Self, String> {
-        let model = Model::from_glb(glb)?;
+        Self::from_model(device, queue, Model::from_glb(glb)?)
+    }
+
+    /// Upload an already decoded asset, retaining its CPU animation state.
+    pub fn from_model(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        model: Model,
+    ) -> Result<Self, String> {
         let bindings = (0..model.meshes().len())
             .filter_map(|mesh| {
                 let (palette, bind) = model.skin_binding(mesh)?;

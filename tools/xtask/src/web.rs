@@ -17,6 +17,9 @@ pub const EXPECTED: &str = "wasm-bindgen 0.2.130";
 pub const INSTALL: &str = "Install with cargo install wasm-bindgen-cli --version 0.2.130 --locked";
 const FILES: &[&str] = &[
     "index.html",
+    "orbit.html",
+    "orbit.css",
+    "orbit.js",
     "island.css",
     "island.js",
     "reef.css",
@@ -140,7 +143,7 @@ fn read_file(path: &Path, cache: Option<&Watched>) -> io::Result<Arc<FileVersion
     }
     Ok(file)
 }
-fn send(mut stream: TcpStream, glb: &Watched) -> io::Result<()> {
+fn send(mut stream: TcpStream, glb: &Watched, project: Option<&Path>) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(8)))?;
     let mut req = String::new();
@@ -159,15 +162,13 @@ fn send(mut stream: TcpStream, glb: &Watched) -> io::Result<()> {
     let Some((name, mime)) = route(words.next().unwrap_or_default()) else {
         return fail(&mut stream, "404 Not Found");
     };
-    let source = if name == "reef.glb" {
-        "examples/data"
-    } else {
-        "target/web"
+    let source = match project {
+        Some(root) if matches!(name, "index.html" | "tide3d.js" | "tide3d_bg.wasm") => root,
+        Some(_) => return fail(&mut stream, "404 Not Found"),
+        None if name == "reef.glb" => Path::new("examples/data"),
+        None => Path::new("target/web"),
     };
-    let Ok(file) = read_file(
-        &Path::new(source).join(name),
-        (name == "reef.glb").then_some(glb),
-    ) else {
+    let Ok(file) = read_file(&source.join(name), (name == "reef.glb").then_some(glb)) else {
         return fail(&mut stream, "404 Not Found");
     };
     let etag = &file.etag;
@@ -197,10 +198,13 @@ pub fn serve(scene: Scene, port: u16) -> Result<()> {
     {
         return Err("Web build missing. Run cargo tide build web".into());
     }
+    listen(port, scene.url(), None)
+}
+pub fn listen(port: u16, url: &str, project: Option<&Path>) -> Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| format!("Cannot listen on loopback port {port} ({e}). Try --port 0"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
-    println!("Tide3D  http://{addr}{}   (Ctrl+C to stop)", scene.url());
+    println!("Tide3D  http://{addr}{url}   (Ctrl+C to stop)");
     let glb = Watched::default();
     thread::scope(|scope| {
         for _ in 0..4 {
@@ -208,7 +212,7 @@ pub fn serve(scene: Scene, port: u16) -> Result<()> {
                 for connection in listener.incoming() {
                     match connection {
                         Ok(stream) => {
-                            let _ = send(stream, &glb);
+                            let _ = send(stream, &glb, project);
                         }
                         Err(e) => {
                             eprintln!("Listener stopped ({e})");

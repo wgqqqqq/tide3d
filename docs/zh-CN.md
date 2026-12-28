@@ -1,6 +1,46 @@
 # Tide3D 快速开始
 
-Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。应用自己管理窗口或画布、输入和刷新时机。
+Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。可以让引擎创建窗口、管理画布和刷新时机，也可以嵌入已有的应用。
+
+## 从一个方块开始
+
+在引擎仓库根目录执行 `cargo tide run desktop hello`。下面是[完整的 Rust 程序](../examples/hello.rs)，默认相机、光照和动画循环由引擎提供。
+
+```rust
+use tide3d::prelude::*;
+
+fn main() -> AppResult {
+    let mut app = App::new();
+    let cube = app.add(Object::cube(0xff8844));
+    app.run(move |app, time| {
+        app.object(cube).rotate_y(time.delta);
+    })
+}
+```
+
+`app.add` 返回物体句柄，`app.object(cube)` 用它来修改场景中的方块。每帧的 `time.delta` 单位是秒，`rotate_y` 参数单位是弧度。将 `cube` 构造函数换成 `sphere` 或 `torus` 即可改变形状。静态场景只需把 `app.run(...)` 换成 `app.show()`。
+
+要开始自己的项目，先在仓库根目录创建一个独立的 Cargo 工程。它用路径依赖指向当前引擎，移动仓库后记得更新 `Cargo.toml`。
+
+```sh
+cargo tide new ../my-game
+cd ../my-game
+cargo run --release
+```
+
+修改生成的 `src/main.rs` 即可开发。完成[浏览器环境配置](#在浏览器运行)后，回到引擎仓库根目录执行 `cargo tide web ../my-game`，打开终端打印的地址。两端使用同一份 Rust 入口。
+
+## 观察 GPU 如何绘制 65,536 个物体
+
+![星环观测站](orbit.png)
+
+运行 `cargo tide run web orbit --port 8043`，打开[星环观测站](http://127.0.0.1:8043/orbit.html)。拖动环绕，滚轮或双指缩放，空格暂停，R 复位。点「查看代码」可以复制方块和星环两个示例。桌面自动环绕版本用 `cargo tide run desktop orbit` 启动。
+
+- 先把 LOD 调为「全精度」，切换「GPU 驱动」，比较直接绘制和视锥剔除。再选择 24 px，观察远处曲面如何切换到低精度网格。
+- 场景按形状合批，实例数据常驻 GPU。右侧读数来自异步采样，高精度与低精度数值之和表示通过视锥测试的实例数，仍可能包含被遮挡的物体。相机运动时仍需更新相机参数。
+- `App` 当前支持六种不透明纯色几何体，`run` 和 `show` 面向桌面与浏览器。已有窗口的应用可以直接用 `SceneRenderer`。GLB 动画、灯塔岛与移动宿主仍有各自的接入方式。
+
+[对象与父子层级](objects.md) · [几何资源](geometry.md) · [GPU 驱动渲染与实测](driven.md)
 
 ## 开始浮标挑战
 
@@ -92,8 +132,8 @@ cargo run --locked --features nsh --example offscreen -- coast.png
 
 ## 当前能力与限制
 
-- **渲染** 已有两条路径。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
-- **资产** 加载内嵌 PNG 的二进制 glTF，采样第一段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
+- **渲染** 星环用透视相机、GPU 实例剔除与两级细节切换。灯塔岛使用方块实例批处理、正交相机和阴影。珊瑚礁使用索引三角网格、透视相机和 GGX 光照，支持不透明基础色贴图、金属度与粗糙度参数。
+- **资产** 桌面查看器可以在后台读取和解码模型，加载失败会保留上一次有效版本。加载内嵌 PNG 的二进制 glTF，采样第一段动画。桌面与 WebGPU 优先使用计算着色器蒙皮，设备限制不足时自动使用 CPU。只覆盖部分 glTF 功能。three.js JSON 加载器仍只处理示例涉及的子集。
 - **移动端** iPhone 16 模拟器在 iOS 18.6 上通过 Metal 显示了灯塔岛和三枚浮标。模拟器只验证了启动与场景显示。Android arm64 Vulkan 调试包已构建并验证签名及 16 KiB 对齐，运行仍需验证。两端还需真机测试。
 - **性能** `sh bench/run.sh ~/workspace/three.js` 比较 Tide3D、three.js 和 Bevy 的 CPU 场景变换，并单独测量 Tide3D 离屏帧延迟。跨引擎完整渲染性能尚待验证。
 

@@ -390,3 +390,5 @@ impl WebReef {
             .draw(|frame| self.reef.draw(frame, seconds, yaw, pitch, zoom))
     }
 }
+
+mod observatory;

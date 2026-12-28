@@ -1,0 +1,580 @@
+//! Perspective instancing with persistent source buffers. A compute pass chooses
+//! visible instance IDs and mesh detail. Submission and any readback stay with
+//! the host. Call `upload` for new geometry, `sync` for edited batches and
+//! `draw` for each camera frame.
+mod compute;
+mod raster;
+
+use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
+use compute::{Compute, Lists};
+use raster::Raster;
+use std::ops::Range;
+use wgpu::{self as gpu, BufferUsages as Usage, util::DeviceExt};
+
+const STRIDE: u64 = size_of::<Instance>() as u64;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawStats {
+    /// Source instances, before culling.
+    pub instances: usize,
+    /// Nonempty geometry batches.
+    pub batches: usize,
+    /// Direct or indirect calls encoded, including any empty indirect draws.
+    pub draw_calls: usize,
+}
+
+struct GeometryBuffers {
+    vertices: gpu::Buffer,
+    indices: gpu::Buffer,
+    count: u32,
+}
+
+impl GeometryBuffers {
+    fn new(device: &gpu::Device, mesh: &Mesh) -> Self {
+        let upload = |usage, contents| {
+            device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                label: Some("shared indexed geometry"),
+                contents,
+                usage,
+            })
+        };
+        Self {
+            vertices: upload(Usage::VERTEX, bytemuck::cast_slice(&mesh.vertices)),
+            indices: upload(Usage::INDEX, bytemuck::cast_slice(&mesh.indices)),
+            count: mesh.indices.len() as u32,
+        }
+    }
+
+    fn bind(&self, pass: &mut gpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), gpu::IndexFormat::Uint32);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    center: [f32; 3],
+    half: [f32; 3],
+}
+
+impl Bounds {
+    fn from_pair(pair: [&Mesh; 2], max_buffer: u64) -> Result<Self, String> {
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = -min;
+        for mesh in pair {
+            if mesh.vertices.is_empty()
+                || mesh.indices.is_empty()
+                || !mesh.indices.len().is_multiple_of(3)
+                || mesh.indices.len() > u32::MAX as usize
+                || mesh
+                    .indices
+                    .iter()
+                    .any(|&i| i as usize >= mesh.vertices.len())
+                || size_of_val(mesh.indices.as_slice()) as u64 > max_buffer
+                || size_of_val(mesh.vertices.as_slice()) as u64 > max_buffer
+            {
+                return Err("expected an indexed triangle list within device limits".into());
+            }
+            for v in &mesh.vertices {
+                let p = Vec3::from_array(v.position);
+                let n = Vec3::from_array(v.normal);
+                if !p.is_finite() || !n.is_finite() || n == Vec3::ZERO {
+                    return Err("expected finite positions and nonzero finite normals".into());
+                }
+                min = min.min(p);
+                max = max.max(p);
+            }
+        }
+        Ok(Self {
+            center: (min * 0.5 + max * 0.5).to_array(),
+            half: (max * 0.5 - min * 0.5).to_array(),
+        })
+    }
+}
+
+struct Allocation {
+    source: gpu::Buffer,
+    lists: Option<Lists>,
+}
+
+struct Batch {
+    key: Geometry,
+    meshes: Vec<GeometryBuffers>,
+    bounds: Bounds,
+    previous: Vec<Instance>,
+    data: Option<Allocation>,
+}
+
+impl Batch {
+    fn sync(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        compute: Option<&Compute>,
+        input: &[Instance],
+    ) -> Result<usize, String> {
+        let bytes = size_of_val(input) as u64;
+        let limits = device.limits();
+        if bytes > limits.max_buffer_size || input.len() > u32::MAX as usize {
+            return Err("instance batch exceeds device limits".into());
+        }
+        if input.is_empty() {
+            self.previous.clear();
+            return Ok(0);
+        }
+        let gpu = compute.filter(|_| compute::fits(&limits, input.len() as u64));
+        // Shrinking an oversized direct batch may permit GPU mode again.
+        let allocate = self
+            .data
+            .as_ref()
+            .is_none_or(|a| a.source.size() < bytes || (a.lists.is_none() && gpu.is_some()));
+        let old = if allocate {
+            &[][..]
+        } else {
+            &self.previous[..]
+        };
+        let writes = UploadPlan::new(old, input);
+        // Validate every span before performing any writes or updating the
+        // CPU snapshot. A bad transform in the last span rejects the edit.
+        for span in writes.ranges() {
+            if input[span.clone()]
+                .iter()
+                .any(|i| !i.matrix.iter().all(|x| x.is_finite()))
+            {
+                return Err("non-finite instance transform".into());
+            }
+        }
+        if allocate {
+            // Grow incrementally without rounding a supported batch past
+            // a binding or dispatch limit. Allocate exactly on first use.
+            let capacity = if self.data.is_some() {
+                let rounded = (input.len() as u64).next_power_of_two();
+                if rounded * STRIDE <= limits.max_buffer_size
+                    && (gpu.is_none() || compute::fits(&limits, rounded))
+                {
+                    rounded
+                } else {
+                    input.len() as u64
+                }
+            } else {
+                input.len() as u64
+            };
+            let mut usage = Usage::VERTEX | Usage::COPY_DST;
+            if gpu.is_some() {
+                usage |= Usage::STORAGE;
+            }
+            let source = device.create_buffer(&gpu::BufferDescriptor {
+                label: Some("resident instances"),
+                size: capacity * STRIDE,
+                usage,
+                mapped_at_creation: false,
+            });
+            let lists = gpu.map(|c| Lists::new(device, c, &source));
+            self.data = Some(Allocation { source, lists });
+        }
+        let data = self.data.as_ref().unwrap();
+        if (allocate || input.len() != self.previous.len())
+            && let Some(lists) = &data.lists
+        {
+            lists.configure(
+                queue,
+                self.bounds,
+                input.len() as u32,
+                [
+                    self.meshes[0].count,
+                    self.meshes.get(1).map_or(0, |low| low.count),
+                ],
+            );
+        }
+        let mut bytes_written = 0;
+        self.previous.truncate(input.len());
+        let shared = self.previous.len();
+        for span in writes.ranges() {
+            let payload = bytemuck::cast_slice(&input[span.clone()]);
+            queue.write_buffer(&data.source, span.start as u64 * STRIDE, payload);
+            bytes_written += payload.len();
+            if span.start < shared {
+                let end = span.end.min(shared);
+                self.previous[span.start..end].copy_from_slice(&input[span.start..end]);
+            }
+        }
+        self.previous.extend_from_slice(&input[shared..]);
+        Ok(bytes_written)
+    }
+}
+
+// Keep queue overhead bounded for scattered edits. Avoid tiny writes when
+// uploading a few intervening records would be cheaper than another call.
+const MAX_WRITES: usize = 8;
+const MIN_GAP: usize = 8;
+
+struct UploadPlan {
+    spans: [Range<usize>; MAX_WRITES],
+    len: usize,
+}
+
+impl UploadPlan {
+    fn new(old: &[Instance], new: &[Instance]) -> Self {
+        let mut plan = Self {
+            spans: [const { 0..0 }; MAX_WRITES],
+            len: 0,
+        };
+        let mut start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let mut end = new.len();
+        while end > start && old.get(end - 1) == Some(&new[end - 1]) {
+            end -= 1;
+        }
+        if start == end {
+            return plan;
+        }
+        // Probe once every MIN_GAP records. Any gap worth skipping includes
+        // at least one probe, and a dense update only touches 1/8 of the
+        // interior records during planning.
+        let limit = end.min(old.len());
+        let mut probe = start + MIN_GAP;
+        while probe < limit {
+            if old[probe] != new[probe] {
+                probe += MIN_GAP;
+                continue;
+            }
+            let mut left = probe;
+            while left > start && old[left - 1] == new[left - 1] {
+                left -= 1;
+            }
+            while probe < limit && old[probe] == new[probe] {
+                probe += 1;
+            }
+            if probe - left >= MIN_GAP {
+                plan.keep_gap(left..probe);
+            }
+            probe += MIN_GAP;
+        }
+        // Reuse the gap slots as write ranges. The last slot is always
+        // reserved for the run after the final gap, including appended items.
+        plan.spans[..plan.len].sort_unstable_by_key(|r| r.start);
+        for gap in &mut plan.spans[..plan.len] {
+            let next = gap.end;
+            *gap = start..gap.start;
+            start = next;
+        }
+        plan.spans[plan.len] = start..end;
+        plan.len += 1;
+        plan
+    }
+
+    fn keep_gap(&mut self, gap: Range<usize>) {
+        if self.len < MAX_WRITES - 1 {
+            self.spans[self.len] = gap;
+            self.len += 1;
+        } else {
+            let shortest = self.spans[..self.len]
+                .iter_mut()
+                .min_by_key(|s| s.len())
+                .unwrap();
+            if gap.len() > shortest.len() {
+                *shortest = gap;
+            }
+        }
+    }
+
+    fn ranges(&self) -> &[Range<usize>] {
+        &self.spans[..self.len]
+    }
+}
+
+/// One renderer per device and view. Reuse it across frames.
+pub struct DrivenRenderer {
+    batches: Vec<Batch>,
+    compute: Option<Compute>,
+    raster: Raster,
+    enabled: bool,
+    lod_pixels: f32,
+    background: u32,
+}
+
+impl DrivenRenderer {
+    pub fn new(device: &gpu::Device) -> Self {
+        let capable = compute::available(device);
+        let raster = Raster::new(device, capable);
+        let compute = capable.then(|| Compute::new(device, &raster));
+        Self {
+            batches: Vec::new(),
+            compute,
+            raster,
+            enabled: true,
+            lod_pixels: 28.,
+            background: 0x10223b,
+        }
+    }
+
+    /// Toggle GPU visibility and LOD without re-uploading instances.
+    pub fn set_gpu_driven(&mut self, enabled: bool) -> bool {
+        self.enabled = enabled;
+        self.gpu_driven()
+    }
+
+    /// If any active batch is too large, use the full-detail direct path
+    /// for the whole view. Empty batches are ignored.
+    pub fn gpu_driven(&self) -> bool {
+        self.enabled && self.compute.is_some() && self.active().all(|(_, a)| a.lists.is_some())
+    }
+
+    /// Select low detail below this projected size in physical pixels.
+    /// Zero retains GPU frustum culling at full geometry detail.
+    pub fn set_lod_pixels(&mut self, pixels: f32) {
+        if pixels.is_finite() {
+            self.lod_pixels = pixels.max(0.);
+        }
+    }
+
+    /// An opaque 0xRRGGBB sRGB clear color.
+    pub fn set_background(&mut self, hex: u32) {
+        self.background = hex & 0xffffff;
+    }
+
+    /// Upload both detail meshes. Only positions, normals and indices are
+    /// consumed. The instance supplies the transform and sRGB color. Replacing
+    /// a key resets that geometry's instance list. Validation is transactional.
+    pub fn upload(
+        &mut self,
+        device: &gpu::Device,
+        _queue: &gpu::Queue,
+        key: Geometry,
+        high: &Mesh,
+        low: &Mesh,
+    ) -> Result<(), String> {
+        let bounds = Bounds::from_pair([high, low], device.limits().max_buffer_size)?;
+        let mut meshes = vec![GeometryBuffers::new(device, high)];
+        if !std::ptr::eq(high, low)
+            && (high.indices != low.indices || high.vertices != low.vertices)
+        {
+            meshes.push(GeometryBuffers::new(device, low));
+        }
+        let batch = Batch {
+            key,
+            meshes,
+            bounds,
+            previous: Vec::new(),
+            data: None,
+        };
+        if let Some(slot) = self.batches.iter_mut().find(|b| b.key == key) {
+            *slot = batch;
+        } else {
+            self.batches.push(batch);
+        }
+        Ok(())
+    }
+
+    /// Set a batch's source instances. Return instance bytes written, excluding
+    /// uniforms. At most eight sparse writes are issued per batch. Pass an
+    /// empty slice to hide the batch and retain its capacity.
+    /// Skip this call entirely on camera-only frames.
+    pub fn sync(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        key: Geometry,
+        instances: &[Instance],
+    ) -> Result<usize, String> {
+        let batch = self
+            .batches
+            .iter_mut()
+            .find(|b| b.key == key)
+            .ok_or("upload this geometry before syncing instances")?;
+        batch.sync(device, queue, self.compute.as_ref(), instances)
+    }
+
+    fn active(&self) -> impl Iterator<Item = (&Batch, &Allocation)> {
+        self.batches
+            .iter()
+            .filter(|b| !b.previous.is_empty())
+            .map(|b| (b, b.data.as_ref().unwrap()))
+    }
+
+    fn levels(&self) -> usize {
+        if self.gpu_driven() && self.lod_pixels > 0. {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn stats(&self) -> DrawStats {
+        let levels = self.levels();
+        let mut stats = DrawStats::default();
+        for (batch, _) in self.active() {
+            stats.instances += batch.previous.len();
+            stats.batches += 1;
+            stats.draw_calls += levels.min(batch.meshes.len());
+        }
+        stats
+    }
+
+    /// Encode one camera view. Submit this frame before recording another
+    /// view with this renderer. No CPU visibility or counter reads occur.
+    pub fn draw(&mut self, frame: Frame<'_>, camera: &PerspectiveCamera) {
+        let Frame {
+            device,
+            queue,
+            target,
+            format,
+            size,
+            encoder,
+        } = frame;
+        if size.0 == 0 || size.1 == 0 {
+            return;
+        }
+        let driven = self.gpu_driven();
+        let levels = self.levels();
+        self.raster
+            .prepare(device, queue, format, size, camera, self.lod_pixels);
+        if driven && let Some(compute) = &self.compute {
+            let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
+                label: Some("Tide3D visibility and LOD"),
+                timestamp_writes: None,
+            });
+            pass.set_bind_group(0, &self.raster.view_group, &[]);
+            for (b, a) in self.active() {
+                compute.encode(
+                    &mut pass,
+                    a.lists.as_ref().unwrap(),
+                    b.previous.len() as u32,
+                );
+            }
+        }
+        let mut pass = self.raster.begin(encoder, target, self.background, driven);
+        for (b, a) in self.active() {
+            if driven {
+                let lists = a.lists.as_ref().unwrap();
+                pass.set_bind_group(1, &lists.source_group, &[]);
+                for (level, mesh) in b.meshes.iter().take(levels).enumerate() {
+                    mesh.bind(&mut pass);
+                    lists.draw(&mut pass, level as u64);
+                }
+            } else {
+                b.meshes[0].bind(&mut pass);
+                pass.set_vertex_buffer(1, a.source.slice(..));
+                pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
+            }
+        }
+    }
+
+    /// Optional diagnostic copy immediately after a nonzero-sized GPU draw.
+    /// Two u32s per active batch in upload order, high detail followed by low.
+    /// The host submits the same encoder and maps the destination asynchronously.
+    pub fn copy_draw_counts(&self, encoder: &mut gpu::CommandEncoder, dst: &gpu::Buffer) -> bool {
+        if !self.gpu_driven()
+            || !dst.usage().contains(Usage::COPY_DST)
+            || dst.size() < self.stats().batches as u64 * 8
+        {
+            return false;
+        }
+        for (i, (_, a)) in self.active().enumerate() {
+            a.lists
+                .as_ref()
+                .unwrap()
+                .copy_counts(encoder, dst, i as u64 * 8);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Mat4;
+
+    #[test]
+    fn upload_span_handles_growth_truncation_and_interior_edits() {
+        let a = Instance {
+            matrix: Mat4::IDENTITY.to_cols_array(),
+            color: [255; 4],
+        };
+        let b = Instance { color: [0; 4], ..a };
+        let spans = |old: &[Instance], new: &[Instance]| {
+            UploadPlan::new(old, new)
+                .ranges()
+                .iter()
+                .map(|r| (r.start, r.end))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spans(&[a, b, a], &[a, a, a]), [(1, 2)]);
+        assert!(spans(&[a, b, a], &[a, b]).is_empty());
+        assert_eq!(spans(&[a, b, a], &[b, b]), [(0, 1)]);
+        assert_eq!(spans(&[a, b], &[a, b, a]), [(2, 3)]);
+        assert!(spans(&[a, b], &[]).is_empty());
+    }
+
+    #[test]
+    fn sparse_plan_keeps_largest_gaps_and_bounds_writes() {
+        let a = Instance {
+            matrix: Mat4::IDENTITY.to_cols_array(),
+            color: [255; 4],
+        };
+        let b = Instance { color: [0; 4], ..a };
+        let old = vec![a; 4096];
+        let mut new = old.clone();
+        new[0] = b;
+        new[4095] = b;
+        assert_eq!(UploadPlan::new(&old, &new).ranges(), &[0..1, 4095..4096]);
+        for i in (10..3500).step_by(10) {
+            new[i] = b;
+        }
+        let plan = UploadPlan::new(&old, &new);
+        assert_eq!(plan.ranges().len(), MAX_WRITES);
+        assert_eq!(plan.ranges().last(), Some(&(4095..4096)));
+        let mut snapshot = old.clone();
+        for span in plan.ranges() {
+            snapshot[span.clone()].copy_from_slice(&new[span.clone()]);
+        }
+        assert_eq!(snapshot, new);
+        new.fill(b);
+        let dense = UploadPlan::new(&old, &new);
+        assert_eq!(dense.ranges().len(), 1);
+        assert_eq!(dense.ranges()[0], 0..new.len());
+    }
+
+    #[test]
+    fn sparse_plan_handles_every_gap_alignment_and_appends() {
+        let a = Instance {
+            matrix: Mat4::IDENTITY.to_cols_array(),
+            color: [255; 4],
+        };
+        let b = Instance { color: [0; 4], ..a };
+        for offset in 1..=MIN_GAP {
+            for len in MIN_GAP - 1..=MIN_GAP + 1 {
+                let old = vec![a; offset + len];
+                let mut new = old.clone();
+                new[0] = b;
+                new[offset - 1] = b;
+                new.push(b);
+                let writes = UploadPlan::new(&old, &new);
+                assert_eq!(writes.ranges().len(), if len >= MIN_GAP { 2 } else { 1 });
+                let mut snapshot = old;
+                snapshot.push(a);
+                for r in writes.ranges() {
+                    snapshot[r.clone()].copy_from_slice(&new[r.clone()]);
+                }
+                assert_eq!(snapshot, new);
+            }
+        }
+    }
+
+    #[test]
+    fn bounds_cover_both_levels_and_validate_before_upload() {
+        let high = Geometry::Box.mesh();
+        let mut low = Geometry::Plane.mesh();
+        for v in &mut low.vertices {
+            v.position[0] += 2.;
+        }
+        let bounds = Bounds::from_pair([&high, &low], u64::MAX).unwrap();
+        assert_eq!(bounds.center, [1., 0., 0.]);
+        assert_eq!(bounds.half, [1.5, 0.5, 0.5]);
+        assert!(Bounds::from_pair([&high, &low], 32).is_err());
+        low.indices[0] = u32::MAX;
+        assert!(Bounds::from_pair([&high, &low], u64::MAX).is_err());
+        low.indices[0] = 0;
+        low.vertices[0].position[0] = f32::NAN;
+        assert!(Bounds::from_pair([&high, &low], u64::MAX).is_err());
+    }
+}

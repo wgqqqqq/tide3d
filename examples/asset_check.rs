@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
-use tide3d_assets::FileLoader;
+use tide3d_assets::{AssetCache, DecodeQueue, FileLoader};
 use tide3d_gltf::Model;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -63,6 +63,47 @@ fn wait(files: &mut FileLoader<Model>, done: impl Fn() -> bool) -> Result<()> {
     }
 }
 
+// Decode two independent GLBs on one worker. The host accepts at most one
+// result per tick. The second reader of Reef shares the original request.
+fn background_decode() -> Result<serde_json::Value> {
+    let cache = AssetCache::new();
+    let host = std::thread::current().id();
+    let mut jobs = DecodeQueue::new(2, move |bytes: Vec<u8>| {
+        assert_ne!(std::thread::current().id(), host);
+        Model::from_glb(&bytes)
+    })?;
+    let (reef, first) = cache.request("reef");
+    let (same, duplicate) = cache.request("reef");
+    let (tinted, second) = cache.request("tinted");
+    assert!(duplicate.is_none());
+    jobs.submit(first.unwrap(), REEF.to_vec()).unwrap();
+    jobs.submit(second.unwrap(), tinted_reef()?).unwrap();
+    assert!(reef.loading() && tinted.loading());
+    let start = Instant::now();
+    let mut published = 0;
+    while jobs.in_flight() > 0 {
+        let count = jobs.poll(1);
+        assert!(count <= 1);
+        published += count;
+        if published == 1 {
+            assert!(reef.get().is_some() && tinted.loading());
+        }
+        if start.elapsed() > Duration::from_secs(15) {
+            return Err("background GLB decode timed out".into());
+        }
+        if count == 0 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    assert_eq!(published, 2);
+    assert!(Arc::ptr_eq(&reef.get().unwrap(), &same.get().unwrap()));
+    assert_eq!(
+        tinted.get().unwrap().meshes()[0].material.base_color[0],
+        0.25
+    );
+    Ok(json!({"published":published,"maxPerPoll":1,"cacheHits":cache.stats().hits}))
+}
+
 fn main() -> Result<()> {
     let scratch = Scratch::new()?;
     let path = &scratch.0;
@@ -108,7 +149,8 @@ fn main() -> Result<()> {
             "cacheHits": stats.hits,
             "rejected": stats.failures,
             "collected": collected,
-            "live": stats.entries
+            "live": stats.entries,
+            "backgroundDecode": background_decode()?
         })
     );
     Ok(())

@@ -15,6 +15,7 @@
 //! assert!(world.position(buoy).is_none());
 //! ```
 #![forbid(unsafe_code)]
+mod spatial;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tide3d_core::Vec3;
 
@@ -84,13 +85,15 @@ pub struct Motion<'a> {
     pub entered: &'a [Entity],
 }
 
-/// A small bounded world. Moving an actor scans the live and free slots once.
+/// A bounded playfield. Moving an actor scans the live and free slots once.
 /// Slot storage is retained for subsequent spawns.
 pub struct World {
     id: usize,
     slots: Vec<Slot>,
     free: Vec<usize>,
     entered: Vec<Entity>,
+    neighbors: Vec<Entity>,
+    grid: Option<spatial::Grid>,
     min: [f32; 2],
     max: [f32; 2],
 }
@@ -108,6 +111,8 @@ impl World {
             slots: Vec::new(),
             free: Vec::new(),
             entered: Vec::new(),
+            neighbors: Vec::new(),
+            grid: None,
             min,
             max,
         }
@@ -142,6 +147,9 @@ impl World {
             });
             self.slots.len() - 1
         };
+        if let Some(grid) = &mut self.grid {
+            grid.insert(index, position);
+        }
         Entity {
             owner: self.id,
             index,
@@ -163,8 +171,11 @@ impl World {
 
     /// Returns false for stale or foreign handles.
     pub fn despawn(&mut self, entity: Entity) -> bool {
-        if self.body(entity).is_none() {
+        let Some(position) = self.position(entity) else {
             return false;
+        };
+        if let Some(grid) = &mut self.grid {
+            grid.remove(entity.index, position);
         }
         let slot = &mut self.slots[entity.index];
         slot.body = None;
@@ -183,8 +194,16 @@ impl World {
             return false;
         }
         let target = self.bounded(position);
-        self.slots[actor.index].body.as_mut().unwrap().position = target;
+        self.place_actor(actor, target);
         true
+    }
+
+    fn place_actor(&mut self, actor: Entity, target: Vec3) {
+        let body = self.slots[actor.index].body.as_mut().unwrap();
+        if let Some(grid) = &mut self.grid {
+            grid.relocate(actor.index, body.position, target);
+        }
+        body.position = target;
     }
 
     /// Move an actor one tick at a world-space velocity in units per second.
@@ -228,7 +247,7 @@ impl World {
                 }
             }
         }
-        self.slots[actor.index].body.as_mut()?.position = to;
+        self.place_actor(actor, to);
         Some(Motion {
             position: to,
             blocked_by,

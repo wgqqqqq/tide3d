@@ -381,6 +381,7 @@ main:not(.ready) :is(footer, #stick) {
     transition: none;
   }
 }
+.orbit-link,
 .reef-link {
   display: flex;
   align-items: center;
@@ -392,10 +393,12 @@ main:not(.ready) :is(footer, #stick) {
   font-weight: 650;
   padding: 0 8px;
 }
+.orbit-link:hover,
 .reef-link:hover {
   color: var(--buoy);
 }
-@media (max-width: 510px) {
+@media (max-width: 535px) {
+  .orbit-link,
   .brand span {
     display: none;
   }

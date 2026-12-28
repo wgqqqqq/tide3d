@@ -11,7 +11,7 @@ cargo test --locked -p tide3d-assets
 cargo run --locked --example asset_check
 ```
 
-The example copies Reef into a temporary directory, watches the file twice, tries a corrupt update, then changes a material in the GLB. Both readers see versions 1, 1 and 2. It also checks that the first snapshot keeps its original color and that dropping the readers frees the new model. The output reports cache hits, rejected attempts, publications and remaining live resources.
+The example copies Reef into a temporary directory, watches the file twice, tries a corrupt update, then changes a material in the GLB. Both readers see versions 1, 1 and 2. It also checks that the first snapshot keeps its original color and that dropping the readers frees the new model. The output reports cache hits, rejected attempts, publications and remaining live resources. A second check decodes the original and tinted GLBs on a background thread and publishes at most one per poll. Look for `backgroundDecode` in its JSON output.
 
 ## Native files
 
@@ -39,8 +39,50 @@ if let Some(error) = reef.error() {
 - One worker per loader handles metadata and file reads. The completed-result channel holds one update while the host is idle. The worker can also hold one pending result. The loader accepts regular files up to 128 MiB.
 - Paths use Rust path equality. Use consistent absolute paths when aliases or changes to the working directory are possible. A second watch joins a pending read or shares its result.
 - The worker checks modification time and byte length. The default interval is 250 ms. Set it with `FileLoader::with_interval`. Use `files.reload(path)` to force a read if a tool preserves both fields. A missing file is checked again while a handle remains alive.
-- `poll` processes available results, runs the decoder on the calling thread and returns the number of successful publications. A costly decoder can stall that frame. To move decoding to another thread, use the cache directly with a host worker.
+- `poll` processes available results, runs the decoder on the calling thread and returns the number of successful publications. A costly decoder can stall that frame. To move CPU decoding to another thread, pass the bytes and a separate cache ticket to a background queue.
 - For independent animation clocks, cache validated bytes and create a mutable [model](assets.md) per instance. An `Arc<Model>` provides shared read access. Stage renderer changes separately so a failed upload leaves the previous frame usable.
+
+## Native background decoding
+
+Use [DecodeQueue](../crates/tide3d-assets/src/decode.rs) with a cache of decoded objects. The queue runs one decoder on a native thread. The host controls publication by calling `poll` each frame. Keep one queue and the handles across frames.
+
+```rust
+use std::sync::mpsc::TrySendError;
+use tide3d_assets::{AssetCache, DecodeQueue};
+use tide3d_gltf::Model;
+
+let cache = AssetCache::new();
+let mut jobs = DecodeQueue::new(2, |bytes: Vec<u8>| Model::from_glb(&bytes))?;
+let (model, ticket) = cache.request("reef.glb");
+let mut pending = ticket.map(|ticket| (ticket, glb_bytes));
+
+// In the host update callback
+let published = jobs.poll(1);
+if let Some((ticket, bytes)) = pending.take() {
+    match jobs.submit(ticket, bytes) {
+        Ok(()) => {}
+        Err(TrySendError::Full(job)) => pending = Some(job),
+        Err(TrySendError::Disconnected((ticket, _))) => {
+            ticket.complete(Err("decoder stopped".into()));
+        }
+    }
+}
+if let Some((version, snapshot)) = model.snapshot() {
+    // Stage changed resources on the GPU when the version advances.
+}
+```
+
+A capacity of two allows at most two jobs across queued inputs, the active decoder and unpolled results. This counts objects, so budget the size of each input separately. `submit` never waits for a free slot. Both error variants return the original ticket and input. A full queue can accept a retry after the host drains a result. If the worker disconnected after a panic, create a fresh queue.
+
+`poll(1)` checks at most one result and returns the number of successful publications. A failed or superseded result consumes a slot in that frame's budget and leaves the last good revision intact. Obsolete requests are checked before decoding and again before publication. `in_flight()` counts accepted jobs waiting for the host to drain their results. Dropping the queue allows a running decode to finish and cancels unpublished requests. The queue controls CPU work and publication. GPU uploads remain the host's responsibility.
+
+### Staged desktop model updates
+
+[The desktop Reef host](../examples/island.rs) uses `FileLoader::poll_reads` to hand changed bytes and their cache tickets to a bounded `DecodeQueue::staged`. File reads and `Model::from_glb` run on separate workers. While both decode slots are full, the host retains only the latest waiting edit of the watched file.
+
+On each host poll, file completions are processed first. This lets newer edits and read failures invalidate earlier decode tickets. Then `jobs.poll_with(1, prepare)` handles at most one completed result. The host builds GPU resources from a current model in `prepare`. Only a successful publication advances the watched version and replaces the live object. The accepted model stays available during a failed replacement, a pause, a surface rebuild or suspension. Rebuilding the GPU view reuses the decoded model.
+
+The queue runs on native targets. Wasm hosts can provide decoded data from browser APIs through the same cache.
 
 ## Browser and other hosts
 

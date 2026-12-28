@@ -2588,6 +2588,9 @@ dependencies = [
  "tide3d-core",
  "tide3d-gltf",
  "tide3d-world",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
  "winit",
 ]

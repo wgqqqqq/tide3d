@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#080f23" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="orbit.css" />
+    <script type="module" src="orbit.js"></script>
+    <title>星环观测站 · Tide3D</title>
+  </head>
+  <body>
+    <main>
+      <canvas
+        id="orbit"
+        tabindex="0"
+        aria-label="星环星球。拖动旋转视角，滚轮或双指缩放，空格暂停。"
+      ></canvas>
+      <header>
+        <a class="brand" href="./" aria-label="Tide3D 灯塔岛">
+          <svg viewBox="0 0 40 34">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M18 2 2 23h16zm4 3v18h13zM3 26q6 4 12 1 4-2 9 0 6 3 13-1v4q-7 4-13 1-5-2-9 0-6 3-12-1z"
+            />
+          </svg>
+          Tide3D
+        </a>
+        <div class="tech">WEBGPU</div>
+        <nav><a href="./?mission">灯塔岛</a><a href="./reef.html">珊瑚礁</a></nav>
+        <button id="source">
+          <svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" /></svg>查看代码
+        </button>
+      </header>
+      <div class="intro">
+        <h1>星环观测站</h1>
+        <div class="statline"><span id="mode">准备 GPU…</span><span id="fps"></span></div>
+      </div>
+      <div id="loading" role="status">正在生成星环…</div>
+      <aside aria-label="绘制统计">
+        <div class="total"><span>场景实例</span><strong id="total">—</strong></div>
+        <div class="meter"><i id="near"></i><i id="far"></i></div>
+        <dl>
+          <dt>高精度</dt>
+          <dd id="high">—</dd>
+          <dt>低精度</dt>
+          <dd id="low">—</dd>
+          <dt>视野外</dt>
+          <dd id="culled">—</dd>
+        </dl>
+        <div class="pipeline">
+          <span>几何批次</span><b id="batches"></b><span>绘制调用</span><b id="calls"></b
+          ><span>实例上传 / 帧</span><b id="bytes"></b>
+        </div>
+      </aside>
+      <div class="guide">拖动环绕 <i></i> 滚轮或双指缩放</div>
+      <footer>
+        <button id="play" title="暂停 (空格)" aria-label="暂停">
+          <svg viewBox="0 0 24 24"><path stroke-width="3" id="glyph" d="M8 5v14m8-14v14" /></svg>
+        </button>
+        <button id="reset" title="复位视角 (R)" aria-label="复位视角">
+          <svg viewBox="0 0 24 24"><path d="M4 9a8.5 8.5 0 1 1 1 8M4 4v5h5" /></svg>
+        </button>
+        <div class="divider"></div>
+        <label
+          >实例<select id="population" aria-label="实例数量">
+            <option value="4096">4,096</option>
+            <option value="16384">16,384</option>
+            <option selected value="65536">65,536</option>
+          </select></label
+        >
+        <div class="divider"></div>
+        <label class="lod"
+          >LOD<select id="lod" aria-label="模型细节切换阈值">
+            <option value="0">全精度</option>
+            <option value="5">5 px</option>
+            <option value="24" selected>24 px</option>
+            <option value="64">64 px</option>
+          </select></label
+        >
+        <button role="switch" aria-checked="true" id="gpu" title="GPU 视锥剔除与细节分级">
+          <i></i>GPU 驱动
+        </button>
+      </footer>
+    </main>
+    <dialog id="editor">
+      <div class="top">
+        <h2>从一个方块开始</h2>
+        <button id="close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" /></svg>
+        </button>
+      </div>
+      <p>
+        在引擎仓库运行 <code>cargo tide new ../hello</code>，进入 <code>../hello</code> 后执行
+        <code>cargo run --release</code>。
+      </p>
+      <div class="tabs">
+        <select id="file" aria-label="示例源码">
+          <option value="0">hello.rs</option>
+          <option value="1">orbit.rs</option>
+          <option value="2">common/orbit.rs</option>
+        </select>
+        <button id="copy">复制源码</button>
+      </div>
+      <pre tabindex="0"><code id="code"></code></pre>
+      <p id="description"></p>
+    </dialog>
+  </body>
+</html>
