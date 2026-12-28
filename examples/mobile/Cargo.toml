@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 mission = []
-packet = ["dep:tide3d-three", "dep:serde_json"]
+packet = ["dep:tide3d-three", "tide3d-three/pass-packet", "dep:serde_json"]
 js = ["dep:tide3d-js", "dep:serde_json"]
 compare = ["tide3d/models","dep:serde_json"]
 expedition = []

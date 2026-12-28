@@ -51,7 +51,7 @@ case "${TIDE_SCENE:-island}" in
         mkdir -p "$out/packet-assets"
         cp "${TIDE_PACKET:?Set TIDE_PACKET to a trusted local .tide file}" "$out/packet-assets/view.tide"
         ;;
-    js|game)
+    js|game|probe)
         set -- --features js --release
         profile=release
         apk="$out/TideThree-debug.apk"
@@ -62,10 +62,11 @@ case "${TIDE_SCENE:-island}" in
         if [ "$TIDE_SCENE" = game ]; then
             apk="$out/TideGame-debug.apk"
         else
-            node examples/mobile/js.mjs stage "$out/js-assets"
+            if [ "$TIDE_SCENE" = probe ]; then apk="$out/TideProbe-debug.apk"; fi
+            node examples/mobile/js.mjs stage "$out/$TIDE_SCENE-assets"
         fi
         ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, game, packet or compare" >&2; exit 1 ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js, game, probe, packet or compare" >&2; exit 1 ;;
 esac
 if [ "${TIDE_ANDROID_EMULATOR:-0}" = 1 ]; then
     apk="${apk%-debug.apk}-emulator.apk"
@@ -75,11 +76,12 @@ mkdir -p "$out/apk/lib/arm64-v8a"
 manifest=examples/mobile/android/AndroidManifest.xml
 set --
 case "${TIDE_SCENE:-island}" in
-    compare|js|game|packet)
+    compare|js|game|probe|packet)
         label=Compare
         assets="$out/$TIDE_SCENE-assets"
         if [ "$TIDE_SCENE" = packet ]; then label=Packet; fi
         if [ "$TIDE_SCENE" = js ]; then label=JS; fi
+        if [ "$TIDE_SCENE" = probe ]; then label=Probe; fi
         if [ "$TIDE_SCENE" = game ]; then
             label=Game
             assets=${TIDE_JS_OUT:?Run tools/three/native/mobile-game.mjs with a trusted bundle}

@@ -1,6 +1,6 @@
 // Optional build-time adapter. A packet contains one view and only data,
 // never executable code. Reuse the same validation/packing as the live API.
-import { Color } from 'probe:renderer';
+import { Color, ACESFilmicToneMapping } from 'probe:renderer';
 import { SceneSync } from '../../packages/three/scene.js';
 
 export function prepare(scene, camera, renderer) {
@@ -25,11 +25,13 @@ export function prepare(scene, camera, renderer) {
     sink,
     scene,
     camera,
-    1,
-    1,
+    renderer.domElement.width,
+    renderer.domElement.height,
     renderer.getClearColor(new Color()).getHex(),
     {},
     renderer.shadowMap,
+    false,
+    renderer.toneMapping === ACESFilmicToneMapping ? renderer.toneMappingExposure : null,
   );
   const parts = ['TIDEGPU1', Uint32Array.of(batches.size)];
   const array = (a) => parts.push(Uint32Array.of(a.length), a);

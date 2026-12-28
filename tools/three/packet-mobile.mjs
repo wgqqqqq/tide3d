@@ -36,14 +36,18 @@ if (ios) {
 } else {
   assert.equal(shell('getprop', 'ro.kernel.qemu'), '1');
   assert(!shell('pm', 'list', 'packages', pkg).includes(pkg), 'Packet fixture already installed');
-  assert.match(adb('install', 'target/mobile/TidePacket-emulator.apk').toString(), /Success/);
+  assert.match(
+    adb('install', '--no-incremental', 'target/mobile/TidePacket-emulator.apk').toString(),
+    /Success/,
+  );
 }
 try {
   let dir, pid;
   if (ios) {
     dir = join(sim('get_app_container', id, pkg, 'data'), 'Documents');
-    await writeFile(log, '');
-    sim('launch', '--stderr=' + log, id, pkg);
+    // Let launchd open stderr inside the app container. A test folder in
+    // protected host storage can be writable by Node but not by launchd.
+    sim('launch', '--stderr=' + join(dir, 'packet.log'), id, pkg);
   } else {
     shell('am', 'start', '-W', '-n', pkg + '/android.app.NativeActivity');
     pid = shell('pidof', pkg);
@@ -53,11 +57,16 @@ try {
   for (let i = 0; i < 150; i++) {
     await sleep(700);
     text = ios
-      ? await readFile(log, 'utf8')
+      ? await readFile(join(dir, 'packet.log'), 'utf8').catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+          return '';
+        })
       : adb('logcat', '-d', '--pid', pid, '-s', 'RustStdoutStderr').toString();
-    if (!ios) await writeFile(log, text);
+    await writeFile(log, text);
     if (/Tide3D (GPU|game|window) error|panicked at/.test(text)) throw Error(text.slice(-1100));
     if (text.includes('Tide3D presented')) break;
+    if (!ios && !shell('pidof ' + pkg + ' || true'))
+      throw Error('Packet process exited before presentation. Check adb logcat -b crash.');
   }
   assert(text.includes('Tide3D presented'), text.slice(-700));
   const get = async (name) =>

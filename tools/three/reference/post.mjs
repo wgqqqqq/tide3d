@@ -19,7 +19,9 @@ try {
   for (const engine of ['three', 'tide']) {
     const base = 'http://127.0.0.1:8079';
     const dir = resolve(
-      engine === 'three' ? 'tools/campus/node_modules/three/build' : 'target/tide3d-three',
+      engine === 'three'
+        ? 'tools/campus/node_modules/three/build'
+        : process.env.TIDE_SDK || 'target/tide3d-three',
     );
     const entry = engine === 'three' ? 'three.module.js' : 'index.js';
     const files = new Map([
@@ -41,8 +43,10 @@ try {
           'backend.js',
           'backend_bg.wasm',
           'skin.js',
+          'primitives.js',
           'scene.js',
           'shaders.js',
+          'targets.js',
         ])
       files.set('/' + file, await readFile(join(dir, file)));
     const page = await browser.newPage();
@@ -78,8 +82,23 @@ try {
       try {
         const post = new PostFX(renderer, scene, camera);
         phase = 'render';
-        post.render();
-        return { phase, passed: true, revision: T.REVISION };
+        const copy = document.createElement('canvas');
+        const ctx = copy.getContext('2d');
+        let center;
+        for (const w of [160, 192]) {
+          renderer.setSize(w, 100);
+          post.setSize(w, 100);
+          copy.width = w;
+          copy.height = 100;
+          post.render();
+          ctx.drawImage(renderer.domElement, 0, 0);
+          center = [...ctx.getImageData(w / 2, 50, 1, 1).data];
+          if (center[2] < 120 || center[2] <= center[0] || renderer.getRenderTarget() !== null)
+            throw new Error('Unexpected target or center pixel ' + center);
+          await new Promise(requestAnimationFrame);
+        }
+        post.dispose();
+        return { phase, passed: true, center, revision: T.REVISION };
       } catch (e) {
         return { phase, passed: false, reason: e.message, revision: T.REVISION };
       } finally {

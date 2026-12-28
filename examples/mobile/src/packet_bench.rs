@@ -60,7 +60,7 @@ pub fn run(
         "type":"prepared-view","width":WIDTH,"height":HEIGHT,"frames":FRAMES,"warmup":WARMUP,
         "backend":format!("{:?}",info.backend),"adapter":info.name,"packetBytes":packet_bytes,
         "setupMs":setup,"cpu":cpu,"completion":completion,"median":median,"p95":p95,
-        "draws":stats.draws(),"instances":stats.instances(),"path":stats.path(),
+        "draws":scene.draws(),"instances":scene.instances(),"path":scene.path(),
         "dispatches":stats.dispatches(),"debug":cfg!(debug_assertions)
     });
     let temp = dest.join("view.tmp");
@@ -68,7 +68,7 @@ pub fn run(
     fs::rename(temp, dest.join("view.json"))?;
     eprintln!(
         "Tide3D prepared view: {} instances, {median:.2} ms CPU",
-        stats.instances()
+        scene.instances()
     );
     Ok(scene)
 }

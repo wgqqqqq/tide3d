@@ -53,6 +53,13 @@ export class WebGLRenderer extends Renderer {
         window.__total += now - start;
         // Count only submissions to the canvas, excluding intermediate passes.
         if (!this.getRenderTarget()) {
+          window.__samples.push({
+            width: this.domElement.width,
+            height: this.domElement.height,
+            calls: this.info.render.calls,
+            triangles: this.info.render.triangles,
+            ...this.info.tide,
+          });
           window.__times.push(window.__total);
           window.__ends.push(now);
           window.__total = 0;

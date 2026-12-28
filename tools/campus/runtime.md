@@ -20,6 +20,29 @@ TIDE_JS_OUT=target/compatibility node tools/campus/runtime.mjs ../qiushi-city/ga
 
 设置 `TIDE_REQUIRE_GAME=1` 后，三种模式都会断言标题页进入游戏、按 W 后有非零位移、至少采集 30 个间隔且无脚本错误。两种 Tide3D 模式还要求 WebGPU 后端实际提交实例。进入游戏后先拍静止图，再开始移动，丢弃前 10 个提交样本。取相邻 30 个主画布提交完成时刻的间隔，不把离屏渲染当作新帧。该时间含应用逻辑和帧调度，未测量真实屏幕呈现时刻。时钟没有锁定，移动距离可能不同。
 
+## 固定画质和固定输入
+
+`TIDE_FIXED=1` 使用游戏的高画质配置，固定游戏内日照时间。脚本核对每次提交的绘图缓冲区为 800×500。先构建当前 SDK。旧版对照可从独立的 `207a967` 工作树执行 `node tools/three/build.mjs`，将产物目录作为 `OLD_SDK`。三个实现都使用本工作树的采样逻辑。前后交换顺序，排除录制数据包的开销。
+
+```sh
+export TIDE_REQUIRE_GAME=1 TIDE_FIXED=1 TIDE_SAMPLES=60
+run_city() {
+  dest=$1
+  shift
+  TIDE_JS_OUT="target/$dest" node tools/campus/runtime.mjs ../qiushi-city/game "$@"
+}
+TIDE_BINDINGS="$OLD_SDK" run_city old-a strict
+run_city new-a strict three
+run_city new-b three strict
+TIDE_BINDINGS="$OLD_SDK" run_city old-b strict
+node tools/campus/compare-runtime.mjs before=target/old-a before=target/old-b \
+  after=target/new-a after=target/new-b three=target/new-a three=target/new-b
+unset TIDE_FIXED TIDE_SAMPLES
+TIDE_WALK=1 run_city walk strict three
+```
+
+`TIDE_WALK=1` 改用 640×400，在标题页派发 Enter 和 W 事件，推进 35 个 1/30 秒步长，去掉前 5 步。对照[原生输入回放](replay-probe.md)的 35 个移动步。`walkCpu` 记录页面动画回调耗时。`intervals` 是相邻画布提交间隔，`gameMs` 是相应渲染调用的墙钟耗时。`trace` 含逐帧矩阵、分批、同步、提交与传输字节统计。固定画质测量保留真实时钟，同样帧数下的行走距离可以不同。测试时不要同时开启两种模式。
+
 ## 分开验证应用行为和渲染
 
 `strict` 使用默认渲染器。当前版本支持原作启动时遇到的天空和远景着色器子集，以顶点颜色近似，详见 [SDK 支持表](../../packages/three/README.md)。离屏多采样不可用时，应用自行选择单次渲染。检查 `firstInfo`、`info`、`failures`、`displacement` 和 `heap`。V8 端点读数只统计对应的堆和后备存储，不代表 GPU 驻留、峰值或进程 RSS。

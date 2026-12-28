@@ -9,7 +9,7 @@ import { launch } from '../compare/browser.mjs';
 const [packet, out] = process.argv.slice(2);
 assert(packet && out, 'Expected a .tide packet and an output directory');
 const base = 'http://127.0.0.1:8041';
-const bindings = resolve('target/tide3d-three');
+const bindings = resolve(process.env.TIDE_PACKET_SDK || 'target/tide3d-three');
 const width = 640,
   height = 400,
   frames = 36,

@@ -30,13 +30,22 @@ assert(host === 'ios' || host === 'android', 'Expected ios <UDID> or android <em
 const ios = host === 'ios';
 assert((ios ? /^[a-f0-9-]{36}$/i : /^emulator-\d+$/).test(id), 'Select one simulator/emulator');
 for (const n of selection) assert(names.includes(n), 'Unknown scene: ' + n);
-const pkg = 'dev.tide3d.js';
-const app = ios ? 'target/mobile/TideThree.app' : 'target/mobile/TideThree-emulator.apk';
+// Application probes can take minutes before the very first rendered frame.
+// Keep them isolated from the interactive example package and stop after the
+// offscreen input trace. A successful replay does not imply UI presentation.
+const probe = process.env.TIDE_SCENE === 'probe';
+// A busy emulator may stall even a simple adb read for several minutes.
+// Allow it the same budget as the offscreen run, instead of tearing down
+// the package while the render task is still progressing.
+const timeoutMs = probe ? 30 * 60_000 : 90_000;
+const pkg = probe ? 'dev.tide3d.probe' : 'dev.tide3d.js';
+const base = probe ? 'target/mobile/TideProbe' : 'target/mobile/TideThree';
+const app = base + (ios ? '.app' : '-emulator.apk');
 const destination = join(root, 'results', host);
 const out = (name) => join(destination, name);
 await mkdir(destination, { recursive: true });
 const run = (command, ...args) =>
-  execFileSync(command, args, { timeout: 90000, maxBuffer: 32 << 20 });
+  execFileSync(command, args, { timeout: timeoutMs, maxBuffer: 32 << 20 });
 const sim = (...args) =>
   run('xcrun', 'simctl', ...args)
     .toString()
@@ -61,20 +70,39 @@ for (const name of files) {
     'Manifest mismatch for ' + name,
   );
 }
-if (ios) sim('install', id, app);
-else {
+if (ios) {
+  if (probe) assert(!sim('listapps', id).includes(pkg), 'Probe already installed');
+  sim('install', id, app);
+} else {
   assert.equal(shell('getprop', 'ro.kernel.qemu'), '1', 'Expected an Android emulator');
-  assert.match(adb('install', '-r', app).toString(), /Success/);
+  if (probe) assert(!shell('pm', 'list', 'packages', pkg).includes(pkg), 'Probe already installed');
+  assert.match(
+    adb('install', ...(probe ? ['--no-incremental'] : ['-r']), app).toString(),
+    /Success/,
+  );
 }
-const directory = ios ? join(sim('get_app_container', id, pkg, 'data'), 'Documents') : null;
-if (ios) await mkdir(directory, { recursive: true });
-const environment = ios
-  ? sim('getenv', id, 'SIMULATOR_DEVICE_NAME') +
-    ' · iOS ' +
-    sim('getenv', id, 'SIMULATOR_RUNTIME_VERSION')
-  : shell('getprop', 'ro.product.model') +
-    ' · Android ' +
-    shell('getprop', 'ro.build.version.release');
+let directory, environment;
+try {
+  directory = ios ? join(sim('get_app_container', id, pkg, 'data'), 'Documents') : null;
+  if (ios) await mkdir(directory, { recursive: true });
+  environment = ios
+    ? sim('getenv', id, 'SIMULATOR_DEVICE_NAME') +
+      ' · iOS ' +
+      sim('getenv', id, 'SIMULATOR_RUNTIME_VERSION')
+    : shell('getprop', 'ro.product.model') +
+      ' · Android ' +
+      shell('getprop', 'ro.build.version.release');
+  for (const name of files) await replay(name);
+  if (!probe && process.env.TIDE_JS_LIVE !== '1') {
+    if (ios) sim('terminate', id, pkg);
+    else shell('am', 'force-stop', pkg);
+  }
+} finally {
+  if (probe) {
+    if (ios) sim('uninstall', id, pkg);
+    else adb('uninstall', pkg);
+  }
+}
 async function read(name) {
   if (ios)
     return readFile(join(directory, name)).catch((e) => {
@@ -98,24 +126,30 @@ async function replay(name) {
     shell(
       `run-as ${pkg} sh -c 'mkdir -p files && rm -f files/${result} && echo ${name} > files/replay.txt'`,
     );
-    shell('am', 'start', '-W', '-n', pkg + '/android.app.NativeActivity');
-    pid = shell('pidof', pkg);
+    shell('am', 'start', ...(probe ? [] : ['-W']), '-n', pkg + '/android.app.NativeActivity');
+    for (let i = 0; i < 40; i++) {
+      pid = shell('pidof ' + pkg + ' || true');
+      if (pid) break;
+      await sleep(250);
+    }
     assert(/^\d+$/.test(pid), 'Android activity exited. Check adb logcat.');
   }
-  const timeout = Date.now() + 90000;
+  const timeout = Date.now() + timeoutMs;
   let data, logs;
   do {
-    await sleep(350);
+    await sleep(probe ? 2000 : 350);
     data ??= await read(result);
     logs = ios
       ? await readFile(log, 'utf8')
       : adb('logcat', '-d', '--pid', pid, '-s', 'RustStdoutStderr').toString();
     if (!ios) await writeFile(log, logs);
     if (/Tide3D (GPU|game|window) error|panicked at/.test(logs)) throw Error(logs.slice(-1200));
-    if (data && logs.includes('Tide3D presented')) break;
+    if (data && (probe || logs.includes('Tide3D presented'))) break;
+    if (probe && !ios && !shell('pidof ' + pkg + ' || true'))
+      throw Error('Application exited before the probe completed. Check ' + log);
   } while (Date.now() < timeout);
   assert(
-    data && logs.includes('Tide3D presented'),
+    data && (probe || logs.includes('Tide3D presented')),
     'Replay or presentation timed out. Check ' + log,
   );
   const report = JSON.parse(data);
@@ -132,15 +166,22 @@ async function replay(name) {
     assert.equal(rgba.length, width * height * 4);
     await writeFile(out(name + suffix), rgba);
   }
-  await sleep(300);
-  if (ios) sim('io', id, 'screenshot', out(name + '-screen.png'));
-  else {
-    assert(shell('dumpsys window | grep mCurrentFocus').includes(pkg));
-    await writeFile(out(name + '-screen.png'), adb('exec-out', 'screencap', '-p'));
+  if (!probe) {
+    await sleep(300);
+    if (ios) sim('io', id, 'screenshot', out(name + '-screen.png'));
+    else {
+      assert(shell('dumpsys window | grep mCurrentFocus').includes(pkg));
+      await writeFile(out(name + '-screen.png'), adb('exec-out', 'screencap', '-p'));
+    }
   }
   await writeFile(
     out(result),
-    JSON.stringify({ ...report, environment, bundleSHA256: hashes[name] }),
+    JSON.stringify({
+      ...report,
+      environment,
+      bundleSHA256: hashes[name],
+      presentationVerified: !probe,
+    }),
   );
   console.log(
     host,
@@ -149,9 +190,4 @@ async function replay(name) {
     report.draws + ' draws',
     report.median.toFixed(3) + ' ms CPU median',
   );
-}
-for (const name of files) await replay(name);
-if (process.env.TIDE_JS_LIVE !== '1') {
-  if (ios) sim('terminate', id, pkg);
-  else shell('am', 'force-stop', pkg);
 }
