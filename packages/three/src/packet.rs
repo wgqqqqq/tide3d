@@ -10,7 +10,13 @@ use tide3d::{
     wgpu,
 };
 
+#[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+#[path = "frozen_passes.rs"]
+mod passes;
+
 pub struct PreparedScene {
+    #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+    passes: Option<Box<passes::Captured>>,
     bridge: Bridge,
     view: Vec<f32>,
     palette: Vec<f32>,
@@ -20,6 +26,16 @@ impl PreparedScene {
     /// Stream each batch into the renderer once, retaining no packet bytes.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) -> Result<Self, String> {
         let mut bridge = Bridge::new(device, queue);
+        #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+        if let Some(body) = bytes.strip_prefix(b"TIDEPAS1") {
+            let passes = passes::Captured::new(device, queue, Reader(body))?;
+            return Ok(Self {
+                bridge,
+                view: Vec::new(),
+                palette: Vec::new(),
+                passes: Some(Box::new(passes)),
+            });
+        }
         let (view, palette) = decode(bytes, |b| {
             bridge.upload(
                 b.id,
@@ -37,11 +53,41 @@ impl PreparedScene {
             bridge,
             view,
             palette,
+            #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+            passes: None,
         })
     }
 
     pub fn draw(&mut self, frame: Frame<'_>) -> Result<(), String> {
+        #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+        if let Some(p) = &mut self.passes {
+            return p.draw(frame);
+        }
         self.bridge.draw(frame, &self.view, &self.palette)
+    }
+
+    pub fn draws(&self) -> usize {
+        #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+        if let Some(p) = &self.passes {
+            return p.draws;
+        }
+        self.bridge.draws()
+    }
+
+    pub fn path(&self) -> String {
+        #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+        if let Some(p) = &self.passes {
+            return format!("ShaderPass({})", p.count());
+        }
+        self.bridge.path()
+    }
+
+    pub fn instances(&self) -> usize {
+        #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
+        if let Some(p) = &self.passes {
+            return p.instances;
+        }
+        self.bridge.instances()
     }
 
     pub fn bridge(&self) -> &Bridge {
@@ -109,8 +155,12 @@ fn decode(
     let count = reader.u32()?;
     let view = reader.floats()?;
     let palette = reader.floats()?;
-    if !(56..=56 + MAX_POINT_LIGHTS * 6).contains(&view.len())
-        || !(view.len() - 56).is_multiple_of(6)
+    let base_len = match view.as_slice() {
+        [data @ .., -2., exposure] if data.len() % 6 == 2 && *exposure >= 0. => data.len(),
+        _ => view.len(),
+    };
+    if !(56..=56 + MAX_POINT_LIGHTS * 6).contains(&base_len)
+        || !(base_len - 56).is_multiple_of(6)
         || !palette.len().is_multiple_of(8)
         || palette.len() > MAX_MATERIALS * 8
     {

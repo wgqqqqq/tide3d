@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import { registerHooks } from 'node:module';
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const core = resolve(process.env.THREE_DIR || '../three.js', 'build/three.core.js');
+registerHooks({
+  resolve(name, context, next) {
+    if (name === './three.core.js') return { shortCircuit: true, url: pathToFileURL(core).href };
+    if (name === './backend.js')
+      return { shortCircuit: true, url: new URL('../native/binding.js', import.meta.url).href };
+    return next(name, context);
+  },
+});
+const T = await import('../../../packages/three/index.js');
+async function fixture() {
+  const uploads = [],
+    frames = [];
+  let frees = 0;
+  const backend = {
+    free() {
+      frees++;
+    },
+    upload(id, vertices, indices) {
+      uploads.push({ id, vertices, indices });
+    },
+    sync: () => 0,
+    remove() {},
+    render(w, h, view, palette) {
+      frames.push({ view, palette });
+      return true;
+    },
+    draws: () => 1,
+    path: () => 'Direct',
+    instances: () => 1,
+    dispatches: () => 0,
+    adapter: () => 'Test',
+  };
+  globalThis.__tideHost = { native: true, init() {}, connect: () => backend };
+  const camera = new T.PerspectiveCamera();
+  camera.position.z = 3;
+  const scene = new T.Scene();
+  const renderer = new T.WebGLRenderer({ canvas: { width: 960, height: 600, style: {} } });
+  await renderer.ready;
+  return { renderer, scene, camera, uploads, frames, frees: () => frees };
+}
+
+test('warmup, exposure, material opt-out, reset and final teardown', async () => {
+  const { renderer: r, scene, camera, uploads, frames, frees } = await fixture();
+  const mat = new T.MeshPhysicalMaterial({ clearcoat: 1, envMap: new T.Texture() });
+  scene.add(new T.Mesh(new T.BoxGeometry(), mat), new T.PointLight());
+  r.toneMapping = T.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.05;
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = T.PCFSoftShadowMap;
+  assert.deepEqual(await r.compileAsync(scene, camera), new Set([mat]));
+  assert.equal(uploads.length, 1);
+  assert.equal(frames.length, 0);
+  assert.equal(r.info.render.frame, 0);
+  r.render(scene, camera);
+  assert.equal(uploads.length, 1);
+  assert.equal(r.info.tide.physicalApproximations, 1);
+  assert.equal(r.info.tide.environmentApproximations, 1);
+  assert.equal(frames[0].view.length, 64);
+  assert.deepEqual(frames[0].view.slice(-2), [-2, 1.05]);
+  mat.toneMapped = false;
+  r.render(scene, camera);
+  assert.equal(frames[1].palette[4] - frames[0].palette[4], 256);
+  r.toneMappingExposure = -1;
+  assert.throws(() => r.render(scene, camera), /Exposure/);
+  r.toneMapping = T.NoToneMapping;
+  r.render(scene, camera);
+  assert.equal(frames[2].view.length, 62);
+  r.forceContextLoss();
+  r.dispose();
+  assert.equal(frees(), 1);
+  assert.throws(() => r.compile(scene, camera), /dispose/);
+});
+
+test('screen-oriented primitives preserve source data, filter degenerate segments and update', async () => {
+  const { renderer: r, scene, camera, uploads } = await fixture();
+  const make = (positions) =>
+    new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  const points = new T.Points(make([0, 0, 0, 0, 0, 4]), new T.PointsMaterial());
+  const lines = new T.LineSegments(
+    make([0, 0, 0, 0, 0, 0, -1, -1, 0, 1, 1, 0]),
+    new T.LineBasicMaterial(),
+  );
+  scene.add(points, lines);
+  r.render(scene, camera);
+  assert.equal(r.info.tide.expandedPoints, 1);
+  assert.equal(r.info.tide.expandedSegments, 1);
+  assert.deepEqual(
+    uploads.map((m) => m.indices.length),
+    [6, 6],
+  );
+  assert.equal(points.geometry.attributes.position.count, 2);
+  lines.geometry.setDrawRange(0, 2);
+  r.render(scene, camera);
+  assert.equal(r.info.tide.expandedSegments, 0);
+  r.dispose();
+});

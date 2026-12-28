@@ -307,6 +307,22 @@ fn coverage(options:u32, sample_alpha:f32) -> vec2f {
     return vec2f(sample_alpha*opacity,cutoff);
 }
 
+// Stephen Hill's RRT/ODT fit with the three.js viewing exposure.
+fn aces_display(color: vec3f, exposure: f32) -> vec3f {
+    let rgb_to_ap1 = mat3x3f(
+        vec3f(0.59719,0.07600,0.02840),
+        vec3f(0.35458,0.90834,0.13383),
+        vec3f(0.04823,0.01566,0.83777));
+    let ap1_to_rgb = mat3x3f(
+        vec3f(1.60475,-0.10208,-0.00327),
+        vec3f(-0.53108,1.10813,-0.07276),
+        vec3f(-0.07367,-0.00605,1.07602));
+    let v = rgb_to_ap1 * clamp(color * (exposure / 0.6), vec3f(0.), vec3f(65504.));
+    let a = v*(v+0.0245786)-0.000090537;
+    let b = v*(0.983729*v+0.432951)+0.238081;
+    return saturate(ap1_to_rgb*(a/b));
+}
+
 @fragment
 fn studio(s:Surface) -> @location(0) vec4f {
     let delta = view.eye.xyz-s.world;
@@ -327,6 +343,9 @@ fn studio(s:Surface) -> @location(0) vec4f {
     } else {
         let emissive_texel = select(vec3f(1.),texel.rgb,(options & 0x08000000u) != 0u);
         color = standard(s,n,v,base,emissive_texel);
+    }
+    if (view.fog_end.z>0. && (options & 1u)==0u) {
+        color = aces_display(color, view.fog_end.w);
     }
     let depth=select(1./s.clip.w,dot(delta,v),orthographic);
     let fog = (options & 0x01000000u) == 0u;

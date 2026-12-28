@@ -1,0 +1,215 @@
+//! The JS renderer and the host share one device. Offscreen passes are encoded in
+//! script order. Only the final presentation needs the window's borrowed Frame.
+use super::{Host, Stats};
+use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use tide3d::{Frame, wgpu};
+use tide3d_three::Targets;
+
+struct Program {
+    vertex: String,
+    fragment: String,
+    params: Vec<u32>,
+}
+pub(super) struct Passes {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    targets: Targets,
+    offscreen: Option<wgpu::CommandEncoder>,
+    canvas_programs: HashMap<u32, Program>,
+    format: wgpu::TextureFormat,
+    presentation: Option<(Vec<u32>, Vec<f32>)>,
+    releases: Vec<u32>,
+    draws: usize,
+    instances: usize,
+}
+impl Passes {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self {
+            device: device.clone(),
+            queue: queue.clone(),
+            targets: Targets::default(),
+            offscreen: None,
+            canvas_programs: HashMap::new(),
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            presentation: None,
+            releases: Vec::new(),
+            draws: 0,
+            instances: 0,
+        }
+    }
+    pub(super) fn set_format(&mut self, format: wgpu::TextureFormat) -> Result<(), String> {
+        if self.format != format {
+            for p in self.canvas_programs.values() {
+                self.targets
+                    .program(&self.device, format, &p.vertex, &p.fragment, &p.params)?;
+            }
+            self.format = format;
+        }
+        Ok(())
+    }
+    fn program(&mut self, vertex: String, fragment: String, params: &[u32]) -> Result<(), String> {
+        self.targets
+            .program(&self.device, self.format, &vertex, &fragment, params)?;
+        if params[1] == 0 {
+            self.canvas_programs.insert(
+                params[0],
+                Program {
+                    vertex,
+                    fragment,
+                    params: params.to_vec(),
+                },
+            );
+        }
+        Ok(())
+    }
+    fn submit(&mut self, id: u32, commands: &[u32], data: &[f32]) -> Result<(), String> {
+        let (draws, instances) = self.targets.count(commands)?;
+        if id == 0 {
+            let (cmd, values) = self.presentation.get_or_insert_with(Default::default);
+            cmd.clear();
+            cmd.extend_from_slice(commands);
+            values.clear();
+            values.extend_from_slice(data);
+        } else {
+            let encoder = self
+                .offscreen
+                .get_or_insert_with(|| self.device.create_command_encoder(&Default::default()));
+            self.targets.encode_offscreen(
+                &self.device,
+                &self.queue,
+                encoder,
+                id,
+                commands,
+                data,
+            )?;
+        }
+        self.draws += draws;
+        self.instances = self
+            .instances
+            .checked_add(instances)
+            .ok_or("Too many instances")?;
+        Ok(())
+    }
+    // Mobile stages at most one pre-presentation submission per draw. Do
+    // not interleave per-pass submits with the Android host's timeline wait.
+    pub(super) fn flush_offscreen(&mut self) {
+        if let Some(encoder) = self.offscreen.take() {
+            self.queue.submit([encoder.finish()]);
+        }
+    }
+    fn release(&mut self, id: u32) {
+        self.targets.release(id);
+        self.canvas_programs.remove(&id);
+    }
+    pub(super) fn use_scene(&mut self) {
+        self.presentation = None;
+    }
+    pub(super) fn present(&mut self, frame: Frame<'_>, uploads: usize) -> Result<Stats, String> {
+        let (commands, values) = self
+            .presentation
+            .as_ref()
+            .ok_or("Missing final presentation")?;
+        self.targets.draw(frame, 0, commands, values)?;
+        // A scene may dispose the render target immediately after submitting
+        // the screen pass. Delay release until the host records the pass.
+        if !self.releases.is_empty() {
+            for id in std::mem::take(&mut self.releases) {
+                self.release(id)
+            }
+            self.presentation = None;
+        }
+        Ok(Stats {
+            path: "ShaderPass".into(),
+            draws: std::mem::take(&mut self.draws),
+            instances: std::mem::take(&mut self.instances),
+            uploads,
+            ..Stats::default()
+        })
+    }
+    pub(super) fn has_presentation(&self) -> bool {
+        self.presentation.is_some()
+    }
+    pub(super) fn add_offscreen(&mut self, stats: &mut Stats) {
+        stats.draws += std::mem::take(&mut self.draws);
+        stats.instances += std::mem::take(&mut self.instances);
+    }
+}
+pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {
+    let state = host.clone();
+    api.set(
+        "target_buffer",
+        Func::from(move |ctx: Ctx, id: u32, data: TypedArray<u8>| {
+            let mut host = state.borrow_mut();
+            let p = &mut host.passes;
+            p.targets
+                .buffer(&p.device, id, data.as_ref())
+                .map_err(|e| Exception::throw_message(&ctx, &e))?;
+            host.uploads += 1;
+            Ok::<_, rquickjs::Error>(())
+        }),
+    )?;
+    let state = host.clone();
+    api.set(
+        "target_image",
+        Func::from(
+            move |ctx: Ctx, id: u32, w: u32, h: u32, flags: u32, data: TypedArray<u8>| {
+                let mut host = state.borrow_mut();
+                let p = &mut host.passes;
+                p.targets
+                    .image(&p.device, &p.queue, [id, w, h, flags], data.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "target_program",
+        Func::from(
+            move |ctx: Ctx, vertex: String, fragment: String, params: TypedArray<u32>| {
+                state
+                    .borrow_mut()
+                    .passes
+                    .program(vertex, fragment, params.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "target_draw",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  _w: u32,
+                  _h: u32,
+                  commands: TypedArray<u32>,
+                  data: TypedArray<f32>| {
+                let mut host = state.borrow_mut();
+                if host.pending {
+                    return Err(Exception::throw_message(
+                        &ctx,
+                        "Only one final presentation per native frame is supported",
+                    ));
+                }
+                host.passes
+                    .submit(id, commands.as_ref(), data.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                host.pending = id == 0;
+                Ok(true)
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "target_release",
+        Func::from(move |id: u32| {
+            let mut host = state.borrow_mut();
+            if host.pending && host.passes.has_presentation() {
+                host.passes.releases.push(id);
+            } else {
+                host.passes.release(id);
+            }
+        }),
+    )
+}

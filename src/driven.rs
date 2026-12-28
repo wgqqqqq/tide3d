@@ -13,6 +13,7 @@ mod occlusion;
 pub use graph::{FrameGraph, RenderPath, Stage};
 #[cfg(feature = "models")]
 mod pages;
+pub(crate) mod pose;
 mod post;
 pub use post::PostProcess;
 mod raster;

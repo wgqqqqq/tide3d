@@ -1,6 +1,6 @@
 // Evaluate r188's own morph and bone transforms. The host keeps its original
 // geometry for picking, skeleton sharing and subsequent AnimationMixer ticks.
-import { BufferAttribute, BufferGeometry, Vector3 } from './three.core.js';
+import { BufferAttribute, BufferGeometry, Matrix4, SkinnedMesh, Vector3 } from './three.core.js';
 
 export function hasPose(mesh) {
   return mesh.isSkinnedMesh || mesh.morphTargetInfluences?.length > 0;
@@ -60,4 +60,97 @@ export function posedGeometry(mesh, batch) {
     }
   }
   return result;
+}
+
+// The CPU route remains the reference for morphs, packed normal/tint lanes,
+// custom vertex getters and backends without a compute stream (e.g. packets).
+const weightCache = new WeakMap();
+function normalizedWeights(weights, version) {
+  const revision = version(weights);
+  const cached = weightCache.get(weights);
+  if (cached && cached.revision === revision && cached.array === weights.array) return cached.valid;
+  let valid = true;
+  for (let i = 0; i < weights.count && valid; i++) {
+    let sum = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = weights.getComponent(i, k);
+      if (!(w >= 0)) valid = false;
+      sum += w;
+    }
+    if (Math.abs(sum - 1) > 0.000008) valid = false;
+  }
+  weightCache.set(weights, { revision, array: weights.array, valid });
+  return valid;
+}
+
+export function skinStream(mesh, backend, material, stamp, version) {
+  if (
+    !backend.pose ||
+    !mesh.isSkinnedMesh ||
+    mesh.morphTargetInfluences?.length ||
+    mesh.getVertexAttribute !== SkinnedMesh.prototype.getVertexAttribute ||
+    mesh.applyBoneTransform !== SkinnedMesh.prototype.applyBoneTransform ||
+    (material.map && (material.vertexColors || material.aoMap))
+  )
+    return false;
+  const { bones, boneInverses } = mesh.skeleton ?? {};
+  const { skinIndex, skinWeight, position, normal } = mesh.geometry.attributes;
+  if (
+    !normal ||
+    !bones?.length ||
+    bones.length !== boneInverses?.length ||
+    ![skinIndex, skinWeight].every((a) => a?.itemSize === 4 && a.count === position.count) ||
+    position.count > 1048576 ||
+    !normalizedWeights(skinWeight, version)
+  )
+    return false;
+  stamp.push('gpu', bones.length, skinIndex, version(skinIndex), skinWeight, version(skinWeight));
+  return true;
+}
+
+export function restPose(mesh, data, vertices) {
+  const { skinIndex, skinWeight } = mesh.geometry.attributes;
+  const rest = new Float32Array(data.length * 2);
+  for (let i = 0; i < rest.length / 16; i++) {
+    const j = vertices ? vertices[i] : i;
+    const k = i * 16;
+    for (let a = 0; a < 8; a++) rest[k + a] = data[i * 8 + a];
+    for (let a = 0; a < 4; a++) {
+      rest[k + 8 + a] = skinIndex.getComponent(j, a);
+      rest[k + 12 + a] = skinWeight.getComponent(j, a);
+    }
+  }
+  return rest;
+}
+
+const matrix = new Matrix4(),
+  empty = new Float32Array();
+export function syncPose(mesh, batch, backend, counters, rest = empty) {
+  const { bones, boneInverses } = mesh.skeleton;
+  const palette = rest.length ? new Float32Array(16 * bones.length) : batch.palette;
+  let changed = rest.length > 0;
+  for (let i = 0; i < bones.length; i++) {
+    matrix
+      .multiplyMatrices(mesh.bindMatrixInverse, bones[i].matrixWorld)
+      .multiply(boneInverses[i])
+      .multiply(mesh.bindMatrix);
+    for (let j = 0; j < 16; j++) {
+      const value = Math.fround(matrix.elements[j]);
+      if (palette[i * 16 + j] !== value) changed = true;
+      palette[i * 16 + j] = value;
+    }
+  }
+  counters.gpuSkins++;
+  if (!changed) return;
+  // Do not reuse a half-published revision after a backend error.
+  const revision = batch.geometry;
+  batch.geometry = null;
+  backend.pose(batch.id, rest, palette);
+  batch.palette = palette;
+  batch.geometry = revision;
+  counters.poseUpdates++;
+  counters.transferCalls++;
+  counters.poseBytes += palette.byteLength;
+  counters.transferBytes += palette.byteLength;
+  counters.geometryBytes += rest.byteLength;
 }

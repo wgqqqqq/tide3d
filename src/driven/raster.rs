@@ -30,6 +30,7 @@ struct View {
 /// entry so sharing a material never forces two objects to share shadow flags.
 #[derive(Default)]
 pub(crate) struct HostView {
+    pub exposure: Option<f32>,
     pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
     pub ground: [f32; 4],
@@ -635,6 +636,11 @@ impl Raster {
         let [r, g, b, density] = host.fog_exp2;
         if density > 0. {
             self.fog = [r, g, b, 0., 0., density, 0., 0.];
+        }
+        // Reuse the spare two words after linear and exponential fog.
+        if let Some(exposure) = host.exposure {
+            self.fog[6] = 1.;
+            self.fog[7] = exposure;
         }
         self.host = host;
     }

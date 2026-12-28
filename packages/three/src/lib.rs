@@ -3,6 +3,14 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
 pub mod packet;
+#[cfg(any(
+    target_arch = "wasm32",
+    feature = "pass-packet",
+    feature = "live-targets"
+))]
+mod targets;
+#[cfg(feature = "live-targets")]
+pub use targets::Targets;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -110,6 +118,16 @@ impl Bridge {
             },
         };
         self.renderer.upload(&self.device, &self.queue, id, &mesh)
+    }
+
+    pub fn pose(&mut self, id: u32, rest: &[f32], bones: &[f32]) -> Result<(), String> {
+        self.renderer
+            .pose(&self.device, &self.queue, id, rest, bones)
+    }
+
+    pub fn update_indices(&mut self, id: u32, indices: &[u32]) -> Result<(), String> {
+        self.renderer
+            .update_indices(&self.device, &self.queue, id, indices)
     }
 
     pub fn remove(&mut self, id: u32) {

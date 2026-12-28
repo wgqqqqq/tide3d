@@ -1,9 +1,17 @@
 // Preserve Three's object identity for math, controls, picking and loaders.
 // The GPU implementation comes exclusively from Tide3D.
 export * from './three.core.js';
-import { Color, SRGBColorSpace, NoToneMapping } from './three.core.js';
+import {
+  Color,
+  SRGBColorSpace,
+  NoToneMapping,
+  ACESFilmicToneMapping,
+  PCFShadowMap,
+  PCFSoftShadowMap,
+} from './three.core.js';
 import init, { connect } from './backend.js';
 import { SceneSync } from './scene.js';
+import { TargetPasses, validateTarget, readsTarget } from './targets.js';
 
 // Report only offscreen renderbuffer capabilities that this renderer
 // actually exposes. Native surface MSAA is separate from user-created targets.
@@ -32,7 +40,8 @@ export class TideRenderer {
   diagnostics = false;
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
-  shadowMap = { enabled: false };
+  toneMappingExposure = 1;
+  shadowMap = { enabled: false, type: PCFShadowMap };
   info = {
     autoReset: true,
     render: { frame: 0, calls: 0, triangles: 0, lines: 0, points: 0 },
@@ -42,6 +51,9 @@ export class TideRenderer {
     },
   };
   #sync = new SceneSync();
+  #target = null;
+  #passes;
+  #multipass = false;
   #backend;
   #pending;
   #disposed = false;
@@ -139,6 +151,7 @@ export class TideRenderer {
     return target.set(0, 0, this.#width, this.#height);
   }
   getCurrentViewport(target) {
+    if (this.#target) return target.copy(this.#target.viewport);
     // Native hosts render into a window-owned target, independent of the JS canvas.
     if (globalThis.__tideHost?.native)
       return target.set(0, 0, globalThis.innerWidth, globalThis.innerHeight);
@@ -153,11 +166,16 @@ export class TideRenderer {
     return renderbufferQueries;
   }
   getRenderTarget() {
-    return null;
+    return this.#target;
   }
   setRenderTarget(target, activeCubeFace = 0, activeMipmapLevel = 0) {
-    if (target !== null || activeCubeFace !== 0 || activeMipmapLevel !== 0)
-      throw new Error('Tide3D supports only the default render target');
+    if (activeCubeFace !== 0 || activeMipmapLevel !== 0)
+      throw new Error('Expected default render target or 2D mip level zero');
+    if (target !== null) {
+      validateTarget(target);
+      this.#multipass = true;
+    }
+    this.#target = target;
   }
   getClearAlpha() {
     return 1;
@@ -172,27 +190,89 @@ export class TideRenderer {
   getClearColor(target) {
     return target.copy(this.#clear);
   }
+  #exposure() {
+    if (
+      this.outputColorSpace !== SRGBColorSpace ||
+      (this.toneMapping !== NoToneMapping && this.toneMapping !== ACESFilmicToneMapping)
+    )
+      throw new Error('Tide3D requires sRGB and NoToneMapping or ACESFilmicToneMapping');
+    if (this.shadowMap.enabled && ![PCFShadowMap, PCFSoftShadowMap].includes(this.shadowMap.type))
+      throw new Error('Tide3D supports PCF shadows');
+    if (this.toneMapping === NoToneMapping) return null;
+    if (!(Number.isFinite(this.toneMappingExposure) && this.toneMappingExposure >= 0))
+      throw new RangeError('Exposure must be finite and nonnegative');
+    return this.toneMappingExposure;
+  }
+  compile(scene, camera) {
+    if (this.#disposed) throw new Error('Cannot compile after dispose()');
+    if (!scene?.isObject3D || !camera?.isCamera)
+      throw new TypeError('compile expects an Object3D and Camera');
+    const materials = new Set();
+    scene.traverseVisible((node) => {
+      if (!node.material || !node.layers.test(camera.layers)) return;
+      for (const m of Array.isArray(node.material) ? node.material : [node.material])
+        if (m.visible) materials.add(m);
+    });
+    // Warm resident geometry and textures without presenting or advancing info.
+    // Render pipeline variants are still created on first real draw.
+    const backend = this.#backend;
+    if (backend && !this.#multipass)
+      this.#sync.draw(
+        {
+          upload: backend.upload.bind(backend),
+          pose: backend.pose?.bind(backend),
+          update_indices: backend.update_indices?.bind(backend),
+          sync: backend.sync.bind(backend),
+          remove: backend.remove.bind(backend),
+          render: () => false,
+        },
+        scene,
+        camera,
+        this.domElement.width,
+        this.domElement.height,
+        this.#clear.getHex(),
+        this.info,
+        this.shadowMap,
+        this.diagnostics,
+        this.#exposure(),
+      );
+    return materials;
+  }
+  async compileAsync(scene, camera) {
+    await this.ready;
+    const materials = this.compile(scene, camera);
+    await this.#backend?.completion?.();
+    return materials;
+  }
+  forceContextLoss() {
+    // Native/WebGPU devices are not recoverable WebGL contexts.
+    this.dispose();
+  }
   render(scene, camera) {
     if (this.#disposed) throw new Error('Cannot render after dispose()');
     if (!this.#backend) {
-      this.#pending = [scene, camera];
+      this.#pending = this.#multipass ? null : [scene, camera];
       return;
     }
-    if (this.toneMapping !== NoToneMapping || this.outputColorSpace !== SRGBColorSpace)
-      throw new Error('Tide3D currently requires sRGB and NoToneMapping');
+    const exposure = this.#exposure();
     const { render, autoReset } = this.info;
     const { frame, calls, triangles } = render;
-    this.#sync.draw(
-      this.#backend,
-      scene,
-      camera,
-      this.domElement.width,
-      this.domElement.height,
-      this.#clear.getHex(),
-      this.info,
-      this.shadowMap,
-      this.diagnostics,
-    );
+    if (this.#target || (this.#multipass && readsTarget(scene))) {
+      this.#passes ??= new TargetPasses(this.#backend);
+      this.#passes.draw(this.#target, scene, camera, this.domElement, this.#clear, this.info);
+    } else
+      this.#sync.draw(
+        this.#backend,
+        scene,
+        camera,
+        this.domElement.width,
+        this.domElement.height,
+        this.#clear.getHex(),
+        this.info,
+        this.shadowMap,
+        this.diagnostics,
+        exposure,
+      );
     // SceneSync updates draw counters only when the surface accepts a frame.
     if (!autoReset && render.frame !== frame) {
       render.calls += calls;
@@ -204,6 +284,9 @@ export class TideRenderer {
     this.#disposed = true;
     this.#pending = null;
     this.#sync = null;
+    this.#passes?.dispose();
+    this.#passes = null;
+    this.#target = null;
     this.#backend?.free();
     this.#backend = null;
   }

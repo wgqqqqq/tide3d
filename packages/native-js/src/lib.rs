@@ -9,6 +9,7 @@ mod canvas;
 pub mod replay;
 mod simulation;
 mod storage;
+mod targets;
 
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
@@ -31,6 +32,7 @@ pub struct Stats {
 
 struct Host {
     bridge: Bridge,
+    passes: targets::Passes,
     view: Vec<f32>,
     palette: Vec<f32>,
     uploads: usize,
@@ -153,6 +155,7 @@ fn bind(
     canvas::bind(&api)?;
     audio::bind(&api)?;
     agent::bind(&api)?;
+    targets::bind(&api, host)?;
     api.set("decode", Func::from(decode))?;
     api.set("adapterName", adapter)?;
     let state = host.clone();
@@ -207,6 +210,30 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "pose",
+        Func::from(
+            move |ctx: Ctx, id: u32, rest: TypedArray<f32>, bones: TypedArray<f32>| {
+                state
+                    .borrow_mut()
+                    .bridge
+                    .pose(id, rest.as_ref(), bones.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "update_indices",
+        Func::from(move |ctx: Ctx, id: u32, indices: TypedArray<u32>| {
+            state
+                .borrow_mut()
+                .bridge
+                .update_indices(id, indices.as_ref())
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        }),
+    )?;
+    let state = host.clone();
+    api.set(
         "remove",
         Func::from(move |id: u32| state.borrow_mut().bridge.remove(id)),
     )?;
@@ -222,6 +249,7 @@ fn bind(
                         "Only one render per native frame is supported",
                     ));
                 }
+                host.passes.use_scene();
                 host.view.clear();
                 host.palette.clear();
                 host.view.extend_from_slice(view.as_ref());
@@ -281,6 +309,7 @@ impl NativeScene {
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
         let host = Rc::new(RefCell::new(Host {
             bridge: Bridge::new(device, queue),
+            passes: targets::Passes::new(device, queue),
             view: Vec::new(),
             palette: Vec::new(),
             uploads: 0,
@@ -424,6 +453,7 @@ impl NativeScene {
     }
     /// The host owns the target and presentation. Call once per frame, then submit.
     pub fn draw(&mut self, frame: Frame<'_>, time_ms: f64) -> Result<Stats, String> {
+        self.host.borrow_mut().passes.set_format(frame.format)?;
         if self.size != frame.size {
             self.size = frame.size;
             self.call("__resize", frame.size)?;
@@ -432,6 +462,7 @@ impl NativeScene {
         self.call("__step", (time_ms,))?;
         let mut state = self.host.borrow_mut();
         let Host {
+            passes,
             bridge,
             view,
             palette,
@@ -439,6 +470,11 @@ impl NativeScene {
             uploads,
             pending,
         } = &mut *state;
+        passes.flush_offscreen();
+        if passes.has_presentation() {
+            *pending = false;
+            return passes.present(frame, std::mem::take(uploads));
+        }
         if view.is_empty() {
             return Err(
                 "JS did not submit a scene. Check initialization and setAnimationLoop.".into(),
@@ -446,14 +482,16 @@ impl NativeScene {
         }
         *pending = false;
         bridge.draw(frame, view, palette)?;
-        Ok(Stats {
+        let mut stats = Stats {
             path: bridge.path(),
             draws: bridge.draws(),
             instances: bridge.instances(),
             dispatches: bridge.dispatches(),
             instance_bytes: std::mem::take(bytes),
             uploads: std::mem::take(uploads),
-        })
+        };
+        passes.add_offscreen(&mut stats);
+        Ok(stats)
     }
 }
 

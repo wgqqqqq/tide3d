@@ -18,6 +18,7 @@ impl BatchRenderer {
     ) -> AppResult {
         let host = decode(settings, view, palette)?;
         self.prepare(&frame, settings)?;
+        self.poses.encode(frame.encoder);
         self.renderer.set_host_view(host);
         self.renderer.draw_projected(
             frame,
@@ -33,6 +34,14 @@ impl BatchRenderer {
 // Each trailing point contributes color, intensity, position[3] and range.
 fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
     let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
+    // Optional two-word trailer after complete point light records. Previous
+    // views remain valid, including those with two-word suffixes inside lights.
+    let (lights, exposure) = match lights {
+        [points @ .., -2., exposure] if points.len().is_multiple_of(6) && *exposure >= 0. => {
+            (points, Some(*exposure))
+        }
+        _ => (lights, None),
+    };
     if !view.iter().chain(palette).all(|v| v.is_finite())
         || !lights.len().is_multiple_of(6)
         || !palette.len().is_multiple_of(8)
@@ -54,7 +63,10 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     app.fog = (h[32] > 0.).then(|| Fog::new(h[30] as u32, h[31], h[32]));
     // The light camera comes from the host. Native App cascades are separate.
     app.shadows = false;
-    let mut host = HostView::default();
+    let mut host = HostView {
+        exposure,
+        ..Default::default()
+    };
     // h[32] holds the linear far plane, zero for no fog or -1 for FogExp2.
     if h[32] == -1. && h[31] >= 0. {
         host.fog_exp2[..3].copy_from_slice(&radiance(h[30] as u32, 1.)?);
@@ -86,12 +98,21 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         let flags = flags as u32;
         let switches = (metal * 0.5).floor();
         let metal = metal - switches * 2.;
-        if !(0.0..=383.0).contains(&switches) || switches as u32 & 128 != 0 || metal > 1. {
+        if !(0.0..=511.0).contains(&switches)
+            || (switches as u32 & 128 != 0 && exposure.is_none())
+            || metal > 1.
+        {
             return Err("Invalid metallic factor or material switches".into());
         }
-        // +256 is reserved. +512 restores the linear vertex color gain.
+        // +256 opts out of active tone mapping. +512 restores vertex gain.
         let options = switches as u32;
         host.options[i / 32][i % 32] = flags | ((options & 127) << 24) | ((options & 256) << 23);
+        if exposure.is_some() {
+            // The decoded StandardMaterial already carries the lighting model.
+            // Reuse its redundant low bit in GPU options as a per-material opt-out.
+            let bits = &mut host.options[i / 32][i % 32];
+            *bits = (*bits & !1) | ((options >> 7) & 1);
+        }
         if flags & 4 != 0 {
             host.casters[i / 32] |= 1 << (i % 32);
         }
@@ -119,6 +140,25 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tone_mapping_preserves_lights_and_resets_between_views() {
+        let mut app = App::new();
+        let mut view = [0.; 64];
+        view[56..].copy_from_slice(&[255., 2., 1., 2., 3., 7., -2., 1.05]);
+        let mut rows = [1., 0., 0., 3., 0.45, 0.3, 0., 0.].repeat(2);
+        rows[12] += 256.;
+        let host = decode(&mut app, &view, &rows).unwrap();
+        assert_eq!(host.exposure, Some(1.05));
+        assert_eq!(host.options[0][0] & 1, 0);
+        assert_eq!(host.options[0][1] & 1, 1);
+        assert_eq!(app.lighting.points.len(), 1);
+        assert_eq!(decode(&mut app, &view[..62], &[]).unwrap().exposure, None);
+        for invalid in [-1., f32::INFINITY, f32::NAN] {
+            view[63] = invalid;
+            assert!(decode(&mut app, &view, &rows).is_err());
+        }
+    }
 
     #[test]
     fn hemisphere_and_shadow_flags_preserve_physical_materials() {

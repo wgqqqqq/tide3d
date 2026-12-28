@@ -12,6 +12,7 @@ use crate::{
 /// instance stream. Reuse it for the lifetime of one view.
 pub struct BatchRenderer {
     renderer: DrivenRenderer,
+    poses: crate::driven::pose::Poses,
     selector: adaptive::Selector,
 }
 
@@ -22,6 +23,7 @@ impl BatchRenderer {
         renderer.set_lod_pixels(0.);
         Self {
             renderer,
+            poses: Default::default(),
             selector: Default::default(),
         }
     }
@@ -35,7 +37,34 @@ impl BatchRenderer {
         mesh: &Mesh,
     ) -> AppResult {
         self.renderer
-            .upload_key(device, queue, Key::External(id), mesh, mesh)
+            .upload_key(device, queue, Key::External(id), mesh, mesh)?;
+        self.poses.remove(id);
+        Ok(())
+    }
+
+    /// Update the active triangle list without re-uploading unchanged vertices.
+    pub fn update_indices(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        indices: &[u32],
+    ) -> AppResult {
+        self.renderer.update_indices(device, queue, id, indices)
+    }
+
+    /// Bind 16 floats per rest vertex (xyz, normal, uv, joints, weights).
+    /// Subsequent frames send only the column-major joint palette.
+    pub fn pose(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        rest: &[f32],
+        bones: &[f32],
+    ) -> AppResult {
+        self.renderer
+            .pose(&mut self.poses, device, queue, id, rest, bones)
     }
 
     /// Change transforms, colors or palette indices. Skip on camera-only frames.
@@ -51,6 +80,7 @@ impl BatchRenderer {
     }
 
     pub fn remove(&mut self, id: u32) {
+        self.poses.remove(id);
         self.renderer.remove_external(id);
     }
 
@@ -62,6 +92,7 @@ impl BatchRenderer {
             return Err("Camera matrix and eye must be finite".into());
         }
         self.prepare(&frame, settings)?;
+        self.poses.encode(frame.encoder);
         self.renderer.draw_projected(frame, clip, eye);
         Ok(())
     }

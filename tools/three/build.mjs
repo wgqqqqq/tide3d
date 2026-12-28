@@ -61,7 +61,9 @@ for (const file of [
   'index.d.ts',
   'scene.js',
   'skin.js',
+  'primitives.js',
   'shaders.js',
+  'targets.js',
 ])
   await copyFile(join(pkg, file), join(out, file));
 console.log('Built ' + out);

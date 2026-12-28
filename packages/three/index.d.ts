@@ -5,14 +5,18 @@ import type {
   Color,
   ColorRepresentation,
   Object3D,
+  Material,
   Vector2,
   Vector4,
+  WebGLRenderTarget,
 } from 'three/src/Three.Core.js';
 
 export interface WebGLRendererParameters {
   canvas?: HTMLCanvasElement;
   antialias?: boolean;
   alpha?: false;
+  /** Accepted as a hint. Device selection is host controlled. */
+  powerPreference?: 'high-performance' | 'low-power' | 'default';
 }
 export interface TideFrameInfo {
   readonly adapter: string;
@@ -21,11 +25,19 @@ export interface TideFrameInfo {
   readonly geometryUploads: number;
   readonly geometryBytes: number;
   readonly nodesVisited: number;
-  /** upload, sync, remove and render calls, excluding stats queries. */
+  /** Includes geometry, index, palette, instance, removal and render calls, excluding stats queries. */
   readonly transferCalls: number;
   /** Array payload bytes for those calls, excluding scalar arguments. */
   readonly transferBytes: number;
   readonly matrixMs: number | null;
+  readonly batchMs: number | null;
+  readonly syncMs: number | null;
+  readonly submitMs: number | null;
+  readonly gpuSkins: number;
+  readonly poseUpdates: number;
+  readonly poseBytes: number;
+  readonly indexUpdates: number;
+  readonly indexBytes: number;
   readonly materialSlots: number;
   readonly culled: number;
   readonly verticesSaved: number;
@@ -36,6 +48,10 @@ export interface TideFrameInfo {
   readonly shaderUpdates: number;
   /** Visible objects with custom material hooks not yet evaluated by this backend. */
   readonly customHooks: number;
+  readonly physicalApproximations: number;
+  readonly environmentApproximations: number;
+  readonly expandedPoints: number;
+  readonly expandedSegments: number;
   readonly independentEmissiveMaps: number;
   readonly vertexAO: number;
   readonly diagnostics?: { readonly skipped: number; readonly simplified: number };
@@ -61,8 +77,15 @@ export class TideRenderer {
     readonly tide: TideFrameInfo | null;
   };
   outputColorSpace: 'srgb';
-  toneMapping: 0;
-  readonly shadowMap: { enabled: boolean };
+  toneMapping: 0 | 4;
+  toneMappingExposure: number;
+  /** PCF and PCFSoft currently share the engine 3×3 filter. */
+  readonly shadowMap: { enabled: boolean; type: 1 | 2 };
+  /** Warm visible geometry and textures when connected. No presentation. */
+  compile(scene: Object3D, camera: Camera): Set<Material>;
+  compileAsync(scene: Object3D, camera: Camera): Promise<Set<Material>>;
+  /** Final teardown. There is no WebGL context to restore. */
+  forceContextLoss(): void;
   setAnimationLoop(callback: ((time: number) => void) | null): void;
   setSize(width: number, height: number, updateStyle?: boolean): void;
   getSize(target: Vector2): Vector2;
@@ -84,8 +107,12 @@ export class TideRenderer {
       getInternalformatParameter(target: number, format: number, pname: number): Int32Array;
     }
   >;
-  getRenderTarget(): null;
-  setRenderTarget(target: null, activeCubeFace?: 0, activeMipmapLevel?: 0): void;
+  getRenderTarget(): WebGLRenderTarget | null;
+  setRenderTarget(
+    target: WebGLRenderTarget | null,
+    activeCubeFace?: 0,
+    activeMipmapLevel?: 0,
+  ): void;
   getClearAlpha(): 1;
   setClearAlpha(alpha: 1): void;
   setClearColor(value: ColorRepresentation, alpha?: 1): void;

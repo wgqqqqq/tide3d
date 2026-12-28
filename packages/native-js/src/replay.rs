@@ -46,6 +46,9 @@ pub fn run(
     for tick in 0..FRAMES {
         let start = Instant::now();
         let mut encoder = device.create_command_encoder(&Default::default());
+        // As in the live host, stage the optional offscreen submit as
+        // well as the canvas submit. The emulator replaces any unused wait.
+        stage();
         last = Some(scene.draw(
             Frame {
                 device,

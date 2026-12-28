@@ -57,20 +57,37 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 
 ## Runtime behavior
 
-- `setAnimationLoop` waits for Wasm and WebGPU. A direct `render` before initialization queues the latest view. Await `renderer.ready` to catch startup errors or to submit a single frame explicitly. Call `dispose()` when done.
+- `setAnimationLoop` waits for Wasm and WebGPU. A direct single-pass `render` before initialization queues the latest view. Start target chains after `renderer.ready` or via `setAnimationLoop`. Await `renderer.ready` to catch startup errors or to submit a single frame explicitly. Call `dispose()` when done.
 - Supports perspective and orthographic cameras, nested groups, visible layers, indexed and non-indexed triangle `BufferGeometry`, `Mesh` and `InstancedMesh`. After editing a buffer, set `attribute.needsUpdate = true`. This also applies to `instanceMatrix` and `instanceColor`. Camera changes leave resident instances intact.
 - Compatible opaque meshes sharing geometry, map and shading factors batch automatically. Color stays per instance. Use `renderer.info.render.calls` for draws and `renderer.info.tide` for the path, submitted instances, geometry uploads, GPU instance-buffer bytes and visibility dispatches. The byte counter excludes WebAssembly copies, textures and uniforms. Counts are per submitted frame before visibility filtering.
 - Solid backgrounds, linear `Fog`, exponential squared `FogExp2`, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong is approximated with a roughness conversion. Ambient, one directional light, inverse-square point lights and one upward hemisphere light can be combined. Enable directional shadows with `renderer.shadowMap.enabled`, `sun.castShadow`, `mesh.castShadow` and `floor.receiveShadow`. Filtering uses a fixed 3×3 kernel. Maximum 255 concurrent material variants. Color, shading, texture filtering and edge coverage can differ.
-- Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. Skinning and position/normal morph targets run on the CPU. Animated meshes can re-upload their attributes and color maps. Physically based lighting is approximate.
-- The browser adapter requires WebGPU. Opaque canvas, fixed 4× MSAA, sRGB output and no tone mapping. No raw GL API, general GLSL pipeline, material arrays, lines, points, normal or metallic-roughness maps, environment maps, render targets or postprocessing in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+- Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. On WebGPU and native wgpu, standard four-weight skins with normalized weights and normals keep their rest pose resident. Only changed joint matrices cross the bridge on subsequent poses. Morph targets, custom deformation, packed normal/tint combinations and unsupported streams retain the CPU path. Dynamic indexed triangle lists with stable attributes can update indices independently. Observe `gpuSkins`, `poseUpdates`, `poseBytes`, `indexUpdates`, `indexBytes` and `geometryBytes` in `renderer.info.tide`. Geometry bytes include index updates, but exclude joint palettes. Physically based lighting is approximate.
+- The browser adapter requires WebGPU. Opaque canvas, fixed 4× MSAA, sRGB output and optional ACES filmic tone mapping. No raw GL API, general GLSL pipeline, material arrays, line strips, normal or metallic-roughness maps, or per-material reflections in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+
+### Exposure and warmup
+
+- Set `renderer.toneMapping = THREE.ACESFilmicToneMapping` and `renderer.toneMappingExposure = 1.05` for a filmic transform before fog. Set `material.toneMapped = false` for a material opt-out. Defaults are `NoToneMapping` and exposure 1. PCF and PCFSoft select the same fixed 3×3 filter.
+- `compileAsync(scene, camera)` waits for device initialization and warms visible geometry and textures without presentation. `compile(scene, camera)` returns the visible material set and warms resources when the device is ready. Both methods leave actual pipeline specialization until first use. `forceContextLoss()` permanently disposes the renderer.
+- Uniform-color `Points` and `LineSegments` are approximated with camera-facing quads on the CPU. The renderer reports `expandedPoints` and `expandedSegments` in `info.tide`. Wide lines and particle edges can differ from WebGL.
+- Basic `MeshPhysicalMaterial` uses standard PBR shading. Clearcoat and per-material environment reflections are omitted. Inspect `physicalApproximations` and `environmentApproximations` for affected object counts. Transmission, sheen and iridescence remain unsupported.
+
+Run `node --test tools/three/reference/hill.test.mjs` from the repository root for the SDK regression tests.
 
 ### Canvas, viewport and counters
 
 - `setDrawingBufferSize(width, height, ratio)` updates logical size and pixel ratio together without changing CSS. `getViewport(new THREE.Vector4())` reads logical coordinates. `getCurrentViewport` reads physical pixels from the browser canvas or the native host window. Native windows own their actual render resolution.
-- Only the full canvas and the default target are supported. You can save and restore the full viewport and `null` target. Partial viewports, offscreen targets and clear alpha other than 1 throw. No WebGL context attributes are simulated.
+- On WebGPU and in the QuickJS host, `setRenderTarget(target)` selects a full, single-sample 2D RGBA8 or RGBA16F attachment. Read its texture in a later pass and restore the canvas with `setRenderTarget(null)`. `getRenderTarget()` returns the current object. `setSize` and `dispose` invalidate its GPU allocation. Partial viewports, explicit depth textures, MRT, cube and mip targets, and clear alpha other than 1 are unsupported.
+- Target passes accept basic materials and a GLSL ES subset for ShaderMaterial triangle meshes. Supported inputs include float vectors, constant-length vector arrays, camera transforms, instance matrices, custom float attributes and 2D samplers at LOD 0. The Rust backend translates the stages with Naga and records wgpu passes on the canvas device. `info.tide.path` reports `ShaderPass`. Unsupported source can fail compilation. Material sorting, filtering, color conversion and fragment coordinates can differ from WebGL. QuickJS can issue multiple offscreen passes followed by one window submission per frame. A native capture replay is a separate fixed-view test.
 - Set `renderer.info.autoReset = false` to accumulate draw and triangle counters. `renderer.info.reset()` clears these counters and preserves the frame number and latest `info.tide` sample. Native draw counters reflect the previous GPU submission.
 
-Run `node tools/three/renderer-test.mjs` with the sibling three.js checkout to verify these APIs.
+Run `node tools/three/renderer-test.mjs` and `node --test tools/three/reference/targets.test.mjs` with the sibling three.js checkout to verify these APIs.
+
+For the native two-pass check on a desktop with a GPU, run the following from the repository root after preparing the [native JavaScript tools](../../tools/three/native). It samples a resized RGBA16F texture on a fullscreen quad, checks red and green center pixels from different frames, and disposes the target after submission.
+
+```sh
+cargo build --release --locked -p tide3d-js --bin tide-js
+node --test tools/three/reference/targets-native.test.mjs
+```
 
 ## Build and verify in the Tide3D repository
 

@@ -1,9 +1,11 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
+import { expandPrimitive } from './primitives.js';
 import { bakeShader } from './shaders.js';
 import {
   Material,
   Frustum,
+  DynamicDrawUsage,
   AdditiveBlending,
   ClampToEdgeWrapping,
   Color,
@@ -12,7 +14,7 @@ import {
   Vector3,
   WebGLCoordinateSystem,
 } from './three.core.js';
-import { appendPose, hasPose, posedGeometry } from './skin.js';
+import { appendPose, hasPose, posedGeometry, restPose, skinStream, syncPose } from './skin.js';
 
 const none = new Float32Array(0);
 const noPixels = new Uint8Array(0);
@@ -99,9 +101,9 @@ function channel(v, max) {
 
 // Sectors can share one giant position stream but reference just a few
 // triangles. Compact sparse index sets before interleaving attributes.
-function remap(ix, start, count, size) {
+function remap(ix, start, count, size, compact = true) {
   const indices = new Uint32Array(count);
-  const sparse = count < size;
+  const sparse = compact && count < size;
   const local = sparse ? new Map() : null;
   const vertices = sparse ? [] : null;
   for (let k = 0; k < count; k++) {
@@ -121,6 +123,17 @@ function remap(ix, start, count, size) {
   return { indices, vertices };
 }
 
+function indexRange(ix, start, count, size) {
+  if (
+    ix.array instanceof Uint32Array &&
+    !ix.normalized &&
+    ix.itemSize === 1 &&
+    !ix.isInterleavedBufferAttribute
+  )
+    return ix.array.subarray(start, start + count);
+  return remap(ix, start, count, size, false).indices;
+}
+
 function geometry(backend, batch, mesh, material, start, count, images, counters) {
   let g = batch.source;
   const map = material.map,
@@ -133,6 +146,14 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   const ao = material.aoMap;
   const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
   if (ao?.matrixAutoUpdate) ao.updateMatrix();
+  // Frequently rewritten triangle lists retain a stable vertex addressing
+  // scheme. Sparse static ranges still benefit from compact vertex remapping.
+  const dynamic =
+    ix?.usage === DynamicDrawUsage &&
+    backend.update_indices &&
+    p.count <= 1048576 &&
+    !!n &&
+    !hasPose(mesh);
   const stamp = [
     p,
     version(p),
@@ -144,9 +165,9 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     version(rgb),
     batch.hdr,
     ix,
-    version(ix),
-    start,
-    count,
+    dynamic ? 'dynamic' : version(ix),
+    dynamic ? 0 : start,
+    dynamic ? 0 : count,
     map,
     map?.version,
     map?.source?.version,
@@ -161,8 +182,28 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     ao?.flipY,
     ...(ao?.matrix.elements || []),
   ];
-  if (hasPose(mesh)) appendPose(mesh, stamp, version);
-  if (unchanged(batch.geometry, stamp)) return false;
+  const gpuSkin = skinStream(mesh, backend, material, stamp, version);
+  if (!gpuSkin && hasPose(mesh)) appendPose(mesh, stamp, version);
+  if (unchanged(batch.geometry, stamp)) {
+    if (gpuSkin) syncPose(mesh, batch, backend, counters);
+    if (
+      dynamic &&
+      (batch.indexVersion !== version(ix) ||
+        batch.indexStart !== start ||
+        batch.triangles !== count / 3)
+    ) {
+      const indices = indexRange(ix, start, count, p.count);
+      backend.update_indices(batch.id, indices);
+      batch.indexVersion = version(ix);
+      batch.indexStart = start;
+      batch.triangles = count / 3;
+      counters.indexUpdates++;
+      counters.indexBytes += indices.byteLength;
+      counters.geometryBytes += indices.byteLength;
+      counters.transferCalls++;
+    }
+    return false;
+  }
   if (
     p.itemSize !== 3 ||
     (n && (n.itemSize !== 3 || n.count !== p.count)) ||
@@ -176,12 +217,12 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     (map.isCubeTexture || map.isCompressedTexture || map.isVideoTexture || map.channel !== 0)
   )
     fail('only ordinary 2D color maps on UV0 are supported');
-  if (hasPose(mesh)) {
+  if (!gpuSkin && hasPose(mesh)) {
     g = posedGeometry(mesh, batch);
     p = g.attributes.position;
     n = g.attributes.normal;
   }
-  const { indices, vertices } = remap(ix, start, count, p.count);
+  const { indices, vertices } = remap(ix, start, count, p.count, !dynamic);
   let normals = n;
   if (!n && !material.isMeshBasicMaterial) {
     const copy = g.clone();
@@ -234,8 +275,12 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     }
   }
   images.upload(backend, batch, data, indices, map, counters);
-  batch.geometry = stamp;
   batch.state = null;
+  if (gpuSkin) syncPose(mesh, batch, backend, counters, restPose(mesh, data, vertices));
+  else batch.palette = null;
+  batch.geometry = stamp;
+  batch.indexVersion = version(ix);
+  batch.indexStart = start;
   batch.triangles = count / 3;
   return true;
 }
@@ -297,7 +342,7 @@ function materialRow(m, perBatch, hdr, farDepth) {
     m.normalMap ||
     m.roughnessMap ||
     m.metalnessMap ||
-    m.envMap ||
+    (m.envMap && !m.isMeshStandardMaterial) ||
     m.alphaMap ||
     m.displacementMap
   )
@@ -306,7 +351,10 @@ function materialRow(m, perBatch, hdr, farDepth) {
   if (m.isMeshBasicMaterial) kind = 0;
   else if (m.isMeshLambertMaterial) kind = 1;
   else if (m.isMeshToonMaterial) kind = 2;
-  else if (m.isMeshPhongMaterial || (m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial))
+  else if (
+    m.isMeshPhongMaterial ||
+    (m.isMeshStandardMaterial && !m.transmission && !m.iridescence && !m.sheen)
+  )
     kind = 3;
   else fail('unsupported material ' + m.type);
   const rough = m.roughness ?? (m.isMeshPhongMaterial ? Math.sqrt(2 / (m.shininess + 2)) : 1);
@@ -449,7 +497,18 @@ export class SceneSync {
   #images = new Images();
   #frustum = new Frustum();
   #clip = new Matrix4();
-  draw(backend, scene, camera, width, height, background, info, shadowMap, diagnostics = false) {
+  draw(
+    backend,
+    scene,
+    camera,
+    width,
+    height,
+    background,
+    info,
+    shadowMap,
+    diagnostics = false,
+    exposure = null,
+  ) {
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
@@ -470,6 +529,11 @@ export class SceneSync {
       transferCalls: 0,
       transferBytes: 0,
       geometryBytes: 0,
+      gpuSkins: 0,
+      poseUpdates: 0,
+      poseBytes: 0,
+      indexUpdates: 0,
+      indexBytes: 0,
       culled: 0,
       verticesSaved: 0,
       textureUploads: 0,
@@ -478,6 +542,10 @@ export class SceneSync {
       bakedShaders: 0,
       shaderUpdates: 0,
       customHooks: 0,
+      expandedPoints: 0,
+      expandedSegments: 0,
+      physicalApproximations: 0,
+      environmentApproximations: 0,
       independentEmissiveMaps: 0,
       vertexAO: 0,
     };
@@ -490,6 +558,7 @@ export class SceneSync {
         objects.push(object);
     });
     const view = viewData(scene, camera, background, lights, shadows);
+    if (exposure !== null) view.push(-2, exposure);
     const frustum = this.#frustum;
     frustum.setFromProjectionMatrix(
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
@@ -499,6 +568,10 @@ export class SceneSync {
       .find((l) => l.isDirectionalLight && shadows && l.castShadow)
       ?.shadow.getFrustum();
     objects.forEach((object) => {
+      if (!diagnostic && (object.isPoints || object.isLineSegments)) {
+        object = expandPrimitive(object, camera, width, height, counters);
+        if (!object) return;
+      }
       if (!object.isMesh) {
         if (diagnostic) {
           diagnostic.skipped++;
@@ -571,6 +644,8 @@ export class SceneSync {
       if (m.emissiveMap && m.emissiveMap !== m.map && m.emissiveIntensity > 0)
         counters.independentEmissiveMaps++;
       if (m.aoMap) counters.vertexAO++;
+      if (m.isMeshPhysicalMaterial) counters.physicalApproximations++;
+      if (m.envMap) counters.environmentApproximations++;
       const range = g.drawRange,
         start = range.start;
       const available = (g.index?.count ?? g.attributes.position.count) - start;
@@ -597,6 +672,7 @@ export class SceneSync {
       let style = materialKeys.get(materialKey);
       if (style === undefined) {
         const row = materialRow(m, perBatch, hdr, baked?.farDepth);
+        if (exposure !== null && m.toneMapped === false) row[4] += 256;
         row[3] |= shadowFlags | (colored ? 16 : 0);
         style = row.join(',');
         materialKeys.set(materialKey, style);
@@ -632,6 +708,7 @@ export class SceneSync {
       }
       b.objects.push(object);
     });
+    const walked = clock();
     let bytes = 0,
       triangles = 0,
       uploads = 0;
@@ -654,12 +731,17 @@ export class SceneSync {
     counters.transferCalls += uploads + 1;
     counters.transferBytes +=
       counters.geometryBytes + counters.textureBytes + 4 * (view.length + palette.length);
+    const synced = clock();
     if (!backend.render(width, height, view, palette)) return;
+    const submitted = clock();
     info.render.frame++;
     info.render.calls = backend.draws();
     info.render.triangles = triangles;
     info.tide = {
       ...counters,
+      batchMs: start == null ? null : walked - start - matrixMs,
+      syncMs: start == null ? null : synced - walked,
+      submitMs: start == null ? null : submitted - synced,
       materialSlots: slots.size,
       path: backend.path(),
       instances: backend.instances(),

@@ -43,17 +43,83 @@ impl Simulation {
 pub struct Backend {
     surface: Surface,
     bridge: Bridge,
+    targets: super::targets::Targets,
 }
 
 #[wasm_bindgen]
 pub async fn connect(canvas: HtmlCanvasElement) -> Result<Backend, JsValue> {
     let surface = open(canvas).await?;
     let bridge = Bridge::new(&surface.device, &surface.queue);
-    Ok(Backend { surface, bridge })
+    Ok(Backend {
+        surface,
+        bridge,
+        targets: Default::default(),
+    })
 }
 
 #[wasm_bindgen]
 impl Backend {
+    pub fn target_release(&mut self, id: u32) {
+        self.targets.release(id)
+    }
+    pub fn target_buffer(&mut self, id: u32, bytes: &[u8]) -> Result<(), JsValue> {
+        self.targets
+            .buffer(&self.surface.device, id, bytes)
+            .map_err(error)
+    }
+    pub fn target_image(
+        &mut self,
+        id: u32,
+        w: u32,
+        h: u32,
+        flags: u32,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        self.targets
+            .image(
+                &self.surface.device,
+                &self.surface.queue,
+                [id, w, h, flags],
+                bytes,
+            )
+            .map_err(error)
+    }
+    pub fn target_program(&mut self, vs: &str, fs: &str, params: &[u32]) -> Result<(), JsValue> {
+        self.targets
+            .program(
+                &self.surface.device,
+                self.surface.config.format,
+                vs,
+                fs,
+                params,
+            )
+            .map_err(error)
+    }
+    pub fn target_draw(
+        &mut self,
+        id: u32,
+        w: u32,
+        h: u32,
+        commands: &[u32],
+        data: &[f32],
+    ) -> Result<bool, JsValue> {
+        if id != 0 {
+            self.targets
+                .offscreen(
+                    &self.surface.device,
+                    &self.surface.queue,
+                    id,
+                    commands,
+                    data,
+                )
+                .map_err(error)?;
+            Ok(true)
+        } else {
+            self.surface.resize(w, h);
+            self.surface
+                .draw(|frame| self.targets.draw(frame, id, commands, data))
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn upload(
         &mut self,
@@ -68,6 +134,12 @@ impl Backend {
         self.bridge
             .upload(id, vertices, indices, width, height, rgba, map_id)
             .map_err(error)
+    }
+    pub fn pose(&mut self, id: u32, rest: &[f32], bones: &[f32]) -> Result<(), JsValue> {
+        self.bridge.pose(id, rest, bones).map_err(error)
+    }
+    pub fn update_indices(&mut self, id: u32, indices: &[u32]) -> Result<(), JsValue> {
+        self.bridge.update_indices(id, indices).map_err(error)
     }
     pub fn remove(&mut self, id: u32) {
         self.bridge.remove(id);
@@ -147,13 +219,13 @@ impl PacketRenderer {
     }
 
     pub fn path(&self) -> String {
-        self.scene.bridge().path()
+        self.scene.path()
     }
     pub fn draws(&self) -> usize {
-        self.scene.bridge().draws()
+        self.scene.draws()
     }
     pub fn instances(&self) -> usize {
-        self.scene.bridge().instances()
+        self.scene.instances()
     }
     pub fn dispatches(&self) -> u32 {
         self.scene.bridge().dispatches()
