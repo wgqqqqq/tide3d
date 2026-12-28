@@ -99,6 +99,7 @@
   let connected = false;
   root.__tideHost = {
     native: true,
+    createSimulation: () => __native.createSimulation(),
     init() {},
     connect() {
       if (connected) throw Error('Only one renderer per native scene is supported');

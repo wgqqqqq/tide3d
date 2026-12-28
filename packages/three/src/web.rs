@@ -7,6 +7,25 @@ use tide3d::platform::browser::{Surface, error, open};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+/// Fixed-step game logic. This entry point never opens a canvas or a GPU device.
+#[derive(Default)]
+#[wasm_bindgen]
+pub struct Simulation {
+    inner: tide3d::simulation::Simulation,
+}
+
+#[wasm_bindgen]
+impl Simulation {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn submit(&mut self, input: &[f32]) -> Result<Vec<f32>, JsValue> {
+        self.inner.submit(input).map_err(|e| error(e.to_string()))
+    }
+}
+
 #[wasm_bindgen]
 pub struct Backend {
     surface: Surface,
@@ -63,6 +82,11 @@ impl Backend {
         self.surface
             .draw(|frame| self.bridge.draw(frame, view, palette))
     }
+    /// Wait for queued work and callback delivery. This includes host latency.
+    pub async fn completion(&self) {
+        wait_for_queue(&self.surface.queue).await
+    }
+
     pub fn path(&self) -> String {
         self.bridge.path()
     }
@@ -104,30 +128,9 @@ impl PacketRenderer {
         self.surface.draw(|frame| self.scene.draw(frame))
     }
 
-    /// Drain the actual rendering queue after stopping the CPU submit timer.
-    /// This includes callback delivery latency, not a GPU timestamp.
+    /// Wait for queued work and callback delivery. This includes host latency.
     pub async fn completion(&self) {
-        let shared = Arc::new(Mutex::new((false, None::<Waker>)));
-        let done = shared.clone();
-        self.surface.queue.on_submitted_work_done(move || {
-            let waker = {
-                let mut state = done.lock().unwrap();
-                state.0 = true;
-                state.1.take()
-            };
-            if let Some(waker) = waker {
-                waker.wake();
-            }
-        });
-        std::future::poll_fn(|cx| {
-            let mut state = shared.lock().unwrap();
-            if state.0 {
-                return Poll::Ready(());
-            }
-            state.1 = Some(cx.waker().clone());
-            Poll::Pending
-        })
-        .await
+        wait_for_queue(&self.surface.queue).await
     }
 
     pub fn path(&self) -> String {
@@ -145,4 +148,28 @@ impl PacketRenderer {
     pub fn adapter(&self) -> String {
         self.surface.adapter.clone()
     }
+}
+
+async fn wait_for_queue(queue: &tide3d::wgpu::Queue) {
+    let shared = Arc::new(Mutex::new((false, None::<Waker>)));
+    let done = shared.clone();
+    queue.on_submitted_work_done(move || {
+        let waker = {
+            let mut state = done.lock().unwrap();
+            state.0 = true;
+            state.1.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    });
+    std::future::poll_fn(|cx| {
+        let mut state = shared.lock().unwrap();
+        if state.0 {
+            return Poll::Ready(());
+        }
+        state.1 = Some(cx.waker().clone());
+        Poll::Pending
+    })
+    .await
 }

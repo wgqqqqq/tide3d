@@ -1,0 +1,247 @@
+use super::{Command::*, *};
+
+const PLAYER: Handle = Handle {
+    slot: 1,
+    generation: 1,
+};
+const PICKUP: Handle = Handle {
+    slot: 2,
+    generation: 1,
+};
+const WALL: Handle = Handle {
+    slot: 3,
+    generation: 1,
+};
+
+fn cube(handle: Handle, kind: Kind, x: f32) -> Command {
+    Attach {
+        handle,
+        kind,
+        position: Vec3::X * x,
+        size: Vec3::ONE,
+    }
+}
+
+#[test]
+fn tick_zero_is_an_initial_snapshot_then_60_hz() {
+    let mut game = Simulation::default();
+    let init = game
+        .step(
+            0,
+            &[
+                cube(PLAYER, Kind::Dynamic, 0.),
+                Move(PLAYER, 1., 0.),
+                Move(PLAYER, 3., 4.),
+                Impulse(PLAYER, Vec3::X),
+            ],
+        )
+        .unwrap();
+    assert_eq!(init.tick, 0);
+    assert_eq!(init.bodies[0].position, Vec3::ZERO);
+    assert!(init.events.is_empty());
+    for tick in 1..=60 {
+        let state = game.step(tick, &[]).unwrap();
+        let expected = Vec3::new(4., 0., 4.) * (tick as f32 / 60.);
+        assert!((state.bodies[0].position - expected).length() < 1e-5);
+    }
+}
+
+#[test]
+fn swept_pickup_before_wall_and_none_behind_it() {
+    let mut game = Simulation::default();
+    let far = Handle {
+        slot: 4,
+        generation: 1,
+    };
+    game.step(
+        0,
+        &[
+            cube(WALL, Kind::Static, 5.),
+            cube(PLAYER, Kind::Dynamic, 0.),
+            cube(PICKUP, Kind::Sensor, 2.),
+            cube(far, Kind::Sensor, 6.),
+        ],
+    )
+    .unwrap();
+    let state = game.step(1, &[Move(PLAYER, 600., 0.)]).unwrap();
+    assert_eq!(state.bodies[0].position, Vec3::X * 4.);
+    assert_eq!(state.bodies[0].velocity, Vec3::ZERO);
+    assert_eq!(
+        state.events,
+        [
+            Event::Contact(PLAYER, WALL),
+            Event::SensorEnter(PLAYER, PICKUP)
+        ]
+    );
+    let state = game.step(2, &[Remove(PICKUP)]).unwrap();
+    assert!(state.events.is_empty());
+    assert_eq!(state.bodies.len(), 3);
+}
+
+#[test]
+fn enter_once_per_overlap_and_generation_with_no_teleport_sweep() {
+    let mut game = Simulation::default();
+    game.step(
+        0,
+        &[
+            cube(PLAYER, Kind::Dynamic, 0.),
+            cube(PICKUP, Kind::Sensor, 0.),
+        ],
+    )
+    .unwrap();
+    let first = Event::SensorEnter(PLAYER, PICKUP);
+    assert_eq!(game.step(1, &[]).unwrap().events, [first]);
+    assert!(game.step(2, &[]).unwrap().events.is_empty());
+    let next = Handle {
+        generation: 2,
+        ..PICKUP
+    };
+    let state = game
+        .step(3, &[Remove(PICKUP), cube(next, Kind::Sensor, 0.)])
+        .unwrap();
+    assert_eq!(state.events, [Event::SensorEnter(PLAYER, next)]);
+    for (tick, x) in [(4, -2.), (5, 2.)] {
+        let state = game.step(tick, &[Teleport(PLAYER, Vec3::X * x)]).unwrap();
+        assert!(state.events.is_empty());
+    }
+    let state = game.step(6, &[Teleport(PLAYER, Vec3::ZERO)]).unwrap();
+    assert_eq!(state.events, [Event::SensorEnter(PLAYER, next)]);
+}
+
+#[test]
+fn jump_gravity_and_floor_work_below_world_origin() {
+    let mut game = Simulation::default();
+    let floor = Attach {
+        handle: WALL,
+        kind: Kind::Static,
+        position: Vec3::NEG_Y * 3.,
+        size: Vec3::new(10., 1., 10.),
+    };
+    game.step(
+        0,
+        &[
+            Gravity(-18.),
+            floor,
+            cube(PLAYER, Kind::Dynamic, 0.),
+            Teleport(PLAYER, Vec3::NEG_Y * 2.),
+        ],
+    )
+    .unwrap();
+    let jumping = game
+        .step(1, &[Impulse(PLAYER, Vec3::Y * 6.), Move(PLAYER, 1., 0.)])
+        .unwrap();
+    assert!(jumping.bodies[0].velocity.y > 5.);
+    let mut landed = false;
+    for tick in 2..=60 {
+        let frame = game.step(tick, &[]).unwrap();
+        landed |= frame.events.contains(&Event::Contact(PLAYER, WALL));
+        assert!(frame.bodies[0].position.y >= -2.00001);
+    }
+    assert!(landed);
+    let position = game.step(61, &[]).unwrap().bodies[0].position;
+    assert!((position.y + 2.).abs() < 1e-5);
+}
+
+#[test]
+fn stale_generation_rolls_back_the_entire_tick_including_removal() {
+    let mut game = Simulation::default();
+    let replacement = Handle {
+        generation: 2,
+        ..PLAYER
+    };
+    game.step(0, &[cube(PLAYER, Kind::Dynamic, 0.)]).unwrap();
+    let swap = [Remove(PLAYER), cube(replacement, Kind::Dynamic, 3.)];
+    let err = game
+        .step(1, &[swap[0], swap[1], Impulse(PLAYER, Vec3::X)])
+        .unwrap_err();
+    assert_eq!(err.code, "TIDE_STALE_HANDLE");
+    assert_eq!(err.handle, Some(PLAYER));
+    assert_eq!(game.step(1, &swap).unwrap().bodies[0].handle, replacement);
+    let err = game
+        .step(2, &[Move(replacement, 3., 0.), Remove(PLAYER)])
+        .unwrap_err();
+    assert_eq!(err.code, "TIDE_STALE_HANDLE");
+    assert_eq!(game.step(2, &[]).unwrap().bodies[0].position, Vec3::X * 3.);
+    game.step(3, &[Remove(replacement)]).unwrap();
+    assert_eq!(
+        game.step(4, &[swap[1]]).unwrap_err().code,
+        "TIDE_STALE_HANDLE"
+    );
+}
+
+#[test]
+fn malformed_wire_data_does_not_advance_the_world() {
+    let mut game = Simulation::default();
+    let cases: &[(&[f32], &str)] = &[
+        (&[], "TIDE_INVALID_BATCH"),
+        (&[1., 0., 0.], "TIDE_INVALID_BATCH"),
+        (&[2., 0.], "TIDE_VERSION"),
+        (&[1., 1.], "TIDE_INVALID_TICK"),
+        (&[1., 0.25], "TIDE_INVALID_TICK"),
+        (
+            &[1., 0., 2., 0.1, 1., 0., 0., 0., 1., 1., 1.],
+            "TIDE_INVALID_HANDLE",
+        ),
+        (
+            &[1., 0., 2., 1., 1., 0., 0., 0., 1., 0., 1.],
+            "TIDE_INVALID_VALUE",
+        ),
+        (
+            &[1., 0., 2., 1., 1., f32::NAN, 0., 0., 1., 1., 1.],
+            "TIDE_INVALID_VALUE",
+        ),
+        (
+            &[1., 0., 8., 0., 0., 0., 1., 0., 0., 0., 0.],
+            "TIDE_INVALID_GRAVITY",
+        ),
+        (
+            &[1., 0., 4., 1., 1., 0., 1., 0., 0., 0., 0.],
+            "TIDE_INVALID_COMMAND",
+        ),
+    ];
+    for &(batch, code) in cases {
+        assert_eq!(game.submit(batch).unwrap_err().code, code);
+    }
+    game.submit(&[1., 0., 1., 1., 1., 0., 0., 0., 1., 1., 1.])
+        .unwrap();
+    assert_eq!(
+        game.submit(&[1., 1., 5., 1., 1., 1., 0., 0., 0., 0., 0.])
+            .unwrap_err()
+            .code,
+        "TIDE_NOT_DYNAMIC"
+    );
+    assert_eq!(game.submit(&[1., 1.]).unwrap()[2], 1.);
+}
+
+#[test]
+fn wire_layout_matches_direct_rust_with_events() {
+    let mut game = Simulation::default();
+    let mut wire = Simulation::default();
+    let initial = game
+        .step(
+            0,
+            &[
+                Gravity(0.),
+                cube(PLAYER, Kind::Dynamic, 0.),
+                cube(PICKUP, Kind::Sensor, 1.5),
+            ],
+        )
+        .unwrap();
+    let first = wire
+        .submit(&[
+            1., 0., 8., 0., 0., 0., 0., 0., 0., 0., 0., 2., 1., 1., 0., 0., 0., 1., 1., 1., 3., 2.,
+            1., 1.5, 0., 0., 1., 1., 1.,
+        ])
+        .unwrap();
+    assert_eq!(first[2] as usize, initial.bodies.len());
+    let next = game.step(1, &[Move(PLAYER, 60., 0.)]).unwrap();
+    let out = wire
+        .submit(&[1., 1., 4., 1., 1., 60., 0., 0., 0., 0., 0.])
+        .unwrap();
+    assert_eq!(&out[..4], &[1., 1., 2., 1.]);
+    assert_eq!(&out[4..7], &[1., 1., 2.]);
+    assert_eq!(out[7..10], next.bodies[0].position.to_array());
+    assert_eq!(out[10..13], next.bodies[0].velocity.to_array());
+    assert_eq!(next.events, [Event::SensorEnter(PLAYER, PICKUP)]);
+    assert_eq!(&out[22..], &[2., 1., 1., 2., 1.]);
+}

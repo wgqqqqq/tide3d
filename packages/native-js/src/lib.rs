@@ -3,8 +3,10 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![forbid(unsafe_code)]
 
+pub mod agent;
 mod canvas;
 pub mod replay;
+mod simulation;
 
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
@@ -101,7 +103,9 @@ fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Ob
         reader.read_image(&mut data).map_err(fail)?;
         if !reader.has_alpha() {
             data = data
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|v| [v[0], v[1], v[2], 255])
                 .collect();
         }
@@ -143,6 +147,7 @@ fn bind(
     globals.set("innerHeight", height)?;
     let api = Object::new(ctx.clone())?;
     canvas::bind(&api)?;
+    agent::bind(&api)?;
     api.set("decode", Func::from(decode))?;
     api.set("adapterName", adapter)?;
     let state = host.clone();

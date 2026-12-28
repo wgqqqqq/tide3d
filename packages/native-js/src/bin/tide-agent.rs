@@ -1,0 +1,102 @@
+//! Local IPC for the Agent CLI. Only execute trusted, packaged sources.
+#[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+fn main() {}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::{Value, json};
+    use std::{env, fs, path::PathBuf, time::Instant};
+    use tide3d::{Frame, wgpu as gpu};
+    use tide3d_js::{NativeScene, agent};
+    use tide3d_three::capture::{FORMAT, HEIGHT, SIZE, WIDTH, readback};
+    let dir = PathBuf::from(env::args_os().nth(1).ok_or("expected run directory")?);
+    let request: Value = serde_json::from_slice(&fs::read(dir.join("request.json"))?)?;
+    let source = format!(
+        "globalThis.__tideConfig={request};globalThis.innerWidth={WIDTH};globalThis.innerHeight={HEIGHT};\n{}",
+        fs::read_to_string(dir.join("bundle.js"))?
+    );
+    let start = Instant::now();
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.;
+    let result = if request["headless"] == true {
+        agent::simulate(&source)?
+    } else {
+        let instance = gpu::Instance::default();
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
+            required_features: tide3d::driven::optional_features(&adapter),
+            ..Default::default()
+        }))?;
+        let target = device.create_texture(&gpu::TextureDescriptor {
+            label: Some("Agent capture"),
+            size: SIZE,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: gpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let device_ms = ms(start);
+        let mut scene = NativeScene::new(&device, &queue, &source, WIDTH, HEIGHT)?;
+        let count = request["frames"]
+            .as_u64()
+            .ok_or("missing frame count")?
+            .max(1);
+        let mut cpu = Vec::new();
+        let mut completion = Vec::new();
+        let mut first = None;
+        let mut last = None;
+        for index in 0..count {
+            let before = Instant::now();
+            let mut encoder = device.create_command_encoder(&Default::default());
+            let stats = scene.draw(
+                Frame {
+                    device: &device,
+                    queue: &queue,
+                    encoder: &mut encoder,
+                    target: &view,
+                    format: FORMAT,
+                    size: (WIDTH, HEIGHT),
+                },
+                index as f64 * 1000. / 60.,
+            )?;
+            queue.submit([encoder.finish()]);
+            cpu.push(ms(before));
+            device.poll(gpu::PollType::wait_indefinitely())?;
+            completion.push(ms(before));
+            // Native draw counters become valid only after the JS callback.
+            if index == 0 {
+                first = Some(stats);
+            } else {
+                last = Some(stats);
+            }
+        }
+        let mut report = agent::finish(&scene)?;
+        let first = first.ok_or("no render")?;
+        let profile = &mut report["profile"];
+        profile["adapter"] = json!(device.adapter_info().name);
+        profile["backend"] = json!(format!("{:?}", device.adapter_info().backend));
+        profile["deviceSetupMs"] = json!(device_ms);
+        profile["cpuMs"] = json!(cpu);
+        profile["queueMs"] = json!(completion);
+        for (key, stats) in [
+            ("firstFrame", &first),
+            ("lastFrame", last.as_ref().unwrap_or(&first)),
+        ] {
+            profile[key]["draws"] = json!(stats.draws);
+            profile[key]["instances"] = json!(stats.instances);
+            profile[key]["path"] = json!(stats.path);
+            profile[key]["visibilityDispatches"] = json!(stats.dispatches);
+        }
+        if request["capture"] == true {
+            fs::write(
+                dir.join("frame.rgba"),
+                readback(&device, &queue, &target, &|| {})?,
+            )?;
+        }
+        report
+    };
+    fs::write(dir.join("result.json"), serde_json::to_vec(&result)?)?;
+    Ok(())
+}

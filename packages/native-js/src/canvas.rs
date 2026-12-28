@@ -427,7 +427,7 @@ fn raster<'js>(
                 .ok_or_else(|| Exception::throw_message(&ctx, "Invalid readback size"))?;
             let state = state.borrow();
             let mut data = vec![0u8; len as usize * 4];
-            for (i, b) in data.chunks_exact_mut(4).enumerate() {
+            for (i, b) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let px = x.wrapping_add((i as u32 % rw) as i32) as u32;
                 let py = y.wrapping_add((i as u32 / rw) as i32) as u32;
                 if px < w && py < h {
@@ -451,7 +451,7 @@ fn raster<'js>(
                     })
                     .ok_or_else(|| Exception::throw_message(&ctx, "Invalid raster"))?;
                 let mut rgba = src.to_vec();
-                for c in rgba.chunks_exact_mut(4) {
+                for c in rgba.as_chunks_mut::<4>().0 {
                     let alpha = c[3] as u16;
                     for n in &mut c[..3] {
                         *n = ((*n as u16 * alpha + 127) / 255) as u8;
