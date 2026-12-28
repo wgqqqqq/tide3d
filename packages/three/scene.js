@@ -84,6 +84,7 @@ class Images {
         counters.textureBytes += decoded[2].byteLength;
       } else counters.textureReuses++;
     }
+    counters.geometryBytes += data.byteLength + indices.byteLength;
     backend.upload(batch.id, data, indices, ...(decoded ?? [0, 0, noPixels]), record?.id ?? 0);
     if (batch.image) batch.image.refs--;
     if (record) record.refs++;
@@ -238,7 +239,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   batch.triangles = count / 3;
   return true;
 }
-function sync(backend, batch, slot) {
+function sync(backend, batch, slot, counters) {
   const mesh = batch.objects[0];
   if (mesh.isInstancedMesh) {
     const { count, instanceMatrix: m, instanceColor: c, matrixWorld: world } = mesh;
@@ -246,6 +247,8 @@ function sync(backend, batch, slot) {
       fail('InstancedMesh.count exceeds buffer capacity');
     const state = [slot, count, m, m.version, c, c?.version, ...world.elements];
     if (unchanged(batch.state, state)) return 0;
+    counters.transferCalls++;
+    counters.transferBytes += 4 * (16 + count * (c ? 19 : 16));
     const bytes = backend.sync(
       batch.id,
       slot,
@@ -279,6 +282,8 @@ function sync(backend, batch, slot) {
   }
   if (!changed) return 0;
   batch.state = null;
+  counters.transferCalls++;
+  counters.transferBytes += batch.matrices.byteLength + batch.colors.byteLength;
   const bytes = backend.sync(batch.id, slot, none, batch.matrices, batch.colors);
   batch.state = slot;
   return bytes;
@@ -448,15 +453,23 @@ export class SceneSync {
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
+    const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
+    const start = clock();
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
 
+    const matrixMs = start == null ? null : clock() - start;
     const slots = new Map(),
       materialKeys = new Map(),
       palette = [],
       lights = [],
       objects = [];
     const counters = {
+      matrixMs,
+      nodesVisited: 0,
+      transferCalls: 0,
+      transferBytes: 0,
+      geometryBytes: 0,
       culled: 0,
       verticesSaved: 0,
       textureUploads: 0,
@@ -470,6 +483,7 @@ export class SceneSync {
     };
     for (const b of this.#batches.values()) b.objects.length = 0;
     scene.traverseVisible((object) => {
+      counters.nodesVisited++;
       if (!object.layers.test(camera.layers)) return;
       if (object.isLight) lights.push(object);
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
@@ -624,6 +638,7 @@ export class SceneSync {
     for (const [key, b] of this.#batches) {
       if (!b.objects.length) {
         if (b.image) b.image.refs--;
+        counters.transferCalls++;
         backend.remove(b.id);
         this.#batches.delete(key);
         continue;
@@ -631,9 +646,14 @@ export class SceneSync {
       const mesh = b.objects[0];
       if (geometry(backend, b, mesh, b.material, b.start, b.count, this.#images, counters))
         uploads++;
-      bytes += sync(backend, b, b.slot);
+      bytes += sync(backend, b, b.slot, counters);
       triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
     }
+    // Data submission methods only. Count array payloads separately from
+    // scalar arguments, read-only statistics and actual GPU instance writes.
+    counters.transferCalls += uploads + 1;
+    counters.transferBytes +=
+      counters.geometryBytes + counters.textureBytes + 4 * (view.length + palette.length);
     if (!backend.render(width, height, view, palette)) return;
     info.render.frame++;
     info.render.calls = backend.draws();

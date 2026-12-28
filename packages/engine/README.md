@@ -1,0 +1,71 @@
+# @tide3d/engine · Alpha-1
+
+[架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
+
+`Game` 直接使用 `@tide3d/three` 创建的场景、相机和物体。在 Tide3D 的 QuickJS 或 Web 宿主中运行同一份 TypeScript。物理世界由 Rust 持有。标准 three.js 场景仍可自行使用渲染器，采用 `Game` 时只启动一个循环。
+
+```ts
+import * as THREE from '@tide3d/three';
+import { Game } from '@tide3d/engine';
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+camera.position.z = 5;
+
+const player = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ color: 0x36ad89 }));
+const floor = new THREE.Mesh(new THREE.BoxGeometry(8, 0.2, 6), new THREE.MeshBasicMaterial({ color: 0x6a7780 }));
+floor.position.y = -0.6;
+const gem = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshBasicMaterial({ color: 0xffce44 }));
+gem.position.x = 2;
+scene.add(player, floor, gem);
+
+const game = new Game({ scene, camera });
+game.physics.attach(floor, { type: 'static' });
+game.physics.attach(gem, { type: 'sensor' });
+const body = game.physics.attach(player, { type: 'dynamic' });
+
+game.input.on('jump', () => body.applyImpulse(0, 6, 0));
+game.onTick(() => {
+  const direction = Number(game.input.held('right')) - Number(game.input.held('left'));
+  body.move(direction * 3, 0);
+});
+
+let score = 0;
+game.hud.set('score', score);
+game.onPickup(() => game.hud.set('score', ++score));
+game.start();
+```
+
+## 验证
+
+在仓库根目录中使用 Node.js 22.15+。按 [Three SDK 构建说明](../three/README.md) 准备 r188 与 Wasm 工具链。测试直接加载构建出的 Three 核心与 Rust/Wasm 模拟模块。
+
+```sh
+node tools/three/build.mjs
+node --test packages/engine/test.mjs
+```
+
+测试覆盖 tick 0、零步帧与补步、输入边沿、跳跃落地、碰撞拾取、30 Hz 与 120 Hz 回放一致、父节点变换、越权写、代际复用、显式诊断预览、键盘及停止循环。Node 测试验证 HUD 的网格、贴图及投影位置。GPU 像素与真实设备输入另行验收。用 [Agent 命令](../../docs/runner.md) 回放示例。
+
+```sh
+cargo tide simulate --entry examples/alpha-1/main.ts --input examples/alpha-1/replay.json --seed 42 --ticks 180 --headless --json
+node tools/agent/play.mjs examples/alpha-1/main.ts
+```
+
+## 时间、输入和场景
+
+- `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键与空格，对应 `left/right/up/down/jump`。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
+- 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`，持续状态由 `input.held` 查询。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
+- `body.move(x,z)` 设置持续水平速度，`applyImpulse(x,y,z)` 叠加速度，`teleport(x,y,z)` 以世界坐标瞬移并清零速度。默认竖直重力为 -18，平面玩法可传 `gravity: 0`。地板需显式挂接。
+- Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
+- 当前 `sensor` 均为一次性拾取物。进入后立即隐藏并解除挂接，下一批将删除命令送给 Rust。`onPickup((sensor, actor) => …)` 收到两个句柄，可通过 `.object` 访问原物体。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。
+
+## Agent 宿主
+
+宿主安装 `globalThis.__tideHost.createSimulation()`，每个游戏拥有独立的 [v1 模拟实例](../../docs/simulation-protocol.md)。回放时宿主在导入创作代码前设置 `__tideAgent = true`、`__tideSeed`。此时 `start()` 仅初始化并注册 `globalThis.__tideGame`，无需 DOM、渲染器或 GPU。种子由宿主应用于随机数序列，`game.seed` 记录其数值。
+
+- `game.step([{ tick: 1, action: 'right', pressed: true }])` 同步推进一步。可以一次传入未来多步的事件，省略 tick 时排入下一步。`game.advance(seconds, events)` 接受宿主帧间隔并返回步数。两者均不触发绘制。
+- `game.snapshot()` 按需遍历场景。对象 ID 在当前游戏内稳定，`position` 为局部坐标，`worldPosition` 为世界坐标。`events` 累计记录碰撞和拾取，`a/b` 指向参与对象 ID。诊断按错误码、对象、材质及属性去重，保留首次证据。模拟桥 `bridge.calls/bytes` 累计包含初始提交及双向 TypedArray 字节。场景上传和 GPU 计时由渲染器另行提供。
+- `game.render(renderer)` 在渲染器就绪后绘制场景及 HUD，不推进模拟。材质的 roughness、metalness、opacity 超出 [0,1] 时，初始化、快照或渲染会记录 `MAT_RANGE`，默认拒绝绘制。仅显式传入 `{ diagnostic: true }` 才在绘制期间临时限制值域，随后恢复原值。修复后从 tick 0 重跑，核对诊断、事件和截图。
+
+Alpha-1 仅把模拟命令按步批量发送至 Rust，回传仍是挂接物体的全量状态。场景观察与材质检查在 JS 侧执行。快照用于观察和断言，恢复流程从起点重放。当前 SDK 需要仓库提供的宿主适配，纯 Rust 游戏仍直接调用 Rust API。

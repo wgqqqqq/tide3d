@@ -90,8 +90,13 @@ const { info } = renderer;
 const counts = () => [info.render.frame, info.render.calls, info.render.triangles];
 draw();
 assert.deepEqual(frame, [151, 82, 0x354670]);
+assert.equal(info.tide.nodesVisited, 2);
+assert.equal(info.tide.transferCalls, 3);
+assert(info.tide.transferBytes > info.tide.geometryBytes && info.tide.geometryBytes > 0);
 draw();
 assert.deepEqual(counts(), [2, 1, 12]);
+assert.equal(info.tide.transferCalls, 1);
+assert.equal(info.tide.geometryBytes, 0);
 info.autoReset = false;
 draw();
 assert.deepEqual(counts(), [3, 2, 24]);
@@ -210,6 +215,32 @@ assert.equal(renderer.info.tide.culled, 1);
 part.frustumCulled = false;
 renderer.render(scene, camera);
 assert.equal(renderer.info.tide.culled, 0);
+// Keep both geometry and the texture resident when only the view changes.
+const fixed = new T.Scene();
+const tile = new T.DataTexture(new Uint8Array([230, 160, 30, 255]), 1, 1);
+tile.needsUpdate = true;
+const resident = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial({ map: tile }));
+fixed.add(resident);
+renderer.render(fixed, camera);
+assert.equal(info.tide.textureBytes, 4);
+assert(info.tide.geometryBytes > 0);
+const payload = [];
+for (const x of [0, 0.4]) {
+  camera.position.x = x;
+  renderer.render(fixed, camera);
+  const t = info.tide;
+  payload.push(t.transferBytes);
+  assert.deepEqual([t.nodesVisited, t.transferCalls, t.geometryBytes, t.textureBytes], [2, 1, 0, 0]);
+}
+assert.equal(payload[0], payload[1]);
+assert(payload[0] > 0);
+// Two script writes before render, one changed transform stream.
+resident.position.x = 0.1;
+resident.position.x = 0.3;
+renderer.render(fixed, camera);
+assert.equal(info.tide.transferCalls, 2);
+assert.equal(info.tide.transferBytes, payload[0] + 19 * 4);
+console.log('Static/camera-only payload per frame:', payload[0], 'bytes');
 renderer.dispose();
 console.log(
   'Renderer sizing, viewport, default target, counters, Object3D and vertex colours passed.',

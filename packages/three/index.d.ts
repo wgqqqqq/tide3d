@@ -19,6 +19,13 @@ export interface TideFrameInfo {
   readonly path: string;
   readonly instances: number;
   readonly geometryUploads: number;
+  readonly geometryBytes: number;
+  readonly nodesVisited: number;
+  /** upload, sync, remove and render calls, excluding stats queries. */
+  readonly transferCalls: number;
+  /** Array payload bytes for those calls, excluding scalar arguments. */
+  readonly transferBytes: number;
+  readonly matrixMs: number | null;
   readonly materialSlots: number;
   readonly culled: number;
   readonly verticesSaved: number;

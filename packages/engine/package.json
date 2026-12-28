@@ -1,0 +1,25 @@
+{
+  "name": "@tide3d/engine",
+  "version": "0.2.0",
+  "description": "Fixed-step games and inspection on Tide3D Three objects",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@tide3d/three": "0.2.0"
+  },
+  "scripts": {
+    "test": "node test.mjs"
+  }
+}
