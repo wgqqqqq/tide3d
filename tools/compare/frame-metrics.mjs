@@ -7,7 +7,11 @@ const u32 = (n) => {
   word.writeUInt32BE(n);
   return word;
 };
-export function png(pixels) {
+export function png(pixels, imageWidth = width, imageHeight = height) {
+  return encode(pixels, imageWidth, imageHeight);
+}
+function encode(pixels, width, height) {
+  assert.equal(pixels.length, width * height * 4);
   function chunk(tag, bytes = Buffer.alloc(0)) {
     const body = Buffer.concat([Buffer.from(tag), bytes]);
     return Buffer.concat([u32(bytes.length), body, u32(crc32(body))]);
@@ -30,6 +34,7 @@ export function png(pixels) {
   ]);
 }
 export function difference(reference, actual) {
+  assert.equal(reference.length, actual.length);
   let sum = 0,
     changed = 0,
     peak = 0,
@@ -45,7 +50,7 @@ export function difference(reference, actual) {
     over16 += max > 16;
     peak = Math.max(peak, max);
   }
-  return { mae: +(sum / (width * height * 3)).toFixed(8), changed, peak, over16 };
+  return { mae: +(sum / (actual.length * 0.75)).toFixed(8), changed, peak, over16 };
 }
 export function summary(values) {
   assert(values.every((v) => Number.isFinite(v) && v >= 0));

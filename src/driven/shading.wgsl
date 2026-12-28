@@ -5,6 +5,10 @@ struct View {
     shadow_clip: array<mat4x4f,3>,
     environment: vec4f,
     fog:vec4f, fog_end:vec4f,
+    // External scene graph overrides. sky.w is zero for native App lighting,
+    // otherwise one plus the directional shadow intensity.
+    sky: vec4f, ground: vec4f, ortho: vec4f,
+    receivers: array<vec4u,2>,
 }
 struct PointSource {
     position_range: vec4f,
@@ -75,7 +79,7 @@ fn cast_shadow(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 
 // Shadow coverage is independent of the eye frustum. Outside the map, keep
 // full direct lighting. Filter comparisons instead of averaging depth.
-fn sunlight(world:vec3f)->f32 {
+fn sunlight(world:vec3f, bias:f32)->f32 {
     var visibility=0.;
     var remaining=1.;
     for(var layer=0;layer<3;layer++){
@@ -91,7 +95,7 @@ fn sunlight(world:vec3f)->f32 {
             for (var x=-1;x<=1;x++) {
                 let xy=clamp(center+vec2i(x,y),vec2i(0),size-1);
                 let z=textureLoad(sun_depth,xy,layer,0);
-                lit+=select(0.,1.,q.z-0.00035<=z);
+                lit+=select(0.,1.,q.z+bias<=z);
             }
         }
         let edge=min(uv,1.-uv);
@@ -101,6 +105,15 @@ fn sunlight(world:vec3f)->f32 {
         if (remaining<=0.) {break;}
     }
     return visibility+remaining;
+}
+
+fn surface_sun(s:Surface, n:vec3f) -> f32 {
+    if (view.sky.w==0.) { return sunlight(s.world,-0.00035); }
+    if (view.sky.w<=1.) { return 1.; }
+    let mask = view.receivers[s.material / 128u][(s.material / 32u) % 4u];
+    if ((mask & (1u << (s.material % 32u))) == 0u) { return 1.; }
+    let visibility = sunlight(s.world + n*view.ground.w, view.ortho.w);
+    return mix(1., visibility, view.sky.w-1.);
 }
 
 fn rotate_probe(d:vec3f)->vec3f{
@@ -165,9 +178,12 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
         let irradiance = mix(ground, sky, n.y*0.5+0.5) * bitcast<f32>(m.flags.w);
         return base * irradiance / PI + m.emission;
     }
+    let host = view.sky.w>0.;
+    let ambient = lighting.ambient + mix(view.ground.rgb,view.sky.rgb,n.y*0.5+0.5);
+    let sun = surface_sun(s,n)*lighting.sun;
     if (m.flags.x==3u) {
         let band=select(0.7,1.,dot(n,lighting.direction.xyz)>0.4);
-        return base*(lighting.ambient+lighting.sun*band*sunlight(s.world))/PI+m.emission;
+        return base*(ambient+sun*band)/PI+m.emission;
     }
     let diffuse = base*(1.-m.metallic);
     let f0 = mix(vec3f(0.04),base,m.metallic);
@@ -176,9 +192,8 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
     let a2 = alpha*alpha;
     let lambert = m.flags.x==4u;
     var color = m.emission;
-    let sun = sunlight(s.world)*lighting.sun;
     if (lambert) {
-        color += base*(lighting.ambient + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
+        color += base*(select(ambient,ambient/PI,host) + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
         if(view.environment.x>0.){
             color += base*view.environment.x*textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
         }
@@ -205,6 +220,9 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
         }
     }
     if (lambert) { return color; }
+    // Three's ambient and hemisphere lights supply diffuse irradiance only.
+    // NoToneMapping leaves the GGX highlights uncompressed.
+    if (host) { return color + ambient * diffuse / PI; }
     // Approximate a broad sky reflection, blurring the horizon with roughness.
     let ry = reflect(-v,n).y;
     let blur = 0.08 + rough;
@@ -226,19 +244,22 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
 
 @fragment
 fn studio(s:Surface) -> @location(0) vec4f {
-    let v = normalize(view.eye.xyz-s.world);
+    let delta = view.eye.xyz-s.world;
+    let orthographic = dot(view.ortho.xyz,view.ortho.xyz)>0.;
+    let v = normalize(select(delta,view.ortho.xyz,orthographic));
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
     let n = select(-n0,n0,dot(n0,v)>=0.);
     // Sample before divergent control flow so implicit derivatives stay valid.
     let base = linear(s.color)*textureSample(base_map,base_sampler,s.uv).rgb;
     var color: vec3f;
     if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
-        color = studio_light(n,v,base,sunlight(s.world));
+        color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
         color = standard(s,n,v,base);
     }
     if (view.fog_end.x>0.) {
-        color=mix(color,view.fog.xyz,smoothstep(view.fog.w,view.fog_end.x,1./s.clip.w));
+        let depth=select(1./s.clip.w,dot(delta,v),orthographic);
+        color=mix(color,view.fog.xyz,smoothstep(view.fog.w,view.fog_end.x,depth));
     }
     return vec4f(select(srgb(color),color,view.settings.w>0.5),1.);
 }

@@ -29,13 +29,24 @@ case "${TIDE_SCENE:-island}" in
     expedition) set -- --features expedition; app=$out/TideExpedition.app ;;
     aurora) set -- --features aurora; app=$out/TideAurora.app ;;
     compare) set -- --features compare --release; app=$out/TideCompare.app ;;
-    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora or compare" >&2; exit 1 ;;
+    js)
+        set -- --features js --release
+        app=$out/TideThree.app
+        # rquickjs-sys generates bindings from the target SDK on mobile.
+        export LIBCLANG_PATH=${LIBCLANG_PATH:-$(dirname "$(xcrun --find clang)")/../lib}
+        if [ "$platform" = iphoneos ]; then
+            export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios="--target=$triple -isysroot $sdk ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios:-}"
+        else
+            export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=$triple -isysroot $sdk ${BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim:-}"
+        fi
+        ;;
+    *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora, js or compare" >&2; exit 1 ;;
 esac
 "$cargo_bin" build "$@" --target-dir "$build" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$app"
 cp examples/mobile/ios/Info.plist "$app/"
 case "${TIDE_SCENE:-island}" in
-    expedition|aurora|compare)
+    expedition|aurora|compare|js)
         plutil -replace CFBundleIdentifier -string "dev.tide3d.$TIDE_SCENE" "$app/Info.plist"
         plutil -replace CFBundleDisplayName -string "Tide3D $TIDE_SCENE" "$app/Info.plist"
         ;;
@@ -45,6 +56,10 @@ if [ "${TIDE_SCENE:-island}" = compare ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
     sh examples/mobile/compare-assets.sh "$app"
+elif [ "${TIDE_SCENE:-island}" = js ]; then
+    profile=release
+    plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
+    node examples/mobile/js.mjs stage "$app"
 fi
 xcrun --sdk "$platform" clang -target "$triple" -isysroot "$sdk" \
     examples/mobile/ios/main.c "$build/$target/$profile/libtide3d_mobile.a" -o "$app/TideIsland" \

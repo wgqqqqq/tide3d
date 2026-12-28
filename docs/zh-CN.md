@@ -6,7 +6,15 @@ Tide3D 是一个用 Rust 编写的可嵌入 3D 引擎。桌面和浏览器共用
 
 浏览器里的 JS 和 TS 项目可以使用 [@tide3d/three 实验包](../packages/three/README.md)。在 import map 中把 `"three"` 指向 `"./tide3d-three/index.js"`，原有的 `import * as THREE from 'three'` 和 `new THREE.WebGLRenderer()` 都可以保留。Vite 项目可以按 [示例配置](../tools/three/starter/vite.config.mjs) 设置精确匹配别名，TypeScript 使用 [类型路径配置](../tools/three/starter/tsconfig.json)。
 
-场景树、动画回调和拾取沿用 three.js r188，绘制、资源驻留和剔除交给 Rust/Wasm。当前主要支持不透明三角网格、实例、基础贴图和灯光，需要 WebGPU。原生移动端的 JS 宿主、自定义着色器、蒙皮、透明与后处理暂未接入。
+[四端 JS 宿主与验收命令](../tools/three/native/README.md) 可以把同一个 JS 或 TS 入口打包给四端。macOS 与 iOS 使用 QuickJS + Metal，Android 使用 QuickJS + Vulkan，Web 使用浏览器 JS + Wasm + WebGPU。四端复用同一份 three.js r188 场景对象实现，Rust 负责绘制、资源驻留和剔除。已接入自包含 GLB、CPU 蒙皮、PBR 参数和方向光阴影。原生端的浏览器接口仅覆盖基础事件、画布和打包资源，不提供完整 DOM 或 HTTP 请求。
+
+```sh
+npm install --prefix tools/three/native
+node tools/three/native/run.mjs macos tools/three/starter/main.ts
+node tools/three/native/run.mjs web tools/three/starter/main.ts
+```
+
+打开内置六个场景时省略末尾脚本路径。移动端使用 `ios` 或 `android` 参数，详见[模拟器运行步骤](../examples/mobile/JS.md)。
 
 ## 试玩《极光星门》
 

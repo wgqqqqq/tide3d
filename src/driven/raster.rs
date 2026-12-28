@@ -18,6 +18,23 @@ struct View {
     shadow_clip: [[f32; 16]; 3],
     environment: [f32; 4],
     fog: [f32; 8],
+    sky: [f32; 4],
+    ground: [f32; 4],
+    ortho: [f32; 4],
+    receivers: [u32; 8],
+}
+
+/// Host batches use one material per draw. Bitsets hold one flag per palette
+/// entry so sharing a material never forces two objects to share shadow flags.
+#[derive(Default)]
+pub(crate) struct HostView {
+    pub sky: [f32; 4],
+    pub ground: [f32; 4],
+    pub ortho: [f32; 4],
+    pub receivers: [u32; 8],
+    pub casters: [u32; 8],
+    pub shadow: Mat4,
+    pub side: u32,
 }
 
 enum Mode {
@@ -59,9 +76,11 @@ pub(super) struct Raster {
     depth: gpu::TextureView,
     fog: [f32; 8],
     shadow: Option<Shadow>,
+    host: HostView,
 }
 
 struct Shadow {
+    side: u32,
     pipeline: gpu::RenderPipeline,
     layers: Vec<Layer>,
 }
@@ -270,6 +289,7 @@ impl Raster {
             environment,
             fog: [0.; 8],
             shadow: None,
+            host: HostView::default(),
         }
     }
 
@@ -489,6 +509,7 @@ impl Raster {
     }
 
     pub(super) fn set_view(&mut self, frame: &crate::Frame<'_>, app: &App) -> Result<(), String> {
+        self.host = HostView::default();
         self.fog = crate::Fog::pack(app.fog)?;
         if self
             .environment
@@ -526,6 +547,14 @@ impl Raster {
         }
         Ok(())
     }
+    pub(super) fn set_host_view(&mut self, host: HostView) {
+        if host.side > 0 && host.casters != [0; 8] && host.receivers != [0; 8] {
+            self.shadow_clip[0] = host.shadow;
+            self.cascades = 1;
+        }
+        self.host = host;
+    }
+
     fn rebind(&mut self, device: &gpu::Device) {
         self.view_group = view_bind(
             device,
@@ -541,18 +570,19 @@ impl Raster {
     }
 
     fn prepare_shadow(&mut self, device: &gpu::Device, queue: &gpu::Queue) {
+        // Keep the number of depth texels at or below the single-map budget.
+        let side = match (self.host.side, self.cascades) {
+            (0, 1) => 2048,
+            (0, _) => 1024,
+            (side, _) => side,
+        }
+        .min(device.limits().max_texture_dimension_2d);
         if self
             .shadow
             .as_ref()
-            .is_none_or(|s| s.layers.len() != self.cascades as usize)
+            .is_none_or(|s| s.side != side || s.layers.len() != self.cascades as usize)
         {
-            // Keep the number of depth texels at or below the single-map budget.
-            let side: u32 = if self.cascades == 1 { 2048 } else { 1024 };
-            let texture = shadow_map(
-                device,
-                side.min(device.limits().max_texture_dimension_2d),
-                self.cascades,
-            );
+            let texture = shadow_map(device, side, self.cascades);
             self.depth = array(&texture);
             self.rebind(device);
             let pipeline = self.make_pipeline(device, None, Mode::Shadow);
@@ -585,7 +615,11 @@ impl Raster {
                     }
                 })
                 .collect();
-            self.shadow = Some(Shadow { pipeline, layers });
+            self.shadow = Some(Shadow {
+                pipeline,
+                layers,
+                side,
+            });
         }
         for (layer, clip) in self
             .shadow
@@ -630,6 +664,12 @@ impl Raster {
             pass.set_bind_group(0, &layer.group, &[]);
             // Offscreen objects can cast visible shadows. Don't use eye visibility here.
             for b in batches.iter().filter(|b| !b.previous.is_empty()) {
+                if self.host.side > 0 {
+                    let slot = usize::from(b.previous[0].color[3]);
+                    if self.host.casters[slot / 32] & (1 << (slot % 32)) == 0 {
+                        continue;
+                    }
+                }
                 b.meshes[0].bind(&mut pass);
                 pass.set_vertex_buffer(1, b.data.as_ref().unwrap().source.slice(..));
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
@@ -701,6 +741,10 @@ impl Raster {
             shadow_clip: self.shadow_clip.map(|m| m.to_cols_array()),
             environment: self.environment.params,
             fog: self.fog,
+            sky: self.host.sky,
+            ground: self.host.ground,
+            ortho: self.host.ortho,
+            receivers: self.host.receivers,
             settings: [
                 size.0 as f32,
                 size.1 as f32,

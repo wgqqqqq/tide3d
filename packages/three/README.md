@@ -2,6 +2,8 @@
 
 Run Three.js r188 scene code on Tide3D's Rust / Wasm / WebGPU renderer. The package ships the original Three.js core under its MIT license. It keeps the JS scene graph, math, raycaster, controls and animation loop on the host. Tide3D owns the GPU resources, culling, draw calls and shading. The name `WebGLRenderer` is an alias of `TideRenderer`. It never opens a WebGL context.
 
+The same JS and TS scene entry can run in a [native QuickJS host](https://github.com/wgqqqqq/tide3d/tree/main/tools/three/native) on macOS, iOS and Android. This npm tarball contains the browser adapter. The repository supplies the native build tools and Rust library.
+
 ## Existing browser project
 
 Serve `tide3d-three/` next to your HTML over HTTPS or localhost. Keep the Wasm file beside `backend.js` with MIME type `application/wasm`. Change the exact `three` mapping and leave the r188 add-on prefix alone. No change is needed to `import * as THREE from 'three'`.
@@ -19,7 +21,7 @@ Serve `tide3d-three/` next to your HTML over HTTPS or localhost. Keep the Wasm f
 
 ## JavaScript or TypeScript
 
-Install the local tarball with `npm install ./tide3d-three-0.1.0.tgz`. The package includes declarations and references the matching `@types/three`. For a new project import the package directly.
+Install the local tarball with `npm install ./tide3d-three-0.2.0.tgz`. The package includes declarations and references the matching `@types/three`. For a new project import the package directly.
 
 ```js
 import * as THREE from '@tide3d/three';
@@ -58,8 +60,9 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 - `setAnimationLoop` waits for Wasm and WebGPU. A direct `render` before initialization queues the latest view. Await `renderer.ready` to catch startup errors or to submit a single frame explicitly. Call `dispose()` when done.
 - Supports perspective and orthographic cameras, nested groups, visible layers, indexed and non-indexed triangle `BufferGeometry`, `Mesh` and `InstancedMesh`. After editing a buffer, set `attribute.needsUpdate = true`. This also applies to `instanceMatrix` and `instanceColor`. Camera changes leave resident instances intact.
 - Compatible opaque meshes sharing geometry, map and shading factors batch automatically. Color stays per instance. Use `renderer.info.render.calls` for draws and `renderer.info.tide` for the path, submitted instances, geometry uploads, GPU instance-buffer bytes and visibility dispatches. The byte counter excludes WebAssembly copies, textures and uniforms. Counts are per submitted frame before visibility filtering.
-- Solid backgrounds, linear fog, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong is approximated with a roughness conversion. Ambient, one directional light, inverse-square point lights or a single upward hemisphere light. Maximum 255 concurrent material variants. Color, shading, texture filtering and edge coverage can differ.
-- Requires a WebGPU browser. Opaque canvas, fixed 4× MSAA, sRGB output and no tone mapping. No raw GL API, native JS host, transparent materials, custom shaders, material arrays, skinning, morphs, lines, points, shadows, render targets or postprocessing in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+- Solid backgrounds, linear fog, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong is approximated with a roughness conversion. Ambient, one directional light, inverse-square point lights and one upward hemisphere light can be combined. Enable directional shadows with `renderer.shadowMap.enabled`, `sun.castShadow`, `mesh.castShadow` and `floor.receiveShadow`. Filtering uses a fixed 3×3 kernel. Maximum 255 concurrent material variants. Color, shading, texture filtering and edge coverage can differ.
+- Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. Skinning and position/normal morph targets run on the CPU. Animated meshes can re-upload their attributes and color maps. Physically based lighting is approximate.
+- The browser adapter requires WebGPU. Opaque canvas, fixed 4× MSAA, sRGB output and no tone mapping. No raw GL API, transparent materials, custom shaders, material arrays, lines, points, normal or metallic-roughness maps, environment maps, render targets or postprocessing in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
 
 ## Build and verify in the Tide3D repository
 

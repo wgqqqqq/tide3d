@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Tide3D · JavaScript</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+        color: #e9fcff;
+        background: #112436;
+        font: 15px/1.6 system-ui;
+      }
+      canvas {
+        display: block;
+      }
+      nav {
+        position: fixed;
+        z-index: 2;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #081621df;
+        border: 1px solid #ffffff2e;
+        display: flex;
+        align-items: center;
+        border-radius: 30px;
+        padding: 5px;
+        gap: 10px;
+        white-space: nowrap;
+      }
+      a {
+        padding: 4px 14px;
+        font-weight: bold;
+        text-decoration: none;
+        border-radius: 24px;
+        background: #d6fdf3;
+        color: #16273b;
+      }
+      pre {
+        margin: 3rem;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import init, { connect } from './backend.js';
+      const fail = (e) => {
+        const el = document.createElement('pre');
+        el.textContent = e?.message ?? String(e);
+        document.body.prepend(el);
+      };
+      addEventListener('error', (e) => fail(e.error));
+      addEventListener('unhandledrejection', (e) => fail(e.reason));
+      const names = (await (await fetch('manifest.json')).json()).cases.map((c) => c.name);
+      const current = new URLSearchParams(location.search).get('scene');
+      const index = Math.max(0, names.indexOf(current));
+      const name = names[index];
+      if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid scene name');
+      globalThis.__tideHost = {
+        init,
+        connect: async (canvas) => {
+          const api = await connect(canvas);
+          globalThis.__gpu = api;
+          return api;
+        },
+      };
+      if (!globalThis.__testing) {
+        const nav = document.createElement('nav');
+        const href = (step) =>
+          '?scene=' + encodeURIComponent(names[(index + step + names.length) % names.length]);
+        nav.innerHTML =
+          '<a aria-label="上一场景" href="' +
+          href(-1) +
+          '">←</a> <span>' +
+          name +
+          '</span> <a aria-label="下一场景" href="' +
+          href(1) +
+          '">→</a>';
+        document.body.appendChild(nav);
+      }
+      const entry = document.createElement('script');
+      entry.src = './' + name + '.js';
+      document.body.appendChild(entry);
+    </script>
+  </body>
+</html>

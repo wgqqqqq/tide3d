@@ -1,3 +1,4 @@
+/// <reference types="@webgpu/types" />
 export * from 'three/src/Three.Core.js';
 import type { Camera, Color, ColorRepresentation, Scene, Vector2 } from 'three/src/Three.Core.js';
 
@@ -25,6 +26,7 @@ export class TideRenderer {
   };
   outputColorSpace: 'srgb';
   toneMapping: 0;
+  readonly shadowMap: { enabled: boolean };
   setAnimationLoop(callback: ((time: number) => void) | null): void;
   setSize(width: number, height: number, updateStyle?: boolean): void;
   getSize(target: Vector2): Vector2;

@@ -6,7 +6,15 @@ A small, embeddable Rust 3D engine. The desktop and WebGPU examples run the same
 
 ## Use JavaScript or TypeScript
 
-The experimental [Three.js adapter](packages/three/README.md) runs existing r188 scene scripts through Rust, Wasm and WebGPU. Change the exact `three` import-map entry or Vite alias to keep `Scene`, `Mesh`, `OrbitControls` and `new THREE.WebGLRenderer()`. The package includes TypeScript declarations. The renderer currently targets opaque triangle meshes and instancing.
+The [cross-platform JS runner](tools/three/native/README.md) packages a three.js r188 scene once for macOS, iOS, Android and the web. QuickJS executes the bundle on native hosts. A shared Rust renderer submits to Metal, Vulkan or WebGPU. Keep `import * as THREE from 'three'`, `new THREE.WebGLRenderer()` and the original scene code for the supported subset. The [browser package](packages/three/README.md) also works independently with import maps or Vite.
+
+With the toolchains and sibling three.js checkout described in the runner guide, try the same TypeScript entry on desktop and web.
+
+```sh
+npm install --prefix tools/three/native
+node tools/three/native/run.mjs macos tools/three/starter/main.ts
+node tools/three/native/run.mjs web tools/three/starter/main.ts
+```
 
 ## Start with one cube
 

@@ -16,6 +16,7 @@ mod pages;
 mod post;
 pub use post::PostProcess;
 mod raster;
+pub(crate) use raster::HostView;
 mod terrain;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
@@ -822,6 +823,10 @@ impl DrivenRenderer {
             frame.format = post::HDR;
         }
         Ok(())
+    }
+
+    pub(crate) fn set_host_view(&mut self, host: HostView) {
+        self.raster.set_host_view(host);
     }
 
     pub(crate) fn set_view(&mut self, frame: &Frame<'_>, app: &crate::App) -> Result<(), String> {

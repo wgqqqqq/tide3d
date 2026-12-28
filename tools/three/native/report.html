@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D · three.js 四端实测</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #131c2c;
+        --muted: #536274;
+        --blue: #2455d7;
+        --line: #d8e0e9;
+        --teal: #007564;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: #f6f7fa;
+        font:
+          15px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+      }
+      main {
+        max-width: 1360px;
+        margin: auto;
+        padding: 0 3vw;
+      }
+      header,
+      .row,
+      nav,
+      figcaption,
+      footer,
+      .brand,
+      #scenes,
+      #frames {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header {
+        padding: 15px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font-size: 22px;
+        font-weight: 750;
+        letter-spacing: -0.8px;
+        gap: 9px;
+      }
+      .ok {
+        color: var(--teal);
+        font-size: 14px;
+        font-weight: 600;
+      }
+      small,
+      p,
+      footer {
+        color: var(--muted);
+      }
+      small {
+        font-size: 13px;
+        font-weight: 400;
+      }
+      code,
+      td:not(:first-child) {
+        font:
+          13px/1.5 ui-monospace,
+          'SFMono-Regular',
+          Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      h1 {
+        font-size: clamp(25px, 3vw, 38px);
+        letter-spacing: -1px;
+        line-height: 1.25;
+        margin: 23px 0 8px;
+      }
+      h2 {
+        font-size: 20px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+      }
+      nav {
+        border-bottom: 1px solid var(--line);
+        margin: 16px 0 18px;
+      }
+      button {
+        cursor: pointer;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        border: 0;
+        padding: 0;
+      }
+      button:hover,
+      button[aria-pressed='true'] {
+        color: var(--blue);
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #659cff;
+        outline-offset: 3px;
+      }
+      #scenes {
+        gap: 24px;
+      }
+      #scenes button {
+        padding: 10px 1px 11px;
+        white-space: nowrap;
+        border-bottom: 3px solid transparent;
+      }
+      #scenes button[aria-pressed='true'] {
+        font-weight: 650;
+        border-color: var(--blue);
+      }
+      #frames {
+        gap: 3px;
+        border-radius: 8px;
+        background: #e8edf5;
+        padding: 3px;
+      }
+      #frames button {
+        padding: 4px 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      #frames button[aria-pressed='true'] {
+        font-weight: 600;
+        background: #fff;
+        box-shadow: 0 1px 3px #132e580d;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(326px, 31%);
+        gap: 28px;
+        align-items: start;
+      }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      figcaption {
+        margin-top: 6px;
+        gap: 4px;
+        font-weight: 650;
+      }
+      .photo {
+        display: block;
+        position: relative;
+        cursor: zoom-in;
+        width: 100%;
+      }
+      .photo::after {
+        content: '⤢';
+        position: absolute;
+        right: 9px;
+        bottom: 9px;
+        background: #111a2bbc;
+        color: #fff;
+        width: 30px;
+        border-radius: 6px;
+        line-height: 30px;
+        font-size: 20px;
+        opacity: 0;
+      }
+      .photo:hover::after,
+      .photo:focus-visible::after {
+        opacity: 1;
+      }
+      img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.6;
+        object-fit: contain;
+        border-radius: 8px;
+      }
+      aside {
+        min-width: 0;
+      }
+      aside h2 {
+        font-size: 23px;
+      }
+      aside p,
+      .note,
+      details {
+        font-size: 14px;
+      }
+      #byline {
+        color: var(--blue);
+      }
+      #desc {
+        margin: 7px 0 12px;
+      }
+      #hash {
+        font-size: 12px;
+        color: var(--teal);
+        overflow-wrap: anywhere;
+      }
+      h3 {
+        font-size: 16px;
+        margin: 20px 0 6px;
+      }
+      .unit {
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        white-space: nowrap;
+        text-align: right;
+      }
+      th {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 450;
+      }
+      td,
+      th {
+        padding: 8px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+      }
+      td:nth-child(2) {
+        color: var(--blue);
+      }
+      tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      #measurements td:first-child {
+        font-size: 14px;
+        font-weight: 550;
+      }
+      .note {
+        margin-top: 10px;
+      }
+      details {
+        margin-top: 16px;
+        border-block: 1px solid var(--line);
+        padding: 11px 0;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--blue);
+      }
+      details p {
+        margin: 9px 0 2px;
+        overflow-wrap: anywhere;
+      }
+      a {
+        color: var(--blue);
+        text-underline-offset: 4px;
+      }
+      #all {
+        margin: 24px 0 0;
+        border-top: 1px solid var(--line);
+        padding: 20px 0;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      #all table {
+        min-width: 660px;
+      }
+      #all .row {
+        align-items: baseline;
+        flex-wrap: wrap;
+      }
+      #all td:nth-child(2) {
+        color: inherit;
+      }
+      #all th,
+      #all td {
+        padding: 10px 8px;
+      }
+      #all button {
+        color: var(--blue);
+        font-size: 14px;
+      }
+      #all tr.selected {
+        background: #e9effd;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 15px 0 30px;
+        font-size: 13px;
+        flex-wrap: wrap;
+      }
+      dialog {
+        padding: 12px;
+        border: 0;
+        border-radius: 12px;
+        background: #fff;
+        width: min(93vw, 1060px);
+      }
+      dialog::backdrop {
+        background: #0e1527ce;
+      }
+      dialog img {
+        max-height: 78vh;
+        background: #0d111c;
+      }
+      dialog .row {
+        padding: 0 5px 9px;
+      }
+      @media (max-width: 1000px) {
+        .layout {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        aside {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 6px 25px;
+          border-top: 1px solid var(--line);
+          padding-top: 15px;
+        }
+        h3 {
+          margin-top: 0;
+        }
+        details {
+          grid-column: 1/-1;
+          margin-top: 4px;
+        }
+        #scenes {
+          gap: 14px;
+        }
+      }
+      @media (max-width: 780px) {
+        main {
+          padding: 0 16px;
+        }
+        header {
+          padding: 11px 0;
+        }
+        .ok {
+          font-size: 12px;
+        }
+        .brand {
+          font-size: 19px;
+        }
+        h1 {
+          margin-top: 17px;
+        }
+        p {
+          font-size: 14px;
+        }
+        nav {
+          flex-wrap: wrap;
+          border: 0;
+          margin: 9px 0 13px;
+          gap: 9px;
+        }
+        #scenes {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          width: 100%;
+          gap: 0 10px;
+          font-size: 14px;
+        }
+        #scenes button {
+          padding: 7px 0;
+        }
+        #frames {
+          width: 100%;
+        }
+        #frames button {
+          flex: 1;
+        }
+        #grid {
+          gap: 12px;
+        }
+        figcaption {
+          font-size: 14px;
+          flex-wrap: wrap;
+          line-height: 1.4;
+        }
+        figcaption small {
+          font-size: 12px;
+        }
+        aside {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        #all .row {
+          gap: 0;
+        }
+        #all table {
+          min-width: 0;
+        }
+        #all td,
+        #all th {
+          font-size: 12px;
+          padding: 9px 0;
+        }
+        #all th span,
+        .divider {
+          display: none;
+        }
+        .high {
+          display: block;
+          color: var(--muted);
+        }
+        #all button {
+          font-size: 13px;
+        }
+      }
+      @media (max-width: 510px) {
+        figcaption small {
+          width: 100%;
+        }
+        #grid {
+          gap: 14px 9px;
+        }
+        header {
+          gap: 5px;
+        }
+        header .brand {
+          gap: 5px;
+        }
+        .brand svg {
+          width: 26px;
+        }
+        img {
+          border-radius: 5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 32 28" width="32" height="28" aria-hidden="true">
+            <path d="M0 9Q7 -3 16 5T32 1V8Q25 20 16 12T0 16Z" fill="#2455d7" />
+            <path d="M0 20Q7 8 16 16T32 12V19Q25 31 16 23T0 27Z" fill="#249eac" /></svg
+          >Tide3D
+        </div>
+        <span class="ok" id="verified"></span>
+      </header>
+      <h1>同一份 three.js 脚本，四端实测</h1>
+      <p>
+        每个场景只打包一次。macOS、iOS 和 Android 使用 QuickJS，Chrome 通过 Wasm 调用同一套 Rust
+        渲染器。
+      </p>
+      <nav aria-label="对照设置">
+        <div id="scenes" role="group" aria-label="场景"></div>
+        <div id="frames" role="group" aria-label="动画时刻">
+          <button data-frame="early">帧 5 · 0.167 s</button
+          ><button data-frame="late">帧 35 · 1.167 s</button>
+        </div>
+      </nav>
+      <div class="layout">
+        <div id="grid"></div>
+        <aside aria-live="polite">
+          <section>
+            <div class="row">
+              <h2 id="title"></h2>
+              <small id="byline"></small>
+            </div>
+            <p id="desc"></p>
+            <code id="hash"></code>
+          </section>
+          <section>
+            <h3>CPU 提交耗时 <span class="unit">/ ms</span></h3>
+            <table id="measurements">
+              <thead>
+                <tr>
+                  <th>平台</th>
+                  <th>中位数</th>
+                  <th>P95</th>
+                  <th id="mae"></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p class="note" id="method"></p>
+            <p class="note">
+              误差为全图 RGB 各通道相对 macOS 的平均绝对差，取值 0 至 255。点击画面可放大。
+            </p>
+          </section>
+          <details>
+            <summary>运行环境与脚本来源</summary>
+            <div id="environment"></div>
+            <p>原生端从渲染纹理读回画面，Web 端截取浏览器画布。所有截帧编号从 0 开始。</p>
+            <p id="provenance"></p>
+          </details>
+        </aside>
+      </div>
+      <section id="all">
+        <div class="row">
+          <h2>场景耗时总览</h2>
+          <small>每格依次为 CPU 中位数与 P95，单位 ms</small>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>场景</th>
+                <th>macOS</th>
+                <th>Web</th>
+                <th>iOS<span> 模拟器</span></th>
+                <th>Android<span> 模拟器</span></th>
+              </tr>
+            </thead>
+            <tbody id="overview"></tbody>
+          </table>
+        </div>
+        <p id="limits" class="note"></p>
+      </section>
+      <footer>
+        <span id="meta"></span><span>iOS 和 Android 均为模拟器，结果不能代表真机性能。</span>
+      </footer>
+    </main>
+    <dialog id="zoom" aria-labelledby="zoomTitle">
+      <div class="row"><b id="zoomTitle"></b><button id="close">关闭 ×</button></div>
+      <img alt="" />
+    </dialog>
+    <script type="application/json" id="payload">
+      __TIDE_DATA__
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const { hosts, cases, width, height, frames, warmup, revision } = JSON.parse(
+        $('payload').textContent,
+      );
+      const platform = { macos: 'macOS', web: 'Web', ios: 'iOS 模拟器', android: 'Android 模拟器' };
+      const labels = {
+        pbr: ['星环仪', '观察金属环转动时的高光和投影。场景使用标准材质、方向光、半球光和点光源。'],
+        gltf: [
+          '珊瑚礁',
+          'GLTFLoader 解析内嵌 GLB，AnimationMixer 驱动小丑鱼骨骼。CPU 计算蒙皮，每次姿态更新后重新上传形变网格。',
+        ],
+        interactive_cubes: [
+          '透视方块',
+          '2,000 个方块共享几何体。场景使用透视相机和 Raycaster，拾取高亮与普通方块分批绘制。',
+        ],
+        interactive_cubes_ortho: [
+          '正交方块',
+          '同样的 2,000 个方块改用正交相机，适合检查物体边缘与遮挡关系。',
+        ],
+        instancing_raycast: [
+          '实例拾取',
+          '1,000 个球体组成 InstancedMesh。保留轨道控制和射线拾取逻辑，固定回放期间未移动指针，因此两张画面相同。',
+        ],
+        geometry_cube: [
+          '纹理木箱',
+          'TextureLoader 加载木箱纹理。旋转由示例的动画回调驱动，切换时刻可检查透视和纹理朝向。',
+        ],
+      };
+      const title = (scene) => labels[scene.name]?.[0] ?? scene.name;
+      const make = (target, tag, text = '') => {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        target.appendChild(el);
+        return el;
+      };
+      const ms = (n) => n.toFixed(3);
+      const error = (n) => (n === 0 ? '0' : n < 0.001 ? '<0.001' : n.toFixed(3));
+      const scenes = Object.keys(labels)
+        .map((key) => cases.find((s) => s.name === key))
+        .filter(Boolean)
+        .concat(cases.filter((s) => !Object.hasOwn(labels, s.name)));
+      const framesUI = [...$('frames').children];
+      const official = scenes.filter((s) => s.upstream);
+      $('verified').textContent = '✓ ' + cases.length * hosts.length + ' 份运行记录均匹配脚本摘要';
+      $('method').textContent =
+        '预热 ' +
+        warmup +
+        ' 帧后采样 ' +
+        (frames - warmup) +
+        ' 帧，计入 JS 更新、指令编码和队列提交。等待 GPU 与画面读回不计时，不能据此推算 FPS。';
+      $('limits').textContent =
+        (official.length
+          ? official.length +
+            ' 个 three.js 官方示例共 ' +
+            official.reduce((sum, s) => sum + s.lines, 0) +
+            ' 行模块代码，保留原文。'
+          : '') + '打包时移除 Stats 和 GUI 面板，原生宿主只实现示例所需的部分 DOM 接口。';
+      $('meta').textContent =
+        width +
+        ' × ' +
+        height +
+        '　·　固定步长 1/30 秒　·　three.js r188　·　' +
+        revision.slice(0, 10);
+      let scene = scenes[0],
+        moment = 'late';
+      const figures = hosts.map((host) => {
+        const figure = make($('grid'), 'figure');
+        const button = make(figure, 'button');
+        button.className = 'photo';
+        const image = make(button, 'img');
+        const caption = make(figure, 'figcaption', platform[host]);
+        const backend = make(caption, 'small');
+        button.onclick = () => {
+          $('zoomTitle').textContent = image.alt;
+          const full = $('zoom').querySelector('img');
+          full.src = image.src;
+          full.alt = image.alt;
+          $('zoom').showModal();
+        };
+        return { image, backend };
+      });
+      $('close').onclick = () => $('zoom').close();
+      $('zoom').onclick = (e) => {
+        if (e.target === $('zoom')) $('zoom').close();
+      };
+      const rows = scenes.map((item) => {
+        const tab = make($('scenes'), 'button', title(item));
+        const row = make($('overview'), 'tr');
+        const link = make(make(row, 'td'), 'button', title(item));
+        for (const host of hosts) {
+          const r = item.results[host];
+          const cell = make(row, 'td', ms(r.median));
+          make(cell, 'span', ' / ').className = 'divider';
+          make(cell, 'span', ms(r.p95)).className = 'high';
+        }
+        tab.onclick = () => {
+          scene = item;
+          render();
+        };
+        link.onclick = () => {
+          tab.click();
+          tab.focus();
+          $('scenes').scrollIntoView();
+        };
+        return { item, tab, row };
+      });
+      framesUI.forEach(
+        (btn) =>
+          (btn.onclick = () => {
+            moment = btn.dataset.frame;
+            render();
+          }),
+      );
+      function render() {
+        for (const { item, tab, row } of rows) {
+          tab.setAttribute('aria-pressed', String(scene === item));
+          row.classList.toggle('selected', scene === item);
+        }
+        for (const b of framesUI)
+          b.setAttribute('aria-pressed', String(b.dataset.frame === moment));
+        $('title').textContent = title(scene);
+        $('byline').textContent = scene.upstream ? 'three.js 官方示例' : 'Tide3D 自制';
+        $('desc').textContent = labels[scene.name]?.[1] ?? '';
+        $('hash').textContent = 'SHA-256  ' + scene.sha256.slice(0, 16) + '…  × 4';
+        const metric = moment === 'early' ? 'mae5' : 'mae';
+        $('mae').textContent = '帧 ' + (metric === 'mae5' ? 5 : frames - 1) + ' 误差';
+        const tbody = $('measurements').tBodies[0];
+        tbody.replaceChildren();
+        $('environment').replaceChildren();
+        hosts.forEach((host, i) => {
+          const r = scene.results[host];
+          const { image, backend } = figures[i];
+          image.src = r[moment];
+          image.alt =
+            title(scene) +
+            ' · ' +
+            platform[host] +
+            ' · 帧 ' +
+            (moment === 'early' ? 5 : frames - 1);
+          backend.textContent = host === 'web' ? 'Chrome · WebGPU' : 'QuickJS · ' + r.backend;
+          const tr = make(tbody, 'tr');
+          for (const val of [
+            platform[host].split(' ')[0],
+            ms(r.median),
+            ms(r.p95),
+            host === 'macos' ? '基准' : error(r[metric]),
+          ])
+            make(tr, 'td', val);
+          make(
+            $('environment'),
+            'p',
+            [
+              platform[host],
+              r.environment,
+              r.adapter,
+              r.backend,
+              r.draws + ' 次绘制',
+              r.instances + ' 个实例',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          );
+        });
+        const p = $('provenance');
+        p.replaceChildren();
+        if (scene.upstream) {
+          const a = make(p, 'a', scene.upstream.split('/').pop());
+          a.href = 'https://github.com/mrdoob/three.js/blob/' + revision + '/' + scene.upstream;
+          a.target = '_blank';
+          a.rel = 'noopener';
+        } else make(p, 'code', scene.name + '.js');
+        p.append(' · ' + scene.lines + ' 行');
+        make(p, 'br');
+        make(p, 'code', 'JS 包 SHA-256 ' + scene.sha256);
+      }
+      render();
+    </script>
+  </body>
+</html>

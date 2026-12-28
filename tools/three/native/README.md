@@ -1,0 +1,66 @@
+# 一份 three.js 场景，四个宿主
+
+同一份 JS 或 TS 入口可以生成单文件脚本。macOS、iOS 和 Android 的原生应用用 QuickJS 执行，Web 用浏览器自带的 JavaScript 引擎。宿主注入画布、时钟、事件和渲染器，业务代码沿用 three.js r188 的场景图、数学库、射线拾取与动画。所有宿主使用 Tide3D 的 Rust 渲染器。
+
+| 目标 | 渲染后端 | 交互 |
+| --- | --- | --- |
+| macOS | Metal | 左右键切换，鼠标拾取，R 重载，Esc 退出 |
+| iOS | Metal | 点击屏幕左右边缘切换，内部触摸发送鼠标移动 |
+| Android | Vulkan | 同 iOS |
+| Web | Wasm + WebGPU | 浏览器事件，页面底部按钮切换 |
+
+## 开始
+
+在 Tide3D 仓库根目录运行。需要稳定版 Rust、Node 22.15+、npm 和包含提交 `9f75186752b0f456519e854f49f326e368bfa956` 的 [three.js 仓库](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956)。默认读取 `../three.js`，也可以用 `THREE_DIR` 指定。脚本使用 `git show` 读取固定版本。Web 构建还会核对工作目录中的 r188 版本号。Web 需要 `wasm32-unknown-unknown`、`wasm-bindgen-cli 0.2.130` 和支持 WebGPU 的浏览器。移动端需要 [iOS SDK 或 Android NDK 和 libclang](../../../examples/mobile/JS.md)。
+
+```sh
+npm install --prefix tools/three/native
+node tools/three/native/run.mjs macos tools/three/starter/main.ts
+node tools/three/native/run.mjs web tools/three/starter/main.ts
+node tools/three/native/run.mjs ios tools/three/starter/main.ts
+node tools/three/native/run.mjs android tools/three/starter/main.ts
+```
+
+任选一个命令即可。Web 默认服务地址为 http://127.0.0.1:8050/ 。移动端默认构建到 `target/mobile`，设置 `SIM` 为已启动的 iOS 模拟器 UDID 或 `ANDROID_SERIAL` 为 arm64 模拟器序列号后，会安装、回放并保留运行窗口。Android 真机构建请去掉模拟器变量，勿发布开发签名包。macOS 和移动端只执行可信的本地打包代码。
+
+把末尾的文件换成自己的 JS 或 TS 入口即可。可同时传多个入口，通过窗口切换。入口文件名请使用字母、数字、下划线或连字符。省略入口时启动默认六个场景。打包器处理 `three`、`@tide3d/three` 和 `three/addons/`，TypeScript 由 esbuild 转译。类型检查与浏览器工程配置见 [npm 包说明](../../../packages/three/README.md)。
+
+## 加载资源
+
+[独立 TS 示例](loader.ts) 保留 `new GLTFLoader().loadAsync('reef.glb')`。声明部署时的逻辑路径和本地文件即可。
+
+```sh
+node tools/three/native/run.mjs macos tools/three/native/loader.ts --asset=reef.glb=examples/data/reef-crowd.glb
+```
+
+`--asset` 可重复传入。Web 将这些文件放在静态服务目录，原生端只读取编入包内的资源。也可直接 `import buffer from './model.glb'` 然后 `loader.parseAsync(buffer, '')`。内置演示模型来自 [自制 GLB](../../../examples/data/reef-crowd.glb)。
+
+- [GLB 与动画](../gltf.md) 支持自包含、无外部贴图的 GLB，CPU 执行骨骼和变形目标采样。活动姿态会重新上传相应网格及其颜色贴图。原生 TextureLoader 支持打包 GIF 的第一幅全尺寸图。还支持 RGBA8 DataTexture。
+- [材质与光影](../pbr.md) 支持基础材质、近似 PBR、半球灯、环境光、点光源和一盏带阴影的平行光。金属和高光与 WebGL 有色差。尚未接入法线、金属度、粗糙度和环境贴图。
+- 原生宿主提供单画布、单次场景提交、帧回调、尺寸与鼠标移动事件。没有完整 DOM、网络、WebGL 上下文或通用浏览器插件环境。跨端打包会用空实现替代 Stats 和 lil-gui 的调试面板。OrbitControls 可以更新相机，当前原生输入只向场景传递指针移动，未覆盖完整拖拽、滚轮与多点手势。
+- 大量独立 Mesh 的遍历、矩阵计算和 Raycaster 仍会占用 QuickJS 时间。相同几何体的大批对象可优先尝试 InstancedMesh。原生的 renderer.info 绘制计数来自上一次渲染，回放报告由 Rust 直接采集当前帧。
+- 此路径不覆盖透明、材质数组、后处理、任意 ShaderMaterial 或 Three.js WebGPU 节点材质。
+
+## 复现四端对照
+
+需要 Playwright 和本地 Chrome，详见 [浏览器测试](../../../docs/compare.md)。先设置前文所述的 `SIM` 和 `ANDROID_SERIAL`。以下步骤对同一组 bundle 运行正式回放，勿在两次测量之间重打包。
+
+```sh
+node tools/three/build.mjs
+node tools/three/native/bundle.mjs
+cargo build --locked --release -p tide3d-js --bins
+TIDE_SCENE=js sh examples/mobile/build-ios.sh
+TIDE_SCENE=js TIDE_ANDROID_EMULATOR=1 sh examples/mobile/build-android.sh
+
+node tools/three/native/mac.mjs
+node tools/three/native/web.mjs
+node examples/mobile/js.mjs ios "$SIM"
+node examples/mobile/js.mjs android "$ANDROID_SERIAL"
+
+node tools/three/native/metrics.mjs
+node tools/three/native/report.mjs
+```
+
+`target/three-native/report.html` 可离线查看。`manifest.json` 保存模块源码和编译后脚本分别对应的 SHA-256。原生端核对发布包内的脚本，Web 核对浏览器收到的响应。比较以 macOS 为参考，度量 640 × 400 全画面各 RGB 通道的平均绝对误差，0 为完全一致。两次截取使用从 0 开始的第 5、35 帧，动画时钟每步推进 1/30 秒。实例拾取场景在没有输入时静止。CPU 时间涵盖脚本、场景同步、渲染编码和提交，预热 6 帧、采样 30 帧。显式 GPU 等待和截图在计时之外。移动数据来自模拟器，不能替代真机测试，也不能用这些时间直接推算帧率。
+
+默认四个官方样例直接提取 upstream HTML 的 module 脚本，固定随机种子，不修改这些源码。另两个场景由 Tide3D 自制。独立复测上游 WebGL2 原版与 WebGPU 适配版时，执行 `node tools/three/prepare.mjs` 和 `node tools/three/smoke.mjs`。这组测试保留调试面板，只替换模块映射。用 `node tools/three/gltf-test.mjs` 核对变形结果，用 `node tools/three/pbr-smoke.mjs` 核对阴影开关及材质差异。

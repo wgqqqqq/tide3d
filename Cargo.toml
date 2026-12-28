@@ -7,6 +7,7 @@ members = [
     "crates/tide3d-world",
     "examples/web",
     "packages/three",
+    "packages/native-js",
     "examples/mobile",
     "examples/nsh-reef",
     "tools/xtask",

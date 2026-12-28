@@ -10,6 +10,7 @@ export class TideRenderer {
   isTideRenderer = true;
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
+  shadowMap = { enabled: false };
   info = { render: { frame: 0, calls: 0, triangles: 0 }, tide: null };
   #sync = new SceneSync();
   #backend;
@@ -31,7 +32,8 @@ export class TideRenderer {
     this.ready = this.#start();
   }
   async #start() {
-    if (!globalThis.navigator?.gpu) throw new Error('Tide3D requires WebGPU on localhost or HTTPS');
+    if (!globalThis.navigator?.gpu && !globalThis.__tideHost?.native)
+      throw new Error('Tide3D requires WebGPU on localhost or HTTPS');
     await (moduleReady ??= init());
     if (this.#disposed) return;
     const backend = await connect(this.domElement);
@@ -117,6 +119,7 @@ export class TideRenderer {
       this.domElement.height,
       this.#clear.getHex(),
       this.info,
+      this.shadowMap,
     );
   }
   dispose() {

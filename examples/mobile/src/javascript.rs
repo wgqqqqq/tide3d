@@ -1,0 +1,164 @@
+//! Bundled JS only. The app's writable directory selects a scene by name
+//! for a replay, but cannot inject code. No browser or networking required.
+use std::{fs, path::PathBuf};
+use tide3d::{AppResult, Frame, wgpu as gpu};
+use tide3d_js::{NativeScene, replay};
+use winit::event::{Touch, TouchPhase};
+
+pub type Renderer = Option<NativeScene>;
+type Load = Box<dyn Fn(&str) -> Result<String, String>>;
+pub struct Session {
+    load: Load,
+    names: Vec<String>,
+    current: usize,
+    reload: bool,
+    width: u32,
+    pointer: Option<(f64, f64)>,
+    replay: Option<PathBuf>,
+    last: Option<f64>,
+    ms: f64,
+}
+impl Session {
+    #[cfg(target_os = "android")]
+    pub fn new(app: &winit::platform::android::activity::AndroidApp) -> Result<Self, String> {
+        use std::{ffi::CString, io::Read};
+        let manager = app.asset_manager();
+        let load = move |name: &str| {
+            let mut asset = manager
+                .open(&CString::new(name).map_err(|e| e.to_string())?)
+                .ok_or_else(|| format!("Missing bundle asset {name}"))?;
+            let mut text = String::with_capacity(asset.length());
+            asset.read_to_string(&mut text).map_err(|e| e.to_string())?;
+            Ok(text)
+        };
+        Self::open(Box::new(load), app.internal_data_path())
+    }
+    #[cfg(target_os = "ios")]
+    pub fn new() -> Result<Self, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let root = exe.parent().ok_or("Missing application bundle")?.to_owned();
+        let load = move |name: &str| fs::read_to_string(root.join(name)).map_err(|e| e.to_string());
+        let files = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Documents"));
+        Self::open(Box::new(load), files)
+    }
+    fn open(load: Load, files: Option<PathBuf>) -> Result<Self, String> {
+        let manifest: serde_json::Value =
+            serde_json::from_str(&load("manifest.json")?).map_err(|e| e.to_string())?;
+        let names: Vec<_> = manifest["cases"]
+            .as_array()
+            .ok_or("Invalid case manifest")?
+            .iter()
+            .filter_map(|c| c["name"].as_str().map(str::to_owned))
+            .collect();
+        if names.is_empty() {
+            return Err("No JS scenes bundled".into());
+        }
+        let replay = files.filter(|dir| dir.join("replay.txt").is_file());
+        let mut current = 0;
+        if let Some(dir) = &replay {
+            let request = dir.join("replay.txt");
+            let name = fs::read_to_string(&request).map_err(|e| e.to_string())?;
+            fs::remove_file(request).map_err(|e| e.to_string())?;
+            current = names
+                .iter()
+                .position(|n| n == name.trim())
+                .ok_or("Unknown JS scene")?;
+        }
+        Ok(Self {
+            load,
+            names,
+            current,
+            reload: true,
+            width: 0,
+            pointer: None,
+            replay,
+            last: None,
+            ms: 0.,
+        })
+    }
+
+    pub fn measure(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        stage: impl Fn(),
+    ) -> Result<bool, String> {
+        if let Some(dir) = self.replay.take() {
+            let name = &self.names[self.current];
+            let source = (self.load)(&format!("{name}.js"))?;
+            replay::run(device, queue, &source, &dir, name, stage).map_err(|e| e.to_string())?;
+            eprintln!("Tide3D JS replay complete {name}");
+        }
+        Ok(false)
+    }
+
+    pub fn renderer(_: &gpu::Device) -> Renderer {
+        None
+    }
+
+    pub fn draw(&mut self, renderer: &mut Renderer, frame: Frame<'_>) -> AppResult {
+        if self.reload || renderer.is_none() {
+            let name = &self.names[self.current];
+            let source = (self.load)(&format!("{name}.js"))?;
+            *renderer = None;
+            *renderer = Some(NativeScene::new(
+                frame.device,
+                frame.queue,
+                &source,
+                frame.size.0,
+                frame.size.1,
+            )?);
+            self.reload = false;
+            self.last = None;
+            self.ms = 0.;
+            eprintln!("Tide3D JS live {name}");
+        }
+        let scene = renderer.as_mut().unwrap();
+        if let Some((x, y)) = self.pointer.take() {
+            scene.pointer_move(x, y)?;
+        }
+        scene.draw(frame, self.ms)?;
+        Ok(())
+    }
+
+    pub fn reset(&mut self) {
+        self.last = None;
+    }
+    pub fn suspend(&mut self) {
+        self.reset();
+    }
+    pub fn resume(&mut self) {
+        self.reset();
+    }
+    pub fn focus(&mut self, _: bool) {
+        self.reset();
+    }
+    pub fn visible(&mut self, _: bool) {
+        self.reset();
+    }
+    pub fn resize(&mut self, w: u32, _: u32) {
+        self.width = w;
+    }
+    pub fn advance(&mut self, seconds: f64) -> bool {
+        if let Some(prev) = self.last.replace(seconds) {
+            self.ms += (seconds - prev).clamp(0., 0.1) * 1000.;
+        }
+        true
+    }
+    pub fn touch(&mut self, touch: Touch) {
+        if self.replay.is_some() || self.width == 0 {
+            return;
+        }
+        let (x, y) = (touch.location.x, touch.location.y);
+        let fraction = x / f64::from(self.width);
+        if touch.phase == TouchPhase::Started && !(0.1..0.9).contains(&fraction) {
+            let count = self.names.len();
+            let offset = if fraction < 0.5 { count - 1 } else { 1 };
+            self.current = (self.current + offset) % count;
+            self.pointer = None;
+            self.reload = true;
+        } else if matches!(touch.phase, TouchPhase::Started | TouchPhase::Moved) {
+            self.pointer = Some((x, y));
+        }
+    }
+}

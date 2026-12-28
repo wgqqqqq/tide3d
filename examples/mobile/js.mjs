@@ -1,0 +1,157 @@
+// Run from the repository root. The build scripts use "stage" to embed the
+// exact same set of trusted bundles as the macOS JavaScript runner.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile, copyFile, rm } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+
+const [, , host, id, ...selection] = process.argv;
+const root = resolve(process.env.TIDE_JS_OUT || 'target/three-native');
+const src = (file) => join(root, file);
+const manifest = JSON.parse(await readFile(src('manifest.json'), 'utf8'));
+const { cases, width, height, frames, warmup } = manifest;
+const names = cases.map((c) => c.name);
+assert(
+  names.length &&
+    names.every((n) => /^[a-zA-Z0-9_-]+$/.test(n)) &&
+    new Set(names).size === names.length,
+);
+assert.deepEqual([width, height, frames, warmup], [640, 400, 36, 6]);
+if (host === 'stage') {
+  await mkdir(id, { recursive: true });
+  for (const file of ['manifest.json', ...names.map((name) => name + '.js')])
+    await copyFile(src(file), join(id, file));
+  await copyFile(src('THREE-LICENSE.txt'), join(id, 'THREE-LICENSE.txt'));
+  process.exit(0);
+}
+assert(host === 'ios' || host === 'android', 'Expected ios <UDID> or android <emulator-PORT>');
+const ios = host === 'ios';
+assert((ios ? /^[a-f0-9-]{36}$/i : /^emulator-\d+$/).test(id), 'Select one simulator/emulator');
+for (const n of selection) assert(names.includes(n), 'Unknown scene: ' + n);
+const pkg = 'dev.tide3d.js';
+const app = ios ? 'target/mobile/TideThree.app' : 'target/mobile/TideThree-emulator.apk';
+const destination = join(root, 'results', host);
+const out = (name) => join(destination, name);
+await mkdir(destination, { recursive: true });
+const run = (command, ...args) =>
+  execFileSync(command, args, { timeout: 90000, maxBuffer: 32 << 20 });
+const sim = (...args) =>
+  run('xcrun', 'simctl', ...args)
+    .toString()
+    .trim();
+const adb = (...args) => run('adb', '-s', id, ...args);
+const shell = (...args) =>
+  adb('shell', ...args)
+    .toString()
+    .trim();
+const files = selection.length ? selection : names;
+const hashes = {};
+for (const name of files) {
+  const bundle = await readFile(src(name + '.js'));
+  const packaged = ios
+    ? await readFile(join(app, name + '.js'))
+    : run('unzip', '-p', app, 'assets/' + name + '.js');
+  assert(bundle.equals(packaged), 'Rebuild mobile package for ' + name);
+  hashes[name] = createHash('sha256').update(bundle).digest('hex');
+  assert.equal(
+    hashes[name],
+    cases.find((c) => c.name === name).sha256,
+    'Manifest mismatch for ' + name,
+  );
+}
+if (ios) sim('install', id, app);
+else {
+  assert.equal(shell('getprop', 'ro.kernel.qemu'), '1', 'Expected an Android emulator');
+  assert.match(adb('install', '-r', app).toString(), /Success/);
+}
+const directory = ios ? join(sim('get_app_container', id, pkg, 'data'), 'Documents') : null;
+if (ios) await mkdir(directory, { recursive: true });
+const environment = ios
+  ? sim('getenv', id, 'SIMULATOR_DEVICE_NAME') +
+    ' · iOS ' +
+    sim('getenv', id, 'SIMULATOR_RUNTIME_VERSION')
+  : shell('getprop', 'ro.product.model') +
+    ' · Android ' +
+    shell('getprop', 'ro.build.version.release');
+async function read(name) {
+  if (ios)
+    return readFile(join(directory, name)).catch((e) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
+  const bytes = adb('exec-out', 'run-as', pkg, 'cat', 'files/' + name);
+  if (bytes.length >= 200 || !bytes.toString().includes('No such file')) return bytes;
+}
+async function replay(name) {
+  const result = name + '.json',
+    log = out(name + '.log');
+  await rm(out(result), { force: true });
+  await rm(log, { force: true });
+  let pid;
+  if (ios) {
+    await rm(join(directory, result), { force: true });
+    await writeFile(join(directory, 'replay.txt'), name);
+    sim('launch', '--terminate-running-process', '--stderr=' + log, id, pkg);
+  } else {
+    shell('am', 'force-stop', pkg);
+    shell(
+      `run-as ${pkg} sh -c 'mkdir -p files && rm -f files/${result} && echo ${name} > files/replay.txt'`,
+    );
+    shell('am', 'start', '-W', '-n', pkg + '/android.app.NativeActivity');
+    pid = shell('pidof', pkg);
+    assert(/^\d+$/.test(pid), 'Android activity exited. Check adb logcat.');
+  }
+  const timeout = Date.now() + 90000;
+  let data, logs;
+  do {
+    await sleep(350);
+    data ??= await read(result);
+    logs = ios
+      ? await readFile(log, 'utf8')
+      : adb('logcat', '-d', '--pid', pid, '-s', 'RustStdoutStderr').toString();
+    if (!ios) await writeFile(log, logs);
+    if (/Tide3D (GPU|game|window) error|panicked at/.test(logs)) throw Error(logs.slice(-1200));
+    if (data && logs.includes('Tide3D presented')) break;
+  } while (Date.now() < timeout);
+  assert(
+    data && logs.includes('Tide3D presented'),
+    'Replay or presentation timed out. Check ' + log,
+  );
+  const report = JSON.parse(data);
+  assert.equal(report.name, name);
+  assert.equal(report.backend, ios ? 'Metal' : 'Vulkan');
+  assert(!report.debug && report.draws > 0 && report.instances > 0);
+  assert.deepEqual(
+    [report.width, report.height, report.frames, report.warmup],
+    [width, height, frames, warmup],
+  );
+  assert.equal(report.cpu.length, frames - warmup);
+  for (const suffix of ['-5.rgba', '.rgba']) {
+    const rgba = await read(name + suffix);
+    assert.equal(rgba.length, width * height * 4);
+    await writeFile(out(name + suffix), rgba);
+  }
+  await sleep(300);
+  if (ios) sim('io', id, 'screenshot', out(name + '-screen.png'));
+  else {
+    assert(shell('dumpsys window | grep mCurrentFocus').includes(pkg));
+    await writeFile(out(name + '-screen.png'), adb('exec-out', 'screencap', '-p'));
+  }
+  await writeFile(
+    out(result),
+    JSON.stringify({ ...report, environment, bundleSHA256: hashes[name] }),
+  );
+  console.log(
+    host,
+    name,
+    report.backend,
+    report.draws + ' draws',
+    report.median.toFixed(3) + ' ms CPU median',
+  );
+}
+for (const name of files) await replay(name);
+if (process.env.TIDE_JS_LIVE !== '1') {
+  if (ios) sim('terminate', id, pkg);
+  else shell('am', 'force-stop', pkg);
+}

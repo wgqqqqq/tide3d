@@ -25,7 +25,7 @@ const BACKEND: gpu::Backends = gpu::Backends::METAL;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 enum Draw {
-    #[cfg(feature = "compare")]
+    #[cfg(any(feature = "compare", feature = "js"))]
     Measuring,
     Presented,
     Retry,
@@ -157,7 +157,7 @@ impl View {
             self.surface.configure(&self.device, &self.config);
             self.configured = true;
         }
-        #[cfg(feature = "compare")]
+        #[cfg(any(feature = "compare", feature = "js"))]
         if session.measure(&self.device, &self.queue, || {
             #[cfg(target_os = "android")]
             if let Some(t) = &self.emulator {
@@ -266,7 +266,7 @@ impl App {
                     next_frame();
                 }
             }
-            #[cfg(feature = "compare")]
+            #[cfg(any(feature = "compare", feature = "js"))]
             Draw::Measuring => next_frame(),
             Draw::Wait => self.session.reset(),
             state => {

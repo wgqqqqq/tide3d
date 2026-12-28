@@ -244,7 +244,7 @@ impl Fog {
     }
 }
 
-fn radiance(hex: u32, intensity: f32) -> Result<[f32; 3], String> {
+pub(crate) fn radiance(hex: u32, intensity: f32) -> Result<[f32; 3], String> {
     if intensity < 0. || !intensity.is_finite() {
         return Err("Expected finite, nonnegative light and emission intensities".into());
     }

@@ -1,6 +1,7 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
 import { Color, Matrix4, Vector2, Vector3, WebGLCoordinateSystem } from './three.core.js';
+import { appendPose, hasPose, posedGeometry } from './skin.js';
 
 const none = new Float32Array(0);
 const noPixels = new Uint8Array(0);
@@ -30,10 +31,9 @@ function pixels(map) {
 }
 
 function geometry(backend, batch, mesh, material, start, count) {
-  const g = mesh.geometry,
-    map = material.map;
-  const { position: p, normal: n, uv } = g.attributes,
-    ix = g.index;
+  let g = mesh.geometry;
+  const map = material.map, ix = g.index;
+  let { position: p, normal: n, uv } = g.attributes;
   if (map?.matrixAutoUpdate) map.updateMatrix();
   const stamp = [
     p,
@@ -52,6 +52,7 @@ function geometry(backend, batch, mesh, material, start, count) {
     map?.flipY,
     ...(map?.matrix.elements || []),
   ];
+  if (hasPose(mesh)) appendPose(mesh, stamp, version);
   if (unchanged(batch.geometry, stamp)) return false;
   if (
     p.itemSize !== 3 ||
@@ -65,6 +66,11 @@ function geometry(backend, batch, mesh, material, start, count) {
     (map.isCubeTexture || map.isCompressedTexture || map.isVideoTexture || map.channel !== 0)
   )
     fail('only ordinary 2D color maps on UV0 are supported');
+  if (hasPose(mesh)) {
+    g = posedGeometry(mesh, batch);
+    p = g.attributes.position;
+    n = g.attributes.normal;
+  }
   const indices = new Uint32Array(count);
   for (let i = 0; i < count; i++) indices[i] = ix ? ix.getX(start + i) : start + i;
   // Match flat triangles when the source omits normals, without editing it.
@@ -186,7 +192,7 @@ function materialRow(m, instanced) {
   ];
 }
 
-function viewData(scene, camera, background, lights) {
+function clipMatrix(camera) {
   // Convert OpenGL clip depth to WebGPU only once, preserving camera roll,
   // off-axis matrices, orthographic cameras and custom view offsets.
   const clip = new Matrix4().multiplyMatrices(
@@ -195,6 +201,11 @@ function viewData(scene, camera, background, lights) {
   ).elements;
   if (camera.coordinateSystem === WebGLCoordinateSystem)
     for (let i = 2; i < 16; i += 4) clip[i] = (clip[i] + clip[i + 1]) * 0.5;
+  return clip;
+}
+
+function viewData(scene, camera, background, lights, shadows) {
+  const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
   if (scene.environment || (scene.background && !scene.background.isColor) || (fog && !fog.isFog))
@@ -219,6 +230,12 @@ function viewData(scene, camera, background, lights) {
     fog?.near ?? 0,
     fog?.far ?? 0,
   ];
+  // Directional shadow map size, depth bias, normal bias, intensity, then
+  // the light camera's world-to-clip matrix and optional orthographic view.
+  data.push(...new Array(20).fill(0));
+  const ortho = new Vector3();
+  if (camera.isOrthographicCamera) ortho.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
+  data.push(ortho.x, ortho.y, ortho.z);
   const ambient = new Color(0);
   let sun = false,
     hemi = false;
@@ -230,8 +247,20 @@ function viewData(scene, camera, background, lights) {
     else if (light.isDirectionalLight) {
       if (sun) fail('use at most one directional light');
       sun = true;
+      if (light.target.parent === null && light.target.matrixWorldAutoUpdate)
+        light.target.updateMatrixWorld();
       const d = pos.sub(new Vector3().setFromMatrixPosition(light.target.matrixWorld)).normalize();
+      if (!d.lengthSq()) fail('directional light coincides with target');
       data.splice(22, 5, color, intensity, d.x, d.y, d.z);
+      if (shadows && light.castShadow) {
+        const shadow = light.shadow;
+        const { x, y } = shadow.mapSize;
+        if (x !== y || !Number.isSafeInteger(x) || x < 1)
+          fail('expected a positive square shadow map');
+        shadow.camera.updateProjectionMatrix();
+        shadow.updateMatrices(light);
+        data.splice(33, 20, x, shadow.bias, shadow.normalBias, shadow.intensity, ...clipMatrix(shadow.camera));
+      }
     } else if (light.isHemisphereLight) {
       if (hemi || pos.y <= 0 || pos.x !== 0 || pos.z !== 0) fail('use one +Y hemisphere light');
       hemi = true;
@@ -241,7 +270,6 @@ function viewData(scene, camera, background, lights) {
       data.push(color, intensity, pos.x, pos.y, pos.z, light.distance);
     } else fail('unsupported light ' + light.type);
   }
-  if (hemi && lights.length !== 1) fail('hemisphere lighting must be used alone');
   const strength = Math.max(ambient.r, ambient.g, ambient.b);
   if (strength > 0) {
     data[20] = ambient.multiplyScalar(1 / strength).getHex();
@@ -253,7 +281,8 @@ function viewData(scene, camera, background, lights) {
 export class SceneSync {
   #batches = new Map();
   #id = 0;
-  draw(backend, scene, camera, width, height, background, info) {
+  draw(backend, scene, camera, width, height, background, info, shadowMap) {
+    const shadows = shadowMap?.enabled === true;
     if (!scene?.isScene || !camera?.isCamera) fail('render expects a Scene and Camera');
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
@@ -273,8 +302,8 @@ export class SceneSync {
           fail('unsupported drawable ' + object.type);
         return;
       }
-      if (object.isSkinnedMesh || object.isBatchedMesh || object.morphTargetInfluences?.length)
-        fail('only static and instanced triangle meshes are supported');
+      if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
+        fail('batched meshes and instanced morph targets are unsupported');
       const m = scene.overrideMaterial ?? object.material;
       if (Array.isArray(m)) fail('material groups are not supported');
       if (!m.visible || (object.isInstancedMesh && object.count === 0)) return;
@@ -294,10 +323,12 @@ export class SceneSync {
         fail('invalid triangle draw range');
       // Distinct materials with the same shader factors can share a draw.
       // Keep per-object tints in the instance stream, including on color edits.
-      const materialKey = object.isInstancedMesh ? object : m;
+      const shadowFlags = shadows ? (object.castShadow ? 4 : 0) | (object.receiveShadow ? 8 : 0) : 0;
+      const materialKey = object.isInstancedMesh || shadowFlags ? object : m;
       let style = materialKeys.get(materialKey);
       if (style === undefined) {
         const row = materialRow(m, object.isInstancedMesh);
+        row[3] |= shadowFlags;
         style = row.join(',');
         materialKeys.set(materialKey, style);
         if (!slots.has(style)) {
@@ -306,8 +337,9 @@ export class SceneSync {
           palette.push(...row);
         }
       }
-      const key =
-        g.id + ':' + (m.map?.id ?? '-') + ':' + (object.isInstancedMesh ? 'i' + object.id : style);
+      // Identical source geometry may have many independent skeletons and morph poses.
+      const batchKey = object.isInstancedMesh || hasPose(object) ? 'o' + object.id : style;
+      const key = g.id + ':' + (m.map?.id ?? '-') + ':' + batchKey;
       let b = this.#batches.get(key);
       if (!b) {
         b = { id: ++this.#id, objects: [] };
@@ -322,7 +354,7 @@ export class SceneSync {
       }
       b.objects.push(object);
     });
-    const view = viewData(scene, camera, background, lights);
+    const view = viewData(scene, camera, background, lights, shadows);
     let bytes = 0,
       triangles = 0,
       uploads = 0;

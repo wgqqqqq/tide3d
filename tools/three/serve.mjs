@@ -12,6 +12,7 @@ export async function serve(root, port = 0) {
     '.js': 'text/javascript',
     '.wasm': 'application/wasm',
     '.gif': 'image/gif',
+    '.glb': 'model/gltf-binary',
     '.json': 'application/json',
     '.png': 'image/png',
     '.ts': 'text/plain',
@@ -33,7 +34,7 @@ export async function serve(root, port = 0) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dir = fileURLToPath(new URL('.', import.meta.url));
-  const root = existsSync(join(dir, 'sources.json'))
+  const root = existsSync(join(dir, 'index.html'))
     ? dir
     : join(dir, '../../target/three-examples');
   const server = await serve(root, Number(process.argv[2] ?? 8049));

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 mission = []
+js = ["dep:tide3d-js", "dep:serde_json"]
 compare = ["tide3d/models","dep:serde_json"]
 expedition = []
 aurora = ["expedition", "tide3d/models"]
@@ -20,6 +21,7 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tide3d = { path = "../.." }
+tide3d-js = { path = "../../packages/native-js", optional = true }
 tide3d-world = { path = "../../crates/tide3d-world" }
 serde_json = {workspace = true, optional=true}
 pollster = "0.4"

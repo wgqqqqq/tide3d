@@ -4,7 +4,7 @@
 
 #[cfg(all(
     feature = "expedition",
-    not(feature = "compare"),
+    not(any(feature = "compare", feature = "js")),
     any(target_os = "ios", target_os = "android")
 ))]
 #[cfg_attr(feature = "aurora", path = "../../aurora.rs")]
@@ -13,7 +13,7 @@
 mod adventure;
 #[cfg(all(
     not(feature = "expedition"),
-    not(feature = "compare"),
+    not(any(feature = "compare", feature = "js")),
     any(target_os = "ios", target_os = "android")
 ))]
 #[path = "../../common/mod.rs"]
@@ -22,7 +22,7 @@ mod common;
     test,
     all(
         not(feature = "expedition"),
-        not(feature = "compare"),
+        not(any(feature = "compare", feature = "js")),
         any(target_os = "ios", target_os = "android")
     )
 ))]
@@ -31,7 +31,7 @@ mod controls;
 mod emulator;
 #[cfg(all(
     not(feature = "expedition"),
-    not(feature = "compare"),
+    not(any(feature = "compare", feature = "js")),
     any(target_os = "ios", target_os = "android")
 ))]
 #[path = "../../common/game.rs"]
@@ -41,6 +41,7 @@ mod game;
 mod host;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 #[cfg_attr(feature = "compare", path = "comparison.rs")]
+#[cfg_attr(all(feature = "js", not(feature = "compare")), path = "javascript.rs")]
 mod session;
 
 #[cfg(target_os = "android")]
@@ -49,9 +50,9 @@ mod session;
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     use winit::{event_loop::EventLoop, platform::android::EventLoopBuilderExtAndroid};
 
-    #[cfg(feature = "compare")]
+    #[cfg(any(feature = "compare", feature = "js"))]
     let session = session::Session::new(&app);
-    #[cfg(not(feature = "compare"))]
+    #[cfg(not(any(feature = "compare", feature = "js")))]
     let session = session::Session::new();
     let event_loop = EventLoop::builder().with_android_app(app).build();
     host::run(event_loop, session);

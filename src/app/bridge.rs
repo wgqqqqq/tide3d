@@ -1,4 +1,6 @@
 //! Render mesh batches from a host-owned scene graph, including JS bindings.
+mod three;
+
 use super::{App, AppResult, DrivenRenderer, Frame, Instance, Key, Vec3, adaptive, wgpu};
 use crate::{
     Mat4, Mesh,
@@ -59,12 +61,17 @@ impl BatchRenderer {
         if !clip.is_finite() || !eye.is_finite() {
             return Err("Camera matrix and eye must be finite".into());
         }
+        self.prepare(&frame, settings)?;
+        self.renderer.draw_projected(frame, clip, eye);
+        Ok(())
+    }
+
+    fn prepare(&mut self, frame: &Frame<'_>, settings: &App) -> AppResult {
         self.renderer.set_background(settings.background);
-        self.renderer.set_view(&frame, settings)?;
+        self.renderer.set_view(frame, settings)?;
         self.renderer
             .set_lighting(frame.queue, &settings.lighting, &settings.materials)?;
         self.selector.apply(&mut self.renderer, settings, false);
-        self.renderer.draw_projected(frame, clip, eye);
         Ok(())
     }
 

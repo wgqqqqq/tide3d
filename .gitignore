@@ -1,4 +1,5 @@
 /target/
+/tools/three/native/node_modules/
 .DS_Store
 /coast.png
 /bench/target/
