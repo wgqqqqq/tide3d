@@ -102,7 +102,11 @@ test('swept pickup first, solid wall, no repeat and deterministic frame grouping
     assert.equal(snap.events.filter((e) => e.type === 'pickup').length, 1);
     assert.ok(snap.events.some((e) => e.type === 'collision'));
     assert.ok(snap.bridge.bytes > 0);
-    assert.deepEqual(snap, game.snapshot());
+    const { sceneSync, ...state } = snap;
+    const { sceneSync: repeated, ...after } = game.snapshot();
+    assert.equal(sceneSync.upserts, snap.scene.length);
+    assert.equal(repeated.upserts, 0);
+    assert.deepEqual(state, after);
     return snap;
   };
   assert.deepEqual(run(30), run(120));
@@ -172,7 +176,11 @@ test('material errors are inspectable, preview clamps only on opt-in, HUD is tra
   game.render(renderer, { diagnostic: true });
   game.render(renderer, { diagnostic: true });
   assert.equal(player.material.roughness, 1.4);
-  assert.deepEqual(game.snapshot(), initial);
+  const { sceneSync: before, ...expected } = initial;
+  const { sceneSync: after, ...state } = game.snapshot();
+  assert.equal(before.upserts, 2);
+  assert.equal(after.upserts, 0);
+  assert.deepEqual(state, expected);
   assert.throws(
     () =>
       game.render(
@@ -223,6 +231,18 @@ test('interactive renderer receives keyboard edges and owns a single stoppable l
     renderer.loop(34);
     assert.equal(body.worldPosition[0], 1);
     assert.equal(renderer.frames, 4);
+    for (const [code, action] of [
+      ['KeyE', 'interact'],
+      ['KeyR', 'restart'],
+    ]) {
+      listeners.get('keydown')({ type: 'keydown', code });
+      assert.equal(game.input.held(action), false);
+      game.step();
+      assert.equal(game.input.held(action), true);
+      listeners.get('keyup')({ type: 'keyup', code });
+      game.step();
+      assert.equal(game.input.held(action), false);
+    }
     game.stop();
     assert.equal(renderer.loop, null);
     assert.equal(listeners.size, 0);
@@ -230,5 +250,306 @@ test('interactive renderer receives keyboard edges and owns a single stoppable l
     globalThis.__tideAgent = true;
     delete globalThis.addEventListener;
     delete globalThis.removeEventListener;
+  }
+});
+
+test('explicit queries send local edits once, Rust propagates hierarchy and visibility', (t) => {
+  const sync = t.mock.method(Simulation.prototype, 'syncScene');
+  const fetch = t.mock.method(Simulation.prototype, 'sceneSnapshot');
+  const scene = new THREE.Scene();
+  const a = new THREE.Group(),
+    b = new THREE.Group(),
+    child = new THREE.Object3D();
+  a.name = 'a';
+  b.name = 'b';
+  child.name = 'item';
+  scene.add(a, b);
+  a.add(child);
+  child.position.set(1, 2, 3);
+  b.position.x = 5;
+  const game = new Game({ scene, camera: new THREE.PerspectiveCamera() }).start();
+  const node = (snap, name) => snap.scene.find((o) => o.name === name);
+  const first = game.snapshot();
+  const ids = first.scene.map((o) => o.id);
+  const item = node(first, 'item').id;
+  assert.deepEqual(first.sceneSync.changes, { added: ids, updated: [], removed: [] });
+  assert.equal(first.sceneSync.upserts, 4);
+  assert.equal(first.sceneSync.visited, 4);
+  assert.equal(first.sceneSync.sentBytes, (2 + 20 * 4) * 4);
+  assert.equal(first.sceneSync.receivedBytes, (3 + 19 * 4) * 4);
+  assert.equal(first.sceneSync.calls, 2);
+  assert.equal(first.sceneSync.bytes, first.sceneSync.sentBytes + first.sceneSync.receivedBytes);
+  const still = game.snapshot();
+  assert.equal(still.sceneSync.sentBytes, 8);
+  assert.equal(still.sceneSync.upserts, 0);
+  assert.deepEqual(still.bridge, first.bridge);
+  a.position.x = 5;
+  a.position.x = 7;
+  a.scale.setScalar(2);
+  a.visible = false;
+  const moved = game.snapshot();
+  assert.deepEqual(moved.sceneSync.changes.updated, [node(first, 'a').id]);
+  assert.deepEqual(node(moved, 'item').worldPosition, [9, 4, 6]);
+  assert.deepEqual(node(moved, 'item').position, [1, 2, 3]);
+  assert.equal(node(moved, 'item').visible, true);
+  assert.equal(node(moved, 'item').effectiveVisible, false);
+  b.add(child);
+  a.removeFromParent();
+  const reparented = game.snapshot();
+  assert.deepEqual(reparented.sceneSync.changes, {
+    added: [],
+    updated: [item],
+    removed: [node(first, 'a').id],
+  });
+  assert.equal(reparented.sceneSync.removals, 1);
+  assert.equal(node(reparented, 'item').parent, node(first, 'b').id);
+  assert.equal(node(reparented, 'item').effectiveVisible, true);
+  assert.deepEqual(node(reparented, 'item').worldPosition, [6, 2, 3]);
+  b.removeFromParent();
+  const removed = game.snapshot();
+  assert.deepEqual(removed.sceneSync.changes.removed, [node(first, 'b').id, item]);
+  assert.throws(() => game.worldPosition(child), /TIDE_SCENE_ID/);
+  scene.add(b);
+  const back = game.snapshot();
+  assert.deepEqual(back.sceneSync.changes.added, [node(first, 'b').id, item]);
+  assert.equal(node(back, 'item').id, item);
+  child.matrixAutoUpdate = false;
+  child.matrix.makeTranslation(4, 5, 6);
+  child.matrixWorldAutoUpdate = false;
+  child.matrixWorld.makeTranslation(-99, -99, -99);
+  const target = new THREE.Vector3();
+  assert.equal(game.worldPosition(child, target), target);
+  assert.deepEqual(target.toArray(), [9, 5, 6]);
+  const calls = sync.mock.callCount();
+  assert.deepEqual(
+    game.worldPositions([child, b, child]).map((v) => v.toArray()),
+    [
+      [9, 5, 6],
+      [5, 0, 0],
+      [9, 5, 6],
+    ],
+  );
+  assert.equal(sync.mock.callCount(), calls + 1);
+  assert.equal(fetch.mock.callCount(), calls + 1);
+  assert.deepEqual(game.snapshot().bridge, first.bridge);
+});
+
+test('scene mirror follows body handoff, failed sync retry and explicit queries only', () => {
+  const scene = new THREE.Scene(),
+    camera = new THREE.PerspectiveCamera();
+  const game = new Game({ scene, camera, gravity: 0 });
+  const parent = new THREE.Group(),
+    box = new THREE.Mesh(new THREE.BoxGeometry());
+  scene.add(parent);
+  parent.add(box);
+  box.name = 'actor';
+  parent.position.x = 5;
+  box.position.x = 1;
+  assert.equal(game.worldPosition(box).x, 6);
+  game.start();
+  const previous = game.snapshot();
+  assert.equal(actor(previous).body, undefined);
+  const body = game.physics.attach(box, { type: 'dynamic' });
+  box.position.x = 2;
+  box.position.x = 3;
+  game.step();
+  assert.equal(body.worldPosition[0], 8);
+  parent.position.x = 6;
+  game.step();
+  game.render({ render() {} });
+  game.step();
+  const next = game.snapshot();
+  assert.equal(next.sceneSync.upserts, 2);
+  assert.equal(next.bridge.calls, 4);
+  assert.deepEqual(actor(next).position, [2, 0, 0]);
+  assert.deepEqual(actor(next).worldPosition, [8, 0, 0]);
+  assert.equal(actor(next).id, actor(previous).id);
+  assert.equal(actor(next).body.type, 'dynamic');
+  parent.visible = false;
+  const invalid = new THREE.Group();
+  invalid.position.x = Infinity;
+  scene.add(invalid);
+  assert.throws(() => game.snapshot(), /TIDE_SCENE_MATRIX/);
+  invalid.removeFromParent();
+  const retry = game.snapshot();
+  assert.equal(retry.sceneSync.upserts, 1);
+  assert.equal(retry.sceneSync.removals, 0);
+  assert.equal(actor(retry).effectiveVisible, false);
+  assert.equal(retry.bridge.calls, 4);
+});
+
+test('save and restore explicit progress before attaching bodies, custom input queues an edge', () => {
+  const files = new Map();
+  const options = {
+    camera: new THREE.PerspectiveCamera(),
+    saveKey: 'save-a',
+    storage: { getItem: (key) => files.get(key), setItem: (key, text) => files.set(key, text) },
+  };
+  const open = () => {
+    const game = new Game({ scene: new THREE.Scene(), ...options });
+    game.quests.add('deliver', { target: 2 });
+    return game;
+  };
+  const game = open();
+  assert.equal(game.load(), undefined);
+  game.quests.advance('deliver');
+  const snapshot = game.save({ checkpoint: 'dock' });
+  assert.equal(JSON.parse(files.get('save-a')).quests.deliver, 1);
+  const restored = open();
+  assert.deepEqual(restored.load(), { checkpoint: 'dock' });
+  assert.equal(restored.quests.get('deliver'), 1);
+  assert.deepEqual(restored.load(snapshot), { checkpoint: 'dock' });
+  let interactions = 0;
+  restored.input.on('interact', () => {
+    interactions++;
+    restored.quests.advance('deliver');
+  });
+  restored.input.set('interact', true);
+  restored.start();
+  restored.advance(0);
+  assert.equal(restored.quests.complete('deliver'), false);
+  restored.input.set('interact', true);
+  restored.step();
+  restored.step();
+  assert.equal(interactions, 1);
+  assert.equal(restored.quests.complete('deliver'), true);
+  assert.deepEqual(restored.snapshot().quests, { deliver: 2 });
+});
+
+function interactiveHost(t, native) {
+  const windowEvents = new Map();
+  const store = new Map();
+  const host = { native, createSimulation: () => new Simulation() };
+  const overrides = {
+    __tideAgent: false,
+    __tideHost: host,
+    innerWidth: 360,
+    innerHeight: 800,
+    __tideStorage: {
+      getItem: (key) => store.get(key),
+      setItem: (key, text) => store.set(key, text),
+    },
+    addEventListener: (type, fn) => windowEvents.set(type, fn),
+    removeEventListener: (type) => windowEvents.delete(type),
+  };
+  for (const [key, value] of Object.entries(overrides)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+    globalThis[key] = value;
+  }
+  return { host, windowEvents, store };
+}
+
+test('native pad supports independent fingers, keyboard overlap, cancellation and host storage', (t) => {
+  const { host, windowEvents, store } = interactiveHost(t, true);
+  const renderer = { setAnimationLoop() {} };
+  const { game } = setup({ touch: true, renderer, saveKey: 'slot' });
+  game.save({ level: 1 });
+  assert.equal(JSON.parse(store.get('slot')).data.level, 1);
+  let interactions = 0;
+  game.input.on('interact', () => interactions++);
+  game.start();
+  assert.equal(host.game, true);
+  host.touch(1, 'start', 0.2, 0.7);
+  host.touch(1, 'move', 0.22, 0.73);
+  game.step();
+  assert.equal(game.input.held('right'), false);
+  assert.equal(game.input.held('down'), false);
+  host.touch(1, 'move', 0.8, 0.55);
+  host.touch(2, 'start', 0.84, 0.35);
+  game.step();
+  assert.equal(interactions, 1);
+  assert.equal(game.input.held('right'), true);
+  assert.equal(game.input.held('up'), true);
+  windowEvents.get('keydown')({ code: 'ArrowRight', type: 'keydown' });
+  host.touch(1, 'cancel', 0, 0);
+  game.step();
+  assert.equal(game.input.held('right'), true);
+  assert.equal(game.input.held('up'), false);
+  assert.equal(game.input.held('interact'), true);
+  windowEvents.get('keyup')({ code: 'ArrowRight', type: 'keyup' });
+  host.touch(2, 'end', 0, 0);
+  game.step();
+  assert.equal(game.input.held('interact'), false);
+  assert.equal(game.input.held('right'), false);
+  host.touch(1, 'start', 0.3, 0.5);
+  host.touch(1, 'move', 0.1, 0.75);
+  game.step();
+  assert.equal(game.input.held('left'), true);
+  assert.equal(game.input.held('down'), true);
+  windowEvents.get('blur')();
+  host.touch(1, 'move', 0.7, 0.7);
+  game.step();
+  for (const name of ['left', 'down', 'right']) assert.equal(game.input.held(name), false);
+  game.stop();
+  assert.equal(host.game, false);
+  assert.equal(host.touch, undefined);
+});
+
+test('Web canvas gestures opt in, use canvas bounds and remove listeners on stop', (t) => {
+  const { host } = interactiveHost(t, false);
+  const listeners = new Map();
+  const domElement = {
+    style: { touchAction: 'pan-x' },
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+    getBoundingClientRect: () => ({ left: 500, top: 30, width: 300, height: 100 }),
+  };
+  const renderer = { domElement, setAnimationLoop() {} };
+  const ordinary = setup({ renderer }).game.start();
+  assert.equal(host.touch, undefined);
+  assert.equal(listeners.size, 0);
+  assert.equal(domElement.style.touchAction, 'pan-x');
+  ordinary.stop();
+  const game = setup({ renderer, touch: true }).game.start();
+  assert.equal(domElement.style.touchAction, 'none');
+  const send = (type, id, x, y) =>
+    listeners.get(type)({ type, pointerId: id, button: 0, clientX: x, clientY: y });
+  send('pointerdown', 1, 570, 80);
+  send('pointermove', 1, 590, 80);
+  send('pointerdown', 2, 740, 80);
+  game.step();
+  assert.equal(game.input.held('right'), true);
+  assert.equal(game.input.held('interact'), true);
+  send('lostpointercapture', 1, 0, 0);
+  send('pointercancel', 2, 0, 0);
+  game.step();
+  assert.equal(game.input.held('right'), false);
+  assert.equal(game.input.held('interact'), false);
+  game.stop();
+  assert.equal(listeners.size, 0);
+  assert.equal(domElement.style.touchAction, 'pan-x');
+});
+
+test('native presentation fits portrait and wide surfaces without altering authored cameras', (t) => {
+  interactiveHost(t, true);
+  for (const camera of [
+    new THREE.OrthographicCamera(-8, 8, 5, -5, 0.1, 90),
+    new THREE.PerspectiveCamera(60, 1.6, 0.1, 90),
+  ]) {
+    const matrix = camera.projectionMatrix.clone(),
+      inverse = camera.projectionMatrixInverse.clone();
+    const renderer = {
+      setAnimationLoop(fn) {
+        this.loop = fn;
+      },
+      render(_, view) {
+        const p = view.projectionMatrix.elements;
+        assert.ok(Math.abs(p[5] / p[0] - innerWidth / innerHeight) < 1e-6);
+        assert.ok(p[0] <= matrix.elements[0] && p[5] <= matrix.elements[5]);
+        assert.ok(view.projectionMatrix.clone().invert().equals(view.projectionMatrixInverse));
+      },
+    };
+    const game = setup({ camera, renderer }).game.start();
+    globalThis.innerWidth = 360;
+    renderer.loop(0);
+    globalThis.innerWidth = 1920;
+    renderer.loop(17);
+    assert.ok(camera.projectionMatrix.equals(matrix));
+    assert.ok(camera.projectionMatrixInverse.equals(inverse));
+    game.stop();
   }
 });

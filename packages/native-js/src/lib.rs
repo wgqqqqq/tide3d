@@ -7,6 +7,7 @@ pub mod agent;
 mod canvas;
 pub mod replay;
 mod simulation;
+mod storage;
 
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
@@ -85,6 +86,7 @@ pub struct NativeScene {
     runtime: Runtime,
     host: Rc<RefCell<Host>>,
     size: (u32, u32),
+    game: bool,
 }
 
 fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Object<'js>> {
@@ -251,6 +253,19 @@ impl NativeScene {
         width: u32,
         height: u32,
     ) -> Result<Self, String> {
+        Self::new_with_storage(device, queue, source, width, height, None)
+    }
+
+    /// Live hosts may supply an application save directory. Ordinary bundles
+    /// and replay measurements keep storage disabled by default.
+    pub fn new_with_storage(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        source: &str,
+        width: u32,
+        height: u32,
+        storage_dir: Option<std::path::PathBuf>,
+    ) -> Result<Self, String> {
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
         // Larger trusted local apps opt in via the generated bundle header.
         let heap_mb = if source.starts_with("/* tide3d:large-scene */") {
@@ -279,6 +294,11 @@ impl NativeScene {
             )
             .catch(&ctx)
             .map_err(|e| e.to_string())?;
+            if let Some(dir) = storage_dir {
+                storage::bind(&ctx, dir)
+                    .catch(&ctx)
+                    .map_err(|e| e.to_string())?;
+            }
             ctx.eval::<(), _>(include_str!("host.js"))
                 .catch(&ctx)
                 .map_err(|e| e.to_string())?;
@@ -286,15 +306,20 @@ impl NativeScene {
                 .catch(&ctx)
                 .map_err(|e| e.to_string())
         })?;
-        let scene = Self {
+        drain_jobs(&runtime, &rejected)?;
+        let game = context.with(|ctx| {
+            ctx.eval::<bool, _>("globalThis.__tideHost?.game === true")
+                .catch(&ctx)
+                .map_err(|e| e.to_string())
+        })?;
+        Ok(Self {
             runtime,
             context,
             host,
             rejected,
             size: (width, height),
-        };
-        scene.drain()?;
-        Ok(scene)
+            game,
+        })
     }
 
     fn drain(&self) -> Result<(), String> {
@@ -324,6 +349,41 @@ impl NativeScene {
                 .map_err(|e| e.to_string())?;
             serde_json::from_str(&json).map_err(|e| e.to_string())
         })
+    }
+
+    /// Set by the SDK when the bundle starts its own game loop.
+    pub fn is_game(&self) -> bool {
+        self.game
+    }
+
+    /// A physical key edge. Send DOM key codes such as KeyR and ArrowLeft.
+    pub fn keyboard(&self, code: &str, pressed: bool) -> Result<(), String> {
+        self.call("__keyboard", (code, pressed))
+    }
+
+    pub fn blur(&self) -> Result<(), String> {
+        self.call("__blur", ())
+    }
+
+    /// Touch coordinates are relative to the full surface, with a top-left origin.
+    pub fn touch(
+        &self,
+        id: u64,
+        phase: tide3d::platform::TouchPhase,
+        x: f64,
+        y: f64,
+    ) -> Result<(), String> {
+        use tide3d::platform::TouchPhase::*;
+        let phase = match phase {
+            Start => "start",
+            Move => "move",
+            End => "end",
+            Cancel => "cancel",
+        };
+        self.call(
+            "__touch",
+            (id as f64, phase, x.clamp(0., 1.), y.clamp(0., 1.)),
+        )
     }
 
     pub fn pointer_move(&self, x: f64, y: f64) -> Result<(), String> {
@@ -367,6 +427,49 @@ impl NativeScene {
 mod tests {
     use super::*;
     use image_webp::{ColorType, WebPEncoder};
+
+    #[test]
+    fn native_host_dispatches_key_edges_blur_and_distinct_touches() {
+        let runtime = Runtime::new().unwrap();
+        Context::full(&runtime).unwrap().with(|ctx| {
+            ctx.eval::<(), _>(include_str!("host.js")).unwrap();
+            let events = ctx
+                .eval::<String, _>(
+                    r#"
+                const calls = [];
+                const key = e => {
+                    e.preventDefault();
+                    if (!e.repeat) calls.push(e.type + '/' + e.code);
+                };
+                window.addEventListener('keydown', key);
+                window.addEventListener('keyup', key);
+                window.addEventListener('blur', e => calls.push(e.type));
+                __keyboard('ArrowRight', true);
+                __keyboard('ArrowRight', false);
+                __keyboard('KeyR', true);
+                __blur();
+                window.removeEventListener('keydown', key);
+                __keyboard('Space', true);
+                __touch(4, 'start', 0, 0);
+                __tideHost.touch = (id, phase, x, y) => calls.push([id, phase, x, y].join('/'));
+                __touch(4, 'start', 0, 0.8);
+                __touch(7, 'start', 1, 0.8);
+                __touch(4, 'move', 0.2, 0.5);
+                __touch(7, 'cancel', 1, 0.8);
+                __touch(4, 'end', 0.3, 0.5);
+                calls.join(' ')
+            "#,
+                )
+                .unwrap();
+            assert_eq!(
+                events,
+                concat!(
+                    "keydown/ArrowRight keyup/ArrowRight keydown/KeyR blur ",
+                    "4/start/0/0.8 7/start/1/0.8 4/move/0.2/0.5 7/cancel/1/0.8 4/end/0.3/0.5"
+                )
+            );
+        });
+    }
 
     #[test]
     fn only_promises_still_unhandled_after_drain_fail() {

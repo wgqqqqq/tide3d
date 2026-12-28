@@ -96,6 +96,15 @@
   };
   root.__pointer = (x, y) =>
     document.dispatchEvent({ type: 'mousemove', clientX: x, clientY: y, preventDefault() {} });
+  root.__keyboard = (code, pressed) =>
+    windowEvents.dispatchEvent({
+      type: pressed ? 'keydown' : 'keyup',
+      code,
+      repeat: false,
+      preventDefault() {},
+    });
+  root.__blur = () => windowEvents.dispatchEvent({ type: 'blur' });
+  root.__touch = (id, phase, x, y) => root.__tideHost.touch?.(id, phase, x, y);
   let connected = false;
   root.__tideHost = {
     native: true,

@@ -1,4 +1,8 @@
-import type { Camera, Object3D, Scene, TideRenderer } from '@tide3d/three';
+import type { Camera, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
+import type { SaveSnapshot, StorageAdapter, Quests } from './progress.js';
+import { Actors, GameAssets } from './gameplay.js';
+export type { SaveSnapshot, StorageAdapter, Quests };
+export { Actors, GameAssets };
 
 type Vec = readonly [number, number, number];
 type Unsubscribe = () => void;
@@ -9,6 +13,11 @@ export interface GameOptions {
   gravity?: number;
   seed?: number;
   renderer?: TideRenderer;
+  /** Opt in to left-side directional drag and right-side interaction. */
+  touch?: boolean;
+  /** Defaults to a synchronous storage adapter supplied by the host, if any. */
+  storage?: StorageAdapter;
+  saveKey?: string;
 }
 
 export interface ActionEvent {
@@ -18,6 +27,8 @@ export interface ActionEvent {
   pressed: boolean;
 }
 export interface GameInput {
+  /** Queue an edge for the next simulation tick, including on zero-step frames. */
+  set(action: string, pressed: boolean): void;
   held(action: string): boolean;
   /** Only fires on the rising edge. */
   on(action: string, callback: (event: Required<ActionEvent>) => void): Unsubscribe;
@@ -73,6 +84,7 @@ export interface GameSnapshot {
     name: string;
     type: string;
     visible: boolean;
+    effectiveVisible: boolean;
     position: Vec;
     worldPosition: Vec;
     body?: { type: Body['type']; slot: number; generation: number; velocity: Vec };
@@ -90,6 +102,18 @@ export interface GameSnapshot {
   events: GameEvent[];
   diagnostics: GameDiagnostic[];
   hud: Record<string, number>;
+  quests: Record<string, number>;
+  /** Query-only deltas since the preceding worldPosition(s) or snapshot call. */
+  sceneSync: {
+    visited: number;
+    upserts: number;
+    removals: number;
+    calls: number;
+    sentBytes: number;
+    receivedBytes: number;
+    bytes: number;
+    changes: { added: number[]; updated: number[]; removed: number[] };
+  };
   bridge: { calls: number; bytes: number };
 }
 export class Game {
@@ -104,6 +128,13 @@ export class Game {
   readonly input: GameInput;
   readonly physics: GamePhysics;
   readonly hud: GameHud;
+  readonly quests: Quests;
+  readonly assets: GameAssets;
+  readonly actors: Actors;
+  save<T = null>(data?: T): SaveSnapshot<T>;
+  load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
+  worldPosition(object: Object3D, target?: Vector3): Vector3;
+  worldPositions(objects: readonly Object3D[]): Vector3[];
   onTick(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
   /** The sensor is hidden and consumed before the callback. */
   onPickup(callback: (sensor: Body, actor: Body) => void): Unsubscribe;

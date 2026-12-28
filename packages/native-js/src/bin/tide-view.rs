@@ -32,7 +32,7 @@ mod desktop {
     };
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-    const USAGE: &str = "Usage: tide-view [bundle-directory [scene-name] | bundle.js]\nLeft / Right: switch scenes    R: reload    Esc: exit";
+    const USAGE: &str = "Usage: tide-view [bundle-directory [scene-name] | bundle.js]\nGallery: Left / Right to switch scenes, R to reload    Esc: exit";
 
     struct Scenes {
         files: Vec<PathBuf>,
@@ -165,16 +165,28 @@ mod desktop {
             if self.scene.is_none() {
                 let js =
                     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                let scene = NativeScene::new(&self.device, &self.queue, &js, size.0, size.1)
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                let scene = NativeScene::new_with_storage(
+                    &self.device,
+                    &self.queue,
+                    &js,
+                    size.0,
+                    size.1,
+                    env::var_os("TIDE_SAVE_DIR").map(Into::into),
+                )
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+                let game = list.files.len() == 1 && scene.is_game();
                 self.scene = Some(scene);
                 self.start = Instant::now();
                 let name = path.file_stem().unwrap_or_default().to_string_lossy();
-                self.window.set_title(&format!(
-                    "Tide3D   ·   {name}   {}/{}   ·   ←  →    R reload",
-                    list.index + 1,
-                    list.files.len()
-                ));
+                if game {
+                    self.window.set_title(&format!("Tide3D   ·   {name}"));
+                } else {
+                    self.window.set_title(&format!(
+                        "Tide3D   ·   {name}   {}/{}   ·   ←  →    R reload",
+                        list.index + 1,
+                        list.files.len()
+                    ));
+                }
                 eprintln!("Loaded {}", path.display());
             }
             let image = match self.surface.get_current_texture() {
@@ -277,21 +289,44 @@ mod desktop {
                     event,
                     is_synthetic: false,
                     ..
-                } if event.state == ElementState::Pressed && !event.repeat => {
+                } if !event.repeat => {
                     let PhysicalKey::Code(code) = event.physical_key else {
                         return;
                     };
+                    let pressed = event.state == ElementState::Pressed;
+                    if code == KeyCode::Escape && pressed {
+                        return event_loop.exit();
+                    }
                     let n = self.list.files.len();
+                    if n == 1
+                        && let Some(scene) = view.scene.as_ref().filter(|scene| scene.is_game())
+                    {
+                        if let Err(e) = scene.keyboard(&format!("{code:?}"), pressed) {
+                            self.result = Err(e.into());
+                            event_loop.exit();
+                        }
+                        return;
+                    }
+                    if !pressed {
+                        return;
+                    }
                     self.list.index = match code {
                         KeyCode::ArrowLeft => (self.list.index + n - 1) % n,
                         KeyCode::ArrowRight => (self.list.index + 1) % n,
                         KeyCode::KeyR => self.list.index,
-                        KeyCode::Escape => return event_loop.exit(),
                         _ => return,
                     };
                     view.scene = None;
                     view.pointer = None;
                     view.window.request_redraw();
+                }
+                WindowEvent::Focused(false) => {
+                    if let Some(scene) = &view.scene
+                        && let Err(e) = scene.blur()
+                    {
+                        self.result = Err(e.into());
+                        event_loop.exit();
+                    }
                 }
                 WindowEvent::CursorMoved { position, .. } => {
                     view.pointer = Some((position.x, position.y))

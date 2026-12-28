@@ -7,6 +7,9 @@ import {
   TideRenderer,
   Vector3,
 } from '@tide3d/three';
+import { Progress } from './progress.js';
+import { Actors, GameAssets } from './gameplay.js';
+export { Actors, GameAssets };
 
 const hz = 60;
 const kinds = { static: 1, dynamic: 2, sensor: 3 };
@@ -21,6 +24,15 @@ class Input {
   #queue = new Map();
   #held = new Set();
   #actions = new Map();
+  #game;
+
+  constructor(game) {
+    this.#game = game;
+  }
+
+  set(action, pressed) {
+    this.enqueue(this.#game.tick + 1, [{ action, pressed }]);
+  }
 
   on(action, callback) {
     if (!this.#actions.has(action)) this.#actions.set(action, new Set());
@@ -60,11 +72,101 @@ class Input {
   }
 }
 
+// One floating directional pad and independent interaction fingers. Both
+// hosts use normalized top-left coordinates; keep each finger's original role.
+function touchControls(canvas, set) {
+  let stick;
+  const buttons = new Set();
+  function move(dx, dy) {
+    set('left', dx < -0.04);
+    set('right', dx > 0.04);
+    set('up', dy < -0.04);
+    set('down', dy > 0.04);
+  }
+  function touch(id, phase, x, y) {
+    if (phase === 'start') {
+      if (stick?.id === id || buttons.has(id)) return;
+      if (x < 0.5) stick ??= { id, x, y };
+      else {
+        buttons.add(id);
+        set('interact', true);
+      }
+    } else if (phase === 'move' && stick?.id === id) {
+      move(x - stick.x, y - stick.y);
+    } else if (phase === 'end' || phase === 'cancel') {
+      if (stick?.id === id) {
+        stick = undefined;
+        move(0, 0);
+      }
+      if (buttons.delete(id) && !buttons.size) set('interact', false);
+    }
+  }
+  const phases = {
+    pointerdown: 'start',
+    pointermove: 'move',
+    pointerup: 'end',
+    pointercancel: 'cancel',
+    lostpointercapture: 'cancel',
+  };
+  const pointer = (event) => {
+    const id = event.pointerId;
+    const phase = phases[event.type];
+    if (phase === 'start') {
+      if (event.button > 0) return;
+      if (event.isTrusted !== false) canvas.setPointerCapture?.(id);
+    } else if (stick?.id !== id && !buttons.has(id)) return;
+    const rect = canvas.getBoundingClientRect();
+    touch(
+      id,
+      phase,
+      (event.clientX - rect.left) / rect.width,
+      (event.clientY - rect.top) / rect.height,
+    );
+  };
+  const previous = canvas?.style.touchAction;
+  if (canvas) {
+    canvas.style.touchAction = 'none';
+    for (const type of Object.keys(phases)) canvas.addEventListener(type, pointer);
+  }
+  return {
+    touch,
+    reset() {
+      stick = undefined;
+      buttons.clear();
+    },
+    detach() {
+      if (!canvas) return;
+      for (const type of Object.keys(phases)) canvas.removeEventListener(type, pointer);
+      canvas.style.touchAction = previous;
+    },
+  };
+}
+
+// Native targets fill the whole surface, independent of the JS canvas size.
+// Expand the short view axis in clip space and preserve the authored camera.
+function present(game) {
+  const { __tideHost: host, innerWidth: w, innerHeight: h } = globalThis;
+  if (!host?.native || !(w > 0 && h > 0)) return game.render();
+  const { projectionMatrix: projection, projectionMatrixInverse: inverse } = game.camera;
+  const aspect = projection.elements[5] / projection.elements[0];
+  const scale = w / h / aspect;
+  if (!(scale > 0) || Math.abs(scale - 1) < 1e-7) return game.render();
+  const original = projection.clone(),
+    originalInverse = inverse.clone();
+  projection.premultiply(new Matrix4().makeScale(Math.min(1, 1 / scale), Math.min(1, scale), 1));
+  inverse.copy(projection).invert();
+  try {
+    game.render();
+  } finally {
+    projection.copy(original);
+    inverse.copy(originalInverse);
+  }
+}
+
 // One handle per live attachment. Stable inspector ids refer to the scene
 // object, while the protocol can reuse a slot only at the next generation.
 class Physics {
   #game;
-  #simulation;
   #bySlot = new Map();
   #free = [];
   #commands = [];
@@ -199,18 +301,13 @@ class Physics {
     return state;
   }
 
-  submit(tick) {
-    if (!this.#simulation) {
-      if (!globalThis.__tideHost?.createSimulation)
-        throw new Error('TIDE_MISSING_SIMULATION: use a Tide3D host with createSimulation()');
-      this.#simulation = globalThis.__tideHost.createSimulation();
-    }
+  submit(simulation, tick) {
     for (const state of this.byObject.values()) if (state.pending !== null) this.#create(state);
     const input = new Float32Array(2 + this.#commands.length);
     input[0] = 1;
     input[1] = tick;
     input.set(this.#commands, 2);
-    const result = this.#simulation.submit(input);
+    const result = simulation.submit(input);
     const [version, step, count, eventCount] = result;
     if (
       !(result instanceof Float32Array) ||
@@ -347,8 +444,95 @@ class Hud {
   }
 }
 
+// This is the query mirror only. It never drives rendering or advances physics.
+// Compare the Float32 values actually sent to Rust, not Three's doubles.
+class SceneMirror {
+  #rows = new Map();
+
+  read(game, simulation) {
+    const rows = new Map(),
+      offsets = new Map();
+    const changes = { added: [], updated: [], removed: [] };
+    game.scene.traverse((object) => {
+      if (object.matrixAutoUpdate) object.updateMatrix();
+      const id = game.id(object);
+      if (id > 0xffffff) throw new RangeError('TIDE_SCENE_ID: exhausted 24-bit IDs');
+      const parent = object === game.scene ? 0 : game.id(object.parent);
+      const visible = Number(object.visible);
+      const local = object.matrix.elements;
+      let row = this.#rows.get(id);
+      if (
+        !row ||
+        row[2] !== parent ||
+        row[3] !== visible ||
+        local.some((value, i) => Math.fround(value) !== row[4 + i])
+      ) {
+        (row ? changes.updated : changes.added).push(id);
+        row = new Float32Array([1, id, parent, visible, ...local]);
+      }
+      rows.set(id, row);
+    });
+    for (const id of this.#rows.keys()) if (!rows.has(id)) changes.removed.push(id);
+    const upserts = changes.added.length + changes.updated.length;
+    const removals = changes.removed.length;
+    const batch = new Float32Array(2 + 20 * (upserts + removals));
+    batch.set([1, game.tick]);
+    let cursor = 2;
+    for (const group of [changes.added, changes.updated]) {
+      for (const id of group) {
+        batch.set(rows.get(id), cursor);
+        cursor += 20;
+      }
+    }
+    for (const id of changes.removed) {
+      batch[cursor] = 2;
+      batch[cursor + 1] = id;
+      cursor += 20;
+    }
+
+    // Only advance the diff baseline after Rust accepts the entire edit batch.
+    simulation.syncScene(batch);
+    this.#rows = rows;
+    const data = simulation.sceneSnapshot();
+    if (
+      !(data instanceof Float32Array) ||
+      data[0] !== 1 ||
+      data[1] !== game.tick ||
+      data[2] !== rows.size ||
+      data.length !== 3 + rows.size * 19
+    )
+      throw new Error('TIDE_SCENE_BATCH: mismatched query result');
+    for (let i = 3; i < data.length; i += 19) {
+      const id = data[i];
+      if (rows.get(id)?.[2] !== data[i + 1] || offsets.has(id))
+        throw new Error('TIDE_SCENE_BATCH: mismatched scene node');
+      offsets.set(id, i);
+    }
+    return {
+      sceneSync: {
+        visited: rows.size,
+        upserts,
+        removals,
+        calls: 2,
+        sentBytes: batch.byteLength,
+        receivedBytes: data.byteLength,
+        bytes: batch.byteLength + data.byteLength,
+        changes,
+      },
+      visible(id) {
+        return data[offsets.get(id) + 2] === 1;
+      },
+      position(id, target = new Vector3()) {
+        if (!offsets.has(id)) throw new Error('TIDE_SCENE_ID: object is outside game.scene');
+        // id, parent, effective visibility, then a column-major world matrix.
+        return target.fromArray(data, offsets.get(id) + 3 + 12);
+      },
+    };
+  }
+}
+
 export class Game {
-  input = new Input();
+  input = new Input(this);
   hud = new Hud();
   diagnostics = [];
   events = [];
@@ -363,15 +547,63 @@ export class Game {
   #remaining = 0;
   #detach;
   #autoSize = false;
+  #touch;
+  #progress;
+  #simulation;
+  #mirror = new SceneMirror();
 
-  constructor({ scene, camera, gravity = -18, seed = globalThis.__tideSeed ?? 0, renderer }) {
+  constructor({
+    scene,
+    camera,
+    gravity = -18,
+    seed = globalThis.__tideSeed ?? 0,
+    renderer,
+    storage = globalThis.__tideStorage,
+    saveKey,
+    touch = false,
+  }) {
     if (!scene?.isScene || !camera?.isCamera)
       throw new TypeError('Expected a Three scene and camera');
     this.scene = scene;
     this.camera = camera;
     this.seed = seed;
     this.renderer = renderer;
+    this.#touch = touch;
     this.physics = new Physics(this, gravity);
+    this.#progress = new Progress({ storage, saveKey });
+    this.quests = this.#progress.quests;
+    this.assets = new GameAssets();
+    this.actors = new Actors(this);
+  }
+
+  save(data) {
+    return this.#progress.save(data);
+  }
+  load(snapshot) {
+    return this.#progress.load(snapshot);
+  }
+
+  #host() {
+    if (!this.#simulation) {
+      if (!globalThis.__tideHost?.createSimulation)
+        throw new Error('TIDE_MISSING_SIMULATION: use a Tide3D host with createSimulation()');
+      this.#simulation = globalThis.__tideHost.createSimulation();
+    }
+    return this.#simulation;
+  }
+
+  #queryScene() {
+    this.physics.sync();
+    return this.#mirror.read(this, this.#host());
+  }
+
+  worldPosition(object, target) {
+    return this.#queryScene().position(this.#ids.get(object), target);
+  }
+
+  worldPositions(objects) {
+    const query = this.#queryScene();
+    return objects.map((object) => query.position(this.#ids.get(object)));
   }
 
   id(value) {
@@ -397,7 +629,7 @@ export class Game {
 
   start() {
     if (!this.#started) {
-      this.physics.submit(0);
+      this.physics.submit(this.#host(), 0);
       this.#materials();
       this.#started = true;
     }
@@ -418,28 +650,49 @@ export class Game {
       ArrowUp: 'up',
       ArrowDown: 'down',
       Space: 'jump',
+      KeyE: 'interact',
+      KeyR: 'restart',
     };
+    const host = globalThis.__tideHost;
+    if (host) host.game = true;
+    // Combine keyboard and touch without letting one cancel the other.
+    const held = new Map();
+    const control = (source, action, pressed) => {
+      const before = held.get(action) ?? 0;
+      const after = pressed ? before | source : before & ~source;
+      if (before === after) return;
+      held.set(action, after);
+      if (!!before !== !!after) this.input.set(action, !!after);
+    };
+    const pad = this.#touch
+      ? touchControls(host?.native ? null : this.renderer.domElement, (action, pressed) =>
+          control(2, action, pressed),
+        )
+      : null;
+    if (host && pad) host.touch = pad.touch;
     const key = (e) => {
       const action = keys[e.code];
       if (!action || e.repeat) return;
       e.preventDefault?.();
-      this.input.enqueue(this.tick + 1, [{ action, pressed: e.type === 'keydown' }]);
+      control(1, action, e.type === 'keydown');
     };
-    const release = () =>
-      this.input.enqueue(
-        this.tick + 1,
-        Object.values(keys).map((action) => ({ action, pressed: false })),
-      );
+    const release = () => {
+      pad?.reset();
+      held.clear();
+      for (const action of Object.values(keys)) this.input.set(action, false);
+    };
     const bindings = { keydown: key, keyup: key, blur: release };
     if (this.#autoSize) {
       bindings.resize = () => {
         const { innerWidth: w, innerHeight: h } = globalThis;
         const p = this.camera.projectionMatrix.elements;
         const aspect = p[5] / p[0];
-        this.renderer.setSize(
-          Math.floor(Math.min(w, h * aspect)),
-          Math.floor(Math.min(h, w / aspect)),
-        );
+        if (host?.native) this.renderer.setSize(w, h);
+        else
+          this.renderer.setSize(
+            Math.floor(Math.min(w, h * aspect)),
+            Math.floor(Math.min(h, w / aspect)),
+          );
         this.renderer.domElement.style.margin = 'auto';
       };
       bindings.resize();
@@ -449,13 +702,18 @@ export class Game {
       for (const [event, fn] of Object.entries(bindings))
         globalThis.removeEventListener?.(event, fn);
       release();
+      pad?.detach();
+      if (host) {
+        host.game = false;
+        if (pad && host.touch === pad.touch) delete host.touch;
+      }
       this.renderer.setAnimationLoop(null);
     };
     let previous;
     this.renderer.setAnimationLoop((time) => {
       this.advance(previous === undefined ? 0 : Math.max(0, (time - previous) / 1000));
       previous = time;
-      this.render(this.renderer);
+      present(this);
     });
     return this;
   }
@@ -490,7 +748,7 @@ export class Game {
       this.physics.sync();
       this.input.consume(this.tick);
       for (const callback of this.#ticks) callback({ tick: this.tick, delta: 1 / hz });
-      const batch = this.physics.submit(this.tick);
+      const batch = this.physics.submit(this.#host(), this.tick);
       for (const [kind, actor, other] of batch) {
         const pickup = kind === 2;
         if (pickup && this.physics.byObject.get(other.object)?.body !== other) continue;
@@ -561,8 +819,7 @@ export class Game {
   }
 
   snapshot() {
-    this.physics.sync();
-    this.scene.updateMatrixWorld();
+    const query = this.#queryScene();
     const { entries } = this.#materials();
     const scene = [],
       materials = [];
@@ -578,13 +835,15 @@ export class Game {
       });
     }
     this.scene.traverse((object) => {
+      const id = this.id(object);
       const item = {
-        id: this.id(object),
+        id,
         name: object.name,
         type: object.type,
-        parent: object.parent ? this.id(object.parent) : null,
+        parent: object === this.scene ? null : this.id(object.parent),
         position: object.position.toArray(),
-        worldPosition: new Vector3().setFromMatrixPosition(object.matrixWorld).toArray(),
+        worldPosition: query.position(id).toArray(),
+        effectiveVisible: query.visible(id),
         visible: object.visible,
       };
       if (object.material)
@@ -607,6 +866,8 @@ export class Game {
       scene,
       materials,
       hud: this.hud.snapshot(),
+      quests: this.quests.snapshot(),
+      sceneSync: query.sceneSync,
       events: this.events.map((e) => ({ ...e })),
       diagnostics: this.diagnostics.map((d) => ({ ...d, evidence: { ...d.evidence } })),
       bridge: { ...this.physics.bridge },

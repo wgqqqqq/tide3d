@@ -16,6 +16,7 @@ pub use wgpu;
 mod game;
 pub mod gameplay;
 pub mod render_graph;
+pub mod scene_state;
 pub mod simulation;
 pub mod terrain;
 pub use game::{Game, GameLoop, Step};

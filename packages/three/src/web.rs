@@ -12,6 +12,7 @@ use web_sys::HtmlCanvasElement;
 #[wasm_bindgen]
 pub struct Simulation {
     inner: tide3d::simulation::Simulation,
+    scene: tide3d::scene_state::SceneState,
 }
 
 #[wasm_bindgen]
@@ -19,6 +20,18 @@ impl Simulation {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[wasm_bindgen(js_name = syncScene)]
+    pub fn sync_scene(&mut self, input: &[f32]) -> Result<(), JsValue> {
+        self.scene
+            .sync_batch(input)
+            .map_err(|e| error(e.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = sceneSnapshot)]
+    pub fn scene_snapshot(&self) -> Vec<f32> {
+        self.scene.snapshot()
     }
 
     pub fn submit(&mut self, input: &[f32]) -> Result<Vec<f32>, JsValue> {

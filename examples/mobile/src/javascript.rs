@@ -1,7 +1,7 @@
 //! Bundled JS only. The app's writable directory selects a scene by name
 //! for a replay, but cannot inject code. No browser or networking required.
 use std::{fs, path::PathBuf};
-use tide3d::{AppResult, Frame, wgpu as gpu};
+use tide3d::{AppResult, Frame, platform::TouchPhase as Phase, wgpu as gpu};
 use tide3d_js::{NativeScene, replay};
 use winit::event::{Touch, TouchPhase};
 
@@ -13,6 +13,11 @@ pub struct Session {
     current: usize,
     reload: bool,
     width: u32,
+    height: u32,
+    game: bool,
+    touches: Vec<(u64, Phase, f64, f64)>,
+    blurred: bool,
+    storage_dir: Option<PathBuf>,
     pointer: Option<(f64, f64)>,
     replay: Option<PathBuf>,
     last: Option<f64>,
@@ -53,7 +58,9 @@ impl Session {
         if names.is_empty() {
             return Err("No JS scenes bundled".into());
         }
-        let replay = files.filter(|dir| dir.join("replay.txt").is_file());
+        let game = names.len() == 1 && manifest["game"].as_bool() == Some(true);
+        let storage_dir = files.as_ref().map(|dir| dir.join("tide-saves"));
+        let replay = files.filter(|dir| !game && dir.join("replay.txt").is_file());
         let mut current = 0;
         if let Some(dir) = &replay {
             let request = dir.join("replay.txt");
@@ -70,6 +77,11 @@ impl Session {
             current,
             reload: true,
             width: 0,
+            height: 0,
+            game,
+            touches: Vec::new(),
+            blurred: false,
+            storage_dir,
             pointer: None,
             replay,
             last: None,
@@ -101,19 +113,28 @@ impl Session {
             let name = &self.names[self.current];
             let source = (self.load)(&format!("{name}.js"))?;
             *renderer = None;
-            *renderer = Some(NativeScene::new(
+            let scene = NativeScene::new_with_storage(
                 frame.device,
                 frame.queue,
                 &source,
                 frame.size.0,
                 frame.size.1,
-            )?);
+                self.storage_dir.clone(),
+            )?;
+            self.game |= self.names.len() == 1 && scene.is_game();
+            *renderer = Some(scene);
             self.reload = false;
             self.last = None;
             self.ms = 0.;
             eprintln!("Tide3D JS live {name}");
         }
         let scene = renderer.as_mut().unwrap();
+        if std::mem::take(&mut self.blurred) {
+            scene.blur()?;
+        }
+        for (id, phase, x, y) in self.touches.drain(..) {
+            scene.touch(id, phase, x, y)?;
+        }
         if let Some((x, y)) = self.pointer.take() {
             scene.pointer_move(x, y)?;
         }
@@ -125,19 +146,24 @@ impl Session {
         self.last = None;
     }
     pub fn suspend(&mut self) {
-        self.reset();
+        self.focus(false);
     }
     pub fn resume(&mut self) {
         self.reset();
     }
-    pub fn focus(&mut self, _: bool) {
+    pub fn focus(&mut self, focused: bool) {
+        if !focused && self.game {
+            self.touches.clear();
+            self.blurred = true;
+        }
         self.reset();
     }
-    pub fn visible(&mut self, _: bool) {
-        self.reset();
+    pub fn visible(&mut self, visible: bool) {
+        self.focus(visible);
     }
-    pub fn resize(&mut self, w: u32, _: u32) {
+    pub fn resize(&mut self, w: u32, h: u32) {
         self.width = w;
+        self.height = h;
     }
     pub fn advance(&mut self, seconds: f64) -> bool {
         if let Some(prev) = self.last.replace(seconds) {
@@ -146,12 +172,22 @@ impl Session {
         true
     }
     pub fn touch(&mut self, touch: Touch) {
-        if self.replay.is_some() || self.width == 0 {
+        if self.replay.is_some() || self.width == 0 || self.height == 0 {
             return;
         }
         let (x, y) = (touch.location.x, touch.location.y);
         let fraction = x / f64::from(self.width);
-        if touch.phase == TouchPhase::Started && !(0.1..0.9).contains(&fraction) {
+        if self.game {
+            // Preserve edges and simultaneous fingers even between display frames.
+            let phase = match touch.phase {
+                TouchPhase::Started => Phase::Start,
+                TouchPhase::Moved => Phase::Move,
+                TouchPhase::Ended => Phase::End,
+                TouchPhase::Cancelled => Phase::Cancel,
+            };
+            self.touches
+                .push((touch.id, phase, fraction, y / f64::from(self.height)));
+        } else if touch.phase == TouchPhase::Started && !(0.1..0.9).contains(&fraction) {
             let count = self.names.len();
             let offset = if fraction < 0.5 { count - 1 } else { 1 };
             self.current = (self.current + offset) % count;
