@@ -9,6 +9,58 @@ cargo tide doctor
 
 `doctor` checks Rust, Cargo, wasm-bindgen, NSH, Node, installed Rust targets, the iOS simulator SDK and Android tool paths. It reports missing optional tools. It does not probe live GPUs or launch devices.
 
+## Agent CLI · Alpha-1
+
+The [architecture RFC](architecture-rfc-v1.zh-CN.md) defines the fixed step and the distinction between a logic check, a rendered frame and an interactive run. These commands run a trusted local TypeScript entry that calls `Game.start()`. They use the same bundle on macOS QuickJS and Web. Rust-only projects can keep using the commands above without installing this toolchain.
+
+Use Node 22.15+, run `npm ci --prefix tools/three/native` once and provide the [pinned three.js r188 checkout](../tools/three/native/README.md) at `../three.js` or `THREE_DIR`. Web also needs the [Wasm tools](#web-development), [Playwright and a WebGPU browser](compare.md). Arguments are relative to the repository root.
+
+```sh
+mkdir -p target
+cargo tide play                          # local WebGPU, arrow keys and space. Stop with Ctrl+C.
+cargo tide verify alpha-1                # runs both hosts, writes summary.json and evidence
+cargo tide simulate --entry examples/alpha-1/main.ts --input examples/alpha-1/replay.json \
+  --host macos --seed 42 --ticks 180 --headless --json > target/logic.json
+id=$(node -p 'require("./target/logic.json").runId')
+cargo tide inspect scene --run "$id" --tick 60 --json
+cargo tide inspect materials --run "$id" --tick 0 --json
+cargo tide screenshot --run "$id" --tick 180 --camera player --json
+cargo tide simulate --run "$id" --host web --json
+cargo tide profile --run "$id" --host macos --frames 60 --json
+cargo tide profile --run "$id" --host web --frames 60 --json
+```
+
+Use `cargo tide simulate --help` for all options. The sample defaults to 180 ticks with seed 42 and **no input**. Pass `--input` to move. Seeds are unsigned 32-bit integers. The runner accepts 0 to 1,000,000 ticks and 1 to 100,000 profile frames.
+
+A v1 input file contains ordered button edges. Tick 0 is the initial snapshot. Edges at the same tick keep their file order. Later edges remain in the archive and contribute to `ignoredInputEvents` when the run stops early.
+
+```json
+{"version":1,"events":[{"tick":1,"action":"right","pressed":true},{"tick":60,"action":"right","pressed":false}]}
+```
+
+| Command | Evidence |
+| --- | --- |
+| `simulate` | Runs at 60 ticks/s. `--headless` uses the macOS logic host without a device or window. A rendered simulation draws one final frame and reports its PNG path. Replaying a headless run preserves that mode unless you specify a host. Use `--host macos` to render a headless run. |
+| `inspect scene`, `inspect materials` | Returns the selected data, HUD, events and diagnostics through `--tick` (default last). `source` identifies an archived endpoint or a replay from tick 0. Intermediate macOS queries use the logic host. Intermediate Web queries need WebGPU. |
+| `screenshot` | Replays the requested prefix and writes a fresh PNG under `target/agent/screenshots/`. The single active game camera is named `player`. The capture includes 3D and the game HUD. |
+| `profile` | Accepts the same entry and input options as a new simulation or replays an ID. Draws the final `--frames` steps (default 60), repeating the final view if ticks run out. Check `profile.steppedFrames` for the number that advanced logic. |
+
+### Reading evidence and recovering from errors
+
+`--json` writes one line with `version: 1` to stdout. Build logs go to stderr. Simulations and profiles report `runId`, `buildId`, `engineId`, host, seed, tick rate, final snapshot, events, diagnostics and profile. `profile.cpuMs` covers each measured step, if any, and drawing through submission. First-frame setup inside draw is included. `logicMs` totals all steps including fast-forward. `matrixMs` covers the renderer’s explicit scene and camera matrix updates. `queueMs` includes the wait for completion. Inspect median, P95 and samples separately. Missing metrics such as hardware GPU timestamps or memory usage stay `null`. Offscreen timings cannot establish interactive FPS.
+
+- Exit **0** means the requested operation succeeded. A successful inspect or screenshot can still contain game errors.
+- Exit **2** means a simulation or profile completed with error diagnostics. Keep the run ID. Inspect the reported tick, object and material, correct the source, then repeat the original entry and input command for a new build.
+- Exit **1** means the requested evidence could not be produced. Read `error.code` and `diagnostics[0].suggestion`. For strict rendering failures, try `simulate --headless` first. To preview invalid material values, explicitly add `--diagnostic` to each rendered command. That preview keeps the diagnostic and does not change the authoring values.
+
+Each simulation or profile publishes a fresh `target/agent/runs/<runId>/` containing `run.json`, `bundle.js` and optional `final.png`. A run ID pins the metadata and input by SHA-256. The metadata pins the bundle and image. `--run` takes only a trusted local ID. These checks detect changed files and cannot verify the origin of code supplied by others.
+
+Replays require a matching engine revision. The original entry and input files can change without altering a replay. A new simulation or profile using `--run` records `parentRunId`. A simulation replay preserves the original host and logic mode by default. Pass `--host macos` or `--host web` to request a rendered run. Replay covers the bundle, fixed step, seed and recorded actions. External assets, asynchronous inputs, browser versions and arbitrary JS heap state are outside this guarantee. Keep local artifacts private. `cargo clean` can remove them.
+
+Run `node --test tools/agent/cli.test.mjs` for offline tests of the command and archive contracts.
+
+## Workspace commands
+
 | Command | Result |
 | --- | --- |
 | `cargo tide new ../my-game` | Generate an independent Cargo package with a local engine dependency and the `app` feature. |

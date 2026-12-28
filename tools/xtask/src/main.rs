@@ -17,6 +17,13 @@ const HELP: &str = "Tide3D  /  cargo tide
   run desktop hello|orbit|lagoon   Run a native app example
   run web orbit|lagoon [--port N]  Run an example in a WebGPU browser
   doctor                           Inspect available toolchains
+  play [ENTRY.ts]                  Serve a local TypeScript game on WebGPU
+  verify alpha-1                   Check the game, fault and repair on macOS and Web
+  simulate [--headless] [--json]   Run a fixed-step TS game and archive its inputs
+  inspect scene|materials --run ID [--tick N] [--json]
+  screenshot --run ID [--tick N] [--camera player] [--json]
+  profile [--run ID] [--frames N] [--json]
+  simulate --help                  Show Agent options and defaults
   run desktop [mission|island|reef] Run a native window (mission by default)
   run web [mission|island|reef]     Build and serve on loopback, optional --port N
   serve [scene] [--port N]         Serve an existing web build, including lagoon
@@ -330,6 +337,15 @@ fn dispatch(args: &[&str]) -> Result<()> {
             example("million", &[])?;
             example("million_scene", &[])
         }
+        ["play", paths @ ..] if paths.len() <= 1 && paths.iter().all(|p| !p.starts_with('-')) => {
+            run(Command::new("node")
+                .env("CARGO", cargo_path())
+                .arg("tools/agent/play.mjs")
+                .args(paths))
+        }
+        ["verify", "alpha-1"] => run(Command::new("node")
+            .env("CARGO", cargo_path())
+            .arg("tools/agent/verify.mjs")),
         ["doctor"] => {
             doctor();
             Ok(())
@@ -430,6 +446,24 @@ fn main() -> ExitCode {
     if let Err(e) = env::set_current_dir(root) {
         eprintln!("Cannot locate workspace ({e})");
         return ExitCode::FAILURE;
+    }
+    // Keep the Agent's JSON stdout and exit codes, including archived diagnostic failures.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("simulate" | "inspect" | "screenshot" | "profile")
+    ) {
+        return match Command::new("node")
+            .env("CARGO", cargo_path())
+            .arg("tools/agent/cli.mjs")
+            .args(args)
+            .status()
+        {
+            Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+            Err(error) => {
+                eprintln!("Cannot start the Agent CLI with Node ({error})");
+                ExitCode::FAILURE
+            }
+        };
     }
     if let Err(e) = dispatch(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
         eprintln!("{e}");

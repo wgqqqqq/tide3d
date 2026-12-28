@@ -1,0 +1,84 @@
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { launch } from '../compare/browser.mjs';
+
+// No external requests or arbitrary paths. The same modules are used for
+// interactive development and for the browser driven by Playwright.
+export async function files(bundle) {
+  execFileSync(process.execPath, ['tools/three/build.mjs'], { stdio: ['ignore', 2, 2] });
+  return new Map([
+    [
+      '/',
+      [
+        'text/html',
+        '<!doctype html><meta charset=utf-8><title>Tide3D</title><style>body{margin:0;background:#103450}canvas{display:block}</style>',
+      ],
+    ],
+    ['/backend.js', ['text/javascript', await readFile('target/tide3d-three/backend.js')]],
+    [
+      '/backend_bg.wasm',
+      ['application/wasm', await readFile('target/tide3d-three/backend_bg.wasm')],
+    ],
+    ['/bundle.js', ['text/javascript', bundle]],
+  ]);
+}
+
+export async function boot(config) {
+  const { default: init, connect, Simulation } = await import('/backend.js');
+  await init();
+  let backend;
+  globalThis.__tideHost = {
+    init() {},
+    async connect(canvas) {
+      backend = await connect(canvas);
+      return backend;
+    },
+    createSimulation: () => new Simulation(),
+  };
+  if (config) globalThis.__tideConfig = config;
+  await import('/bundle.js');
+  if (!config) return;
+  await globalThis.__tideReady;
+  const cpu = [],
+    queue = [];
+  for (let i = 0; i < Math.max(config.frames, 1); i++) {
+    const before = performance.now();
+    globalThis.__tideDraw();
+    cpu.push(performance.now() - before);
+    await backend.completion();
+    queue.push(performance.now() - before);
+  }
+  globalThis.__tideFinish();
+  const report = globalThis.__tideReplayProbe;
+  Object.assign(report.profile, {
+    cpuMs: cpu,
+    queueMs: queue,
+    backend: 'WebGPU',
+    adapter: backend.adapter(),
+  });
+  return report;
+}
+
+export async function web(bundle, config) {
+  const assets = await files(bundle);
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 640, height: 400 },
+      deviceScaleFactor: 1,
+    });
+    const origin = 'http://localhost';
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      const file = url.origin === origin && assets.get(url.pathname);
+      return file ? route.fulfill({ contentType: file[0], body: file[1] }) : route.abort();
+    });
+    await page.goto(origin + '/');
+    const result = await page.evaluate(boot, config);
+    if (config.capture) result.png = await page.screenshot();
+    result.profile.browser = browser.version();
+    return result;
+  } finally {
+    await browser.close();
+  }
+}

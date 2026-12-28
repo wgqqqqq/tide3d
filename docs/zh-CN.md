@@ -2,6 +2,18 @@
 
 Tide3D 是面向 AI 创作的跨平台原生游戏引擎。首选 TypeScript 创作，Rust 负责独立执行。参阅[架构基线 RFC v1](architecture-rfc-v1.zh-CN.md) 和[研发计划](engine-plan.zh-CN.md)。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。可以让引擎创建窗口、管理画布和刷新时机，也可以嵌入已有的应用。
 
+## 用 TypeScript 创作并验证
+
+[《灯塔快递》](../examples/alpha-1/main.ts) 用 `@tide3d/three` 创建物体，用 [`@tide3d/engine`](../packages/engine/README.md) 在相同物体上增加输入、物理、拾取与 HUD。完成[工具准备](runner.md#agent-cli--alpha-1)后，从仓库根目录启动。
+
+```sh
+cargo tide play
+cargo tide simulate --headless --input examples/alpha-1/replay.json --json
+cargo tide verify alpha-1
+```
+
+第一条提供本地 WebGPU 试玩。第二条使用 macOS QuickJS 做纯逻辑回放。最后一条执行 [Alpha-1 的双端验收](alpha-1.zh-CN.md)，检查材质错误与修复结果。
+
 ## 从 three.js 接入
 
 浏览器里的 JS 和 TS 项目可以使用 [@tide3d/three 实验包](../packages/three/README.md)。在 import map 中把 `"three"` 指向 `"./tide3d-three/index.js"`，原有的 `import * as THREE from 'three'` 和 `new THREE.WebGLRenderer()` 都可以保留。Vite 项目可以按 [示例配置](../tools/three/starter/vite.config.mjs) 设置精确匹配别名，TypeScript 使用 [类型路径配置](../tools/three/starter/tsconfig.json)。

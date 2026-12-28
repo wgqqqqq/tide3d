@@ -102,7 +102,7 @@ game.start();
 
 ## 5. Agent 最小闭环
 
-优先把一条可复跑的工作流做完整。下列命令是拟议接口，现有命令见仓库的 `docs/runner.md`。
+优先把一条可复跑的工作流做完整。下列命令是目标接口。仓库使用 `cargo tide`，见 [Agent CLI](runner.md#agent-cli--alpha-1) 和 [Alpha-1 工程任务及验收](alpha-1.zh-CN.md)。
 
 ```sh
 tide simulate --seed 42 --ticks 1800 --input replay.json --headless --json

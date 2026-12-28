@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "events": [
+    { "tick": 1, "action": "right", "pressed": true },
+    { "tick": 32, "action": "jump", "pressed": true },
+    { "tick": 33, "action": "jump", "pressed": false },
+    { "tick": 161, "action": "right", "pressed": false }
+  ]
+}

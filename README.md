@@ -4,6 +4,18 @@ Tide3D is a cross-platform game engine for AI-assisted development. Author games
 
 [Architecture RFC v1](docs/architecture-rfc-v1.zh-CN.md) · [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
+## Run a TypeScript game
+
+[Beacon Run](examples/alpha-1/main.ts) uses the same Three objects for rendering, gameplay and inspection. With the [Agent prerequisites](docs/runner.md#agent-cli--alpha-1) installed, run the game or repeat the [Alpha-1 checks](docs/alpha-1.zh-CN.md).
+
+```sh
+cargo tide play
+cargo tide simulate --headless --input examples/alpha-1/replay.json --json
+cargo tide verify alpha-1
+```
+
+The local WebGPU page uses the arrow keys and space. The logic command runs QuickJS without a GPU on macOS. Verification runs macOS and Web, compares HUD and game state, exercises an invalid material and writes separate runs for the fault and the fix.
+
 ## Independent Rust engine
 
 Build a complete scene and its behavior in Rust, with no JS engine in the native binary. Compose reusable subtrees with `Object::group().with_children([...])`. The optional compatibility SDK lets existing JS/TS programs drive the same Rust renderer. [Design history](docs/architecture-direction.zh-CN.md) · [Application and frozen-view checks](tools/campus/runtime.md).
