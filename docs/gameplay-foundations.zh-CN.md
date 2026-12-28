@@ -1,0 +1,74 @@
+# 用 JS 或 TS 写一次游戏，跨端原生运行
+
+[架构基线](architecture-rfc-v1.zh-CN.md) · [游戏 SDK](../packages/engine/README.md) · [入门代码](../tools/three/native/starter.js) · [《灯塔值夜人》](../examples/night-watch/main.ts)
+
+Agent 和开发者只写场景与玩法。用 `@tide3d/three` 创建相机、网格和灯光，用 `@tide3d/engine` 给同一批对象加物理、控制和任务。换平台只改运行参数。下面的命令从 Tide3D 仓库根目录开始，只运行可信的本地项目。
+
+## 第一个项目
+
+安装稳定版 Rust、Node 22.15+、npm，按[宿主准备说明](../tools/three/native/README.md#开始)提供含固定提交的 three.js r188 源码。默认使用同级的 `../three.js`，也可用 `THREE_DIR` 指向绝对路径。准备对应平台的工具链。
+
+```sh
+npm ci --prefix tools/three/native
+cargo tide new ../my-game --lang ts
+cd ../my-game
+npm run play -- --platform desktop
+```
+
+选择 `--lang js` 就得到普通 JavaScript 项目。用新目录创建项目，编辑 `main.ts` 或 `main.js`。模板可以用方向键移动、E 跳跃，触屏上左侧拖动、右侧点按。项目用相对路径引用引擎源码，移动项目或引擎后需要更新 `tide.mjs` 和 `package.json`。项目目录下可选运行 `npm install --install-links` 获取编辑器类型声明。启动时 esbuild 去除类型，类型检查另行执行。
+
+```sh
+npm run play -- --platform ios
+npm run play -- --platform android
+npm run play -- --platform web
+npm run build -- --platform web
+```
+
+| 参数 | 运行路径 | 准备与输出 |
+| --- | --- | --- |
+| `desktop` | 本机 QuickJS + Rust/wgpu，macOS 为 Metal | 也可在 Mac 指定 `macos`。生成 `tide-view` 和 `game.js`，开发启动器用项目输出目录下的 `saves/`，可设置 `TIDE_SAVE_DIR` |
+| `ios` | QuickJS + Rust/Metal | Xcode、libclang、`aarch64-apple-ios-sim` 与已启动的 arm64 iOS 模拟器，输出 `target/mobile/TideGame.app` |
+| `android` | QuickJS + Rust/Vulkan | [Android SDK、NDK 和 libclang](mobile.md)、`aarch64-linux-android` 与已启动的 arm64 模拟器，输出 `target/mobile/TideGame-emulator.apk` |
+| `web` | 浏览器 JS + Rust/Wasm + WebGPU | [Wasm 工具](runner.md#web-development)、支持 WebGPU 的浏览器。启动时输出本地网址，刷新重打包。构建后的 `web/` 可独立部署到 HTTPS 或 localhost |
+
+移动端启动时自动选择唯一一台匹配的模拟器。多台时用 `SIM` 传 iOS UDID 或 `ANDROID_SERIAL` 传 Android 模拟器序列号。`build` 只构建，`play` 会安装并启动。移动端生成开发包，所有项目共用开发应用 `dev.tide3d.game`，安装新项目会替换上一个开发包。请为每个项目设置独立的 `saveKey`。真机签名和商店发布另行验证。
+
+## 从一个场景到一个游戏
+
+有了 `scene`、`camera`、`hero` 和 `keeper`，把巡逻和交付写在同一套 Three 对象上。片段假定两个角色已经在场景里。
+
+```ts
+const game = new Game({ scene, camera, touch: true, saveKey: 'harbor.v1' });
+game.quests.add('delivery');
+game.actors.add(keeper, {
+  path: [[4, 0, 0], [5, 0, 0]],
+  speed: 0.7,
+  radius: 2,
+  onInteract() {
+    game.quests.advance('delivery');
+    game.save({ checkpoint: 'pier' });
+  },
+});
+game.input.on('interact', () => game.actors.interact(hero));
+game.start();
+```
+
+- 用 `game.physics.attach` 给物体挂接物理体，动态物体用 `move`、`teleport` 或 `applyImpulse` 控制。Rust 以固定 60 Hz 积分，`onTick` 处理玩法。
+- `game.actors` 支持局部坐标巡逻和就近交互。交互使用[世界位置查询](scene-state.md)。目前按需遍历 JS 场景，提交局部变更，读回全部世界矩阵。巡逻暂不含导航寻路。
+- `game.assets.load` 复用加载结果，`spawn` 克隆预制物并共享几何与材质。`release` 和 `clear` 移除缓存引用，资源释放仍由持有者管理。
+- 先注册任务，再通过 `game.load()` 恢复计数和业务数据。显式存档不包含 JS 堆。移动端写入应用目录，Web 使用同源 `localStorage`，固定 `PORT` 可让开发服多次启动沿用同一来源。各端独立保存。
+
+## 完整示例与验证范围
+
+在引擎根目录执行以下命令，参数替换为其他平台即可。
+
+```sh
+cargo tide play examples/night-watch/main.ts --platform desktop
+cargo tide build --platform web examples/night-watch/main.ts
+```
+
+[玩法](../examples/night-watch/main.ts)和[港湾场景](../examples/night-watch/harbor.ts)都不需要平台分支。收集栈桥上三颗灯芯，走近右侧巡逻的守塔人，按 E 点亮灯塔。方向键移动，空格跳跃，R 重玩。触屏左侧拖动、右侧点按交付，点亮后再次交互即可重玩。拾取和交付时自动记录进度。
+
+四端开发包核对过同一份 `game.js`。macOS 窗口和两台模拟器均呈现了实时画面。macOS QuickJS 离屏与 Chrome WebGPU 按[同一条路线](../examples/night-watch/route.json)完成拾取、交付、读档、重玩，终点坐标与任务计数一致。Android 模拟器验证了触摸拾取和冷启动读档。iOS 模拟器验证到实时绘制。移动端完整通关、真机触控、应用生命周期、性能和功耗仍待验证。
+
+原生宿主直接运行 QuickJS，通过批量命令接入 Rust，渲染无需 WebView。JS 仍运行脚本逻辑、Three 对象和部分变换，任意 DOM 页面无法直接运行。纯 Rust 项目可用 `cargo tide new ../my-rust-game`，独立于这套脚本宿主。

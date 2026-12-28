@@ -9,6 +9,19 @@ cargo tide doctor
 
 `doctor` checks Rust, Cargo, wasm-bindgen, NSH, Node, installed Rust targets, the iOS simulator SDK and Android tool paths. It reports missing optional tools. It does not probe live GPUs or launch devices.
 
+## JavaScript and TypeScript games
+
+Use the [host prerequisites](../tools/three/native/README.md#开始). The SDK creates one bundle before the platform is selected. The mobile commands target a booted simulator or emulator and share one development app ID. See the [game guide](gameplay-foundations.zh-CN.md) for host selection, storage and limits.
+
+```sh
+cargo tide new ../my-game --lang ts         # or --lang js
+cargo tide play examples/night-watch/main.ts --platform desktop
+cargo tide play examples/night-watch/main.ts --platform web
+cargo tide play examples/night-watch/main.ts --platform ios
+cargo tide play examples/night-watch/main.ts --platform android
+cargo tide build --platform web examples/night-watch/main.ts
+```
+
 ## Agent CLI · Alpha-1
 
 The [architecture RFC](architecture-rfc-v1.zh-CN.md) defines the fixed step and the distinction between a logic check, a rendered frame and an interactive run. These commands run a trusted local TypeScript entry that calls `Game.start()`. They use the same bundle on macOS QuickJS and Web. Rust-only projects can keep using the commands above without installing this toolchain.

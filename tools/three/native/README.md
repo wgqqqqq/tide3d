@@ -1,5 +1,7 @@
 # 一份 three.js 场景，四个宿主
 
+做新游戏时用 `cargo tide new ../my-game --lang ts` 或 `--lang js`。用 `cargo tide play examples/night-watch/main.ts --platform desktop` 直接运行[完整游戏示例](../../../docs/gameplay-foundations.zh-CN.md)。游戏模式将按键、触摸和存档交给游戏。下面的 `run.mjs` 是场景对比工具，保留了切换示例的快捷键。
+
 同一份 JS 或 TS 入口可以生成单文件脚本。macOS、iOS 和 Android 的原生应用用 QuickJS 执行，Web 用浏览器自带的 JavaScript 引擎。宿主注入画布、时钟、事件和渲染器，业务代码沿用 three.js r188 的场景图、数学库、射线拾取与动画。所有宿主使用 Tide3D 的 Rust 渲染器。
 
 | 目标 | 渲染后端 | 交互 |

@@ -1,6 +1,6 @@
 # Scope and next milestones
 
-[Architecture RFC v1](architecture-rfc-v1.zh-CN.md) sets the release order. Alpha-1 proves the TypeScript authoring and agent verification loop on macOS and Web. Alpha-2 adds mobile interaction. Beta validates rendering quality and performance at matched workloads. See the [Alpha-1 task breakdown and reproducible checks](alpha-1.zh-CN.md). The following subsystem records and benchmarks support those milestones.
+[Architecture RFC v1](architecture-rfc-v1.zh-CN.md) sets the release order. Alpha-1 proves the TypeScript authoring and agent verification loop on macOS and Web. Alpha-2 prioritizes a [single JS or TS game](gameplay-foundations.zh-CN.md) that agents can write once for native desktop, iOS, Android and Web. The engine and its hosts absorb platform differences. Further autonomous diagnosis and repair tooling is deferred. Beta validates rendering quality and performance at matched workloads. See the [Alpha-1 task breakdown and reproducible checks](alpha-1.zh-CN.md). The following subsystem records and benchmarks support those milestones.
 
 Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS simulator. Reef exercises animated triangle meshes in a desktop window, a browser, and an NSH GPU view. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
 

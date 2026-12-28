@@ -1,10 +1,22 @@
 # Tide3D
 
-Tide3D is a cross-platform game engine for AI-assisted development. Author games in TypeScript with familiar three.js objects or use Rust directly. The independent Rust engine runs simulation and renders with wgpu. The first milestone is an agent that can run, inspect, fix and verify a game on macOS and Web.
+Write a game once in JavaScript or TypeScript with familiar three.js objects. Tide3D runs the same game bundle on native desktop, iOS and Android hosts with QuickJS and on the web with browser JavaScript. Rust runs physics and renders with wgpu. Agents and developers use the same SDK. You can also write a game entirely in Rust.
 
 [Architecture RFC v1](docs/architecture-rfc-v1.zh-CN.md) · [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
-## Run a TypeScript game
+## Write one game for four hosts
+
+Follow the [host setup](tools/three/native/README.md#开始), then create a local project. Use `--lang js` for JavaScript.
+
+```sh
+cargo tide new ../my-game --lang ts
+cd ../my-game
+npm run play -- --platform desktop
+```
+
+Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
+
+## Run the Alpha-1 regression
 
 [Beacon Run](examples/alpha-1/main.ts) uses the same Three objects for rendering, gameplay and inspection. With the [Agent prerequisites](docs/runner.md#agent-cli--alpha-1) installed, run the game or repeat the [Alpha-1 checks](docs/alpha-1.zh-CN.md).
 

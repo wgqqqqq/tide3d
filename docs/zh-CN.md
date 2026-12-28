@@ -2,7 +2,19 @@
 
 Tide3D 是面向 AI 创作的跨平台原生游戏引擎。首选 TypeScript 创作，Rust 负责独立执行。参阅[架构基线 RFC v1](architecture-rfc-v1.zh-CN.md) 和[研发计划](engine-plan.zh-CN.md)。桌面和浏览器共用同一套游戏逻辑、场景树、渲染器和着色器。可以让引擎创建窗口、管理画布和刷新时机，也可以嵌入已有的应用。
 
-## 用 TypeScript 创作并验证
+## 用 JS 或 TS 写一个跨端原生游戏
+
+完成[宿主准备](../tools/three/native/README.md#开始)后，在引擎根目录创建项目。写 JavaScript 时用 `--lang js`。
+
+```sh
+cargo tide new ../my-game --lang ts
+cd ../my-game
+npm run play -- --platform desktop
+```
+
+在 `main.ts` 写场景和玩法，运行时将 `desktop` 换成 `ios`、`android` 或 `web`。移动端开发需要先启动相应模拟器。也可以在引擎根目录直接运行 `cargo tide play examples/night-watch/main.ts --platform desktop`。参阅[《灯塔值夜人》与跨端开发指南](gameplay-foundations.zh-CN.md)。
+
+## 复跑 Alpha-1 验收
 
 [《灯塔快递》](../examples/alpha-1/main.ts) 用 `@tide3d/three` 创建物体，用 [`@tide3d/engine`](../packages/engine/README.md) 在相同物体上增加输入、物理、拾取与 HUD。完成[工具准备](runner.md#agent-cli--alpha-1)后，从仓库根目录启动。
 
