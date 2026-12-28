@@ -13,6 +13,7 @@ pub use tide3d_gltf as gltf;
 /// Fixed-step simulation, spatial queries and world partitioning.
 pub use tide3d_world as world;
 pub use wgpu;
+pub mod encounter;
 mod game;
 pub mod gameplay;
 pub mod geometry;

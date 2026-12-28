@@ -12,6 +12,13 @@ const rim = new T.CylinderGeometry(1, 0.88, 1, 12);
 const taper = new T.CylinderGeometry(0.72, 1, 1, 12);
 const cone = new T.CylinderGeometry(0.01, 1, 1, 9);
 const loop = new T.TorusGeometry(1, 0.065, 5, 24);
+// A single shared set of map silhouettes. The near camera uses the original
+// prefabs. Trunks and branches keep their geometry at both scales.
+const distantTrees = new Map<T.BufferGeometry, T.BufferGeometry>([
+  [disc, new T.CylinderGeometry(1, 1, 1, 8)],
+  [cone, new T.CylinderGeometry(0.01, 1, 1, 6)],
+  [orb, new T.IcosahedronGeometry(1.1, 0)],
+]);
 const paint = new Map<number, T.MeshStandardMaterial>();
 const ink = 0x283755,
   cream = 0xfff3cd,
@@ -292,7 +299,7 @@ export function scenery(game: Game, level: Level) {
     [3.4, -3.6],
     [4.44, -2.24],
     [-4.2, 2.2],
-    [4.4, 2.5],
+    [-15.5, 3.65],
     [2.6, 4.36],
     [-18, -2.85],
     [-17.1, -3.86],
@@ -315,9 +322,10 @@ export function scenery(game: Game, level: Level) {
     [-2.8, -13.18],
   ];
   for (const [x, z] of trees) {
-    const t = (x < -10 || x === 4.4 ? flowers : forest).spawn(level);
+    const t = (x < -10 ? flowers : forest).spawn(level);
     t.position.set(x, 0, z);
     t.scale.setScalar(0.68 + rnd() * 0.51);
+    level.detail.add(t, distantTrees, { size: 3, below: 0.12 });
   }
   cottage(root, -2.65, -2.4, coral, 0.25);
   cottage(root, 2.85, -2, 0x178bad, -0.42);

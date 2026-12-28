@@ -218,7 +218,15 @@ if (process.env.TIDE_PREFAB_GPU === '1')
       if (name.endsWith('.js') || name.endsWith('.wasm'))
         files.set('/' + name, await readFile(new URL(name, sdk)));
     }
-    for (const name of ['gameplay.js', 'levels.js'])
+    for (const name of [
+      'gameplay.js',
+      'levels.js',
+      'progress.js',
+      'npc.js',
+      'encounter.js',
+      'navigator.js',
+      'detail.js',
+    ])
       files.set('/' + name, await readFile(new URL(name, import.meta.url)));
     const browser = await launch();
     try {

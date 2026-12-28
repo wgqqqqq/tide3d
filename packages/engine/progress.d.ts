@@ -19,6 +19,8 @@ export interface SaveSnapshot<T = unknown> {
   version: 1;
   quests: Record<string, number>;
   data: T;
+  /** Optional component snapshots, keyed by level name and persistent ID. */
+  levels?: Record<string, Record<string, unknown>>;
 }
 
 export class Progress {
@@ -26,6 +28,6 @@ export class Progress {
   readonly quests: Quests;
   /** Returns detached JSON and writes it to the configured store, if any. */
   save<T = null>(data?: T): SaveSnapshot<T>;
-  /** Restores all counters together. Missing storage or slot returns undefined. */
+  /** Restores counters and selects component data for the next level build. Missing slot returns undefined. */
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
 }

@@ -62,6 +62,38 @@ game.levels.go('port');
 - `NavGrid` 的四方向等权网格由 Rust 持有，最多 1,048,576 格。`path([x,z], [x,z])` 返回包含两端的最短路径，不可达返回 `null`。`setBlockedCells(cells, blocked)` 批量修改。`GridNavigator` 按父节点局部 XZ 行走，通过 `origin` 与 `cellSize` 映射网格，目标取最近格心。阻塞时为 `blocked`，网格变化会重规划。不要让动态物理或第二条巡逻路径同时控制该物体。
 - `prefab` 只支持静态模板。`spawn(level)` 克隆节点并共享几何、材质，独立改色要先克隆材质。`game.assets.release('sign')` 让模板退出缓存，禁止继续生成。最后一个所属关卡退出后调用可选的 `dispose(template)`。仅清理模板独占资源。`active`、`retired` 和 `released` 描述 JS 生命周期，GPU 的实际回收由后端决定。
 
+## 一个可交互的 NPC
+
+假设已经创建 `game` 并为它配置 `keys: { KeyF: 'assist' }`。在 `level` 构建函数中提供三个同级模型、寻路网格和玩家。如果地图原点不是 `[0,0]`，把 `origin` 和 `cellSize` 一起传给角色。
+
+```ts
+level.add(player, crab);
+crab.position.set(6, 0, 1);
+model.position.set(1, 0, 1);
+const guard = level.npc('watch', model, {
+  grid,
+  patrol: [[1, 1], [1, 3]],
+  dialogue: ['港口有麻烦。', '请帮我赶走寄居蟹！'],
+  quest: { title: '守护港口', enemy: crab, reward: '星章' },
+  combat: { hp: 8, damage: 2, enemyHp: 12, assistDamage: 3 },
+  onEvent: () => game.save(),
+});
+level.onInput('interact', () => guard.talk(player));
+level.onInput('assist', () => guard.assist(player));
+```
+
+- `model` 是独立的普通 three.js 对象。`level.npc` 自动注册 ID 与 `npc` 标签、挂接父级、订阅固定步并托管清理。玩家和敌人应在 `level.root` 下，同一角色只由一个控制器移动。省略 `quest`、`combat` 可创建普通巡逻角色。
+- `canTalk(player)` 检查距离和网格遮挡。`talk(player)` 逐条显示 `guard.line`，最后一次确认接任务。`cancel()` 退出交谈。追击沿网格重新寻路，接触后自动互攻。玩家通过 `assist(player)` 请求一次协助，近战接触、协助距离、网格通路和独立冷却共同决定是否命中。冷却配置用秒，向上取整到固定模拟步。`enabled: () => session.playing` 可挂到游戏的暂停状态。
+- 战败后靠近对话重新挑战。战胜后敌人隐藏，角色返回出生格。再对话一次发出 `reward` 事件，`guard.reward` 持有奖励标识。具体道具、UI 和音效由游戏呈现。未领取前 `quest` 为 `ready`，返程途中 `state` 为 `returning`。
+- `game.save(data)` 写入关卡组件、任务计数与自己的 JSON。若还有背包等游戏数据，在事件回调中调用项目统一的存档函数，避免覆盖 `data`。先 `game.load()` 再 `game.levels.go(name)`，角色自动恢复位置、巡逻目标、台词行、任务、生命、冷却和领奖状态，路径按当前网格重算。`persist: false` 可关闭角色持久化。损坏的角色存档会以 `TIDE_NPC_SAVE` 和 `entityId` 指出来源。
+- `game.npc('watch')?.snapshot()` 和 `game.snapshot().scene` 可读状态。引擎不会替玩家决定保存时机，也不保存脚本闭包。参考[实际角色定义](../../examples/beacon-isles/guard.ts)及[游戏接线](../../examples/beacon-isles/main.ts)。
+
+### 其他关卡组件
+
+`level.persist('lever', { save: () => open, restore: value => { open = value } })` 可托管其他显式 JSON 状态。每个关卡内键唯一，保留 `npc:角色ID` 给 NPC。注册时同步恢复，切换时先暂存活动状态，目标构建成功后再提交。`game.load` 选择下次构建使用的状态，当前关卡继续运行至切换。`level.whenReady(promise, mount)` 让晚到的可选资源仅挂到仍然有效的关卡，退出后返回 false，原共享下载仍可完成。
+
+`level.detail.add(mesh, coarseGeometry, { size: 2, below: 0.1 })` 让 `Game.render` 在物体的投影直径低于视口高度约 10% 时自动使用指定低模。`size` 是局部直径。成组预制体可以传入 `Map<原几何, 低模几何>`。默认阈值两侧有 8% 迟滞。`game.levels.detail?.snapshot()` 统计最近一次选档，包含屏幕外登记物体。只支持静态网格，几何由调用方持有，离开关卡恢复原几何。切档可触发上传。
+
 ## 验证
 
 在仓库根目录中使用 Node.js 22.15+。按 [Three SDK 构建说明](../three/README.md) 准备 r188 与 Wasm 工具链。测试直接加载构建出的 Three 核心与 Rust/Wasm 模拟模块。

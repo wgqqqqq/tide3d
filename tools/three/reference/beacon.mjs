@@ -32,7 +32,7 @@ const test = await bundleGame(entry, {
 assert.notEqual(test.buildId, game.buildId);
 const report = { build: game.buildId, verificationBuild: test.buildId };
 const expected =
-  'menu port paused muted locked denied shell home grove restored mill crossing map gate open escort arrival finish restart'.split(
+  'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal paused muted locked denied shell home grove restored mill crossing map gate open escort arrival finish restart'.split(
     ' ',
   );
 
@@ -58,7 +58,7 @@ async function web() {
       return file ? r.fulfill({ contentType: file[0], body: file[1] }) : r.fulfill({ status: 404 });
     });
     const records = [];
-    for (let visit = 0; visit < 2; visit++) {
+    for (let visit = 0; visit < 3; visit++) {
       if (visit) await p.reload();
       else await p.goto('http://127.0.0.1/');
       for (;;) {
@@ -104,7 +104,7 @@ function macos() {
   mkdirSync(dir);
   mkdirSync(save);
   writeFileSync(file, test.bundle);
-  for (let visit = 0; visit < 2; visit++) {
+  for (let visit = 0; visit < 3; visit++) {
     execFileSync('target/release/tide-view', [file], {
       env: { ...process.env, TIDE_SAVE_DIR: save, TIDE_VIEW_RECORD: dir },
       stdio: 'inherit',
@@ -125,6 +125,7 @@ function macos() {
 if (platform !== 'macos') report.web = await web();
 if (platform !== 'web') report.macos = macos();
 if (platform === 'all') {
+  // Time spent travelling varies with input delivery. Compare gameplay outcomes.
   const logic = ({
     capture,
     phase,
@@ -137,7 +138,32 @@ if (platform === 'all') {
     items,
     saved,
     friends,
-  }) => ({ capture, phase, muted, wide, wind, shells, gate, beacon, items, saved, friends });
+    npcCount,
+    npc,
+    crab,
+    detail,
+  }) => ({
+    capture,
+    phase,
+    muted,
+    wide,
+    wind,
+    shells,
+    gate,
+    beacon,
+    items,
+    saved,
+    friends,
+    npcCount,
+    crab,
+    detail: { high: detail.high, low: detail.low, triangles: detail.selectedTriangles },
+    state: npc.state,
+    quest: npc.quest,
+    line: npc.line,
+    reward: npc.reward,
+    hp: npc.hp,
+    enemyHp: npc.enemyHp,
+  });
   assert.deepEqual(
     report.web.map(logic),
     report.macos.map((m) => logic(m.state)),

@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { Group, Scene, PerspectiveCamera } from '../../target/tide3d-three/index.js';
+import {
+  Group,
+  Scene,
+  PerspectiveCamera,
+  Mesh,
+  IcosahedronGeometry,
+} from '../../target/tide3d-three/index.js';
 import { initSync, Simulation } from '../../target/tide3d-three/backend.js';
 
 initSync({
@@ -225,4 +231,35 @@ test('inspection includes stable gameplay IDs even when a mesh is renamed', () =
   assert.equal(state().tags.length, 2);
   game.levels.clear();
   assert.equal(state(), undefined);
+});
+
+test('the game selects level detail at render time without changing object identity', () => {
+  const game = createGame();
+  const fine = new IcosahedronGeometry(1, 1);
+  const coarse = new IcosahedronGeometry(1, 0);
+  const mesh = new Mesh(fine);
+  game.levels.add('hill', (level) => {
+    level.add(level.register('tree', mesh));
+    level.detail.add(mesh, coarse, { size: 2 });
+  });
+  game.levels.go('hill');
+  const draws = [];
+  const renderer = {
+    render() {
+      draws.push(mesh.geometry);
+    },
+  };
+  game.camera.position.z = 50;
+  game.render(renderer);
+  assert.equal(game.snapshot().detail.low, 1);
+  game.camera.position.z = 3;
+  game.render(renderer);
+  assert.equal(game.find('tree'), mesh);
+  assert.equal(draws[0], coarse);
+  assert.equal(draws[1], fine);
+  game.camera.position.z = 50;
+  game.render(renderer);
+  game.levels.clear();
+  assert.equal(mesh.geometry, fine);
+  assert.equal(game.levels.detail, undefined);
 });

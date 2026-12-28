@@ -14,6 +14,7 @@ export type { Actor, ActorOptions, Prefab } from './gameplay.js';
 export type { SoundOptions, SoundLayer } from './audio.js';
 export type { SaveSnapshot, StorageAdapter, Quests };
 import { Levels } from './levels.js';
+import type { NPC, NPCSnapshot } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
@@ -113,6 +114,7 @@ export interface GameSnapshot {
     parent: number | null;
     gameIds?: string[];
     tags?: string[];
+    npc?: NPCSnapshot;
     name: string;
     type: string;
     visible: boolean;
@@ -136,6 +138,8 @@ export interface GameSnapshot {
   hud: Record<string, number>;
   ui: Record<string, string>;
   level?: string;
+  /** Last detail selection. Headless runs may never have rendered. */
+  detail?: import('./detail.js').DetailSnapshot;
   quests: Record<string, number>;
   /** Query-only deltas since the preceding worldPosition(s) or snapshot call. */
   sceneSync: {
@@ -171,6 +175,8 @@ export class Game {
   readonly ui: GameUI;
   save<T = null>(data?: T): SaveSnapshot<T>;
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
+  /** Return the active controller for a registered NPC. */
+  npc(id: string): NPC | undefined;
   /** Look up a stable ID registered in the active level. */
   find(id: string): Object3D | undefined;
   /** A fresh array of objects in tag registration order in the active level. */
@@ -194,3 +200,9 @@ export { GameSession } from './session.js';
 export type { SessionPhase } from './session.js';
 
 export { GridNavigator } from './navigator.js';
+
+export { NPC } from './npc.js';
+export type { NPCOptions, NPCEvent, NPCQuest, NPCState, NPCSnapshot } from './npc.js';
+
+export { DetailLevels } from './detail.js';
+export type { DetailOptions, DetailSnapshot } from './detail.js';

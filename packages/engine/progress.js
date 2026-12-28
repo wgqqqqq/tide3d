@@ -1,5 +1,4 @@
-// A checkpoint keeps counters and explicit JSON data. Game code owns the
-// objectives and decides how to restore the world from the returned data.
+// A checkpoint keeps counters, explicit game data and optional level component state.
 class Quests {
   #goals = new Map();
 
@@ -74,10 +73,31 @@ function jsonValue(key, value) {
   throw new TypeError('Save data must contain only JSON values');
 }
 
+// Also used between levels when no storage adapter is installed.
+export function copyState(value) {
+  return JSON.parse(JSON.stringify(value, jsonValue));
+}
+
+function readLevels(levels = {}) {
+  const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  if (!record(levels)) throw TypeError('Expected a level checkpoint object');
+  const rows = new Map(Object.entries(levels));
+  for (const [name, components] of rows) {
+    if (!name.trim() || !record(components))
+      throw TypeError('Invalid checkpoint for level "' + name + '"');
+    for (const id of Object.keys(components))
+      if (!id || id !== id.trim())
+        throw TypeError('Invalid checkpoint key in level "' + name + '"');
+  }
+  return rows;
+}
+
 export class Progress {
   quests = new Quests();
   #storage;
   #key;
+  #levels = new Map();
+  #source;
 
   constructor({ storage, saveKey = 'tide3d.save' } = {}) {
     if (
@@ -91,8 +111,24 @@ export class Progress {
     this.#key = saveKey;
   }
 
+  // Stage the outgoing level before its cleanups run. Only a successful
+  // transition commits this map. The current source remains live on failure.
+  captureLevels() {
+    const components = this.#source?.capture();
+    if (!components) return this.#levels;
+    return new Map(this.#levels).set(this.#source.name, components);
+  }
+
+  commitLevels(rows, source) {
+    this.#levels = rows;
+    this.#source = source;
+  }
+
   save(data = null) {
-    const text = JSON.stringify({ version: 1, quests: this.quests.snapshot(), data }, jsonValue);
+    const state = { version: 1, quests: this.quests.snapshot(), data };
+    const rows = this.captureLevels();
+    if (rows.size) state.levels = Object.fromEntries(rows);
+    const text = JSON.stringify(state, jsonValue);
     this.#storage?.setItem(this.#key, text);
     return JSON.parse(text);
   }
@@ -107,7 +143,11 @@ export class Progress {
     const saved = JSON.parse(text, jsonValue);
     if (saved?.version !== 1 || !Object.hasOwn(saved, 'data'))
       throw new TypeError('Expected a v1 save with explicit game data');
+    const rows = readLevels(saved.levels);
     this.quests.restore(saved.quests);
+    // Loading selects a checkpoint for the next build. A still-visible old
+    // level must not overwrite it, even if save() precedes go().
+    this.commitLevels(rows);
     return saved.data;
   }
 }

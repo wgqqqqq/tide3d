@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
+pub mod encounter;
 pub mod navigation;
 pub mod packet;
 #[cfg(any(

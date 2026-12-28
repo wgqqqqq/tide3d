@@ -1,5 +1,8 @@
+import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { NPC } from './npc.js';
+import { Progress, copyState } from './progress.js';
 
 function key(value, kind) {
   if (typeof value !== 'string' || !value.trim() || value.trim() !== value)
@@ -7,15 +10,43 @@ function key(value, kind) {
   return value;
 }
 
-// Builders are synchronous. Preload async resources through game.assets before go().
+function synchronous(value, action, id) {
+  if (typeof value?.then !== 'function') return value;
+  value.catch?.(() => {});
+  throw TypeError('Expected synchronous ' + action + ' for "' + id + '"');
+}
+
+// A pending load must not pin a retired scene through its mount callback.
+// Disposal clears the map. Shared downloads can still finish for other users.
+function awaitMount(resource, pending, token) {
+  return Promise.resolve(resource).then(
+    (value) => {
+      const mount = pending.get(token);
+      if (!mount) return false;
+      pending.delete(token);
+      synchronous(mount(value), 'mount', 'level.whenReady');
+      return true;
+    },
+    (error) => {
+      if (!pending.delete(token)) return false;
+      throw error;
+    },
+  );
+}
+
+// Builders are synchronous. Preload required assets before go().
 class Level {
   #game;
   #cleanups = [];
   #objects = new Map();
   #tags = new Map();
+  #saved;
+  #writers = new Map();
+  #pending = new Map();
   assets = new GameAssets();
   root = new Group();
-  constructor(game, name) {
+  constructor(game, name, saved = {}) {
+    this.#saved = saved;
     this.#game = game;
     this.name = name;
     this.root.name = name;
@@ -24,6 +55,7 @@ class Level {
     this.onLeave(() => this.root.clear());
     this.onLeave(() => this.root.removeFromParent());
     this.onLeave(() => this.assets.clear());
+    this.detail = this.own(new DetailLevels());
   }
   #live() {
     if (!this.#cleanups) throw Error('Inactive level ' + this.name);
@@ -66,6 +98,43 @@ class Level {
       for (const node of nodes) index.get(node).tags.push(tag);
     }
     return index;
+  }
+  npc(id, object, options) {
+    this.#live();
+    return new NPC(this, id, object, options);
+  }
+  // Never hand a component a reference into the last committed checkpoint.
+  persist(id, hooks) {
+    this.#live();
+    key(id, 'persistent ID');
+    if (this.#writers.has(id))
+      throw Error('Duplicate persistent ID "' + id + '" in level "' + this.name + '"');
+    if (typeof hooks?.save !== 'function' || typeof hooks.restore !== 'function')
+      throw TypeError('Expected save and restore callbacks for "' + id + '"');
+    this.#writers.set(id, hooks);
+    try {
+      if (Object.hasOwn(this.#saved, id)) {
+        synchronous(hooks.restore(copyState(this.#saved[id])), 'restoration', id);
+      }
+    } catch (error) {
+      this.#writers.delete(id);
+      throw error;
+    }
+  }
+  capture() {
+    if (!this.#writers.size) return;
+    const snapshot = new Map(Object.entries(this.#saved));
+    for (const [id, hooks] of this.#writers) {
+      snapshot.set(id, synchronous(hooks.save(), 'save', id));
+    }
+    return copyState(Object.fromEntries(snapshot));
+  }
+  whenReady(resource, mount) {
+    this.#live();
+    if (typeof mount !== 'function') throw TypeError('Expected a level mount callback');
+    const token = {};
+    this.#pending.set(token, mount);
+    return awaitMount(resource, this.#pending, token);
   }
   actor(object, options) {
     this.#live();
@@ -120,6 +189,7 @@ class Level {
     const list = this.#cleanups;
     if (!list) return;
     this.#cleanups = null;
+    this.#pending.clear();
     const errors = [];
     for (const cleanup of list.reverse()) {
       try {
@@ -130,6 +200,8 @@ class Level {
     }
     this.#objects.clear();
     this.#tags.clear();
+    this.#writers.clear();
+    this.#saved = undefined;
     if (errors.length) throw new AggregateError(errors, 'Level cleanup failed');
   }
 }
@@ -139,8 +211,13 @@ export class Levels {
   #builders = new Map();
   #active;
   #switching = false;
-  constructor(game) {
+  #progress;
+  constructor(game, progress = new Progress()) {
     this.#game = game;
+    this.#progress = progress;
+  }
+  get detail() {
+    return this.#active?.detail;
   }
   get current() {
     return this.#active?.name;
@@ -170,8 +247,10 @@ export class Levels {
     if (!build) throw RangeError('Unknown level ' + name);
     if (this.#switching) throw Error('Nested level transition');
     this.#switching = true;
-    const level = new Level(this.#game, name);
+    let level;
     try {
+      const rows = this.#progress.captureLevels();
+      level = new Level(this.#game, name, rows.get(name));
       const result = build(level);
       if (typeof result?.then === 'function') {
         result.catch?.(() => {});
@@ -180,10 +259,11 @@ export class Levels {
       if (typeof result === 'function') level.onLeave(result);
       const previous = this.#active;
       this.#active = level;
+      this.#progress.commitLevels(rows, level);
       this.#game.scene.add(level.root);
       previous?.dispose();
     } catch (error) {
-      if (this.#active !== level) level.dispose();
+      if (this.#active !== level) level?.dispose();
       throw error;
     } finally {
       this.#switching = false;
@@ -192,9 +272,10 @@ export class Levels {
   clear() {
     if (this.#switching) throw Error('Nested level transition');
     const old = this.#active;
-    this.#active = undefined;
     this.#switching = true;
     try {
+      this.#progress.commitLevels(this.#progress.captureLevels());
+      this.#active = undefined;
       old?.dispose();
     } finally {
       this.#switching = false;

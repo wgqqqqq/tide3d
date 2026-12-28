@@ -10,6 +10,7 @@ import {
 import { Progress } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
 import { Levels } from './levels.js';
+import { controllerFor } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
@@ -604,7 +605,7 @@ export class Game {
     this.quests = this.#progress.quests;
     this.assets = new GameAssets();
     this.actors = new Actors(this);
-    this.levels = new Levels(this);
+    this.levels = new Levels(this, this.#progress);
     this.models = new Models(this);
     this.audio = new GameAudio();
     this.ui = new GameUI();
@@ -617,6 +618,9 @@ export class Game {
     return this.#progress.load(snapshot);
   }
 
+  npc(id) {
+    return controllerFor(this.find(id));
+  }
   find(id) {
     return this.levels.find(id);
   }
@@ -886,6 +890,7 @@ export class Game {
   render(renderer = this.renderer, { diagnostic = false } = {}) {
     if (!renderer) throw new Error('Headless games need an explicit renderer for screenshots');
     this.physics.sync();
+    if (this.levels.detail?.size) this.levels.detail.update(this.camera);
     const { invalid } = this.#materials();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
     const overlay = this.hud.overlay(this.scene, this.camera);
@@ -932,6 +937,8 @@ export class Game {
       };
       const binding = registered.get(object);
       if (binding) Object.assign(item, binding);
+      const npc = controllerFor(object);
+      if (npc) item.npc = npc.snapshot();
       if (object.material)
         item.material = Array.isArray(object.material)
           ? object.material.map((m) => this.id(m))
@@ -954,6 +961,7 @@ export class Game {
       hud: this.hud.snapshot(),
       ui: this.ui.snapshot(),
       level: this.levels.current,
+      detail: this.levels.detail?.size ? this.levels.detail.snapshot() : undefined,
       quests: this.quests.snapshot(),
       sceneSync: query.sceneSync,
       events: this.events.map((e) => ({ ...e })),
@@ -967,3 +975,7 @@ export { GamePanel } from './ui.js';
 export { GameSession } from './session.js';
 
 export { GridNavigator } from './navigator.js';
+
+export { NPC } from './npc.js';
+
+export { DetailLevels } from './detail.js';

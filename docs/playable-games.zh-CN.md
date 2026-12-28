@@ -20,7 +20,7 @@ cargo tide play examples/beacon-isles/main.ts --platform web
 
 | 入口 | 怎么玩 | 已验证的范围 |
 | --- | --- | --- |
-| [风灯群岛](../examples/beacon-isles/README.md) | 空格出发，WASD 探索，收集两枚风印，按 E 开闸、护送信使、点亮灯塔。Q 地图，P 暂停，M 静音，R 清档重开 | 双端验证 19 个节点，含读档和结算。反向路线另做 1,320 步回放，收齐三枚海贝 |
+| [风灯群岛](../examples/beacon-isles/README.md) | 空格出发，WASD 探索，收集两枚风印，按 E 开闸、护送信使、点亮灯塔。Q 地图，P 暂停，M 静音，R 清档重开 | 双端各 33 个节点，含 E 接委托、F 助攻、战败重试、两次读档、领奖和结算。另有 540 步支线与 1,320 步主线回放 |
 | [求是之城 4e04504](https://github.com/jc371115833-cmd/qiushi-city/tree/4e04504aff259f905a7be6004753080e827ae1d7) | 原生端建议先在设置里选流畅。Enter 进入，WASD 移动，M 地图，B 车库，J 选委托。长板任务用 A/D 换道，松开回中线，蓝色讲义前按空格。Backspace 返回，I 切换音效 | 步行、暂停、地图、骑行、任务、计分、保存、重试、退回标题再入校。普通 Web 另测 T 切换天气、刷新后恢复里程和设置。其他活动未逐项验收 |
 | [OX Alpha 20e5ca2](https://github.com/Imirushik/ox-alpha-3d-game/tree/20e5ca2299e95b0a99a01241e7b14db5e5786836) | Enter 开始，WASD 骑行，Shift 加速，空格跳跃，T 救援。P 暂停，M 静音，R 重开，结算后 V 回放，Backspace 返回面板 | 原作赛道、车辆、对手、物理、检查点、结算和回放。重新开赛后可返回宿主菜单。普通 Web 另测点击、移动、暂停恢复和重启。个别回放和终点机位会被地形遮挡 |
 | [云港空邮](../examples/sky-post/README.md) | 点击或空格开始，准星变绿时投递。P 暂停，M 静音，R 重开 | 原创 TS 游戏，两端使用相同的场景、任务、按键、按钮和存档 API。验证送达三件、结算和重开后保留最佳次数 |

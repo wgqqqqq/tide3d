@@ -9,6 +9,7 @@ pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createEncounter", Func::from(encounter))?;
     instance.set("createNavGrid", Func::from(navigation))?;
     let simulation = RefCell::new(Simulation::default());
     instance.set(
@@ -51,6 +52,32 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, scene.borrow().snapshot())),
     )?;
     Ok(instance)
+}
+
+fn encounter<'js>(ctx: Ctx<'js>, row: TypedArray<'js, f64>) -> rquickjs::Result<Object<'js>> {
+    if row.as_raw().is_none() {
+        return Err(Exception::throw_message(&ctx, "Detached encounter packet"));
+    }
+    let encounter = tide3d_three::encounter::Duel::new(row.as_ref())
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let duel = Rc::new(RefCell::new(encounter));
+    let read = duel.clone();
+    let out = Object::new(ctx)?;
+    out.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, read.borrow().observe())),
+    )?;
+    out.set(
+        "step",
+        Func::from(move |ctx: Ctx<'js>, distance: f64, assist: bool| {
+            let result = duel
+                .borrow_mut()
+                .step(distance, assist)
+                .map_err(|e| Exception::throw_message(&ctx, &e))?;
+            TypedArray::new(ctx, result)
+        }),
+    )?;
+    Ok(out)
 }
 
 // The closures own the grid, not the simulation factory or any JS context.
@@ -161,6 +188,33 @@ fn navigation_routes_in_quickjs_without_a_renderer() {
             const path = map.path(4, 7);
             edited && blocked && rejected && path instanceof Uint32Array &&
                 path.join(',') === '4,5,6,7' && !createSimulation().createNavGrid(4, 3).isBlocked(1)
+        "#,
+            )
+            .unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn encounter_in_quickjs_resumes_without_duplicate_hits() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+            const row = new Float64Array([91, 1,10,2,.5,12,1,1,2,3]).subarray(1);
+            const fight = createSimulation().createEncounter(row);
+            const first = fight.step(2, true);
+            const restored = createSimulation().createEncounter(
+                new Float64Array([...row, ...first.subarray(0, 6)]));
+            let rejected = false;
+            try { restored.step(-1, false); } catch (e) { rejected = true; }
+            restored.observe() instanceof Uint32Array && rejected &&
+              first.join() === '9,7,1,30,60,30,2,1,3' &&
+              restored.step(1, true).join() === '9,7,1,29,59,29,0,0,0' &&
+              fight.step(3, true).join() === '9,7,0,29,59,29,0,0,0'
         "#,
             )
             .unwrap();

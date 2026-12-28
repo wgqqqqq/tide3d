@@ -22,6 +22,11 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createEncounter)]
+    pub fn create_encounter(&self, row: &[f64]) -> Result<super::encounter::Duel, JsValue> {
+        super::encounter::Duel::new(row).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createNavGrid)]
     pub fn create_nav_grid(
         &self,

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "events": [
+    { "tick": 1, "action": "jump", "pressed": true },
+    { "tick": 2, "action": "jump", "pressed": false },
+    { "tick": 30, "action": "interact", "pressed": true },
+    { "tick": 31, "action": "interact", "pressed": false },
+    { "tick": 55, "action": "interact", "pressed": true },
+    { "tick": 56, "action": "interact", "pressed": false },
+    { "tick": 80, "action": "interact", "pressed": true },
+    { "tick": 81, "action": "interact", "pressed": false },
+    { "tick": 230, "action": "assist", "pressed": true },
+    { "tick": 231, "action": "assist", "pressed": false },
+    { "tick": 275, "action": "assist", "pressed": true },
+    { "tick": 276, "action": "assist", "pressed": false },
+    { "tick": 320, "action": "assist", "pressed": true },
+    { "tick": 321, "action": "assist", "pressed": false },
+    { "tick": 500, "action": "interact", "pressed": true },
+    { "tick": 501, "action": "interact", "pressed": false }
+  ]
+}

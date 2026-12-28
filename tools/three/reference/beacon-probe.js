@@ -15,53 +15,114 @@ const readIsles = () => ({
   items: [...picked],
   saved,
   friends: game.query('friend').length,
+  npcCount: game.query('npc').length,
+  npc: game.npc('lan').snapshot(),
+  lanX: game.find('lan').position.x,
+  lanZ: game.find('lan').position.z,
+  crab: game.find('reef.crab').visible,
+  detail: game.levels.detail.snapshot(),
 });
 const stages =
-  game.quests.get('wind') === 0
+  game.npc('lan').quest === 'available'
     ? [
-        ['menu', (s) => s.phase === 'menu' && s.tick > 10, 'click'],
-        ['port', (s) => s.phase === 'playing', 'KeyP'],
-        ['paused', (s) => s.phase === 'paused', 'KeyM'],
-        ['muted', (s) => s.muted && s.phase === 'paused', 'KeyM', 'KeyP', '+ArrowUp'],
-        ['locked', (s) => s.z < -6.19, 'KeyE'],
-        ['denied', (s) => !s.gate && s.z > -6.3 && s.courier === -4, '-ArrowUp', '+KeyS'],
-        ['shell', (s) => s.shells === 1 && s.z >= 4.9, '-KeyS', '+KeyW'],
-        ['home', (s) => s.z <= 0.2, '-KeyW', '+KeyA'],
-        ['grove', (s) => s.x <= -14.7 && s.wind === 1 && s.saved, '-KeyA'],
-      ]
-    : [
+        ['menu', (s) => s.phase === 'menu' && s.tick > 10 && s.detail.low === 26, 'click'],
         [
-          'restored',
-          (s) =>
-            s.phase === 'menu' &&
-            s.tick > 10 &&
-            s.wind === 1 &&
-            s.shells === 1 &&
-            s.items.includes('grove.wind'),
-          'Space',
-          '+KeyD',
-        ],
-        ['mill', (s) => s.x >= 14.7 && s.wind === 2, '-KeyD', '+ArrowLeft'],
-        ['crossing', (s) => s.x < 0.2, '-ArrowLeft', '+KeyQ', '-KeyQ'],
-        ['map', (s) => s.wide, 'KeyQ', '+ArrowUp'],
-        ['gate', (s) => s.z < -6.19 && !s.gate && s.courier === -4, '-ArrowUp', 'KeyE'],
-        ['open', (s) => s.gate && s.courier < -4.3, '+ArrowUp'],
-        ['escort', (s) => s.z < -13.7, '-ArrowUp'],
-        ['arrival', (s) => s.courier === -14 && !s.beacon, 'KeyE'],
-        ['finish', (s) => s.phase === 'finished' && s.beacon === 1 && s.saved, 'KeyR'],
-        [
-          'restart',
+          'port',
           (s) =>
             s.phase === 'playing' &&
-            s.items.length === 0 &&
-            !s.wind &&
-            !s.beacon &&
-            !s.gate &&
-            !s.shells &&
-            s.courier === -4 &&
-            s.friends === 1,
+            s.npc.state === 'patrol' &&
+            s.lanX < -2.2 &&
+            s.detail.high === 26,
+          'KeyE',
         ],
-      ];
+        ['talk', (s) => s.npc.line?.includes('港口'), 'KeyE'],
+        ['offer', (s) => s.npc.line?.includes('F'), 'KeyE'],
+        ['pursuit', (s) => s.npc.quest === 'active' && s.npc.state === 'chasing' && s.lanX > -0.85],
+        ['combat', (s) => s.npc.state === 'fighting' && s.npc.hp === 5 && s.npc.enemyHp === 14],
+        ['defeat', (s) => s.npc.quest === 'failed' && s.npc.hp === 0, 'KeyE'],
+        [
+          'retry',
+          (s) => s.npc.state === 'fighting' && s.npc.hp === 5 && s.npc.enemyHp === 14,
+          'KeyF',
+        ],
+        ['assist', (s) => s.npc.hp === 5 && s.npc.enemyHp === 11 && s.saved, 'KeyP'],
+        ['suspended', (s) => s.phase === 'paused' && s.npc.enemyHp === 11],
+      ]
+    : game.quests.get('wind') === 0
+      ? [
+          [
+            'resumed',
+            (s) =>
+              s.phase === 'menu' &&
+              s.npc.state === 'fighting' &&
+              s.npc.hp === 5 &&
+              s.npc.enemyHp === 11 &&
+              s.crab,
+            'Space',
+          ],
+          ['strike', (s) => s.npc.hp === 4 && s.npc.enemyHp === 9, 'click'],
+          ['volley', (s) => s.npc.hp === 3 && s.npc.enemyHp === 4, 'KeyF'],
+          ['returning', (s) => s.npc.state === 'returning' && !s.crab && s.npc.enemyHp === 0],
+          [
+            'turnin',
+            (s) => s.npc.state === 'idle' && s.npc.quest === 'ready' && s.lanX === -2,
+            'KeyE',
+          ],
+          [
+            'medal',
+            (s) => s.npc.reward === '巡港星章' && s.npc.quest === 'completed' && s.saved,
+            'KeyP',
+          ],
+          ['paused', (s) => s.phase === 'paused', 'KeyM'],
+          ['muted', (s) => s.muted && s.phase === 'paused', 'KeyM', 'KeyP', '+ArrowUp'],
+          ['locked', (s) => s.z < -6.19, 'KeyE'],
+          ['denied', (s) => !s.gate && s.z > -6.3 && s.courier === -4, '-ArrowUp', '+KeyS'],
+          ['shell', (s) => s.shells === 1 && s.z >= 4.9, '-KeyS', '+KeyW'],
+          ['home', (s) => s.z <= 0.2, '-KeyW', '+KeyA'],
+          ['grove', (s) => s.x <= -14.7 && s.wind === 1 && s.saved, '-KeyA'],
+        ]
+      : [
+          [
+            'restored',
+            (s) =>
+              s.phase === 'menu' &&
+              s.tick > 10 &&
+              s.wind === 1 &&
+              s.shells === 1 &&
+              s.items.includes('grove.wind') &&
+              s.npc.reward === '巡港星章' &&
+              !s.crab,
+            'Space',
+            '+KeyD',
+          ],
+          ['mill', (s) => s.x >= 14.7 && s.wind === 2, '-KeyD', '+ArrowLeft'],
+          ['crossing', (s) => s.x < 0.2, '-ArrowLeft', '+KeyQ', '-KeyQ'],
+          ['map', (s) => s.wide && s.detail.low === 26, 'KeyQ', '+ArrowUp'],
+          ['gate', (s) => s.z < -6.19 && !s.gate && s.courier === -4, '-ArrowUp', 'KeyE'],
+          ['open', (s) => s.gate && s.courier < -4.3, '+ArrowUp'],
+          ['escort', (s) => s.z < -13.7, '-ArrowUp'],
+          ['arrival', (s) => s.courier === -14 && !s.beacon, 'KeyE'],
+          ['finish', (s) => s.phase === 'finished' && s.beacon === 1 && s.saved, 'KeyR'],
+          [
+            'restart',
+            (s) =>
+              s.phase === 'playing' &&
+              s.items.length === 0 &&
+              !s.wind &&
+              !s.beacon &&
+              !s.gate &&
+              !s.shells &&
+              s.courier === -4 &&
+              s.friends === 1 &&
+              s.npcCount === 1 &&
+              s.npc.quest === 'available' &&
+              s.npc.hp === 6 &&
+              s.npc.enemyHp === 16 &&
+              !s.npc.reward &&
+              s.crab &&
+              s.detail.high === 26,
+          ],
+        ];
 let sequence = 0,
   lastTick = 0;
 globalThis.readIsles = readIsles;
@@ -77,7 +138,10 @@ globalThis.nextIsles = () => {
 if (globalThis.__tideHost.native) {
   const step = globalThis.__step;
   globalThis.__step = (ms) => {
-    if (sequence >= stages.length) return;
+    if (sequence >= stages.length) {
+      globalThis.__tideReplayProbe = { done: true };
+      return;
+    }
     step(ms);
     const sample = (globalThis.__tideReplayProbe = globalThis.nextIsles());
     if (!sample) return;
