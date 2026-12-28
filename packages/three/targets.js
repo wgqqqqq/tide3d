@@ -1,6 +1,7 @@
 // The render-target path supports MeshBasicMaterial and a subset of GLSL ES
 // ShaderMaterial. Naga validates both stages. Keep geometry, texture and
 // program handles persistent, with one command stream per render() pass.
+import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
 import {
   RGBAFormat,
@@ -213,6 +214,8 @@ const eye = new Vector3();
 const noMap = { image: { width: 1, height: 1, data: new Uint8Array(4) }, version: 0 };
 export class TargetPasses {
   #tree = new TransformSync();
+  #visibility = new Visibility();
+  #uniforms = new Float32Array(1024);
   #next = 0;
   #cache = new WeakMap();
   #dispose = new Set();
@@ -404,6 +407,11 @@ export class TargetPasses {
       batchMs: null,
       syncMs: null,
       submitMs: null,
+      renderWorldTests: 0,
+      renderWorldEdits: 0,
+      renderWorldTransforms: 0,
+      renderWorldFallbacks: 0,
+      imageUploadBytes: 0,
       nativeCullTests: 0,
       nativeCulled: 0,
       nativeCullBytes: 0,
@@ -441,8 +449,15 @@ export class TargetPasses {
     const id = target ? this.#image(target.texture, target) : 0;
     const bg = scene.background ?? clear;
     requireValue(bg?.isColor, 'expected solid clear color');
-    const data = [bg.r, bg.g, bg.b, 1],
-      commands = [],
+    // Pass buffers are consumed synchronously by both host backends.
+    // Reuse a typed uniform arena, including zeroed alignment padding.
+    let data = this.#uniforms,
+      used = 4;
+    data[0] = bg.r;
+    data[1] = bg.g;
+    data[2] = bg.b;
+    data[3] = 1;
+    const commands = [],
       objects = [];
     const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
     const start = clock();
@@ -450,6 +465,8 @@ export class TargetPasses {
     c.transferCalls += c.matrixCalls;
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     c.matrixMs = start == null ? null : clock() - start;
+    const tree = c.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
+    const candidates = tree?.cull ? [] : null;
     eye.setFromMatrixPosition(camera.matrixWorld);
     this.#frustum.setFromProjectionMatrix(
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
@@ -465,16 +482,34 @@ export class TargetPasses {
         'unsupported target material ' + m?.type,
       );
       if (!m.visible) return;
-      if (o.frustumCulled && !this.#frustum.intersectsObject(o)) {
+      if (candidates) candidates.push(o);
+      else if (o.frustumCulled && !this.#frustum.intersectsObject(o)) {
         c.culled++;
         return;
       }
       objects.push({ o, m });
     });
+    if (candidates) {
+      const mask = this.#visibility.test(backend, candidates, this.#frustum, null, c, tree, id);
+      let kept = 0;
+      for (let i = 0; i < objects.length; i++) {
+        const o = candidates[i],
+          state = mask?.[i];
+        if (state === 2) {
+          c.nativeCulled++;
+          c.culled++;
+        } else if (!state && o.frustumCulled && !this.#frustum.intersectsObject(o)) {
+          c.culled++;
+        } else objects[kept++] = objects[i];
+      }
+      objects.length = kept;
+    }
     objects.sort(
       (a, b) =>
         Number(a.m.transparent) - Number(b.m.transparent) || a.o.renderOrder - b.o.renderOrder,
     );
+    const sorted = clock();
+    c.batchMs = start == null ? null : sorted - start - c.matrixMs;
     let triangles = 0,
       calls = 0;
     for (const { o, m } of objects) {
@@ -486,8 +521,16 @@ export class TargetPasses {
       const shader = m.isShaderMaterial ? m : basic(m, o.isInstancedMesh);
       const p = this.#program(m, shader, target, id);
       const handles = this.#mesh(o, p.attrs);
-      const offset = Math.ceil(data.length / 64) * 64;
-      const array = new Float32Array(p.slots * 4);
+      const offset = Math.ceil(used / 64) * 64;
+      const end = offset + p.slots * 4;
+      if (end > data.length) {
+        const grown = new Float32Array(Math.max(end, data.length * 2));
+        grown.set(data.subarray(0, used));
+        this.#uniforms = data = grown;
+      }
+      data.fill(0, used, end);
+      used = end;
+      const array = data.subarray(offset, end);
       o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
       o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
       array.set(o.matrixWorld.elements);
@@ -504,8 +547,6 @@ export class TargetPasses {
           else if (typeof v === 'number') array[(slot + i) * 4] = v;
         }
       }
-      while (data.length < offset) data.push(0);
-      data.push(...array);
       commands.push(p.id, ...handles, start, count, n, offset, array.length);
       for (const key of p.samplers) {
         const texture = shader.uniforms[key]?.value ?? noMap;
@@ -516,23 +557,20 @@ export class TargetPasses {
       triangles += (count * n) / 3;
       calls++;
     }
-    if (
-      !backend.target_draw(
-        id,
-        canvas.width,
-        canvas.height,
-        Uint32Array.from(commands),
-        Float32Array.from(data),
-      )
-    )
+    const words = Uint32Array.from(commands);
+    const synced = clock();
+    c.syncMs = start == null ? null : synced - sorted;
+    if (!backend.target_draw(id, canvas.width, canvas.height, words, data.subarray(0, used)))
       return;
+    c.submitMs = start == null ? null : clock() - synced;
     c.materialSlots = this.#programs.size;
     c.transferBytes =
+      c.nativeCullBytes +
       c.matrixBytes +
       c.geometryBytes +
       c.textureBytes +
       c.instanceBytes +
-      4 * (commands.length + data.length);
+      4 * (commands.length + used);
     info.render.frame++;
     info.render.calls = calls;
     info.render.triangles = triangles;

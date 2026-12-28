@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const core = pathToFileURL(
+  resolve(process.env.THREE_DIR || '../three.js', 'build/three.core.js'),
+).href;
+registerHooks({
+  resolve(id, context, next) {
+    if (id === './three.core.js') return { shortCircuit: true, url: core };
+    return next(id, context);
+  },
+});
+const T = await import(core);
+const { heightfieldGeometry, geometryStats } = await import('../../../packages/three/geometry.js');
+
+test('heightfield fallback has equal seams and editable Three.js attributes', () => {
+  const options = { segments: 32, seed: 9 };
+  const a = heightfieldGeometry(64, 64, { ...options, origin: [-64, 0] });
+  const b = heightfieldGeometry(64, 64, options);
+  assert.ok(a instanceof T.BufferGeometry);
+  assert.ok(a.index.array instanceof Uint16Array);
+  assert.equal(a.index.count, 6 * 32 * 32);
+  assert.equal(a.attributes.uv.count, 33 * 33);
+  const at = (attr, i) => new T.Vector3().fromBufferAttribute(attr, i);
+  for (let row = 0; row <= 32; row++) {
+    for (const attr of ['position', 'normal']) {
+      const v = at(a.attributes[attr], row * 33 + 32);
+      assert.deepEqual(v, at(b.attributes[attr], row * 33));
+      if (attr === 'normal') assert.ok(Math.abs(v.length() - 1) < 1e-6 && v.y > 0);
+    }
+  }
+  const original = a.attributes.position;
+  a.translate(1, 0, 0);
+  assert.equal(a.attributes.position, original);
+  assert.equal(original.getX(0), -63);
+  assert.equal(geometryStats().heightfields, 0);
+});
+
+test('imported elevations are read once, validated and indexed without restart collisions', () => {
+  const input = new Float32Array([99, 3, 5, 3, 5, -99]).subarray(1, 5);
+  const g = heightfieldGeometry(2, 1, { segments: 1, heights: input });
+  input.fill(0);
+  assert.deepEqual([...g.attributes.position.array], [0, 3, 0, 2, 5, 0, 0, 3, 1, 2, 5, 1]);
+  assert.deepEqual([...g.index.array], [0, 2, 1, 2, 3, 1]);
+  const large = heightfieldGeometry(1, 1, {
+    segments: 255,
+    heights: new Float32Array(65536),
+  });
+  assert.ok(large.index.array instanceof Uint32Array);
+  assert.equal(large.index.array.at(-2), 65535);
+  for (const params of [
+    { segments: -1 },
+    { seed: 1.25 },
+    { origin: [Infinity, 0] },
+    { heights: input },
+    { segments: 1, heights: [0, 0, 0, 0] },
+    { segments: 1, heights: new Float32Array([0, 1, 2, NaN]) },
+  ])
+    assert.throws(() => heightfieldGeometry(1, 1, params), RangeError);
+});

@@ -153,7 +153,7 @@ export function installDocument(markup, fonts = [], search = '', trackStartup = 
       src.set.call(this, url);
       const bytes = root.__tideAssets?.[url];
       if (!bytes) throw new Error('Missing bundled texture ' + url);
-      Object.assign(this, __native.decode(bytes));
+      root.__tideHost.loadImage(this, bytes);
       this.complete = true;
       Promise.resolve().then(() => this.dispatchEvent(new DOM.Event('load')));
     },

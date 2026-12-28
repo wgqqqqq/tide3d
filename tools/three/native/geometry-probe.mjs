@@ -5,9 +5,10 @@ import { build } from 'esbuild';
 import { resolve } from 'node:path';
 
 function probe(
-  { PlaneGeometry, SphereGeometry, BoxGeometry, CylinderGeometry, ConeGeometry },
+  { PlaneGeometry, SphereGeometry, BoxGeometry, CylinderGeometry, ConeGeometry, Matrix4 },
   installNativeGeometry,
   geometryStats,
+  heightfieldGeometry,
 ) {
   class CustomBox extends BoxGeometry {}
   function buildSamples() {
@@ -72,8 +73,66 @@ function probe(
     version = n.version;
   const sphere = g.boundingSphere.clone(),
     box = g.boundingBox.clone();
+  const options = { seed: 0xffffffff, origin: [-48, 19], segments: 128, octaves: 5 };
+  const map = new Float32Array([0, 3, 6, 12, 18]).subarray(1);
+  function terrain() {
+    const start = __native.clock();
+    const field = heightfieldGeometry(48, 24, options);
+    const gridMs = __native.clock() - start;
+    const mat = new Matrix4().makeScale(-2, 0.25, 0.75);
+    mat.elements[7] = 0.001;
+    mat.elements[12] = 27;
+    const pos = field.attributes.position;
+    const a = pos.array;
+    const t = __native.clock();
+    field.applyMatrix4(mat);
+    const transformMs = __native.clock() - t;
+    const custom = heightfieldGeometry(1, 1, { segments: 1, heights: map });
+    return {
+      field,
+      custom,
+      gridMs,
+      transformMs,
+      retained: pos === field.attributes.position && pos.array === a && pos.version === 1,
+    };
+  }
+  const reference = terrain();
   installNativeGeometry();
   installNativeGeometry();
+  const native = terrain();
+  let customWrites = 0;
+  const attr = native.field.attributes.position.clone();
+  const write = attr.setXYZ;
+  attr.setXYZ = function (...args) {
+    customWrites++;
+    return write.apply(this, args);
+  };
+  attr.applyMatrix4(new Matrix4());
+  let rejected = 0;
+  for (const params of [
+    { segments: 0 },
+    { segments: 1024 },
+    { octaves: 13 },
+    { segments: 2, heights: map },
+    { segments: 1, heights: new Float32Array([0, 1, NaN, 0]) },
+  ]) {
+    try {
+      heightfieldGeometry(1, 1, params);
+    } catch {
+      rejected++;
+    }
+  }
+  const world = {
+    same:
+      reference.retained &&
+      native.retained &&
+      customWrites === attr.count &&
+      rejected === 5 &&
+      compare(reference.field, native.field) &&
+      compare(reference.custom, native.custom),
+    gridMs: [reference.gridMs, native.gridMs],
+    transformMs: [reference.transformMs, native.transformMs],
+  };
   time();
   const after = [time(), time(), time()];
   generate();
@@ -103,6 +162,7 @@ function probe(
     same: same && g.boundingBox.max.x === 999 && g.boundingSphere.radius > 400,
     matches,
     preserved,
+    world,
     generationBefore,
     generationAfter,
     before,
@@ -118,10 +178,10 @@ const result = await build({
     resolveDir: resolve('packages/three'),
     contents:
       `import * as THREE from './three.core.js';
-    import { installNativeGeometry, geometryStats } from './geometry.js';` +
+    import { installNativeGeometry, geometryStats, heightfieldGeometry } from './geometry.js';` +
       '(' +
       probe.toString() +
-      ')(THREE, installNativeGeometry, geometryStats);',
+      ')(THREE, installNativeGeometry, geometryStats, heightfieldGeometry);',
   },
   plugins: [
     {

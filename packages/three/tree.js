@@ -73,6 +73,10 @@ function restore(a, b, i) {
 export class TransformSync {
   #roots = new WeakMap();
 
+  nativeTree(scene) {
+    return this.#roots.get(scene)?.nativeTree();
+  }
+
   update(backend, scene) {
     let state = this.#roots.get(scene);
     if (!state) this.#roots.set(scene, (state = new SceneTransforms()));
@@ -82,6 +86,10 @@ export class TransformSync {
 
 class SceneTransforms {
   #tree;
+
+  nativeTree() {
+    return this.#tree;
+  }
   #nodes = [];
   #fallback = [];
   #local = new Float64Array(0);
@@ -174,6 +182,9 @@ class SceneTransforms {
       matrixNativeScan: false,
       matrixSkins: 0,
       matrixWrites: 0,
+      matrixChecks: 0,
+      matrixEdits: 0,
+      matrixVisited: 0,
       matrixNodes: 0,
       matrixUpdates: 0,
       matrixBytes: 0,
@@ -193,6 +204,9 @@ class SceneTransforms {
           stats.matrixUpdates = result.updates;
           stats.matrixFallbacks = result.branches.length;
           stats.matrixWrites = result.writes;
+          stats.matrixChecks = result.checks ?? result.nodes * 32;
+          stats.matrixEdits = result.edits ?? result.updates;
+          stats.matrixVisited = result.visited ?? result.nodes;
           for (const node of result.branches) node.updateMatrixWorld(true);
           // Keep three.core's exact inverse, including singular matrices.
           // Descendant transforms and all deferred branches are ready here.
@@ -236,6 +250,8 @@ class SceneTransforms {
           restoreOffset(cache, j, output, i + 1);
         }
       }
+      stats.matrixEdits = this.#written / 12;
+      stats.matrixVisited = stats.matrixUpdates;
       stats.matrixWrites = 32 * n;
       for (let i = 0; i < n; i++) {
         const node = this.#nodes[i];

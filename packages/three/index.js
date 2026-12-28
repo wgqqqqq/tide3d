@@ -13,6 +13,7 @@ import init, { connect } from './backend.js';
 import { SceneSync } from './scene.js';
 import { installNativeGeometry, geometryStats } from './geometry.js';
 export { geometryStats };
+export { heightfieldGeometry } from './geometry.js';
 
 import { TargetPasses, validateTarget, readsTarget } from './targets.js';
 
@@ -228,6 +229,7 @@ export class TideRenderer {
           shade: backend.shade?.bind(backend),
           packVertices: backend.packVertices?.bind(backend),
           cullSpheres: backend.cullSpheres?.bind(backend),
+          uploadImage: backend.uploadImage?.bind(backend),
           uploadCanvas: backend.uploadCanvas?.bind(backend),
           createTransformTree: backend.createTransformTree?.bind(backend),
           update_indices: backend.update_indices?.bind(backend),

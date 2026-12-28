@@ -91,3 +91,50 @@ test('unknown target features cannot silently change the render path', () => {
     /single-sample/,
   );
 });
+
+test('multipass uses retained visibility and resets reused uniform padding and counters', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(45, 1, 0.1, 100);
+  camera.position.z = 5;
+  const geo = new T.BoxGeometry(),
+    mat = new T.MeshBasicMaterial();
+  for (let i = 0; i < 20; i++) scene.add(new T.Mesh(geo, mat));
+  let changed = true;
+  const passes = new TargetPasses({
+    adapter: () => 'mock',
+    createTransformTree: () => ({
+      scan(root) {
+        root.updateMatrixWorld();
+        return { branches: [], nodes: 21, updates: 0, writes: 0 };
+      },
+      cull(_planes, count, edits) {
+        assert.equal(count, 20);
+        assert.equal(edits.length, changed ? 140 : 0);
+        const mask = new Uint8Array(count).fill(1);
+        mask[0] = 2;
+        return { mask, transformed: changed ? count : 0, unresolved: 0 };
+      },
+    }),
+    target_program() {},
+    target_buffer() {},
+    target_image() {},
+    target_draw(_id, _w, _h, _commands, values) {
+      assert.ok(values.length > 1024);
+      assert.ok(values.slice(4, 64).every((x) => x === 0));
+      assert.equal(values[64], 1);
+      values[4] = 7;
+      return true;
+    },
+  });
+  const info = { render: { frame: 0 } };
+  for (const edit of [true, false]) {
+    changed = edit;
+    passes.draw(null, scene, camera, { width: 64, height: 64 }, new T.Color(), info);
+    assert.equal(info.render.calls, 19);
+    assert.equal(info.tide.nativeCulled, 1);
+    assert.equal(info.tide.renderWorldTests, 20);
+    assert.equal(info.tide.renderWorldEdits, edit ? 20 : 0);
+    assert.equal(info.tide.nativeCullBytes, 192 + 20 + (edit ? 1120 : 0));
+    for (const k of ['batchMs', 'syncMs', 'submitMs']) assert.ok(Number.isFinite(info.tide[k]));
+  }
+});

@@ -62,6 +62,7 @@ for (const file of [
   'scene.js',
   'skin.js',
   'tree.js',
+  'visibility.js',
   'geometry.js',
   'primitives.js',
   'shaders.js',

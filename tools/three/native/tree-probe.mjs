@@ -1,9 +1,11 @@
 // CPU-only QuickJS regression. Use cargo test -p tide3d-js --lib --release
 // tree::tree_sdk -- --ignored --nocapture for comparative timing.
+import { readFile } from 'node:fs/promises';
+import { nativeTreeCore } from './tree-core.mjs';
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
 
-function probe(T, TransformSync) {
+function probe(T, TransformSync, Visibility) {
   const packet = {
     createTransformTree() {
       const { update } = __native.createTransformTree();
@@ -28,11 +30,21 @@ function probe(T, TransformSync) {
     scene.add(item);
   }
   scene.updateMatrixWorld();
+  // Implicit render follows explicit world queries. Matrix4.copy, compose and
+  // multiplyMatrices must invalidate the private stamp without leaking arrays.
+  const first = sync.update(__native, scene);
+  const still = sync.update(__native, scene);
+  for (let i = 0; i < 148; i++) items[i * 16 + 1].position.x++;
+  const sparse = sync.update(__native, scene);
   const expected = items.map((x) => x.matrixWorld.clone());
   const elements = items[1].matrixWorld.elements;
   elements.fill(999);
   sync.update(__native, scene);
   let same =
+    first.matrixNodes === 6510 &&
+    still.matrixChecks === 0 &&
+    sparse.matrixChecks === 148 * 32 &&
+    sparse.matrixVisited === 148 &&
     elements === items[1].matrixWorld.elements &&
     expected.every((m, i) => m.equals(items[i].matrixWorld));
   oldSync.update(packet, scene);
@@ -112,7 +124,144 @@ function probe(T, TransformSync) {
     T.Object3D.prototype.updateMatrixWorld.call(this, force);
   };
   same &&= sync.update(__native, skeletonScene).matrixPath === 'js';
-  globalThis.__tideReplayProbe = { same, cases };
+  const clean = new T.Scene();
+  const parent = new T.Object3D();
+  const child = new T.Object3D();
+  clean.add(parent);
+  parent.add(child);
+  child.position.x = 3;
+  const init = sync.update(__native, clean);
+  const idle = sync.update(__native, clean);
+  parent.position.x = 2;
+  const changed = sync.update(__native, clean);
+  const foreign = new TransformSync();
+  parent.position.x = 7;
+  foreign.update(__native, clean);
+  parent.position.x = 2;
+  const repaired = sync.update(__native, clean);
+  const retained = child.matrixWorld.elements;
+  same &&= retained[12] === 5;
+  retained[12] = 90;
+  const exposed = sync.update(__native, clean);
+  same &&=
+    init.matrixUpdates === 3 &&
+    idle.matrixChecks === 0 &&
+    idle.matrixVisited === 0 &&
+    changed.matrixEdits === 1 &&
+    changed.matrixVisited === 2 &&
+    repaired.matrixEdits === 0 &&
+    exposed.matrixChecks === 16 &&
+    exposed.matrixWrites === 1 &&
+    retained === child.matrixWorld.elements &&
+    retained[12] === 5;
+  // Explicit updates alter tracked arrays, even when a pose is restored
+  // before the next render. Public replacement must also opt out permanently.
+  child.position.x = 14;
+  child.updateMatrix();
+  child.position.x = 3;
+  const overwritten = sync.update(__native, clean);
+  const replacement = Array(16).fill(42);
+  parent.matrixWorld.elements = replacement;
+  const replaced = sync.update(__native, clean);
+  same &&=
+    overwritten.matrixWrites === 1 &&
+    child.matrix.elements[12] === 3 &&
+    replaced.matrixWrites === 16 &&
+    replacement === parent.matrixWorld.elements &&
+    replacement[12] === 2;
+  const m = Object.preventExtensions(new T.Object3D().matrix);
+  const data = m.elements;
+  same &&= Array.isArray(data) && m.elements === data;
+  // The retained view resolves ids in the newly scanned tree, including
+  // reordering without TRS edits and removal from a still-live scene.
+  const extra = new T.Object3D();
+  clean.add(extra);
+  sync.update(__native, clean);
+  const tree = sync.nativeTree(clean);
+  const plane = new Float64Array(24);
+  plane.set([-1, 0, 0, 1]);
+  const cull = (commands = []) => tree.cull(plane, 1, new Float64Array(commands));
+  same &&= cull([0, extra.id, 0, 0, 0, 0.5, 0]).mask[0] === 1;
+  clean.children.reverse();
+  sync.update(__native, clean);
+  same &&= cull().mask[0] === 1;
+  parent.add(extra);
+  sync.update(__native, clean);
+  same &&= cull().mask[0] === 2;
+  extra.matrixAutoUpdate = false;
+  sync.update(__native, clean);
+  same &&= cull().unresolved === 1;
+  parent.remove(extra);
+  sync.update(__native, clean);
+  same &&= cull().mask[0] === 0;
+  // Exercise the actual Rust tree -> retained bounds -> SDK mask end to end.
+  // Independent three.core frusta provide a reference for every decision.
+  const view = new Visibility();
+  const grove = new T.Scene(),
+    group = new T.Group(),
+    box = new T.BoxGeometry();
+  grove.add(group);
+  const plants = Array.from({ length: 256 }, (_, i) => {
+    const mesh = new T.Mesh(box);
+    mesh.position.set((i % 16) - 8, Math.floor(i / 16) - 8, -8);
+    mesh.castShadow = i % 5 === 0;
+    group.add(mesh);
+    return mesh;
+  });
+  const perspective = new T.PerspectiveCamera(55, 1.6, 0.1, 100);
+  const shadow = new T.Frustum().setFromProjectionMatrix(perspective.projectionMatrix);
+  const frames = [];
+  for (let tick = 0; tick < 20; tick++) {
+    if (tick === 2) plants[2].position.x += 16;
+    if (tick === 3) plants[3].castShadow = true;
+    if (tick === 4) group.rotation.y = 0.3;
+    if (tick === 5) group.children.reverse();
+    if (tick === 6) plants.reverse();
+    if (tick === 7) box.boundingSphere.radius += 0.1;
+    if (tick === 8) plants[2].matrixAutoUpdate = false;
+    if (tick === 9) plants[2].matrixAutoUpdate = true;
+    if (tick === 10) grove.add(plants[0]);
+    if (tick > 10) plants[tick].scale.y += tick;
+    perspective.position.x = Math.sin(tick) * 4;
+    perspective.updateMatrixWorld();
+    const frustum = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(
+        perspective.projectionMatrix,
+        perspective.matrixWorldInverse,
+      ),
+    );
+    const light = tick % 2 ? shadow : null;
+    const stats = { transferBytes: 0, transferCalls: 0 };
+    sync.update(__native, grove);
+    const mask = view.test(__native, plants, frustum, light, stats, sync.nativeTree(grove));
+    // Also run the upstream matrix traversal to catch stale transform state.
+    grove.updateMatrixWorld();
+    for (let j = 0; j < plants.length; j++) {
+      const o = plants[j];
+      const expected = frustum.intersectsObject(o) || (o.castShadow && light?.intersectsObject(o));
+      same &&= mask[j] === (!o.matrixAutoUpdate ? 0 : expected ? 1 : 2);
+    }
+    frames.push([stats.renderWorldEdits, stats.renderWorldTransforms, stats.renderWorldFallbacks]);
+  }
+  same &&=
+    frames[0][0] === 256 &&
+    frames[1][0] === 0 &&
+    frames[1][1] === 0 &&
+    frames[2][0] === 0 &&
+    frames[2][1] === 1 &&
+    frames[3][0] === 1 &&
+    frames[4][1] === 256 &&
+    frames[7][0] === 256 &&
+    frames[8][2] === 1;
+  globalThis.__tideReplayProbe = {
+    same,
+    cases,
+    still,
+    sparse,
+    repaired,
+    exposed,
+    visibility: frames,
+  };
 }
 
 const core = process.env.THREE_DIR
@@ -124,12 +273,16 @@ const result = await build({
     contents: `
   import * as T from './three.core.js';
   import { TransformSync } from './tree.js';
-  (${probe})(T,TransformSync);`,
+  import { Visibility } from './visibility.js';
+  (${probe})(T,TransformSync,Visibility);`,
   },
   plugins: [
     {
       name: 'three-core',
       setup(api) {
+        api.onLoad({ filter: /three\.core\.js$/ }, async () => ({
+          contents: nativeTreeCore(await readFile(core, 'utf8')),
+        }));
         api.onResolve({ filter: /^\.\/three\.core\.js$/ }, () => ({ path: core }));
       },
     },

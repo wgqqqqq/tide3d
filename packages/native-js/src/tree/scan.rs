@@ -1,11 +1,16 @@
 //! The native host can visit the actual QuickJS object graph synchronously.
 //! JS references live only for this call. All persistent state is Rust data.
 use rquickjs::{Array, Atom, Exception, Function, Object, Result, Value};
+use std::{cell::Cell, collections::HashMap};
 use tide3d::transform_tree::{Transform, TransformTree};
 
 #[derive(Default)]
 pub(super) struct Scanner {
     tree: TransformTree,
+    ids: Vec<Option<u32>>,
+    slots: HashMap<u32, usize>,
+    stamps: Vec<[u64; 2]>,
+    ready: bool,
     previous: Vec<Transform>,
     edits: Vec<(usize, Transform)>,
 }
@@ -30,7 +35,25 @@ fn restore(array: &Array<'_>, expected: &[f64; 16]) -> Result<usize> {
     Ok(written)
 }
 
+// A matrix still private to the native bundle can be reused until its first
+// public read. A renderer, pass or second scene may have written it since our
+// own last frame. Stamps belong to the thread hosting this QuickJS runtime.
+thread_local! {
+    static SERIAL: Cell<u64> = const { Cell::new(0) };
+}
+
 impl Scanner {
+    pub(super) fn world(&self) -> &TransformTree {
+        &self.tree
+    }
+
+    pub(super) fn slot(&self, id: u32) -> Option<usize> {
+        if !self.ready {
+            return None;
+        }
+        self.slots.get(&id).copied().filter(|&s| s != usize::MAX)
+    }
+
     pub(super) fn scan<'js>(
         &mut self,
         scene: Object<'js>,
@@ -39,6 +62,7 @@ impl Scanner {
         validate: Function<'js>,
         skin: Option<Value<'js>>,
     ) -> Result<Option<Object<'js>>> {
+        self.ready = false;
         let ctx = scene.ctx().clone();
         let atom = |name| Atom::from_str(ctx.clone(), name);
         let world_update = atom("updateMatrixWorld")?;
@@ -55,6 +79,9 @@ impl Scanner {
         if !scene.get::<_, Value>(parent.clone())?.is_null() {
             return Ok(None);
         }
+        let id = atom("id")?;
+        let private = atom("__tideMatrixStorage")?;
+        let stamp = atom("__tideMatrixStamp")?;
         let matrix = atom("matrix")?;
         let world = atom("matrixWorld")?;
         let elements = atom("elements")?;
@@ -68,7 +95,15 @@ impl Scanner {
         let xyz = |obj: &Object<'js>| {
             Ok::<_, rquickjs::Error>([number(obj, &x)?, number(obj, &y)?, number(obj, &z)?])
         };
+        let storage = |m: &Object<'js>| -> Result<Option<(Array<'js>, Option<u64>)>> {
+            if let Some(a) = get(m, &private)?.into_array() {
+                let serial = get(a.as_object(), &stamp)?.as_number().unwrap_or(0.) as u64;
+                return Ok(Some((a, Some(serial))));
+            }
+            Ok(get(m, &elements)?.into_array().map(|a| (a, None)))
+        };
         let mut pending = vec![(scene, None)];
+        let mut ids = Vec::with_capacity(self.ids.len());
         let mut nodes = Vec::with_capacity(self.previous.len());
         let deferred = Array::new(ctx.clone())?;
         let mut count = 0;
@@ -100,6 +135,12 @@ impl Scanner {
                 nskins += 1;
             }
             let slot = nodes.len();
+            ids.push(
+                get(&node, &id)?
+                    .as_number()
+                    .filter(|n| *n == *n as u32 as f64)
+                    .map(|n| n as u32),
+            );
             let p: Object = node.get(pos.clone())?;
             let q: Object = node.get(quat.clone())?;
             let s: Object = node.get(scale.clone())?;
@@ -128,10 +169,7 @@ impl Scanner {
             }
             let local = node.get::<_, Object>(matrix.clone())?;
             let global = node.get::<_, Object>(world.clone())?;
-            let (Some(a), Some(b)) = (
-                get(&local, &elements)?.into_array(),
-                get(&global, &elements)?.into_array(),
-            ) else {
+            let (Some(a), Some(b)) = (storage(&local)?, storage(&global)?) else {
                 return Ok(None);
             };
             let list: Array = node.get(children.clone())?;
@@ -160,10 +198,48 @@ impl Scanner {
         for &(slot, pose) in &self.edits {
             self.previous[slot] = pose;
         }
+        if ids != self.ids {
+            self.ids = ids;
+            self.slots.clear();
+            for (slot, id) in self.ids.iter().enumerate() {
+                if let Some(key) = id {
+                    self.slots
+                        .entry(*key)
+                        .and_modify(|s| *s = usize::MAX)
+                        .or_insert(slot);
+                }
+            }
+        }
+        self.stamps.resize(n, [0; 2]);
+        for &slot in self.tree.changed() {
+            self.stamps[slot] = [0; 2];
+        }
         let mut written = 0;
+        let mut checks = 0;
         for (i, (node, local, world)) in nodes.into_iter().enumerate() {
-            written += restore(&local, self.tree.local(i).unwrap())?;
-            written += restore(&world, self.tree.world(i).unwrap())?;
+            for (j, (a, serial)) in [local, world].into_iter().enumerate() {
+                let tag = &mut self.stamps[i][j];
+                if *tag != 0 && serial == Some(*tag) {
+                    continue;
+                }
+                let expected = if j == 0 {
+                    self.tree.local(i)
+                } else {
+                    self.tree.world(i)
+                };
+                *tag = 0;
+                checks += 16usize;
+                written += restore(&a, expected.unwrap())?;
+                if serial.is_some() {
+                    let next = SERIAL.with(|s| {
+                        let n = s.get() + 1;
+                        s.set(n);
+                        n
+                    });
+                    a.as_object().set(stamp.clone(), next as f64)?;
+                    *tag = next;
+                }
+            }
             if get(&node, &needs)?.as_bool() != Some(false) {
                 node.set(needs.clone(), false)?;
             }
@@ -173,7 +249,11 @@ impl Scanner {
         out.set("skins", skins)?;
         out.set("updates", self.tree.changed().len())?;
         out.set("writes", written)?;
+        out.set("checks", checks)?;
+        out.set("edits", self.edits.len())?;
+        out.set("visited", self.tree.visited())?;
         out.set("branches", deferred)?;
+        self.ready = true;
         Ok(Some(out))
     }
 }

@@ -48,10 +48,56 @@
     set src(url) {
       const data = root.__tideAssets?.[url];
       if (!data) throw Error('Missing bundled texture ' + url);
-      Object.assign(this, __native.decode(data));
+      loadImage(this, data);
       this.complete = true;
       Promise.resolve().then(() => this.dispatchEvent({ type: 'load' }));
     }
+  }
+  // A prepared source belongs to its image, not a renderer or URL. The
+  // first upload transfers the native pixels. Asking for .data instead
+  // materializes a stable mutable array and disables the native shortcut.
+  const images = new WeakMap();
+  function replacePixels(image, data) {
+    Object.defineProperty(image, 'data', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: data,
+    });
+    images.delete(image);
+    return data;
+  }
+  function pixels() {
+    return replacePixels(this, images.get(this).pixels());
+  }
+  function loadImage(image, bytes) {
+    const source = __native.prepareWebP?.(bytes);
+    if (!source) {
+      Object.assign(image, __native.decode(bytes));
+      return;
+    }
+    image.width = source.width;
+    image.height = source.height;
+    images.set(image, source);
+    Object.defineProperty(image, 'data', {
+      configurable: true,
+      enumerable: true,
+      get: pixels,
+      set(data) {
+        replacePixels(this, data);
+      },
+    });
+  }
+  function imageSource(image) {
+    const source = images.get(image);
+    if (
+      source &&
+      source.width === image.width &&
+      source.height === image.height &&
+      Object.getOwnPropertyDescriptor(image, 'data')?.get === pixels
+    )
+      return source;
+    return null;
   }
   const windowEvents = new Target();
   root.window = root.self = root;
@@ -108,6 +154,8 @@
   let connected = false;
   root.__tideHost = {
     native: true,
+    loadImage,
+    imageSource,
     playSound: (from, to, seconds, volume) => __native.playSound(from, to, seconds, volume),
     stopSounds: () => __native.stopSounds(),
     createSimulation: () => __native.createSimulation(),
@@ -117,6 +165,8 @@
       connected = true;
       return {
         ...__native,
+        uploadImage: (id, vertices, indices, w, h, source, mapId) =>
+          source.upload(id, vertices, indices, w, h, mapId),
         adapter: () => __native.adapterName,
         free() {},
         sync: (id, slot, world, matrices, colors) =>

@@ -106,6 +106,45 @@ image.addEventListener('load', () => (loaded = true));
 image.src = 'test';
 await Promise.resolve();
 assert(loaded && image.complete);
+assert.equal(root.__tideHost.imageSource(image), null);
+let reads = 0;
+const uploads = [];
+root.__native.prepareWebP = (bytes) =>
+  bytes[0] === 255
+    ? {
+        width: 1,
+        height: 1,
+        pixels() {
+          reads++;
+          return bytes.slice();
+        },
+        upload: (...args) => uploads.push(args),
+      }
+    : null;
+image.src = 'test';
+const host = root.__tideHost;
+const nativeImage = host.imageSource(image);
+assert(nativeImage);
+image.width = 2;
+assert.equal(host.imageSource(image), null);
+image.width = 1;
+host.connect().uploadImage(7, [], [], 1, 1, nativeImage, 99);
+assert.deepEqual(uploads, [[7, [], [], 1, 1, 99]]);
+assert.equal(reads, 0);
+image.data[1] = 5;
+assert.equal(image.data[1], 5);
+assert.equal(reads, 1);
+assert.equal(host.imageSource(image), null);
+image.src = 'test';
+assert(host.imageSource(image));
+image.data = new Uint8Array(4);
+assert.equal(host.imageSource(image), null);
+assert.equal(reads, 1);
+image.src = 'test';
+root.__tideAssets.other = new Uint8Array([0, 255, 0, 255]);
+image.src = 'other';
+assert.equal(host.imageSource(image), null);
+assert.equal(image.data[1], 255);
 const animation = button.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80 });
 root.__step(40);
 assert.equal(button.style.opacity, '0.5');

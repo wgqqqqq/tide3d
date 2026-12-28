@@ -2,13 +2,57 @@
 //! The QuickJS context and all object access stay on the calling thread.
 use rquickjs::{Object, TypedArray, function::Func};
 use tide3d::{
-    geometry::{self, Triangles},
+    geometry::{self, AttributeTransform, Heightfield, PrimitiveMesh, Triangles},
     world::Jobs,
 };
 
 pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     api.set("generateGeometry", Func::from(generate))?;
     let jobs = Jobs::new(4).with_grain(8192);
+    api.set(
+        "geometryTransform",
+        Func::from(move |p: TypedArray<'js, f32>, values: Vec<f64>| {
+            let operation = match values.len() {
+                16 => Some(AttributeTransform::Position(values.try_into().unwrap())),
+                9 => Some(AttributeTransform::Normal(values.try_into().unwrap())),
+                _ => None,
+            };
+            operation
+                .filter(|_| p.as_raw().is_some())
+                .and_then(|op| op.apply(jobs, p.as_ref()))
+                .map(|v| TypedArray::new(p.ctx().clone(), v))
+                .transpose()
+        }),
+    )?;
+    api.set(
+        "geometryHeightfield",
+        Func::from(
+            move |params: Object<'js>, heights: Option<TypedArray<'js, f32>>| {
+                let field = Heightfield {
+                    size: [params.get("width")?, params.get("depth")?],
+                    origin: [params.get("x")?, params.get("z")?],
+                    segments: params.get("segments")?,
+                    amplitude: params.get("amplitude")?,
+                    frequency: params.get("frequency")?,
+                    octaves: params.get("octaves")?,
+                    seed: params.get("seed")?,
+                };
+                let ctx = params.ctx().clone();
+                if heights.as_ref().is_some_and(|a| a.as_raw().is_none()) {
+                    return Err(rquickjs::Exception::throw_message(
+                        &ctx,
+                        "Detached elevation data",
+                    ));
+                }
+                let mesh = field
+                    .mesh(jobs, heights.as_ref().map(|a| a.as_ref()))
+                    .ok_or_else(|| {
+                        rquickjs::Exception::throw_message(&ctx, "Invalid heightfield")
+                    })?;
+                encode(ctx, mesh)
+            },
+        ),
+    )?;
     api.set(
         "geometryNormals",
         Func::from(move |p: TypedArray<'js, f32>, index: Option<Object<'js>>| {
@@ -61,7 +105,6 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
 /// Parse the original constructor metadata. A missing fast path is signaled
 /// by null so unusual JavaScript inputs retain the stock constructor.
 fn generate<'js>(kind: String, params: Object<'js>) -> rquickjs::Result<Option<Object<'js>>> {
-    use geometry::PrimitiveMesh;
     let number = |key: &str| params.get::<_, f64>(key);
     let segments = |key: &str| number(key).map(|n| n.floor() as u32);
     let theta = || -> rquickjs::Result<_> { Ok([number("thetaStart")?, number("thetaLength")?]) };
@@ -96,7 +139,10 @@ fn generate<'js>(kind: String, params: Object<'js>) -> rquickjs::Result<Option<O
     let Some(mesh) = mesh else {
         return Ok(None);
     };
-    let ctx = params.ctx().clone();
+    encode(params.ctx().clone(), mesh).map(Some)
+}
+
+fn encode<'js>(ctx: rquickjs::Ctx<'js>, mesh: PrimitiveMesh) -> rquickjs::Result<Object<'js>> {
     let out = Object::new(ctx.clone())?;
     out.set("position", TypedArray::new(ctx.clone(), mesh.positions)?)?;
     out.set("normal", TypedArray::new(ctx.clone(), mesh.normals)?)?;
@@ -109,7 +155,7 @@ fn generate<'js>(kind: String, params: Object<'js>) -> rquickjs::Result<Option<O
         out.set("index", TypedArray::new(ctx, short)?)?;
     }
     out.set("groups", mesh.groups.into_flattened())?;
-    Ok(Some(out))
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -179,6 +225,11 @@ mod tests {
         println!("{result}");
         assert_eq!(result["same"], true);
         assert_eq!(result["preserved"], true);
+        assert_eq!(result["world"]["same"], true);
+        assert_eq!(result["stats"]["heightfields"], 2);
+        assert_eq!(result["stats"]["heightfieldVertices"], 16645);
+        assert_eq!(result["stats"]["transforms"], 2);
+        assert_eq!(result["stats"]["transformedVertices"], 33282);
         assert_eq!(
             result["matches"],
             serde_json::json!([true, true, true, true, true, true, true, true, true])

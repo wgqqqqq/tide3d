@@ -17,6 +17,7 @@ mod game;
 pub mod gameplay;
 pub mod geometry;
 pub mod render_graph;
+pub mod render_world;
 pub mod scene_state;
 pub mod simulation;
 pub mod terrain;

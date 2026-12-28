@@ -20,6 +20,12 @@ const stats = {
   generated: 0,
   generatedVertices: 0,
   generationMilliseconds: 0,
+  transforms: 0,
+  transformedVertices: 0,
+  transformMilliseconds: 0,
+  heightfields: 0,
+  heightfieldVertices: 0,
+  heightfieldMilliseconds: 0,
 };
 let installed = false;
 
@@ -52,6 +58,23 @@ function attribute(Type, array, size) {
   return out;
 }
 
+function populate(geometry, data) {
+  const { groups, index, position, normal, uv } = data;
+  for (let i = 0; i < (groups?.length ?? 0); i += 3)
+    geometry.addGroup(groups[i], groups[i + 1], groups[i + 2]);
+  geometry.setIndex(
+    attribute(
+      index instanceof Uint16Array ? Uint16BufferAttribute : Uint32BufferAttribute,
+      index,
+      1,
+    ),
+  );
+  geometry.setAttribute('position', attribute(Float32BufferAttribute, position, 3));
+  geometry.setAttribute('normal', attribute(Float32BufferAttribute, normal, 3));
+  geometry.setAttribute('uv', attribute(Float32BufferAttribute, uv, 2));
+  return geometry;
+}
+
 function installConstructors(host, now) {
   Object.defineProperty(BufferGeometry.prototype, Symbol.for('tide3d.generateGeometry'), {
     configurable: true,
@@ -63,21 +86,9 @@ function installConstructors(host, now) {
       const start = now();
       const data = host.generateGeometry(this.type, p);
       if (!data) return false;
-      const { groups, index, position, normal, uv } = data;
-      for (let i = 0; i < groups.length; i += 3)
-        this.addGroup(groups[i], groups[i + 1], groups[i + 2]);
-      this.setIndex(
-        attribute(
-          index instanceof Uint16Array ? Uint16BufferAttribute : Uint32BufferAttribute,
-          index,
-          1,
-        ),
-      );
-      this.setAttribute('position', attribute(Float32BufferAttribute, position, 3));
-      this.setAttribute('normal', attribute(Float32BufferAttribute, normal, 3));
-      this.setAttribute('uv', attribute(Float32BufferAttribute, uv, 2));
+      populate(this, data);
       stats.generated++;
-      stats.generatedVertices += position.length / 3;
+      stats.generatedVertices += data.position.length / 3;
       stats.generationMilliseconds += now() - start;
       return true;
     },
@@ -92,6 +103,7 @@ export function installNativeGeometry() {
   const { computeVertexNormals, normalizeNormals } = proto;
   const now = host.clock || Date.now;
   if (host.generateGeometry) installConstructors(host, now);
+  if (host.geometryTransform) installTransforms(host, now);
 
   function record(name, count, start) {
     stats[name]++;
@@ -153,4 +165,184 @@ export function installNativeGeometry() {
       record(sphere ? 'spheres' : 'boxes', p.count, start);
     };
   }
+}
+
+// Let BufferGeometry keep its original ordering, normal-matrix computation,
+// bounds refresh and version increments. Accelerate only the dense inner loop.
+function installTransforms(host, now) {
+  const base = BufferAttribute.prototype;
+  const { getX, getY, getZ, setXYZ } = base;
+  for (const [key, size] of [
+    ['applyMatrix4', 16],
+    ['applyNormalMatrix', 9],
+  ]) {
+    const original = base[key];
+    base[key] = function (matrix) {
+      if (
+        this.count < 16 ||
+        !packed(this, 3) ||
+        !(this.array instanceof Float32Array) ||
+        this.getX !== getX ||
+        this.getY !== getY ||
+        this.getZ !== getZ ||
+        this.setXYZ !== setXYZ
+      )
+        return original.call(this, matrix);
+      const elements = matrix.elements;
+      if (!Array.isArray(elements) || elements.length !== size) return original.call(this, matrix);
+      for (let i = 0; i < size; i++)
+        if (!Number.isFinite(elements[i])) return original.call(this, matrix);
+      const start = now();
+      const values = host.geometryTransform(this.array, elements);
+      if (!values) return original.call(this, matrix);
+      this.array.set(values);
+      stats.transforms++;
+      stats.transformedVertices += this.count;
+      stats.transformMilliseconds += now() - start;
+      return this;
+    };
+  }
+}
+
+// Hosts without the native binding, including the browser, use the same
+// lattice hash, interpolation order and Float32 elevation boundary.
+function noise(x, z, seed) {
+  const ix = Math.floor(x),
+    iz = Math.floor(z);
+  function hash(i, j) {
+    let h = Math.imul(i, 0x8da6b343) ^ Math.imul(j, 0xd8163841) ^ seed;
+    h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+    h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+    return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
+  }
+  function smooth(t) {
+    return t * t * (3 - 2 * t);
+  }
+  function mix(a, b, t) {
+    return a + (b - a) * t;
+  }
+  const tx = smooth(x - ix),
+    tz = smooth(z - iz);
+  return mix(
+    mix(hash(ix, iz), hash(ix + 1, iz), tx),
+    mix(hash(ix, iz + 1), hash(ix + 1, iz + 1), tx),
+    tz,
+  );
+}
+
+function buildHeightfield(
+  { width, depth, x, z, seed, amplitude, frequency, octaves, segments: n },
+  heights,
+) {
+  const side = n + 1,
+    count = side * side;
+  const halo = heights ? 0 : 1;
+  const stride = side + 2 * halo;
+  const dx = width / n,
+    dz = depth / n;
+  if (!heights) {
+    heights = new Float32Array(stride * stride);
+    for (let k = 0; k < heights.length; k++) {
+      const px = x + (((k % stride) - 1) / n) * width;
+      const pz = z + ((Math.floor(k / stride) - 1) / n) * depth;
+      let sum = 0,
+        total = 0,
+        weight = 1,
+        scale = frequency;
+      for (let i = 0; i < octaves; i++) {
+        sum += weight * noise(px * scale, pz * scale, seed + i);
+        total += weight;
+        weight *= 0.5;
+        scale *= 2;
+      }
+      heights[k] = (amplitude * sum) / total;
+    }
+  } else if (!heights.every(Number.isFinite)) throw new RangeError('Invalid heightfield');
+  const position = new Float32Array(count * 3),
+    normal = new Float32Array(count * 3);
+  const uv = new Float32Array(count * 2);
+  const index = count > 65535 ? new Uint32Array(6 * n * n) : new Uint16Array(6 * n * n);
+  let cursor = 0;
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const k = (j + halo) * stride + i + halo,
+        a = j * side + i,
+        b = a + side;
+      const l = +(i + halo > 0),
+        r = +(i < n + halo),
+        back = +(j + halo > 0),
+        front = +(j < n + halo);
+      const nx = (heights[k - l] - heights[k + r]) / ((l + r) * dx);
+      const nz = (heights[k - back * stride] - heights[k + front * stride]) / ((back + front) * dz);
+      const inv = 1 / Math.sqrt(nx * nx + 1 + nz * nz);
+      position[3 * a] = x + (i / n) * width;
+      position[3 * a + 1] = heights[k];
+      position[3 * a + 2] = z + (j / n) * depth;
+      normal[3 * a] = nx * inv;
+      normal[3 * a + 1] = inv;
+      normal[3 * a + 2] = nz * inv;
+      uv[2 * a] = i / n;
+      uv[2 * a + 1] = 1 - j / n;
+      if (i < n && j < n) {
+        index[cursor++] = a;
+        index[cursor++] = b;
+        index[cursor++] = a + 1;
+        index[cursor++] = b;
+        index[cursor++] = b + 1;
+        index[cursor++] = a + 1;
+      }
+    }
+  return { position, normal, uv, index };
+}
+
+export function heightfieldGeometry(
+  width,
+  depth,
+  {
+    segments = 64,
+    origin = [0, 0],
+    heights,
+    seed = 0,
+    amplitude = 8,
+    frequency = 0.03,
+    octaves = 4,
+  } = {},
+) {
+  const [x, z] = origin;
+  if (
+    ![width, depth, x, z, seed, amplitude, frequency].every(Number.isFinite) ||
+    !Number.isInteger(segments) ||
+    segments < 1 ||
+    segments > 1023 ||
+    !Number.isInteger(octaves) ||
+    octaves < 1 ||
+    octaves > 12 ||
+    !Number.isInteger(seed) ||
+    seed < 0 ||
+    seed > 0xffffffff ||
+    width < 1e-6 ||
+    width > 1e9 ||
+    depth < 1e-6 ||
+    depth > 1e9 ||
+    Math.abs(x) > 1e9 ||
+    Math.abs(z) > 1e9 ||
+    amplitude < 0 ||
+    amplitude > 1e9 ||
+    frequency < 0 ||
+    frequency > 1024 ||
+    (heights !== undefined &&
+      (!(heights instanceof Float32Array) || heights.length !== (segments + 1) ** 2))
+  )
+    throw new RangeError('Invalid heightfield');
+  const p = { width, depth, x, z, seed, amplitude, frequency, octaves, segments };
+  const host = globalThis.__native;
+  if (!installed || !host?.geometryHeightfield)
+    return populate(new BufferGeometry(), buildHeightfield(p, heights));
+  const now = host.clock || Date.now;
+  const start = now();
+  const result = populate(new BufferGeometry(), host.geometryHeightfield(p, heights ?? null));
+  stats.heightfields++;
+  stats.heightfieldVertices += result.attributes.position.count;
+  stats.heightfieldMilliseconds += now() - start;
+  return result;
 }

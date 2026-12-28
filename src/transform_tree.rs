@@ -73,6 +73,8 @@ struct Node {
     local: Matrix,
     world: Matrix,
     dirty: bool,
+    child: Option<usize>,
+    sibling: Option<usize>,
 }
 
 /// An independent CPU scene forest. Parent changes propagate through unchanged
@@ -81,6 +83,8 @@ struct Node {
 pub struct TransformTree {
     nodes: Vec<Node>,
     changed: Vec<usize>,
+    pending: Vec<usize>,
+    visited: usize,
 }
 
 impl TransformTree {
@@ -117,29 +121,63 @@ impl TransformTree {
         if next != count {
             return Err("Missing new transform slots");
         }
-        self.changed.clear();
+        for i in self.changed.drain(..) {
+            self.nodes[i].dirty = false;
+        }
+        let mut rebuild = count != self.nodes.len();
         self.nodes.resize_with(count, Node::default);
-        if edits.is_empty() {
-            return Ok(());
+        for &(i, pose) in edits {
+            let node = &mut self.nodes[i];
+            node.local = pose.local();
+            rebuild |= node.parent != pose.parent;
+            node.parent = pose.parent;
         }
-        let mut pending = edits.iter().peekable();
-        for i in 0..count {
-            let (ancestors, rest) = self.nodes.split_at_mut(i);
-            let node = &mut rest[0];
-            node.dirty = pending.peek().is_some_and(|(slot, _)| *slot == i);
-            if node.dirty {
-                let pose = pending.next().unwrap().1;
-                node.local = pose.local();
-                node.parent = pose.parent;
+        // Sibling links work with either breadth-first or depth-first input.
+        // A changed parent or slot count is the only reason to rebuild them.
+        if rebuild {
+            for node in &mut self.nodes {
+                node.child = None;
             }
-            let parent = node.parent.map(|p| &ancestors[p]);
-            node.dirty |= parent.is_some_and(|p| p.dirty);
-            if node.dirty {
-                node.world = parent.map_or(node.local, |p| product(&p.world, &node.local));
+            for i in (0..count).rev() {
+                if let Some(p) = self.nodes[i].parent {
+                    self.nodes[i].sibling = self.nodes[p].child.replace(i);
+                }
+            }
+        }
+        for &(slot, _) in edits {
+            if self.nodes[slot].dirty {
+                continue;
+            }
+            self.pending.push(slot);
+            while let Some(i) = self.pending.pop() {
+                let (ancestors, rest) = self.nodes.split_at_mut(i);
+                let node = &mut rest[0];
+                node.dirty = true;
+                node.world = node
+                    .parent
+                    .map_or(node.local, |p| product(&ancestors[p].world, &node.local));
                 self.changed.push(i);
+                let mut cursor = node.child;
+                let base = self.pending.len();
+                while let Some(child) = cursor {
+                    self.pending.push(child);
+                    cursor = self.nodes[child].sibling;
+                }
+                self.pending[base..].reverse();
             }
         }
+        // Preserve the ascending delta packet contract for interleaved forests.
+        if !self.changed.is_sorted() {
+            self.changed.sort_unstable();
+        }
+        self.visited = if rebuild { count } else { self.changed.len() };
         Ok(())
+    }
+
+    /// Slots inspected for topology rebuild or transform propagation, excluding
+    /// validation of the caller's edit list and any host-side source scan.
+    pub fn visited(&self) -> usize {
+        self.visited
     }
 
     /// All slots recomputed by the last successful update, including descendants.
@@ -204,6 +242,36 @@ mod tests {
         .unwrap();
         assert_eq!(tree.world(1), tree.local(1));
         assert!(tree.world(2).is_none());
+    }
+
+    #[test]
+    fn sparse_branches_keep_order_across_shrink_reparent_and_overlap() {
+        let mut tree = TransformTree::default();
+        let node = |parent, x| Transform {
+            parent,
+            translation: [x, 0., 0.],
+            ..Default::default()
+        };
+        let mut edits = vec![(0, node(None, 1.)), (1, node(None, 2.))];
+        for i in 2..1024 {
+            edits.push((i, node(Some(i % 2), i as f64)));
+        }
+        tree.update(1024, &edits).unwrap();
+        tree.update(1024, &[(3, node(Some(1), 7.))]).unwrap();
+        assert_eq!(tree.visited(), 1);
+        assert_eq!(tree.world(3).unwrap()[12], 9.);
+        tree.update(1024, &[(1, node(None, 3.)), (3, node(Some(1), 8.))])
+            .unwrap();
+        assert_eq!(tree.visited(), 512);
+        assert_eq!(tree.changed().len(), 512);
+        assert_eq!(tree.world(3).unwrap()[12], 11.);
+        tree.update(4, &[(3, node(Some(2), 1.))]).unwrap();
+        assert_eq!(tree.visited(), 4);
+        tree.update(4, &[(0, node(None, 4.))]).unwrap();
+        assert_eq!(tree.changed(), &[0, 2, 3]);
+        assert_eq!(tree.world(3).unwrap()[12], 7.);
+        tree.update(4, &[]).unwrap();
+        assert_eq!(tree.visited(), 0);
     }
 
     #[test]

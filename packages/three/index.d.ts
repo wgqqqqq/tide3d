@@ -11,7 +11,26 @@ import type {
   WebGLRenderTarget,
 } from 'three/src/Three.Core.js';
 
+export function heightfieldGeometry(
+  width: number,
+  depth: number,
+  options?: {
+    segments?: number;
+    origin?: readonly [number, number];
+    heights?: Float32Array;
+    seed?: number;
+    amplitude?: number;
+    frequency?: number;
+    octaves?: number;
+  },
+): import('three/src/Three.Core.js').BufferGeometry;
 export function geometryStats(): {
+  transforms: number;
+  transformedVertices: number;
+  transformMilliseconds: number;
+  heightfields: number;
+  heightfieldVertices: number;
+  heightfieldMilliseconds: number;
   generated: number;
   generatedVertices: number;
   generationMilliseconds: number;
@@ -51,6 +70,14 @@ export interface TideFrameInfo {
   readonly matrixCalls: number;
   readonly matrixNativeScan: boolean;
   readonly matrixSkins: number;
+  readonly matrixEdits: number;
+  readonly matrixChecks: number;
+  readonly matrixVisited: number;
+  readonly renderWorldTests: number;
+  readonly renderWorldEdits: number;
+  readonly renderWorldTransforms: number;
+  readonly renderWorldFallbacks: number;
+  readonly imageUploadBytes: number;
   readonly matrixWrites: number;
   readonly nativeCullTests: number;
   readonly nativeCulled: number;

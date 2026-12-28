@@ -44,6 +44,7 @@ try {
           'backend_bg.wasm',
           'skin.js',
           'tree.js',
+          'visibility.js',
           'geometry.js',
           'primitives.js',
           'scene.js',

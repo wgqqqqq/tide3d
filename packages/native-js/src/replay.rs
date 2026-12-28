@@ -96,12 +96,17 @@ pub fn run(
         .context
         .with(|ctx| ctx.eval("JSON.stringify(globalThis.__tideHost.geometryStats?.() ?? null)"))?;
     let resources: serde_json::Value = serde_json::from_str(&geometry)?;
+    let images: String = scene
+        .context
+        .with(|ctx| ctx.eval("__native.imageStats()"))?;
+    let images: serde_json::Value = serde_json::from_str(&images)?;
     let stats = last.unwrap();
     let info = device.adapter_info();
     let (median, p95) = percentiles(cpu.clone());
     let [host_ms, eval_ms, jobs_ms, collect_ms] = scene.startup_ms;
     let mem = scene.runtime.memory_usage();
     let report = json!({
+        "nativeImages":images,
         "startup":{"hostMs":host_ms,"evalMs":eval_ms,"jobsMs":jobs_ms,"collectMs":collect_ms,"sourceBytes":source.len()},
         "quickJsEnd":{"objects":mem.obj_count,"objectBytes":mem.obj_size,"propertyBytes":mem.prop_size,
             "arrayElements":mem.fast_array_elements,"stringBytes":mem.str_size,"allocatedBytes":mem.malloc_size},

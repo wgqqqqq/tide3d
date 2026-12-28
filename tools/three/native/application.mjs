@@ -39,6 +39,12 @@ const bootstrap = [
       .join(',') +
     '],"?inspect",true)',
 ].join('\n');
+// Only the native application packager uses this loader. Unpack bytes in
+// Rust in one call per resource instead of executing the JS base64 loop.
+function binary(data) {
+  const base64 = Buffer.from(data).toString('base64');
+  return { contents: 'export default __native.unpack("' + base64 + '")', loader: 'js' };
+}
 const excluded = new Set();
 const result = await build({
   entryPoints: [entry],
@@ -75,10 +81,7 @@ const result = await build({
         api.onLoad({ filter: /.*/, namespace: 'font' }, async (a) => {
           assert(fonts.includes(a.path));
           const data = await readFile(join(fontDir, a.path));
-          return {
-            contents: a.path.endsWith('.woff2') ? await woff.decompress(data) : data,
-            loader: 'binary',
-          };
+          return binary(a.path.endsWith('.woff2') ? await woff.decompress(data) : data);
         });
         api.onResolve({ filter: /^three$/ }, () => ({ path: join(kit, 'index.js') }));
         api.onResolve({ filter: /^\.\/three\.core\.js$/ }, () => ({
@@ -121,10 +124,9 @@ const result = await build({
               name,
           };
         });
-        api.onLoad({ filter: /.*/, namespace: 'bytes' }, async (a) => ({
-          loader: 'binary',
-          contents: await readFile(a.path),
-        }));
+        api.onLoad({ filter: /.*/, namespace: 'bytes' }, async (a) =>
+          binary(await readFile(a.path)),
+        );
       },
     },
   ],

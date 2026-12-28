@@ -1,3 +1,5 @@
+import { nativeTreeCore } from './tree-core.mjs';
+
 // Inject a single optional fast path into the pinned r188 native bundle.
 // Keep the original constructor, super(), metadata, and fallback body. This
 // transform never writes the upstream source or the standalone Web SDK.
@@ -24,5 +26,5 @@ export function nativeGeometryCore(source) {
     if (!core.startsWith('\n' + hook, end + 2))
       core = core.slice(0, end + 2) + '\n' + hook + core.slice(end + 2);
   }
-  return core;
+  return nativeTreeCore(core);
 }

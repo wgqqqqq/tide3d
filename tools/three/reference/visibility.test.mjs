@@ -147,3 +147,62 @@ test('few eligible meshes skip the native call even in a large scene', () => {
   const stats = renderer(scene, camera, () => assert.fail('unexpected native call'))(false).stats;
   assert.equal(stats.nativeCullTests, 0);
 });
+
+test('retained views only submit edited candidates and recover after an interrupted delta', async () => {
+  const { Visibility } = await import('../../../packages/three/visibility.js');
+  const visibility = new Visibility();
+  const objects = Array.from({ length: 17 }, () => new T.Mesh(new T.BoxGeometry()));
+  let corrupt = false;
+  const makeTree = () => ({
+    cull(planes, count, rows) {
+      assert.equal(planes.length, 24);
+      assert.equal(count, objects.length);
+      this.delta = [...rows];
+      const mask = new Uint8Array(corrupt ? 0 : count).fill(1);
+      if (!corrupt) {
+        mask[0] = 0; // unresolved slots must go back to the JS frustum
+        mask[1] = 2;
+      }
+      return { mask, transformed: count - 1, unresolved: 1 };
+    },
+  });
+  const first = makeTree(),
+    second = makeTree();
+  function draw(tree, edits, target = 0) {
+    const c = { transferBytes: 0, transferCalls: 0 };
+    const mask = visibility.test({}, objects, new T.Frustum(), null, c, tree, target);
+    assert.deepEqual([...mask.slice(0, 3)], [0, 2, 1]);
+    assert.equal(c.nativeCullTests, objects.length - 1);
+    assert.equal(c.renderWorldFallbacks, 1);
+    assert.equal(c.renderWorldEdits, edits);
+    assert.equal(tree.delta.length, edits * 7);
+    assert.equal(c.transferBytes, edits * 56 + 192 + objects.length);
+    assert.equal(c.transferCalls, 1);
+  }
+  draw(first, 17);
+  draw(second, 17);
+  draw(first, 17, 1);
+  draw(first, 0, 1);
+  draw(first, 17, 5);
+  draw(first, 17, 1);
+  draw(first, 0);
+  objects[3].position.x = 9;
+  objects[3].updateMatrixWorld();
+  draw(first, 0);
+  objects[4].castShadow = true;
+  objects[4].geometry.boundingSphere.center.y = 6;
+  draw(first, 1);
+  assert.deepEqual(first.delta.slice(0, 5), [4, objects[4].id, 0, 6, 0]);
+  assert.equal(first.delta.at(-1), 1);
+  draw(second, 1);
+  const tail = objects.pop();
+  draw(first, 0);
+  objects.push(tail);
+  draw(first, 1);
+  objects.reverse();
+  draw(first, 16);
+  corrupt = true;
+  assert.throws(() => draw(first, 0), /invalid render world mask/);
+  corrupt = false;
+  draw(first, 17);
+});

@@ -1,5 +1,7 @@
 //! One scanner per scene root. JS owns the graph and local TRS. The scanner
 //! reads them in place. Older SDKs can still submit sparse numeric packets.
+#[path = "tree/render.rs"]
+mod render;
 #[path = "tree/scan.rs"]
 mod scan;
 use rquickjs::{Ctx, Exception, Function, Object, TypedArray, Value, function::Func};
@@ -12,7 +14,8 @@ pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let api = Object::new(ctx)?;
-    let scanner = RefCell::new(scan::Scanner::default());
+    let state = std::rc::Rc::new(RefCell::new(render::State::default()));
+    let scanner = state.clone();
     api.set(
         "scan",
         Func::from(
@@ -24,7 +27,28 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
                 let mut scan = scanner
                     .try_borrow_mut()
                     .map_err(|_| Exception::throw_message(scene.ctx(), "Reentrant matrix scan"))?;
-                scan.scan(scene, ordinary, compose, validate, skin.0)
+                let state = &mut *scan;
+                let result = state
+                    .scanner
+                    .scan(scene, ordinary, compose, validate, skin.0)?;
+                if result.is_some() {
+                    state.world.publish(state.scanner.world());
+                }
+                Ok::<_, rquickjs::Error>(result)
+            },
+        ),
+    )?;
+    api.set(
+        "cull",
+        Func::from(
+            move |planes: TypedArray<'js, f64>,
+                  count: u32,
+                  edits: TypedArray<'js, f64>,
+                  view: rquickjs::function::Opt<u32>| {
+                let mut state = state.try_borrow_mut().map_err(|_| {
+                    Exception::throw_message(planes.ctx(), "Reentrant render world update")
+                })?;
+                state.cull(planes, count, edits, view.0.unwrap_or(0))
             },
         ),
     )?;

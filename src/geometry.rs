@@ -1,8 +1,12 @@
 //! Bulk resource preparation for packed xyz geometry, including terrain tiles.
 //! The caller chooses a worker budget. No GPU, JS, or scene state is needed.
 use crate::world::Jobs;
+mod heightfield;
 mod primitives;
+mod transform;
+pub use heightfield::Heightfield;
 pub use primitives::PrimitiveMesh;
+pub use transform::AttributeTransform;
 
 /// Triangle topology. Non-indexed positions form consecutive triples.
 #[derive(Clone, Copy)]

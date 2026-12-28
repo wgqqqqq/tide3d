@@ -13,12 +13,24 @@ pub fn visible(
     [x, y, z, radius]: [f64; 4],
     world: &[f64; 16],
 ) -> bool {
+    intersects(camera, shadow, world_sphere([x, y, z, radius], world))
+}
+
+pub(crate) fn world_sphere([x, y, z, radius]: [f64; 4], world: &[f64; 16]) -> [f64; 4] {
     let m = world;
     let w = 1. / (m[3] * x + m[7] * y + m[11] * z + m[15]);
     let transform = |i: usize| (m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12]) * w;
     let (cx, cy, cz) = (transform(0), transform(1), transform(2));
     let scale = |i: usize| m[i] * m[i] + m[i + 1] * m[i + 1] + m[i + 2] * m[i + 2];
     let radius = radius * scale(0).max(scale(4)).max(scale(8)).sqrt();
+    [cx, cy, cz, radius]
+}
+
+pub(crate) fn intersects(
+    camera: &Planes,
+    shadow: Option<&Planes>,
+    [cx, cy, cz, radius]: [f64; 4],
+) -> bool {
     // Invalid or singular projective transforms must not falsely hide a draw.
     if !(cx.is_finite() && cy.is_finite() && cz.is_finite() && radius.is_finite()) {
         return true;

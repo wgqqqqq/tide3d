@@ -7,6 +7,7 @@ pub mod agent;
 mod audio;
 mod canvas;
 mod geometry;
+mod image;
 mod packing;
 pub mod replay;
 mod simulation;
@@ -100,27 +101,11 @@ pub struct NativeScene {
 }
 
 fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Object<'js>> {
-    let bytes: &[u8] = input.as_ref();
+    let bytes = input
+        .as_bytes()
+        .ok_or_else(|| Exception::throw_message(&ctx, "Detached image source"))?;
     if bytes.get(8..12) == Some(b"WEBP") {
-        let fail = |err| Exception::throw_message(&ctx, &format!("WebP decode failed: {err}"));
-        let mut reader = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(fail)?;
-        let (w, h) = reader.dimensions();
-        let size = reader
-            .output_buffer_size()
-            .filter(|n| *n <= 64 * 1024 * 1024)
-            .ok_or_else(|| {
-                Exception::throw_message(&ctx, "WebP dimensions exceed the texture limit")
-            })?;
-        let mut data = vec![0u8; size];
-        reader.read_image(&mut data).map_err(fail)?;
-        if !reader.has_alpha() {
-            data = data
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .flat_map(|v| [v[0], v[1], v[2], 255])
-                .collect();
-        }
+        let (w, h, data) = image::webp(bytes).map_err(|e| Exception::throw_message(&ctx, &e))?;
         let image = Object::new(ctx.clone())?;
         image.set("width", w)?;
         image.set("height", h)?;
@@ -219,6 +204,7 @@ fn bind(
     )?;
     targets::bind(&api, host)?;
     api.set("decode", Func::from(decode))?;
+    image::bind(&api, Rc::downgrade(host))?;
     api.set("adapterName", adapter)?;
     let state = host.clone();
     api.set(
