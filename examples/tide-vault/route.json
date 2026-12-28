@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "action": "right",
+      "tick": 1,
+      "pressed": true
+    },
+    {
+      "action": "right",
+      "tick": 77,
+      "pressed": false
+    },
+    {
+      "action": "up",
+      "tick": 77,
+      "pressed": true
+    },
+    {
+      "action": "up",
+      "tick": 117,
+      "pressed": false
+    },
+    {
+      "action": "right",
+      "tick": 117,
+      "pressed": true
+    },
+    {
+      "action": "right",
+      "tick": 145,
+      "pressed": false
+    },
+    {
+      "action": "down",
+      "tick": 145,
+      "pressed": true
+    },
+    {
+      "action": "down",
+      "tick": 165,
+      "pressed": false
+    },
+    {
+      "action": "right",
+      "tick": 165,
+      "pressed": true
+    },
+    {
+      "action": "right",
+      "tick": 215,
+      "pressed": false
+    },
+    {
+      "action": "interact",
+      "tick": 221,
+      "pressed": true
+    },
+    {
+      "action": "interact",
+      "tick": 223,
+      "pressed": false
+    },
+    {
+      "action": "right",
+      "tick": 231,
+      "pressed": true
+    },
+    {
+      "action": "right",
+      "tick": 307,
+      "pressed": false
+    },
+    {
+      "action": "down",
+      "tick": 307,
+      "pressed": true
+    },
+    {
+      "action": "down",
+      "tick": 347,
+      "pressed": false
+    },
+    {
+      "action": "right",
+      "tick": 347,
+      "pressed": true
+    },
+    {
+      "action": "right",
+      "tick": 375,
+      "pressed": false
+    },
+    {
+      "action": "up",
+      "tick": 375,
+      "pressed": true
+    },
+    {
+      "action": "up",
+      "tick": 395,
+      "pressed": false
+    },
+    {
+      "action": "right",
+      "tick": 395,
+      "pressed": true
+    },
+    {
+      "action": "jump",
+      "tick": 408,
+      "pressed": true
+    },
+    {
+      "action": "jump",
+      "tick": 410,
+      "pressed": false
+    },
+    {
+      "action": "right",
+      "tick": 445,
+      "pressed": false
+    },
+    {
+      "action": "interact",
+      "tick": 451,
+      "pressed": true
+    },
+    {
+      "action": "interact",
+      "tick": 453,
+      "pressed": false
+    }
+  ]
+}

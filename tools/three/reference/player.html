@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Tide3D · RENDERER_NAME</title>
+<style>
+  body { margin:0; background:#0d3045; color:#ffd387; overflow:hidden; font:16px system-ui }
+  canvas { display:block; touch-action:none }
+  #status { position:absolute; inset:45% 10% auto; text-align:center; white-space:pre-wrap; pointer-events:none }
+</style>
+<div id="status">Loading · RENDERER_NAME</div>
+<script type=module>
+const status=document.querySelector('#status');
+function fail(e){status.textContent=String(e);console.error(String(e))}
+window.addEventListener('unhandledrejection',e=>fail(e.reason));
+window.addEventListener('error',e=>fail(e.message));
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const script=data=>import(URL.createObjectURL(new Blob([bytes(data)],{type:'text/javascript'})));
+try{
+  const {default:init,connect,Simulation}=await script("BACKEND_B64");
+  await init({module_or_path:bytes('WASM_B64')});
+  globalThis.__tideHost={init(){},connect,fullSurface:true,createSimulation:()=>new Simulation()};
+  try { globalThis.__tideStorage=localStorage; }catch{}
+  const request=window.requestAnimationFrame.bind(window);
+  let count=0, last=0;
+  const ms=[];
+  // Time the actual application callback, without adding an extra animation loop.
+  window.requestAnimationFrame=fn=>request(t=>{
+    const now=performance.now();
+    fn(t);
+    if(!globalThis.__tideHost.game || count>=151)return;
+    if(!count){status.textContent='';console.log('Tide3D reference ready')}
+    if(count>30)ms.push(now-last);
+    last=now;
+    if(++count===151){
+      window.requestAnimationFrame=request;
+      ms.sort((a,b)=>a-b);
+      const c=document.querySelector('canvas');
+      const result={renderer:'RENDERER_NAME',frames:ms.length,size:[c.width,c.height],
+        fps:120000/ms.reduce((a,b)=>a+b,0),p50:ms[59],p95:ms[113],p99:ms[118]};
+      globalThis.tideSample=result;
+      console.log('Tide3D sample '+JSON.stringify(result));
+    }
+  });
+  await script("GAME_B64");
+}catch(error){fail(error)}
+</script>
+<!-- game.js SHA-256 GAME_HASH
+THREE_LICENSE -->
+</html>
