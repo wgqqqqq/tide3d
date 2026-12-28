@@ -36,6 +36,32 @@ game.onPickup(() => game.hud.set('score', ++score));
 game.start();
 ```
 
+## 关卡对象与动态通道
+
+在上例的 `game.start()` 前可以给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。
+
+```ts
+import { NavGrid, GridNavigator } from '@tide3d/engine';
+
+const sign = game.assets.prefab('sign', () => new THREE.Mesh(new THREE.BoxGeometry()));
+game.levels.add('port', level => {
+  sign.spawn(level).position.set(-1, 0, 0);
+  const grid = level.own(new NavGrid(4, 1));
+  grid.setBlocked(1, 0);
+  const npc = level.register('courier', new THREE.Mesh(new THREE.SphereGeometry(0.25)), ['friend']);
+  level.actor(npc);
+  const route = new GridNavigator(npc, grid, { speed: 2 }).moveTo(3, 0);
+  level.onInput('interact', () => grid.setBlocked(1, 0, false));
+  level.onTick(({ delta }) => route.update(delta));
+});
+game.levels.go('port');
+```
+
+- 构建时用 `level.find('courier')`，切换成功后用 `game.find('courier')` 和 `game.query('friend')`。`register` 不改变父子关系，ID 独立于 `name`。同一关卡内 ID 唯一。标签查询返回数组副本。`game.snapshot().scene` 和 `cargo tide inspect scene` 为登记过的节点提供 `gameIds`、`tags`。
+- `level.actor` 托管行为，无父节点的角色自动加入关卡。`level.onTick`、`level.onInput`、`level.body` 和 `level.own` 随退出或构建失败清理。跨关卡角色可继续用 `game.actors.add`。
+- `NavGrid` 的四方向等权网格由 Rust 持有，最多 1,048,576 格。`path([x,z], [x,z])` 返回包含两端的最短路径，不可达返回 `null`。`setBlockedCells(cells, blocked)` 批量修改。`GridNavigator` 按父节点局部 XZ 行走，通过 `origin` 与 `cellSize` 映射网格，目标取最近格心。阻塞时为 `blocked`，网格变化会重规划。不要让动态物理或第二条巡逻路径同时控制该物体。
+- `prefab` 只支持静态模板。`spawn(level)` 克隆节点并共享几何、材质，独立改色要先克隆材质。`game.assets.release('sign')` 让模板退出缓存，禁止继续生成。最后一个所属关卡退出后调用可选的 `dispose(template)`。仅清理模板独占资源。`active`、`retired` 和 `released` 描述 JS 生命周期，GPU 的实际回收由后端决定。
+
 ## 验证
 
 在仓库根目录中使用 Node.js 22.15+。按 [Three SDK 构建说明](../three/README.md) 准备 r188 与 Wasm 工具链。测试直接加载构建出的 Three 核心与 Rust/Wasm 模拟模块。
@@ -116,7 +142,7 @@ game.levels.go('dock');
 
 ## 给 Game 加可点击的中文面板
 
-将面板挂到 `game.ui` 一次，普通渲染和截图都会带上它。面板内部按像素绘制，挂载位置按视口比例指定。
+将面板挂到 `game.ui` 一次，普通渲染和截图都会带上它。构造 `new Game({ scene, camera, panelInput: true, keys: { KeyD: 'drop' } })` 后，点击投递按钮或按 D 均触发 `drop`。同一动作可绑定多个键。面板内部按像素绘制，挂载位置按视口比例指定。
 
 ```ts
 import { GamePanel } from '@tide3d/engine'
@@ -129,18 +155,9 @@ const panel = new GamePanel(380, 100)
   })
 const unmount = game.ui.mount(panel, { x: 0.3, y: 0.8, width: 0.4, height: 0.16 })
 
-function press(e: PointerEvent) {
-  const rect = game.renderer!.domElement.getBoundingClientRect()
-  const action = game.ui.hit((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
-  if (action === 'drop') {
-    game.input.set('drop', true)
-    game.input.set('drop', false)
-  }
-}
-window.addEventListener('pointerdown', press)
 ```
 
-用 `game.input.on('drop', callback)` 消费按键边沿。离开关卡时调用 `window.removeEventListener('pointerdown', press)`、`unmount()` 和 `panel.dispose()`。面板由调用方持有，`game.ui.clear()` 移除全部挂载并清空标签。多个按钮重叠时，后挂载的面板及后登记的按钮优先。逻辑快照的 `ui` 字段仅包含 `label()`，可用任务计数和合成截图分别验证玩法和界面。
+用 `game.input.on('drop', callback)` 消费按键边沿。需要自定义手势时关闭 `panelInput`，用 `game.ui.hit(u, v)` 查询命中。离开关卡时调用 `unmount()` 和 `panel.dispose()`。面板由调用方持有，`game.ui.clear()` 移除全部挂载并清空标签。多个按钮重叠时，后挂载的面板及后登记的按钮优先。逻辑快照的 `ui` 字段仅包含 `label()`，可用任务计数和合成截图分别验证玩法和界面。
 
 - 设置 `size` 可以使用宿主字体。Web 通过 Canvas2D 排字，桌面 QuickJS 使用本地字体和 Rust 字形绘制。字形和宽度会随宿主变化，中文覆盖取决于已安装的字体。缺少绘字接口时使用内置 5 × 7 位图，未收录字符显示问号。只使用 `scale` 可保持像素风格。单行文字支持 `align` 和 `maxWidth`，字体模式按最大宽度压缩，位图模式按整字截短。
 - `panel.image(imageData, x, y)` 按原尺寸覆盖面板像素。可以传入 `getImageData()` 返回的 RGBA8 数据，用于小地图等动态内容。内容变化后再 `clear()` 并重绘，保持静态贴图可复用。

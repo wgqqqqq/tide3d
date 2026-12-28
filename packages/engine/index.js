@@ -14,6 +14,7 @@ import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export { NavGrid } from './navigation.js';
 
 const hz = 60;
 const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9 };
@@ -40,8 +41,14 @@ class Input {
   }
 
   on(action, callback) {
+    if (typeof action !== 'string' || !action || typeof callback !== 'function')
+      throw TypeError('Expected an input action and callback');
     if (!this.#actions.has(action)) this.#actions.set(action, new Set());
-    return listen(this.#actions.get(action), callback);
+    const listeners = this.#actions.get(action);
+    listeners.add(callback);
+    return () => {
+      if (listeners.delete(callback) && !listeners.size) this.#actions.delete(action);
+    };
   }
 
   held(action) {
@@ -71,7 +78,12 @@ class Input {
       if (!event.pressed) this.#held.delete(event.action);
       else if (!this.held(event.action)) {
         this.#held.add(event.action);
-        for (const fn of this.#actions.get(event.action) ?? []) fn(event);
+        // An action can switch levels. Drop removed listeners, but never
+        // deliver this same press to listeners installed during the switch.
+        const listeners = this.#actions.get(event.action);
+        if (listeners) {
+          for (const fn of [...listeners]) if (listeners.has(fn)) fn(event);
+        }
       }
     }
   }
@@ -552,6 +564,7 @@ export class Game {
   #nextId = 1;
   #seen = new Set();
   #ticks = new Set();
+  #tickOrder;
   #pickups = new Set();
   #started = false;
   #runningStep = false;
@@ -559,6 +572,8 @@ export class Game {
   #detach;
   #autoSize = false;
   #touch;
+  #keys;
+  #panelInput;
   #progress;
   #simulation;
   #mirror = new SceneMirror();
@@ -572,6 +587,8 @@ export class Game {
     storage = globalThis.__tideStorage,
     saveKey,
     touch = false,
+    keys = {},
+    panelInput = false,
   }) {
     if (!scene?.isScene || !camera?.isCamera)
       throw new TypeError('Expected a Three scene and camera');
@@ -580,6 +597,8 @@ export class Game {
     this.seed = seed;
     this.renderer = renderer;
     this.#touch = touch;
+    this.#keys = { ...keys };
+    this.#panelInput = panelInput;
     this.physics = new Physics(this, gravity);
     this.#progress = new Progress({ storage, saveKey });
     this.quests = this.#progress.quests;
@@ -596,6 +615,13 @@ export class Game {
   }
   load(snapshot) {
     return this.#progress.load(snapshot);
+  }
+
+  find(id) {
+    return this.levels.find(id);
+  }
+  query(tag) {
+    return this.levels.query(tag);
   }
 
   #host() {
@@ -636,7 +662,11 @@ export class Game {
   }
 
   onTick(callback) {
-    return listen(this.#ticks, callback);
+    this.#ticks.add(callback);
+    this.#tickOrder = undefined;
+    return () => {
+      if (this.#ticks.delete(callback)) this.#tickOrder = undefined;
+    };
   }
   onPickup(callback) {
     return listen(this.#pickups, callback);
@@ -661,6 +691,7 @@ export class Game {
       this.#autoSize = true;
     }
     const keys = {
+      __proto__: null,
       ArrowLeft: 'left',
       ArrowRight: 'right',
       ArrowUp: 'up',
@@ -668,6 +699,7 @@ export class Game {
       Space: 'jump',
       KeyE: 'interact',
       KeyR: 'restart',
+      ...this.#keys,
     };
     const host = globalThis.__tideHost;
     if (host) host.game = true;
@@ -686,18 +718,37 @@ export class Game {
         )
       : null;
     if (host && pad) host.touch = pad.touch;
+    const pressedKeys = new Set();
     const key = (e) => {
       const action = keys[e.code];
       if (!action || e.repeat) return;
       e.preventDefault?.();
+      if (e.type === 'keydown') pressedKeys.add(e.code);
+      else {
+        pressedKeys.delete(e.code);
+        for (const code of pressedKeys) if (keys[code] === action) return;
+      }
       control(1, action, e.type === 'keydown');
     };
     const release = () => {
       pad?.reset();
+      pressedKeys.clear();
+      for (const [action, sources] of held) if (sources) this.input.set(action, false);
       held.clear();
-      for (const action of Object.values(keys)) this.input.set(action, false);
     };
     const bindings = { keydown: key, keyup: key, blur: release };
+    if (this.#panelInput) {
+      bindings.pointerdown = (event) => {
+        if (event.button !== 0) return;
+        const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect();
+        if (!width || !height) return;
+        const action = this.ui.hit((event.clientX - left) / width, (event.clientY - top) / height);
+        if (action) {
+          control(4, action, true);
+          control(4, action, false);
+        }
+      };
+    }
     if (this.#autoSize) {
       bindings.resize = () => {
         const { innerWidth: w, innerHeight: h } = globalThis;
@@ -767,7 +818,13 @@ export class Game {
       this.tick++;
       this.physics.sync();
       this.input.consume(this.tick);
-      for (const callback of this.#ticks) callback({ tick: this.tick, delta: 1 / hz });
+      // A tick may replace the entire level. New patrols begin next tick,
+      // and removed callbacks never run after their level is retired.
+      const order = (this.#tickOrder ??= [...this.#ticks]);
+      for (const callback of order) {
+        if (!this.#tickOrder && !this.#ticks.has(callback)) continue;
+        callback({ tick: this.tick, delta: 1 / hz });
+      }
       const batch = this.physics.submit(this.#host(), this.tick);
       for (const [kind, actor, other] of batch) {
         // A previous callback may have unloaded a level and reused these
@@ -847,6 +904,7 @@ export class Game {
   snapshot() {
     const query = this.#queryScene();
     const { entries } = this.#materials();
+    const registered = this.levels.objectIndex();
     const scene = [],
       materials = [];
     for (const [m, id] of entries) {
@@ -872,6 +930,8 @@ export class Game {
         effectiveVisible: query.visible(id),
         visible: object.visible,
       };
+      const binding = registered.get(object);
+      if (binding) Object.assign(item, binding);
       if (object.material)
         item.material = Array.isArray(object.material)
           ? object.material.map((m) => this.id(m))
@@ -905,3 +965,5 @@ export class Game {
 
 export { GamePanel } from './ui.js';
 export { GameSession } from './session.js';
+
+export { GridNavigator } from './navigator.js';

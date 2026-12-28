@@ -9,6 +9,7 @@ pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createNavGrid", Func::from(navigation))?;
     let simulation = RefCell::new(Simulation::default());
     instance.set(
         "submit",
@@ -50,6 +51,40 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, scene.borrow().snapshot())),
     )?;
     Ok(instance)
+}
+
+// The closures own the grid, not the simulation factory or any JS context.
+fn navigation<'js>(ctx: Ctx<'js>, width: u32, height: u32) -> rquickjs::Result<Object<'js>> {
+    let grid = tide3d_three::navigation::Navigation::new(width, height)
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let grid = Rc::new(RefCell::new(grid));
+    let out = Object::new(ctx)?;
+    let edits = grid.clone();
+    out.set(
+        "setBlocked",
+        Func::from(move |cells: TypedArray<'js, u32>, blocked: bool| {
+            let ctx = cells.ctx();
+            if cells.as_raw().is_none() {
+                return Err(Exception::throw_message(ctx, "Detached navigation input"));
+            }
+            edits
+                .borrow_mut()
+                .set_blocked(cells.as_ref(), blocked)
+                .map_err(|e| Exception::throw_message(ctx, &e))
+        }),
+    )?;
+    let query = grid.clone();
+    out.set(
+        "isBlocked",
+        Func::from(move |index: u32| query.borrow().is_blocked(index)),
+    )?;
+    out.set(
+        "path",
+        Func::from(move |ctx: Ctx<'js>, start: u32, goal: u32| {
+            TypedArray::new(ctx, grid.borrow().path(start, goal))
+        }),
+    )?;
+    Ok(out)
 }
 
 #[test]
@@ -99,6 +134,33 @@ fn scene_state_precedes_physics_and_keeps_queries_independent() {
             const pose = world.sceneSnapshot();
             rejected && initial instanceof Float32Array && initial[18] === 2 &&
                 pose[1] === 2 && pose[18] === 9 && createSimulation().sceneSnapshot()[2] === 0
+        "#,
+            )
+            .unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn navigation_routes_in_quickjs_without_a_renderer() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+            const map = createSimulation().createNavGrid(4, 3);
+            const cells = new Uint32Array([0, 1, 5, 9, 11]).subarray(1, 4);
+            const edited = map.setBlocked(cells, true) && !map.setBlocked(cells, true);
+            const blocked = map.isBlocked(5) && map.path(4, 7).length === 0;
+            let rejected = false;
+            try { map.setBlocked(new Uint32Array([4, 12]), true); }
+            catch(e) { rejected = true; }
+            map.setBlocked(new Uint32Array([5]), false);
+            const path = map.path(4, 7);
+            edited && blocked && rejected && path instanceof Uint32Array &&
+                path.join(',') === '4,5,6,7' && !createSimulation().createNavGrid(4, 3).isBlocked(1)
         "#,
             )
             .unwrap();

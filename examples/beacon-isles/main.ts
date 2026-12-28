@@ -1,0 +1,266 @@
+import * as T from '@tide3d/three';
+import { Game, GameSession, GridNavigator } from '@tide3d/engine';
+import { celebration, scenery, traveller, treasure, windSeal } from './art';
+import { crossing, origin } from './world';
+import { panels } from './hud';
+
+const scene = new T.Scene();
+const camera = new T.OrthographicCamera(-12, 12, 7.5, -7.5, 0.2, 130);
+const game = new Game({
+  scene,
+  camera,
+  gravity: 0,
+  saveKey: 'beacon-isles.v1',
+  panelInput: true,
+  keys: {
+    KeyA: 'left',
+    KeyD: 'right',
+    KeyW: 'up',
+    KeyS: 'down',
+    KeyP: 'pause',
+    KeyQ: 'map',
+    KeyM: 'sound',
+    Enter: 'interact',
+  },
+});
+const session = new GameSession();
+const hud = panels(game);
+game.quests.add('wind', { target: 2 }).add('shells', { target: 3 }).add('gate').add('beacon');
+const empty = game.quests.snapshot();
+const seals = ['grove.wind', 'mill.wind'];
+const shells = ['grove.shell', 'mill.shell', 'harbor.shell'];
+let picked = new Set<string>();
+let saved = true;
+function save() {
+  try {
+    game.save({ items: [...picked] });
+    saved = true;
+  } catch {
+    saved = false;
+  }
+}
+function clearProgress() {
+  picked.clear();
+  game.load({ version: 1, quests: empty, data: null });
+}
+try {
+  const state = game.load<{ items: string[] }>();
+  if (state) {
+    picked = new Set(state.items);
+    const count = (ids: string[]) => ids.filter((id) => picked.has(id)).length;
+    if (
+      count(seals) !== game.quests.get('wind') ||
+      count(shells) !== game.quests.get('shells') ||
+      picked.size !== count(seals) + count(shells) ||
+      (game.quests.complete('gate') && !game.quests.complete('wind')) ||
+      (game.quests.complete('beacon') && !game.quests.complete('gate'))
+    )
+      clearProgress();
+  }
+} catch {
+  clearProgress();
+  saved = false;
+}
+
+let map = true;
+function restart() {
+  clearProgress();
+  save();
+  map = false;
+  game.levels.go('isles');
+  if (!session.restart()) session.start();
+}
+game.input.on('restart', restart);
+game.input.on('sound', () => (game.audio.muted = !game.audio.muted));
+game.input.on('pause', () => {
+  if (!session.resume()) session.pause();
+});
+game.input.on('map', () => {
+  map = !map;
+});
+
+game.levels.add('isles', (level) => {
+  const view = scenery(game, level);
+  const showStars = celebration(level.root);
+  const gate = crossing(level, game.quests.complete('gate'));
+  const hero = traveller(),
+    messenger = traveller(true);
+  hero.node.name = 'keeper';
+  level.add(level.register('player', hero.node));
+  const body = level.body(hero.node, { type: 'dynamic', size: [0.52, 1, 0.52] });
+  messenger.node.name = 'courier';
+  messenger.node.position.set(1, 0, -4);
+  level.actor(level.register('courier', messenger.node, ['friend']));
+  const route = new GridNavigator(messenger.node, gate.grid, { origin, speed: 3.5 }).moveTo(1, -14);
+  const gatePos = level.find('north.gate')!.position;
+  const charms = seals.map((id, i) => {
+    const { node, jewel } = windSeal(level.root, i ? 15 : -15, i ? 0x1acbd1 : 0xf25375);
+    level.register(id, node, ['wind']);
+    jewel.visible = !picked.has(id);
+    return jewel;
+  });
+  const spots = [
+    [-18, 2],
+    [18, 2],
+    [0, 5],
+  ];
+  shells.forEach((id, i) => {
+    const obj = treasure(level.root, spots[i][0], spots[i][1]);
+    level.register(id, obj, ['shells']);
+    obj.visible = !picked.has(id);
+  });
+  // This level has a fixed set of pickups. Display names may change independently.
+  const index = level.objectIndex();
+  const pickups = (['wind', 'shells'] as const).flatMap((kind) =>
+    level.query(kind).map((obj) => {
+      const [id] = index.get(obj)!.gameIds;
+      const icon = kind === 'wind' ? charms[seals.indexOf(id)] : obj;
+      return { id, kind, icon, pos: obj.position, radius: kind === 'wind' ? 1.21 : 0.86 };
+    }),
+  );
+  let t = 0,
+    raising = false,
+    notice = '',
+    until = 0;
+  const pos = hero.node.position;
+  const near = (x: number, z: number, d: number) => Math.hypot(pos.x - x, pos.z - z) < d;
+  const atGate = () => near(gatePos.x, gatePos.z, 2.6);
+  const atLamp = () => near(0, -14.6, 2.35);
+  const complete = () => game.quests.complete('beacon');
+  const say = (text: string) => {
+    notice = text;
+    until = t + 1.42;
+  };
+  function interact() {
+    if (session.phase === 'paused') {
+      session.resume();
+      return;
+    }
+    if (session.phase === 'finished' || complete()) {
+      restart();
+      return;
+    }
+    if (session.start()) {
+      map = false;
+      game.audio.play('switch');
+      return;
+    }
+    if (atGate() && !gate.open) {
+      if (!game.quests.complete('wind')) say('还需要两岛的风印');
+      else if (!raising) {
+        raising = true;
+        game.audio.play('portal');
+      }
+    } else if (atLamp() && gate.open) {
+      if (route.status === 'arrived') {
+        game.quests.advance('beacon');
+        game.audio.play('win');
+        save();
+        session.finish();
+      } else say('等信使把灯芯送来');
+    } else map = !map;
+  }
+  for (const id of ['interact', 'jump']) level.onInput(id, interact);
+
+  const look = new T.Vector3();
+  function present() {
+    const { x, z } = pos;
+    const region = z < -9 ? '北岬灯塔' : x < -8 ? '绯樱林' : x > 8 ? '向阳磨坊' : '风灯港';
+    const menu = session.phase === 'menu';
+    const wide = map;
+    const zoom = wide ? 0.46 : 1;
+    if (camera.zoom !== zoom) {
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+    }
+    look.set(wide ? 0 : x, 0, wide ? -6.7 : z - 1.23);
+    camera.position.copy(look).add(new T.Vector3(0, 29, 25));
+    camera.lookAt(look);
+    view.animate(t, complete());
+    showStars(t, complete());
+    charms.forEach((j, i) => {
+      j.position.y = 1.72 + 0.19 * Math.sin(3 * t + i);
+      j.rotation.y = 0.43 * Math.sin(3 * t);
+    });
+    messenger.unit.position.y = 0.09 + 0.08 * Math.sin(t * 6);
+    const phase = session.phase;
+    let task = '收集东西两岛的风印';
+    let hint = '向左去绯樱林，向右去向阳磨坊';
+    let cta = map ? '近景  Q' : '地图  Q';
+    if (picked.has(seals[0])) hint = '沿木桥一直向右，前往向阳磨坊';
+    if (picked.has(seals[1])) hint = '沿木桥一直向左，前往绯樱林';
+    if (game.quests.complete('wind')) {
+      task = '打开北桥的风门';
+      hint = Math.abs(x) > 1.5 ? '返回风灯港的中央石道' : '沿石道向上走，靠近红色风门';
+      if (atGate()) {
+        hint = '风印就位，放行灯塔信使';
+        cta = '开闸  E';
+      }
+    }
+    if (gate.open) {
+      task = '护送信使到北岬灯塔';
+      hint = '向上过桥，陪信使把灯芯送到塔下';
+      if (atLamp()) {
+        task = route.status === 'arrived' ? '点亮灯塔' : '等待信使送达';
+        cta = '点灯  E';
+      }
+    }
+    if (t < until) task = notice;
+    if (menu) {
+      task = complete() ? '灯塔已点亮' : picked.size ? '继续海岛之旅' : '收集风印，点亮北岬灯塔';
+      hint = 'WASD 或方向键移动    E 互动    Q 地图';
+      cta = complete() ? '再出发  R' : picked.size ? '继续  空格' : '出发  空格';
+    } else if (phase === 'paused') {
+      task = '旅程暂停';
+      hint = '空格继续    R 清空存档并重新开始';
+      cta = '继续  空格';
+    } else if (complete()) {
+      task = '北岬的灯，亮了！';
+      hint = '信使安全抵达    海贝 ' + game.quests.get('shells') + ' / 3';
+      cta = '再出发  R';
+    }
+    hud(
+      phase,
+      menu ? '风灯群岛' : region,
+      task,
+      saved ? hint : '存档不可用，本次进度仅在内存中',
+      cta,
+      map,
+    );
+  }
+  level.onTick(({ delta }) => {
+    if (session.phase !== 'paused') t += delta;
+    if (session.playing) {
+      const held = (action: string) => Number(game.input.held(action));
+      const dx = held('right') - held('left'),
+        dz = held('down') - held('up');
+      const speed = 6 / Math.max(1, Math.hypot(dx, dz));
+      body.move(dx * speed, dz * speed);
+      if (dx || dz) hero.unit.rotation.y = Math.atan2(dx, dz);
+      hero.unit.position.y = dx || dz ? Math.abs(Math.sin(12 * t)) * 0.12 : 0;
+      for (const { id, kind, icon, pos, radius } of pickups) {
+        if (picked.has(id) || !near(pos.x, pos.z, radius)) continue;
+        picked.add(id);
+        icon.visible = false;
+        game.quests.advance(kind);
+        game.audio.play('pickup');
+        save();
+        say(kind === 'wind' ? '获得风印！' : '捡到一枚珊瑚贝');
+      }
+      if (raising && gate.lift(delta)) {
+        game.quests.advance('gate');
+        save();
+        say('风门开启，跟上信使');
+      }
+      if (near(messenger.node.position.x, messenger.node.position.z, 7) || !gate.open) {
+        route.update(delta);
+      } else if (route.status !== 'arrived') say('信使在等你，回到北桥附近');
+      messenger.unit.rotation.y = route.status === 'moving' ? Math.PI : 0;
+    } else body.move(0, 0);
+    present();
+  });
+  present();
+});
+session.ready();
+game.levels.go('isles');
+game.start();

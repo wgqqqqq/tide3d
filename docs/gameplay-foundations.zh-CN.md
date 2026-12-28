@@ -1,5 +1,7 @@
 # 用 JS 或 TS 写一次游戏，跨端原生运行
 
+先试[原创开放世界《风灯群岛》](../examples/beacon-isles/README.md)。从三维场景到关卡托管、Rust 寻路、风门联动和读档都用同一份 TS。
+
 [Alpha-2 双端可玩入口、操作和验证边界](playable-games.zh-CN.md) 覆盖求是之城、OX Alpha 和原创样例《云港空邮》。
 
 [架构基线](architecture-rfc-v1.zh-CN.md) · [游戏 SDK](../packages/engine/README.md) · [入门代码](../tools/three/native/starter.js) · [《灯塔值夜人》](../examples/night-watch/main.ts)

@@ -18,6 +18,8 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 ## Exercise a two-level game
 
+[**Beacon Isles**](examples/beacon-isles/README.md) is a small open world written in TypeScript. Collect the wind seals in either order, open the bridge and escort a courier to the lighthouse. Run `cargo tide play examples/beacon-isles/main.ts --platform web` or change `web` to `macos`. Press Space to start, WASD to move, E to interact and Q for the map.
+
 [**Tide Vault**](examples/tide-vault/main.ts) loads an animated GLB diver, opens a physical gate, switches islands and saves progress. Run `cargo tide play examples/tide-vault/main.ts --platform desktop`. Move with arrows, press Space to jump and E to interact. Use the left side to drag and the right side to jump or interact on touchscreens.
 
 The [comparison guide](docs/tide-vault.zh-CN.md) separates the original sample, a three.js WebGL renderer control, Android WebView and three independent source projects. Native performance is measured per workload.

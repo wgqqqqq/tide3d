@@ -84,15 +84,90 @@ export class Actors {
   }
 }
 
+// Three clones the node hierarchy but shares mesh geometry and materials.
+// Only the factory knows which of those resources this template owns.
+function staticPrefab(key, template, dispose) {
+  if (!template?.isObject3D) throw TypeError('Expected a synchronous Object3D prefab ' + key);
+  template.traverse((node) => {
+    if (node.isSkinnedMesh || node.isBone)
+      throw TypeError('Expected a static prefab without a skeleton ' + key);
+  });
+  let active = 0;
+  let retired = false;
+  function finish() {
+    if (!retired || active || !template) return;
+    const object = template;
+    const cleanup = dispose;
+    // A stale handle must not retain the graph, even if cleanup throws.
+    template = dispose = null;
+    cleanup?.(object);
+  }
+  const handle = {
+    get active() {
+      return active;
+    },
+    get retired() {
+      return retired;
+    },
+    get released() {
+      return template === null;
+    },
+    spawn(level) {
+      if (retired) throw Error('Cannot spawn retired prefab ' + key);
+      const object = template.clone();
+      let live = true;
+      const leave = () => {
+        if (!live) return;
+        live = false;
+        try {
+          object.removeFromParent();
+        } finally {
+          active--;
+          finish();
+        }
+      };
+      active++;
+      try {
+        level.onLeave(leave);
+        level.add(object);
+      } catch (error) {
+        leave();
+        throw error;
+      }
+      return object;
+    },
+  };
+  return {
+    handle,
+    retire() {
+      retired = true;
+      finish();
+    },
+  };
+}
+
 // One cache per game. The loader may create a resource immediately or return
 // a Promise. Share pending work and evict a failed load so it can be retried.
 export class GameAssets {
   #entries = new Map();
+  #prefabs = new Map();
+  #building = new Set();
+  // Factories can load dependencies, but cannot claim their own key twice.
+  #create(key, factory) {
+    if (this.#building.has(key)) throw Error('Circular asset dependency ' + key);
+    this.#building.add(key);
+    try {
+      return factory();
+    } finally {
+      this.#building.delete(key);
+    }
+  }
   load(key, loader) {
+    if (this.#prefabs.has(key)) throw Error('Asset key already used by a prefab ' + key);
     if (this.#entries.has(key)) return this.#entries.get(key);
     if (typeof key !== 'string' || !key || typeof loader !== 'function')
       throw new TypeError('Expected key and loader');
-    const result = loader();
+    const result = this.#create(key, loader);
     this.#entries.set(key, result);
     if (typeof result?.then === 'function') {
       Promise.resolve(result).catch(() => {
@@ -107,10 +182,37 @@ export class GameAssets {
     if (!template?.isObject3D) throw new TypeError('Expected an Object3D prefab');
     return template.clone();
   }
+  prefab(key, create, { dispose } = {}) {
+    if (this.#entries.has(key)) throw Error('Prefab key already used by an asset ' + key);
+    const current = this.#prefabs.get(key);
+    if (current) return current.handle;
+    if (typeof key !== 'string' || !key.trim() || typeof create !== 'function')
+      throw TypeError('Expected a prefab key and factory');
+    if (dispose !== undefined && typeof dispose !== 'function')
+      throw TypeError('Expected a prefab cleanup function');
+    const prefab = this.#create(key, () => staticPrefab(key, create(), dispose));
+    this.#prefabs.set(key, prefab);
+    return prefab.handle;
+  }
   release(key) {
-    return this.#entries.delete(key);
+    const prefab = this.#prefabs.get(key);
+    if (!prefab) return this.#entries.delete(key);
+    this.#prefabs.delete(key);
+    prefab.retire();
+    return true;
   }
   clear() {
     this.#entries.clear();
+    const prefabs = [...this.#prefabs.values()];
+    this.#prefabs.clear();
+    const errors = [];
+    for (const prefab of prefabs) {
+      try {
+        prefab.retire();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length) throw new AggregateError(errors, 'Prefab cleanup failed');
   }
 }

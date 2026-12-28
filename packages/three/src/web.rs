@@ -22,6 +22,15 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createNavGrid)]
+    pub fn create_nav_grid(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<super::navigation::Navigation, JsValue> {
+        super::navigation::Navigation::new(width, height).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = syncScene)]
     pub fn sync_scene(&mut self, input: &[f32]) -> Result<(), JsValue> {
         self.scene

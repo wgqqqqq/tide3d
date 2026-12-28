@@ -36,7 +36,27 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 多相机是本轮实例。先查 three.js [清屏](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/renderers/WebGLRenderer.js#L976-L1046)、[切换目标](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/renderers/WebGLRenderer.js#L2928-L2980)、[反射前后的状态恢复](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/examples/jsm/objects/Reflector.js#L223-L255)。Unity 说明了相机写入整张目标纹理的行为。[Camera.targetTexture](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Camera-targetTexture.html) Unreal 说明平面反射会从另一视角再次渲染场景，降低分辨率仍需承担几何和绘制提交成本。[Planar Reflections](https://dev.epicgames.com/documentation/en-us/unreal-engine/planar-reflections-in-unreal-engine) 因此把「相机产出正确像素」「最后的材质正确采样」「切换视角后没有反复上传同一地形」分开验收。
 
-### 下一项交付
+### Alpha-2 当前交付 · 四条 P0
+
+**让 AI 用 three.js 的开发成本，创造具有现代原生游戏引擎性能和能力的游戏。** 把“写得出、改得动、能跨端玩完一局”作为同一项交付的三个条件。四条 P0 共用原创小型开放世界[《风灯群岛》（Beacon Isles）](../examples/beacon-isles/README.md)。把成熟游戏引擎中的对象归属、导航、预制体和资源管理做成简短的 TS 接口，保留 three.js 的场景表达。先让 AI 写出的游戏在持续修改、跨区、重进后依然正确。完整编辑器、自主巡图和自动改写工程延后。沿用上面的精力分配，下面按交付对象拆分。
+
+| P0 | 工程任务 | 第一轮验收 |
+| --- | --- | --- |
+| 游戏对象与生命周期 | 关卡托管角色及订阅，退出、失败回滚时注销。区分共享和独占资源 | 反复进出 100 次，旧角色停止更新，全局角色继续移动 |
+| 智能游戏世界 | 让 TS 能调用 Rust 网格寻路，处理动态通道、无路可达和重规划。用固定步协调 NPC 与闸门 | 关门时不能穿越，开门后信使能通行，关卡切换时旧导航状态不干扰下一局 |
+| 智能渲染与资源管理 | 通过预制体复用几何与材质，保留独立变换及既有自动合批。明确共享资源的最后释放时机 | 实测共享实例的绘制与回收，区分缓存、活动对象、GPU 提交。后续再做预热、纹理预算和分档 |
+| AI 友好开发体验 | 稳定对象 ID、标签与语义查询，类型、短例和可定位错误。同一 TS 游戏入口复用三个系统 | 在 Web 和 macOS 通过公开 API 探索两条路线、收集、开启通道、护送、保存与重开，分别保留画面和逻辑证据 |
+
+**第一轮已打通。** [SDK 契约及短例](../packages/engine/README.md#关卡对象与动态通道)覆盖关卡作用域、共享预制体、Rust A* 和语义查询。`npm test --prefix packages/engine` 运行常规测试。按[游戏说明](../examples/beacon-isles/README.md#复跑)准备宿主后，`node tools/three/reference/beacon.mjs` 用同一份验证包在 WebGPU 和 macOS Metal 观察 19 个节点，先西后东，中途读档。`replay.json` 反向收齐三枚海贝，两个宿主的 1,320 步结果均为两枚风印、已开闸、已点灯。保留第三方游戏作为独立对照。
+
+**下一轮仍沿用四条线。** 每一项都要能从公开 TS 接口验证，避免把通用功能藏进样例。
+
+1. 关卡接管循环音效、异步加载和取消。慢请求在切换后到达时，旧关卡不得重新挂入对象或占用声音通道。
+2. 从单向开闸提取可复用通道。把存档键、通行条件、门模型分开，补占用防夹、限时关门、替代路线及读档恢复。当前只把网格和搜索放入 Rust，闸门的动画、碰撞撤销与导航更新由 TS 在同一固定步协调。
+3. 报告重复几何、材质、纹理及资源的持有者。先区分首次上传、常驻、缓存退出与后端回收，再做异步预热和质量档。只默认执行可证明保持行为的批处理。会改变外观的选择保留前后画面，由开发者确认。
+4. 用三次小改动检验 AI 创作体验。依次加门禁、引入夜间规则、替换门模型，记录首次运行结果、改动文件、额外平台代码、旧存档与玩法回归。现有 `inspect scene` 通过 `gameIds` 和 `tags` 暴露对象语义。自主修复与自动重写继续延后。
+
+### 既有交付与持续回归
 
 以玩家能否亲手完成一局为验收目标。原创项目检验创作体验，外部游戏检验兼容性，分开报告。
 

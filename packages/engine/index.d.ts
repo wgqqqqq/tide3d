@@ -10,6 +10,7 @@ export type {
 } from './ui.js';
 export type { GameModel } from './models.js';
 export type { Level } from './levels.js';
+export type { Actor, ActorOptions, Prefab } from './gameplay.js';
 export type { SoundOptions, SoundLayer } from './audio.js';
 export type { SaveSnapshot, StorageAdapter, Quests };
 import { Levels } from './levels.js';
@@ -17,6 +18,7 @@ import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export { NavGrid } from './navigation.js';
 
 type Vec = readonly [number, number, number];
 type Unsubscribe = () => void;
@@ -29,6 +31,10 @@ export interface GameOptions {
   renderer?: TideRenderer;
   /** Opt in to left-side directional drag and right-side interaction. */
   touch?: boolean;
+  /** Add or override KeyboardEvent.code bindings. Keys may share an action. */
+  keys?: Readonly<Record<string, string>>;
+  /** Send a press and release for a primary pointer hit on a mounted GamePanel button. */
+  panelInput?: boolean;
   /** Defaults to a synchronous storage adapter supplied by the host, if any. */
   storage?: StorageAdapter;
   saveKey?: string;
@@ -105,6 +111,8 @@ export interface GameSnapshot {
   scene: Array<{
     id: number;
     parent: number | null;
+    gameIds?: string[];
+    tags?: string[];
     name: string;
     type: string;
     visible: boolean;
@@ -163,6 +171,10 @@ export class Game {
   readonly ui: GameUI;
   save<T = null>(data?: T): SaveSnapshot<T>;
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
+  /** Look up a stable ID registered in the active level. */
+  find(id: string): Object3D | undefined;
+  /** A fresh array of objects in tag registration order in the active level. */
+  query(tag: string): Object3D[];
   worldPosition(object: Object3D, target?: Vector3): Vector3;
   worldPositions(objects: readonly Object3D[]): Vector3[];
   onTick(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
@@ -180,3 +192,5 @@ export class Game {
 export { GamePanel } from './ui.js';
 export { GameSession } from './session.js';
 export type { SessionPhase } from './session.js';
+
+export { GridNavigator } from './navigator.js';

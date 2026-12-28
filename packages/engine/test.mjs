@@ -19,7 +19,7 @@ const loader = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
+const { Game, GamePanel } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideSeed = 42;
@@ -647,4 +647,43 @@ test('UI renders from cached bitmaps and never accumulates overlay nodes', () =>
   assert.equal(scene.children.length, n);
   game.ui.clear();
   assert.deepEqual(game.ui.snapshot(), {});
+});
+
+test('key aliases and panel buttons share game actions and detach on stop', (t) => {
+  const { windowEvents } = interactiveHost(t, false);
+  const renderer = {
+    domElement: { getBoundingClientRect: () => ({ left: 100, top: 10, width: 200, height: 50 }) },
+    setAnimationLoop() {},
+  };
+  const game = setup({ renderer, panelInput: true, keys: { KeyA: 'left', KeyQ: 'map' } }).game;
+  game.ui.mount(new GamePanel(4, 2).button('map', 2, 0, 2, 2));
+  let toggles = 0;
+  game.input.on('map', () => toggles++);
+  game.start();
+  const key = (type, code) => windowEvents.get(type)({ type, code });
+  key('keydown', 'KeyA');
+  key('keydown', 'ArrowLeft');
+  key('keyup', 'ArrowLeft');
+  game.step();
+  assert.equal(game.input.held('left'), true);
+  key('keyup', 'KeyA');
+  windowEvents.get('pointerdown')({ button: 0, clientX: 130, clientY: 35 });
+  game.step();
+  assert.equal(game.input.held('left'), false);
+  assert.equal(toggles, 0);
+  windowEvents.get('pointerdown')({ button: 0, clientX: 250, clientY: 35 });
+  game.step();
+  assert.equal(toggles, 1);
+  assert.equal(game.input.held('map'), false);
+  key('keydown', 'KeyQ');
+  game.step();
+  windowEvents.get('pointerdown')({ button: 0, clientX: 250, clientY: 35 });
+  game.step();
+  assert.equal(toggles, 2);
+  assert.equal(game.input.held('map'), true);
+  windowEvents.get('blur')();
+  game.step();
+  assert.equal(game.input.held('map'), false);
+  game.stop();
+  assert.equal(windowEvents.has('pointerdown'), false);
 });

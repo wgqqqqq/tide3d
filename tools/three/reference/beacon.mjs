@@ -1,0 +1,147 @@
+// Run from the checkout root after building the Wasm and desktop hosts.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { launch } from '../../compare/browser.mjs';
+import { png } from '../../compare/frame-metrics.mjs';
+import { bundleGame } from '../native/game-bundle.mjs';
+
+const entry = 'examples/beacon-isles/main.ts';
+const platform = process.argv[2] ?? 'all';
+assert.ok(['all', 'web', 'macos'].includes(platform));
+const out = resolve('target/beacon-check');
+mkdirSync(out, { recursive: true });
+const run = mkdtempSync(join(out, 'run-'));
+console.log(run);
+const inject = readFileSync(new URL('./beacon-probe.js', import.meta.url), 'utf8');
+const game = await bundleGame(entry);
+const test = await bundleGame(entry, {
+  plugins: [
+    {
+      name: 'isles-test',
+      setup(api) {
+        api.onLoad({ filter: /beacon-isles[/\\]main\.ts$/ }, ({ path }) => ({
+          contents: readFileSync(path, 'utf8') + '\n' + inject,
+          loader: 'ts',
+        }));
+      },
+    },
+  ],
+});
+assert.notEqual(test.buildId, game.buildId);
+const report = { build: game.buildId, verificationBuild: test.buildId };
+const expected =
+  'menu port paused muted locked denied shell home grove restored mill crossing map gate open escort arrival finish restart'.split(
+    ' ',
+  );
+
+async function web() {
+  const dir = join(run, 'web');
+  mkdirSync(dir);
+  const browser = await launch();
+  try {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors = [];
+    p.on('pageerror', (e) => {
+      console.error(e);
+      errors.push(String(e));
+    });
+    const files = {
+      '/': ['text/html; charset=utf-8', readFileSync('tools/three/native/game.html')],
+      '/game.js': ['text/javascript', test.bundle],
+      '/backend.js': ['text/javascript', readFileSync('target/tide3d-three/backend.js')],
+      '/backend_bg.wasm': ['application/wasm', readFileSync('target/tide3d-three/backend_bg.wasm')],
+    };
+    await p.route('http://127.0.0.1/**', (r) => {
+      const file = files[new URL(r.request().url()).pathname];
+      return file ? r.fulfill({ contentType: file[0], body: file[1] }) : r.fulfill({ status: 404 });
+    });
+    const records = [];
+    for (let visit = 0; visit < 2; visit++) {
+      if (visit) await p.reload();
+      else await p.goto('http://127.0.0.1/');
+      for (;;) {
+        const handle = await p.waitForFunction(() => globalThis.nextIsles?.(), null, {
+          timeout: 25000,
+        });
+        const record = await handle.jsonValue();
+        await handle.dispose();
+        records.push(record);
+        console.log('Web', record.capture);
+        // Stop travel before readback. Starting a new action first can capture the next screen.
+        const actions = record.actions.slice();
+        while (actions[0]?.startsWith('-')) await p.keyboard.up(actions.shift().slice(1));
+        await p.screenshot({ path: join(dir, record.capture + '.png') });
+        for (const action of actions) {
+          if (action === 'click') await p.mouse.click(896, 720);
+          else if (action.startsWith('+')) await p.keyboard.down(action.slice(1));
+          else if (action.startsWith('-')) await p.keyboard.up(action.slice(1));
+          else await p.keyboard.press(action);
+        }
+        if (record.done) break;
+      }
+    }
+    report.browser = browser.version();
+    const webgpu = await p.evaluate(() => !!document.querySelector('canvas')?.getContext('webgpu'));
+    assert.ok(webgpu, 'Expected an active WebGPU canvas');
+    await p.close();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(
+      records.map((r) => r.capture),
+      expected,
+    );
+    return records;
+  } finally {
+    await browser.close();
+  }
+}
+
+function macos() {
+  const dir = join(run, 'macos');
+  const save = join(run, 'save');
+  const file = join(run, 'verification.js');
+  mkdirSync(dir);
+  mkdirSync(save);
+  writeFileSync(file, test.bundle);
+  for (let visit = 0; visit < 2; visit++) {
+    execFileSync('target/release/tide-view', [file], {
+      env: { ...process.env, TIDE_SAVE_DIR: save, TIDE_VIEW_RECORD: dir },
+      stdio: 'inherit',
+      timeout: 90000,
+    });
+  }
+  return expected.map((name) => {
+    const data = JSON.parse(readFileSync(join(dir, name + '.json'), 'utf8'));
+    assert.equal(data.state.capture, name);
+    assert.equal(data.backend, 'Metal');
+    writeFileSync(
+      join(dir, name + '.png'),
+      png(readFileSync(join(dir, name + '.rgba')), ...data.size),
+    );
+    return data;
+  });
+}
+if (platform !== 'macos') report.web = await web();
+if (platform !== 'web') report.macos = macos();
+if (platform === 'all') {
+  const logic = ({
+    capture,
+    phase,
+    muted,
+    wide,
+    wind,
+    shells,
+    gate,
+    beacon,
+    items,
+    saved,
+    friends,
+  }) => ({ capture, phase, muted, wide, wind, shells, gate, beacon, items, saved, friends });
+  assert.deepEqual(
+    report.web.map(logic),
+    report.macos.map((m) => logic(m.state)),
+  );
+}
+writeFileSync(join(run, 'report.json'), JSON.stringify(report, null, 2));
+console.log('Verified', platform, expected.length, 'checkpoints per host', game.buildId);

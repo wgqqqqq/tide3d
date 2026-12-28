@@ -16,6 +16,7 @@ pub use wgpu;
 mod game;
 pub mod gameplay;
 pub mod geometry;
+pub mod navigation;
 pub mod render_graph;
 pub mod render_world;
 pub mod scene_state;
@@ -52,6 +53,7 @@ pub use mesh::PerspectiveCamera;
 pub mod prelude {
     pub use crate::assets::AssetStream;
     pub use crate::gameplay::{Action, AnimationState, Character, Input, Locomotion, SoundEvents};
+    pub use crate::navigation::NavGrid;
     pub use crate::paging::{FloatingOrigin, Regions};
     pub use crate::platform::{GameHost, TouchPhase};
     pub use crate::world::{Cell, Entity, Jobs, Schedule, Shape, Tick, World, WorldPartition};
@@ -68,9 +70,7 @@ pub mod prelude {
     };
     #[cfg(feature = "models")]
     pub use crate::{
-        characters::{AnimationMixer, NavGrid},
-        crowd::Playback,
-        virtual_geometry::GeometryBudget,
+        characters::AnimationMixer, crowd::Playback, virtual_geometry::GeometryBudget,
     };
 }
 pub mod paging;

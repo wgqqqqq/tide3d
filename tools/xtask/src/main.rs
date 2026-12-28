@@ -19,7 +19,7 @@ const HELP: &str = "Tide3D  /  cargo tide
   run web orbit|lagoon [--port N]  Run an example in a WebGPU browser
   doctor                           Inspect available toolchains
   play [ENTRY] [--platform NAME]   Run one JS/TS game on web, desktop, ios or android
-  build --platform NAME [ENTRY]    Package a JS/TS game without launching
+  build [ENTRY] --platform NAME    Package a JS/TS game without launching
   verify alpha-1                   Check the game, fault and repair on macOS and Web
   simulate [--headless] [--json]   Run a fixed-step TS game and archive its inputs
   inspect scene|materials --run ID [--tick N] [--json]
@@ -347,10 +347,12 @@ fn dispatch(args: &[&str]) -> Result<()> {
             example("million", &[])?;
             example("million_scene", &[])
         }
-        ["play", ..] | ["build", "--platform", ..] => run(Command::new("node")
-            .env("CARGO", cargo_path())
-            .arg("tools/three/native/game.mjs")
-            .args(args)),
+        ["play", ..] | ["build", "--platform", ..] | ["build", _, "--platform", _] => {
+            run(Command::new("node")
+                .env("CARGO", cargo_path())
+                .arg("tools/three/native/game.mjs")
+                .args(args))
+        }
         ["verify", "alpha-1"] => run(Command::new("node")
             .env("CARGO", cargo_path())
             .arg("tools/agent/verify.mjs")),
