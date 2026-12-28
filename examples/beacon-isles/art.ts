@@ -1,7 +1,7 @@
 // The island kit uses ordinary three.js meshes. Identical props can share
 // geometry/materials without any code for the underlying render batches.
 import * as T from '@tide3d/three';
-import { StaticScatter, type Game, type Level } from '@tide3d/engine';
+import { Atmosphere, StaticScatter, type Game, type Level } from '@tide3d/engine';
 
 const cube = new T.BoxGeometry();
 const rock = new T.IcosahedronGeometry(1, 0);
@@ -83,7 +83,14 @@ function blossom() {
   add(g, 0xffb6a2, 0, 2.55, 0, 1.02, 0.94, 1, orb);
   return g;
 }
-function cottage(p: T.Object3D, x: number, z: number, c: number, angle: number) {
+function cottage(
+  p: T.Object3D,
+  x: number,
+  z: number,
+  c: number,
+  angle: number,
+  lamp: T.MeshStandardMaterial,
+) {
   const g = group(p, x, 0, z);
   g.rotation.y = angle;
   shadow(g, 0.2, 0, 1.7);
@@ -91,7 +98,7 @@ function cottage(p: T.Object3D, x: number, z: number, c: number, angle: number) 
   for (const i of [-1, 1]) {
     add(g, c, 0, 1.73, i * 0.56, 2.7, 0.21, 1.54).rotation.x = i * 0.63;
     add(g, ink, 0.65 * i, 0.86, 0.85, 0.48, 0.58, 0.09);
-    add(g, 0xffd978, 0.65 * i, 0.86, 0.91, 0.31, 0.41, 0.05);
+    add(g, 0xffd978, 0.65 * i, 0.86, 0.91, 0.31, 0.41, 0.05).material = lamp;
     add(g, 0x814737, i * 1.07, 0.74, 0.87, 0.1, 1.42, 0.12);
   }
   add(g, wood, 0, 0.54, 0.85, 0.52, 1.08, 0.1);
@@ -122,7 +129,7 @@ function sailboat(p: T.Object3D, x: number, z: number, angle: number) {
   }
   return g;
 }
-function bridge(p: T.Object3D, x: number, z: number, angle: number) {
+function bridge(p: T.Object3D, x: number, z: number, angle: number, lamp: T.MeshStandardMaterial) {
   const g = group(p, x, 0, z);
   g.rotation.y = angle;
   add(g, wood, 0, -0.28, 0, 3, 0.42, 6.05);
@@ -133,7 +140,10 @@ function bridge(p: T.Object3D, x: number, z: number, angle: number) {
     add(g, wood, side * 1.46, 0.62, 0, 0.1, 0.13, 5.72);
     for (let i = -2; i <= 2; i++) {
       add(g, 0x8c4b39, side * 1.47, 0.1, i * 1.4, 0.2, 1.53, 0.2);
-      add(g, cream, side * 1.47, 0.79, i * 1.4, 0.23, 0.17, 0.23);
+      if (i % 2 === 0) {
+        add(g, cream, side * 1.47, 0.92, i * 1.4, 0.23, 0.35, 0.23).material = lamp;
+        add(g, ink, side * 1.47, 1.15, i * 1.4, 0.23, 0.2, 0.23, cone);
+      } else add(g, cream, side * 1.47, 0.79, i * 1.4, 0.23, 0.17, 0.23);
     }
   }
 }
@@ -191,10 +201,17 @@ export function scenery(game: Game, level: Level) {
   // Group the decoration by island. Keep the trees separate for live LOD,
   // and the tide, boats, gates and other animated objects free to move.
   const scatter = level.own(new StaticScatter(root, { cellSize: 15 }));
-  const sky = new T.HemisphereLight(0xfff7ee, 0xc4dafc, 1.87);
-  const sun = new T.DirectionalLight(0xffebcc, 2.15);
-  sun.position.set(-10, 16, 7);
-  root.add(sky, sun);
+  const atmosphere = level.own(
+    new Atmosphere(root, {
+      center: [0, -0.72, -5],
+      size: [58, 8, 44],
+      rain: 480,
+      seed: 131,
+    }),
+  );
+  const lamp = level.own(
+    new T.MeshStandardMaterial({ color: 0xffd978, emissive: 0xffb040, roughness: 1 }),
+  );
   let seed = 284;
   const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   add(root, 0x168fc5, 0, -0.84, 0, 180, 0.22, 150);
@@ -300,9 +317,9 @@ export function scenery(game: Game, level: Level) {
       disc,
     );
   }
-  bridge(root, -7.5, 0, Math.PI / 2);
-  bridge(root, 7.5, 0, Math.PI / 2);
-  bridge(root, 0, -8, 0);
+  bridge(root, -7.5, 0, Math.PI / 2, lamp);
+  bridge(root, 7.5, 0, Math.PI / 2, lamp);
+  bridge(root, 0, -8, 0, lamp);
   const trees = [
     [-4, -3],
     [-2.9, -4.2],
@@ -337,10 +354,10 @@ export function scenery(game: Game, level: Level) {
     t.scale.setScalar(0.68 + rnd() * 0.51);
     level.detail.add(t, distantTrees, { size: 3, below: 0.12 });
   }
-  cottage(root, -2.65, -2.4, coral, 0.25);
-  cottage(root, 2.85, -2, 0x178bad, -0.42);
-  cottage(root, -15.1, -3.48, 0xe14f67, 0.1);
-  cottage(root, 3.13, -16.22, lemon, -0.27);
+  cottage(root, -2.65, -2.4, coral, 0.25, lamp);
+  cottage(root, 2.85, -2, 0x178bad, -0.42, lamp);
+  cottage(root, -15.1, -3.48, 0xe14f67, 0.1, lamp);
+  cottage(root, 3.13, -16.22, lemon, -0.27, lamp);
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 7; j++) {
       const x = 13.6 + 0.38 * j,
@@ -374,14 +391,19 @@ export function scenery(game: Game, level: Level) {
     }
   return {
     scatter,
+    atmosphere,
     forest,
     flowers,
     rays,
-    animate(t: number, lit: boolean) {
-      waves.position.x = 0.21 * Math.sin(t * 0.8);
-      waves.position.z = 0.11 * Math.sin(t);
+    animate(t: number, lit: boolean, hour = 12, weather: 'clear' | 'storm' = 'clear') {
+      const { daylight } = atmosphere.update(t, hour, weather).snapshot();
+      const windy = weather === 'storm';
+      lamp.emissiveIntensity = windy ? 0.87 : 0.95 * (1 - daylight);
+      gulls.visible = !windy;
+      waves.position.x = (windy ? 0.58 : 0.21) * Math.sin(t * 0.8);
+      waves.position.z = (windy ? 0.34 : 0.11) * Math.sin(t);
       windmill.rotation.z = t * 0.83 + 0.38;
-      boats.forEach((b, i) => (b.rotation.z = Math.sin(t * 1.5 + i) * 0.073));
+      boats.forEach((b, i) => (b.rotation.z = Math.sin(t * 1.5 + i) * (windy ? 0.16 : 0.073)));
       rays.visible = lit;
       rays.rotation.y = t * 0.78;
       rays.scale.setScalar(1.1 + 0.15 * Math.sin(t * 4));

@@ -149,6 +149,64 @@ const counts = rocks.snapshot();
 
 只交给它不再需要单独控制的、尚未挂载的静态网格。使用相同几何和材质引用且绘制状态兼容的物体才能合批。有子节点、名字、变形、透明度或自定义绘制等情况时保留原物体。构建一次，退出时清理生成的实例缓冲，原几何和材质仍由调用者持有。角色、碰撞、交互点和需要独立切换 LOD 的树留在原场景层。`drawables` 统计生成的场景节点。
 
+## 职业、升级和分支选择
+
+给前面的 `level.party` 队员加上角色即可启用职业规则。`role: 'tank'` 的伤害产生四倍仇恨，`role: 'damage'` 的伤害按原值累计。`role: 'healer', heal: 3` 优先回复射程内生命比例最低的存活队友，也能治疗自己。无伤员时参与输出。治疗与攻击共用冷却，只有实际恢复量产生仇恨。`onHits` 中治疗事件附有 `heal` 字段，`damage` 为零。快照里的 `target` 始终指向进攻目标。没有指定职业的旧队伍保留旧的集火规则。
+
+下面的片段是独立的任务示例。选中一个分支后，游戏在对应目标完成时调用 `advance`。默认技能可直接用，升级技能才消费技能点。
+
+```ts
+const rpg = level.rpg('keeper', {
+  levels: [100, 200],
+  items: { ring: { slot: 'ring', power: 2 } },
+  drops: { grove: { xp: 100, items: { ring: 1 } } },
+  skills: {
+    wave: { power: 6 },
+    surge: { power: 10, prerequisite: 'wave', cooldown: 1.4 },
+  },
+  quests: [{ id: 'east', choices: {
+    hunt: { reward: { coins: 8 } },
+    rescue: { reward: { coins: 5 } },
+  } }],
+});
+if (rpg.loot('grove')) rpg.equip('ring');
+rpg.learn('surge');
+rpg.choose('east', 'rescue');
+```
+
+`levels` 使用累计经验阈值。每升一级给 1 点，可用 `rpg.level`、`rpg.xp`、`rpg.points` 查询。技能声明 `prerequisite` 后默认消耗 1 点，`cost` 可显式指定。装备条件 `requires` 在施法时检查。`loot` 按稳定来源去重，`choose` 仅接受当前任务的首个合法选择。读入旧存档时，已经过关的玩家跳过新增分支，不补发两种互斥奖励。该迁移只覆盖可识别的 v1 线性任务，修改既有任务 ID 或技能定义仍需项目自行迁移。
+
+### 世界时钟、天气与护送
+
+```ts
+import { Atmosphere } from '@tide3d/engine';
+
+const clock = level.clock('isles', { hour: 11, daySeconds: 240 });
+const sky = level.own(new Atmosphere(level.root, { rain: 480 }));
+level.onTick(({ tick }) => {
+  const weather = clock.weather === 'storm' ? 'storm' : 'clear';
+  sky.update(tick / 60, clock.hour, weather);
+});
+const escort = level.escort('chick', chick, {
+  grid, leader: hero, destination: [1, 1], radius: 5,
+  onArrive() {
+    if (rpg.choice('east') === 'rescue') rpg.advance('east');
+    game.save();
+  },
+});
+level.onInput('interact', () => {
+  if (escort.start()) {
+    clock.advanceTo(17.5);
+    clock.setWeather('storm', 30);
+    game.save();
+  }
+});
+```
+
+`clock.advanceTo` 只向前跳时，`setWeather` 省略时长时持续到下次改动。`level.clock` 与 `level.escort` 均可传入 `enabled` 统一暂停。护送的终点是关卡局部 XZ，跟随者和主角位于同一层级。开始时主角需要在半径内，离开后跟随者停下等候。`status` 可为 `idle`、`moving`、`waiting`、`blocked` 或 `arrived`。`game.save()` 时按组件 ID 保存，`game.snapshot()` 和 `inspect scene` 可查 `clocks`、`escorts`。
+
+`Atmosphere` 提供一对灯光与可选实例雨丝。接入时替换原来的通用照明，避免叠加。由场景传入动画秒、世界小时和 `clear` 或 `storm`。见[完整示例](../../examples/beacon-isles/art.ts)。
+
 ## 验证
 
 在仓库根目录中使用 Node.js 22.15+。按 [Three SDK 构建说明](../three/README.md) 准备 r188 与 Wasm 工具链。测试直接加载构建出的 Three 核心与 Rust/Wasm 模拟模块。

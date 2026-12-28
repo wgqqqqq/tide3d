@@ -21,11 +21,29 @@ function lookup(catalog, id, label) {
   return catalog.get(id);
 }
 
+function identifiers(values, catalog, label) {
+  if (!Array.isArray(values)) throw TypeError('Expected saved ' + label + ' IDs');
+  const ids = new Set();
+  for (const id of values) {
+    lookup(catalog, id, label);
+    if (ids.has(id)) throw RangeError('Duplicate ' + label);
+    ids.add(id);
+  }
+  return ids;
+}
+
 // Keep definitions separate from the state written by level.persist().
 export class RPG {
   #items = new Map();
   #skills = new Map();
   #quests = new Map();
+  #drops = new Map();
+  #levels;
+  #xp = 0;
+  #learned = new Set();
+  #looted = new Set();
+  #choices = new Map();
+  #skipped = new Set();
   #coins;
   #bag = new Map();
   #equipment = new Map();
@@ -34,8 +52,19 @@ export class RPG {
   #lastTrade = 0;
 
   constructor(options = {}) {
-    const { coins = 0, items = {}, skills = {}, quests = [] } = record(options, 'RPG options');
+    const {
+      coins = 0,
+      items = {},
+      skills = {},
+      quests = [],
+      levels = [],
+      drops = {},
+    } = record(options, 'RPG options');
     this.#coins = integer(coins, 'coins');
+    if (!Array.isArray(levels)) throw TypeError('Expected XP thresholds');
+    this.#levels = [];
+    for (const xp of levels)
+      this.#levels.push(integer(xp, 'XP threshold', (this.#levels.at(-1) ?? 0) + 1));
     for (const [id, item] of Object.entries(record(items, 'items'))) {
       const { name = id, price, slot, power = 0 } = record(item, 'item');
       if (price !== undefined) integer(price, 'price', 1);
@@ -44,7 +73,14 @@ export class RPG {
       this.#items.set(text(id, 'item ID'), { name, price, slot, power: integer(power, 'power') });
     }
     for (const [id, skill] of Object.entries(record(skills, 'skills'))) {
-      const { name = id, power, cooldown = 0, requires } = record(skill, 'skill');
+      const {
+        name = id,
+        power,
+        cooldown = 0,
+        requires,
+        prerequisite,
+        cost = prerequisite === undefined ? 0 : 1,
+      } = record(skill, 'skill');
       if (!Number.isFinite(cooldown) || cooldown < 0) throw RangeError('Invalid cooldown');
       const ticks = integer(Math.ceil(cooldown * 60), 'cooldown');
       if (requires !== undefined && !lookup(this.#items, requires, 'item').slot)
@@ -54,26 +90,119 @@ export class RPG {
         power: integer(power, 'skill power', 1),
         ticks,
         requires,
+        prerequisite,
+        cost: integer(cost, 'skill cost', prerequisite === undefined ? 0 : 1),
       });
+    }
+    // References may point forward. Check the whole tree once, without recursion.
+    const checked = new Set();
+    for (const id of this.#skills.keys()) {
+      const path = new Set();
+      let current = id;
+      while (current !== undefined && !checked.has(current)) {
+        if (path.has(current)) throw TypeError('Cyclic prerequisite for ' + current);
+        path.add(current);
+        current = lookup(this.#skills, current, 'skill').prerequisite;
+      }
+      for (const skill of path) checked.add(skill);
+    }
+    for (const [id, reward] of Object.entries(record(drops, 'drops'))) {
+      this.#drops.set(text(id, 'drop ID'), this.#reward(reward));
     }
     if (!Array.isArray(quests)) throw TypeError('Expected a quest chain');
     for (const quest of quests) {
-      const { id, title = id, target = 1, reward = {} } = record(quest, 'quest');
+      const { id, title = id, target = 1, reward = {}, choices } = record(quest, 'quest');
       if (this.#quests.has(text(id, 'quest ID'))) throw TypeError('Duplicate quest ' + id);
-      const { coins = 0, items = {} } = record(reward, 'reward');
-      const loot = Object.entries(record(items, 'reward items'));
-      for (const [item, count] of loot) {
-        const gear = lookup(this.#items, item, 'item').slot;
-        integer(count, 'reward count', 1, gear ? 1 : Number.MAX_SAFE_INTEGER);
+      const paths = new Map();
+      if (choices !== undefined) {
+        for (const [key, choice] of Object.entries(record(choices, 'choices'))) {
+          const { reward = {} } = record(choice, 'choice');
+          paths.set(text(key, 'choice ID'), this.#reward(reward));
+        }
+        if (!paths.size) throw TypeError('Expected at least one choice');
       }
       this.#quests.set(id, {
         title,
         target: integer(target, 'target', 1),
-        coins: integer(coins, 'reward coins'),
-        loot,
+        reward: this.#reward(reward),
+        paths,
       });
       this.#progress.set(id, 0);
     }
+  }
+
+  #reward(reward) {
+    const { coins = 0, xp = 0, items = {} } = record(reward, 'reward');
+    const loot = Object.entries(record(items, 'reward items'));
+    for (const [item, count] of loot) {
+      const gear = lookup(this.#items, item, 'item').slot;
+      integer(count, 'reward count', 1, gear ? 1 : Number.MAX_SAFE_INTEGER);
+    }
+    return { coins: integer(coins, 'reward coins'), xp: integer(xp, 'reward XP'), loot };
+  }
+  // Commit the common reward and the selected branch together, including XP.
+  #grant(rewards) {
+    let coins = this.#coins,
+      xp = this.#xp;
+    const bag = new Map(this.#bag);
+    for (const reward of rewards) {
+      coins = integer(coins + reward.coins, 'coins');
+      xp = integer(xp + reward.xp, 'XP');
+      for (const [item, count] of reward.loot) {
+        if (this.#items.get(item).slot && bag.has(item)) continue;
+        bag.set(item, integer((bag.get(item) ?? 0) + count, 'quantity'));
+      }
+    }
+    this.#coins = coins;
+    this.#xp = xp;
+    this.#bag = bag;
+  }
+  loot(id) {
+    if (this.looted(id)) return false;
+    this.#grant([this.#drops.get(id)]);
+    this.#looted.add(id);
+    return true;
+  }
+  looted(id) {
+    lookup(this.#drops, id, 'drop');
+    return this.#looted.has(id);
+  }
+
+  #level(xp) {
+    const next = this.#levels.findIndex((threshold) => xp < threshold);
+    return (next < 0 ? this.#levels.length : next) + 1;
+  }
+  get level() {
+    return this.#level(this.#xp);
+  }
+  get xp() {
+    return this.#xp;
+  }
+  gainXP(amount) {
+    const before = this.level;
+    this.#xp = integer(this.#xp + integer(amount, 'XP gain', 1), 'XP');
+    return this.level - before;
+  }
+  #points(xp, learned) {
+    let remaining = this.#level(xp) - 1;
+    for (const id of learned) remaining -= this.#skills.get(id).cost;
+    return integer(remaining, 'skill points');
+  }
+  get points() {
+    return this.#points(this.#xp, this.#learned);
+  }
+  #known(id, learned) {
+    return !lookup(this.#skills, id, 'skill').cost || learned.has(id);
+  }
+  learned(id) {
+    return this.#known(id, this.#learned);
+  }
+  learn(id) {
+    const { cost, prerequisite } = lookup(this.#skills, id, 'skill');
+    if (this.learned(id) || cost > this.points || (prerequisite && !this.learned(prerequisite)))
+      return false;
+    this.#learned.add(id);
+    return true;
   }
 
   get coins() {
@@ -152,6 +281,7 @@ export class RPG {
   cast(id) {
     const { power, ticks, requires } = lookup(this.#skills, id, 'skill');
     if (
+      !this.learned(id) ||
       this.cooldown(id) ||
       (requires && this.equipped(this.#items.get(requires).slot) !== requires)
     )
@@ -172,28 +302,37 @@ export class RPG {
   complete(id) {
     return this.progress(id) === this.#quests.get(id).target;
   }
+  choice(id) {
+    lookup(this.#quests, id, 'quest');
+    return this.#choices.get(id) ?? null;
+  }
+  choose(id, choice) {
+    const { paths } = lookup(this.#quests, id, 'quest');
+    lookup(paths, choice, 'choice');
+    if (this.current !== id || this.#choices.has(id)) return false;
+    this.#choices.set(id, choice);
+    return true;
+  }
   advance(id, amount = 1) {
-    const { target, coins, loot } = lookup(this.#quests, id, 'quest');
+    const { target, reward, paths } = lookup(this.#quests, id, 'quest');
     integer(amount, 'amount', 1);
-    if (this.current !== id) return false;
+    const selected = paths.get(this.#choices.get(id));
+    if (this.current !== id || (paths.size && !selected)) return false;
     const next = Math.min(this.progress(id) + amount, target);
-    if (next === target) {
-      const balance = integer(this.#coins + coins, 'coins');
-      const bag = new Map(this.#bag);
-      for (const [item, count] of loot) {
-        // Already-owned unique gear satisfies a grant without duplicating it.
-        if (this.#items.get(item).slot && bag.has(item)) continue;
-        bag.set(item, integer(this.count(item) + count, 'quantity'));
-      }
-      this.#coins = balance;
-      this.#bag = bag;
-    }
+    if (next === target) this.#grant(selected ? [reward, selected] : [reward]);
     this.#progress.set(id, next);
     return true;
   }
   snapshot() {
     return {
-      version: 1,
+      version: 2,
+      xp: this.xp,
+      level: this.level,
+      points: this.points,
+      learned: [...this.#learned],
+      looted: [...this.#looted],
+      choices: Object.fromEntries(this.#choices),
+      skipped: [...this.#skipped],
       coins: this.#coins,
       items: Object.fromEntries(this.#bag),
       equipment: Object.fromEntries(this.#equipment),
@@ -208,7 +347,27 @@ export class RPG {
       state,
       'checkpoint',
     );
-    if (version !== 1) throw RangeError('Unsupported RPG checkpoint version');
+    const legacy = version === 1;
+    if (!legacy && version !== 2) throw RangeError('Unsupported RPG checkpoint version');
+    if (
+      legacy &&
+      ['xp', 'level', 'points', 'learned', 'looted', 'choices', 'skipped'].some((key) =>
+        Object.hasOwn(state, key),
+      )
+    )
+      throw RangeError('Unexpected progression in a v1 checkpoint');
+    const xp = legacy ? 0 : integer(state.xp, 'XP');
+    const learned = identifiers(legacy ? [] : state.learned, this.#skills, 'skill');
+    const looted = identifiers(legacy ? [] : state.looted, this.#drops, 'drop');
+    const choices = new Map(Object.entries(record(legacy ? {} : state.choices, 'choices')));
+    const skipped = identifiers(legacy ? [] : state.skipped, this.#quests, 'skipped quest');
+    if (!legacy && (state.level !== this.#level(xp) || state.points !== this.#points(xp, learned)))
+      throw RangeError('Invalid level or skill points');
+    for (const id of learned) {
+      const { cost, prerequisite } = this.#skills.get(id);
+      if (!cost || (prerequisite && !this.#known(prerequisite, learned)))
+        throw RangeError('Invalid learned skill ' + id);
+    }
     integer(coins, 'coins');
     integer(lastTrade, 'trade sequence');
     const bag = new Map(Object.entries(record(items, 'inventory')));
@@ -225,12 +384,33 @@ export class RPG {
     }
     this.#power(slots);
     for (const [id, ticks] of timers) {
-      integer(ticks, 'remaining ticks', 1, lookup(this.#skills, id, 'skill').ticks);
+      if (!this.#known(id, learned)) throw RangeError('Cooldown on an unlearned skill');
+      integer(ticks, 'remaining ticks', 1, this.#skills.get(id).ticks);
+    }
+    for (const [id, choice] of choices)
+      lookup(lookup(this.#quests, id, 'quest').paths, choice, 'choice');
+    // An inserted branch in a v1 chain starts unselected. Preserve older
+    // victories past this point without inventing a choice or paying either path.
+    let laterProgress = false;
+    for (const [id, { paths, target }] of [...this.#quests].reverse()) {
+      if (legacy && paths.size && !progress.has(id)) {
+        progress.set(id, laterProgress ? target : 0);
+        if (laterProgress) skipped.add(id);
+      }
+      if (
+        skipped.has(id) &&
+        (!laterProgress || !paths.size || choices.has(id) || progress.get(id) !== target)
+      )
+        throw RangeError('Invalid skipped branch ' + id);
+      if (progress.get(id) > 0) laterProgress = true;
     }
     if (progress.size !== this.#quests.size) throw RangeError('Quest chain mismatch');
     let locked = false;
     for (const [id, quest] of this.#quests) {
       const value = integer(progress.get(id), 'progress for ' + id, 0, locked ? 0 : quest.target);
+      if (locked && choices.has(id)) throw RangeError('Choice on a locked quest');
+      if (value > 0 && quest.paths.size && !choices.has(id) && !skipped.has(id))
+        throw RangeError('Missing quest choice ' + id);
       if (value < quest.target) locked = true;
     }
     // No live state changes until every cross-reference has been checked.
@@ -238,6 +418,11 @@ export class RPG {
     this.#equipment = slots;
     this.#cooldowns = timers;
     this.#progress = progress;
+    this.#xp = xp;
+    this.#learned = learned;
+    this.#looted = looted;
+    this.#choices = choices;
+    this.#skipped = skipped;
     this.#coins = coins;
     this.#lastTrade = lastTrade;
   }

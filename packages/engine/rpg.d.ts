@@ -12,24 +12,43 @@ export interface RPGSkill {
   power: number;
   /** In seconds, rounded up to a whole fixed tick. */
   cooldown?: number;
-  /** ID of the item that must be equipped. */
+  /** ID of the item that must be equipped to cast. */
   requires?: string;
+  /** Skill points needed to learn. Omit both cost and prerequisite for a starting skill. */
+  cost?: number;
+  /** Another skill that must be known first. Implies a cost of 1 if omitted. */
+  prerequisite?: string;
+}
+export interface RPGReward {
+  xp?: number;
+  coins?: number;
+  items?: Record<string, number>;
+}
+export interface RPGChoice {
+  title?: string;
+  /** Granted on completion in addition to the common quest reward. */
+  reward?: RPGReward;
 }
 export interface RPGQuest {
   id: string;
   title?: string;
   target?: number;
-  reward?: { coins?: number; items?: Record<string, number> };
+  reward?: RPGReward;
+  /** Pick exactly one path before advancing this objective. */
+  choices?: Record<string, RPGChoice>;
 }
 export interface RPGOptions {
   coins?: number;
+  /** Cumulative XP thresholds for levels 2, 3, etc. Each level grants one skill point. */
+  levels?: readonly number[];
   items?: Record<string, RPGItem>;
   skills?: Record<string, RPGSkill>;
+  /** Deterministic rewards keyed by stable, one-shot source ID. */
+  drops?: Record<string, RPGReward>;
   /** Ordered objectives. Only the first unfinished quest is active. */
   quests?: readonly RPGQuest[];
 }
-export interface RPGSnapshot {
-  version: 1;
+interface Inventory {
   coins: number;
   items: Record<string, number>;
   equipment: Record<string, string>;
@@ -38,6 +57,18 @@ export interface RPGSnapshot {
   quests: Record<string, number>;
   lastTrade: number;
 }
+export interface RPGSnapshot extends Inventory {
+  version: 2;
+  xp: number;
+  level: number;
+  points: number;
+  /** Purchased skills only. Starting skills are always available. */
+  learned: string[];
+  looted: string[];
+  choices: Record<string, string>;
+  /** Branches absent from v1 saves whose subsequent objectives already had progress. */
+  skipped: string[];
+}
 /**
  * Single-player inventory, shop and campaign. Unknown IDs and malformed arguments
  * throw. A denied action returns false (cast returns 0) and leaves state intact.
@@ -45,8 +76,19 @@ export interface RPGSnapshot {
 export class RPG {
   constructor(options?: RPGOptions);
   readonly coins: number;
+  readonly xp: number;
+  readonly level: number;
+  readonly points: number;
   readonly power: number;
   readonly current: string | null;
+  /** Grant positive XP and return the number of levels gained. */
+  gainXP(amount: number): number;
+  learn(id: string): boolean;
+  /** Includes starting skills. Equipment requirements are checked separately at cast time. */
+  learned(id: string): boolean;
+  /** Apply a configured drop once per source ID, including across reloads. */
+  loot(id: string): boolean;
+  looted(id: string): boolean;
   /** Includes the equipped copy. */
   count(id: string): number;
   give(id: string, quantity?: number): boolean;
@@ -64,11 +106,14 @@ export class RPG {
   cooldown(id: string): number;
   /** Call once per 60 Hz game tick. */
   step(): void;
+  /** Commit one path for the active quest. The game supplies its completion conditions. */
+  choose(id: string, choice: string): boolean;
+  choice(id: string): string | null;
   /** Reaching the target grants the reward and activates the next quest atomically. */
   advance(id: string, amount?: number): boolean;
   progress(id: string): number;
   complete(id: string): boolean;
   snapshot(): RPGSnapshot;
-  /** Load against the same definitions. Throws on an invalid checkpoint. */
-  restore(state: RPGSnapshot): void;
+  /** Restores compatible v1 and v2 saves. No partial changes on failure. */
+  restore(state: RPGSnapshot | (Inventory & { version: 1 })): void;
 }

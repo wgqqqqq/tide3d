@@ -118,3 +118,96 @@ test('invalid roster, command and checkpoint cannot mutate the current match', (
   assert.deepEqual(squad.snapshot(), state);
   squad.dispose();
 });
+
+const roles = {
+  allies: [
+    { id: 'shield', role: 'tank', hp: 20, damage: 1, range: 2, cooldown: 0.08 },
+    { id: 'medic', role: 'healer', heal: 10, hp: 10, damage: 1, range: 2, cooldown: 0.016 },
+  ],
+  enemies: [{ id: 'sentry', hp: 30, damage: 7, range: 2, cooldown: 0.016 }],
+};
+
+test('tank takes aggro, then actual healing draws attention and survives JSON checkpoints', () => {
+  const a = new Squad(roles),
+    b = new Squad(roles);
+  assert.deepEqual(a.step([1, 1]), [
+    { from: 'shield', to: 'sentry', damage: 1 },
+    { from: 'medic', to: 'sentry', damage: 1 },
+    { from: 'sentry', to: 'shield', damage: 7 },
+  ]);
+  const before = a.snapshot();
+  assert.deepEqual(
+    before.allies.map((u) => u.threat),
+    [4, 1],
+  );
+  assert.equal(before.enemies[0].target, 'shield');
+  assert.deepEqual(a.step([1, 1], 0, [1, 0]), [
+    { from: 'medic', to: 'shield', damage: 0, heal: 7 },
+    { from: 'sentry', to: 'medic', damage: 7 },
+  ]);
+  const state = a.snapshot();
+  assert.equal(state.allies[0].hp, 20);
+  assert.equal(state.allies[1].healing, 7);
+  assert.equal(state.allies[1].threat, 8);
+  assert.equal(state.enemies[0].target, 'medic');
+  b.restore(JSON.parse(JSON.stringify(state)));
+  assert.deepEqual(b.snapshot(), state);
+  for (let i = 0; i < 16; i++) {
+    const bonus = i > 3 ? 3 : 0;
+    assert.deepEqual(a.step([1, 1], bonus), b.step([1, 1], bonus));
+    assert.deepEqual(a.snapshot(), b.snapshot());
+  }
+  a.reset();
+  assert.ok(a.snapshot().allies.every((u) => u.threat === 0 && u.healing === 0));
+  b.restore(before);
+  assert.equal(b.step([1, 1], 0, [3, 0])[0].to, 'sentry');
+  assert.equal(b.snapshot().allies[1].healing, 0);
+  a.dispose();
+  b.dispose();
+});
+
+test('an existing encounter can opt into roles, invalid role data and support rows roll back', () => {
+  const old = new Squad({
+    ...roles,
+    allies: roles.allies.map(({ role, heal, ...member }) => member),
+  });
+  old.step([1, 1]);
+  const checkpoint = old.snapshot();
+  const a = new Squad(roles);
+  a.restore(checkpoint);
+  const upgraded = a.snapshot();
+  assert.deepEqual(
+    upgraded.allies.map((u) => u.role),
+    ['tank', 'healer'],
+  );
+  assert.ok(upgraded.allies.every((u) => u.threat === 0 && u.healing === 0));
+  assert.deepEqual(
+    upgraded.allies.map((u) => u.hp),
+    checkpoint.allies.map((u) => u.hp),
+  );
+  for (const change of [
+    { role: 'unknown' },
+    { role: 'damage', heal: 1 },
+    { role: 'healer', heal: -1 },
+    { role: 'healer', heal: 0 },
+    { role: 'tank', heal: 2 },
+    { role: 'healer', heal: 1.1 },
+  ])
+    assert.throws(() => new Squad({ ...roles, allies: [{ ...roles.allies[0], ...change }] }));
+  for (const change of [
+    { threat: -1 },
+    { threat: 1.2 },
+    { healing: 1 },
+    { role: 'damage' },
+    { threat: 2 ** 32 },
+  ]) {
+    const bad = a.snapshot();
+    Object.assign(bad.allies[0], change);
+    assert.throws(() => a.restore(bad));
+  }
+  for (const row of [[0], [-1, 0], [Infinity, 0], [0, 0, 0]])
+    assert.throws(() => a.step([1, 1], 0, row));
+  assert.deepEqual(a.snapshot(), upgraded);
+  old.dispose();
+  a.dispose();
+});

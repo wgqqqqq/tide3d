@@ -275,3 +275,26 @@ fn squad_in_quickjs_restores_a_shared_focus_without_replaying_hits() {
         assert!(passed);
     });
 }
+
+#[test]
+fn squad_roles_in_quickjs_apply_heals_and_restore_threat() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed=ctx.eval::<bool,_>(r#"
+          const rules = new Float64Array([2,2,1, 20,1,0.08,2,2,0, 10,1,0.016,2,3,10, 30,7,0.016,2,0,0]);
+          const distances = new Float64Array([1,1,1,0]);
+          const original = createSimulation().createSquad(rules);
+          original.step(distances,0);
+          const saved = original.observe();
+          const copy = createSimulation().createSquad(new Float64Array([...rules,...saved]));
+          const next = original.step(distances,0);
+          saved[1] === 13 && saved[4]===4 && saved[12]===1 &&
+            next.join()===copy.step(distances,0).join() &&
+            next.slice(16).join()==='2,1,0,7,3,2,7,0' &&
+            next[1]===20 && next[6]===3 && next[9]===8 && next[10]===7 && next[12]===2
+        "#).unwrap();
+        assert!(passed);
+    });
+}

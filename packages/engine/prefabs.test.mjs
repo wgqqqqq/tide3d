@@ -223,6 +223,7 @@ if (process.env.TIDE_PREFAB_GPU === '1')
       'levels.js',
       'progress.js',
       'npc.js',
+      'world.js',
       'squad.js',
       'party.js',
       'rpg.js',

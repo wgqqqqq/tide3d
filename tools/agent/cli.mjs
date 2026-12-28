@@ -286,6 +286,8 @@ export async function execute(argv, { root = process.cwd(), runtime } = {}) {
             level: final.level,
             quests: final.quests,
             zones: final.zones,
+            clocks: final.clocks,
+            escorts: final.escorts,
             campaigns: final.campaigns,
             parties: final.parties,
             detail: final.detail,

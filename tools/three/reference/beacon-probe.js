@@ -1,5 +1,7 @@
 // Appended to the example only for verification. No game state is written.
 // Each step returns a host input command once its observed predicate holds.
+const hunting = verificationRoute === 'hunt';
+const chosenSpell = hunting ? 'nova' : 'rush';
 const readIsles = () => ({
   ...story.snapshot(),
   tick: game.tick,
@@ -104,10 +106,13 @@ const stages =
             (s) =>
               s.canAssist &&
               s.party.allies.every((a) => a.target === 'violet') &&
-              s.party.enemies[0].hp < 20,
+              s.party.enemies[0].hp <= 18 &&
+              s.party.allies[0].threat > 0 &&
+              s.party.enemies[0].target === 'reef',
             'KeyF',
           ],
-          ['wave', (s) => s.rpg.cooldowns.wave > 0 && s.party.enemies[0].hp <= 9, 'KeyH'],
+          ['wave', (s) => s.rpg.cooldowns.wave > 0 && s.party.enemies[0].hp <= 9],
+          ['heal', (s) => s.party.allies[1].healing > 0 && s.party.allies[1].threat > 0, 'KeyH'],
           [
             'turn',
             (s) =>
@@ -122,66 +127,177 @@ const stages =
           ],
           [
             'grove',
-            (s) => s.quest === 'report' && s.party.status === 'won' && s.rpg.coins === 7 && s.saved,
+            (s) =>
+              s.quest === 'report' &&
+              s.party.status === 'won' &&
+              s.rpg.coins === 7 &&
+              s.rpg.items.ring === 1 &&
+              s.rpg.level === 2 &&
+              s.saved,
           ],
         ]
-      : [
-          [
-            'restored',
-            (s) =>
-              s.phase === 'menu' &&
-              s.tick > 10 &&
-              s.wind === 1 &&
-              s.shells === 1 &&
-              s.items.includes('grove.wind') &&
-              s.npc.reward === '巡港星章' &&
-              !s.crab &&
-              s.party.status === 'won' &&
-              s.rpg.equipment.hand === 'staff' &&
-              s.quest === 'report' &&
-              s.rpg.coins === 7,
-            'Space',
-          ],
-          ['report', (s) => s.phase === 'playing' && s.quest === 'report', 'KeyE'],
-          ['crown', (s) => s.quest === 'light' && s.rpg.equipment.head === 'crown', 'KeyI'],
-          ['loadout', (s) => s.page === 'bag' && s.rpg.items.crown === 1, 'KeyX', '+KeyD'],
-          ['mill', (s) => s.x >= 14.7 && s.wind === 2, '-KeyD', '+ArrowLeft'],
-          ['crossing', (s) => s.x < 0.2, '-ArrowLeft', '+KeyQ', '-KeyQ'],
-          ['map', (s) => s.wide && s.detail.low === 26, 'KeyQ', '+ArrowUp'],
-          ['gate', (s) => s.z < -6.19 && !s.gate && s.courier === -4, '-ArrowUp', 'KeyE'],
-          ['open', (s) => s.gate && s.courier < -4.3, '+ArrowUp'],
-          ['escort', (s) => s.z < -13.7, '-ArrowUp'],
-          ['arrival', (s) => s.courier === -14 && !s.beacon, 'KeyE'],
-          [
-            'finish',
-            (s) =>
-              s.phase === 'finished' && s.beacon === 1 && s.saved && !s.quest && s.rpg.coins === 17,
-            'KeyR',
-          ],
-          [
-            'restart',
-            (s) =>
-              s.phase === 'playing' &&
-              s.items.length === 0 &&
-              !s.wind &&
-              !s.beacon &&
-              !s.gate &&
-              !s.shells &&
-              s.courier === -4 &&
-              s.friends === 1 &&
-              s.npcCount === 1 &&
-              s.npc.quest === 'available' &&
-              s.quest === 'badge' &&
-              !s.rpg.coins &&
-              !s.rpg.items.staff &&
-              s.party.status === 'active' &&
-              s.npc.hp === 6 &&
-              s.npc.enemyHp === 16 &&
-              !s.npc.reward &&
-              s.crab &&
-              s.detail.high === 26,
-          ],
-        ];
+      : !story.snapshot().route
+        ? [
+            [
+              'restored',
+              (s) =>
+                s.phase === 'menu' &&
+                s.tick > 10 &&
+                s.wind === 1 &&
+                s.shells === 1 &&
+                s.items.includes('grove.wind') &&
+                s.npc.reward === '巡港星章' &&
+                !s.crab &&
+                s.party.status === 'won' &&
+                s.rpg.equipment.hand === 'staff' &&
+                s.quest === 'report' &&
+                s.rpg.coins === 7,
+              'Space',
+            ],
+            ['report', (s) => s.phase === 'playing' && s.quest === 'report', 'KeyI'],
+            [
+              'drop',
+              (s) => s.page === 'bag' && s.rpg.looted.includes('grove') && !s.rpg.equipment.ring,
+              'Digit3',
+            ],
+            ['ring', (s) => s.rpg.equipment.ring === 'ring', 'KeyX', 'KeyE'],
+            [
+              'choice',
+              (s) =>
+                s.quest === 'east' &&
+                s.rpg.level === 3 &&
+                s.rpg.points === 2 &&
+                s.page === 'choice' &&
+                !s.route &&
+                s.rpg.equipment.head === 'crown',
+              hunting ? 'Digit1' : 'Digit2',
+            ],
+            [
+              'storm',
+              (s) =>
+                s.route === verificationRoute &&
+                s.weather.weather === 'storm' &&
+                s.weather.particles > 0 &&
+                !s.page,
+              'KeyK',
+            ],
+            ['tree', (s) => s.page === 'skills' && s.rpg.points === 2, 'Digit2'],
+            [
+              'lockedSkill',
+              (s) => s.message.includes('叠浪') && s.rpg.points === 2 && !s.rpg.learned.length,
+              'Digit1',
+            ],
+            [
+              'surge',
+              (s) => s.rpg.learned.includes('surge') && s.rpg.points === 1,
+              hunting ? 'Digit2' : 'Digit3',
+            ],
+            [
+              'mastery',
+              (s) => s.rpg.learned.includes(chosenSpell) && s.rpg.points === 0 && s.saved,
+            ],
+          ]
+        : [
+            [
+              'resumeEast',
+              (s) =>
+                s.phase === 'menu' &&
+                s.tick > 10 &&
+                s.route === verificationRoute &&
+                s.weather.weather === 'storm' &&
+                s.rpg.learned.includes(chosenSpell),
+              'Space',
+              '+KeyD',
+            ],
+            ['mill', (s) => s.mill && s.x >= 14.7 && s.wind === 2, '-KeyD'],
+            ...(hunting
+              ? [
+                  [
+                    'thunder',
+                    (s) => s.east.enemies[0].hp < 74 && s.east.status === 'active',
+                    'KeyF',
+                  ],
+                  ['nova', (s) => s.rpg.cooldowns.nova > 0 && s.east.enemies[0].hp <= 51],
+                  ['followup', (s) => !s.rpg.cooldowns.nova && s.east.status === 'active', 'KeyF'],
+                  ['lastHit', (s) => !s.rpg.cooldowns.nova && s.east.status === 'active', 'KeyF'],
+                  [
+                    'plume',
+                    (s) =>
+                      s.east.status === 'won' &&
+                      s.quest === 'light' &&
+                      s.rpg.equipment.back === 'plume' &&
+                      !s.rpg.items.bell &&
+                      s.weather.weather === 'clear',
+                    '+ArrowLeft',
+                  ],
+                  ['crossing', (s) => s.x < 0.2, '-ArrowLeft', 'KeyQ'],
+                ]
+              : [
+                  [
+                    'chick',
+                    (s) => s.escort.status === 'idle' && s.weather.weather === 'storm',
+                    'KeyE',
+                  ],
+                  ['walking', (s) => s.escort.status === 'moving' && s.escort.position[0] < 14],
+                  ['waiting', (s) => s.escort.status === 'waiting', '+ArrowLeft'],
+                  ['alongside', (s) => s.x < 8 && s.escort.status === 'moving'],
+                  ['crossing', (s) => s.x < 0.2, '-ArrowLeft'],
+                  [
+                    'bell',
+                    (s) =>
+                      s.escort.status === 'arrived' &&
+                      s.quest === 'light' &&
+                      s.rpg.equipment.back === 'bell' &&
+                      !s.rpg.items.plume &&
+                      s.weather.weather === 'clear',
+                    'KeyQ',
+                  ],
+                ]),
+            ['map', (s) => s.wide && s.detail.low === 26, 'KeyQ', '+ArrowUp'],
+            ['gate', (s) => s.z < -6.19 && !s.gate && s.courier === -4, '-ArrowUp', 'KeyE'],
+            ['open', (s) => s.gate && s.courier < -4.3, '+ArrowUp'],
+            ['escort', (s) => s.z < -13.7, '-ArrowUp'],
+            ['arrival', (s) => s.courier === -14 && !s.beacon, 'KeyE'],
+            [
+              'finish',
+              (s) =>
+                s.phase === 'finished' &&
+                s.beacon === 1 &&
+                s.saved &&
+                !s.quest &&
+                s.rpg.coins === (hunting ? 25 : 22) &&
+                s.rpg.xp === 300 &&
+                s.clock.hour === 21,
+              'KeyR',
+            ],
+            [
+              'restart',
+              (s) =>
+                s.phase === 'playing' &&
+                s.items.length === 0 &&
+                !s.wind &&
+                !s.beacon &&
+                !s.gate &&
+                !s.shells &&
+                s.courier === -4 &&
+                s.friends === 1 &&
+                s.npcCount === 1 &&
+                s.npc.quest === 'available' &&
+                s.quest === 'badge' &&
+                !s.rpg.xp &&
+                !s.route &&
+                s.escort.status === 'idle' &&
+                s.weather.weather === 'clear' &&
+                !s.rpg.coins &&
+                !s.rpg.items.staff &&
+                s.party.status === 'active' &&
+                s.npc.hp === 6 &&
+                s.npc.enemyHp === 16 &&
+                !s.npc.reward &&
+                s.crab &&
+                s.detail.high === 26,
+            ],
+          ];
 let sequence = 0,
   lastTick = 0;
 globalThis.readIsles = readIsles;

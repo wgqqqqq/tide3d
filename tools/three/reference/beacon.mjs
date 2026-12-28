@@ -8,13 +8,19 @@ import { png } from '../../compare/frame-metrics.mjs';
 import { bundleGame } from '../native/game-bundle.mjs';
 
 const entry = 'examples/beacon-isles/main.ts';
+const route = process.argv[3] ?? 'hunt';
+assert.ok(['hunt', 'rescue'].includes(route));
 const platform = process.argv[2] ?? 'all';
 assert.ok(['all', 'web', 'macos'].includes(platform));
 const out = resolve('target/beacon-check');
 mkdirSync(out, { recursive: true });
 const run = mkdtempSync(join(out, 'run-'));
 console.log(run);
-const inject = readFileSync(new URL('./beacon-probe.js', import.meta.url), 'utf8');
+const inject =
+  'const verificationRoute=' +
+  JSON.stringify(route) +
+  ';\n' +
+  readFileSync(new URL('./beacon-probe.js', import.meta.url), 'utf8');
 const game = await bundleGame(entry);
 const test = await bundleGame(entry, {
   plugins: [
@@ -30,11 +36,17 @@ const test = await bundleGame(entry, {
   ],
 });
 assert.notEqual(test.buildId, game.buildId);
-const report = { build: game.buildId, verificationBuild: test.buildId };
-const expected =
-  'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal shop purchase supplies sell restock short bag equip rally paused muted locked denied shell home west focus wave turn second grove restored report crown loadout mill crossing map gate open escort arrival finish restart'.split(
+const report = { route, build: game.buildId, verificationBuild: test.buildId };
+const expected = [
+  ...'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal shop purchase supplies sell restock short bag equip rally paused muted locked denied shell home west focus wave heal turn second grove restored report drop ring choice storm tree lockedSkill surge mastery resumeEast mill'.split(
     ' ',
-  );
+  ),
+  ...(route === 'hunt'
+    ? 'thunder nova followup lastHit plume crossing'
+    : 'chick walking waiting alongside crossing bell'
+  ).split(' '),
+  ...'map gate open escort arrival finish restart'.split(' '),
+];
 
 async function web() {
   const dir = join(run, 'web');
@@ -58,7 +70,7 @@ async function web() {
       return file ? r.fulfill({ contentType: file[0], body: file[1] }) : r.fulfill({ status: 404 });
     });
     const records = [];
-    for (let visit = 0; visit < 3; visit++) {
+    for (let visit = 0; visit < 4; visit++) {
       if (visit) await p.reload();
       else await p.goto('http://127.0.0.1/');
       for (;;) {
@@ -104,7 +116,7 @@ function macos() {
   mkdirSync(dir);
   mkdirSync(save);
   writeFileSync(file, test.bundle);
-  for (let visit = 0; visit < 3; visit++) {
+  for (let visit = 0; visit < 4; visit++) {
     execFileSync('target/release/tide-view', [file], {
       env: { ...process.env, TIDE_SAVE_DIR: save, TIDE_VIEW_RECORD: dir },
       stdio: 'inherit',
@@ -144,6 +156,8 @@ if (platform === 'all') {
     quest,
     rpg,
     party,
+    east,
+    weather,
     scatter,
     crab,
     detail,
@@ -163,13 +177,19 @@ if (platform === 'all') {
     page,
     quest,
     scatter,
+    branch: rpg.choices,
+    experience: rpg.xp,
+    skills: rpg.learned,
+    points: rpg.points,
+    weather: weather.weather,
+    easternBattle: east.status,
     campaign: { items: rpg.items, coins: rpg.coins, equipment: rpg.equipment, quests: rpg.quests },
     battle: party.status,
     survivors: party.status === 'won' ? party.allies.map((a) => a.hp > 0) : undefined,
     crab,
     detail: { high: detail.high, low: detail.low, triangles: detail.selectedTriangles },
     state: npc.state,
-    quest: npc.quest,
+    npcQuest: npc.quest,
     line: npc.line,
     reward: npc.reward,
     hp: npc.hp,
@@ -179,6 +199,9 @@ if (platform === 'all') {
     const at = (name) => records.find((r) => r.capture === name);
     assert.deepEqual(at('grove').party, at('restored').party, 'west squad checkpoint');
     assert.deepEqual(at('grove').rpg, at('restored').rpg, 'campaign checkpoint');
+    assert.deepEqual(at('mastery').rpg, at('resumeEast').rpg, 'saved skill tree and branch');
+    assert.deepEqual(at('mastery').clock, at('resumeEast').clock, 'weather and time during reload');
+    assert.ok(at('grove').party.allies[1].healing > 0);
     assert.equal(at('menu').scatter.objects, 351);
     assert.ok(at('menu').scatter.drawables < 40);
   }

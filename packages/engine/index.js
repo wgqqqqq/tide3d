@@ -988,3 +988,6 @@ export { Party } from './party.js';
 export { RPG } from './rpg.js';
 
 export { StaticScatter } from './scatter.js';
+
+export { WorldClock, Escort } from './world.js';
+export { Atmosphere } from './atmosphere.js';

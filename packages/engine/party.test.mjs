@@ -247,3 +247,46 @@ test('invalid saved positions, assists or targets reject the whole party checkpo
   }
   s.game.levels.clear();
 });
+
+test('a healer can attack but cannot heal through a closed gate; opening it enables support', () => {
+  const game = createGame();
+  const hits = [];
+  let grid, party;
+  game.levels.add('keep', (level) => {
+    grid = level.own(new NavGrid(5, 3));
+    grid.setBlocked(1, 1, true);
+    const member = (id, x, z) => {
+      const object = new Group();
+      object.position.set(x, 0, z);
+      return { id, object, hp: 15, damage: 1, cooldown: 0.016, range: 3.5 };
+    };
+    party = level.party('watch', {
+      grid,
+      allies: [
+        { ...member('tank', 1, 0), role: 'tank' },
+        { ...member('priest', 1, 2), role: 'healer', heal: 5 },
+      ],
+      enemies: [{ ...member('monster', 4, 1), damage: 2 }],
+      onHits: (events) => hits.push(...events),
+    });
+  });
+  game.levels.go('keep');
+  game.step();
+  game.step();
+  assert.ok(!hits.some((h) => h.heal));
+  assert.equal(hits.filter((h) => h.from === 'priest' && h.to === 'monster').length, 2);
+  // Tank is wounded. The healer cannot reach it through the intervening wall.
+  const [tank] = party.snapshot().allies;
+  assert.equal(tank.hp, 11);
+  assert.equal(tank.threat, 8);
+  grid.setBlocked(1, 1, false);
+  game.step();
+  assert.deepEqual(
+    hits.find((h) => h.heal),
+    { from: 'priest', to: 'tank', damage: 0, heal: 4 },
+  );
+  const state = party.snapshot();
+  assert.equal(state.allies[1].healing, 4);
+  assert.deepEqual(game.snapshot().parties.watch, state);
+  game.levels.clear();
+});

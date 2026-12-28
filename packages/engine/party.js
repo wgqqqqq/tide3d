@@ -10,6 +10,8 @@ export class Party {
   #battle;
   #rules;
   #distances;
+  #healers = [];
+  #friendly;
   #bonus = 0;
   #active = true;
 
@@ -50,6 +52,15 @@ export class Party {
     this.#allies = allies.map((a) => bind(a, 'ally'));
     this.#enemies = enemies.map((e) => bind(e, 'enemy'));
     this.#members = [...this.#allies, ...this.#enemies];
+    let friendlyCount = 0;
+    for (const side of [this.#allies, this.#enemies]) {
+      for (const member of side)
+        if (member.role === 'healer') {
+          this.#healers.push({ member, side });
+          friendlyCount += side.length;
+        }
+    }
+    if (friendlyCount) this.#friendly = new Float64Array(friendlyCount);
     level.onLeave(() => {
       this.#active = false;
     });
@@ -166,7 +177,12 @@ export class Party {
     let i = 0;
     for (const a of this.#allies)
       for (const e of this.#enemies) this.#distances[i++] = this.#distance(a, e);
-    const hits = this.#battle.step(this.#distances, this.#bonus);
+    // Append only healer rows. The same world-space ranges and line-of-sight
+    // tests govern both attacks and support, including when the grid changes.
+    i = 0;
+    for (const { member, side } of this.#healers)
+      for (const friend of side) this.#friendly[i++] = this.#distance(member, friend);
+    const hits = this.#battle.step(this.#distances, this.#bonus, this.#friendly);
     this.#bonus = 0;
     const state = this.#battle.snapshot();
     this.#display(state);

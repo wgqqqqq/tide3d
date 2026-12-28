@@ -11,18 +11,21 @@ cargo tide play examples/beacon-isles/main.ts --platform web
 cargo tide play examples/beacon-isles/main.ts --platform macos
 ```
 
-空格或点击黄色按钮出发。方向键或 WASD 移动，E 或空格互动，Q 切换地图，P 暂停，M 静音。**R 会清空本游戏的进度并重开**。收集、开闸和点灯会自动存档。玩家读档回到风灯港，保留任务与物品，巡港员会恢复战斗或巡逻。Web 存档按来源隔离，要跨启动保留进度可在命令前加 `PORT=47841` 固定端口。Web 与 macOS 各存一份。
+空格或点击黄色按钮出发。方向键或 WASD 移动，E 或空格互动，Q 切换地图，P 暂停，M 静音。**R 会清空本游戏的进度并重开**。收集、开闸和点灯会自动存档。玩家读档回到风灯港，保留任务与物品，巡港员会恢复战斗或巡逻。Web 存档按来源隔离，要跨启动保留进度可在命令前加 `PORT=47842` 固定端口。Web 与 macOS 各存一份。
 
 ### 可选支线 · 夺回星章
 
 从风灯港出发，原地就能和左边绿帽子的岚交谈。按 E 开始，继续按 E 阅读并接受委托，X 可以退出交谈。等岚靠近寄居蟹后，连续按几次 F 或点击黄色助攻按钮。站得太远要先走近。战败后靠近岚按 E 重试。战胜后等她回到港口西侧，按 E 领取巡港星章。交谈、接取、双方出招、胜负和领取都会自动保存。支线可以跳过。
 
-### 小队任务 · 绯樱林的雾灵
+### 小队任务 · 风暴来信
 
 1. 领到星章和 12 金币后留在港口。按 B 打开商店，按 1 买潮声杖（8 金币），按 2 买雷晶（每枚 2 金币），按 3 可以半价卖回雷晶。先买武器再补给。
 2. 按 I 切换到背包，按 1 装备潮声杖，按 X 关闭。队员礁和霄会从港口沿桥出发。商店与背包开启时暂停移动和战斗。
-3. 向左过桥，走到绯樱林。两人会优先集火，击倒后转向另一只雾灵。接战后按 F 放潮汐波，冷却 1.6 秒。按 H 投掷一枚雷晶。离开战区后队友返回桥头，重新进入继续。败退后可在林内按 E 重试。
-4. 胜利获得 6 金币。回港按 E 报捷，自动戴上绯樱冠。继续收集风印并点灯，完整任务链另得 10 金币。玩家读档回港，保留背包、装备、冷却、任务和小队状态。旧版已领奖的存档可继续。
+3. 向左过桥进入绯樱林。守卫礁吸引雾灵，治疗者霄优先照顾伤员。按 F 施放潮汐波，H 投掷雷晶。走远后队员返回桥头，若败退可在林内按 E 重试。
+4. 胜利获得 6 金币、100 经验和一枚潮心戒。按 I、3、X 装备指环，回港按 E 报捷。获得绯樱冠，再得 100 经验。角色达到 3 级，共获得两个技能点。
+5. 在「风暴来信」中选 1 讨伐或 2 救援。选择前可按 X 返回，在港口按 E 再次打开。选定后锁定路线并存档。按 K 打开技能树，先按 1 学叠浪，再按 2 学裂潮或 3 学飞沫，按 X 关闭。两条任务路线都可以自由选技能。
+6. 两条路线都从港口沿右侧木桥去向阳磨坊。**讨伐**时等弓手凌接战，多次按 F 配合击败雷鸟，获得雷羽披风和 8 金币。**救援**时走近金色幼鸟按 E，陪它沿桥往左回港，别离开太远。送达获得风铃和 5 金币。两项委托各奖励 100 经验，背饰自动装备。风暴结束后沿北桥点灯。
+7. 按 R 清档再玩另一条路线。玩家读档回港，原有任务、装备、技能、职业状态、分支、世界时钟与最近检查点的护送位置保留。未接受东岛路线仍可独立通关。
 
 ### 主线 · 点亮灯塔
 
@@ -40,9 +43,13 @@ cargo tide play examples/beacon-isles/main.ts --platform macos
 | [world.ts](world.ts) | 沿海岸合并静态碰撞块，使用同一份可行走区域初始化 Rust 导航网格。闸门动画完成后同一步撤销阻挡和更新网格 |
 | [art.ts](art.ts) | 程序化岛屿、树木预制体、风车和庆祝特效，使用普通 `Object3D`，没有平台分支 |
 | [hud.ts](hud.ts) | 多个 `GamePanel`，按状态变化重绘，按钮复用键盘动作 |
-| [campaign.ts](campaign.ts) | 两件装备、消耗品、技能、五段任务和小队声明 |
+| [campaign.ts](campaign.ts) | 装备与掉落、技能树、六段任务和小队职业 |
+| [east.ts](east.ts) | 讨伐与救援、天气、区域及各自奖励 |
+| [roost.ts](roost.ts) | 雷鸟、幼鸟、背饰和攻击反馈 |
+| [journal.ts](journal.ts) | 技能树、背包、商店和选择面板 |
 | [adventure.ts](adventure.ts) | 商店、背包、区域、进度、技能与战斗反馈 |
-| [rpg-replay.json](rpg-replay.json) | 2,100 步串联完整任务链、交易成功与拒绝、转火和点灯 |
+| [rpg-replay.json](rpg-replay.json) | 2,750 步串联交易、职业小队、升级、重击技能、雷鸟和点灯 |
+| [rescue-replay.json](rescue-replay.json) | 2,750 步选择飞沫和幼鸟救援路线，等待后同行归港 |
 | [guard-replay.json](guard-replay.json) | 540 个模拟步完成委托、助攻、返程和领奖 |
 | [replay.json](replay.json) | 从港口南岸出发，先东后西，收齐海贝并点灯 |
 
@@ -53,25 +60,19 @@ cargo tide play examples/beacon-isles/main.ts --platform macos
 ```sh
 node tools/three/build.mjs
 cargo build --locked --release -p tide3d-js --bin tide-view
-TIDE_DETAIL_GPU=1 TIDE_PREFAB_GPU=1 TIDE_SCATTER_GPU=1 PLAYWRIGHT_PATH="$(npm root -g)/playwright/index.mjs" npm test --prefix packages/engine
-node tools/three/reference/beacon.mjs
+TIDE_ATMOSPHERE_GPU=1 TIDE_DETAIL_GPU=1 TIDE_PREFAB_GPU=1 TIDE_SCATTER_GPU=1 PLAYWRIGHT_PATH="$(npm root -g)/playwright/index.mjs" npm test --prefix packages/engine
+node tools/three/reference/beacon.mjs all hunt
+node tools/three/reference/beacon.mjs all rescue
 ```
 
-[双端验证](../../tools/three/reference/beacon.mjs)需要 [Playwright 和 WebGPU 浏览器](../../docs/compare.md)，可追加 `web` 或 `macos` 单独运行。验证构建只追加[观察与输入脚本](../../tools/three/reference/beacon-probe.js)，不改坐标、任务或存档。Web 用浏览器键鼠，macOS 用 QuickJS 宿主键鼠入口，分别刷新页面和退出后新启进程。用隔离存档检查 50 个节点。先观察巡逻、交谈、接取任务、追击、战败、重试、助攻。暂停后退出，在下一次启动验证双方生命分别为 5 和 11，继续助攻并领奖。进店买卖、余额不足拒绝交易、装备后过桥集火、释放潮汐波、消耗雷晶、击败雾灵。第三次启动确认小队和背包与存档一致，回港报捷，最后开闸、护送、点灯、重开。对比玩法字段，位置与动画时间允许浮动。输出到 `target/beacon-check/run-*/`，包含截图、原生渲染目标信息及 `report.json`。普通游戏构建不含验证脚本。
+[双端验证](../../tools/three/reference/beacon.mjs)需要 [Playwright 和 WebGPU 浏览器](../../docs/compare.md)。首个参数还可以是 `web` 或 `macos`，第二个参数默认 `hunt`。按顺序运行两条命令，让原生窗口保持焦点，失焦时游戏会主动暂停。每条路线在每端分别检查 63 个节点。使用隔离存档，经过巡港战斗、击败雾灵和选择技能后三次重进，最后护送、点灯和清档。Web 使用浏览器键鼠，macOS 通过 QuickJS 宿主注入键鼠事件。验证包仅追加[观察与输入脚本](../../tools/three/reference/beacon-probe.js)，不修改游戏状态。交互以任务状态、装备、技能和胜负为准，动画与输入时刻允许浮动。输出位于 `target/beacon-check/run-*/`，包含各阶段画面和 `report.json`。
 
-另有三条 60 Hz 固定步输入可独立检查任务和对象，不以帧率为验收条件。
+四条独立的 60 Hz 回放用于检查固定模拟。下面以讨伐路线为例。救援替换成 `rescue-replay.json`，巡港支线用 `guard-replay.json` 和 540 步，跳过支线的主线用 `replay.json` 和 1,320 步。
 
 ```sh
-cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/guard-replay.json --host macos --ticks 540 --headless --json
-cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/guard-replay.json --host web --ticks 540 --json
-cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/replay.json --host macos --ticks 1320 --headless --json
-cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/replay.json --host web --ticks 1320 --json
-cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/rpg-replay.json --host macos --ticks 2100 --headless --json
-cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/rpg-replay.json --host web --ticks 2100 --json
+cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/rpg-replay.json --host macos --ticks 2750 --headless --json
+cargo tide simulate --entry examples/beacon-isles/main.ts --input examples/beacon-isles/rpg-replay.json --host web --ticks 2750 --json
 cargo tide inspect scene --run <runId> --tick 810 --json
 ```
 
-支线运行的 `scene[].npc` 中，岚应处于 `completed`、`patrol`，生命 3，敌人生命 0，已获得巡港星章。用该运行编号追加 `--tick 240` 检查战斗中途状态。主线期望 `final.quests` 中 `wind=2`、`shells=3`、`gate=1`、`beacon=1`，且没有诊断。把 `<runId>` 换为上一步的运行编号。场景里能按 `gameIds` 找到 `north.gate`、`player`、`courier`、`lan`、`reef.crab`、四名小队战斗角色和五件物品。按 `tags` 筛选 `friend`、`wind`、`shells` 和 `passage`。
-
-
-RPG 回放在第 810 步已处于 `zones.grove`，`parties.west.allies` 同时锁定 `violet`，`campaigns.keeper.cooldowns.wave` 还剩 75 步。最终队员礁与霄生命分别为 11、17，雾灵均为 0，金币 17，主手和头部均已装备，五段任务完成。该路线刻意卖出、再买回一枚雷晶并尝试超额消费，正常游玩余额会随买卖变化。Web 固定步测试画末帧，macOS 固定步测试使用无头模式，包含窗口的交互证据由上面的双端验证独立生成。
+把 `<runId>` 换为对应运行编号。第 810 步查看 `parties.west.allies`，礁和霄都锁定 `violet`，礁的仇恨为 24，霄实际恢复了 2 点生命。`campaigns.keeper.cooldowns.wave` 还剩 75 步。两条路线结束时队员生命 19 和 17，累计有效治疗 12，玩家 3 级、300 经验，六个任务均完成。讨伐结余 25 金币并持有雷羽披风，救援结余 22 金币并持有风铃。两条回放都刻意卖出、再买回一枚雷晶并尝试超额消费，实际游玩余额随交易变化。检查战斗和任务字段逐项相等，角色位置允许 1e-9 世界单位误差。固定模拟中 Web 只画末帧，macOS 无头运行，完整游戏画面见单独的交互验证。

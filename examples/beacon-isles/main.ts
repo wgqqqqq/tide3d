@@ -24,6 +24,7 @@ const game = new Game({
     KeyQ: 'map',
     KeyM: 'sound',
     KeyF: 'assist',
+    KeyK: 'skills',
     KeyB: 'shop',
     KeyI: 'bag',
     KeyH: 'crystal',
@@ -162,17 +163,7 @@ game.levels.add('isles', (level) => {
       save();
     },
   );
-  story = adventure(
-    game,
-    level,
-    gate.grid,
-    hero.node,
-    lan,
-    view.scatter,
-    () => session.playing,
-    save,
-    say,
-  );
+  story = adventure(game, level, gate.grid, hero.node, lan, view, () => session.playing, save, say);
   level.onInput('cancel', () => {
     if (session.playing && lan.line !== null) {
       lan.cancel();
@@ -202,11 +193,16 @@ game.levels.add('isles', (level) => {
     if (!map && lan.talk(hero.node)) return;
     if (atGate() && !gate.open) {
       if (!game.quests.complete('wind')) say('还需要两岛的风印');
+      else if (story.committed) say('先完成东岛的委托，再为信使开闸');
       else if (!raising) {
         raising = true;
         game.audio.play('portal');
       }
     } else if (atLamp() && gate.open) {
+      if (story.committed) {
+        say('先完成东岛的委托，再点灯');
+        return;
+      }
       if (route.status === 'arrived') {
         game.quests.advance('beacon');
         story.light();
@@ -242,7 +238,12 @@ game.levels.add('isles', (level) => {
     );
     camera.position.copy(look).add(new T.Vector3(0, 29, 25));
     camera.lookAt(look);
-    view.animate(t, complete());
+    view.animate(
+      t,
+      complete(),
+      story.clock.hour,
+      story.clock.weather === 'storm' ? 'storm' : 'clear',
+    );
     cast.animate(lan, t, session.playing ? delta : 0);
     story.animate(t, delta);
     showStars(t, complete());
@@ -324,11 +325,7 @@ game.levels.add('isles', (level) => {
     } else if (complete()) {
       task = '北岬的灯，亮了！';
       hint =
-        (story.completed()
-          ? '小队任务完成 · 获得 10 金币'
-          : lan.reward
-            ? '巡港星章已获得'
-            : '信使安全抵达') +
+        (story.completed() ? story.ending() : lan.reward ? '巡港星章已获得' : '信使安全抵达') +
         '    海贝 ' +
         game.quests.get('shells') +
         ' / 3';
@@ -346,7 +343,7 @@ game.levels.add('isles', (level) => {
     );
   }
   level.onTick(({ delta }) => {
-    if (session.phase !== 'paused') t += delta;
+    if (session.phase !== 'paused' && !story.open) t += delta;
     if (session.playing && !story.open && !lan.line) {
       const held = (action: string) => Number(game.input.held(action));
       const dx = held('right') - held('left'),
@@ -383,7 +380,7 @@ try {
   game.levels.go('isles');
 } catch (error) {
   if (
-    !['TIDE_NPC_SAVE', 'TIDE_RPG_SAVE', 'TIDE_PARTY_SAVE'].includes(
+    !['TIDE_NPC_SAVE', 'TIDE_RPG_SAVE', 'TIDE_PARTY_SAVE', 'TIDE_WORLD_SAVE'].includes(
       (error as { code?: string })?.code ?? '',
     )
   )

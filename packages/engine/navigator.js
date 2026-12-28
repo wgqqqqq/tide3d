@@ -54,6 +54,14 @@ export class GridNavigator {
     this.#anchor = this.#cell(p.x, p.z);
     this.#goal = goal;
     this.#plan();
+    // A restored object can already be partway along the first walkable edge.
+    // Continue forward only on that edge. A turn still goes via the centre.
+    if (this.#route?.length > 1) {
+      const [[ax, az], [bx, bz]] = this.#route;
+      const dx = p.x - (this.#x + ax * this.#scale);
+      const dz = p.z - (this.#z + az * this.#scale);
+      if ((dz === 0 && dx * (bx - ax) > 0) || (dx === 0 && dz * (bz - az) > 0)) this.#i = 1;
+    }
     return this;
   }
   #plan() {

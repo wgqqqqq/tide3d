@@ -272,13 +272,21 @@ export function westCrew(level: Level, player: T.Object3D) {
       return [id, { g, source, start: new T.Vector3(), end: new T.Vector3(), time: 0 }];
     }),
   );
+  const healing = child(level.root);
+  for (const angle of [0, Math.PI / 2])
+    piece(healing, new T.BoxGeometry(), 0x4cffad, 0, 0, 0, 0.86, 0.24, 0.18).rotation.z = angle;
+  healing.rotation.x = -0.64;
+  let healTime = 0;
   let timer = 0;
   const pulses = new Map<T.Object3D, number>();
   return {
     models,
-    hit(from: string, target: string) {
+    hit(from: string, target: string, heal = 0) {
       const obj = level.find(target)!;
-      pulses.set(obj, 0.28);
+      if (heal) {
+        healing.position.copy(obj.position);
+        healTime = 0.62;
+      } else pulses.set(obj, 0.28);
       const bolt = bolts.get(from)!;
       bolt.start.copy(bolt.source.position);
       bolt.end.copy(obj.position);
@@ -290,6 +298,9 @@ export function westCrew(level: Level, player: T.Object3D) {
       }
     },
     animate(t: number, dt: number, armed: boolean, crowned: boolean) {
+      healTime = Math.max(0, healTime - dt);
+      healing.visible = healTime > 0;
+      healing.position.y = 3.25 - healTime * 1.9;
       staff.visible = armed;
       crown.visible = crowned;
       purpleMist.body.position.y = 0.17 + 0.16 * Math.sin(3 * t);

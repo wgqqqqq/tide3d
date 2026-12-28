@@ -1,6 +1,7 @@
 import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { WorldClock, Escort } from './world.js';
 import { Party } from './party.js';
 import { RPG } from './rpg.js';
 import { NPC } from './npc.js';
@@ -44,6 +45,8 @@ class Level {
   #tags = new Map();
   #saved;
   #writers = new Map();
+  #clocks = new Map();
+  #escorts = new Map();
   #zones = new Map();
   #parties = new Map();
   #campaigns = new Map();
@@ -51,6 +54,8 @@ class Level {
     const inspect = (list) =>
       Object.fromEntries(Array.from(list, ([id, item]) => [id, item.snapshot()]));
     return {
+      ...(this.#clocks.size && { clocks: inspect(this.#clocks) }),
+      ...(this.#escorts.size && { escorts: inspect(this.#escorts) }),
       ...(this.#zones.size && {
         zones: Object.fromEntries(Array.from(this.#zones, ([id, zone]) => [id, zone.inside])),
       }),
@@ -159,6 +164,34 @@ class Level {
       inside = false;
     });
     return zone;
+  }
+  clock(id, { enabled = () => true, ...options } = {}) {
+    this.#live();
+    if (typeof enabled !== 'function') throw TypeError('Expected a clock enabled callback');
+    const clock = new WorldClock(options);
+    this.persist('clock:' + key(id, 'clock ID'), {
+      save: () => clock.snapshot(),
+      restore: (data) => {
+        try {
+          clock.restore(data);
+        } catch (cause) {
+          throw Object.assign(new Error('Cannot restore clock ' + id, { cause }), {
+            code: 'TIDE_WORLD_SAVE',
+          });
+        }
+      },
+    });
+    this.#clocks.set(id, clock);
+    this.onTick(() => {
+      if (enabled()) clock.step();
+    });
+    return clock;
+  }
+  escort(id, object, options) {
+    this.#live();
+    const escort = new Escort(this, key(id, 'escort ID'), object, options);
+    this.#escorts.set(id, escort);
+    return escort;
   }
   party(id, options) {
     this.#live();

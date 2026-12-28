@@ -138,6 +138,8 @@ export interface GameSnapshot {
   hud: Record<string, number>;
   ui: Record<string, string>;
   level?: string;
+  clocks?: Record<string, import('./world.js').ClockSnapshot>;
+  escorts?: Record<string, import('./world.js').EscortSnapshot>;
   zones?: Record<string, boolean>;
   parties?: Record<string, import('./party.js').PartySnapshot>;
   campaigns?: Record<string, import('./rpg.js').RPGSnapshot>;
@@ -225,7 +227,20 @@ export { Party } from './party.js';
 export type { PartyOptions, PartyMember, PartySnapshot } from './party.js';
 
 export { RPG } from './rpg.js';
-export type { RPGItem, RPGSkill, RPGQuest, RPGOptions, RPGSnapshot } from './rpg.js';
+export type {
+  RPGItem,
+  RPGSkill,
+  RPGQuest,
+  RPGReward,
+  RPGChoice,
+  RPGOptions,
+  RPGSnapshot,
+} from './rpg.js';
 
 export { StaticScatter } from './scatter.js';
 export type { ScatterOptions, ScatterSnapshot } from './scatter.js';
+
+export { WorldClock, Escort } from './world.js';
+export { Atmosphere } from './atmosphere.js';
+export type { ClockOptions, ClockSnapshot, EscortOptions, EscortSnapshot } from './world.js';
+export type { AtmosphereOptions, AtmosphereSnapshot } from './atmosphere.js';
