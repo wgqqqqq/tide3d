@@ -138,3 +138,170 @@ test('multipass uses retained visibility and resets reused uniform padding and c
     for (const k of ['batchMs', 'syncMs', 'submitMs']) assert.ok(Number.isFinite(info.tide[k]));
   }
 });
+
+test('compact draw edits track each attachment and keep live values out of the cache', () => {
+  const draws = [],
+    uploads = [];
+  let reject = false;
+  const passes = new TargetPasses({
+    adapter: () => 'Test',
+    target_program() {},
+    target_buffer() {},
+    target_image() {},
+    target_release() {},
+    target_draw() {
+      assert.fail('unexpected legacy submission');
+    },
+    target_attributes(id, count, widths, columns) {
+      uploads.push({ id, count, widths, columns });
+    },
+    target_draw_compact(id, count, edits, values) {
+      if (reject) throw Error('rejected pass');
+      draws.push({ id, count, edits: [...edits], values: [...values] });
+      return true;
+    },
+  });
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(60, 1, 0.1, 100),
+    geometry = new T.BoxGeometry(),
+    material = new T.MeshBasicMaterial(),
+    a = new T.Mesh(geometry, material),
+    b = new T.Mesh(geometry, material),
+    target = new T.WebGLRenderTarget(32, 32),
+    info = { render: { frame: 0 } };
+  camera.position.z = 4;
+  scene.add(a, b);
+  const draw = (attachment = target) => {
+    passes.draw(attachment, scene, camera, { width: 64, height: 64 }, new T.Color(), info);
+    assert.equal(info.tide.passDraws, info.render.calls);
+    const { edits, values } = draws.at(-1);
+    assert.equal(info.tide.passBytes, 4 * (edits.length + values.length));
+    return info.tide.passEdits;
+  };
+  assert.equal(draw(), 2);
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].columns[0].buffer, geometry.attributes.position.array.buffer);
+  const initial = draws.at(-1);
+  assert.equal(draw(null), 2);
+  camera.position.x = 0.25;
+  material.color.setHex(0x00ff00);
+  a.position.x = 0.5;
+  assert.equal(draw(), 0);
+  const moved = draws.at(-1);
+  assert.equal(moved.values[36], 0.25);
+  assert.equal(moved.values[40 + 12], 0.5);
+  assert.notDeepEqual(moved.values.slice(40 + 41), initial.values.slice(40 + 41));
+  assert.equal(moved.edits.length, 0);
+  assert.ok(info.tide.passBytes < info.tide.passExpandedBytes);
+  assert.equal(draw(null), 0);
+  b.visible = false;
+  assert.equal(draw(), 0);
+  assert.equal(info.tide.passDraws, 1);
+  b.visible = true;
+  assert.equal(draw(), 1);
+  assert.equal(draws.at(-1).edits[0], 1);
+  geometry.setDrawRange(0, 3);
+  assert.equal(draw(), 2);
+  assert.equal(uploads.length, 1);
+  geometry.attributes.position.needsUpdate = true;
+  assert.equal(draw(), 0);
+  assert.equal(uploads.length, 2);
+  reject = true;
+  assert.throws(() => draw(), /rejected pass/);
+  reject = false;
+  assert.equal(draw(), 2);
+  assert.equal(draw(), 0);
+  target.setSize(12, 24);
+  assert.equal(draw(), 2);
+  assert.notEqual(draws.at(-1).id, initial.id);
+  passes.dispose();
+});
+
+test('compact ShaderMaterial keeps mutable uniforms and texture changes identical to legacy', () => {
+  let packet, legacy;
+  const backend = {
+    adapter: () => 'mock',
+    target_program() {},
+    target_buffer() {},
+    target_image() {},
+    target_release() {},
+    target_draw(_id, _w, _h, commands, values) {
+      legacy = { commands: [...commands], values: [...values] };
+      return true;
+    },
+  };
+  const old = new TargetPasses(backend);
+  const next = new TargetPasses({
+    ...backend,
+    target_draw_compact(_id, _count, edits, values) {
+      packet = { edits: [...edits], values: [...values] };
+      return true;
+    },
+  });
+  const texture = () => new T.DataTexture(new Uint8Array([1, 2, 3, 4]), 1, 1);
+  let time = 3;
+  const uniforms = {
+    time: {
+      get value() {
+        return time;
+      },
+    },
+    stops: { value: [new T.Vector2(0, 1), new T.Vector2(2, 3)] },
+    image: { value: texture() },
+  };
+  const mat = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: 'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:
+      'uniform float time; uniform vec2 stops[2]; uniform sampler2D image; void main(){gl_FragColor=time*texture2D(image, stops[0]);}',
+  });
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 100);
+  camera.position.set(1, 1, 5);
+  const mesh = new T.Mesh(new T.BoxGeometry(), mat);
+  mesh.rotation.set(1, 0.4, -0.3);
+  scene.add(mesh);
+  const info = { render: { frame: 0 } };
+  let row;
+  function draw(changed) {
+    for (const passes of [old, next]) {
+      passes.draw(null, scene, camera, { width: 64, height: 64 }, new T.Color(), info);
+    }
+    const { edits, values: v } = packet;
+    assert.equal(info.tide.passEdits, changed ? 1 : 0);
+    if (changed) row = [...edits.slice(1, 8), 64, 84 + edits[8], ...edits.slice(10)];
+    assert.deepEqual(row, legacy.commands);
+    const aligned = [
+      ...v.slice(0, 4),
+      ...new Array(60).fill(0),
+      ...v.slice(40, 56),
+      ...v.slice(4, 36),
+      ...v.slice(56, 72),
+      ...v.slice(72, 75),
+      0,
+      ...v.slice(75, 78),
+      0,
+      ...v.slice(78, 81),
+      0,
+      0,
+      0,
+      0,
+      0,
+      ...v.slice(36, 40),
+      ...v.slice(81),
+    ];
+    assert.equal(info.tide.passExpandedBytes, 4 * (legacy.commands.length + legacy.values.length));
+    assert.deepEqual(aligned, legacy.values);
+    assert.equal(v[81], time);
+    assert.equal(v[90], uniforms.stops.value[1].y);
+  }
+  draw(true);
+  time++;
+  uniforms.stops.value[1].set(-2, -3);
+  draw(false);
+  uniforms.image.value = texture();
+  draw(true);
+  draw(false);
+  old.dispose();
+  next.dispose();
+});

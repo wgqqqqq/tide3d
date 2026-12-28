@@ -1,5 +1,7 @@
 //! The JS renderer and the host share one device. Offscreen passes are encoded in
 //! script order. Only the final presentation needs the window's borrowed Frame.
+#[path = "targets_compact.rs"]
+mod compact;
 use super::{Host, Stats};
 use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -15,6 +17,7 @@ pub(super) struct Passes {
     device: wgpu::Device,
     queue: wgpu::Queue,
     targets: Targets,
+    compact: compact::Compact,
     offscreen: Option<wgpu::CommandEncoder>,
     canvas_programs: HashMap<u32, Program>,
     format: wgpu::TextureFormat,
@@ -29,6 +32,7 @@ impl Passes {
             device: device.clone(),
             queue: queue.clone(),
             targets: Targets::default(),
+            compact: compact::Compact::default(),
             offscreen: None,
             canvas_programs: HashMap::new(),
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -99,6 +103,7 @@ impl Passes {
         }
     }
     fn release(&mut self, id: u32) {
+        self.compact.release(id);
         self.targets.release(id);
         self.canvas_programs.remove(&id);
     }
@@ -136,6 +141,61 @@ impl Passes {
     }
 }
 pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {
+    let state = host.clone();
+    api.set(
+        "target_attributes",
+        Func::from(
+            move |ctx: Ctx, id: u32, count: u32, widths: Vec<u32>, arrays: Vec<TypedArray<u8>>| {
+                let fail = |s: &str| Exception::throw_message(&ctx, s);
+                let columns = arrays
+                    .iter()
+                    .map(TypedArray::as_bytes)
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| fail("Detached pass attribute"))?;
+                let bytes = compact::interleave(count as usize, &widths, &columns).map_err(fail)?;
+                let mut host = state.borrow_mut();
+                let p = &mut host.passes;
+                p.targets
+                    .buffer(&p.device, id, &bytes)
+                    .map_err(|e| fail(&e))?;
+                host.uploads += 1;
+                Ok::<_, rquickjs::Error>(())
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "target_draw_compact",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  count: u32,
+                  edits: TypedArray<u32>,
+                  values: TypedArray<f32>| {
+                let fail = |s: &str| Exception::throw_message(&ctx, s);
+                if edits.as_raw().is_none() || values.as_raw().is_none() {
+                    return Err(fail("Detached pass data"));
+                }
+                let mut host = state.borrow_mut();
+                if host.pending {
+                    return Err(fail(
+                        "Only one final presentation per native frame is supported",
+                    ));
+                }
+                let mut compact = std::mem::take(&mut host.passes.compact);
+                let result = compact
+                    .expand(id, count as usize, edits.as_ref(), values.as_ref())
+                    .map_err(fail)
+                    .and_then(|(cmd, data)| {
+                        host.passes.submit(id, cmd, data).map_err(|e| fail(&e))
+                    });
+                host.passes.compact = compact;
+                result?;
+                host.pending = id == 0;
+                Ok(true)
+            },
+        ),
+    )?;
     let state = host.clone();
     api.set(
         "target_buffer",

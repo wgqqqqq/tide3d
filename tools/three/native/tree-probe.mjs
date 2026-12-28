@@ -43,6 +43,10 @@ function probe(T, TransformSync, Visibility) {
   let same =
     first.matrixNodes === 6510 &&
     still.matrixChecks === 0 &&
+    still.matrixScanned === 0 &&
+    still.matrixRetained === 6510 &&
+    sparse.matrixScanned === 148 &&
+    sparse.matrixRetained === 6362 &&
     sparse.matrixChecks === 148 * 32 &&
     sparse.matrixVisited === 148 &&
     elements === items[1].matrixWorld.elements &&
@@ -253,7 +257,86 @@ function probe(T, TransformSync, Visibility) {
     frames[4][1] === 256 &&
     frames[7][0] === 256 &&
     frames[8][2] === 1;
+  // Exercise references obtained before the first bind, scalar edits,
+  // update overrides and generation changes. Every expected world matrix
+  // is verified against the ordinary traversal.
+  const owned = new T.Scene();
+  const moving = new T.Group();
+  const tip = new T.Object3D();
+  const aliases = [moving.position, moving.rotation, tip.quaternion, tip.scale];
+  owned.add(moving);
+  moving.add(tip);
+  for (let i = 0; i < 64; i++) owned.add(new T.Object3D());
+  const ev = () => sync.update(__native, owned);
+  ev();
+  const quiet = ev();
+  aliases[0].x = 1;
+  aliases[0].x = 2;
+  aliases[1].set(0.5, 0.2, -0.6);
+  aliases[2].set(0.3, 0, 0.5, 0.9).normalize();
+  aliases[3].set(-2, 3, 1);
+  const mixed = ev();
+  const localCopy = tip.matrix.clone();
+  const worldCopy = tip.matrixWorld.clone();
+  owned.updateMatrixWorld();
+  same &&=
+    quiet.matrixScanned === 0 &&
+    quiet.matrixRetained === 67 &&
+    mixed.matrixScanned === 2 &&
+    mixed.matrixEdits === 2 &&
+    mixed.matrixUpdates === 2 &&
+    localCopy.equals(tip.matrix) &&
+    worldCopy.equals(tip.matrixWorld);
+  ev();
+  const publicData = tip.matrixWorld.elements;
+  ev();
+  publicData[1] = 700;
+  const fixed = ev();
+  same &&= fixed.matrixWrites === 1 && worldCopy.equals(tip.matrixWorld);
+  let overrides = 0;
+  moving.updateMatrix = function () {
+    overrides++;
+    T.Object3D.prototype.updateMatrix.call(this);
+  };
+  const fallback = ev();
+  delete moving.updateMatrix;
+  const restored = ev();
+  same &&= fallback.matrixPath === 'js' && overrides === 1 && restored.matrixScanned === 67;
+  moving.matrixAutoUpdate = false;
+  const manual = ev();
+  moving.matrixAutoUpdate = true;
+  const rebound = ev();
+  same &&= manual.matrixFallbacks === 1 && rebound.matrixNodes === 67;
+  const oldX = publicData[12];
+  Object.defineProperty(publicData, '12', {
+    get: () => oldX,
+    set: () => {
+      throw Error('custom write');
+    },
+    configurable: true,
+  });
+  aliases[0].x = 8;
+  let threw = false;
+  try {
+    ev();
+  } catch (error) {
+    threw = error.message === 'custom write';
+  }
+  delete publicData[12];
+  const recovered = ev();
+  same &&= threw && recovered.matrixScanned === 67 && publicData[12] === 8;
+  const small = new T.Scene();
+  const immutable = new T.Group();
+  Object.preventExtensions(immutable.position);
+  small.add(immutable);
+  sync.update(__native, small);
+  immutable.position.x = 5;
+  const safe = sync.update(__native, small);
+  same &&= safe.matrixScanned === 2 && immutable.matrixWorld.elements[12] === 5;
   globalThis.__tideReplayProbe = {
+    mixed,
+    fixed,
+    recovered,
     same,
     cases,
     still,

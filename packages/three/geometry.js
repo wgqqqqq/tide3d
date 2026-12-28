@@ -23,6 +23,8 @@ const stats = {
   transforms: 0,
   transformedVertices: 0,
   transformMilliseconds: 0,
+  roadSegments: 0,
+  roadVertices: 0,
   heightfields: 0,
   heightfieldVertices: 0,
   heightfieldMilliseconds: 0,
@@ -230,10 +232,63 @@ function noise(x, z, seed) {
   );
 }
 
-function buildHeightfield(
-  { width, depth, x, z, seed, amplitude, frequency, octaves, segments: n },
+// Bound work to each segment's expanded rectangle. At crossings use the
+// earliest nearest segment, matching Rust regardless of tree node order.
+function gradeRoad(
+  { width, depth, x, z, segments: n, roadWidth, shoulder },
+  points,
   heights,
+  stride,
+  halo,
 ) {
+  const half = roadWidth * 0.5,
+    reach = half + shoulder;
+  const best = new Float64Array(heights.length).fill(Infinity);
+  const result = heights.slice();
+  let active = false;
+  for (let i = 3; i < points.length; i += 3) {
+    const ax = points[i - 3],
+      ay = points[i - 2],
+      az = points[i - 1];
+    const dx = points[i] - ax,
+      dy = points[i + 1] - ay,
+      dz = points[i + 2] - az;
+    const d2 = dx * dx + dz * dz;
+    if (d2 === 0) continue;
+    active = true;
+    const loX = Math.max(-halo, Math.floor(((Math.min(ax, points[i]) - reach - x) / width) * n));
+    const hiX = Math.min(n + halo, Math.ceil(((Math.max(ax, points[i]) + reach - x) / width) * n));
+    const loZ = Math.max(
+      -halo,
+      Math.floor(((Math.min(az, points[i + 2]) - reach - z) / depth) * n),
+    );
+    const hiZ = Math.min(
+      n + halo,
+      Math.ceil(((Math.max(az, points[i + 2]) + reach - z) / depth) * n),
+    );
+    for (let row = loZ; row <= hiZ; row++) {
+      const v = z + (row / n) * depth - az;
+      for (let col = loX; col <= hiX; col++) {
+        const k = (row + halo) * stride + col + halo,
+          u = x + (col / n) * width - ax;
+        const t = Math.min(1, Math.max(0, (u * dx + v * dz) / d2));
+        const rx = u - dx * t,
+          rz = v - dz * t,
+          d = rx * rx + rz * rz;
+        if (d > reach * reach || d >= best[k]) continue;
+        best[k] = d;
+        const y = ay + dy * t;
+        const blend = d <= half * half ? 0 : Math.min(1, (Math.sqrt(d) - half) / shoulder);
+        result[k] = y + (heights[k] - y) * blend * blend * (3 - 2 * blend);
+      }
+    }
+  }
+  if (!active) throw new RangeError('Invalid road profile');
+  return result;
+}
+
+function buildHeightfield(params, heights, points) {
+  const { width, depth, x, z, seed, amplitude, frequency, octaves, segments: n } = params;
   const side = n + 1,
     count = side * side;
   const halo = heights ? 0 : 1;
@@ -258,6 +313,7 @@ function buildHeightfield(
       heights[k] = (amplitude * sum) / total;
     }
   } else if (!heights.every(Number.isFinite)) throw new RangeError('Invalid heightfield');
+  if (points) heights = gradeRoad(params, points, heights, stride, halo);
   const position = new Float32Array(count * 3),
     normal = new Float32Array(count * 3);
   const uv = new Float32Array(count * 2);
@@ -302,6 +358,7 @@ export function heightfieldGeometry(
     segments = 64,
     origin = [0, 0],
     heights,
+    road,
     seed = 0,
     amplitude = 8,
     frequency = 0.03,
@@ -336,11 +393,41 @@ export function heightfieldGeometry(
     throw new RangeError('Invalid heightfield');
   const p = { width, depth, x, z, seed, amplitude, frequency, octaves, segments };
   const host = globalThis.__native;
-  if (!installed || !host?.geometryHeightfield)
-    return populate(new BufferGeometry(), buildHeightfield(p, heights));
+  let points;
+  if (road !== undefined) {
+    const { width: roadWidth, shoulder = 0 } = road;
+    points = road.points;
+    if (
+      !(points instanceof Float32Array) ||
+      points.length < 6 ||
+      points.length > 3 * 65537 ||
+      points.length % 3 ||
+      !Number.isFinite(roadWidth) ||
+      roadWidth < 1e-6 ||
+      roadWidth > 1e9 ||
+      !Number.isFinite(shoulder) ||
+      shoulder < 0 ||
+      shoulder > 1e9
+    )
+      throw new RangeError('Invalid road profile');
+    p.roadWidth = roadWidth;
+    p.shoulder = shoulder;
+  }
+  if (!installed || !(points ? host?.geometryRoad : host?.geometryHeightfield)) {
+    if (points && !points.every((v) => Math.abs(v) <= 1e9))
+      throw new RangeError('Invalid road profile');
+    return populate(new BufferGeometry(), buildHeightfield(p, heights, points));
+  }
   const now = host.clock || Date.now;
   const start = now();
-  const result = populate(new BufferGeometry(), host.geometryHeightfield(p, heights ?? null));
+  const data = points
+    ? host.geometryRoad(p, heights ?? null, points)
+    : host.geometryHeightfield(p, heights ?? null);
+  const result = populate(new BufferGeometry(), data);
+  if (points) {
+    stats.roadSegments += points.length / 3 - 1;
+    stats.roadVertices += result.attributes.position.count;
+  }
   stats.heightfields++;
   stats.heightfieldVertices += result.attributes.position.count;
   stats.heightfieldMilliseconds += now() - start;

@@ -3,9 +3,11 @@
 use crate::world::Jobs;
 mod heightfield;
 mod primitives;
+mod road;
 mod transform;
 pub use heightfield::Heightfield;
 pub use primitives::PrimitiveMesh;
+pub use road::RoadProfile;
 pub use transform::AttributeTransform;
 
 /// Triangle topology. Non-indexed positions form consecutive triples.

@@ -1,4 +1,5 @@
 // Bundle an isolated CPU kernel comparison for the QuickJS geometry_sdk test.
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { nativeGeometryCore } from './geometry-core.mjs';
 import { build } from 'esbuild';
@@ -9,6 +10,7 @@ function probe(
   installNativeGeometry,
   geometryStats,
   heightfieldGeometry,
+  route,
 ) {
   class CustomBox extends BoxGeometry {}
   function buildSamples() {
@@ -75,6 +77,31 @@ function probe(
     box = g.boundingBox.clone();
   const options = { seed: 0xffffffff, origin: [-48, 19], segments: 128, octaves: 5 };
   const map = new Float32Array([0, 3, 6, 12, 18]).subarray(1);
+  const samples3d =
+    route ??
+    Array.from({ length: 1941 }, (_, i) => ({
+      x: i * 0.25,
+      y: 2 * Math.sin(i * 0.02) + 4,
+      z: 180 * Math.cos(i * 0.006),
+    }));
+  const points = new Float32Array(samples3d.length * 3);
+  let xmin = Infinity,
+    zmin = Infinity,
+    xmax = -Infinity,
+    zmax = -Infinity;
+  samples3d.forEach(({ x, y, z }, i) => {
+    points.set([x, y, z], 3 * i);
+    xmin = Math.min(xmin, x);
+    xmax = Math.max(xmax, x);
+    zmin = Math.min(zmin, z);
+    zmax = Math.max(zmax, z);
+  });
+  const roadOptions = {
+    segments: 128,
+    origin: [xmin, zmin],
+    heights: new Float32Array(129 * 129),
+    road: { points, width: 7.2, shoulder: 12 },
+  };
   function terrain() {
     const start = __native.clock();
     const field = heightfieldGeometry(48, 24, options);
@@ -88,7 +115,12 @@ function probe(
     field.applyMatrix4(mat);
     const transformMs = __native.clock() - t;
     const custom = heightfieldGeometry(1, 1, { segments: 1, heights: map });
+    const startRoad = __native.clock();
+    const road = heightfieldGeometry(xmax - xmin, zmax - zmin, roadOptions);
+    const roadMs = __native.clock() - startRoad;
     return {
+      road,
+      roadMs,
       field,
       custom,
       gridMs,
@@ -111,6 +143,7 @@ function probe(
   let rejected = 0;
   for (const params of [
     { segments: 0 },
+    { road: { width: 1, points: new Float32Array(9) } },
     { segments: 1024 },
     { octaves: 13 },
     { segments: 2, heights: map },
@@ -127,9 +160,14 @@ function probe(
       reference.retained &&
       native.retained &&
       customWrites === attr.count &&
-      rejected === 5 &&
+      rejected === 6 &&
+      native.road.attributes.position.array.some((v, i) => i % 3 === 1 && v !== 0) &&
+      compare(reference.road, native.road) &&
       compare(reference.field, native.field) &&
       compare(reference.custom, native.custom),
+    roadSource: route ? 'hillclimb' : 'synthetic',
+    roadPoints: samples3d.length,
+    roadMs: [reference.roadMs, native.roadMs],
     gridMs: [reference.gridMs, native.gridMs],
     transformMs: [reference.transformMs, native.transformMs],
   };
@@ -173,15 +211,30 @@ function probe(
 const core = process.env.THREE_DIR
   ? resolve(process.env.THREE_DIR, 'build/three.core.js')
   : resolve('target/tide3d-three/three.core.js');
+const hill = process.env.TIDE_HILL_ROUTE;
+if (hill) {
+  const git = (...args) => execFileSync('git', ['-C', hill, ...args], { encoding: 'utf8' }).trim();
+  if (
+    git('rev-parse', 'HEAD') !== 'd96aff341aef9ce7e31f3fe7f741f42d114af35a' ||
+    git('status', '--porcelain')
+  )
+    throw new Error('Expected clean Hillclimb checkout at d96aff3');
+}
 const result = await build({
+  alias: hill ? { '@': resolve(hill, 'src') } : undefined,
   stdin: {
     resolveDir: resolve('packages/three'),
     contents:
       `import * as THREE from './three.core.js';
     import { installNativeGeometry, geometryStats, heightfieldGeometry } from './geometry.js';` +
+      (hill
+        ? `import { TrackSpline } from '@/game/track/TrackSpline';
+        import { getStageDef } from '@/game/track/stages';
+        const route = new TrackSpline(getStageDef('borbera-sprint')).getAllSamples();`
+        : 'const route=null;') +
       '(' +
       probe.toString() +
-      ')(THREE, installNativeGeometry, geometryStats, heightfieldGeometry);',
+      ')(THREE, installNativeGeometry, geometryStats, heightfieldGeometry, route);',
   },
   plugins: [
     {

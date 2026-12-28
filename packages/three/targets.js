@@ -4,6 +4,7 @@
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
 import {
+  BufferAttribute,
   RGBAFormat,
   Frustum,
   HalfFloatType,
@@ -217,6 +218,7 @@ export class TargetPasses {
   #visibility = new Visibility();
   #uniforms = new Float32Array(1024);
   #next = 0;
+  #screen = {};
   #cache = new WeakMap();
   #dispose = new Set();
   #programs = new Map();
@@ -281,38 +283,65 @@ export class TargetPasses {
     this.counters.transferCalls++;
     return id;
   }
-  #mesh(mesh, attrs) {
+  #mesh(mesh, p) {
     const g = mesh.geometry,
       record = this.#record(g);
-    const key = JSON.stringify([...attrs]);
-    const cache = (record[key] ??= { id: this.#id(record) });
-    const attrsList = [...attrs].map(([name, w]) => [g.getAttribute(name), w]);
-    let stride = 0,
-      changed = !cache.versions;
-    for (const [i, [a, size]] of attrsList.entries()) {
-      stride += size;
-      if (cache.versions?.[i] !== a?.version || cache.refs?.[i] !== a) changed = true;
+    const cache = (record[p.attrKey] ??= { id: this.#id(record) });
+    let changed = !cache.versions;
+    if (!changed) {
+      for (let i = 0; i < p.names.length; i++) {
+        const a = g.getAttribute(p.names[i]);
+        if (cache.versions[i] !== a?.version || cache.refs[i] !== a) {
+          changed = true;
+          break;
+        }
+      }
     }
     if (changed) {
       const count = g.attributes.position.count;
-      const values = new Float32Array(count * stride);
-      let offset = 0;
-      for (const [a, size] of attrsList) {
-        if (a) {
-          requireValue(
-            !a.isInterleavedBufferAttribute && a.itemSize === size,
-            'unsupported attribute layout',
-          );
-          // Missing attribute elements read as zeros, including unused trailing UVs.
-          for (let i = 0; i < Math.min(count, a.count); i++)
-            for (let k = 0; k < size; k++) values[i * stride + offset + k] = a.getComponent(i, k);
-        }
-        offset += size;
+      const attrs = p.names.map((name) => g.getAttribute(name));
+      let packed =
+        this.backend.target_attributes && Number.isInteger(count) && count > 0 && count <= 1048576;
+      for (let i = 0; i < attrs.length; i++) {
+        const a = attrs[i];
+        if (!a) continue;
+        requireValue(
+          !a.isInterleavedBufferAttribute && a.itemSize === p.widths[i],
+          'unsupported attribute layout',
+        );
+        if (
+          !(a.array instanceof Float32Array) ||
+          a.normalized ||
+          !Number.isInteger(a.count) ||
+          a.count * a.itemSize !== a.array.length ||
+          a.getComponent !== BufferAttribute.prototype.getComponent
+        )
+          packed = false;
       }
-      this.backend.target_buffer(cache.id, bytes(values));
-      cache.refs = attrsList.map(([a]) => a);
-      cache.versions = cache.refs.map((a) => a?.version);
-      this.counters.geometryBytes += values.byteLength;
+      if (packed) {
+        // Rust reads the original views, interleaves the GPU layout and
+        // zero-fills missing/short attributes with no JS per-vertex calls.
+        const columns = attrs.map((a) => (a ? bytes(a.array) : empty));
+        this.backend.target_attributes(cache.id, count, p.widths, columns);
+        for (const column of columns) this.counters.geometryBytes += column.byteLength;
+      } else {
+        const values = new Float32Array(count * p.stride);
+        let offset = 0;
+        for (let i = 0; i < attrs.length; i++) {
+          const a = attrs[i],
+            size = p.widths[i];
+          if (a) {
+            for (let j = 0; j < Math.min(count, a.count); j++)
+              for (let k = 0; k < size; k++)
+                values[j * p.stride + offset + k] = a.getComponent(j, k);
+          }
+          offset += size;
+        }
+        this.backend.target_buffer(cache.id, bytes(values));
+        this.counters.geometryBytes += values.byteLength;
+      }
+      cache.refs = attrs;
+      cache.versions = attrs.map((a) => a?.version);
       this.counters.geometryUploads++;
       this.counters.transferCalls++;
     }
@@ -381,6 +410,10 @@ export class TargetPasses {
     let p = this.#programs.get(key);
     if (!p) {
       p = translate(shader);
+      p.attrKey = JSON.stringify([...p.attrs]);
+      p.names = [...p.attrs.keys()];
+      p.widths = [...p.attrs.values()];
+      p.stride = p.widths.reduce((n, w) => n + w, 0);
       p.id = ++this.#next;
       this.backend.target_program(
         p.vertex,
@@ -403,6 +436,17 @@ export class TargetPasses {
   draw(target, scene, camera, canvas, clear, info) {
     const backend = this.backend;
     const c = (this.counters = {
+      worldBatches: 0,
+      worldInstances: 0,
+      worldSkipped: 0,
+      worldBytes: 0,
+      nativePoints: 0,
+      nativePointBytes: 0,
+      nativeQuadBytes: 0,
+      passDraws: 0,
+      passEdits: 0,
+      passBytes: 0,
+      passExpandedBytes: 0,
       matrixMs: null,
       batchMs: null,
       syncMs: null,
@@ -510,6 +554,26 @@ export class TargetPasses {
     );
     const sorted = clock();
     c.batchMs = start == null ? null : sorted - start - c.matrixMs;
+    // The fallback still sends the original aligned stream. Native passes
+    // share a camera header and keep a draw table per target, including
+    // the screen. Always capture user uniforms anew, even if version is
+    // unchanged: arrays, colors and getter-backed values are live.
+    const stream = backend.target_draw_compact
+      ? target
+        ? this.#record(target)
+        : this.#screen
+      : null;
+    const previous = stream?.draws;
+    const next = stream ? [] : null;
+    let expanded = 4,
+      commandWords = 0;
+    if (stream) {
+      data.set(camera.matrixWorldInverse.elements, 4);
+      data.set(camera.projectionMatrix.elements, 20);
+      eye.toArray(data, 36);
+      data[39] = 0;
+      used = 40;
+    }
     let triangles = 0,
       calls = 0;
     for (const { o, m } of objects) {
@@ -520,39 +584,70 @@ export class TargetPasses {
       if (count <= 0) continue;
       const shader = m.isShaderMaterial ? m : basic(m, o.isInstancedMesh);
       const p = this.#program(m, shader, target, id);
-      const handles = this.#mesh(o, p.attrs);
-      const offset = Math.ceil(used / 64) * 64;
-      const end = offset + p.slots * 4;
+      const handles = this.#mesh(o, p);
+      const size = p.slots * 4;
+      expanded = Math.ceil(expanded / 64) * 64 + size;
+      commandWords += 9 + p.samplers.length;
+      const offset = stream ? used : Math.ceil(used / 64) * 64;
+      const end = offset + size - (stream ? 43 : 0);
       if (end > data.length) {
         const grown = new Float32Array(Math.max(end, data.length * 2));
         grown.set(data.subarray(0, used));
         this.#uniforms = data = grown;
       }
-      data.fill(0, used, end);
+      data.fill(0, stream ? offset + 41 : used, end);
       used = end;
-      const array = data.subarray(offset, end);
       o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
       o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
-      array.set(o.matrixWorld.elements);
-      array.set(camera.matrixWorldInverse.elements, 16);
-      array.set(camera.projectionMatrix.elements, 32);
-      array.set(o.modelViewMatrix.elements, 48);
-      for (let i = 0; i < 9; i++) array[64 + i + Math.floor(i / 3)] = o.normalMatrix.elements[i];
-      eye.toArray(array, 80);
-      for (const [key, { slot, n, array: isArray }] of p.uniforms) {
-        const value = shader.uniforms[key]?.value;
-        for (let i = 0; i < n; i++) {
-          const v = isArray ? value?.[i] : value;
-          if (v?.toArray) v.toArray(array, (slot + i) * 4);
-          else if (typeof v === 'number') array[(slot + i) * 4] = v;
+      data.set(o.matrixWorld.elements, offset);
+      if (stream) {
+        data.set(o.modelViewMatrix.elements, offset + 16);
+        data.set(o.normalMatrix.elements, offset + 32);
+      } else {
+        data.set(camera.matrixWorldInverse.elements, offset + 16);
+        data.set(camera.projectionMatrix.elements, offset + 32);
+        data.set(o.modelViewMatrix.elements, offset + 48);
+        for (let i = 0; i < 9; i++)
+          data[offset + 64 + i + Math.floor(i / 3)] = o.normalMatrix.elements[i];
+        eye.toArray(data, offset + 80);
+      }
+      if (p.uniforms.size) {
+        const array = data.subarray(offset + (stream ? 41 : 0), end);
+        const base = stream ? 21 : 0;
+        for (const [key, { slot, n, array: isArray }] of p.uniforms) {
+          const value = shader.uniforms[key]?.value;
+          for (let i = 0; i < n; i++) {
+            const v = isArray ? value?.[i] : value;
+            if (v?.toArray) v.toArray(array, (slot - base + i) * 4);
+            else if (typeof v === 'number') array[(slot - base + i) * 4] = v;
+          }
         }
       }
-      commands.push(p.id, ...handles, start, count, n, offset, array.length);
+      const old = previous?.[calls];
+      let dirty =
+        !old ||
+        old[0] !== p.id ||
+        old[1] !== handles[0] ||
+        old[2] !== handles[1] ||
+        old[3] !== handles[2] ||
+        old[4] !== start ||
+        old[5] !== count ||
+        old[6] !== n;
+      const keys = [];
       for (const key of p.samplers) {
         const texture = shader.uniforms[key]?.value ?? noMap;
         requireValue(texture !== target?.texture, 'Render target feedback loop');
-        commands.push(this.#image(texture));
+        const handle = this.#image(texture);
+        if (!dirty && old[9 + keys.length] !== handle) dirty = true;
+        keys.push(handle);
       }
+      if (!stream) commands.push(p.id, ...handles, start, count, n, offset, size, ...keys);
+      else if (dirty) {
+        const row = [p.id, ...handles, start, count, n, size - 84, keys.length, ...keys];
+        commands.push(calls, ...row);
+        next.push(row);
+        c.passEdits++;
+      } else next.push(old);
       c.instances += n;
       triangles += (count * n) / 3;
       calls++;
@@ -560,17 +655,26 @@ export class TargetPasses {
     const words = Uint32Array.from(commands);
     const synced = clock();
     c.syncMs = start == null ? null : synced - sorted;
-    if (!backend.target_draw(id, canvas.width, canvas.height, words, data.subarray(0, used)))
+    if (stream) {
+      // An exception or rejected submission invalidates the producer's
+      // snapshot. The next pass resends every row.
+      stream.draws = null;
+      if (!backend.target_draw_compact(id, calls, words, data.subarray(0, used))) return;
+      stream.draws = next;
+      c.passDraws = calls;
+    } else if (!backend.target_draw(id, canvas.width, canvas.height, words, data.subarray(0, used)))
       return;
     c.submitMs = start == null ? null : clock() - synced;
     c.materialSlots = this.#programs.size;
+    c.passBytes = 4 * (commands.length + used);
+    c.passExpandedBytes = 4 * (commandWords + expanded);
     c.transferBytes =
       c.nativeCullBytes +
       c.matrixBytes +
       c.geometryBytes +
       c.textureBytes +
       c.instanceBytes +
-      4 * (commands.length + used);
+      c.passBytes;
     info.render.frame++;
     info.render.calls = calls;
     info.render.triangles = triangles;

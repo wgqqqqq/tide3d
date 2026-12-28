@@ -1,5 +1,7 @@
 //! One scanner per scene root. JS owns the graph and local TRS. The scanner
 //! reads them in place. Older SDKs can still submit sparse numeric packets.
+#[path = "tree/instances.rs"]
+mod instances;
 #[path = "tree/render.rs"]
 mod render;
 #[path = "tree/scan.rs"]
@@ -8,13 +10,41 @@ use rquickjs::{Ctx, Exception, Function, Object, TypedArray, Value, function::Fu
 use std::cell::RefCell;
 use tide3d::transform_tree::{Transform, TransformTree};
 
+type HostRef = std::rc::Weak<RefCell<crate::Host>>;
+
+#[cfg(test)]
 pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
-    api.set("createTransformTree", Func::from(create))
+    bind_host(api, HostRef::default())
 }
 
-fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+pub(crate) fn bind_host(api: &Object<'_>, host: HostRef) -> rquickjs::Result<()> {
+    api.set(
+        "createTransformTree",
+        Func::from(move |ctx| create(ctx, host.clone())),
+    )
+}
+
+fn create<'js>(ctx: Ctx<'js>, host: HostRef) -> rquickjs::Result<Object<'js>> {
     let api = Object::new(ctx)?;
     let state = std::rc::Rc::new(RefCell::new(render::State::default()));
+    let delta = state.clone();
+    api.set(
+        "delta",
+        Func::from(
+            move |nodes: rquickjs::Array<'js>,
+                  dirty: rquickjs::Array<'js>,
+                  exposed: rquickjs::Array<'js>| {
+                let mut state = delta
+                    .try_borrow_mut()
+                    .map_err(|_| Exception::throw_message(nodes.ctx(), "Reentrant matrix delta"))?;
+                let state = &mut *state;
+                let result = state.scanner.delta(nodes, dirty, exposed);
+                // Failed array writes and late fallbacks may follow a tree commit.
+                state.world.publish(state.scanner.world());
+                result
+            },
+        ),
+    )?;
     let scanner = state.clone();
     api.set(
         "scan",
@@ -23,14 +53,20 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
                   ordinary: Value<'js>,
                   compose: Value<'js>,
                   validate: Function<'js>,
-                  skin: rquickjs::function::Opt<Value<'js>>| {
+                  skin: rquickjs::function::Opt<Value<'js>>,
+                  retain: rquickjs::function::Opt<bool>| {
                 let mut scan = scanner
                     .try_borrow_mut()
                     .map_err(|_| Exception::throw_message(scene.ctx(), "Reentrant matrix scan"))?;
                 let state = &mut *scan;
-                let result = state
-                    .scanner
-                    .scan(scene, ordinary, compose, validate, skin.0);
+                let result = state.scanner.scan(
+                    scene,
+                    ordinary,
+                    compose,
+                    validate,
+                    skin.0,
+                    retain.0.unwrap_or(false),
+                );
                 // A JS setter can throw after the tree commits its matrices.
                 // Publish even on error so the next scan with no new edits
                 // cannot reuse a stale bound. A failure before the commit
@@ -42,6 +78,9 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             },
         ),
     )?;
+    if host.strong_count() != 0 {
+        instances::bind(&api, state.clone(), host)?;
+    }
     api.set(
         "cull",
         Func::from(

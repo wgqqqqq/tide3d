@@ -2,7 +2,7 @@
 //! The QuickJS context and all object access stay on the calling thread.
 use rquickjs::{Object, TypedArray, function::Func};
 use tide3d::{
-    geometry::{self, AttributeTransform, Heightfield, PrimitiveMesh, Triangles},
+    geometry::{self, AttributeTransform, Heightfield, PrimitiveMesh, RoadProfile, Triangles},
     world::Jobs,
 };
 
@@ -28,28 +28,26 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
         "geometryHeightfield",
         Func::from(
             move |params: Object<'js>, heights: Option<TypedArray<'js, f32>>| {
-                let field = Heightfield {
-                    size: [params.get("width")?, params.get("depth")?],
-                    origin: [params.get("x")?, params.get("z")?],
-                    segments: params.get("segments")?,
-                    amplitude: params.get("amplitude")?,
-                    frequency: params.get("frequency")?,
-                    octaves: params.get("octaves")?,
-                    seed: params.get("seed")?,
-                };
-                let ctx = params.ctx().clone();
-                if heights.as_ref().is_some_and(|a| a.as_raw().is_none()) {
-                    return Err(rquickjs::Exception::throw_message(
-                        &ctx,
-                        "Detached elevation data",
-                    ));
-                }
-                let mesh = field
-                    .mesh(jobs, heights.as_ref().map(|a| a.as_ref()))
+                build_field(jobs, params, heights, None)
+            },
+        ),
+    )?;
+    api.set(
+        "geometryRoad",
+        Func::from(
+            move |params: Object<'js>,
+                  heights: Option<TypedArray<'js, f32>>,
+                  points: TypedArray<'js, f32>| {
+                let width = params.get("roadWidth")?;
+                let shoulder = params.get("shoulder")?;
+                // Finish all JS property access before borrowing a view.
+                let road = points
+                    .as_raw()
+                    .and_then(|_| RoadProfile::new(points.as_ref(), width, shoulder))
                     .ok_or_else(|| {
-                        rquickjs::Exception::throw_message(&ctx, "Invalid heightfield")
+                        rquickjs::Exception::throw_message(params.ctx(), "Invalid road profile")
                     })?;
-                encode(ctx, mesh)
+                build_field(jobs, params, heights, Some(&road))
             },
         ),
     )?;
@@ -100,6 +98,37 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
             .transpose()
         }),
     )
+}
+
+fn build_field<'js>(
+    jobs: Jobs,
+    params: Object<'js>,
+    heights: Option<TypedArray<'js, f32>>,
+    road: Option<&RoadProfile>,
+) -> rquickjs::Result<Object<'js>> {
+    let field = Heightfield {
+        size: [params.get("width")?, params.get("depth")?],
+        origin: [params.get("x")?, params.get("z")?],
+        segments: params.get("segments")?,
+        amplitude: params.get("amplitude")?,
+        frequency: params.get("frequency")?,
+        octaves: params.get("octaves")?,
+        seed: params.get("seed")?,
+    };
+    let ctx = params.ctx().clone();
+    if heights.as_ref().is_some_and(|a| a.as_raw().is_none()) {
+        return Err(rquickjs::Exception::throw_message(
+            &ctx,
+            "Detached elevation data",
+        ));
+    }
+    let input = heights.as_ref().map(|a| a.as_ref());
+    let mesh = match road {
+        None => field.mesh(jobs, input),
+        Some(r) => field.mesh_with_road(jobs, input, r),
+    }
+    .ok_or_else(|| rquickjs::Exception::throw_message(&ctx, "Invalid heightfield"))?;
+    encode(ctx, mesh)
 }
 
 /// Parse the original constructor metadata. A missing fast path is signaled
@@ -226,8 +255,10 @@ mod tests {
         assert_eq!(result["same"], true);
         assert_eq!(result["preserved"], true);
         assert_eq!(result["world"]["same"], true);
-        assert_eq!(result["stats"]["heightfields"], 2);
-        assert_eq!(result["stats"]["heightfieldVertices"], 16645);
+        assert_eq!(result["stats"]["heightfields"], 3);
+        assert_eq!(result["stats"]["heightfieldVertices"], 33286);
+        assert_eq!(result["stats"]["roadSegments"], 1940);
+        assert_eq!(result["stats"]["roadVertices"], 16641);
         assert_eq!(result["stats"]["transforms"], 2);
         assert_eq!(result["stats"]["transformedVertices"], 33282);
         assert_eq!(

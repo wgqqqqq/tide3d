@@ -1,5 +1,8 @@
 //! Persistent per-view draw candidates. Transform slots belong to the current
 //! tree traversal. Object identities, in contrast, survive a traversal reorder.
+mod points;
+pub use points::PointView;
+
 use crate::{
     transform_tree::TransformTree,
     visibility::{Planes, intersects, world_sphere},

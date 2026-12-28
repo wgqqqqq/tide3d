@@ -2,6 +2,7 @@
 // only the host and instrumented Matrix4 methods can write them. Keep the exact Array
 // object and permanently switch back to a normal property on read or write.
 function exposeElements(data) {
+  this.__tideHandle?.expose();
   this.__tideMatrixStorage = null;
   Object.defineProperty(this, 'elements', {
     enumerable: true,
@@ -38,7 +39,7 @@ function trackInternalWrites(core) {
     const end = core.indexOf('\n\t}', start);
     if (start < 0 || end < start || end - start > 8192) continue;
     const body = core.slice(start, end)
-      .replace('const te = this.elements;', 'const te = this.__tideMatrixStorage ?? this.elements; if (this.__tideMatrixStorage) te.__tideMatrixStamp = 0;')
+      .replace('const te = this.elements;', 'const te = this.__tideMatrixStorage ?? this.elements; if (this.__tideMatrixStorage) { te.__tideMatrixStamp = 0; this.__tideHandle?.touch(); }')
       .replace(/const ([mab])e = \1\.elements;/g, 'const $1e = $1.__tideMatrixStorage ?? $1.elements;');
     core = core.slice(0, start) + body + core.slice(end);
   }
@@ -58,6 +59,7 @@ export function nativeTreeCore(source) {
     '\n' +
     source.slice(begin, end) +
     '\nif (globalThis.__native?.createTransformTree) { watchElements(this.matrix); watchElements(this.matrixWorld); }\n' +
-    source.slice(end)
+    source.slice(end).replace(/this\.children\.(?:push|splice)\([^;]*?\);/g, (operation) =>
+      'this.__tideHandle?.reset(); ' + operation)
   );
 }

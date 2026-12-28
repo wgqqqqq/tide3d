@@ -1,8 +1,9 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
+import { InstanceRuns } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
-import { expandPrimitive } from './primitives.js';
+import { expandPrimitive, quads } from './primitives.js';
 import { bakeShader, syncShade } from './shaders.js';
 import {
   Material,
@@ -71,6 +72,37 @@ function readAO(map, coords, amount) {
 class Images {
   #records = new WeakMap();
   #next = 0;
+  points(backend, batch, packed, map, counters) {
+    if (
+      map &&
+      (map.isCubeTexture || map.isCompressedTexture || map.isVideoTexture || map.channel !== 0)
+    )
+      fail('only ordinary 2D color maps on UV0 are supported');
+    const source = map?.source ?? map;
+    const record = source && this.#records.get(source);
+    if (map && (!record?.refs || record.version !== source.version || record.image !== map.image)) {
+      // First or changed image. Reuse the regular texture lifecycle.
+      const { data, indices } = packed.take();
+      counters.transferCalls++;
+      counters.transferBytes += data.byteLength + indices.byteLength;
+      this.upload(backend, batch, data, indices, map, counters);
+    } else {
+      packed.upload(batch.id, record?.id ?? 0);
+      if (batch.image) batch.image.refs--;
+      if (record) {
+        record.refs++;
+        counters.textureReuses++;
+      }
+      batch.image = record;
+      const bytes = packed.count * (4 * 32 + 6 * 4);
+      counters.geometryBytes += bytes;
+      counters.nativeQuadBytes += bytes;
+    }
+    batch.state = null;
+    batch.geometry = null;
+    batch.triangles = packed.count * 2;
+    return true;
+  }
   upload(backend, batch, data, indices, map, counters) {
     let record, decoded, surface, image;
     if (map?.image?.width && map.image.height) {
@@ -182,6 +214,7 @@ function indexRange(ix, start, count, size) {
 
 function geometry(backend, batch, mesh, material, start, count, images, counters) {
   let g = batch.source;
+  if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
   const map = material.map,
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
@@ -393,14 +426,15 @@ function sync(backend, batch, slot, counters) {
     const { count, instanceMatrix: m, instanceColor: c, matrixWorld: world } = mesh;
     if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
       fail('InstancedMesh.count exceeds buffer capacity');
-    const state = [slot, count, m, m.version, c, c?.version, ...world.elements];
+    const matrix = world.__tideMatrixStorage ?? world.elements;
+    const state = [slot, count, m, m.version, c, c?.version, ...matrix];
     if (unchanged(batch.state, state)) return 0;
     counters.transferCalls++;
     counters.transferBytes += 4 * (16 + count * (c ? 19 : 16));
     const bytes = backend.sync(
       batch.id,
       slot,
-      world.elements,
+      matrix,
       m.array.subarray(0, count * 16),
       c ? c.array.subarray(0, count * 3) : none,
     );
@@ -421,7 +455,7 @@ function sync(backend, batch, slot, counters) {
       if (batch.colors[k] !== value) changed = true;
       batch.colors[k++] = value;
     }
-    const elements = object.matrixWorld.elements;
+    const elements = object.matrixWorld.__tideMatrixStorage ?? object.matrixWorld.elements;
     for (let i = 0; i < 16; i++) {
       const v = Math.fround(elements[i]);
       if (batch.matrices[j] !== v) changed = true;
@@ -596,6 +630,7 @@ function viewData(scene, camera, background, lights, shadows) {
 
 export class SceneSync {
   #visibility = new Visibility();
+  #instances = new InstanceRuns();
   #tree = new TransformSync();
   #batches = new Map();
   #id = 0;
@@ -624,7 +659,7 @@ export class SceneSync {
 
     const matrixMs = start == null ? null : clock() - start;
     const slots = new Map(),
-      materialKeys = new Map(),
+      materialKeys = [],
       palette = [],
       lights = [],
       objects = [];
@@ -648,6 +683,17 @@ export class SceneSync {
       renderWorldTransforms: 0,
       renderWorldFallbacks: 0,
       imageUploadBytes: 0,
+      worldBatches: 0,
+      worldInstances: 0,
+      worldSkipped: 0,
+      worldBytes: 0,
+      nativePoints: 0,
+      nativeQuadBytes: 0,
+      nativePointBytes: 0,
+      passDraws: 0,
+      passEdits: 0,
+      passBytes: 0,
+      passExpandedBytes: 0,
       nativeCullTests: 0,
       nativeCulled: 0,
       nativeCullBytes: 0,
@@ -686,14 +732,8 @@ export class SceneSync {
     const shadowVolume = lights
       .find((l) => l.isDirectionalLight && shadows && l.castShadow)
       ?.shadow.getFrustum();
-    const visible = this.#visibility.test(
-      backend,
-      objects,
-      frustum,
-      shadowVolume,
-      counters,
-      matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null,
-    );
+    const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
+    const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     objects.forEach((object, index) => {
       const state = visible?.[index];
       if (state === 2) {
@@ -702,7 +742,14 @@ export class SceneSync {
         return;
       }
       if (!diagnostic && (object.isPoints || object.isLineSegments)) {
-        object = expandPrimitive(object, camera, width, height, counters);
+        object = expandPrimitive(
+          object,
+          camera,
+          width,
+          height,
+          counters,
+          scene.overrideMaterial ? null : backend,
+        );
         if (!object) return;
       }
       if (!object.isMesh) {
@@ -718,7 +765,7 @@ export class SceneSync {
       let g = object.geometry,
         baked;
       if (object.isInstancedMesh && object.count === 0) return;
-      if (!g.attributes.position) return;
+      if (!g.attributes.position && !object[quads]) return;
       // Coarse CPU rejection precedes costly material work and uploads.
       // Preserve off-camera shadow casters and deformed meshes. Instanced
       // draws are handled by the GPU visibility path.
@@ -782,7 +829,9 @@ export class SceneSync {
       if (m.envMap) counters.environmentApproximations++;
       const range = g.drawRange,
         start = range.start;
-      const available = (g.index?.count ?? g.attributes.position.count) - start;
+      const available = object[quads]
+        ? object[quads].count * 6
+        : (g.index?.count ?? g.attributes.position.count) - start;
       const count = Math.min(range.count, available);
       if (count <= 0) return;
       if (
@@ -802,14 +851,18 @@ export class SceneSync {
       const colored = !!rgb || !!m.aoMap;
       const hdr = rgb && !diagnostic && rgb.array instanceof Float32Array;
       const perBatch = object.isInstancedMesh || Math.max(m.color.r, m.color.g, m.color.b) > 1;
-      const materialKey = perBatch || shadowFlags || colored || baked ? object : m;
-      let style = materialKeys.get(materialKey);
+      // A shared material can occur in several shader variants within one
+      // pass. Group by all per-mesh flags without retaining stale uniforms.
+      const variant = (shadowFlags >> 2) | (colored ? 4 : 0) | (hdr ? 8 : 0) | (perBatch ? 16 : 0);
+      const keys = (materialKeys[variant] ??= new Map());
+      const materialKey = baked ? object : m;
+      let style = keys.get(materialKey);
       if (style === undefined) {
         const row = materialRow(m, perBatch, hdr, baked?.farDepth);
         if (exposure !== null && m.toneMapped === false) row[4] += 256;
         row[3] |= shadowFlags | (colored ? 16 : 0);
         style = row.join(',');
-        materialKeys.set(materialKey, style);
+        keys.set(materialKey, style);
         if (!slots.has(style)) {
           if (slots.size >= 255) fail('at most 255 visible material variants per frame');
           slots.set(style, slots.size);
@@ -845,6 +898,10 @@ export class SceneSync {
       b.objects.push(object);
     });
     const walked = clock();
+    // Batch ordinary mesh updates once per render. Never submit a stale
+    // Rust world for a manually controlled subtree.
+    const runs = tree?.syncInstances && matrix.matrixFallbacks === 0 ? this.#instances : null;
+    runs?.begin();
     let bytes = 0,
       triangles = 0,
       uploads = 0;
@@ -859,14 +916,16 @@ export class SceneSync {
       const mesh = b.objects[0];
       if (geometry(backend, b, mesh, b.material, b.start, b.count, this.#images, counters))
         uploads++;
-      bytes += sync(backend, b, b.slot, counters);
+      if (!runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
       triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
     }
+    if (runs) bytes += runs.flush(tree, backend, counters, sync);
     // Data submission methods only. Count array payloads separately from
     // scalar arguments, read-only statistics and actual GPU instance writes.
     counters.transferCalls += uploads + 1;
     counters.transferBytes +=
-      counters.geometryBytes +
+      counters.geometryBytes -
+      counters.nativeQuadBytes +
       counters.textureBytes -
       counters.canvasUploadBytes -
       counters.imageUploadBytes +

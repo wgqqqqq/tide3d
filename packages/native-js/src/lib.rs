@@ -9,6 +9,7 @@ mod canvas;
 mod geometry;
 mod image;
 mod packing;
+mod points;
 pub mod replay;
 mod simulation;
 mod storage;
@@ -176,7 +177,8 @@ fn bind(
     audio::bind(&api)?;
     agent::bind(&api)?;
     packing::bind(&api)?;
-    tree::bind(&api)?;
+    points::bind(&api, Rc::downgrade(host))?;
+    tree::bind_host(&api, Rc::downgrade(host))?;
     visibility::bind(&api)?;
     let state = host.clone();
     api.set(

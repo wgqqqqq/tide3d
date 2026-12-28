@@ -14,10 +14,18 @@ const scene=new T.Scene(),post=new T.Scene(),camera=new T.OrthographicCamera(-1,
 camera.position.z=2;
 const target=new T.WebGLRenderTarget(56,32,{type:T.HalfFloatType});
 const geo=new T.PlaneGeometry(2,2);
+geo.deleteAttribute("normal"); // Exercise the native zero-filled column.
 const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color:0xff0000}));
 scene.add(mesh);
 post.add(new T.Mesh(geo,new T.MeshBasicMaterial({map:target.texture})));
-let frames=0;
+let frames=0,draws=0,edits=0,bytes=0,expanded=0;
+function accumulate() {
+  const stats=renderer.info.tide;
+  draws+=stats.passDraws;
+  edits+=stats.passEdits;
+  bytes+=stats.passBytes;
+  expanded+=stats.passExpandedBytes;
+}
 renderer.setAnimationLoop(()=>{
   if(++frames===18){
     target.setSize(40,24);
@@ -25,9 +33,11 @@ renderer.setAnimationLoop(()=>{
   }
   renderer.setRenderTarget(target);
   renderer.render(scene,camera);
+  accumulate();
   renderer.setRenderTarget(null);
   renderer.render(post,camera);
-  globalThis.__tideReplayProbe={frames,submitted:renderer.info.render.frame};
+  accumulate();
+  globalThis.__tideReplayProbe={frames,submitted:renderer.info.render.frame,draws,edits,bytes,expanded};
   if(frames===36)target.dispose();
 });
 `;
@@ -51,7 +61,14 @@ test('QuickJS samples a resized, per-frame render target before disposal', async
       'passes',
     );
     const result = JSON.parse(await readFile(path + '.json', 'utf8'));
-    assert.deepEqual(result.probe, { frames: 36, submitted: 72 });
+    assert.deepEqual(result.probe, {
+      frames: 36,
+      submitted: 72,
+      draws: 72,
+      edits: 4,
+      bytes: 25800,
+      expanded: 47664,
+    });
     assert.equal(result.draws, 2);
     assert.equal(result.path, 'ShaderPass');
     const offset =

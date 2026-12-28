@@ -84,7 +84,197 @@ export class TransformSync {
   }
 }
 
+// A subscription is local to this QuickJS context. It stores an index into
+// the native tree, never a second copy of its transforms. A new owner (for
+// example a different renderer) invalidates the previous subscription.
+class Subscription {
+  constructor(owner, slot) {
+    this.owner = owner;
+    this.slot = slot;
+  }
+
+  touch() {
+    this.owner.dirty?.add(this.slot);
+  }
+
+  expose() {
+    // Retained arrays can be edited again without another public getter.
+    this.owner.check?.add(this.slot);
+  }
+
+  reset() {
+    this.owner.release();
+  }
+}
+
+// Share the property functions across the entire scene. The backing fields
+// live on the original three.js object and remain synchronously observable.
+function observed(fields, transform = false) {
+  const properties = {};
+  for (const key of fields) {
+    const value = Symbol(key);
+    properties[key] = {
+      value,
+      descriptor: {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return this[value];
+        },
+        set(v) {
+          if (Object.is(this[value], v)) return;
+          this[value] = v;
+          if (transform) this.__tideHandle.touch();
+          else if (key === 'matrixWorldNeedsUpdate') {
+            if (v) this.__tideHandle.touch();
+          } else this.__tideHandle.reset();
+        },
+      },
+    };
+  }
+  return properties;
+}
+
+const vectorFields = observed(['x', 'y', 'z'], true);
+const rotationFields = observed(['_x', '_y', '_z', '_w'], true);
+const nodeFields = observed([
+  'parent',
+  'children',
+  'matrixAutoUpdate',
+  'matrixWorldAutoUpdate',
+  'matrixWorldNeedsUpdate',
+  'matrix',
+  'matrixWorld',
+  'pivot',
+]);
+
+function subscribe(object, handle, fields) {
+  const old = object.__tideHandle;
+  if (old) {
+    if (!(old instanceof Subscription) || old.owner === handle.owner) return false;
+    old.reset();
+    object.__tideHandle = handle;
+    return true;
+  }
+  if (!Object.isExtensible(object)) return false;
+  if (fields) {
+    for (const key in fields) {
+      const d = Object.getOwnPropertyDescriptor(object, key);
+      if (!d?.configurable || !d.writable || !d.enumerable) return false;
+    }
+  }
+  Object.defineProperty(object, '__tideHandle', { writable: true, value: handle });
+  if (fields) {
+    for (const key in fields) {
+      const { value, descriptor } = fields[key];
+      Object.defineProperty(object, value, { writable: true, value: object[key] });
+      Object.defineProperty(object, key, descriptor);
+    }
+  }
+  return true;
+}
+
+let hooked = false;
+function watchOverrides() {
+  if (hooked) return;
+  hooked = true;
+  for (const [prototype, name] of [
+    [Object3D.prototype, 'updateMatrix'],
+    [Object3D.prototype, 'updateMatrixWorld'],
+    [SkinnedMesh.prototype, 'updateMatrixWorld'],
+  ]) {
+    const method = prototype[name];
+    Object.defineProperty(prototype, name, {
+      configurable: true,
+      get() {
+        return method;
+      },
+      set(value) {
+        this.__tideHandle?.reset();
+        Object.defineProperty(this, name, {
+          configurable: true,
+          enumerable: this !== prototype,
+          writable: true,
+          value,
+        });
+      },
+    });
+  }
+}
+
+function automatic(node) {
+  return (
+    (node.updateMatrixWorld === ordinary || node.updateMatrixWorld === skin) &&
+    node.updateMatrix === compose &&
+    node.matrixAutoUpdate &&
+    node.matrixWorldAutoUpdate &&
+    node.pivot === null
+  );
+}
+
+class SceneOwner {
+  dirty = new Set();
+  check = new Set();
+
+  bind(result) {
+    watchOverrides();
+    this.nodes = result.slots;
+    this.branches = result.branches;
+    this.skins = result.skins;
+    for (let i = 0; i < this.nodes.length; i++) {
+      const node = this.nodes[i];
+      const token = new Subscription(this, i);
+      if (
+        !subscribe(node, token, nodeFields) ||
+        !subscribe(node.position, token, vectorFields) ||
+        !subscribe(node.scale, token, vectorFields) ||
+        !subscribe(node.quaternion, token, rotationFields) ||
+        !subscribe(node.matrix, token) ||
+        !subscribe(node.matrixWorld, token)
+      ) {
+        this.release();
+        return false;
+      }
+      if (
+        !node.matrix.__tideMatrixStorage ||
+        !node.matrixWorld.__tideMatrixStorage ||
+        node.isSkinnedMesh ||
+        Object.hasOwn(node, 'updateMatrixWorld') ||
+        Object.hasOwn(node, 'updateMatrix')
+      )
+        token.expose();
+    }
+    return true;
+  }
+
+  release() {
+    // A detached branch or a retained Vector3 must not pin the old scene.
+    this.nodes = this.branches = this.skins = this.dirty = this.check = null;
+  }
+
+  update(tree) {
+    if (
+      !this.nodes ||
+      Object3D.prototype.updateMatrix !== compose ||
+      Object3D.prototype.updateMatrixWorld !== ordinary ||
+      SkinnedMesh.prototype.updateMatrixWorld !== skin ||
+      this.branches.some(automatic) ||
+      !builtInBranches(this.branches, this.skins)
+    )
+      return null;
+    const dirty = Array.from(this.dirty);
+    this.dirty.clear();
+    const result = tree.delta(this.nodes, dirty, Array.from(this.check));
+    if (!result || !this.nodes) return null;
+    result.branches = this.branches;
+    result.skins = this.skins;
+    return result;
+  }
+}
+
 class SceneTransforms {
+  #owner;
+  #unsupported = false;
   #tree;
 
   nativeTree() {
@@ -186,6 +376,12 @@ class SceneTransforms {
       matrixEdits: 0,
       matrixVisited: 0,
       matrixNodes: 0,
+      matrixScanned: 0,
+      matrixRetained: 0,
+      matrixIdlePasses: 0,
+      matrixSparsePasses: 0,
+      matrixBitsetPasses: 0,
+      matrixFullPasses: 0,
       matrixUpdates: 0,
       matrixBytes: 0,
       matrixFallbacks: 0,
@@ -196,11 +392,36 @@ class SceneTransforms {
       this.#tree ??= backend.createTransformTree();
       if (this.#tree.scan) {
         stats.matrixCalls = 1;
-        const result = this.#tree.scan(scene, ordinary, compose, builtInBranches, skin);
+        let result;
+        try {
+          result = this.#owner?.update(this.#tree);
+          if (!result) {
+            this.#owner?.release();
+            this.#owner = null;
+            const retain =
+              !!this.#tree.delta &&
+              !this.#unsupported &&
+              Object.hasOwn(scene.matrix, '__tideMatrixStorage');
+            result = this.#tree.scan(scene, ordinary, compose, builtInBranches, skin, retain);
+            if (result?.slots) {
+              this.#owner = new SceneOwner();
+              if (!this.#owner.bind(result)) this.#unsupported = true;
+            }
+          }
+        } catch (error) {
+          this.#owner?.release();
+          throw error;
+        }
         if (result) {
           stats.matrixPath = 'rust';
           stats.matrixNativeScan = true;
           stats.matrixNodes = result.nodes;
+          if (result.schedule === 'idle') stats.matrixIdlePasses = 1;
+          else if (result.schedule === 'sparse') stats.matrixSparsePasses = 1;
+          else if (result.schedule === 'bitset') stats.matrixBitsetPasses = 1;
+          else stats.matrixFullPasses = 1;
+          stats.matrixScanned = result.scanned ?? result.nodes;
+          stats.matrixRetained = result.nodes - stats.matrixScanned;
           stats.matrixUpdates = result.updates;
           stats.matrixFallbacks = result.branches.length;
           stats.matrixWrites = result.writes;
@@ -235,7 +456,7 @@ class SceneTransforms {
     }
     const n = this.#nodes.length;
     stats.matrixPath = 'rust';
-    stats.matrixNodes = n;
+    stats.matrixNodes = stats.matrixScanned = n;
     stats.matrixFallbacks = this.#fallback.length;
     try {
       const cache = (this.#matrices = grow(this.#matrices, n * 32));

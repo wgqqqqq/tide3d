@@ -1,5 +1,5 @@
 //! Reproducible tiled, Y-up terrain independent of the GPU and host runtime.
-use super::{Jobs, PrimitiveMesh};
+use super::{Jobs, PrimitiveMesh, RoadProfile};
 
 /// XZ grid starting at `origin`. Sampled tiles include a one-cell halo when
 /// computing normals, so neighbors at the same resolution share their shading.
@@ -64,6 +64,26 @@ impl Heightfield {
     /// row-major (segments + 1)² array of elevations. Supplied maps use one-sided
     /// differences at outer edges. Invalid dimensions or samples return None.
     pub fn mesh(&self, jobs: Jobs, heights: Option<&[f32]>) -> Option<PrimitiveMesh> {
+        self.build(jobs, heights, None)
+    }
+
+    /// Project the same indexed road profile onto one or more adjacent tiles
+    /// before deriving vertex normals. Caller-owned heights are never modified.
+    pub fn mesh_with_road(
+        &self,
+        jobs: Jobs,
+        heights: Option<&[f32]>,
+        road: &RoadProfile,
+    ) -> Option<PrimitiveMesh> {
+        self.build(jobs, heights, Some(road))
+    }
+
+    fn build(
+        &self,
+        jobs: Jobs,
+        heights: Option<&[f32]>,
+        road: Option<&RoadProfile>,
+    ) -> Option<PrimitiveMesh> {
         let n = self.segments as usize;
         if !(1..=1023).contains(&n)
             || !(1..=12).contains(&self.octaves)
@@ -82,18 +102,19 @@ impl Heightfield {
         let dz = depth / n as f64;
         let halo = usize::from(heights.is_none());
         let stride = side + 2 * halo;
+        if heights.is_some_and(|h| h.len() != count || !h.iter().all(|v| v.is_finite())) {
+            return None;
+        }
         let mut generated;
-        let map = if let Some(h) = heights {
-            if h.len() != count || !h.iter().all(|v| v.is_finite()) {
-                return None;
-            }
+        let map = if let (Some(h), None) = (heights, road) {
             h
         } else {
             generated = vec![0.; stride * stride];
             jobs.for_each(&mut generated, |i, out| {
-                let x = (i % stride) as f64 - 1.;
-                let z = (i / stride) as f64 - 1.;
-                *out = self.sample(x0 + x / n as f64 * width, z0 + z / n as f64 * depth);
+                let x = x0 + ((i % stride) as f64 - halo as f64) / n as f64 * width;
+                let z = z0 + ((i / stride) as f64 - halo as f64) / n as f64 * depth;
+                let y = heights.map_or_else(|| self.sample(x, z), |h| h[i]);
+                *out = road.map_or(y, |profile| profile.elevation(x, z, y));
             });
             &generated
         };
@@ -170,4 +191,27 @@ fn geometry_heightfield_tiles_and_authored_grid() {
     assert!(cfg.mesh(serial, Some(&[f32::NAN; 4])).is_none());
     cfg.segments = u32::MAX;
     assert!(cfg.mesh(serial, None).is_none());
+}
+
+#[test]
+fn geometry_road_tiles_share_normals_between_jobs() {
+    let road = RoadProfile::new(&[-64., 4., 0., 64., 13., 64.], 3., 4.).unwrap();
+    let mut tile = Heightfield {
+        origin: [-64., 0.],
+        ..Default::default()
+    };
+    let a = tile.mesh_with_road(Jobs::serial(), None, &road).unwrap();
+    let b = tile
+        .mesh_with_road(Jobs::new(4).with_grain(16), None, &road)
+        .unwrap();
+    assert_eq!(a.positions, b.positions);
+    assert_eq!(a.normals, b.normals);
+    tile.origin[0] = 0.;
+    let c = tile.mesh_with_road(Jobs::serial(), None, &road).unwrap();
+    for z in 0..65 {
+        let i = 3 * (z * 65 + 64);
+        let j = 3 * z * 65;
+        assert_eq!(a.positions[i..i + 3], c.positions[j..j + 3]);
+        assert_eq!(a.normals[i..i + 3], c.normals[j..j + 3]);
+    }
 }

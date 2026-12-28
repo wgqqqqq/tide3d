@@ -61,3 +61,32 @@ test('imported elevations are read once, validated and indexed without restart c
   ])
     assert.throws(() => heightfieldGeometry(1, 1, params), RangeError);
 });
+
+test('road profiles grade both sides of tile edges, preserve inputs and blend shoulders', () => {
+  const points = new Float32Array([99, -32, 4, 15, 32, 4, 15, 99]).subarray(1, 7);
+  const road = { points, width: 2, shoulder: 2 };
+  const a = heightfieldGeometry(32, 32, { segments: 32, origin: [-32, 0], road });
+  const b = heightfieldGeometry(32, 32, { segments: 32, road });
+  for (const key of ['position', 'normal']) {
+    for (let z = 0; z <= 32; z++) {
+      const edge = (tile, i) =>
+        new T.Vector3().fromBufferAttribute(tile.attributes[key], z * 33 + i);
+      assert.deepEqual(edge(a, 32), edge(b, 0));
+    }
+  }
+  const heights = new Float32Array(1089);
+  const g = heightfieldGeometry(32, 32, { segments: 32, heights, road });
+  assert.deepEqual(
+    [15, 16, 17, 18].map((z) => g.attributes.position.getY(z * 33)),
+    [4, 4, 2, 0],
+  );
+  assert.ok(heights.every((v) => v === 0));
+  assert.deepEqual([...points], [-32, 4, 15, 32, 4, 15]);
+  for (const opt of [
+    { points: new Float32Array(6) },
+    { width: 0 },
+    { shoulder: -1 },
+    { points: new Float32Array([0, 1, 1, 3, NaN, 0]) },
+  ])
+    assert.throws(() => heightfieldGeometry(2, 2, { road: { ...road, ...opt } }), RangeError);
+});

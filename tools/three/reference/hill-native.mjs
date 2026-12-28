@@ -19,6 +19,11 @@ function verify(result, roadOnly) {
   assert.equal(result.probe.car, 'weiss-blau-30');
   assert.equal(result.probe.samples, 1941);
   assert.equal(result.probe.terrain, !roadOnly);
+  if (result.probe.stageParts) {
+    const parts = Object.values(result.probe.stageParts);
+    assert.equal(parts.length, roadOnly ? 2 : 8);
+    assert.ok(parts.every((n) => Number.isFinite(n) && n >= 0));
+  }
   assert.ok(result.instances > 0 && result.draws > 0);
   const snaps = result.probe.snapshots;
   assert.deepEqual(
@@ -77,6 +82,25 @@ const check = () => {
 check();
 assert(relative(repo, output).startsWith('..'));
 const { build } = createRequire(new URL('../native/package.json', import.meta.url))('esbuild');
+// Time existing statements in the pinned local QA input. These annotations
+// neither replace functions nor alter the on-disk upstream checkout.
+const detail = process.env.TIDE_HILL_STAGES === '1';
+const checkpoints = {
+  'GameRenderer.ts': [
+    [/^    const field = createHeightField\(spline\);$/m, 'heightIndex'],
+    [
+      /^    const prepared = this\.prepareTrack\(spline\);(?=\n    this\.terrain = new TerrainSystem)/m,
+      'roadAndProps',
+    ],
+  ],
+  'TerrainSystem.ts': [
+    [/^    this\.mesh = prebuiltMesh .*;$/m, 'terrainChunks'],
+    [/^    this\.riverMesh = chunkMeshBySpace.*;$/m, 'river'],
+    [/^    buildInstancedVegetation\(.*;$/m, 'vegetation'],
+    [/^    this\.embankmentMesh = chunkMeshBySpace.*;$/m, 'embankment'],
+  ],
+  'TerrainMeshBuilder.ts': [[/^  while \(build\.step\(\)\) \{[^}]+\}/m, 'terrainSubdivision']],
+};
 const input = `
 import { installDocument } from './document.js';
 import { Engine } from '@/game/Engine';
@@ -93,11 +117,27 @@ const engine=new Engine(DEFAULT_CAR_ID);
 engine.setSpline(spline);
 const view=new GameRenderer(canvas,CAR_DEFS[DEFAULT_CAR_ID],0,spline);
 const carReady=Date.now();
+const stageParts={}, samples={};
+const clock=globalThis.__native?.clock ?? Date.now;
+let lastTime=clock();
+globalThis.__hillMark=(name)=>{
+ const t=clock();
+ stageParts[name]=t-lastTime;
+ lastTime=t;
+};
+globalThis.__hillMeasure=(name,start,count=0)=>{
+ const t=clock()-start;
+ const row=samples[name]??={calls:0,ms:0,items:0};
+ row.ms+=t; row.calls++; row.items+=count;
+};
 ${roadOnly ? 'view.prepareTrack(spline);' : 'view.rebuildTrack(spline);'}
+__hillMark('${roadOnly ? 'roadAndProps' : 'attach'}');
+delete globalThis.__hillMark;
+delete globalThis.__hillMeasure;
 const stageReady=Date.now();
 const report=globalThis.__tideReplayProbe={
   stage:spline.stage.id,car:DEFAULT_CAR_ID,terrain:view.hasTrack(),
-  setupMs:carReady-started,stageMs:stageReady-carReady,samples:spline.getAllSamples().length,snapshots:[]
+  stageParts, samplesProfile:samples, setupMs:carReady-started,stageMs:stageReady-carReady,samples:spline.getAllSamples().length,snapshots:[]
 };
 engine.startCountdown();
 for(let step=0;step<300 && engine.timer.state!=='running';step++)engine.update(1/60);
@@ -134,6 +174,56 @@ const bundle = await build({
     {
       name: 'native-client',
       setup(api) {
+        api.onLoad(
+          { filter: /\/(GameRenderer|TerrainSystem|TerrainMeshBuilder|heightField)\.ts$/ },
+          async ({ path }) => {
+            const file = path.split('/').pop();
+            let contents = await readFile(path, 'utf8');
+            for (const [pattern, name] of checkpoints[file] ?? []) {
+              assert.equal(contents.match(new RegExp(pattern.source, 'gm'))?.length, 1, name);
+              contents = contents.replace(
+                pattern,
+                (m) => m + '\nglobalThis.__hillMark?.("' + name + '");',
+              );
+            }
+            if (detail && file === 'heightField.ts') {
+              for (const [from, to, name, count] of [
+                ['const near = index.nearest(', 'const near = index.nearest(', 'nearest', '0'],
+                [
+                  'const centreHits = index.query(',
+                  'const centreHits = index.query(',
+                  'radius',
+                  'centreHits.length',
+                ],
+                [
+                  'const hx1 = heightFromHits(',
+                  'const hz1 = heightFromHits(',
+                  'slope',
+                  'centreHits.length * 2',
+                ],
+              ]) {
+                const first = contents.indexOf(from),
+                  last = contents.indexOf(';', contents.indexOf(to, first));
+                assert(first >= 0 && last > first && contents.indexOf(from, first + 1) < 0);
+                contents =
+                  contents.slice(0, first) +
+                  'const __start' +
+                  name +
+                  '=__native.clock();\n' +
+                  contents.slice(first, last + 1) +
+                  '\nglobalThis.__hillMeasure?.("' +
+                  name +
+                  '",__start' +
+                  name +
+                  ',' +
+                  count +
+                  ');' +
+                  contents.slice(last + 1);
+              }
+            }
+            return { contents, loader: 'ts' };
+          },
+        );
         api.onLoad({ filter: /\/three\.core\.js$/, namespace: 'file' }, async ({ path }) => ({
           contents: nativeGeometryCore(await readFile(path)),
           loader: 'js',
