@@ -30,11 +30,15 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
                 let state = &mut *scan;
                 let result = state
                     .scanner
-                    .scan(scene, ordinary, compose, validate, skin.0)?;
-                if result.is_some() {
+                    .scan(scene, ordinary, compose, validate, skin.0);
+                // A JS setter can throw after the tree commits its matrices.
+                // Publish even on error so the next scan with no new edits
+                // cannot reuse a stale bound. A failure before the commit
+                // can only invalidate the previous changed slots again.
+                if !matches!(result, Ok(None)) {
                     state.world.publish(state.scanner.world());
                 }
-                Ok::<_, rquickjs::Error>(result)
+                result
             },
         ),
     )?;
@@ -211,4 +215,45 @@ fn tree_sdk() {
         assert_eq!(stats["matrixWrites"], 592);
         assert_eq!(stats["matrixFallbacks"], 364);
     }
+}
+
+#[test]
+fn render_world_recovers_from_throwing_matrix_write() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        assert!(
+            ctx.eval::<bool, _>(
+                r#"
+            const tree = createTransformTree(), ordinary = () => {}, compose = () => {};
+            const root = {
+                id: 1, parent: null, pivot: null, children: [],
+                updateMatrixWorld: ordinary, updateMatrix: compose,
+                matrixAutoUpdate: true, matrixWorldAutoUpdate: true,
+                position: {x:0,y:0,z:0}, scale: {x:1,y:1,z:1},
+                quaternion: {_x:0,_y:0,_z:0,_w:1},
+                matrix: {elements: []}, matrixWorld: {elements: []},
+            };
+            const sync = () => tree.scan(root, ordinary, compose, () => true);
+            const planes = new Float64Array(24);
+            planes.set([-1,0,0,1]);
+            const cull = rows => tree.cull(planes, 1, new Float64Array(rows)).mask[0];
+            sync();
+            const initial = cull([0,1,0,0,0,0.5,0]);
+            const elements = root.matrixWorld.elements;
+            Object.defineProperty(elements, 12, {
+                configurable: true, get(){return 0}, set(){throw Error('write')}
+            });
+            root.position.x = 3;
+            let caught = false;
+            try { sync() } catch(e) { caught = e.message === 'write' }
+            delete elements[12];
+            sync();
+            caught && elements[12] === 3 && initial === 1 && cull([]) === 2
+            "#,
+            )
+            .unwrap()
+        );
+    });
 }
