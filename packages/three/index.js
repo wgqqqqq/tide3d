@@ -11,7 +11,14 @@ export class TideRenderer {
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
   shadowMap = { enabled: false };
-  info = { render: { frame: 0, calls: 0, triangles: 0 }, tide: null };
+  info = {
+    autoReset: true,
+    render: { frame: 0, calls: 0, triangles: 0, lines: 0, points: 0 },
+    tide: null,
+    reset() {
+      this.render.calls = this.render.triangles = this.render.lines = this.render.points = 0;
+    },
+  };
   #sync = new SceneSync();
   #backend;
   #pending;
@@ -71,21 +78,31 @@ export class TideRenderer {
     return this.#ratio;
   }
   setPixelRatio(ratio) {
-    if (!(ratio > 0 && Number.isFinite(ratio))) throw new RangeError('Invalid pixel ratio');
-    this.#ratio = ratio;
-    this.setSize(this.#width, this.#height, false);
+    if (ratio !== undefined) this.setDrawingBufferSize(this.#width, this.#height, ratio);
   }
-  setSize(width, height, updateStyle = true) {
-    if (!(width >= 0 && height >= 0 && Number.isFinite(width) && Number.isFinite(height)))
+  setDrawingBufferSize(width, height, ratio) {
+    if (!(ratio > 0 && Number.isFinite(ratio))) throw new RangeError('Invalid pixel ratio');
+    const c = this.domElement,
+      w = Math.floor(width * ratio),
+      h = Math.floor(height * ratio);
+    if (
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width < 0 ||
+      height < 0 ||
+      !(w <= 0xffffffff && h <= 0xffffffff)
+    )
       throw new RangeError('Invalid canvas dimensions');
     this.#width = width;
     this.#height = height;
-    const c = this.domElement,
-      w = Math.floor(width * this.#ratio),
-      h = Math.floor(height * this.#ratio);
+    this.#ratio = ratio;
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
+  }
+  setSize(width, height, updateStyle = true) {
+    this.setDrawingBufferSize(width, height, this.#ratio);
     if (updateStyle) {
+      const c = this.domElement;
       c.style.width = width + 'px';
       c.style.height = height + 'px';
     }
@@ -96,8 +113,35 @@ export class TideRenderer {
   getDrawingBufferSize(target) {
     return target.set(this.domElement.width, this.domElement.height);
   }
-  setClearColor(value, alpha = 1) {
+  getViewport(target) {
+    return target.set(0, 0, this.#width, this.#height);
+  }
+  getCurrentViewport(target) {
+    // Native hosts render into a window-owned target, independent of the JS canvas.
+    if (globalThis.__tideHost?.native)
+      return target.set(0, 0, globalThis.innerWidth, globalThis.innerHeight);
+    return target.set(0, 0, this.domElement.width, this.domElement.height);
+  }
+  setViewport(x, y, width, height) {
+    if (x?.isVector4) ({ x, y, z: width, w: height } = x);
+    if (x !== 0 || y !== 0 || width !== this.#width || height !== this.#height)
+      throw new RangeError('Tide3D supports only the full canvas viewport');
+  }
+  getRenderTarget() {
+    return null;
+  }
+  setRenderTarget(target, activeCubeFace = 0, activeMipmapLevel = 0) {
+    if (target !== null || activeCubeFace !== 0 || activeMipmapLevel !== 0)
+      throw new Error('Tide3D supports only the default render target');
+  }
+  getClearAlpha() {
+    return 1;
+  }
+  setClearAlpha(alpha) {
     if (alpha !== 1) throw new Error('Tide3D supports opaque clear colors');
+  }
+  setClearColor(value, alpha = 1) {
+    this.setClearAlpha(alpha);
     this.#clear.set(value);
   }
   getClearColor(target) {
@@ -111,6 +155,8 @@ export class TideRenderer {
     }
     if (this.toneMapping !== NoToneMapping || this.outputColorSpace !== SRGBColorSpace)
       throw new Error('Tide3D currently requires sRGB and NoToneMapping');
+    const { render, autoReset } = this.info;
+    const { frame, calls, triangles } = render;
     this.#sync.draw(
       this.#backend,
       scene,
@@ -121,6 +167,11 @@ export class TideRenderer {
       this.info,
       this.shadowMap,
     );
+    // SceneSync updates draw counters only when the surface accepts a frame.
+    if (!autoReset && render.frame !== frame) {
+      render.calls += calls;
+      render.triangles += triangles;
+    }
   }
   dispose() {
     this.setAnimationLoop(null);

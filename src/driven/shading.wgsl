@@ -9,6 +9,7 @@ struct View {
     // otherwise one plus the directional shadow intensity.
     sky: vec4f, ground: vec4f, ortho: vec4f,
     receivers: array<vec4u,2>,
+    vertex_colors: array<vec4u,2>,
 }
 struct PointSource {
     position_range: vec4f,
@@ -54,6 +55,7 @@ struct Surface {
     @interpolate(flat) @location(2) color: vec3f,
     @location(3) uv: vec2f,
     @interpolate(flat) @location(4) material: u32,
+    @location(5) tint: vec3f,
 }
 fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let world = model * vec4f(v.position, 1.);
@@ -63,7 +65,19 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let yz = cross(y,z);
     let cofactor = mat3x3f(yz, cross(z,x), cross(x,y));
     let n = cofactor * v.normal * select(-1.,1.,dot(x,yz) >= 0.);
-    return Surface(view.clip * world, world.xyz, n, unpack4x8unorm(color).rgb, v.uv, color >> 24u);
+    let slot = color >> 24u;
+    let mask = view.vertex_colors[slot / 128u][(slot / 32u) % 4u];
+    var tint = vec3f(1.);
+    var uv = v.uv;
+    if ((mask & (1u << (slot % 32u))) != 0u) {
+        // The two otherwise unused UV lanes contain exact 24-bit integers.
+        // Decode linear RGB16 before perspective interpolation.
+        let words = vec2u(v.uv);
+        let blue = (words.x >> 16u) | ((words.y >> 16u) << 8u);
+        tint = vec3f(vec3u(words & vec2u(65535u), blue)) / 65535.;
+        uv = vec2f(0.);
+    }
+    return Surface(view.clip * world, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint);
 }
 @vertex
 fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
@@ -250,15 +264,27 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
     let n = select(-n0,n0,dot(n0,v)>=0.);
     // Sample before divergent control flow so implicit derivatives stay valid.
-    let base = linear(s.color)*textureSample(base_map,base_sampler,s.uv).rgb;
+    let base = linear(s.color)*s.tint*textureSample(base_map,base_sampler,s.uv).rgb;
     var color: vec3f;
     if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
         color = standard(s,n,v,base);
     }
+    let depth=select(1./s.clip.w,dot(delta,v),orthographic);
+    if (view.sky.w>0. && (view.fog_end.y>0. || view.fog_end.x>0.)) {
+        // Three.js applies both fog modes after the output colour transform.
+        var amount: f32;
+        if (view.fog_end.y>0.) {
+            let distance_density=depth*view.fog_end.y;
+            amount=1.-exp(-distance_density*distance_density);
+        } else {
+            amount=smoothstep(view.fog.w,view.fog_end.x,depth);
+        }
+        let display=mix(srgb(color),srgb(view.fog.xyz),amount);
+        return vec4f(select(display,linear(display),view.settings.w>0.5),1.);
+    }
     if (view.fog_end.x>0.) {
-        let depth=select(1./s.clip.w,dot(delta,v),orthographic);
         color=mix(color,view.fog.xyz,smoothstep(view.fog.w,view.fog_end.x,depth));
     }
     return vec4f(select(srgb(color),color,view.settings.w>0.5),1.);

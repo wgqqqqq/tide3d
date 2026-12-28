@@ -22,16 +22,19 @@ struct View {
     ground: [f32; 4],
     ortho: [f32; 4],
     receivers: [u32; 8],
+    vertex_colors: [u32; 8],
 }
 
 /// Host batches use one material per draw. Bitsets hold one flag per palette
 /// entry so sharing a material never forces two objects to share shadow flags.
 #[derive(Default)]
 pub(crate) struct HostView {
+    pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
     pub ground: [f32; 4],
     pub ortho: [f32; 4],
     pub receivers: [u32; 8],
+    pub vertex_colors: [u32; 8],
     pub casters: [u32; 8],
     pub shadow: Mat4,
     pub side: u32,
@@ -552,6 +555,10 @@ impl Raster {
             self.shadow_clip[0] = host.shadow;
             self.cascades = 1;
         }
+        let [r, g, b, density] = host.fog_exp2;
+        if density > 0. {
+            self.fog = [r, g, b, 0., 0., density, 0., 0.];
+        }
         self.host = host;
     }
 
@@ -745,6 +752,7 @@ impl Raster {
             ground: self.host.ground,
             ortho: self.host.ortho,
             receivers: self.host.receivers,
+            vertex_colors: self.host.vertex_colors,
             settings: [
                 size.0 as f32,
                 size.1 as f32,

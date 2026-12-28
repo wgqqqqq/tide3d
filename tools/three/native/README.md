@@ -25,6 +25,8 @@ node tools/three/native/run.mjs android tools/three/starter/main.ts
 
 把末尾的文件换成自己的 JS 或 TS 入口即可。可同时传多个入口，通过窗口切换。入口文件名请使用字母、数字、下划线或连字符。省略入口时启动默认六个场景。打包器处理 `three`、`@tide3d/three` 和 `three/addons/`，TypeScript 由 esbuild 转译。类型检查与浏览器工程配置见 [npm 包说明](../../../packages/three/README.md)。
 
+[原创校园游戏](../../campus/README.md) 对比同一份 TypeScript 在三个渲染器及四个 Tide3D 宿主中的表现。示例包含实例分区、顶点色、指数雾、单圈配送和碰撞。
+
 ## 加载资源
 
 [独立 TS 示例](loader.ts) 保留 `new GLTFLoader().loadAsync('reef.glb')`。声明部署时的逻辑路径和本地文件即可。

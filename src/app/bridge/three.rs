@@ -55,6 +55,13 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     // The light camera comes from the host. Native App cascades are separate.
     app.shadows = false;
     let mut host = HostView::default();
+    // h[32] holds the linear far plane, zero for no fog or -1 for FogExp2.
+    if h[32] == -1. && h[31] >= 0. {
+        host.fog_exp2[..3].copy_from_slice(&radiance(h[30] as u32, 1.)?);
+        host.fog_exp2[3] = h[31];
+    } else if h[32] < 0. {
+        return Err("Invalid fog mode or negative FogExp2 density".into());
+    }
     host.sky[..3].copy_from_slice(&radiance(h[27] as u32, h[29].max(0.))?);
     host.ground[..3].copy_from_slice(&radiance(h[28] as u32, h[29].max(0.))?);
     host.ortho[..3].copy_from_slice(&h[53..56]);
@@ -70,7 +77,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     for (i, &[r, g, b, flags, metal, rough, emission, intensity]) in
         palette.as_chunks::<8>().0.iter().enumerate()
     {
-        if !(0.0..=15.0).contains(&flags) || flags.fract() != 0. {
+        if !(0.0..=31.0).contains(&flags) || flags.fract() != 0. {
             return Err("Invalid material flags".into());
         }
         let flags = flags as u32;
@@ -79,6 +86,9 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         }
         if flags & 8 != 0 {
             host.receivers[i / 32] |= 1 << (i % 32);
+        }
+        if flags & 16 != 0 {
+            host.vertex_colors[i / 32] |= 1 << (i % 32);
         }
         let m = StandardMaterial::new()
             .linear_color([r, g, b])
@@ -131,6 +141,48 @@ mod tests {
     }
 
     #[test]
+    fn fog_modes_replace_each_other_and_preserve_light_offsets() {
+        let mut app = App::new();
+        let mut view = [0.; 62];
+        view[30..33].copy_from_slice(&[255., 1., 20.]);
+        view[56..].copy_from_slice(&[255., 2., 1., 2., 3., 7.]);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(app.fog, Some(Fog::new(255, 1., 20.)));
+        assert_eq!(host.fog_exp2, [0.; 4]);
+
+        view[31..33].copy_from_slice(&[0.125, -1.]);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(app.fog, None);
+        assert_eq!(host.fog_exp2, [0., 0., 1., 0.125]);
+        assert_eq!(app.lighting.points.len(), 1);
+
+        for invalid in [-0.01, f32::NAN, f32::INFINITY] {
+            view[31] = invalid;
+            assert!(decode(&mut app, &view, &[]).is_err());
+        }
+        view[31] = 0.;
+        assert_eq!(decode(&mut app, &view, &[]).unwrap().fog_exp2[3], 0.);
+        view[32] = 0.;
+        assert_eq!(decode(&mut app, &view, &[]).unwrap().fog_exp2, [0.; 4]);
+        assert_eq!(app.fog, None);
+    }
+
+    #[test]
+    fn vertex_colors_and_shadows_are_independent_across_mask_words() {
+        let mut app = App::new();
+        let view = [0.; 56];
+        let mut rows = [0.; 8 * 255];
+        rows[3] = 4.;
+        rows[8 * 128 + 3] = 16. + 8.;
+        rows[8 * 254 + 3] = 16. + 3.;
+        let host = decode(&mut app, &view, &rows).unwrap();
+        assert_eq!(host.vertex_colors, [0, 0, 0, 0, 1, 0, 0, 1 << 30]);
+        assert_eq!(host.receivers, [0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(host.casters, [1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(decode(&mut app, &view, &[]).unwrap().vertex_colors, [0; 8]);
+    }
+
+    #[test]
     fn reject_truncated_or_invalid_views_and_palettes() {
         let mut app = App::new();
         for n in [0, 33, 55, 57] {
@@ -141,7 +193,7 @@ mod tests {
         assert!(decode(&mut app, &view, &[0.; 8 * 256]).is_err());
         assert!(decode(&mut app, &view, &[f32::NAN; 8]).is_err());
         let mut row = [0.; 8];
-        for flags in [-1., 0.5, 16.] {
+        for flags in [-1., 0.5, 32.] {
             row[3] = flags;
             assert!(decode(&mut app, &view, &row).is_err());
         }

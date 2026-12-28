@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>海风速递 · Tide3D 四端实测</title>
+  <style>
+    :root {
+      --ink: #122f38;
+      --dim: #536e77;
+      --line: #d6e1df;
+      --sea: #00776e;
+      --lime: #bcf1d1;
+      --paper: #f4f7f4;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font:
+        15px/1.7 system-ui,
+        -apple-system,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      width: min(1192px, 93%);
+      margin: 0 auto 70px;
+    }
+    header,
+    .row,
+    nav,
+    .filters {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header {
+      padding: 22px 0 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    header b {
+      font-size: 18px;
+      letter-spacing: -0.3px;
+    }
+    header b:before {
+      content: '◩';
+      color: var(--sea);
+      padding-right: 10px;
+    }
+    small,
+    .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: var(--sea);
+    }
+    h1 {
+      margin: 20px 0 0;
+      font-size: clamp(30px, 4vw, 46px);
+      letter-spacing: -1.8px;
+      line-height: 1.32;
+    }
+    p {
+      margin: 8px 0 14px;
+      color: var(--dim);
+    }
+    h2 {
+      font-size: 23px;
+      letter-spacing: -0.6px;
+      margin: 0;
+    }
+    h3 {
+      font-size: 16px;
+      margin: 0 0 5px;
+    }
+    button,
+    select {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      padding: 8px 12px;
+      background: white;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--sea);
+    }
+    button[aria-pressed='true'] {
+      background: var(--ink);
+      color: white;
+      border-color: var(--ink);
+    }
+    button.on {
+      color: var(--sea);
+      background: #dcf3e8;
+    }
+    .row {
+      margin-top: 26px;
+    }
+    .filters {
+      gap: 6px;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 1.48fr 1fr;
+      gap: 16px;
+      margin-top: 15px;
+    }
+    .hero > article,
+    section {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      min-width: 0;
+    }
+    #split {
+      position: relative;
+      background: #122f38;
+      aspect-ratio: 1.6;
+      --x: 50%;
+      line-height: 0;
+      isolation: isolate;
+    }
+    #split img,
+    canvas {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+    #left {
+      clip-path: inset(0 calc(100% - var(--x)) 0 0);
+    }
+    #handle {
+      position: absolute;
+      left: var(--x);
+      top: 0;
+      bottom: 0;
+      background: white;
+      width: 2px;
+      pointer-events: none;
+    }
+    #handle:after {
+      content: '‹ ›';
+      position: absolute;
+      top: 48%;
+      left: 1px;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      background: white;
+      line-height: 33px;
+      text-align: center;
+      border-radius: 50%;
+      font-size: 19px;
+      font-weight: bold;
+      box-shadow: 0 1px 8px #0004;
+    }
+    #split input {
+      margin: 0;
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: ew-resize;
+      z-index: 3;
+      touch-action: pan-y;
+    }
+    #split:focus-within {
+      outline: 3px solid var(--sea);
+    }
+    .tag {
+      position: absolute;
+      bottom: 15px;
+      left: 14px;
+      color: white;
+      background: #102737e8;
+      line-height: 1;
+      border-radius: 7px;
+      padding: 10px;
+      font-weight: 650;
+      font-size: 13px;
+    }
+    #rt {
+      left: auto;
+      right: 14px;
+    }
+    canvas {
+      display: none;
+    }
+    #split.diff canvas {
+      display: block;
+    }
+    #split.diff :is(#handle, input, #rt) {
+      display: none;
+    }
+    article .row {
+      margin: 0;
+      padding: 12px 14px;
+    }
+    #chart {
+      padding: 23px 24px 17px;
+      display: flex;
+      flex-direction: column;
+    }
+    #chart .row {
+      padding: 0;
+    }
+    #bars {
+      margin: 14px 0 2px;
+      flex: 1;
+      display: grid;
+      gap: 8px;
+    }
+    #bars > div {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 5px;
+    }
+    #bars b {
+      font-size: 14px;
+      line-height: 1.4;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #bars i {
+      display: block;
+      height: 9px;
+      border-radius: 5px;
+      background: #ebf1f0;
+    }
+    #bars em {
+      display: block;
+      height: 100%;
+      border-radius: 5px;
+      background: var(--sea);
+    }
+    #bars .ref em {
+      background: #df804a;
+    }
+    #bars .active b {
+      color: var(--sea);
+    }
+    #chart p,
+    article .row span,
+    section p,
+    details {
+      font-size: 13px;
+    }
+    #chart p {
+      margin: 14px 0 0;
+    }
+    section {
+      margin-top: 18px;
+      padding: 22px 24px;
+    }
+    section .row {
+      margin-top: 0;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: right;
+      white-space: nowrap;
+      font-size: 14px;
+    }
+    td,
+    th {
+      padding: 10px 10px;
+      border-bottom: 1px solid #e2ebea;
+    }
+    th {
+      font-weight: 500;
+      color: var(--dim);
+      font-size: 12px;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+      padding-left: 0;
+    }
+    td:first-child {
+      font-weight: 650;
+    }
+    .sel {
+      background: #edf9f4;
+    }
+    #tiles,
+    .grid {
+      display: grid;
+      gap: 14px;
+      grid-template-columns: repeat(3, 1fr);
+      margin-top: 15px;
+    }
+    #tiles button {
+      border-radius: 10px;
+      text-align: left;
+      padding: 0;
+      overflow: hidden;
+      background: #f6f9f8;
+      color: var(--ink);
+    }
+    #tiles button[aria-pressed='true'] {
+      border: 2px solid var(--sea);
+    }
+    #tiles img {
+      width: 100%;
+      display: block;
+    }
+    #tiles b {
+      display: block;
+      font-weight: 600;
+      padding: 9px 12px;
+    }
+    .grid article {
+      padding: 16px;
+      background: #f3f7f6;
+      border-radius: 10px;
+    }
+    article p:last-child {
+      margin-bottom: 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: bold;
+    }
+    a {
+      color: var(--sea);
+    }
+    code {
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    #note {
+      font-size: 14px;
+    }
+    footer {
+      padding-top: 18px;
+      font-size: 13px;
+      color: var(--dim);
+    }
+    @media (max-width: 920px) {
+      .hero {
+        grid-template-columns: 1fr;
+      }
+      #tiles {
+        grid-template-columns: 1fr 1fr;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      #chart {
+        padding: 18px;
+      }
+      section {
+        padding: 16px;
+      }
+    }
+    @media (max-width: 540px) {
+      .filters {
+        gap: 4px;
+      }
+      button,
+      select {
+        padding: 7px;
+        font-size: 12px;
+      }
+      article .row {
+        gap: 6px;
+        padding: 9px;
+      }
+      .tag {
+        font-size: 11px;
+        padding: 7px;
+        bottom: 10px;
+      }
+      #tiles b {
+        padding: 8px;
+        font-size: 12px;
+      }
+      #tiles {
+        gap: 7px;
+      }
+      #chart b {
+        font-size: 12px;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      header small {
+        font-size: 10px;
+      }
+    }
+  </style>
+  <main>
+    <header><b>Tide3D</b><small>CAMPUS / FOUR HOSTS + TWO CONTROLS</small></header>
+    <h1>海风速递 · 校园场景四端对照</h1>
+    <p id="lead"></p>
+    <nav>
+      <div class="filters" id="scenes">
+        <button data-key="avenue">01　晴日大道</button><button data-key="rain">02　暮雨街区</button
+        ><button data-key="aerial">03　全岛航拍</button>
+      </div>
+      <div class="filters">
+        <select id="tick" aria-label="回放帧">
+          <option value="1">第 35 帧</option>
+          <option value="0">第 5 帧</option></select
+        ><select id="ref" aria-label="左侧参照"></select
+        ><span>与</span
+        ><select id="host" aria-label="右侧对象"></select>
+      </div>
+    </nav>
+    <div class="hero">
+      <article>
+        <div id="split">
+          <img id="right" alt="对照画面" /><img id="left" alt="参考画面" /><canvas
+            width="640"
+            height="400"
+          ></canvas>
+          <div id="handle"></div>
+          <input
+            id="slider"
+            aria-label="拖动分屏分界线"
+            type="range"
+            min="0"
+            max="100"
+            value="50"
+          />
+          <div class="tag" id="lt"></div>
+          <div class="tag" id="rt"></div>
+        </div>
+        <div class="row"><span id="error"></span><button id="diff">显示 4× 差异</button></div>
+      </article>
+      <article id="chart">
+        <div class="row">
+          <h2>每帧耗时</h2>
+          <select aria-label="计时口径" id="metric">
+            <option value="waitMedian">含等待 · 中位</option>
+            <option value="median">CPU · 中位</option>
+            <option value="p95">CPU · P95</option>
+            <option value="waitP95">含等待 · P95</option>
+          </select>
+        </div>
+        <p>单位为毫秒，越短越好。每组采样 30 帧。</p>
+        <div id="bars"></div>
+        <p>
+          串行回放计入 GPU 完成等待，WebGL2 含单像素读回。各后端同步方式不同，不能直接换算屏幕帧率。
+        </p>
+      </article>
+    </div>
+    <section>
+      <div class="row">
+        <h2>同一时刻，六组画面</h2>
+        <small>640 × 400　/　RGB</small>
+      </div>
+      <p id="note"></p>
+      <div id="tiles"></div>
+    </section>
+    <section>
+      <h2>渲染开销与路径</h2>
+      <p>
+        CPU 与含等待列分别列出中位数和
+        P95，单位为毫秒。实例和调度次数取末帧。切换帧只改变画面和色差。
+      </p>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>宿主</th>
+              <th>CPU</th>
+              <th>含等待</th>
+              <th>路径</th>
+              <th>提交实例</th>
+              <th>剔除调度</th>
+              <th>MAE 对 r180</th>
+              <th>MAE 对 Mac</th>
+            </tr>
+          </thead>
+          <tbody id="stats"></tbody>
+        </table>
+      </div>
+      <p id="env"></p>
+      <details>
+        <summary>查看绘制计数及校验信息</summary>
+        <div id="identity"></div>
+      </details>
+    </section>
+    <section>
+      <h2>测了什么</h2>
+      <div class="grid">
+        <article>
+          <h3>原创场景的负载</h3>
+          <p id="scale"></p>
+          <p>
+            按《求是之城》的初始化记录匹配五类数量。地图、几何、路线和收件规则独立编写。路灯是模型，行人和车流沿环线运动。未复现原作的任务、导航、反射和材质成本。
+          </p>
+        </article>
+        <article>
+          <h3>一套游戏逻辑</h3>
+          <p id="loc"></p>
+          <p>
+            游戏使用标准 three 导入。构建时为浏览器装入原版 WebGLRenderer，或为 Tide3D 绑定 r188
+            场景图与 Rust 渲染器。相同的 Tide3D 包在四端逐场景核对 SHA-256。
+          </p>
+        </article>
+        <article>
+          <h3>下一步验证</h3>
+          <p id="fog"></p>
+          <p>
+            原作的雨用透明 ShaderMaterial
+            和离屏反射，天空有指数雾。当前样例使用指数雾、顶点色和不透明实例雨线。还需单测透明混合、渲染目标、动态分辨率和真机长时间负载。
+          </p>
+        </article>
+      </div>
+      <p>
+        各组从零开始，每步 1/30 秒，先预热 6 帧再测 30 帧。CPU
+        包含脚本、场景同步、编码和提交。含等待时间还包含原生设备轮询、WebGPU 队列完成等待或 WebGL2
+        单像素读回。截图、下一次浏览器帧回调和显示器呈现均在计时外。RGB
+        平均绝对误差按整张图的三个通道计算，每个通道的范围为 0–255。4×
+        差异图逐通道取绝对值后放大并截断至 255。
+      </p>
+      <p>
+        两台移动端均为 Mac
+        上的模拟器。计时只覆盖开场约一秒的短回放。数据适合复查这台机器上的运行差异，不能用于推断真机排名或原作帧率。
+      </p>
+    </section>
+    <footer>
+      上游证据　<a
+        href="https://github.com/jc371115833-cmd/qiushi-city/tree/4e04504aff259f905a7be6004753080e827ae1d7/game"
+        >求是之城 · 固定版本</a
+      >　<a
+        href="https://github.com/jc371115833-cmd/qiushi-city/blob/4e04504aff259f905a7be6004753080e827ae1d7/game/src/art/core/weather.ts#L81-L82"
+        >雨效</a
+      >　<a
+        href="https://github.com/jc371115833-cmd/qiushi-city/blob/4e04504aff259f905a7be6004753080e827ae1d7/game/src/art/core/sky.ts#L61-L75"
+        >天空</a
+      >　<a href="https://github.com/wgqqqqq/tide3d/tree/wgq/campus-benchmark/tools/campus"
+        >Tide3D 实验代码</a
+      >
+    </footer>
+  </main>
+  <script>
+    const { rows, source, lines, fog } = __MEASUREMENT__;
+    const images = __CAPTURES__;
+    const labels = {
+      r180: 'three.js r180',
+      r188: 'three.js r188',
+      web: 'Web · WebGPU',
+      macos: 'macOS · Metal',
+      ios: 'iOS 模拟器 · Metal',
+      android: 'Android 模拟器 · Vulkan',
+    };
+    const keys = Object.keys(labels),
+      $ = (id) => document.getElementById(id),
+      num = (n) => n.toLocaleString('en-US'),
+      ms = (n) => n.toFixed(2);
+    const html = (s) =>
+      String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    let scene = 'avenue',
+      diff = false;
+    for (const id of ['ref', 'host']) for (const k of keys) $(id).add(new Option(labels[k], k));
+    $('host').value = 'web';
+    const first = rows.avenue.r180;
+    $('lead').textContent =
+      '同一份 ' + lines + ' 行 TypeScript，三个场景，六个运行环境。拖动分界线检查同帧差异。';
+    $('scale').textContent =
+      first.buildings +
+      ' 栋教学楼、10,581 棵树、764 盏路灯、186 名行人、46 辆行驶车辆、216 辆停放车辆。全图 ' +
+      num(first.staticInstances) +
+      ' 个静态实例。';
+    $('loc').textContent =
+      lines +
+      ' 行 TypeScript 含三个入口、空行和注释。两组 WebGL 与四个 Tide3D 宿主之间的业务代码改动为 0 行。统计排除了打包器、宿主、引擎和报告工具。';
+    $('fog').textContent =
+      '同一航拍帧去掉两端的雾，WebGPU 对 r180 的误差从 ' +
+      ms(fog.normal.mae) +
+      ' 变为 ' +
+      ms(fog.clear.mae) +
+      '。仍有部分差异需要解释。';
+    const canvas = document.querySelector('canvas'),
+      ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const formatError = (value) =>
+      value > 0 && value < 0.0005 ? value.toFixed(8) : value.toFixed(3);
+    let token = 0;
+    async function refresh() {
+      const stamp = ++token;
+      const data = rows[scene],
+        host = $('host').value,
+        ref = $('ref').value,
+        t = +$('tick').value,
+        metric = $('metric').value;
+      const max = Math.max(...keys.map((k) => data[k][metric]));
+      for (const button of $('scenes').children)
+        button.setAttribute('aria-pressed', button.dataset.key === scene);
+      $('left').src = images[scene][ref][t];
+      $('right').src = images[scene][host][t];
+      $('lt').textContent = diff ? 'RGB 绝对差 × 4' : labels[ref];
+      $('rt').textContent = labels[host];
+      $('split').classList.toggle('diff', diff);
+      $('diff').textContent = diff ? '返回分屏' : '显示 4× 差异';
+      $('bars').innerHTML = keys
+        .map(
+          (k) =>
+            '<div class="' +
+            (k.startsWith('r') ? 'ref ' : '') +
+            (k === host ? 'active' : '') +
+            '"><b>' +
+            labels[k] +
+            '<span>' +
+            ms(data[k][metric]) +
+            ' ms</span></b><i><em style="width:' +
+            (100 * data[k][metric]) / max +
+            '%"></em></i></div>',
+        )
+        .join('');
+      $('tiles').innerHTML = keys
+        .map(
+          (k) =>
+            '<button aria-pressed="' +
+            (host === k) +
+            '" data-key="' +
+            k +
+            '"><img alt="' +
+            labels[k] +
+            '" src="' +
+            images[scene][k][t] +
+            '"><b>' +
+            labels[k] +
+            '</b></button>',
+        )
+        .join('');
+      $('stats').innerHTML = keys
+        .map((k) => {
+          const d = data[k];
+          return (
+            '<tr class="' +
+            (host === k ? 'sel' : '') +
+            '">' +
+            [
+              labels[k],
+              ms(d.median) + ' / ' + ms(d.p95),
+              ms(d.waitMedian) + ' / ' + ms(d.waitP95),
+              d.path || 'WebGL2',
+              d.instances ? num(d.instances) : '—',
+              d.dispatches ?? '—',
+              formatError(d.r180[t].mae),
+              formatError(d.mac[t].mae),
+            ]
+              .map((v) => '<td>' + html(v) + '</td>')
+              .join('') +
+            '</tr>'
+          );
+        })
+        .join('');
+      $('env').textContent = [
+        data.macos.adapter,
+        data.web.adapter,
+        data.ios.environment,
+        data.android.environment,
+      ].join('　/　');
+      const changes = ['web', 'ios', 'android'].map((k) => data[k].mac[t].changed);
+      $('note').textContent =
+        '选中下图可切换右侧画面。' +
+        (Math.max(...changes) === 0
+          ? '这一帧在 Tide3D 四端的 RGB 逐像素一致。'
+          : '这一帧与 macOS 相比最多有 ' + num(Math.max(...changes)) + ' 个像素不同。');
+      $('identity').innerHTML =
+        '<p>各组绘制计数按自身的 API 报告。r180 在阴影绘制后重置计数，r188 在阴影绘制前重置，Tide3D 记录引擎绘制批次，不能直接比较。</p>' +
+        keys
+          .map(
+            (k) =>
+              '<div>' +
+              labels[k] +
+              '　' +
+              num(data[k].draws) +
+              '　<code>' +
+              html(data[k].sha256 ?? data[k].bundleSHA256) +
+              '</code></div>',
+          )
+          .join('') +
+        '<p>源码摘要　<code>' +
+        source.hash +
+        '</code></p>';
+      try {
+        await Promise.all([$('left').decode(), $('right').decode()]);
+      } catch (e) {
+        if (stamp !== token) return;
+        throw e;
+      }
+      if (stamp !== token) return;
+      function pixels(id) {
+        ctx.drawImage($(id), 0, 0);
+        return ctx.getImageData(0, 0, 640, 400);
+      }
+      const a = pixels('left'),
+        b = pixels('right');
+      let sum = 0,
+        changed = 0;
+      for (let i = 0; i < a.data.length; i += 4) {
+        let peak = 0;
+        for (let j = i; j < i + 3; j++) {
+          const d = Math.abs(a.data[j] - b.data[j]);
+          sum += d;
+          peak = Math.max(peak, d);
+          a.data[j] = 4 * d;
+        }
+        if (peak > 16) changed++;
+      }
+      ctx.putImageData(a, 0, 0);
+      $('error').textContent =
+        'RGB MAE ' +
+        formatError(sum / 768000) +
+        '　·　单通道差值 > 16 的像素 ' +
+        (changed / 2560).toFixed(2) +
+        '%';
+    }
+    $('scenes').onclick = (e) => {
+      if (e.target.dataset.key) {
+        scene = e.target.dataset.key;
+        refresh();
+      }
+    };
+    $('tiles').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (b) {
+        $('host').value = b.dataset.key;
+        refresh();
+        $('split').scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    };
+    $('slider').oninput = (e) => $('split').style.setProperty('--x', e.target.value + '%');
+    $('diff').onclick = () => {
+      diff = !diff;
+      refresh();
+    };
+    for (const id of ['host', 'ref', 'metric', 'tick']) $(id).onchange = refresh;
+    refresh();
+  </script>
+</html>

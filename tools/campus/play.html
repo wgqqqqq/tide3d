@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>海风速递 · Tide3D</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #102533;
+      color: #fff;
+      overflow: hidden;
+      font:
+        14px/1.55 system-ui,
+        sans-serif;
+    }
+    canvas {
+      display: block;
+    }
+    aside,
+    footer,
+    nav {
+      position: fixed;
+      z-index: 2;
+    }
+    nav,
+    footer {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    nav {
+      right: 2vw;
+      top: 4vh;
+    }
+    a,
+    button,
+    select,
+    span {
+      font: inherit;
+      background: #102737ed;
+      color: white;
+      border: 1px solid #ffffff30;
+      padding: 7px 13px;
+      border-radius: 20px;
+      text-decoration: none;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    option {
+      color: white;
+      background: #132c40;
+    }
+    footer {
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 4vh;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    aside {
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 25px 30px;
+      border-radius: 22px;
+      background: #102737ef;
+      text-align: center;
+      width: min(420px, 90vw);
+      border: 1px solid #ffffff40;
+    }
+    b {
+      font-size: 26px;
+    }
+    small {
+      display: block;
+      font-weight: bold;
+      color: #82f2d4;
+      letter-spacing: 3px;
+    }
+    button {
+      background: #83f6d1;
+      color: #082639;
+      font-weight: 700;
+    }
+    button:hover {
+      background: #fff;
+    }
+    p {
+      color: #dbe3e8;
+    }
+    #end {
+      pointer-events: none;
+    }
+    @media (max-width: 650px) {
+      nav {
+        top: auto;
+        bottom: 3vh;
+        font-size: 11px;
+      }
+      footer {
+        display: none;
+      }
+      select {
+        max-width: 46vw;
+      }
+      aside {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <body>
+    <!--LICENSES-->
+    <nav>
+      <select id="engine" aria-label="渲染器">
+        <option value="tide">Tide3D · WebGPU</option>
+        <option value="r180">three.js r180 · WebGL2</option>
+        <option value="r188">three.js r188 · WebGL2</option></select
+      ><select id="view" aria-label="场景">
+        <option value="avenue">晴日大道</option>
+        <option value="rain">暮雨街区</option>
+        <option value="aerial">全岛航拍</option>
+      </select>
+    </nav>
+    <aside id="welcome">
+      <small>COASTAL POST / 01</small><b>海风速递</b>
+      <p>
+        小车自动前进，左右移动鼠标或横向滑动换道。穿过金环收取包裹，避开橙色路锥。跑完一圈最多收取
+        28 件，撞到三次就会结束。
+      </p>
+      <button id="go">开始配送</button>
+    </aside>
+    <aside id="end" hidden></aside>
+    <footer>
+      <span id="score">0 / 28</span><span id="hint">左右移动换道　·　穿金环　·　避路锥</span>
+    </footer>
+    <script type="module">
+      const bundles = __ENGINES__;
+      const $ = (id) => document.getElementById(id);
+      const query = new URLSearchParams(location.hash.slice(1));
+      for (const key of ['engine', 'view']) {
+        const select = $(key);
+        if ([...select.options].some((o) => o.value === query.get(key)))
+          select.value = query.get(key);
+        select.onchange = () => {
+          query.set(key, select.value);
+          location.hash = query.toString();
+          location.reload();
+        };
+      }
+      const engine = $('engine').value,
+        view = $('view').value;
+      if (view === 'aerial') $('hint').textContent = '航拍观察　·　切回街景驾驶';
+      function fail(e) {
+        $('welcome').hidden = false;
+        $('welcome').textContent =
+          '启动失败。' +
+          (engine === 'tide'
+            ? '可在右上角切换到 three.js WebGL2。'
+            : '请检查浏览器图形加速设置。') +
+          String(e.message || e).slice(0, 100);
+      }
+      window.addEventListener('error', (e) => fail(e.error || e.message));
+      window.addEventListener('unhandledrejection', (e) => fail(e.reason));
+      $('go').onclick = async () => {
+        $('go').disabled = true;
+        $('go').textContent = '正在装载校园…';
+        if (engine === 'tide') {
+          const { default: init, connect } = await import(
+            'data:text/javascript;base64,' + bundles.backend
+          );
+          const bytes = Uint8Array.from(atob(bundles.wasm), (c) => c.charCodeAt(0));
+          window.__tideHost = { init: () => init({ module_or_path: bytes }), connect };
+        }
+        const tag = document.createElement('script');
+        tag.src = 'data:text/javascript;base64,' + bundles[engine][view];
+        tag.onload = async () => {
+          const game = window.campus;
+          await game.renderer.ready;
+          $('welcome').hidden = true;
+          function update() {
+            const r = game.state;
+            $('score').textContent = '收件 ' + r.score + ' / 28　耐久 ' + r.lives + ' / 3';
+            $('end').hidden = !r.done;
+            if (r.done)
+              $('end').textContent =
+                (r.lives ? '完成环线' : '配送中断') + ' · ' + r.score + ' 件已收取 · 左右移动重开';
+            requestAnimationFrame(update);
+          }
+          update();
+        };
+        document.body.appendChild(tag);
+      };
+    </script>
+  </body>
+</html>

@@ -16,6 +16,8 @@ node tools/three/native/run.mjs macos tools/three/starter/main.ts
 node tools/three/native/run.mjs web tools/three/starter/main.ts
 ```
 
+[Coastal Post](tools/campus/README.md) uses one TypeScript game to compare stock three.js r180 and r188 with four Tide3D hosts. Its [static API audit](tools/campus/audit.md) inventories a separate TypeScript project without executing the application.
+
 ## Start with one cube
 
 From this checkout, run `cargo tide run desktop hello` with stable Rust. The [entire program](examples/hello.rs) uses a default camera, lighting and frame loop.

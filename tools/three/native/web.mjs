@@ -7,14 +7,17 @@ import assert from 'node:assert/strict';
 import { launch } from '../../compare/browser.mjs';
 import { serve } from '../serve.mjs';
 const root = resolve(process.env.TIDE_JS_OUT || 'target/three-native');
+const webgl = process.argv.includes('--webgl');
 const out = join(root, 'results/web');
 await mkdir(out, { recursive: true });
 const { cases, width, height, frames, warmup } = JSON.parse(
   await readFile(join(root, 'manifest.json'), 'utf8'),
 );
-for (const file of ['backend.js', 'backend_bg.wasm'])
-  await copyFile('target/tide3d-three/' + file, join(root, file));
-await copyFile('tools/three/native/index.html', join(root, 'index.html'));
+if (!webgl) {
+  for (const file of ['backend.js', 'backend_bg.wasm'])
+    await copyFile('target/tide3d-three/' + file, join(root, file));
+  await copyFile('tools/three/native/index.html', join(root, 'index.html'));
+}
 await copyFile('tools/three/serve.mjs', join(root, 'serve.mjs'));
 const server = await serve(root);
 const browser = await launch();
@@ -32,7 +35,7 @@ async function collect({ name, sha256 }) {
     if (e.type() === 'error' || /validation error|device lost/i.test(e.text()))
       errors.push(e.text().slice(0, 220));
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((reference) => {
     window.__testing = true;
     const raf = requestAnimationFrame.bind(window);
     let id = 0;
@@ -42,33 +45,45 @@ async function collect({ name, sha256 }) {
       return id;
     };
     window.cancelAnimationFrame = (key) => requests.delete(key);
-    const request = GPUAdapter.prototype.requestDevice;
-    GPUAdapter.prototype.requestDevice = async function (...args) {
-      const device = await request.apply(this, args);
-      window.__device = device;
-      return device;
-    };
-    window.__ready = () => requests.size > 0 && !!window.__gpu;
+    if (!reference) {
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        window.__device = device;
+        return device;
+      };
+    }
+    window.__ready = () => requests.size > 0 && !!(reference ? window.__reference : window.__gpu);
     window.__frame = async (time) => {
       const todo = [...requests.values()];
       requests.clear();
       const start = performance.now();
       for (const callback of todo) callback(time);
       const elapsed = performance.now() - start;
-      await window.__device.queue.onSubmittedWorkDone();
+      if (reference) {
+        const gl = window.__reference.getContext();
+        // Force completion before the next frame without including the readback in CPU time.
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL error');
+      } else await window.__device.queue.onSubmittedWorkDone();
+      const completion = performance.now() - start;
       await new Promise(raf);
-      return elapsed;
+      return { elapsed, completion };
     };
-  });
+  }, webgl);
   try {
     await page.goto(server.url + '?scene=' + name, { waitUntil: 'networkidle' });
     assert.deepEqual(errors, []);
     assert.equal(await received, sha256);
     await page.waitForFunction(() => window.__ready(), null, { polling: 50, timeout: 15000 });
-    const cpu = [];
+    const cpu = [],
+      completion = [];
     for (let i = 0; i < frames; i++) {
-      const elapsed = await page.evaluate((t) => window.__frame(t), (i * 1000) / 30);
-      if (i >= warmup) cpu.push(elapsed);
+      const sample = await page.evaluate((t) => window.__frame(t), (i * 1000) / 30);
+      if (i >= warmup) {
+        cpu.push(sample.elapsed);
+        completion.push(sample.completion);
+      }
       if (i === warmup - 1 || i === frames - 1) {
         const base = join(out, name + (i === warmup - 1 ? '-5' : ''));
         const image = await page.screenshot({ path: base + '.png' });
@@ -94,13 +109,31 @@ async function collect({ name, sha256 }) {
       }
     }
     assert.deepEqual(errors, []);
-    const stats = await page.evaluate(() => ({
-      backend: window.__gpu.adapter(),
-      path: window.__gpu.path(),
-      instances: window.__gpu.instances(),
-      draws: window.__gpu.draws(),
-      dispatches: window.__gpu.dispatches(),
-    }));
+    const stats = webgl
+      ? await page.evaluate(() => {
+          const renderer = window.__reference;
+          if (!(renderer.getContext() instanceof WebGL2RenderingContext))
+            throw Error('Expected WebGL 2');
+          const { calls, triangles } = renderer.info.render;
+          const gl = renderer.getContext(),
+            debug = gl.getExtension('WEBGL_debug_renderer_info');
+          return {
+            backend: 'WebGL2',
+            device: debug
+              ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)
+              : gl.getParameter(gl.RENDERER),
+            draws: calls,
+            triangles,
+            ...window.__sceneStats?.(),
+          };
+        })
+      : await page.evaluate(() => ({
+          backend: window.__gpu.adapter(),
+          path: window.__gpu.path(),
+          instances: window.__gpu.instances(),
+          draws: window.__gpu.draws(),
+          dispatches: window.__gpu.dispatches(),
+        }));
     assert(stats.draws > 0);
     const sorted = cpu.toSorted((a, b) => a - b);
     const median = (sorted[(sorted.length >> 1) - 1] + sorted[sorted.length >> 1]) / 2;
@@ -117,6 +150,7 @@ async function collect({ name, sha256 }) {
           sha256,
           adapter: 'Chrome ' + browser.version(),
           cpu,
+          completion,
           median,
           p95,
           ...stats,
@@ -125,7 +159,13 @@ async function collect({ name, sha256 }) {
         2,
       ),
     );
-    console.log(name, stats.draws, stats.instances, median.toFixed(2), p95.toFixed(2));
+    console.log(
+      name,
+      stats.draws,
+      stats.instances ?? stats.triangles,
+      median.toFixed(2),
+      p95.toFixed(2),
+    );
   } finally {
     if (errors.length) console.error(errors);
     await page.close();
@@ -134,6 +174,6 @@ async function collect({ name, sha256 }) {
 try {
   for (const spec of cases) await collect(spec);
 } finally {
-  await browser.close();
   server.close();
+  await browser.close();
 }

@@ -51,6 +51,7 @@ pub fn run(
     let mut scene = NativeScene::new(device, queue, source, WIDTH, HEIGHT)?;
     let setup_ms = setup.elapsed().as_secs_f64() * 1000.;
     let mut cpu = Vec::with_capacity(FRAMES - WARMUP);
+    let mut completion = Vec::with_capacity(FRAMES - WARMUP);
     let mut last = None;
     for tick in 0..FRAMES {
         let start = Instant::now();
@@ -75,6 +76,10 @@ pub fn run(
         // Drain work outside the CPU measurement. Keep readback out of
         // timed command buffers even on the two capture frames.
         device.poll(gpu::PollType::wait_indefinitely())?;
+        if tick >= WARMUP {
+            // Serialized frame latency, not a GPU timestamp or a presentation interval.
+            completion.push(start.elapsed().as_secs_f64() * 1000.);
+        }
         if tick == WARMUP - 1 || tick == FRAMES - 1 {
             let suffix = if tick == WARMUP - 1 { "-5" } else { "" };
             fs::write(
@@ -92,7 +97,7 @@ pub fn run(
         "setupMs":setup_ms,"cpu":cpu,"median":median,"p95":p95,
         "draws":stats.draws,"instances":stats.instances,"path":stats.path,
         "dispatches":stats.dispatches,"instanceBytes":stats.instance_bytes,"uploads":stats.uploads,
-        "debug":cfg!(debug_assertions),
+        "debug":cfg!(debug_assertions),"completion":completion,
     });
     let tmp = out.join(format!("{name}.tmp"));
     fs::write(&tmp, serde_json::to_vec(&report)?)?;

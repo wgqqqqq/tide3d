@@ -30,10 +30,20 @@ function pixels(map) {
   return [width, height, new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer)];
 }
 
+// Preserve the 32-byte vertex layout on every backend. On untextured
+// geometry the two unused UV floats can each represent a 24-bit integer.
+function channel(v) {
+  if (!(v >= 0 && v <= 1)) fail('vertex colors require linear channels in [0, 1]');
+  return Math.round(v * 65535);
+}
+
 function geometry(backend, batch, mesh, material, start, count) {
   let g = mesh.geometry;
   const map = material.map, ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
+  const rgb = material.vertexColors ? g.attributes.color : undefined;
+  if (rgb && (map || rgb.itemSize !== 3 || rgb.count !== p.count))
+    fail('expected untextured RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate) map.updateMatrix();
   const stamp = [
     p,
@@ -42,6 +52,8 @@ function geometry(backend, batch, mesh, material, start, count) {
     version(n),
     uv,
     version(uv),
+    rgb,
+    version(rgb),
     ix,
     version(ix),
     start,
@@ -93,7 +105,11 @@ function geometry(backend, batch, mesh, material, start, count) {
       data[o + 5] = normals.getZ(i);
     }
     if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
-    if (uv) {
+    if (rgb) {
+      const blue = channel(rgb.getZ(i));
+      data[o + 6] = channel(rgb.getX(i)) | ((blue & 255) << 16);
+      data[o + 7] = channel(rgb.getY(i)) | ((blue >> 8) << 16);
+    } else if (uv) {
       coord.fromBufferAttribute(uv, i);
       if (map) coord.applyMatrix3(map.matrix);
       data[o + 6] = coord.x;
@@ -159,7 +175,6 @@ function materialRow(m, instanced) {
     m.opacity !== 1 ||
     m.alphaTest ||
     m.wireframe ||
-    m.vertexColors ||
     m.normalMap ||
     m.roughnessMap ||
     m.metalnessMap ||
@@ -208,8 +223,15 @@ function viewData(scene, camera, background, lights, shadows) {
   const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
-  if (scene.environment || (scene.background && !scene.background.isColor) || (fog && !fog.isFog))
-    fail('only solid backgrounds and linear Fog are supported');
+  if (
+    scene.environment ||
+    (scene.background && !scene.background.isColor) ||
+    (fog && !fog.isFog && !fog.isFogExp2)
+  )
+    fail('only solid backgrounds, Fog and FogExp2 are supported');
+  if (fog?.isFogExp2 && (!Number.isFinite(fog.density) || fog.density < 0))
+    fail('FogExp2 density must be finite and nonnegative');
+  if (fog?.isFog && !(fog.far > 0)) fail('Fog far must be positive');
   const data = [
     ...clip,
     eye.x,
@@ -227,8 +249,9 @@ function viewData(scene, camera, background, lights, shadows) {
     0,
     -1,
     fog?.color.getHex() ?? 0,
-    fog?.near ?? 0,
-    fog?.far ?? 0,
+    // Keep the three-float fog record. A far tag of -1 selects density.
+    fog?.isFogExp2 ? fog.density : (fog?.near ?? 0),
+    fog?.isFogExp2 ? -1 : (fog?.far ?? 0),
   ];
   // Directional shadow map size, depth bias, normal bias, intensity, then
   // the light camera's world-to-clip matrix and optional orthographic view.
@@ -283,7 +306,7 @@ export class SceneSync {
   #id = 0;
   draw(backend, scene, camera, width, height, background, info, shadowMap) {
     const shadows = shadowMap?.enabled === true;
-    if (!scene?.isScene || !camera?.isCamera) fail('render expects a Scene and Camera');
+    if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     const slots = new Map(),
@@ -324,11 +347,12 @@ export class SceneSync {
       // Distinct materials with the same shader factors can share a draw.
       // Keep per-object tints in the instance stream, including on color edits.
       const shadowFlags = shadows ? (object.castShadow ? 4 : 0) | (object.receiveShadow ? 8 : 0) : 0;
-      const materialKey = object.isInstancedMesh || shadowFlags ? object : m;
+      const colored = m.vertexColors && !!g.attributes.color;
+      const materialKey = object.isInstancedMesh || shadowFlags || colored ? object : m;
       let style = materialKeys.get(materialKey);
       if (style === undefined) {
         const row = materialRow(m, object.isInstancedMesh);
-        row[3] |= shadowFlags;
+        row[3] |= shadowFlags | (colored ? 16 : 0);
         style = row.join(',');
         materialKeys.set(materialKey, style);
         if (!slots.has(style)) {
