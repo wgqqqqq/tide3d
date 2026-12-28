@@ -30,6 +30,58 @@ cargo run --release
 
 修改生成的 `src/main.rs` 即可开发。完成[浏览器环境配置](#在浏览器运行)后，回到引擎仓库根目录执行 `cargo tide web ../my-game`，打开终端打印的地址。两端使用同一份 Rust 入口。
 
+## 用同一套 API 加载模型与灯光
+
+![深海光场](lagoon.png)
+
+安装好浏览器工具后，在引擎目录运行 `cargo tide run web lagoon --port 8045`，打开[深海光场](http://127.0.0.1:8045/lagoon.html)。也可以运行 `cargo tide run desktop lagoon`。在网页上按空格暂停，调整金属度、粗糙度和阳光强度。拖动环绕，滚轮或双指缩放，按 R 复位视角。
+
+如需创建轻量的模型项目，在引擎仓库根目录运行下列命令。退出桌面窗口后，下一条命令会构建并预览同一份代码。
+
+```sh
+cargo tide new ../my-reef --example fish
+(cd ../my-reef && cargo run --release)
+cargo tide web ../my-reef --port 0
+```
+
+脚手架会带上 `assets/reef.glb`。`app.load(...).await?` 返回可操作的场景节点，同一资源键的后续调用会复用已解码的几何、材质与纹理。自带模型字节时也能用 `app.load_bytes("fish", bytes)?`。首次加载采样骨骼动画的起始姿态，鱼群示例只改变根节点的位姿。需要逐帧骨骼动画时参照[珊瑚礁示例](skinning.md)。
+
+```rust
+use tide3d::prelude::*;
+
+fn main() -> AppResult {
+    App::launch(async {
+        let mut app = App::new();
+        app.camera = PerspectiveCamera::new(42., 0.1, 100.).at(0., 0.3, 8.);
+        app.add_light(SunLight::new(0xffeed5, 3.).from(-2., 3., 4.))?;
+        let fish = app.load("assets/reef.glb").await?;
+        app.run(move |app, time| {
+            app.object(fish).set_rotation(0., 0.45 * time.elapsed.sin(), 0.);
+        })
+    })
+}
+```
+
+### 一百万个实例怎样更新
+
+`app.add_instances` 只创建一个场景节点。每个实例占 68 字节，单位变换下同一批的一百万条记录占 68 MB。还需考虑渲染器的 CPU 快照、GPU 缓冲区与渲染目标。
+
+```rust
+let metal = app.add_material(StandardMaterial::new().metallic(0.85).roughness(0.3));
+let dots = app.add_instances(Geometry::Plane, 1_000_000, |i| {
+    Instance::new(0x66ccff).material(metal)
+        .at((i % 1000) as f32 - 500., (i / 1000) as f32 - 500., 0.)
+});
+app.instanced(dots).set_color_at(0, 0xff9900).set_color_at(999_999, 0x88ddff);
+app.material(metal).roughness = 0.6;
+```
+
+- 深海光场包含 1,000,000 个粒子、100 个气泡、3 条鱼。每条鱼由 5 个网格图元组成，合计 1,000,115 条实例记录。材质通过每条记录中的编号索引，光照和共享材质单独更新。
+- 相机静止时，鱼的根节点移动只需更新 15 条实例记录，共 1,020 字节。两批静态几何可复用 GPU 的可见列表。暂停后只改一个材质会写入 48 字节的参数，实例上传量为零。
+- 执行 `cargo tide bench million` 可以复现两项 Metal 等原生后端的测试。第一项覆盖 0 到 100% 可见率，按像素对比分层与单工作组扫描。第二项核对修改首尾实例后 CPU 检查的记录数、上传量与可见列表复用。分层扫描在 M4 首轮全可见测试中改善了中位耗时，P95 却升高了。两轮共十组比较中有九组 P95 升高。引擎默认使用单工作组扫描，深海光场通过 `app.hierarchical_scan = true` 启用了分层扫描。可见列表复用默认开启。
+
+[模型加载与生命周期](models.md) · [材质与光源](lighting.md) · [百万实例实测](million.md)
+
 ## 观察 GPU 如何绘制 65,536 个物体
 
 ![星环观测站](orbit.png)
@@ -38,7 +90,7 @@ cargo run --release
 
 - 先把 LOD 调为「全精度」，切换「GPU 驱动」，比较直接绘制和视锥剔除。再选择 24 px，观察远处曲面如何切换到低精度网格。
 - 场景按形状合批，实例数据常驻 GPU。右侧读数来自异步采样，高精度与低精度数值之和表示通过视锥测试的实例数，仍可能包含被遮挡的物体。相机运动时仍需更新相机参数。
-- `App` 当前支持六种不透明纯色几何体，`run` 和 `show` 面向桌面与浏览器。已有窗口的应用可以直接用 `SceneRenderer`。GLB 动画、灯塔岛与移动宿主仍有各自的接入方式。
+- `App` 当前支持六种内置几何体和不透明贴图 GLB，`run` 和 `show` 面向桌面与浏览器。已有窗口的应用可以直接用 `SceneRenderer`。GLB 动画、灯塔岛与移动宿主仍有各自的接入方式。
 
 [对象与父子层级](objects.md) · [几何资源](geometry.md) · [GPU 驱动渲染与实测](driven.md)
 

@@ -1,5 +1,9 @@
 use super::{PerspectiveCamera, STRIDE, Usage, gpu};
-use crate::Vertex;
+use crate::{
+    Texture, Vertex,
+    lighting::{LightBuffer, Lighting, StandardMaterial},
+};
+use gpu::util::DeviceExt;
 
 const SAMPLES: u32 = 4;
 const DEPTH: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
@@ -31,6 +35,10 @@ pub(super) struct Raster {
     pub(super) source_layout: Option<gpu::BindGroupLayout>,
     pub(super) shader: gpu::ShaderModule,
     camera: gpu::Buffer,
+    lighting: LightBuffer,
+    texture_layout: gpu::BindGroupLayout,
+    sampler: gpu::Sampler,
+    white: Option<gpu::BindGroup>,
     pipeline: Option<Pipeline>,
     targets: Option<Targets>,
 }
@@ -45,33 +53,70 @@ impl Raster {
             label: Some("Tide3D indexed instances"),
             source: gpu::ShaderSource::Wgsl(wgsl.into()),
         });
-        let binding = |label, visibility, ty| {
-            device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries: &[gpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility,
-                    ty: gpu::BindingType::Buffer {
-                        ty,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            })
+        let binding = |binding, visibility, ty| gpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: gpu::BindingType::Buffer {
+                ty,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
         };
         let mut stages = gpu::ShaderStages::VERTEX_FRAGMENT;
         if capable {
             stages |= gpu::ShaderStages::COMPUTE;
         }
-        let view_layout = binding("view", stages, gpu::BufferBindingType::Uniform);
-        let source_layout = capable.then(|| {
-            binding(
-                "resident transforms",
-                gpu::ShaderStages::VERTEX | gpu::ShaderStages::COMPUTE,
-                gpu::BufferBindingType::Storage { read_only: true },
-            )
+        let view_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+            label: Some("view and fragment lighting"),
+            entries: &[
+                binding(0, stages, gpu::BufferBindingType::Uniform),
+                binding(
+                    1,
+                    gpu::ShaderStages::FRAGMENT,
+                    gpu::BufferBindingType::Uniform,
+                ),
+            ],
         });
+        let source_layout = capable.then(|| {
+            device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+                label: Some("resident transforms"),
+                entries: &[binding(
+                    0,
+                    gpu::ShaderStages::VERTEX | gpu::ShaderStages::COMPUTE,
+                    gpu::BufferBindingType::Storage { read_only: true },
+                )],
+            })
+        });
+        let texture_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+            label: Some("sRGB base map"),
+            entries: &[
+                gpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: gpu::ShaderStages::FRAGMENT,
+                    ty: gpu::BindingType::Texture {
+                        sample_type: gpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: gpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                gpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: gpu::ShaderStages::FRAGMENT,
+                    ty: gpu::BindingType::Sampler(gpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sampler = device.create_sampler(&gpu::SamplerDescriptor {
+            address_mode_u: gpu::AddressMode::Repeat,
+            address_mode_v: gpu::AddressMode::Repeat,
+            mag_filter: gpu::FilterMode::Linear,
+            min_filter: gpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let lighting = LightBuffer::new(device);
         let camera = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("view"),
             size: size_of::<View>() as u64,
@@ -81,10 +126,16 @@ impl Raster {
         let view_group = device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("view"),
             layout: &view_layout,
-            entries: &[gpu::BindGroupEntry {
-                binding: 0,
-                resource: camera.as_entire_binding(),
-            }],
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 0,
+                    resource: camera.as_entire_binding(),
+                },
+                gpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lighting.buffer.as_entire_binding(),
+                },
+            ],
         });
         Self {
             view_group,
@@ -92,9 +143,85 @@ impl Raster {
             source_layout,
             shader,
             camera,
+            lighting,
+            texture_layout,
+            sampler,
+            white: None,
             pipeline: None,
             targets: None,
         }
+    }
+
+    pub(super) fn set_lighting(
+        &mut self,
+        queue: &gpu::Queue,
+        lights: &Lighting,
+        materials: &[StandardMaterial],
+    ) -> Result<usize, String> {
+        self.lighting.sync(queue, lights, materials)
+    }
+
+    pub(super) fn texture(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        image: Option<&Texture>,
+    ) -> Result<gpu::BindGroup, String> {
+        if image.is_none()
+            && let Some(group) = &self.white
+        {
+            return Ok(group.clone());
+        }
+        let (width, height, pixels) = image.map_or((1, 1, &[255u8; 4][..]), |t| {
+            (t.width, t.height, t.rgba.as_slice())
+        });
+        let limit = device.limits().max_texture_dimension_2d;
+        if width == 0
+            || height == 0
+            || width.max(height) > limit
+            || u64::from(width) * u64::from(height) * 4 != pixels.len() as u64
+        {
+            return Err("Expected a nonempty RGBA8 texture within device limits".into());
+        }
+        let view = device
+            .create_texture_with_data(
+                queue,
+                &gpu::TextureDescriptor {
+                    label: Some("Tide3D base color"),
+                    size: gpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: gpu::TextureDimension::D2,
+                    format: gpu::TextureFormat::Rgba8UnormSrgb,
+                    usage: gpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                gpu::util::TextureDataOrder::LayerMajor,
+                pixels,
+            )
+            .create_view(&Default::default());
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("Tide3D base map"),
+            layout: &self.texture_layout,
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 4,
+                    resource: gpu::BindingResource::TextureView(&view),
+                },
+                gpu::BindGroupEntry {
+                    binding: 5,
+                    resource: gpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        if image.is_none() {
+            self.white = Some(group.clone());
+        }
+        Ok(group)
     }
 
     fn pipeline(
@@ -103,16 +230,21 @@ impl Raster {
         format: gpu::TextureFormat,
         indirect: bool,
     ) -> gpu::RenderPipeline {
-        let mut groups = vec![Some(&self.view_layout)];
-        if indirect {
-            groups.push(self.source_layout.as_ref());
-        }
+        let groups = [
+            Some(&self.view_layout),
+            if indirect {
+                self.source_layout.as_ref()
+            } else {
+                None
+            },
+            Some(&self.texture_layout),
+        ];
         let layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
             label: Some("indexed instances"),
             bind_group_layouts: &groups,
             ..Default::default()
         });
-        let vertex = gpu::vertex_attr_array![0=>Float32x3,1=>Float32x3];
+        let vertex = gpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,7=>Float32x2];
         let direct =
             gpu::vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Uint32];
         let ids = gpu::vertex_attr_array![2=>Uint32];

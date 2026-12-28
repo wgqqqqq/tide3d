@@ -12,9 +12,12 @@ cargo tide doctor
 | Command | Result |
 | --- | --- |
 | `cargo tide new ../my-game` | Generate an independent Cargo package with a local engine dependency and the `app` feature. |
+| `cargo tide new ../my-reef --example fish` | Generate a project that loads and rotates a fish model from `assets/reef.glb`. |
 | `cargo tide web ../my-game` | Build its `src/main.rs` for Wasm and serve the generated page on port 8044. |
 | `cargo tide run desktop hello` | Animate a cube with the built-in host. |
 | `cargo tide run desktop orbit` | Fly around a procedural planet. |
+| `cargo tide run desktop lagoon` | Open the Lagoon scene with a GLB model and instanced geometry. |
+| `cargo tide run web lagoon --port 0` | Build and preview Lagoon with interactive lighting and material controls. |
 | `cargo tide run web orbit --port 8043` | Inspect the draw counts and copy example sources. |
 | `cargo tide run desktop` | Open Buoy run in a native window. |
 | `cargo tide run desktop island` | Sail without pickups. |
@@ -29,15 +32,36 @@ cargo tide doctor
 | `cargo tide build android` | Create `target/mobile/TideIsland-debug.apk` for an arm64 Vulkan device. |
 | `cargo tide run nsh` | Run the [Native Shell example](nsh.md) with the installed NSH CLI. |
 | `cargo tide check` | Check formatting, test all workspace targets and core, asset and world doctests, then run Clippy with warnings denied. |
-| `cargo tide smoke` | Open the native smoke and replay windows, check asset replacement, and run GPU visibility, skinning and scene checks. |
+| `cargo tide smoke` | Open the native smoke and replay windows, check asset replacement, and run GPU visibility, skinning, scene, lighting and model checks. |
+| `cargo tide bench million` | Run the [million-instance scan comparison](million.md) and the scene update benchmark in release mode. |
 
-The optional scene argument is `mission`, `island`, `reef` or `orbit` for desktop and WebGPU. Desktop also accepts `hello`. Both mobile commands support `mission` or `island`. All four hosts default to `mission` through the CLI. The lower-level island example and mobile shell scripts retain free sailing by default. Mobile builds require the [platform toolchains](mobile.md) and a POSIX shell. The runner only builds packages. Device selection and installation remain separate.
+The optional scene argument is `mission`, `island`, `reef`, `orbit` or `lagoon` for desktop and WebGPU. Desktop also accepts `hello`. Both mobile commands support `mission` or `island`. All four hosts default to `mission` through the CLI. The lower-level island example and mobile shell scripts retain free sailing by default. Mobile builds require the [platform toolchains](mobile.md) and a POSIX shell. The runner only builds packages. Device selection and installation remain separate.
 
 ## Standalone projects
 
 Run `cargo tide new ../my-game` from the checkout, then `cargo run --release` in the new project. Project paths for `new` and `web` are relative to the invoking directory. Use a new directory name starting with an ASCII letter. Existing directories are never overwritten. The manifest points at this checkout and the binary is named `tide_app`.
 
-After installing the Web tools below, run `cargo tide web ../my-game --port 0` from the checkout. Keep the first canvas in `index.html` and size it with CSS. Restart the command to rebuild after changes. This server exposes only `index.html`, `tide3d.js` and `tide3d_bg.wasm` from the project's `target/web`. The entry point works on desktop and WebGPU. The mobile packages still use the island hosts.
+The default starter uses the [rotating cube](../examples/hello.rs). For a model-loading starter, use the [fish example](../examples/fish.rs). Run these commands from the checkout after installing the Web tools below. Close the desktop window before starting the preview.
+
+```sh
+cargo tide new ../my-reef --example fish
+(cd ../my-reef && cargo run --release)
+cargo tide web ../my-reef --port 0
+```
+
+The generator copies the example into `src/main.rs`, changes the model path to `assets/reef.glb` and copies the model there. Run the desktop binary from the generated package directory so relative paths resolve correctly. The same entry point works on WebGPU. The mobile packages still use the island hosts.
+
+For either template, keep the first canvas in `index.html` and size it with CSS. The Web command writes `index.html`, `tide3d.js` and `tide3d_bg.wasm` to the project's `target/web/`. Place any additional GLBs directly under the project's `assets/` directory. The builder copies eligible files into `target/web/assets/` and removes stale GLBs there on rebuild. Treat this directory as generated output.
+
+- Use a lowercase `.glb` extension. Names may contain ASCII letters, digits, underscores, hyphens and single dots between nonempty components, as in `fish-2.v1.glb`.
+- The packager skips nested directories, symbolic links to files and other file types. It rejects links in place of the source or output asset directory. Each bundled file can be up to 128 MiB.
+- The preview serves a snapshot of the generated page, bindings and packaged models from memory. For example, the fish is available at `/assets/reef.glb`. Requests cannot name arbitrary files in the project. Restart the command to rebuild after edits. For static hosting, publish the contents of the project's `target/web/`.
+
+## GPU checks
+
+`cargo tide smoke` runs both `driven_check` and `light_check` in the normal and forced `--direct-only` modes. It also runs `model_check` with the `models` feature to test GLB placements and procedural geometry in one depth pass. The smoke suite needs a desktop session for its windowed examples.
+
+`cargo tide bench million` runs two offscreen release binaries in sequence and prints their JSON reports. `million` compares scan modes and checks GPU counts against a CPU reference at five visibility levels. `million_scene` measures sparse scene updates and visibility reuse. Use a host with GPU culling and indirect draws for this command.
 
 ## Web development
 
@@ -57,9 +81,10 @@ Follow the printed URL in a browser with WebGPU support. The default port is 804
 | [/?mission&cull](http://127.0.0.1:8042/?mission&cull) | Request indirect rendering. Inspect `document.querySelector('canvas').dataset.culling` for the effective mode. |
 | [/](http://127.0.0.1:8042/) | Sail freely. |
 | [/orbit.html](http://127.0.0.1:8042/orbit.html) | Compare indirect and direct instancing. |
+| [/lagoon.html](http://127.0.0.1:8042/lagoon.html) | Orbit the model and adjust roughness, metallic finish and sunlight. |
 | [/reef.html](http://127.0.0.1:8042/reef.html) | Adjust the model pose, animation speed and camera. |
 | [/reef.html?watch](http://127.0.0.1:8042/reef.html?watch) | Watch the development GLB and keep the last accepted revision on error. |
 
-The local server binds to 127.0.0.1 and serves only the twelve known bundle paths using GET and HEAD. It reads `reef.glb` from `examples/data/` and checks file length and modification time before reusing its cached bytes. Replacing the file while preserving both fields can require a server restart. The WebGPU client uses conditional requests with an ETag. Other files come from `target/web/`. A separate static deployment uses the copy of the model inside that directory. Use HTTPS outside localhost. The browser tests are described in [web parity](../tools/web-parity.md).
+The workspace server binds to 127.0.0.1 and serves only the known bundle paths using GET and HEAD. `cargo tide serve lagoon` reuses the built bundle, including `lagoon.html`, `lagoon.js` and `lagoon.css`. It reads `reef.glb` from `examples/data/` and checks file length and modification time before reusing its cached bytes. Replacing the file while preserving both fields can require a server restart. The WebGPU client uses conditional requests with an ETag. Other files come from `target/web/`. A separate static deployment uses the copy of the model inside that directory. Use HTTPS outside localhost. The browser tests are described in [web parity](../tools/web-parity.md).
 
 The runner selects Cargo via `TIDE_CARGO`, then `rustup which cargo`, then the Cargo executable in its environment. Native desktop and browser builds explicitly use the repository's `target/` directory. `cargo tide check` honors the selected Cargo's existing cache settings.

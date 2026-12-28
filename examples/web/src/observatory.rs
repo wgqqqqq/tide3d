@@ -8,6 +8,8 @@ use tide3d::{App, SceneRenderer, wgpu};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+#[path = "../../common/lagoon.rs"]
+mod lagoon;
 #[path = "../../common/orbit.rs"]
 mod orbit;
 
@@ -19,17 +21,33 @@ pub struct Observatory {
     readback: wgpu::Buffer,
     pending: Option<(Arc<AtomicU8>, usize, u32)>,
     generation: u32,
+    lagoon: Option<lagoon::Lagoon>,
+    elapsed: f32,
 }
 
 #[wasm_bindgen(js_name=createObservatory)]
 pub async fn create(canvas: HtmlCanvasElement) -> Result<Observatory, JsValue> {
+    init(canvas, orbit::system(65536), None).await
+}
+
+#[wasm_bindgen(js_name=createLagoon)]
+pub async fn create_lagoon(canvas: HtmlCanvasElement) -> Result<Observatory, JsValue> {
+    let (app, world) = lagoon::create("./reef.glb").await.map_err(error)?;
+    init(canvas, app, Some(world)).await
+}
+
+async fn init(
+    canvas: HtmlCanvasElement,
+    app: App,
+    lagoon: Option<lagoon::Lagoon>,
+) -> Result<Observatory, JsValue> {
     let surface = open(canvas).await?;
     let device = &surface.device;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let view = SceneRenderer::new(device);
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Orbit visibility samples"),
-        size: 6 * 8,
+        size: 16 * 8,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
@@ -38,7 +56,9 @@ pub async fn create(canvas: HtmlCanvasElement) -> Result<Observatory, JsValue> {
     }
     Ok(Observatory {
         surface,
-        app: orbit::system(65536),
+        app,
+        lagoon,
+        elapsed: 0.,
         view,
         readback,
         pending: None,
@@ -52,6 +72,9 @@ impl Observatory {
         self.surface.resize(width, height);
     }
     pub fn configure(&mut self, total: u32, lod: f32, driven: bool) -> Result<(), JsValue> {
+        if self.lagoon.is_some() {
+            return Err(error("Use the lagoon controls for this scene"));
+        }
         if !matches!(total, 4096 | 16384 | 65536)
             || !lod.is_finite()
             || !(0.0..=128.0).contains(&lod)
@@ -74,18 +97,55 @@ impl Observatory {
         self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
+    pub fn finish(&mut self, metal: f32, rough: f32, sun: f32) -> Result<(), JsValue> {
+        let Some(world) = &self.lagoon else {
+            return Err(error("Expected Lagoon"));
+        };
+        if !(0.0..=1.).contains(&metal)
+            || !(0.0..=1.).contains(&rough)
+            || !(0.0..=10.).contains(&sun)
+        {
+            return Err(error("Invalid lighting settings"));
+        }
+        world.finish(&mut self.app, metal, rough, sun);
+        Ok(())
+    }
+    pub fn timeline(&mut self, t: f32) {
+        self.elapsed = t;
+    }
+    pub fn activity(&self) -> Vec<u32> {
+        let s = self.app.model_stats();
+        vec![
+            self.view.classified_batches() as u32,
+            self.view.lighting_bytes() as u32,
+            s.assets as u32,
+            s.placements as u32,
+            s.cache_hits as u32,
+        ]
+    }
     pub fn draw(&mut self, yaw: f32, pitch: f32, zoom: f32, sample: bool) -> Result<bool, JsValue> {
         let c = &self.surface.config;
         if c.width == 0 || c.height == 0 {
             return Ok(false);
         }
-        orbit::orbit(
-            &mut self.app,
-            yaw,
-            pitch,
-            zoom,
-            c.width as f32 / c.height as f32,
-        );
+        if let Some(world) = &self.lagoon {
+            world.update(
+                &mut self.app,
+                self.elapsed,
+                c.width as f32 / c.height as f32,
+                yaw,
+                pitch,
+                zoom,
+            );
+        } else {
+            orbit::orbit(
+                &mut self.app,
+                yaw,
+                pitch,
+                zoom,
+                c.width as f32 / c.height as f32,
+            );
+        }
         let mut copied = false;
         let ok = self.surface.draw(|frame| {
             // Reborrow the host's encoder so the counter copy stays after the draw.
@@ -159,6 +219,9 @@ impl Observatory {
         match example {
             0 => include_str!("../../hello.rs"),
             1 => include_str!("../../orbit.rs"),
+            3 => include_str!("../../fish.rs"),
+            4 => include_str!("../../lagoon.rs"),
+            5 => include_str!("../../common/lagoon.rs"),
             _ => include_str!("../../common/orbit.rs"),
         }
         .to_owned()

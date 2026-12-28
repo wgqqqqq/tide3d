@@ -381,6 +381,7 @@ main:not(.ready) :is(footer, #stick) {
     transition: none;
   }
 }
+.lagoon-link,
 .orbit-link,
 .reef-link {
   display: flex;
@@ -393,9 +394,15 @@ main:not(.ready) :is(footer, #stick) {
   font-weight: 650;
   padding: 0 8px;
 }
+.lagoon-link:hover,
 .orbit-link:hover,
 .reef-link:hover {
   color: var(--buoy);
+}
+@media (max-width: 650px) {
+  .lagoon-link {
+    display: none;
+  }
 }
 @media (max-width: 535px) {
   .orbit-link,

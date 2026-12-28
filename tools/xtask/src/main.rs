@@ -12,25 +12,27 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 const HELP: &str = "Tide3D  /  cargo tide
 
-  new PATH                         Create a standalone Rust scene
+  new PATH [--example hello|fish]  Create a standalone Rust scene
   web PATH [--port N]              Build and preview a generated project
-  run desktop hello|orbit          Run a rotating cube or an instanced planet
-  run web orbit [--port N]         Inspect GPU visibility and LOD in a browser
+  run desktop hello|orbit|lagoon   Run a native app example
+  run web orbit|lagoon [--port N]  Run an example in a WebGPU browser
   doctor                           Inspect available toolchains
   run desktop [mission|island|reef] Run a native window (mission by default)
   run web [mission|island|reef]     Build and serve on loopback, optional --port N
-  serve [mission|island|reef|orbit] Serve a previous web build, optional --port N
+  serve [scene] [--port N]         Serve an existing web build, including lagoon
   build desktop|web                Compile the examples
   build android|ios [mission|island]  Build an arm64 debug APK or iOS simulator app
   run nsh                          Launch the Native Shell reef app
   check                            Run CPU tests and workspace lints
   smoke                            Exercise native replays, assets and GPU checks
+  bench million                    Run both million-instance release benchmarks
 
   Use cargo tide run desktop reef --watch PATH to reload a local GLB.
   On the web dev server Reef watches examples/data/reef.glb.";
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Scene {
+    Lagoon,
     Orbit,
     Island,
     Mission,
@@ -39,6 +41,7 @@ enum Scene {
 impl Scene {
     fn parse(s: &str) -> Result<Self> {
         match s {
+            "lagoon" => Ok(Self::Lagoon),
             "orbit" => Ok(Self::Orbit),
             "island" => Ok(Self::Island),
             "mission" => Ok(Self::Mission),
@@ -48,6 +51,7 @@ impl Scene {
     }
     fn url(self) -> &'static str {
         match self {
+            Self::Lagoon => "/lagoon.html",
             Self::Orbit => "/orbit.html",
             Self::Island => "/",
             Self::Mission => "/?mission",
@@ -98,17 +102,24 @@ fn cargo(args: &[&str]) -> Command {
     cmd.arg("--locked");
     cmd
 }
-fn example(name: &str, args: &[&str]) -> Result<()> {
-    run(cargo(&[
+fn example_args(name: &str) -> Vec<&str> {
+    let mut args = vec![
         "run",
         "--release",
         "--target-dir",
         "target",
         "--example",
         name,
-    ])
-    .arg("--")
-    .args(args))
+    ];
+    match name {
+        "hello" | "orbit" | "lagoon" => args.extend(["--features", "app"]),
+        "model_check" => args.extend(["--features", "models"]),
+        _ => {}
+    }
+    args
+}
+fn example(name: &str, args: &[&str]) -> Result<()> {
+    run(cargo(&example_args(name)).arg("--").args(args))
 }
 fn doctor() {
     let mut ios = tool("xcrun", &["--sdk", "iphonesimulator", "--show-sdk-version"]);
@@ -179,22 +190,24 @@ fn dispatch(args: &[&str]) -> Result<()> {
             println!("{HELP}");
             Ok(())
         }
-        ["new", path] if !path.is_empty() => project::new(Path::new(path)),
+        ["new", path, rest @ ..] if !path.is_empty() => {
+            let template = match rest {
+                [] | ["--example", "hello"] => project::Template::Hello,
+                ["--example", "fish"] => project::Template::Fish,
+                _ => return Err("Expected new PATH [--example hello|fish]".into()),
+            };
+            project::new(Path::new(path), template)
+        }
         ["web", path] if !path.is_empty() => project::serve(Path::new(path), 8044),
         ["web", path, "--port", n] if !path.is_empty() => project::serve(
             Path::new(path),
             n.parse().map_err(|_| "Expected port 0..65535")?,
         ),
-        ["run", "desktop", name @ ("hello" | "orbit")] => run(&mut cargo(&[
-            "run",
-            "--release",
-            "--target-dir",
-            "target",
-            "--features",
-            "app",
-            "--example",
-            name,
-        ])),
+        ["run", "desktop", name @ ("hello" | "orbit" | "lagoon")] => example(name, &[]),
+        ["bench", "million"] => {
+            example("million", &[])?;
+            example("million_scene", &[])
+        }
         ["doctor"] => {
             doctor();
             Ok(())
@@ -264,10 +277,13 @@ fn dispatch(args: &[&str]) -> Result<()> {
                 "skin_check",
                 "driven_check",
                 "scene_check",
+                "light_check",
+                "model_check",
             ] {
                 example(name, &[])?;
             }
-            example("driven_check", &["--direct-only"])
+            example("driven_check", &["--direct-only"])?;
+            example("light_check", &["--direct-only"])
         }
         _ => Err(format!("Unknown command {}\n{HELP}", args.join(" "))),
     }
@@ -310,6 +326,11 @@ mod tests {
         );
         assert_eq!(scene_port(&["orbit"]).unwrap(), (Scene::Orbit, 8042));
         assert_eq!(Scene::Orbit.url(), "/orbit.html");
+        assert_eq!(
+            scene_port(&["lagoon", "--port", "0"]).unwrap(),
+            (Scene::Lagoon, 0)
+        );
+        assert_eq!(Scene::Lagoon.url(), "/lagoon.html");
         for args in [
             &["unknown"][..],
             &["--port"],
@@ -320,11 +341,45 @@ mod tests {
         }
     }
     #[test]
+    fn release_examples_select_their_features() {
+        for name in [
+            "million",
+            "million_scene",
+            "lagoon",
+            "model_check",
+            "light_check",
+        ] {
+            let args = example_args(name);
+            assert_eq!(
+                &args[..6],
+                [
+                    "run",
+                    "--release",
+                    "--target-dir",
+                    "target",
+                    "--example",
+                    name
+                ]
+            );
+            let expected: &[&str] = match name {
+                "lagoon" => &["--features", "app"],
+                "model_check" => &["--features", "models"],
+                _ => &[],
+            };
+            assert_eq!(&args[6..], expected);
+        }
+    }
+    #[test]
     fn wrong_targets_never_launch_a_host() {
         for args in [
             &["build", "ios", "reef"][..],
             &["run", "desktop", "mission", "--watch", "123"],
             &["build", "web", "extra"],
+            &["new", "test", "--example", "unknown"],
+            &["new", "test", "--example"],
+            &["run", "desktop", "lagoon", "--port", "8042"],
+            &["bench", "other"],
+            &["bench", "million", "extra"],
         ] {
             assert!(dispatch(args).is_err());
         }

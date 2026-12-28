@@ -1,8 +1,10 @@
 //! High-level scene API shared by embedded and standalone hosts.
 //! Creating an App never opens a window or allocates a device.
 use crate::{
-    Frame, Geometry, GeometryCache, NodeId, Object, ObjectMut, Scene, Vec3,
-    driven::{DrawStats, DrivenRenderer},
+    AmbientLight, Frame, Geometry, GeometryCache, Instance, InstancesMut, Lighting, MaterialId,
+    NodeId, Object, ObjectMut, PointLight, Scene, StandardMaterial, SunLight, Vec3,
+    driven::{DrawStats, DrivenRenderer, Key, SyncStats},
+    lighting::{MAX_MATERIALS, MAX_POINT_LIGHTS},
     mesh::PerspectiveCamera,
     wgpu,
 };
@@ -33,6 +35,28 @@ impl Default for Time {
     }
 }
 
+/// Add a sun, ambient light or local light with the same method.
+pub enum Light {
+    Ambient(AmbientLight),
+    Sun(SunLight),
+    Point(PointLight),
+}
+impl From<AmbientLight> for Light {
+    fn from(v: AmbientLight) -> Self {
+        Self::Ambient(v)
+    }
+}
+impl From<SunLight> for Light {
+    fn from(v: SunLight) -> Self {
+        Self::Sun(v)
+    }
+}
+impl From<PointLight> for Light {
+    fn from(v: PointLight) -> Self {
+        Self::Point(v)
+    }
+}
+
 /// A scene, a perspective camera and a few rendering preferences.
 /// The camera looks at the origin, with +Y up. Colors are 0xRRGGBB in sRGB.
 pub struct App {
@@ -40,9 +64,16 @@ pub struct App {
     pub camera: PerspectiveCamera,
     pub background: u32,
     pub gpu_driven: bool,
+    /// Use a second level of GPU prefix sums above 32,768 instances per batch.
+    /// Profile the tradeoff with cargo tide bench million before enabling it.
+    pub hierarchical_scan: bool,
     /// Approximate projected diameter in pixels. Zero disables low detail.
     pub lod_pixels: f32,
     pub title: String,
+    pub lighting: Lighting,
+    pub(crate) materials: Vec<StandardMaterial>,
+    #[cfg(feature = "models")]
+    pub(crate) models: crate::models::Models,
 }
 
 impl Default for App {
@@ -52,8 +83,13 @@ impl Default for App {
             camera: PerspectiveCamera::default(),
             background: 0x101932,
             gpu_driven: true,
+            hierarchical_scan: false,
             lod_pixels: 28.,
             title: "Tide3D".into(),
+            lighting: Lighting::default(),
+            materials: Vec::new(),
+            #[cfg(feature = "models")]
+            models: Default::default(),
         }
     }
 }
@@ -116,6 +152,51 @@ impl App {
     pub fn object(&mut self, id: NodeId) -> ObjectMut<'_> {
         self.scene.object(id)
     }
+    /// A single node with many compact instance records. The callback runs
+    /// only at insertion. Group transforms apply to all records.
+    pub fn add_instances(
+        &mut self,
+        geometry: Geometry,
+        count: usize,
+        make: impl FnMut(usize) -> Instance,
+    ) -> NodeId {
+        self.scene.add_instances(geometry, count, make)
+    }
+    pub fn instanced(&mut self, id: NodeId) -> InstancesMut<'_> {
+        self.scene.instanced(id)
+    }
+
+    /// Allocate a material shared by any number of objects in this app.
+    /// Panics if the 255-entry palette is full. For imported data use try_add_material.
+    pub fn add_material(&mut self, m: StandardMaterial) -> MaterialId {
+        self.try_add_material(m).expect("material palette is full")
+    }
+    pub fn try_add_material(&mut self, m: StandardMaterial) -> Result<MaterialId, String> {
+        if self.materials.len() >= MAX_MATERIALS {
+            return Err(format!("At most {MAX_MATERIALS} materials per app"));
+        }
+        let id = MaterialId(self.materials.len() as u8);
+        self.materials.push(m);
+        Ok(id)
+    }
+    /// Edit all users of this material without touching any instance records.
+    pub fn material(&mut self, id: MaterialId) -> &mut StandardMaterial {
+        &mut self.materials[id.0 as usize]
+    }
+    /// Set the ambient or directional light, or append a point light.
+    pub fn add_light(&mut self, light: impl Into<Light>) -> AppResult {
+        match light.into() {
+            Light::Sun(l) => self.lighting.sun = l,
+            Light::Ambient(l) => self.lighting.ambient = l,
+            Light::Point(l) => {
+                if self.lighting.points.len() >= MAX_POINT_LIGHTS {
+                    return Err(format!("At most {MAX_POINT_LIGHTS} point lights per app"));
+                }
+                self.lighting.points.push(l)
+            }
+        }
+        Ok(())
+    }
     /// Hand the frame loop to Tide3D. In the browser this schedules startup
     /// asynchronously on the first canvas. The callback runs before each draw.
     #[cfg(all(feature = "app", not(any(target_os = "android", target_os = "ios"))))]
@@ -137,27 +218,41 @@ pub struct SceneRenderer {
     versions: std::collections::BTreeMap<Geometry, (usize, u64)>,
     synced: Option<(usize, u64)>,
     mode: Option<bool>,
-    uploaded: usize,
+    sync: SyncStats,
+    uniform_bytes: usize,
 }
 
 impl SceneRenderer {
     pub fn new(device: &wgpu::Device) -> Self {
+        let mut renderer = DrivenRenderer::new(device);
+        renderer.set_visibility_cache(true);
         Self {
-            renderer: DrivenRenderer::new(device),
+            renderer,
             geometry: GeometryCache::default(),
             versions: Default::default(),
             synced: None,
             mode: None,
-            uploaded: 0,
+            sync: Default::default(),
+            uniform_bytes: 0,
         }
     }
 
-    /// Record the scene on the supplied encoder. The caller owns submission.
+    /// Set false if the host sometimes discards a recorded frame.
+    pub fn set_visibility_cache(&mut self, enabled: bool) {
+        self.renderer.set_visibility_cache(enabled)
+    }
+    /// Batches that needed a fresh GPU visibility list this frame.
+    pub fn classified_batches(&self) -> usize {
+        self.renderer.classified_batches()
+    }
+
+    /// Record the scene on the supplied encoder. Submit before reusing this view.
     pub fn render(&mut self, frame: Frame<'_>, app: &mut App) -> AppResult {
         app.camera.validate()?;
         if !app.lod_pixels.is_finite() || app.lod_pixels < 0. {
             return Err("LOD threshold must be a finite non-negative pixel diameter".into());
         }
+        self.renderer.set_hierarchical_scan(app.hierarchical_scan);
         self.renderer.set_background(app.background);
         self.renderer.set_lod_pixels(app.lod_pixels);
         if self.mode != Some(app.gpu_driven) {
@@ -165,7 +260,10 @@ impl SceneRenderer {
             self.mode = Some(app.gpu_driven);
         }
         let revision = app.scene.revision();
-        self.uploaded = 0;
+        self.sync = SyncStats::default();
+        self.uniform_bytes =
+            self.renderer
+                .set_lighting(frame.queue, &app.lighting, &app.materials)?;
         if self.synced != Some(revision) {
             // Invalidate first so a failed partial replacement can be retried
             // with either the previous scene or a corrected one.
@@ -184,9 +282,18 @@ impl SceneRenderer {
                     self.renderer
                         .upload(frame.device, frame.queue, key, high, low)?;
                 }
-                self.uploaded +=
-                    self.renderer
-                        .sync(frame.device, frame.queue, key, &batch.instances)?;
+                let changes = self
+                    .versions
+                    .get(&key)
+                    .filter(|(id, _)| same_scene && *id == revision.0)
+                    .and_then(|(_, prev)| batch.changes_since(*prev));
+                self.sync.add(self.renderer.sync_key(
+                    frame.device,
+                    frame.queue,
+                    Key::Shape(key),
+                    &batch.instances,
+                    changes,
+                )?);
                 self.versions.insert(key, version);
             }
             if !same_scene {
@@ -196,6 +303,13 @@ impl SceneRenderer {
                     }
                 }
             }
+            #[cfg(feature = "models")]
+            self.sync.add(app.models.sync(
+                &mut app.scene,
+                &mut self.renderer,
+                frame.device,
+                frame.queue,
+            )?);
             self.synced = Some(revision);
         }
         self.renderer.draw(frame, &app.camera);
@@ -210,7 +324,15 @@ impl SceneRenderer {
     }
     /// Instance bytes sent by the last render, excluding geometry and uniforms.
     pub fn uploaded_bytes(&self) -> usize {
-        self.uploaded
+        self.sync.bytes
+    }
+    /// CPU records examined and instance bytes uploaded by the last render.
+    pub fn sync_stats(&self) -> SyncStats {
+        self.sync
+    }
+    /// Uniform bytes uploaded for lights and materials, excluding the camera.
+    pub fn lighting_bytes(&self) -> usize {
+        self.uniform_bytes
     }
     /// Optional instrumentation for hosts that want delayed visibility totals.
     pub fn copy_draw_counts(&self, encoder: &mut wgpu::CommandEncoder, dst: &wgpu::Buffer) -> bool {

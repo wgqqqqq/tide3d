@@ -1,0 +1,65 @@
+# Materials and lighting
+
+Give an object a material with `Object::material`. Reusing a material ID lets one edit change every object that uses it. With the `app` feature, this scene runs in a desktop window or the WebGPU starter.
+
+```rust
+use tide3d::prelude::*;
+
+fn main() -> AppResult {
+    let mut app = App::new();
+    let brass = app.add_material(StandardMaterial::new()
+        .color(0xffb762)
+        .metallic(0.95)
+        .roughness(0.23));
+
+    app.add(Object::sphere(0xffffff).material(brass).at(-0.58, 0., 0.));
+    app.add(Object::torus(0xffffff).material(brass).at(0.58, 0., 0.));
+    app.add_light(SunLight::new(0xfff5e3, 3.7).from(-1., 1., 1.))?;
+    app.add_light(PointLight::new(0x60ceff, 10.).at(1.3, 0.9, -1.).range(4.))?;
+
+    app.run(move |app, time| {
+        app.material(brass).roughness = 0.4 + 0.3 * time.elapsed.sin();
+    })
+}
+```
+
+The two shapes share one material. Changing its roughness uploads 48 bytes and leaves the instance buffers alone. To give just one object a different material, keep its node handle and call `app.object(node).set_material(other_id)`. Objects of the same geometry can use different material IDs in the same draw.
+
+## Surface response
+
+- Hex colors such as `0xffb762` are sRGB. The renderer converts the object's tint, material color and base map to linear RGB and multiplies them together. Start with a white tint to see the material color alone. Use `.linear_color([r, g, b])` for an existing linear factor.
+- `StandardMaterial::new()` is a white dielectric with roughness 0.65. Metallic and roughness each take values from zero to one. The shader applies a roughness floor of 0.08 to bound very sharp highlights. It combines a GGX distribution, height-correlated Smith visibility and Schlick Fresnel. The environment uses a smooth sky approximation. Bright highlights roll off together to preserve hue.
+- `.emissive(0xff7230, 1.5)` adds light to the surface itself. Use a separate point light to illuminate nearby geometry. `.unlit()` shows the base color and emission independently of the scene lights, useful for signs and color charts.
+- An object without an assigned material keeps the original studio appearance while `app.lighting == Lighting::default()`. Changing the lighting gives these objects the default dielectric material. Objects with explicit materials always use their own settings.
+- The pass renders opaque surfaces on both sides. It uses a single base color texture per geometry batch. Texture alpha is ignored. Shadow maps, normal maps, environment textures and bloom are outside this pass.
+
+## Lights
+
+`app.add_light` replaces the ambient light or sun and appends a point light. To start with no illumination, set `app.lighting = Lighting::dark()`. Modify the public light fields from a frame callback to animate them.
+
+| Source | Example | Behavior |
+| --- | --- | --- |
+| Ambient | `AmbientLight::new(0xd9e7ff, 0.42)` | Tints the diffuse ambient term and the sky reflection |
+| Sun | `SunLight::new(0xffedd7, 3.4).from(-1., 1., 1.)` | The nonzero vector points from the scene toward the light |
+| Point | `PointLight::new(0x53aaff, 5.).at(1., 2., 0.).range(6.)` | Inverse-square attenuation with a smooth cutoff, or unlimited reach when range is zero |
+
+The renderer accepts one ambient light, one sun and up to eight point lights. Intensities are nonnegative linear multipliers. The renderer checks numeric values before writing uniforms. `app.try_add_material` reports a full material table and `app.add_light` reports a full list of point lights.
+
+## Using the renderer directly
+
+[DrivenRenderer](driven.md) reads an instance's first three color bytes as sRGB and its fourth byte as a material slot. Slots 0 through 254 index the slice passed to `renderer.set_lighting(queue, &lights, &materials)?`. Unused slots contain the default dielectric. The reserved slot 255 follows the studio rule above. Keep IDs local to their app.
+
+Upload a mesh with a top-down RGBA8 image in `high.material.texture` to apply a base color map at both levels of detail. Provide finite UVs on both meshes. The sampler repeats along each axis and uses bilinear filtering on one mip level. Untextured geometry shares a white fallback. `StandardMaterial::from(&high.material)` copies linear RGB, metallic and roughness into a material table entry.
+
+The fragment shader reads a 12,592-byte uniform buffer separate from the 96-byte camera buffer. The default table and lighting are initialized once. A light edit writes the 304-byte header. A material edit writes the range from the first through the last changed 48-byte entry. An unchanged frame writes zero lighting bytes. Inspect `SceneRenderer::lighting_bytes()` or the byte count returned by `DrivenRenderer::set_lighting`. Each frame must be submitted before recording another view with the same renderer.
+
+## Offscreen check
+
+```sh
+cargo run --release --locked --example light_check -- target/lights.png
+cargo run --release --locked --example light_check -- --direct-only
+```
+
+The [check](../examples/light_check.rs) draws ten objects in two batches. It tests point lighting, emission, invalid updates, texture orientation, sRGB conversion, the last material slot and clearing the table. On a GPU-driven device it requires the full-detail output to match direct drawing pixel for pixel. The second command requests a device profile with no compute or storage buffers. Omit the PNG path to run without saving an image.
+
+A release run on an Apple M4 with Metal found zero differing pixels between full-detail GPU-driven and direct rendering. Enabling the two point lights changed 85,955 pixels. Both device profiles passed the four texture probes and reported 304 bytes for the light edit, 48 bytes for a single material edit and zero bytes for an unchanged lighting state.

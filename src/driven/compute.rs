@@ -1,6 +1,17 @@
 use super::{Bounds, Raster, STRIDE, Usage, gpu};
 
 const LANES: u32 = 64;
+const BLOCKS_PER_SEGMENT: u32 = 256; // Kept in sync with visibility.wgsl.
+
+fn segment_count(blocks: u32, hierarchical: bool) -> u32 {
+    // A single workgroup avoids the extra dispatch for short scans.
+    if hierarchical && blocks > 2 * BLOCKS_PER_SEGMENT {
+        blocks.div_ceil(BLOCKS_PER_SEGMENT)
+    } else {
+        1
+    }
+}
+
 const COMMAND: u64 = 20; // DrawIndexedIndirectArgs
 
 pub(super) fn available(device: &gpu::Device) -> bool {
@@ -51,7 +62,8 @@ struct BatchInfo {
 pub(super) struct Compute {
     source_layout: gpu::BindGroupLayout,
     layout: gpu::BindGroupLayout,
-    stages: [gpu::ComputePipeline; 3],
+    stages: [gpu::ComputePipeline; 4],
+    pub(super) hierarchical: bool,
 }
 
 impl Compute {
@@ -83,7 +95,7 @@ impl Compute {
             ],
             ..Default::default()
         });
-        let stages = ["classify", "offsets", "scatter"].map(|entry| {
+        let stages = ["classify", "offsets", "segment_offsets", "scatter"].map(|entry| {
             device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
@@ -97,6 +109,9 @@ impl Compute {
             source_layout,
             layout,
             stages,
+            // Opt in after profiling. On M4 the extra dispatch raised P95 in
+            // most million-instance views even when it improved the median.
+            hierarchical: false,
         }
     }
 
@@ -104,10 +119,18 @@ impl Compute {
         pass.set_bind_group(1, &lists.source_group, &[]);
         pass.set_bind_group(2, &lists.group, &[]);
         let groups = count.div_ceil(LANES);
-        for (pipeline, n) in self.stages.iter().zip([groups, 1, groups]) {
+        let segments = segment_count(groups, self.hierarchical);
+        let [classify, offsets, segment_offsets, scatter] = &self.stages;
+        let mut dispatch = |pipeline: &gpu::ComputePipeline, n| {
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(n, 1, 1);
+        };
+        dispatch(classify, groups);
+        dispatch(offsets, segments);
+        if segments > 1 {
+            dispatch(segment_offsets, 1);
         }
+        dispatch(scatter, groups);
     }
 }
 
@@ -214,6 +237,23 @@ impl Lists {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scan_covers_partial_segments_and_small_batches() {
+        let wgsl = include_str!("visibility.wgsl");
+        assert!(wgsl.contains(&format!(
+            "const BLOCKS_PER_SEGMENT = {BLOCKS_PER_SEGMENT}u;"
+        )));
+        let segments = |n: u32| segment_count(n.div_ceil(LANES), true);
+        assert_eq!(segments(1), 1);
+        assert_eq!(segments(32768), 1);
+        assert_eq!(segments(32769), 3);
+        assert_eq!(segments(65536), 4);
+        assert_eq!(segments(65537), 5);
+        assert_eq!(segments(1_000_000), 62);
+        assert_eq!(segment_count(65535, true), 256);
+        assert_eq!(segment_count(65535, false), 1);
+    }
+
     #[test]
     fn storage_and_dispatch_include_partial_groups() {
         assert_eq!(size_of::<BatchInfo>(), 48);

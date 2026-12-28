@@ -15,7 +15,7 @@ fn model_at(i:u32) -> mat4x4f {
 }
 @vertex
 fn from_id(v:Geometry, @location(2) id:u32) -> Surface {
-    return project(v,model_at(id),unpack4x8unorm(instances[id].color).rgb);
+    return project(v,model_at(id),instances[id].color);
 }
 
 struct Batch {
@@ -26,9 +26,13 @@ struct Batch {
     index_counts: vec2u,
     padding: vec2u,
 }
+// Each segment holds up to 16,384 instances. The first block uses the
+// previous eight padding bytes for its segment total, then the prefix.
+const BLOCKS_PER_SEGMENT = 256u;
 struct Block {
     masks: vec4u,
     start: vec2u,
+    segment: vec2u,
 }
 struct Command {
     indices:u32,
@@ -80,23 +84,17 @@ fn classify(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_i
     if (lane == 0u) {
         blocks[group.x].masks = vec4u(atomicLoad(&mask_bits[0]),atomicLoad(&mask_bits[1]),
                                      atomicLoad(&mask_bits[2]),atomicLoad(&mask_bits[3]));
+        // Single-workgroup scans write absolute offsets. Clear any segment
+        // bases left by a previous frame, including after a mode change.
+        if (group.x % BLOCKS_PER_SEGMENT == 0u) {
+            blocks[group.x].segment = vec2u(0u);
+        }
     }
 }
 
-// One 64-lane group scans consecutive ranges in parallel. Keep both LOD
-// streams stable, even when camera movement changes an arbitrary first block.
-@compute @workgroup_size(64)
-fn offsets(@builtin(local_invocation_index) lane:u32) {
-    let count = (batch.count+63u)/64u;
-    let chunk = (count+63u)/64u;
-    let begin = chunk*lane;
-    let end = min(begin+chunk,count);
-    var total = vec2u(0u);
-    for (var i=begin; i<end; i++) {
-        let bits = countOneBits(blocks[i].masks);
-        blocks[i].start = total;
-        total += bits.xz + bits.yw;
-    }
+// Exclusive prefix in both streams. Lane 63 retains the inclusive total.
+// All lanes must participate, including any beyond the workgroup's tail.
+fn prefix(lane:u32, total:vec2u) -> vec2u {
     offsets_by_lane[lane] = total;
     workgroupBarrier();
     for (var step=1u; step<64u; step*=2u) {
@@ -106,15 +104,67 @@ fn offsets(@builtin(local_invocation_index) lane:u32) {
         offsets_by_lane[lane] += add;
         workgroupBarrier();
     }
-    let prior = offsets_by_lane[lane] - total;
+    return offsets_by_lane[lane] - total;
+}
+
+fn finish_counts() {
+    let counts = offsets_by_lane[63];
+    draws[0] = Command(batch.index_counts.x,counts.x,0u,0,0u);
+    draws[1] = Command(batch.index_counts.y,counts.y,0u,0,0u);
+}
+
+// A single dispatch handles both the original small-batch scan and the
+// segmented path. Order follows consecutive lanes, never atomic scheduling.
+@compute @workgroup_size(64)
+fn offsets(@builtin(local_invocation_index) lane:u32,
+           @builtin(workgroup_id) group:vec3u,
+           @builtin(num_workgroups) grid:vec3u) {
+    let blocks_in_batch = (batch.count+63u)/64u;
+    let first = group.x*BLOCKS_PER_SEGMENT;
+    let last = select(blocks_in_batch,min(first+BLOCKS_PER_SEGMENT,blocks_in_batch),grid.x>1u);
+    let chunk = (last-first+63u)/64u;
+    let begin = first+chunk*lane;
+    let end = min(begin+chunk,last);
+    var total = vec2u(0u);
+    for (var i=begin; i<end; i++) {
+        let bits = countOneBits(blocks[i].masks);
+        blocks[i].start = total;
+        total += bits.xz + bits.yw;
+    }
+    let prior = prefix(lane,total);
     for (var i=begin; i<end; i++) {
         blocks[i].start += prior;
     }
     if (lane == 63u) {
-        let counts = offsets_by_lane[63];
-        draws[0] = Command(batch.index_counts.x,counts.x,0u,0,0u);
-        draws[1] = Command(batch.index_counts.y,counts.y,0u,0,0u);
+        if (grid.x > 1u) {
+            blocks[first].segment = offsets_by_lane[63];
+        } else {
+            finish_counts();
+        }
     }
+}
+
+// A million instances reduce to 62 summary pairs. Replace them in place
+// with exclusive prefixes. Scatter folds the base into its final index,
+// avoiding a separate pass over all blocks to propagate segment offsets.
+@compute @workgroup_size(64)
+fn segment_offsets(@builtin(local_invocation_index) lane:u32) {
+    let count = ((batch.count+63u)/64u+BLOCKS_PER_SEGMENT-1u)/BLOCKS_PER_SEGMENT;
+    let chunk = (count+63u)/64u;
+    let begin = chunk*lane;
+    let end = min(begin+chunk,count);
+    var total = vec2u(0u);
+    for (var i=begin; i<end; i++) {
+        let index = i*BLOCKS_PER_SEGMENT;
+        let counts = blocks[index].segment;
+        blocks[index].segment = total;
+        total += counts;
+    }
+    let prior = prefix(lane,total);
+    for (var i=begin; i<end; i++) {
+        blocks[i*BLOCKS_PER_SEGMENT].segment += prior;
+    }
+    if (lane == 63u) { finish_counts(); }
 }
 
 @compute @workgroup_size(64)
@@ -127,5 +177,7 @@ fn scatter(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_in
     let mask = block.masks[2u*level+word];
     if ((mask&bit)==0u) { return; }
     let rank = countOneBits(mask&(bit-1u)) + select(0u,countOneBits(block.masks[2u*level]),word!=0u);
-    visible[level*batch.capacity+block.start[level]+rank] = id.x;
+    let first = (group.x/BLOCKS_PER_SEGMENT)*BLOCKS_PER_SEGMENT;
+    let base = blocks[first].segment[level] + block.start[level];
+    visible[level*batch.capacity+base+rank] = id.x;
 }

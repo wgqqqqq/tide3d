@@ -8,9 +8,9 @@ The four workstreams share a [workspace runner](runner.md). Each row lists an im
 
 | Area | Implemented | Next validation |
 | --- | --- | --- |
-| GPU | [GPU-driven perspective rendering](driven.md), [two-frustum island drawing](culling.md) and [compute skinning](skinning.md) | Measure more visibility ratios and GPUs. Profile sparse edits inside a large single batch. |
-| Game world | [Object hierarchy and incremental updates](objects.md), [fixed simulation, triggers and indexed nearby queries](world.md) | Compare a spatial broad phase with the current collision scan during moving and despawning workloads. |
-| Assets | [Reusable geometry](geometry.md), [native background GLB decode and budgeted publication](resources.md) | Bound individual GPU upload sizes and profile browser decode latency. |
+| GPU | [GPU-driven perspective rendering](driven.md), [two-frustum island drawing](culling.md) and [compute skinning](skinning.md) | Test [million-instance scans](million.md) on other GPUs, evaluate tail latency and profile larger mesh clusters. |
+| Game world | [Object hierarchy, compact instance sets and incremental updates](objects.md), [fixed simulation, triggers and indexed nearby queries](world.md) | Compare a spatial broad phase with the current collision scan during moving and despawning workloads. |
+| Assets | [Model loading](models.md), [materials and lights](lighting.md), [reusable geometry](geometry.md), [native background GLB decode and budgeted publication](resources.md) | Bound GPU upload sizes, support per-placement skeletal animation and profile browser decode latency. |
 | Hosts | [Standalone app generation, desktop and browser frame loops](runner.md) | Exercise the same object scene on mobile. Validate Vulkan presentation on Android and test rotation and suspend on devices. |
 
 The new island mission completed on macOS Metal and Chrome WebGPU. Both produced pickups at steps 63, 247 and 509 and docked at step 663. The final matrices were identical. This verifies input timing and the completion state. The separate free-sailing replay below checks movement away from the docking snap.

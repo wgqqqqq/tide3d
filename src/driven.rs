@@ -8,7 +8,7 @@ mod raster;
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
 use compute::{Compute, Lists};
 use raster::Raster;
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 use wgpu::{self as gpu, BufferUsages as Usage, util::DeviceExt};
 
 const STRIDE: u64 = size_of::<Instance>() as u64;
@@ -78,8 +78,12 @@ impl Bounds {
             for v in &mesh.vertices {
                 let p = Vec3::from_array(v.position);
                 let n = Vec3::from_array(v.normal);
-                if !p.is_finite() || !n.is_finite() || n == Vec3::ZERO {
-                    return Err("expected finite positions and nonzero finite normals".into());
+                if !p.is_finite()
+                    || !n.is_finite()
+                    || n == Vec3::ZERO
+                    || !v.uv.iter().all(|x| x.is_finite())
+                {
+                    return Err("expected finite positions, UVs and nonzero finite normals".into());
                 }
                 min = min.min(p);
                 max = max.max(p);
@@ -97,15 +101,102 @@ struct Allocation {
     lists: Option<Lists>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Key {
+    Shape(Geometry),
+    #[cfg(feature = "models")]
+    Model {
+        asset: usize,
+        primitive: usize,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct CullView {
+    clip: [f32; 16],
+    size: (u32, u32),
+    lod: f32,
+}
+
 struct Batch {
-    key: Geometry,
+    visible_for: Option<CullView>,
+    key: Key,
+    texture: gpu::BindGroup,
+    image: Option<Arc<crate::Texture>>,
+    scratch: Vec<usize>,
     meshes: Vec<GeometryBuffers>,
     bounds: Bounds,
     previous: Vec<Instance>,
     data: Option<Allocation>,
 }
 
+/// Submitted instance bytes and the amount of CPU input considered this frame.
+/// A full sync counts all source records. Sparse updates count distinct journal
+/// slots, even if multiple writes cancel out before the next render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncStats {
+    pub bytes: usize,
+    pub scanned: usize,
+    pub sparse: usize,
+}
+impl SyncStats {
+    pub(crate) fn add(&mut self, other: Self) {
+        self.bytes += other.bytes;
+        self.scanned += other.scanned;
+        self.sparse += other.sparse;
+    }
+}
+
 impl Batch {
+    // Only the scene's revision journal can supply these indices. An expired
+    // journal or changed layout always falls through to the full diff.
+    fn patch(
+        &mut self,
+        queue: &gpu::Queue,
+        input: &[Instance],
+        slots: &[usize],
+    ) -> Result<SyncStats, String> {
+        let Some(allocation) = &self.data else {
+            debug_assert!(input.is_empty());
+            return Ok(SyncStats::default());
+        };
+        let edits = &mut self.scratch;
+        edits.clear();
+        edits.extend_from_slice(slots);
+        edits.sort_unstable();
+        edits.dedup();
+        let inspected = edits.len();
+        // Do not touch the GPU until every changed record has passed validation.
+        for &i in edits.iter() {
+            if !input[i].matrix.iter().all(|v| v.is_finite()) {
+                return Err("non-finite instance transform".into());
+            }
+        }
+        edits.retain(|&i| input[i] != self.previous[i]);
+        // Color and palette edits do not affect the visibility list.
+        if edits
+            .iter()
+            .any(|&i| input[i].matrix != self.previous[i].matrix)
+        {
+            self.visible_for = None;
+        }
+        let mut bytes = 0;
+        for group in edits.chunk_by(|a, b| b - a <= MIN_GAP) {
+            let start = group[0];
+            let span = start..group[group.len() - 1] + 1;
+            let data = &input[span.clone()];
+            let payload = bytemuck::cast_slice(data);
+            queue.write_buffer(&allocation.source, start as u64 * STRIDE, payload);
+            self.previous[span].copy_from_slice(data);
+            bytes += payload.len();
+        }
+        Ok(SyncStats {
+            bytes,
+            scanned: 0,
+            sparse: inspected,
+        })
+    }
+
     fn sync(
         &mut self,
         device: &gpu::Device,
@@ -290,6 +381,8 @@ pub struct DrivenRenderer {
     enabled: bool,
     lod_pixels: f32,
     background: u32,
+    cache_visibility: bool,
+    classified: usize,
 }
 
 impl DrivenRenderer {
@@ -304,7 +397,46 @@ impl DrivenRenderer {
             enabled: true,
             lod_pixels: 28.,
             background: 0x10223b,
+            cache_visibility: false,
+            classified: 0,
         }
+    }
+
+    /// Reuse indirect commands when the clip transform, viewport, threshold,
+    /// source transforms and batch layout all match a submitted frame.
+    /// Disable this if a host may discard a recorded frame without submission.
+    pub fn set_visibility_cache(&mut self, enabled: bool) {
+        self.cache_visibility = enabled;
+        for batch in &mut self.batches {
+            batch.visible_for = None;
+        }
+    }
+
+    /// Number of batches classified on the GPU during the last draw.
+    pub fn classified_batches(&self) -> usize {
+        self.classified
+    }
+
+    /// Compare the large-batch parallel scan to its single-workgroup baseline.
+    pub fn set_hierarchical_scan(&mut self, enabled: bool) {
+        if let Some(compute) = &mut self.compute
+            && compute.hierarchical != enabled
+        {
+            compute.hierarchical = enabled;
+            for batch in &mut self.batches {
+                batch.visible_for = None;
+            }
+        }
+    }
+
+    /// Publish material and light changes. Returns bytes written to uniforms.
+    pub fn set_lighting(
+        &mut self,
+        queue: &gpu::Queue,
+        lights: &crate::Lighting,
+        materials: &[crate::StandardMaterial],
+    ) -> Result<usize, String> {
+        self.raster.set_lighting(queue, lights, materials)
     }
 
     /// Toggle GPU visibility and LOD without re-uploading instances.
@@ -332,18 +464,55 @@ impl DrivenRenderer {
         self.background = hex & 0xffffff;
     }
 
-    /// Upload both detail meshes. Only positions, normals and indices are
-    /// consumed. The instance supplies the transform and sRGB color. Replacing
+    /// Upload both detail meshes. UVs sample the full mesh’s base color map.
+    /// The instance supplies the transform and sRGB color. Replacing
     /// a key resets that geometry's instance list. Validation is transactional.
     pub fn upload(
         &mut self,
         device: &gpu::Device,
-        _queue: &gpu::Queue,
+        queue: &gpu::Queue,
         key: Geometry,
         high: &Mesh,
         low: &Mesh,
     ) -> Result<(), String> {
+        self.upload_key(device, queue, Key::Shape(key), high, low)
+    }
+
+    #[cfg(feature = "models")]
+    pub(crate) fn retain_models(&mut self, keep: impl Fn(usize) -> bool) {
+        self.batches.retain(|b| match b.key {
+            Key::Shape(_) => true,
+            Key::Model { asset, .. } => keep(asset),
+        });
+    }
+
+    #[cfg(feature = "models")]
+    pub(crate) fn has_key(&self, key: Key) -> bool {
+        self.batches.iter().any(|b| b.key == key)
+    }
+
+    pub(crate) fn upload_key(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        key: Key,
+        high: &Mesh,
+        low: &Mesh,
+    ) -> Result<(), String> {
         let bounds = Bounds::from_pair([high, low], device.limits().max_buffer_size)?;
+        let image = high.material.texture.clone();
+        let shared = image.as_ref().and_then(|image| {
+            self.batches.iter().find(|b| {
+                b.image
+                    .as_ref()
+                    .is_some_and(|other| Arc::ptr_eq(image, other))
+            })
+        });
+        let texture = if let Some(shared) = shared {
+            shared.texture.clone()
+        } else {
+            self.raster.texture(device, queue, image.as_deref())?
+        };
         let mut meshes = vec![GeometryBuffers::new(device, high)];
         if !std::ptr::eq(high, low)
             && (high.indices != low.indices || high.vertices != low.vertices)
@@ -351,7 +520,11 @@ impl DrivenRenderer {
             meshes.push(GeometryBuffers::new(device, low));
         }
         let batch = Batch {
+            visible_for: None,
             key,
+            texture,
+            image,
+            scratch: Vec::new(),
             meshes,
             bounds,
             previous: Vec::new(),
@@ -376,12 +549,38 @@ impl DrivenRenderer {
         key: Geometry,
         instances: &[Instance],
     ) -> Result<usize, String> {
+        self.sync_key(device, queue, Key::Shape(key), instances, None)
+            .map(|s| s.bytes)
+    }
+
+    pub(crate) fn sync_key(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        key: Key,
+        instances: &[Instance],
+        changed: Option<&[usize]>,
+    ) -> Result<SyncStats, String> {
         let batch = self
             .batches
             .iter_mut()
             .find(|b| b.key == key)
             .ok_or("upload this geometry before syncing instances")?;
-        batch.sync(device, queue, self.compute.as_ref(), instances)
+        if let Some(slots) = changed
+            && instances.len() == batch.previous.len()
+        {
+            return batch.patch(queue, instances, slots);
+        }
+        let resized = batch.previous.len() != instances.len();
+        let bytes = batch.sync(device, queue, self.compute.as_ref(), instances)?;
+        if resized || bytes > 0 {
+            batch.visible_for = None;
+        }
+        Ok(SyncStats {
+            bytes,
+            scanned: instances.len(),
+            sparse: 0,
+        })
     }
 
     fn active(&self) -> impl Iterator<Item = (&Batch, &Allocation)> {
@@ -421,6 +620,7 @@ impl DrivenRenderer {
             size,
             encoder,
         } = frame;
+        self.classified = 0;
         if size.0 == 0 || size.1 == 0 {
             return;
         }
@@ -429,21 +629,39 @@ impl DrivenRenderer {
         self.raster
             .prepare(device, queue, format, size, camera, self.lod_pixels);
         if driven && let Some(compute) = &self.compute {
-            let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
-                label: Some("Tide3D visibility and LOD"),
-                timestamp_writes: None,
+            let view = self.cache_visibility.then(|| CullView {
+                clip: camera
+                    .view_projection(size.0 as f32 / size.1 as f32)
+                    .to_cols_array(),
+                size,
+                lod: self.lod_pixels,
             });
-            pass.set_bind_group(0, &self.raster.view_group, &[]);
-            for (b, a) in self.active() {
-                compute.encode(
-                    &mut pass,
-                    a.lists.as_ref().unwrap(),
-                    b.previous.len() as u32,
-                );
+            let mut changed = self
+                .batches
+                .iter_mut()
+                .filter(|b| !b.previous.is_empty() && (view.is_none() || b.visible_for != view))
+                .peekable();
+            if changed.peek().is_some() {
+                let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
+                    label: Some("Tide3D visibility and LOD"),
+                    timestamp_writes: None,
+                });
+                pass.set_bind_group(0, &self.raster.view_group, &[]);
+                for batch in changed {
+                    let data = batch.data.as_ref().unwrap();
+                    compute.encode(
+                        &mut pass,
+                        data.lists.as_ref().unwrap(),
+                        batch.previous.len() as u32,
+                    );
+                    batch.visible_for = view;
+                    self.classified += 1;
+                }
             }
         }
         let mut pass = self.raster.begin(encoder, target, self.background, driven);
         for (b, a) in self.active() {
+            pass.set_bind_group(2, &b.texture, &[]);
             if driven {
                 let lists = a.lists.as_ref().unwrap();
                 pass.set_bind_group(1, &lists.source_group, &[]);

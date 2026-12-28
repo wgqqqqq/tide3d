@@ -24,13 +24,60 @@ To make your own app, run `cargo tide new ../my-game`. Edit `../my-game/src/main
 
 Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. Add objects with `app.add`, use `app.add_to` to build a hierarchy and keep each returned handle to change the object later. See the [object API](docs/objects.md) and [built-in geometries](docs/geometry.md).
 
+## Build a scene with models, lights and a million particles
+
+![Lagoon running in Chrome with WebGPU](docs/lagoon.png)
+
+Run `cargo tide run desktop lagoon` or, after [browser setup](#browser), `cargo tide run web lagoon --port 8045`. Open [Lagoon](http://127.0.0.1:8045/lagoon.html). Drag to turn the camera, pause with Space and change the material or lighting. The readout shows how many batches reuse their visibility lists. Three fish share one decoded GLB, five primitive meshes and two base color maps. One million quads and a hundred spheres form the surrounding water.
+
+To build your own version with a smaller scene, run these from the checkout.
+
+```sh
+cargo tide new ../my-reef --example fish
+(cd ../my-reef && cargo run --release)
+cargo tide web ../my-reef --port 0
+```
+
+The generated program loads `assets/reef.glb` using the same code on desktop and WebGPU.
+
+```rust
+use tide3d::prelude::*;
+
+fn main() -> AppResult {
+    App::launch(async {
+        let mut app = App::new();
+        app.camera = PerspectiveCamera::new(42., 0.1, 100.).at(0., 0.3, 8.);
+        app.add_light(SunLight::new(0xffeed5, 3.).from(-2., 3., 4.))?;
+        let fish = app.load("assets/reef.glb").await?;
+        app.run(move |app, time| {
+            app.object(fish).set_rotation(0., 0.45 * time.elapsed.sin(), 0.);
+        })
+    })
+}
+```
+
+[Model loading](docs/models.md) · [Materials and lighting](docs/lighting.md) · [Million-instance tests](docs/million.md)
+
+For many copies of the same primitive, generate compact transforms with one node. The following example changes two records without comparing the other 999,998 on a current view.
+
+```rust
+let bronze = app.add_material(StandardMaterial::new().metallic(0.78).roughness(0.32));
+let grid = app.add_instances(Geometry::Plane, 1_000_000, |i| {
+    Instance::new(0xdf9b65).material(bronze)
+        .at((i % 1000) as f32 - 500., (i / 1000) as f32 - 500., 0.)
+});
+app.instanced(grid).set_color_at(0, 0xff8844).set_color_at(999_999, 0x66ccff);
+```
+
+Run `cargo tide bench million` for the visibility scan comparison and a separate end-to-end scene editing test. Both emit JSON. The fully visible test draws one million small planes with two levels of detail. Costs depend on geometry, screen coverage, shading and hardware.
+
 ## Inspect 65,536 objects
 
 ![Orbit in Chrome with WebGPU](docs/orbit.png)
 
 Run `cargo tide run web orbit --port 8043` and open [Orbit](http://127.0.0.1:8043/orbit.html). Drag to orbit and scroll to zoom. Compare direct drawing, GPU culling at full detail and automatic detail selection. The panel samples GPU counts asynchronously. Open **查看代码** to copy the Rust programs. The [desktop version](examples/orbit.rs) runs with `cargo tide run desktop orbit`.
 
-The [perspective renderer](docs/driven.md) uses indexed indirect draws on compatible hardware. It batches by shape, retains source instances across frames and falls back to direct instancing. This path covers opaque, solid-color primitives. The GLB viewer, island and mobile examples use their own renderer or host integrations.
+The [perspective renderer](docs/driven.md) uses indexed indirect draws on compatible hardware. It batches by shape, retains source instances across frames and falls back to direct instancing. This path covers opaque built-in shapes and textured GLB primitives at their initial pose. The GLB viewer, island and mobile examples use their own renderer or host integrations.
 
 ## Collect three buoys and sail home
 
@@ -109,7 +156,7 @@ The island renderer draws opaque unit boxes with per-instance color, an orthogra
 
 ## Verify a change
 
-`cargo tide check` runs formatting, workspace tests, selected doctests and Clippy. `cargo tide smoke` opens native windows and runs the asset, culling, skinning, GPU-driven and scene checks. Use the individual commands below for focused work.
+`cargo tide check` runs formatting, workspace tests, selected doctests and Clippy. `cargo tide smoke` opens native windows and runs the asset, culling, skinning, GPU-driven, scene, lighting and model checks. Use the individual commands below for focused work.
 
 ```sh
 cargo fmt --all -- --check

@@ -1,8 +1,8 @@
 //! High-level, local-space authoring helpers.
-use crate::{Geometry, Mat4, NodeId, Quat, Scene, Vec3};
+use crate::{Draw, Geometry, Mat4, MaterialId, NodeId, Quat, Scene, Vec3};
 use glam::EulerRot;
 
-fn rgb(hex: u32) -> [u8; 3] {
+pub(super) fn rgb(hex: u32) -> [u8; 3] {
     let [_, r, g, b] = hex.to_be_bytes();
     [r, g, b]
 }
@@ -80,7 +80,7 @@ pub struct Object {
     name: String,
     pose: Pose,
     visible: bool,
-    shape: Option<(Geometry, [u8; 3])>,
+    shape: Option<(Geometry, [u8; 4])>,
 }
 
 impl Object {
@@ -94,8 +94,9 @@ impl Object {
         }
     }
     pub fn new(geometry: Geometry, color: u32) -> Self {
+        let [r, g, b] = rgb(color);
         Self {
-            shape: Some((geometry, rgb(color))),
+            shape: Some((geometry, [r, g, b, 255])),
             ..Self::group()
         }
     }
@@ -118,6 +119,13 @@ impl Object {
         Self::new(Geometry::Plane, color)
     }
 
+    /// Select a material table slot for this shape. Groups ignore this call.
+    pub fn material(mut self, id: MaterialId) -> Self {
+        if let Some((_, color)) = &mut self.shape {
+            color[3] = id.0;
+        }
+        self
+    }
     pub fn named(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self
@@ -197,8 +205,17 @@ impl ObjectMut<'_> {
         self.scene.nodes[self.id.index].visible
     }
     pub fn color(&self) -> Option<u32> {
-        let [r, g, b] = self.scene.nodes[self.id.index].shape.as_ref()?.color;
+        let [r, g, b, _] = self.appearance()?;
         Some(u32::from_be_bytes([0, r, g, b]))
+    }
+    pub fn material(&self) -> Option<MaterialId> {
+        Some(MaterialId(self.appearance()?[3]))
+    }
+    fn appearance(&self) -> Option<[u8; 4]> {
+        match &self.scene.nodes[self.id.index].draw {
+            Draw::Single(shape) => Some(shape.color),
+            _ => None,
+        }
     }
     pub fn set_position(&mut self, x: f32, y: f32, z: f32) -> &mut Self {
         let position = Vec3::new(x, y, z);
@@ -237,21 +254,25 @@ impl ObjectMut<'_> {
     pub fn rotate_z(&mut self, angle: f32) -> &mut Self {
         self.turn(Quat::from_rotation_z(angle))
     }
-    /// Change this shape's color. Groups have no color and ignore this call.
+    /// Change this shape's RGB while preserving its material.
     pub fn set_color(&mut self, hex: u32) -> &mut Self {
+        self.edit_appearance(|color| color[..3].copy_from_slice(&rgb(hex)))
+    }
+    /// Select a material for one shape. Use InstancesMut for packed instances.
+    pub fn set_material(&mut self, id: MaterialId) -> &mut Self {
+        self.edit_appearance(|color| color[3] = id.0)
+    }
+    fn edit_appearance(&mut self, edit: impl FnOnce(&mut [u8; 4])) -> &mut Self {
         let node = &mut self.scene.nodes[self.id.index];
-        let color = rgb(hex);
-        if let Some(shape) = &mut node.shape
-            && shape.color != color
-        {
-            shape.color = color;
-            self.scene.revision += 1;
-            if node.shown {
-                let batch = &mut self.scene.batches[shape.batch];
-                batch.revision = self.scene.revision;
-                if !self.scene.repack {
-                    let [r, g, b] = color;
-                    batch.instances[shape.slot].color = [r, g, b, 255];
+        if let Draw::Single(shape) = &mut node.draw {
+            let previous = shape.color;
+            edit(&mut shape.color);
+            if shape.color != previous {
+                self.scene.revision += 1;
+                if node.shown {
+                    let batch = &mut self.scene.batches[shape.batch];
+                    batch.instances[shape.slot].color = shape.color;
+                    batch.record(self.scene.revision, shape.slot);
                 }
             }
         }

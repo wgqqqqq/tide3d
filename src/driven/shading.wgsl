@@ -3,10 +3,36 @@ struct View {
     eye: vec4f,
     settings: vec4f,
 }
+struct PointSource {
+    position_range: vec4f,
+    radiance: vec4f,
+}
+struct MaterialRow {
+    base: vec3f,
+    metallic: f32,
+    emission: vec3f,
+    roughness: f32,
+    flags: vec4u,
+}
+struct Illumination {
+    ambient: vec3f,
+    count: u32,
+    sun: vec3f,
+    use_studio: u32,
+    direction: vec4f,
+    points: array<PointSource,8>,
+    materials: array<MaterialRow,256>,
+}
 @group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(1) var<uniform> lighting: Illumination;
+// Bindings 0..3 of group 2 are used only by the compute pipelines.
+@group(2) @binding(4) var base_map: texture_2d<f32>;
+@group(2) @binding(5) var base_sampler: sampler;
+
 struct Geometry {
     @location(0) position: vec3f,
     @location(1) normal: vec3f,
+    @location(7) uv: vec2f,
 }
 // Match raster coverage across the attribute and storage vertex paths.
 // A solid instance color must not depend on barycentric interpolation.
@@ -15,8 +41,10 @@ struct Surface {
     @location(0) world: vec3f,
     @location(1) normal: vec3f,
     @interpolate(flat) @location(2) color: vec3f,
+    @location(3) uv: vec2f,
+    @interpolate(flat) @location(4) material: u32,
 }
-fn project(v: Geometry, model: mat4x4f, color: vec3f) -> Surface {
+fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let world = model * vec4f(v.position, 1.);
     let x = model[0].xyz;
     let y = model[1].xyz;
@@ -24,12 +52,12 @@ fn project(v: Geometry, model: mat4x4f, color: vec3f) -> Surface {
     let yz = cross(y,z);
     let cofactor = mat3x3f(yz, cross(z,x), cross(x,y));
     let n = cofactor * v.normal * select(-1.,1.,dot(x,yz) >= 0.);
-    return Surface(view.clip * world, world.xyz, n, color);
+    return Surface(view.clip * world, world.xyz, n, unpack4x8unorm(color).rgb, v.uv, color >> 24u);
 }
 @vertex
 fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
           @location(4) z:vec4f, @location(5) t:vec4f, @location(6) color:u32) -> Surface {
-    return project(v,mat4x4f(x,y,z,t),unpack4x8unorm(color).rgb);
+    return project(v,mat4x4f(x,y,z,t),color);
 }
 
 fn linear(s:vec3f) -> vec3f {
@@ -39,11 +67,8 @@ fn srgb(c:vec3f) -> vec3f {
     return select(pow(c,vec3f(1./2.4))*1.055-0.055, c*12.92, c<=vec3f(0.0031308));
 }
 
-@fragment
-fn studio(s:Surface) -> @location(0) vec4f {
-    let v = normalize(view.eye.xyz-s.world);
-    let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
-    let n = select(-n0,n0,dot(n0,v)>=0.);
+// Keep the original studio response for scenes without lighting overrides.
+fn studio_light(n: vec3f, v: vec3f, base: vec3f) -> vec3f {
     let key = normalize(vec3f(-0.53,0.78,0.42));
     let fill = normalize(vec3f(0.76,0.48,-0.57));
     let sky = mix(vec3f(0.16,0.125,0.155),vec3f(0.50,0.57,0.70),n.y*0.5+0.5);
@@ -52,7 +77,85 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let back = max(dot(n,fill),0.);
     let diffuse = sky+vec3f(0.78,0.71,0.62)*wrap+vec3f(0.16,0.24,0.40)*back;
     let glint = pow(max(dot(normalize(key+v),n),0.),48.);
-    let color = linear(s.color)*diffuse + vec3f(1.,0.94,0.85)*glint*0.16
+    return base*diffuse + vec3f(1.,0.94,0.85)*glint*0.16
         + vec3f(0.55,0.74,1.)*rim*(0.026+0.19*back);
+}
+
+const PI = 3.14159265;
+
+fn pow5(x: f32) -> f32 {
+    let square = x*x;
+    return square*square*x;
+}
+
+// Cook-Torrance BRDF times the projected solid angle. GGX normal
+// distribution, height-correlated Smith visibility and Schlick Fresnel.
+fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32) -> vec3f {
+    let nl = clamp(dot(n,l),0.,1.);
+    let nv = clamp(dot(n,v),1.e-4,1.);
+    let half_sum = v+l;
+    let h = half_sum * inverseSqrt(max(dot(half_sum,half_sum),1.e-12));
+    let nh = clamp(dot(n,h),0.,1.);
+    let vh = clamp(dot(v,h),0.,1.);
+    let k = nh*nh*(a2-1.)+1.;
+    let distribution = a2/(PI*k*k);
+    let smith_v = nl*sqrt(nv*nv*(1.-a2)+a2);
+    let smith_l = nv*sqrt(nl*nl*(1.-a2)+a2);
+    let visibility = 0.5/max(smith_v+smith_l,1.e-6);
+    let fresnel = f0 + (1.-f0)*pow5(1.-vh);
+    return nl*((1.-fresnel)*diffuse/PI + distribution*visibility*fresnel);
+}
+
+fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f) -> vec3f {
+    let m = lighting.materials[s.material];
+    let base = albedo*m.base;
+    if (m.flags.x != 0u) { return base + m.emission; }
+    let diffuse = base*(1.-m.metallic);
+    let f0 = mix(vec3f(0.04),base,m.metallic);
+    let rough = max(m.roughness,0.08);
+    let alpha = rough*rough;
+    let a2 = alpha*alpha;
+    var color = m.emission + lighting.sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
+    for (var i=0u; i<lighting.count; i++) {
+        let point = lighting.points[i];
+        let delta = point.position_range.xyz-s.world;
+        let d2 = dot(delta,delta);
+        let limit = point.position_range.w;
+        var fade = 1.;
+        if (limit > 0.) {
+            if (d2 >= limit*limit) { continue; }
+            let t = d2/(limit*limit);
+            fade = 1.-t*t;
+        }
+        let l = delta*inverseSqrt(max(d2,1.e-12));
+        let attenuation = fade*fade/max(d2,1.e-4);
+        color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2);
+    }
+    // Approximate a broad sky reflection, blurring the horizon with roughness.
+    let ry = reflect(-v,n).y;
+    let blur = 0.08 + rough;
+    let sky = mix(0.20,1.45,smoothstep(-blur,blur,ry));
+    let grazing = pow5(1.-clamp(dot(n,v),0.,1.));
+    let specular = mix(f0,max(vec3f(1.-rough),f0),grazing);
+    color += lighting.ambient*((0.8+0.2*n.y)*diffuse + sky*specular);
+    // Soft highlight rolloff with a common RGB scale to preserve hue.
+    let peak = max(color.x,max(color.y,color.z));
+    let shoulder = 0.75+0.25*(1.-exp(-4.*max(peak-0.75,0.)));
+    return color*min(1.,shoulder/max(peak,0.0001));
+}
+
+@fragment
+fn studio(s:Surface) -> @location(0) vec4f {
+    let v = normalize(view.eye.xyz-s.world);
+    let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
+    let n = select(-n0,n0,dot(n0,v)>=0.);
+    // Sample before divergent control flow so implicit derivatives stay valid.
+    let base = linear(s.color)*textureSample(base_map,base_sampler,s.uv).rgb;
+    var color: vec3f;
+    if (s.material == 255u && lighting.use_studio != 0u) {
+        color = studio_light(n,v,base);
+    } else {
+        color = standard(s,n,v,base);
+    }
     return vec4f(select(srgb(color),color,view.settings.w>0.5),1.);
 }

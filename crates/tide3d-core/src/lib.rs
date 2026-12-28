@@ -1,11 +1,16 @@
 //! Parent-first scene graph. No GPU, browser, event loop or JS runtime.
 #![forbid(unsafe_code)]
+mod batch;
 mod geometry;
+mod instanced;
 mod mesh;
 mod object;
 mod three;
+pub use batch::Batch;
 pub use geometry::{Geometry, GeometryCache};
 pub use glam::{Mat4, Quat, Vec3};
+pub use instanced::InstancesMut;
+use instanced::Packed;
 pub use mesh::{Material, Mesh, Texture, Vertex};
 use object::Local;
 pub use object::{Object, ObjectMut};
@@ -20,7 +25,18 @@ pub struct NodeId {
     index: usize,
 }
 
-/// One world-space transform and opaque color. RGB values are sRGB bytes.
+/// A material table slot. The default 255 selects the built-in shading.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct MaterialId(pub u8);
+
+impl Default for MaterialId {
+    fn default() -> Self {
+        Self(255)
+    }
+}
+
+/// One column-major transform and three sRGB bytes followed by a [MaterialId].
+/// Transforms are local on creation and in [InstancesMut], world-space in [Batch].
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Instance {
@@ -28,32 +44,23 @@ pub struct Instance {
     pub color: [u8; 4],
 }
 
-/// Visible instances of one shape, in insertion order.
-#[derive(Clone, Debug)]
-pub struct Batch {
-    pub geometry: Geometry,
-    pub instances: Vec<Instance>,
-    revision: u64,
-}
-impl Batch {
-    /// Compare within the same scene and geometry to skip unchanged GPU uploads.
-    pub fn revision(&self) -> u64 {
-        self.revision
-    }
+enum Draw {
+    Group,
+    Single(Shape),
+    Packed(usize),
 }
 
 struct Shape {
     batch: usize,
-    color: [u8; 3],
+    color: [u8; 4],
     // Only meaningful when the node is shown. Visibility changes repack slots.
     slot: usize,
 }
 impl Shape {
     fn instance(&self, world: Mat4) -> Instance {
-        let [r, g, b] = self.color;
         Instance {
             matrix: world.to_cols_array(),
-            color: [r, g, b, 255],
+            color: self.color,
         }
     }
     fn append(&mut self, batches: &mut [Batch], world: Mat4) {
@@ -70,7 +77,7 @@ struct Node {
     next_sibling: Option<usize>,
     local: Local,
     visible: bool,
-    shape: Option<Shape>,
+    draw: Draw,
     world: Mat4,
     shown: bool,
     dirty: bool,
@@ -83,6 +90,7 @@ pub struct Scene {
     revision: u64,
     nodes: Vec<Node>,
     batches: Vec<Batch>,
+    packed: Vec<Packed>,
     dirty: Vec<usize>,
     stack: Vec<usize>,
     repack: bool,
@@ -103,6 +111,7 @@ impl Scene {
             revision: 0,
             nodes: vec![],
             batches: vec![],
+            packed: vec![],
             dirty: vec![],
             stack: vec![],
             repack: false,
@@ -127,13 +136,21 @@ impl Scene {
         (self.id, self.revision)
     }
 
+    fn batch_for(&mut self, geometry: Geometry) -> usize {
+        if let Some(index) = self.batches.iter().position(|b| b.geometry == geometry) {
+            return index;
+        }
+        self.batches.push(Batch::new(geometry, self.revision));
+        self.batches.len() - 1
+    }
+
     fn insert(
         &mut self,
         parent: Option<NodeId>,
         name: String,
         local: Local,
         visible: bool,
-        shape: Option<(Geometry, [u8; 3])>,
+        shape: Option<(Geometry, [u8; 4])>,
     ) -> NodeId {
         let parent = parent.map(|p| self.index(p));
         let id = self.key(self.nodes.len());
@@ -147,19 +164,8 @@ impl Scene {
             p.first_child.replace(id.index)
         });
         self.revision += 1;
-        let shape = shape.map(|(geometry, color)| {
-            let batch = self
-                .batches
-                .iter()
-                .position(|b| b.geometry == geometry)
-                .unwrap_or_else(|| {
-                    self.batches.push(Batch {
-                        geometry,
-                        instances: vec![],
-                        revision: self.revision,
-                    });
-                    self.batches.len() - 1
-                });
+        let draw = shape.map_or(Draw::Group, |(geometry, color)| {
+            let batch = self.batch_for(geometry);
             let mut shape = Shape {
                 batch,
                 color,
@@ -167,9 +173,9 @@ impl Scene {
             };
             if shown {
                 shape.append(&mut self.batches, world);
-                self.batches[batch].revision = self.revision;
+                self.batches[batch].invalidate(self.revision);
             }
-            shape
+            Draw::Single(shape)
         });
         self.nodes.push(Node {
             name,
@@ -178,7 +184,7 @@ impl Scene {
             next_sibling,
             local,
             visible,
-            shape,
+            draw,
             world,
             shown,
             dirty: false,
@@ -204,12 +210,13 @@ impl Scene {
         local: Mat4,
         color: [u8; 3],
     ) -> NodeId {
+        let [r, g, b] = color;
         self.insert(
             parent,
             name.into(),
             Local::Matrix(local),
             true,
-            Some((Geometry::Box, color)),
+            Some((Geometry::Box, [r, g, b, 255])),
         )
     }
 
@@ -230,6 +237,13 @@ impl Scene {
         let i = self.index(id);
         self.refresh();
         self.nodes[i].world
+    }
+
+    /// Effective visibility after applying the visibility of all ancestors.
+    pub fn is_visible(&mut self, id: NodeId) -> bool {
+        let i = self.index(id);
+        self.refresh();
+        self.nodes[i].shown
     }
 
     pub fn set_local(&mut self, id: NodeId, matrix: Mat4) {
@@ -261,6 +275,23 @@ impl Scene {
     // The queue contains only explicitly edited nodes. Parents have smaller
     // indices, so the earliest dirty ancestor updates each subtree just once.
     fn refresh(&mut self) {
+        if self.repack {
+            // Mark only the geometries whose visible membership changed.
+            for i in 0..self.nodes.len() {
+                let (earlier, later) = self.nodes.split_at_mut(i);
+                let node = &mut later[0];
+                let shown = node.visible && node.parent.is_none_or(|p| earlier[p].shown);
+                if node.shown != shown {
+                    node.shown = shown;
+                    let batch = match &node.draw {
+                        Draw::Group => continue,
+                        Draw::Single(shape) => shape.batch,
+                        Draw::Packed(index) => self.packed[*index].batch,
+                    };
+                    self.batches[batch].repack = true;
+                }
+            }
+        }
         self.dirty.sort_unstable();
         for &root in &self.dirty {
             if !self.nodes[root].dirty {
@@ -275,13 +306,23 @@ impl Scene {
                     .parent
                     .map_or(local, |parent| earlier[parent].world * local);
                 node.dirty = false;
-                if node.shown
-                    && let Some(shape) = &node.shape
-                {
-                    let batch = &mut self.batches[shape.batch];
-                    batch.revision = self.revision;
-                    if !self.repack {
-                        batch.instances[shape.slot].matrix = node.world.to_cols_array();
+                if node.shown {
+                    match &node.draw {
+                        Draw::Group => {}
+                        Draw::Single(shape) => {
+                            let batch = &mut self.batches[shape.batch];
+                            if !batch.repack {
+                                batch.instances[shape.slot].matrix = node.world.to_cols_array();
+                                batch.record(self.revision, shape.slot);
+                            }
+                        }
+                        Draw::Packed(index) => {
+                            self.packed[*index].transform(
+                                &mut self.batches,
+                                node.world,
+                                self.revision,
+                            );
+                        }
                     }
                 }
                 let mut child = node.first_child;
@@ -293,24 +334,42 @@ impl Scene {
         }
         self.dirty.clear();
         if self.repack {
-            for batch in &mut self.batches {
+            self.rebuild_batches();
+            self.repack = false;
+        }
+    }
+
+    fn rebuild_batches(&mut self) {
+        for set in &mut self.packed {
+            set.detach(&mut self.batches);
+        }
+        for batch in &mut self.batches {
+            if batch.repack {
                 batch.instances.clear();
+                batch.invalidate(self.revision);
             }
-            for i in 0..self.nodes.len() {
-                let (earlier, later) = self.nodes.split_at_mut(i);
-                let node = &mut later[0];
-                let was_shown = node.shown;
-                node.shown = node.visible && node.parent.is_none_or(|p| earlier[p].shown);
-                if let Some(shape) = &mut node.shape {
-                    if was_shown != node.shown {
-                        self.batches[shape.batch].revision = self.revision;
-                    }
-                    if node.shown {
+        }
+        for node in &mut self.nodes {
+            if !node.shown {
+                continue;
+            }
+            match &mut node.draw {
+                Draw::Group => {}
+                Draw::Single(shape) => {
+                    if self.batches[shape.batch].repack {
                         shape.append(&mut self.batches, node.world);
                     }
                 }
+                Draw::Packed(index) => {
+                    let set = &mut self.packed[*index];
+                    if self.batches[set.batch].repack {
+                        set.append(&mut self.batches, node.world);
+                    }
+                }
             }
-            self.repack = false;
+        }
+        for batch in &mut self.batches {
+            batch.repack = false;
         }
     }
 

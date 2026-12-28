@@ -1,0 +1,390 @@
+//! Opaque, linear-light materials and lighting for the instanced renderer.
+//! Hex colors are sRGB. Intensities scale the corresponding linear RGB.
+use crate::{Material, Vec3};
+use wgpu::{self as gpu, util::DeviceExt};
+
+pub const MAX_POINT_LIGHTS: usize = 8;
+/// The last byte value, 255, is reserved for objects without an assigned material.
+pub const MAX_MATERIALS: usize = 255;
+
+/// Surface factors multiply the instance color and the geometry's base color map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StandardMaterial {
+    /// Linear RGB, white by default.
+    pub base_color: [f32; 3],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub emissive: u32,
+    pub emissive_intensity: f32,
+    /// Skip all light sources. Emission is still added to the base color.
+    pub unlit: bool,
+}
+
+impl Default for StandardMaterial {
+    fn default() -> Self {
+        Self {
+            base_color: [1.; 3],
+            metallic: 0.,
+            roughness: 0.65,
+            emissive: 0,
+            emissive_intensity: 0.,
+            unlit: false,
+        }
+    }
+}
+
+impl From<&Material> for StandardMaterial {
+    fn from(value: &Material) -> Self {
+        let [r, g, b, _] = value.base_color;
+        Self::new()
+            .linear_color([r, g, b])
+            .metallic(value.metallic)
+            .roughness(value.roughness)
+    }
+}
+
+impl StandardMaterial {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Tint the geometry with an sRGB color.
+    pub fn color(self, hex: u32) -> Self {
+        self.linear_color(linear(hex, 1.))
+    }
+    pub fn linear_color(mut self, rgb: [f32; 3]) -> Self {
+        self.base_color = rgb;
+        self
+    }
+    /// Zero for a dielectric, one for a conductor.
+    pub fn metallic(mut self, value: f32) -> Self {
+        self.metallic = value;
+        self
+    }
+    /// Perceptual roughness from zero (polished) to one (matte).
+    pub fn roughness(mut self, value: f32) -> Self {
+        self.roughness = value;
+        self
+    }
+    pub fn emissive(mut self, hex: u32, intensity: f32) -> Self {
+        self.emissive = hex;
+        self.emissive_intensity = intensity;
+        self
+    }
+    pub fn unlit(mut self) -> Self {
+        self.unlit = true;
+        self
+    }
+}
+
+/// Constant environment radiance used for diffuse and specular ambient lighting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AmbientLight {
+    pub color: u32,
+    pub intensity: f32,
+}
+
+impl AmbientLight {
+    pub fn new(color: u32, intensity: f32) -> Self {
+        Self { color, intensity }
+    }
+}
+
+/// A directional light. The direction points from the scene toward the sun.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SunLight {
+    pub color: u32,
+    pub intensity: f32,
+    pub direction: Vec3,
+}
+
+impl SunLight {
+    pub fn new(color: u32, intensity: f32) -> Self {
+        Self {
+            color,
+            intensity,
+            direction: Vec3::new(-0.53, 0.78, 0.42),
+        }
+    }
+    pub fn from(mut self, x: f32, y: f32, z: f32) -> Self {
+        self.direction = Vec3::new(x, y, z);
+        self
+    }
+}
+
+/// An inverse-square light. Intensity is measured one world unit from the source.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointLight {
+    pub color: u32,
+    pub intensity: f32,
+    pub position: Vec3,
+    pub range: f32,
+}
+
+impl PointLight {
+    pub fn new(color: u32, intensity: f32) -> Self {
+        Self {
+            color,
+            intensity,
+            position: Vec3::ZERO,
+            range: 0.,
+        }
+    }
+    pub fn at(mut self, x: f32, y: f32, z: f32) -> Self {
+        self.position = Vec3::new(x, y, z);
+        self
+    }
+    /// Fade to zero at this distance. Zero means an unlimited range.
+    pub fn range(mut self, distance: f32) -> Self {
+        self.range = distance;
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lighting {
+    pub ambient: AmbientLight,
+    pub sun: SunLight,
+    /// At most [MAX_POINT_LIGHTS] point lights.
+    pub points: Vec<PointLight>,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Self {
+            ambient: AmbientLight::new(0xd9e7ff, 0.42),
+            sun: SunLight::new(0xffedd7, 3.4),
+            points: Vec::new(),
+        }
+    }
+}
+
+impl Lighting {
+    /// No incoming light. Emissive and unlit surfaces still show up.
+    pub fn dark() -> Self {
+        Self {
+            ambient: AmbientLight::new(0xffffff, 0.),
+            sun: SunLight::new(0xffffff, 0.),
+            points: Vec::new(),
+        }
+    }
+}
+
+fn linear(hex: u32, intensity: f32) -> [f32; 3] {
+    let [_, r, g, b] = hex.to_be_bytes();
+    [r, g, b].map(|c| {
+        let x = f32::from(c) / 255.;
+        let channel = if x <= 0.04045 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        };
+        channel * intensity
+    })
+}
+
+fn radiance(hex: u32, intensity: f32) -> Result<[f32; 3], String> {
+    if intensity < 0. || !intensity.is_finite() {
+        return Err("Expected finite, nonnegative light and emission intensities".into());
+    }
+    Ok(linear(hex, intensity))
+}
+
+// All WGSL members occupy whole 16-byte rows. The complete block fits the
+// 16 KiB uniform binding limit even on the direct-only device profile.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PackedLights {
+    ambient: [f32; 3],
+    count: u32,
+    sun: [f32; 3],
+    studio: u32,
+    direction: [f32; 4],
+    points: [[[f32; 4]; 2]; MAX_POINT_LIGHTS],
+}
+
+impl TryFrom<&Lighting> for PackedLights {
+    type Error = String;
+    fn try_from(value: &Lighting) -> Result<Self, String> {
+        if value.points.len() > MAX_POINT_LIGHTS {
+            return Err(format!("Expected at most {MAX_POINT_LIGHTS} point lights"));
+        }
+        let direction = value
+            .sun
+            .direction
+            .try_normalize()
+            .ok_or("Expected a finite, nonzero sun direction")?;
+        let mut points = [[[0.; 4]; 2]; MAX_POINT_LIGHTS];
+        for (row, light) in points.iter_mut().zip(&value.points) {
+            if !light.position.is_finite() || light.range < 0. || !light.range.is_finite() {
+                return Err(
+                    "Expected a finite point light position and nonnegative finite range".into(),
+                );
+            }
+            row[0] = light.position.extend(light.range).to_array();
+            row[1][..3].copy_from_slice(&radiance(light.color, light.intensity)?);
+        }
+        Ok(Self {
+            ambient: radiance(value.ambient.color, value.ambient.intensity)?,
+            count: value.points.len() as u32,
+            sun: radiance(value.sun.color, value.sun.intensity)?,
+            studio: u32::from(*value == Lighting::default()),
+            direction: direction.extend(0.).to_array(),
+            points,
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PackedMaterial {
+    base_color: [f32; 3],
+    metallic: f32,
+    emission: [f32; 3],
+    roughness: f32,
+    unlit: u32,
+    padding: [u32; 3],
+}
+
+impl TryFrom<StandardMaterial> for PackedMaterial {
+    type Error = String;
+    fn try_from(value: StandardMaterial) -> Result<Self, String> {
+        if !value
+            .base_color
+            .into_iter()
+            .chain([value.metallic, value.roughness])
+            .all(|v| (0.0..=1.0).contains(&v))
+        {
+            return Err("Expected material RGB, metallic and roughness values in 0..=1".into());
+        }
+        Ok(Self {
+            base_color: value.base_color,
+            metallic: value.metallic,
+            emission: radiance(value.emissive, value.emissive_intensity)?,
+            roughness: value.roughness,
+            unlit: u32::from(value.unlit),
+            padding: [0; 3],
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniforms {
+    lights: PackedLights,
+    materials: [PackedMaterial; MAX_MATERIALS + 1],
+}
+
+pub(crate) struct LightBuffer {
+    pub buffer: gpu::Buffer,
+    lights: Lighting,
+    materials: Vec<StandardMaterial>,
+}
+
+impl LightBuffer {
+    pub fn new(device: &gpu::Device) -> Self {
+        let lights = Lighting::default();
+        let uniforms = Uniforms {
+            lights: PackedLights::try_from(&lights).unwrap(),
+            materials: [PackedMaterial::try_from(StandardMaterial::default()).unwrap();
+                MAX_MATERIALS + 1],
+        };
+        let buffer = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+            label: Some("Tide3D lights and materials"),
+            contents: bytemuck::bytes_of(&uniforms),
+            usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
+        });
+        Self {
+            buffer,
+            lights,
+            materials: Vec::new(),
+        }
+    }
+
+    pub fn sync(
+        &mut self,
+        queue: &gpu::Queue,
+        lights: &Lighting,
+        materials: &[StandardMaterial],
+    ) -> Result<usize, String> {
+        if materials.len() > MAX_MATERIALS {
+            return Err(format!("Expected at most {MAX_MATERIALS} materials"));
+        }
+        let lighting = (&self.lights != lights)
+            .then(|| PackedLights::try_from(lights))
+            .transpose()?;
+        // Validate both ranges before scheduling either write. Reset dropped
+        // slots so a renderer can be reused for a different scene.
+        let old = &self.materials;
+        let common = old
+            .iter()
+            .zip(materials)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let mut end = old.len().max(materials.len());
+        while end > common && old.get(end - 1) == materials.get(end - 1) {
+            end -= 1;
+        }
+        let rows = (common..end)
+            .map(|i| PackedMaterial::try_from(materials.get(i).copied().unwrap_or_default()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut bytes = 0;
+        if let Some(data) = lighting {
+            queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&data));
+            self.lights.clone_from(lights);
+            bytes += size_of::<PackedLights>();
+        }
+        if !rows.is_empty() {
+            let offset = size_of::<PackedLights>() + common * size_of::<PackedMaterial>();
+            let data = bytemuck::cast_slice(&rows);
+            queue.write_buffer(&self.buffer, offset as u64, data);
+            self.materials.clear();
+            self.materials.extend_from_slice(materials);
+            bytes += data.len();
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_layout_and_defaults() {
+        assert_eq!(size_of::<PackedLights>(), 304);
+        assert_eq!(size_of::<PackedMaterial>(), 48);
+        assert_eq!(size_of::<Uniforms>(), 12592);
+        assert_eq!(
+            PackedLights::try_from(&Lighting::default()).unwrap().studio,
+            1
+        );
+        assert_eq!(PackedLights::try_from(&Lighting::dark()).unwrap().studio, 0);
+        let material = PackedMaterial::try_from(
+            StandardMaterial::new()
+                .color(0x808080)
+                .emissive(0xff0000, 2.),
+        )
+        .unwrap();
+        assert!((material.base_color[0] - 0.21586).abs() < 1e-5);
+        assert_eq!(material.emission, [2., 0., 0.]);
+    }
+
+    #[test]
+    fn invalid_parameters_are_rejected() {
+        let mut lights = Lighting::default();
+        lights.points.push(PointLight::new(0xffffff, 2.).range(-1.));
+        assert!(PackedLights::try_from(&lights).is_err());
+        lights.points = vec![PointLight::new(0, 1.); MAX_POINT_LIGHTS + 1];
+        assert!(PackedLights::try_from(&lights).is_err());
+        lights.points.clear();
+        lights.sun = SunLight::new(0, 0.).from(0., 0., 0.);
+        assert!(PackedLights::try_from(&lights).is_err());
+        for m in [
+            StandardMaterial::new().roughness(f32::NAN),
+            StandardMaterial::new().metallic(1.01),
+            StandardMaterial::new().emissive(0, -1.),
+        ] {
+            assert!(PackedMaterial::try_from(m).is_err());
+        }
+    }
+}

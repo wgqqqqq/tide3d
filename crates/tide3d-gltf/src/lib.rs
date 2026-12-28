@@ -80,6 +80,11 @@ impl Model {
         &self.meshes
     }
 
+    /// Take the current pose and release the source tracks and CPU skinning data.
+    pub fn into_meshes(self) -> Vec<Mesh> {
+        self.meshes
+    }
+
     /// End time in seconds. Static assets return zero.
     pub fn duration(&self) -> f32 {
         self.duration

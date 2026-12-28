@@ -2580,6 +2580,7 @@ name = "tide3d"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "js-sys",
  "nsh-gpu",
  "png",
  "pollster",

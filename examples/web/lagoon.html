@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>深海光场 · Tide3D</title>
+    <meta name="theme-color" content="#021323" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="lagoon.css" />
+    <script src="lagoon.js" type="module"></script>
+  </head>
+  <body>
+    <canvas
+      id="lagoon"
+      tabindex="0"
+      aria-label="三条小丑鱼和一百万个粒子。拖动旋转，滚轮缩放。"
+    ></canvas>
+    <header>
+      <a class="brand" href="./"
+        ><svg viewBox="0 0 40 34" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M18 2 2 23h16zm4 3v18h13zM3 26q6 4 12 1 4-2 9 0 6 3 13-1v4q-7 4-13 1-4-2-9 0-6 3-12-1z"
+          /></svg
+        >Tide3D</a
+      >
+      <nav><a href="./orbit.html">星环观测站</a><a href="./reef.html">骨骼动画</a></nav>
+      <button id="source" disabled><span aria-hidden="true">&lt;/&gt;</span> 查看 Rust 源码</button>
+    </header>
+    <section class="title">
+      <h1>深海光场</h1>
+      <div class="live"><i></i><span id="mode">WebGPU</span><span id="fps"></span></div>
+    </section>
+    <div id="message" role="status">正在加载模型和一百万个粒子…</div>
+    <aside hidden>
+      <div class="line">
+        <h2>材质与光照</h2>
+        <button id="reset">重置</button>
+      </div>
+      <div class="presets" role="group" aria-label="鱼身材质">
+        <button aria-pressed="true" data-finish="0">自然</button>
+        <button aria-pressed="false" data-finish="1">金属</button>
+        <button aria-pressed="false" data-finish="2">哑光</button>
+      </div>
+      <div class="sliders">
+        <label
+          >金属度 <output for="metal"></output
+          ><input id="metal" type="range" min="0" max="1" step=".01" value=".10"
+        /></label>
+        <label
+          >粗糙度 <output for="rough"></output
+          ><input id="rough" type="range" min="0" max="1" step=".01" value=".42"
+        /></label>
+        <label
+          >阳光强度 <output for="sun"></output
+          ><input id="sun" type="range" min="0" max="8" step=".1" value="3.9"
+        /></label>
+      </div>
+      <div class="assets"><span>reef.glb</span><span id="cache"></span></div>
+    </aside>
+    <footer hidden>
+      <div class="buttons">
+        <button id="play" aria-label="暂停">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="icon" d="M8 5v14m8-14v14" /></svg>
+        </button>
+        <button id="home" aria-label="复位视角" title="复位视角 (R)">
+          <svg viewBox="0 0 24 24"><path d="M5 9a8 8 0 1 1 0 6M5 4v5h5" /></svg>
+        </button>
+        <span>拖动环绕 · 滚轮缩放</span>
+      </div>
+      <dl aria-label="渲染统计">
+        <div>
+          <dt>场景实例</dt>
+          <dd id="total">—</dd>
+        </div>
+        <div>
+          <dt id="counter">视锥内</dt>
+          <dd id="visible">—</dd>
+        </div>
+        <div>
+          <dt>绘制调用</dt>
+          <dd id="draws">—</dd>
+        </div>
+        <div>
+          <dt>复用可见列表</dt>
+          <dd id="reuse">—</dd>
+        </div>
+        <div>
+          <dt>实例上传 / 帧</dt>
+          <dd id="upload">—</dd>
+        </div>
+      </dl>
+    </footer>
+    <dialog id="editor">
+      <div class="line">
+        <h2>加载第一个 GLB</h2>
+        <button id="close" aria-label="关闭">×</button>
+      </div>
+      <p>
+        在引擎仓库运行 <code>cargo tide new ../fish --example fish</code>。进入新目录后执行
+        <code>cargo run --release</code>。
+      </p>
+      <div class="line">
+        <select id="file" aria-label="示例源文件">
+          <option value="3">fish.rs</option>
+          <option value="4">lagoon.rs</option>
+          <option value="5">common/lagoon.rs</option></select
+        ><button id="copy">复制代码</button>
+      </div>
+      <pre tabindex="0"><code id="code"></code></pre>
+      <p id="path"></p>
+    </dialog>
+  </body>
+</html>

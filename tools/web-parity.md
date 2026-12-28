@@ -56,3 +56,13 @@ node tools/starter-smoke.mjs http://127.0.0.1:8044/ target/starter-check
 ```
 
 Orbit checks visible counts, geometry batches, upload bytes and draws through LOD, direct mode, population changes, camera motion, reset, resize and playback. It compares all three displayed Rust files to the checkout. The starter check tests animation and resize at 2× pixel density, removes CSS sizing through request interception to exercise an intrinsic canvas, then detaches the canvas.
+
+## Lagoon and model loading
+
+In separate terminals start `cargo tide run web lagoon --port 8045` and `cargo tide web ../my-reef --port 8046`. Create the second project first with `cargo tide new ../my-reef --example fish`.
+
+```sh
+node tools/lagoon-smoke.mjs http://127.0.0.1:8045/ target/lagoon-check http://127.0.0.1:8046/
+```
+
+This exercises a million particles, a hundred spheres and three textured model placements in the same view. It checks network requests, material and lighting deltas, visibility reuse, rendered pixels after reset, source code, orbit, animation and portrait layout. The optional third argument adds a Fish starter run with successful loading, an animated transform and a simulated missing GLB.

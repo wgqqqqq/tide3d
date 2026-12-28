@@ -1,10 +1,19 @@
 //! Host-driven rendering. The application owns its device, render target, frame
 //! clock and submission. Use tide3d-core directly for GPU-free simulation.
 #![forbid(unsafe_code)]
-pub use tide3d_core::{Batch, Geometry, GeometryCache, Object, ObjectMut};
+pub use tide3d_core::{
+    Batch, Geometry, GeometryCache, InstancesMut, MaterialId, Object, ObjectMut,
+};
 pub use tide3d_core::{Instance, Mat4, Material, Mesh, NodeId, Quat, Scene, Texture, Vec3, Vertex};
 pub use wgpu;
 pub mod driven;
+pub use driven::SyncStats;
+pub mod lighting;
+pub use lighting::{AmbientLight, Lighting, PointLight, StandardMaterial, SunLight};
+#[cfg(feature = "models")]
+mod models;
+#[cfg(feature = "models")]
+pub use models::ModelStats;
 pub mod mesh;
 mod render;
 pub use render::{Camera, Frame, Renderer};
@@ -12,13 +21,14 @@ pub use render::{Camera, Frame, Renderer};
 pub mod nsh;
 
 mod app;
-pub use app::{App, AppResult, SceneRenderer, Time};
+pub use app::{App, AppResult, Light, SceneRenderer, Time};
 pub use mesh::PerspectiveCamera;
 
 /// Common types for building a scene without importing a GPU backend.
 pub mod prelude {
     pub use crate::{
-        App, AppResult, Geometry, NodeId, Object, PerspectiveCamera, Scene, SceneRenderer, Time,
-        Vec3,
+        AmbientLight, App, AppResult, Geometry, Instance, InstancesMut, Light, Lighting, Mat4,
+        MaterialId, NodeId, Object, PerspectiveCamera, PointLight, Scene, SceneRenderer,
+        StandardMaterial, SunLight, Time, Vec3,
     };
 }
