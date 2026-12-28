@@ -2655,6 +2655,7 @@ name = "tide3d-mobile"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "cc",
  "pollster",
  "serde_json",
  "tide3d",
@@ -2677,6 +2678,7 @@ name = "tide3d-web"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "serde_json",
  "tide3d",
  "tide3d-assets",
  "tide3d-gltf",

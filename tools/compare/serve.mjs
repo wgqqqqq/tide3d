@@ -16,13 +16,17 @@ const types = {
   '.gif': 'image/gif',
   '.glb': 'model/gltf-binary',
 };
-export async function serve(port = 0) {
+export async function serve(port = 0, { sponza = false } = {}) {
   const server = createServer(async (req, res) => {
     const path = req.url.split('?')[0].slice(1) || 'index.html';
     const type = types[extname(path)];
     if (type && /^[a-zA-Z0-9_-][\w.-]*$/.test(path)) {
       try {
-        const bytes = await readFile('target/compare/' + path);
+        const bytes = await readFile(
+          sponza && path === 'sponza.glb'
+            ? 'target/architecture/scene.glb'
+            : 'target/compare/' + path,
+        );
         res
           .writeHead(200, {
             'Content-Type': type,

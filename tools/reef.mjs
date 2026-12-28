@@ -1,6 +1,9 @@
 // Original procedural reef fish. Node 22, no external asset or npm packages.
 import { writeFileSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
+// node tools/reef.mjs --crowd keeps the same armature and tracks but
+// uses vertex-lit materials and a smaller mesh for distant actors.
+const crowd = process.argv[2] === '--crowd';
 const { PI, sin, cos, exp, pow, abs, max, min } = Math,
   tau = PI * 2;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -71,7 +74,7 @@ function profile(x) {
   );
 }
 const xAt = (u) => mix(-2.19, 1.86, u);
-const skin = png(1024, 512, (u, v) => {
+const skin = !crowd && png(1024, 512, (u, v) => {
   const x = xAt(u),
     y = sin(tau * v);
   // Bordered ivory bands bend around the cheeks, body and peduncle.
@@ -85,7 +88,7 @@ const skin = png(1024, 512, (u, v) => {
   const glint = cos(120 * v * PI) * cos(90 * u * PI + sin(v * PI * 60)) * 3;
   return [252 + glint, 111 - 48 * y + glint, 15 - 6 * y + glint];
 });
-const fin = png(256, 256, (u, v) => {
+const fin = !crowd && png(256, 256, (u, v) => {
   const ray = sin(PI * v * 28 + u * 0.55);
   if (u > 0.955) return [255, 218, 136];
   if (u > 0.8 + 0.017 * ray) return [22, 29, 44];
@@ -194,15 +197,15 @@ function primitive(name, color, roughness, image) {
   return { grid, finish };
 }
 const body = primitive('Ivory bands', [1, 1, 1], 0.46, skin);
-body.grid(64, 36, (u, v) => {
+body.grid(crowd ? 8 : 64, crowd ? 6 : 36, (u, v) => {
   const x = xAt(u),
     [h, z, c] = profile(x);
   return [x, c + h * sin(v * tau), z * cos(v * tau)];
 });
 body.finish();
-const fins = primitive('Rayed fins', [1, 1, 1], 0.49, fin);
+const fins = primitive('Rayed fins', crowd ? [0.39, 0.51, 0.65] : [1, 1, 1], 0.49, fin);
 // A broad fan behind the caudal peduncle.
-fins.grid(14, 32, (u, v) => {
+fins.grid(crowd ? 1 : 14, crowd ? 5 : 32, (u, v) => {
   const angle = (v - 0.5) * 1.74;
   const l = 1.14 + 0.14 * cos(angle * 4) + 0.013 * sin(28 * PI * v);
   return [
@@ -218,8 +221,8 @@ for (const [start, end, height, dir] of [
   [0.2, 1.42, 0.44, -1],
 ]) {
   fins.grid(
-    12,
-    28,
+    crowd ? 1 : 12,
+    crowd ? 2 : 28,
     (u, v) => {
       const x = mix(start, end, v),
         [h, , c] = profile(x);
@@ -235,8 +238,8 @@ for (const [start, end, height, dir] of [
 }
 for (const s of [-1, 1]) {
   fins.grid(
-    14,
-    24,
+    crowd ? 1 : 14,
+    crowd ? 2 : 24,
     (u, v) => {
       const a = (v - 0.5) * 1.41;
       return [
@@ -248,8 +251,8 @@ for (const s of [-1, 1]) {
     s < 0,
   );
   fins.grid(
-    10,
-    16,
+    crowd ? 1 : 10,
+    crowd ? 2 : 16,
     (u, v) => [
       -0.93 + 0.39 * v + 0.43 * u,
       -0.77 - u * (0.24 + 0.21 * sin(PI * v)),
@@ -263,7 +266,7 @@ const black = primitive('Obsidian', [0.006, 0.012, 0.025], 0.25);
 const iris = primitive('Amber', [1, 0.51, 0.07], 0.26);
 const white = primitive('Pearl', [1, 0.99, 0.9], 0.27);
 function ellipsoid(part, center, r) {
-  part.grid(12, 20, (u, v) => {
+  part.grid(crowd ? 2 : 12, crowd ? 4 : 20, (u, v) => {
     const a = (u - 0.5) * (PI - 0.001);
     return add(center, [r[0] * sin(a), r[1] * cos(a) * sin(tau * v), r[2] * cos(a) * cos(tau * v)]);
   });
@@ -271,6 +274,10 @@ function ellipsoid(part, center, r) {
 for (const s of [-1, 1]) {
   const x = -1.625,
     y = 0.177;
+  if (crowd) {
+    ellipsoid(black, [x, y, s * 0.45], [0.18, 0.18, 0.1]);
+    continue;
+  }
   ellipsoid(black, [x, y, s * 0.44], [0.205, 0.21, 0.106]);
   ellipsoid(iris, [x - 0.012, y, s * 0.477], [0.18, 0.183, 0.093]);
   ellipsoid(black, [x - 0.032, y, s * 0.507], [0.131, 0.138, 0.096]);
@@ -294,7 +301,7 @@ for (const s of [-1, 1]) {
     s < 0,
   );
 }
-for (const p of [black, iris, white]) p.finish();
+for (const p of crowd ? [black] : [black, iris, white]) p.finish();
 data.nodes.push({ name: 'Reef', children: [2] }, { name: 'Saffron', mesh: 0, skin: 0 });
 const inverse = [];
 joints.forEach((x, i) => {
@@ -362,7 +369,8 @@ const glb = Buffer.concat([
   Buffer.from('BIN\0'),
   ...parts,
 ]);
-writeFileSync(process.argv[2] ?? 'examples/data/reef.glb', glb);
+const output = crowd ? 'examples/data/reef-crowd.glb' : process.argv[2] ?? 'examples/data/reef.glb';
+writeFileSync(output, glb);
 console.log(
   glb.length,
   'bytes',

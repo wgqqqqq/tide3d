@@ -33,11 +33,24 @@ The script preserves the original index, position and normal byte ranges, primit
 
 The test omits the original texture maps, UVs, tangents, vertex colors, transparency, decal blending, authored lighting and shadows. All geometry remains present, including opaque replacements for transparent surfaces. No triangle simplification, light baking or LOD substitution is used. The output is a geometry and visibility test. It cannot establish the performance or appearance of the full textured Intel scene.
 
-Four paths render each 1280 × 720 view with 4× MSAA. Direct drawing submits every primitive. Per-batch frustum testing runs 1,215 dispatches. [Grouped testing](driven.md#many-single-instance-meshes) runs one. The [Hi-Z path](driven.md#current-frame-occlusion) renders a bounded subset into depth, reduces it with ten compute dispatches and tests the grouped commands in one more dispatch. All paths encode 405 color calls. A rejected indirect command has zero instances.
+Four paths render each 1280 × 720 view with 4× MSAA. Direct drawing submits every primitive. The fused per-batch frustum kernel runs 405 dispatches. [Grouped testing](driven.md#many-single-instance-meshes) runs one. The benchmark also renders each view with Auto and verifies that it selects Grouped, matches every per-batch visibility count and pixel, and creates zero per-batch scan workspaces. The [Hi-Z path](driven.md#current-frame-occlusion) renders a bounded subset into depth, reduces it with ten compute dispatches and tests the grouped commands in one more dispatch. All paths encode 405 color calls. A rejected indirect command has zero instances.
 
-The host compares all four resolved images from nine views and reads GPU command counts separately. The two frustum paths must agree on every primitive. Occlusion may only remove primitives. Tests also cover repeated views and switching between the two grouped modes. Camera traversal disables visibility caching, warms up four frames and measures 36 frames per path. A balanced four-order schedule rotates each path through every position equally often. Host time includes encoding, submission and blocking for completion. Model preparation, upload, counter and pixel readback, PNG encoding and presentation stay outside timed frames. P50 and P95 use nearest ranks.
+The host compares all four resolved images and Auto from nine views, records actual dispatch counts from the frame graph and reads GPU command counts separately. The two frustum paths must agree on every primitive. Occlusion may only remove primitives. Tests also cover repeated views and switching between the two grouped modes. Camera traversal disables visibility caching, warms up four frames and measures 36 frames per path. A balanced four-order schedule rotates each path through every position equally often. Host time includes encoding, submission and blocking for completion. Model preparation, upload, counter and pixel readback, PNG encoding and presentation stay outside timed frames. P50 and P95 use nearest ranks.
 
-## Four paths on Apple M4 Metal
+## Automatic path on Apple M4 Metal
+
+Three release runs of the current benchmark each captured nine matching views. Auto selected grouped frustum culling with a single visibility dispatch, 405 color commands and no per-batch workspace allocations. Forced per-batch culling created 405 workspaces on its first render and issued 405 visibility dispatches for each moving view. This changes visibility preparation and leaves the number of encoded color commands unchanged.
+
+| Forced traversal path | P50 ms | P95 ms |
+| --- | ---: | ---: |
+| Direct | 5.910 | 9.883 |
+| Per-batch frustum | 9.270 | 14.913 |
+| Grouped frustum | 4.698 | 7.856 |
+| Grouped with Hi-Z | 6.174 | 10.020 |
+
+These [recorded timings](complex-architecture.json) pool 108 individual frames per path over three 1280 × 720 runs. Auto is checked for correctness independently of the four forced timing paths. The [four-host suite](complex.md) uses a different resolution, schedule and camera route. Its samples include multiple submissions per queue wait. Compare paths within a single protocol.
+
+## Earlier four-path run on Apple M4 Metal
 
 In the [four-path run](occlusion-report.json) the nine images matched exactly. Across those nine views Hi-Z removed 237 primitive submissions and 755,724 of 16,261,085 color triangles relative to grouped frustum culling. Each fresh view added 64 depth-only calls with 24,438 triangles. Neither path uploaded instance or bounds data during the timed camera traversal.
 
@@ -60,6 +73,6 @@ In each of three runs the grouped and per-batch paths submitted identical triang
 | 2 | 10.22 / 13.02 | 19.72 / 26.05 | 8.42 / 13.48 |
 | 3 | 9.95 / 15.75 | 17.81 / 30.71 | 8.31 / 21.20 |
 
-These are release builds on a shared machine. The first used the `app` feature, the next two used `models`. Grouping reduced the median relative to per-batch culling in all three runs. Direct draws still won on P95 in the last two runs. The grouped optimization remains opt-in.
+These are release builds on a shared machine. The first used the `app` feature, the next two used `models`. Grouping reduced the median relative to per-batch culling in all three runs. Direct draws still won on P95 in the last two runs. These historical measurements used three dispatches per batch (1,215 total) and manual grouping. Current builds use the fused kernel and automatic grouping for this scene on supported devices.
 
 Vertices and indices occupy 110,536,600 bytes of GPU buffer payload. Initial instance and grouped table uploads are 27,540 and 38,880 bytes respectively. Both are zero during the camera traversal. These counts exclude driver allocations, scratch buffers, CPU copies, textures and render targets. They cannot estimate peak VRAM.

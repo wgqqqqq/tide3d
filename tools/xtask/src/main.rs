@@ -32,6 +32,7 @@ const HELP: &str = "Tide3D  /  cargo tide
   run desktop frontier|school      Stream terrain or animate a school of fish
   run desktop|web aurora           Collect six crystals with an animated robot
   bench aurora                     Test pages, HDR, characters, hosts and Aurora
+  run desktop|web relay            Drive the streaming forest road and collect 12 gems
   run desktop|web atoll            Dive for pearls with a school of 10,000 fish
   bench horizon                    Test regions, terrain, actors, physics and Atoll
   bench regions|terrain|actors|playground  Run a single subsystem check
@@ -51,6 +52,7 @@ const HELP: &str = "Tide3D  /  cargo tide
 enum Scene {
     Aurora,
     Atoll,
+    Relay,
     Expedition,
     Lagoon,
     Orbit,
@@ -63,6 +65,7 @@ impl Scene {
         match s {
             "aurora" => Ok(Self::Aurora),
             "atoll" => Ok(Self::Atoll),
+            "relay" => Ok(Self::Relay),
             "expedition" => Ok(Self::Expedition),
             "lagoon" => Ok(Self::Lagoon),
             "orbit" => Ok(Self::Orbit),
@@ -76,6 +79,7 @@ impl Scene {
         match self {
             Self::Aurora => "/expedition.html?aurora",
             Self::Atoll => "/expedition.html?atoll",
+            Self::Relay => "/relay.html",
             Self::Expedition => "/expedition.html",
             Self::Lagoon => "/lagoon.html",
             Self::Orbit => "/orbit.html",
@@ -141,6 +145,7 @@ fn example_args(name: &str) -> Vec<&str> {
         "hello"
         | "aurora"
         | "atoll"
+        | "relay"
         | "expedition"
         | "orbit"
         | "school"
@@ -252,6 +257,7 @@ fn dispatch(args: &[&str]) -> Result<()> {
             name @ ("hello"
             | "aurora"
             | "atoll"
+            | "relay"
             | "expedition"
             | "orbit"
             | "school"
@@ -452,6 +458,7 @@ mod tests {
             scene_port(&["expedition"]).unwrap().0.url(),
             "/expedition.html"
         );
+        assert_eq!(scene_port(&["relay"]).unwrap().0.url(), "/relay.html");
         assert_eq!(
             scene_port(&["atoll"]).unwrap().0.url(),
             "/expedition.html?atoll"
@@ -493,6 +500,7 @@ mod tests {
             "light_check",
             "atoll",
             "atoll_check",
+            "relay",
             "aurora",
             "aurora_check",
             "virtual_geometry",
@@ -534,6 +542,7 @@ mod tests {
                 | "expedition"
                 | "expedition_check"
                 | "atoll"
+                | "relay"
                 | "atoll_check"
                 | "aurora"
                 | "aurora_check" => &["--features", "app"],

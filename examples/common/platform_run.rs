@@ -6,10 +6,16 @@ mod bundle;
 #[allow(dead_code)]
 #[path = "capture.rs"]
 pub mod capture;
+#[path = "complex.rs"]
+pub mod complex;
 #[path = "lights_dynamic.rs"]
 mod lights;
 #[path = "instancing_scatter.rs"]
 mod scatter;
+#[path = "world_stream.rs"]
+mod stream;
+#[path = "telemetry.rs"]
+mod telemetry;
 
 use serde_json::{Value, json};
 use std::{fs, path::Path, time::Instant};
@@ -35,6 +41,7 @@ const MODES: [(&str, RenderMode); 3] = [
 
 enum Animation {
     Flowers(Box<scatter::Field>),
+    Complex(Box<complex::Animation>),
     Bundle,
     Lights(lights::Lights),
 }
@@ -46,36 +53,47 @@ pub struct Demo {
 
 impl Demo {
     pub fn load(
+        name: &'static str,
         load: impl Fn(&str) -> std::result::Result<Vec<u8>, String>,
-    ) -> std::result::Result<[Self; 3], String> {
-        let (flowers, field) =
-            scatter::create(&load("instancing_scatter.glb")?, &load("Flower.glb")?)?;
-        let bundle = bundle::create(&load("performance_renderbundle.glb")?)?;
-        let (lights, orbits) = lights::create(&load("lights_dynamic.glb")?)?;
-        Ok([
-            Self {
-                name: NAMES[0],
-                app: flowers,
-                animation: Animation::Flowers(Box::new(field)),
-            },
-            Self {
-                name: NAMES[1],
-                app: bundle,
-                animation: Animation::Bundle,
-            },
-            Self {
-                name: NAMES[2],
-                app: lights,
-                animation: Animation::Lights(orbits),
-            },
-        ])
+    ) -> std::result::Result<Self, String> {
+        let (app, animation) = match name {
+            "instancing_scatter" => {
+                let (app, field) =
+                    scatter::create(&load("instancing_scatter.glb")?, &load("Flower.glb")?)?;
+                (app, Animation::Flowers(Box::new(field)))
+            }
+            "performance_renderbundle" => (
+                bundle::create(&load("performance_renderbundle.glb")?)?,
+                Animation::Bundle,
+            ),
+            "lights_dynamic" => {
+                let (app, orbits) = lights::create(&load("lights_dynamic.glb")?)?;
+                (app, Animation::Lights(orbits))
+            }
+            _ => {
+                let bytes = if name == "sponza" {
+                    load("sponza.glb")?
+                } else {
+                    Vec::new()
+                };
+                let (app, animation) = complex::create(name, &bytes)?;
+                (app, Animation::Complex(Box::new(animation)))
+            }
+        };
+        Ok(Self {
+            name,
+            app,
+            animation,
+        })
     }
-    pub fn update(&mut self, tick: u32) {
+    pub fn update(&mut self, tick: u32) -> std::result::Result<(), String> {
         match &mut self.animation {
             Animation::Flowers(f) => f.frame(&mut self.app, tick),
             Animation::Bundle => bundle::frame(&mut self.app, tick),
             Animation::Lights(l) => l.frame(&mut self.app, tick),
+            Animation::Complex(a) => a.frame(&mut self.app, tick)?,
         }
+        Ok(())
     }
 }
 
@@ -109,20 +127,24 @@ impl Replay {
         out: &Path,
     ) -> Result<bool> {
         let index = self.passes.len();
-        let total = MODES.len() * 2;
+        let complex = matches!(demo.animation, Animation::Complex(_));
+        let count = if complex { 1 } else { MODES.len() };
+        let width = if complex { 4 } else { 12 };
+        let total = count * 2;
         let slot = index.min(total - 1 - index);
-        let (mode, request) = MODES[(slot + self.rotation) % MODES.len()];
+        let (mode, request) = MODES[(slot + self.rotation) % count];
         let host = capture::Host::on_device(device.clone(), queue.clone());
         let mut view = SceneRenderer::new(device);
         demo.app.set_render_mode(request);
         let mut cpu = Vec::new();
         let mut batches = Vec::new();
-        let mut tick = 181;
+        // End the complex run on the first frame in a new terrain cell.
+        let mut tick = if complex { 182 } else { 181 };
         for b in 0..10 {
             let begin = Instant::now();
-            for _ in 0..12 {
+            for _ in 0..width {
                 let start = Instant::now();
-                demo.update(tick);
+                demo.update(tick)?;
                 let encoder = host.encode(&mut view, &mut demo.app)?;
                 stage();
                 queue.submit([encoder.finish()]);
@@ -134,24 +156,18 @@ impl Replay {
             }
             device.poll(gpu::PollType::wait_indefinitely())?;
             if b >= 2 {
-                batches.push(begin.elapsed().as_secs_f64() * 1000. / 12.);
+                batches.push(begin.elapsed().as_secs_f64() * 1000. / f64::from(width));
             }
         }
         let stats = view.stats();
-        // Read counts for tick 300 only after the last timed queue wait.
-        let visible = if view.gpu_driven() {
-            let counts = device.create_buffer(&gpu::BufferDescriptor {
-                label: Some("Comparison visibility"),
-                size: stats.batches as u64 * 8,
-                usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let mut encoder = device.create_command_encoder(&Default::default());
-            if !view.copy_draw_counts(&mut encoder, &counts) {
-                return Err("Missing visibility counts".into());
-            }
+        // Read counts for the last tick only after the last timed queue wait.
+        let school = match &demo.animation {
+            Animation::Complex(a) => a.school(),
+            _ => None,
+        };
+        let visible = if let Some((command, counts)) = complex::counters(device, &view, school)? {
             stage();
-            queue.submit([encoder.finish()]);
+            queue.submit([command]);
             let slice = counts.slice(..);
             let (tx, rx) = std::sync::mpsc::channel();
             slice.map_async(gpu::MapMode::Read, move |r| tx.send(r).unwrap());
@@ -169,14 +185,18 @@ impl Replay {
         } else {
             None
         };
+        let details = match &demo.animation {
+            Animation::Complex(a) => a.diagnostics(&view),
+            _ => Value::Null,
+        };
         self.passes
-            .push(json!({"mode": mode,"driven":view.gpu_driven(),
-            "visible":visible,"dispatches":view.frame_graph().instance_dispatches,
+            .push(json!({"details":details,"telemetry":telemetry::sample(),"mode": mode,"driven":view.gpu_driven(),
+            "visible":visible,"dispatches":view.frame_graph().visibility_dispatches(), "lastTick":tick-1,
             "path":format!("{:?}",view.frame_graph().path),"classified":view.classified_batches(),
             "cpu":cpu,"batches":batches,"instances":stats.instances,"draws":stats.draw_calls}));
-        if index < MODES.len() {
+        if index < count {
             for tick in TICKS {
-                demo.update(tick);
+                demo.update(tick)?;
                 stage();
                 let data = host.capture(&mut view, &mut demo.app)?;
                 fs::write(out.join(format!("{}-{mode}-{tick}.rgba", demo.name)), data)?;

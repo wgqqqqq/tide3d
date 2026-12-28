@@ -3,16 +3,27 @@
 mod platform;
 use std::{fs, path::Path};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let out = Path::new("target/platforms/macos");
+    let complex = std::env::var("TIDE_COMPLEX").as_deref() == Ok("1");
+    let (root, names) = if complex {
+        ("target/complex/macos", platform::complex::NAMES)
+    } else {
+        ("target/platforms/macos", platform::NAMES)
+    };
+    let out = Path::new(root);
     fs::create_dir_all(out)?;
     let host = platform::capture::Host::new()?;
-    let mut demos = platform::Demo::load(|name| {
-        fs::read(Path::new("target/compare").join(name)).map_err(|e| e.to_string())
-    })?;
-    for scene in &mut demos {
+    for name in names {
+        let mut scene = platform::Demo::load(name, |asset| {
+            let path = if asset == "sponza.glb" {
+                Path::new("target/architecture/scene.glb").to_owned()
+            } else {
+                Path::new("target/compare").join(asset)
+            };
+            fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        })?;
         let mut replay =
             platform::Replay::new(&std::env::var("TIDE_SWEEP").unwrap_or_else(|_| "0".into()))?;
-        while !replay.pass(scene, &host.device, &host.queue, || {}, out)? {}
+        while !replay.pass(&mut scene, &host.device, &host.queue, || {}, out)? {}
         println!("{} complete", scene.name);
     }
     Ok(())

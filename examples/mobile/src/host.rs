@@ -25,6 +25,8 @@ const BACKEND: gpu::Backends = gpu::Backends::METAL;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 enum Draw {
+    #[cfg(feature = "compare")]
+    Measuring,
     Presented,
     Retry,
     Wait,
@@ -92,10 +94,10 @@ impl View {
             .using_alignment(available.clone());
         // Character palettes bind six storage buffers and one uniform. Keep
         // the lower inter-stage variable limit for the iOS simulator.
-        if cfg!(feature = "aurora") {
-            if available.max_storage_buffers_per_shader_stage < 6
-                || available.max_buffers_and_acceleration_structures_per_shader_stage < 7
-            {
+        let palettes = available.max_storage_buffers_per_shader_stage >= 6
+            && available.max_buffers_and_acceleration_structures_per_shader_stage >= 7;
+        if cfg!(feature = "aurora") || (cfg!(feature = "compare") && palettes) {
+            if !palettes {
                 return Err(
                     "Aurora needs six storage buffers and one uniform per shader stage".into(),
                 );
@@ -156,12 +158,15 @@ impl View {
             self.configured = true;
         }
         #[cfg(feature = "compare")]
-        session.measure(&self.device, &self.queue, || {
+        if session.measure(&self.device, &self.queue, || {
             #[cfg(target_os = "android")]
             if let Some(t) = &self.emulator {
                 t.stage();
             }
-        })?;
+        })? {
+            // Keep only the offscreen renderer resident between benchmark passes.
+            return Ok(Draw::Measuring);
+        }
         let image = match self.surface.get_current_texture() {
             Image::Success(image) => image,
             Image::Suboptimal(image) => {
@@ -261,6 +266,8 @@ impl App {
                     next_frame();
                 }
             }
+            #[cfg(feature = "compare")]
+            Draw::Measuring => next_frame(),
             Draw::Wait => self.session.reset(),
             state => {
                 if matches!(state, Draw::Lost) {

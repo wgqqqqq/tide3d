@@ -1,12 +1,10 @@
 // Package raw RGBA8 readbacks without browser color conversion.
 import { readFile, writeFile } from 'node:fs/promises';
-import { crc32, deflateSync } from 'node:zlib';
+import { width, height, png, difference, summary } from './frame-metrics.mjs';
 import assert from 'node:assert/strict';
 import { advanced } from './advanced.mjs';
 const out = 'target/platforms/';
 const hosts = ['ios', 'android', 'macos', 'web'];
-const width = 768,
-  height = 512;
 const ticks = [90, 221, 420];
 const modes = ['auto', 'direct', 'gpu'];
 const rotations = [];
@@ -14,57 +12,6 @@ const rotations = [];
 const sweeps = [...process.argv.slice(2).map((p) => p + '/'), out];
 const data = { width, height, ticks, hosts, sweeps: sweeps.length, scenes: {}, devices: {} };
 const images = {};
-const u32 = (n) => {
-  const word = Buffer.alloc(4);
-  word.writeUInt32BE(n);
-  return word;
-};
-function png(pixels) {
-  function chunk(tag, bytes = Buffer.alloc(0)) {
-    const body = Buffer.concat([Buffer.from(tag), bytes]);
-    return Buffer.concat([u32(bytes.length), body, u32(crc32(body))]);
-  }
-  const pitch = width * 4;
-  const rows = Buffer.alloc((pitch + 1) * height);
-  for (let i = 0; i < height; i++) {
-    const offset = i * (pitch + 1);
-    rows[offset] = 1;
-    for (let j = 0; j < pitch; j++) {
-      const k = i * pitch + j;
-      rows[offset + 1 + j] = pixels[k] - (j >= 4 ? pixels[k - 4] : 0);
-    }
-  }
-  return Buffer.concat([
-    Buffer.from('89504e470d0a1a0a', 'hex'),
-    chunk('IHDR', Buffer.concat([u32(width), u32(height), Buffer.from([8, 6, 0, 0, 0])])),
-    chunk('IDAT', deflateSync(rows)),
-    chunk('IEND'),
-  ]);
-}
-function difference(reference, actual) {
-  let sum = 0,
-    changed = 0,
-    peak = 0,
-    over16 = 0;
-  for (let i = 0; i < actual.length; i += 4) {
-    let max = 0;
-    for (let c = 0; c < 3; c++) {
-      const d = Math.abs(reference[i + c] - actual[i + c]);
-      sum += d;
-      max = Math.max(max, d);
-    }
-    changed += max > 0;
-    over16 += max > 16;
-    peak = Math.max(peak, max);
-  }
-  return { mae: +(sum / (width * height * 3)).toFixed(8), changed, peak, over16 };
-}
-function summary(values) {
-  assert(values.every((v) => Number.isFinite(v) && v >= 0));
-  const sorted = values.toSorted((a, b) => a - b);
-  const rank = (p) => +sorted[Math.ceil(p * sorted.length) - 1].toFixed(3);
-  return { p50: rank(0.5), p95: rank(0.95) };
-}
 for (const name of Object.keys(advanced)) {
   const scene = (data.scenes[name] = { auto: {}, direct: {}, gpu: {} });
   const expected = {

@@ -9,15 +9,16 @@ import { launch } from './browser.mjs';
 import { advanced } from './advanced.mjs';
 
 const [, , host, id] = process.argv;
-const names = Object.keys(advanced);
-const modes = ['auto', 'direct', 'gpu'];
+const complex = process.env.TIDE_COMPLEX === '1';
+const names = complex ? ['sponza', 'actor_parade', 'world_stream'] : Object.keys(advanced);
+const modes = complex ? ['auto'] : ['auto', 'direct', 'gpu'];
 const rotation = Number(process.env.TIDE_SWEEP ?? 0);
 assert([0, 1, 2].includes(rotation));
 const order = [...modes.slice(rotation), ...modes.slice(0, rotation)];
 const pkg = 'dev.tide3d.compare';
 const targets = ['ios', 'android', 'web', 'macos'];
 assert(targets.includes(host), 'Expected ios UDID, android emulator-PORT, web or macos');
-const out = resolve('target/platforms', host);
+const out = resolve(complex ? 'target/complex' : 'target/platforms', host);
 await mkdir(out, { recursive: true });
 const file = (name) => join(out, name);
 const call = (bin, ...args) =>
@@ -112,7 +113,7 @@ async function mobile(name) {
 
 async function web() {
   const browser = await launch();
-  const server = await serve();
+  const server = await serve(0, { sponza: complex });
   try {
     for (const name of names) {
       const page = await browser.newPage({
@@ -141,7 +142,7 @@ async function web() {
         await writeFile(file(name + '-' + mode + '-' + tick + '.rgba'), raw);
       });
       const report = await page.evaluate(
-        async ({ name, order, rotation }) => {
+        async ({ name, order, rotation, complex }) => {
           if (!crossOriginIsolated) throw Error('Need isolated high-resolution timers');
           const { default: init, createComparison } = await import('./tide3d.js');
           await init();
@@ -158,27 +159,28 @@ async function web() {
             name,
             0,
             0,
-            await load(name),
+            !complex || name === 'sponza' ? await load(name) : new Uint8Array(),
             name === 'instancing_scatter' ? await load('Flower') : new Uint8Array(),
           );
           const queue = device.queue;
+          const width = complex ? 4 : 12;
           const passes = [];
           const adapter = device.adapterInfo.vendor + ' ' + device.adapterInfo.architecture;
           for (const mode of [...order, ...order.toReversed()]) {
             scene.offscreen(mode);
-            let tick = 181;
+            let tick = complex ? 182 : 181;
             const batches = [],
               cpu = [];
             for (let b = 0; b < 10; b++) {
               const begin = performance.now();
-              for (let i = 0; i < 12; i++) {
+              for (let i = 0; i < width; i++) {
                 const start = performance.now();
                 scene.frame(tick++, 1, 1, 0, 0);
                 const elapsed = performance.now() - start;
                 if (b >= 2) cpu.push(elapsed);
               }
               await queue.onSubmittedWorkDone();
-              if (b >= 2) batches.push((performance.now() - begin) / 12);
+              if (b >= 2) batches.push((performance.now() - begin) / width);
             }
             const [instances, draws, , driven, classified, dispatches] = scene.stats();
             passes.push({
@@ -190,7 +192,9 @@ async function web() {
               driven: !!driven,
               classified,
               dispatches,
+              lastTick: tick - 1,
               path: scene.path(),
+              details: complex ? JSON.parse(scene.details()) : null,
               visible: (await scene.visible()) ?? null,
             });
             if (passes.length <= order.length)
@@ -202,7 +206,7 @@ async function web() {
           }
           return { passes, adapter, backend: 'WebGPU', name, rotation };
         },
-        { name, order, rotation },
+        { name, order, rotation, complex },
       );
       assert.deepEqual(errors, []);
       await writeFile(

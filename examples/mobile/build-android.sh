@@ -42,12 +42,7 @@ case "${TIDE_SCENE:-island}" in
         profile=release
         set -- --features compare --release
         apk="$out/TideCompare-debug.apk"
-        mkdir -p "$out/compare-assets"
-        for name in instancing_scatter performance_renderbundle lights_dynamic Flower; do
-            glb="target/compare/$name.glb"
-            [ -f "$glb" ] || { echo "Prepare $glb with cargo tide bench examples first" >&2; exit 1; }
-            cp "$glb" "$out/compare-assets/"
-        done
+        sh examples/mobile/compare-assets.sh "$out/compare-assets"
         ;;
     *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora or compare" >&2; exit 1 ;;
 esac

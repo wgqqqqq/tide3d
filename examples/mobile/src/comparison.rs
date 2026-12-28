@@ -9,9 +9,13 @@ use winit::event::{Touch, TouchPhase};
 #[cfg(target_os = "android")]
 use winit::platform::android::activity::AndroidApp;
 
+type Load = Box<dyn Fn(&str) -> Result<Vec<u8>, String>>;
 pub struct Session {
     replay: Option<Replay>,
-    demos: [Demo; 3],
+    demo: Demo,
+    names: Vec<&'static str>,
+    load: Load,
+    changed: bool,
     current: usize,
     width: u32,
     playing: bool,
@@ -25,7 +29,8 @@ impl Session {
     pub fn new(android: &AndroidApp) -> std::result::Result<Self, String> {
         use std::{ffi::CString, io::Read};
         let manager = android.asset_manager();
-        let load = |name: &str| -> std::result::Result<Vec<u8>, String> {
+        let has_sponza = manager.open(&CString::new("sponza.glb").unwrap()).is_some();
+        let load = move |name: &str| -> std::result::Result<Vec<u8>, String> {
             let mut asset = manager
                 .open(&CString::new(name).map_err(|e| e.to_string())?)
                 .ok_or_else(|| format!("Missing {name:?}"))?;
@@ -33,17 +38,24 @@ impl Session {
             asset.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
             Ok(bytes)
         };
-        Self::open(Demo::load(load)?, android.internal_data_path())
+        Self::open(Box::new(load), has_sponza, android.internal_data_path())
     }
     #[cfg(target_os = "ios")]
     pub fn new() -> Result<Self, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let root = exe.parent().ok_or("Missing application bundle")?;
-        let demos = Demo::load(|name| fs::read(root.join(name)).map_err(|e| e.to_string()))?;
+        let root = exe.parent().ok_or("Missing application bundle")?.to_owned();
+        let has_sponza = root.join("sponza.glb").is_file();
+        let load: Load = Box::new(move |name| fs::read(root.join(name)).map_err(|e| e.to_string()));
         let files = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Documents"));
-        Self::open(demos, files)
+        Self::open(load, has_sponza, files)
     }
-    fn open(demos: [Demo; 3], files: Option<PathBuf>) -> Result<Self, String> {
+    fn open(load: Load, has_sponza: bool, files: Option<PathBuf>) -> Result<Self, String> {
+        let mut names = platform::NAMES.to_vec();
+        names.extend(
+            platform::complex::NAMES
+                .into_iter()
+                .filter(|&name| name != "sponza" || has_sponza),
+        );
         let mut replay = None;
         let mut current = 0;
         // The benchmark runner can request exactly one scene on a cold launch.
@@ -56,15 +68,18 @@ impl Session {
                     .trim()
                     .split_once(':')
                     .unwrap_or((request.trim(), "0"));
-                current = demos
+                current = names
                     .iter()
-                    .position(|d| d.name == name)
+                    .position(|&n| n == name)
                     .ok_or("Invalid scene")?;
                 replay = Some(Replay::new(rotation)?);
             }
         }
         Ok(Self {
-            demos,
+            demo: Demo::load(names[current], &load)?,
+            names,
+            load,
+            changed: false,
             current,
             replay,
             width: 0,
@@ -80,24 +95,43 @@ impl Session {
         device: &gpu::Device,
         queue: &gpu::Queue,
         stage: impl Fn(),
-    ) -> AppResult {
+    ) -> Result<bool, String> {
+        if device.limits().max_storage_buffers_per_shader_stage < 6
+            && self.names.contains(&"actor_parade")
+        {
+            self.names.retain(|&name| name != "actor_parade");
+            if self.demo.name == "actor_parade" && self.replay.is_some() {
+                return Err("Unsupported actor_parade: need six storage buffers".into());
+            }
+            self.current = self
+                .names
+                .iter()
+                .position(|&n| n == self.demo.name)
+                .unwrap_or(0);
+            self.changed |= self.names[self.current] != self.demo.name;
+            eprintln!("Tide3D skipping actor_parade on this adapter");
+        }
         if let (Some(run), Some(dir)) = (&mut self.replay, &self.files)
             && run
-                .pass(&mut self.demos[self.current], device, queue, stage, dir)
+                .pass(&mut self.demo, device, queue, stage, dir)
                 .map_err(|e| e.to_string())?
         {
             self.replay = None;
-            eprintln!("Tide3D replay complete {}", self.demos[self.current].name);
+            eprintln!("Tide3D replay complete {}", self.demo.name);
         }
-        Ok(())
+        Ok(self.replay.is_some())
     }
     pub fn renderer(device: &gpu::Device) -> Renderer {
         Renderer::new(device)
     }
     pub fn draw(&mut self, renderer: &mut Renderer, frame: Frame<'_>) -> AppResult {
-        let demo = &mut self.demos[self.current];
+        if std::mem::take(&mut self.changed) {
+            *renderer = Renderer::new(frame.device);
+            self.demo = Demo::load(self.names[self.current], &self.load)?;
+        }
+        let demo = &mut self.demo;
         let tick = self.tick as u32;
-        demo.update(tick);
+        demo.update(tick)?;
         if std::mem::take(&mut self.capture)
             && !self.playing
             && let Some(dir) = &self.files
@@ -165,7 +199,8 @@ impl Session {
         self.playing = false;
         self.capture = true;
         if x > 0.5 {
-            self.current = (self.current + 1) % self.demos.len();
+            self.current = (self.current + 1) % self.names.len();
+            self.changed = true;
             self.tick = TICKS[0] as f64;
         } else {
             let next = TICKS

@@ -28,6 +28,8 @@ Use `app.show()` for a static scene. For animation, `time.delta` is in seconds. 
 
 ## Run a game or animate a crowd
 
+[**Alpine Relay**](examples/relay.rs) shares the [streaming forest road](docs/complex.md) with the four-host benchmark. Run `cargo tide run desktop relay` or `cargo tide run web relay`. Tap W to start, steer with A/D, brake with S and collect twelve gold diamonds over 1.2 km. Enter resets the course. The browser includes touch controls and a [single-file offline build](docs/complex.md#drive-the-same-road).
+
 [**Aurora Gate**](docs/aurora.md) connects a skinned robot, streamed geometry and HDR in a single Rust game. Run `cargo tide run desktop aurora` or `cargo tide run web aurora`. Hold W to collect all six crystals, Shift to sprint, Space to wave and E to restart. Build the same game with `cargo tide build ios aurora` or `cargo tide build android aurora`. Check all four subsystems and the replay with `cargo tide bench aurora`.
 
 ![Scout waving at the Aurora Gate on WebGPU](docs/aurora.png)
@@ -55,6 +57,8 @@ The [small game template](examples/starter.rs) uses `app.run_fixed` for input an
 ## Compare a scene to three.js
 
 Run `cargo tide compare` with a [pinned three.js checkout and the Web tools](docs/compare.md). Scrub both implementations together, inspect the Rust and JavaScript, and paint individual instances with the mouse. Run `cargo tide bench examples` with Playwright and Chrome to populate the table and difference views. The runner isolates each engine in a fresh page. Open `target/compare-results/advanced.html` offline to slide between matching frames, inspect amplified differences and read both implementations.
+
+The [complex workload suite](docs/complex.md) replays Intel Sponza, 10,000 animated characters and a streaming forest road on four hosts. After preparing the assets, run `node tools/compare/complex.mjs "$UDID" "$serial"`. The [device collector](docs/devices.md) keeps simulator results separate from physical device measurements.
 
 Replay the [three larger scenes on four platforms](docs/compare.md#four-platform-replay) to check iOS and Android simulators against macOS and WebGPU. The offline report pairs fixed-frame images with batch throughput and CPU submission times.
 

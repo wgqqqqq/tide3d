@@ -20,6 +20,9 @@ mod common;
 mod game;
 #[path = "../../common/reef.rs"]
 mod reef;
+#[allow(dead_code)]
+#[path = "../../relay.rs"]
+mod relay;
 
 use std::sync::{Arc, OnceLock};
 use tide3d::{Frame, Renderer, wgpu as gpu};
@@ -62,6 +65,29 @@ pub fn start_aurora(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
             let _ =
                 canvas.set_attribute("data-state", &format!("{},{}", state.0, u8::from(state.1)));
             last = Some(state);
+        }
+    })
+    .map_err(error)
+}
+
+#[wasm_bindgen]
+pub fn start_relay(canvas: HtmlCanvasElement) -> Result<(), JsValue> {
+    let (app, game) = relay::build().map_err(error)?;
+    let mut run = tide3d::GameLoop::new(game);
+    let mut previous = None;
+    app.run(move |app, time| {
+        run.advance(app, time);
+        let now = (run.game.progress(), run.game.elapsed_ms() / 10);
+        if previous != Some(now) {
+            let ([speed, meters, score, total, phase], elapsed) = now;
+            let _ = canvas.set_attribute(
+                "data-state",
+                &format!(
+                    "{speed},{meters},{score},{total},{phase},{elapsed},{}",
+                    relay::LENGTH
+                ),
+            );
+            previous = Some(now);
         }
     })
     .map_err(error)

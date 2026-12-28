@@ -296,6 +296,7 @@ pub struct SceneRenderer {
     model_revision: u64,
     synced: Option<(usize, u64)>,
     selector: adaptive::Selector,
+    request_grouped: bool,
     sync: SyncStats,
     uniform_bytes: usize,
 }
@@ -314,6 +315,7 @@ impl SceneRenderer {
             model_revision: 0,
             synced: None,
             selector: adaptive::Selector::default(),
+            request_grouped: false,
             sync: Default::default(),
             uniform_bytes: 0,
         }
@@ -323,9 +325,11 @@ impl SceneRenderer {
     pub fn set_visibility_cache(&mut self, enabled: bool) {
         self.renderer.set_visibility_cache(enabled)
     }
-    /// Cull many single-instance, single-detail batches in a single dispatch.
+    /// Request a shared visibility dispatch even below the automatic threshold.
+    /// False releases the request. Use [RenderMode::GpuDriven] with false to
+    /// benchmark per-batch visibility independently of Auto.
     pub fn set_grouped_culling(&mut self, enabled: bool) {
-        self.renderer.set_grouped_culling(enabled)
+        self.request_grouped = enabled;
     }
     /// Stages, depth-only draw overhead and the effective occlusion mode.
     pub fn frame_graph(&self) -> crate::driven::FrameGraph {
@@ -418,14 +422,17 @@ impl SceneRenderer {
         #[cfg(feature = "models")]
         self.sync
             .add(self.pages.prepare(app, &mut self.renderer, &frame)?);
-        // Count the current frame's active batches after model and page swaps.
-        let driven = self.selector.select(
+        // Include the current frame's model and page swaps in the budget.
+        let selection = self.selector.select(
             app,
             self.renderer.indirect_available(),
-            self.renderer.grouped_requested(),
-            self.renderer.active_geometry(),
+            self.request_grouped,
+            self.renderer.workload(),
         );
-        self.renderer.set_gpu_driven(driven);
+        self.renderer
+            .set_gpu_driven(selection != adaptive::Selection::Direct);
+        self.renderer
+            .set_grouped_culling(selection == adaptive::Selection::Grouped);
         // A map can change independently of the scene journal, even on a still frame.
         self.renderer
             .sync_maps(frame.device, frame.queue, &app.maps)?;

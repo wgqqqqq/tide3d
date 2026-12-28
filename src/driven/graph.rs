@@ -125,6 +125,10 @@ pub struct FrameGraph {
     /// Actual dispatches in the per-batch instance visibility stage.
     /// Reused visibility lists require no dispatches.
     pub instance_dispatches: u32,
+    /// Per-batch visibility workspaces first allocated during this draw.
+    pub instance_allocations: usize,
+    /// One shared frustum or Hi-Z dispatch, zero on a cache hit.
+    pub grouped_dispatches: u32,
     pub crowd_draws: usize,
     pub crowd_actors: usize,
     pub shadow_draws: usize,
@@ -136,6 +140,12 @@ pub struct FrameGraph {
 }
 
 impl FrameGraph {
+    /// Actual dispatches for ordinary mesh visibility and detail selection.
+    /// Excludes depth pyramid, terrain and animation work.
+    pub fn visibility_dispatches(&self) -> u32 {
+        self.instance_dispatches + self.grouped_dispatches + self.meshlet_dispatches
+    }
+
     pub fn stages(&self) -> &'static [Stage] {
         self.stages
     }

@@ -21,7 +21,10 @@ mod terrain;
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
 use compute::{Compute, Lists};
 use raster::Raster;
-use std::{ops::Range, sync::Arc};
+use std::{
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
 use wgpu::{self as gpu, BufferUsages as Usage, util::DeviceExt};
 
 pub(crate) const SAMPLES: u32 = 4;
@@ -35,6 +38,45 @@ pub struct DrawStats {
     pub batches: usize,
     /// Direct or indirect calls encoded, including any empty indirect draws.
     pub draw_calls: usize,
+}
+
+// Recompute only on a batch layout or geometry change. Camera, transform
+// and material edits leave the draw budget and storage requirements intact.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Workload {
+    pub batches: usize,
+    pub instances: u64,
+    pub triangles: u64,
+    pub groupable: bool,
+    pub oversized: bool,
+    extra_draws: usize,
+}
+
+impl Workload {
+    pub(crate) fn estimate(
+        batches: impl Iterator<Item = (u64, u64, usize, bool)>,
+        group_limit: usize,
+    ) -> Self {
+        let mut budget = Self {
+            groupable: true,
+            ..Self::default()
+        };
+        for (instances, faces, levels, storage) in batches {
+            if instances == 0 {
+                continue;
+            }
+            budget.batches += 1;
+            budget.instances = budget.instances.saturating_add(instances);
+            budget.triangles = budget
+                .triangles
+                .saturating_add(instances.saturating_mul(faces));
+            budget.extra_draws += usize::from(levels > 1);
+            budget.groupable &= instances == 1 && levels == 1;
+            budget.oversized |= !storage;
+        }
+        budget.groupable &= !budget.oversized && (1..=group_limit).contains(&budget.batches);
+        budget
+    }
 }
 
 struct GeometryBuffers {
@@ -112,7 +154,15 @@ impl Bounds {
 
 struct Allocation {
     source: gpu::Buffer,
+    // Created on the first per-batch visibility dispatch. Direct and grouped
+    // draws read instance attributes from source and never need ID streams.
     lists: Option<Lists>,
+}
+
+impl Allocation {
+    fn supports_visibility(&self) -> bool {
+        self.source.usage().contains(Usage::STORAGE)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +213,13 @@ impl SyncStats {
 }
 
 impl Batch {
+    fn index_counts(&self) -> [u32; 2] {
+        [
+            self.meshes[0].count,
+            self.meshes.get(1).map_or(0, |low| low.count),
+        ]
+    }
+
     // Only the scene's revision journal can supply these indices. An expired
     // journal or changed layout always falls through to the full diff.
     fn patch(
@@ -233,7 +290,7 @@ impl Batch {
         let allocate = self
             .data
             .as_ref()
-            .is_none_or(|a| a.source.size() < bytes || (a.lists.is_none() && gpu.is_some()));
+            .is_none_or(|a| a.source.size() < bytes || (!a.supports_visibility() && gpu.is_some()));
         let old = if allocate {
             &[][..]
         } else {
@@ -275,22 +332,16 @@ impl Batch {
                 usage,
                 mapped_at_creation: false,
             });
-            let lists = gpu.map(|c| Lists::new(device, c, &source));
-            self.data = Some(Allocation { source, lists });
+            self.data = Some(Allocation {
+                source,
+                lists: None,
+            });
         }
         let data = self.data.as_ref().unwrap();
-        if (allocate || input.len() != self.previous.len())
+        if input.len() != self.previous.len()
             && let Some(lists) = &data.lists
         {
-            lists.configure(
-                queue,
-                self.bounds,
-                input.len() as u32,
-                [
-                    self.meshes[0].count,
-                    self.meshes.get(1).map_or(0, |low| low.count),
-                ],
-            );
+            lists.configure(queue, self.bounds, input.len() as u32, self.index_counts());
         }
         let mut bytes_written = 0;
         self.previous.truncate(input.len());
@@ -391,6 +442,8 @@ impl UploadPlan {
 /// One renderer per device and view. Reuse it across frames.
 pub struct DrivenRenderer {
     batches: Vec<Batch>,
+    workload: OnceLock<Workload>,
+    group_limit: usize,
     compute: Option<Compute>,
     raster: Raster,
     enabled: bool,
@@ -415,6 +468,12 @@ impl DrivenRenderer {
         let compute = capable.then(|| Compute::new(device, &raster));
         Self {
             batches: Vec::new(),
+            workload: OnceLock::new(),
+            group_limit: if capable && !masked {
+                grouped::capacity(&device.limits())
+            } else {
+                0
+            },
             compute,
             raster,
             enabled: !masked,
@@ -511,7 +570,7 @@ impl DrivenRenderer {
     /// If any active batch is too large, use the full-detail direct path
     /// for the whole view. Empty batches are ignored.
     pub fn gpu_driven(&self) -> bool {
-        self.enabled && self.compute.is_some() && self.active().all(|(_, a)| a.lists.is_some())
+        self.enabled && self.compute.is_some() && !self.workload().oversized
     }
 
     /// Select low detail below this projected size in physical pixels.
@@ -548,7 +607,10 @@ impl DrivenRenderer {
             Key::Shape(_) => true,
             Key::Model { asset, .. } => keep(asset),
         });
-        self.grouped.dirty |= self.batches.len() != before;
+        if self.batches.len() != before {
+            self.workload.take();
+            self.grouped.dirty = true;
+        }
     }
 
     #[cfg(feature = "models")]
@@ -627,6 +689,7 @@ impl DrivenRenderer {
         } else {
             self.batches.push(batch);
         }
+        self.workload.take();
         self.grouped.dirty = true;
         Ok(())
     }
@@ -660,6 +723,9 @@ impl DrivenRenderer {
             .find(|b| b.key == key)
             .ok_or("upload this geometry before syncing instances")?;
         let resized = batch.previous.len() != instances.len();
+        if resized {
+            self.workload.take();
+        }
         // Color and palette edits leave the grouped visibility table intact.
         self.grouped.dirty |=
             resized || (instances.len() == 1 && batch.previous[0].matrix != instances[0].matrix);
@@ -698,25 +764,34 @@ impl DrivenRenderer {
         self.compute.is_some() && !self.requires_visibility_mask()
     }
 
-    pub(crate) fn grouped_requested(&self) -> bool {
-        self.grouped.enabled
-    }
-
-    /// Instance count and triangles per full-detail mesh for each active draw.
-    pub(crate) fn active_geometry(&self) -> impl Iterator<Item = (u64, u64)> {
-        self.active()
-            .map(|(b, _)| (b.previous.len() as u64, u64::from(b.meshes[0].count / 3)))
+    pub(crate) fn workload(&self) -> Workload {
+        *self.workload.get_or_init(|| {
+            Workload::estimate(
+                self.active().map(|(b, a)| {
+                    (
+                        b.previous.len() as u64,
+                        u64::from(b.meshes[0].count / 3),
+                        b.meshes.len(),
+                        a.supports_visibility(),
+                    )
+                }),
+                self.group_limit,
+            )
+        })
     }
 
     pub fn stats(&self) -> DrawStats {
-        let levels = self.levels();
-        let mut stats = DrawStats::default();
-        for (batch, _) in self.active() {
-            stats.instances += batch.previous.len();
-            stats.batches += 1;
-            stats.draw_calls += levels.min(batch.meshes.len());
+        let workload = self.workload();
+        DrawStats {
+            instances: workload.instances as usize,
+            batches: workload.batches,
+            draw_calls: workload.batches
+                + if self.levels() == 2 {
+                    workload.extra_draws
+                } else {
+                    0
+                },
         }
-        stats
     }
 
     pub(crate) fn prepare_post(
@@ -808,8 +883,9 @@ impl DrivenRenderer {
         let driven = self.gpu_driven();
         let levels = self.levels();
         if driven && !self.requires_visibility_mask() {
+            let workload = self.workload();
             self.grouped
-                .prepare(device, queue, &self.raster, &self.batches);
+                .prepare(device, queue, &self.raster, &self.batches, workload);
         }
         let sample_depth = self.grouped.active
             && self.grouped.occlusion
@@ -896,13 +972,14 @@ impl DrivenRenderer {
                         occlusion.then(|| self.grouped.depth()),
                     );
                     self.graph.meshlet_dispatches = 3;
-                    self.classified = self.active().count();
+                    self.classified = self.workload().batches;
                     self.grouped.visible_for = view;
                 }
                 Stage::GroupedVisibility => {
                     self.classified = self.grouped.encode(encoder, &self.raster, view, occlusion);
+                    self.graph.grouped_dispatches = 1;
                 }
-                Stage::InstanceVisibility => self.classify(encoder, view),
+                Stage::InstanceVisibility => self.classify(device, queue, encoder, view),
                 Stage::Animation => {
                     #[cfg(feature = "models")]
                     self.crowds.sample(queue, encoder, &mut self.graph);
@@ -932,7 +1009,13 @@ impl DrivenRenderer {
         }
     }
 
-    fn classify(&mut self, encoder: &mut gpu::CommandEncoder, view: Option<CullView>) {
+    fn classify(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        encoder: &mut gpu::CommandEncoder,
+        view: Option<CullView>,
+    ) {
         let compute = self.compute.as_ref().unwrap();
         let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
             label: Some("Tide3D visibility and LOD"),
@@ -943,12 +1026,16 @@ impl DrivenRenderer {
             if batch.previous.is_empty() || (view.is_some() && batch.visible_for == view) {
                 continue;
             }
-            let data = batch.data.as_ref().unwrap();
-            self.graph.instance_dispatches += compute.encode(
-                &mut pass,
-                data.lists.as_ref().unwrap(),
-                batch.previous.len() as u32,
-            );
+            let count = batch.previous.len() as u32;
+            let indices = batch.index_counts();
+            let data = batch.data.as_mut().unwrap();
+            let lists = data.lists.get_or_insert_with(|| {
+                let lists = Lists::new(device, compute, &data.source);
+                lists.configure(queue, batch.bounds, count, indices);
+                self.graph.instance_allocations += 1;
+                lists
+            });
+            self.graph.instance_dispatches += compute.encode(&mut pass, lists, count);
             batch.visible_for = view;
             self.classified += 1;
         }
@@ -961,33 +1048,35 @@ impl DrivenRenderer {
         driven: bool,
         levels: usize,
     ) {
-        let mut pass = self.raster.begin(encoder, target, self.background, driven);
         let grouped = self.grouped.current();
-        if let Some(commands) = grouped {
-            commands.bind(&mut pass);
-        }
+        // Grouped commands always draw zero or one instance, starting at
+        // zero. Reuse the direct attribute layout for these indirect calls.
+        let indexed_ids = driven && grouped.is_none();
+        let mut pass = self
+            .raster
+            .begin(encoder, target, self.background, indexed_ids);
         for (i, (b, a)) in self.active().enumerate() {
             pass.set_bind_group(2, &b.texture, &[]);
-            if driven {
+            if indexed_ids {
                 let lists = a.lists.as_ref().unwrap();
                 pass.set_bind_group(1, &lists.source_group, &[]);
-                if let Some(commands) = grouped {
-                    if let Some(streams) = &self.clusters.streams {
-                        pass.set_vertex_buffer(0, b.meshes[0].vertices.slice(..));
-                        streams.bind(&mut pass, i);
-                    } else {
-                        b.meshes[0].bind(&mut pass);
-                    }
-                    commands.draw(&mut pass, i);
-                    continue;
-                }
                 for (level, mesh) in b.meshes.iter().take(levels).enumerate() {
                     mesh.bind(&mut pass);
                     lists.draw(&mut pass, level as u64, mesh.count, b.previous.len() as u32);
                 }
+                continue;
+            }
+            pass.set_vertex_buffer(1, a.source.slice(..));
+            if let Some(commands) = grouped {
+                if let Some(streams) = &self.clusters.streams {
+                    pass.set_vertex_buffer(0, b.meshes[0].vertices.slice(..));
+                    streams.bind(&mut pass, i);
+                } else {
+                    b.meshes[0].bind(&mut pass);
+                }
+                commands.draw(&mut pass, i);
             } else {
                 b.meshes[0].bind(&mut pass);
-                pass.set_vertex_buffer(1, a.source.slice(..));
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
             }
         }
@@ -1003,6 +1092,7 @@ impl DrivenRenderer {
     /// The host submits the same encoder and maps the destination asynchronously.
     pub fn copy_draw_counts(&self, encoder: &mut gpu::CommandEncoder, dst: &gpu::Buffer) -> bool {
         if !self.gpu_driven()
+            || self.graph.path == RenderPath::Direct
             || !dst.usage().contains(Usage::COPY_DST)
             || dst.size() < self.stats().batches as u64 * 8
         {
@@ -1013,10 +1103,8 @@ impl DrivenRenderer {
             return true;
         }
         for (i, (_, a)) in self.active().enumerate() {
-            a.lists
-                .as_ref()
-                .unwrap()
-                .copy_counts(encoder, dst, i as u64 * 8);
+            let Some(lists) = &a.lists else { return false };
+            lists.copy_counts(encoder, dst, i as u64 * 8);
         }
         true
     }

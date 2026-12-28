@@ -1,12 +1,11 @@
 //! A persistent table for scenes split across many independent single-mesh
 //! batches. Keep its cache separate from the per-batch scans and ID lists.
 use super::{
-    Batch, CullView, Raster, Usage,
-    compute::{self, COMMAND, LANES},
+    Batch, CullView, Raster, Usage, Workload,
+    compute::{COMMAND, LANES},
     gpu,
     occlusion::HiZ,
 };
-use gpu::util::DeviceExt;
 use std::ops::Range;
 
 const MIN_BATCHES: usize = 16;
@@ -22,26 +21,20 @@ struct Single {
     count: u32,
 }
 
-fn eligible(
-    limits: &gpu::Limits,
-    sizes: impl Iterator<Item = (usize, usize)>,
-    minimum: usize,
-) -> Option<usize> {
-    let mut count = 0;
-    for (instances, meshes) in sizes {
-        match (instances, meshes) {
-            (0, _) => continue,
-            (1, 1) => count += 1,
-            _ => return None,
-        }
-    }
+// Called once per compute-capable device. The table has a larger stride
+// than either the instance source or the indirect command buffer.
+pub(super) fn capacity(limits: &gpu::Limits) -> usize {
     let cap = limits
         .max_buffer_size
         .min(limits.max_storage_buffer_binding_size);
-    (count >= minimum
-        && count as u64 <= cap / size_of::<Single>() as u64
-        && compute::fits(limits, count as u64))
-    .then_some(count)
+    (cap / size_of::<Single>() as u64)
+        .min(u64::from(limits.max_compute_workgroups_per_dimension) * u64::from(LANES))
+        .min(u64::from(u32::MAX / 2)) as usize
+}
+
+fn eligible(workload: Workload, clustered: bool) -> Option<usize> {
+    let minimum = if clustered { 1 } else { MIN_BATCHES };
+    (workload.groupable && workload.batches >= minimum).then_some(workload.batches)
 }
 
 // Only inspect the table after edits. The common camera-only path never
@@ -91,6 +84,7 @@ impl Grouped {
         queue: &gpu::Queue,
         raster: &Raster,
         batches: &[Batch],
+        workload: Workload,
     ) {
         if !self.enabled && !self.occlusion && !self.clustered {
             return;
@@ -105,12 +99,7 @@ impl Grouped {
                     self.visible_for = None;
                 }
             }
-            let sizes = batches.iter().map(|b| (b.previous.len(), b.meshes.len()));
-            let Some(count) = eligible(
-                &device.limits(),
-                sizes,
-                if self.clustered { 1 } else { MIN_BATCHES },
-            ) else {
+            let Some(count) = eligible(workload, self.clustered) else {
                 self.rows.clear();
                 self.visible_for = None;
                 return;
@@ -216,7 +205,6 @@ pub(super) struct Commands {
     layout: gpu::BindGroupLayout,
     pub(super) table: gpu::Buffer,
     pub(super) args: gpu::Buffer,
-    zero: gpu::Buffer,
     group: gpu::BindGroup,
     pipeline: gpu::ComputePipeline,
 }
@@ -241,11 +229,6 @@ impl Commands {
             COMMAND,
             Usage::INDIRECT | Usage::COPY_SRC,
         );
-        let zero = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
-            label: Some("Instance zero"),
-            contents: &[0; 4],
-            usage: Usage::VERTEX,
-        });
         let binding = |binding, read_only| gpu::BindGroupLayoutEntry {
             binding,
             visibility: gpu::ShaderStages::COMPUTE,
@@ -294,14 +277,9 @@ impl Commands {
             layout,
             table,
             args,
-            zero,
             group,
             pipeline,
         }
-    }
-
-    pub fn bind(&self, pass: &mut gpu::RenderPass<'_>) {
-        pass.set_vertex_buffer(1, self.zero.slice(..));
     }
 
     pub fn draw(&self, pass: &mut gpu::RenderPass<'_>, index: usize) {
@@ -332,7 +310,11 @@ mod tests {
             limits: &gpu::Limits,
             sizes: impl Iterator<Item = (usize, usize)>,
         ) -> Option<usize> {
-            super::eligible(limits, sizes, MIN_BATCHES)
+            let workload = Workload::estimate(
+                sizes.map(|(n, levels)| (n as u64, 12, levels, true)),
+                capacity(limits),
+            );
+            super::eligible(workload, false)
         }
         assert_eq!(size_of::<Single>(), 96);
         let singles = |n| std::iter::repeat_n((1, 1), n);

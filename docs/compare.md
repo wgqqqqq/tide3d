@@ -43,6 +43,8 @@ For the [Android emulator](mobile.md#android-emulator-with-host-vulkan), the [re
 
 ## Four-platform replay
 
+The [complex workload suite](complex.md) adds Intel Sponza, a moving school with 10,000 skinned actors and streamed terrain. It has a shorter Auto-only schedule with its own results directory. For physical phones, see [device collection](devices.md).
+
 This sweep compares Tide3D to itself on four hosts. The upstream JavaScript comparisons above are separate. All hosts share the three Rust scenes and the prepared GLBs. Install the [mobile toolchains](mobile.md) on an Apple Silicon Mac. Boot an iOS simulator and an [arm64 Android emulator with host Vulkan](mobile.md#android-emulator-with-host-vulkan). Use their specific identifiers for `UDID` and `serial`. Start with `cargo tide bench examples` above to build the Wasm and prepare the assets.
 
 ```sh

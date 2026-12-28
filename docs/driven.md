@@ -20,7 +20,7 @@ fn main() -> AppResult {
 
 ## Automatic selection
 
-Ordinary scenes need no switches. `App::new()` defaults to `RenderMode::Auto`. After synchronizing active geometry, each view selects a path from device support, active instance counts, full-detail triangle counts and batch density. This is a cost estimate. It never times a frame, reads GPU counters or scans transforms to make the decision.
+Ordinary scenes need no switches. `App::new()` defaults to `RenderMode::Auto`. Each view selects a path after synchronizing models and geometry pages. The renderer caches active batch sizes, detail levels, storage eligibility and full-detail triangle counts. A batch resize, geometry replacement or page swap invalidates this estimate. Camera motion, transform edits and color changes reuse it. Selection requires no frame timing or GPU readback.
 
 | Request | Behavior |
 | --- | --- |
@@ -30,7 +30,15 @@ Ordinary scenes need no switches. `App::new()` defaults to `RenderMode::Auto`. A
 
 `app.render_mode()` returns the request. After rendering, `renderer.frame_graph().path` shows the executed path. The legacy `app.gpu_driven = false` switch still disables GPU visibility. Restoring it to `true` restores Auto or a previous explicit GPU request. The low-level `DrivenRenderer` keeps its explicit policy. Standalone crowd and skinning workloads retain their existing capability requirements.
 
-The [selector](../src/app/adaptive.rs) enters GPU mode for at least `max(8192, 512 × batches)` instances or `max(1048576, 65536 × batches)` full-detail triangles. Native mobile builds multiply the triangle threshold by four pending physical-device calibration. The exit thresholds are 25% lower to limit oscillation near a boundary. Switching scenes or overriding the policy clears the previous automatic state. Explicit grouped culling, Hi-Z, meshlets, hierarchical scans or terrain keep their GPU path on eligible devices.
+On devices supporting indirect draws, the [selector](../src/app/adaptive.rs) checks the following paths in order.
+
+| Path | Entry conditions |
+| --- | --- |
+| Grouped | At least 128 active batches, each with exactly one instance and one detail mesh. The shared table and dispatch must fit device limits. Total triangles must reach 1,048,576 on desktop and Web or 2,097,152 on native mobile. |
+| Per-batch | At least `max(8192, 512 × batches)` instances or `max(1048576, 65536 × batches)` full-detail triangles. Native mobile multiplies this triangle threshold by four. |
+| Direct | Smaller workloads, disabled GPU visibility or an active batch exceeding compute storage limits. |
+
+These thresholds are initial estimates pending physical-device calibration. The current automatic path keeps a 25% lower exit threshold. Losing eligibility takes effect immediately. Switching scenes or overriding the policy clears the previous automatic state. Explicit grouped culling, Hi-Z, meshlets, hierarchical scans and terrain keep their existing capability checks.
 
 For a full-detail culling comparison, request `RenderMode::GpuDriven` and set `app.lod_pixels = 0.`. A positive threshold permits lower-detail geometry for small objects. The default threshold is 28 physical pixels. The GPU uses a conservative projected size, so the cutoff can change with orientation, distance from the center of the view, and device pixel ratio.
 
@@ -76,7 +84,7 @@ For the detail test, let `p` be the clip-space center and `r` the componentwise 
 
 The renderer emits up to two indirect draws per active batch. Identical high and low geometry, including the built-in box and plane, uses one vertex/index pair and one draw with all visible instances in the high stream. When using distinct levels, high detail draws before low detail. Avoid relying on draw order for coplanar surfaces split across levels or batches.
 
-Per allocated instance the GPU holds a 68-byte source record and space for two 4-byte output IDs. Each block of 64 records needs another 32 bytes of scratch storage. Per batch there are 48 bytes of parameters and 40 bytes of draw arguments. The CPU keeps a snapshot for incremental synchronization. This renderer is separate from the [orthographic box and shadow path](culling.md). Skinned meshes use the [animated mesh pipeline](skinning.md).
+The GPU keeps a 68-byte source record for each allocated instance. The first per-batch classification allocates two 4-byte output IDs per instance, 32 bytes per 64-record block, 48 bytes of parameters and 40 bytes of draw arguments per batch. Direct and grouped draws can skip these allocations entirely. Switching paths retains existing workspaces for reuse until a batch grows or is replaced. The CPU keeps a snapshot for incremental synchronization. This renderer is separate from the [orthographic box and shadow path](culling.md). Skinned meshes use the [animated mesh pipeline](skinning.md).
 
 ## Limits and counters
 
@@ -84,7 +92,16 @@ The renderer checks compute workgroups, storage bindings, dispatch dimensions an
 
 On the iPhone 16 simulator used here, Metal exposes compute and vertex storage without indirect execution. Auto draws directly. With the simulator's optional storage feature an explicit GPU request runs the same visibility pass, then [masks unused IDs](../src/driven/masked.wgsl) and issues fixed-count draws. `RenderPath::Masked` still invokes vertex shaders for the hidden tail. It cannot measure the throughput of a physical iPhone's indirect draws. The mask path is limited to ordinary instances and excludes grouped culling, terrain and meshlet indirect submission.
 
-`gpu_driven()` reports GPU visibility, including masked visibility. `frame_graph().instance_dispatches` counts actual work submissions for ordinary instance visibility, including mask passes and excluding cached lists and separate grouped or meshlet kernels. `stats()` reports source instances, nonempty geometry batches and encoded draw calls, including zero-instance indirect calls. For optional per-level diagnostics, call `copy_draw_counts` on the same encoder after a nonzero-sized GPU draw. Provide a buffer with `COPY_DST | MAP_READ` usage and at least `stats().batches * 8` bytes. Submit and map asynchronously. Each nonempty batch contributes two little-endian u32s in upload order, high then low. Direct mode, missing copy usage or an undersized destination returns false. A delayed reader should associate each sample with the batch layout at the time of encoding.
+`gpu_driven()` reports GPU visibility, including masked visibility. `stats()` reports source instances, nonempty geometry batches and encoded draw calls, including zero-instance indirect calls. Inspect `renderer.frame_graph()` after rendering.
+
+| Counter | Meaning |
+| --- | --- |
+| `visibility_dispatches()` | Actual per-batch, grouped and meshlet dispatches combined. A cached view reports zero. Depth-pyramid construction, terrain and animation are separate. |
+| `instance_dispatches` | Per-batch scans including any mask passes. |
+| `grouped_dispatches` | One shared visibility dispatch for uncached grouped or Hi-Z views. |
+| `instance_allocations` | Number of new per-batch workspaces allocated this frame. |
+
+For optional per-level diagnostics, call `copy_draw_counts` on the same encoder after a nonzero-sized GPU draw. Provide a buffer with `COPY_DST | MAP_READ` usage and at least `stats().batches * 8` bytes. Submit and map asynchronously. Each nonempty batch contributes two little-endian u32s in upload order, high then low. Direct mode, missing copy usage or an undersized destination returns false. A delayed reader should associate each sample with the batch layout at the time of encoding.
 
 ## Check correctness and timing
 
@@ -111,9 +128,11 @@ The lower-detail cylinder has 32 triangles, down from 192. The mixed view change
 
 ## Many single-instance meshes
 
-`SceneRenderer::set_grouped_culling(true)` or `DrivenRenderer::set_grouped_culling(true)` opts into the [Sponza path](architecture.md). At least 16 active batches must each contain one instance and one detail mesh. If this condition or the buffer and workgroup limits fail, the renderer retains the ordinary per-batch path. Check `grouped_culling_active()` after drawing.
+[Intel Sponza](architecture.md) enters this path automatically on eligible devices. To compare it with independent GPU scans, use `app.set_render_mode(RenderMode::GpuDriven)` with Hi-Z and meshlets disabled. Set `renderer.set_grouped_culling(false)` for independent scans and `true` to request grouping. In Auto, false releases this explicit request. The low-level `DrivenRenderer` still defaults to independent scans.
 
-The GPU reads a persistent table of transforms, bounds and index counts. A single compute dispatch writes one 20-byte indexed indirect command per batch. The renderer still binds each mesh and issues its own draw in upload order. An edit updates the contiguous range from first to last differing table row. `grouped_upload_bytes()` measures those writes separately from the regular instance stream. Camera motion invalidates visibility and leaves the table intact. Grouped and per-batch commands have independent visibility caches.
+Manual grouping requires at least 16 active batches with one instance and one detail mesh each. If the layout, buffer or workgroup limits fail, the renderer uses ordinary per-batch visibility when supported. Check `grouped_culling_active()` after drawing.
+
+The GPU reads a persistent table of transforms, bounds and index counts. A single compute dispatch writes one 20-byte indexed indirect command per batch. The renderer binds each mesh and issues its own draw in upload order. Each command draws zero or one instance starting at zero, so the vertex shader reads attributes straight from the resident source buffer. An edit updates the contiguous range from first to last differing table row. `grouped_upload_bytes()` measures those writes separately from the regular instance stream. Camera motion invalidates visibility and leaves the table intact. Grouped and per-batch commands have independent visibility caches.
 
 ## Current-frame occlusion
 

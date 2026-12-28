@@ -1,15 +1,24 @@
 #!/bin/sh
-# Apple Silicon simulator bundle. A device needs the app owner's signing identity.
+# Simulator by default. TIDE_IOS_DEVICE=1 emits a separate unsigned device bundle.
 set -eu
 cd "$(dirname "$0")/../.."
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
-target=aarch64-apple-ios-sim
 out=$PWD/target/mobile
+build=$out
+target=aarch64-apple-ios-sim
+platform=iphonesimulator
+triple=arm64-apple-ios15.0-simulator
+if [ "${TIDE_IOS_DEVICE:-0}" = 1 ]; then
+    out=$out/device
+    target=aarch64-apple-ios
+    platform=iphoneos
+    triple=arm64-apple-ios15.0
+fi
 app=$out/TideIsland.app
-sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+sdk=$(xcrun --sdk "$platform" --show-sdk-path)
 cargo_bin=${CARGO:-cargo}
 if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
     cargo_bin=$(rustup which cargo)
@@ -22,7 +31,7 @@ case "${TIDE_SCENE:-island}" in
     compare) set -- --features compare --release; app=$out/TideCompare.app ;;
     *) echo "Expected TIDE_SCENE=island, mission, expedition, aurora or compare" >&2; exit 1 ;;
 esac
-"$cargo_bin" build "$@" --target-dir "$out" --locked -p tide3d-mobile --target "$target" --lib
+"$cargo_bin" build "$@" --target-dir "$build" --locked -p tide3d-mobile --target "$target" --lib
 mkdir -p "$app"
 cp examples/mobile/ios/Info.plist "$app/"
 case "${TIDE_SCENE:-island}" in
@@ -35,17 +44,17 @@ profile=debug
 if [ "${TIDE_SCENE:-island}" = compare ]; then
     profile=release
     plutil -remove UISupportedInterfaceOrientations.0 "$app/Info.plist"
-    for name in instancing_scatter performance_renderbundle lights_dynamic Flower; do
-        glb="target/compare/$name.glb"
-        [ -f "$glb" ] || { echo "Prepare $glb with cargo tide bench examples first" >&2; exit 1; }
-        cp "$glb" "$app/"
-    done
+    sh examples/mobile/compare-assets.sh "$app"
 fi
-xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -isysroot "$sdk" \
-    examples/mobile/ios/main.c "$out/$target/$profile/libtide3d_mobile.a" -o "$app/TideIsland" \
+xcrun --sdk "$platform" clang -target "$triple" -isysroot "$sdk" \
+    examples/mobile/ios/main.c "$build/$target/$profile/libtide3d_mobile.a" -o "$app/TideIsland" \
     -Wl,-dead_strip -lobjc -lc++ -framework CoreFoundation -framework Foundation \
     -framework CoreGraphics -framework Metal -framework UIKit -framework QuartzCore \
     -framework Security
-codesign --force --sign - "$app"
-codesign --verify "$app"
-echo "Built $app"
+if [ "$platform" = iphoneos ]; then
+    echo "Built $app (requires development provisioning and signing)"
+else
+    codesign --force --sign - "$app"
+    codesign --verify "$app"
+    echo "Built $app"
+fi

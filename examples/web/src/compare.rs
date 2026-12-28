@@ -1,5 +1,5 @@
 //! Same scene sources as the native examples. The comparison harness owns time and input.
-use super::{Surface, error, open};
+use super::{Surface, error, open, relay::stream};
 use tide3d::prelude::*;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -8,6 +8,8 @@ use web_sys::HtmlCanvasElement;
 mod advanced;
 #[path = "../../common/performance_renderbundle.rs"]
 mod bundle;
+#[path = "../../common/complex.rs"]
+mod complex;
 #[path = "../../common/geometry_cube.rs"]
 mod cube;
 #[path = "../../common/instancing_dynamic.rs"]
@@ -28,6 +30,7 @@ const SIZE: tide3d::wgpu::Extent3d = tide3d::wgpu::Extent3d {
 };
 
 enum Example {
+    Complex(App, Box<complex::Animation>),
     Scatter(App, scatter::Field),
     Bundle(App),
     Lights(App, lights::Lights),
@@ -77,6 +80,10 @@ pub async fn create(
             Example::Field(app, field)
         }
         "instancing_raycast" => Example::Pick(Box::new(raycast::Raycast::new())),
+        _ if complex::NAMES.contains(&name) => {
+            let (app, animation) = complex::create(name, &tex.rgba).map_err(error)?;
+            Example::Complex(app, Box::new(animation))
+        }
         _ => return Err(error("Unknown comparison")),
     };
     let surface = open(canvas).await?;
@@ -102,6 +109,10 @@ impl Comparison {
         let s = &self.surface.config;
         let mut id = -1;
         let app = match &mut self.scene {
+            Example::Complex(app, animation) => {
+                animation.frame(app, tick).map_err(error)?;
+                app
+            }
             Example::Bundle(app) => {
                 bundle::frame(app, tick);
                 app
@@ -159,6 +170,12 @@ impl Comparison {
         Ok(())
     }
 
+    pub fn details(&self) -> String {
+        match &self.scene {
+            Example::Complex(_, a) => a.diagnostics(&self.view).to_string(),
+            _ => String::from("null"),
+        }
+    }
     pub fn path(&self) -> String {
         format!("{:?}", self.view.frame_graph().path)
     }
@@ -176,22 +193,16 @@ impl Comparison {
 
     /// The same final-tick visibility counters as the native harness.
     pub async fn visible(&self) -> Result<Option<u32>, JsValue> {
-        use tide3d::wgpu as gpu;
-        if !self.view.gpu_driven() {
+        let school = match &self.scene {
+            Example::Complex(_, a) => a.school(),
+            _ => None,
+        };
+        let Some((command, counts)) =
+            complex::counters(&self.surface.device, &self.view, school).map_err(error)?
+        else {
             return Ok(None);
-        }
-        let device = &self.surface.device;
-        let counts = device.create_buffer(&gpu::BufferDescriptor {
-            label: Some("Comparison visibility"),
-            size: self.view.stats().batches as u64 * 8,
-            usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        if !self.view.copy_draw_counts(&mut encoder, &counts) {
-            return Err(error("Missing visibility counts"));
-        }
-        self.surface.queue.submit([encoder.finish()]);
+        };
+        self.surface.queue.submit([command]);
         let slice = counts.slice(..);
         Self::map(slice).await?;
         let sum = slice
@@ -227,7 +238,7 @@ impl Comparison {
             self.view.uploaded_bytes() as u32,
             u32::from(self.view.gpu_driven()),
             self.view.classified_batches() as u32,
-            self.view.frame_graph().instance_dispatches,
+            self.view.frame_graph().visibility_dispatches(),
         ]
     }
 }

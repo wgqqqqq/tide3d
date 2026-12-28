@@ -52,6 +52,7 @@ impl DrivenRenderer {
             );
         }
         batch.visible_for = None;
+        self.workload.take();
         self.grouped.dirty = true;
         self.grouped.visible_for = None;
     }

@@ -19,6 +19,7 @@ pub const INSTALL: &str = "Install with cargo install wasm-bindgen-cli --version
 const FILES: &[&str] = &[
     "index.html",
     "expedition.html",
+    "relay.html",
     "lagoon.html",
     "lagoon.css",
     "lagoon.js",

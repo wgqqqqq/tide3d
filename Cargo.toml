@@ -178,3 +178,7 @@ required-features = ["app"]
 [[example]]
 name = "compare_platforms"
 required-features = ["app"]
+
+[[example]]
+name = "relay"
+required-features = ["app"]

@@ -24,3 +24,6 @@ tide3d-world = { path = "../../crates/tide3d-world" }
 serde_json = {workspace = true, optional=true}
 pollster = "0.4"
 winit = { version = "0.30", features = ["android-native-activity"] }
+
+[build-dependencies]
+cc = "1"

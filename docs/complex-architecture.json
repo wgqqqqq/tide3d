@@ -1,0 +1,1210 @@
+{
+  "aggregation": {
+    "direct": {
+      "p50": 5.91,
+      "p95": 9.883
+    },
+    "grouped": {
+      "p50": 4.698,
+      "p95": 7.856
+    },
+    "per_batch": {
+      "p50": 9.27,
+      "p95": 14.913
+    },
+    "occlusion": {
+      "p50": 6.174,
+      "p95": 10.02
+    }
+  },
+  "runs": [
+    {
+      "adapter": "Apple M4",
+      "auto_images_match": true,
+      "auto_path": "Grouped",
+      "backend": "Metal",
+      "color_draw_calls_per_path": 405,
+      "depth_draw_calls": 64,
+      "depth_triangles": 24438,
+      "dispatches_per_moving_view": {
+        "auto": 1,
+        "direct": 0,
+        "grouped": 1,
+        "occlusion": 11,
+        "per_batch": 405
+      },
+      "first_instance_workspace_allocations": {
+        "auto": 0,
+        "direct": 0,
+        "per_batch": 405
+      },
+      "geometry_buffer_bytes": 110536600,
+      "glb_bytes": 71888748,
+      "grouped_images_match": true,
+      "initial_grouped_bytes": 38880,
+      "initial_instance_bytes": 27540,
+      "msaa": 4,
+      "occlusion_images_match": true,
+      "primitive_batches": 405,
+      "pyramid_dispatches": 10,
+      "resolution": [
+        1280,
+        720
+      ],
+      "scene": "Intel Sponza Base Scene 003, geometry only",
+      "skipped_color_triangles_across_views": 755724,
+      "traversal": {
+        "frames": 36,
+        "grouped_table_bytes": 0,
+        "instance_bytes": 0,
+        "serialized_frame_ms": {
+          "direct": {
+            "p50": 4.9025,
+            "p95": 10.205250000000001,
+            "samples": [
+              4.62075,
+              4.576917,
+              5.181791,
+              8.577667,
+              10.205250000000001,
+              4.422375,
+              4.854333,
+              4.553375,
+              5.91,
+              5.986667000000001,
+              9.195500000000001,
+              6.720458000000001,
+              10.53,
+              5.5560410000000005,
+              6.163374999999999,
+              5.1027499999999995,
+              4.585833,
+              4.411542,
+              4.254,
+              4.818290999999999,
+              6.712083,
+              4.527541,
+              4.750624999999999,
+              4.664084,
+              5.425375,
+              5.7595,
+              6.099916,
+              4.9025,
+              5.212083,
+              4.73175,
+              4.012583,
+              4.123625,
+              4.772667,
+              9.481959,
+              4.065334,
+              6.020290999999999
+            ]
+          },
+          "grouped": {
+            "p50": 4.641084,
+            "p95": 8.466208,
+            "samples": [
+              9.917250000000001,
+              4.825666999999999,
+              7.855667,
+              4.483625,
+              3.617041,
+              6.7206660000000005,
+              3.349334,
+              5.61925,
+              8.466208,
+              4.036375,
+              7.0635,
+              4.734958,
+              6.25125,
+              3.8787499999999997,
+              6.754167,
+              6.387167,
+              5.373416,
+              3.194458,
+              2.715708,
+              2.990709,
+              2.9250830000000003,
+              7.806666,
+              3.0256250000000002,
+              7.569707999999999,
+              4.6785000000000005,
+              3.1629169999999998,
+              4.641084,
+              7.53125,
+              4.140209,
+              3.160291,
+              3.6089160000000002,
+              5.095458,
+              2.800625,
+              3.4135839999999997,
+              6.599749999999999,
+              3.8422500000000004
+            ]
+          },
+          "occlusion": {
+            "p50": 6.023458,
+            "p95": 10.020458,
+            "samples": [
+              8.970584,
+              9.015083,
+              6.023458,
+              10.020458,
+              5.791459,
+              5.06975,
+              8.303208,
+              6.370749999999999,
+              8.477542,
+              9.648166999999999,
+              4.277709,
+              9.537375,
+              6.174042,
+              4.209791,
+              5.861542,
+              3.652625,
+              3.5785,
+              3.9745,
+              5.6043330000000005,
+              3.8762499999999998,
+              4.097167,
+              4.538792,
+              7.693458000000001,
+              5.003292,
+              7.8774169999999994,
+              3.077416,
+              8.032333,
+              4.747166,
+              7.9797080000000005,
+              3.642083,
+              7.866834,
+              6.122125,
+              2.556208,
+              6.767958,
+              12.894875,
+              7.2312080000000005
+            ]
+          },
+          "per_batch": {
+            "p50": 9.285125,
+            "p95": 14.913124999999999,
+            "samples": [
+              8.581583,
+              7.359667,
+              7.38875,
+              10.919458,
+              9.285125,
+              14.155542,
+              11.693916,
+              13.052209,
+              6.789708,
+              10.121917,
+              7.746209,
+              8.537125,
+              10.602167,
+              17.198874999999997,
+              7.196167,
+              9.7805,
+              6.4258750000000004,
+              12.680625,
+              11.343833,
+              14.006583,
+              5.851208,
+              14.572834,
+              10.783292,
+              12.943875,
+              6.924917,
+              8.227125000000001,
+              8.747042,
+              10.137708,
+              7.022625000000001,
+              7.977375,
+              9.350916000000002,
+              12.163791999999999,
+              7.1493329999999995,
+              14.913124999999999,
+              8.318041,
+              6.969458
+            ]
+          }
+        },
+        "warmup": 4
+      },
+      "triangles": 3747018,
+      "vertices": 2049137,
+      "views": [
+        {
+          "different_pixels": 0,
+          "eye": [
+            -8.807430267333984,
+            1.5922194719314575,
+            -0.8582578301429749
+          ],
+          "occlusion_color_triangles": 2369186,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 219,
+          "png": "view-01.png",
+          "submitted_triangles": 2406681,
+          "target": [
+            -7.84351921081543,
+            1.786533236503601,
+            -0.6762740015983582
+          ],
+          "vertical_fov_degrees": 58.51197814941406,
+          "visible_primitives": 252
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            10.531103134155273,
+            7.35298490524292,
+            1.52825129032135
+          ],
+          "occlusion_color_triangles": 2852789,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 237,
+          "png": "view-02.png",
+          "submitted_triangles": 3012385,
+          "target": [
+            9.539219856262207,
+            7.375448226928711,
+            1.4030975103378296
+          ],
+          "vertical_fov_degrees": 58.62677764892578,
+          "visible_primitives": 286
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            2.7030184268951416,
+            1.3548955917358398,
+            2.1113815307617188
+          ],
+          "occlusion_color_triangles": 927225,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 84,
+          "png": "view-03.png",
+          "submitted_triangles": 930589,
+          "target": [
+            1.7635663747787476,
+            1.4413033723831177,
+            1.7797738313674927
+          ],
+          "vertical_fov_degrees": 36.25456237792969,
+          "visible_primitives": 89
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -9.594355583190918,
+            6.921101093292236,
+            5.352779865264893
+          ],
+          "occlusion_color_triangles": 2250748,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 196,
+          "png": "view-04.png",
+          "submitted_triangles": 2728175,
+          "target": [
+            -8.653007507324219,
+            6.90089225769043,
+            5.015947341918945
+          ],
+          "vertical_fov_degrees": 58.239322662353516,
+          "visible_primitives": 273
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -2.237139940261841,
+            0.7440546154975891,
+            2.3608016967773438
+          ],
+          "occlusion_color_triangles": 1127577,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 108,
+          "png": "view-05.png",
+          "submitted_triangles": 1127579,
+          "target": [
+            -1.3687520027160645,
+            0.9874652624130249,
+            1.9287669658660889
+          ],
+          "vertical_fov_degrees": 37.21714782714844,
+          "visible_primitives": 109
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -6.595485687255859,
+            10.879121780395508,
+            -0.6290612816810608
+          ],
+          "occlusion_color_triangles": 1810267,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 142,
+          "png": "view-06.png",
+          "submitted_triangles": 1878150,
+          "target": [
+            -5.63270902633667,
+            10.609387397766113,
+            -0.6116158366203308
+          ],
+          "vertical_fov_degrees": 37.24391555786133,
+          "visible_primitives": 175
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -9,
+            1.649999976158142,
+            -0.800000011920929
+          ],
+          "occlusion_color_triangles": 2301876,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 214,
+          "png": "view-07.png",
+          "submitted_triangles": 2309408,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 243
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -0.5,
+            1.649999976158142,
+            0
+          ],
+          "occlusion_color_triangles": 1363122,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 126,
+          "png": "view-08.png",
+          "submitted_triangles": 1363868,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 133
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            8,
+            1.649999976158142,
+            0.800000011920929
+          ],
+          "occlusion_color_triangles": 502571,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 46,
+          "png": "view-09.png",
+          "submitted_triangles": 504250,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 49
+        }
+      ]
+    },
+    {
+      "adapter": "Apple M4",
+      "auto_images_match": true,
+      "auto_path": "Grouped",
+      "backend": "Metal",
+      "color_draw_calls_per_path": 405,
+      "depth_draw_calls": 64,
+      "depth_triangles": 24438,
+      "dispatches_per_moving_view": {
+        "auto": 1,
+        "direct": 0,
+        "grouped": 1,
+        "occlusion": 11,
+        "per_batch": 405
+      },
+      "first_instance_workspace_allocations": {
+        "auto": 0,
+        "direct": 0,
+        "per_batch": 405
+      },
+      "geometry_buffer_bytes": 110536600,
+      "glb_bytes": 71888748,
+      "grouped_images_match": true,
+      "initial_grouped_bytes": 38880,
+      "initial_instance_bytes": 27540,
+      "msaa": 4,
+      "occlusion_images_match": true,
+      "primitive_batches": 405,
+      "pyramid_dispatches": 10,
+      "resolution": [
+        1280,
+        720
+      ],
+      "scene": "Intel Sponza Base Scene 003, geometry only",
+      "skipped_color_triangles_across_views": 755724,
+      "traversal": {
+        "frames": 36,
+        "grouped_table_bytes": 0,
+        "instance_bytes": 0,
+        "serialized_frame_ms": {
+          "direct": {
+            "p50": 6.0777909999999995,
+            "p95": 9.608165999999999,
+            "samples": [
+              5.681417000000001,
+              8.156875,
+              9.38075,
+              4.725625,
+              8.591208,
+              5.530917,
+              6.849458,
+              7.052459,
+              8.187083,
+              5.01025,
+              6.532208000000001,
+              11.137584,
+              9.608165999999999,
+              5.421042,
+              6.655042,
+              8.457457999999999,
+              8.502958999999999,
+              6.852708,
+              4.4651250000000005,
+              5.371459000000001,
+              6.0777909999999995,
+              5.597582999999999,
+              4.600957999999999,
+              7.653834,
+              6.321667000000001,
+              7.212083,
+              4.53125,
+              8.09875,
+              5.27225,
+              6.033084000000001,
+              5.542415999999999,
+              6.626125,
+              3.401167,
+              3.5504170000000004,
+              4.177542,
+              5.820416
+            ]
+          },
+          "grouped": {
+            "p50": 4.896791,
+            "p95": 8.989041,
+            "samples": [
+              6.203459,
+              5.712959,
+              4.697500000000001,
+              4.643625,
+              7.2833749999999995,
+              3.298,
+              7.601291,
+              3.595125,
+              6.4539159999999995,
+              4.894791,
+              7.547166,
+              3.789417,
+              4.896791,
+              5.36875,
+              4.28925,
+              6.0599169999999996,
+              3.3700829999999997,
+              7.392959,
+              4.578208999999999,
+              5.986,
+              6.4715,
+              3.592125,
+              5.048917,
+              10.128165999999998,
+              2.687334,
+              3.196208,
+              6.962333999999999,
+              2.9213329999999997,
+              2.323959,
+              2.373917,
+              8.989041,
+              4.993708000000001,
+              6.469125,
+              2.0029589999999997,
+              6.097499999999999,
+              4.264666999999999
+            ]
+          },
+          "occlusion": {
+            "p50": 6.877292,
+            "p95": 11.640167,
+            "samples": [
+              8.701584,
+              7.808042,
+              4.166125,
+              7.706667,
+              7.962125,
+              7.03925,
+              6.683875,
+              9.124125000000001,
+              6.339957999999999,
+              6.907959,
+              11.640167,
+              9.684,
+              3.9305829999999995,
+              4.413167,
+              17.4675,
+              10.805916999999999,
+              3.645167,
+              7.630667,
+              6.149667,
+              3.5115,
+              7.773916,
+              7.864667000000001,
+              6.224542,
+              5.9930840000000005,
+              4.321834,
+              6.877292,
+              3.394584,
+              7.456667,
+              6.405374999999999,
+              7.295542,
+              5.372415999999999,
+              6.582,
+              8.035917,
+              4.183292,
+              8.47,
+              2.391291
+            ]
+          },
+          "per_batch": {
+            "p50": 9.192791,
+            "p95": 16.29975,
+            "samples": [
+              12.268708,
+              9.182375,
+              14.118583000000001,
+              13.69475,
+              10.362292,
+              9.733875,
+              8.914959,
+              9.121958,
+              13.042375,
+              17.86975,
+              7.559709000000001,
+              11.64025,
+              8.833334,
+              16.29975,
+              8.542209,
+              9.354041,
+              11.790416,
+              11.423957999999999,
+              13.537791,
+              14.761333,
+              9.326792000000001,
+              7.104834,
+              6.831290999999999,
+              9.192791,
+              14.001417,
+              5.56175,
+              7.246708,
+              5.5371250000000005,
+              12.388875,
+              5.234708,
+              7.720375,
+              5.359333,
+              8.599,
+              5.687374999999999,
+              7.909792,
+              9.874083
+            ]
+          }
+        },
+        "warmup": 4
+      },
+      "triangles": 3747018,
+      "vertices": 2049137,
+      "views": [
+        {
+          "different_pixels": 0,
+          "eye": [
+            -8.807430267333984,
+            1.5922194719314575,
+            -0.8582578301429749
+          ],
+          "occlusion_color_triangles": 2369186,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 219,
+          "png": "view-01.png",
+          "submitted_triangles": 2406681,
+          "target": [
+            -7.84351921081543,
+            1.786533236503601,
+            -0.6762740015983582
+          ],
+          "vertical_fov_degrees": 58.51197814941406,
+          "visible_primitives": 252
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            10.531103134155273,
+            7.35298490524292,
+            1.52825129032135
+          ],
+          "occlusion_color_triangles": 2852789,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 237,
+          "png": "view-02.png",
+          "submitted_triangles": 3012385,
+          "target": [
+            9.539219856262207,
+            7.375448226928711,
+            1.4030975103378296
+          ],
+          "vertical_fov_degrees": 58.62677764892578,
+          "visible_primitives": 286
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            2.7030184268951416,
+            1.3548955917358398,
+            2.1113815307617188
+          ],
+          "occlusion_color_triangles": 927225,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 84,
+          "png": "view-03.png",
+          "submitted_triangles": 930589,
+          "target": [
+            1.7635663747787476,
+            1.4413033723831177,
+            1.7797738313674927
+          ],
+          "vertical_fov_degrees": 36.25456237792969,
+          "visible_primitives": 89
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -9.594355583190918,
+            6.921101093292236,
+            5.352779865264893
+          ],
+          "occlusion_color_triangles": 2250748,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 196,
+          "png": "view-04.png",
+          "submitted_triangles": 2728175,
+          "target": [
+            -8.653007507324219,
+            6.90089225769043,
+            5.015947341918945
+          ],
+          "vertical_fov_degrees": 58.239322662353516,
+          "visible_primitives": 273
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -2.237139940261841,
+            0.7440546154975891,
+            2.3608016967773438
+          ],
+          "occlusion_color_triangles": 1127577,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 108,
+          "png": "view-05.png",
+          "submitted_triangles": 1127579,
+          "target": [
+            -1.3687520027160645,
+            0.9874652624130249,
+            1.9287669658660889
+          ],
+          "vertical_fov_degrees": 37.21714782714844,
+          "visible_primitives": 109
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -6.595485687255859,
+            10.879121780395508,
+            -0.6290612816810608
+          ],
+          "occlusion_color_triangles": 1810267,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 142,
+          "png": "view-06.png",
+          "submitted_triangles": 1878150,
+          "target": [
+            -5.63270902633667,
+            10.609387397766113,
+            -0.6116158366203308
+          ],
+          "vertical_fov_degrees": 37.24391555786133,
+          "visible_primitives": 175
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -9,
+            1.649999976158142,
+            -0.800000011920929
+          ],
+          "occlusion_color_triangles": 2301876,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 214,
+          "png": "view-07.png",
+          "submitted_triangles": 2309408,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 243
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -0.5,
+            1.649999976158142,
+            0
+          ],
+          "occlusion_color_triangles": 1363122,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 126,
+          "png": "view-08.png",
+          "submitted_triangles": 1363868,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 133
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            8,
+            1.649999976158142,
+            0.800000011920929
+          ],
+          "occlusion_color_triangles": 502571,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 46,
+          "png": "view-09.png",
+          "submitted_triangles": 504250,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 49
+        }
+      ]
+    },
+    {
+      "adapter": "Apple M4",
+      "auto_images_match": true,
+      "auto_path": "Grouped",
+      "backend": "Metal",
+      "color_draw_calls_per_path": 405,
+      "depth_draw_calls": 64,
+      "depth_triangles": 24438,
+      "dispatches_per_moving_view": {
+        "auto": 1,
+        "direct": 0,
+        "grouped": 1,
+        "occlusion": 11,
+        "per_batch": 405
+      },
+      "first_instance_workspace_allocations": {
+        "auto": 0,
+        "direct": 0,
+        "per_batch": 405
+      },
+      "geometry_buffer_bytes": 110536600,
+      "glb_bytes": 71888748,
+      "grouped_images_match": true,
+      "initial_grouped_bytes": 38880,
+      "initial_instance_bytes": 27540,
+      "msaa": 4,
+      "occlusion_images_match": true,
+      "primitive_batches": 405,
+      "pyramid_dispatches": 10,
+      "resolution": [
+        1280,
+        720
+      ],
+      "scene": "Intel Sponza Base Scene 003, geometry only",
+      "skipped_color_triangles_across_views": 755724,
+      "traversal": {
+        "frames": 36,
+        "grouped_table_bytes": 0,
+        "instance_bytes": 0,
+        "serialized_frame_ms": {
+          "direct": {
+            "p50": 6.410958,
+            "p95": 10.95225,
+            "samples": [
+              10.95225,
+              4.1352079999999996,
+              4.212750000000001,
+              9.371917,
+              5.095959,
+              11.712708000000001,
+              6.542375,
+              9.698,
+              6.047416,
+              6.49575,
+              5.496083,
+              4.043083,
+              9.291832999999999,
+              7.698084,
+              5.894875,
+              4.098,
+              8.264208,
+              9.882625,
+              8.636916,
+              4.058042,
+              7.280333,
+              6.488209,
+              6.410958,
+              8.722666,
+              6.147625000000001,
+              6.270124999999999,
+              6.7785,
+              5.145917,
+              9.246875,
+              8.079832999999999,
+              5.09675,
+              6.5247079999999995,
+              4.294375,
+              5.968833,
+              3.7109159999999997,
+              5.674917
+            ]
+          },
+          "grouped": {
+            "p50": 4.543416,
+            "p95": 7.846458,
+            "samples": [
+              5.062125,
+              5.7867500000000005,
+              5.7697080000000005,
+              8.373291,
+              4.612749999999999,
+              7.846458,
+              4.536459,
+              3.5941660000000004,
+              5.018083,
+              7.7042079999999995,
+              3.0456659999999998,
+              3.490417,
+              3.813042,
+              7.157458,
+              2.87475,
+              2.765375,
+              2.640625,
+              7.614041,
+              2.877125,
+              2.497333,
+              2.8003329999999997,
+              6.732458,
+              2.542,
+              3.0372500000000002,
+              3.2399579999999997,
+              5.125958,
+              3.119875,
+              3.533084,
+              6.964542,
+              6.998583,
+              4.89525,
+              7.661208,
+              4.543416,
+              3.684,
+              5.733916000000001,
+              5.874541
+            ]
+          },
+          "occlusion": {
+            "p50": 5.110917000000001,
+            "p95": 9.190125,
+            "samples": [
+              4.517917,
+              4.083042,
+              8.650417000000001,
+              5.180792,
+              6.371083,
+              5.369416999999999,
+              21.279833,
+              8.708499999999999,
+              5.566875,
+              4.708667,
+              4.006832999999999,
+              8.21275,
+              4.427958,
+              3.5934999999999997,
+              5.110917000000001,
+              3.250458,
+              3.256667,
+              3.2393330000000002,
+              3.0968329999999997,
+              8.211833,
+              3.3890000000000002,
+              6.5705,
+              3.0995,
+              6.243125,
+              4.522125,
+              6.787375,
+              3.730916,
+              9.190125,
+              8.1475,
+              8.751916999999999,
+              4.192708,
+              6.282375,
+              6.341792,
+              6.037125,
+              4.192083,
+              3.348667
+            ]
+          },
+          "per_batch": {
+            "p50": 9.016541,
+            "p95": 14.93825,
+            "samples": [
+              9.304,
+              14.93825,
+              14.067584,
+              8.749917,
+              15.930416999999998,
+              10.0265,
+              7.196584,
+              7.577792,
+              14.189083,
+              10.369709,
+              11.403041,
+              8.680250000000001,
+              8.236165999999999,
+              9.016541,
+              13.256,
+              9.26975,
+              8.36925,
+              8.32725,
+              7.976000000000001,
+              8.479291,
+              11.17625,
+              6.758333,
+              7.2313339999999995,
+              8.751208,
+              14.395625,
+              7.432958,
+              10.887917,
+              12.889417,
+              9.474125,
+              12.423791,
+              5.482417,
+              7.635458000000001,
+              12.48025,
+              7.3444590000000005,
+              5.076792,
+              9.657083
+            ]
+          }
+        },
+        "warmup": 4
+      },
+      "triangles": 3747018,
+      "vertices": 2049137,
+      "views": [
+        {
+          "different_pixels": 0,
+          "eye": [
+            -8.807430267333984,
+            1.5922194719314575,
+            -0.8582578301429749
+          ],
+          "occlusion_color_triangles": 2369186,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 219,
+          "png": "view-01.png",
+          "submitted_triangles": 2406681,
+          "target": [
+            -7.84351921081543,
+            1.786533236503601,
+            -0.6762740015983582
+          ],
+          "vertical_fov_degrees": 58.51197814941406,
+          "visible_primitives": 252
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            10.531103134155273,
+            7.35298490524292,
+            1.52825129032135
+          ],
+          "occlusion_color_triangles": 2852789,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 237,
+          "png": "view-02.png",
+          "submitted_triangles": 3012385,
+          "target": [
+            9.539219856262207,
+            7.375448226928711,
+            1.4030975103378296
+          ],
+          "vertical_fov_degrees": 58.62677764892578,
+          "visible_primitives": 286
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            2.7030184268951416,
+            1.3548955917358398,
+            2.1113815307617188
+          ],
+          "occlusion_color_triangles": 927225,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 84,
+          "png": "view-03.png",
+          "submitted_triangles": 930589,
+          "target": [
+            1.7635663747787476,
+            1.4413033723831177,
+            1.7797738313674927
+          ],
+          "vertical_fov_degrees": 36.25456237792969,
+          "visible_primitives": 89
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -9.594355583190918,
+            6.921101093292236,
+            5.352779865264893
+          ],
+          "occlusion_color_triangles": 2250748,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 196,
+          "png": "view-04.png",
+          "submitted_triangles": 2728175,
+          "target": [
+            -8.653007507324219,
+            6.90089225769043,
+            5.015947341918945
+          ],
+          "vertical_fov_degrees": 58.239322662353516,
+          "visible_primitives": 273
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -2.237139940261841,
+            0.7440546154975891,
+            2.3608016967773438
+          ],
+          "occlusion_color_triangles": 1127577,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 108,
+          "png": "view-05.png",
+          "submitted_triangles": 1127579,
+          "target": [
+            -1.3687520027160645,
+            0.9874652624130249,
+            1.9287669658660889
+          ],
+          "vertical_fov_degrees": 37.21714782714844,
+          "visible_primitives": 109
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -6.595485687255859,
+            10.879121780395508,
+            -0.6290612816810608
+          ],
+          "occlusion_color_triangles": 1810267,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 142,
+          "png": "view-06.png",
+          "submitted_triangles": 1878150,
+          "target": [
+            -5.63270902633667,
+            10.609387397766113,
+            -0.6116158366203308
+          ],
+          "vertical_fov_degrees": 37.24391555786133,
+          "visible_primitives": 175
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -9,
+            1.649999976158142,
+            -0.800000011920929
+          ],
+          "occlusion_color_triangles": 2301876,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 214,
+          "png": "view-07.png",
+          "submitted_triangles": 2309408,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 243
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            -0.5,
+            1.649999976158142,
+            0
+          ],
+          "occlusion_color_triangles": 1363122,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 126,
+          "png": "view-08.png",
+          "submitted_triangles": 1363868,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 133
+        },
+        {
+          "different_pixels": 0,
+          "eye": [
+            8,
+            1.649999976158142,
+            0.800000011920929
+          ],
+          "occlusion_color_triangles": 502571,
+          "occlusion_different_pixels": 0,
+          "occlusion_visible": 46,
+          "png": "view-09.png",
+          "submitted_triangles": 504250,
+          "target": [
+            12,
+            4.400000095367432,
+            0
+          ],
+          "vertical_fov_degrees": 61.999996185302734,
+          "visible_primitives": 49
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tide3D · 复杂场景四端实测</title>
+  <style>
+    :root {
+      --ink: #102e47;
+      --blue: #125981;
+      --fog: #e9f0f5;
+      --surf: #fcfefe;
+      --sea: #007675;
+      --mono: 'SFMono-Regular', Consolas, monospace;
+      color: var(--ink);
+      background: var(--fog);
+      font:
+        15px/1.4 system-ui,
+        'PingFang SC',
+        sans-serif;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+    }
+    main {
+      max-width: 1660px;
+      margin: 0 auto;
+      padding: 26px clamp(14px, 3vw, 50px);
+    }
+    header,
+    nav,
+    .line,
+    .tool,
+    .caption,
+    .readout,
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      margin-bottom: 24px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(24px, 2.2vw, 36px);
+      font-weight: 760;
+      letter-spacing: -0.035em;
+    }
+    h1 i {
+      font:
+        bold italic 1.05em 'Helvetica Neue',
+        Arial;
+      color: var(--blue);
+      margin-right: 13px;
+    }
+    header p {
+      margin-top: 6px;
+      font-size: 14px;
+      color: #4d6675;
+    }
+    button,
+    select {
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+    }
+    button {
+      border: 0;
+      border-radius: 6px;
+      font-weight: 600;
+      background: none;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #ed9d18;
+      outline-offset: 2px;
+    }
+    nav {
+      align-items: flex-end;
+      gap: 22px;
+    }
+    .tool {
+      flex-direction: column;
+      gap: 5px;
+      align-items: flex-start;
+      font-size: 12px;
+      color: #40627b;
+    }
+    .actions {
+      border: 1px solid #c1d3de;
+      border-radius: 8px;
+      gap: 0;
+      background: var(--surf);
+      padding: 3px;
+    }
+    .actions button {
+      padding: 7px 13px;
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+    .actions button[aria-pressed='true'] {
+      background: var(--ink);
+      color: white;
+    }
+    .actions button:hover:not([aria-pressed='true']) {
+      background: #cbe6f2;
+    }
+    .rack {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .line {
+      margin: 24px 0 10px;
+      align-items: baseline;
+    }
+    h2 {
+      font-size: 20px;
+      font-weight: 740;
+    }
+    .line p {
+      font-size: 14px;
+      color: #436278;
+    }
+    .rack article {
+      overflow: hidden;
+      background: var(--surf);
+      border-radius: 10px;
+      box-shadow: 0 2px 3px #112f4710;
+    }
+    .picture {
+      display: block;
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      padding: 0;
+      background: #c5dae6;
+      cursor: zoom-in;
+      border-radius: 0;
+    }
+    .picture:focus-visible {
+      outline-offset: -3px;
+    }
+    .picture img {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 3/2;
+    }
+    .picture span {
+      position: absolute;
+      top: 9px;
+      left: 10px;
+      border-radius: 5px;
+      background: #102e47ed;
+      color: white;
+      padding: 4px 9px;
+      font-size: 13px;
+    }
+    .picture::after {
+      position: absolute;
+      content: '＋';
+      right: 9px;
+      bottom: 9px;
+      background: #102e47ed;
+      color: white;
+      border-radius: 30px;
+      width: 28px;
+      line-height: 28px;
+      opacity: 0;
+    }
+    .picture:hover::after,
+    .picture:focus-visible::after {
+      opacity: 1;
+    }
+    .caption {
+      margin: 9px 13px 8px;
+      gap: 4px;
+    }
+    .caption b {
+      font: 700 20px var(--mono);
+      letter-spacing: -0.06em;
+    }
+    .caption small {
+      font: 12px var(--mono);
+    }
+    .caption code {
+      font: 600 12px var(--mono);
+      color: var(--sea);
+    }
+    .readout {
+      margin: 0 13px 11px;
+      color: #446176;
+      font: 12px var(--mono);
+    }
+    .meter {
+      height: 4px;
+      background: #d4eaed;
+    }
+    .meter div {
+      height: 100%;
+      background: var(--sea);
+    }
+    footer {
+      padding: 26px 0 4px;
+      color: #446176;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+    footer b {
+      color: var(--ink);
+    }
+    #detail {
+      border: none;
+      border-radius: 14px;
+      max-width: min(94vw, 1070px);
+      width: 100%;
+      padding: 20px;
+      color: var(--ink);
+      background: var(--surf);
+    }
+    dialog::backdrop {
+      background: #041729bf;
+    }
+    #detail .line {
+      margin: 0 0 12px;
+      align-items: center;
+    }
+    #detail h2 {
+      font-size: 17px;
+    }
+    select,
+    #close {
+      background: var(--fog);
+      border: 0;
+      padding: 8px;
+      border-radius: 5px;
+      font-size: 14px;
+    }
+    #frame {
+      width: 100%;
+      aspect-ratio: 1.5;
+      max-width: min(100%, 84vh);
+      margin: auto;
+      position: relative;
+    }
+    #frame img {
+      position: absolute;
+      width: 100%;
+      inset: 0;
+    }
+    #frame i {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      background: #fff;
+      width: 2px;
+      filter: drop-shadow(0 1px 2px #000);
+    }
+    #frame span {
+      position: absolute;
+      background: var(--ink);
+      color: white;
+      padding: 4px 9px;
+      top: 8px;
+      left: 8px;
+      border-radius: 4px;
+      font-size: 13px;
+    }
+    #frame span:last-child {
+      left: auto;
+      right: 8px;
+    }
+    #split {
+      width: 100%;
+      margin: 13px 0;
+      accent-color: var(--sea);
+    }
+    #values,
+    #device {
+      font-size: 14px;
+      margin: 5px 0;
+      overflow-wrap: anywhere;
+    }
+    #device {
+      color: #416079;
+    }
+    @media (max-width: 1000px) {
+      .rack {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      header,
+      .line {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+      .line {
+        gap: 4px;
+      }
+      .actions button {
+        padding: 6px 10px;
+      }
+      #detail .line {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+      nav {
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+    }
+    @media (max-width: 590px) {
+      .rack {
+        grid-template-columns: 1fr;
+      }
+      .line p,
+      .tool,
+      header p {
+        font-size: 12px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      main {
+        padding-top: 18px;
+      }
+      .actions button {
+        padding: 6px 7px;
+      }
+      #detail {
+        padding: 12px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <h1><i>Tide3D</i>复杂场景四端实测</h1>
+        <p>768 × 512　·　自动选路　·　离屏帧耗时，越低越好　·　点选画面与 macOS 对照</p>
+      </div>
+      <nav>
+        <div class="tool">
+          同步回放帧
+          <div class="actions" id="frames"></div>
+        </div>
+        <div class="tool">
+          计时口径
+          <div class="actions" id="modes"></div>
+        </div>
+      </nav>
+    </header>
+    <div id="matrix"></div>
+    <footer>
+      <p>
+        <b>怎样读这张表</b>　每轮预热 8 帧，再测 32 帧。每 4
+        帧等待队列完成一次，壁钟耗时按帧折算。两轮共 16 个批次，P95 为其中最慢的批次。CPU 统计使用
+        64 次提交耗时，包含场景更新。
+      </p>
+      <p>
+        帧号只切换画面和 RGB 平均绝对误差，计时固定覆盖第 190 至 221 帧。Draw
+        统计颜色绘制，不含阴影。角色的 GPU
+        蒙皮和地形调度单独计数。移动端均为模拟器，所有平台共用一台 Mac。
+      </p>
+      <p>
+        建筑使用 Intel Sample Library 的 Sponza 2022 几何和简化材质。Frank Meinl 与 Anton
+        Kaplanyan，2022。其余两组为 Tide3D 原创场景。
+      </p>
+    </footer>
+  </main>
+  <dialog id="detail">
+    <div class="line">
+      <h2 id="subject"></h2>
+      <select id="platform" aria-label="对照平台"></select
+      ><button id="close">关闭 ×</button>
+    </div>
+    <div id="frame">
+      <img id="other" alt="所选平台" /><img id="ref" alt="macOS 参考图" /><i></i><span>macOS</span
+      ><span id="right"></span>
+    </div>
+    <input type="range" id="split" min="0" max="100" value="50" aria-label="对照分界线" />
+    <p id="values"></p>
+    <p id="device"></p>
+  </dialog>
+  <script>
+    const D = COMPLEX_DATA;
+    const $ = (s) => document.querySelector(s);
+    const labels = { macos: 'macOS', web: 'WebGPU', ios: 'iOS 模拟器', android: 'Android 模拟器' };
+    const scenes = {
+      sponza: ['Sponza 中庭', '3,747,018 个三角形 · 405 个批次 · 简化材质'],
+      actor_parade: ['万尾鱼群', '10,000 个独立角色 · 每个 5 根骨骼 · 166 个三角形'],
+      world_stream: ['山林公路', '81 个活动区域 · 106 页常驻植被 · 第 221 帧切区'],
+    };
+    let tick = 221,
+      mode = 'P50',
+      scene,
+      host;
+    const src = (n, h) => 'data:image/png;base64,' + D.images[h + '/' + n + '-' + tick];
+    const value = (p) => (mode === 'CPU' ? p.cpu.p50 : p.time[mode.toLowerCase()]);
+    function toggles(id, options, current, select) {
+      const group = $(id);
+      for (const x of options) {
+        const button = document.createElement('button');
+        button.textContent = x;
+        button.setAttribute('aria-pressed', x === current);
+        button.onclick = () => {
+          for (const b of group.children) b.setAttribute('aria-pressed', b === button);
+          select(x);
+          draw();
+        };
+        group.append(button);
+      }
+    }
+    toggles('#frames', D.ticks, tick, (x) => (tick = x));
+    toggles('#modes', ['P50', 'P95', 'CPU'], mode, (x) => (mode = x));
+    const fmt = (x) => (x === 0 ? '0' : x.toFixed(x < 0.001 ? 6 : 4));
+    function draw() {
+      $('#matrix').replaceChildren();
+      for (const [n, [title, info]] of Object.entries(scenes)) {
+        const section = document.createElement('section');
+        section.innerHTML = `<div class="line"><h2>${title}</h2><p>${info}</p></div><div class="rack"></div>`;
+        const table = D.scenes[n],
+          slow = Math.max(...D.hosts.map((h) => value(table[h])));
+        for (const h of D.hosts) {
+          const p = table[h],
+            article = document.createElement('article'),
+            ms = value(p);
+          article.innerHTML = `<button class="picture" aria-label="放大 ${title} ${labels[h]}"><img width="768" height="512" alt="" src="${src(n, h)}"><span>${labels[h]}</span></button>
+ <div class="caption"><div><b>${ms.toFixed(3)}</b> <small>ms</small></div><code>${p.path}</code></div>
+ <div class="readout"><span>${p.draws} draws</span><span>${h === 'macos' ? 'RGB 基准' : 'MAE ' + fmt(p.frames[tick].mae)}</span></div>
+ <div class="meter"><div style="width:${(ms / slow) * 100}%"></div></div>`;
+          article.querySelector('button').onclick = () => {
+            scene = n;
+            host = h === 'macos' ? 'web' : h;
+            $('#platform').value = host;
+            $('#split').value = h === 'macos' ? 100 : 50;
+            update();
+            $('#detail').showModal();
+          };
+          section.querySelector('.rack').append(article);
+        }
+        $('#matrix').append(section);
+      }
+    }
+    function split() {
+      const v = $('#split').value;
+      $('#ref').style.clipPath = 'inset(0 ' + (100 - v) + '% 0 0)';
+      $('#frame i').style.left = v + '%';
+    }
+    function update() {
+      const p = D.scenes[scene][host],
+        f = p.frames[tick],
+        d = D.devices[host],
+        { terrain, crowd } = p.details;
+      $('#subject').textContent = scenes[scene][0] + ' · 帧 ' + tick;
+      $('#ref').src = src(scene, 'macos');
+      $('#other').src = src(scene, host);
+      $('#right').textContent = labels[host];
+      $('#values').textContent =
+        `RGB 平均误差 ${fmt(f.mae)} / 255　最大误差 ${f.peak}　差值超过 16 的像素 ${f.over16}　·　P50 ${p.time.p50} ms　P95 ${p.time.p95} ms　CPU 中位 ${p.cpu.p50} ms`;
+      const extra = crowd.actors
+        ? `GPU 蒙皮 · ${crowd.uploaded.toLocaleString()} B 位姿 · ${p.visible === null ? '全量绘制' : p.visible + ' 个可见角色'}`
+        : terrain.cells
+          ? `地形 ${terrain.draws} 次绘制 · 换出 ${terrain.evicted} 页 · 上传 ${terrain.bytes.toLocaleString()} B`
+          : `可见性调度 ${p.dispatches} 次 · ${p.visible === null ? '全量绘制' : p.visible + ' 个可见批次'}`;
+      $('#device').textContent = [
+        d.environment,
+        d.chrome ? 'Chrome ' + d.chrome : d.backend,
+        d.adapter,
+        p.peak ? '进程 RSS 峰值 ' + (p.peak / 1024).toFixed(1) + ' MiB' : '',
+        extra + '（帧 221）',
+      ]
+        .filter(Boolean)
+        .join('　');
+      split();
+    }
+    for (const h of D.hosts.slice(1)) $('#platform').add(new Option(labels[h], h));
+    $('#platform').onchange = (e) => {
+      host = e.target.value;
+      update();
+    };
+    $('#split').oninput = split;
+    $('#close').onclick = () => $('#detail').close();
+    draw();
+  </script>
+</html>

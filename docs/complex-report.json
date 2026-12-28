@@ -1,0 +1,791 @@
+{
+  "hosts": [
+    "macos",
+    "web",
+    "ios",
+    "android"
+  ],
+  "ticks": [
+    90,
+    221,
+    420
+  ],
+  "scenes": {
+    "sponza": {
+      "macos": {
+        "time": {
+          "p50": 2.674,
+          "p95": 4.513
+        },
+        "cpu": {
+          "p50": 0.686,
+          "p95": 2.65
+        },
+        "peak": null,
+        "frames": {
+          "90": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0,
+        "path": "Grouped",
+        "draws": 405,
+        "visible": 122,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            405,
+            1,
+            1,
+            71888748
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 1
+        },
+        "ordinaryPath": "Grouped",
+        "instances": 405,
+        "dispatches": 1
+      },
+      "web": {
+        "time": {
+          "p50": 2.791,
+          "p95": 3.998
+        },
+        "cpu": {
+          "p50": 0.165,
+          "p95": 0.81
+        },
+        "peak": null,
+        "frames": {
+          "90": {
+            "mae": 0.0000017,
+            "changed": 2,
+            "peak": 1,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0.00000339,
+            "changed": 4,
+            "peak": 1,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0.00000339,
+        "path": "Grouped",
+        "draws": 405,
+        "visible": 122,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            405,
+            1,
+            1,
+            71888748
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 1
+        },
+        "ordinaryPath": "Grouped",
+        "instances": 405,
+        "dispatches": 1
+      },
+      "ios": {
+        "time": {
+          "p50": 6.226,
+          "p95": 12.577
+        },
+        "cpu": {
+          "p50": 1.195,
+          "p95": 2.374
+        },
+        "peak": 331120,
+        "frames": {
+          "90": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0,
+        "path": "Direct",
+        "draws": 405,
+        "visible": null,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            405,
+            1,
+            1,
+            71888748
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 0
+        },
+        "ordinaryPath": "Direct",
+        "instances": 405,
+        "dispatches": 0
+      },
+      "android": {
+        "time": {
+          "p50": 5.537,
+          "p95": 7.851
+        },
+        "cpu": {
+          "p50": 4.32,
+          "p95": 8.468
+        },
+        "peak": 329104,
+        "frames": {
+          "90": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0,
+        "path": "Grouped",
+        "draws": 405,
+        "visible": 122,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            405,
+            1,
+            1,
+            71888748
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 1
+        },
+        "ordinaryPath": "Grouped",
+        "instances": 405,
+        "dispatches": 1
+      }
+    },
+    "actor_parade": {
+      "macos": {
+        "time": {
+          "p50": 2.979,
+          "p95": 3.819
+        },
+        "cpu": {
+          "p50": 1.046,
+          "p95": 1.938
+        },
+        "peak": null,
+        "frames": {
+          "90": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0,
+        "path": "Skinning + cull",
+        "draws": 2,
+        "visible": 9069,
+        "details": {
+          "crowd": {
+            "actors": 10000,
+            "draws": 1,
+            "uploaded": 680000
+          },
+          "metrics": [
+            10000,
+            5,
+            166,
+            680000
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 0
+        },
+        "ordinaryPath": "Direct",
+        "instances": 480,
+        "dispatches": 0
+      },
+      "web": {
+        "time": {
+          "p50": 2.57,
+          "p95": 4.314
+        },
+        "cpu": {
+          "p50": 0.905,
+          "p95": 1.595
+        },
+        "peak": null,
+        "frames": {
+          "90": {
+            "mae": 0.00125546,
+            "changed": 162,
+            "peak": 41,
+            "over16": 11
+          },
+          "221": {
+            "mae": 0.00139703,
+            "changed": 198,
+            "peak": 52,
+            "over16": 13
+          },
+          "420": {
+            "mae": 0.00200992,
+            "changed": 174,
+            "peak": 41,
+            "over16": 16
+          }
+        },
+        "maxMAE": 0.00200992,
+        "path": "Skinning + cull",
+        "draws": 2,
+        "visible": 9069,
+        "details": {
+          "crowd": {
+            "actors": 10000,
+            "draws": 1,
+            "uploaded": 680000
+          },
+          "metrics": [
+            10000,
+            5,
+            166,
+            680000
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 0
+        },
+        "ordinaryPath": "Direct",
+        "instances": 480,
+        "dispatches": 0
+      },
+      "ios": {
+        "time": {
+          "p50": 3.941,
+          "p95": 4.855
+        },
+        "cpu": {
+          "p50": 1.012,
+          "p95": 1.671
+        },
+        "peak": 105376,
+        "frames": {
+          "90": {
+            "mae": 0.01618025,
+            "changed": 4273,
+            "peak": 58,
+            "over16": 52
+          },
+          "221": {
+            "mae": 0.01693302,
+            "changed": 5045,
+            "peak": 81,
+            "over16": 45
+          },
+          "420": {
+            "mae": 0.0110355,
+            "changed": 2732,
+            "peak": 113,
+            "over16": 43
+          }
+        },
+        "maxMAE": 0.01693302,
+        "path": "Skinning",
+        "draws": 2,
+        "visible": null,
+        "details": {
+          "crowd": {
+            "actors": 10000,
+            "draws": 1,
+            "uploaded": 680000
+          },
+          "metrics": [
+            10000,
+            5,
+            166,
+            680000
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 0
+        },
+        "ordinaryPath": "Direct",
+        "instances": 480,
+        "dispatches": 0
+      },
+      "android": {
+        "time": {
+          "p50": 7.789,
+          "p95": 18.6
+        },
+        "cpu": {
+          "p50": 6.873,
+          "p95": 18.707
+        },
+        "peak": 176528,
+        "frames": {
+          "90": {
+            "mae": 0.00136481,
+            "changed": 175,
+            "peak": 41,
+            "over16": 11
+          },
+          "221": {
+            "mae": 0.00147078,
+            "changed": 208,
+            "peak": 52,
+            "over16": 13
+          },
+          "420": {
+            "mae": 0.00200992,
+            "changed": 174,
+            "peak": 41,
+            "over16": 16
+          }
+        },
+        "maxMAE": 0.00200992,
+        "path": "Skinning + cull",
+        "draws": 2,
+        "visible": 9069,
+        "details": {
+          "crowd": {
+            "actors": 10000,
+            "draws": 1,
+            "uploaded": 680000
+          },
+          "metrics": [
+            10000,
+            5,
+            166,
+            680000
+          ],
+          "terrain": {
+            "bytes": 0,
+            "cells": 0,
+            "draws": 0,
+            "evicted": 0,
+            "indirect": false,
+            "pool": 0,
+            "resident": 0
+          },
+          "uploaded": 0,
+          "visibility": 0
+        },
+        "ordinaryPath": "Direct",
+        "instances": 480,
+        "dispatches": 0
+      }
+    },
+    "world_stream": {
+      "macos": {
+        "time": {
+          "p50": 1.31,
+          "p95": 3.148
+        },
+        "cpu": {
+          "p50": 0.298,
+          "p95": 1.437
+        },
+        "peak": null,
+        "frames": {
+          "90": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0,
+        "path": "Instanced",
+        "draws": 4,
+        "visible": 2912,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            81,
+            106,
+            15264,
+            84
+          ],
+          "terrain": {
+            "bytes": 114112,
+            "cells": 81,
+            "draws": 1,
+            "evicted": 14,
+            "indirect": true,
+            "pool": 2140000,
+            "resident": 106
+          },
+          "uploaded": 838780,
+          "visibility": 4
+        },
+        "ordinaryPath": "Instanced",
+        "instances": 12335,
+        "dispatches": 4
+      },
+      "web": {
+        "time": {
+          "p50": 1.244,
+          "p95": 2.183
+        },
+        "cpu": {
+          "p50": 0.06,
+          "p95": 0.535
+        },
+        "peak": null,
+        "frames": {
+          "90": {
+            "mae": 0.00000339,
+            "changed": 4,
+            "peak": 1,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0.00004323,
+            "changed": 3,
+            "peak": 8,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0.00004323,
+        "path": "Instanced",
+        "draws": 4,
+        "visible": 2912,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            81,
+            106,
+            15264,
+            84
+          ],
+          "terrain": {
+            "bytes": 114112,
+            "cells": 81,
+            "draws": 1,
+            "evicted": 14,
+            "indirect": true,
+            "pool": 2140000,
+            "resident": 106
+          },
+          "uploaded": 838780,
+          "visibility": 4
+        },
+        "ordinaryPath": "Instanced",
+        "instances": 12335,
+        "dispatches": 4
+      },
+      "ios": {
+        "time": {
+          "p50": 4.069,
+          "p95": 5.564
+        },
+        "cpu": {
+          "p50": 0.46,
+          "p95": 1.08
+        },
+        "peak": 104832,
+        "frames": {
+          "90": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0,
+            "changed": 0,
+            "peak": 0,
+            "over16": 0
+          }
+        },
+        "maxMAE": 0,
+        "path": "Direct",
+        "draws": 83,
+        "visible": null,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            81,
+            106,
+            15264,
+            84
+          ],
+          "terrain": {
+            "bytes": 114112,
+            "cells": 81,
+            "draws": 81,
+            "evicted": 14,
+            "indirect": false,
+            "pool": 2140000,
+            "resident": 106
+          },
+          "uploaded": 838780,
+          "visibility": 0
+        },
+        "ordinaryPath": "Direct",
+        "instances": 12335,
+        "dispatches": 0
+      },
+      "android": {
+        "time": {
+          "p50": 4.252,
+          "p95": 9.433
+        },
+        "cpu": {
+          "p50": 3.75,
+          "p95": 10.254
+        },
+        "peak": 182208,
+        "frames": {
+          "90": {
+            "mae": 0.00000254,
+            "changed": 3,
+            "peak": 1,
+            "over16": 0
+          },
+          "221": {
+            "mae": 0.00005764,
+            "changed": 6,
+            "peak": 8,
+            "over16": 0
+          },
+          "420": {
+            "mae": 0.00012207,
+            "changed": 4,
+            "peak": 34,
+            "over16": 4
+          }
+        },
+        "maxMAE": 0.00012207,
+        "path": "Instanced",
+        "draws": 4,
+        "visible": 2912,
+        "details": {
+          "crowd": {
+            "actors": 0,
+            "draws": 0,
+            "uploaded": 0
+          },
+          "metrics": [
+            81,
+            106,
+            15264,
+            84
+          ],
+          "terrain": {
+            "bytes": 114112,
+            "cells": 81,
+            "draws": 1,
+            "evicted": 14,
+            "indirect": true,
+            "pool": 2140000,
+            "resident": 106
+          },
+          "uploaded": 838780,
+          "visibility": 4
+        },
+        "ordinaryPath": "Instanced",
+        "instances": 12335,
+        "dispatches": 4
+      }
+    }
+  },
+  "devices": {
+    "macos": {
+      "adapter": "Apple M4",
+      "backend": "Metal",
+      "environment": "macOS 27.2.1"
+    },
+    "web": {
+      "adapter": "apple metal-3",
+      "backend": "WebGPU",
+      "environment": "macOS 27.2.1",
+      "chrome": "159.0.8154.113"
+    },
+    "ios": {
+      "adapter": "Apple iOS simulator GPU",
+      "backend": "Metal",
+      "environment": "iPhone 16 · iOS 18.6"
+    },
+    "android": {
+      "adapter": "Goldfish GFXStream (Apple M4)",
+      "backend": "Vulkan",
+      "environment": "sdk_gphone16k_arm64 · Android 17 (API 37)"
+    }
+  },
+  "triangles": 3747018,
+  "width": 768,
+  "height": 512
+}

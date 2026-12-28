@@ -2,7 +2,7 @@
 //! cargo run --release --locked --features models --example architecture
 use serde_json::{Value, json};
 use std::{fs, path::Path, sync::mpsc, time::Instant};
-use tide3d::{Frame, Quat, prelude::*, wgpu as gpu};
+use tide3d::{Frame, Quat, driven::RenderPath, prelude::*, wgpu as gpu};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const SIDE: (u32, u32) = (1280, 720);
@@ -12,6 +12,7 @@ const FRAMES: usize = 36;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    Automatic,
     Direct,
     PerBatch,
     Grouped,
@@ -35,10 +36,10 @@ impl Bench {
         let driven = mode != Direct;
         self.renderer.set_grouped_culling(mode == Grouped);
         self.app.camera = camera;
-        self.app.set_render_mode(if driven {
-            tide3d::RenderMode::GpuDriven
-        } else {
-            tide3d::RenderMode::Direct
+        self.app.set_render_mode(match mode {
+            Automatic => RenderMode::Auto,
+            Direct => RenderMode::Direct,
+            _ => RenderMode::GpuDriven,
         });
         self.app.occlusion_culling = matches!(mode, Occlusion | ClustersHiZ);
         self.app.meshlets = matches!(mode, Clusters | ClustersHiZ);
@@ -57,21 +58,23 @@ impl Bench {
         if self.renderer.gpu_driven() != driven {
             return Err("architecture requires GPU culling with indexed indirect draws".into());
         }
+        let graph = self.renderer.frame_graph();
         assert_eq!(
-            self.renderer.grouped_culling_active(),
-            matches!(mode, Grouped | Occlusion | Clusters | ClustersHiZ)
-        );
-        assert_eq!(
-            self.renderer.frame_graph().path == tide3d::driven::RenderPath::HiZ,
-            mode == Occlusion
+            graph.path,
+            match mode {
+                Automatic | Grouped => RenderPath::Grouped,
+                Direct => RenderPath::Direct,
+                PerBatch => RenderPath::Instanced,
+                Occlusion => RenderPath::HiZ,
+                Clusters => RenderPath::Meshlets,
+                ClustersHiZ => RenderPath::MeshletsHiZ,
+            }
         );
         if self.app.meshlets {
-            let graph = self.renderer.frame_graph();
             assert!(graph.meshlets > 0);
-            assert_eq!(
-                graph.path == tide3d::driven::RenderPath::MeshletsHiZ,
-                mode == ClustersHiZ
-            );
+        }
+        if mode != PerBatch {
+            assert_eq!(graph.instance_allocations, 0);
         }
         Ok(encoder)
     }
@@ -337,14 +340,43 @@ fn main() -> Result<()> {
     }
     let mut graph = tide3d::driven::FrameGraph::default();
     let mut saved_triangles = 0;
+    let mut dispatches = Value::Null;
+    let mut first_allocations = Value::Null;
     for (i, camera) in cameras.into_iter().enumerate() {
         let (_, direct) = bench.capture(camera, Direct)?;
         initial_bytes += bench.renderer.uploaded_bytes();
-        let (counts, gpu) = bench.capture(camera, PerBatch)?;
-        let (group_counts, group_pixels) = bench.capture(camera, Grouped)?;
+        let direct_graph = bench.renderer.frame_graph();
+        let (auto_counts, auto_pixels) = bench.capture(camera, Automatic)?;
+        let auto = bench.renderer.frame_graph();
+        assert_eq!(auto.grouped_dispatches, 1);
+        assert_eq!(auto.instance_dispatches, 0);
         assert_eq!(
             bench.renderer.grouped_upload_bytes(),
             if i == 0 { triangles.len() * 96 } else { 0 }
+        );
+        let (counts, gpu) = bench.capture(camera, PerBatch)?;
+        let per_batch = bench.renderer.frame_graph();
+        assert_eq!(per_batch.instance_dispatches as usize, triangles.len());
+        assert_eq!(per_batch.grouped_dispatches, 0);
+        assert_eq!(
+            per_batch.instance_allocations,
+            if i == 0 { triangles.len() } else { 0 }
+        );
+        if i == 0 {
+            first_allocations = json!({
+                "direct": direct_graph.instance_allocations,
+                "auto": auto.instance_allocations,
+                "per_batch": per_batch.instance_allocations,
+            });
+        }
+        let (group_counts, group_pixels) = bench.capture(camera, Grouped)?;
+        let grouped = bench.renderer.frame_graph();
+        assert_eq!(auto, grouped);
+        assert_eq!(bench.renderer.grouped_upload_bytes(), 0);
+        assert!(
+            auto_counts == counts && auto_pixels == gpu,
+            "automatic path differs at view {}",
+            i + 1
         );
         assert_eq!(
             counts,
@@ -367,6 +399,18 @@ fn main() -> Result<()> {
         assert!(hiz_counts.iter().zip(&counts).all(|(a, b)| a <= b));
         graph = bench.renderer.frame_graph();
         assert!(graph.depth_draws > 0 && graph.pyramid_dispatches > 0);
+        let actual = json!({
+            "direct": direct_graph.visibility_dispatches(),
+            "auto": auto.visibility_dispatches(),
+            "per_batch": per_batch.visibility_dispatches(),
+            "grouped": grouped.visibility_dispatches(),
+            "occlusion": graph.pyramid_dispatches + graph.visibility_dispatches(),
+        });
+        if i == 0 {
+            dispatches = actual;
+        } else {
+            assert_eq!(dispatches, actual);
+        }
         let hiz_visible = hiz_counts.iter().sum::<u32>();
         let hiz_triangles: u32 = hiz_counts.iter().zip(&triangles).map(|(a, b)| a * b).sum();
         assert_eq!(bench.renderer.uploaded_bytes(), 0);
@@ -397,10 +441,18 @@ fn main() -> Result<()> {
     // A repeated view must also work with caching, after switching render paths.
     bench.renderer.set_visibility_cache(true);
     let camera = traversal(0.5);
-    let (reference, pixels) = bench.capture(camera, Grouped)?;
+    let (reference, pixels) = bench.capture(camera, Automatic)?;
     assert_eq!(bench.renderer.classified_batches(), triangles.len());
+    assert_eq!(bench.renderer.frame_graph().visibility_dispatches(), 1);
+    let (per_batch, independent) = bench.capture(camera, PerBatch)?;
+    assert!(per_batch == reference && independent == pixels);
+    assert_eq!(
+        bench.renderer.frame_graph().visibility_dispatches() as usize,
+        triangles.len()
+    );
     let (reused, cached) = bench.capture(camera, Grouped)?;
     assert_eq!(bench.renderer.classified_batches(), 0);
+    assert_eq!(bench.renderer.frame_graph().visibility_dispatches(), 0);
     assert!(reused == reference && cached == pixels);
     assert_eq!(bench.renderer.grouped_upload_bytes(), 0);
     let (hiz_counts, hiz) = bench.capture(camera, Occlusion)?;
@@ -429,7 +481,9 @@ fn main() -> Result<()> {
         "skipped_color_triangles_across_views":saved_triangles,
         "initial_instance_bytes":initial_bytes,"initial_grouped_bytes":triangles.len()*96,
         "geometry_buffer_bytes":vertex_bytes+index_bytes,"grouped_images_match":true,
-        "dispatches_per_moving_view":{"per_batch":3*triangles.len(),"grouped":1,"occlusion":graph.pyramid_dispatches+1},"views":views,"traversal":bench.measure()?,
+        "auto_path":"Grouped","auto_images_match":true,
+        "first_instance_workspace_allocations":first_allocations,
+        "dispatches_per_moving_view":dispatches,"views":views,"traversal":bench.measure()?,
     });
     fs::write(dir.join("result.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("{report}");

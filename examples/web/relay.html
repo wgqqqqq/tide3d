@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>山道接力 · Alpine Relay | Tide3D</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --ink: #152347;
+      --gold: #ffd044;
+      --ice: #50f5de;
+      --white: #fffcef;
+      --pad: clamp(12px, 3vw, 38px);
+      color: var(--white);
+      font:
+        600 15px system-ui,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body,
+    html,
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      margin: 0;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+    }
+    body {
+      background: var(--ink);
+    }
+    canvas {
+      outline: none;
+    }
+    .hud,
+    footer {
+      position: absolute;
+      left: var(--pad);
+      right: var(--pad);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .hud {
+      top: max(var(--pad), env(safe-area-inset-top));
+      align-items: flex-start;
+    }
+    .flag,
+    .clock,
+    .score,
+    .drive button {
+      background: var(--ink);
+      border-radius: 6px;
+      box-shadow: 0 4px 0 #10214255;
+    }
+    .flag {
+      display: flex;
+      align-items: center;
+      padding: 9px 17px;
+      gap: 13px;
+      font-weight: 900;
+      font-size: 21px;
+      letter-spacing: 0.04em;
+      transform: skew(-8deg);
+      border-left: 6px solid var(--ice);
+    }
+    .flag svg {
+      width: 40px;
+    }
+    .flag small {
+      display: block;
+      font:
+        bold 9px 'Arial Black',
+        sans-serif;
+      color: var(--ice);
+      letter-spacing: 0.19em;
+    }
+    .clock,
+    .score {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 17px;
+    }
+    .clock {
+      font:
+        bold 22px ui-monospace,
+        monospace;
+    }
+    .score b {
+      color: var(--gold);
+      font-size: 23px;
+      line-height: 1.15;
+    }
+    .score span {
+      font-weight: 800;
+    }
+    .clock svg {
+      width: 19px;
+    }
+    .track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 6px;
+      background: var(--gold);
+      width: 0;
+    }
+    footer {
+      bottom: max(var(--pad), env(safe-area-inset-bottom));
+      align-items: flex-end;
+    }
+    #speed {
+      font:
+        italic 1000 clamp(42px, 6.2vw, 92px) / 1 'Arial Black',
+        system-ui;
+      letter-spacing: -0.08em;
+    }
+    #dial {
+      filter: drop-shadow(0 2px 3px #152347ae);
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      font-weight: 900;
+      font-style: italic;
+    }
+    #distance {
+      display: block;
+      width: max-content;
+      background: var(--ink);
+      border-radius: 4px;
+      padding: 5px 10px;
+      margin-top: 6px;
+      color: var(--ice);
+    }
+    #drive {
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      cursor: pointer;
+      font: inherit;
+      touch-action: none;
+      border: 0;
+      pointer-events: auto;
+      color: inherit;
+    }
+    button:focus-visible {
+      outline: 4px solid white;
+      outline-offset: 3px;
+    }
+    .drive button {
+      width: clamp(42px, 5vw, 66px);
+      height: clamp(44px, 5vw, 62px);
+      margin: 2px;
+      opacity: 0.93;
+      font-size: 22px;
+      border-bottom: 4px solid var(--ice);
+    }
+    .drive button[data-key='KeyW'] {
+      background: var(--gold);
+      color: var(--ink);
+      border-color: #ff921c;
+    }
+    .drive button.on,
+    .drive button:active {
+      transform: translateY(3px);
+      background: var(--ice);
+      color: var(--ink);
+    }
+    #banner,
+    #error {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      max-width: 92vw;
+    }
+    #banner {
+      top: 19%;
+      padding: 17px 27px;
+      background: var(--ink);
+      border-radius: 7px;
+      box-shadow: 0 5px var(--ice);
+      width: max-content;
+    }
+    h1 {
+      font-weight: 900;
+      font-size: clamp(18px, 2vw, 27px);
+      line-height: 1.3;
+      margin: 0 0 5px;
+    }
+    #tip {
+      font-size: 14px;
+      margin: 0;
+      font-weight: 500;
+      color: #d1e5fa;
+    }
+    #go {
+      background: var(--gold);
+      color: var(--ink);
+      font-size: 17px;
+      font-weight: 900;
+      border-radius: 4px;
+      margin-top: 14px;
+      padding: 8px 29px;
+    }
+    #go:hover {
+      background: var(--ice);
+    }
+    #error:not(:empty) {
+      top: 36%;
+      background: var(--ink);
+      padding: 18px;
+      z-index: 5;
+      border-radius: 9px;
+    }
+    #banner[hidden],
+    body:has(#error:not(:empty)) #banner {
+      display: none;
+    }
+    @media (max-width: 620px), (max-height: 520px) {
+      .flag {
+        font-size: 15px;
+        padding: 7px;
+        gap: 4px;
+      }
+      .flag small,
+      .clock svg {
+        display: none;
+      }
+      .flag svg {
+        width: 24px;
+      }
+      .score,
+      .clock {
+        font-size: 15px;
+        gap: 6px;
+        padding: 7px;
+      }
+      .score b {
+        font-size: 17px;
+      }
+      #tip {
+        font-size: 12px;
+      }
+      #banner {
+        top: 16%;
+        padding: 9px 15px;
+      }
+      #go {
+        font-size: 14px;
+        padding: 6px 19px;
+        margin-top: 7px;
+      }
+      #distance {
+        font-size: 12px;
+      }
+      #dial {
+        font-size: 10px;
+      }
+      #drive {
+        gap: 4px;
+      }
+    }
+  </style>
+  <canvas tabindex="0" aria-label="山道接力。W 加速，S 刹车，A D 转向，回车重开。"></canvas>
+  <header class="hud">
+    <div class="flag">
+      <svg viewBox="0 0 46 36" aria-hidden="true">
+        <path fill="#50f5de" d="M0 34 17 4l6 11L31 0l15 34Z" />
+        <path fill="#fffcef" d="m7 34 11-20 6 11 7-15 11 24Z" />
+        <path fill="#152347" d="M19 34 32 20l-7 14Z" />
+      </svg>
+      <div>山道接力<small>ALPINE RELAY</small></div>
+    </div>
+    <div class="clock">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <circle cx="12" cy="14" r="9" />
+        <path d="M9 1h6m-3 0v4m0 9 4-5" /></svg
+      ><span id="clock">00.00</span>
+    </div>
+    <div class="score"><b>◆</b><span id="score">0 / 12</span></div>
+  </header>
+  <div class="track"></div>
+  <section id="banner">
+    <h1 id="title">正在准备山道…</h1>
+    <p id="tip">Tide3D · WebGPU</p>
+    <button id="go" hidden>出发 →</button>
+  </section>
+  <footer>
+    <div>
+      <div id="dial"><strong id="speed">0</strong> KM/H</div>
+      <span id="distance">0 / 1200 m</span>
+    </div>
+    <div class="drive" id="drive">
+      <button data-key="KeyA" aria-label="向左">←</button>
+      <button data-key="KeyD" aria-label="向右">→</button>
+      <button data-key="KeyS" aria-label="刹车">↓</button>
+      <button data-key="KeyW" aria-label="加速">↑</button>
+    </div>
+  </footer>
+  <div id="error" role="alert"></div>
+  <script type="module">
+    const $ = (s) => document.querySelector(s);
+    const canvas = $('canvas');
+    let previous = -1;
+    function sync() {
+      if (!canvas.dataset.state) return;
+      const [speed, m, score, total, phase, elapsed, length] = canvas.dataset.state
+        .split(',')
+        .map(Number);
+      $('#speed').textContent = speed;
+      $('#score').textContent = score + ' / ' + total;
+      $('#clock').textContent = (elapsed / 100).toFixed(2).padStart(5, '0');
+      $('#distance').textContent = m + ' / ' + length + ' m';
+      $('.track').style.width = (100 * m) / length + '%';
+      if (phase === previous) return;
+      previous = phase;
+      $('#banner').hidden = phase === 1;
+      $('#go').hidden = false;
+      $('#title').textContent =
+        phase === 2 ? '抵达终点 · ' + score + ' / ' + total : '穿过山林，收集 ' + total + ' 颗金钻';
+      $('#tip').textContent =
+        phase === 2
+          ? '用时 ' + (elapsed / 100).toFixed(2) + ' 秒'
+          : '方向键或 WASD 驾驶，松开油门自动巡航';
+      $('#go').textContent = phase === 2 ? '再跑一趟 ↻' : '出发 →';
+    }
+    new MutationObserver(sync).observe(canvas, {
+      attributes: true,
+      attributeFilter: ['data-state'],
+    });
+    function send(code, down) {
+      window.dispatchEvent(
+        new KeyboardEvent(down ? 'keydown' : 'keyup', { code, cancelable: true }),
+      );
+    }
+    $('#go').onclick = () => {
+      const code = previous === 2 ? 'KeyE' : 'KeyW';
+      send(code, true);
+      send(code, false);
+      canvas.focus();
+    };
+    for (const button of document.querySelectorAll('[data-key]')) {
+      const code = button.dataset.key;
+      const up = () => {
+        if (button.classList.contains('on')) {
+          button.classList.remove('on');
+          send(code, false);
+        }
+      };
+      button.onpointerdown = (e) => {
+        e.preventDefault();
+        button.setPointerCapture(e.pointerId);
+        button.classList.add('on');
+        send(code, true);
+      };
+      button.onlostpointercapture = button.onpointercancel = button.onpointerup = up;
+      window.addEventListener('blur', up);
+    }
+    try {
+      if (!navigator.gpu) throw Error('请在支持 WebGPU 的 Chrome 或 Edge 中打开，并启用硬件加速。');
+      const { default: init, start_relay } = await import('./tide3d.js');
+      await init();
+      start_relay(canvas);
+    } catch (e) {
+      $('#error').textContent = String(e.message || e);
+    }
+  </script>
+</html>
