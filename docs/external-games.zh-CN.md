@@ -2,7 +2,7 @@
 
 [研发计划](engine-plan.zh-CN.md) · [架构基线](architecture-rfc-v1.zh-CN.md) · [自制基准](tide-vault.zh-CN.md)
 
-后续的 [Alpha-2 原生执行与外部游戏回放](native-execution.zh-CN.md) 记录了新旧版本复测、矩阵同步与着色器路径。下文保留首轮历史数据。
+当前交付见[Alpha-2 可玩性目标](engine-plan.zh-CN.md#下一项交付)。[后续原生执行](native-execution.zh-CN.md)与[最近的 Web 和 macOS 对照](native-extraction.zh-CN.md)记录了后续实现与回放边界。下文保留首轮历史数据。
 
 这轮的三个上游工作树都保持干净。对照版本为 Tide3D `207a967`。开发者继续调用 `new THREE.WebGLRenderer()`、`renderer.render(scene, camera)` 与 `setRenderTarget`。测试在构建阶段映射模块并接入本地宿主。游戏、私有测试包、资源及捕获帧不放入本仓库。
 
@@ -88,7 +88,7 @@ iOS 使用 iPhone 16 模拟器和 iOS 18.6，Android 使用 arm64 Android 17 模
 
 固定回放反映相同绘制输入经不同后端输出的一致性。它无法覆盖原版 three.js 的表现差异，亦不可用来推算移动端游戏帧率。
 
-## 下一轮验收
+## 首轮之后的历史任务
 
 1. 优先把重复的矩阵更新和场景分批移到 Rust 持久场景里。iOS 校园最后一帧的 JS 计时中，矩阵 46.1 ms，分批 36.7 ms，同步 28.9 ms。这是单帧线索，后续应增加完整分布。浏览器和原生仍共享同一组开发者 API。
 2. 将 Hillclimb 赛道生成、OX 地形侵蚀和校园冷启动逐段计时，区分一次性生成、材质编译和 JS 执行。保留完整地形回归，轻量诊断不得替代它。
