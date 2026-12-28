@@ -15,6 +15,7 @@ pub struct Session {
     width: u32,
     height: u32,
     game: bool,
+    sample: bool,
     touches: Vec<(u64, Phase, f64, f64)>,
     blurred: bool,
     storage_dir: Option<PathBuf>,
@@ -79,6 +80,7 @@ impl Session {
             width: 0,
             height: 0,
             game,
+            sample: game && manifest["sample"] == true,
             touches: Vec::new(),
             blurred: false,
             storage_dir,
@@ -113,7 +115,7 @@ impl Session {
             let name = &self.names[self.current];
             let source = (self.load)(&format!("{name}.js"))?;
             *renderer = None;
-            let scene = NativeScene::new_with_storage(
+            let mut scene = NativeScene::new_with_storage(
                 frame.device,
                 frame.queue,
                 &source,
@@ -122,6 +124,9 @@ impl Session {
                 self.storage_dir.clone(),
             )?;
             self.game |= self.names.len() == 1 && scene.is_game();
+            if self.sample {
+                scene.sample_frames();
+            }
             *renderer = Some(scene);
             self.reload = false;
             self.last = None;

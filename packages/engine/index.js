@@ -9,10 +9,15 @@ import {
 } from '@tide3d/three';
 import { Progress } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
-export { Actors, GameAssets };
+import { Levels } from './levels.js';
+import { Models } from './models.js';
+import { GameAudio } from './audio.js';
+import { GameUI } from './ui.js';
+export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
 
 const hz = 60;
-const kinds = { static: 1, dynamic: 2, sensor: 3 };
+const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9 };
+const physicsEvents = [null, 'collision', 'pickup', 'triggerEnter', 'triggerExit'];
 const finite = (x) => Number.isFinite(x) && Math.abs(x) <= 1e12;
 
 function listen(set, callback) {
@@ -146,7 +151,7 @@ function touchControls(canvas, set) {
 // Expand the short view axis in clip space and preserve the authored camera.
 function present(game) {
   const { __tideHost: host, innerWidth: w, innerHeight: h } = globalThis;
-  if (!host?.native || !(w > 0 && h > 0)) return game.render();
+  if (!(host?.native || host?.fullSurface) || !(w > 0 && h > 0)) return game.render();
   const { projectionMatrix: projection, projectionMatrixInverse: inverse } = game.camera;
   const aspect = projection.elements[5] / projection.elements[0];
   const scale = w / h / aspect;
@@ -179,13 +184,17 @@ class Physics {
     this.#commands.push(8, 0, 0, 0, gravity, 0, 0, 0, 0);
   }
 
-  attach(object, { type, collider = 'box', size }) {
+  attach(object, { type, collider = 'box', size, onEnter, onExit }) {
     if (
       !object?.isObject3D ||
       !Object.prototype.hasOwnProperty.call(kinds, type) ||
       collider !== 'box'
     )
-      throw new TypeError('Expected a Three object and a static, dynamic or sensor box');
+      throw new TypeError('Expected a Three object and a static, dynamic, sensor or trigger box');
+    for (const callback of [onEnter, onExit]) {
+      if (callback !== undefined && (type !== 'trigger' || typeof callback !== 'function'))
+        throw new TypeError('onEnter and onExit must be functions on a trigger');
+    }
     if (this.byObject.has(object)) throw new Error('Object already has a body');
     if (!size && object.geometry?.type !== 'BoxGeometry')
       throw new TypeError('Provide world size [x,y,z] for non-box geometry');
@@ -197,6 +206,8 @@ class Physics {
       slot,
       generation,
       size: size?.slice(),
+      onEnter,
+      onExit,
       pending: this.#commands.length,
       position: object.getWorldPosition(new Vector3()),
       velocity: new Vector3(),
@@ -574,6 +585,10 @@ export class Game {
     this.quests = this.#progress.quests;
     this.assets = new GameAssets();
     this.actors = new Actors(this);
+    this.levels = new Levels(this);
+    this.models = new Models(this);
+    this.audio = new GameAudio();
+    this.ui = new GameUI();
   }
 
   save(data) {
@@ -638,8 +653,9 @@ export class Game {
       return this;
     }
     if (this.#detach) return this;
+    this.audio.start();
     if (!this.renderer) {
-      this.renderer = new TideRenderer();
+      this.renderer = new TideRenderer({ antialias: true });
       this.renderer.shadowMap.enabled = true;
       document.body.appendChild(this.renderer.domElement);
       this.#autoSize = true;
@@ -687,7 +703,10 @@ export class Game {
         const { innerWidth: w, innerHeight: h } = globalThis;
         const p = this.camera.projectionMatrix.elements;
         const aspect = p[5] / p[0];
-        if (host?.native) this.renderer.setSize(w, h);
+        if (host?.fullSurface) {
+          this.renderer.setPixelRatio(globalThis.devicePixelRatio || 1);
+          this.renderer.setSize(w, h);
+        } else if (host?.native) this.renderer.setSize(w, h);
         else
           this.renderer.setSize(
             Math.floor(Math.min(w, h * aspect)),
@@ -719,6 +738,7 @@ export class Game {
   }
 
   stop() {
+    this.audio.stop();
     this.#detach?.();
     this.#detach = undefined;
     this.#remaining = 0;
@@ -750,15 +770,18 @@ export class Game {
       for (const callback of this.#ticks) callback({ tick: this.tick, delta: 1 / hz });
       const batch = this.physics.submit(this.#host(), this.tick);
       for (const [kind, actor, other] of batch) {
-        const pickup = kind === 2;
-        if (pickup && this.physics.byObject.get(other.object)?.body !== other) continue;
-        this.events.push({
-          tick: this.tick,
-          type: pickup ? 'pickup' : 'collision',
-          a: actor.id,
-          b: other.id,
-        });
-        if (pickup) {
+        // A previous callback may have unloaded a level and reused these
+        // objects or slots. Never send an old event to a new attachment.
+        const state = this.physics.byObject.get(other.object);
+        if (state?.body !== other || this.physics.byObject.get(actor.object)?.body !== actor)
+          continue;
+        const type = physicsEvents[kind];
+        if (!type) throw new Error('TIDE_INVALID_BATCH: unknown physics event');
+        this.events.push({ tick: this.tick, type, a: actor.id, b: other.id });
+        if (type === 'triggerEnter' || type === 'triggerExit') {
+          const callback = type === 'triggerEnter' ? state.onEnter : state.onExit;
+          callback?.(actor);
+        } else if (type === 'pickup') {
           other.object.visible = false;
           other.destroy();
           for (const callback of this.#pickups) callback(other, actor);
@@ -809,10 +832,13 @@ export class Game {
     const { invalid } = this.#materials();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
     const overlay = this.hud.overlay(this.scene, this.camera);
+    let detachUI;
     try {
       for (const entry of invalid) entry.material[entry.property] = entry.safe;
+      detachUI = this.ui.overlay(this.scene, this.camera);
       renderer.render(this.scene, this.camera);
     } finally {
+      detachUI?.();
       overlay?.removeFromParent();
       for (const entry of invalid) entry.material[entry.property] = entry.value;
     }
@@ -866,6 +892,8 @@ export class Game {
       scene,
       materials,
       hud: this.hud.snapshot(),
+      ui: this.ui.snapshot(),
+      level: this.levels.current,
       quests: this.quests.snapshot(),
       sceneSync: query.sceneSync,
       events: this.events.map((e) => ({ ...e })),

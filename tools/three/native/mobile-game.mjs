@@ -94,7 +94,11 @@ if (device && !ios) {
 await mkdir(out, { recursive: true });
 env.TIDE_JS_OUT = await mkdtemp(join(out, 'game-input-'));
 try {
-  const manifest = { game: true, cases: [{ name: 'game', sha256 }] };
+  const manifest = {
+    game: true,
+    sample: env.TIDE_GAME_SAMPLE === '1',
+    cases: [{ name: 'game', sha256 }],
+  };
   await writeFile(join(env.TIDE_JS_OUT, 'game.js'), bundle);
   await writeFile(join(env.TIDE_JS_OUT, 'manifest.json'), JSON.stringify(manifest));
   await writeFile(join(env.TIDE_JS_OUT, 'THREE-LICENSE.txt'), license);
@@ -159,7 +163,11 @@ if (device) {
     if (/Tide3D (GPU|game|window) error|panicked at|JS replay complete/.test(text))
       throw Error('Unexpected launch result. Check ' + log + '\n' + text.slice(-900));
     const frame = text.match(/Tide3D presented (\d+x\d+)/);
-    if (frame && text.includes('Tide3D JS live game')) {
+    if (
+      frame &&
+      text.includes('Tide3D JS live game') &&
+      (env.TIDE_GAME_SAMPLE !== '1' || text.includes('Tide3D sample '))
+    ) {
       console.log('Interactive game on', device, frame[1], 'log', log);
       break;
     }

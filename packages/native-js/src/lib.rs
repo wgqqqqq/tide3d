@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agent;
+mod audio;
 mod canvas;
 pub mod replay;
 mod simulation;
@@ -87,6 +88,7 @@ pub struct NativeScene {
     host: Rc<RefCell<Host>>,
     size: (u32, u32),
     game: bool,
+    sample: Option<Vec<std::time::Instant>>,
 }
 
 fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Object<'js>> {
@@ -149,6 +151,7 @@ fn bind(
     globals.set("innerHeight", height)?;
     let api = Object::new(ctx.clone())?;
     canvas::bind(&api)?;
+    audio::bind(&api)?;
     agent::bind(&api)?;
     api.set("decode", Func::from(decode))?;
     api.set("adapterName", adapter)?;
@@ -319,6 +322,7 @@ impl NativeScene {
             rejected,
             size: (width, height),
             game,
+            sample: None,
         })
     }
 
@@ -354,6 +358,35 @@ impl NativeScene {
     /// Set by the SDK when the bundle starts its own game loop.
     pub fn is_game(&self) -> bool {
         self.game
+    }
+
+    /// Time 120 live draw callbacks after a 30-frame warmup. These intervals
+    /// include host pacing. They are neither GPU timings nor presentation fences.
+    pub fn sample_frames(&mut self) {
+        self.sample = Some(Vec::with_capacity(151));
+    }
+
+    fn record_frame(&mut self) {
+        let Some(times) = self.sample.as_mut() else {
+            return;
+        };
+        times.push(std::time::Instant::now());
+        if times.len() < 151 {
+            return;
+        }
+        let mut intervals: Vec<_> = times[30..]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).as_secs_f64() * 1000.)
+            .collect();
+        let fps = 120000. / intervals.iter().sum::<f64>();
+        intervals.sort_by(f64::total_cmp);
+        eprintln!(
+            "Tide3D sample {}",
+            serde_json::json!({
+                "frames":120,"size": self.size,"fps":fps,"p50":intervals[59],"p95":intervals[113],"p99":intervals[118]
+            })
+        );
+        self.sample = None;
     }
 
     /// A physical key edge. Send DOM key codes such as KeyR and ArrowLeft.
@@ -395,6 +428,7 @@ impl NativeScene {
             self.size = frame.size;
             self.call("__resize", frame.size)?;
         }
+        self.record_frame();
         self.call("__step", (time_ms,))?;
         let mut state = self.host.borrow_mut();
         let Host {

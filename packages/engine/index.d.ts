@@ -1,8 +1,16 @@
 import type { Camera, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
 import type { SaveSnapshot, StorageAdapter, Quests } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
+export type { LabelStyle } from './ui.js';
+export type { GameModel } from './models.js';
+export type { Level } from './levels.js';
+export type { SoundOptions } from './audio.js';
 export type { SaveSnapshot, StorageAdapter, Quests };
-export { Actors, GameAssets };
+import { Levels } from './levels.js';
+import { Models } from './models.js';
+import { GameAudio } from './audio.js';
+import { GameUI } from './ui.js';
+export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
 
 type Vec = readonly [number, number, number];
 type Unsubscribe = () => void;
@@ -37,12 +45,22 @@ export interface GameHud {
   set(key: string, value: number): void;
   snapshot(): Record<string, number>;
 }
-export interface BoxBodyOptions {
-  type: 'dynamic' | 'static' | 'sensor';
+interface BoxShape {
   collider?: 'box';
   /** Full world extents. Inferred only for centered BoxGeometry. */
   size?: Vec;
 }
+export type BoxBodyOptions = BoxShape &
+  (
+    | { type: 'dynamic' | 'static' | 'sensor' }
+    | {
+        type: 'trigger';
+        /** Called once per dynamic body entering this nonblocking box. */
+        onEnter?: (actor: Body) => void;
+        /** A swept crossing can enter and exit in the same tick. Removal cancels events. */
+        onExit?: (actor: Body) => void;
+      }
+  );
 export interface Body<T extends Object3D = Object3D> {
   readonly id: number;
   readonly object: T;
@@ -62,7 +80,7 @@ export interface GamePhysics {
 }
 export interface GameEvent {
   readonly tick: number;
-  readonly type: 'pickup' | 'collision';
+  readonly type: 'pickup' | 'collision' | 'triggerEnter' | 'triggerExit';
   readonly a: number;
   readonly b: number;
 }
@@ -102,6 +120,8 @@ export interface GameSnapshot {
   events: GameEvent[];
   diagnostics: GameDiagnostic[];
   hud: Record<string, number>;
+  ui: Record<string, string>;
+  level?: string;
   quests: Record<string, number>;
   /** Query-only deltas since the preceding worldPosition(s) or snapshot call. */
   sceneSync: {
@@ -131,6 +151,10 @@ export class Game {
   readonly quests: Quests;
   readonly assets: GameAssets;
   readonly actors: Actors;
+  readonly levels: Levels;
+  readonly models: Models;
+  readonly audio: GameAudio;
+  readonly ui: GameUI;
   save<T = null>(data?: T): SaveSnapshot<T>;
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
   worldPosition(object: Object3D, target?: Vector3): Vector3;

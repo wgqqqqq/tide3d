@@ -1,4 +1,4 @@
-# Alpha-1 固定步模拟协议 v1
+# 固定步模拟协议 v1
 
 依据 [RFC v1 第 4 节](architecture-rfc-v1.zh-CN.md#4-谁写状态什么时候可读)。协议只处理场景内已经挂接的箱体、控制输入和事件。几何、材质、父子关系和渲染提交继续由场景桥管理。固定视图 `TIDEGPU1` 只用于绘制回放。
 
@@ -23,6 +23,7 @@
 | 6 | Teleport | 任意活跃箱体移动到指定世界中心，速度清零。瞬移路径不触发拾取 |
 | 7 | Remove | 移除箱体，立即令当前句柄失效 |
 | 8 | Gravity | 仅 tick 0 可设置竖直加速度。slot、generation 为 0，Y 非正。未提交时为 0。地板需显式挂接 |
+| 9 | Attach · Trigger | 创建非阻挡、可重复触发的箱形区域。中心和全长与 op 1 相同 |
 
 `tick`、`slot`、`generation` 最大值均为 16,777,215。箱体槽位为正整数，首次使用的代际为 1。SDK 分配槽位，删除后重用必须恰好加一。代际耗尽需换槽位，tick 耗尽需新建模拟。先验证整批命令，再将每个槽位的最终状态写入 ECS。重复写以顺序为准，删除、重建后的旧句柄断言在同一批次中仍然生效。
 
@@ -33,6 +34,7 @@
 - 状态为 `[slot, generation, kind, x, y, z, vx, vy, vz]`。kind 与创建命令编号相同。位置和速度为本步结束后的世界值。
 - 事件为 `[type, actorSlot, actorGeneration, otherSlot, otherGeneration]`。type 1 是现有物理系统的碰撞冲击，法向相对速度至少为 0.5，同一步相同事件去重。持续施压可在后续步再次触发。静止接触、低速阻挡不保证产生冲击事件。
 - type 2 是动态体进入传感器。持续重叠只发一次，离开后再次进入可以重新触发。高速通过采用步首至碰撞求解后步末的线段对扩张箱体测试，包含边界。瞬移时从落点开始测试。拾取策略属于游戏逻辑，消费后需在下一批提交移除。
+- type 3 和 4 分别是动态体进入和离开持续触发区。使用与 type 2 相同的检测和边界规则，每对动态体和区域独立计数。停留期间不重复触发。单步穿越区域时先发进入，再发离开。瞬移落到区域外会结束此前的重叠。移除任一方时直接清除配对，不向已失效句柄发送离开事件。op 9 是 Alpha-2 添加的可选命令，旧版 v1 宿主不识别它，原有 op 1 到 8 不受影响。
 
 例如，无重力下从原点出发，第一步抵达 X = 1 并进入传感器。
 
@@ -46,6 +48,24 @@ world.submit(new Float32Array([
 const view = world.submit(new Float32Array([1, 1, 4, 1, 1, 60, 0, 0, 0, 0, 0]));
 // view[7] === 1，末尾事件为 [2, 1, 1, 2, 1]
 ```
+
+## 触发区和门
+
+SDK 的 `sensor` 仍用于一次性拾取。持续区域用 `trigger`，回调参数是进入或离开的动态 `Body`。下例让第一个进入开关区域的角色打开一道门。`door` 和 `pad` 都是已加入场景的箱体网格。
+
+```ts
+const blocker = game.physics.attach(door, { type: 'static' });
+game.physics.attach(pad, {
+  type: 'trigger',
+  onEnter() {
+    if (!door.visible) return;
+    door.visible = false;
+    blocker.destroy();
+  },
+});
+```
+
+SDK 在同步完本步物理结果后按事件顺序调用回调，`game.events` 中对应的类型为 `triggerEnter` 和 `triggerExit`。回调内的删除即时使 SDK 句柄失效，物理变更在下一次提交生效。同批后续事件若涉及已移除的句柄，将跳过分发，复用同一网格或槽位也不会收到旧事件。
 
 ## 失败与回归
 
@@ -64,10 +84,12 @@ cargo test -p tide3d --lib simulation::
 cargo test -p tide3d --doc simulation
 cargo test -p tide3d-js --lib simulation::
 cargo check -p tide3d-three --target wasm32-unknown-unknown
+node tools/three/build.mjs
+node --test packages/engine/trigger.test.mjs
 ```
 
-这些命令验证纯逻辑、QuickJS 绑定和 Wasm 编译。实际 Web 回放、画面和队列时延需分别运行宿主测试。Web 的 `Backend.completion()` 等待渲染队列完成及回调送达，计时包括宿主调度延迟。
+这些命令验证纯逻辑、QuickJS 绑定和实际 Rust/Wasm 触发区回调。实际 Web 回放、画面和队列时延需分别运行宿主测试。Web 的 `Backend.completion()` 等待渲染队列完成及回调送达，计时包括宿主调度延迟。
 
-## Alpha-1 边界
+## 当前边界
 
 只支持轴对齐箱体平移。单步内发生滑动或连续碰撞时，拾取路径的线段近似可能与实际折线路径不同。当前传感器测试量与动态体数量乘传感器数量成正比，回传数据量随活跃箱体数量增长。尚未覆盖运动学平台、角速度、通用物理后端、资源版本协议、快照恢复或共享内存。仅凭该模拟协议不能推断完整游戏帧率或跨端画面一致性。

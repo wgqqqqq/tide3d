@@ -76,7 +76,7 @@ xcrun --sdk "$platform" clang -target "$triple" -isysroot "$sdk" \
     examples/mobile/ios/main.c "$build/$target/$profile/libtide3d_mobile.a" -o "$app/TideIsland" \
     -Wl,-dead_strip -lobjc -lc++ -framework CoreFoundation -framework Foundation \
     -framework CoreGraphics -framework Metal -framework UIKit -framework QuartzCore \
-    -framework Security
+    -framework Security -framework AudioToolbox
 if [ "$platform" = iphoneos ]; then
     echo "Built $app (requires development provisioning and signing)"
 else

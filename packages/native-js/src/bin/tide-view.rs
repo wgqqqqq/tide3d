@@ -165,7 +165,7 @@ mod desktop {
             if self.scene.is_none() {
                 let js =
                     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-                let scene = NativeScene::new_with_storage(
+                let mut scene = NativeScene::new_with_storage(
                     &self.device,
                     &self.queue,
                     &js,
@@ -175,6 +175,9 @@ mod desktop {
                 )
                 .map_err(|e| format!("{}: {e}", path.display()))?;
                 let game = list.files.len() == 1 && scene.is_game();
+                if game && env::var("TIDE_GAME_SAMPLE").as_deref() == Ok("1") {
+                    scene.sample_frames();
+                }
                 self.scene = Some(scene);
                 self.start = Instant::now();
                 let name = path.file_stem().unwrap_or_default().to_string_lossy();

@@ -1,0 +1,9 @@
+[package]
+name = "tide3d-audio-device"
+description = "Private fixed-format stereo PCM output for the native Tide3D game host"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+cc = "1"

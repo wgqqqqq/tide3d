@@ -1,4 +1,4 @@
-//! Alpha-1 fixed-step simulation. Games submit ordered edits, never render poses.
+//! Fixed-step simulation. Games submit ordered edits, never render poses.
 //! Tick zero publishes the initial state. Every later tick advances the existing
 //! [Physics] solver by 1/60 s. No surface, clock, JavaScript or GPU is needed.
 //!
@@ -42,6 +42,8 @@ pub enum Kind {
     Static = 1,
     Dynamic = 2,
     Sensor = 3,
+    /// Nonblocking zone with enter and exit transitions for each dynamic body.
+    Trigger = 9,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -79,6 +81,10 @@ pub enum Event {
     Contact(Handle, Handle),
     /// Dynamic body and sensor. Gameplay decides whether to remove the sensor.
     SensorEnter(Handle, Handle),
+    /// Dynamic body and persistent zone. A swept pass can exit on this same tick.
+    TriggerEnter(Handle, Handle),
+    /// Leaving a live zone, including via teleport. Removal silently drops pairs.
+    TriggerExit(Handle, Handle),
 }
 
 #[derive(Debug, PartialEq)]
@@ -249,7 +255,7 @@ impl Simulation {
                     _ if body.kind != Kind::Dynamic => {
                         return Err(invalid(
                             "TIDE_NOT_DYNAMIC",
-                            "use teleport for static bodies and sensors",
+                            "use teleport for static bodies, sensors and triggers",
                         ));
                     }
                     Command::Move(_, x, z) => body.velocity = Vec3::new(x, body.velocity.y, z),
@@ -308,7 +314,7 @@ impl Simulation {
             });
             self.world.teleport(entity, body.position);
             let rigid = match body.kind {
-                Kind::Sensor => return,
+                Kind::Sensor | Kind::Trigger => return,
                 Kind::Static => RigidBody::fixed(body.size),
                 Kind::Dynamic => {
                     let mut rigid = RigidBody::new(body.size);
@@ -343,19 +349,34 @@ impl Simulation {
             .collect();
         bodies.sort_unstable_by_key(|b| b.handle);
         if tick > 0 {
-            let sensors: Vec<_> = bodies.iter().filter(|b| b.kind == Kind::Sensor).collect();
+            let sensors: Vec<_> = bodies
+                .iter()
+                .filter(|b| matches!(b.kind, Kind::Sensor | Kind::Trigger))
+                .collect();
             let mut inside = BTreeSet::new();
             for actor in bodies.iter().filter(|b| b.kind == Kind::Dynamic) {
                 for sensor in &sensors {
                     let pair = (actor.handle, sensor.handle);
                     let half = (actor.size + sensor.size) * 0.5;
                     let end = actor.position - sensor.position;
-                    if end.abs().cmple(half).all() {
+                    let overlaps = end.abs().cmple(half).all();
+                    if overlaps {
                         inside.insert(pair);
                     }
-                    if !self.inside.contains(&pair)
-                        && intersects(starts[&actor.handle] - sensor.position, end, half)
-                    {
+                    let previous = self.inside.contains(&pair);
+                    let entered = !previous
+                        && (overlaps
+                            || intersects(starts[&actor.handle] - sensor.position, end, half));
+                    if sensor.kind == Kind::Trigger {
+                        if entered {
+                            events.push(Event::TriggerEnter(pair.0, pair.1));
+                        }
+                        // A swept pass-through must not leave a switch held. Only
+                        // live pairs reach this point, even after slot reuse.
+                        if !overlaps && (previous || entered) {
+                            events.push(Event::TriggerExit(pair.0, pair.1));
+                        }
+                    } else if entered {
                         events.push(Event::SensorEnter(pair.0, pair.1));
                     }
                 }

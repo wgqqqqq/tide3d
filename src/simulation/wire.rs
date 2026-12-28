@@ -46,11 +46,12 @@ impl Simulation {
             let v = Vec3::new(x, y, z);
             let size = Vec3::new(sx, sy, sz);
             let command = match op {
-                1. | 2. | 3. => {
+                1. | 2. | 3. | 9. => {
                     let kind = match op {
                         1. => Kind::Static,
                         2. => Kind::Dynamic,
-                        _ => Kind::Sensor,
+                        3. => Kind::Sensor,
+                        _ => Kind::Trigger,
                     };
                     Command::Attach {
                         handle,
@@ -108,6 +109,8 @@ fn encode(snapshot: Snapshot) -> Vec<f32> {
         let (op, actor, other) = match event {
             Event::Contact(a, b) => (1., a, b),
             Event::SensorEnter(a, b) => (2., a, b),
+            Event::TriggerEnter(a, b) => (3., a, b),
+            Event::TriggerExit(a, b) => (4., a, b),
         };
         out.extend([
             op,

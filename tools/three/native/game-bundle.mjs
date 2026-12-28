@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const requireNative = createRequire(import.meta.url);
 const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 
-export async function bundleGame(entry, { before = [], after = [] } = {}) {
+export async function bundleGame(entry, { before = [], after = [], reference = false } = {}) {
   const { build } = process.env.ESBUILD
     ? await import(process.env.ESBUILD)
     : requireNative('esbuild');
@@ -30,18 +30,50 @@ export async function bundleGame(entry, { before = [], after = [] } = {}) {
     target: 'es2022',
     minify: true,
     write: false,
-    inject: [resolve('tools/three/text-decoder.js')],
+    inject: [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
     loader: { '.glb': 'binary', '.bin': 'binary' },
     plugins: [
       {
         name: 'tide-game',
         setup(api) {
-          api.onResolve({ filter: /^(three|@tide3d\/three)$/ }, () => ({
-            path: resolve('packages/three/index.js'),
-          }));
+          // The benchmark swaps the renderer only. Both builds share the
+          // same Three core, GLTFLoader, game logic and simulation protocol.
+          api.onResolve({ filter: /^(three|@tide3d\/three)$/ }, () =>
+            reference
+              ? { namespace: 'reference', path: 'entry' }
+              : { path: resolve('packages/three/index.js') },
+          );
+          if (reference) {
+            api.onLoad({ namespace: 'reference', filter: /^entry$/ }, () => ({
+              contents:
+                "export * from './three.module.js'; export { WebGLRenderer as TideRenderer } from './three.module.js';",
+            }));
+            api.onResolve({ namespace: 'reference', filter: /^\.\/three\.module\.js$/ }, () => ({
+              namespace: 'reference',
+              path: 'module',
+            }));
+            api.onLoad({ namespace: 'reference', filter: /^module$/ }, () => ({
+              contents: git('build/three.module.js'),
+            }));
+            api.onResolve({ namespace: 'reference', filter: /^\.\/three\.core\.js$/ }, () => ({
+              namespace: 'core',
+              path: 'r188',
+            }));
+          }
           api.onResolve({ filter: /^@tide3d\/engine$/ }, () => ({
             path: resolve('packages/engine/index.js'),
           }));
+          // Resolve only the r188 GLTFLoader and its two utility modules. They
+          // import 'three' through the same alias as the rest of the game.
+          api.onResolve({ filter: /^three\/addons\/loaders\/GLTFLoader\.js$/ }, () => ({
+            namespace: 'gltf',
+            path: 'examples/jsm/loaders/GLTFLoader.js',
+          }));
+          api.onResolve(
+            { namespace: 'gltf', filter: /^\.\.\/utils\/(BufferGeometryUtils|SkeletonUtils)\.js$/ },
+            ({ path }) => ({ namespace: 'gltf', path: 'examples/jsm/' + path.slice(3) }),
+          );
+          api.onLoad({ namespace: 'gltf', filter: /.*/ }, ({ path }) => ({ contents: git(path) }));
           const sdk = resolve('packages/three');
           api.onResolve({ filter: /^\.\/three\.core\.js$/ }, ({ resolveDir }) => {
             if (resolveDir === sdk) return { path: 'r188', namespace: 'core' };

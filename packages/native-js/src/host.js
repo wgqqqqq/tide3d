@@ -108,6 +108,8 @@
   let connected = false;
   root.__tideHost = {
     native: true,
+    playSound: (from, to, seconds, volume) => __native.playSound(from, to, seconds, volume),
+    stopSounds: () => __native.stopSounds(),
     createSimulation: () => __native.createSimulation(),
     init() {},
     connect() {

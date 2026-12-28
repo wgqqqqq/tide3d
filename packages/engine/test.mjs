@@ -553,3 +553,98 @@ test('native presentation fits portrait and wide surfaces without altering autho
     game.stop();
   }
 });
+
+test('level transitions retire bodies, hooks and only explicitly owned resources', () => {
+  const { game, scene } = setup();
+  const shared = game.assets.load('floor', () => new THREE.BoxGeometry());
+  let ticks = 0,
+    exits = 0,
+    disposed = 0;
+  const cleans = [];
+  game.levels
+    .add('island', (level) => {
+      const mat = level.own(new THREE.MeshBasicMaterial());
+      mat.addEventListener('dispose', () => disposed++);
+      const prop = level.assets.spawn('floor', () => new THREE.Mesh(shared, mat));
+      level.add(prop);
+      level.body(prop, { type: 'static' });
+      level.onTick(() => ticks++);
+      level.onLeave(() => {
+        exits++;
+        cleans.push(1);
+      });
+      level.onLeave(() => cleans.push(2));
+    })
+    .add('bay', (level) => {
+      const gem = new THREE.Mesh(shared);
+      level.add(gem);
+      level.body(gem, { type: 'sensor' });
+    })
+    .add('broken', (level) => {
+      level.body(new THREE.Mesh(shared), { type: 'static' });
+      throw Error('unavailable');
+    });
+  game.levels.go('island');
+  game.start();
+  game.step();
+  assert.throws(() => game.levels.go('broken'), /unavailable/);
+  assert.equal(game.levels.current, 'island');
+  assert.equal(scene.children.length, 2);
+  game.step();
+  assert.equal(ticks, 2);
+  game.levels.go('bay');
+  assert.deepEqual(cleans, [2, 1]);
+  assert.equal(disposed, 1);
+  game.step();
+  game.levels.clear();
+  game.levels.clear();
+  game.step();
+  assert.equal(ticks, 2);
+  assert.equal(exits, 1);
+  assert.equal(scene.children.length, 1);
+  assert.equal(game.physics.byObject.size, 1);
+  assert.equal(
+    game.assets.load('floor', () => null),
+    shared,
+  );
+  assert.deepEqual(game.diagnostics, []);
+});
+test('UI renders from cached bitmaps and never accumulates overlay nodes', () => {
+  const { game, scene } = setup();
+  game.start();
+  const n = scene.children.length;
+  game.ui.label('stage', 'map 1');
+  game.ui.label('charge', 'Cores 1/2', { anchor: 'top-right', progress: 0.5 });
+  let map;
+  const inspect = {
+    render() {
+      assert.equal(scene.children.length, n + 2);
+      const texture = scene.children[n + 1].material.map;
+      assert.ok(texture.image.data.some((v) => v));
+      if (map) assert.equal(texture, map);
+      map = texture;
+    },
+  };
+  game.render(inspect);
+  const version = map.version;
+  game.ui.label('charge', 'Cores 1/2', { anchor: 'top-right', progress: 0.5 });
+  game.render(inspect);
+  assert.equal(map.version, version);
+  game.ui.label('charge', 'Cores 2/2', { anchor: 'top-right', progress: 1 });
+  game.render(inspect);
+  assert.ok(map.version > version);
+  assert.equal(game.snapshot().ui.charge, 'CORES 2/2');
+  assert.throws(() => game.ui.label('bad', 'test', { progress: 1.1 }));
+  assert.throws(
+    () =>
+      game.render({
+        render() {
+          throw Error('failure');
+        },
+      }),
+    /failure/,
+  );
+  assert.equal(scene.children.length, n);
+  game.ui.clear();
+  assert.deepEqual(game.ui.snapshot(), {});
+});

@@ -81,6 +81,39 @@ game.input.on('interact', () => game.actors.interact(player));
 - `const save = game.save({ checkpoint: 'dock' })` 保存任务计数和自定义 JSON。新游戏先声明相同任务，再用 `game.load(save)` 恢复计数并取回数据，可在挂接物理和启动前执行。`Game` 默认使用宿主提供的同步存储，也可传 `storage` 和 `saveKey` 指定存储与槽位。`game.load()` 读取该槽位，无存储时由调用方保管存档。关卡与物体由游戏代码重建。
 - `game.worldPosition(object, target?)` 返回 Three 的 `Vector3`。多个挂点用 `game.worldPositions([hand, item])` 共享一次[场景查询](../../docs/scene-state.md)。只在显式查询或 `snapshot()` 时遍历场景并向 Rust 提交变更。首次全量，后续仅发送有变化的局部矩阵、父 ID、可见性及删除行。Rust 回传全部节点的世界矩阵和层级可见性。查询镜像独立于物理步和渲染桥。
 
+## 动画、机关、界面与关卡
+
+[《潮汐秘境》](../../examples/tide-vault/main.ts) 用一个脚本运行在四个宿主。`diver` 是通过静态导入取得的 GLB 字节。下面的代码放在异步初始化函数内。
+
+```ts
+const model = await game.models.load(diver);
+scene.add(model.scene);
+model.play('Idle');
+game.onTick(() => model.play(game.input.held('right') ? 'Walk' : 'Idle'));
+
+game.levels.add('dock', level => {
+  const plate = new THREE.Mesh(level.own(new THREE.BoxGeometry(2, 0.1, 2)),
+    level.own(new THREE.MeshBasicMaterial({ color: 0x33aaff })));
+  level.add(plate);
+  level.body(plate, {
+    type: 'trigger',
+    onEnter() {
+      game.ui.label('objective', 'GATE OPEN', { color: 0x7bffe6, progress: 1 });
+      game.audio.play('switch');
+    },
+    onExit() { game.ui.remove('objective'); },
+  });
+  level.onLeave(() => game.ui.remove('objective'));
+});
+game.levels.go('dock');
+```
+
+- 游戏宿主使用固定 r188 的 GLTFLoader 解析内含几何与动画的 GLB。禁止外链，原生端暂不解码内嵌图片。`play(name, { fade: 0.1 })` 按固定步更新 Three AnimationMixer，重复选择相同动作会继续播放。`stop()` 停止，`dispose()` 解除订阅并释放导入图的自有资源。
+- `trigger` 是可反复经过的非阻挡区域，`onEnter` 和 `onExit` 收到动态物体的句柄。穿越时可在同一步送出两个事件，销毁不派发离开事件。`sensor` 保持一次性拾取语义。
+- `game.ui.label(id,text,options)` 更新单行位图。`anchor` 支持 `top-left`、`top-right`、`bottom`、`center`。`progress` 是 0 到 1 的比例。内置字形支持拉丁大写、数字与少量标点，其他字符回退到问号。可用 `remove(id)` 或 `clear()`。数字 HUD 与标签使用独立布局。
+- `game.audio.play('pickup')` 等短音效在原生端进入独立混音线程，浏览器需要真实按键或触摸解锁。支持 `pickup / switch / hit / jump / portal / win`、`define(name, { frequency, endFrequency, duration, volume })` 和 `muted`。返回值表示成功排队，播放设备和权限会影响实际输出。
+- 先异步加载资源，再同步执行 `game.levels.go(name)`。关卡构建函数通过 `level.add` 挂接场景，通过 `body`、`onTick`、`onLeave` 管理句柄和订阅。离开时逆序执行清理并清空 `level.assets`。`level.own(resource)` 用于关卡独占的可释放资源。保留在 `game.assets` 的对象可以跨关卡复用。构建异常会清理新关卡登记的资源，调用方对共享对象做的修改需自行恢复。`game.levels.clear()` 退出当前关卡。
+
 ## Agent 宿主
 
 宿主安装 `globalThis.__tideHost.createSimulation()`，每个游戏拥有独立的 [v1 模拟实例](../../docs/simulation-protocol.md)。回放时宿主在导入创作代码前设置 `__tideAgent = true`、`__tideSeed`。此时 `start()` 仅初始化并注册 `globalThis.__tideGame`，无需 DOM、渲染器或 GPU。种子由宿主应用于随机数序列，`game.seed` 记录其数值。

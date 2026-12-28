@@ -18,6 +18,14 @@
     "gameplay.d.ts",
     "progress.js",
     "progress.d.ts",
+    "levels.js",
+    "levels.d.ts",
+    "models.js",
+    "models.d.ts",
+    "audio.js",
+    "audio.d.ts",
+    "ui.js",
+    "ui.d.ts",
     "README.md"
   ],
   "peerDependencies": {

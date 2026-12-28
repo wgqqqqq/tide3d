@@ -245,3 +245,79 @@ fn wire_layout_matches_direct_rust_with_events() {
     assert_eq!(next.events, [Event::SensorEnter(PLAYER, PICKUP)]);
     assert_eq!(&out[22..], &[2., 1., 1., 2., 1.]);
 }
+
+#[test]
+fn trigger_repeats_on_reentry_and_observes_only_live_pairs() {
+    let mut game = Simulation::default();
+    let init = game
+        .step(
+            0,
+            &[
+                cube(PLAYER, Kind::Dynamic, 0.),
+                cube(PICKUP, Kind::Trigger, 0.),
+                cube(WALL, Kind::Dynamic, 2.),
+            ],
+        )
+        .unwrap();
+    assert!(init.events.is_empty());
+    let enter = Event::TriggerEnter(PLAYER, PICKUP);
+    let exit = Event::TriggerExit(PLAYER, PICKUP);
+    assert_eq!(game.step(1, &[]).unwrap().events, [enter]);
+    assert!(game.step(2, &[]).unwrap().events.is_empty());
+
+    // Moving the zone places both actors on its inclusive boundaries.
+    assert_eq!(
+        game.step(3, &[Teleport(PICKUP, Vec3::X)]).unwrap().events,
+        [Event::TriggerEnter(WALL, PICKUP)]
+    );
+    assert_eq!(
+        game.step(4, &[Teleport(PLAYER, Vec3::NEG_X * 3.)])
+            .unwrap()
+            .events,
+        [exit]
+    );
+    // Teleporting across the entire zone does not count as entering it.
+    assert!(
+        game.step(5, &[Teleport(PLAYER, Vec3::X * 6.)])
+            .unwrap()
+            .events
+            .is_empty()
+    );
+    assert_eq!(
+        game.step(6, &[Teleport(PLAYER, Vec3::ZERO)])
+            .unwrap()
+            .events,
+        [enter]
+    );
+    let next = Handle {
+        generation: 2,
+        ..PICKUP
+    };
+    let replace = [Remove(PICKUP), cube(next, Kind::Trigger, 0.)];
+    assert_eq!(
+        game.step(7, &replace).unwrap().events,
+        [Event::TriggerEnter(PLAYER, next)]
+    );
+    assert!(game.step(8, &[Remove(PLAYER)]).unwrap().events.is_empty());
+}
+
+#[test]
+fn trigger_wire_sweeps_after_the_blocking_door_opens() {
+    let mut game = Simulation::default();
+    let mut start = vec![1., 0.];
+    for (op, slot, x) in [(2., 1., 0.), (1., 2., 2.), (9., 3., 4.)] {
+        start.extend([op, slot, 1., x, 0., 0., 1., 1., 1.]);
+    }
+    assert_eq!(game.submit(&start).unwrap()[24], 9.);
+    let blocked = game
+        .submit(&[1., 1., 4., 1., 1., 600., 0., 0., 0., 0., 0.])
+        .unwrap();
+    assert_eq!(blocked[7], 1.);
+    assert_eq!(&blocked[31..], &[1., 1., 1., 2., 1.]);
+    let mut open = vec![1., 2., 7., 2., 1., 0., 0., 0., 0., 0., 0.];
+    open.extend([4., 1., 1., 600., 0., 0., 0., 0., 0.]);
+    let crossed = game.submit(&open).unwrap();
+    assert!(crossed[7] > 5.);
+    assert_eq!(&crossed[22..], &[3., 1., 1., 3., 1., 4., 1., 1., 3., 1.]);
+    assert_eq!(game.submit(&[1., 3.]).unwrap()[3], 0.);
+}
