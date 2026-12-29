@@ -9,7 +9,9 @@ export class GameUI {
   /** Register a host-wide TTF/OTF before painting panel text. Reusing the bytes is idempotent. */
   registerFont(bytes: Uint8Array): Promise<void>;
   /** Display a caller-owned panel on every frame. The returned function detaches it. */
-  mount(panel: GamePanel, bounds?: PanelBounds): () => void;
+  mount(panel: GamePanel, placement?: PanelPlacement): () => void;
+  /** Current normalized hit and draw bounds. Anchored panels have no bounds before the first overlay. */
+  bounds(panel: GamePanel): PanelBounds | undefined;
   /** Test normalized viewport coordinates. Later mounts receive input first. */
   hit(u: number, v: number): string | null;
   label(id: string, text: string, style?: LabelStyle): void;
@@ -52,6 +54,25 @@ export interface PanelBounds {
   width: number;
   height: number;
 }
+export type PanelPlacement =
+  | PanelBounds
+  | {
+      /** Scale uniformly, aligned within the inset rectangle. */
+      anchor:
+        | 'top-left'
+        | 'top'
+        | 'top-right'
+        | 'left'
+        | 'center'
+        | 'right'
+        | 'bottom-left'
+        | 'bottom'
+        | 'bottom-right';
+      /** Fraction of viewport width in (0, 1]. Reduced to fit if necessary. */
+      width: number;
+      /** Space reserved on each edge in fractions of the shorter viewport dimension. */
+      margin?: number | Partial<Record<'left' | 'right' | 'top' | 'bottom', number>>;
+    };
 /** Retained RGBA panel. All drawing and hit coordinates use local pixels from the top left. */
 export class GamePanel {
   constructor(width: number, height: number);

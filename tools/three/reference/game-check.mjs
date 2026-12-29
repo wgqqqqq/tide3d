@@ -133,4 +133,5 @@ export async function checkGame(name, driver, tags, validate) {
     validate(rows);
   }
   console.log('Verified', mode, tags.length, report.build);
+  return { run, report };
 }

@@ -484,3 +484,132 @@ fn flush_start_never_stalls_on_flat_ground() {
         assert_eq!(support(&sim), Some(FLOOR));
     }
 }
+
+#[test]
+fn sphere_sweep_rounds_box_edges_and_corners() {
+    let mut sim = Simulation::default();
+    sim.step(
+        0,
+        &[attach(OBSTACLE, Kind::Static, Vec3::ZERO, Vec3::splat(2.))],
+    )
+    .unwrap();
+    let direction = Vec3::NEG_Z * 4.;
+    let cast = |x, y| {
+        let origin = Vec3::new(x, y, 5.);
+        assert_eq!(sim.raycast(origin, direction, 5.).unwrap(), None);
+        sim.sweep_sphere(origin, 0.5, direction, 5.).unwrap()
+    };
+    // Center ray misses. The travel to the rounded edge is 4 - sqrt(0.25 - 0.09).
+    let h = cast(1.3, 0.).unwrap();
+    assert!((h.distance - 3.6).abs() < 1e-5);
+    assert!(h.normal.distance(Vec3::new(0.6, 0., 0.8)) < 1e-5);
+    assert!(h.point.distance(Vec3::new(1., 0., 1.)) < 1e-5);
+    let corner = cast(1.3, 1.3).unwrap();
+    assert!((corner.distance - (4. - 0.07_f32.sqrt())).abs() < 1e-5);
+    assert!(corner.point.distance(Vec3::ONE) < 1e-5);
+    assert!(cast(1.4, 1.4).is_none(), "square-expanded corner is empty");
+    let origin = Vec3::Z * 5.;
+    assert_eq!(
+        sim.sweep_sphere(origin, 0.5, direction, 3.49).unwrap(),
+        None
+    );
+    let hit = sim
+        .sweep_sphere(origin, 0.5, direction, 3.5)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (hit.distance, hit.normal, hit.point),
+        (3.5, Vec3::Z, Vec3::Z)
+    );
+    let start = Vec3::new(1.2, 1.2, 0.);
+    let overlap = sim.sweep_sphere(start, 0.5, Vec3::X, 0.).unwrap().unwrap();
+    assert_eq!(
+        (overlap.distance, overlap.normal, overlap.point),
+        (0., Vec3::ZERO, start)
+    );
+}
+
+#[test]
+fn sphere_sweep_sees_slopes_and_capsules() {
+    for (kind, uphill) in [
+        (Kind::RampPosX, Vec3::X),
+        (Kind::RampNegX, Vec3::NEG_X),
+        (Kind::RampPosZ, Vec3::Z),
+        (Kind::RampNegZ, Vec3::NEG_Z),
+    ] {
+        let mut sim = Simulation::default();
+        sim.step(
+            0,
+            &[attach(OBSTACLE, kind, Vec3::ZERO, Vec3::new(4., 2., 4.))],
+        )
+        .unwrap();
+        let n = (Vec3::Y * 2. - uphill).normalize();
+        let h = sim.sweep_sphere(n * 4., 0.25, -n, 6.).unwrap().unwrap();
+        assert!((h.distance - 3.75).abs() < 1e-4, "{h:?}");
+        assert!(h.normal.distance(n) < 1e-3, "{h:?}");
+        assert!(h.point.length() < 1e-3, "{h:?}");
+        let overlap = sim
+            .sweep_sphere(Vec3::NEG_Y * 0.4, 0.5, n, 0.)
+            .unwrap()
+            .unwrap();
+        assert_eq!((overlap.distance, overlap.normal), (0., Vec3::ZERO));
+    }
+    let mut sim = Simulation::default();
+    sim.step(0, &[attach(PLAYER, Kind::Character, Vec3::ZERO, SIZE)])
+        .unwrap();
+    let cap = sim
+        .sweep_sphere(Vec3::Y * 2., 0.2, Vec3::NEG_Y, 2.)
+        .unwrap()
+        .unwrap();
+    assert!((cap.distance - 0.9).abs() < 1e-5);
+    assert!(cap.point.distance(STANDING) < 1e-5);
+    let miss = sim
+        .sweep_sphere(Vec3::new(0.49, 1.08, 2.), 0.2, Vec3::NEG_Z, 4.)
+        .unwrap();
+    assert!(miss.is_none());
+}
+
+#[test]
+fn sphere_sweep_handles_filters_invalid_packets_and_identity() {
+    let mut sim = Simulation::default();
+    let start = Vec3::Y * 4.;
+    sim.step(
+        0,
+        &[
+            attach(OBSTACLE, Kind::Kinematic, Vec3::ZERO, Vec3::ONE),
+            attach(FLOOR, Kind::Dynamic, Vec3::ZERO, Vec3::ONE),
+            attach(PLAYER, Kind::Sensor, Vec3::Y * 2., Vec3::ONE),
+        ],
+    )
+    .unwrap();
+    let hit = sim
+        .sweep_sphere(start, 0.25, Vec3::NEG_Y, 4.)
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.handle, FLOOR);
+    assert_eq!(
+        sim.sweep_sphere_filtered(start, 0.25, Vec3::NEG_Y, 4., true, &[])
+            .unwrap()
+            .unwrap()
+            .handle,
+        PLAYER
+    );
+    let mut packet = [1., 0., 4., 0., 0., -2., 0., 4., 0., 0.25, 2., 1.];
+    assert_eq!(
+        &sim.sweep_sphere_packet(&packet).unwrap()[..4],
+        &[1., 3., 1., 3.25]
+    );
+    assert!(sim.sweep_sphere_packet(&packet[..9]).is_err());
+    assert!(sim.sweep_sphere_packet(&packet[..11]).is_err());
+    for bad in [0., -1., f32::NAN, f32::INFINITY, 2e12] {
+        packet[9] = bad;
+        assert!(sim.sweep_sphere_packet(&packet).is_err());
+        assert!(sim.sweep_sphere(start, bad, Vec3::NEG_Y, 4.).is_err());
+    }
+    sim.step(1, &[Remove(FLOOR), MoveTo(OBSTACLE, Vec3::X * 5.)])
+        .unwrap();
+    assert_eq!(
+        sim.sweep_sphere(start, 0.25, Vec3::NEG_Y, 4.).unwrap(),
+        None
+    );
+}

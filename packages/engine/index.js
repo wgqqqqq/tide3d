@@ -72,7 +72,17 @@ class Physics {
     this.#commands.push(8, 0, 0, 0, gravity, 0, 0, 0, 0);
   }
 
-  raycast(origin, direction, { maxDistance = 1e12, exclude, includeSensors = false } = {}) {
+  raycast(origin, direction, options) {
+    return this.#cast(origin, direction, 0, options);
+  }
+
+  sweepSphere(origin, radius, direction, options) {
+    if (!finite(radius) || Math.fround(radius) <= 0)
+      throw new RangeError('Expected a positive finite radius up to 1e12');
+    return this.#cast(origin, direction, radius, options);
+  }
+
+  #cast(origin, direction, radius, { maxDistance = 1e12, exclude, includeSensors = false } = {}) {
     const vector = (v) => {
       const xyz = v?.isVector3 ? v.toArray() : v;
       if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every(finite))
@@ -92,8 +102,12 @@ class Physics {
       skip.push(state.slot, state.generation);
     }
     if (!this.#simulation) return null;
-    const input = new Float32Array([1, ...start, ...dir, maxDistance, +includeSensors, ...skip]);
-    const result = this.#simulation.raycast(input);
+    const header = [1, ...start, ...dir, maxDistance, +includeSensors];
+    if (radius) header.push(radius);
+    const input = new Float32Array([...header, ...skip]);
+    if (radius && !this.#simulation.sweepSphere)
+      throw new Error('TIDE_MISSING_SWEEP: rebuild the Tide3D game host');
+    const result = radius ? this.#simulation.sweepSphere(input) : this.#simulation.raycast(input);
     if (
       !(result instanceof Float32Array) ||
       result[0] !== 1 ||

@@ -1,5 +1,7 @@
 # @tide3d/engine
 
+[通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
+
 [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
 
 `Game` 直接使用 `@tide3d/three` 创建的场景、相机和物体。在 Tide3D 的 QuickJS 或 Web 宿主中运行同一份 TypeScript。物理世界由 Rust 持有。标准 three.js 场景仍可自行使用渲染器，采用 `Game` 时只启动一个循环。
@@ -313,6 +315,8 @@ game.levels.go('dock');
 - 先异步加载资源，再同步执行 `game.levels.go(name)`。关卡构建函数通过 `level.add` 挂接场景，通过 `body`、`onTick`、`onLeave` 管理句柄和订阅。离开时逆序执行清理并清空 `level.assets`。`level.own(resource)` 用于关卡独占的可释放资源。保留在 `game.assets` 的对象可以跨关卡复用。构建异常会清理新关卡登记的资源，调用方对共享对象做的修改需自行恢复。`game.levels.clear()` 退出当前关卡。
 
 ## 给 Game 加可点击的中文面板
+
+按钮只需 `panelInput: true`。面板可用 `level.mount(panel, { anchor: 'bottom-right', width: 0.22, margin: 0.04 })` 贴靠右下角并保持像素比例。`game.ui.bounds(panel)` 在呈现后返回实际显示的归一化矩形。参见[锚点与边距](CONTROLS.md)和[蛙鸣莲池](../../examples/pond-lab/main.ts)。
 
 启用 `touch: true, panelInput: true` 时，命中按钮的手指只发送按钮动作。其余手指在左半屏控制移动，右半屏触发 `interact`。数字坐标以左上角为原点。
 

@@ -7,6 +7,7 @@ export type {
   PanelButtonStyle,
   PanelImage,
   PanelBounds,
+  PanelPlacement,
 } from './ui.js';
 export type {
   GameModel,
@@ -176,6 +177,14 @@ export interface GamePhysics {
   /** Nearest hit on the last completed step. Does not consume pending commands. */
   raycast(
     origin: Vec | Vector3,
+    direction: Vec | Vector3,
+    options?: PhysicsRayOptions,
+  ): PhysicsRayHit | null;
+  /** Sweep a positive-radius sphere in world space. Distance is center travel.
+   * Point is on the struck body, or the starting center for an initial overlap. */
+  sweepSphere(
+    origin: Vec | Vector3,
+    radius: number,
     direction: Vec | Vector3,
     options?: PhysicsRayOptions,
   ): PhysicsRayHit | null;

@@ -71,15 +71,41 @@ const grounded = hit !== null && hit.distance <= 0.5001 && hit.normal.y > 0;
 
 命中返回 `{ body, distance, point, normal }`。其中 `body` 保持原对象身份，`point` 和 `normal` 是独立的 `THREE.Vector3`。从实体内部出发时距离和法线均为零。等距时选句柄较小的对象。未命中或尚未发布初始步时返回 `null`。查询不会消费待提交的命令。瞬移和新挂接在下一次模拟提交后可见，已销毁的句柄立即排除。
 
+## 让有宽度的物体穿过窄门
+
+射线适合检测视线和瞄准。想让小车、投射物或跟随相机留出半径时，用 `game.physics.sweepSphere(origin, radius, direction, options)` 沿直线查询第一个接触。它只读取物理世界，碰到障碍后是否停下由游戏决定。
+
+例如将一只边长为 1 的静态箱放在原点，等物理提交后，从右侧沿 −Z 测量。
+
+```ts
+import { Vector3 } from '@tide3d/three';
+
+const origin = new Vector3(0.8, 0, 4);
+const direction = new Vector3(0, 0, -1);
+const options = { maxDistance: 5 };
+const sight = game.physics.raycast(origin, direction, options);
+const hit = game.physics.sweepSphere(origin, 0.5, direction, options);
+const center = origin.clone().addScaledVector(direction, hit?.distance ?? 5);
+```
+
+只有这一只箱子时，`sight` 为空。球会先碰到竖直棱，球心前进约 3.1，停在 (0.8, 0, 0.9)。`hit.point` 是箱面接触点 (0.5, 0, 0.5)，`hit.normal` 约为 (0.6, 0, 0.8)。示例方向已归一化，若自己用其它方向计算球心，记得先归一化。
+
+- 半径使用正的有限世界单位，须能以单精度表达，最大 10¹²。零宽查询用 `raycast`。`maxDistance` 指球心位移上限。过滤、返回类型、固定步时序与射线相同。查询自身所在位置时可传 `exclude: body`。
+- 起点与物体重叠或刚好接触会返回距离 0、零法线和起始球心。此时不能用返回值计算推出方向。等距时按句柄选择。
+- 盒体按平面和圆角精确判定，角色按直立胶囊判定。四向斜坡沿用 Rapier 凸棱柱，靠近接触边界时保留单精度求解容差。扫掠针对上一步的静止快照，不预测其它物体运动，也不推断可见网格形状。
+
 ## Rust 与协议
 
 纯 Rust 可用 `RigidBody::ramp(size, Ramp::PosX)` 配合 `Physics::step` 或 `Character::step_on`。独立模拟入口提供 `Kind::RampPosX` 等四个方向，以及 `Simulation::raycast` 和 `raycast_filtered`。直接调用 `RigidBody::cast_ray` 时，起点相对于包围盒中心。
 
-固定步协议 v1 追加操作码 10、11、12、13，分别对应 +X、−X、+Z、−Z。沿用九项创建行和状态行。旧指令、事件及包头保持不变。新能力需要更新宿主。QuickJS 和 Wasm 共享独立的 `raycast(Float32Array)` 查询包。
+默认 `character` 特性提供 `Simulation::sweep_sphere(origin, radius, direction, max_distance)`。用 `sweep_sphere_filtered` 可另传传感器开关和排除句柄切片。返回值沿用 `RayHit`。关闭该特性的最小构建仍可查询射线。
+
+固定步协议 v1 追加操作码 10、11、12、13，分别对应 +X、−X、+Z、−Z。沿用九项创建行和状态行。旧指令、事件及包头保持不变。新能力需要更新宿主。QuickJS 和 Wasm 共享只读的 `raycast(Float32Array)` 和 `sweepSphere(Float32Array)` 查询包。
 
 | 内容 | 布局 |
 | --- | --- |
-| 查询 | `[1, ox, oy, oz, dx, dy, dz, range, includeSensors, ...排除的槽位与代际对]` |
+| 射线 | `[1, ox, oy, oz, dx, dy, dz, range, includeSensors, ...排除的槽位与代际对]` |
+| 球形扫掠 | `[1, ox, oy, oz, dx, dy, dz, range, includeSensors, radius, ...排除的槽位与代际对]` |
 | 未命中 | `[1]` |
 | 命中 | `[1, slot, generation, distance, px, py, pz, nx, ny, nz]` |
 
@@ -91,5 +117,5 @@ const grounded = hit !== null && hit.distance <= 0.5001 && hit.normal.y > 0;
 cargo test --locked -p tide3d --lib -- gameplay:: simulation::
 cargo test --locked -p tide3d-js --lib simulation::
 node tools/three/build.mjs
-node --test packages/engine/physics.test.mjs packages/engine/trigger.test.mjs
+node --test packages/engine/physics.test.mjs packages/engine/trigger.test.mjs packages/engine/third-person.test.mjs
 ```

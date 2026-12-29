@@ -102,6 +102,38 @@ test('turning toward a target and locking the camera use world positions indepen
   assert.equal(rig.sprinting, false);
 });
 
+test('camera clearance at a pillar edge depends on the camera volume', () => {
+  // The pillar is 0.3 off axis. A center ray sees the opening, a 0.5 sphere
+  // touches the edge another 0.4 units before the near plane of the box.
+  for (const cameraRadius of [undefined, 0, 0.5]) {
+    const { game, camera, rig } = setup({
+      distance: 5,
+      height: 1,
+      aimHeight: 1,
+      clearance: 0.1,
+      cameraRadius,
+    });
+    const pillar = new T.Group();
+    pillar.position.set(0.8, 2, 3);
+    game.scene.add(pillar);
+    const solid = game.physics.attach(pillar, { type: 'static', size: [1, 3, 1] });
+    game.onTick(() => rig.update());
+    game.start();
+    game.step();
+    game.step();
+    assert.equal(rig.occluded, !!cameraRadius);
+    close(camera.position.z, cameraRadius ? 2 : 5, 0.002);
+    solid.destroy();
+    game.step();
+    game.step();
+    assert.equal(rig.occluded, false);
+    close(camera.position.z, 5);
+    game.stop();
+  }
+  for (const cameraRadius of [-1, NaN, Infinity])
+    assert.throws(() => setup({ cameraRadius }), /cameraRadius/);
+});
+
 test('a solid shortens the arm along the ray, excluding the capsule and sensors', () => {
   const { game, camera, rig } = setup({ distance: 4, aimHeight: 0, height: 3, clearance: 0.25 });
   const obstacle = (type, z) => {

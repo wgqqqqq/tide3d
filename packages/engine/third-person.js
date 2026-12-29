@@ -33,6 +33,7 @@ export class ThirdPersonController {
       sensitivity = [5, 6],
       sprintMultiplier = 1.65,
       occlusion = true,
+      cameraRadius = 0,
       clearance = 0.2,
     } = {},
   ) {
@@ -55,6 +56,8 @@ export class ThirdPersonController {
         'Expected finite camera settings, height within range and sprintMultiplier >= 1',
       );
     if (typeof occlusion !== 'boolean') throw TypeError('Expected a boolean occlusion flag');
+    if (!Number.isFinite(cameraRadius) || cameraRadius < 0)
+      throw RangeError('Expected a finite nonnegative cameraRadius');
     this.#game = game;
     this.#body = body;
     this.#options = {
@@ -65,6 +68,7 @@ export class ThirdPersonController {
       lookAhead,
       sprintMultiplier,
       occlusion,
+      cameraRadius,
       clearance,
       heightRange: [...heightRange],
       sensitivity: [...sensitivity],
@@ -202,18 +206,21 @@ export class ThirdPersonController {
 
   #follow([x, y, z], target, probe = true) {
     const { camera, physics } = this.#game;
-    const { distance, aimHeight, lookAhead, occlusion, clearance } = this.#options;
+    const { distance, aimHeight, lookAhead, occlusion, cameraRadius, clearance } = this.#options;
     const s = Math.sin(this.#yaw),
       c = Math.cos(this.#yaw);
     const rise = this.#height - aimHeight;
     const length = Math.hypot(distance, rise);
-    const hit =
-      probe &&
-      occlusion &&
-      physics.raycast([x, y + aimHeight, z], [s * distance, rise, c * distance], {
-        maxDistance: length,
-        exclude: this.#body,
-      });
+    let hit;
+    if (probe && occlusion) {
+      const origin = [x, y + aimHeight, z];
+      const direction = [s * distance, rise, c * distance];
+      const options = { maxDistance: length, exclude: this.#body };
+      hit =
+        cameraRadius > 0
+          ? physics.sweepSphere(origin, cameraRadius, direction, options)
+          : physics.raycast(origin, direction, options);
+    }
     this.#occluded = !!hit;
     const fraction = hit ? Math.max(0, hit.distance - clearance) / length : 1;
     // Shorten the arm along the ray without changing the free camera's pitch.

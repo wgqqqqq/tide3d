@@ -22,7 +22,9 @@ export interface ThirdPersonOptions {
   sprintMultiplier?: number;
   /** Shorten the camera arm on a solid physics hit. Defaults to true. */
   occlusion?: boolean;
-  /** Space to leave before the hit along the ray. Defaults to 0.2. */
+  /** Camera collision sphere in world units. Zero (default) uses the center ray. */
+  cameraRadius?: number;
+  /** Extra distance to leave before the hit along the arm. Defaults to 0.2. */
   clearance?: number;
 }
 

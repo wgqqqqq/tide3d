@@ -21,24 +21,30 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             TypedArray::new(ctx, characters.borrow().character_states_packet())
         }),
     )?;
-    let queries = simulation.clone();
-    instance.set(
-        "raycast",
-        Func::from(move |input: TypedArray<'js, f32>| {
-            let ctx = input.ctx().clone();
-            if input.as_raw().is_none() {
-                return Err(Exception::throw_message(
-                    &ctx,
-                    "TIDE_INVALID_RAY detached input",
-                ));
-            }
-            let result = queries
-                .borrow()
-                .raycast_packet(input.as_ref())
-                .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
-            TypedArray::new(ctx, result)
-        }),
-    )?;
+    for (name, query) in [
+        (
+            "raycast",
+            Simulation::raycast_packet as fn(&Simulation, &[f32]) -> _,
+        ),
+        ("sweepSphere", Simulation::sweep_sphere_packet),
+    ] {
+        let queries = simulation.clone();
+        instance.set(
+            name,
+            Func::from(move |input: TypedArray<'js, f32>| {
+                let ctx = input.ctx().clone();
+                if input.as_raw().is_none() {
+                    return Err(Exception::throw_message(
+                        &ctx,
+                        "TIDE_INVALID_RAY detached input",
+                    ));
+                }
+                let result = query(&queries.borrow(), input.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+                TypedArray::new(ctx, result)
+            }),
+        )?;
+    }
     instance.set(
         "submit",
         Func::from(move |input: TypedArray<'js, f32>| {
@@ -397,6 +403,10 @@ fn raycast_uses_the_same_quickjs_world_and_preserves_the_tick() {
             const query = new Float32Array([1, 0,6,0, 0,-2,0, 9,0]);
             sim.submit(new Float32Array([1,0, 10,3,1, 0,1,0, 4,2,4]));
             const hit = sim.raycast(query);
+            const ball = sim.sweepSphere(new Float32Array([...query, 0.5]));
+            ball instanceof Float32Array && ball.length === 10 && ball[1] === 3 &&
+                Math.abs(ball[3] - (5 - Math.sqrt(5) / 4)) < 1e-3 &&
+                Math.abs(ball[4] - Math.sqrt(5) / 10) < 1e-3 &&
             hit instanceof Float32Array && hit.length === 10 && hit[1] === 3 &&
                 hit[3] === 5 && hit[5] === 1 && hit[7] < 0 && hit[8] > 0 &&
                 createSimulation().raycast(query).length === 1 &&

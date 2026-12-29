@@ -1,3 +1,4 @@
+import { sceneScope } from './levels.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
 
@@ -138,52 +139,70 @@ export async function loadScene(models, layout, files = {}) {
     spawn(level) {
       check(!retired, 'layout', 'cannot spawn a disposed scene');
       for (const row of nodes) check(!level.find(row.id), row.id, 'already registered');
-      level.onLeave(() => {
+      const scope = level[sceneScope]();
+      active++;
+      scope.onLeave(() => {
         if (--active === 0 && retired) release();
       });
-      active++;
-      const placed = new Map(),
-        bodies = new Map(),
-        dimensions = new Map();
-      for (const row of nodes) {
-        const root = new Group();
-        root.name = row.id;
-        root.position.fromArray(row.at);
-        root.rotation.set(...row.rotation);
-        root.scale.fromArray(row.scale);
-        level.add(root);
-        level.register(row.id, root, row.tags);
-        if (row.prefab) root.add(row.prefab.spawn(level));
-        if (row.body) {
-          bodies.set(row.id, level.body(root, row.body));
-          dimensions.set(row.id, row.body.size);
-        }
-        placed.set(row.id, root);
+      try {
+        return mount(scope, nodes);
+      } catch (error) {
+        scope.dispose();
+        throw error;
       }
-      level.onLeave(() => {
-        placed.clear();
-        bodies.clear();
-        dimensions.clear();
-      });
-      return {
-        get(id) {
-          check(placed.has(id), id, 'missing node or inactive level');
-          return placed.get(id);
-        },
-        size(id) {
-          check(dimensions.has(id), id, 'missing collider or inactive level');
-          return [...dimensions.get(id)];
-        },
-        kinematic(id) {
-          const body = bodies.get(id);
-          check(body?.type === 'kinematic', id, 'expected a kinematic platform');
-          return body;
-        },
-        body(id) {
-          check(bodies.has(id), id, 'missing collider or inactive level');
-          return bodies.get(id);
-        },
-      };
     },
   });
+}
+
+function mount(scope, nodes) {
+  const placed = new Map(),
+    bodies = new Map(),
+    dimensions = new Map();
+  let release = scope.dispose;
+  scope.onLeave(() => {
+    release = undefined;
+    placed.clear();
+    bodies.clear();
+    dimensions.clear();
+  });
+  for (const row of nodes) {
+    const root = new Group();
+    root.name = row.id;
+    root.position.fromArray(row.at);
+    root.rotation.set(...row.rotation);
+    root.scale.fromArray(row.scale);
+    scope.add(root);
+    scope.register(row.id, root, row.tags);
+    if (row.prefab) root.add(row.prefab.spawn(scope));
+    if (row.body) {
+      bodies.set(row.id, scope.body(root, row.body));
+      dimensions.set(row.id, row.body.size);
+    }
+    placed.set(row.id, root);
+  }
+  return {
+    get disposed() {
+      return !release;
+    },
+    dispose() {
+      release?.();
+    },
+    get(id) {
+      check(placed.has(id), id, 'missing node or inactive level');
+      return placed.get(id);
+    },
+    size(id) {
+      check(dimensions.has(id), id, 'missing collider or inactive level');
+      return [...dimensions.get(id)];
+    },
+    kinematic(id) {
+      const body = bodies.get(id);
+      check(body?.type === 'kinematic', id, 'expected a kinematic platform');
+      return body;
+    },
+    body(id) {
+      check(bodies.has(id), id, 'missing collider or inactive level');
+      return bodies.get(id);
+    },
+  };
 }

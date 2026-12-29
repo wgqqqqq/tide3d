@@ -20,6 +20,10 @@ export interface SceneLayout {
   nodes: readonly SceneNode[];
 }
 export interface SceneInstance {
+  /** True after manual disposal or level exit. */
+  readonly disposed: boolean;
+  /** Remove the scene's nodes, IDs, tags and colliders. Safe to repeat. */
+  dispose(): void;
   get(id: string): Group;
   body(id: string): Body<Group>;
   size(id: string): XYZ;

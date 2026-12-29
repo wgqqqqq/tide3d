@@ -16,6 +16,10 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Try a feature in isolation
+
+Run `cargo tide play examples/clearance-lab/main.ts --platform web` or switch to `macos`. Compare [ray and sphere queries](examples/clearance-lab/README.md), [scene loading and unloading](examples/scene-lab/README.md), [input recovery](examples/input-lab/README.md) and [Frog Pond](examples/pond-lab/README.md). The [capability inventory](docs/capabilities.zh-CN.md) links to focused checks and records what still needs a full game.
+
 ## Play Skybreak
 
 Run `cargo tide play examples/skybreak/main.ts --platform web` or switch to `macos`. In [Skybreak](examples/skybreak/README.md), steer a skinned pilot up a bridge, ride a shuttle, jump a barricade and break the Archon's shield. Use WASD to move, hold F to fire, tap Q to dodge and Space to jump. Drag to turn, hold L to track a target or press E to recenter. Touch controls work simultaneously.

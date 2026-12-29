@@ -247,3 +247,74 @@ test('panel fonts are registered once per byte view and failed attempts can retr
     globalThis.__tideHost = previous;
   }
 });
+
+test('anchored panels preserve aspect and draw exactly where the last overlay accepts input', () => {
+  const scene = new THREE.Scene(),
+    ui = new GameUI();
+  const panel = new GamePanel(200, 100).button('pulse', 0, 0, 200, 100);
+  const margin = { bottom: 0.05, right: 0.1 };
+  const remove = ui.mount(panel, { anchor: 'bottom-right', width: 0.25, margin });
+  margin.right = 0;
+  assert.equal(ui.bounds(panel), undefined);
+  assert.equal(ui.hit(0.9, 0.9), null);
+  for (const aspect of [1.6, 0.5, 3.2]) {
+    // Native hosts can temporarily adjust the projection to fill the surface.
+    const camera = new THREE.OrthographicCamera(-aspect, aspect, 1, -1, 0.1, 100);
+    const detach = ui.overlay(scene, camera);
+    const { x, y, width, height } = ui.bounds(panel);
+    assert.equal(width, 0.25);
+    assert.ok(Math.abs((width * aspect) / height - 2) < 1e-9);
+    assert.ok(Math.abs(1 - x - width - 0.1 * Math.min(1, 1 / aspect)) < 1e-9);
+    assert.ok(Math.abs(1 - y - height - 0.05 * Math.min(1, aspect)) < 1e-9);
+    scene.updateMatrixWorld();
+    const origin = new THREE.Vector3(-0.5, 0.5, 0)
+      .applyMatrix4(scene.children[0].matrixWorld)
+      .project(camera);
+    assert.ok(Math.abs(origin.x - (2 * x - 1)) < 1e-9);
+    assert.ok(Math.abs(origin.y - (1 - 2 * y)) < 1e-9);
+    detach();
+    ui.bounds(panel).x = 0;
+    assert.equal(ui.hit(x + 0.001, y + 0.001), 'pulse');
+    assert.equal(ui.hit(x + width - 0.001, y + height - 0.001), 'pulse');
+    assert.equal(ui.hit(x - 0.001, y), null);
+    assert.equal(ui.hit(x, y + height + 0.001), null);
+  }
+  remove();
+  assert.equal(ui.bounds(panel), undefined);
+  panel.dispose();
+});
+
+test('anchored panels fit tall art, reject invalid placements and coexist with fixed rectangles', () => {
+  const panel = new GamePanel(100, 200).button('one', 0, 0, 100, 200);
+  const ui = new GameUI();
+  const placement = { anchor: 'center', width: 1, margin: 0.125 };
+  for (const bad of [
+    { anchor: 'toString' },
+    { x: 0 },
+    { height: 1 },
+    { width: 0 },
+    { width: 2 },
+    { margin: -1 },
+    { margin: 0.5 },
+    { margin: { left: Infinity } },
+    { margin: { left: 0.3, right: 0.7 } },
+    { margin: '0.1' },
+  ])
+    assert.throws(() => ui.mount(panel, { ...placement, ...bad }), /panel/i);
+  ui.mount(panel, placement);
+  const scene = new THREE.Scene();
+  ui.overlay(scene, new THREE.PerspectiveCamera(60, 2, 0.1, 30))();
+  const b = ui.bounds(panel);
+  assert.ok(Math.abs(b.width - 0.1875) < 1e-9);
+  assert.ok(Math.abs(b.height - 0.75) < 1e-9);
+  assert.ok(Math.abs(b.x + b.width / 2 - 0.5) < 1e-9);
+  assert.equal(ui.hit(0.5, 0.5), 'one');
+  const other = new GamePanel(1, 1).button('two', 0, 0, 1, 1);
+  const remove = ui.mount(other);
+  assert.equal(ui.hit(0.5, 0.5), 'two');
+  remove();
+  assert.equal(ui.hit(0.5, 0.5), 'one');
+  ui.clear();
+  panel.dispose();
+  other.dispose();
+});

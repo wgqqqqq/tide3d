@@ -244,3 +244,55 @@ test('invalid capsule dimensions and nonfinite commands fail before submission',
   assert.throws(() => hero.walk([1, 0], -1), RangeError);
   assert.throws(() => game.physics.kinematic(box(0, 0, 0), { size: [1, 0, 1] }), RangeError);
 });
+
+test('sphere sweep measures center travel and surface contact at a grazing edge', () => {
+  const { game, box } = setup();
+  const wall = game.physics.attach(box(0, 0, 0), { type: 'static' });
+  const origin = new THREE.Vector3(0.8, 0, 4);
+  const direction = new THREE.Vector3(0, 0, -3);
+  const cast = (options) => game.physics.sweepSphere(origin, 0.5, direction, options);
+  assert.equal(cast(), null);
+  game.start();
+  assert.equal(game.physics.raycast(origin, direction), null);
+  const hit = cast();
+  assert.equal(hit.body, wall);
+  assert.ok(Math.abs(hit.distance - 3.1) < 1e-5);
+  assert.ok(hit.point.distanceTo(new THREE.Vector3(0.5, 0, 0.5)) < 1e-5);
+  assert.ok(hit.normal.distanceTo(new THREE.Vector3(0.6, 0, 0.8)) < 1e-5);
+  assert.equal(cast({ maxDistance: 3 }), null);
+  assert.equal(cast({ exclude: wall }), null);
+  origin.y = 0.95;
+  assert.equal(cast(), null, 'outside the rounded corner');
+  origin.set(0.65, 0, 0);
+  const overlap = cast({ maxDistance: 0 });
+  assert.equal(overlap.distance, 0);
+  assert.ok(overlap.point.distanceTo(origin) < 1e-6);
+  assert.equal(overlap.normal.length(), 0);
+  assert.equal(game.tick, 0);
+});
+
+test('sphere sweeps honor committed tick, trigger opt-in and same-slot replacement', () => {
+  const { game, box } = setup();
+  const wall = game.physics.attach(box(0, 0, 0), { type: 'static' });
+  const sensor = game.physics.attach(box(0, 0, 2), { type: 'trigger' });
+  const cast = (options) => game.physics.sweepSphere([0, 0, 4], 0.25, [0, 0, -2], options);
+  game.start();
+  assert.equal(cast({ includeSensors: true }).body, sensor);
+  assert.equal(cast({ includeSensors: true, exclude: sensor }).body, wall);
+  assert.equal(cast({ maxDistance: 3.25 }).distance, 3.25);
+  wall.teleport(3, 0, 0);
+  assert.equal(cast().body, wall);
+  game.step();
+  assert.equal(cast(), null);
+  sensor.destroy();
+  const next = game.physics.attach(sensor.object, { type: 'static' });
+  assert.equal(cast({ includeSensors: true }), null);
+  assert.throws(() => cast({ exclude: sensor }), /TIDE_STALE_HANDLE/);
+  game.step();
+  assert.equal(cast().body, next);
+  for (const radius of [0, -1, NaN, Infinity, 1e-80, 2e12, '1', undefined])
+    assert.throws(() => game.physics.sweepSphere([0, 0, 0], radius, [1, 0, 0]), /radius/);
+  assert.throws(() => cast({ maxDistance: -1 }), /range/);
+  assert.throws(() => cast({ includeSensors: 1 }), /boolean/);
+  assert.equal(game.tick, 2);
+});

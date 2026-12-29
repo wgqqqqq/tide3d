@@ -223,7 +223,7 @@ export function attachControls(game, options) {
   const previous = canvas?.style?.touchAction;
   const key = (event) => {
     const action = keys[event.code];
-    if (!action || event.repeat) return;
+    if (!action || event.repeat || globalThis.document?.hidden) return;
     event.preventDefault?.();
     input.edge(event.code, action, event.type === 'keydown');
   };
@@ -234,8 +234,9 @@ export function attachControls(game, options) {
   const visibility = () => {
     if (globalThis.document.hidden) blur();
   };
-  const bindings = { keydown: key, keyup: key, blur };
+  const bindings = { keydown: key, keyup: key, blur, pagehide: blur };
   const pointer = (event, type = event.type) => {
+    if (globalThis.document?.hidden) return;
     const mouse = event.pointerType === 'mouse';
     const id = mouse ? 'mouse' : (event.pointerId ?? 1);
     const phase = phases[type];

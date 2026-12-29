@@ -65,6 +65,30 @@ game.levels.go('yard');
 game.start();
 ```
 
+## 根据画面比例摆放按钮
+
+仅启用 `panelInput: true` 就能接收宿主送来的面板点击和触摸。`touch: true` 用于按钮以外的默认移动与交互手势。只有面板的场景可以省略 `touch`。`look: true` 则启用拖动视角。
+
+以下代码假设已启用 `panelInput: true`，且在关卡构建函数中持有 `level` 和 `game`。使用 [Input Lab](../../examples/input-lab/README.md) 可以同时观察按住、取消、恢复和拖动。
+
+```ts
+const pad = new GamePanel(280, 130).button('pulse', 0, 0, 280, 130, {
+  label: 'PULSE', hold: true, background: 0x16747e, scale: 4,
+});
+level.mount(pad, { anchor: 'bottom-right', width: 0.22, margin: 0.04 });
+level.inspect('controls', () => ({
+  bounds: game.ui.bounds(pad) ?? null,
+  active: game.input.held('pulse'),
+}));
+```
+
+- `width` 是目标宽度占画布的比例，范围为 (0, 1]。SDK 按面板原始宽高比确定高度。若边距内空间不足，则等比缩小。按键热区和显示共用同一矩形。
+- `anchor` 支持 `top-left`、`top`、`top-right`、`left`、`center`、`right`、`bottom-left`、`bottom`、`bottom-right`。边距以内的空间决定锚点位置，中央对齐也会考虑不对称边距。
+- `margin` 默认 0，按视口短边的比例计算。数值应用于四边，也可写 `margin: { right: 0.04, bottom: 0.06 }`，未指定的边为 0。各边非负，左右之和、上下之和都必须小于 1。这是手动预留，尚未接入设备安全区域。
+- `game.ui.bounds(panel)` 返回最近布局的 `{ x, y, width, height }` 副本，左上角为原点，均为画布比例。锚定面板在首次绘制前、卸载后返回 `undefined`，此时不能命中。重排不会取消已按住的手指。
+- 布局从绘制时的相机投影获取比例。Web 默认以实际画布为准，原生使用扩展后的全屏投影。自定义渲染器需让相机投影与画布比例一致。多个面板独立定位，重叠时后挂载的按钮优先。
+- 需要拉伸面板时沿用 `{ x, y, width, height }`。锚点布局仅用于 `level.mount` 和 `game.ui.mount`，不能同时传固定坐标或高度。底层 `panel.overlay` 与 `panel.hitViewport` 仍接收归一化固定矩形。
+
 ## 输入何时生效
 
 | 接口 | 行为 |
@@ -77,7 +101,7 @@ game.start();
 
 - `panelInput: true` 时，按下处的最上层按钮优先。手指滑出原按钮仍归原按钮。按钮可以省略 `label`，用自绘图形。未命中按钮的触点中，左区和右区各接收一根控制手指。拖过屏幕中线不会换角色。
 - `touch: true` 保留原有的左侧方向和右侧 `interact`。打开 `look: true` 后右侧改为视角，仍可用 E 或面板按钮触发 `interact`。桌面启用视角时可从任一侧用鼠标主键拖动。Web 按画布显示区域换算坐标，原生触摸使用整块显示表面。
-- 宿主输入排到下一个固定步。失焦或页面隐藏时丢弃未消费的宿主动作和视角增量，下一步取消已按住的宿主输入。脚本的 `game.input.set()` 和显式回放独立，脚本应成对提交按下和释放。已有动作回放格式只记录布尔边沿，视角拖动由宿主事件驱动。
+- 宿主输入排到下一个固定步。失焦、页面隐藏或触发 pagehide 时丢弃未消费的宿主动作和视角增量，下一步取消已按住的宿主输入。页面隐藏期间忽略键盘和浏览器指针事件。脚本的 `game.input.set()` 和显式回放独立，脚本应成对提交按下和释放。已有动作回放格式只记录布尔边沿，视角拖动由宿主事件驱动。
 
 ## 谁负责清理
 
@@ -92,6 +116,7 @@ game.start();
 ```sh
 node --test packages/engine/{controls.test,sample.test,level-scope.test,ui.test,test}.mjs
 node tools/three/native/document-test.mjs
+node tools/three/reference/input-lab.mjs all
 cargo test --locked -p tide3d-js --lib -- audio:: native_host_dispatches
 cargo check --locked -p tide3d-js --bin tide-view
 ```

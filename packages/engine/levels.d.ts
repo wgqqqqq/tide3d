@@ -1,6 +1,6 @@
 import type { CharacterOptions, CharacterBody, KinematicOptions, KinematicBody } from './index.js';
 import type { DetailLevels } from './detail.js';
-import type { GamePanel, PanelBounds } from './ui.js';
+import type { GamePanel, PanelPlacement } from './ui.js';
 import type { Object3D, Group } from '@tide3d/three';
 import type { Game, Body, BodyOptions, GameAssets, GameInput } from './index.js';
 import type { Actor, ActorOptions } from './gameplay.js';
@@ -8,6 +8,7 @@ import type { ClockOptions, WorldClock, Escort, EscortOptions } from './world.js
 import type { RPG, RPGOptions } from './rpg.js';
 import type { Party, PartyOptions } from './party.js';
 import type { NPC, NPCOptions } from './npc.js';
+import type { SceneInstance } from './scene-asset.js';
 import type { Progress } from './progress.js';
 
 import type { ThirdPersonController, ThirdPersonOptions } from './third-person.js';
@@ -55,10 +56,12 @@ export interface Level {
   persist<T>(id: string, hooks: { save(): T; restore(data: T): void }): void;
   /** Mount optional content synchronously when ready. Resolves false after exit, without cancelling shared loads. */
   whenReady<T>(resource: T | PromiseLike<T>, mount: (value: T) => void): Promise<boolean>;
+  /** Load and mount an exclusive scene. A late result after exit is released and resolves undefined. */
+  loadScene(...args: Parameters<Game['loadScene']>): Promise<SceneInstance | undefined>;
   /** Add a visual actor and remove its behaviour on exit. Keeps nested children in place. */
   actor<T extends Object3D>(object: T, options?: ActorOptions<T>): Actor<T>;
   /** Own, unmount and dispose this panel on exit. The returned function releases it early. */
-  mount(panel: GamePanel, bounds?: PanelBounds): () => void;
+  mount(panel: GamePanel, bounds?: PanelPlacement): () => void;
   /** Temporarily bind a WAV name for game.audio.play/playAt. Stops its voices on exit. */
   sound(name: string, wav: Uint8Array | ArrayBuffer, options?: { volume?: number }): () => void;
   /** Listen for an input press until manually stopped or until this level exits. */

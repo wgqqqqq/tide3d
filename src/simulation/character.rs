@@ -8,7 +8,7 @@ use rapier3d::{
         bounding_volume::BoundingVolume,
         partitioning::Bvh,
         query::{DefaultQueryDispatcher, ShapeCastOptions, cast_shapes, contact},
-        shape::{Capsule, Cuboid, Shape},
+        shape::{Ball, Capsule, Cuboid, Shape},
     },
     prelude::{
         ColliderBuilder, ColliderHandle, ColliderSet, Pose, QueryPipeline, Ray, RayCast,
@@ -33,6 +33,84 @@ pub(super) fn ray(size: Vec3, start: Vec3, direction: Vec3, limit: f32) -> Optio
     let ray = Ray::new(vector(start), vector(direction));
     let hit = capsule(size).cast_local_ray_and_get_normal(&ray, limit, true)?;
     Some((hit.time_of_impact, world(hit.normal)))
+}
+
+/// Sweep in collider-local space. An expanded box bounds a rounded box,
+/// but its square edges are not part of the surface a ball can hit.
+pub(super) fn sweep(
+    collider: &super::Collider,
+    start: Vec3,
+    radius: f32,
+    unit: Vec3,
+    limit: f32,
+) -> Option<(f32, Vec3)> {
+    let ray = Ray::new(vector(start), vector(unit));
+    let half = vector(collider.size) * 0.5;
+    let bounds = Cuboid::new(half + Vector::splat(radius));
+    let entry = bounds.cast_local_ray_and_get_normal(&ray, limit, true)?;
+
+    if collider.kind == Kind::Character {
+        let mut target = capsule(collider.size);
+        target.radius += radius;
+        let hit = target.cast_local_ray_and_get_normal(&ray, limit, true)?;
+        return Some((hit.time_of_impact, world(hit.normal)));
+    }
+    if collider.kind.ramp().is_some() {
+        // Use the same closed prism as the controller, including the toe and crest.
+        let target = solid(collider.kind, collider.size).build();
+        let hit = cast_shapes(
+            &Pose::IDENTITY,
+            Vector::ZERO,
+            target.shape(),
+            &Pose::from_translation(ray.origin),
+            ray.dir,
+            &Ball::new(radius),
+            ShapeCastOptions::with_max_time_of_impact(limit),
+        )
+        .ok()??;
+        let n = if hit.time_of_impact == 0. {
+            Vec3::ZERO
+        } else {
+            world(hit.normal1)
+        };
+        return Some((hit.time_of_impact, n));
+    }
+
+    if entry.time_of_impact == 0. {
+        let offset = ray.origin - ray.origin.clamp(-half, half);
+        if offset.length_squared() <= radius * radius {
+            return Some((0., Vec3::ZERO));
+        }
+    } else {
+        // The first hit on a flat face is exact. Only near an edge do we
+        // need to test the twelve rounded segments and their spherical caps.
+        let center = ray.point_at(entry.time_of_impact);
+        let tangent = center - center * entry.normal.abs();
+        if tangent.abs().cmple(half).all() {
+            return Some((entry.time_of_impact, world(entry.normal)));
+        }
+    }
+    let mut nearest = None;
+    let mut max = limit;
+    for axis in 0..3 {
+        let mut end = half;
+        for sign_a in [-1., 1.] {
+            for sign_b in [-1., 1.] {
+                let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+                end[a] = half[a] * sign_a;
+                end[b] = half[b] * sign_b;
+                let mut begin = end;
+                begin[axis] = -half[axis];
+                if let Some(hit) =
+                    Capsule::new(begin, end, radius).cast_local_ray_and_get_normal(&ray, max, true)
+                {
+                    max = hit.time_of_impact;
+                    nearest = Some((max, world(hit.normal)));
+                }
+            }
+        }
+    }
+    nearest
 }
 
 // Only called after the original swept AABB test. Resolve the actual round
@@ -63,9 +141,9 @@ pub(super) fn sensor_contact(actor: &Body, sensor: &Body, start: Vec3, end: Vec3
 
 // Six corners of the same triangular prism used by RigidBody::ramp. Specify
 // the topology so the result does not depend on a numerical hull fit.
-fn solid(body: &Body) -> ColliderBuilder {
-    let half = vector(body.size) * 0.5;
-    let uphill = match body.kind {
+fn solid(kind: Kind, size: Vec3) -> ColliderBuilder {
+    let half = vector(size) * 0.5;
+    let uphill = match kind {
         Kind::RampPosX => Vector::X,
         Kind::RampNegX => Vector::NEG_X,
         Kind::RampPosZ => Vector::Z,
@@ -122,7 +200,7 @@ impl Solids {
             for body in solids {
                 let id = self
                     .colliders
-                    .insert(solid(body).translation(vector(body.position)));
+                    .insert(solid(body.kind, body.size).translation(vector(body.position)));
                 self.handles.push((body.handle, id));
                 self.tree
                     .insert(self.colliders[id].compute_aabb(), id.into_raw_parts().0);

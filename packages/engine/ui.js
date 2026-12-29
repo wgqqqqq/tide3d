@@ -147,6 +147,69 @@ async function register(bytes) {
   fontFamily = family + ', ' + fontFamily;
 }
 
+// Anchored panels scale uniformly, including when present() temporarily expands
+// the native camera. A margin is a fraction of the shorter viewport dimension.
+const panelAnchors = {
+  'top-left': [0, 0],
+  top: [0.5, 0],
+  'top-right': [1, 0],
+  left: [0, 0.5],
+  center: [0.5, 0.5],
+  right: [1, 0.5],
+  'bottom-left': [0, 1],
+  bottom: [0.5, 1],
+  'bottom-right': [1, 1],
+};
+
+function placement({ anchor, x, y, width, height, margin }) {
+  if (anchor === undefined) {
+    if (margin !== undefined) throw TypeError('Expected an anchor for panel margins');
+    const rect = { x: x ?? 0, y: y ?? 0, width: width ?? 1, height: height ?? 1 };
+    checkBounds(rect.x, rect.y, rect.width, rect.height);
+    return { rect };
+  }
+  if (
+    typeof anchor !== 'string' ||
+    !Object.hasOwn(panelAnchors, anchor) ||
+    x !== undefined ||
+    y !== undefined ||
+    height !== undefined
+  )
+    throw TypeError('Expected a panel anchor and width without fixed bounds');
+  if (!Number.isFinite(width) || width <= 0 || width > 1)
+    throw RangeError('Expected a panel width in (0, 1]');
+  const inset = margin === undefined ? 0 : margin;
+  if (typeof inset !== 'number' && (!inset || typeof inset !== 'object' || Array.isArray(inset)))
+    throw TypeError('Expected a panel margin or per-edge margins');
+  const [left, right, top, bottom] = ['left', 'right', 'top', 'bottom'].map((edge) =>
+    typeof inset === 'number' ? inset : inset[edge] === undefined ? 0 : inset[edge],
+  );
+  if (
+    ![left, right, top, bottom].every((n) => Number.isFinite(n) && n >= 0) ||
+    left + right >= 1 ||
+    top + bottom >= 1
+  )
+    throw RangeError('Expected nonnegative margins leaving space for a panel');
+  const [ax, ay] = panelAnchors[anchor];
+  return { ax, ay, width, left, right, top, bottom };
+}
+
+function fitPanel(panel, mount, aspect) {
+  const mx = Math.min(1, 1 / aspect),
+    my = Math.min(1, aspect);
+  const w = 1 - (mount.left + mount.right) * mx;
+  const h = 1 - (mount.top + mount.bottom) * my;
+  const slope = (aspect * panel.height) / panel.width;
+  const width = Math.min(mount.width, w, h / slope);
+  const height = width * slope;
+  return {
+    x: mount.left * mx + (w - width) * mount.ax,
+    y: mount.top * my + (h - height) * mount.ay,
+    width,
+    height,
+  };
+}
+
 export class GameUI {
   #release;
   constructor(release) {
@@ -167,15 +230,18 @@ export class GameUI {
 
   #labels = new Map();
   #panels = new Map();
-  mount(panel, { x = 0, y = 0, width = 1, height = 1 } = {}) {
+  mount(panel, options = {}) {
     if (!(panel instanceof GamePanel) || this.#panels.has(panel))
       throw TypeError('Expected an unmounted GamePanel');
-    checkBounds(x, y, width, height);
-    const bounds = { x, y, width, height };
-    this.#panels.set(panel, bounds);
+    const mount = placement(options);
+    this.#panels.set(panel, mount);
     return () => {
-      if (this.#panels.get(panel) === bounds) this.#unmount(panel, bounds);
+      if (this.#panels.get(panel) === mount) this.#unmount(panel, mount);
     };
+  }
+  bounds(panel) {
+    const rect = this.#panels.get(panel)?.rect;
+    return rect && { ...rect };
   }
   #unmount(panel, bounds) {
     this.#panels.delete(panel);
@@ -185,7 +251,8 @@ export class GameUI {
   buttonAt(u, v) {
     let hit = null;
     for (const [panel, mount] of this.#panels) {
-      const button = panel.buttonAt(u, v, mount);
+      if (!mount.rect) continue;
+      const button = panel.buttonAt(u, v, mount.rect);
       if (button) hit = { action: button.action, hold: button.hold, mount };
     }
     return hit;
@@ -278,7 +345,12 @@ export class GameUI {
       for (const mesh of attached) mesh.removeFromParent();
     };
     try {
-      for (const [panel, bounds] of this.#panels) panels.push(panel.overlay(scene, camera, bounds));
+      const aspect = Math.abs((b.x - a.x) / (a.y - b.y));
+      for (const [panel, mount] of this.#panels) {
+        const rect = mount.ax === undefined ? mount.rect : fitPanel(panel, mount, aspect);
+        panels.push(panel.overlay(scene, camera, rect));
+        mount.rect = rect;
+      }
     } catch (error) {
       detach();
       throw error;

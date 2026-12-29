@@ -7,6 +7,22 @@ import { WorldClock, Escort } from './world.js';
 import { addParty, addCampaign, addNPC } from './roleplay.js';
 import { Progress, copyState } from './progress.js';
 
+// Private to scene-asset.js. Prefab clones and colliders can leave together
+// without cancelling unrelated work in the parent level.
+export const sceneScope = Symbol('sceneScope');
+
+function unwind(cleanups) {
+  const errors = [];
+  for (const cleanup of cleanups.reverse()) {
+    try {
+      cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  return errors;
+}
+
 function key(value, kind) {
   if (typeof value !== 'string' || !value.trim() || value.trim() !== value)
     throw TypeError('Expected a non-empty ' + kind + ' without surrounding whitespace');
@@ -21,17 +37,27 @@ function synchronous(value, action, id) {
 
 // A pending load must not pin a retired scene through its mount callback.
 // Disposal clears the map. Shared downloads can still finish for other users.
-function awaitMount(resource, pending, token) {
+function awaitMount(resource, pending, token, ownScene = false) {
   return Promise.resolve(resource).then(
     (value) => {
       const mount = pending.get(token);
+      if (ownScene) {
+        pending.delete(token);
+        // A successful instance pins shared resources until it is removed.
+        // With no active level, or if spawn throws, unload immediately.
+        try {
+          return mount?.(value);
+        } finally {
+          value.dispose();
+        }
+      }
       if (!mount) return false;
       pending.delete(token);
       synchronous(mount(value), 'mount', 'level.whenReady');
       return true;
     },
     (error) => {
-      if (!pending.delete(token)) return false;
+      if (!pending.delete(token)) return ownScene ? undefined : false;
       throw error;
     },
   );
@@ -109,8 +135,10 @@ class Level {
     for (const tag of tags) key(tag, 'tag');
     this.#objects.set(id, object);
     for (const tag of tags) {
-      if (!this.#tags.has(tag)) this.#tags.set(tag, new Set());
-      this.#tags.get(tag).add(object);
+      // Several IDs may point at one object with the same tag.
+      if (!this.#tags.has(tag)) this.#tags.set(tag, new Map());
+      const members = this.#tags.get(tag);
+      members.set(object, (members.get(object) ?? 0) + 1);
     }
     return object;
   }
@@ -118,7 +146,7 @@ class Level {
     return this.#objects.get(key(id, 'object ID'));
   }
   query(tag) {
-    return Array.from(this.#tags.get(key(tag, 'tag')) ?? []);
+    return Array.from(this.#tags.get(key(tag, 'tag'))?.keys() ?? []);
   }
   // Build the reverse index only for inspection. IDs need not match Object3D.name.
   objectIndex() {
@@ -128,7 +156,7 @@ class Level {
       index.get(node).gameIds.push(id);
     }
     for (const [tag, nodes] of this.#tags) {
-      for (const node of nodes) index.get(node).tags.push(tag);
+      for (const node of nodes.keys()) index.get(node).tags.push(tag);
     }
     return index;
   }
@@ -251,6 +279,13 @@ class Level {
     this.#pending.set(token, mount);
     return awaitMount(resource, this.#pending, token);
   }
+  loadScene(layout, files) {
+    this.#live();
+    const resource = this.#game.loadScene(layout, files);
+    const token = {};
+    this.#pending.set(token, (asset) => asset.spawn(this));
+    return awaitMount(resource, this.#pending, token, true);
+  }
   actor(object, options) {
     this.#live();
     if (!object?.isObject3D || object === this.root || object.isScene)
@@ -332,26 +367,64 @@ class Level {
   }
   body(object, options) {
     this.#live();
+    return this.#attach(object, options, this);
+  }
+  #attach(object, options, owner) {
     const physics = this.#game.physics;
     const body = physics.attach(object, options);
-    this.onLeave(() => {
+    owner.onLeave(() => {
       if (physics.byObject.get(object)?.body === body) body.destroy();
     });
     return body;
+  }
+  [sceneScope]() {
+    this.#live();
+    let cleanups = [];
+    const scope = {
+      onLeave(callback) {
+        if (!cleanups) throw Error('Inactive scene');
+        cleanups.push(callback);
+      },
+      add: (node) => {
+        scope.onLeave(() => node.removeFromParent());
+        this.add(node);
+      },
+      register: (id, node, tags) => {
+        this.register(id, node, tags);
+        scope.onLeave(() => {
+          this.#objects.delete(id);
+          for (const tag of tags) {
+            const members = this.#tags.get(tag);
+            const count = members.get(node);
+            if (count > 1) members.set(node, count - 1);
+            else members.delete(node);
+            if (!members.size) this.#tags.delete(tag);
+          }
+        });
+      },
+      body: (object, options) => this.#attach(object, options, scope),
+      dispose: () => {
+        if (!cleanups) return;
+        const list = cleanups;
+        cleanups = null;
+        // Repeated load/unload must not accumulate stale closures.
+        if (this.#cleanups) {
+          const i = this.#cleanups.indexOf(scope.dispose);
+          if (i !== -1) this.#cleanups.splice(i, 1);
+        }
+        const errors = unwind(list);
+        if (errors.length) throw new AggregateError(errors, 'Scene cleanup failed');
+      },
+    };
+    this.onLeave(scope.dispose);
+    return scope;
   }
   dispose() {
     const list = this.#cleanups;
     if (!list) return;
     this.#cleanups = null;
     this.#pending.clear();
-    const errors = [];
-    for (const cleanup of list.reverse()) {
-      try {
-        cleanup();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
+    const errors = unwind(list);
     this.#objects.clear();
     this.#tags.clear();
     this.#writers.clear();

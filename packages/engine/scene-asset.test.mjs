@@ -178,3 +178,164 @@ test('platform and ramp handles roll back on a failed level build', async () => 
   assert.throws(() => current.body('lift'), /inactive level/);
   yard.dispose();
 });
+
+test('unloading and respawning in one level keeps the shared GLB, removes only owned tags', async () => {
+  const { models, files, levels, stats, nodes } = testKit();
+  const asset = await loadScene(models, { version: 1, nodes }, files);
+  let current;
+  levels.add('yard', (l) => {
+    current = l;
+  });
+  levels.go('yard');
+  const other = current.register('visitor', new T.Group(), ['platform']);
+  const first = asset.spawn(current);
+  const mesh = first.get('a').children[0];
+  const alias = current.register('alias', first.get('b'), ['platform', 'visitor']);
+  first.dispose();
+  assert.equal(mesh.parent, null);
+  assert.deepEqual(current.query('platform'), [other, alias]);
+  assert.deepEqual(current.objectIndex().get(alias), {
+    gameIds: ['alias'],
+    tags: ['platform', 'visitor'],
+  });
+  for (let i = 0; i < 100; i++) {
+    const next = asset.spawn(current);
+    assert.equal(next.get('a').children[0].geometry, mesh.geometry);
+    assert.equal(next.disposed, false);
+    assert.equal(asset.active, 1);
+    first.dispose();
+    assert.equal(current.find('a'), next.get('a'));
+    next.dispose();
+    next.dispose();
+    assert.equal(asset.active, 0);
+    assert.equal(next.disposed, true);
+    assert.equal(current.root.children.length, 0);
+    assert.equal(current.find('a'), undefined);
+    assert.equal(current.query('platform').length, 2);
+    assert.throws(() => next.get('a'), /inactive/);
+  }
+  assert.deepEqual(stats(), [1, 0]);
+  asset.dispose();
+  levels.clear();
+  assert.deepEqual(stats(), [1, 1]);
+});
+
+test('level.loadScene retires exclusive imports on exit, even before parsing finishes', async () => {
+  const { models, files, stats, nodes } = testKit();
+  const layout = { version: 1, nodes };
+  let old, yard;
+  const levels = new Levels({
+    scene: new T.Scene(),
+    loadScene: (...args) => loadScene(models, ...args),
+  });
+  levels.add('load', (l) => {
+    old = l.loadScene(layout, files);
+  });
+  levels.add('yard', (l) => {
+    yard = l;
+  });
+  levels.go('load');
+  levels.go('yard');
+  const next = yard.loadScene(layout, files);
+  assert.equal(await old, undefined);
+  const stage = await next;
+  assert.equal(yard.find('b'), stage.get('b'));
+  assert.deepEqual(stats(), [2, 1]);
+  await assert.rejects(yard.loadScene(layout, files), /already registered/);
+  assert.deepEqual(stats(), [3, 2]);
+  assert.equal(yard.find('b'), stage.get('b'));
+  stage.dispose();
+  assert.deepEqual(stats(), [3, 3]);
+  await assert.rejects(yard.loadScene(layout, { yard: new Uint8Array() }), /bad GLB/);
+  assert.equal(yard.find('a'), undefined);
+  const retry = await yard.loadScene(layout, files);
+  const pending = yard.loadScene(layout, { yard: new Uint8Array() });
+  levels.clear();
+  assert.equal(await pending, undefined);
+  assert.equal(retry.disposed, true);
+  assert.deepEqual(stats(), [6, 4]);
+});
+
+test('an async scene failure midway through binding rolls back only its own nodes and physics', async () => {
+  const { models, files, stats, nodes } = testKit();
+  const layout = {
+    version: 1,
+    nodes: nodes.map((n) => ({ ...n, body: { type: 'static', size: [2, 1, 3] } })),
+  };
+  const byObject = new Map();
+  let fail = true;
+  const physics = {
+    byObject,
+    attach(object) {
+      if (fail && object.name === 'b') throw Error('body failed');
+      const body = {
+        destroy() {
+          assert.equal(byObject.delete(object), true);
+        },
+      };
+      byObject.set(object, { body });
+      return body;
+    },
+  };
+  const levels = new Levels({
+    scene: new T.Scene(),
+    physics,
+    loadScene: (...args) => loadScene(models, ...args),
+  });
+  let yard;
+  const player = new T.Group();
+  levels.add('yard', (l) => {
+    yard = l;
+    l.add(player);
+  });
+  levels.go('yard');
+  await assert.rejects(yard.loadScene(layout, files), /body failed/);
+  assert.equal(byObject.size, 0);
+  assert.deepEqual(yard.root.children, [player]);
+  assert.deepEqual(yard.query('platform'), []);
+  assert.deepEqual(stats(), [1, 1]);
+  fail = false;
+  const retry = await yard.loadScene(layout, files);
+  assert.equal(byObject.size, 2);
+  retry.body('b').destroy();
+  retry.dispose();
+  levels.clear();
+  assert.equal(byObject.size, 0);
+  assert.deepEqual(stats(), [2, 2]);
+});
+
+test('competing loadScene calls keep the first successful mount, independent of start order', async () => {
+  const { models, files, nodes, stats } = testKit();
+  const layout = { version: 1, nodes };
+  let yard, resume;
+  const delayed = new Promise((resolve) => {
+    resume = resolve;
+  });
+  const levels = new Levels({
+    scene: new T.Scene(),
+    loadScene: (data, sources) =>
+      loadScene(
+        {
+          async load(bytes) {
+            if (bytes[0] === 2) await delayed;
+            return models.load(bytes);
+          },
+        },
+        data,
+        sources,
+      ),
+  });
+  levels.add('yard', (l) => {
+    yard = l;
+  });
+  levels.go('yard');
+  const pending = yard.loadScene(layout, { yard: new Uint8Array([2]) });
+  const current = await yard.loadScene(layout, files);
+  resume();
+  await assert.rejects(pending, /already registered/);
+  assert.equal(current.get('a'), levels.find('a'));
+  assert.equal(levels.query('platform').length, 2);
+  assert.deepEqual(stats(), [2, 1]);
+  levels.clear();
+  assert.deepEqual(stats(), [2, 2]);
+});

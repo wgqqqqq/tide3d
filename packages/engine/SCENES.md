@@ -2,6 +2,42 @@
 
 在建模工具里给复用的静态物件命名，导出 GLB。用一份 JSON 或 TS 对象记录摆放、标签和碰撞体。运行时拿到的每个摆放点都是 `Group`，能继续 `add` 子物体、改朝向和绑定角色。
 
+## 在一个关卡里加载和卸载
+
+先选资源所有者。只在当前关卡使用时调用 `level.loadScene(layout, files)`。要跨关卡保留相同的几何、材质和纹理时，使用下节的 `game.loadScene`。
+
+以下是单个展品的最小用法。假设 `kit` 是构建器导入的 [GLB](../../examples/skybreak/kit.glb) 字节，`unload` 已在 `game` 中绑定输入。
+
+```ts
+game.levels.add('gallery', (level) => {
+  const layout = {
+    version: 1,
+    nodes: [{ id: 'exhibit', asset: 'kit', node: 'Wasp' }],
+  };
+  level.loadScene(layout, { kit }).then((stage) => {
+    if (!stage || stage.disposed) return;
+    stage.get('exhibit').rotation.y = 0.2;
+    level.onInput('unload', () => stage.dispose());
+  }).catch((error) => console.error(error));
+});
+game.levels.go('gallery');
+```
+
+关卡构建函数保持同步，加载完成后再访问场景。`level.loadScene` 由当前关卡独占这次导入。每次调用都会建立一份新资源。同一清单中，多处引用同一个文件键只会解析一次。并发加载使用相同 ID 时，先成功挂载的实例保留，后到的请求因重复 ID 失败。需要替换时先卸载原实例。
+
+| 事件 | 结果 |
+| --- | --- |
+| 关卡仍在，加载成功 | Promise 返回已挂载的 `SceneInstance`，可按 ID 和标签查询。碰撞体随下一次物理提交生效 |
+| 关卡仍在，加载或绑定失败 | 回收这次导入、已挂载的节点和碰撞体，Promise 拒绝。调用方可更正清单并重试。之前的其他实例保持原样 |
+| 已退出或关卡构建失败后才返回 | Promise 返回 `undefined`，已解码资源自动释放。底层解码可继续完成 |
+| 手动 `stage.dispose()` 或关卡退出 | `stage.disposed` 为真，清单声明的节点、注册和碰撞体被移除，可重用 ID。重复卸载没有副作用 |
+
+`stage.dispose()` 管理清单创建的内容。自行添加的别名、输入、定时回调或单独绑定的角色仍由各自的调用方或关卡管理。卸载后不要从旧实例读取节点。回调里可用 `stage.disposed` 跳过已经卸载的实例。
+
+[模型展台](../../examples/scene-lab/README.md)演示两个模型之间的切换、故障重试和加载中退场。
+
+## 跨关卡复用静态部件
+
 以下例子用了[天穹突袭的静态零件](../../examples/skybreak/kit.glb)。假设已有 `game`，`kit` 是构建器导入的 GLB 字节。
 
 ```ts
@@ -43,4 +79,4 @@ game.levels.go('yard');
 - `at` 是相对关卡根的坐标。`rotation` 是 XYZ 弧度，`scale` 的三个分量必须为正数。模型变换由外层组控制。`body.size` 单独声明轴对齐的世界尺寸，旋转或缩放外观不会改变碰撞盒。`body.type` 可以是 `static` 或 `kinematic`。静态坡面另设 `collider: 'ramp'` 和 `uphill: '-z'` 等[方向](PHYSICS.md)。
 - `stage.get(id)` 取节点，`stage.body(id)` 取物理句柄，`stage.size(id)` 复制尺寸。`stage.kinematic(id)` 校验平台类型。`level.find(id)` 和 `level.query(tag)` 也可查询。清单错误会带上 `TIDE_SCENE_ASSET` 和节点或字段位置。模型解析异常沿用加载器错误。
 - 每次 `loadScene` 对每个引用的文件键只解码一次。多次 `spawn` 共享几何、材质和纹理。局部改色前复制材质并单独管理副本。在同一关卡多次摆放需避免 ID 重名。关卡退出时实例和碰撞体自动移除，旧句柄失效。
-- `asset.active` 是活跃实例数，`asset.assetCount` 是已加载的文件数。重开时直接复用 `asset`。不再需要此布局时调用 `asset.dispose()`，会立即禁止新实例，等最后一个实例离场才释放共享资源。已取消挂载的异步资源仍由发起加载的代码管理。
+- `asset.active` 是活跃实例数，`asset.assetCount` 是已加载的文件数。重开时直接复用 `asset`。不再需要此布局时调用 `asset.dispose()`，会立即禁止新实例，等最后一个实例离场才释放共享资源。当 `level.whenReady` 跳过已离场的关卡时，`game.loadScene` 创建的共享资源仍由发起加载的代码管理。

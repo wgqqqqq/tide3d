@@ -155,6 +155,16 @@ impl Simulation {
     /// [version, origin xyz, direction xyz, range, includeSensors, ...excluded handle pairs].
     /// A miss returns only the version. A hit appends a handle, distance, point and normal.
     pub fn raycast_packet(&self, input: &[f32]) -> Result<Vec<f32>, Error> {
+        self.query_packet(input, false)
+    }
+
+    /// Same layout and result as raycast_packet with a positive radius after includeSensors.
+    #[cfg(feature = "character")]
+    pub fn sweep_sphere_packet(&self, input: &[f32]) -> Result<Vec<f32>, Error> {
+        self.query_packet(input, true)
+    }
+
+    fn query_packet(&self, input: &[f32], sphere: bool) -> Result<Vec<f32>, Error> {
         let invalid = || Error {
             code: "TIDE_INVALID_RAY",
             tick: self.next_tick.saturating_sub(1),
@@ -176,6 +186,15 @@ impl Simulation {
         else {
             return Err(invalid());
         };
+        let (radius, rows) = if sphere {
+            let (&radius, rows) = rows.split_first().ok_or_else(invalid)?;
+            if !(radius > 0. && radius <= 1e12) {
+                return Err(invalid());
+            }
+            (radius, rows)
+        } else {
+            (0., rows)
+        };
         let (rows, tail) = rows.as_chunks::<2>();
         if !tail.is_empty() {
             return Err(invalid());
@@ -188,8 +207,9 @@ impl Simulation {
                 .ok_or_else(invalid)?;
             exclude.push(Handle { slot, generation });
         }
-        let hit = self.raycast_filtered(
+        let hit = self.cast_filtered(
             Vec3::new(ox, oy, oz),
+            radius,
             Vec3::new(dx, dy, dz),
             range,
             sensors == 1.,

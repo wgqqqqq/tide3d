@@ -49,10 +49,13 @@ const { moving, sprinting } = view.update({
 | `aimHeight`、`lookAhead` | 0.32、3.1 | 自由视角下瞄准点相对胶囊中心的高度和向前距离 |
 | `heightRange` | `[0.35, 5]` | 垂直偏移范围。省略时自动扩展到包含初始高度 |
 | `sensitivity` | `[5, 6]` | 向右拖一屏减去的弧度、向下拖一屏增加的高度 |
-| `occlusion`、`clearance` | `true`、0.2 | 按物理射线缩距，沿射线在命中点前留出空隙 |
+| `occlusion`、`clearance` | `true`、0.2 | 遇到碰撞体时缩距，沿相机臂额外留出空隙 |
+| `cameraRadius` | `0` | 正值时沿相机臂扫过指定半径的球，单位与场景相同。默认只查中心射线 |
 | `sprintMultiplier` | 1.65 | 冲刺速度倍率，最小值为 1 |
 
-`view.yaw` 和 `view.height` 记录当前偏航和期望高度，`recenter()` 恢复初始值。控制器从首次更新开始沿胶囊中心上方 `aimHeight` 到期望机位发出单条射线，跳过自身和传感器。命中时 `view.occluded` 为真，障碍移开后立即恢复距离。单射线近似无法覆盖近裁面两角，也无法检测只有视觉网格的装饰。跟随位置取自上一步物理快照，未做渲染插值。
+`view.yaw` 和 `view.height` 记录当前偏航和期望高度，`recenter()` 恢复初始值。控制器从首次更新开始沿胶囊中心上方 `aimHeight` 向期望机位查询障碍，跳过自身和传感器。命中时 `view.occluded` 为真，障碍移开后立即恢复距离。设置 `level.thirdPerson(body, { cameraRadius: 0.35 })` 可以提前发现离轴的墙角。半径过大会让狭窄处镜头过近。球形近似不精确匹配相机的近裁面，两种方式都不会检测只有视觉网格的装饰。跟随位置取自上一步物理快照，未做渲染插值。
+
+[通行与镜头专项](../../examples/clearance-lab/main.ts)内按 C 切换视角，按空格改变门宽。镜头半径始终为 0.7，独立于按 E 变更的货舱大小。
 
 ## 验证
 

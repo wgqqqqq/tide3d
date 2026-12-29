@@ -236,6 +236,13 @@ test('Web pointer capture, duplicate bubbling, cancellation and hidden pages', (
   game.step();
   assert.deepEqual(game.input.axis(), [0, 0]);
   assert.deepEqual(game.input.look(), [0, 0]);
+  document.hidden = false;
+  dispatch('pointerdown', 4, 320, 170);
+  game.step();
+  windowListeners.pagehide();
+  game.step();
+  assert.equal(game.input.held('attack'), false);
+  assert.deepEqual(log, ['jump', true, true]);
   game.stop();
 });
 
@@ -313,4 +320,56 @@ test('same-name WAV scopes roll back and stop exactly their own voices', (t) => 
   assert.throws(() => stale.mount(controls()), /Inactive/);
   assert.throws(() => stale.onRelease('wave', () => {}), /Inactive/);
   game.stop();
+});
+
+test('anchored holds survive a projection change and an interruption clears stale page input', (t) => {
+  const { game, canvas, document, __keyboard: key, __blur: blur } = setup(t, false);
+  const log = [];
+  const panel = new GamePanel(80, 40).button('attack', 0, 0, 80, 40, { hold: true });
+  game.ui.mount(panel, { anchor: 'bottom-right', width: 0.25, margin: 0.04 });
+  game.input.on('attack', () => log.push('down'));
+  game.input.onRelease('attack', ({ cancelled }) => log.push(cancelled ? 'abort' : 'up'));
+  const draw = (aspect) => {
+    game.camera.aspect = aspect;
+    game.camera.updateProjectionMatrix();
+    game.ui.overlay(game.scene, game.camera)();
+  };
+  const pointer = (type, x, y) =>
+    canvas.dispatchEvent({
+      type,
+      target: canvas,
+      pointerId: 5,
+      clientX: 20 + x * 400,
+      clientY: 10 + y * 200,
+      button: 0,
+    });
+  draw(2);
+  pointer('pointerdown', 0.85, 0.8);
+  game.step();
+  assert.equal(game.input.held('attack'), true);
+  draw(0.5);
+  assert.equal(game.ui.hit(0.85, 0.8), null);
+  assert.equal(game.input.held('attack'), true);
+  key('KeyW', true);
+  game.step();
+  document.hidden = true;
+  blur();
+  document.dispatchEvent({ type: 'visibilitychange' });
+  key('ArrowRight', true);
+  pointer('pointerdown', 0.85, 0.95);
+  game.step();
+  assert.deepEqual(game.input.axis(), [0, 0]);
+  assert.equal(game.input.held('attack'), false);
+  assert.deepEqual(log, ['down', 'abort']);
+  document.hidden = false;
+  document.dispatchEvent({ type: 'visibilitychange' });
+  pointer('pointerup', 0.85, 0.95);
+  pointer('pointerdown', 0.85, 0.95);
+  game.step();
+  pointer('pointerup', 0.25, 0.3);
+  game.step();
+  assert.deepEqual(log, ['down', 'abort', 'down', 'up']);
+  game.stop();
+  game.ui.clear();
+  panel.dispose();
 });
