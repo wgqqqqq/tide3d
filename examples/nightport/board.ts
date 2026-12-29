@@ -153,9 +153,21 @@ export class HarbourBoard {
       '   C ' +
       (p.closed ? 'OPEN' : 'DIVERT') +
       '   B JOB 40   U UPGRADE   P SAVE   R RESET';
-    const stamp = [line, r.active, r.deliveries, p.credits, p.level, p.contracts, lane, tools].join(
-      '/',
+    this.paint(
+      [
+        'NIGHTPORT / 07',
+        r.active + ' SHIPS  /  ' + lane,
+        r.deliveries + ' LOADS  /  ' + p.contracts + ' JOBS',
+        p.credits + ' CR',
+        'CRANE LV ' + p.level + '  /  ' + p.level * 4 + ' CR',
+        line,
+      ],
+      tools,
+      p.closed,
     );
+  }
+  paint(lines: [string, string, string, string, string, string], tools: string, alert: boolean) {
+    const stamp = [...lines, tools, alert].join('|');
     if (stamp === this.last) return;
     this.last = stamp;
     this.pixels.fill(0);
@@ -174,12 +186,13 @@ export class HarbourBoard {
     this.rect(7, 8, 7, 1, orange);
     this.rect(8, 4, 3, 3, orange);
     this.rect(12, 5, 2, 2, orange);
-    this.text(19, 4, 'NIGHTPORT / 07', orange);
-    this.text(6, 13, r.active + ' SHIPS  /  ' + lane, p.closed ? orange : aqua);
-    this.text(6, 21, r.deliveries + ' LOADS  /  ' + p.contracts + ' JOBS', paper);
-    this.text(134, 4, p.credits + ' CR', orange);
-    this.text(134, 13, 'CRANE LV ' + p.level + '  /  ' + p.level * 4 + ' CR', paper);
-    this.text(134, 21, line.slice(0, 26), aqua);
+    this.text(19, 4, lines[0].slice(0, 23), orange);
+    this.text(6, 13, lines[1].slice(0, 26), alert ? orange : aqua);
+    this.text(6, 21, lines[2].slice(0, 26), paper);
+    this.text(134, 4, lines[3].slice(0, 26), orange);
+    this.text(134, 13, lines[4].slice(0, 26), paper);
+    this.text(134, 21, lines[5].slice(0, 26), aqua);
+    tools = tools.slice(0, 90);
     this.text(Math.floor((370 - tools.length * 4) / 2), 37, tools, paper);
     this.image.needsUpdate = true;
   }

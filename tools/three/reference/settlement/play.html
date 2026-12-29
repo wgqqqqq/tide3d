@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tide3D · 风暴航线</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#071522;color:#ebf2fa;font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{margin:auto;max-width:1260px;padding:30px 5vw 42px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{padding-bottom:21px;border-bottom:1px solid #2c4051}
+b{font-size:22px;letter-spacing:-.6px}b i{color:#71e9d4}
+small,em{color:#9ab1c9;font:500 13px/1.6 ui-monospace,monospace;letter-spacing:1.6px}
+h1{font-size:clamp(32px,5vw,60px);line-height:1.15;margin:40px 0 14px;letter-spacing:.015em}
+p{color:#b9c9d8;margin:0}
+section{display:grid;grid-template-columns:1fr 1fr;gap:3%;margin:32px 0 34px}
+a{display:block;text-decoration:none;color:inherit;--accent:#7de8d6}
+a+a{--accent:#ffc487}
+figure{aspect-ratio:1.6;margin:0 0 18px;border:1px solid #344656;border-radius:12px;overflow:hidden;background:linear-gradient(130deg,#346878,#28394c)}
+img{display:block;width:100%;transition:transform .3s}
+a:hover img{transform:scale(1.025)}
+a:hover figure,a:focus-visible figure{border-color:var(--accent)}
+h2{margin:0;font-size:clamp(20px,2.4vw,27px);letter-spacing:1px}
+strong{color:#071522;background:var(--accent);font-size:15px;white-space:nowrap;border-radius:6px;padding:6px 17px}
+a p{margin:9px 0;font-size:15px}em{color:var(--accent)}
+footer{border-top:1px solid #2c4051;padding-top:24px;justify-content:flex-start;flex-wrap:wrap;color:#cddde9;gap:18px 24px}
+kbd{display:inline-block;text-align:center;line-height:1.65;min-width:26px;padding:0 6px;margin-right:5px;border:1px solid #476478;border-bottom-width:2px;border-radius:5px;background:#172a39;color:white}
+footer+p{margin-top:18px;color:#889fb4;font-size:14px}
+@media(max-width:780px){section{grid-template-columns:1fr;gap:28px}main{padding:22px 6vw}strong{padding:5px 12px}h1{margin-top:26px}footer{font-size:14px}}
+</style>
+<main>
+<header><b><i>≋</i> Tide3D</b><small>ALPHA 2　/　19</small></header>
+<h1>风暴航线</h1>
+<p>风暴会切断主线 18 秒。花钱绕行，或等天气放晴。离开工厂后，工人仍会继续生产和送货。</p>
+<section>
+<a href="./nightport-storm/">
+<figure><img src="nightport-storm.png" alt="夜港的闪电与雨幕" onerror="this.hidden=true"></figure>
+<em>01　/　NIGHTPORT</em>
+<div class="row"><h2>夜港 · 暴雨断航</h2><strong>出航 ↗</strong></div>
+<p>暴雨期间造出 12 艘船体。备用航道开通费 20，每趟 2。用 WASD 驾船，按 M 查看海港全景。</p>
+</a>
+<a href="./outpost/">
+<figure><img src="outpost.png" alt="赤色峡谷中的铜矿与电池工厂" onerror="this.hidden=true"></figure>
+<em>02　/　SOL OUTPOST</em>
+<div class="row"><h2>赤峡 · 沙暴前哨</h2><strong>进站 ↗</strong></div>
+<p>沙暴期间生产 18 块电池。备用铁路开通费 12，每趟 3。观察货箱从矿山沿低轨驶入工厂。</p>
+</a>
+</section>
+<footer>
+<span><kbd>H</kbd>开通绕行</span><span><kbd>F</kbd>切换产地</span><span><kbd>N</kbd>工人分工</span><span><kbd>C</kbd>触发风暴</span><span><kbd>P</kbd>保存</span><span><kbd>R</kbd>重开</span>
+</footer>
+<p>使用支持 WebGPU 的桌面浏览器。第 2 秒开始首轮风暴。重新进入自动读档，浏览器与原生端分开存档。</p>
+</main>
+</html>

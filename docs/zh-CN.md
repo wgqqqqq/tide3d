@@ -14,6 +14,10 @@ npm run play -- --platform desktop
 
 在 `main.ts` 写场景和玩法，运行时将 `desktop` 换成 `ios`、`android` 或 `web`。移动端开发需要先启动相应模拟器。也可以在引擎根目录直接运行 `cargo tide play examples/night-watch/main.ts --platform desktop`。参阅[《灯塔值夜人》与跨端开发指南](gameplay-foundations.zh-CN.md)。
 
+## 用一条生产线搭两种世界
+
+试玩[《夜港 · 暴雨断航》](../examples/nightport-storm/README.md)或[《赤峡 · 沙暴前哨》](../examples/outpost/README.md)。按 H 开通绕行，F 去产地，P 保存。工厂离开画面后仍会接收补给。开发时用 [level.settlement](../packages/engine/SETTLEMENT.md) 声明配方与运力，用 [ProceduralWorld](../packages/engine/PROCEDURAL.md) 布置地形、地物与天气。
+
 ## 试玩《林火守夜》
 
 用 `cargo tide play examples/emberwatch/main.ts --platform web` 启动，平台也可换成 `macos`。按住 W 和 E 向北采集，入夜前放置一座火塘和两座灯塔，靠近火塘按住空格迎战六波夜兽。参阅[操作与路线](../examples/emberwatch/README.md)、[用普通模型定义可保存建筑](../packages/engine/BUILDING.md)与[专项和整局验证](alpha-2-frontier.zh-CN.md)。
