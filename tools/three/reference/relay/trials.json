@@ -1,0 +1,92 @@
+{
+  "round": 23,
+  "subject": "雾岬中继站",
+  "frozenCommit": "a2c161ecd373e361b740813a6f5625473ee39447",
+  "fixtureSha256": {
+    "examples/relay-station/stage.ts": "d9379919e359b55907187d3188a606617db0d910219021cb35e0330c706bf948",
+    "examples/polar-greenhouse/art.ts": "2c10bdd8f13016a231212a56bda6bc4e76476d0d9eff4a17e8eb5818c3378da2",
+    "tools/three/reference/relay/brief.zh-CN.md": "abf7a38406d1afcb94ab96ffa7c0f1efcdd2864a7ef020ae164ed7898c844aa4"
+  },
+  "scope": "First recorded attempts only. Web captured startup only. Edits before the first run were unobserved.",
+  "authorElapsedSec": "Start to delivery, including the trial and author notes.",
+  "attemptDurationMs": "Trial start to Web startup observation, included in author time.",
+  "lines": "Nonblank main.ts lines including comments, before and after formatting in memory.",
+  "formatter": "prettier@3.5.3 --no-config --no-editorconfig --single-quote --print-width 100 --parser typescript",
+  "trials": [
+    {
+      "id": "one",
+      "entry": "examples/relay-station/one.ts",
+      "sha256": "77945c787a7a7a682c1cdb65e6a806ad5e7542a81129d9115076e1aaa8f68f41",
+      "authorElapsedSec": 57,
+      "attemptCount": 1,
+      "attemptDurationMs": 5433,
+      "rawNonblank": 49,
+      "formattedNonblank": 55,
+      "deliveryByteIdentical": true,
+      "strictPassed": true,
+      "quickjs": {
+        "ok": true,
+        "input": "D:26,DEP:1",
+        "separateProcesses": true,
+        "saveTick": 27,
+        "reloadTick": 0,
+        "fields": ["x", "lit", "cells", "uses"],
+        "initial": {"x": -2, "lit": false, "cells": 1, "uses": 0},
+        "saved": {"x": 0.6565008759498596, "lit": true, "cells": 0, "uses": 1},
+        "restored": {"x": 0.6565008759498596, "lit": true, "cells": 0, "uses": 1},
+        "differences": []
+      },
+      "webInitialOnly": {"x": -2, "lit": false, "cells": 1, "uses": 0}
+    },
+    {
+      "id": "two",
+      "entry": "examples/relay-station/two.ts",
+      "sha256": "39ceca42663ec53a703dc113569d4277a593f61981e4126940ff6f60a42cffeb",
+      "authorElapsedSec": 54,
+      "attemptCount": 1,
+      "attemptDurationMs": 3827,
+      "rawNonblank": 52,
+      "formattedNonblank": 62,
+      "deliveryByteIdentical": true,
+      "strictPassed": true,
+      "quickjs": {
+        "ok": true,
+        "input": "D:26,DEP:1",
+        "separateProcesses": true,
+        "saveTick": 27,
+        "reloadTick": 0,
+        "fields": ["x", "lit", "cells", "uses"],
+        "initial": {"x": -2, "lit": false, "cells": 1, "uses": 0},
+        "saved": {"x": 0.6565008759498596, "lit": true, "cells": 0, "uses": 1},
+        "restored": {"x": 0.6565008759498596, "lit": true, "cells": 0, "uses": 1},
+        "differences": []
+      },
+      "webInitialOnly": {"x": -2, "lit": false, "cells": 1, "uses": 0}
+    },
+    {
+      "id": "three",
+      "entry": "examples/relay-station/three.ts",
+      "sha256": "8727c363586a56f194a2b9cd105b3cdafb568a76e27c674a0ebc82e83b4a98d2",
+      "authorElapsedSec": 57,
+      "attemptCount": 1,
+      "attemptDurationMs": 3304,
+      "rawNonblank": 49,
+      "formattedNonblank": 55,
+      "deliveryByteIdentical": true,
+      "strictPassed": true,
+      "quickjs": {
+        "ok": true,
+        "input": "D:26,DEP:1",
+        "separateProcesses": true,
+        "saveTick": 27,
+        "reloadTick": 0,
+        "fields": ["x", "lit", "cells", "uses"],
+        "initial": {"x": -2, "lit": false, "cells": 1, "uses": 0},
+        "saved": {"x": 0.6565008759498596, "lit": true, "cells": 0, "uses": 1},
+        "restored": {"x": 0.6565008759498596, "lit": true, "cells": 0, "uses": 1},
+        "differences": []
+      },
+      "webInitialOnly": {"x": -2, "lit": false, "cells": 1, "uses": 0}
+    }
+  ]
+}

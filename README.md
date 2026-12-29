@@ -16,6 +16,10 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Play Cape Relay
+
+Run `cargo tide play examples/relay-station/one.ts --platform desktop` or use `--platform web`. Hold D to reach the console, tap E to power the beacon and press P to save. Restart the game to resume or press R to reset. Compare [three independent scripts](examples/relay-station) on the same stage in the [WebGPU and Metal trial](docs/alpha-2-relay.zh-CN.md).
+
 ## Play Polar Greenhouse
 
 Keep a greenhouse warm for three minutes while a drone moves batteries between machines. Start the [Tide3D game](examples/polar-greenhouse) with `cargo tide play examples/polar-greenhouse/main.ts --platform desktop` or use `--platform web`. The [independent three.js game](tools/three/reference/polar/vanilla) has its own controls and art. See the [blind trial](docs/alpha-2-polar.zh-CN.md) for the shared brief, the maintenance change and the Web and macOS checks.

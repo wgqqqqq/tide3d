@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>雾岬中继站 · Tide3D</title>
+    <style>
+      :root {
+        --ink: #14393d;
+        --sea: #087468;
+        --line: #cdd6ce;
+        --paper: #f5f4ec;
+        --mono: ui-monospace, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+      }
+      header,
+      main {
+        max-width: 1460px;
+        margin: auto;
+        padding-inline: 4.3vw;
+      }
+      header,
+      nav,
+      .bar,
+      .panel,
+      .row,
+      footer,
+      .badge {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      header {
+        height: 73px;
+        border-bottom: 1px solid var(--line);
+      }
+      b {
+        font-size: 22px;
+        letter-spacing: -0.7px;
+      }
+      .mark {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      svg {
+        display: block;
+      }
+      .eyebrow,
+      small,
+      footer {
+        font: 12px/1.5 var(--mono);
+        letter-spacing: 0.07em;
+      }
+      .eyebrow {
+        color: var(--sea);
+        font-weight: 650;
+      }
+      h1 {
+        font-size: clamp(32px, 3.25vw, 48px);
+        font-weight: 730;
+        line-height: 1.22;
+        margin: 0;
+        letter-spacing: -1.4px;
+      }
+      nav {
+        padding: 29px 0 24px;
+      }
+      nav > div:first-child {
+        display: flex;
+        align-items: baseline;
+        gap: 16px;
+      }
+      button,
+      a,
+      select {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      a {
+        text-decoration: none;
+      }
+      button,
+      select {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: transparent;
+        padding: 8px 13px;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--sea);
+      }
+      button[aria-pressed='true'],
+      .play {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: white;
+      }
+      .play {
+        border-radius: 7px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 18px;
+        font-weight: 600;
+      }
+      .play:hover {
+        background: var(--sea);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(290px, 25.8%);
+        gap: clamp(26px, 3vw, 48px);
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      .screen {
+        border-radius: 11px;
+        overflow: hidden;
+        position: relative;
+        aspect-ratio: 1.6;
+        background: #17373d;
+        --left: 50%;
+        isolation: isolate;
+      }
+      .screen img,
+      .screen input {
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        position: absolute;
+      }
+      .screen #web {
+        clip-path: inset(0 calc(100% - var(--left)) 0 0);
+      }
+      .screen input {
+        opacity: 0;
+        margin: 0;
+        cursor: ew-resize;
+      }
+      .screen:focus-within {
+        outline: 3px solid var(--sea);
+        outline-offset: 4px;
+      }
+      .handle {
+        pointer-events: none;
+        height: 100%;
+        width: 2px;
+        background: #fff9;
+        position: absolute;
+        top: 0;
+        left: var(--left);
+        transform: translateX(-50%);
+      }
+      .handle span {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: var(--paper);
+        border-radius: 50%;
+        box-shadow: 0 2px 8px #0003;
+      }
+      .bar {
+        font: 13px var(--mono);
+        padding-top: 13px;
+        font-weight: 600;
+      }
+      .bar span {
+        color: #627673;
+        font:
+          13px -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+      }
+      .bar em {
+        height: 2px;
+        background: var(--line);
+        flex: 1;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+        font-weight: 580;
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+      }
+      aside > section {
+        border-top: 1px solid var(--line);
+        padding: 18px 0;
+      }
+      aside > section:first-child {
+        padding-top: 0;
+        border: 0;
+      }
+      aside > section:last-child {
+        padding-bottom: 0;
+      }
+      aside .panel {
+        padding-bottom: 13px;
+      }
+      small {
+        color: #536c69;
+      }
+      #steps {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+      }
+      #steps button {
+        padding: 9px 4px;
+        font-size: 14px;
+      }
+      #status {
+        color: var(--sea);
+        font-weight: 650;
+      }
+      .row {
+        padding: 3px 0;
+        color: #496260;
+        font-size: 14px;
+      }
+      output {
+        font: 600 15px var(--mono);
+        color: var(--ink);
+      }
+      p {
+        color: #3c5b5a;
+        line-height: 1.75;
+        font-size: 14px;
+        margin: 10px 0 0;
+      }
+      .link {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 4px;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin: 26px 0 30px;
+        padding-top: 17px;
+        color: #496260;
+        letter-spacing: 0;
+      }
+      kbd {
+        display: inline-block;
+        padding: 1px 6px;
+        border: 1px solid var(--line);
+        border-bottom-width: 2px;
+        border-radius: 4px;
+        color: var(--ink);
+      }
+      @media (max-width: 1050px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        aside {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 18px;
+        }
+        aside > section {
+          padding: 0;
+          border: 0;
+        }
+        aside > section:last-child {
+          grid-column: 1/-1;
+        }
+        .badge small,
+        nav small {
+          display: none;
+        }
+      }
+      @media (max-width: 650px) {
+        header {
+          height: 57px;
+        }
+        .eyebrow,
+        .bar {
+          font-size: 11px;
+          letter-spacing: 0;
+        }
+        nav {
+          padding: 17px 0;
+          flex-wrap: wrap;
+        }
+        nav .badge {
+          width: 100%;
+          justify-content: space-between;
+        }
+        nav > div:first-child small,
+        .bar span,
+        .bar em + em {
+          display: none;
+        }
+        aside {
+          display: block;
+        }
+        aside > section + section {
+          border-top: 1px solid var(--line);
+          margin-top: 18px;
+          padding-top: 16px;
+        }
+        footer {
+          display: block;
+          line-height: 2;
+        }
+        footer a {
+          display: block;
+          margin-top: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="mark">
+        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="8" fill="#14393d" />
+          <path
+            d="M5 20 Q9 14 16 19 T31 16 M5 26 Q9 20 16 25 T31 22"
+            fill="none"
+            stroke="#9ce2cc"
+            stroke-width="2.4"
+          />
+          <circle cx="22" cy="10.8" r="4.5" fill="#ffa963" /></svg
+        ><b>Tide3D</b>
+      </div>
+      <div class="eyebrow">双端画面对照　 /　 ALPHA 2 · 23</div>
+    </header>
+    <main>
+      <nav>
+        <div>
+          <h1>雾岬中继站</h1>
+          <small>CAPE RELAY</small>
+        </div>
+        <div class="badge">
+          <select id="entry" aria-label="独立首稿">
+            <option>首稿 01</option>
+            <option>首稿 02</option>
+            <option>首稿 03</option>
+          </select>
+          <a class="play" id="play" href="./one/"
+            ><svg width="12" height="14" viewBox="0 0 12 14">
+              <path fill="#84e2c6" d="M1 0L12 7 1 14z" /></svg
+            >试玩 Web 版</a
+          >
+        </div>
+      </nav>
+      <div class="grid">
+        <figure>
+          <div class="screen">
+            <img id="metal" alt="macOS Metal 实测截图" /><img id="web" alt="WebGPU 实测截图" />
+            <div class="handle">
+              <span
+                ><svg
+                  viewBox="0 0 36 36"
+                  width="36"
+                  height="36"
+                  fill="none"
+                  stroke="#14393d"
+                  stroke-width="2"
+                >
+                  <path d="M14 13l-5 5 5 5m8-10 5 5-5 5" /></svg
+              ></span>
+            </div>
+            <input
+              type="range"
+              id="slider"
+              min="0"
+              max="100"
+              value="50"
+              aria-label="调整 Web 截图所占宽度"
+            />
+          </div>
+          <figcaption class="bar">
+            Web / WebGPU <em></em><span>左右拖动对比实测截图</span><em></em>macOS / Metal
+          </figcaption>
+        </figure>
+        <aside>
+          <section>
+            <div class="panel">
+              <h2>选择检查点</h2>
+              <small>1280 × 800</small>
+            </div>
+            <div id="steps"></div>
+          </section>
+          <section aria-live="polite">
+            <div class="panel">
+              <h2>双端读数</h2>
+              <span id="status"></span>
+            </div>
+            <div class="row">角色位置 X <output id="pos"></output></div>
+            <div class="row">剩余电池 / 启动次数 <output id="uses"></output></div>
+            <div class="row">画面平均绝对误差 <output id="mae"></output></div>
+          </section>
+          <section>
+            <h2 id="heading"></h2>
+            <p id="detail"></p>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        <div>
+          <kbd>A</kbd> <kbd>D</kbd> 移动　 <kbd>E</kbd> 供电　 <kbd>P</kbd> 保存　
+          <kbd>R</kbd> 重开　 三份试玩共用本地进度
+        </div>
+        <a class="link" id="code" href="./one/source.txt" target="_blank">查看首稿 TypeScript ↗</a>
+      </footer>
+    </main>
+    <script>
+      const trials = /*REPORT*/ [];
+      const $ = (id) => document.getElementById(id);
+      const checkpoints = [
+        [
+          'save/hero',
+          '初始布光',
+          '补光先加入场景',
+          '补光在前，投射阴影的主光在后。观察木箱、角色和控制台投在甲板上的影子。',
+        ],
+        [
+          'save/sun-first',
+          '交换灯序',
+          '在同一模拟步换序',
+          '主光调整到补光之前，保留原有参数。与初始布光相比，Web 和 Metal 各自的平均绝对误差为 ',
+        ],
+        [
+          'save/unshadowed',
+          '关闭投影',
+          '检查投影是否生效',
+          '关闭主光投影。与交换灯序一帧相比，至少一个颜色通道相差超过 16 的像素占比为 ',
+        ],
+        [
+          'save/held',
+          '提前按住',
+          '不消耗电池',
+          '在范围外按住 E，随后抵达设备。按键没有再次按下，航标保持熄灭。',
+        ],
+        [
+          'save/approach',
+          '靠近设备',
+          '还差一步',
+          '人物沿甲板靠近设备。此时尚未达到中心坐标 X ≥ 0.63 的供电条件。',
+        ],
+        [
+          'save/contact',
+          '供电并保存',
+          '碰撞结算后再交互',
+          '按住 D，在同一模拟步按下 E 和 P。角色被设备挡住，消耗一块电池点亮航标，随后保存。',
+        ],
+        [
+          'resume/reload',
+          '冷启动',
+          '重启后的第 0 步',
+          '保存后向左离开，再关闭进程。重新启动时，角色回到保存点，航标保持点亮。',
+        ],
+        [
+          'cleared/reload',
+          '重开后启动',
+          '回到初始进度',
+          '按 R 重开，再关闭并重新启动。角色回到起点，电池恢复为一块，启动次数归零。',
+        ],
+      ];
+      let selected = 5;
+      for (const [, label] of checkpoints) {
+        const b = document.createElement('button');
+        b.textContent = label;
+        $('steps').append(b);
+        b.onclick = () => {
+          selected = Array.from($('steps').children).indexOf(b);
+          draw();
+        };
+      }
+      function draw() {
+        const trial = trials[$('entry').selectedIndex],
+          { id, light } = trial;
+        const [key, , title, body] = checkpoints[selected];
+        for (const [i, button] of [...$('steps').children].entries())
+          button.setAttribute('aria-pressed', i === selected);
+        for (const host of ['web', 'metal'])
+          $(host).src = './' + id + '/' + host + '/' + key + '.png';
+        const s = trial.states[key].web;
+        $('play').href = './' + id + '/';
+        $('code').href = './' + id + '/source.txt';
+        $('status').textContent = s.lit ? '航标已点亮' : '等待供电';
+        $('pos').textContent = s.x.toFixed(4);
+        $('uses').textContent = s.cells + ' / ' + s.uses;
+        $('mae').textContent = trial.comparison[key].mae.toFixed(4) + ' / 255';
+        $('heading').textContent = title;
+        $('detail').textContent =
+          body +
+          (selected === 1
+            ? light.web.order.mae + ' 和 ' + light.metal.order.mae + '。'
+            : selected === 2
+              ? 'Web ' +
+                light.web.changed.pctOver16 +
+                '%，Metal ' +
+                light.metal.changed.pctOver16 +
+                '%。'
+              : '');
+      }
+      $('entry').onchange = draw;
+      $('slider').oninput = (e) =>
+        e.target.parentNode.style.setProperty('--left', e.target.value + '%');
+      draw();
+    </script>
+  </body>
+</html>
