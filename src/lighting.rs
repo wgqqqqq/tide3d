@@ -3,6 +3,7 @@
 use crate::{Material, Vec3};
 use wgpu::{self as gpu, util::DeviceExt};
 
+/// Shared budget for point lights and spotlights.
 pub const MAX_POINT_LIGHTS: usize = 8;
 /// The last byte value, 255, is reserved for objects without an assigned material.
 pub const MAX_MATERIALS: usize = 255;
@@ -65,7 +66,7 @@ impl StandardMaterial {
         self.shading = Shading::Lambert;
         self
     }
-    /// Two bands from the sun and constant ambient fill.
+    /// Two bands per direct light and constant ambient fill.
     pub fn toon(mut self) -> Self {
         self.unlit = false;
         self.hemisphere = None;
@@ -181,12 +182,65 @@ impl PointLight {
     }
 }
 
+/// An unshadowed cone directed from a world-space position toward a target.
+/// Angle is the outer half-angle (radians). Penumbra softens its outer fraction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpotLight {
+    pub color: u32,
+    pub intensity: f32,
+    pub position: Vec3,
+    pub target: Vec3,
+    pub range: f32,
+    pub angle: f32,
+    pub penumbra: f32,
+    pub decay: f32,
+}
+
+impl SpotLight {
+    pub fn new(color: u32, intensity: f32) -> Self {
+        Self {
+            color,
+            intensity,
+            position: Vec3::Y,
+            target: Vec3::ZERO,
+            range: 0.,
+            angle: std::f32::consts::FRAC_PI_3,
+            penumbra: 0.,
+            decay: 2.,
+        }
+    }
+    pub fn at(mut self, x: f32, y: f32, z: f32) -> Self {
+        self.position = Vec3::new(x, y, z);
+        self
+    }
+    pub fn target(mut self, x: f32, y: f32, z: f32) -> Self {
+        self.target = Vec3::new(x, y, z);
+        self
+    }
+    /// Zero means an unlimited range.
+    pub fn range(mut self, distance: f32) -> Self {
+        self.range = distance;
+        self
+    }
+    pub fn cone(mut self, angle: f32, penumbra: f32) -> Self {
+        self.angle = angle;
+        self.penumbra = penumbra;
+        self
+    }
+    /// Distance exponent. Defaults to inverse-square.
+    pub fn decay(mut self, exponent: f32) -> Self {
+        self.decay = exponent;
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lighting {
     pub ambient: AmbientLight,
     pub sun: SunLight,
-    /// At most [MAX_POINT_LIGHTS] point lights.
+    /// At most [MAX_POINT_LIGHTS] point lights and spotlights combined.
     pub points: Vec<PointLight>,
+    pub spots: Vec<SpotLight>,
 }
 
 impl Default for Lighting {
@@ -195,17 +249,23 @@ impl Default for Lighting {
             ambient: AmbientLight::new(0xd9e7ff, 0.42),
             sun: SunLight::new(0xffedd7, 3.4),
             points: Vec::new(),
+            spots: Vec::new(),
         }
     }
 }
 
 impl Lighting {
+    pub(crate) fn local_count(&self) -> usize {
+        self.points.len() + self.spots.len()
+    }
+
     /// No incoming light. Emissive and unlit surfaces still show up.
     pub fn dark() -> Self {
         Self {
             ambient: AmbientLight::new(0xffffff, 0.),
             sun: SunLight::new(0xffffff, 0.),
             points: Vec::new(),
+            spots: Vec::new(),
         }
     }
 }
@@ -262,13 +322,16 @@ struct PackedLights {
     studio: u32,
     direction: [f32; 4],
     points: [[[f32; 4]; 2]; MAX_POINT_LIGHTS],
+    cones: [[[f32; 4]; 2]; MAX_POINT_LIGHTS],
 }
 
 impl TryFrom<&Lighting> for PackedLights {
     type Error = String;
     fn try_from(value: &Lighting) -> Result<Self, String> {
-        if value.points.len() > MAX_POINT_LIGHTS {
-            return Err(format!("Expected at most {MAX_POINT_LIGHTS} point lights"));
+        if value.local_count() > MAX_POINT_LIGHTS {
+            return Err(format!(
+                "Expected at most {MAX_POINT_LIGHTS} point lights and spotlights combined"
+            ));
         }
         let direction = value
             .sun
@@ -276,6 +339,7 @@ impl TryFrom<&Lighting> for PackedLights {
             .try_normalize()
             .ok_or("Expected a finite, nonzero sun direction")?;
         let mut points = [[[0.; 4]; 2]; MAX_POINT_LIGHTS];
+        let mut cones = points;
         for (row, light) in points.iter_mut().zip(&value.points) {
             if !light.position.is_finite() || light.range < 0. || !light.range.is_finite() {
                 return Err(
@@ -286,13 +350,39 @@ impl TryFrom<&Lighting> for PackedLights {
             row[1][3] = if light.constant { 1. } else { 0. };
             row[1][..3].copy_from_slice(&radiance(light.color, light.intensity)?);
         }
+        for (i, light) in value.spots.iter().enumerate() {
+            let slot = i + value.points.len();
+            let row = &mut points[slot];
+            let direction = (light.position - light.target)
+                .try_normalize()
+                .ok_or("SpotLight needs a finite position and distinct finite target")?;
+            if !light.range.is_finite()
+                || light.range < 0.
+                || !light.decay.is_finite()
+                || light.decay < 0.
+                || !(light.angle > 0. && light.angle <= std::f32::consts::FRAC_PI_2)
+                || !(0. ..=1.).contains(&light.penumbra)
+            {
+                return Err("Invalid SpotLight range, decay, angle or penumbra".into());
+            }
+            row[0] = light.position.extend(light.range).to_array();
+            row[1][..3].copy_from_slice(&radiance(light.color, light.intensity)?);
+            cones[slot][0] = direction.extend(light.angle.cos()).to_array();
+            cones[slot][1] = [
+                (light.angle * (1. - light.penumbra)).cos(),
+                light.decay,
+                1.,
+                0.,
+            ];
+        }
         Ok(Self {
             ambient: radiance(value.ambient.color, value.ambient.intensity)?,
-            count: value.points.len() as u32,
+            count: value.local_count() as u32,
             sun: radiance(value.sun.color, value.sun.intensity)?,
             studio: u32::from(*value == Lighting::default()),
             direction: direction.extend(0.).to_array(),
             points,
+            cones,
         })
     }
 }
@@ -407,9 +497,16 @@ impl LightBuffer {
             .collect::<Result<Vec<_>, _>>()?;
         let mut bytes = 0;
         if let Some(data) = lighting {
-            queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(&data));
+            // No cone writes for point-only frames. Clear old cones once
+            // when switching back so a reused slot cannot inherit a beam.
+            let len = if self.lights.spots.is_empty() && lights.spots.is_empty() {
+                std::mem::offset_of!(PackedLights, cones)
+            } else {
+                size_of::<PackedLights>()
+            };
+            queue.write_buffer(&self.buffer, 0, &bytemuck::bytes_of(&data)[..len]);
             self.lights.clone_from(lights);
-            bytes += size_of::<PackedLights>();
+            bytes += len;
         }
         if !rows.is_empty() {
             let offset = size_of::<PackedLights>() + common * size_of::<PackedMaterial>();
@@ -429,9 +526,9 @@ mod tests {
 
     #[test]
     fn uniform_layout_and_defaults() {
-        assert_eq!(size_of::<PackedLights>(), 304);
+        assert_eq!(size_of::<PackedLights>(), 560);
         assert_eq!(size_of::<PackedMaterial>(), 48);
-        assert_eq!(size_of::<Uniforms>(), 12592);
+        assert_eq!(size_of::<Uniforms>(), 12848);
         assert_eq!(
             PackedLights::try_from(&Lighting::default()).unwrap().studio,
             1
@@ -445,6 +542,39 @@ mod tests {
         .unwrap();
         assert!((material.base_color[0] - 0.21586).abs() < 1e-5);
         assert_eq!(material.emission, [2., 0., 0.]);
+    }
+
+    #[test]
+    fn spot_light_packs_world_direction_radiance_and_cone() {
+        let mut lights = Lighting::dark();
+        lights.points.push(PointLight::new(0, 1.));
+        let beam = SpotLight::new(0xff0000, 4.)
+            .at(1., 5., -7.)
+            .target(1., 2., -3.)
+            .cone(1., 0.25)
+            .range(10.)
+            .decay(1.5);
+        lights.spots.push(beam);
+        let data = PackedLights::try_from(&lights).unwrap();
+        assert_eq!(data.count, 2);
+        assert_eq!(data.cones[0][1], [0.; 4]);
+        assert_eq!(data.points[1][0], [1., 5., -7., 10.]);
+        assert_eq!(data.points[1][1], [4., 0., 0., 0.]);
+        assert_eq!(data.cones[1][0], [0., 0.6, -0.8, 1f32.cos()]);
+        assert_eq!(data.cones[1][1], [0.75f32.cos(), 1.5, 1., 0.]);
+        for bad in [
+            beam.target(1., 5., -7.),
+            beam.range(-1.),
+            beam.decay(f32::NAN),
+            beam.cone(0., 0.),
+            beam.cone(1., 1.1),
+            beam.cone(2., 0.),
+        ] {
+            lights.spots[0] = bad;
+            assert!(PackedLights::try_from(&lights).is_err());
+        }
+        lights.spots = vec![beam; MAX_POINT_LIGHTS];
+        assert!(PackedLights::try_from(&lights).is_err());
     }
 
     #[test]

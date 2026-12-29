@@ -30,6 +30,7 @@ struct View {
 /// entry so sharing a material never forces two objects to share shadow flags.
 #[derive(Default)]
 pub(crate) struct HostView {
+    pub less_equal_depth: bool,
     pub exposure: Option<f32>,
     pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
@@ -48,13 +49,15 @@ pub(crate) struct HostView {
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct DrawState(u8);
 impl DrawState {
-    fn from_options(options: u32) -> Self {
+    fn from_options(options: u32, less_equal_depth: bool) -> Self {
         let mut state = ((options >> 5) & 7) as u8;
         if options & (1 << 26) != 0 && state & 1 != 0 {
             state |= 8; // additive
         }
-        if options & (1 << 25) != 0 {
-            state |= 16; // far depth
+        // three.js accepts equal-depth fragments, including coplanar overlays.
+        // Never set the far-depth vertex flag just to change the comparison.
+        if less_equal_depth || options & (1 << 25) != 0 {
+            state |= 16;
         }
         if options & (1 << 30) != 0 {
             state |= 32; // polygon offset
@@ -297,6 +300,7 @@ impl Raster {
                 sampled(9),
                 sampled(7),
                 sampled(8),
+                sampled(11),
                 binding(
                     10,
                     gpu::ShaderStages::FRAGMENT,
@@ -348,7 +352,7 @@ impl Raster {
             white: None,
             plain: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
                 label: Some("No surface maps"),
-                contents: &[0; 36 * 4],
+                contents: &[0; 48 * 4],
                 usage: Usage::UNIFORM,
             }),
             pipeline: None,
@@ -422,13 +426,13 @@ impl Raster {
                     dimension: gpu::TextureDimension::D2,
                     format: gpu::TextureFormat::Rgba8UnormSrgb,
                     usage: gpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
+                    view_formats: &[gpu::TextureFormat::Rgba8Unorm],
                 },
                 gpu::util::TextureDataOrder::LayerMajor,
                 chain.as_deref().unwrap_or(pixels),
             )
             .create_view(&Default::default());
-        let group = self.map_group(device, &view, [None; 3], None);
+        let group = self.map_group(device, &view, [None; 4], None);
         let base = BaseMap { view, group };
         if image.is_none() {
             self.white = Some(base.clone());
@@ -440,8 +444,8 @@ impl Raster {
         &self,
         device: &gpu::Device,
         base: &gpu::TextureView,
-        maps: [Option<&gpu::TextureView>; 3],
-        params: Option<&[f32; 36]>,
+        maps: [Option<&gpu::TextureView>; 4],
+        params: Option<&[f32; 48]>,
     ) -> gpu::BindGroup {
         let uniform = params.map(|values| {
             device.create_buffer_init(&gpu::util::BufferInitDescriptor {
@@ -450,6 +454,15 @@ impl Raster {
                 usage: Usage::UNIFORM,
             })
         });
+        // A linear DataTexture shared by map and emissiveMap must bypass
+        // sRGB decoding before filtering. Reinterpret the existing allocation.
+        let linear = params.filter(|p| p[46] != 0. && p[45] == 0.).map(|_| {
+            base.texture().create_view(&gpu::TextureViewDescriptor {
+                format: Some(gpu::TextureFormat::Rgba8Unorm),
+                ..Default::default()
+            })
+        });
+        let base = linear.as_ref().unwrap_or(base);
         // Inactive slots alias the base view. The shader skips their samples.
         let image = |binding, view| gpu::BindGroupEntry {
             binding,
@@ -467,6 +480,7 @@ impl Raster {
                 image(9, maps[0].unwrap_or(base)),
                 image(7, maps[1].unwrap_or(base)),
                 image(8, maps[2].unwrap_or(base)),
+                image(11, maps[3].unwrap_or(base)),
                 gpu::BindGroupEntry {
                     binding: 10,
                     resource: uniform.as_ref().unwrap_or(&self.plain).as_entire_binding(),
@@ -938,7 +952,10 @@ impl Raster {
 
     pub(super) fn state(&self, slot: u8) -> DrawState {
         let i = usize::from(slot);
-        DrawState::from_options(self.host.options[i / 32][i % 32])
+        DrawState::from_options(
+            self.host.options[i / 32][i % 32],
+            self.host.less_equal_depth,
+        )
     }
 
     pub(super) fn prepare_variants(&mut self, device: &gpu::Device, indirect: bool) {
@@ -946,7 +963,7 @@ impl Raster {
             return;
         }
         for &options in self.host.options.iter().flatten() {
-            let state = DrawState::from_options(options);
+            let state = DrawState::from_options(options, self.host.less_equal_depth);
             let key = (state, indirect);
             let p = self.pipeline.as_ref().unwrap();
             if state == DrawState::default() || p.variants.contains_key(&key) {
@@ -1078,4 +1095,15 @@ fn mips_average_linear_light_and_include_thin_levels() {
     assert_eq!(result.len(), (8 + 2 + 1) * 4);
     assert_eq!(result[32..], [188, 188, 188, 255].repeat(3));
     assert_eq!(mip_chain(1, 2, &row)[8..], [188, 188, 188, 255]);
+}
+
+#[test]
+fn three_coplanar_materials_pass_without_changing_native_depth() {
+    use gpu::CompareFunction as C;
+    let native = DrawState::from_options(0, false);
+    let three = DrawState::from_options(0, true);
+    assert_ne!(native, three);
+    assert_eq!(native.compare(), C::Less);
+    assert_eq!(three.compare(), C::LessEqual);
+    assert_eq!(DrawState::from_options(128, true).compare(), C::Always);
 }

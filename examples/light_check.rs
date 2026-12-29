@@ -1,8 +1,8 @@
 //! cargo run --release --example light_check -- [--direct-only] [target/lights.png]
 use std::{fs::File, sync::mpsc};
 use tide3d::{
-    Frame, Geometry, Instance, Lighting, Mat4, PerspectiveCamera, PointLight, StandardMaterial,
-    SunLight, Texture, Vec3, driven::DrivenRenderer, wgpu as gpu,
+    Frame, Geometry, Instance, Lighting, Mat4, PerspectiveCamera, PointLight, SpotLight,
+    StandardMaterial, SunLight, Texture, Vec3, driven::DrivenRenderer, wgpu as gpu,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -169,10 +169,61 @@ fn check_map(host: &Host) -> Result<()> {
     Ok(())
 }
 
+// A 4x2 plane fills the view. At z=2 the cone radius is one world unit.
+fn check_spot(host: &Host) -> Result<[u8; 4]> {
+    let mut renderer = DrivenRenderer::new(&host.device);
+    let plane = Geometry::Plane.mesh();
+    renderer.upload(&host.device, &host.queue, Geometry::Plane, &plane, &plane)?;
+    renderer.sync(
+        &host.device,
+        &host.queue,
+        Geometry::Plane,
+        &[Instance {
+            matrix: Mat4::from_scale(Vec3::new(4., 2., 1.)).to_cols_array(),
+            color: [255, 255, 255, 0],
+        }],
+    )?;
+    let camera = PerspectiveCamera::new(90., 0.1, 10.).at(0., 0., 1.);
+    let materials = [StandardMaterial::new().lambert()];
+    let mut sample = |scene: &Lighting| -> Result<[u8; 4]> {
+        renderer.set_lighting(&host.queue, scene, &materials)?;
+        let image = host.capture(&mut renderer, &camera)?;
+        // Sample red at x = -1.25, 0, 0.75 and 1.25.
+        Ok([216, 576, 792, 936].map(|x| image[(288 * SIZE.width as usize + x) * 4]))
+    };
+    let mut scene = Lighting::dark();
+    let dark = sample(&scene)?;
+    let angle = 0.5_f32.atan();
+    let beam = SpotLight::new(0xff0000, 5.).at(0., 0., 2.).cone(angle, 0.5);
+    scene.spots.push(beam);
+    let soft = sample(&scene)?;
+    assert_eq!([soft[0], soft[3]], [dark[0], dark[3]]);
+    assert!(soft[1] > soft[2] && soft[2] > dark[2]);
+    scene.spots[0] = beam.cone(angle, 0.);
+    let hard = sample(&scene)?;
+    assert_eq!(soft[1], hard[1]);
+    assert!(hard[2] > soft[2]);
+    scene.spots[0] = beam.target(1.25, 0., 0.);
+    let turned = sample(&scene)?;
+    assert!(turned[3] > soft[3] && turned[1] == dark[1]);
+    scene.spots[0] = beam.range(2.);
+    assert_eq!(sample(&scene)?, dark);
+    scene.spots[0] = beam.decay(1.);
+    assert!(sample(&scene)?[1] > soft[1]);
+    scene.spots.clear();
+    scene
+        .points
+        .push(PointLight::new(0xff0000, 5.).at(0., 0., 2.));
+    let point = sample(&scene)?;
+    assert!(point[0] > soft[0] && point[3] > soft[3]);
+    Ok(soft)
+}
+
 fn main() -> Result<()> {
     let direct_only = std::env::args().any(|arg| arg == "--direct-only");
     let host = Host::new(direct_only)?;
     check_map(&host)?;
+    let spot_samples = check_spot(&host)?;
     let mut renderer = DrivenRenderer::new(&host.device);
     let gpu = renderer.gpu_driven();
     assert!(!direct_only || !gpu);
@@ -282,7 +333,7 @@ fn main() -> Result<()> {
             "adapter":host.device.adapter_info().name, "gpu_driven":gpu, "draws":2, "instances":10,
             "point_light_pixels":affected, "changed_pixels_full_detail":delta,
             "material_bytes":material_bytes, "light_bytes":light_bytes, "unchanged_bytes":0,
-            "texture_samples":4
+            "texture_samples":4, "spot_red_samples":spot_samples
         })
     );
     Ok(())

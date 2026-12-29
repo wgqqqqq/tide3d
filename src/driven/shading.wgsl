@@ -16,6 +16,10 @@ struct PointSource {
     position_range: vec4f,
     radiance: vec4f,
 }
+struct SpotCone {
+    axis: vec4f, // target-to-light unit direction, cos(outer half-angle)
+    cone: vec4f, // cos(inner half-angle), distance exponent, isSpot, reserved
+}
 struct MaterialRow {
     base: vec3f,
     metallic: f32,
@@ -30,6 +34,7 @@ struct Illumination {
     use_studio: u32,
     direction: vec4f,
     points: array<PointSource,8>,
+    cones: array<SpotCone,8>,
     materials: array<MaterialRow,256>,
 }
 @group(0) @binding(0) var<uniform> view: View;
@@ -55,8 +60,11 @@ struct SurfaceMaps {
     rough: MapTransform,
     metal: MapTransform,
     normal: MapTransform,
+    emission: MapTransform,
+    emissive_options: vec4f, // nearest, sRGB view, reuse base, reserved
 }
 @group(2) @binding(10) var<uniform> maps: SurfaceMaps;
+@group(2) @binding(11) var emission_map: texture_2d<f32>;
 
 fn transform_uv(uv: vec2f, t: MapTransform) -> vec2f {
     let p = vec3f(uv, 1.);
@@ -74,6 +82,21 @@ fn data_uv(st: vec2f, t: MapTransform, size: vec2u) -> vec2f {
     let wrapped = select(uv, 1.-abs(fract(uv*0.5)*2.-1.), mode == vec2f(3.));
     return select(clamp(wrapped,half_texel,1.-half_texel),uv,mode == vec2f(2.));
 }
+fn nearest_texel(image: texture_2d<f32>, st: vec2f) -> vec4f {
+    let size = vec2f(textureDimensions(image));
+    return textureLoad(image,vec2i(fract(st)*size),0);
+}
+
+fn surface_emission(uv: vec2f, texel: vec3f, options: u32) -> vec3f {
+    if ((options & 0x08000000u) != 0u) { return texel; }
+    if (maps.emission.u.w == 0.) { return vec3f(1.); }
+    let st = data_uv(transform_uv(uv,maps.emission),maps.emission,textureDimensions(emission_map));
+    if (maps.emissive_options.x != 0.) {
+        return nearest_texel(emission_map,st).rgb;
+    }
+    return textureSampleLevel(emission_map,base_sampler,st,0.).rgb;
+}
+
 fn surface_factors(uv: vec2f) -> vec2f {
     var factors = vec2f(1.);
     if (maps.rough.u.w != 0.) {
@@ -305,10 +328,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     let host = view.sky.w>0.;
     let ambient = lighting.ambient + mix(view.ground.rgb,view.sky.rgb,n.y*0.5+0.5);
     let sun = surface_sun(s,n)*lighting.sun;
-    if (m.flags.x==3u) {
-        let band=select(0.7,1.,dot(n,lighting.direction.xyz)>0.4);
-        return base*(ambient+sun*band)/PI+m.emission;
-    }
+    let toon = m.flags.x==3u;
     let factors = surface_factors(s.uv);
     m.roughness *= factors.x;
     m.metallic *= factors.y;
@@ -326,7 +346,10 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     let coat_f=0.04+0.96*pow5(1.-clamp(dot(n,v),0.,1.));
     var top = vec3f(0.);
     var color = m.emission;
-    if (lambert) {
+    if (toon) {
+        let band=select(0.7,1.,dot(n,lighting.direction.xyz)>0.4);
+        color += base*(ambient+sun*band)/PI;
+    } else if (lambert) {
         color += base*(select(ambient,ambient/PI,host) + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
         if(view.environment.x>0.){
             color += base*view.environment.x*textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
@@ -337,6 +360,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     }
     for (var i=0u; i<lighting.count; i++) {
         let point = lighting.points[i];
+        let beam = lighting.cones[i];
         let delta = point.position_range.xyz-s.world;
         let d2 = dot(delta,delta);
         let limit = point.position_range.w;
@@ -347,15 +371,30 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
             fade = 1.-t*t;
         }
         let l = delta*inverseSqrt(max(d2,1.e-12));
-        let attenuation = fade*fade*select(1./max(d2,1.e-4),1.,point.radiance.w>0.);
-        if (lambert) {
+        var attenuation = fade*fade*select(1./max(d2,1.e-4),1.,point.radiance.w>0.);
+        if (beam.cone.z > 0.) {
+            let cosine = dot(l, beam.axis.xyz);
+            let outer = beam.axis.w;
+            if (cosine < outer) { continue; }
+            // A zero penumbra is a hard edge. smoothstep(x,x,t) is undefined.
+            var weight = 1.;
+            if (beam.cone.x > outer) {
+                weight = smoothstep(outer, beam.cone.x, cosine);
+            }
+            let distancePower = pow(max(d2,1.e-12), 0.5*beam.cone.y);
+            attenuation = weight*fade*fade / max(distancePower,0.01);
+        }
+        if (toon) {
+            let band=select(0.7,1.,dot(n,l)>0.4);
+            color += point.radiance.rgb*attenuation*base*(band/PI);
+        } else if (lambert) {
             color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
         } else {
             color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2);
             if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(n,v,l,vec3f(0.),coat_f0,coat_a2);}
         }
     }
-    if (lambert) { return color; }
+    if (lambert || toon) { return color; }
     // Three's ambient and hemisphere lights supply diffuse irradiance only.
     if (host) {
         color += ambient * diffuse / PI;
@@ -426,7 +465,17 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let n = mapped_normal(select(-n0,n0,dot(n0,v)>=0.),s.world,s.uv);
     // Sample before divergent control flow so implicit derivatives stay valid.
     let options = material_options(s.material);
-    let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
+    var texel: vec4f;
+    if (maps.emissive_options.z != 0.) {
+        let uv = data_uv(transform_uv(s.uv,maps.base),maps.base,textureDimensions(base_map));
+        if (maps.emissive_options.x != 0.) {
+            texel = nearest_texel(base_map,uv);
+        } else {
+            texel = textureSample(base_map,base_sampler,uv);
+        }
+    } else {
+        texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
+    }
     let mask = coverage(options,texel.a);
     if (mask.x < mask.y) { discard; }
     let alpha = select(1.,mask.x,(options & 32u) != 0u);
@@ -435,7 +484,7 @@ fn studio(s:Surface) -> @location(0) vec4f {
     if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
-        let emissive_texel = select(vec3f(1.),texel.rgb,(options & 0x08000000u) != 0u);
+        let emissive_texel = surface_emission(s.uv,texel.rgb,options);
         color = standard(s,n,v,base,emissive_texel);
     }
     if (view.fog_end.z>0. && (options & 1u)==0u) {

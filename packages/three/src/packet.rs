@@ -159,12 +159,22 @@ fn decode(
         [data @ .., -2., exposure] if data.len() % 6 == 2 && *exposure >= 0. => data.len(),
         _ => view.len(),
     };
-    if !(56..=56 + MAX_POINT_LIGHTS * 6).contains(&base_len)
+    if !(56..=56 + MAX_POINT_LIGHTS * 12).contains(&base_len)
         || !(base_len - 56).is_multiple_of(6)
         || !palette.len().is_multiple_of(8)
         || palette.len() > MAX_MATERIALS * 8
     {
         return Err("Invalid TIDEGPU1 view or material layout".into());
+    }
+    // Point lights take one row, spotlights take two. Enforce the shared
+    // budget before uploading any geometry from the capture.
+    let mut lights = view[56..base_len].as_chunks::<6>().0.iter();
+    let mut count_lights = 0;
+    while let Some(row) = lights.next() {
+        count_lights += 1;
+        if count_lights > MAX_POINT_LIGHTS || (row[0] < 0. && lights.next().is_none()) {
+            return Err("Invalid TIDEGPU1 local light layout".into());
+        }
     }
     let mut ids = HashSet::new();
     let mut images = HashSet::new();
@@ -258,6 +268,24 @@ mod tests {
             words(&mut bytes, &[0]);
         }
         bytes
+    }
+
+    #[test]
+    fn frozen_view_counts_spot_rows_once() {
+        fn view_with(lights: &[f32]) -> Vec<u8> {
+            let mut bytes = b"TIDEGPU1".to_vec();
+            words(&mut bytes, &[0, 56 + lights.len() as u32 + 2]);
+            words(&mut bytes, &[0; 56]);
+            for x in lights {
+                words(&mut bytes, &[x.to_bits()]);
+            }
+            words(&mut bytes, &[(-2f32).to_bits(), 1f32.to_bits(), 0]);
+            bytes
+        }
+        let spots = [-1., 1., 0., 1., 0., 0., 0., 0., 0., 1., 0., 2.].repeat(MAX_POINT_LIGHTS);
+        assert!(decode(&view_with(&spots), |_| Ok(())).is_ok());
+        assert!(decode(&view_with(&spots[..6]), |_| Ok(())).is_err());
+        assert!(decode(&view_with(&[0.; 6 * (MAX_POINT_LIGHTS + 1)]), |_| Ok(())).is_err());
     }
 
     #[test]

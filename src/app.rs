@@ -2,7 +2,7 @@
 //! Creating an App never opens a window or allocates a device.
 use crate::{
     AmbientLight, Frame, Geometry, GeometryCache, Instance, InstancesMut, Lighting, MaterialId,
-    NodeId, Object, ObjectMut, PointLight, Scene, StandardMaterial, SunLight, Vec3,
+    NodeId, Object, ObjectMut, PointLight, Scene, SpotLight, StandardMaterial, SunLight, Vec3,
     driven::{DrawStats, DrivenRenderer, Key, SyncStats},
     lighting::{MAX_MATERIALS, MAX_POINT_LIGHTS},
     mesh::PerspectiveCamera,
@@ -45,6 +45,7 @@ pub enum Light {
     Ambient(AmbientLight),
     Sun(SunLight),
     Point(PointLight),
+    Spot(SpotLight),
 }
 impl From<AmbientLight> for Light {
     fn from(v: AmbientLight) -> Self {
@@ -59,6 +60,12 @@ impl From<SunLight> for Light {
 impl From<PointLight> for Light {
     fn from(v: PointLight) -> Self {
         Self::Point(v)
+    }
+}
+
+impl From<SpotLight> for Light {
+    fn from(v: SpotLight) -> Self {
+        Self::Spot(v)
     }
 }
 
@@ -249,17 +256,18 @@ impl App {
     pub fn material(&mut self, id: MaterialId) -> &mut StandardMaterial {
         &mut self.materials[id.0 as usize]
     }
-    /// Set the ambient or directional light, or append a point light.
+    /// Set the ambient or directional light, or append a point light or spotlight.
     pub fn add_light(&mut self, light: impl Into<Light>) -> AppResult {
         match light.into() {
             Light::Sun(l) => self.lighting.sun = l,
             Light::Ambient(l) => self.lighting.ambient = l,
-            Light::Point(l) => {
-                if self.lighting.points.len() >= MAX_POINT_LIGHTS {
-                    return Err(format!("At most {MAX_POINT_LIGHTS} point lights per app"));
-                }
-                self.lighting.points.push(l)
+            Light::Point(_) | Light::Spot(_) if self.lighting.local_count() >= MAX_POINT_LIGHTS => {
+                return Err(format!(
+                    "At most {MAX_POINT_LIGHTS} point lights and spotlights combined"
+                ));
             }
+            Light::Point(l) => self.lighting.points.push(l),
+            Light::Spot(l) => self.lighting.spots.push(l),
         }
         Ok(())
     }

@@ -1,7 +1,7 @@
 //! One typed-array layout shared by the browser and native JS hosts.
 use super::{App, AppResult, BatchRenderer, Frame, Mat4, Vec3};
 use crate::{
-    AmbientLight, Fog, PointLight, StandardMaterial, SunLight,
+    AmbientLight, Fog, PointLight, SpotLight, StandardMaterial, SunLight,
     driven::HostView,
     lighting::{MAX_MATERIALS, radiance},
 };
@@ -45,10 +45,11 @@ impl BatchRenderer {
 
 // clip[16], position[3], background, ambient[2], sun[5], hemisphere[3],
 // fog[3], shadow settings[4], light clip[16], orthographic view vector[3].
-// Each trailing point contributes color, intensity, position[3] and range.
+// Point: color, intensity, position[3], range. Spot: -(color+1) in place of
+// color, followed by a second row of target[3], angle, penumbra and decay.
 fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
     let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
-    // Optional two-word trailer after complete point light records. Previous
+    // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
     let (lights, exposure) = match lights {
         [points @ .., -2., exposure] if points.len().is_multiple_of(6) && *exposure >= 0. => {
@@ -67,17 +68,35 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     app.lighting.ambient = AmbientLight::new(h[20] as u32, h[21]);
     app.lighting.sun = SunLight::new(h[22] as u32, h[23]).from(h[24], h[25], h[26]);
     app.lighting.points.clear();
-    for &[rgb, intensity, x, y, z, range] in lights.as_chunks::<6>().0 {
-        app.add_light(
-            PointLight::new(rgb as u32, intensity)
-                .at(x, y, z)
-                .range(range),
-        )?;
+    app.lighting.spots.clear();
+    let mut rows = lights.as_chunks::<6>().0.iter();
+    while let Some(&[rgb, intensity, x, y, z, range]) = rows.next() {
+        if rgb.fract() != 0. || !(-16_777_216. ..=16_777_215.).contains(&rgb) {
+            return Err("Invalid local light color or tag".into());
+        }
+        if rgb < 0. {
+            let &[tx, ty, tz, angle, penumbra, decay] = rows.next().ok_or("Truncated SpotLight")?;
+            app.add_light(
+                SpotLight::new((-rgb - 1.) as u32, intensity)
+                    .at(x, y, z)
+                    .range(range)
+                    .target(tx, ty, tz)
+                    .cone(angle, penumbra)
+                    .decay(decay),
+            )?;
+        } else {
+            app.add_light(
+                PointLight::new(rgb as u32, intensity)
+                    .at(x, y, z)
+                    .range(range),
+            )?;
+        }
     }
     app.fog = (h[32] > 0.).then(|| Fog::new(h[30] as u32, h[31], h[32]));
     // The light camera comes from the host. Native App cascades are separate.
     app.shadows = false;
     let mut host = HostView {
+        less_equal_depth: true,
         exposure,
         ..Default::default()
     };
@@ -156,6 +175,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn spot_and_point_rows_preserve_exposure_and_reset() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        view.extend([
+            -16_777_216.,
+            3.,
+            3.,
+            7.,
+            11.,
+            19.,
+            -1.,
+            1.,
+            5.,
+            0.75,
+            0.25,
+            1.,
+            0xff0000 as f32,
+            2.,
+            0.,
+            0.,
+            0.,
+            18.,
+            -2.,
+            1.25,
+        ]);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(host.exposure, Some(1.25));
+        assert_eq!(
+            app.lighting.points,
+            [PointLight::new(0xff0000, 2.).range(18.)]
+        );
+        assert_eq!(
+            app.lighting.spots,
+            [SpotLight::new(0xffffff, 3.)
+                .at(3., 7., 11.)
+                .target(-1., 1., 5.)
+                .range(19.)
+                .cone(0.75, 0.25)
+                .decay(1.)]
+        );
+        assert!(decode(&mut app, &view[..62], &[]).is_err());
+        assert_eq!(decode(&mut app, &view[..56], &[]).unwrap().exposure, None);
+        assert_eq!(app.lighting.local_count(), 0);
+    }
+
+    #[test]
     fn tone_mapping_preserves_lights_and_resets_between_views() {
         let mut app = App::new();
         let mut view = [0.; 64];
@@ -163,6 +228,7 @@ mod tests {
         let mut rows = [1., 0., 0., 3., 0.45, 0.3, 0., 0.].repeat(2);
         rows[12] += 256.;
         let host = decode(&mut app, &view, &rows).unwrap();
+        assert!(host.less_equal_depth);
         assert_eq!(host.exposure, Some(1.05));
         assert_eq!(host.options[0][0] & 1, 0);
         assert_eq!(host.options[0][1] & 1, 1);

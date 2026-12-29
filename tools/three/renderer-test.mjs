@@ -33,6 +33,7 @@ const backend = {
   adapter: () => 'Test',
   render(width, height, view, palette) {
     backend.palette = palette;
+    backend.view = view;
     frame = [width, height, view[19]];
     return accept;
   },
@@ -245,6 +246,59 @@ renderer.render(fixed, camera);
 assert.equal(info.tide.transferCalls, 2);
 assert.equal(info.tide.transferBytes, payload[0] + 19 * 4);
 console.log('Static/camera-only payload per frame:', payload[0], 'bytes');
+// A spot and a point share a batch. Parent transforms, target edits and ACES
+// must survive without replacing the resident mesh.
+const rig = new T.Group();
+const aim = new T.Group();
+const spot = new T.SpotLight(0xffffff, 3, 19, 0.75, 0.25, 1);
+const point = new T.PointLight(0xff0000, 2, 18);
+fixed.add(rig, aim, point);
+rig.add(spot);
+rig.position.set(1, 3, 5);
+spot.position.set(2, 4, 6);
+aim.add(spot.target);
+aim.position.set(1, 0, 2);
+spot.target.position.set(-2, 1, 3);
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+const relight = () => renderer.render(fixed, camera);
+relight();
+assert.deepEqual(
+  Array.from(backend.view.slice(56)),
+  [-16777216, 3, 3, 7, 11, 19, -1, 1, 5, 0.75, 0.25, 1, 0xff0000, 2, 0, 0, 0, 18, -2, 1.25],
+);
+aim.position.x += 2;
+relight();
+assert.equal(backend.view[62], 1);
+assert.equal(info.tide.geometryBytes, 0);
+spot.target.removeFromParent();
+spot.target.position.x = 4;
+relight();
+assert.equal(backend.view[62], 4);
+for (const [key, invalid, message] of [
+  ['castShadow', true, /SpotLight.castShadow/],
+  ['map', new T.Texture(), /SpotLight.map/],
+  ['angle', 0, /SpotLight.angle/],
+  ['angle', Math.PI, /SpotLight.angle/],
+  ['penumbra', 1.2, /SpotLight.penumbra/],
+  ['decay', -1, /decay/],
+  ['distance', -1, /distance/],
+  ['intensity', NaN, /intensity/],
+  ['target', spot, /distinct finite target/],
+]) {
+  const valid = spot[key];
+  spot[key] = invalid;
+  assert.throws(relight, message);
+  spot[key] = valid;
+}
+for (let i = 0; i < 6; i++) fixed.add(new T.SpotLight());
+relight();
+assert.equal(backend.view.length, 56 + 7 * 12 + 6 + 2);
+fixed.add(new T.PointLight());
+assert.throws(relight, /at most 8/);
+spot.visible = false;
+relight();
+assert.equal(backend.view.length, 56 + 6 * 12 + 2 * 6 + 2);
 renderer.dispose();
 console.log(
   'Renderer sizing, viewport, default target, counters, Object3D and vertex colours passed.',

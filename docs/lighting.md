@@ -35,15 +35,27 @@ The two shapes share one material. Changing its roughness uploads 48 bytes and l
 
 ## Lights
 
-`app.add_light` replaces the ambient light or sun and appends a point light. To start with no illumination, set `app.lighting = Lighting::dark()`. Modify the public light fields from a frame callback to animate them.
+`app.add_light` replaces the ambient light or sun and appends a point light or spotlight. To start with no illumination, set `app.lighting = Lighting::dark()`. Modify the public light fields from a frame callback to animate them.
 
 | Source | Example | Behavior |
 | --- | --- | --- |
 | Ambient | `AmbientLight::new(0xd9e7ff, 0.42)` | Tints the diffuse ambient term and the sky reflection |
 | Sun | `SunLight::new(0xffedd7, 3.4).from(-1., 1., 1.)` | The nonzero vector points from the scene toward the light |
 | Point | `PointLight::new(0x53aaff, 5.).at(1., 2., 0.).range(6.)` | Inverse-square attenuation with a smooth cutoff, or unlimited reach when range is zero |
+| Spot | `SpotLight::new(0xffcc88, 35.).at(1., 4., 1.).target(0., 0., 0.).cone(0.6, 0.25)` | Unshadowed cone, with `.range(0.)` for unlimited reach and `.decay(2.)` for inverse-square falloff by default |
 
-The renderer accepts one ambient light, one sun and up to eight point lights. Intensities are nonnegative linear multipliers. The renderer checks numeric values before writing uniforms. `app.try_add_material` reports a full material table and `app.add_light` reports a full list of point lights.
+The renderer accepts one ambient light, one sun and up to eight point lights and spotlights combined. Intensities are nonnegative linear multipliers. The renderer checks numeric values before writing uniforms. `app.try_add_material` reports a full material table and `app.add_light` reports a full list of local lights.
+
+The outer half-angle is in radians, greater than zero and at most π/2. Penumbra is a fraction from zero (hard edge) to one (soft falloff from the axis). The inner angle is `angle * (1 - penumbra)`. Position and target are distinct world-space points. Distance and decay are finite and nonnegative.
+
+Use the same light from `@tide3d/three`. Add the target to the scene so it follows parent transforms. Moving the light or target updates the beam on the next render. Projected textures (`map`) and spotlight shadows (`castShadow`) raise explicit errors.
+
+```ts
+const beam = new THREE.SpotLight(0xffcc88, 35, 0, 0.6, 0.25, 2);
+beam.position.set(1, 4, 1);
+beam.target.position.set(0, 0, 0);
+scene.add(beam, beam.target);
+```
 
 ## Using the renderer directly
 
@@ -51,7 +63,7 @@ The renderer accepts one ambient light, one sun and up to eight point lights. In
 
 Upload a mesh with a top-down RGBA8 image in `high.material.texture` to apply a base color map at both levels of detail. Provide finite UVs on both meshes. The sampler repeats along each axis and uses bilinear filtering on one mip level. Untextured geometry shares a white fallback. `StandardMaterial::from(&high.material)` copies linear RGB, metallic and roughness into a material table entry.
 
-The fragment shader reads a 12,592-byte uniform buffer separate from the 96-byte camera buffer. The default table and lighting are initialized once. A light edit writes the 304-byte header. A material edit writes the range from the first through the last changed 48-byte entry. An unchanged frame writes zero lighting bytes. Inspect `SceneRenderer::lighting_bytes()` or the byte count returned by `DrivenRenderer::set_lighting`. Each frame must be submitted before recording another view with the same renderer.
+The fragment shader reads a 12,848-byte uniform buffer separate from the camera buffer. The default table and lighting are initialized once. A light edit writes the 304-byte header and another 256 bytes if either the previous or current frame uses spotlights. A material edit writes the range from the first through the last changed 48-byte entry. An unchanged frame writes zero lighting bytes. Inspect `SceneRenderer::lighting_bytes()` or the byte count returned by `DrivenRenderer::set_lighting`. Each frame must be submitted before recording another view with the same renderer.
 
 ## Offscreen check
 
@@ -60,7 +72,7 @@ cargo run --release --locked --example light_check -- target/lights.png
 cargo run --release --locked --example light_check -- --direct-only
 ```
 
-The [check](../examples/light_check.rs) draws ten objects in two batches. It tests point lighting, emission, invalid updates, texture orientation, sRGB conversion, the last material slot and clearing the table. On a GPU-driven device it requires the full-detail output to match direct drawing pixel for pixel. The second command requests a device profile with no compute or storage buffers. Omit the PNG path to run without saving an image.
+The [check](../examples/light_check.rs) draws ten objects in two batches. It checks spotlight aim, penumbra, range, decay and reuse of a former spotlight slot by a point light on a separate plane. It also tests point lighting, emission, invalid updates, texture orientation, sRGB conversion, the last material slot and clearing the table. On a GPU-driven device it requires the full-detail output to match direct drawing pixel for pixel. The second command requests a device profile with no compute or storage buffers. Omit the PNG path to run without saving an image.
 
 A release run on an Apple M4 with Metal found zero differing pixels between full-detail GPU-driven and direct rendering. Enabling the two point lights changed 85,955 pixels. Both device profiles passed the four texture probes and reported 304 bytes for the light edit, 48 bytes for a single material edit and zero bytes for an unchanged lighting state.
 

@@ -55,6 +55,20 @@ impl BatchRenderer {
         maps: [Option<&wgpu::TextureView>; 3],
         params: &[f32; 36],
     ) -> AppResult {
+        let mut extended = [0.; 48];
+        extended[..36].copy_from_slice(params);
+        self.surface_maps_with_emission(device, id, [maps[0], maps[1], maps[2], None], &extended)
+    }
+
+    /// As above, with an additional emission view in linear or sRGB format.
+    /// The tail contains its UV transform and sampling controls (SurfaceMaps).
+    pub fn surface_maps_with_emission(
+        &mut self,
+        device: &wgpu::Device,
+        id: u32,
+        maps: [Option<&wgpu::TextureView>; 4],
+        params: &[f32; 48],
+    ) -> AppResult {
         if !params.iter().all(|x| x.is_finite()) {
             return Err("Non-finite surface parameters".into());
         }

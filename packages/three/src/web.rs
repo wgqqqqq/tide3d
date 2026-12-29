@@ -262,9 +262,10 @@ impl Backend {
         metal: u32,
         normal: u32,
         params: &[f32],
+        emission: u32,
     ) -> Result<(), JsValue> {
         self.bridge
-            .pbr_maps(id, rough, metal, normal, params)
+            .pbr_maps(id, rough, metal, normal, params, emission)
             .map_err(error)
     }
     pub fn shade(

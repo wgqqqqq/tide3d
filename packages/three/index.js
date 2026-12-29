@@ -55,6 +55,7 @@ export class TideRenderer {
   shadowMap = { enabled: false, type: PCFShadowMap };
   info = {
     autoReset: true,
+    warnings: [],
     render: { frame: 0, calls: 0, triangles: 0, lines: 0, points: 0 },
     tide: null,
     reset() {

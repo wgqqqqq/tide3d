@@ -213,3 +213,38 @@ test('inactive nested GLSL guards require neither a custom buffer nor a uniform'
   mat.needsUpdate = true;
   assert.throws(draw, /vertex attribute aOffset/);
 });
+
+test('depth comparisons change pipeline variants without invalidating geometry or shader source', () => {
+  const { mat, programs, draw, info } = fixture(true);
+  mat.vertexShader = 'void main(){gl_Position=vec4(position,1.);}';
+  const comparisons = [
+    T.NeverDepth,
+    T.AlwaysDepth,
+    T.LessDepth,
+    T.LessEqualDepth,
+    T.EqualDepth,
+    T.GreaterEqualDepth,
+    T.GreaterDepth,
+    T.NotEqualDepth,
+  ];
+  for (const depthFunc of comparisons) {
+    mat.depthFunc = depthFunc;
+    draw();
+    const flags = programs.at(-1).params[2];
+    assert.equal(flags >> 11, depthFunc ^ T.LessEqualDepth);
+    assert.equal(flags & 24, 24);
+  }
+  assert.equal(programs.length, 8);
+  mat.depthFunc = T.AlwaysDepth;
+  draw();
+  assert.equal(programs.length, 8);
+  assert.equal(info.tide.geometryUploads, 0);
+  mat.depthFunc = -1;
+  assert.throws(draw, /ShaderMaterial .*target .*invalid depthFunc/);
+  mat.depthTest = false;
+  draw();
+  assert.equal(programs.at(-1).params[2] & 24, 0);
+  mat.depthFunc = T.NeverDepth;
+  draw();
+  assert.equal(programs.length, 9);
+});

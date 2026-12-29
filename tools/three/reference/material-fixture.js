@@ -1,6 +1,9 @@
 import * as T from 'three';
 // Same source on upstream WebGL, Tide3D WebGPU, and native QuickJS.
-const k = globalThis.probeName;
+const probe = globalThis.probeName;
+const k = probe.replace(/^(never|always)-/, '');
+const emission = k === 'shared' || k === 'independent' || k === 'lambert-mask';
+const spot = k.startsWith('spot-');
 const r = new T.WebGLRenderer();
 r.setSize(640, 400);
 document.body.appendChild(r.domElement);
@@ -98,10 +101,62 @@ if (k === 'depth-target' || k === 'depth-screen') {
   bar.rotation.y = 0.31;
   scene.add(bar);
 }
+if (k.startsWith('depth-')) obj.renderOrder = 10;
+if (spot || emission) {
+  scene.clear();
+  const plane = new T.PlaneGeometry(4, 2);
+  if (emission) {
+    const mask = new T.DataTexture(new Uint8Array(32).fill(255, 20), 8, 1);
+    const albedo = new T.DataTexture(new Uint8Array(4).fill(255), 1, 1);
+    mask.needsUpdate = albedo.needsUpdate = true;
+    const Lit = k === 'lambert-mask' ? T.MeshLambertMaterial : T.MeshStandardMaterial;
+    scene.add(
+      new T.Mesh(
+        plane,
+        new Lit({
+          color: 0,
+          map: k === 'shared' ? mask : albedo,
+          emissive: 0x00ff00,
+          emissiveMap: mask,
+        }),
+      ),
+    );
+  } else {
+    const lamp = new T.SpotLight(
+      0xffffff,
+      k === 'spot-off' ? 0 : 100,
+      k === 'spot-range' ? 1 : 6,
+      0.225,
+      0.2,
+      2,
+    );
+    lamp.position.set(-1, 0, 2);
+    lamp.target.position.set(k === 'spot-right' ? 1 : -1, 0, 0);
+    scene.add(lamp, lamp.target, new T.Mesh(plane, new T.MeshLambertMaterial({ color: 0x00ff00 })));
+  }
+}
+if (k === 'coplanar') {
+  scene.clear();
+  const plane = new T.PlaneGeometry(4, 2);
+  for (const emissive of [0xff0000, 0x00ff00]) {
+    const panel = new T.Mesh(plane, new T.MeshStandardMaterial({ color: 0, emissive }));
+    panel.renderOrder = scene.children.length;
+    scene.add(panel);
+  }
+}
 let frames = 0;
 r.setAnimationLoop(() => {
   try {
-    const off = k !== 'screen' && k !== 'hook' && k !== 'depth-screen' && k !== 'coord-screen';
+    // Change the depth comparison after the first pipeline has been cached.
+    if (frames && probe.startsWith('never-')) shader.depthFunc = T.NeverDepth;
+    if (frames && probe.startsWith('always-')) shader.depthFunc = T.AlwaysDepth;
+    const off =
+      !emission &&
+      !spot &&
+      k !== 'screen' &&
+      k !== 'hook' &&
+      k !== 'depth-screen' &&
+      k !== 'coord-screen';
     if (off) r.setRenderTarget(target);
     r.render(scene, camera);
     const result = {

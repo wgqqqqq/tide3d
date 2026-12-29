@@ -10,11 +10,14 @@ import {
   BufferAttribute,
   Frustum,
   DynamicDrawUsage,
+  LessEqualDepth,
   AdditiveBlending,
   ClampToEdgeWrapping,
   RepeatWrapping,
   MirroredRepeatWrapping,
   TangentSpaceNormalMap,
+  NearestFilter,
+  LinearFilter,
   LinearSRGBColorSpace,
   SRGBColorSpace,
   NoColorSpace,
@@ -60,6 +63,7 @@ function pixels(map) {
 
 // Sample AO on upload, using its own UV channel. The result modulates the
 // interpolated tint, so this is per-vertex occlusion, not a second GPU map.
+const activeAO = (m) => (m.aoMapIntensity === 0 ? null : m.aoMap);
 const aoPixels = new WeakMap();
 function readAO(map, coords, amount) {
   let entry = aoPixels.get(map);
@@ -194,8 +198,8 @@ function writeTransform(dst, offset, map) {
   );
 }
 
-// The same image can be shared by G and B, including across batches. Keep
-// linear revisions separate from the sRGB cache, even for a shared Source.
+// Revisions are keyed by Source. The GPU can expose the same bytes through
+// linear and sRGB views, without uploading another copy for emissiveMap.
 class SurfaceImages {
   #records = new WeakMap();
   #next = 0;
@@ -213,8 +217,8 @@ class SurfaceImages {
     // Upload resets the Rust binding, even if validation below throws.
     if (replaced) batch.surfaceParams = null;
     const m = batch.material;
-    const maps = [m.roughnessMap, m.metalnessMap, m.normalMap];
-    const params = new Float32Array(36);
+    const maps = [m.roughnessMap, m.metalnessMap, m.normalMap, m.emissiveMap];
+    const params = new Float32Array(48);
     if (m.isMeshPhysicalMaterial && m.clearcoat > 0) {
       if (!Number.isFinite(m.clearcoat) || !Number.isFinite(m.clearcoatRoughness))
         fail('invalid clearcoat');
@@ -247,13 +251,29 @@ class SurfaceImages {
           map.isDataArrayTexture ||
           map.isData3DTexture ||
           map.isRenderTargetTexture ||
-          (map.colorSpace !== NoColorSpace && map.colorSpace !== LinearSRGBColorSpace)
+          (map.colorSpace !== NoColorSpace &&
+            map.colorSpace !== LinearSRGBColorSpace &&
+            !(i === 3 && map.colorSpace === SRGBColorSpace))
         )
-          fail('expected a linear 2D RGBA8 surface map on UV0');
+          fail(
+            i === 3
+              ? 'expected a linear or sRGB 2D RGBA8 emissiveMap on UV0'
+              : 'expected a linear 2D RGBA8 surface map on UV0',
+          );
         if (!map.image?.width || !map.image.height) {
           counters.pendingSurfaceMaps++;
           records.push(null);
           continue;
+        }
+        if (i === 3) {
+          params[44] = Number(map.magFilter === NearestFilter);
+          params[45] = Number(map.colorSpace === SRGBColorSpace);
+          if (map === m.map) {
+            // Reuse the base sample (including the linear view for data textures).
+            params[46] = 1;
+            records.push(null);
+            continue;
+          }
         }
         writeTransform(params, 12 + i * 8, map);
         const source = map.source ?? map;
@@ -278,7 +298,8 @@ class SurfaceImages {
         this.release(backend, records, counters);
         return;
       }
-      backend.pbr_maps(batch.id, ...records.map((r) => r?.id ?? 0), params);
+      const [rough, metal, normal, emission] = records.map((r) => r?.id ?? 0);
+      backend.pbr_maps(batch.id, rough, metal, normal, params, emission);
       counters.transferCalls++;
       counters.transferBytes += params.byteLength;
       counters.surfaceEdits++;
@@ -354,14 +375,18 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   const map = material.map,
     mapped =
       map ||
-      (batch.surface && (material.roughnessMap || material.metalnessMap || material.normalMap)),
+      (batch.surface &&
+        (material.roughnessMap ||
+          material.metalnessMap ||
+          material.normalMap ||
+          material.emissiveMap)),
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
   if (rgb && (rgb.itemSize !== 3 || rgb.count !== p.count))
     fail('expected RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
-  const ao = material.aoMap;
+  const ao = activeAO(material);
   const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
   if (ao?.matrixAutoUpdate) ao.updateMatrix();
   // Frequently rewritten triangle lists retain a stable vertex addressing
@@ -379,6 +404,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     version(n),
     uv,
     version(uv),
+    !!mapped,
     rgb,
     version(rgb),
     batch.hdr,
@@ -613,10 +639,67 @@ function sync(backend, batch, slot, counters) {
 const byte = (x) => Math.round(Math.max(0, Math.min(x, 1)) * 255);
 const white = new Color(0xffffff);
 const colorHex = Color.prototype.getHex;
+
+// Check effective inputs on each draw. Changing a scalar or map does not
+// require material.needsUpdate, and dormant slots must remain harmless.
+function strictMaterialIssue(m, scene, backend) {
+  if (m.depthTest !== false && m.depthFunc !== undefined && m.depthFunc !== LessEqualDepth)
+    return 'depthFunc is fixed for standard draws. Use LessEqualDepth or ShaderMaterial.';
+  if (m.envMap && (scene.environment || (m.envMapIntensity ?? m.reflectivity) !== 0))
+    return 'per-material envMap is not sampled. Use scene.environment on a standard material.';
+  const mask = m.emissiveMap;
+  if (mask && m.emissiveIntensity && (m.emissive?.r || m.emissive?.g || m.emissive?.b)) {
+    if (
+      mask.mipmaps?.length ||
+      (mask.minFilter !== NearestFilter && mask.minFilter !== LinearFilter)
+    )
+      return 'emissiveMap does not support mipmaps. Set minFilter and magFilter to LinearFilter or NearestFilter.';
+    if (mask.magFilter !== mask.minFilter || mask.anisotropy > 1)
+      return 'emissiveMap needs matching minFilter and magFilter and anisotropy = 1.';
+  }
+  if (activeAO(m))
+    return "aoMap only supports vertex AO and can miss occlusion. Bake it or explicitly set shaderPolicy = 'legacy'.";
+  if (!m.isMeshPhysicalMaterial) return;
+  let unsupported;
+  if (m.transmission) unsupported = 'transmission';
+  else if (m.sheen) unsupported = 'sheen';
+  else if (m.iridescence) unsupported = 'iridescence';
+  else if (m.anisotropy) unsupported = 'anisotropy';
+  else if (m.metalness !== 1 || m.metalnessMap) {
+    if (m.ior !== 1.5) unsupported = 'ior';
+    else if (m.specularIntensity !== 1) unsupported = 'specularIntensity';
+    else if (!m.specularColor.equals(white)) unsupported = 'specularColor';
+    else if (m.specularIntensityMap) unsupported = 'specularIntensityMap';
+    else if (m.specularColorMap) unsupported = 'specularColorMap';
+  }
+  if (unsupported)
+    return unsupported + ' is unsupported. Restore its default or use ShaderMaterial.';
+  if (m.clearcoat > 0) {
+    if (m.clearcoatMap) unsupported = 'clearcoatMap';
+    else if (m.clearcoatRoughnessMap && m.clearcoatRoughness > 0)
+      unsupported = 'clearcoatRoughnessMap';
+    else if (m.clearcoatNormalMap) unsupported = 'clearcoatNormalMap';
+    if (unsupported)
+      return unsupported + ' is not sampled. Use scalar clearcoat and clearcoatRoughness.';
+    if (!backend.pbr_maps || !backend.pbr_image)
+      return 'clearcoat requires a PBR-capable backend. Update the backend or set clearcoat to 0.';
+  }
+}
+
+function describeMaterial(object, m, target) {
+  const location = target ? 'target ' + target : 'canvas';
+  return `${m.type} ${m.name || '#' + m.id} on ${object.name || '#' + object.id} (${location}): `;
+}
+
 // Reading the factors every pass is intentional. three.js does not increment
 // material.version on basic edits such as roughness, opacity or color.set().
 function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, old) {
-  if (m.wireframe || (m.envMap && !m.isMeshStandardMaterial) || m.alphaMap || m.displacementMap)
+  if (
+    m.wireframe ||
+    (m.envMap && m.reflectivity !== 0 && !m.isMeshStandardMaterial) ||
+    m.alphaMap ||
+    m.displacementMap
+  )
     fail('unsupported material flags or maps on ' + m.type);
   let kind;
   if (m.isMeshBasicMaterial) kind = 0;
@@ -722,8 +805,11 @@ function viewData(scene, camera, background, lights, shadows) {
   data.push(ortho.x, ortho.y, ortho.z);
   const ambient = new Color(0);
   let sun = false,
-    hemi = false;
+    hemi = false,
+    localCount = 0;
   for (const light of lights) {
+    if ((light.isPointLight || light.isSpotLight) && ++localCount > 8)
+      fail('use at most 8 PointLight and SpotLight sources combined');
     const color = light.color.getHex(),
       intensity = light.intensity;
     const pos = new Vector3().setFromMatrixPosition(light.matrixWorld);
@@ -757,6 +843,22 @@ function viewData(scene, camera, background, lights, shadows) {
       if (hemi || pos.y <= 0 || pos.x !== 0 || pos.z !== 0) fail('use one +Y hemisphere light');
       hemi = true;
       data.splice(27, 3, color, light.groundColor.getHex(), intensity);
+    } else if (light.isSpotLight) {
+      const { distance, angle, penumbra, decay, target } = light;
+      if (light.map) fail('SpotLight.map projection is unsupported');
+      if (light.castShadow) fail('SpotLight.castShadow is unsupported');
+      if (!(angle > 0 && angle <= Math.PI / 2)) fail('SpotLight.angle must be in (0, PI/2]');
+      if (!(penumbra >= 0 && penumbra <= 1)) fail('SpotLight.penumbra must be in [0, 1]');
+      if (![intensity, distance, decay].every((n) => Number.isFinite(n) && n >= 0))
+        fail('SpotLight intensity, distance and decay must be finite and nonnegative');
+      if (!target?.isObject3D) fail('SpotLight.target must be an Object3D');
+      if (target.parent === null && target.matrixWorldAutoUpdate) target.updateMatrixWorld();
+      const aim = new Vector3().setFromMatrixPosition(target.matrixWorld);
+      if (pos.equals(aim) || !Number.isFinite(pos.distanceToSquared(aim)))
+        fail('SpotLight needs a finite position and distinct finite target');
+      // Negative -(rgb+1) tags two six-word rows. Even white is exact in f32.
+      data.push(-1 - color, intensity, pos.x, pos.y, pos.z, distance);
+      data.push(aim.x, aim.y, aim.z, angle, penumbra, decay);
     } else if (light.isPointLight) {
       if (light.decay !== 2) fail('only inverse-square point lights are supported');
       data.push(color, intensity, pos.x, pos.y, pos.z, light.distance);
@@ -774,6 +876,7 @@ export class SceneSync {
   #visibility = new Visibility();
   #instances = new InstanceRuns();
   #materialKeys = [];
+  #warnedClearcoat = new WeakSet();
   #materialPass = 0;
   #materialEdits = none;
   #committed;
@@ -1101,20 +1204,37 @@ export class SceneSync {
       if (Array.isArray(m)) fail('material groups are not supported');
 
       if (!m.visible) return;
-      if (layer && m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
-        fail(
-          m.type +
-            ' ' +
-            (m.name || '#' + m.id) +
-            ' on ' +
-            (object.name || '#' + object.id) +
-            ' (' +
-            (target ? 'target ' + target : 'canvas') +
-            '): onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
-        );
-      if (layer && m.isShaderMaterial) {
-        custom.push({ o: object, m });
-        return;
+      if (layer && !diagnostic) {
+        if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
+          fail(
+            describeMaterial(object, m, target) +
+              'onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
+          );
+        if (m.isShaderMaterial) {
+          custom.push({ o: object, m });
+          return;
+        }
+        const issue = strictMaterialIssue(m, scene, backend);
+        if (issue) fail(describeMaterial(object, m, target) + issue);
+        if (
+          m.isMeshPhysicalMaterial &&
+          m.clearcoat > 0 &&
+          !this.#warnedClearcoat.has(m) &&
+          (byte(m.clearcoat) / 255 !== m.clearcoat ||
+            byte(m.clearcoatRoughness) / 255 !== m.clearcoatRoughness)
+        ) {
+          const message =
+            describeMaterial(object, m, target) +
+            'clearcoat and clearcoatRoughness are quantized to 8 bits per scalar.';
+          this.#warnedClearcoat.add(m);
+          (info.warnings ??= []).push({
+            code: 'CLEARCOAT_UNORM8',
+            materialId: m.id,
+            objectId: object.id,
+            message,
+          });
+          globalThis.console?.warn?.('Tide3D: ' + message);
+        }
       }
       if (m.isShaderMaterial) {
         baked = bakeShader(object, m, camera, pixels, backend);
@@ -1126,21 +1246,33 @@ export class SceneSync {
       }
       if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
         counters.customHooks++;
-      if (m.emissiveMap && m.emissiveMap !== m.map && m.emissiveIntensity > 0)
-        counters.independentEmissiveMaps++;
-      const surface = !!(
+      // Lambert uses the same per-fragment emission term as Standard.
+      // Other surface maps still require the metallic-roughness pipeline.
+      const emissionCapable = m.isMeshStandardMaterial || m.isMeshLambertMaterial;
+      if (m.emissiveMap && m.emissiveMap !== m.map) {
+        if (!emissionCapable || !backend.pbr_maps || !backend.pbr_image)
+          fail(
+            describeMaterial(object, m, target) +
+              'independent emissiveMap requires MeshStandardMaterial or MeshLambertMaterial and a PBR-capable backend.',
+          );
+        if (m.emissiveIntensity > 0) counters.independentEmissiveMaps++;
+      }
+      const pbr = !!(
         m.roughnessMap ||
         m.metalnessMap ||
         m.normalMap ||
         (m.isMeshPhysicalMaterial && m.clearcoat > 0 && backend.pbr_maps && backend.pbr_image)
       );
-      if (surface && (!m.isMeshStandardMaterial || !backend.pbr_maps || !backend.pbr_image))
+      const surface =
+        pbr || !!(m.emissiveMap && emissionCapable && backend.pbr_maps && backend.pbr_image);
+      if (pbr && (!m.isMeshStandardMaterial || !backend.pbr_maps || !backend.pbr_image))
         fail('unsupported material or backend for standard surface maps');
-      if (m.aoMap) counters.vertexAO++;
-      if (m.isMeshPhysicalMaterial) counters.physicalApproximations++;
+      const ao = activeAO(m);
+      if (ao) counters.vertexAO++;
+      if (m.isMeshPhysicalMaterial && m.clearcoat > 0) counters.physicalApproximations++;
       if (m.envMap && scene.environment)
         fail('per-material envMap overrides of scene.environment are unsupported');
-      if (m.envMap) counters.environmentApproximations++;
+      if (m.envMap && m.envMapIntensity !== 0) counters.environmentApproximations++;
       const range = g.drawRange,
         start = range.start;
       const available = object[quads]
@@ -1162,7 +1294,7 @@ export class SceneSync {
         : 0;
 
       const rgb = m.vertexColors && g.attributes.color;
-      const colored = !!rgb || !!m.aoMap;
+      const colored = !!rgb || !!ao;
       const hdr = rgb && !diagnostic && rgb.array instanceof Float32Array;
       const perBatch = object.isInstancedMesh || Math.max(m.color.r, m.color.g, m.color.b) > 1;
       // A shared material can occur in several shader variants within one
@@ -1216,7 +1348,7 @@ export class SceneSync {
         ':' +
         (m.map?.id ?? '-') +
         ':' +
-        (m.aoMap?.id ?? '-') +
+        (ao?.id ?? '-') +
         ':' +
         batchKey;
       let b = this.#batches.get(key);

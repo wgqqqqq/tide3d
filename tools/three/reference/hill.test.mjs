@@ -46,8 +46,9 @@ async function fixture() {
   return { renderer, scene, camera, uploads, frames, backend, frees: () => frees };
 }
 
-test('warmup, exposure, material opt-out, reset and final teardown', async () => {
+test('legacy warmup, exposure, material opt-out, reset and final teardown', async () => {
   const { renderer: r, scene, camera, uploads, frames, frees } = await fixture();
+  r.shaderPolicy = 'legacy';
   const mat = new T.MeshPhysicalMaterial({ clearcoat: 1, envMap: new T.Texture() });
   scene.add(new T.Mesh(new T.BoxGeometry(), mat), new T.PointLight());
   r.toneMapping = T.ACESFilmicToneMapping;
@@ -137,4 +138,76 @@ test('lit camera targets preserve linear highlights, display restores ACES', asy
   assert.equal(frames[1].palette[4] - frames[0].palette[4], 256);
   world.dispose();
   renderer.dispose();
+});
+
+test('strict material diagnostics track live inputs and only explicit legacy enables vertex AO', async () => {
+  const { renderer: r, scene, camera } = await fixture();
+  const m = new T.MeshStandardMaterial({ name: 'Hull' });
+  const hull = new T.Mesh(new T.BoxGeometry(), m);
+  hull.name = 'Boat';
+  scene.add(hull);
+  const draw = () => r.render(scene, camera);
+  m.depthFunc = T.NeverDepth;
+  assert.throws(draw, /Hull on Boat \(canvas\): depthFunc .*ShaderMaterial/);
+  m.depthTest = false;
+  draw();
+  m.envMap = new T.Texture();
+  m.envMapIntensity = 0;
+  draw();
+  assert.equal(r.info.tide.environmentApproximations, 0);
+  m.envMapIntensity = 1;
+  assert.throws(draw, /Hull on Boat .*per-material envMap .*scene.environment/);
+  m.envMap = null;
+  m.emissiveMap = new T.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
+  m.emissive.set(0xffffff);
+  m.emissiveMap.minFilter = T.LinearMipmapLinearFilter;
+  assert.throws(draw, /emissiveMap .*mipmaps. .*minFilter/);
+  m.emissiveMap.minFilter = T.LinearFilter;
+  assert.throws(draw, /emissiveMap .*matching minFilter/);
+  m.emissiveMap = null;
+  m.aoMap = new T.DataTexture(new Uint8Array([64, 0, 0, 255]), 1, 1);
+  m.aoMapIntensity = 0;
+  draw();
+  assert.equal(r.info.tide.vertexAO, 0);
+  m.aoMapIntensity = 1;
+  assert.throws(draw, /Hull on Boat .*aoMap .*legacy/);
+  r.shaderPolicy = 'legacy';
+  draw();
+  assert.equal(r.info.tide.vertexAO, 1);
+  r.shaderPolicy = 'strict';
+  assert.throws(draw, /aoMap/);
+});
+
+test('physical material defaults, dormant maps and one queryable precision warning per material', async () => {
+  const { renderer: r, scene, camera, backend } = await fixture();
+  const m = new T.MeshPhysicalMaterial({ name: 'Paint', clearcoatMap: new T.Texture() });
+  const mesh = new T.Mesh(new T.BoxGeometry(), m);
+  scene.add(mesh, mesh.clone());
+  const draw = () => r.render(scene, camera);
+  draw();
+  assert.equal(r.info.tide.physicalApproximations, 0);
+  m.clearcoat = 0.5;
+  assert.throws(draw, /Paint .*clearcoatMap .*scalar/);
+  m.clearcoatMap = null;
+  m.clearcoatNormalMap = new T.Texture();
+  assert.throws(draw, /clearcoatNormalMap/);
+  m.clearcoatNormalMap = null;
+  m.clearcoatRoughnessMap = new T.Texture();
+  m.clearcoatRoughness = 0.3;
+  assert.throws(draw, /clearcoatRoughnessMap/);
+  m.clearcoatRoughness = 0;
+  assert.throws(draw, /clearcoat requires a PBR/);
+  backend.pbr_image = backend.pbr_maps = () => {};
+  assert.deepEqual(r.info.warnings, []);
+  r.compile(scene, camera);
+  draw();
+  draw();
+  assert.equal(r.info.warnings.length, 1);
+  const [warning] = r.info.warnings;
+  assert.equal(warning.materialId, m.id);
+  assert.equal(warning.objectId, mesh.id);
+  assert.equal(warning.code, 'CLEARCOAT_UNORM8');
+  assert.match(warning.message, /Paint .*clearcoatRoughness .*8 bits/);
+  m.specularIntensity = 0.25;
+  assert.throws(draw, /specularIntensity .*restore/i);
 });

@@ -9,6 +9,27 @@ use tide3d::{
 type Format = gpu::TextureFormat;
 type Result<T> = std::result::Result<T, String>;
 
+// See TargetPasses.#program. Disabled depth testing also disables writes,
+// unlike an explicit AlwaysDepth comparison with depthWrite enabled.
+fn depth_state(flags: u32) -> (bool, gpu::CompareFunction) {
+    use gpu::CompareFunction as C;
+    if flags & 16 == 0 {
+        return (false, C::Always);
+    }
+    let three_depth = ((flags >> 11) & 7) ^ 3;
+    let compare = [
+        C::Never,
+        C::Always,
+        C::Less,
+        C::LessEqual,
+        C::Equal,
+        C::GreaterEqual,
+        C::Greater,
+        C::NotEqual,
+    ][three_depth as usize];
+    (flags & 8 != 0, compare)
+}
+
 struct Program {
     blended: bool,
     pipeline: gpu::RenderPipeline,
@@ -311,6 +332,7 @@ impl Targets {
             }),
         ];
         let depth = mixed || flags & 4 != 0;
+        let (depth_write, depth_compare) = depth_state(flags);
         // Match three.js normal and additive blending, including independent alpha.
         let premultiplied = flags & 1024 != 0;
         let blend = if flags & 256 != 0 {
@@ -358,12 +380,8 @@ impl Targets {
             },
             depth_stencil: depth.then(|| gpu::DepthStencilState {
                 format: Format::Depth32Float,
-                depth_write_enabled: Some(flags & 8 != 0),
-                depth_compare: Some(if flags & 16 != 0 {
-                    gpu::CompareFunction::LessEqual
-                } else {
-                    gpu::CompareFunction::Always
-                }),
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(depth_compare),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -742,4 +760,15 @@ impl PreparedDraw {
             pass.draw(self.range.clone(), 0..self.n);
         }
     }
+}
+
+#[test]
+fn three_depth_state() {
+    use gpu::CompareFunction as C;
+    assert_eq!(depth_state(16 | 8), (true, C::LessEqual));
+    assert_eq!(depth_state(8), (false, C::Always));
+    assert_eq!(depth_state(16 | ((1 ^ 3) << 11)), (false, C::Always));
+    assert_eq!(depth_state(16 | 8 | ((1 ^ 3) << 11)), (true, C::Always));
+    assert_eq!(depth_state(16 | (3 << 11)), (false, C::Never));
+    assert_eq!(depth_state(16 | ((7 ^ 3) << 11)), (false, C::NotEqual));
 }

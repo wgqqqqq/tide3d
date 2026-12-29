@@ -33,7 +33,9 @@ mod environment;
 pub use driven::{PostProcess, SyncStats};
 pub use environment::Environment;
 pub mod lighting;
-pub use lighting::{AmbientLight, Fog, Lighting, PointLight, StandardMaterial, SunLight};
+pub use lighting::{
+    AmbientLight, Fog, Lighting, PointLight, SpotLight, StandardMaterial, SunLight,
+};
 #[cfg(feature = "models")]
 mod models;
 #[cfg(feature = "models")]
@@ -62,8 +64,8 @@ pub mod prelude {
     pub use crate::{
         AmbientLight, App, AppResult, Environment, Fog, Geometry, Instance, InstanceHit,
         InstancesMut, Light, Lighting, Mat4, MaterialId, NodeId, Object, PerspectiveCamera,
-        PointLight, PostProcess, Raycaster, RenderMode, Scene, SceneRenderer, StandardMaterial,
-        SunLight, SurfaceSampler, Texture, Time, Vec3,
+        PointLight, PostProcess, Raycaster, RenderMode, Scene, SceneRenderer, SpotLight,
+        StandardMaterial, SunLight, SurfaceSampler, Texture, Time, Vec3,
     };
     pub use crate::{Game, GameLoop, Step};
     pub use crate::{

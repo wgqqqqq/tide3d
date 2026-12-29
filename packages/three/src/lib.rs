@@ -202,12 +202,12 @@ impl Bridge {
             || u64::from(width) * u64::from(height) * 4 != pixels.len() as u64
             || self.surfaces.contains_key(&id)
         {
-            return Err("Expected a fresh linear RGBA8 image within device limits".into());
+            return Err("Expected a fresh RGBA8 image within device limits".into());
         }
         let image = self.device.create_texture_with_data(
             &self.queue,
             &wgpu::TextureDescriptor {
-                label: Some("Tide3D linear surface map"),
+                label: Some("Tide3D surface map"),
                 size: wgpu::Extent3d {
                     width,
                     height,
@@ -218,7 +218,7 @@ impl Bridge {
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
+                view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             pixels,
@@ -235,7 +235,11 @@ impl Bridge {
         metal: u32,
         normal: u32,
         params: &[f32],
+        emission: u32,
     ) -> Result<(), String> {
+        let params: &[f32; 48] = params
+            .try_into()
+            .map_err(|_| "Invalid surface map layout")?;
         let view = |handle| {
             if handle == 0 {
                 Ok(None)
@@ -243,16 +247,26 @@ impl Bridge {
                 self.surfaces
                     .get(&handle)
                     .map(Some)
-                    .ok_or("Unknown linear surface image")
+                    .ok_or("Unknown surface image")
             }
         };
-        self.renderer.surface_maps(
+        let emissive = view(emission)?;
+        let srgb = emissive.filter(|_| params[45] != 0.).map(|linear| {
+            linear.texture().create_view(&wgpu::TextureViewDescriptor {
+                format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+                ..Default::default()
+            })
+        });
+        self.renderer.surface_maps_with_emission(
             &self.device,
             id,
-            [view(rough)?, view(metal)?, view(normal)?],
-            params
-                .try_into()
-                .map_err(|_| "Invalid surface map layout")?,
+            [
+                view(rough)?,
+                view(metal)?,
+                view(normal)?,
+                srgb.as_ref().or(emissive),
+            ],
+            params,
         )
     }
 

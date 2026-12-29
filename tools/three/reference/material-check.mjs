@@ -20,6 +20,7 @@ const samples = [
 const palette = { G: [0, 255, 0], R: [255, 0, 0], B: [0, 0, 0], W: [255, 255, 255] };
 const expectations = {
   control: 'GGGB',
+  coplanar: 'GGGG',
   wave: 'GGBB',
   derivative: 'GGBB',
   screen: 'GGGB',
@@ -34,6 +35,17 @@ const expectations = {
   ids: 'RGRB',
   'depth-target': 'RGGR',
   'depth-screen': 'RGGR',
+  'never-depth-screen': 'RRBR',
+  'never-depth-target': 'RRBR',
+  'always-depth-screen': 'GGGR',
+  'always-depth-target': 'GGGR',
+  shared: 'BGBB',
+  independent: 'BGBB',
+  'lambert-mask': 'BGBB',
+  'spot-left': 'GBBB',
+  'spot-right': 'BGBB',
+  'spot-off': 'BBBB',
+  'spot-range': 'BBBB',
 };
 const names = Object.keys(expectations);
 const hosts = ['three', 'web', 'macos'];

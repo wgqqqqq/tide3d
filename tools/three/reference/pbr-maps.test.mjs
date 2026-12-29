@@ -42,9 +42,9 @@ function fixture() {
       assert(!images.has(id));
       images.set(id, pixels.slice());
     },
-    pbr_maps(id, rough, metal, normal, params) {
-      for (const ref of [rough, metal, normal]) if (ref) assert(images.has(ref));
-      batches.set(id, { rough, metal, normal, params });
+    pbr_maps(id, rough, metal, normal, params, emission) {
+      for (const ref of [rough, metal, normal, emission]) if (ref) assert(images.has(ref));
+      batches.set(id, { rough, metal, normal, params, emission });
     },
     remove(id) {
       batches.delete(id);
@@ -286,4 +286,70 @@ test('scalar clearcoat needs no UVs and updates without changing geometry', () =
   assert.equal([...batches.values()][0].params[3], 128 + 256 * 255);
   mesh.material.clearcoatRoughness = NaN;
   assert.throws(draw, /invalid clearcoat/);
+});
+
+test('independent emission reuses surface bytes across views, edits, replaces and releases', () => {
+  const { material, orm, images, batches, draw, scene } = fixture();
+  material.emissive.set(0xffffff);
+  const mask = (material.emissiveMap = orm.clone());
+  mask.colorSpace = T.SRGBColorSpace;
+  mask.wrapS = T.RepeatWrapping;
+  mask.flipY = true;
+  assert.equal(draw().textureUploads, 2);
+  const binding = () => [...batches.values()][0];
+  assert.equal(binding().emission, binding().rough);
+  assert.deepEqual(
+    [...binding().params.slice(36, 47)].map((v) => v + 0),
+    [1, 0, 0, 2, 0, 1, 0, -1, 1, 1, 0],
+  );
+  assert.equal(draw().surfaceEdits, 0);
+  mask.offset.x = 2;
+  mask.colorSpace = T.LinearSRGBColorSpace;
+  mask.magFilter = T.LinearFilter;
+  const edited = draw();
+  assert.equal(edited.surfaceEdits, 1);
+  assert.equal(edited.geometryUploads, 0);
+  assert.equal(edited.textureBytes, 0);
+  assert.equal(binding().params[38], 2);
+  assert.equal(binding().params[44], 0);
+  assert.equal(binding().params[45], 0);
+  material.emissiveMap = texture();
+  assert.equal(draw().textureUploads, 1);
+  const old = binding().emission;
+  material.emissiveMap.image.data[0] = 123;
+  material.emissiveMap.needsUpdate = true;
+  assert.equal(draw().textureUploads, 1);
+  assert(!images.has(old));
+  assert.equal(images.get(binding().emission)[0], 123);
+  material.emissiveMap = null;
+  draw();
+  assert.equal(images.size, 2);
+  assert.equal(binding().emission, 0);
+  scene.clear();
+  draw();
+  assert.equal(images.size, 0);
+});
+
+test('emissiveMap alone needs UVs, shared base samples once, unsupported inputs fail', () => {
+  const { mesh, material, batches, draw, images } = fixture();
+  material.normalMap = material.metalnessMap = material.roughnessMap = null;
+  material.emissive.set(0xffffff);
+  const map = (material.emissiveMap = texture());
+  assert.equal(draw().independentEmissiveMaps, 1);
+  map.channel = 1;
+  assert.throws(draw, /emissiveMap on UV0/);
+  map.channel = 0;
+  map.type = T.FloatType;
+  assert.throws(draw, /RGBA8 emissiveMap/);
+  map.type = T.UnsignedByteType;
+  material.map = map;
+  assert.equal(draw().textureUploads, 1);
+  assert.equal(images.size, 0);
+  const [shared] = batches.values();
+  assert.equal(shared.emission, 0);
+  assert.equal(shared.params[46], 1);
+  assert.equal(draw().textureUploads, 0);
+  material.map = null;
+  mesh.geometry.deleteAttribute('uv');
+  assert.throws(draw, /need UVs/);
 });

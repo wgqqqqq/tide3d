@@ -181,6 +181,13 @@ export class TideRenderer {
   readonly ready: Promise<void>;
   readonly info: {
     autoReset: boolean;
+    /** Renderer lifetime, one entry per affected material and warning code. */
+    readonly warnings: ReadonlyArray<{
+      readonly code: 'CLEARCOAT_UNORM8';
+      readonly materialId: number;
+      readonly objectId: number;
+      readonly message: string;
+    }>;
     reset(): void;
     readonly render: {
       readonly frame: number;

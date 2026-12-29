@@ -9,6 +9,9 @@ import {
   RGBAFormat,
   Frustum,
   HalfFloatType,
+  LessEqualDepth,
+  NeverDepth,
+  NotEqualDepth,
   Material,
   Matrix4,
   NearestFilter,
@@ -584,7 +587,25 @@ export class TargetPasses {
       m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
       'unsupported material blending ' + m.blending,
     );
+    if (m.isMeshBasicMaterial) {
+      requireValue(
+        !m.envMap || m.reflectivity === 0,
+        'per-material envMap is not sampled. Use scene.environment on a standard material.',
+      );
+      requireValue(
+        !m.aoMap || m.aoMapIntensity === 0,
+        'aoMap is not sampled on a basic target. Bake AO into the color map.',
+      );
+    }
+    // Bits 11–13 encode the three.js comparison. Zero retains LessEqual
+    // for older command streams. Include the comparison in both cache keys.
+    const comparison = m.depthTest ? m.depthFunc : LessEqualDepth;
+    requireValue(
+      Number.isInteger(comparison) && comparison >= NeverDepth && comparison <= NotEqualDepth,
+      'invalid depthFunc ' + comparison + ' (use a three.js depth constant)',
+    );
     const flags =
+      ((comparison ^ LessEqualDepth) << 11) |
       m.side |
       (!target || target.depthBuffer ? 4 : 0) |
       (m.depthWrite && m.depthTest ? 8 : 0) |

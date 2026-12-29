@@ -49,7 +49,7 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
                     usage: gpu::TextureUsages::TEXTURE_BINDING,
                     sample_count: 1,
                     mip_level_count: 1,
-                    view_formats: &[],
+                    view_formats: &[gpu::TextureFormat::Rgba8UnormSrgb],
                 },
                 gpu::util::TextureDataOrder::LayerMajor,
                 pixels,
@@ -87,21 +87,9 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
     view[20..27].copy_from_slice(&[16777215., 1., 16777215., 1.5, 0.32, 0., 1.]);
     view[55] = 1.; // Orthographic eye. Both samples have the same view vector.
     let mut app = App::new();
-    let mut draw = |maps: [Option<&gpu::TextureView>; 3],
-                    rough: f32,
-                    metal: f32,
-                    scale: f32|
+    let mut read = |renderer: &mut BatchRenderer,
+                    material: &[f32; 8]|
      -> Result<[u8; 2], Box<dyn std::error::Error>> {
-        let mut params = [0.; 36];
-        params[0] = scale;
-        params[1] = 1.;
-        params[2] = f32::from(maps[0].is_some() && maps[1].is_some());
-        for (map, transform) in maps.iter().zip(params[12..].chunks_exact_mut(8)) {
-            if map.is_some() {
-                transform.copy_from_slice(&[1., 0., 0., 1., 0., 1., 0., 1.]);
-            }
-        }
-        renderer.surface_maps(&device, 1, maps, &params)?;
         let mut encoder = device.create_command_encoder(&Default::default());
         renderer.render_three(
             Frame {
@@ -114,7 +102,7 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
             },
             &mut app,
             &view,
-            &[0.38, 0.26, 0.1, 3., metal, rough, 0., 0.],
+            material,
         )?;
         encoder.copy_texture_to_buffer(
             image.as_image_copy(),
@@ -140,6 +128,23 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
         };
         staging.unmap();
         Ok(values)
+    };
+    let mut draw = |maps: [Option<&gpu::TextureView>; 3],
+                    rough: f32,
+                    metal: f32,
+                    scale: f32|
+     -> Result<[u8; 2], Box<dyn std::error::Error>> {
+        let mut params = [0.; 36];
+        params[0] = scale;
+        params[1] = 1.;
+        params[2] = f32::from(maps[0].is_some() && maps[1].is_some());
+        for (map, transform) in maps.iter().zip(params[12..].chunks_exact_mut(8)) {
+            if map.is_some() {
+                transform.copy_from_slice(&[1., 0., 0., 1., 0., 1., 0., 1.]);
+            }
+        }
+        renderer.surface_maps(&device, 1, maps, &params)?;
+        read(&mut renderer, &[0.38, 0.26, 0.1, 3., metal, rough, 0., 0.])
     };
     let rough = 0.9;
     let metal = 0.68;
@@ -171,5 +176,35 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
     assert!(a[0] > a[1] + 15 && b[1] > b[0] + 15, "{a:?} {b:?}");
     assert!(flat[0].abs_diff(flat[1]) <= 1);
     assert_eq!(draw([None; 3], rough, metal, 1.)?, plain);
+
+    // Black metallic material isolates RGB emission. Alpha must not attenuate it.
+    let emissive = linear(&[0, 255, 255, 255, 128, 0, 0, 0]);
+    let material = [0., 0., 0., 3., 1., 1., 16777215., 1.];
+    let mut params = [0.; 48];
+    params[36..44].copy_from_slice(&[1., 0., 0., 2., 0., 1., 0., 1.]);
+    params[44] = 1.;
+    let maps = [None, None, None, Some(&emissive)];
+    renderer.surface_maps_with_emission(&device, 1, maps, &params)?;
+    let [dark, lit] = read(&mut renderer, &material)?;
+    assert!(
+        dark < 4 && lit.abs_diff(188) <= 2,
+        "emission {dark} vs {lit}"
+    );
+    params[38] = 0.5;
+    renderer.surface_maps_with_emission(&device, 1, maps, &params)?;
+    assert_eq!(read(&mut renderer, &material)?, [lit, dark]);
+
+    // Same underlying bytes through an sRGB view decode 128 to ~0.216 in linear space.
+    let srgb = emissive.texture().create_view(&gpu::TextureViewDescriptor {
+        format: Some(gpu::TextureFormat::Rgba8UnormSrgb),
+        ..Default::default()
+    });
+    params[45] = 1.;
+    renderer.surface_maps_with_emission(&device, 1, [None, None, None, Some(&srgb)], &params)?;
+    let [lit, dark] = read(&mut renderer, &material)?;
+    assert!(
+        lit.abs_diff(128) <= 2 && dark < 4,
+        "sRGB emission {lit} vs {dark}"
+    );
     Ok(())
 }

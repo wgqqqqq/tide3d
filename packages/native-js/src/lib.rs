@@ -287,11 +287,12 @@ fn bind(
                   rough: u32,
                   metal: u32,
                   normal: u32,
-                  params: TypedArray<f32>| {
+                  params: TypedArray<f32>,
+                  emission: u32| {
                 state
                     .borrow_mut()
                     .bridge
-                    .pbr_maps(id, rough, metal, normal, params.as_ref())
+                    .pbr_maps(id, rough, metal, normal, params.as_ref(), emission)
                     .map_err(|e| Exception::throw_message(&ctx, &e))
             },
         ),

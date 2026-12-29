@@ -656,8 +656,8 @@ impl DrivenRenderer {
         &mut self,
         device: &gpu::Device,
         id: u32,
-        maps: [Option<&gpu::TextureView>; 3],
-        params: &[f32; 36],
+        maps: [Option<&gpu::TextureView>; 4],
+        params: &[f32; 48],
     ) -> Result<(), String> {
         let batch = self
             .batches
