@@ -1,0 +1,327 @@
+{
+  "baseline": "8845aae72e7a3aa73beea530edef8d70a536fe9a",
+  "upstream": "9f75186752b0f456519e854f49f326e368bfa956",
+  "host": "Apple M4 / macOS 27.2.1 / Chrome 159.0.8154.113 / 1280x800",
+  "sdk": {
+    "target/release/tide-view": "c767e020e5848c4d6556c3ac5ad1d849e9fc7c2236070463e46fd11c05c4ccd1",
+    "target/tide3d-three/backend.js": "9e1e4adcd1dc352ba9aaed665461a3b1b0ade6b71ba76f7c6b2d9f94b0bb167b",
+    "target/tide3d-three/backend_bg.wasm": "7cc04ff3f5c86bed1d7320444d9ee4fde4d58d5942e709cb97b202665f38aa7f"
+  },
+  "briefs": {
+    "brief.zh-CN.md": "461a296046517c1220a8fdb5656b7953892d57797119117b9a77c33846299068",
+    "change.zh-CN.md": "03f835d621ae2e5fa2626f5df9084ed8e87039a895d8222d5323abfb3fef3163"
+  },
+  "games": {
+    "tide-v1": "ccaed1c19f1cc095761dfed4571e03a798b2e3632e8ff6e229d2415a52bc7bf3",
+    "three-v1": "c93479a1ee300169365cdd7473d52f5811a5cca0386a3ab35b033c7d14b71373",
+    "tide-v2": "88c0a3303254adbbfb83eac471c1121630f96d34b8635123bb828580f65c28ba",
+    "three-v2": "aa1c577967367970a6d3d3c4e8e1802ba4d1bc76ea0358c5287d86e2a3225045"
+  },
+  "sessions": {
+    "vanilla": {
+      "v1": {
+        "firstTry": 348.9,
+        "firstFrame": 353.12,
+        "firstMove": 354.2,
+        "lastMove": 470.64,
+        "authorFinish": 518,
+        "attempts": 3,
+        "tsErrors": [
+          0,
+          0,
+          0
+        ],
+        "errors": []
+      },
+      "v2": {
+        "firstTry": 99.43,
+        "firstFrame": 103.08,
+        "firstMove": 104.21,
+        "lastMove": 104.21,
+        "authorFinish": 185,
+        "attempts": 1,
+        "tsErrors": [
+          0
+        ],
+        "errors": []
+      }
+    },
+    "engine": {
+      "v1": {
+        "firstTry": 335.16,
+        "firstFrame": 338.84,
+        "firstMove": 339.83,
+        "lastMove": 472.16,
+        "authorFinish": 523,
+        "attempts": 4,
+        "tsErrors": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "errors": [
+          "Tide3D: only the first directional light can cast shadows"
+        ]
+      },
+      "v2": {
+        "firstTry": 128.48,
+        "firstFrame": 131.84,
+        "firstMove": 132.84,
+        "lastMove": 187.2,
+        "authorFinish": 222,
+        "attempts": 2,
+        "tsErrors": [
+          0,
+          0
+        ],
+        "errors": []
+      }
+    }
+  },
+  "effort": {
+    "prettier": "3.5.3",
+    "vanilla": {
+      "v1": {
+        "loc": 1247,
+        "raw": 890,
+        "files": {
+          "hud.ts": {
+            "loc": 224,
+            "raw": 117
+          },
+          "main.ts": {
+            "loc": 117,
+            "raw": 95
+          },
+          "model.ts": {
+            "loc": 196,
+            "raw": 157
+          },
+          "visual.ts": {
+            "loc": 710,
+            "raw": 521
+          }
+        }
+      },
+      "v2": {
+        "loc": 1397,
+        "raw": 1012,
+        "files": {
+          "hud.ts": {
+            "loc": 266,
+            "raw": 135
+          },
+          "main.ts": {
+            "loc": 122,
+            "raw": 101
+          },
+          "model.ts": {
+            "loc": 270,
+            "raw": 228
+          },
+          "visual.ts": {
+            "loc": 739,
+            "raw": 548
+          }
+        }
+      },
+      "change": {
+        "added": 165,
+        "removed": 15,
+        "files": 4
+      }
+    },
+    "engine": {
+      "v1": {
+        "loc": 1308,
+        "raw": 952,
+        "files": {
+          "art.ts": {
+            "loc": 146,
+            "raw": 88
+          },
+          "crew.ts": {
+            "loc": 120,
+            "raw": 100
+          },
+          "facility.ts": {
+            "loc": 280,
+            "raw": 217
+          },
+          "instruments.ts": {
+            "loc": 204,
+            "raw": 127
+          },
+          "main.ts": {
+            "loc": 92,
+            "raw": 64
+          },
+          "sky.ts": {
+            "loc": 277,
+            "raw": 201
+          },
+          "station.ts": {
+            "loc": 189,
+            "raw": 155
+          }
+        }
+      },
+      "v2": {
+        "loc": 1478,
+        "raw": 1089,
+        "files": {
+          "art.ts": {
+            "loc": 146,
+            "raw": 88
+          },
+          "crew.ts": {
+            "loc": 159,
+            "raw": 131
+          },
+          "facility.ts": {
+            "loc": 284,
+            "raw": 221
+          },
+          "instruments.ts": {
+            "loc": 236,
+            "raw": 151
+          },
+          "main.ts": {
+            "loc": 110,
+            "raw": 76
+          },
+          "sky.ts": {
+            "loc": 277,
+            "raw": 201
+          },
+          "station.ts": {
+            "loc": 266,
+            "raw": 221
+          }
+        }
+      },
+      "change": {
+        "added": 194,
+        "removed": 19,
+        "files": 5
+      }
+    }
+  },
+  "replay": [
+    {
+      "first": "three",
+      "other": "webkit",
+      "version": "v1",
+      "suite": "story",
+      "checks": 14,
+      "failures": [
+        0,
+        0
+      ],
+      "failedStates": [],
+      "frames": 21,
+      "mean": 1.8087,
+      "max": 2.1025
+    },
+    {
+      "first": "three",
+      "other": "webkit",
+      "version": "v2",
+      "suite": "story",
+      "checks": 14,
+      "failures": [
+        0,
+        0
+      ],
+      "failedStates": [],
+      "frames": 21,
+      "mean": 1.9953,
+      "max": 2.417
+    },
+    {
+      "first": "three",
+      "other": "webkit",
+      "version": "v2",
+      "suite": "change",
+      "checks": 22,
+      "failures": [
+        0,
+        0
+      ],
+      "failedStates": [],
+      "frames": 20,
+      "mean": 1.991,
+      "max": 2.1537
+    },
+    {
+      "first": "web",
+      "other": "metal",
+      "version": "v1",
+      "suite": "story",
+      "checks": 14,
+      "failures": [
+        0,
+        0
+      ],
+      "failedStates": [],
+      "frames": 21,
+      "mean": 1.0585,
+      "max": 1.4707
+    },
+    {
+      "first": "web",
+      "other": "metal",
+      "version": "v2",
+      "suite": "story",
+      "checks": 14,
+      "failures": [
+        0,
+        0
+      ],
+      "failedStates": [],
+      "frames": 21,
+      "mean": 1.1938,
+      "max": 1.6031
+    },
+    {
+      "first": "web",
+      "other": "metal",
+      "version": "v2",
+      "suite": "change",
+      "checks": 22,
+      "failures": [
+        0,
+        0
+      ],
+      "failedStates": [],
+      "frames": 20,
+      "mean": 1.1244,
+      "max": 1.2416
+    }
+  ],
+  "wallClock": {
+    "three": {
+      "outcomeScreenshot": "win",
+      "reset": true,
+      "lastSavedTick": 9919
+    },
+    "tide": {
+      "outcomeScreenshot": "win",
+      "reset": true,
+      "lastSavedTick": 9924
+    },
+    "webkit": {
+      "outcome": "win",
+      "tick": 10800,
+      "elapsed": 180.054,
+      "reset": true
+    },
+    "metal": {
+      "outcome": "win",
+      "tick": 10800,
+      "elapsed": 180.073,
+      "reset": true
+    }
+  }
+}

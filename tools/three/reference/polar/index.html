@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>极夜温室 · 两份独立创作 | Tide3D</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --ink: #102d42;
+      --muted: #506978;
+      --t: #00695f;
+      --line: #b6ccce;
+      --paper: #f1f6f5;
+      --mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+    }
+    body {
+      font:
+        15px/1.65 'PingFang SC',
+        system-ui,
+        sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      margin: 0;
+    }
+    main {
+      width: min(1420px, 92%);
+      margin: auto;
+      padding: 22px 0 42px;
+    }
+    h1,
+    h2,
+    h3,
+    p,
+    figure {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(38px, 4vw, 65px);
+      letter-spacing: 0.02em;
+      line-height: 1.2;
+    }
+    h2 {
+      font-size: 23px;
+    }
+    p {
+      color: var(--muted);
+    }
+    small,
+    figcaption,
+    .mono,
+    .kicker {
+      font: 12px/1.65 var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    .row,
+    .tools,
+    .opening,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 13px;
+      font-weight: 750;
+      letter-spacing: 0.04em;
+    }
+    header span:first-child {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+    }
+    .kicker {
+      color: var(--t);
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+      font-weight: 600;
+    }
+    .opening {
+      margin: 31px 0 26px;
+    }
+    .opening p {
+      margin-top: 10px;
+    }
+    .logo {
+      width: 30px;
+      color: var(--t);
+    }
+    button,
+    a {
+      color: inherit;
+      font: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button {
+      border: 0;
+      padding: 0;
+      background: none;
+    }
+    .toggle {
+      display: flex;
+      padding: 4px;
+      background: #dce9e7;
+      border-radius: 9px;
+      align-self: flex-end;
+      flex-shrink: 0;
+    }
+    .toggle button {
+      font-size: 14px;
+      padding: 7px 22px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .toggle [aria-pressed='true'] {
+      background: var(--ink);
+      color: white;
+      box-shadow: 0 2px 4px #16364725;
+    }
+    .tools {
+      border-block: 1px solid var(--line);
+      margin-bottom: 18px;
+      gap: 8px;
+    }
+    #steps {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    #steps button {
+      color: var(--muted);
+      padding: 12px 0;
+      border-bottom: 3px solid transparent;
+      font-size: 14px;
+    }
+    #steps [aria-pressed='true'] {
+      border-color: var(--t);
+      color: var(--t);
+      font-weight: 700;
+    }
+    #steps button:hover,
+    .play:hover {
+      color: #098077;
+    }
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #d2801e;
+      outline-offset: 3px;
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(18px, 2vw, 36px);
+    }
+    h3 {
+      font-size: 21px;
+      letter-spacing: -0.02em;
+    }
+    figure .row {
+      margin-bottom: 9px;
+      gap: 9px;
+    }
+    figcaption {
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      padding-top: 9px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .play {
+      font-size: 14px;
+      color: var(--t);
+      font-weight: 650;
+      border-bottom: 1px solid #7eaea9;
+    }
+    .zoom {
+      display: block;
+      position: relative;
+      border-radius: 10px;
+      width: 100%;
+      overflow: hidden;
+      box-shadow: 0 6px 16px #12374915;
+      cursor: zoom-in;
+    }
+    img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1.6;
+      object-fit: contain;
+      background: #0a1c34;
+    }
+    .zoom:after {
+      content: '⤢';
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      border-radius: 4px;
+      background: #061c2db8;
+      color: white;
+      padding: 0 7px;
+      opacity: 0;
+    }
+    .zoom:hover:after {
+      opacity: 1;
+    }
+    .note {
+      margin: 22px 0 34px;
+      padding: 14px 18px;
+      background: #e1eeeb;
+      border-left: 3px solid #08786f;
+    }
+    .analysis {
+      border-top: 1px solid var(--line);
+      padding-top: 23px;
+    }
+    h2 + p,
+    .desc {
+      font-size: 14px;
+      margin-top: 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0 9px;
+      font-variant-numeric: tabular-nums;
+      font-size: 14px;
+    }
+    th,
+    td {
+      text-align: right;
+      padding: 8px 0;
+      border-bottom: 1px solid #ccdadb;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    #chart {
+      display: block;
+      margin-top: 16px;
+      width: 100%;
+      overflow: visible;
+      font: 13px var(--mono);
+      color: var(--muted);
+    }
+    footer {
+      border-top: 1px solid var(--line);
+      margin-top: 28px;
+      padding-top: 16px;
+      flex-wrap: wrap;
+      color: var(--muted);
+    }
+    .labels {
+      display: flex;
+      gap: 24px;
+      font-size: 14px;
+      font-weight: 650;
+    }
+    .labels span:before {
+      display: inline-block;
+      content: '';
+      width: 12px;
+      background: currentColor;
+      height: 3px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    dialog {
+      border: none;
+      padding: 0;
+      width: min(94vw, 136vh);
+      background: #09243c;
+      color: white;
+      border-radius: 10px;
+    }
+    dialog::backdrop {
+      background: #061728d9;
+    }
+    dialog .row {
+      padding: 10px 16px;
+    }
+    dialog button {
+      border: 1px solid #ffffff61;
+      padding: 2px 10px;
+      border-radius: 4px;
+    }
+    @media (max-width: 900px) {
+      .tools small {
+        display: none;
+      }
+      .opening {
+        align-items: start;
+        flex-direction: column;
+      }
+      .toggle {
+        align-self: flex-start;
+      }
+      .pair {
+        grid-template-columns: 1fr;
+        gap: 24px;
+      }
+      #steps {
+        gap: 3px 20px;
+      }
+      .opening {
+        margin: 19px 0;
+      }
+      .tools {
+        padding: 8px 0;
+      }
+      #steps button {
+        padding: 5px 0;
+      }
+      .note {
+        margin-bottom: 24px;
+      }
+      header .kicker {
+        font-size: 10px;
+      }
+      .opening p {
+        font-size: 14px;
+      }
+    }
+    @media (max-width: 550px) {
+      #steps {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        width: 100%;
+        gap: 4px;
+      }
+      main {
+        padding-top: 15px;
+      }
+      .mono,
+      figcaption {
+        font-size: 11px;
+      }
+      footer {
+        gap: 6px;
+      }
+      header {
+        gap: 4px;
+      }
+      h2 {
+        font-size: 21px;
+      }
+      .note {
+        font-size: 14px;
+      }
+      td,
+      th {
+        font-size: 13px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <span
+        ><svg
+          class="logo"
+          viewBox="0 0 32 32"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path
+            d="M2 28h28M4 28V15l12-9 12 9v13M4 15h24M16 6l-5 9v13m5-22 5 9v13M16 0v4m6 2 3-3M10 6 7 3"
+          /></svg
+        >Tide3D</span
+      ><span class="kicker">Alpha 2 &nbsp; / &nbsp; 22 &nbsp; · &nbsp; 独立创作盲测</span>
+    </header>
+    <section class="opening">
+      <div>
+        <h1>极夜温室</h1>
+        <p>第一批电池只够启动一台设备。先供暖，还是先采矿？让温室撑过三次寒潮，守到日出。</p>
+      </div>
+      <div class="toggle" id="platform" aria-label="切换截图平台">
+        <button aria-pressed="true">Web</button><button aria-pressed="false">macOS</button>
+      </div>
+    </section>
+    <div class="tools">
+      <nav id="steps" aria-label="选择游戏时刻"></nav>
+      <small>1280 × 800 &nbsp; / &nbsp; 点击画面放大</small>
+    </div>
+    <section class="pair" id="images"></section>
+    <p class="note" id="caption" aria-live="polite"></p>
+    <section class="pair analysis">
+      <article>
+        <h2>守住温室的 180 秒</h2>
+        <p>两份游戏都先开矿，等机器人送回电池，再启用蓄热器。</p>
+        <svg
+          role="img"
+          aria-label="两版游戏的胜利路线蓄热值随时间变化"
+          viewBox="0 0 580 215"
+          id="chart"
+        ></svg>
+        <div class="labels">
+          <span style="color: #ae540a">three.js</span><span style="color: #00756c">Tide3D</span>
+        </div>
+        <p class="desc">
+          曲线来自存读档回放。蓄热上限都为
+          100，寒潮时间、补热地点和收益由作者独立设计。曲线高低不能代表引擎优劣。
+        </p>
+      </article>
+      <article>
+        <h2>改一次需求，动了多少代码？</h2>
+        <p>首版封存后，两位作者同时接到抢修、撤销和旧档续玩任务。</p>
+        <table>
+          <thead>
+            <tr>
+              <th>游戏源码</th>
+              <th>three.js</th>
+              <th>Tide3D</th>
+            </tr>
+          </thead>
+          <tbody id="cost"></tbody>
+        </table>
+        <p class="desc">
+          同一格式下的非空 TS
+          行数，含注释和内嵌样式。增删量计入空行。各一名作者，创作和美术选择都会影响结果。
+        </p>
+      </article>
+    </section>
+    <footer>
+      <span>WASD 移动　E 交互　Q 派修　X 撤销　P 存档　R 重开</span
+      ><span class="mono" id="checks"></span>
+    </footer>
+  </main>
+  <dialog id="detail">
+    <div class="row">
+      <b id="title"></b><button onclick="this.closest('dialog').close()">关闭　×</button>
+    </div>
+    <img alt="" />
+  </dialog>
+  <script>
+    const data = /*POLAR_EVIDENCE*/ null;
+    const $ = (id) => document.getElementById(id);
+    const stages = [
+      [
+        'hero',
+        '基地',
+        '纯 three.js 用玻璃穹顶和悬浮标牌说明设备用途。Tide3D 用极光、双色管线和底部仪表引导玩家选择路线。',
+      ],
+      [
+        'cargo',
+        '运输',
+        '观察机器人携带的电池。两版都在途中保存，退出后从同一进度继续，货物送达才计入可用库存。',
+      ],
+      [
+        'night',
+        '间歇',
+        '第一个寒潮刚过。纯 three.js 要到温室门口紧急供暖，Tide3D 在西侧蓄热器旁也能补热。',
+      ],
+      [
+        'late',
+        '寒潮',
+        '第三次寒潮中，能见度和供暖压力随各自的天气系统变化。两位作者独立设定了风暴的起止时间。',
+      ],
+      [
+        'repair',
+        '抢修',
+        '按 Q 锁定一枚电池。这里是撤销并重新派单后的作业现场。两版都能从抢修存档继续到完工。',
+      ],
+      [
+        'queue',
+        '排队',
+        '普通任务运送中的电池和抢修预留分开记账。撤销抢修应退还一枚电池，并保留原任务的货物。',
+      ],
+      ['win', '日出', '蓄热仍高于零，两局均到达第 10,800 步。截图为各自的胜利结算画面。'],
+      ['loss', '冻毁', '另开一局，完全不操作。温室耗尽蓄热时提前失败。按 R 可以重新分配首批电池。'],
+    ];
+    const labels = ['three.js', 'Tide3D'],
+      dest = ['three', 'tide'];
+    let mac = false,
+      phase = 0;
+    const hosts = [
+      ['three', 'web'],
+      ['webkit', 'metal'],
+    ];
+    const names = {
+      three: 'Chrome · WebGL 2',
+      web: 'Chrome · WebGPU',
+      webkit: 'WKWebView · WebGL 2',
+      metal: 'QuickJS · Metal',
+    };
+    const mode = () => hosts[+mac];
+    $('steps').innerHTML = stages.map((s) => '<button>' + s[1] + '</button>').join('');
+    $('images').innerHTML = labels
+      .map(
+        (name, i) =>
+          '<figure><div class="row"><h3>' +
+          name +
+          '</h3><a class="play" href="./' +
+          dest[i] +
+          '/" target="_blank" rel="noopener" aria-label="试玩 ' +
+          name +
+          ' Web 版">试玩 Web 版 ↗</a></div><button class="zoom" aria-label="放大 ' +
+          name +
+          ' 游戏画面"><img></button><figcaption><span></span><span></span></figcaption></figure>',
+      )
+      .join('');
+    for (const group of ['steps', 'platform'])
+      Array.from($(group).children).forEach(
+        (el, i) =>
+          (el.onclick = () => {
+            if (group === 'steps') phase = i;
+            else mac = !!i;
+            draw();
+          }),
+      );
+    const clock = (t) => Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+    function draw() {
+      const [id, stage, caption] = stages[phase];
+      for (const g of ['steps', 'platform'])
+        Array.from($(g).children).forEach((el, i) =>
+          el.setAttribute('aria-pressed', i === (g === 'steps' ? phase : +mac)),
+        );
+      Array.from($('images').children).forEach((figure, i) => {
+        const host = mode()[i],
+          img = figure.querySelector('img'),
+          [backend, stats] = figure.querySelectorAll('span'),
+          s = data.runs[host].frames[id];
+        img.src = './shots/' + host + '/' + id + '.png';
+        img.alt = labels[i] + ' · ' + names[host] + ' · ' + stage;
+        backend.textContent = names[host];
+        stats.textContent =
+          clock(s.time) +
+          '　蓄热 ' +
+          s.heat +
+          '　库存 ' +
+          s.stock +
+          (['queue', 'cargo', 'repair'].includes(id)
+            ? '　运输 ' + s.cargo + '　预留 ' + s.reserved
+            : '');
+        figure.querySelector('button').onclick = () => {
+          $('title').textContent = img.alt;
+          Object.assign($('detail').querySelector('img'), { src: img.src, alt: img.alt });
+          $('detail').showModal();
+        };
+      });
+      $('caption').textContent =
+        caption + (mac ? ' 原版通过 WebKit 运行，Tide3D 使用原生 Metal。' : '');
+      $('chart').innerHTML =
+        [0, 25, 50, 75, 100]
+          .map(
+            (v) =>
+              '<text fill="currentColor" x="0" y="' +
+              (180 - v * 1.65) +
+              '">' +
+              v +
+              '</text><path d="M37 ' +
+              (175 - v * 1.65) +
+              'h522" stroke="#bdcfd2"/>',
+          )
+          .join('') +
+        [0, 45, 90, 135, 180]
+          .map(
+            (v) =>
+              '<text x="' +
+              (37 + 2.9 * v) +
+              '" y="202" text-anchor="middle" fill="currentColor">' +
+              v +
+              's</text>',
+          )
+          .join('') +
+        mode()
+          .map(
+            (host, i) =>
+              '<polyline fill="none" stroke="' +
+              ['#ae540a', '#00756c'][i] +
+              '" stroke-width="2.5" stroke-linejoin="round" points="' +
+              data.runs[host].heat
+                .map(([t, h]) => [37 + (522 * t) / 10800, 175 - h * 1.65].join(','))
+                .join(' ') +
+              '"/>',
+          )
+          .join('');
+    }
+    const stats = [
+      ['首版行数', (c) => c.v1.loc],
+      ['维护版行数', (c) => c.v2.loc],
+      ['修改文件', (c) => c.change.files],
+      ['增删行数', (c) => '+' + c.change.added + ' / −' + c.change.removed],
+      ['跨端业务改动', () => 0],
+    ];
+    $('cost').innerHTML = stats
+      .map(
+        ([title, f]) =>
+          '<tr><td>' +
+          title +
+          '</td>' +
+          [data.cost.vanilla, data.cost.engine].map((c) => '<td>' + f(c) + '</td>').join('') +
+          '</tr>',
+      )
+      .join('');
+    const total = data.parity.reduce((n, p) => n + p.checks * 2, 0);
+    $('checks').textContent =
+      '四条路径合计通过 ' +
+      (total - data.parity.flatMap((p) => p.failures).reduce((a, b) => a + b, 0)) +
+      ' / ' +
+      total +
+      ' 项检查';
+    draw();
+  </script>
+</html>
