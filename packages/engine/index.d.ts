@@ -130,7 +130,14 @@ export type BoxBodyOptions = BoxShape &
         mass?: number;
       } & Surface)
     | ({ type: 'static' } & FixedSurface)
-    | { type: 'sensor' }
+    // A runtime choice of box kind is safe with only the common shape fields.
+    | {
+        type: 'dynamic' | 'static' | 'sensor';
+        mass?: never;
+        friction?: never;
+        restitution?: never;
+        collisionYaw?: never;
+      }
     | {
         type: 'trigger';
         /** Called once per dynamic body entering this nonblocking box. */
