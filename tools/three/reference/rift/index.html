@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>裂隙飞驰 · Tide3D 竞速对照</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #f6f5ec;
+        --body: #101218;
+        --line: #383c43;
+        --dim: #a9afb8;
+        --accent: #ccfa47;
+        --mono: ui-monospace, Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--body);
+        color: var(--ink);
+        font:
+          15px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+        margin: 0;
+      }
+      main {
+        width: min(94%, 1580px);
+        margin: auto;
+      }
+      header,
+      section,
+      .stack,
+      .panel,
+      .stat,
+      footer,
+      .switch,
+      .title,
+      .band,
+      .logo,
+      nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      header {
+        height: 66px;
+        border-bottom: 1px solid var(--line);
+      }
+      .logo {
+        font:
+          bold italic 20px Helvetica,
+          Arial;
+        letter-spacing: -0.6px;
+        gap: 8px;
+      }
+      .logo svg {
+        width: 41px;
+      }
+      aside,
+      .meta,
+      .no,
+      .kind {
+        font: 12px var(--mono);
+        letter-spacing: 0.055em;
+        color: var(--dim);
+      }
+      aside {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+      }
+      .flag {
+        width: 52px;
+        height: 18px;
+        background: repeating-conic-gradient(#f7f5e9 0% 25%, #282a30 0% 50%) 50% 50%/12px 12px;
+        transform: skew(-15deg);
+        opacity: 0.87;
+      }
+      section {
+        padding: 24px 0 25px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(40px, 4.2vw, 68px);
+        line-height: 1.18;
+        font-weight: 950;
+        letter-spacing: -0.06em;
+        transform: skew(-9deg);
+        padding-right: 5px;
+      }
+      .title {
+        align-items: baseline;
+      }
+      .title strong {
+        font:
+          italic 900 clamp(20px, 2.2vw, 36px) / 1 Helvetica,
+          Arial;
+        letter-spacing: -0.045em;
+        color: var(--accent);
+      }
+      button,
+      a,
+      select {
+        cursor: pointer;
+        font: inherit;
+        color: inherit;
+        text-decoration: none;
+      }
+      button {
+        background: none;
+        border: none;
+        padding: 0;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+      }
+      .switch {
+        gap: 0;
+        border: 1px solid #494c51;
+        border-radius: 5px;
+        padding: 3px;
+      }
+      .switch button {
+        height: 34px;
+        width: 101px;
+        border-radius: 3px;
+        color: var(--dim);
+        font-weight: 600;
+      }
+      .switch [aria-pressed='true'] {
+        color: var(--body);
+        background: var(--ink);
+      }
+      nav {
+        gap: 0;
+        border-bottom: 1px solid var(--line);
+        overflow: auto;
+        scrollbar-width: thin;
+      }
+      nav button {
+        position: relative;
+        font-size: 14px;
+        white-space: nowrap;
+        padding: 10px 16px 14px;
+        color: var(--dim);
+      }
+      nav button[aria-pressed='true'],
+      nav button:hover {
+        color: var(--accent);
+      }
+      nav button[aria-pressed='true']:after {
+        content: '';
+        height: 3px;
+        position: absolute;
+        background: var(--accent);
+        inset: auto 0 0;
+      }
+      #views {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(16px, 2vw, 32px);
+      }
+      article {
+        min-width: 0;
+      }
+      .panel {
+        padding: 22px 0 13px;
+        gap: 8px;
+      }
+      h2 {
+        font-size: 21px;
+        line-height: 1.3;
+        letter-spacing: -0.4px;
+        font-weight: 720;
+      }
+      .kind {
+        background: #24272e;
+        padding: 5px 10px;
+        border-radius: 3px;
+        letter-spacing: 0;
+      }
+      .band {
+        gap: 10px;
+      }
+      .no {
+        font-weight: 700;
+        color: var(--accent);
+        padding: 4px 6px;
+        border-left: 3px solid currentColor;
+        line-height: 1;
+      }
+      article:first-child .no {
+        color: #96d7ff;
+      }
+      .scene {
+        display: block;
+        width: 100%;
+        cursor: zoom-in;
+        background: #1d2227;
+        aspect-ratio: 1.6;
+        overflow: hidden;
+      }
+      .scene img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .scene:hover {
+        outline: 1px solid #aeb6c0;
+      }
+      .stack {
+        margin: 16px 0;
+      }
+      .stat {
+        gap: 2.3vw;
+      }
+      .stat div {
+        display: grid;
+        gap: 2px;
+      }
+      small {
+        color: var(--dim);
+        font-size: 12px;
+        letter-spacing: 0.02em;
+      }
+      output {
+        font: 600 18px var(--mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .launch {
+        background: var(--accent);
+        color: #111516;
+        font-size: 15px;
+        font-weight: 700;
+        padding: 12px 21px;
+        display: flex;
+        gap: 15px;
+        align-items: center;
+        border-radius: 4px;
+      }
+      .launch:hover {
+        background: #e3ff97;
+      }
+      .launch:after {
+        content: '↗';
+        font: 600 20px/1 Arial;
+      }
+      article:first-child .launch {
+        background: #e7eaf2;
+      }
+      article:first-child .launch:hover {
+        background: #fff;
+      }
+      .trial {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-top: 1px solid var(--line);
+        padding: 13px 0;
+        color: #cdd0d8;
+        font-size: 13px;
+      }
+      .readout {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: #cdd0d8;
+      }
+      footer {
+        margin: 14px 0 20px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--dim);
+      }
+      kbd {
+        display: inline-block;
+        border: 1px solid #555b65;
+        color: white;
+        text-align: center;
+        min-width: 22px;
+        padding: 0 5px;
+        border-radius: 3px;
+        font: 13px/1.55 var(--mono);
+      }
+      .note {
+        font-size: 12px;
+        text-align: right;
+      }
+      dialog {
+        width: min(92vw, 1280px);
+        background: var(--body);
+        padding: 0;
+        border: 0;
+        color: inherit;
+      }
+      dialog::backdrop {
+        background: #000d;
+      }
+      dialog img {
+        display: block;
+        width: 100%;
+        max-height: 80vh;
+        object-fit: contain;
+      }
+      dialog button {
+        width: 100%;
+        text-align: right;
+        padding: 8px 15px;
+      }
+      @media (max-width: 1050px) {
+        .stat {
+          gap: 1.6vw;
+        }
+        .launch {
+          padding: 11px 12px;
+          gap: 4px;
+        }
+        .panel h2 {
+          font-size: 18px;
+        }
+        .meta {
+          display: none;
+        }
+        .kind {
+          font-size: 10px;
+        }
+        .trial {
+          display: grid;
+        }
+        footer {
+          display: block;
+        }
+        .note {
+          text-align: left;
+          margin-top: 14px;
+        }
+        .stack {
+          gap: 8px;
+        }
+        nav button {
+          padding-inline: 10px;
+        }
+      }
+      @media (max-width: 800px) {
+        #views {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        .panel h2 {
+          font-size: 20px;
+        }
+        .title strong {
+          display: none;
+        }
+        .stat {
+          gap: 5vw;
+        }
+        header {
+          height: 56px;
+        }
+        .switch button {
+          width: 73px;
+        }
+        .trial {
+          display: flex;
+          margin-bottom: 5px;
+        }
+        .stack {
+          margin: 14px 0;
+        }
+        .launch {
+          padding: 10px 18px;
+        }
+        section {
+          padding: 19px 0 12px;
+        }
+        nav {
+          justify-content: flex-start;
+          overscroll-behavior-inline: contain;
+        }
+        nav button {
+          padding-bottom: 10px;
+        }
+        .panel {
+          padding: 18px 0 11px;
+        }
+        footer {
+          line-height: 2.5;
+        }
+        .note {
+          line-height: 1.8;
+        }
+        main {
+          width: 92%;
+        }
+      }
+      @media (max-width: 520px) {
+        h1 {
+          font-size: 32px;
+        }
+        .switch button {
+          font-size: 13px;
+          width: 62px;
+          height: 28px;
+        }
+        .flag {
+          display: none;
+        }
+        .kind {
+          padding: 4px 8px;
+        }
+        .stat {
+          gap: 14px;
+        }
+        output {
+          font-size: 15px;
+        }
+        .launch {
+          padding: 10px 12px;
+          font-size: 13px;
+        }
+        .panel h2 {
+          font-size: 17px;
+        }
+        .trial {
+          font-size: 12px;
+        }
+        .readout {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="logo">
+          <svg viewBox="0 0 58 28" fill="none" aria-hidden="true">
+            <path d="M3 25L15 3H23L11 25ZM16 25L28 3H56L52 10H34L26 25Z" fill="#ccfa47" />
+            <path d="M35 15H49L45 22H31Z" fill="#f5f6ed" />
+          </svg>
+          Tide3D
+        </div>
+        <aside>ALPHA 2　/　独立创作 24 <span class="flag"></span></aside>
+      </header>
+      <section>
+        <div class="title">
+          <h1>裂隙飞驰</h1>
+          <strong>RIFT RUSH</strong>
+        </div>
+        <div class="band">
+          <span class="meta">实测画面</span>
+          <div class="switch" aria-label="平台">
+            <button aria-pressed="true">Web</button><button aria-pressed="false">macOS</button>
+          </div>
+        </div>
+      </section>
+      <nav aria-label="比赛检查点"></nav>
+      <div id="views"></div>
+      <footer>
+        <div>
+          <kbd>G</kbd> 开始 / 暂停　 <kbd>A</kbd> <kbd>D</kbd> 换道　 <kbd>E</kbd> 护盾　
+          <kbd>P</kbd> 保存　 <kbd>R</kbd> 重开
+        </div>
+        <div class="note">用时含阅读与试跑，行数按统一格式统计。点击实测图可放大。</div>
+      </footer>
+    </main>
+    <template
+      ><article>
+        <div class="panel">
+          <div class="band">
+            <span class="no"></span>
+            <h2></h2>
+          </div>
+          <span class="kind"></span>
+        </div>
+        <button class="scene"><img /></button>
+        <div class="stack">
+          <div class="stat">
+            <div><small>创作用时</small><output></output></div>
+            <div><small>TS 非空行</small><output></output></div>
+            <div><small>试跑次数</small><output></output></div>
+          </div>
+          <a class="launch" target="_blank" rel="noopener">Web 试玩</a>
+        </div>
+        <div class="trial"><span></span><span class="readout"></span></div></article
+    ></template>
+    <dialog><img /><button>关闭　×</button></dialog>
+    <script>
+      const games = /*REPORT*/ [];
+      const scenes = [
+        ['drive/hero', '待发'],
+        ['drive/first', '第一赛段'],
+        ['drive/second', '第二赛段'],
+        ['drive/third', '第三赛段'],
+        ['drive/shield', '开启护盾'],
+        ['drive/idle', '无操作终局'],
+        ['drive/win', '冲线'],
+        ['resume/reload', '读档'],
+        ['resume/finish', '续玩终局'],
+      ];
+      const nodes = (s) => [...document.querySelectorAll(s)];
+      let selected = 1,
+        platform = 0;
+      const modal = document.querySelector('dialog');
+      modal.onclick = () => modal.close();
+      for (const [i, [, label]] of scenes.entries()) {
+        const btn = document.createElement('button');
+        btn.textContent = label;
+        btn.onclick = () => {
+          selected = i;
+          draw();
+        };
+        document.querySelector('nav').append(btn);
+      }
+      for (const [i, button] of nodes('.switch button').entries()) {
+        button.onclick = () => {
+          platform = i;
+          draw();
+        };
+      }
+      for (const [i, g] of games.entries()) {
+        const a = document.querySelector('template').content.firstElementChild.cloneNode(true);
+        document.querySelector('#views').append(a);
+        a.querySelector('.no').textContent = i ? 'Tide3D' : 'three.js';
+        a.querySelector('h2').textContent = g.title;
+        a.querySelector('a').href = './' + g.slug + '/';
+        const t = g.seconds;
+        const numbers = [
+          Math.floor(t / 60) + '′ ' + String(t % 60).padStart(2, '0') + '″',
+          g.lines,
+          g.runs,
+        ];
+        a.querySelectorAll('output').forEach((o, j) => (o.textContent = numbers[j]));
+        a.querySelector('.scene').onclick = () => {
+          const image = a.querySelector('img');
+          Object.assign(modal.querySelector('img'), { src: image.src, alt: image.alt });
+          modal.showModal();
+        };
+      }
+      function draw() {
+        const [key, label] = scenes[selected];
+        nodes('nav button').forEach((b, j) => b.setAttribute('aria-pressed', j === selected));
+        nodes('.switch button').forEach((b, j) => b.setAttribute('aria-pressed', j === platform));
+        nodes('article').forEach((a, i) => {
+          const g = games[i],
+            r = g.hosts[platform],
+            s = r.views[key];
+          a.querySelector('.kind').textContent = r.api;
+          a.querySelector('img').src = './shots/' + r.name + '/' + key + '.png';
+          a.querySelector('img').alt = g.title + ' · ' + r.api + ' · ' + label;
+          const phase = {
+            ready: '待发',
+            play: '比赛中',
+            pause: '已暂停',
+            win: '获胜',
+            loss: '失败',
+          }[s.phase];
+          a.querySelector('.trial span').textContent =
+            phase + '　' + (s.tick / 60).toFixed(1) + ' s';
+          a.querySelector('.readout').textContent =
+            '耐久 ' + s.hp + '　核心 ' + s.cores + '　得分 ' + s.score;
+        });
+      }
+      draw();
+    </script>
+  </body>
+</html>

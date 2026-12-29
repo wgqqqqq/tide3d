@@ -16,6 +16,12 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Play Rift Rush
+
+Race through three sectors in 60 seconds. Collect at least six cores and keep your craft intact. Press G to start or pause, A/D to change lanes, E to shield, P to save during the race and R to restart. Run `cargo tide play examples/rift-rush/main.ts --platform desktop` or use `--platform web`.
+
+Compare the [Tide3D game](examples/rift-rush) with an [independent three.js entry](tools/three/reference/rift/vanilla). The [trial and reproduction guide](docs/alpha-2-rift.zh-CN.md) covers Chrome, WKWebView and native Metal, including full races and cold save recovery.
+
 ## Play Cape Relay
 
 Run `cargo tide play examples/relay-station/one.ts --platform desktop` or use `--platform web`. Hold D to reach the console, tap E to power the beacon and press P to save. Restart the game to resume or press R to reset. Compare [three independent scripts](examples/relay-station) on the same stage in the [WebGPU and Metal trial](docs/alpha-2-relay.zh-CN.md).

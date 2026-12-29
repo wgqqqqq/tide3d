@@ -1,0 +1,216 @@
+{
+  "freeze": "3d0bdb523475f8e6072582e175f45efe06e36304",
+  "submission": "83f94d1",
+  "threeRevision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "prettier": "3.5.3",
+  "options": {
+    "parser": "typescript",
+    "singleQuote": true,
+    "printWidth": 100
+  },
+  "scope": "Nonblank TypeScript lines including comments. Seconds from author start through README and preview retries. Sampling begins with the first recorded test.",
+  "three": {
+    "title": "逐日航线",
+    "seconds": 558,
+    "firstPlaySeconds": 366.033,
+    "attempts": 3,
+    "issues": 0,
+    "identicalToDelivery": [
+      3
+    ],
+    "briefDigest": "75823a8e4b84e37c7406f1d0c33fd7af3d196eb6f8b3281470b279abbc3bb962",
+    "draftDigest": "de90fb03982409c869fd367247479262409f6c7e2acbf9106bf052243ab5db61",
+    "draftRaw": 904,
+    "draftFormatted": 1695,
+    "raw": 982,
+    "formatted": 1792,
+    "change": {
+      "raw": {
+        "files": 5,
+        "added": 94,
+        "removed": 16
+      },
+      "formatted": {
+        "files": 5,
+        "added": 119,
+        "removed": 22
+      }
+    },
+    "sha256": "5d6bd61f5f3ef670e003b51309325f42c00750f0ae1a3eb95eae06d421fa909b",
+    "files": {
+      "hud.ts": [
+        200,
+        381
+      ],
+      "main.ts": [
+        65,
+        91
+      ],
+      "models.ts": [
+        231,
+        512
+      ],
+      "run.ts": [
+        105,
+        198
+      ],
+      "sky.ts": [
+        123,
+        209
+      ],
+      "world.ts": [
+        258,
+        401
+      ]
+    },
+    "frozenBuild": "5e37dbf87a35e903c094a13eb25adb2e6e2a382acdea09ad29af1d7add7af458",
+    "frozenHostChecks": {
+      "three": {
+        "backend": "WebGL2 ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "size": [
+          1280,
+          800
+        ],
+        "idleLossTick": 1240,
+        "checkpoint": 666,
+        "finish": {
+          "tick": 3600,
+          "phase": "win",
+          "cores": 24,
+          "hp": 6,
+          "score": 26400,
+          "hits": 0,
+          "blocks": 5
+        }
+      },
+      "webkit": {
+        "backend": "WKWebView / WebGL2 Apple GPU",
+        "size": [
+          1280,
+          800
+        ],
+        "idleLossTick": 1240,
+        "checkpoint": 666,
+        "finish": {
+          "tick": 3600,
+          "phase": "win",
+          "cores": 24,
+          "hp": 6,
+          "score": 26400,
+          "hits": 0,
+          "blocks": 5
+        }
+      }
+    },
+    "frozenParity": {
+      "failed": [],
+      "mismatch": [],
+      "extras": [],
+      "mean": 2.23,
+      "max": 4.4643
+    }
+  },
+  "tide": {
+    "title": "鸣砂航线",
+    "seconds": 562,
+    "firstPlaySeconds": 307.399,
+    "attempts": 3,
+    "issues": 0,
+    "identicalToDelivery": [
+      3
+    ],
+    "briefDigest": "f5bf028f8c34edcf9a1668fbef6a1dd4aa74e01b1082e652e4e3fa64e2e6776f",
+    "draftDigest": "c152716144a12bac33ca6a8f0a2fef89ac9b6378d9f113f453481265bdc81712",
+    "draftRaw": 723,
+    "draftFormatted": 1263,
+    "raw": 823,
+    "formatted": 1413,
+    "change": {
+      "raw": {
+        "files": 3,
+        "added": 128,
+        "removed": 28
+      },
+      "formatted": {
+        "files": 3,
+        "added": 181,
+        "removed": 31
+      }
+    },
+    "sha256": "5d188fd463a6288c0e20c5ac6f85a46d85cb9ad24283fa54f043a2fb3ed8b911",
+    "files": {
+      "canyon.ts": [
+        236,
+        356
+      ],
+      "hud.ts": [
+        176,
+        305
+      ],
+      "ink.ts": [
+        49,
+        89
+      ],
+      "main.ts": [
+        57,
+        97
+      ],
+      "race.ts": [
+        59,
+        126
+      ],
+      "racer.ts": [
+        246,
+        440
+      ]
+    },
+    "frozenBuild": "b2255bd1fcf772ae0c3cc8f14da2f63b841e361826e715a4910c97d9004fd70c",
+    "frozenHostChecks": {
+      "web": {
+        "backend": "WebGPU apple metal-3",
+        "size": [
+          1280,
+          799
+        ],
+        "idleLossTick": 880,
+        "checkpoint": 826,
+        "finish": {
+          "tick": 3600,
+          "phase": "win",
+          "cores": 20,
+          "hp": 4,
+          "score": 17200,
+          "hits": 0,
+          "blocks": 4
+        }
+      },
+      "metal": {
+        "backend": "Metal",
+        "size": [
+          1280,
+          800
+        ],
+        "idleLossTick": 880,
+        "checkpoint": 826,
+        "finish": {
+          "tick": 3600,
+          "phase": "win",
+          "cores": 20,
+          "hp": 4,
+          "score": 17200,
+          "hits": 0,
+          "blocks": 4
+        }
+      }
+    },
+    "frozenParity": {
+      "failed": [
+        "web/canvas"
+      ],
+      "mismatch": [],
+      "extras": [],
+      "mean": 3.8538,
+      "max": 5.2878
+    }
+  }
+}

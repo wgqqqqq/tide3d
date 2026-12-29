@@ -2,6 +2,8 @@
 
 在同一座码头上试三份独立写成的交互脚本。[第一份](one.ts) · [第二份](two.ts) · [第三份](three.ts)
 
+第 24 轮新增的[简版](simple.ts)用 `input.pressed()`、`game.loadOr()` 和 `game.restart()` 实现第一份脚本的交互。入口改为 `simple.ts` 即可试玩，仍共用同一存档槽。这份迁移样例不计入独立创作结果。
+
 按[宿主说明](../../tools/three/native/README.md)准备环境后，从仓库根目录任选一条启动。把 `one.ts` 换成 `two.ts` 或 `three.ts` 即可切换作者。
 
 ```sh
