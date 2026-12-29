@@ -1,10 +1,16 @@
 import * as T from '@tide3d/three';
-import { NetworkFlow, type RoadNetwork, type NetworkAgentOptions } from '@tide3d/engine';
+import {
+  GpuNetworkFlow,
+  NetworkFlow,
+  type RoadNetwork,
+  type NetworkAgentOptions,
+} from '@tide3d/engine';
 
 export type Scale = 100 | 10000 | 100000;
 export type Workload = {
   count?: Scale;
   copy?: boolean;
+  kernel?: boolean;
   serial?: boolean;
   live?: boolean;
   manual?: boolean;
@@ -80,7 +86,12 @@ export function regionScene(
   config: Workload,
 ) {
   const regions = islands(count / agents.length);
-  const flow = new NetworkFlow(road, { agents, regions, parallel: !config.serial });
+  if (config.copy && config.kernel) throw Error('GPU simulation requires a bound mesh');
+  const kernel = config.kernel ? new GpuNetworkFlow(road, { agents, regions }) : undefined;
+  const cpu = kernel
+    ? undefined
+    : new NetworkFlow(road, { agents, regions, parallel: !config.serial });
+  const flow = kernel ?? cpu!;
   const tiles = new T.InstancedMesh(
     blocks(),
     new T.MeshBasicMaterial({ vertexColors: true }),
@@ -126,16 +137,21 @@ export function regionScene(
       const view = local ? window : undefined;
       if (steps) flow.advance(steps, edge, view);
       else if (local !== narrowed) flow.observe(view);
-      if (config.copy && (steps || local !== narrowed || !flow.stats.tick)) flow.sync(cars);
+      if (config.copy && (steps || local !== narrowed || !flow.stats.tick)) cpu!.sync(cars);
       narrowed = local;
       if (night !== lights) {
         night = lights;
         tiles.material.color.setHex(lights ? 0x5b7c9d : 0xffffff);
       }
-      return { ...flow.stats, workerCount: flow.workerCount ?? 1, submitted: cars.count };
+      return { ...flow.stats, workerCount: cpu?.workerCount ?? 0, submitted: cars.count };
+    },
+    inspect(mode: 'now' | 'async') {
+      return mode === 'async' && kernel
+        ? { observation: kernel.inspectAsync() }
+        : kernel?.inspect();
     },
     schedule() {
-      return { workerLimit: flow.workerLimit ?? 1, exportWorkerCount: flow.exportWorkerCount ?? 1 };
+      return { workerLimit: cpu?.workerLimit ?? 0, exportWorkerCount: cpu?.exportWorkerCount ?? 0 };
     },
     dispose() {
       flow.dispose();

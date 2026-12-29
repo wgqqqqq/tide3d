@@ -54,6 +54,7 @@ pub(crate) struct Workload {
     pub groupable: bool,
     pub oversized: bool,
     extra_draws: usize,
+    has_output: bool,
 }
 
 impl Workload {
@@ -211,6 +212,14 @@ fn finite_transform(record: &Instance) -> bool {
         .fold(true, |ok, value| ok & value.is_finite())
 }
 
+// A compute producer owns every byte of each transform. The renderer
+// needs only the draw length and material to consume that stream.
+#[derive(Clone, Copy)]
+struct Output {
+    count: usize,
+    slot: u8,
+}
+
 struct Batch {
     visible_for: Option<CullView>,
     key: Key,
@@ -223,6 +232,7 @@ struct Batch {
     // A planar batch stores compact poses instead of CPU model matrices.
     previous: Vec<Instance>,
     planar: Option<Box<planar::Stream>>,
+    output: Option<Output>,
     data: Option<Allocation>,
 }
 
@@ -245,6 +255,9 @@ impl SyncStats {
 
 impl Batch {
     fn count(&self) -> usize {
+        if let Some(output) = self.output {
+            return output.count;
+        }
         self.planar
             .as_deref()
             .map_or(self.previous.len(), planar::Stream::len)
@@ -255,6 +268,11 @@ impl Batch {
             .as_deref()
             .map(planar::Stream::first)
             .or_else(|| self.previous.first())
+    }
+
+    fn material_slot(&self) -> u8 {
+        self.output
+            .map_or_else(|| self.first().unwrap().color[3], |o| o.slot)
     }
 
     fn needs_allocation(&self, bytes: u64, storage: bool) -> bool {
@@ -711,11 +729,61 @@ impl DrivenRenderer {
         self.batches
             .iter()
             .find(|b| b.key == Key::External(id))
+            .filter(|b| b.output.is_none())
             .map(|b| {
                 b.planar
                     .as_deref()
                     .map_or(b.previous.as_slice(), planar::Stream::snapshot)
             })
+    }
+
+    pub(crate) fn supports_resident_output(device: &gpu::Device, count: usize) -> bool {
+        // The storage writer runs independently of indexed indirect support.
+        // Direct draws on compute-capable mobile devices can consume it too.
+        compute::fits(&device.limits(), count as u64)
+    }
+
+    pub(crate) fn resident_output(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        count: usize,
+        slot: u32,
+    ) -> Result<gpu::Buffer, String> {
+        if !Self::supports_resident_output(device, count) {
+            return Err("Expected a non-empty instance output within device compute limits".into());
+        }
+        if slot >= crate::lighting::MAX_MATERIALS as u32 {
+            return Err("Invalid instance output material slot".into());
+        }
+        let batch = self
+            .batches
+            .iter_mut()
+            .find(|b| b.key == Key::External(id))
+            .ok_or("upload this geometry before acquiring its instance output")?;
+        let resized = batch.count() != count;
+        if batch.needs_allocation(count as u64 * STRIDE, true) {
+            batch.allocate(device, count, true);
+        }
+        let data = batch.data.as_ref().unwrap();
+        if resized && let Some(lists) = &data.lists {
+            lists.configure(queue, batch.bounds, count as u32, batch.index_counts());
+        }
+        if resized || batch.output.is_none() {
+            self.workload.take();
+            self.grouped.dirty = true;
+        }
+        // Drop pending expansions before they can overwrite the producer.
+        // Switching back to CPU input must publish all records from scratch.
+        batch.planar = None;
+        batch.previous.clear();
+        batch.output = Some(Output {
+            count,
+            slot: slot as u8,
+        });
+        batch.visible_for = None;
+        Ok(data.source.clone())
     }
 
     pub(crate) fn remove_external(&mut self, id: u32) {
@@ -828,6 +896,7 @@ impl DrivenRenderer {
             bounds,
             previous: Vec::new(),
             planar: None,
+            output: None,
             data: None,
         };
         if let Some(slot) = self.batches.iter_mut().find(|b| b.key == key) {
@@ -896,7 +965,7 @@ impl DrivenRenderer {
         let instances = update.records();
         let scanned = instances.len();
         let resized = batch.count() != scanned;
-        let switching = batch.planar.is_some();
+        let switching = batch.planar.is_some() || batch.output.is_some();
         // Color and palette edits leave the grouped visibility table intact.
         let regroup = resized
             || (scanned == 1
@@ -914,10 +983,11 @@ impl DrivenRenderer {
                 sparse: 0,
             }
         };
-        if resized {
+        if resized || batch.output.is_some() {
             self.workload.take();
         }
         if resized || switching {
+            batch.output = None;
             batch.visible_for = None;
             batch.planar = None;
         }
@@ -946,8 +1016,10 @@ impl DrivenRenderer {
 
     pub(crate) fn workload(&self) -> Workload {
         *self.workload.get_or_init(|| {
-            Workload::estimate(
+            let mut has_output = false;
+            let mut workload = Workload::estimate(
                 self.active().map(|(b, a)| {
+                    has_output |= b.output.is_some();
                     (
                         b.count() as u64,
                         u64::from(b.meshes[0].count / 3),
@@ -956,7 +1028,11 @@ impl DrivenRenderer {
                     )
                 }),
                 self.group_limit,
-            )
+            );
+            // Even a single compute instance lacks a CPU bounds transform.
+            workload.groupable &= !has_output;
+            workload.has_output = has_output;
+            workload
         })
     }
 
@@ -990,8 +1066,18 @@ impl DrivenRenderer {
         self.raster.set_projector(device, view);
     }
 
-    pub(crate) fn set_host_view(&mut self, host: HostView) {
+    pub(crate) fn set_host_view(&mut self, host: HostView) -> Result<(), String> {
         self.raster.set_host_view(host);
+        if self.workload().has_output
+            && self
+                .batches
+                .iter()
+                .filter_map(|b| b.output)
+                .any(|o| self.raster.state(o.slot).blended())
+        {
+            return Err("GPU instance outputs require a non-blended material".into());
+        }
+        Ok(())
     }
 
     pub(crate) fn set_view(&mut self, frame: &Frame<'_>, app: &crate::App) -> Result<(), String> {
@@ -1315,9 +1401,9 @@ impl DrivenRenderer {
         // never instances inside an InstancedMesh, for alpha compositing.
         let mut blended = Vec::new();
         for (i, (b, a)) in self.active().enumerate() {
-            let instance = b.first().unwrap();
-            let state = self.raster.state(instance.color[3]);
+            let state = self.raster.state(b.material_slot());
             if state.blended() {
+                let instance = b.first().unwrap();
                 let world = crate::Mat4::from_cols_array(&instance.matrix);
                 let point = world.transform_point3(Vec3::from_array(b.bounds.center));
                 let depth = clip.project_point3(point).z;

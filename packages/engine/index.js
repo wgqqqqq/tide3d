@@ -22,6 +22,8 @@ export * from './effects.js';
 export * from './network.js';
 export * from './flow.js';
 export * from './gpu-flow.js';
+export * from './gpu-kernel.js';
+export { GpuNetworkFlow } from './gpu-network.js';
 export * from './district.js';
 export * from './route.js';
 export * from './chase.js';

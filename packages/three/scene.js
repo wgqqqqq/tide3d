@@ -739,7 +739,7 @@ function sync(backend, batch, slot, counters, retained = false) {
         mesh.frustumCulled
       )
         fail('Flow or NetworkFlow owns the instance attributes, count and culling while bound');
-      if (source.kind === 'autonomous')
+      if (source.kind === 'autonomous' || source.kind === 'kernel')
         return source.world.submit(backend, batch, slot, counters, matrix);
       const old = retained && batch.state?.region;
       const reuse = old && old[0] === source && old[2] === slot && sameMatrix(old, 3, matrix);

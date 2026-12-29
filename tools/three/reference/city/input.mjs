@@ -5,6 +5,7 @@ import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 const scale = process.argv.includes('--scale');
+const kernel = process.argv.includes('--kernel');
 const browser = await launch();
 const dir = resolve('target/city/results/chrome');
 mkdirSync(dir, { recursive: true });
@@ -33,7 +34,9 @@ try {
           window.sample = event.data.city;
       });
   });
-  await page.goto(process.env.CITY_URL || 'http://127.0.0.1:47866');
+  const url = new URL(process.env.CITY_URL || 'http://127.0.0.1:47866');
+  if (kernel) url.searchParams.set('kernel', '1');
+  await page.goto(url.href);
   const click = (id) => page.locator('#' + id).click();
   const snap = () => page.evaluate(() => window.sample);
   async function exerciseScale(mode) {
@@ -83,10 +86,11 @@ try {
         for (const s of [full, zoom, pause, resumed, restored, restart]) {
           assert.equal(s.submitted, s.visible);
           if (mode === 'web') {
-            assert.equal(s.summaryBytes, 72);
+            if (kernel) assert.equal(s.observedTick, s.tick);
+            assert.equal(s.summaryBytes, kernel ? (s.tick === 0 ? 0 : (count / 100) * 32) : 72);
             assert.equal(s.poseBytes, 0);
-            assert.equal(s.regionInstances, s.visible);
-            if (s.regionBatches !== undefined) assert.equal(s.regionBatches, 1);
+            assert.equal(s.regionInstances, kernel ? 0 : s.visible);
+            if (s.regionBatches !== undefined) assert.equal(s.regionBatches, kernel ? 0 : 1);
           }
         }
         // Reset uploads static geometry again. Bound normal frames below
@@ -112,7 +116,7 @@ try {
       assert.deepEqual(errors, []);
     }
     writeFileSync(
-      join(dir, mode + '-scale.json'),
+      join(dir, mode + (kernel ? '-kernel' : '') + '-scale.json'),
       JSON.stringify({ start, rows, errors }, null, 2) + '\n',
     );
   }

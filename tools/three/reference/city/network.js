@@ -163,6 +163,20 @@ export class RoadNetwork {
   }
 }
 
+// Independent JS control for the optional fixed-point GPU lane solver.
+// Matrices are written to regular three.js buffers, including turns.
+export class GpuNetworkFlow extends RegionFlow {
+  constructor(road, options) {
+    super(road, { regions: [{ x: 0, z: 0 }], ...options }, project, true);
+  }
+  inspect() {
+    return { ...this.stats, observedTick: this.tick };
+  }
+  async inspectAsync() {
+    return this.inspect();
+  }
+}
+
 export class NetworkFlow {
   constructor(road, options) {
     if (options.regions) return new RegionFlow(road, options, project);

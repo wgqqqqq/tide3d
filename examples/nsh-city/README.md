@@ -42,6 +42,12 @@ node "$p/channels.mjs" --native
 
 `input.mjs` 在普通 Chrome 中实际点击两组控件。`compare.mjs` 走相同的脚本时间线，不测试触摸。`bench.mjs` 计时包括模拟、导出可见矩阵和同步三组实例，省略绘制与等待刷新。`channels.mjs` 用同一游戏分别打开和关闭部分实例同步，检查对应画面与提交字节。结果见[验收记录](../../docs/alpha-2-pocket-city.zh-CN.md)。
 
+## 可选的 GPU 模拟
+
+万级和十万级可用 `TIDE_CITY_KERNEL=1 TIDE_CITY_COUNT=100000 nsh run examples/nsh-city --target macos`。Web 预览访问 [GPU 模式](http://127.0.0.1:47866/?kernel=1)，再选择 1 万或 10 万。100 台交互关卡继续用原有模拟。`TIDE_CITY_KERNEL` 只检查变量是否存在，使用默认模式时请移除它。
+
+给原生对照命令加 `--kernel`，同一对照中的 WKWebView 会使用匹配的 JS 定点算法。默认组继续用 Rust 与 JS 浮点算法。详见[结果与复核](../../docs/alpha-2-kernel.zh-CN.md)、[通用计算](../../packages/engine/GPU-KERNEL.md)与[路网组件](../../packages/engine/GPU-NETWORK.md)。
+
 ## 万级和十万级对照
 
 点右上角的车辆数量可在 100、1 万和 10 万之间切换。规模变化会重置模拟。大规模档用单网格车辆和低细节的外圈街区，中心街区仍可封路。近景只提交中心区域的车辆，其他区域继续运行。普通 Web 预览也有同样的规模选择器。

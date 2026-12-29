@@ -71,6 +71,7 @@ fn panel() -> impl IntoElement {
         .and_then(|n| n.parse::<usize>().ok())
         .filter(|n| matches!(n, 100 | 10000 | 100000))
         .unwrap_or(100);
+    let kernel = std::env::var_os("TIDE_CITY_KERNEL").is_some();
     let copy = std::env::var_os("TIDE_CITY_COPY").is_some();
     let live = std::env::var_os("TIDE_CITY_LIVE").is_some();
     let manual = std::env::var_os("TIDE_CITY_MANUAL").is_some();
@@ -83,7 +84,7 @@ fn panel() -> impl IntoElement {
         .unwrap_or(1);
     let defaults = move || {
         json!({"closed":false,"zoom":false,"night":false,"paused":false,"reset":0,
-        "trial":replay,"cycles":cycles,"count":count,"copy":copy,"serial":serial,"live":live,"manual":manual,
+        "trial":replay,"kernel":kernel,"cycles":cycles,"count":count,"copy":copy,"serial":serial,"live":live,"manual":manual,
         "shots":cfg!(all(target_os="ios",target_abi="sim"))})
     };
     let input = signal(defaults());

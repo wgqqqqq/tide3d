@@ -254,6 +254,8 @@ export class TideRenderer {
    */
   readonly shadowMap: { enabled: boolean; type: 1 | 2 };
   /** Warm visible geometry and textures when connected. No presentation. */
+  /** Dispatch a standalone Tide3D WGSL kernel. The optional argument is a fixed-step count. */
+  compute(kernel: { readonly isGpuKernel: true }, steps?: number): void;
   compile(scene: Object3D, camera: Camera): Set<Material>;
   compileAsync(scene: Object3D, camera: Camera): Promise<Set<Material>>;
   /** Final teardown. There is no WebGL context to restore. */

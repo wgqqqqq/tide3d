@@ -36,9 +36,9 @@ impl BatchRenderer {
             settings.set_render_mode(mode);
         }
         self.prepare(&frame, settings)?;
+        self.renderer.set_host_view(host)?;
         self.poses.encode(frame.encoder);
         self.shades.encode(frame.encoder);
-        self.renderer.set_host_view(host);
         self.renderer.draw_projected_with(
             frame,
             Mat4::from_cols_slice(view),

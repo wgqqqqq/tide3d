@@ -20,6 +20,8 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 [RoadNetwork and NetworkFlow](packages/engine/NETWORK.md) handle junctions, closures and moving agents. With `new NetworkFlow(roads, { agents, regions }).bind(cars)`, Rust updates an instanced mesh without sending per-agent matrices through JavaScript. The simulation keeps running in regions outside the view. [Pocket City](examples/nsh-city/README.md) embeds the same traffic scenario in an NSH GPU view and a three.js WebView. See the [10k and 100k comparison](docs/alpha-2-parallel.zh-CN.md) for CPU cost, instance traffic, rendering paths and callback rates. For independent visual motion, [GpuFlow](examples/gpu-flow/README.md) advances instances on the GPU from a seed buffer and a fixed-step clock.
 
+[GpuKernel](packages/engine/GPU-KERNEL.md) keeps state on the GPU. Run an independent WGSL computation with `renderer.compute(kernel)` or bind it to an ordinary `InstancedMesh`. Try the [spiral of stars](examples/instance-kernel/main.ts) or use the optional [lane component](packages/engine/GPU-NETWORK.md). The [matched traffic comparison](docs/alpha-2-kernel.zh-CN.md) records callback cost, uploads and readbacks separately.
+
 ## Race Solara GP or run Parcel Depot
 
 [Solara GP](examples/solara) and [Parcel Depot](examples/warehouse) use the same [Rust movement system](packages/engine/FLOW.md). Press Enter to start. In the race, steer with A/D and press C to close or reopen a lane. In the depot, close a service aisle with Space, follow a robot with C and switch fleet size with B.

@@ -3145,6 +3145,7 @@ dependencies = [
  "half",
  "jpeg-decoder",
  "js-sys",
+ "naga",
  "nsh-gpu",
  "png",
  "pollster",

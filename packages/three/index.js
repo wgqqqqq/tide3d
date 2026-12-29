@@ -243,6 +243,12 @@ export class TideRenderer {
       ? -1 - this.toneMappingExposure
       : this.toneMappingExposure;
   }
+  compute(kernel, steps = 1) {
+    if (!this.#backend || this.#disposed) throw Error('Await renderer.ready before computing');
+    const run = kernel?.[Symbol.for('tide3d.compute')];
+    if (typeof run !== 'function') throw TypeError('Expected a standalone GpuKernel');
+    run.call(kernel, this.#backend, steps);
+  }
   compile(scene, camera) {
     if (this.#disposed) throw new Error('Cannot compile after dispose()');
     if (!scene?.isObject3D || !camera?.isCamera)
@@ -278,6 +284,7 @@ export class TideRenderer {
           createTransformTree: backend.createTransformTree?.bind(backend),
           update_indices: backend.update_indices?.bind(backend),
           sync: backend.sync.bind(backend),
+          kernelOwner: backend,
           sync_autonomous: backend.sync_autonomous?.bind(backend),
           seek_autonomous: backend.seek_autonomous?.bind(backend),
           remove: backend.remove.bind(backend),

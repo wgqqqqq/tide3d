@@ -145,6 +145,9 @@ impl NetworkBatch {
     pub fn prepare_route(&mut self, closed: f64) -> Result<(), &'static str> {
         self.world.prepare_route(closure(closed)?)
     }
+    pub fn next_lanes(&self, closed: f64) -> Result<Vec<u32>, &'static str> {
+        self.world.next_lanes(closure(closed)?)
+    }
     pub fn path(&self, from: f64, to: f64, closed: f64) -> Result<Vec<f64>, &'static str> {
         Ok(self
             .world
@@ -236,6 +239,11 @@ impl NetworkBatch {
     #[wasm_bindgen(js_name = prepareRoute)]
     pub fn prepare(&mut self, closed: f64) -> Result<(), JsValue> {
         self.prepare_route(closed)
+            .map_err(tide3d::platform::browser::error)
+    }
+    #[wasm_bindgen(js_name = nextLanes)]
+    pub fn lanes(&self, closed: f64) -> Result<Vec<u32>, JsValue> {
+        self.next_lanes(closed)
             .map_err(tide3d::platform::browser::error)
     }
     pub fn route(&self, from: f64, to: f64, closed: f64) -> Result<Vec<f64>, JsValue> {

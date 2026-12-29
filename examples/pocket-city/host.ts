@@ -29,7 +29,8 @@ export function connect(
     input: Input,
     steps: number,
     aspect: number,
-  ) => NetworkStats & { won: boolean; repairs: number },
+    observe: false | 'now' | 'async',
+  ) => NetworkStats & { won: boolean; repairs: number; observation?: Promise<NetworkStats> },
 ) {
   const count =
     typeof URLSearchParams === 'undefined' || typeof location === 'undefined'
@@ -41,6 +42,10 @@ export function connect(
     zoom: false,
     paused: false,
     reset: 0,
+    kernel:
+      typeof location !== 'undefined' &&
+      typeof URLSearchParams !== 'undefined' &&
+      new URLSearchParams(location.search).get('kernel') === '1',
     count: count === 10000 || count === 100000 ? count : 100,
   };
   // QuickJS performance.now follows the simulation clock. The native host
@@ -51,7 +56,8 @@ export function connect(
     elapsed = 0,
     sent = -Infinity,
     dirty = true,
-    generation = 0;
+    generation = 0,
+    observationId = 0;
   let width = 0,
     height = 0;
   host.__tideViewInput = (raw) => {
@@ -87,17 +93,20 @@ export function connect(
     const measureWeb =
       replay && !host.__tideViewPost && (input.count ?? 100) > 100 && steps && tick % 120 >= 20;
     const begin = measureWeb ? performance.now() : 0;
+    const observe = dirty || !!replay?.capture || (!replay && ms - sent >= 250);
     const next = draw(
       { ...input, reset: Number(generation !== input.reset) },
       steps,
       width / height,
+      observe && (host.__tideViewPost || host.nsh || !renderer.isTideRenderer ? 'now' : 'async'),
     );
     if (measureWeb) webWork.push(Math.round((performance.now() - begin) * 1000));
     tick = next.tick;
     generation = input.reset;
-    if (dirty || replay?.capture || (!replay && ms - sent >= 250)) {
+    if (observe) {
+      const { observation, ...values } = next;
       const state = {
-        ...next,
+        ...values,
         ...input,
         ...((input.count ?? 100) > 100
           ? {
@@ -117,8 +126,15 @@ export function connect(
       };
       const post = host.__tideViewPost ?? host.nsh?.postMessage;
       if (post) post(JSON.stringify(state));
-      else if (window.parent && window.parent !== window)
-        window.parent.postMessage({ city: state }, location.origin);
+      else if (window.parent && window.parent !== window) {
+        const id = ++observationId;
+        if (observation)
+          void observation.then((stats) => {
+            if (observationId === id)
+              window.parent.postMessage({ city: { ...state, ...stats } }, location.origin);
+          });
+        else window.parent.postMessage({ city: state }, location.origin);
+      }
       sent = ms;
       dirty = false;
     }

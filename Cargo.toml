@@ -47,6 +47,7 @@ tide3d-assets = { path = "crates/tide3d-assets" }
 tide3d-core = { path = "crates/tide3d-core" }
 tide3d-gltf = { path = "crates/tide3d-gltf", optional = true }
 bytemuck.workspace = true
+naga = { version = "30", features = ["wgsl-in"] }
 half = { version = "2", default-features = false }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan", "dx12", "webgpu"] }
 serde_json = {workspace = true, optional = true}

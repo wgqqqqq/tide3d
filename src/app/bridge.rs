@@ -197,8 +197,50 @@ impl BatchRenderer {
     /// Borrow the last accepted world transforms and packed colors for a draw.
     /// Replacing the geometry clears this snapshot. No GPU readback is involved.
     /// A planar stream expands a cached CPU copy only on explicit access.
+    /// A GPU-owned [Self::resident_output] has no CPU snapshot and returns None.
     pub fn resident_instances(&self, id: u32) -> Option<&[Instance]> {
         self.renderer.external_instances(id)
+    }
+
+    /// Whether a non-empty GPU output fits the device limits. The host
+    /// must also select an adapter with compute support for its producer.
+    /// A direct draw does not require indirect draw support.
+    pub fn supports_resident_output(&self, device: &wgpu::Device, count: usize) -> bool {
+        DrivenRenderer::supports_resident_output(device, count)
+    }
+
+    /// Acquire the output of a host compute pass for an opaque instanced draw.
+    /// Uses material slot zero. See [Self::resident_output_with_slot].
+    pub fn resident_output(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        count: usize,
+    ) -> Result<wgpu::Buffer, String> {
+        self.resident_output_with_slot(device, queue, id, count, 0)
+    }
+
+    /// Call before each write, then encode the producer before rendering.
+    /// Acquire once for multiple camera views of unchanged data. The buffer
+    /// has STORAGE and VERTEX usage. Write exactly `count` consecutive 68-byte
+    /// records (16 column-major world matrix floats followed by RGB8 and the
+    /// same opaque material slot byte). Capacity may exceed the active count.
+    /// Empty the batch via [Self::sync] with an empty slice.
+    ///
+    /// The renderer invalidates visibility and discards any CPU or planar
+    /// snapshot. There is no implicit readback. A subsequent sync, replacement
+    /// or removal ends producer ownership. Do not write via stale handles.
+    pub fn resident_output_with_slot(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        count: usize,
+        slot: u32,
+    ) -> Result<wgpu::Buffer, String> {
+        self.renderer
+            .resident_output(device, queue, id, count, slot)
     }
 
     /// Change transforms, colors or palette indices. Skip on camera-only frames.

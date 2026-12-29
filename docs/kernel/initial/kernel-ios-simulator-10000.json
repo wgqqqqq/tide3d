@@ -1,0 +1,847 @@
+{
+  "gpu": {
+    "platform": "ios-simulator",
+    "mode": "gpu",
+    "states": [
+      {
+        "capture": "all",
+        "closed": false,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 21,
+        "height": 1584,
+        "kernel": true,
+        "moving": 9093,
+        "night": false,
+        "observedTick": 120,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 0,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": false,
+        "submitted": 10000,
+        "tick": 120,
+        "trial": true,
+        "violations": 0,
+        "visible": 10000,
+        "waiting": 927,
+        "width": 1179,
+        "won": false,
+        "zoom": false
+      },
+      {
+        "capture": "cull",
+        "closed": true,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 991,
+        "height": 1584,
+        "kernel": true,
+        "moving": 8945,
+        "night": false,
+        "observedTick": 240,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 1,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": true,
+        "submitted": 10000,
+        "tick": 240,
+        "trial": true,
+        "violations": 0,
+        "visible": 10000,
+        "waiting": 1104,
+        "width": 1179,
+        "won": false,
+        "zoom": true
+      },
+      {
+        "capture": "window",
+        "closed": true,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 2751,
+        "height": 1584,
+        "kernel": true,
+        "moving": 8720,
+        "night": false,
+        "observedTick": 360,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 1,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": false,
+        "submitted": 100,
+        "tick": 360,
+        "trial": true,
+        "violations": 0,
+        "visible": 100,
+        "waiting": 1310,
+        "width": 1179,
+        "won": false,
+        "zoom": true
+      },
+      {
+        "capture": "open",
+        "closed": false,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 5709,
+        "height": 1584,
+        "kernel": true,
+        "moving": 8450,
+        "night": true,
+        "observedTick": 480,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 1,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": false,
+        "submitted": 10000,
+        "tick": 480,
+        "trial": true,
+        "violations": 0,
+        "visible": 10000,
+        "waiting": 1576,
+        "width": 1179,
+        "won": false,
+        "zoom": false
+      }
+    ],
+    "cycles": 1,
+    "stages": {
+      "all": {
+        "workMs": {
+          "median": 0.736,
+          "p95": 1.122,
+          "max": 4.078,
+          "p99": 1.677,
+          "mean": 0.8071299999999998
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17.323,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 1.677
+        },
+        "hostMs": 2175.091625,
+        "hostProcess": {
+          "cpuUs": 635740,
+          "footprintKiB": 30530,
+          "lowPowerMode": false,
+          "peakRssKiB": 138656,
+          "rssKiB": 138560,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "retainedChecks": 21,
+        "retainedTracking": "events",
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "retainedScene": true,
+        "callbackMs": {
+          "median": 16.66,
+          "p95": 17.204,
+          "max": 17.342
+        },
+        "callbacksPerSecond": 59.99808006143807,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 3200,
+        "transferBytes": 0,
+        "regionInstances": 0,
+        "calls": 12,
+        "profile": {
+          "batches": {
+            "delta": 0,
+            "full": 0,
+            "fused": 0,
+            "motion": 0,
+            "parallel": 0,
+            "probing": 0
+          },
+          "denseInstances": 0,
+          "dispatches": 0,
+          "draws": 12,
+          "instanceBytes": 0,
+          "instances": 16169,
+          "kernel": {
+            "controlBytes": 0,
+            "dispatches": 100,
+            "instances": 10000,
+            "reportBytes": 3200,
+            "seedBytes": 0
+          },
+          "meanMs": {
+            "extract": 0,
+            "otherStep": 0.5864662399999999,
+            "outsideStep": 0.05245757999999998,
+            "simulate": 0,
+            "streamUpload": 0.16815371
+          },
+          "path": "Direct",
+          "planarClassified": 0,
+          "planarDispatches": 0,
+          "planarInstances": 0,
+          "streamBytes": 0,
+          "viewBytesTotal": 0,
+          "streamByteStats": {
+            "median": 0,
+            "p95": 0,
+            "max": 0,
+            "total": 0,
+            "mean": 0,
+            "zero": 100
+          },
+          "stepMs": {
+            "median": 0.691,
+            "p95": 1.038,
+            "max": 3.975
+          },
+          "encodeMs": {
+            "median": 0.736,
+            "p95": 1.122,
+            "max": 4.078,
+            "p99": 1.677,
+            "mean": 0.8071299999999998
+          },
+          "completionSamples": 10,
+          "completionMs": {
+            "median": 3.313,
+            "p95": 9.349,
+            "max": 9.349
+          }
+        }
+      },
+      "cull": {
+        "workMs": {
+          "median": 0.825,
+          "p95": 1.601,
+          "max": 3.152,
+          "p99": 2.081,
+          "mean": 0.8641300000000003
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17.431,
+          "over25Ms": 1,
+          "over50Ms": 0,
+          "workP99Ms": 2.081
+        },
+        "hostMs": 5358.182416,
+        "hostProcess": {
+          "cpuUs": 1040762,
+          "footprintKiB": 31154,
+          "lowPowerMode": false,
+          "peakRssKiB": 140384,
+          "rssKiB": 139296,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "retainedChecks": 31,
+        "retainedTracking": "events",
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "retainedScene": true,
+        "callbackMs": {
+          "median": 16.632,
+          "p95": 17.261,
+          "max": 30.648
+        },
+        "callbacksPerSecond": 60.002688120427806,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 3200,
+        "transferBytes": 0,
+        "regionInstances": 0,
+        "calls": 22,
+        "profile": {
+          "batches": {
+            "delta": 0,
+            "full": 0,
+            "fused": 0,
+            "motion": 0,
+            "parallel": 0,
+            "probing": 0
+          },
+          "denseInstances": 0,
+          "dispatches": 0,
+          "draws": 22,
+          "instanceBytes": 0,
+          "instances": 16179,
+          "kernel": {
+            "controlBytes": 0,
+            "dispatches": 100,
+            "instances": 10000,
+            "reportBytes": 3200,
+            "seedBytes": 0
+          },
+          "meanMs": {
+            "extract": 0,
+            "otherStep": 0.6302125000000004,
+            "outsideStep": 0.05988113000000002,
+            "simulate": 0,
+            "streamUpload": 0.17401627000000006
+          },
+          "path": "Direct",
+          "planarClassified": 0,
+          "planarDispatches": 0,
+          "planarInstances": 0,
+          "streamBytes": 0,
+          "viewBytesTotal": 0,
+          "streamByteStats": {
+            "median": 0,
+            "p95": 0,
+            "max": 0,
+            "total": 0,
+            "mean": 0,
+            "zero": 100
+          },
+          "stepMs": {
+            "median": 0.758,
+            "p95": 1.501,
+            "max": 3.109
+          },
+          "encodeMs": {
+            "median": 0.825,
+            "p95": 1.601,
+            "max": 3.152,
+            "p99": 2.081,
+            "mean": 0.8641300000000003
+          },
+          "completionSamples": 9,
+          "completionMs": {
+            "median": 9.342,
+            "p95": 9.513,
+            "max": 9.513
+          }
+        }
+      },
+      "window": {
+        "workMs": {
+          "median": 0.823,
+          "p95": 1.041,
+          "max": 1.819,
+          "p99": 1.363,
+          "mean": 0.8485000000000004
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17.334,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 1.363
+        },
+        "hostMs": 8541.545458,
+        "hostProcess": {
+          "cpuUs": 1461345,
+          "footprintKiB": 31234,
+          "lowPowerMode": false,
+          "peakRssKiB": 140384,
+          "rssKiB": 139584,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "retainedChecks": 31,
+        "retainedTracking": "events",
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "retainedScene": true,
+        "callbackMs": {
+          "median": 16.674,
+          "p95": 17.144,
+          "max": 17.429
+        },
+        "callbacksPerSecond": 60.00013200029041,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 3200,
+        "transferBytes": 0,
+        "regionInstances": 0,
+        "calls": 22,
+        "profile": {
+          "batches": {
+            "delta": 0,
+            "full": 0,
+            "fused": 0,
+            "motion": 0,
+            "parallel": 0,
+            "probing": 0
+          },
+          "denseInstances": 0,
+          "dispatches": 0,
+          "draws": 22,
+          "instanceBytes": 0,
+          "instances": 6279,
+          "kernel": {
+            "controlBytes": 0,
+            "dispatches": 100,
+            "instances": 100,
+            "reportBytes": 3200,
+            "seedBytes": 0
+          },
+          "meanMs": {
+            "extract": 0,
+            "otherStep": 0.60846949,
+            "outsideStep": 0.06947165999999999,
+            "simulate": 0,
+            "streamUpload": 0.17055717000000004
+          },
+          "path": "Direct",
+          "planarClassified": 0,
+          "planarDispatches": 0,
+          "planarInstances": 0,
+          "streamBytes": 0,
+          "viewBytesTotal": 0,
+          "streamByteStats": {
+            "median": 0,
+            "p95": 0,
+            "max": 0,
+            "total": 0,
+            "mean": 0,
+            "zero": 100
+          },
+          "stepMs": {
+            "median": 0.765,
+            "p95": 0.95,
+            "max": 1.751
+          },
+          "encodeMs": {
+            "median": 0.823,
+            "p95": 1.041,
+            "max": 1.819,
+            "p99": 1.363,
+            "mean": 0.8485000000000004
+          },
+          "completionSamples": 10,
+          "completionMs": {
+            "median": 9.166,
+            "p95": 12.087,
+            "max": 12.087
+          }
+        }
+      },
+      "open": {
+        "workMs": {
+          "median": 0.748,
+          "p95": 1.025,
+          "max": 2.99,
+          "p99": 1.352,
+          "mean": 0.8010400000000001
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17.209,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 1.352
+        },
+        "hostMs": 11741.492665999998,
+        "hostProcess": {
+          "cpuUs": 1844369,
+          "footprintKiB": 31314,
+          "lowPowerMode": false,
+          "peakRssKiB": 140720,
+          "rssKiB": 139808,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "retainedChecks": 21,
+        "retainedTracking": "events",
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "retainedScene": true,
+        "callbackMs": {
+          "median": 16.691,
+          "p95": 17.01,
+          "max": 17.244
+        },
+        "callbacksPerSecond": 60.00981760616038,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 3200,
+        "transferBytes": 0,
+        "regionInstances": 0,
+        "calls": 12,
+        "profile": {
+          "batches": {
+            "delta": 0,
+            "full": 0,
+            "fused": 0,
+            "motion": 0,
+            "parallel": 0,
+            "probing": 0
+          },
+          "denseInstances": 0,
+          "dispatches": 0,
+          "draws": 12,
+          "instanceBytes": 0,
+          "instances": 16169,
+          "kernel": {
+            "controlBytes": 0,
+            "dispatches": 100,
+            "instances": 10000,
+            "reportBytes": 3200,
+            "seedBytes": 0
+          },
+          "meanMs": {
+            "extract": 0,
+            "otherStep": 0.5823729800000002,
+            "outsideStep": 0.05220921000000003,
+            "simulate": 0,
+            "streamUpload": 0.16643374000000002
+          },
+          "path": "Direct",
+          "planarClassified": 0,
+          "planarDispatches": 0,
+          "planarInstances": 0,
+          "streamBytes": 0,
+          "viewBytesTotal": 0,
+          "streamByteStats": {
+            "median": 0,
+            "p95": 0,
+            "max": 0,
+            "total": 0,
+            "mean": 0,
+            "zero": 100
+          },
+          "stepMs": {
+            "median": 0.701,
+            "p95": 0.939,
+            "max": 2.919
+          },
+          "encodeMs": {
+            "median": 0.748,
+            "p95": 1.025,
+            "max": 2.99,
+            "p99": 1.352,
+            "mean": 0.8010400000000001
+          },
+          "completionSamples": 10,
+          "completionMs": {
+            "median": 3.314,
+            "p95": 7.308,
+            "max": 7.308
+          }
+        }
+      }
+    },
+    "startup": {
+      "firstStepMs": 26.033082999999998,
+      "initMs": [
+        25.716208,
+        65.237667,
+        0.016167,
+        0.000083
+      ]
+    },
+    "firstReportMs": 207.60045799999997
+  },
+  "three": {
+    "platform": "ios-simulator",
+    "mode": "three",
+    "states": [
+      {
+        "capture": "all",
+        "closed": false,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 21,
+        "height": 1584,
+        "kernel": true,
+        "moving": 9093,
+        "night": false,
+        "observedTick": 120,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 0,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": false,
+        "submitted": 10000,
+        "tick": 120,
+        "trial": true,
+        "violations": 0,
+        "visible": 10000,
+        "waiting": 927,
+        "width": 1179,
+        "won": false,
+        "zoom": false
+      },
+      {
+        "capture": "cull",
+        "closed": true,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 991,
+        "height": 1584,
+        "kernel": true,
+        "moving": 8945,
+        "night": false,
+        "observedTick": 240,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 1,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": true,
+        "submitted": 10000,
+        "tick": 240,
+        "trial": true,
+        "violations": 0,
+        "visible": 10000,
+        "waiting": 1104,
+        "width": 1179,
+        "won": false,
+        "zoom": true
+      },
+      {
+        "capture": "window",
+        "closed": true,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 2751,
+        "height": 1584,
+        "kernel": true,
+        "moving": 8720,
+        "night": false,
+        "observedTick": 360,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 1,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": false,
+        "submitted": 100,
+        "tick": 360,
+        "trial": true,
+        "violations": 0,
+        "visible": 100,
+        "waiting": 1310,
+        "width": 1179,
+        "won": false,
+        "zoom": true
+      },
+      {
+        "capture": "open",
+        "closed": false,
+        "count": 10000,
+        "cycles": 1,
+        "delivered": 5709,
+        "height": 1584,
+        "kernel": true,
+        "moving": 8450,
+        "night": true,
+        "observedTick": 480,
+        "occupants": 0,
+        "paused": false,
+        "repairs": 0,
+        "rerouted": 1,
+        "reset": 0,
+        "shots": true,
+        "stranded": 0,
+        "submitAll": false,
+        "submitted": 10000,
+        "tick": 480,
+        "trial": true,
+        "violations": 0,
+        "visible": 10000,
+        "waiting": 1576,
+        "width": 1179,
+        "won": false,
+        "zoom": false
+      }
+    ],
+    "cycles": 1,
+    "stages": {
+      "all": {
+        "workMs": {
+          "median": 1,
+          "p95": 4,
+          "max": 7,
+          "p99": 4,
+          "mean": 1.52
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 4
+        },
+        "hostMs": 2463.057166,
+        "hostProcess": {
+          "cpuUs": 416896,
+          "footprintKiB": 22818,
+          "lowPowerMode": false,
+          "peakRssKiB": 162112,
+          "rssKiB": 162112,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "jsPhases": {
+          "extract": 0.38999999999999774,
+          "simulate": 0.5300000000000034
+        },
+        "callbackMs": {
+          "median": 17,
+          "p95": 17,
+          "max": 17
+        },
+        "callbacksPerSecond": 59.9880023995201,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 0,
+        "calls": 12
+      },
+      "cull": {
+        "workMs": {
+          "median": 2,
+          "p95": 2,
+          "max": 5,
+          "p99": 3,
+          "mean": 1.75
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 3
+        },
+        "hostMs": 5642.322166,
+        "hostProcess": {
+          "cpuUs": 598964,
+          "footprintKiB": 22338,
+          "lowPowerMode": false,
+          "peakRssKiB": 162336,
+          "rssKiB": 162000,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "jsPhases": {
+          "extract": 0.5600000000000227,
+          "simulate": 0.58
+        },
+        "callbackMs": {
+          "median": 17,
+          "p95": 17,
+          "max": 18
+        },
+        "callbacksPerSecond": 60.024009603841534,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 0,
+        "calls": 22
+      },
+      "window": {
+        "workMs": {
+          "median": 3,
+          "p95": 4,
+          "max": 6,
+          "p99": 5,
+          "mean": 2.77
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 5
+        },
+        "hostMs": 8826.084666,
+        "hostProcess": {
+          "cpuUs": 771421,
+          "footprintKiB": 22338,
+          "lowPowerMode": false,
+          "peakRssKiB": 162336,
+          "rssKiB": 162240,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "jsPhases": {
+          "extract": 0.08,
+          "simulate": 2.270000000000027
+        },
+        "callbackMs": {
+          "median": 17,
+          "p95": 17,
+          "max": 17
+        },
+        "callbacksPerSecond": 59.9880023995201,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 0,
+        "calls": 22
+      },
+      "open": {
+        "workMs": {
+          "median": 3,
+          "p95": 4,
+          "max": 5,
+          "p99": 5,
+          "mean": 2.65
+        },
+        "cadence": {
+          "samples": 100,
+          "p99Ms": 17,
+          "over25Ms": 0,
+          "over50Ms": 0,
+          "workP99Ms": 5
+        },
+        "hostMs": 12009.011333,
+        "hostProcess": {
+          "cpuUs": 951897,
+          "footprintKiB": 22370,
+          "lowPowerMode": false,
+          "peakRssKiB": 162336,
+          "rssKiB": 162256,
+          "simulator": true,
+          "thermalState": "nominal"
+        },
+        "exportWorkerCount": 0,
+        "workerLimit": 0,
+        "jsPhases": {
+          "extract": 1.5899999999999457,
+          "simulate": 0.5100000000000545
+        },
+        "callbackMs": {
+          "median": 17,
+          "p95": 17,
+          "max": 17
+        },
+        "callbacksPerSecond": 59.9880023995201,
+        "workerCount": 0,
+        "poseBytes": 0,
+        "summaryBytes": 0,
+        "calls": 12
+      }
+    },
+    "firstReportMs": 487.561958
+  }
+}

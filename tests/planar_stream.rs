@@ -102,7 +102,18 @@ impl Rig {
         expand: u32,
         cull: u32,
     ) -> Result<Vec<u8>> {
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let encoder = self.device.create_command_encoder(&Default::default());
+        self.check_encoded(r, encoder, visible, expand, cull)
+    }
+
+    fn check_encoded(
+        &self,
+        r: &mut BatchRenderer,
+        mut encoder: gpu::CommandEncoder,
+        visible: Option<u32>,
+        expand: u32,
+        cull: u32,
+    ) -> Result<Vec<u8>> {
         self.draw(r, &mut encoder)?;
         let graph = r.frame_graph();
         assert_eq!(graph.planar_dispatches, expand);
@@ -441,3 +452,6 @@ fn camera_uniform_tracks_pass_contents() -> Result<()> {
 
 #[path = "planar_stream/autonomous.rs"]
 mod autonomous;
+
+#[path = "planar_stream/resident.rs"]
+mod resident;

@@ -435,16 +435,16 @@ impl DrivenRenderer {
             batch.planar = None;
         }
         let data = batch.data.as_ref().unwrap();
-        if resized {
+        if batch.output.take().is_some() || resized {
             self.workload.take();
-            if let Some(lists) = &data.lists {
-                lists.configure(
-                    queue,
-                    batch.bounds,
-                    poses.len() as u32,
-                    batch.index_counts(),
-                );
-            }
+        }
+        if resized && let Some(lists) = &data.lists {
+            lists.configure(
+                queue,
+                batch.bounds,
+                poses.len() as u32,
+                batch.index_counts(),
+            );
         }
         let stream = batch.planar.get_or_insert_with(|| {
             let pipeline = self.planar_pipeline.get_or_insert_with(|| {

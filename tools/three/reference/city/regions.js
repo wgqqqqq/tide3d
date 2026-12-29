@@ -1,11 +1,14 @@
 // Pure JS control. One shared routing table and compact FIFO lanes per region.
 // A regular InstancedMesh owns the destination buffer. No Wasm or Tide3D code.
 export class RegionFlow {
-  constructor(road, { agents, regions, offset = 1.35, gap = 4, view }, project) {
+  constructor(road, { agents, regions, offset = 1.35, gap = 4, view }, project, fixed = false) {
     this.project = project;
     this.road = road;
     this.regions = regions;
-    this.gap = gap;
+    // The GPU comparison uses integer motion and the same graph/queues.
+    // Leave the default floating-point reference available for Rust runs.
+    const unit = fixed ? 60000 : 1;
+    this.gap = fixed ? Math.round(gap * unit) : gap;
     this.offset = offset;
     this.closed = -1;
     this.timing = globalThis.initialCity?.trial ? [0, 0] : null;
@@ -13,6 +16,13 @@ export class RegionFlow {
     this.open = road.plan(-1);
     this.width = agents.length;
     this.links = road.links.filter(Boolean);
+    if (fixed) {
+      this.links = this.links.map((link) => ({ ...link, length: Math.round(link.length * unit) }));
+      this.project = (a, spacing, offset) => {
+        a.p /= unit;
+        project(a, spacing / unit, offset);
+      };
+    }
     this.lookup = new Int32Array(this.n * this.n).fill(-1);
     this.links.forEach(({ from, to }, id) => {
       this.lookup[from * this.n + to] = id;
@@ -24,7 +34,7 @@ export class RegionFlow {
     this.goal = new Int32Array(count);
     this.home = new Int32Array(count);
     this.away = new Int32Array(count);
-    this.p = new Float64Array(count);
+    this.p = fixed ? new Int32Array(count) : new Float64Array(count);
     this.cruise = new Float64Array(count);
     this.speed = new Float64Array(count);
     this.free = new Float64Array(count);
@@ -45,10 +55,11 @@ export class RegionFlow {
       this.occupants =
       this.violations =
         0;
-    const initial = agents.map(
-      ({ from, to, progress }) =>
-        progress ?? this.links[this.lookup[from * this.n + to]].length / 2,
-    );
+    const initial = agents.map(({ from, to, progress }) => {
+      const lane = this.links[this.lookup[from * this.n + to]];
+      if (!fixed) return progress ?? lane.length / 2;
+      return Math.round(progress === undefined ? lane.length / 2 : progress * unit);
+    });
     const order = agents.map((_, id) => id).sort((a, b) => initial[b] - initial[a]);
     for (let r = 0; r < regions.length; r++) {
       for (const j of order) {
@@ -60,7 +71,8 @@ export class RegionFlow {
         this.goal[id] = this.away[id] = goal;
         this.home[id] = from;
         this.p[id] = initial[j];
-        this.speed[id] = this.cruise[id] = speed * (regions[r].speedScale ?? 1);
+        const velocity = speed * (regions[r].speedScale ?? 1);
+        this.speed[id] = this.cruise[id] = fixed ? Math.round(velocity * 1000) * 60 : velocity;
         const prior = this.tail[k];
         this.ahead[id] = prior;
         if (prior >= 0) this.behind[prior] = id;
@@ -229,6 +241,7 @@ export class RegionFlow {
   bind(mesh) {
     this.mesh = mesh;
     this.write(mesh);
+    return this;
   }
   sync(mesh) {
     return this.write(mesh);

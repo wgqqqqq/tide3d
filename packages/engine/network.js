@@ -129,6 +129,12 @@ export class RoadNetwork {
   path(from, to, closed = -1) {
     if (!validNode(from, this.nodes.length) || !validNode(to, this.nodes.length))
       throw RangeError('Invalid route endpoint');
+    return Array.from(this.#routes(closed).route(from, to, closed));
+  }
+  nextLanes(closed = -1) {
+    return this.#routes(closed).nextLanes(closed);
+  }
+  #routes(closed) {
     checkEdge(closed, this.edges.length);
     const planner = (this.#planner ??= create(this, { agents: [] }));
     // The open table is permanent. Reading it should not evict a detour.
@@ -136,7 +142,7 @@ export class RoadNetwork {
       planner.prepareRoute?.(closed);
       this.#prepared = closed;
     }
-    return Array.from(planner.route(from, to, closed));
+    return planner;
   }
   dispose() {
     this.#planner?.free?.();

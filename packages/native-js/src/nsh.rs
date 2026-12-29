@@ -360,7 +360,7 @@ struct Window {
     cpu: VecDeque<[u64; 2]>,
     timings: VecDeque<[f64; 5]>,
     stream_bytes: VecDeque<usize>,
-    paths: VecDeque<[usize; 6]>,
+    paths: VecDeque<[usize; 10]>,
     view_bytes: VecDeque<usize>,
     completions: VecDeque<Arc<AtomicU64>>,
     frames: usize,
@@ -393,6 +393,10 @@ impl Window {
             streams.fused_batches,
             streams.probing_batches,
             streams.parallel_batches,
+            streams.kernel_dispatches,
+            streams.kernel_seed_bytes,
+            streams.kernel_control_bytes,
+            streams.kernel_report_bytes,
         ]);
         self.view_bytes.push_back(phases.view_bytes);
         self.timings.push_back([
@@ -436,6 +440,8 @@ impl Window {
                 "batches":{"full":batches(0),"delta":batches(1),"motion":batches(2),
                     "fused":batches(3),"probing":batches(4),"parallel":batches(5)},
                 "streamBytesPerFrame":self.stream_bytes,"viewBytesTotal":self.view_bytes.iter().sum::<usize>(),
+                "kernel":{"instances":streams.kernel_instances,"dispatches":batches(6),
+                  "seedBytes":batches(7),"controlBytes":batches(8),"reportBytes":batches(9)},
                 "planarInstances":streams.planar_instances,"denseInstances":streams.dense_instances,"streamBytes":streams.bytes,
                 "path":s.path,"draws":s.draws,"instances":s.instances,
                 "dispatches":s.dispatches,"instanceBytes":s.instance_bytes}),

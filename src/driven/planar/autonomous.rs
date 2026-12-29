@@ -127,11 +127,11 @@ impl DrivenRenderer {
             batch.allocate(device, n, true);
         }
         let data = batch.data.as_ref().unwrap();
-        if resized {
+        if batch.output.take().is_some() || resized {
             self.workload.take();
-            if let Some(lists) = &data.lists {
-                lists.configure(queue, batch.bounds, n as u32, batch.index_counts());
-            }
+        }
+        if resized && let Some(lists) = &data.lists {
+            lists.configure(queue, batch.bounds, n as u32, batch.index_counts());
         }
         let pipeline = self.flow_pipeline.get_or_insert_with(|| {
             let module = device.create_shader_module(gpu::include_wgsl!("autonomous.wgsl"));

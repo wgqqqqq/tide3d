@@ -1,0 +1,157 @@
+use super::*;
+
+// Unrelated to either network traffic or planar motion. A caller-owned
+// compute shader emits world matrices directly to the draw allocation.
+#[test]
+#[ignore = "requires compute and indexed indirect draws"]
+fn resident_output_transitions_and_visibility() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    let module = d.create_shader_module(gpu::ShaderModuleDescriptor {
+        label: None,
+        source: gpu::ShaderSource::Wgsl(
+            r#"
+struct Instance { matrix: array<f32, 16>, color: u32 }
+@group(0) @binding(0) var<storage, read_write> output: array<Instance>;
+
+@compute @workgroup_size(64)
+fn write_rows(@builtin(global_invocation_id) id: vec3u) {
+    let i = id.x;
+    if i >= arrayLength(&output) { return; }
+    let x = f32(i % 17u) / 16.0 - 0.5;
+    let y = select(4.0, 0.5, i % 3u == 0u);
+    output[i].matrix = array<f32, 16>(
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0.5, 1
+    );
+    output[i].color = 0x01ffffffu;
+}
+@compute @workgroup_size(64)
+fn hide(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < arrayLength(&output) { output[id.x].matrix[13] = 4.0; }
+}"#
+            .into(),
+        ),
+    });
+    let make = |entry_point| {
+        d.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some(entry_point),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    };
+    let write = make("write_rows");
+    let hide = make("hide");
+    let mut r = rig.renderer()?;
+    let mut reference = rig.renderer()?;
+    assert!(!r.supports_resident_output(d, 0));
+    assert!(!r.supports_resident_output(d, usize::MAX));
+    assert!(r.resident_output(d, q, 55, 1).is_err());
+    for mode in [RenderMode::Direct, RenderMode::GpuDriven] {
+        rig.app.set_render_mode(mode);
+        let driven = mode == RenderMode::GpuDriven;
+        for n in [10003usize, 1, 513, 100003, 100] {
+            let bytes = (n * 68) as u64;
+            let visible = driven.then_some(n.div_ceil(3) as u32);
+            let cull = if !driven {
+                0
+            } else if n <= 512 {
+                1
+            } else {
+                3
+            };
+            let encode = |source: &gpu::Buffer, pipeline: &gpu::ComputePipeline| {
+                let group = d.create_bind_group(&gpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries: &[gpu::BindGroupEntry {
+                        binding: 0,
+                        resource: gpu::BindingResource::Buffer(gpu::BufferBinding {
+                            buffer: source,
+                            offset: 0,
+                            size: gpu::BufferSize::new(bytes),
+                        }),
+                    }],
+                });
+                let mut encoder = d.create_command_encoder(&Default::default());
+                {
+                    let mut pass = encoder.begin_compute_pass(&Default::default());
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &group, &[]);
+                    pass.dispatch_workgroups(n.div_ceil(64) as u32, 1, 1);
+                }
+                encoder
+            };
+            let expected: Vec<_> = (0..n)
+                .map(|i| {
+                    let mut row = model([(i % 17) as f32 / 16. - 0.5, 0.5, 0., -1.], 1);
+                    row.matrix[13] = if i % 3 == 0 { 0.5 } else { 4. };
+                    row
+                })
+                .collect();
+            reference.sync(d, q, 1, &expected)?;
+            let image = rig.check(&mut reference, visible, 0, cull)?;
+            assert!(image.as_chunks::<4>().0.iter().any(|p| *p != image[..4]));
+
+            // A pending planar expansion must not overwrite the compute output.
+            let poses = vec![[0., 0.5, 0., -1.]; n];
+            r.sync_planar(d, q, 1, &poses, 0)?;
+            let source = r.resident_output_with_slot(d, q, 1, n, 1)?;
+            assert!(r.resident_instances(1).is_none());
+            assert!(r.resident_output(d, q, 1, 0).is_err());
+            assert!(r.resident_output_with_slot(d, q, 1, n, 255).is_err());
+            assert!(r.sync_planar(d, q, 1, &[[f32::NAN; 4]], 0).is_err());
+            assert!(r.resident_instances(1).is_none());
+            assert!(rig.check_encoded(&mut r, encode(&source, &write), visible, 0, cull)? == image);
+            assert!(rig.check(&mut r, visible, 0, 0)? == image);
+
+            // Reusing an allocation still invalidates the old culling result.
+            assert_eq!(source, r.resident_output_with_slot(d, q, 1, n, 1)?);
+            let empty =
+                rig.check_encoded(&mut r, encode(&source, &hide), driven.then_some(0), 0, cull)?;
+            assert!(empty != image);
+            assert!(empty.as_chunks::<4>().0.iter().all(|p| *p == empty[..4]));
+            assert_eq!(r.sync(d, q, 1, &expected)?.bytes, n * 68);
+            assert_eq!(r.resident_instances(1).unwrap(), expected);
+            assert!(rig.check(&mut r, visible, 0, cull)? == image);
+
+            r.resident_output(d, q, 1, 1)?;
+            assert_eq!(r.sync_planar_delta(d, q, 1, &poses, 0)?.bytes, n * 16);
+            assert_eq!(r.resident_instances(1).unwrap().len(), n);
+            rig.check(&mut r, driven.then_some(n as u32), 1, cull)?;
+            r.resident_output(d, q, 1, n)?;
+            r.sync_planar_flow(d, q, 1, &poses, [-1., -1., 1., 1.], 0)?;
+            assert_eq!(r.resident_instances(1).unwrap().len(), n);
+            rig.check(&mut r, driven.then_some(n as u32), 1, cull)?;
+            r.resident_output(d, q, 1, n)?;
+            r.sync(d, q, 1, &[])?;
+            assert_eq!(r.stats().instances, 0);
+        }
+    }
+    // Host blending needs CPU depth keys. Reject before rendering instead of
+    // manufacturing a sort position or reading a transform back from the GPU.
+    r.resident_output(d, q, 1, 1)?;
+    let mut encoder = d.create_command_encoder(&Default::default());
+    let mut view = [0.; 56];
+    view[..16].copy_from_slice(&Mat4::IDENTITY.to_cols_array());
+    view[25] = 1.;
+    let result = r.render_three(
+        Frame {
+            device: d,
+            queue: q,
+            target: &rig.view,
+            encoder: &mut encoder,
+            format: rig.target.format(),
+            size: (64, 64),
+        },
+        &mut rig.app,
+        &view,
+        &[1., 1., 1., 32., 0., 1., 0., 0.],
+    );
+    assert!(result.unwrap_err().contains("non-blended"));
+    r.remove(1);
+    assert!(r.resident_output(d, q, 1, 1).is_err());
+    Ok(())
+}

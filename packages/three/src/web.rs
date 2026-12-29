@@ -432,6 +432,34 @@ impl Backend {
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn create_kernel(
+        &mut self,
+        shader: &str,
+        groups: u32,
+        state: &[u32],
+        data: &[u32],
+        control: &[u32],
+        words: u32,
+    ) -> Result<WebKernel, JsValue> {
+        let inner = self
+            .bridge
+            .create_kernel(shader, groups, [state, data, control], words)
+            .map_err(error)?;
+        Ok(WebKernel { inner })
+    }
+    pub fn run_kernel(
+        &mut self,
+        kernel: &mut WebKernel,
+        id: u32,
+        slot: u32,
+        count: u32,
+        steps: u32,
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .run_kernel(&mut kernel.inner, id, slot, count, steps)
+            .map_err(error)
+    }
+
     pub fn sync_autonomous(
         &mut self,
         id: u32,
@@ -594,4 +622,58 @@ fn wait_for_queue(queue: &tide3d::wgpu::Queue) -> JsValue {
         Ok(JsValue::UNDEFINED)
     })
     .into()
+}
+
+#[wasm_bindgen]
+pub struct WebKernel {
+    inner: tide3d::instance_kernel::InstanceKernel,
+}
+#[wasm_bindgen]
+impl WebKernel {
+    pub fn controls(&self, control: &[u32]) -> Result<(), JsValue> {
+        self.inner.controls(control).map_err(error)
+    }
+    // A separate ticket avoids borrowing the kernel across await.
+    pub fn ticket(&self) -> KernelTicket {
+        KernelTicket {
+            buffer: self.inner.copy_report(),
+        }
+    }
+}
+#[wasm_bindgen]
+pub struct KernelTicket {
+    buffer: tide3d::wgpu::Buffer,
+}
+#[wasm_bindgen]
+impl KernelTicket {
+    pub async fn read(self) -> Result<Vec<u32>, JsValue> {
+        let slice = self.buffer.slice(..);
+        let shared = Arc::new(Mutex::new((None, None::<Waker>)));
+        let done = shared.clone();
+        slice.map_async(tide3d::wgpu::MapMode::Read, move |result| {
+            let waker = {
+                let mut state = done.lock().unwrap();
+                state.0 = Some(result);
+                state.1.take()
+            };
+            if let Some(w) = waker {
+                w.wake();
+            }
+        });
+        std::future::poll_fn(|cx| {
+            let mut state = shared.lock().unwrap();
+            if let Some(result) = state.0.take() {
+                return Poll::Ready(result);
+            }
+            state.1 = Some(cx.waker().clone());
+            Poll::Pending
+        })
+        .await
+        .map_err(|e| error(e.to_string()))?;
+        let data =
+            bytemuck::cast_slice(&slice.get_mapped_range().map_err(|e| error(e.to_string()))?)
+                .to_vec();
+        self.buffer.unmap();
+        Ok(data)
+    }
 }

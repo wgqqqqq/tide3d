@@ -229,6 +229,17 @@ fn network<'js>(
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
     )?;
+    let lanes = network.clone();
+    obj.set(
+        "nextLanes",
+        Func::from(move |ctx: Ctx<'js>, closed: f64| {
+            let packet = lanes
+                .borrow()
+                .next_lanes(closed)
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, packet)
+        }),
+    )?;
     obj.set(
         "route",
         Func::from(move |ctx: Ctx<'js>, from: f64, to: f64, closed: f64| {
@@ -899,11 +910,13 @@ fn network_routes_and_local_observation_in_quickjs() {
             batch.prepareRoute(1);
             const open = batch.route(0,2,-1);
             const blocked = batch.route(0,2,1);
+            const lanes = batch.nextLanes(1);
             batch.prepareRoute(1);
             const untouched = batch.observe(-Infinity,-Infinity,Infinity,Infinity);
             const local = batch.step(1,-5,-5,5,5);
             const full = batch.observe(-Infinity,-Infinity,Infinity,Infinity);
-            open instanceof Float64Array && open.join() === '0,1,2' &&
+            lanes instanceof Uint32Array && lanes[1]===0 && lanes[2]===0xffffffff &&
+              open instanceof Float64Array && open.join() === '0,1,2' &&
               untouched[0]===0 && untouched[3]===0 && untouched[8]===10 &&
               blocked.length===0 && local.length===7 && local[3]===1 &&
               full instanceof Float64Array && full.length===18 && full[0]===1 &&

@@ -1,6 +1,6 @@
 //! Small undirected metric networks with one lane per direction.
 //! Positions are in the XZ plane, speeds in metres/second. No renderer required.
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 pub(crate) mod regions;
 pub use regions::NetworkRegions;
@@ -415,6 +415,38 @@ impl Network {
         Ok(())
     }
 
+    fn next_hops(&self, closed: Option<usize>) -> Result<Cow<'_, [usize]>, &'static str> {
+        self.map.check(closed)?;
+        if closed == self.closed {
+            return Ok(Cow::Borrowed(&self.next));
+        }
+        if let Some((key, table)) = &self.cached
+            && *key == closed
+        {
+            return Ok(Cow::Borrowed(table));
+        }
+        Ok(Cow::Owned(self.map.routes(closed)))
+    }
+
+    /// One directed lane per (source, goal) pair, in row-major order.
+    /// Each edge has forward and reverse IDs 2*i and 2*i+1. A diagonal
+    /// or unreachable pair has no outgoing lane and uses u32::MAX.
+    pub fn next_lanes(&self, closed: Option<usize>) -> Result<Vec<u32>, &'static str> {
+        let n = self.map.nodes.len();
+        Ok(self
+            .next_hops(closed)?
+            .iter()
+            .enumerate()
+            .map(|(i, &hop)| {
+                if hop == NONE || i / n == hop {
+                    u32::MAX
+                } else {
+                    self.map.ids[i / n * n + hop] as u32
+                }
+            })
+            .collect())
+    }
+
     /// Compute a path without altering the active closure or agent state.
     pub fn route(
         &self,
@@ -422,22 +454,11 @@ impl Network {
         to: usize,
         closed: Option<usize>,
     ) -> Result<Vec<usize>, &'static str> {
-        self.map.check(closed)?;
         let n = self.map.nodes.len();
         if from >= n || to >= n {
             return Err("Unknown network node");
         }
-        let alternative;
-        let next: &[usize] = if closed == self.closed {
-            &self.next
-        } else if let Some((key, table)) = &self.cached
-            && *key == closed
-        {
-            table
-        } else {
-            alternative = self.map.routes(closed);
-            &alternative
-        };
+        let next = self.next_hops(closed)?;
         let mut out = vec![from];
         while from != to {
             from = next[from * n + to];
@@ -720,6 +741,12 @@ mod tests {
         net.prepare_route(None).unwrap();
         net.prepare_route(Some(1)).unwrap();
         assert!(net.prepare_route(Some(2)).is_err());
+        let x = u32::MAX;
+        assert_eq!(net.next_lanes(None).unwrap(), [x, 0, 0, 1, x, 2, 3, 3, x]);
+        assert_eq!(
+            net.next_lanes(Some(1)).unwrap(),
+            [x, 0, x, 1, x, x, x, x, x]
+        );
         assert_eq!(net.route(0, 2, None).unwrap(), [0, 1, 2]);
         assert!(net.route(0, 2, Some(1)).unwrap().is_empty());
         assert_eq!(net.stats(), initial);

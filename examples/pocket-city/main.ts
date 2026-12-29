@@ -33,7 +33,7 @@ let flow = start(),
   wasClosed = false,
   wasZoom = false;
 
-connect(renderer, (controls, steps, aspect) => {
+connect(renderer, (controls, steps, aspect, observe) => {
   const { closed, night, zoom, reset } = controls;
   const count = controls.count ?? 100;
   const changedScale = lastCount !== count;
@@ -61,7 +61,14 @@ connect(renderer, (controls, steps, aspect) => {
     else if (controls.manual)
       renderer.renderRetained(scene, camera, Number(closed) + 2 * Number(night));
     else renderer.renderRetained(scene, camera);
-    return { ...stats, ...regional.schedule(), repairs: 0, won: false };
+    // Read the GPU counters only at observation points, after submission.
+    return {
+      ...stats,
+      ...regional.schedule(),
+      ...(observe ? regional.inspect(observe) : {}),
+      repairs: 0,
+      won: false,
+    };
   }
   const view = zoom ? local : undefined;
   const before = flow.stats.delivered;

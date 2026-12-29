@@ -17,6 +17,9 @@ export class RoadNetwork {
   readonly edges: readonly (readonly [number, number])[];
   /** Includes endpoints. An empty path means no connection. Pass the closed edge index, or -1. */
   path(from: number, to: number, closed?: number): number[];
+  /** First lane per source/goal pair, row-major. Edge i uses 2*i forward, 2*i+1 reverse.
+   * A missing route or identical endpoints use 0xffffffff. */
+  nextLanes(closed?: number): Uint32Array;
   /** Release cached preview routes. Calling path() again recreates them on demand. */
   dispose(): void;
 }

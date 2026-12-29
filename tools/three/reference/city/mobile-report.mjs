@@ -42,6 +42,92 @@ function checkWindow(point, previous, simulator, native, where) {
   }
 }
 
+// Pocket City's sampled GPU path uses one kernel per callback and observes
+// its report once at the end of each window. No packet layout is assumed.
+function kernelReport(run, samples) {
+  const keys = ['instances', 'dispatches', 'seedBytes', 'controlBytes', 'reportBytes'];
+  let active = false;
+  for (const [i, point] of samples.entries()) {
+    const kernel = point.profile?.kernel;
+    if (kernel === undefined) continue;
+    const where = run.mode + ' ' + run.states[i].capture + ' kernel';
+    for (const key of keys) {
+      const n = kernel?.[key];
+      assert(Number.isSafeInteger(n) && n >= 0, where + ' invalid ' + key);
+      if (key.endsWith('Bytes')) assert.equal(n % 4, 0, where + ' misaligned ' + key);
+    }
+    if (!kernel.dispatches) {
+      assert(
+        keys.every((key) => kernel[key] === 0),
+        where + ' activity without dispatch',
+      );
+    } else {
+      assert.notEqual(run.mode, 'three', where);
+      active = true;
+    }
+  }
+  if (run.mode !== 'three' && run.states.some((s) => s.kernel)) {
+    assert(active, run.mode + ' kernel telemetry absent');
+  }
+  if (!active) return;
+
+  const totals = {
+    samples: 0,
+    dispatches: 0,
+    seedBytes: 0,
+    controlBytes: 0,
+    uploadBytes: 0,
+    reportBytes: 0,
+    cpuSubmitMs: 0,
+  };
+  const stages = {};
+  for (const [i, point] of samples.entries()) {
+    const { capture, submitted } = run.states[i];
+    const where = run.mode + ' ' + capture + ' kernel';
+    const { kernel, streamByteStats, meanMs } = point.profile;
+    const n = point.cadence.samples;
+    assert.notEqual(run.states[i].kernel, false, where + ' mode mismatch');
+    assert(kernel, where + ' missing window');
+    assert.equal(kernel.dispatches, n, where + ' dispatch count');
+    assert.equal(kernel.instances, submitted, where + ' submitted instances');
+    assert(positiveInteger(kernel.reportBytes), where + ' missing observation');
+    assert.equal(kernel.reportBytes, point.summaryBytes, where + ' observation bytes');
+    assert.equal(point.poseBytes, 0, where + ' unexpected JS poses');
+    assert.equal(streamByteStats.total, 0, where + ' unexpected CPU pose stream');
+    const ms = meanMs?.streamUpload;
+    assert(
+      Number.isFinite(ms) && ms >= 0 && ms <= point.workMs.mean + 0.002,
+      where + ' CPU submit',
+    );
+    const stage = (stages[capture] = {
+      samples: n,
+      instances: kernel.instances,
+      dispatches: kernel.dispatches,
+      seedBytes: kernel.seedBytes,
+      controlBytes: kernel.controlBytes,
+      uploadBytes: kernel.seedBytes + kernel.controlBytes,
+      reportBytes: kernel.reportBytes,
+      cpuSubmitMs: ms * n,
+    });
+    for (const key of Object.keys(totals)) {
+      totals[key] += stage[key];
+      assert(
+        key === 'cpuSubmitMs' ? Number.isFinite(totals[key]) : Number.isSafeInteger(totals[key]),
+        where + ' total overflow for ' + key,
+      );
+    }
+  }
+  return {
+    scope: 'Final 100 callbacks per 120-step stage. Instances describe the final callback only.',
+    traffic:
+      'Upload counts seeds and controls. Report counts GPU readback. Excludes device-local writes, view data and unsampled callbacks.',
+    timing:
+      'CPU submit is streamUpload wall time. Work includes the checkpoint wait. GPU execution and readback time are not isolated.',
+    totals,
+    stages,
+  };
+}
+
 export function mobileReport(runs, physical = false) {
   const { gpu, three } = runs;
   assert(gpu && three, 'Both GPUView and WKWebView trials are required');
@@ -85,6 +171,9 @@ export function mobileReport(runs, physical = false) {
       ['all', 'cull', 'window', 'open'][phase] + (cycle === 1 ? '' : '-' + cycle),
     );
     assert.equal(state.tick, 120 * (i + 1));
+    assert.equal(state.kernel, gpu.states[0].kernel);
+    if (state.kernel !== undefined) assert.equal(typeof state.kernel, 'boolean');
+    if (state.kernel) assert.equal(state.observedTick, state.tick, 'Stale kernel observation');
     assert.equal(state.cycles, cycles);
     assert.equal(state.shots, simulator, 'Host screenshot setting disagrees with platform');
     assert.equal(state.count, count);
@@ -146,6 +235,8 @@ export function mobileReport(runs, physical = false) {
         };
       }),
     };
+    const kernel = kernelReport(run, samples);
+    if (kernel) result.modes[mode].kernel = kernel;
   }
   return result;
 }

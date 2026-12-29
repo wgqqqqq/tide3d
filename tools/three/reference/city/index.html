@@ -112,7 +112,8 @@
 <script>
   const $ = id => document.getElementById(id);
   const labels = { closed:['封路','通车'],zoom:['近景','全城'],night:['夜晚','白天'],paused:['暂停','继续'] };
-  const defaults = { closed:false, night:false, zoom:false, paused:false, reset:0 };
+  const kernel=new URLSearchParams(location.search).get("kernel")==="1";
+  const defaults = { kernel,closed:false, night:false, zoom:false, paused:false, reset:0 };
   $('scale').onchange=()=>{
     defaults.count=Number($('scale').value);
     load($('web').getAttribute('aria-pressed')==='true'?'web':'three');
@@ -161,7 +162,7 @@
     set('loading','正在建造街区…');
     frame=document.createElement('iframe');
     frame.title='掌上城市';
-    frame.src='./'+mode+'/index.html?count='+(defaults.count??100);
+    frame.src='./'+mode+'/index.html?count='+(defaults.count??100)+(kernel?'&kernel=1':'');
     $('stage').prepend(frame);
     timer=setTimeout(()=>set('loading','城市尚未启动。请检查浏览器图形支持，或切换引擎试试。'),15000);
   }

@@ -904,7 +904,7 @@ impl Raster {
             let mut masked = false;
             for b in batches.iter().filter(|b| b.count() > 0) {
                 if self.host.side > 0 {
-                    let slot = usize::from(b.first().unwrap().color[3]);
+                    let slot = usize::from(b.material_slot());
                     if self.host.casters[slot / 32] & (1 << (slot % 32)) == 0 {
                         continue;
                     }

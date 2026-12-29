@@ -1,0 +1,168 @@
+{
+  "platform": "ios-simulator",
+  "cycles": 2,
+  "count": 100000,
+  "width": 1179,
+  "height": 1584,
+  "presentedFps": null,
+  "energyJ": null,
+  "gpuHardwareMs": null,
+  "modes": {
+    "gpu": {
+      "samples": 800,
+      "intervalOver25Ms": 4,
+      "intervalOver50Ms": 0,
+      "worstWindowP99Ms": 27.078,
+      "peakSampledRssKiB": 146784,
+      "peakSampledFootprintKiB": 38146,
+      "checkpointWallMs": 14000.068540999999,
+      "checkpointHostCpuMs": 1917.129,
+      "thermalStates": [
+        "nominal"
+      ],
+      "lowPowerModes": [
+        false
+      ],
+      "perCycle": [
+        {
+          "cycle": 1,
+          "workMeanMs": 0.8656424999999999,
+          "instancePayloadBytes": 0,
+          "intervalOver25Ms": 2
+        },
+        {
+          "cycle": 2,
+          "workMeanMs": 0.8062675000000001,
+          "instancePayloadBytes": 0,
+          "intervalOver25Ms": 2
+        }
+      ],
+      "kernel": {
+        "scope": "Final 100 callbacks per 120-step stage. Instances describe the final callback only.",
+        "traffic": "Upload counts seeds and controls. Report counts GPU readback. Excludes device-local writes, view data and unsampled callbacks.",
+        "timing": "CPU submit is streamUpload wall time. Work includes the checkpoint wait. GPU execution and readback time are not isolated.",
+        "totals": {
+          "samples": 800,
+          "dispatches": 800,
+          "seedBytes": 0,
+          "controlBytes": 0,
+          "uploadBytes": 0,
+          "reportBytes": 256000,
+          "cpuSubmitMs": 140.931288
+        },
+        "stages": {
+          "all": {
+            "samples": 100,
+            "instances": 100000,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 14.534955000000005
+          },
+          "cull": {
+            "samples": 100,
+            "instances": 100000,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 19.191252000000006
+          },
+          "window": {
+            "samples": 100,
+            "instances": 100,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 24.908255999999998
+          },
+          "open": {
+            "samples": 100,
+            "instances": 100000,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 16.096208999999995
+          },
+          "all-2": {
+            "samples": 100,
+            "instances": 100000,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 16.155327999999997
+          },
+          "cull-2": {
+            "samples": 100,
+            "instances": 100000,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 16.109289
+          },
+          "window-2": {
+            "samples": 100,
+            "instances": 100,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 17.48921
+          },
+          "open-2": {
+            "samples": 100,
+            "instances": 100000,
+            "dispatches": 100,
+            "seedBytes": 0,
+            "controlBytes": 0,
+            "uploadBytes": 0,
+            "reportBytes": 32000,
+            "cpuSubmitMs": 16.446789000000003
+          }
+        }
+      }
+    },
+    "three": {
+      "samples": 800,
+      "intervalOver25Ms": 0,
+      "intervalOver50Ms": 0,
+      "worstWindowP99Ms": 19,
+      "peakSampledRssKiB": 162480,
+      "peakSampledFootprintKiB": 22930,
+      "checkpointWallMs": 14032.393875000002,
+      "checkpointHostCpuMs": 514.195,
+      "thermalStates": [
+        "nominal"
+      ],
+      "lowPowerModes": [
+        false
+      ],
+      "perCycle": [
+        {
+          "cycle": 1,
+          "workMeanMs": 3.81,
+          "instancePayloadBytes": null,
+          "intervalOver25Ms": 0
+        },
+        {
+          "cycle": 2,
+          "workMeanMs": 3.6675,
+          "instancePayloadBytes": null,
+          "intervalOver25Ms": 0
+        }
+      ]
+    }
+  }
+}

@@ -13,6 +13,7 @@ mod geometry;
 #[cfg(test)]
 mod heap_probe;
 mod image;
+mod kernel;
 mod materials;
 mod packing;
 mod phases;
@@ -189,6 +190,7 @@ fn bind(
     globals.set("innerHeight", height)?;
     let api = Object::new(ctx.clone())?;
     let canvases = canvas::bind(&api)?;
+    kernel::bind(&api, host)?;
     let state = host.clone();
     api.set(
         "uploadCanvas",

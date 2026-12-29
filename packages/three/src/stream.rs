@@ -33,6 +33,11 @@ pub struct StreamProfile {
     /// Native CPU wall time. Does not include GPU execution or waiting for completion.
     pub extract_ms: f64,
     pub upload_ms: f64,
+    pub kernel_instances: usize,
+    pub kernel_dispatches: usize,
+    pub kernel_seed_bytes: usize,
+    pub kernel_control_bytes: usize,
+    pub kernel_report_bytes: usize,
     pub planar_instances: usize,
     pub dense_instances: usize,
     pub bytes: usize,
@@ -113,6 +118,73 @@ fn layout(slot: u32, parent: &[f32]) -> Result<([u8; 4], Option<Mat4>), String> 
 }
 
 impl Bridge {
+    pub fn create_kernel(
+        &mut self,
+        shader: &str,
+        groups: u32,
+        buffers: [&[u32]; 3],
+        report_words: u32,
+    ) -> Result<tide3d::instance_kernel::InstanceKernel, String> {
+        let kernel = tide3d::instance_kernel::InstanceKernel::new(
+            &self.device,
+            &self.queue,
+            shader,
+            groups,
+            buffers,
+            report_words,
+        )?;
+        self.streams.profile.kernel_seed_bytes += buffers
+            .iter()
+            .map(|b| std::mem::size_of_val(*b))
+            .sum::<usize>();
+        Ok(kernel)
+    }
+    pub fn kernel_control(&mut self, bytes: usize) {
+        self.streams.profile.kernel_control_bytes += bytes;
+    }
+    pub fn kernel_observation(&mut self, bytes: usize) {
+        self.streams.profile.kernel_report_bytes += bytes;
+    }
+    pub fn run_kernel(
+        &mut self,
+        kernel: &mut tide3d::instance_kernel::InstanceKernel,
+        id: u32,
+        slot: u32,
+        count: u32,
+        steps: u32,
+    ) -> Result<usize, String> {
+        if steps > 120 {
+            return Err("At most 120 fixed steps per dispatch".into());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let start = std::time::Instant::now();
+        let config = if count == 0 {
+            kernel.compute(steps)?
+        } else {
+            if !kernel.writes_instances() {
+                return Err("A bound kernel must write instance output at binding 3".into());
+            }
+            let output = self.renderer.resident_output_with_slot(
+                &self.device,
+                &self.queue,
+                id,
+                count as usize,
+                slot,
+            )?;
+            self.streams.remove(id);
+            kernel.dispatch(&output, steps, slot, count)?
+        };
+        let profile = &mut self.streams.profile;
+        profile.kernel_instances += count as usize;
+        profile.kernel_dispatches += 1;
+        profile.kernel_control_bytes += config;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            profile.upload_ms += start.elapsed().as_secs_f64() * 1000.;
+        }
+        Ok(config)
+    }
+
     /// Upload immutable GPU motion seeds once per mesh allocation.
     pub fn sync_autonomous(
         &mut self,

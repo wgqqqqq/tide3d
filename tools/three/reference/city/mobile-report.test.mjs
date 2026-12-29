@@ -138,3 +138,119 @@ test('rejects invalid timing, counts and mismatched workloads even in an optiona
     assert.throws(() => mobileReport(runs), assert.AssertionError);
   }
 });
+
+function kernelCapture() {
+  const runs = capture();
+  for (const { capture: key, submitted } of runs.gpu.states) {
+    const stage = runs.gpu.stages[key];
+    stage.summaryBytes = 3200;
+    stage.poseBytes = 0;
+    stage.profile = {
+      streamByteStats: { total: 0, mean: 0 },
+      meanMs: { streamUpload: 0.125 },
+      kernel: {
+        instances: submitted,
+        dispatches: 100,
+        seedBytes: 0,
+        controlBytes: 0,
+        reportBytes: 3200,
+      },
+    };
+  }
+  return runs;
+}
+
+test('absent or entirely idle kernel counters preserve previous summaries', () => {
+  const runs = capture();
+  const old = mobileReport(runs);
+  for (const stage of Object.values(runs.gpu.stages)) {
+    stage.profile.kernel = {
+      instances: 0,
+      dispatches: 0,
+      seedBytes: 0,
+      controlBytes: 0,
+      reportBytes: 0,
+    };
+  }
+  assert.deepEqual(mobileReport(runs), old);
+});
+
+test('keeps kernel clock, writes and observations separate across cycles', () => {
+  const runs = kernelCapture();
+  runs.gpu.stages.all.profile.kernel.seedBytes = 1024;
+  runs.gpu.stages['cull-2'].profile.kernel.controlBytes = 16;
+  const { gpu, three, parallel } = mobileReport(runs).modes;
+  assert(!three.kernel && !parallel.kernel);
+  assert.deepEqual(gpu.kernel.totals, {
+    samples: 800,
+    dispatches: 800,
+    seedBytes: 1024,
+    controlBytes: 16,
+    uploadBytes: 1040,
+    reportBytes: 25600,
+    cpuSubmitMs: 100,
+  });
+  assert.deepEqual(gpu.kernel.stages.window, {
+    samples: 100,
+    instances: 100,
+    dispatches: 100,
+    seedBytes: 0,
+    controlBytes: 0,
+    uploadBytes: 0,
+    reportBytes: 3200,
+    cpuSubmitMs: 12.5,
+  });
+  assert.equal(gpu.kernel.stages['cull-2'].uploadBytes, 16);
+  assert.equal(gpu.kernel.stages['open-2'].instances, 10000);
+  assert.equal(gpu.perCycle[0].instancePayloadBytes, 0);
+  // A different report width must agree with the observed packet, not a constant.
+  for (const stage of Object.values(runs.gpu.stages)) {
+    stage.profile.kernel.reportBytes = stage.summaryBytes = 72;
+  }
+  assert.equal(mobileReport(runs).modes.gpu.kernel.totals.reportBytes, 8 * 72);
+});
+
+test('rejects fabricated dispatch, transfer or clock counters', () => {
+  for (const alter of [
+    (s) => delete s.profile.kernel,
+    (s) => (s.profile.kernel = null),
+    (s) => (s.profile.kernel.instances = 10000),
+    (s) => (s.profile.kernel.dispatches = 99),
+    (s) => (s.profile.kernel.dispatches = 0),
+    (s) => (s.profile.kernel.seedBytes = 3),
+    (s) => (s.profile.kernel.controlBytes = -4),
+    (s) => (s.profile.kernel.seedBytes = Number.MAX_SAFE_INTEGER - 3),
+    (s) => (s.profile.kernel.reportBytes = s.summaryBytes = 0),
+    (s) => (s.summaryBytes = 4),
+    (s) => (s.poseBytes = 64),
+    (s) => (s.profile.streamByteStats = { total: 6400, mean: 64 }),
+    (s) => (s.profile.meanMs.streamUpload = Infinity),
+    (s) => (s.profile.meanMs.streamUpload = s.workMs.mean + 1),
+    (s) => delete s.profile.kernel.controlBytes,
+  ]) {
+    const runs = kernelCapture();
+    runs.gpu.stages.all.profile.kernel.controlBytes = 16;
+    alter(runs.gpu.stages['window-2']);
+    assert.throws(() => mobileReport(runs), assert.AssertionError);
+  }
+  const runs = kernelCapture();
+  runs.three.stages.all.profile = runs.gpu.stages.all.profile;
+  assert.throws(() => mobileReport(runs), assert.AssertionError);
+});
+
+test('a declared kernel trial requires current observations and matching counters', () => {
+  const runs = kernelCapture();
+  delete runs.parallel;
+  for (const run of Object.values(runs)) {
+    for (const state of run.states) {
+      state.kernel = true;
+      state.observedTick = state.tick;
+    }
+  }
+  assert.equal(mobileReport(runs).modes.gpu.kernel.totals.dispatches, 800);
+  runs.gpu.states[1].observedTick--;
+  assert.throws(() => mobileReport(runs), /Stale kernel observation/);
+  runs.gpu.states[1].observedTick++;
+  for (const point of Object.values(runs.gpu.stages)) delete point.profile.kernel;
+  assert.throws(() => mobileReport(runs), /telemetry absent/);
+});

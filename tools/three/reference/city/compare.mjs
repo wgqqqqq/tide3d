@@ -27,6 +27,7 @@ const count = process.argv.includes('--count')
   : 100;
 assert([100, 10000, 100000].includes(count));
 const scale = count > 100;
+const kernel = process.argv.includes('--kernel');
 const cycles = process.argv.includes('--cycles')
   ? Number(process.argv[process.argv.indexOf('--cycles') + 1])
   : 1;
@@ -68,13 +69,20 @@ assert(
   !modes.length || (scale && modes.every((m) => extra.includes(m))),
   'Expected a scale and named modes: ' + extra.join(', '),
 );
+if (kernel)
+  assert(
+    scale && !modes.length,
+    '--kernel needs 10k or 100k and uses its matched fixed-point pair',
+  );
 const dir = resolve(
   process.env.CITY_RESULTS ||
-    (cycles > 1
-      ? 'target/city/sustained/' + count + '/' + cycles
-      : scale
-        ? 'target/city/scale/' + count
-        : 'target/city/results'),
+    (kernel
+      ? 'target/city/kernel/' + count + '/' + cycles
+      : cycles > 1
+        ? 'target/city/sustained/' + count + '/' + cycles
+        : scale
+          ? 'target/city/scale/' + count
+          : 'target/city/results'),
   platform,
 );
 mkdirSync(dir, { recursive: true });
@@ -105,6 +113,7 @@ async function measure(mode) {
   const options = {
     TIDE_CITY_TRIAL: native ? 'gpu' : 'three',
     TIDE_CITY_COUNT: String(count),
+    TIDE_CITY_KERNEL: kernel ? '1' : null,
     TIDE_CITY_CYCLES: String(cycles),
     TIDE_RETAINED_V30: ['r30', 'oldview', 'r29'].includes(mode) ? '1' : null,
     TIDE_CITY_COPY: mode === 'copy' ? '1' : null,
@@ -259,6 +268,8 @@ async function measure(mode) {
             serial,
             ...sim
           } = state;
+          assert.equal(!!sim.kernel, kernel);
+          if (kernel) assert.equal(sim.observedTick, sim.tick);
           assert.equal(sim.count, count);
           assert.equal(sim.cycles, cycles);
           if (ios || phone) {
@@ -270,15 +281,24 @@ async function measure(mode) {
           assert.equal(sim.visible, sim.submitted);
           if (native) {
             assert(profile?.draws > 0, 'missing profile for ' + capture);
-            assert.equal(summaryBytes, 72);
+            assert.equal(summaryBytes, kernel ? (count / 100) * 32 : 72);
             assert.equal(poseBytes, copy ? sim.submitted * 64 : 0);
-            assert.equal(regionInstances, copy ? 0 : sim.submitted);
+            assert.equal(regionInstances, copy || kernel ? 0 : sim.submitted);
+            if (kernel) {
+              assert.equal(profile.kernel.instances, sim.submitted);
+              assert.equal(profile.kernel.dispatches, 100);
+              assert.equal(profile.kernel.reportBytes, summaryBytes);
+              assert.equal(profile.kernel.seedBytes, 0);
+              assert.equal(profile.kernel.controlBytes, 0);
+              assert.equal(profile.streamByteStats.total, 0);
+              assert.equal(transferBytes, 0);
+            }
             if (serial) assert.equal(workerCount, 1);
             assert.equal(retainedScene, !copy && !live, 'unexpected static scene reuse');
             if (retainedScene && !manual)
               assert(retainedChecks > 0, 'automatic invalidation guard absent');
             const { planarInstances, denseInstances, streamBytes, planarDispatches } = profile;
-            assert.equal(planarInstances + denseInstances, copy ? 0 : sim.submitted);
+            assert.equal(planarInstances + denseInstances, copy || kernel ? 0 : sim.submitted);
             const limit = 16 * planarInstances + 68 * denseInstances;
             assert.equal(manual, Boolean(options.TIDE_CITY_MANUAL));
             if (phone) assert(hostProcess?.rssKiB > 0, 'missing on-device telemetry');

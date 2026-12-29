@@ -32,6 +32,7 @@ pub mod driven;
 mod environment;
 pub use driven::{PostProcess, SyncStats};
 pub use environment::Environment;
+pub mod instance_kernel;
 pub mod lighting;
 pub use lighting::{
     AmbientLight, Fog, Lighting, PointLight, SpotLight, StandardMaterial, SunLight,
