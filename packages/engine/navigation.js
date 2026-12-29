@@ -1,10 +1,13 @@
-// Rust owns walkability. Only changed cells and the chosen path cross the bridge.
+// Rust owns walkability. The SDK submits changed cells in batches.
 export class NavGrid {
   #grid;
   #width;
   #height;
   #revision = 0;
   #cell = new Uint32Array(1);
+  // Only cells covered by a live obstacle need a saved terrain bit. Rust
+  // remains the authoritative source for queries and path searches.
+  #cover = new Map();
 
   constructor(width, height) {
     if (
@@ -52,10 +55,29 @@ export class NavGrid {
     return z * this.#width + x;
   }
 
-  #apply(indices, blocked) {
+  #indices(cells) {
     if (!this.#grid) throw Error('NavGrid has been disposed');
-    if (typeof blocked !== 'boolean') throw TypeError('Expected a boolean obstacle state');
+    if (!Array.isArray(cells)) throw TypeError('Expected an array of [x, z] cells');
+    const indices = new Uint32Array(cells.length);
+    for (let i = 0; i < cells.length; i++) indices[i] = this.#index(cells[i]?.[0], cells[i]?.[1]);
+    return indices;
+  }
+
+  #apply(indices, blocked) {
     if (indices.length && this.#grid.setBlocked(indices, blocked)) this.#revision++;
+  }
+
+  #paint(indices, blocked) {
+    if (typeof blocked !== 'boolean') throw TypeError('Expected a boolean obstacle state');
+    if (this.#cover.size) {
+      indices = indices.filter((index) => {
+        const cover = this.#cover.get(index);
+        if (!cover) return true;
+        cover.terrain = blocked;
+        return false;
+      });
+    }
+    this.#apply(indices, blocked);
     return this;
   }
 
@@ -66,14 +88,59 @@ export class NavGrid {
 
   setBlocked(x, z, blocked = true) {
     this.#cell[0] = this.#index(x, z);
-    return this.#apply(this.#cell, blocked);
+    return this.#paint(this.#cell, blocked);
   }
 
   setBlockedCells(cells, blocked = true) {
-    if (!Array.isArray(cells)) throw TypeError('Expected an array of [x, z] cells');
-    const indices = new Uint32Array(cells.length);
-    for (let i = 0; i < cells.length; i++) indices[i] = this.#index(cells[i]?.[0], cells[i]?.[1]);
-    return this.#apply(indices, blocked);
+    return this.#paint(this.#indices(cells), blocked);
+  }
+
+  #toggle(indices, enabled) {
+    const changed = indices.filter((index) => {
+      const cover = this.#cover.get(index);
+      if (enabled) {
+        if (cover) {
+          cover.count++;
+          return false;
+        }
+        const terrain = this.#grid.isBlocked(index);
+        this.#cover.set(index, { count: 1, terrain });
+        return !terrain;
+      }
+      if (--cover.count) return false;
+      this.#cover.delete(index);
+      return !cover.terrain;
+    });
+    this.#apply(changed, enabled);
+  }
+
+  obstacle(cells, enabled = true) {
+    const footprint = this.#indices(cells);
+    if (!footprint.length) throw RangeError('Grid obstacle needs at least one cell');
+    let indices = Uint32Array.from(new Set(footprint));
+    let grid = this;
+    let active = false;
+    const handle = {
+      get enabled() {
+        return active && !!grid.#grid;
+      },
+      setEnabled(value) {
+        if (!grid || !grid.#grid) throw Error('Grid obstacle disposed');
+        if (typeof value !== 'boolean') throw TypeError('Expected a boolean obstacle state');
+        if (value === active) return;
+        grid.#toggle(indices, value);
+        active = value;
+      },
+      dispose() {
+        if (!grid) return;
+        if (active && grid.#grid) grid.#toggle(indices, false);
+        active = false;
+        grid = null;
+        indices = null;
+      },
+    };
+    handle.setEnabled(enabled);
+    return handle;
   }
 
   path(from, to) {
@@ -84,7 +151,28 @@ export class NavGrid {
     return Array.from(path, (index) => [index % this.#width, Math.floor(index / this.#width)]);
   }
 
+  pathToAdjacent(from, target) {
+    // Keep the goal blocked. Equal-length approaches prefer +X, +Z, -X, -Z.
+    const [x, z] = target;
+    this.#index(x, z);
+    this.#index(from?.[0], from?.[1]);
+    let best = null;
+    for (const [i, j] of [
+      [x + 1, z],
+      [x, z + 1],
+      [x - 1, z],
+      [x, z - 1],
+    ]) {
+      if (i < 0 || i >= this.#width || j < 0 || j >= this.#height) continue;
+      const route = this.path(from, [i, j]);
+      if (route && (!best || route.length < best.length)) best = route;
+      if (best?.length === 1) break;
+    }
+    return best;
+  }
+
   dispose() {
+    this.#cover.clear();
     this.#grid?.free?.();
     this.#grid = null;
   }

@@ -1,4 +1,6 @@
 import type { Object3D, Vector3 } from '@tide3d/three';
+import type { NavGrid } from './navigation.js';
+export type BuildingState = Readonly<Record<string, number | boolean | string>>;
 export type GroundPoint = Vector3 | readonly [number, number];
 export interface BuildingPiece {
   /** Borrowed static model, with its origin at ground center. */
@@ -7,6 +9,12 @@ export interface BuildingPiece {
   size: readonly [number, number, number];
   cost?: Readonly<Record<string, number>>;
   solid?: boolean;
+  /** Defaults for JSON scalar fields owned by this instance. */
+  state?: BuildingState;
+  /** Apply appearance to the model clone on mount and after state changes. */
+  onSync?: (model: Object3D, state: BuildingState, building: Building) => void;
+  /** Solid objects reserve their footprint if the site has navigation. */
+  navBlock?: boolean;
   tags?: readonly string[];
 }
 export interface Footprint {
@@ -24,10 +32,14 @@ export interface Placement extends Footprint {
 }
 export interface Building extends Footprint {
   readonly id: string;
+  /** Read-only current values, updated by site.setState. */
+  readonly state: BuildingState;
 }
 export interface BuildSiteOptions {
   pieces: Readonly<Record<string, BuildingPiece>>;
   grid?: number;
+  /** World XZ of grid cell (0, 0) and distance between cell centres. */
+  navigation?: { grid: NavGrid; origin?: readonly [number, number]; cellSize?: number };
   y?: number;
   resources?: Readonly<Record<string, number>>;
   blocked?: (piece: Footprint) => boolean;
@@ -37,7 +49,11 @@ export interface BuildSiteOptions {
 }
 export interface BuildSite {
   readonly buildings: readonly Building[];
+  /** Only currently mounted records. buildings also includes dormant ones. */
+  readonly mounted: readonly Building[];
   readonly active: boolean;
+  /** Patch declared fields. Returns false for an unknown or removed ID. */
+  setState(id: string, patch: BuildingState): boolean;
   setActive(active: boolean): void;
   amount(name: string): number;
   grant(name: string, amount?: number): number;
@@ -50,7 +66,7 @@ export interface BuildSite {
     version: 1;
     next: number;
     resources: Record<string, number>;
-    buildings: Pick<Building, 'key' | 'x' | 'z' | 'id' | 'turn'>[];
+    buildings: (Pick<Building, 'key' | 'x' | 'z' | 'id' | 'turn'> & { state?: BuildingState })[];
   };
   dispose(): void;
 }

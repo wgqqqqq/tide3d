@@ -80,3 +80,27 @@ game.levels.go('yard');
 - `stage.get(id)` 取节点，`stage.body(id)` 取物理句柄，`stage.size(id)` 复制尺寸。`stage.kinematic(id)` 校验平台类型。`level.find(id)` 和 `level.query(tag)` 也可查询。清单错误会带上 `TIDE_SCENE_ASSET` 和节点或字段位置。模型解析异常沿用加载器错误。
 - 每次 `loadScene` 对每个引用的文件键只解码一次。多次 `spawn` 共享几何、材质和纹理。局部改色前复制材质并单独管理副本。在同一关卡多次摆放需避免 ID 重名。关卡退出时实例和碰撞体自动移除，旧句柄失效。
 - `asset.active` 是活跃实例数，`asset.assetCount` 是已加载的文件数。重开时直接复用 `asset`。不再需要此布局时调用 `asset.dispose()`，会立即禁止新实例，等最后一个实例离场才释放共享资源。当 `level.whenReady` 跳过已离场的关卡时，`game.loadScene` 创建的共享资源仍由发起加载的代码管理。
+
+## 让闸门同时控制通行和碰撞
+
+`level.barrier` 接受普通 `Object3D`、已挂载的 GLB 节点或独立的碰撞代理。假设场景清单里已有 `toll` 节点，未声明 `body`，它的中心对应导航格 `[6, 2]`。在挂载后注册一次即可。
+
+```ts
+const door = stage.get('toll');
+const gate = level.barrier(door, {
+  size: [0.8, 1.36, 1.32],
+  grid,
+  cells: [[6, 2]],
+});
+level.onInput('interact', () => {
+  if (stage.disposed) return;
+  gate.setEnabled(!gate.enabled);
+  door.visible = gate.enabled;
+});
+```
+
+- `enabled` 默认为 `true`，表示封路。仅需要碰撞时可同时省略 `grid` 和 `cells`。[导航网格](NAVIGATION.md)立即更新，新碰撞体在下一次固定步提交后可供 Rust 查询，已移除的碰撞体会被立即过滤。开门动画与可见性由游戏控制。
+- 静态盒以对象的世界位置为中心，`size` 指定完整尺寸，默认与世界轴对齐。若模型原点在地面，可用 `door.add(proxy)` 添加居中的空组，再调用 `level.barrier(proxy, …)`。同一对象只能绑定一个物理体。
+- 绑定时位于场景实例内的节点及其子节点会随 `stage.dispose()` 解除阻挡。独立代理随关卡退出释放。需要提前移除时调用 `gate.dispose()`，可重复调用。重新挂载场景后给新节点创建新闸门。
+
+[双桥邮差](../../examples/barrier-lab/README.md)演示同一张地图上的 GLB 闸门与程序化闸门，以及信使在绕行、等待和恢复通行之间的切换。

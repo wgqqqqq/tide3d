@@ -50,8 +50,15 @@ export function crossing(level: Level, restored: boolean) {
   const passage = [cell(-1, -7), cell(0, -7), cell(1, -7)];
   const { frame, bars } = gate(level.root);
   level.register('north.gate', frame, ['passage']);
-  const door = restored ? null : wall(level, 0, -7, 3);
-  if (!restored) grid.setBlockedCells(passage);
+  const blocker = new T.Group();
+  blocker.position.set(0, 0.3, -7);
+  level.add(blocker);
+  const door = level.barrier(blocker, {
+    size: [3, 2, 1],
+    grid,
+    cells: passage,
+    enabled: !restored,
+  });
   let fraction = restored ? 1 : 0;
   bars.visible = !restored;
   return {
@@ -66,8 +73,7 @@ export function crossing(level: Level, restored: boolean) {
       if (fraction < 1) return false;
       // Transfer control only after the last bar has cleared the walkway.
       bars.visible = false;
-      grid.setBlockedCells(passage, false);
-      door?.destroy();
+      door.setEnabled(false);
       return true;
     },
   };

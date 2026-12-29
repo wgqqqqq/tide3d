@@ -14,6 +14,24 @@ import type { Progress } from './progress.js';
 import type { ThirdPersonController, ThirdPersonOptions } from './third-person.js';
 import type { Combat, CombatOptions } from './combat.js';
 
+import type { NavGrid } from './navigation.js';
+
+/** A centred static box, optionally bound to explicit navigation cells. */
+export type BarrierOptions = Omit<KinematicOptions, 'size' | 'collider'> & {
+  size: readonly [number, number, number];
+  enabled?: boolean;
+} & (
+    | { grid?: never; cells?: never }
+    | { grid: NavGrid; cells: readonly (readonly [number, number])[] }
+  );
+export interface Barrier {
+  readonly enabled: boolean;
+  /** Changes navigation immediately. Physics changes at the next fixed submission. */
+  setEnabled(enabled: boolean): void;
+  /** Release both the static box and its navigation occupancy. Safe to repeat. */
+  dispose(): void;
+}
+
 export interface ZoneOptions {
   /** Parent-local XZ. Evaluated at fixed ticks, before the physics step. */
   center: readonly [number, number];
@@ -78,6 +96,8 @@ export interface Level {
   combat(options: CombatOptions): Combat;
   character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
   kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
+  /** Scene nodes and their descendants release barriers when their instance is unloaded. */
+  barrier(object: Object3D, options: BarrierOptions): Barrier;
   body<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
   onTick(callback: (step: { tick: number; delta: number }) => void): () => void;
   onLeave(cleanup: () => void): void;

@@ -18,7 +18,7 @@ const hook = registerHooks({
       : next(name, ctx);
   },
 });
-const { Game, AssetStream } = await import('./index.js');
+const { Game, AssetStream, NavGrid } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -160,6 +160,146 @@ test('first physics result works on tick zero and is cancelled if the level depa
     [2, 1],
   ]);
 });
+test('one state per ID survives dormancy and checkpoints, including old snapshots', () => {
+  const game = setup();
+  let site;
+  const state = { hp: 6, title: 'red', locked: false };
+  const onSync = (clone, values, item) => {
+    assert.equal(values, item.state);
+    clone.scale.y = values.hp / 6;
+    if (values.hp < 0) throw Error('Invalid health');
+  };
+  game.levels
+    .add('a', (level) => {
+      site = level.buildSite('camp', {
+        pieces: { wall: { model, size: [3, 2, 1], state, onSync } },
+        persist: true,
+      });
+    })
+    .go('a');
+  game.start();
+  const a = site.place('wall', [0, 0]);
+  const b = site.place('wall', [4, 0]);
+  const scale = () => game.find(a.id).children[0].scale.y;
+  const old = game.save({});
+  delete old.levels.a['build:camp'].buildings[0].state;
+  assert.throws(() => {
+    a.state.hp = 0;
+  }, TypeError);
+  for (const patch of [
+    { hp: Infinity },
+    { hp: '3' },
+    { extra: true },
+    { hp: null },
+    { hp: undefined },
+    [],
+    null,
+  ])
+    assert.throws(() => site.setState(a.id, patch), TypeError);
+  assert.throws(() => site.setState(a.id, { hp: -1 }), /Invalid health/);
+  assert.equal(scale(), 1);
+  assert.ok(site.setState(a.id, { hp: 3, locked: true }));
+  assert.equal(scale(), 0.5);
+  assert.equal(model.scale.y, 1);
+  assert.equal(b.state.hp, 6);
+  const saved = game.save({});
+  site.setActive(false);
+  assert.equal(site.mounted.length, 0);
+  assert.equal(site.buildings.length, 2);
+  assert.equal(game.find(a.id), undefined);
+  site.setState(a.id, { hp: 2 });
+  site.setActive(true);
+  assert.equal(scale(), 1 / 3);
+  assert.equal(a.state.hp, 2);
+  game.load(saved);
+  game.levels.go('a');
+  assert.equal(scale(), 0.5);
+  assert.equal(site.mounted[0].state.locked, true);
+  site.setActive(false);
+  assert.ok(site.remove(a.id));
+  assert.equal(site.setState(a.id, { hp: 1 }), false);
+  assert.equal(game.save().levels.a['build:camp'].buildings.length, 1);
+  game.load(old);
+  game.levels.go('a');
+  assert.equal(scale(), 1);
+  assert.equal(site.mounted[0].state.locked, false);
+  game.levels.clear();
+});
+
+test('100 rotated builds release state, tags, nav and physical footprints without clearing terrain', () => {
+  const game = setup();
+  let site, grid;
+  game.levels
+    .add('a', (level) => {
+      grid = level.own(new NavGrid(7, 7));
+      grid.setBlocked(3, 4);
+      site = level.buildSite('camp', {
+        ...options,
+        navigation: { grid, origin: [-3, -3] },
+        pieces: { wall: { ...options.pieces.wall, state: { hp: 3 } } },
+      });
+    })
+    .go('a');
+  game.start();
+  for (let i = 0; i < 100; i++) {
+    const b = site.place('wall', [0, 0], 1);
+    assert.equal(site.amount('wood'), 2);
+    site.setState(b.id, { hp: 1 });
+    game.step();
+    assert.ok(grid.isBlocked(3, 2));
+    assert.ok(grid.isBlocked(3, 3));
+    assert.equal(grid.isBlocked(4, 3), false);
+    assert.equal(hit(game, 0, -1), 1);
+    if (!i) {
+      site.setActive(false);
+      game.step();
+      assert.equal(grid.isBlocked(3, 2), false);
+      assert.equal(hit(game), 0);
+      site.setActive(true);
+      assert.equal(site.mounted[0].state.hp, 1);
+    }
+    site.remove(b.id, { refund: true });
+    game.step();
+    assert.equal(site.amount('wood'), 4);
+    assert.equal(grid.isBlocked(3, 2), false);
+    assert.equal(grid.isBlocked(3, 4), true);
+    assert.equal(hit(game), 0);
+    assert.equal(game.query('barrier').length, 0);
+    assert.deepEqual(game.save().levels.a['build:camp'].buildings, []);
+  }
+  game.levels.clear();
+});
+
+test('a failed appearance callback cannot spend resources or leave live bindings', () => {
+  const game = setup();
+  let site, grid;
+  game.levels
+    .add('a', (level) => {
+      grid = level.own(new NavGrid(5, 5));
+      site = level.buildSite('camp', {
+        ...options,
+        navigation: { grid },
+        pieces: {
+          wall: {
+            ...options.pieces.wall,
+            onSync() {
+              throw Error('paint failed');
+            },
+          },
+        },
+      });
+    })
+    .go('a');
+  game.start();
+  assert.throws(() => site.place('wall', [1, 1]), /paint failed/);
+  game.step();
+  assert.equal(grid.revision, 0);
+  assert.equal(hit(game, 1, 1), 0);
+  assert.equal(site.amount('wood'), 4);
+  assert.equal(site.snapshot().next, 1);
+  game.levels.clear();
+});
+
 const flush = () => new Promise((r) => setImmediate(r));
 function streaming() {
   const g = setup();

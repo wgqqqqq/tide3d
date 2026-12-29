@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, GamePanel, AssetStream, type SaveSnapshot } from '@tide3d/engine';
+import { Game, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
 import kit from '../skybreak/kit.glb';
 import { lodge, shore } from './island';
 
@@ -12,14 +12,27 @@ const game = new Game({
   scene,
   camera,
   panelInput: true,
-  keys: { KeyN: 'travel', KeyX: 'remove', KeyL: 'load' },
+  keys: { KeyN: 'travel', KeyX: 'remove', KeyL: 'load', KeyJ: 'damage', KeyH: 'repair' },
 });
 let saved: SaveSnapshot | undefined;
 let round = 0;
 game.levels.add('islands', (level) => {
   const visits = ++round;
+  const lanes = level.own(new NavGrid(7, 5));
   const site = level.buildSite('base', {
-    pieces: { cabin: { model: cabin, size: [3.1, 2.9, 2], cost: { wood: 3 }, tags: ['house'] } },
+    navigation: { grid: lanes, origin: [-3, -2] },
+    pieces: {
+      cabin: {
+        model: cabin,
+        size: [3.1, 2.9, 2],
+        cost: { wood: 3 },
+        tags: ['house'],
+        state: { hp: 2 },
+        onSync(clone, state) {
+          clone.scale.y = Number(state.hp) / 2;
+        },
+      },
+    },
     resources: { wood: 5 },
     persist: true,
   });
@@ -73,6 +86,29 @@ game.levels.add('islands', (level) => {
       .rect(832, 0, 268, 88, ink)
       .text('WOOD   ' + site.amount('wood'), 1075, 11, { scale: 4, color: cream, align: 'right' })
       .text('CABIN COST   3', 1075, 58, { scale: 2, align: 'right' });
+    const home = site.mounted[0];
+    if (home) {
+      const route = lanes.path([0, 2], [6, 2]);
+      head
+        .rect(409, 0, 404, 88, ink)
+        .text('HP ' + home.state.hp + '/2   ' + (route ? 'DETOUR' : 'BLOCKED'), 611, 13, {
+          align: 'center',
+          scale: 3,
+          color: cream,
+        })
+        .button('damage', 421, 48, 180, 32, {
+          label: 'J HIT',
+          scale: 2,
+          color: ink,
+          background: 0xffaa76,
+        })
+        .button('repair', 619, 48, 182, 32, {
+          label: 'H REPAIR',
+          scale: 2,
+          color: ink,
+          background: 0x8ed6ba,
+        });
+    }
     bar.clear();
     for (const [i, [key, txt]] of [
       ['jump', 'SPACE BUILD'],
@@ -120,6 +156,15 @@ game.levels.add('islands', (level) => {
     site.preview('cabin', [0, 0], turn);
     paint('TURN ' + turn * 90);
   });
+  function change(hp: number) {
+    const home = site.mounted[0];
+    if (!home) return;
+    site.setState(home.id, { hp });
+    saved = game.save({ island: 'pine' });
+    paint(hp === 2 ? 'FIXED AND SAVED' : 'HIT AND SAVED');
+  }
+  level.onInput('damage', () => change(1));
+  level.onInput('repair', () => change(2));
   level.onInput('remove', () => {
     const home = site.buildings[0];
     if (away || !home) return;
@@ -143,6 +188,10 @@ game.levels.add('islands', (level) => {
     const count = (x: number, z: number) => game.physics.overlapSphere([x, 1, z], 0.05).length;
     return {
       visits,
+      hp: site.buildings[0]?.state.hp ?? 0,
+      scale: level.query('house')[0]?.children[0].scale.y ?? 0,
+      route: lanes.path([0, 2], [6, 2])?.length ?? 0,
+      covered: lanes.isBlocked(3, 2),
       notice,
       ready,
       active: areas.stats.active,

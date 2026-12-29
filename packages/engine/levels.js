@@ -12,6 +12,11 @@ export const physicsReady = Symbol('physicsReady');
 // Scene assets and building scopes can retire clones, tags and bodies together.
 export const sceneScope = Symbol('sceneScope');
 
+function forget(cleanups, callback) {
+  const i = cleanups?.indexOf(callback) ?? -1;
+  if (i !== -1) cleanups.splice(i, 1);
+}
+
 function unwind(cleanups) {
   const errors = [];
   for (const cleanup of cleanups.reverse()) {
@@ -84,6 +89,7 @@ class Level {
     this.#live();
     return buildSite(this, () => this[sceneScope](), key(id, 'build site ID'), options);
   }
+  #scopes = new WeakMap();
   #objects = new Map();
   #tags = new Map();
   #saved;
@@ -386,6 +392,73 @@ class Level {
     this.#live();
     return this.#attach(object, options, this);
   }
+  // A gate can be an asset node, a child of one, or a separate collision proxy.
+  // Bind cleanup to its owner at registration time, even if it is reparented later.
+  barrier(object, { grid, cells, enabled = true, size, ...surface }) {
+    this.#live();
+    if (
+      !object?.isObject3D ||
+      !Array.isArray(size) ||
+      size.length !== 3 ||
+      !Array.from(size).every((v) => Number.isFinite(v) && v > 0)
+    )
+      throw TypeError('Expected an Object3D and positive barrier dimensions');
+    if (grid === undefined ? cells !== undefined : !grid?.obstacle || !cells?.length)
+      throw TypeError('Provide a grid and its occupied cells together');
+    let owner;
+    for (let node = object; node && !owner; node = node.parent) owner = this.#scopes.get(node);
+    const physics = this.#game.physics;
+    const options = { ...surface, type: 'static', collider: 'box', size: [...size] };
+    const obstacle = grid?.obstacle(cells, false);
+    let body,
+      disposed = false;
+    function detach() {
+      if (body && physics.byObject.get(object)?.body === body) body.destroy();
+      body = undefined;
+    }
+    function setEnabled(value) {
+      if (disposed) throw Error('Barrier disposed');
+      if (typeof value !== 'boolean') throw TypeError('Expected a boolean barrier state');
+      if (value === !!body) return;
+      if (value) {
+        body = physics.attach(object, options);
+        try {
+          obstacle?.setEnabled(true);
+        } catch (error) {
+          detach();
+          throw error;
+        }
+      } else {
+        obstacle?.setEnabled(false);
+        detach();
+      }
+    }
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      if (owner) owner.forget(dispose);
+      else forget(this.#cleanups, dispose);
+      try {
+        detach();
+      } finally {
+        obstacle?.dispose();
+      }
+    };
+    try {
+      setEnabled(enabled);
+      (owner ?? this).onLeave(dispose);
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+    return {
+      get enabled() {
+        return !!body;
+      },
+      setEnabled,
+      dispose,
+    };
+  }
   #attach(object, options, owner) {
     const physics = this.#game.physics;
     const body = physics.attach(object, options);
@@ -402,8 +475,15 @@ class Level {
         if (!cleanups) throw Error('Inactive scene');
         cleanups.push(callback);
       },
+      forget(callback) {
+        forget(cleanups, callback);
+      },
       add: (node) => {
-        scope.onLeave(() => node.removeFromParent());
+        scope.onLeave(() => {
+          this.#scopes.delete(node);
+          node.removeFromParent();
+        });
+        this.#scopes.set(node, scope);
         this.add(node);
       },
       register: (id, node, tags) => {
@@ -425,10 +505,7 @@ class Level {
         const list = cleanups;
         cleanups = null;
         // Repeated load/unload must not accumulate stale closures.
-        if (this.#cleanups) {
-          const i = this.#cleanups.indexOf(scope.dispose);
-          if (i !== -1) this.#cleanups.splice(i, 1);
-        }
+        forget(this.#cleanups, scope.dispose);
         const errors = unwind(list);
         if (errors.length) throw new AggregateError(errors, 'Scene cleanup failed');
       },

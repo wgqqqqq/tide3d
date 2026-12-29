@@ -32,7 +32,7 @@ export type {
 } from './third-person.js';
 export type { SceneAsset, SceneNode, SceneInstance, SceneLayout } from './scene-asset.js';
 import type { SceneAsset, SceneLayout } from './scene-asset.js';
-export type { Level } from './levels.js';
+export type { Level, Barrier, BarrierOptions } from './levels.js';
 export type { Actor, ActorOptions, Prefab } from './gameplay.js';
 export type { SoundOptions, SoundLayer, AudioPoint, PlaybackOptions } from './audio.js';
 export type { SaveSnapshot, StorageAdapter, Quests };
@@ -46,6 +46,7 @@ export type * from './building.js';
 export type * from './regions.js';
 export * from './stream.js';
 export * from './effects.js';
+export type { GridObstacle } from './navigation.js';
 export { NavGrid } from './navigation.js';
 
 type Vec = readonly [number, number, number];

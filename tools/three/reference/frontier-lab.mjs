@@ -12,34 +12,45 @@ const stops=[
  ['preview',at('BUILD PREVIEW'),()=>tap('KeyE')],
  ['turn',at('TURN 90'),()=>tap('Space')],
  ['built',at('BUILT AND SAVED'),()=>tap('Space')],
- ['conflict',at('PLOT OCCUPIED'),()=>tap('KeyN')],
+ ['conflict',at('PLOT OCCUPIED'),()=>tap('KeyJ')],
+ ['damage',at('HIT AND SAVED'),()=>tap('KeyN')],
  ['away',at('HOME UNLOADED'),()=>tap('KeyN')],
  ['return',at('CABIN RESTORED'),()=>tap('KeyX')],
  ['remove',at('REMOVED AND REFUNDED'),()=>tap('KeyL')],
- ['load',at('CABIN RESTORED',2)]
+ ['load',at('CABIN RESTORED',2),()=>tap('KeyH')],
+ ['repair',at('FIXED AND SAVED',2),()=>tap('KeyX')],
+ ['refund',at('REMOVED AND REFUNDED',2),()=>tap('Space')],
+ ['detour',at('BUILT AND SAVED',2)]
 ];
 `;
 export const result = await checkGame(
   'frontier-lab',
   driver,
-  'preview turn built conflict away return remove load'.split(' '),
+  'preview turn built conflict damage away return remove load repair refund detour'.split(' '),
   (rows) => {
     assert.deepEqual(
       rows.map((r) => r.wood),
-      [5, 5, 2, 2, 2, 2, 5, 2],
+      [5, 5, 2, 2, 2, 2, 2, 5, 2, 2, 5, 2],
     );
     assert.deepEqual(
       rows.map((r) => r.live),
-      [0, 0, 1, 1, 0, 1, 0, 1],
+      [0, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1],
+    );
+    assert.deepEqual(
+      rows.map((s) => s.hp),
+      [0, 0, 2, 2, 1, 1, 1, 0, 1, 2, 0, 2],
     );
     for (const s of rows) {
+      const detour = s.capture === 'detour';
+      assert.equal(s.scale, s.live ? s.hp / 2 : 0);
+      assert.equal(s.covered, !!s.live);
+      assert.equal(s.route, s.live ? (detour ? 11 : 0) : 7);
       assert.equal(s.landmarks, 1);
       assert.deepEqual(s.active, [s.capture === 'away' ? 'ice' : 'pine']);
       assert.equal(s.buildings, s.wood === 2 ? 1 : 0);
       assert.equal(s.solid, s.live);
-      assert.equal(s.long, s.live);
-      assert.equal(s.side, 0);
-      assert.equal(s.turn, s.capture === 'preview' ? 0 : 1);
+      assert.equal(s.long, detour ? 0 : s.live);
+      assert.equal(s.side, detour ? 1 : 0);
     }
     assert.deepEqual(rows[0].loads, [1, 1]);
   },

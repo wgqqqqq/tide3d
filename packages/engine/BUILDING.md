@@ -44,6 +44,36 @@ function setup(level: Level, player: T.Object3D) {
 - 首次物理提交以前查不到新盒体。`level.onReady(() => { ... })` 在下一次物理提交后执行一次，支持初始 tick 0、换关和注销。运行中增删建筑后，物理查询仍需等下次提交。不要每步重复注册。
 - `site.setActive(false)` 卸下模型、标签和盒体，保留数量与位置。`site.setActive(true)` 只重挂表现和物理。`persist: true` 还会将 `site.snapshot()` 的内容注册到关卡存档。`const save = game.save({ hp: 8 })` 保存，`game.load(save)` 后调用 `game.levels.go('你的关卡名')` 重建，同名区域自动恢复。读取宿主保存的数据用 `game.load()`。保存后再重开会恢复该关进度，设计新一局时应选用未建造前的存档。所有持久化 ID 和目录键需稳定。当前不迁移变更过的目录和格距。
 
+## 每个实例自己的状态
+
+把需要跟着建筑一起保存和移除的少量字段放进 `state`。同一模板的各个实例独立更新。下面的 `panel` 是普通的 three.js 模型，`level` 是当前关卡。可选的 `navigation` 在[导航网格](NAVIGATION.md)上登记实体建筑的占地。
+
+```ts
+import { NavGrid } from '@tide3d/engine';
+
+const grid = level.own(new NavGrid(21, 21));
+const site = level.buildSite('workshop', {
+  pieces: {
+    panel: {
+      model: panel, size: [3, 2, 1],
+      state: { charge: 4, label: 'west' },
+      onSync(model, state) {
+        model.scale.y = Number(state.charge) / 4;
+      },
+    },
+  },
+  navigation: { grid, origin: [-10, -10] },
+  persist: true,
+});
+const item = site.buildings[0] ?? site.place('panel', [3, 0]);
+if (item) site.setState(item.id, { charge: 2 });
+```
+
+- `item.state` 是当前只读值。`setState(id, patch)` 只接受声明过的同类型字段，支持有限数值、布尔值与字符串。找不到 ID 时返回 `false`。请把玩法规则留在游戏中。
+- `onSync(model, state, building)` 接收该实例的模型克隆。首次放置、恢复、重挂与字段变化时同步执行。应只根据传入数据更新局部表现，避免在回调中累加、播放一次性音效或更改站点。共享材质和几何不要直接修改。外观缩放不改变占地或静态盒尺寸。
+- `site.mounted` 只列出挂载中的建筑，`site.buildings` 包含休眠记录。`setActive(false)` 会清除模型、盒体和占用，但可继续读写状态。`remove(id)` 永久移除整条记录。`persist: true` 由 `game.save` 统一捕获，旧版无字段的建筑获得默认值。激活状态由区域加载逻辑决定。需要记住所在区域时，把它随游戏数据保存，重建时传 `active`。
+- `navigation.origin` 表示格 (0, 0) 的中心。`cellSize` 默认为 1。按建筑在 XZ 平面的实际矩形覆盖所有有面积相交的格，裁剪到网格以内。`navBlock: false` 可让导航忽略某件实体。`solid: false` 只有建造占地。手工地形与其他物件的重叠阻挡在释放后仍保留。网格更新是即时的，物理变化在下次固定步提交后可查。普通场景节点可直接用 [level.barrier](SCENES.md)。
+
 ## 一次管理多个流送区域
 
 单个位置切场景见 [AssetStream.slot](STREAMING.md)。以下每个区域都对应一个 `SceneAsset`。`eastLayout`、`westLayout` 是使用互不重复节点 ID 的 [SceneLayout](SCENES.md)，`kit` 为已导入的 GLB 字节。

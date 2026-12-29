@@ -23,6 +23,7 @@
     "levels.d.ts",
     "navigation.js",
     "navigation.d.ts",
+    "NAVIGATION.md",
     "navigator.js",
     "navigator.d.ts",
     "npc.js",
