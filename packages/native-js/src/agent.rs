@@ -16,6 +16,15 @@ pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 /// Run a trusted logic entry. The same driver and simulation binding are used
 /// for rendered frames. Assets and text can initialize without a renderer.
 pub fn simulate(source: &str) -> Result<serde_json::Value, String> {
+    simulate_with_storage(source, None)
+}
+
+/// Opt in to the same disk checkpoints as a live game. Ordinary simulations
+/// stay independent of both the user's saves and the process environment.
+pub fn simulate_with_storage(
+    source: &str,
+    storage_dir: Option<std::path::PathBuf>,
+) -> Result<serde_json::Value, String> {
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     runtime.set_memory_limit(256 << 20);
     let rejected = track_rejections(&runtime);
@@ -29,6 +38,9 @@ pub fn simulate(source: &str) -> Result<serde_json::Value, String> {
             super::audio::silent(&api)?;
             api.set("decodeGLBImage", Func::from(super::decode_embedded_image))?;
             ctx.globals().set("__native", api)?;
+            if let Some(dir) = storage_dir {
+                super::storage::bind(&ctx, dir)?;
+            }
             ctx.eval::<(), _>(include_str!("host.js"))?;
             ctx.eval::<(), _>(source)
         };
@@ -49,6 +61,7 @@ fn logic_only_has_simulation_but_no_renderer() {
     let result = simulate(
         r#"
         if (__native.render) throw Error("unexpected GPU");
+        if (globalThis.__tideStorage) throw Error("unexpected storage");
         if (typeof __native.addFont !== "function" || typeof __native.decodeGLBImage !== "function")
             throw Error("missing asset bindings");
         let rejected = false;

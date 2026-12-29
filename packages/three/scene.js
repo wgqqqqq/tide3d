@@ -925,7 +925,42 @@ function clipMatrix(camera) {
   return clip;
 }
 
-function viewData(scene, camera, background, lights, shadows) {
+// Select from this camera's visible lights before assigning the single sun
+// slot. Keep traversal order for all fills and never reorder the public tree.
+function selectLights(lights, shadows) {
+  let sun, projector;
+  let localCount = 0;
+  for (const light of lights) {
+    const casts = shadows && light.castShadow;
+    if (light.isDirectionalLight) {
+      if (sun) localCount++;
+      if (!sun || casts) sun = light;
+      if (!casts) continue;
+    } else if (light.isSpotLight) {
+      localCount++;
+      if (!casts && !light.map) continue;
+    } else {
+      if (light.isPointLight) localCount++;
+      continue;
+    }
+    if (projector) {
+      const reason =
+        projector.isDirectionalLight && light.isDirectionalLight
+          ? 'only one directional light can cast shadows with castShadow enabled'
+          : 'only one spotlight projection or directional shadow camera is supported';
+      const label = (l) => l.name || '#' + l.id;
+      fail(`${reason} (conflict between ${label(projector)} and ${label(light)})`);
+    }
+    projector = light;
+  }
+  if (localCount > 8)
+    fail(
+      `use at most 8 PointLight, SpotLight and additional directional lights combined (got ${localCount})`,
+    );
+  return { sun, projector, caster: shadows && projector?.castShadow ? projector : null };
+}
+
+function viewData(scene, camera, background, lights, sun, caster) {
   const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
@@ -965,12 +1000,8 @@ function viewData(scene, camera, background, lights, shadows) {
   if (camera.isOrthographicCamera) ortho.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
   data.push(ortho.x, ortho.y, ortho.z);
   const ambient = new Color(0);
-  let sun = false,
-    hemi = false,
-    localCount = 0;
+  let hemi = false;
   for (const light of lights) {
-    if ((light.isPointLight || light.isSpotLight) && ++localCount > 8)
-      fail('use at most 8 PointLight and SpotLight sources combined');
     const color = light.color.getHex(),
       intensity = light.intensity;
     const pos = new Vector3().setFromMatrixPosition(light.matrixWorld);
@@ -980,17 +1011,13 @@ function viewData(scene, camera, background, lights, shadows) {
         light.target.updateMatrixWorld();
       const d = pos.sub(new Vector3().setFromMatrixPosition(light.target.matrixWorld)).normalize();
       if (!d.lengthSq()) fail('directional light coincides with target');
-      if (sun) {
-        if (shadows && light.castShadow) fail('only the first directional light can cast shadows');
-        if (++localCount > 8)
-          fail('additional directional lights share the eight local light slots');
+      if (light !== sun) {
         // -2 selects an unshadowed, distant constant source in the bridge.
         data.push(color, intensity, d.x, d.y, d.z, -2);
         continue;
       }
-      sun = true;
       data.splice(22, 5, color, intensity, d.x, d.y, d.z);
-      if (shadows && light.castShadow) {
+      if (light === caster) {
         const shadow = light.shadow;
         const { x, y } = shadow.mapSize;
         if (x !== y || !Number.isSafeInteger(x) || x < 1)
@@ -1023,7 +1050,7 @@ function viewData(scene, camera, background, lights, shadows) {
       if (pos.equals(aim) || !Number.isFinite(pos.distanceToSquared(aim)))
         fail('SpotLight needs a finite position and distinct finite target');
       const projected = light.map?.image?.width && light.map.image.height;
-      const casts = shadows && light.castShadow;
+      const casts = light === caster;
       if (projected || casts) {
         const shadow = light.shadow;
         const { x, y } = shadow.mapSize;
@@ -1076,15 +1103,7 @@ export class SceneSync {
   #surfaces = new SurfaceImages();
   #environment;
   #projector;
-  #syncProjector(backend, lights, shadows) {
-    const projected = lights.filter((l) => l.isSpotLight && (l.map || (shadows && l.castShadow)));
-    if (!projected.length) return;
-    if (
-      projected.length > 1 ||
-      (shadows && lights.some((l) => l.isDirectionalLight && l.castShadow))
-    )
-      fail('only one spotlight projection or directional shadow camera is supported');
-    const [light] = projected;
+  #syncProjector(backend, lights, light) {
     // Rust packs point lights first, then spots in stable order.
     lights.splice(lights.indexOf(light), 1);
     lights.unshift(light);
@@ -1369,8 +1388,9 @@ export class SceneSync {
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
         objects.push(object);
     });
-    this.#syncProjector(backend, lights, shadows);
-    const view = viewData(scene, camera, background, lights, shadows);
+    const { sun, projector, caster } = selectLights(lights, shadows);
+    if (projector?.isSpotLight) this.#syncProjector(backend, lights, projector);
+    const view = viewData(scene, camera, background, lights, sun, caster);
     this.#syncEnvironment(backend, scene, counters, objects);
     // Linear render targets must not receive the canvas sRGB conversion.
     if (target) view.push(-4, 0);
@@ -1383,9 +1403,7 @@ export class SceneSync {
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       camera.coordinateSystem,
     );
-    const shadowVolume = lights
-      .find((l) => (l.isDirectionalLight || l.isSpotLight) && shadows && l.castShadow)
-      ?.shadow.getFrustum();
+    const shadowVolume = caster?.shadow.getFrustum();
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     // Separate overlay extraction, shared surface submission. Never insert

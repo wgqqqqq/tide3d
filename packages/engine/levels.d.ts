@@ -109,6 +109,8 @@ export interface Level {
   barrier(object: Object3D, options: BarrierOptions): Barrier;
   body<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
   onTick(callback: (step: { tick: number; delta: number }) => void): () => void;
+  /** After each fixed tick's physics and events. Cancelled on level exit or failed build. */
+  afterPhysics: Game['afterPhysics'];
   onLeave(cleanup: () => void): void;
   own<T extends { dispose(): void }>(resource: T): T;
 }

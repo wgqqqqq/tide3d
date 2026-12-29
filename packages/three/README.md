@@ -62,11 +62,32 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 - Compatible opaque meshes sharing geometry, map and shading factors batch automatically. Color stays per instance. Use `renderer.info.render.calls` for draws and `renderer.info.tide` for the path, submitted instances, geometry uploads, GPU instance-buffer bytes and visibility dispatches. The byte counter excludes WebAssembly copies, textures and uniforms. Counts are per submitted frame before visibility filtering.
 - Use solid backgrounds, linear `Fog`, exponential squared `FogExp2`, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong uses Blinn–Phong direct lighting with linear specular color and shininess. Specular textures remain unsupported. A scene can use up to 255 concurrent material variants.
 - Set `scene.background` to an equirectangular RGBA8 or linear RGBA16F panorama for an unblurred perspective sky with a finite camera range. Use ACES or no tone mapping for this path. The cached display image fits within 1024 × 512. It is separate from the linear lighting probe in `scene.environment`.
-- Combine ambient light, an upward hemisphere light and a primary directional light with up to eight local lights. Inverse-square `PointLight`, [`SpotLight`](../../docs/lighting.md#lights) and additional directional lights share these eight slots. Extra directional lights use distant, constant-intensity sources and cannot cast shadows.
-- A single spotlight can project a 2D RGBA8 `map`, cast shadows, or do both. It shares one shadow camera with the primary directional light. Using projection or spotlight shadows together with directional shadows throws. Enable shadows via `renderer.shadowMap.enabled`, `light.castShadow`, `mesh.castShadow` and `floor.receiveShadow`. Use a square spotlight shadow map up to 2048 × 2048. Filtering uses a fixed 3×3 kernel.
+- Combine ambient light, an upward hemisphere light and one primary `DirectionalLight` with up to eight local lights. Inverse-square `PointLight`, [`SpotLight`](../../docs/lighting.md#lights) and additional directional lights share these eight slots. Extra directional lights use distant, constant-intensity sources. See [directional lights and shadows](#directional-lights-and-shadows) for selection and limits.
 - Standard materials support linear RGBA8 UV0 roughness (G) and metalness (B) textures, plus tangent-space normal maps with a derivative-based tangent frame. Set `scene.environment` to an RGBA8 equirectangular reflection map or a linear RGBA16F equirectangular DataTexture for approximate diffuse and specular lighting. Adjust `scene.environmentIntensity` and `scene.environmentRotation.y` without uploading new pixels. See [surface maps and environment lighting](PBR.md) for limits and tests.
 - Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. On WebGPU and native wgpu, standard four-weight skins with normalized weights and normals keep their rest pose resident. Only changed joint matrices cross the bridge on subsequent poses. Morph targets, custom deformation, packed normal/tint combinations and unsupported streams retain the CPU path. Dynamic indexed triangle lists with stable attributes can update indices independently. Observe `gpuSkins`, `poseUpdates`, `poseBytes`, `indexUpdates`, `indexBytes` and `geometryBytes` in `renderer.info.tide`. Geometry bytes include index updates, but exclude joint palettes. Physically based lighting is approximate.
 - The browser adapter requires WebGPU. Opaque canvas, 4× MSAA for lit scenes, single-sample direct shader passes, sRGB output and optional ACES filmic or Neutral tone mapping. No raw GL API, general GLSL pipeline, material arrays, line strips, or per-material reflections in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+
+### Directional lights and shadows
+
+Enable shadows and mark one directional light with `castShadow`. It becomes the primary light even when a fill light comes first. Add the light's target to the scene if it should follow a parent transform.
+
+```ts
+renderer.shadowMap.enabled = true;
+const fill = new THREE.DirectionalLight(0xb0d8ff, 0.6);
+fill.position.set(-4, 3, -2);
+const sun = new THREE.DirectionalLight(0xffe0b0, 3);
+sun.position.set(4, 7, 2);
+sun.castShadow = true;
+scene.add(fill, new THREE.Group().add(sun), sun.target);
+mesh.castShadow = true;
+floor.receiveShadow = true;
+```
+
+Each render considers only visible lights on the camera's layers. To swap roles, set `sun.castShadow = false` and `fill.castShadow = true` before the next render. With shadows disabled or no directional caster, the first visible directional light in traversal order is primary.
+
+One camera handles either directional shadows or a single spotlight's 2D RGBA8 `map`, shadows or both. A spotlight map still uses this camera with `renderer.shadowMap.enabled = false`. Competing camera requests or more than eight local lights throw. Use positive square shadow maps. The renderer caps the side at 2048 pixels and uses a fixed 3×3 filter.
+
+Run `node --test packages/three/directional-light.test.mjs` from the repository root with the sibling three.js checkout to verify view data and shadow culling without a GPU.
 
 ### Exposure and warmup
 

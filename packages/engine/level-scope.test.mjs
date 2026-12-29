@@ -159,6 +159,7 @@ test('a transition inside an action does not replay the same press in the incomi
   const game = createGame();
   const seen = [];
   game.levels.add('west', (level) => {
+    level.afterPhysics(() => assert.fail('retired by input'));
     const stop = level.onInput('enter', () => seen.push('cancelled'));
     stop();
     level.onInput('enter', (event) => {
@@ -169,12 +170,14 @@ test('a transition inside an action does not replay the same press in the incomi
   });
   game.levels.add('east', (level) => {
     level.onInput('enter', (event) => seen.push('east' + event.tick));
+    level.onTick(({ tick }) => seen.push('move' + tick));
+    level.afterPhysics(({ tick }) => seen.push('after' + tick));
   });
   game.levels.go('west');
   press(game, 'enter');
-  assert.deepEqual(seen, ['west1']);
+  assert.deepEqual(seen, ['west1', 'move1', 'after1']);
   press(game, 'enter');
-  assert.deepEqual(seen, ['west1', 'east2']);
+  assert.deepEqual(seen, ['west1', 'move1', 'after1', 'east2', 'move2', 'after2']);
 });
 
 test('a throwing asset disposer still detaches actors and the level root', () => {
@@ -211,6 +214,70 @@ test('a tick that changes levels neither advances a new actor nor runs stale cal
   assert.equal(npc.position.x, 0);
   game.step();
   assert.equal(npc.position.x, 1 / 60);
+});
+
+test('afterPhysics skips retired levels and starts with the next eligible onTick', () => {
+  const game = createGame();
+  const seen = [];
+  game.levels.add('start', (level) => {
+    level.onTick(() => game.levels.go('plate'));
+    level.afterPhysics(() => assert.fail('retired by onTick'));
+  });
+  game.levels.add('plate', (level) => {
+    const plate = new Group();
+    const crate = new Group();
+    crate.position.x = 5;
+    level.add(plate, crate);
+    level.body(plate, {
+      type: 'trigger',
+      size: [2, 2, 2],
+      onEnter: () => game.levels.go('lift'),
+    });
+    const body = level.body(crate, { type: 'dynamic', size: [1, 1, 1] });
+    level.onTick(() => body.teleport(0, 0, 0));
+    level.afterPhysics(() => assert.fail('retired by trigger'));
+  });
+  game.levels.add('lift', (level) => {
+    level.afterPhysics(({ tick }) => {
+      seen.push('lift' + tick);
+      game.levels.go('roof');
+    });
+    level.afterPhysics(() => assert.fail('retired by afterPhysics'));
+  });
+  game.levels.add('roof', (level) => {
+    level.onTick(({ tick }) => seen.push('move' + tick));
+    level.afterPhysics(({ tick }) => seen.push('roof' + tick));
+  });
+  game.levels.go('start');
+  game.afterPhysics(({ tick }) => seen.push('game' + tick));
+  assert.equal(game.advance(4 / 60), 4);
+  assert.deepEqual(seen, ['game1', 'game2', 'game3', 'lift3', 'move4', 'game4', 'roof4']);
+});
+
+test('afterPhysics subscriptions are independent across failed builds, re-entry and exit', () => {
+  const game = createGame();
+  const seen = [];
+  let active;
+  const shared = ({ tick }) => seen.push(tick);
+  game.levels.add('tower', (level) => {
+    active = level;
+    assert.throws(() => level.afterPhysics(null), TypeError);
+    level.afterPhysics(shared);
+    level.afterPhysics(shared)();
+  });
+  game.levels.add('broken', (level) => {
+    level.afterPhysics(shared);
+    throw Error('broken builder');
+  });
+  game.levels.go('tower');
+  assert.throws(() => game.levels.go('broken'), /broken builder/);
+  game.step();
+  game.levels.go('tower');
+  game.step();
+  game.levels.clear();
+  assert.throws(() => active.afterPhysics(shared), /Inactive/);
+  game.step();
+  assert.deepEqual(seen, [1, 2]);
 });
 
 test('inspection includes stable gameplay IDs even when a mesh is renamed', () => {

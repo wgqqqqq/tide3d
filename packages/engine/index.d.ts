@@ -352,7 +352,11 @@ export class Game {
   query(tag: string): Object3D[];
   worldPosition(object: Object3D, target?: Vector3): Vector3;
   worldPositions(objects: readonly Object3D[]): Vector3[];
+  /** After input, before physics. Read the previous pose and submit this tick's motion. */
   onTick(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
+  /** Once per fixed tick after pose updates and physics events, starting at tick 1.
+   * Read the resolved pose for interactions and saves. Motion commands apply next tick. */
+  afterPhysics(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
   /** The sensor is hidden and consumed before the callback. */
   onPickup(callback: (sensor: Body, actor: Body) => void): Unsubscribe;
   start(): this;

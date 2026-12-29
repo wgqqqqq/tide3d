@@ -30,7 +30,7 @@ function setup(game: Game, level: Level, player: T.Mesh, floor: T.Mesh) {
 `new StudioLighting(game.scene)` 增加一盏平行光、一个半球光和一张 64×32 的程序化等距柱状环境图，适合固定区域内的关卡。用 `MeshStandardMaterial` 设置 `metalness` 和 `roughness` 可看到环境反射。基础材质 `MeshBasicMaterial` 适合不受光的灯带。
 
 - `center: new T.Vector3()` 和 `radius: 12` 定义世界空间阴影中心与正交投影半宽。默认 `shadows: true`。Game 自动创建的渲染器已开启 `shadowMap`，自带渲染器要设置 `renderer.shadowMap.enabled = true`。网格分别设置 `castShadow`、`receiveShadow`。模型组需遍历子网格。
-- `light.sun` 和 `light.sky` 是标准 three.js 灯光。运行时可切换 `light.sun.castShadow` 和 `light.environmentEnabled`。当前场景支持一套平行光和朝上半球光，避免与 `Atmosphere` 或手动添加的同类灯光并用。
+- `light.sun` 和 `light.sky` 是标准 three.js 灯光。运行时可切换 `light.sun.castShadow` 和 `light.environmentEnabled`。每个视图支持一个朝上半球光，`StudioLighting` 和 `Atmosphere` 各带一个，避免同时启用。方向补光可以在主光前或后添加。开启阴影时只让一盏可见方向光投影。补光与点光、聚光共用 8 个局部光槽。详见[方向光与阴影](../three/README.md#directional-lights-and-shadows)。
 - `intensity: 0.85` 控制环境照度。`environment` 可传自己的 [RGBA8 环境纹理](../three/PBR.md)，设置 `mapping = T.EquirectangularReflectionMapping`。组件只释放自制环境图，卸载会恢复原来的场景环境图和照度。外部纹理由调用方管理。
 
 ## 粒子

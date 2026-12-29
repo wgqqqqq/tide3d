@@ -71,6 +71,70 @@ test('tick 0, zero-step input, one jump per edge, catch-up limit and landing', (
   assert.equal(game.snapshot().bridge.calls, 62);
 });
 
+test('afterPhysics follows each tick and its events, even on catch-up frames', () => {
+  const { game, scene, body } = setup();
+  const calls = [];
+  const trigger = new THREE.Mesh(new THREE.BoxGeometry());
+  const gem = trigger.clone();
+  scene.add(trigger, gem);
+  game.physics.attach(trigger, { type: 'trigger', onEnter: () => calls.push('enter') });
+  game.physics.attach(gem, { type: 'sensor' });
+  game.onPickup(() => calls.push('picked'));
+  game.onTick(({ tick }) => calls.push('tick' + tick));
+  game.afterPhysics(({ tick, delta }) => {
+    assert.equal(delta, 1 / 60);
+    assert.equal(game.tick, tick);
+    assert.ok(calls.includes('enter') && calls.includes('picked'));
+    assert.equal(gem.visible, false);
+    calls.push('after' + tick);
+    if (tick === 1) body.teleport(8, 0, 0);
+    assert.equal(body.worldPosition[0], tick === 1 ? 0 : 8);
+  });
+  game.start();
+  assert.equal(game.advance(1 / 120), 0);
+  assert.deepEqual(calls, []);
+  assert.equal(game.advance(5 / 120), 3);
+  assert.deepEqual(calls.slice(1, 3).sort(), ['enter', 'picked']);
+  assert.deepEqual(calls.slice(3), ['after1', 'tick2', 'after2', 'tick3', 'after3']);
+});
+
+test('afterPhysics subscriptions can be cancelled or replaced during dispatch', () => {
+  const { game } = setup();
+  const calls = [];
+  const record = ({ tick }) => calls.push(tick);
+  assert.throws(() => game.afterPhysics(null), TypeError);
+  const first = game.afterPhysics(() => {
+    first();
+    cancel();
+    game.afterPhysics(record);
+    cancel();
+  });
+  const cancel = game.afterPhysics(record);
+  game.start();
+  game.step();
+  assert.deepEqual(calls, []);
+  game.step();
+  assert.deepEqual(calls, [2]);
+});
+
+test('afterPhysics rejects nested steps before queuing input or changing the clock', () => {
+  const { game } = setup();
+  const events = [{ action: 'jump', pressed: true }];
+  const stop = game.afterPhysics(() => {
+    stop();
+    assert.throws(() => game.step(events), /outside callbacks/);
+    assert.throws(() => game.advance(1 / 120, events), /outside callbacks/);
+    assert.throws(() => game.advance(1 / 60, events), /outside callbacks/);
+    throw Error('observer failed');
+  });
+  game.start();
+  assert.throws(() => game.step(), /observer failed/);
+  assert.equal(game.advance(1 / 120), 0);
+  assert.equal(game.advance(1 / 120), 1);
+  assert.equal(game.tick, 2);
+  assert.equal(game.input.held('jump'), false);
+});
+
 test('swept pickup first, solid wall, no repeat and deterministic frame grouping', () => {
   const run = (frames) => {
     const { game, scene, player, body } = setup();

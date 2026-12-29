@@ -413,6 +413,15 @@ class Level {
     this.onLeave(stop);
     return stop;
   }
+  afterPhysics(callback) {
+    this.#live();
+    const stop = this.#game.afterPhysics(callback);
+    this.onLeave(stop);
+    return () => {
+      forget(this.#cleanups, stop);
+      stop();
+    };
+  }
   combat(options) {
     this.#live();
     return this.own(new Combat(options));

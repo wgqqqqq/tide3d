@@ -49,6 +49,32 @@ function listen(set, callback) {
   return () => set.delete(callback);
 }
 
+// Cache registration order across steps. A transition can cancel callbacks
+// in either phase while a step is already using the previous order.
+class StepCallbacks {
+  #callbacks = new Set();
+  #order;
+
+  add(callback) {
+    this.#callbacks.add(callback);
+    this.#order = undefined;
+    return () => {
+      if (this.#callbacks.delete(callback)) this.#order = undefined;
+    };
+  }
+
+  order() {
+    return (this.#order ??= [...this.#callbacks]);
+  }
+
+  run(tick, order = this.order()) {
+    for (const callback of order) {
+      if (order !== this.#order && !this.#callbacks.has(callback)) continue;
+      callback({ tick, delta: 1 / hz });
+    }
+  }
+}
+
 // Native targets fill the whole surface, independent of the JS canvas size.
 // Expand the short view axis in clip space and preserve the authored camera.
 function present(game) {
@@ -669,8 +695,8 @@ export class Game {
   #ids = new WeakMap();
   #nextId = 1;
   #seen = new Set();
-  #ticks = new Set();
-  #tickOrder;
+  #ticks = new StepCallbacks();
+  #afterPhysics = new StepCallbacks();
   #pickups = new Set();
   #started = false;
   #runningStep = false;
@@ -771,11 +797,12 @@ export class Game {
   }
 
   onTick(callback) {
-    this.#ticks.add(callback);
-    this.#tickOrder = undefined;
-    return () => {
-      if (this.#ticks.delete(callback)) this.#tickOrder = undefined;
-    };
+    return this.#ticks.add(callback);
+  }
+  afterPhysics(callback) {
+    if (typeof callback !== 'function') throw TypeError('Expected an afterPhysics callback');
+    // A cancelled and re-added function must not inherit its old turn.
+    return this.#afterPhysics.add((step) => callback(step));
   }
   onPickup(callback) {
     return listen(this.#pickups, callback);
@@ -846,6 +873,7 @@ export class Game {
   }
 
   advance(seconds, events = []) {
+    if (this.#runningStep) throw new Error('Call advance() outside callbacks');
     if (!Number.isFinite(seconds) || seconds < 0)
       throw new RangeError('Expected elapsed seconds >= 0');
     this.input.enqueue(this.tick + 1, events);
@@ -868,13 +896,10 @@ export class Game {
       this.tick++;
       this.physics.sync();
       this.input.consume(this.tick);
-      // A tick may replace the entire level. New patrols begin next tick,
-      // and removed callbacks never run after their level is retired.
-      const order = (this.#tickOrder ??= [...this.#ticks]);
-      for (const callback of order) {
-        if (!this.#tickOrder && !this.#ticks.has(callback)) continue;
-        callback({ tick: this.tick, delta: 1 / hz });
-      }
+      // Both phases belong to the level that received this tick. A new
+      // level built by onTick or a physics event starts on the next tick.
+      const after = this.#afterPhysics.order();
+      this.#ticks.run(this.tick);
       const batch = this.physics.submit(this.#host(), this.tick);
       this.levels[physicsReady]();
       for (const [kind, actor, other] of batch) {
@@ -895,6 +920,7 @@ export class Game {
           for (const callback of this.#pickups) callback(other, actor);
         }
       }
+      this.#afterPhysics.run(this.tick, after);
     } finally {
       this.#runningStep = false;
     }

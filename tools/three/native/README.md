@@ -29,6 +29,22 @@ node tools/three/native/run.mjs android tools/three/starter/main.ts
 
 [原创校园游戏](../../campus/README.md) 对比同一份 TypeScript 在三个渲染器及四个 Tide3D 宿主中的表现。示例包含实例分区、顶点色、指数雾、单圈配送和碰撞。
 
+## 用 QuickJS 检查存档和冷启动
+
+完成前面的 npm 和 three.js 准备后，可从仓库根目录试跑现有游戏。首次缺少 `target/release/tide-agent` 时命令会构建它。更新 Rust 宿主后可用 `cargo build --locked --release -p tide3d-js --bin tide-agent` 重建。只运行可信的本地入口。
+
+```sh
+node tools/three/native/check-save.mjs examples/polar-greenhouse/main.ts --input D:26,DEP:1 --fields tick,x,z,stock
+```
+
+按住 D 走 26 步，继续按住 D 并同时按下 E、P 再走一步。每段写大写字母组合和固定步数，`-:3` 表示松开全部按键等 3 步。首段等待时用 `--input=-:3,P:1`。默认 `P:1`。游戏自行绑定按键、在最后一步调用 `game.save()`，并在启动时调用 `game.load()` 恢复。脚本通过原生键盘事件和 `game.step()` 驱动一个正常调用 `game.start()` 的游戏。请让游戏启动后及每步结束时的 `scene.userData.trial` 包含可读的纯 JSON 状态。`--fields` 指定要比较的顶层字段，省略时取保存时的所有字段。
+
+命令把同一份带观测器的包交给两个 QuickJS 进程。第一个退出后，第二个从本次专用的临时目录读盘，在第 0 步核对恢复结果。即使设置了 `TIDE_SAVE_DIR`，也不会使用正式存档。试跑结束删除临时目录。标准输出为一份 JSON，包含 `buildId`、两个进程的 PID、读写记录、存档字节数、`initial`、`saved`、`restored` 和差异字段。成功要求至少一个所选字段发生变化，且读回后所有所选字段与保存时完全一致。业务目标是否达成还需核对对应字段值。
+
+失败时退出码非零，查看 `phase` 和 `error`。`NO_SAVE` 说明最后一步没有写盘，检查按键和存档时机。`NO_LOAD` 说明新进程未先读到同一存档，检查 `saveKey` 和启动顺序。`RESTORE_MISMATCH` 可按 `differences` 排查漏存或未应用的字段。`MISSING_FIELD` 表示某次观测缺字段。`UNCHANGED` 时请选择能改变状态的操作和字段。
+
+此检查覆盖脚本、Rust 固定步和宿主存储，无窗口、无 GPU、无声音输出。可初始化默认渲染器或显式传入 SDK 渲染器，不能依赖绘制回调推进逻辑或直接调用 GPU 渲染。请另用 `cargo tide play ENTRY.ts --platform desktop` 检查可见窗口和真实交互。回归测试用 `node --test tools/three/native/check-save.test.mjs`。
+
 ## 加载资源
 
 [独立 TS 示例](loader.ts) 保留 `new GLTFLoader().loadAsync('reef.glb')`。声明部署时的逻辑路径和本地文件即可。

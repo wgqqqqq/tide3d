@@ -236,7 +236,10 @@ export class TideRenderer {
   toneMappingExposure: number;
   /** Accepted for compatibility. Probe refraction does not allocate a screen texture. */
   transmissionResolutionScale: number;
-  /** PCF and PCFSoft currently share the engine 3×3 filter. */
+  /**
+   * When enabled, the visible DirectionalLight with castShadow is primary in any order.
+   * One shadow camera is shared with SpotLight shadows and maps. PCF and PCFSoft use 3×3 filtering.
+   */
   readonly shadowMap: { enabled: boolean; type: 1 | 2 };
   /** Warm visible geometry and textures when connected. No presentation. */
   compile(scene: Object3D, camera: Camera): Set<Material>;

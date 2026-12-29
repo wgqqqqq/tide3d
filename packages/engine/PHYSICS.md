@@ -1,6 +1,6 @@
 # 物理、角色控制与空间查询
 
-[质量与碰撞分层](#推动箱子碰撞分层和斜放墙体) · [范围与查询层](#查找范围内的所有目标) · [旋转盒查询](#让查询匹配斜放的箱子) · [射线](#探测地面) · [球体扫掠](#让有宽度的物体穿过窄门)
+[固定步与交互](#在移动平台上记录落点) · [质量与碰撞分层](#推动箱子碰撞分层和斜放墙体) · [范围与查询层](#查找范围内的所有目标) · [旋转盒查询](#让查询匹配斜放的箱子) · [射线](#探测地面) · [球体扫掠](#让有宽度的物体穿过窄门)
 
 ## 让角色随平台移动，再跳离平台
 
@@ -26,6 +26,27 @@ level.onTick(({ tick }) => {
 - 胶囊可以走四向坡道、绕墙角、跨过不高于身高 20% 的低台阶。高度、头顶空间与落脚点都影响通过结果。旋转平台、相互推挤、任意网格地形和载具动力学不在当前能力内。动态箱体仍走原有求解器。
 
 完整游戏见[天穹突袭](../../examples/skybreak/main.ts)，后端对照与取舍见[评估记录](../../docs/rapier-evaluation.zh-CN.md)。
+
+## 在移动平台上记录落点
+
+接上例。玩家按 E 时，若已站上平台，记下角色中心相对平台的位置。即使落地和按键发生在同一步，也能读取刚刚确定的支撑体。用按下事件的 `tick` 标记这次操作，后续补步就不会因按住按键而重复保存。
+
+```ts
+let markTick = 0;
+level.onInput('interact', ({ tick }) => { markTick = tick; });
+level.afterPhysics(({ tick }) => {
+  if (tick !== markTick || hero.support !== lift) return;
+  const [x, y, z] = hero.worldPosition;
+  const [px, py, pz] = lift.worldPosition;
+  game.save({ offset: [x - px, y - py, z - pz] });
+});
+```
+
+1. 输入和 `onTick` 读取上一步位姿，提交本步移动。Rust 完成碰撞后，SDK 更新 `body.worldPosition`、速度、接地状态和 Three 对象，执行待处理的 `level.onReady`，再分发触发区与拾取事件。
+2. `game.afterPhysics` 和 `level.afterPhysics` 按订阅顺序同步执行，收到同一步的 `{ tick, delta }`。可在这里查询距离、调用 `game.actors.interact(player)` 或保存交互结果。存档仍由游戏显式选择数据。此时提交的移动或瞬移会在下一步生效。
+3. 每个固定步执行一次，`delta` 为 1/60 秒。初始化的 tick 0、零步帧和绘制都不会触发。回调内不能再次调用 `game.step()` 或 `game.advance()`。
+
+两种订阅都返回取消函数。取消立即生效，关卡订阅在退出或构建失败时自动取消。每步在消费输入后、执行 `onTick` 前确定本步订阅。在 `onTick`、物理事件或 `afterPhysics` 中新增的订阅从下一步开始，切关时也遵循此规则。需要跨关卡观察时使用 `game.afterPhysics`。
 
 ## 推动箱子、碰撞分层和斜放墙体
 
@@ -197,7 +218,7 @@ v2 只扩展只读查询。射线和扫掠将版本改为 2，在排除对之前
 cargo test --locked -p tide3d --lib -- gameplay:: simulation::
 cargo test --locked -p tide3d-js --lib simulation::
 node tools/three/build.mjs
-node --test packages/engine/physics.test.mjs packages/engine/trigger.test.mjs packages/engine/third-person.test.mjs
+node --test packages/engine/test.mjs packages/engine/level-scope.test.mjs packages/engine/physics.test.mjs packages/engine/trigger.test.mjs packages/engine/third-person.test.mjs
 ```
 
 准备好 [Web 和原生宿主](../../docs/gameplay-foundations.zh-CN.md)后可执行专项，自动输入与画面采集另用最后一行命令。

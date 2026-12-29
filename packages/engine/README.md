@@ -90,7 +90,7 @@ game.levels.go('port');
 ```
 
 - 构建时用 `level.find('courier')`，切换成功后用 `game.find('courier')` 和 `game.query('friend')`。`register` 不改变父子关系，ID 独立于 `name`。同一关卡内 ID 唯一。标签查询返回数组副本。`game.snapshot().scene` 和 `cargo tide inspect scene` 为登记过的节点提供 `gameIds`、`tags`。
-- `level.actor` 托管行为，无父节点的角色自动加入关卡。`level.onTick`、`level.onInput`、`level.body` 和 `level.own` 随退出或构建失败清理。跨关卡角色可继续用 `game.actors.add`。
+- `level.actor` 托管行为，无父节点的角色自动加入关卡。`level.onTick`、`level.afterPhysics`、`level.onInput`、`level.body` 和 `level.own` 随退出或构建失败清理。跨关卡角色可继续用 `game.actors.add`。
 - `NavGrid` 的四方向等权网格由 Rust 持有，最多 1,048,576 格。`path([x,z], [x,z])` 返回包含两端的最短路径，不可达返回 `null`。`setBlockedCells(cells, blocked)` 批量修改。`GridNavigator` 按父节点局部 XZ 行走，通过 `origin` 与 `cellSize` 映射网格，目标取最近格心。阻塞时为 `blocked`，网格变化会重规划。不要让动态物理或第二条巡逻路径同时控制该物体。
 - `prefab` 只支持静态模板。`spawn(level)` 克隆节点并共享几何、材质，独立改色要先克隆材质。`game.assets.release('sign')` 让模板退出缓存，禁止继续生成。最后一个所属关卡退出后调用可选的 `dispose(template)`。仅清理模板独占资源。`active`、`retired` 和 `released` 描述 JS 生命周期，GPU 的实际回收由后端决定。
 
@@ -262,6 +262,7 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 - `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键、空格、E 和 R，对应 `left/right/up/down/jump/interact/restart`。触摸按钮或自定义控制器用 `game.input.set(action, pressed)` 将按下或释放排到下一步。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
 - `new Game({scene, camera, touch: true})` 开启触控。左半屏按住后从落点拖动，偏移超过该轴长度的 4% 时触发方向键，可斜向移动。右半屏按下触发 `interact`，两指可以同时操作。松手、取消或失焦会释放相应控制。Web 只在显式启用时接管画布指针。原生窗口按实际屏幕比例扩展视野，保留原有取景。
 - 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`，持续状态由 `input.held` 查询。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
+- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，触发区和拾取事件已处理。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
 - `body.move(x,z)` 设置持续水平速度，`applyImpulse(x,y,z)` 叠加速度，`teleport(x,y,z)` 以世界坐标瞬移并清零速度。默认竖直重力为 -18，平面玩法可传 `gravity: 0`。地板需显式挂接。
 - Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
 - 当前 `sensor` 均为一次性拾取物。进入后立即隐藏并解除挂接，下一批将删除命令送给 Rust。`onPickup((sensor, actor) => …)` 收到两个句柄，可通过 `.object` 访问原物体。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。

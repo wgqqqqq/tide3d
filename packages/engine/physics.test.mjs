@@ -181,6 +181,76 @@ test('a capsule rides a kinematic support, can jump once and leaves the moving p
   game.stop();
 });
 
+test('a capsule hits a wall, interacts and saves its resolved pose on the same tick', () => {
+  const slots = new Map();
+  const storage = { getItem: (key) => slots.get(key), setItem: (key, text) => slots.set(key, text) };
+  function open() {
+    const game = new Game({
+      scene: new THREE.Scene(),
+      camera: new THREE.PerspectiveCamera(),
+      gravity: 0,
+      storage,
+    });
+    game.quests.add('delivery', { target: 2 });
+    const saved = game.load();
+    let hero;
+    game.levels.add('hall', (level) => {
+      function place(x) {
+        const node = new THREE.Group();
+        node.position.x = x;
+        level.add(node);
+        return node;
+      }
+      hero = level.character(place(0), { speed: 60, radius: 0.3 });
+      level.body(place(1), { type: 'static', size: [0.4, 4, 4] });
+      level.persist('courier', {
+        save: () => hero.worldPosition,
+        restore: (position) => hero.teleport(...position),
+      });
+      level.actor(place(0.5), {
+        radius: 0.1,
+        onInteract: () => game.quests.advance('delivery'),
+      });
+      let deliver, save;
+      level.onInput('interact', ({ tick }) => (deliver = tick));
+      level.onInput('save', ({ tick }) => (save = tick));
+      level.onTick(({ tick }) => {
+        hero.walk(game.input.axis());
+        if (deliver === tick) {
+          assert.equal(hero.worldPosition[0], 0);
+          assert.equal(game.actors.interact(hero.object), false);
+        }
+      });
+      level.afterPhysics(({ tick }) => {
+        if (deliver === tick) assert.equal(game.actors.interact(hero.object), true);
+        if (save === tick) game.save({ tick });
+      });
+    });
+    game.levels.go('hall');
+    game.start();
+    return { game, hero, saved };
+  }
+
+  const { game, hero } = open();
+  game.step(['right', 'interact', 'save'].map((action) => ({ action, pressed: true })));
+  const position = hero.worldPosition;
+  assert.ok(position[0] > 0.49 && position[0] <= 0.5);
+  assert.deepEqual(hero.object.position.toArray(), position);
+  assert.deepEqual(game.events.map((e) => [e.tick, e.type]), [[1, 'collision']]);
+  assert.equal(game.quests.get('delivery'), 1);
+  game.step([{ action: 'right', pressed: false }]);
+  assert.equal(game.quests.get('delivery'), 1);
+
+  const restored = open();
+  assert.deepEqual(restored.saved, { tick: 1 });
+  assert.deepEqual(restored.hero.worldPosition, position);
+  assert.deepEqual(restored.hero.object.position.toArray(), position);
+  restored.game.step();
+  assert.deepEqual(restored.hero.worldPosition, position);
+  assert.equal(restored.game.quests.get('delivery'), 1);
+  assert.deepEqual(restored.game.diagnostics, []);
+});
+
 test('level-owned capsule ascends a ramp, respects scaled input and releases old handles', () => {
   const { game } = setup();
   let hero, lift;

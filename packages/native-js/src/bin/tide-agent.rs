@@ -18,7 +18,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let start = Instant::now();
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.;
     let result = if request["headless"] == true {
-        agent::simulate(&source)?
+        let storage = (request["checkSave"] == true).then(|| dir.join("saves"));
+        agent::simulate_with_storage(&source, storage)?
     } else {
         let instance = gpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
