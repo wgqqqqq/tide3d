@@ -7,6 +7,7 @@ pub mod encounter;
 mod mips;
 pub mod navigation;
 pub mod packet;
+pub mod settlement;
 pub mod squad;
 #[cfg(any(
     target_arch = "wasm32",

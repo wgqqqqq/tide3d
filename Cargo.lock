@@ -3258,6 +3258,8 @@ dependencies = [
 name = "tide3d-world"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tide3d-core",
 ]
 

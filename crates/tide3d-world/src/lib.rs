@@ -15,11 +15,14 @@
 //! assert!(world.position(buoy).is_none());
 //! ```
 #![forbid(unsafe_code)]
+pub mod economy;
 mod ecs;
 mod jobs;
 mod partition;
+pub mod settlement;
 mod spatial;
 pub mod traffic;
+pub mod workforce;
 pub use ecs::Component;
 pub use jobs::{Jobs, Schedule, Tick};
 pub use partition::{Cell, WorldPartition};

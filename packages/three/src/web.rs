@@ -30,6 +30,17 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createSettlement)]
+    pub fn create_settlement(
+        &self,
+        count: u32,
+        seed: u32,
+        config: &str,
+        saved: &str,
+    ) -> Result<super::settlement::SettlementBatch, JsValue> {
+        super::settlement::SettlementBatch::new(count, seed, config, saved).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createTraffic)]
     pub fn create_traffic(
         &self,

@@ -4,6 +4,7 @@ import { DetailLevels } from './detail.js';
 import { buildSite } from './building.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { Settlement } from './settlement.js';
 import { WorldClock, Escort } from './world.js';
 import { addParty, addCampaign, addNPC } from './roleplay.js';
 import { Progress, copyState } from './progress.js';
@@ -228,6 +229,18 @@ class Level {
       inside = false;
     });
     return zone;
+  }
+  settlement(id, options) {
+    this.#live();
+    const name = key(id, 'settlement ID');
+    const model = this.own(new Settlement(options));
+    this.persist('settlement:' + name, {
+      save: () => model.snapshot(),
+      restore: (data) => model.restore(data),
+    });
+    this.#observe('settlements', name, () => model.stats);
+    this.onTick(() => model.step());
+    return model;
   }
   clock(id, { enabled = () => true, ...options } = {}) {
     this.#live();

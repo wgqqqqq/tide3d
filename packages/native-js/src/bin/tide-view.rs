@@ -105,6 +105,10 @@ mod desktop {
         offscreen: Option<gpu::Texture>,
         next_capture: Option<Instant>,
         offscreen_frames: u64,
+        // Only surface replays collect this trace. Keep capture IO out of timings.
+        last_present: Option<Instant>,
+        unavailable: u32,
+        timing: Vec<[f64; 6]>,
     }
 
     impl View {
@@ -171,6 +175,9 @@ mod desktop {
                 offscreen: None,
                 next_capture: None,
                 offscreen_frames: 0,
+                last_present: None,
+                unavailable: 0,
+                timing: Vec::new(),
             })
         }
 
@@ -225,6 +232,7 @@ mod desktop {
                 }
                 eprintln!("Loaded {}", path.display());
             }
+            let acquire = self.surface_replay.then(Instant::now);
             let image = if self.hidden {
                 None
             } else {
@@ -251,9 +259,11 @@ mod desktop {
             // A newly launched Mac window can be occluded while becoming visible.
             // Surface benchmarks must not advance the replay on offscreen frames.
             if image.is_none() && self.surface_replay {
+                self.unavailable = self.unavailable.saturating_add(1);
                 self.next_capture = Some(Instant::now() + Duration::from_millis(16));
                 return Ok(());
             }
+            let acquired = acquire.map(|_| Instant::now());
             let texture = if let Some(frame) = &image {
                 self.next_capture = None;
                 self.offscreen = None;
@@ -297,7 +307,9 @@ mod desktop {
                     self.start.elapsed().as_secs_f64() * 1000.,
                 )
                 .map_err(|e| format!("{}: {e}", path.display()))?;
+            let drawn = acquire.map(|_| Instant::now());
             self.queue.submit([encoder.finish()]);
+            let submitted = acquire.map(|_| Instant::now());
             // Opt-in verification includes overlays and records which target was
             // sampled. Normal play never polls the probe or draws when hidden.
             if let Some(dir) = &self.record {
@@ -333,8 +345,36 @@ mod desktop {
                 }
             }
             if let Some(frame) = image {
+                let present = acquire.map(|_| Instant::now());
                 self.window.pre_present_notify();
                 self.queue.present(frame);
+                if let (Some(a), Some(b), Some(c), Some(d), Some(e)) =
+                    (acquire, acquired, drawn, submitted, present)
+                {
+                    let done = Instant::now();
+                    let ms = |dt: Duration| dt.as_secs_f64() * 1000.;
+                    self.timing.push([
+                        ms(a - self.last_present.unwrap_or(a)),
+                        ms(b - a),
+                        ms(c - b),
+                        ms(d - c),
+                        ms(done - e),
+                        f64::from(self.unavailable),
+                    ]);
+                    self.unavailable = 0;
+                    self.last_present = Some(done);
+                    if event_loop.exiting()
+                        && let Some(dir) = &self.record
+                    {
+                        fs::write(
+                            dir.join("surface-timing.json"),
+                            serde_json::to_vec(&serde_json::json!({
+                              "columns":["betweenMs","acquireMs","drawMs","submitMs","presentMs","unavailable"],
+                              "rows":self.timing
+                            }))?,
+                        )?;
+                    }
+                }
             }
             if let Some(n) = remaining {
                 *n -= 1;
@@ -350,6 +390,13 @@ mod desktop {
             }
             if self.next_capture.is_none() {
                 self.window.request_redraw();
+                // A coalesced redraw can leave a visible window waiting for
+                // input indefinitely. Keep one fallback deadline. A normal
+                // successful acquire replaces it every frame. Hidden play
+                // still pauses and surface replays never step offscreen.
+                if self.surface_replay || self.record.is_none() {
+                    self.next_capture = Some(Instant::now() + Duration::from_millis(250));
+                }
             }
             Ok(())
         }
