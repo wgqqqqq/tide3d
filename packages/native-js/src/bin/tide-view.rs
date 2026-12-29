@@ -103,7 +103,7 @@ mod desktop {
         surface_replay: bool,
         // Desktop capture only. A covered Metal window has no drawable.
         offscreen: Option<gpu::Texture>,
-        next_capture: Option<Instant>,
+        next_draw: Option<Instant>,
         offscreen_frames: u64,
         // Only surface replays collect this trace. Keep capture IO out of timings.
         last_present: Option<Instant>,
@@ -173,7 +173,7 @@ mod desktop {
                 record,
                 hidden: false,
                 offscreen: None,
-                next_capture: None,
+                next_draw: Some(Instant::now() + Duration::from_millis(250)),
                 offscreen_frames: 0,
                 last_present: None,
                 unavailable: 0,
@@ -252,7 +252,13 @@ mod desktop {
                         return Ok(());
                     }
                     Image::Occluded if self.record.is_some() => None,
-                    Image::Occluded => return Ok(()),
+                    // A visible window can fail to acquire a drawable on
+                    // launch without another OS visibility notification.
+                    // Retry acquisition only, never advance a hidden game.
+                    Image::Occluded => {
+                        self.next_draw = Some(Instant::now() + Duration::from_millis(100));
+                        return Ok(());
+                    }
                     Image::Validation => return Err("Invalid presentation surface".into()),
                 }
             };
@@ -260,17 +266,17 @@ mod desktop {
             // Surface benchmarks must not advance the replay on offscreen frames.
             if image.is_none() && self.surface_replay {
                 self.unavailable = self.unavailable.saturating_add(1);
-                self.next_capture = Some(Instant::now() + Duration::from_millis(16));
+                self.next_draw = Some(Instant::now() + Duration::from_millis(16));
                 return Ok(());
             }
             let acquired = acquire.map(|_| Instant::now());
             let texture = if let Some(frame) = &image {
-                self.next_capture = None;
+                self.next_draw = None;
                 self.offscreen = None;
                 &frame.texture
             } else {
                 self.offscreen_frames += 1;
-                self.next_capture = Some(Instant::now() + Duration::from_millis(17));
+                self.next_draw = Some(Instant::now() + Duration::from_millis(17));
                 self.offscreen.get_or_insert_with(|| {
                     self.device.create_texture(&gpu::TextureDescriptor {
                         label: Some("Covered window capture"),
@@ -388,14 +394,14 @@ mod desktop {
                     return Ok(());
                 }
             }
-            if self.next_capture.is_none() {
+            if self.next_draw.is_none() {
                 self.window.request_redraw();
                 // A coalesced redraw can leave a visible window waiting for
                 // input indefinitely. Keep one fallback deadline. A normal
                 // successful acquire replaces it every frame. Hidden play
                 // still pauses and surface replays never step offscreen.
                 if self.surface_replay || self.record.is_none() {
-                    self.next_capture = Some(Instant::now() + Duration::from_millis(250));
+                    self.next_draw = Some(Instant::now() + Duration::from_millis(250));
                 }
             }
             Ok(())
@@ -437,10 +443,10 @@ mod desktop {
             let Some(view) = self.view.as_mut() else {
                 return;
             };
-            if let Some(next) = view.next_capture
+            if let Some(next) = view.next_draw
                 && Instant::now() >= next
             {
-                view.next_capture = None;
+                view.next_draw = None;
                 if let Err(e) = view.draw(&self.list, &mut self.remaining, event_loop) {
                     self.result = Err(e);
                     event_loop.exit();
@@ -448,7 +454,7 @@ mod desktop {
                 }
             }
             event_loop.set_control_flow(
-                view.next_capture
+                view.next_draw
                     .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
             );
         }
@@ -551,10 +557,10 @@ mod desktop {
                 }
                 WindowEvent::Occluded(hidden) => {
                     view.hidden = hidden;
-                    if hidden && view.record.is_some() {
-                        view.next_capture = Some(Instant::now());
-                    } else if !hidden {
-                        view.next_capture = None;
+                    if hidden {
+                        view.next_draw = view.record.is_some().then(Instant::now);
+                    } else {
+                        view.next_draw = Some(Instant::now() + Duration::from_millis(250));
                         view.window.request_redraw();
                     }
                 }
