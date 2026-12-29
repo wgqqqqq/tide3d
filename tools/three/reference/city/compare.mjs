@@ -1,5 +1,5 @@
 // Exercise two mutually exclusive views of one *installed* NSH application.
-// node tools/three/reference/city/compare.mjs [--ios SIMULATOR_UDID]
+// node tools/three/reference/city/compare.mjs [--ios SIMULATOR_UDID] [--count 10000|100000] [--variants]
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,16 @@ const sim = ios ? process.argv[process.argv.indexOf('--ios') + 1] : null;
 if (ios && !sim) throw Error('Pass the booted simulator UDID');
 const bid = 'dev.tide3d.pocketcity';
 const platform = ios ? 'ios-simulator' : 'macos';
-const dir = resolve(process.env.CITY_RESULTS || 'target/city/results', platform);
+const count = process.argv.includes('--count')
+  ? Number(process.argv[process.argv.indexOf('--count') + 1])
+  : 100;
+assert([100, 10000, 100000].includes(count));
+const scale = count > 100;
+const variants = scale && process.argv.includes('--variants');
+const dir = resolve(
+  process.env.CITY_RESULTS || (scale ? 'target/city/scale/' + count : 'target/city/results'),
+  platform,
+);
 mkdirSync(dir, { recursive: true });
 const mac = resolve(
   process.env.CITY_MAC || 'target/city/mac/release/nsh-app-tide3d-pocket-city-rust-macos',
@@ -20,10 +29,31 @@ const mac = resolve(
 const run = (...args) => execFileSync('xcrun', ['simctl', ...args], { stdio: 'pipe' });
 const quantile = (a, p) => a.toSorted((x, y) => x - y)[Math.ceil(p * a.length) - 1];
 const summary = (a) => ({ median: quantile(a, 0.5), p95: quantile(a, 0.95), max: Math.max(...a) });
-const shots = ['day', 'detour', 'night', 'ready', 'open'];
+const work = (a) => {
+  assert.equal(a.length, 100);
+  assert(a.every((n) => Number.isFinite(n) && n >= 0) && a.some((n) => n > 0));
+  return { ...summary(a), mean: a.reduce((sum, x) => sum + x, 0) / a.length };
+};
+const shots = scale
+  ? ['all', 'cull', 'window', 'open']
+  : ['day', 'detour', 'night', 'ready', 'open'];
 
 async function measure(mode) {
-  const env = { ...process.env, [ios ? 'SIMCTL_CHILD_TIDE_CITY_TRIAL' : 'TIDE_CITY_TRIAL']: mode };
+  const env = { ...process.env };
+  const native = mode !== 'three';
+  const options = {
+    TIDE_CITY_TRIAL: native ? 'gpu' : 'three',
+    TIDE_CITY_COUNT: String(count),
+    TIDE_CITY_COPY: mode === 'copy' ? '1' : null,
+    TIDE_CITY_SERIAL: mode === 'serial' ? '1' : null,
+    TIDE_CITY_WORKER: mode === 'worker' ? '1' : null,
+    TIDE_RENDER_MODE: mode === 'direct' ? 'direct' : mode === 'driven' ? 'gpu' : 'auto',
+  };
+  for (const [name, value] of Object.entries(options)) {
+    const key = (ios ? 'SIMCTL_CHILD_' : '') + name;
+    if (value === null) delete env[key];
+    else env[key] = value;
+  }
   const child = ios
     ? spawn(
         'xcrun',
@@ -33,6 +63,7 @@ async function measure(mode) {
     : spawn(mac, [], { env });
   const states = [];
   const report = { platform, mode, states };
+  if (scale) report.stages = {};
   let profile,
     raw = '',
     stopped = false;
@@ -46,7 +77,7 @@ async function measure(mode) {
     }
     if (child.exitCode === null) child.kill();
   };
-  const timer = setTimeout(stop, 55000);
+  const timer = setTimeout(stop, scale ? 120000 : 55000);
   try {
     const output = ios ? child.stdout : child.stderr;
     (ios ? child.stderr : child.stdout).on('data', (b) => (raw += b));
@@ -60,6 +91,18 @@ async function measure(mode) {
         continue;
       }
       if (m[1] === 'PROFILE') {
+        if (scale) {
+          const { cpuUs, completionUs, ...rest } = event;
+          assert.equal(cpuUs.length, 100);
+          profile = {
+            ...rest,
+            stepMs: summary(cpuUs.map((a) => a[0] / 1000)),
+            encodeMs: work(cpuUs.map((a) => a[1] / 1000)),
+            completionSamples: completionUs.length,
+            completionMs: completionUs.length ? summary(completionUs.map((t) => t / 1000)) : null,
+          };
+          continue;
+        }
         const { cpuMs, ...rest } = event;
         profile = {
           ...rest,
@@ -72,16 +115,63 @@ async function measure(mode) {
       if (event.error) throw Error(event.error);
       report.firstReportMs ??= event.hostMs;
       if (!event.capture) continue;
-      const { capture, intervals, hostMs, ...state } = event;
+      const { capture, intervals, hostMs, workUs, ...state } = event;
       assert.equal(capture, shots[states.length]);
-      if (capture === 'day') {
+      if (scale || capture === 'day') {
         assert(Array.isArray(intervals), 'Missing callback sample');
         assert.equal(intervals.length, 100);
         assert(intervals.every((t) => t > 0 && Number.isFinite(t)));
-        report.callbackMs = summary(intervals);
-        report.callbacksPerSecond = (1000 * intervals.length) / intervals.reduce((a, b) => a + b);
+        const callbackMs = summary(intervals);
+        const callbacksPerSecond = (1000 * intervals.length) / intervals.reduce((a, b) => a + b);
+        if (scale) {
+          const {
+            workerCount,
+            poseBytes,
+            summaryBytes,
+            transferBytes,
+            regionInstances,
+            calls,
+            copy,
+            serial,
+            ...sim
+          } = state;
+          assert.equal(sim.count, count);
+          assert.equal(sim.submitted, capture === 'window' ? 100 : count);
+          assert.equal(sim.visible, sim.submitted);
+          if (native) {
+            assert(profile?.draws > 0, 'missing profile for ' + capture);
+            assert.equal(summaryBytes, 72);
+            assert.equal(poseBytes, copy ? sim.submitted * 64 : 0);
+            assert.equal(regionInstances, copy ? 0 : sim.submitted);
+            if (serial) assert.equal(workerCount, 1);
+          }
+          const workMs = native ? profile.encodeMs : work(workUs.map((t) => t / 1000));
+          report.stages[capture] = {
+            workMs,
+            callbackMs,
+            callbacksPerSecond,
+            workerCount,
+            poseBytes,
+            summaryBytes,
+            transferBytes,
+            regionInstances,
+            calls,
+            profile,
+          };
+          console.log(
+            mode,
+            capture,
+            callbacksPerSecond.toFixed(1),
+            'callbacks/s',
+            profile?.path ?? 'WebGL',
+            workMs.mean.toFixed(3),
+            'ms CPU / callback',
+          );
+          states.push({ capture, ...sim });
+          profile = undefined;
+        } else Object.assign(report, { callbackMs, callbacksPerSecond });
       }
-      states.push({ capture, ...state });
+      if (!scale) states.push({ capture, ...state });
       console.log(
         platform,
         mode,
@@ -99,6 +189,20 @@ async function measure(mode) {
       if (capture === 'open') break;
     }
     assert.equal(states.length, shots.length, 'Incomplete NSH replay. See ' + dir);
+    if (scale) {
+      assert.deepEqual(
+        states.map((s) => s.tick),
+        [120, 240, 360, 480],
+      );
+      for (const [i, s] of states.entries()) {
+        assert(s.moving > count * 0.8 && !s.stranded && !s.violations);
+        assert.equal(s.closed, i === 1 || i === 2);
+        assert.equal(s.night, i === 3);
+        assert(s.delivered > (states[i - 1]?.delivered ?? 0));
+      }
+      assert(states[2].rerouted > 0);
+      return report;
+    }
     assert.deepEqual(
       states.map((s) => s.tick),
       [120, 360, 660, 960, 1080],
@@ -121,5 +225,17 @@ const gpu = await measure('gpu');
 await delay(600);
 const three = await measure('three');
 assert.deepEqual(gpu.states, three.states);
-writeFileSync(join(dir, 'compare.json'), JSON.stringify({ gpu, three }, null, 2) + '\n');
+const results = { gpu, three };
+function save() {
+  writeFileSync(join(dir, 'compare.json'), JSON.stringify(results, null, 2) + '\n');
+}
+save();
+if (variants)
+  for (const mode of ['copy', 'serial', 'direct', 'driven', 'worker']) {
+    await delay(500);
+    const variant = await measure(mode);
+    assert.deepEqual(variant.states, gpu.states);
+    results[mode] = variant;
+    save();
+  }
 console.log('Matched dimensions and simulation state in', dir);

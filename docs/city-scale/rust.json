@@ -1,0 +1,60 @@
+{
+    "clockHz": 60,
+    "closedAfter": 120,
+    "measurement": "Median of run means, microseconds. Every 15th step exports 68 bytes/visible agent in full and local views. No bindings or GPU.",
+    "openAfter": 360,
+    "regionsIndependent": true,
+    "rows": [
+        {
+            "agents": 10000,
+            "delivered": 5706,
+            "fullExportUs": 57.895,
+            "localExportUs": 1.224,
+            "localVisible": 100,
+            "minMoving": 8301,
+            "moving": 8447,
+            "signature": "04a06120552b61af",
+            "stepUs": 58.537,
+            "workers": 1
+        },
+        {
+            "agents": 10000,
+            "delivered": 5706,
+            "fullExportUs": 47.956,
+            "localExportUs": 1.228,
+            "localVisible": 100,
+            "minMoving": 8301,
+            "moving": 8447,
+            "signature": "04a06120552b61af",
+            "stepUs": 42.458,
+            "workers": 6
+        },
+        {
+            "agents": 100000,
+            "delivered": 57157,
+            "fullExportUs": 595.638,
+            "localExportUs": 7.28,
+            "localVisible": 100,
+            "minMoving": 83061,
+            "moving": 84564,
+            "signature": "0eb76302af38f01b",
+            "stepUs": 661.297,
+            "workers": 1
+        },
+        {
+            "agents": 100000,
+            "delivered": 57157,
+            "fullExportUs": 324.19,
+            "localExportUs": 8.176,
+            "localVisible": 100,
+            "minMoving": 83061,
+            "moving": 84564,
+            "signature": "0eb76302af38f01b",
+            "stepUs": 263.158,
+            "workers": 6
+        }
+    ],
+    "runs": 5,
+    "ticks": 480,
+    "warmups": 1
+}

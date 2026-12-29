@@ -1,15 +1,23 @@
-// Run against the local site built by build.mjs.
+// Run against the local site built by build.mjs. Pass --scale to exercise the size selector.
 import { launch } from '../../../compare/browser.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 
+const scale = process.argv.includes('--scale');
 const browser = await launch();
 const dir = resolve('target/city/results/chrome');
 mkdirSync(dir, { recursive: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1170, height: 770 } });
   const errors = [];
+  if (scale)
+    page.on('console', (m) => {
+      if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico')) {
+        errors.push(m.text());
+        console.error(m.text());
+      }
+    });
   page.on('pageerror', (e) => {
     errors.push(e.message);
     console.error(e.message);
@@ -28,6 +36,85 @@ try {
   await page.goto(process.env.CITY_URL || 'http://127.0.0.1:47866');
   const click = (id) => page.locator('#' + id).click();
   const snap = () => page.evaluate(() => window.sample);
+  async function exerciseScale(mode) {
+    const rows = [];
+    const start = await snap();
+    assert.equal(start.count, 100);
+    assert.equal(start.visible, 100);
+    for (const count of [10000, 100000, 100]) {
+      await page.locator('#scale').selectOption(String(count));
+      await page.waitForFunction(
+        (n) => window.sample?.count === n && window.sample.tick > 10,
+        count,
+      );
+      const full = await snap();
+      assert.equal(full.visible, count);
+      assert(!full.zoom && !full.paused && !full.closed && !full.reset);
+      await click('zoom');
+      await page.waitForFunction(() => window.sample.zoom);
+      const zoom = await snap();
+      assert(count > 100 ? zoom.visible === 100 : zoom.visible < 100);
+      await click('paused');
+      await page.waitForFunction(() => window.sample.paused);
+      const pause = await snap();
+      await page.waitForTimeout(420);
+      assert.equal((await snap()).tick, pause.tick);
+      await click('paused');
+      await page.waitForFunction(
+        (t) => !window.sample.paused && window.sample.tick > t,
+        pause.tick,
+      );
+      const resumed = await snap();
+      await click('zoom');
+      await page.waitForFunction(() => !window.sample.zoom);
+      const restored = await snap();
+      assert.equal(restored.visible, count);
+      assert(restored.tick >= resumed.tick);
+      await click('reset');
+      await page.waitForFunction(() => window.sample.reset === 1);
+      const restart = await snap();
+      assert.equal(restart.count, count);
+      assert.equal(restart.visible, count);
+      assert(!restart.zoom && !restart.paused && !restart.closed && !restart.night);
+      assert(restart.tick < resumed.tick);
+      if (count > 100) {
+        assert(full.moving > 0 && resumed.moving > resumed.visible);
+        for (const s of [full, zoom, pause, resumed, restored, restart]) {
+          assert.equal(s.submitted, s.visible);
+          if (mode === 'web') {
+            assert.equal(s.summaryBytes, 72);
+            assert.equal(s.poseBytes, 0);
+            assert.equal(s.regionInstances, s.visible);
+            if (s.regionBatches !== undefined) assert.equal(s.regionBatches, 1);
+          }
+        }
+        // Reset uploads static geometry again. Bound normal frames below
+        // even a single 32-bit ID per vehicle, not just a full matrix.
+        if (mode === 'web') {
+          for (const s of [full, restored])
+            assert(s.transferBytes > 0 && s.transferBytes < count * 4);
+        }
+      }
+      rows.push({ full, zoom, pause, resumed, restored, restart });
+      console.log(
+        mode,
+        JSON.stringify({
+          count,
+          visible: [full.visible, zoom.visible, restored.visible],
+          ticks: [pause.tick, resumed.tick, restart.tick],
+          regionInstances: full.regionInstances,
+          summaryBytes: full.summaryBytes,
+          poseBytes: full.poseBytes,
+          transferBytes: full.transferBytes,
+        }),
+      );
+      assert.deepEqual(errors, []);
+    }
+    writeFileSync(
+      join(dir, mode + '-scale.json'),
+      JSON.stringify({ start, rows, errors }, null, 2) + '\n',
+    );
+  }
   for (const mode of ['three', 'web']) {
     if (mode === 'web') {
       await page.evaluate(() => {
@@ -36,6 +123,10 @@ try {
       await click(mode);
     }
     await page.waitForFunction(() => window.sample?.tick > 10 && !window.sample.closed);
+    if (scale) {
+      await exerciseScale(mode);
+      continue;
+    }
     await page.screenshot({ path: join(dir, mode + '-day.png') });
     await click('closed');
     await page.waitForFunction(() => window.sample.closed);

@@ -1,7 +1,8 @@
 import type { WebGLRenderer } from '@tide3d/three';
 import type { NetworkStats } from '@tide3d/engine';
 
-type Input = {
+import type { Workload } from './regions';
+type Input = Workload & {
   closed: boolean;
   night: boolean;
   zoom: boolean;
@@ -30,13 +31,21 @@ export function connect(
     aspect: number,
   ) => NetworkStats & { won: boolean; repairs: number },
 ) {
-  let input = host.initialCity ?? {
+  const count =
+    typeof URLSearchParams === 'undefined' || typeof location === 'undefined'
+      ? 100
+      : Number(new URLSearchParams(location.search).get('count'));
+  let input: Input = host.initialCity ?? {
     closed: false,
     night: false,
     zoom: false,
     paused: false,
     reset: 0,
+    count: count === 10000 || count === 100000 ? count : 100,
   };
+  // QuickJS performance.now follows the simulation clock. The native host
+  // measures the whole step and encoding with Instant instead.
+  const webWork: number[] = [];
   let tick = 0,
     last = NaN,
     elapsed = 0,
@@ -75,21 +84,33 @@ export function connect(
     }
     const steps = replay?.steps ?? Math.floor(elapsed);
     if (!replay) elapsed -= steps;
+    const measureWeb =
+      replay && !host.__tideViewPost && (input.count ?? 100) > 100 && steps && tick % 120 >= 20;
+    const begin = measureWeb ? performance.now() : 0;
     const next = draw(
       { ...input, reset: Number(generation !== input.reset) },
       steps,
       width / height,
     );
+    if (measureWeb) webWork.push(Math.round((performance.now() - begin) * 1000));
     tick = next.tick;
     generation = input.reset;
     if (dirty || replay?.capture || (!replay && ms - sent >= 250)) {
       const state = {
         ...next,
         ...input,
+        ...((input.count ?? 100) > 100
+          ? {
+              transferBytes: renderer.info.tide?.transferBytes,
+              regionInstances: renderer.info.tide?.regionInstances,
+              calls: renderer.info.render.calls,
+            }
+          : {}),
         width,
         height,
         capture: replay?.capture,
         intervals: replay?.intervals,
+        workUs: replay?.capture && webWork.length ? webWork.splice(0) : undefined,
       };
       const post = host.__tideViewPost ?? host.nsh?.postMessage;
       if (post) post(JSON.stringify(state));

@@ -2,6 +2,7 @@ import * as T from '@tide3d/three';
 import { RoadNetwork, NetworkFlow } from '@tide3d/engine';
 import { buildCity } from './city';
 import { fleet } from './traffic';
+import { regionScene, overview } from './regions';
 import { connect } from './host';
 
 const scene = new T.Scene(),
@@ -24,6 +25,8 @@ const agents = Array.from({ length: 100 }, (_, i) => {
 });
 const start = () => new NetworkFlow(road, { agents });
 const cars = fleet(scene, agents.length);
+let regional: ReturnType<typeof regionScene> | undefined;
+let lastCount = 100;
 let flow = start(),
   repairs = 0,
   won = false,
@@ -32,7 +35,13 @@ let flow = start(),
 
 connect(renderer, (controls, steps, aspect) => {
   const { closed, night, zoom, reset } = controls;
-  if (reset) {
+  const count = controls.count ?? 100;
+  const changedScale = lastCount !== count;
+  if (reset || changedScale) {
+    regional?.dispose();
+    regional = count === 100 ? undefined : regionScene(scene, road, agents, count, controls);
+    cars.enabled(!regional);
+    lastCount = count;
     flow.dispose();
     flow = start();
     repairs = 0;
@@ -41,6 +50,15 @@ connect(renderer, (controls, steps, aspect) => {
   }
   if (wasClosed && !closed && repairs >= 120) won = true;
   wasClosed = closed;
+  if (regional) {
+    const stats = regional.update(steps, closed ? bridge : -1, zoom, night, !!controls.submitAll);
+    cars.barriers(closed);
+    city.night(night);
+    if (!zoom) overview(camera, count, aspect);
+    else focus(aspect, true);
+    renderer.render(scene, camera);
+    return { ...stats, repairs: 0, won: false };
+  }
   const view = zoom ? local : undefined;
   const before = flow.stats.delivered;
   const changed = zoom !== wasZoom || reset !== 0;
@@ -53,12 +71,18 @@ connect(renderer, (controls, steps, aspect) => {
   if (closed) repairs += stats.delivered - before;
   cars.show(flow, closed);
   city.night(night);
+  focus(aspect, zoom);
+  renderer.render(scene, camera);
+  return { ...stats, repairs, won };
+});
+
+function focus(aspect: number, zoom: boolean) {
+  camera.near = 1;
+  camera.far = 1300;
   const aim = zoom ? new T.Vector3(8, 1, 0) : new T.Vector3(0, 0, 5);
   const distance = zoom ? 117 : 390 * Math.max(1, 1.22 / aspect);
   camera.aspect = aspect;
   camera.position.set(145, 229, 230).setLength(distance).add(aim);
   camera.lookAt(aim);
   camera.updateProjectionMatrix();
-  renderer.render(scene, camera);
-  return { ...stats, repairs, won };
-});
+}

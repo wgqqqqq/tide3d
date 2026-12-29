@@ -63,7 +63,18 @@ fn panel() -> impl IntoElement {
         .filter(|s| matches!(s.as_str(), "gpu" | "three"));
     let gpu = signal(trial.as_deref() != Some("three"));
     let replay = trial.is_some();
-    let defaults = move || json!({"closed":false,"zoom":false,"night":false,"paused":false,"reset":0,"trial":replay});
+    let count = std::env::var("TIDE_CITY_COUNT")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|n| matches!(n, 100 | 10000 | 100000))
+        .unwrap_or(100);
+    let copy = std::env::var_os("TIDE_CITY_COPY").is_some();
+    let serial = std::env::var_os("TIDE_CITY_SERIAL").is_some();
+    let worker = std::env::var_os("TIDE_CITY_WORKER").is_some();
+    let defaults = move || {
+        json!({"closed":false,"zoom":false,"night":false,"paused":false,"reset":0,
+        "trial":replay,"count":count,"copy":copy,"serial":serial,"shots":cfg!(target_os="ios")})
+    };
     let input = signal(defaults());
     let report = signal(Value::Null);
     let site = element_ref();
@@ -77,7 +88,9 @@ fn panel() -> impl IntoElement {
     let select = move |native: bool| {
         if gpu.get() != native {
             report.set(Value::Null);
-            input.set(defaults());
+            let mut next = defaults();
+            next["count"] = input.get()["count"].clone();
+            input.set(next);
             gpu.set(native);
         }
     };
@@ -86,10 +99,20 @@ fn panel() -> impl IntoElement {
             return;
         }
         let mut next = input.get();
-        if key == "reset" {
-            let seq = next[key].as_u64().unwrap_or(0) + 1;
+        if matches!(key, "reset" | "count") {
+            let count = next["count"].as_u64().unwrap_or(100);
+            let seq = next["reset"].as_u64().unwrap_or(0) + 1;
             next = defaults();
-            next[key] = json!(seq);
+            next["reset"] = json!(seq);
+            next["count"] = json!(if key == "reset" {
+                count
+            } else {
+                match count {
+                    100 => 10000,
+                    10000 => 100000,
+                    _ => 100,
+                }
+            });
         } else {
             next[key] = json!(next[key] != true);
         }
@@ -107,6 +130,9 @@ fn panel() -> impl IntoElement {
         }
         if s.is_null() {
             return "正在加载街区…".to_owned();
+        }
+        if let Some(moving) = s["moving"].as_u64() {
+            return format!("移动 {moving} 辆    ·    已配送 {} 单", s["delivered"]);
         }
         let jobs = s["repairs"].as_u64().unwrap_or(0);
         let task = if s["won"] == true {
@@ -128,10 +154,18 @@ fn panel() -> impl IntoElement {
     let gpu_viewport = move || {
         gpu_view()
             .renderer(move || {
-                if replay {
-                    GameView::new(BUNDLE).profile_once()
+                let view = GameView::new(BUNDLE);
+                let view = if worker {
+                    view
                 } else {
-                    GameView::new(BUNDLE)
+                    view.on_render_thread()
+                };
+                if replay && count > 100 {
+                    view.profile_on_state()
+                } else if replay {
+                    view.profile_once()
+                } else {
+                    view
                 }
             })
             .prop("input", move || input.get())
@@ -175,9 +209,24 @@ fn panel() -> impl IntoElement {
                         .justify_between()
                         .child(text("掌上城市").text_size(px(23.)).text_color(rgb(INK)))
                         .child(
-                            text("TIDE  /  100 辆")
-                                .text_size(px(13.))
-                                .text_color(rgb(SEA)),
+                            view()
+                                .test_id("scale")
+                                .role(AccessibilityRole::Button)
+                                .on_press(move || action("count"))
+                                .px_3()
+                                .h_9()
+                                .justify_center()
+                                .rounded(px(10.))
+                                .bg(rgb(SEA))
+                                .child(
+                                    text(move || match input.get()["count"].as_u64() {
+                                        Some(10000) => "1 万辆  ⇄",
+                                        Some(100000) => "10 万辆  ⇄",
+                                        _ => "100 辆  ⇄",
+                                    })
+                                    .text_size(px(14.))
+                                    .text_color(rgb(PAPER)),
+                                ),
                         ),
                 )
                 .child(
@@ -211,7 +260,7 @@ fn panel() -> impl IntoElement {
                             return "滨海环岛   /   交通调度".to_owned();
                         }
                         format!(
-                            "窗口 {} 辆     等待 {}     绕行 {}     步 {}",
+                            "提交 {} 辆     等待 {}     绕行 {}     步 {}",
                             s["visible"], s["waiting"], s["rerouted"], s["tick"]
                         )
                     })

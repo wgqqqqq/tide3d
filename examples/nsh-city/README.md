@@ -27,7 +27,7 @@ bash "$p/apple.sh" ios "$SIM"
 node "$p/compare.mjs" --ios "$SIM"
 ```
 
-对照命令分别启动两个全新进程，结束时关闭测试进程。iOS 只操作标识为 `dev.tide3d.pocketcity` 的应用。输出在 `target/city/results`。原生和 WebView 都要给出 100 个正帧间隔，五个检查点的像素尺寸和全局统计必须相同。计时取自 NSH 的渲染时钟与 WKWebView 的 requestAnimationFrame，包含宿主节奏限制。用 `node "$p/pixels.mjs" 489` 检查本次模拟器的五组原图。489 是本次竖屏内容区上边缘的物理像素坐标，其他设备应以截图实测为准。它和下面的交互命令都需要 [Playwright](../../docs/compare.md)。
+对照命令分别启动两个全新进程，结束时关闭测试进程。iOS 只操作标识为 `dev.tide3d.pocketcity` 的应用。输出在 `target/city/results`。原生和 WebView 都要给出 100 个正帧间隔，五个检查点的像素尺寸和全局统计必须相同。计时取自 NSH 的渲染时钟与 WKWebView 的 requestAnimationFrame，包含宿主节奏限制。用 `node "$p/pixels.mjs" 513` 检查本次模拟器的五组原图。513 是本次竖屏内容区上边缘的物理像素坐标，其他设备应以截图实测为准。它和下面的交互命令都需要 [Playwright](../../docs/compare.md)。
 
 ```sh
 # 每项独立运行，交互测试要求上面的本地站点仍在运行。
@@ -41,3 +41,26 @@ node "$p/channels.mjs" --native
 ```
 
 `input.mjs` 在普通 Chrome 中实际点击两组控件。`compare.mjs` 走相同的脚本时间线，不测试触摸。`bench.mjs` 计时包括模拟、导出可见矩阵和同步三组实例，省略绘制与等待刷新。`channels.mjs` 用同一游戏分别打开和关闭部分实例同步，检查对应画面与提交字节。结果见[验收记录](../../docs/alpha-2-pocket-city.zh-CN.md)。
+
+## 万级和十万级对照
+
+点右上角的车辆数量可在 100、1 万和 10 万之间切换。规模变化会重置模拟。大规模档用单网格车辆和低细节的外圈街区，中心街区仍可封路。近景只提交中心区域的车辆，其他区域继续运行。普通 Web 预览也有同样的规模选择器。
+
+```sh
+p=tools/three/reference/city
+cargo run --locked --release -p tide3d-world --example network_regions
+node "$p/regions-parity.mjs"
+node "$p/input.mjs" --scale
+for n in 10000 100000; do
+  node "$p/compare.mjs" --count "$n" --variants
+  node "$p/compare.mjs" --ios "$SIM" --count "$n"
+  node "$p/pixels.mjs" 513 --count "$n"
+done
+# 单独保留模拟器请求不同 GPU 路径的结果
+CITY_RESULTS=target/city/ios-extra node "$p/compare.mjs" --ios "$SIM" --count 100000 --variants
+CITY_RESULTS=target/city/ios-extra node "$p/pixels.mjs" 513 --count 100000 --paths
+```
+
+每种规模的输出保存在 `target/city/scale/<数量>/<平台>`。默认对比原生自动路径和 WKWebView。传入 `--variants` 依次额外运行矩阵复制、串行、请求 Direct、请求 GPU Driven、独立 Worker 五组原生控制实验。可选路径受设备能力限制，按结果中的 `profile.path`、`dispatches` 读实际选择。命令在第 120、240、360、480 步核对状态。每段预热 20 次，收集 100 个回调间隔和 CPU 耗时。模拟器截图时暂停推进。工具不会用帧率阈值判定正确性。
+
+原生程序可单独设置 `TIDE_CITY_COUNT=100000` 起步。默认在 NSH 渲染线程直接编码可信的本地脚本。设置 `TIDE_CITY_WORKER=1` 可回到独立 Worker。设置 `TIDE_CITY_SERIAL=1` 禁用分区并行，`TIDE_CITY_COPY=1` 显式读回实例矩阵，`TIDE_RENDER_MODE=direct|gpu|auto` 选择请求的渲染路径。前三个开关以变量存在为准，结束后取消设置。详见[分区 API](../../packages/engine/NETWORK.md)和[测试记录](../../docs/alpha-2-city-scale.zh-CN.md)。

@@ -32,6 +32,12 @@ export function fleet(scene: T.Scene, count: number) {
   const ids = new Int32Array(count).fill(-1);
   let previous: NetworkFlow['stats'] | undefined;
   return {
+    enabled(visible: boolean) {
+      body.visible = roof.visible = lights.visible = visible;
+    },
+    barriers(value: boolean) {
+      marker.visible = value;
+    },
     show(flow: NetworkFlow, closed: boolean) {
       marker.visible = closed;
       if (previous === flow.stats) return;

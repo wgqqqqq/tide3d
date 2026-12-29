@@ -1,5 +1,6 @@
 // Browser control for the upstream three.js entry. The graph, route solver,
 // lane decisions, turns and transforms run entirely in JS.
+import { RegionFlow } from './regions.js';
 export class RoadNetwork {
   static grid(columns, rows, spacing = 20) {
     if (
@@ -163,7 +164,9 @@ export class RoadNetwork {
 }
 
 export class NetworkFlow {
-  constructor(road, { agents, offset = 1.35, gap = 4, view }) {
+  constructor(road, options) {
+    if (options.regions) return new RegionFlow(road, options, project);
+    const { agents, offset = 1.35, gap = 4, view } = options;
     this.road = road;
     this.n = road.nodes.length;
     this.offset = offset;

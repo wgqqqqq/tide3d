@@ -6,15 +6,25 @@ import assert from 'node:assert/strict';
 import { launch } from '../../../compare/browser.mjs';
 const top = Number(process.argv[2]);
 assert(Number.isInteger(top) && top >= 0, 'Pass the viewport top in physical pixels');
-const dir = resolve(process.env.CITY_RESULTS || 'target/city/results', 'ios-simulator');
-const { gpu, three } = JSON.parse(readFileSync(join(dir, 'compare.json')));
+const count = process.argv.includes('--count')
+  ? Number(process.argv[process.argv.indexOf('--count') + 1])
+  : 100;
+const dir = resolve(
+  process.env.CITY_RESULTS || (count > 100 ? 'target/city/scale/' + count : 'target/city/results'),
+  'ios-simulator',
+);
+const paths = process.argv.includes('--paths');
+const modes = paths ? ['direct', 'driven'] : ['gpu', 'three'];
+const results = JSON.parse(readFileSync(join(dir, 'compare.json')));
+const [gpu, three] = modes.map((key) => results[key]);
+assert(gpu && three, 'Use compare.mjs --variants to capture Direct and GPU paths');
 assert.deepEqual(gpu.states, three.states);
 const browser = await launch();
 try {
   const page = await browser.newPage();
   const errors = [];
   for (const { capture, width, height } of gpu.states) {
-    const frames = ['gpu', 'three'].map((mode) =>
+    const frames = modes.map((mode) =>
       readFileSync(join(dir, mode + '-' + capture + '.png')).toString('base64'),
     );
     const result = await page.evaluate(
@@ -52,7 +62,10 @@ try {
     errors.push({ capture, width, height, top, ...result });
   }
   console.table(errors);
-  writeFileSync(join(dir, 'pixels.json'), JSON.stringify(errors, null, 2) + '\n');
+  writeFileSync(
+    join(dir, paths ? 'paths.json' : 'pixels.json'),
+    JSON.stringify(errors, null, 2) + '\n',
+  );
 } finally {
   await browser.close();
 }

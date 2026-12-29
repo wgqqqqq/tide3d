@@ -34,6 +34,7 @@
   #progress {color:var(--mint)}
   #progress strong {font-size:23px; color:var(--paper)}
   p {margin:0}
+  #scale {font:inherit; font-size:14px; border-radius:9px; padding:5px 7px; color:inherit; background:transparent; border:1px solid currentColor}
   #hint {font-size:14px; line-height:1.65}
   .road {position:relative; margin:24px 13px 20px; height:4px;
     background:repeating-linear-gradient(90deg,#ffffff45 0 7px,transparent 7px 13px)}
@@ -81,9 +82,9 @@
     <div id="loading" role="status">正在建造街区…</div>
   </section>
   <aside>
-    <div class="row"><span id="status">准备发车</span><time id="clock">00:00</time></div>
+    <div class="row"><select aria-label="车辆规模" id="scale"><option value="100">100 辆</option><option value="10000">1 万辆</option><option value="100000">10 万辆</option></select><span id="status">准备发车</span><time id="clock">00:00</time></div>
     <div>
-      <div class="row"><h2>道路抢修</h2><span id="progress"><strong id="orders">0</strong> / 120 单</span></div>
+      <div class="row"><h2 id="mission">道路抢修</h2><span id="progress"><strong id="orders">0</strong> / 120 单</span></div>
       <div class="road" style="--progress:0%" aria-hidden="true">
         <svg viewBox="0 0 40 28">
           <path d="M1 2h23v6h8l7 9v7H1z" fill="var(--coral)" stroke="var(--ink)" stroke-width="2"/>
@@ -98,7 +99,7 @@
     <div class="numbers">
       <div>累计送达<b id="delivered">0</b></div>
       <div>正在等候<b id="waiting">0</b></div>
-      <div>可见车辆<b><span id="visible">0</span><small> / 100</small></b></div>
+      <div>提交车辆<b><span id="visible">0</span><small id="total"> / 100</small></b></div>
     </div>
     <div id="actions">
       <button id="closed" aria-pressed="false">封路</button>
@@ -112,6 +113,10 @@
   const $ = id => document.getElementById(id);
   const labels = { closed:['封路','通车'],zoom:['近景','全城'],night:['夜晚','白天'],paused:['暂停','继续'] };
   const defaults = { closed:false, night:false, zoom:false, paused:false, reset:0 };
+  $('scale').onchange=()=>{
+    defaults.count=Number($('scale').value);
+    load($('web').getAttribute('aria-pressed')==='true'?'web':'three');
+  };
   let frame, timer, input, ready;
   const initial = $('hint').textContent;
   const set = (id,text) => {
@@ -121,11 +126,16 @@
     for (const id of ['delivered','waiting','visible']) set(id,city[id]??0);
     const seconds=Math.floor((city.tick??0)/60);
     set('clock',[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':'));
+    const scale=(defaults.count??100)>100;
+    set('mission',scale?'动态交通':'道路抢修');
+    set('total',scale?'':' / 100');
+    $('progress').hidden=scale;
+    document.querySelector('.road').hidden=scale;
     const orders=city.repairs??0;
     set('orders',orders);
     document.querySelector('.road').style.setProperty('--progress',Math.min(1,orders/120)*100+'%');
     set('status', !ready?'准备发车':city.paused?'已暂停':city.won?'任务完成':city.closed?'封路抢修中':'全线通车');
-    set('hint', city.won ? '道路恢复通行，抢修成功！点击「重开」再来一局。' :
+    set('hint', scale ? '正在移动 '+(city.moving??0)+' 辆。切换近景后仅提交中心街区，其余街区继续模拟。' : city.won ? '道路恢复通行，抢修成功！点击「重开」再来一局。' :
       !city.closed?initial:orders>=120?'抢修完毕！点击「通车」恢复交通。':
       '车队正在绕行。封路期间还需送达 '+(120-orders)+' 单。');
     for (const [key,pair] of Object.entries(labels)) {
@@ -151,7 +161,7 @@
     set('loading','正在建造街区…');
     frame=document.createElement('iframe');
     frame.title='掌上城市';
-    frame.src='./'+mode+'/index.html';
+    frame.src='./'+mode+'/index.html?count='+(defaults.count??100);
     $('stage').prepend(frame);
     timer=setTimeout(()=>set('loading','城市尚未启动。请检查浏览器图形支持，或切换引擎试试。'),15000);
   }
