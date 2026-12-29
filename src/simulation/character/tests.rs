@@ -613,3 +613,66 @@ fn sphere_sweep_handles_filters_invalid_packets_and_identity() {
         None
     );
 }
+
+#[test]
+fn filtered_support_releases_capsule_and_rotated_surface_blocks() {
+    let mut sim = Simulation::default();
+    sim.step(
+        0,
+        &[
+            Gravity(-18.),
+            attach(PLAYER, Kind::Character, STANDING, SIZE),
+            attach(
+                FLOOR,
+                Kind::Kinematic,
+                Vec3::Y * -0.5,
+                Vec3::new(8., 1., 8.),
+            ),
+            Collision {
+                handle: FLOOR,
+                layer: 5,
+                mask: 1,
+                yaw: 0.6,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(sim.character_states()[0].support, Some(FLOOR));
+    let actor = sim
+        .step(
+            1,
+            &[
+                MoveTo(FLOOR, Vec3::new(1., -0.5, 0.)),
+                Collision {
+                    handle: PLAYER,
+                    layer: 0,
+                    mask: 1,
+                    yaw: 0.,
+                },
+            ],
+        )
+        .unwrap()
+        .bodies[0];
+    assert_eq!(actor.position.x, 0.);
+    assert!(actor.position.y < STANDING.y);
+    assert_eq!(sim.character_states()[0].support, None);
+
+    let mut sim = Simulation::default();
+    sim.step(
+        0,
+        &[
+            attach(PLAYER, Kind::Character, Vec3::X * -2., SIZE),
+            attach(OBSTACLE, Kind::Static, Vec3::ZERO, Vec3::new(0.2, 3., 5.)),
+            Collision {
+                handle: OBSTACLE,
+                layer: 5,
+                mask: 1,
+                yaw: std::f32::consts::FRAC_PI_4,
+            },
+        ],
+    )
+    .unwrap();
+    let state = sim.step(1, &[Move(PLAYER, 180., 0.)]).unwrap();
+    assert!(state.bodies[0].position.z > 0.5);
+    assert!(state.events.contains(&Event::Contact(PLAYER, OBSTACLE)));
+}

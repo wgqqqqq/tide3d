@@ -373,3 +373,86 @@ test('query validation rejects invalid layers, masks and radius before crossing 
   assert.throws(() => p.overlapSphere(origin, 1, { includeSensors: 1 }), /boolean/);
   assert.equal(p.bridge.calls, 0);
 });
+
+test('physical filters accept bit 31 independently of query layers and scale impulses by mass', () => {
+  const { game, box } = setup();
+  const body = game.physics.attach(box(-2, 0, 0), {
+    type: 'dynamic',
+    mass: 2,
+    collisionLayer: 31,
+    collisionMask: 1 << 4,
+  });
+  const names = [];
+  for (const [layer, mask, n] of [
+    [4, 1 << 31, 'accepted'],
+    [4, 1, 'unilateral'],
+    [2, 1 << 31, 'other'],
+  ]) {
+    game.physics.attach(box(0, 0, 0), {
+      type: 'trigger',
+      collisionLayer: layer,
+      collisionMask: mask,
+      onEnter: () => names.push(n),
+    });
+  }
+  game.physics.attach(box(-1, 0, 0), { type: 'static', collisionLayer: 2 });
+  game.start();
+  body.applyImpulse(240, 0, 0);
+  game.step();
+  assert.equal(body.velocity[0], 120);
+  assert.ok(Math.abs(body.worldPosition[0]) < 1e-5);
+  assert.deepEqual(names, ['accepted']);
+  assert.equal(game.physics.overlapSphere([0, 0, 0], 2, { includeSensors: true }).length, 5);
+});
+
+test('a physically angled blocker also orients read-only queries and deflects moving boxes', () => {
+  const { game, box } = setup();
+  const wall = game.physics.attach(box(0, 0, 0), {
+    type: 'static',
+    size: [0.3, 2, 5],
+    collisionYaw: Math.PI / 4,
+    restitution: 1,
+  });
+  const body = game.physics.attach(box(-3, 0, 0), { type: 'dynamic' });
+  game.start();
+  const hit = game.physics.raycast([-2, 0, 0], [1, 0, 0]);
+  assert.equal(hit.body, wall);
+  assert.ok(hit.normal.z > 0.7);
+  body.applyImpulse(240, 0, 0);
+  game.step();
+  assert.ok(Math.abs(body.velocity[2] - 240) < 0.001);
+  assert.ok(Math.abs(body.velocity[0]) < 0.001);
+});
+
+test('invalid contact options fail before allocating or submitting a handle', () => {
+  const { game, box } = setup();
+  const obj = box(0, 0, 0);
+  for (const [params, msg] of [
+    [{ mass: 0 }, /mass/],
+    [{ mass: Infinity }, /mass/],
+    [{ friction: -1 }, /friction/],
+    [{ restitution: 1.1 }, /restitution/],
+    [{ collisionLayer: 32 }, /collisionLayer/],
+    [{ collisionMask: 2 ** 32 }, /collisionMask/],
+    [{ collisionYaw: 0.5 }, /collisionYaw/],
+    [{ type: 'static', collisionYaw: 1 }, /collisionYaw/],
+    [{ type: 'static', mass: 3 }, /mass/],
+    [{ type: 'character', friction: 0.5 }, /friction/],
+  ]) {
+    assert.throws(() => game.physics.attach(obj, { type: 'dynamic', ...params }), msg);
+  }
+  const live = game.physics.attach(obj, { type: 'dynamic', friction: 0.2 });
+  game.start();
+  assert.equal(game.physics.raycast([-2, 0, 0], [1, 0, 0]).body, live);
+});
+
+test('the floor coefficient limits slide without reversing it', () => {
+  const { game, box } = setup();
+  const body = game.physics.attach(box(0, 0.5, 0), { type: 'dynamic' });
+  game.physics.attach(box(0, -0.5, 0), { type: 'static', friction: 0.5, size: [18, 1, 2] });
+  game.start();
+  body.applyImpulse(3, 0, 0);
+  for (let i = 0; i < 21; i++) game.step();
+  assert.ok(Math.abs(body.velocity[0]) < 1e-5);
+  assert.ok(Math.abs(body.worldPosition[0] - 0.475) < 1e-4);
+});

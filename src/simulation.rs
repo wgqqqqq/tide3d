@@ -83,17 +83,32 @@ pub enum Command {
         size: Vec3,
     },
     /// Configure spatial queries only. Layer 0..31 and world Y angle in radians.
-    /// Nonzero yaw requires a box. Physical contacts remain axis aligned.
+    /// Nonzero yaw requires a box. Physical contact settings are unaffected.
     QueryShape {
         handle: Handle,
         layer: u8,
         yaw: f32,
     },
+    /// Physical contact layers, separate from read-only query layers.
+    /// Nonzero yaw turns a fixed or kinematic box, including its query shape.
+    Collision {
+        handle: Handle,
+        layer: u8,
+        mask: u32,
+        yaw: f32,
+    },
+    /// Configure box surface response. Only dynamic boxes can change mass.
+    Surface {
+        handle: Handle,
+        mass: f32,
+        friction: f32,
+        restitution: f32,
+    },
     /// Set X and Z velocities in world units/s. Preserve vertical velocity.
     Move(Handle, f32, f32),
     /// Set the world-space target for a kinematic box. Last target wins.
     MoveTo(Handle, Vec3),
-    /// Linear impulse on a unit-mass dynamic body.
+    /// Linear impulse. Characters use unit mass.
     Impulse(Handle, Vec3),
     /// Snap the center and reset velocity. The jump itself does not sweep sensors.
     Teleport(Handle, Vec3),
@@ -101,7 +116,36 @@ pub enum Command {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContactSettings {
+    pub layer: u8,
+    pub mask: u32,
+    pub yaw: f32,
+    pub mass: f32,
+    pub friction: f32,
+    pub restitution: f32,
+}
+impl Default for ContactSettings {
+    fn default() -> Self {
+        Self {
+            layer: 0,
+            mask: u32::MAX,
+            yaw: 0.,
+            mass: 1.,
+            friction: 0.,
+            restitution: 0.,
+        }
+    }
+}
+
+impl ContactSettings {
+    pub fn accepts(&self, other: &Self) -> bool {
+        (self.mask & (1 << other.layer)) != 0 && (other.mask & (1 << self.layer)) != 0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Body {
+    pub contact: ContactSettings,
     pub handle: Handle,
     pub kind: Kind,
     pub position: Vec3,
@@ -148,9 +192,11 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 struct Collider {
+    contact: ContactSettings,
     query_layer: u8,
     // Precomputed sine and cosine of the explicit box query orientation.
     query_yaw: (f32, f32),
+    explicit_query: bool,
     handle: Handle,
     kind: Kind,
     size: Vec3,
@@ -205,6 +251,7 @@ impl Simulation {
     fn read(&self, entity: Entity) -> Body {
         let collider = self.world.get::<Collider>(entity).unwrap();
         Body {
+            contact: collider.contact,
             handle: collider.handle,
             kind: collider.kind,
             position: self.world.position(entity).unwrap(),
@@ -269,6 +316,8 @@ impl Simulation {
                 }
                 Command::Attach { handle, .. }
                 | Command::QueryShape { handle, .. }
+                | Command::Collision { handle, .. }
+                | Command::Surface { handle, .. }
                 | Command::Move(handle, ..)
                 | Command::MoveTo(handle, _)
                 | Command::Impulse(handle, _)
@@ -313,6 +362,7 @@ impl Simulation {
                 }
                 entry.generation = handle.generation;
                 entry.live = Some(Body {
+                    contact: ContactSettings::default(),
                     handle,
                     kind,
                     position,
@@ -343,6 +393,43 @@ impl Simulation {
                         }
                         query_shapes.insert(handle, (layer, yaw.sin_cos()));
                     }
+                    Command::Collision {
+                        layer, mask, yaw, ..
+                    } => {
+                        if layer >= 32
+                            || !(-1e12..=1e12).contains(&yaw)
+                            || (yaw != 0. && !matches!(body.kind, Kind::Static | Kind::Kinematic))
+                        {
+                            return Err(invalid(
+                                "TIDE_INVALID_COLLISION",
+                                "use layer 0..31 and physical yaw only on static and kinematic boxes",
+                            ));
+                        }
+                        body.contact.layer = layer;
+                        body.contact.mask = mask;
+                        body.contact.yaw = yaw;
+                    }
+                    Command::Surface {
+                        mass,
+                        friction,
+                        restitution,
+                        ..
+                    } => {
+                        if !matches!(body.kind, Kind::Dynamic | Kind::Static | Kind::Kinematic)
+                            || !(1e-6..=1e12).contains(&mass)
+                            || (mass != 1. && body.kind != Kind::Dynamic)
+                            || !(0. ..=1.).contains(&friction)
+                            || !(0. ..=1.).contains(&restitution)
+                        {
+                            return Err(invalid(
+                                "TIDE_INVALID_SURFACE",
+                                "use dynamic mass 1e-6..1e12 and box friction/restitution in [0,1]",
+                            ));
+                        }
+                        body.contact.mass = mass;
+                        body.contact.friction = friction;
+                        body.contact.restitution = restitution;
+                    }
                     Command::Teleport(_, position) => {
                         body.position = position;
                         body.velocity = Vec3::ZERO;
@@ -366,7 +453,15 @@ impl Simulation {
                         ));
                     }
                     Command::Move(_, x, z) => body.velocity = Vec3::new(x, body.velocity.y, z),
-                    Command::Impulse(_, impulse) => body.velocity += impulse,
+                    Command::Impulse(_, impulse) => {
+                        if !impulse.is_finite() || impulse.abs().max_element() > 1e12 {
+                            return Err(invalid(
+                                "TIDE_INVALID_VALUE",
+                                "use finite impulses up to 1e12",
+                            ));
+                        }
+                        body.velocity += impulse / body.contact.mass;
+                    }
                     _ => unreachable!(),
                 }
             }
@@ -405,6 +500,7 @@ impl Simulation {
                 let entity = self.slots[&slot].live.unwrap();
                 let collider = self.world.get_mut::<Collider>(entity).unwrap();
                 collider.query_layer = layer;
+                collider.explicit_query = true;
                 collider.query_yaw = yaw;
             }
         }
@@ -429,8 +525,10 @@ impl Simulation {
                 self.world.insert(
                     entity,
                     Collider {
+                        contact: ContactSettings::default(),
                         query_layer: 0,
                         query_yaw: (0., 1.),
+                        explicit_query: false,
                         handle: body.handle,
                         kind: body.kind,
                         size: body.size,
@@ -438,6 +536,11 @@ impl Simulation {
                 );
                 entity
             });
+            let collider = self.world.get_mut::<Collider>(entity).unwrap();
+            if body.contact.yaw != collider.contact.yaw && !collider.explicit_query {
+                collider.query_yaw = body.contact.yaw.sin_cos();
+            }
+            collider.contact = body.contact;
             self.world.teleport(entity, body.position);
             let rigid = match body.kind {
                 Kind::Sensor | Kind::Trigger => return,
@@ -458,14 +561,19 @@ impl Simulation {
                     return;
                 }
                 kind if kind.ramp().is_some() => RigidBody::ramp(body.size, kind.ramp().unwrap()),
-                Kind::Dynamic => {
-                    let mut rigid = RigidBody::new(body.size);
-                    rigid.impulse(body.velocity);
-                    rigid
-                }
+                Kind::Dynamic => RigidBody::new(body.size)
+                    .mass(body.contact.mass)
+                    .moving(body.velocity),
                 _ => unreachable!(),
             };
-            self.world.insert(entity, rigid);
+            self.world.insert(
+                entity,
+                rigid
+                    .collisions(body.contact.layer, body.contact.mask)
+                    .oriented(body.contact.yaw)
+                    .friction(body.contact.friction)
+                    .bounce(body.contact.restitution),
+            );
         }
     }
 
@@ -512,6 +620,12 @@ impl Simulation {
             {
                 for sensor in &sensors {
                     let pair = (actor.handle, sensor.handle);
+                    if !actor.contact.accepts(&sensor.contact) {
+                        if sensor.kind == Kind::Trigger && self.inside.contains(&pair) {
+                            events.push(Event::TriggerExit(pair.0, pair.1));
+                        }
+                        continue;
+                    }
                     let half = (actor.size + sensor.size) * 0.5;
                     let start = starts[&actor.handle] - sensor.position;
                     let end = actor.position - sensor.position;

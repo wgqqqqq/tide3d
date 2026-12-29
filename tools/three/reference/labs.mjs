@@ -7,14 +7,15 @@ import assert from 'node:assert/strict';
 const mode = process.argv[2] ?? 'all';
 assert.ok(
   ['all', 'macos', 'web'].includes(mode),
-  'Usage: node tools/three/reference/labs.mjs [all|web|macos] [9|10]',
+  'Usage: node tools/three/reference/labs.mjs [all|web|macos] [9|10|11]',
 );
 const batches = {
+  11: ['rigid', 'rigging', 'glow', 'frontier'],
   9: ['clearance', 'scene', 'input', 'pond'],
   10: ['overlap', 'motion', 'light', 'stream'],
 };
 const batch = process.argv[3] ?? '9';
-assert.ok(Object.hasOwn(batches, batch), 'Expected batch 9 or 10');
+assert.ok(Object.hasOwn(batches, batch), 'Expected batch 9, 10 or 11');
 const out = resolve('target/lab-check');
 mkdirSync(out, { recursive: true });
 const run = mkdtempSync(join(out, 'run-'));

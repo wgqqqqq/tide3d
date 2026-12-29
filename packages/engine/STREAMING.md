@@ -2,6 +2,8 @@
 
 只需载入一次静态场景时用 [level.loadScene](SCENES.md)。需要预热相邻区域、复用依赖或控制闲置资源占用时用 `AssetStream`。加载器是普通 TS 函数，可以同步返回，也可以返回 Promise。
 
+同时管理多个地块时，使用 [bank.regions(level, options)](BUILDING.md) 自动预取、挂载和退场。
+
 ## 预取下一片区域
 
 下面的 `game` 是 [Game](README.md)。`kit` 是导入的 GLB 字节。`eastLayout` 和 `westLayout` 是两份 [SceneLayout](SCENES.md)，各自有不同的节点 ID。

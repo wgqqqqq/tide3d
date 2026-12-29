@@ -736,3 +736,189 @@ fn sphere_query_packets_reject_malformed_filters_and_reset_on_slot_reuse() {
     );
     assert_eq!(sim.overlap_sphere(Vec3::ZERO, 1.).unwrap(), [next]);
 }
+
+#[test]
+fn dynamic_mass_scales_momentum_across_steps_and_new_handles_reset() {
+    let mut sim = Simulation::default();
+    let mat = Surface {
+        handle: PLAYER,
+        mass: 2.,
+        friction: 0.7,
+        restitution: 1.,
+    };
+    let shot = Impulse(PLAYER, Vec3::X * 8.);
+    let state = sim
+        .step(0, &[cube(PLAYER, Kind::Dynamic, 0.), mat, shot])
+        .unwrap();
+    assert_eq!(state.bodies[0].velocity.x, 4.);
+    let state = sim.step(1, &[shot]).unwrap();
+    assert_eq!(state.bodies[0].velocity.x, 8.);
+    assert_eq!(state.bodies[0].contact.mass, 2.);
+    let next = Handle {
+        generation: 2,
+        ..PLAYER
+    };
+    let state = sim
+        .step(
+            2,
+            &[
+                Remove(PLAYER),
+                cube(next, Kind::Dynamic, 0.),
+                Impulse(next, Vec3::X * 8.),
+            ],
+        )
+        .unwrap();
+    assert_eq!(state.bodies[0].velocity.x, 8.);
+    assert_eq!(state.bodies[0].contact, ContactSettings::default());
+}
+
+#[test]
+fn impact_conserves_momentum_and_slide_resists_without_reversal() {
+    let mut sim = Simulation::default();
+    sim.step(
+        0,
+        &[
+            cube(PLAYER, Kind::Dynamic, 0.),
+            cube(WALL, Kind::Dynamic, 1.),
+            Surface {
+                handle: PLAYER,
+                mass: 3.,
+                friction: 0.,
+                restitution: 1.,
+            },
+            Impulse(PLAYER, Vec3::X * 12.),
+        ],
+    )
+    .unwrap();
+    let state = sim.step(1, &[]).unwrap();
+    assert!((state.bodies[0].velocity.x - 2.).abs() < 1e-5);
+    assert!((state.bodies[1].velocity.x - 6.).abs() < 1e-5);
+    let mut sim = Simulation::default();
+    sim.step(
+        0,
+        &[
+            Gravity(-18.),
+            cube(PLAYER, Kind::Dynamic, 0.),
+            Attach {
+                handle: WALL,
+                kind: Kind::Static,
+                position: -Vec3::Y,
+                size: Vec3::new(32., 1., 32.),
+            },
+            Surface {
+                handle: WALL,
+                mass: 1.,
+                friction: 0.5,
+                restitution: 0.,
+            },
+            Impulse(PLAYER, Vec3::new(3., 0., 4.)),
+        ],
+    )
+    .unwrap();
+    let mut speed = 5.;
+    for tick in 1..=60 {
+        let state = sim.step(tick, &[]).unwrap();
+        let v = state.bodies[0].velocity;
+        assert!((v.length() - (speed - 0.15f32).max(0.)).abs() < 1e-5);
+        assert!(v.x >= -1e-6 && v.z >= -1e-6);
+        speed = v.length();
+    }
+    assert!(speed < 1e-6);
+}
+
+#[test]
+fn physical_masks_require_both_sides_and_revoke_trigger_overlap() {
+    let mut sim = Simulation::default();
+    let mask = |handle, layer, mask| Collision {
+        handle,
+        layer,
+        mask,
+        yaw: 0.,
+    };
+    sim.step(
+        0,
+        &[
+            cube(PLAYER, Kind::Dynamic, 0.),
+            mask(PLAYER, 31, 1 << 2),
+            cube(WALL, Kind::Static, 2.),
+            mask(WALL, 2, 1),
+            cube(PICKUP, Kind::Trigger, 2.),
+            mask(PICKUP, 2, 1 << 31),
+        ],
+    )
+    .unwrap();
+    let hit = sim.step(1, &[Move(PLAYER, 120., 0.)]).unwrap();
+    assert_eq!(hit.bodies[0].position.x, 2.);
+    assert_eq!(hit.events, [Event::TriggerEnter(PLAYER, PICKUP)]);
+    let exit = sim
+        .step(2, &[Move(PLAYER, 0., 0.), mask(PLAYER, 31, 0)])
+        .unwrap();
+    assert_eq!(exit.events, [Event::TriggerExit(PLAYER, PICKUP)]);
+    let hits = sim.overlap_sphere(Vec3::X * 2., 0.1).unwrap();
+    assert_eq!(hits, [PLAYER, WALL]);
+    assert!(sim.step(3, &[]).unwrap().events.is_empty());
+}
+
+#[test]
+fn yawed_fixed_boxes_deflect_a_fast_box_and_agree_with_queries() {
+    for kind in [Kind::Static, Kind::Kinematic] {
+        let mut sim = Simulation::default();
+        sim.step(
+            0,
+            &[
+                cube(PLAYER, Kind::Dynamic, -4.),
+                Attach {
+                    handle: WALL,
+                    kind,
+                    position: Vec3::ZERO,
+                    size: Vec3::new(0.2, 2., 5.),
+                },
+                Collision {
+                    handle: WALL,
+                    layer: 0,
+                    mask: u32::MAX,
+                    yaw: std::f32::consts::FRAC_PI_4,
+                },
+                Surface {
+                    handle: WALL,
+                    mass: 1.,
+                    restitution: 1.,
+                    friction: 0.,
+                },
+            ],
+        )
+        .unwrap();
+        let hit = sim.raycast(Vec3::NEG_X * 2., Vec3::X, 4.).unwrap().unwrap();
+        assert_eq!(hit.handle, WALL);
+        assert!(hit.normal.z > 0.70);
+        let state = sim.step(1, &[Move(PLAYER, 480., 0.)]).unwrap();
+        let actor = state.bodies[0];
+        assert!((actor.velocity.z - 480.).abs() < 0.001);
+        assert!(actor.velocity.x.abs() < 0.001);
+        assert!(actor.position.z > 5.);
+        assert_eq!(state.events, [Event::Contact(PLAYER, WALL)]);
+    }
+}
+
+#[test]
+fn invalid_contact_rows_reject_the_whole_tick() {
+    let mut sim = Simulation::default();
+    let mut batch = [
+        1., 0., 2., 1., 1., 0., 0., 0., 1., 1., 1., 18., 1., 1., 31., 65535., 65536., 0., 0., 0.,
+        19., 1., 1., 2., 0.2, 1., 0., 0., 0.,
+    ];
+    assert_eq!(sim.submit(&batch).unwrap_err().code, "TIDE_INVALID_COMMAND");
+    batch[16] = 32768.;
+    batch[17] = 0.1;
+    assert_eq!(
+        sim.submit(&batch).unwrap_err().code,
+        "TIDE_INVALID_COLLISION"
+    );
+    batch[17] = 0.;
+    batch[23] = f32::NAN;
+    assert_eq!(sim.submit(&batch).unwrap_err().code, "TIDE_INVALID_SURFACE");
+    batch[23] = 2.;
+    sim.submit(&batch).unwrap();
+    let state = sim.step(1, &[]).unwrap();
+    assert_eq!(state.bodies[0].contact.mask, 0x8000ffff);
+}

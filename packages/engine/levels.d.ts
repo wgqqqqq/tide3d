@@ -27,6 +27,12 @@ export interface ZoneOptions {
 export interface Level {
   readonly name: string;
   readonly root: Group;
+  /** Once, after the next committed physics batch including tick 0. Cancelled on leave. */
+  onReady(callback: () => void): () => void;
+  buildSite(
+    id: string,
+    options: import('./building.js').BuildSiteOptions,
+  ): import('./building.js').BuildSite;
   readonly assets: GameAssets;
   /** Static meshes here update immediately before Game.render(). */
   readonly detail: DetailLevels;

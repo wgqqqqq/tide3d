@@ -1,5 +1,10 @@
 import {
   AdditiveBlending,
+  Color,
+  BackSide,
+  SphereGeometry,
+  LinearFilter,
+  SRGBColorSpace,
   DataTexture,
   DirectionalLight,
   EquirectangularReflectionMapping,
@@ -368,5 +373,239 @@ export class ColorGrade {
     this.#quad.material.dispose();
     this.#quad.removeFromParent();
     this.#target = this.#quad = undefined;
+  }
+}
+
+// Camera-relative gradient. The map is sampled by the same world renderer
+// as other basic meshes. Fog stays on the world, never on the sky itself.
+export class SkyDome {
+  #map;
+  constructor(scene, camera, { zenith = 0x101842, horizon = 0xe99883, ground = 0x342a50 } = {}) {
+    if (!scene?.isScene) throw TypeError('Expected a Scene');
+    this.#map = new DataTexture(new Uint8Array(4 * 256), 1, 256);
+    this.#map.colorSpace = SRGBColorSpace;
+    this.#map.magFilter = this.#map.minFilter = LinearFilter;
+    this.mesh = new Mesh(
+      new SphereGeometry(1, 48, 32),
+      new MeshBasicMaterial({
+        map: this.#map,
+        side: BackSide,
+        fog: false,
+        toneMapped: false,
+      }),
+    );
+    this.mesh.frustumCulled = false;
+    this.setColors(zenith, horizon, ground);
+    this.update(camera);
+    scene.add(this.mesh);
+  }
+  setColors(zenith, horizon, ground = 0x342a50) {
+    if (!this.#map) throw Error('SkyDome disposed');
+    const top = new Color(zenith),
+      bottom = new Color(ground),
+      rim = new Color(horizon),
+      value = new Color();
+    for (let row = 0; row < 256; row++) {
+      // SphereGeometry uses v=1 at the zenith.
+      const h = (row + 0.5) / 128 - 1;
+      const t = 1 - Math.pow(1 - Math.abs(h), h > 0 ? 10 : 4);
+      const rgb = value
+        .copy(rim)
+        .lerp(h > 0 ? top : bottom, t)
+        .getHex();
+      this.#map.image.data.set([rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255], 4 * row);
+    }
+    this.#map.needsUpdate = true;
+    return this;
+  }
+  update(camera) {
+    if (!this.#map) throw Error('SkyDome disposed');
+    if (!camera?.isPerspectiveCamera || !positive(camera.far))
+      throw TypeError('Expected a perspective camera with a finite far plane');
+    camera.getWorldPosition(this.mesh.position);
+    this.mesh.scale.setScalar(camera.far * 0.95);
+    return this;
+  }
+  dispose() {
+    if (!this.#map) return;
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.#map.dispose();
+    this.#map = undefined;
+  }
+}
+
+function fullscreen(geometry, uniforms, fragment) {
+  const scene = new Scene();
+  const mesh = new Mesh(
+    geometry,
+    new ShaderMaterial({
+      uniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
+      fragmentShader: 'varying vec2 vUv;uniform sampler2D imageMap;\n' + fragment,
+    }),
+  );
+  mesh.layers.enableAll();
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return { scene, mesh };
+}
+
+const bright = `
+uniform float threshold;
+uniform vec2 strideUv;
+vec3 selectLight(vec2 pos) {
+  vec3 c=texture2D(imageMap,pos).rgb;
+  float peak=max(c.r,max(c.g,c.b));
+  return c*(max(peak-threshold,0.0)/max(peak,0.00001));
+}
+void main(){
+  vec2 d=strideUv;
+  vec2 other=d*vec2(1.0,-1.0);
+  vec3 sum=selectLight(vUv+d)+selectLight(vUv-d)+selectLight(vUv+other)+selectLight(vUv-other);
+  gl_FragColor=vec4(sum*0.25,1.0);
+}`;
+
+const blur = `
+uniform vec2 axis;
+uniform float sigma;
+void main(){
+  vec3 c=texture2D(imageMap,vUv).rgb;
+  float total=1.0;
+  // Consecutive taps share a bilinear lookup. Radius changes the weights,
+  // never the texel spacing, so a wider halo cannot skip thin light sources.
+  for(int i=1;i<=31;i+=2) {
+    float f=float(i);
+    if(f>3.0*sigma)break;
+    vec2 pos=vec2(f,f+1.0)/sigma;
+    vec2 weights=exp(-0.5*pos*pos);
+    float pair=weights.x+weights.y;
+    vec2 d=(f+weights.y/pair)*axis;
+    c += (texture2D(imageMap,vUv+d).rgb+texture2D(imageMap,vUv-d).rgb)*pair;
+    total+=2.0*pair;
+  }
+  gl_FragColor=vec4(c/total,1.0);
+}`;
+
+const composite = `
+uniform sampler2D bloomMap;
+uniform float strength;
+void main(){
+  vec3 c=texture2D(imageMap,vUv).rgb+texture2D(bloomMap,vUv).rgb*strength;
+  c=max(c,vec3(0.0));
+  vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;
+  gl_FragColor=vec4(mix(c*12.92,high,step(vec3(0.0031308),c)),1.0);
+}`;
+
+// Capture -> threshold at quarter resolution -> two separable blur passes
+// -> linear addition and display transform. The UI joins only the last draw.
+export class Bloom {
+  #size = new Vector2();
+  #targets;
+  #passes;
+  #uniforms;
+  enabled = true;
+  constructor({ threshold = 0.7, radius = 1, strength = 1.1 } = {}) {
+    this.#uniforms = { strength: { value: 0 }, threshold: { value: 0 }, radius: 1 };
+    this.strength = strength;
+    this.threshold = threshold;
+    this.radius = radius;
+    const target = (depthBuffer) =>
+      new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer });
+    const world = target(true),
+      a = target(false),
+      b = target(false);
+    this.#targets = [world, a, b];
+    const geometry = new PlaneGeometry(2, 2);
+    const axis = () => ({ value: new Vector2() });
+    const source = (t) => ({ value: t.texture });
+    const u = this.#uniforms;
+    u.stride = axis();
+    u.sigma = { value: 1 };
+    u.dx = axis();
+    u.dy = axis();
+    this.#passes = [
+      fullscreen(
+        geometry,
+        { imageMap: source(world), threshold: u.threshold, strideUv: u.stride },
+        bright,
+      ),
+      fullscreen(geometry, { imageMap: source(a), axis: u.dx, sigma: u.sigma }, blur),
+      fullscreen(geometry, { imageMap: source(b), axis: u.dy, sigma: u.sigma }, blur),
+      fullscreen(
+        geometry,
+        { imageMap: source(world), bloomMap: source(a), strength: u.strength },
+        composite,
+      ),
+    ];
+  }
+  get overlayRoot() {
+    return this.#passes?.[3].scene;
+  }
+  get strength() {
+    return this.#uniforms.strength.value;
+  }
+  set strength(v) {
+    if (!nonnegative(v)) throw RangeError('Expected non-negative bloom strength');
+    this.#uniforms.strength.value = v;
+  }
+  get radius() {
+    return this.#uniforms.radius;
+  }
+  set radius(v) {
+    if (!positive(v)) throw RangeError('Expected positive bloom radius');
+    this.#uniforms.radius = v;
+  }
+  get threshold() {
+    return this.#uniforms.threshold.value;
+  }
+  set threshold(v) {
+    if (!nonnegative(v)) throw RangeError('Expected non-negative bloom threshold');
+    this.#uniforms.threshold.value = v;
+  }
+  render(renderer, scene, camera) {
+    if (!this.#targets) throw Error('Bloom disposed');
+    const output = renderer.getRenderTarget();
+    if (output) throw Error('Bloom requires the game canvas');
+    renderer.getDrawingBufferSize(this.#size);
+    const { x: w, y: h } = this.#size;
+    if (!w || !h) return;
+    const [world, a, b] = this.#targets;
+    world.setSize(w, h);
+    a.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+    b.setSize(a.width, a.height);
+    const u = this.#uniforms;
+    u.stride.value.set(0.25 / a.width, 0.25 / a.height);
+    u.sigma.value = Math.max(0.01, Math.min(10, (this.radius * a.height) / 100));
+    u.dx.value.set(1 / a.width, 0);
+    u.dy.value.set(0, 1 / a.height);
+    const [extract, horizontal, vertical, resolve] = this.#passes;
+    try {
+      renderer.setRenderTarget(world);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(a);
+      renderer.render(extract.scene, camera);
+      renderer.setRenderTarget(b);
+      renderer.render(horizontal.scene, camera);
+      renderer.setRenderTarget(a);
+      renderer.render(vertical.scene, camera);
+    } finally {
+      renderer.setRenderTarget(output);
+    }
+    renderer.render(resolve.scene, camera);
+  }
+  dispose() {
+    if (!this.#targets) return;
+    this.enabled = false;
+    for (const target of this.#targets) target.dispose();
+    this.#passes[0].mesh.geometry.dispose();
+    for (const { mesh } of this.#passes) {
+      mesh.material.dispose();
+      mesh.removeFromParent();
+    }
+    this.#passes = this.#targets = undefined;
   }
 }

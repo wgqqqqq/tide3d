@@ -11,7 +11,7 @@ const DT: f32 = 1. / HZ;
 const EPS: f32 = 1.0e-5;
 const SLEEP_SPEED: f32 = 0.5;
 
-/// Axis-aligned collider with a fixed orientation. Positions are box centers.
+/// Box collider with a fixed orientation. Positions are box centers.
 /// Dimensions and masses must be finite and positive.
 #[derive(Clone, Copy, Debug)]
 pub struct RigidBody {
@@ -20,6 +20,11 @@ pub struct RigidBody {
     inverse_mass: f32,
     velocity: Vec3,
     restitution: f32,
+    friction: f32,
+    layer: u8,
+    mask: u32,
+    // Local X and Z of a fixed box, packed as (sin, cos).
+    yaw: (f32, f32),
 }
 
 impl RigidBody {
@@ -33,6 +38,10 @@ impl RigidBody {
             inverse_mass: 1.,
             velocity: Vec3::ZERO,
             restitution: 0.,
+            friction: 0.,
+            layer: 0,
+            mask: u32::MAX,
+            yaw: (0., 1.),
         }
     }
     pub fn cube(side: f32) -> Self {
@@ -62,6 +71,31 @@ impl RigidBody {
     pub fn bounce(mut self, value: f32) -> Self {
         assert!((0. ..=1.).contains(&value));
         self.restitution = value;
+        self
+    }
+    /// Coulomb friction on flat box contacts. The higher coefficient wins.
+    pub fn friction(mut self, coefficient: f32) -> Self {
+        assert!((0. ..=1.).contains(&coefficient));
+        self.friction = coefficient;
+        self
+    }
+    /// A contact requires both masks to accept the opposing layer.
+    pub fn collisions(mut self, layer: u8, mask: u32) -> Self {
+        assert!(layer < 32);
+        self.layer = layer;
+        self.mask = mask;
+        self
+    }
+    pub(crate) fn oriented(mut self, radians: f32) -> Self {
+        debug_assert!(radians == 0. || self.is_fixed() && self.ramp.is_none());
+        self.yaw = radians.sin_cos();
+        self
+    }
+    fn accepts(&self, other: &Self) -> bool {
+        (self.mask & (1 << other.layer)) != 0 && (other.mask & (1 << self.layer)) != 0
+    }
+    pub(crate) fn moving(mut self, velocity: Vec3) -> Self {
+        self.velocity = velocity;
         self
     }
     pub fn velocity(&self) -> Vec3 {
@@ -149,12 +183,65 @@ fn sweep(offset: Vec3, velocity: Vec3, extent: Vec3, limit: f32) -> Option<(f32,
     (enter >= 0. && enter <= limit && leave > enter).then_some((enter, normal, 0.))
 }
 
+// Sweep a translating AABB against a yawed fixed box. For two upright boxes
+// the separating axes are world Y and each footprint's two edge normals.
+// Intersect all five time intervals; the latest entrance supplies the normal.
+fn sweep_oriented(
+    offset: Vec3,
+    velocity: Vec3,
+    half: Vec3,
+    fixed: RigidBody,
+    limit: f32,
+) -> Option<(f32, Vec3, f32)> {
+    let (s, c) = fixed.yaw;
+    let x = Vec3::new(c, 0., -s);
+    let z = Vec3::new(s, 0., c);
+    let mut enter = f32::NEG_INFINITY;
+    let mut leave = f32::INFINITY;
+    let mut face = Vec3::ZERO;
+    let mut depth = f32::INFINITY;
+    let mut nearest = Vec3::ZERO;
+    for n in [Vec3::Y, Vec3::X, Vec3::Z, x, z] {
+        let spans = Vec3::new(n.dot(x).abs(), n.y.abs(), n.dot(z).abs());
+        let radius = half.dot(n.abs()) + fixed.half.dot(spans);
+        let pos = offset.dot(n);
+        let gap = radius - pos.abs();
+        if gap < depth {
+            nearest = n * pos.signum();
+            depth = gap;
+        }
+        let speed = velocity.dot(n);
+        if speed == 0. {
+            if gap <= 0. {
+                return None;
+            }
+            continue;
+        }
+        let start = (-radius - pos) / speed;
+        let stop = (radius - pos) / speed;
+        let first = start.min(stop);
+        if first > enter {
+            enter = first;
+            face = -speed.signum() * n;
+        }
+        leave = leave.min(start.max(stop));
+    }
+    if depth > 0. {
+        return Some((0., nearest, depth));
+    }
+    (enter >= 0. && enter <= limit && leave > enter).then_some((enter, face, 0.))
+}
+
 impl BoxState {
+    fn half_x(&self) -> f32 {
+        let (s, c) = self.body.yaw;
+        self.body.half.x * c.abs() + self.body.half.z * s.abs()
+    }
     fn min_x(&self, dt: f32) -> f32 {
-        self.center.x - self.body.half.x + (self.body.velocity.x * dt).min(0.)
+        self.center.x - self.half_x() + (self.body.velocity.x * dt).min(0.)
     }
     fn max_x(&self, dt: f32) -> f32 {
-        self.center.x + self.body.half.x + (self.body.velocity.x * dt).max(0.)
+        self.center.x + self.half_x() + (self.body.velocity.x * dt).max(0.)
     }
 }
 
@@ -255,6 +342,7 @@ impl Physics {
                     if let Some((speed, end, y)) = self
                         .ramps
                         .iter()
+                        .filter(|r| state.body.accepts(&r.body))
                         .filter_map(|r| state.follow(r))
                         .max_by(|a, b| a.0.total_cmp(&b.0))
                     {
@@ -340,7 +428,7 @@ impl Physics {
                 if b.min_x(dt) > right {
                     break;
                 }
-                if a.body.is_fixed() && b.body.is_fixed() {
+                if (a.body.is_fixed() && b.body.is_fixed()) || !a.body.accepts(&b.body) {
                     continue;
                 }
                 let (ai, bi, a, b) = if a.body.is_fixed() {
@@ -352,6 +440,8 @@ impl Physics {
                 let velocity = a.body.velocity - b.body.velocity;
                 let hit = if b.body.ramp.is_some() {
                     b.body.clip(offset, velocity, a.body.half, dt, true)
+                } else if b.body.yaw != (0., 1.) {
+                    sweep_oriented(offset, velocity, a.body.half, b.body, dt)
                 } else {
                     sweep(offset, velocity, a.body.half + b.body.half, dt)
                 };
@@ -427,8 +517,25 @@ impl Physics {
             }
             return;
         }
-        let correction = if hit.depth > 0. { hit.depth + EPS } else { 0. };
-        let impulse = n * (speed * (1. + bounce));
+        // For a diagonal face, leave skin after contact. Tiny roundoff in
+        // projected tangential velocity must not spend all remaining sweeps.
+        let correction = if hit.depth > 0. || (n.x != 0. && n.z != 0.) {
+            hit.depth + EPS
+        } else {
+            0.
+        };
+        let normal = speed * (1. + bounce);
+        let mut impulse = n * normal;
+        let friction = a.body.friction.max(b.map_or(0., |b| b.body.friction));
+        if friction > 0. && normal > 0. {
+            // Clamp to the impulse required to stop tangential slip. Using the
+            // relative velocity keeps the two-body momentum transfer symmetric.
+            let tangent = delta - n * delta.dot(n);
+            let slip = tangent.length();
+            if slip > 0. {
+                impulse -= tangent * (friction * normal / slip).min(1.);
+            }
+        }
         let a_mut = &mut self.boxes[hit.a];
         a_mut.center += n * (correction * inv_a / inv);
         a_mut.body.velocity += impulse * (inv_a / inv);
@@ -448,8 +555,14 @@ impl Physics {
         if speed >= SLEEP_SPEED {
             let mut point = a.center - a.body.half * n;
             if let Some(b) = b {
-                let lo = (a.center - a.body.half).max(b.center - b.body.half);
-                let hi = (a.center + a.body.half).min(b.center + b.body.half);
+                let (s, c) = b.body.yaw;
+                let extent = Vec3::new(
+                    b.half_x(),
+                    b.body.half.y,
+                    s.abs() * b.body.half.x + c.abs() * b.body.half.z,
+                );
+                let lo = (a.center - a.body.half).max(b.center - extent);
+                let hi = (a.center + a.body.half).min(b.center + extent);
                 point = (lo + hi) * 0.5;
             }
             self.contacts.push(Contact {

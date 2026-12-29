@@ -38,6 +38,10 @@ export class AssetStream {
     loader: (...dependencies: Values<D>) => T | Promise<T>,
     options?: { bytes?: number; needs?: D; dispose?: (value: T) => void },
   ): AssetRef<T>;
+  regions(
+    level: Level,
+    options: import('./regions.js').RegionOptions,
+  ): import('./regions.js').Regions;
   slot(level: Level): SceneSlot;
   dispose(): void;
 }

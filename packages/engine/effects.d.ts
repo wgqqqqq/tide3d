@@ -1,5 +1,9 @@
 import type {
   Camera,
+  Mesh,
+  SphereGeometry,
+  MeshBasicMaterial,
+  PerspectiveCamera,
   ColorRepresentation,
   DirectionalLight,
   HemisphereLight,
@@ -73,6 +77,43 @@ export interface ColorGradeOptions {
 export class ColorGrade {
   constructor(options?: ColorGradeOptions);
   enabled: boolean;
+  render(renderer: TideRenderer, scene: Scene, camera: Camera): void;
+  dispose(): void;
+}
+
+export interface SkyDomeOptions {
+  zenith?: ColorRepresentation;
+  horizon?: ColorRepresentation;
+  ground?: ColorRepresentation;
+}
+/** Camera-relative gradient dome. Call update when moving the camera. */
+export class SkyDome {
+  constructor(scene: Scene, camera: PerspectiveCamera, options?: SkyDomeOptions);
+  readonly mesh: Mesh<SphereGeometry, MeshBasicMaterial>;
+  update(camera: PerspectiveCamera): this;
+  setColors(
+    zenith: ColorRepresentation,
+    horizon: ColorRepresentation,
+    ground?: ColorRepresentation,
+  ): this;
+  dispose(): void;
+}
+
+export interface BloomOptions {
+  /** Linear peak channel cutoff. Default 0.7. */
+  threshold?: number;
+  /** Gaussian width relative to 1% of image height, capped at 10 quarter-size texels. Default 1. */
+  radius?: number;
+  /** Additive gain. Default 1.1. */
+  strength?: number;
+}
+/** Full-scene 5-pass bloom. Game overlays are composited after the glow. */
+export class Bloom {
+  constructor(options?: BloomOptions);
+  enabled: boolean;
+  threshold: number;
+  radius: number;
+  strength: number;
   render(renderer: TideRenderer, scene: Scene, camera: Camera): void;
   dispose(): void;
 }

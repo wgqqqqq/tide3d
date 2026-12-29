@@ -142,6 +142,6 @@ The default path rejects unsupported drawing features. Set `renderer.diagnostics
 
 ### Fog
 
-`scene.fog = new THREE.FogExp2(0x9bc6de, 0.025)` accepts a finite, nonnegative density. The falloff uses camera-space depth on both perspective and orthographic cameras. Updating `density` changes the next frame. Set it to zero or assign `scene.fog = null` to remove the effect. Fog applies to all scene meshes. Per-material opt-out is not yet supported.
+`scene.fog = new THREE.FogExp2(0x9bc6de, 0.025)` accepts a finite, nonnegative density. The falloff uses camera-space depth on both perspective and orthographic cameras. Updating `density` changes the next frame. Set it to zero or assign `scene.fog = null` to remove the effect. Set `material.fog = false` to exclude a mesh from the world fog, for example a sky dome. A camera target uses world lighting and fog when a visible lit mesh is present. The basic-only and ShaderMaterial-only target paths leave fog to the shader.
 
 Run `node tools/three/fog-test.mjs` with the sibling three.js checkout to verify the shared JS view layout.

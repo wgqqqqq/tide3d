@@ -81,6 +81,25 @@ impl Simulation {
                         yaw: y,
                     }
                 }
+                18. if integer(x).is_some_and(|layer| layer < 32)
+                    && integer(y).is_some_and(|lo| lo <= 65535)
+                    && integer(z).is_some_and(|hi| hi <= 65535)
+                    && sy == 0.
+                    && sz == 0. =>
+                {
+                    Command::Collision {
+                        handle,
+                        layer: x as u8,
+                        mask: y as u32 | ((z as u32) << 16),
+                        yaw: sx,
+                    }
+                }
+                19. if size == Vec3::ZERO => Command::Surface {
+                    handle,
+                    mass: x,
+                    friction: y,
+                    restitution: z,
+                },
                 8. if slot == 0.
                     && generation == 0.
                     && x == 0.

@@ -10,7 +10,7 @@ import {
 import { Progress } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
 import { loadScene } from './scene-asset.js';
-import { Levels } from './levels.js';
+import { Levels, physicsReady } from './levels.js';
 import { controllerFor } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
@@ -185,8 +185,14 @@ class Physics {
       height = 1.8,
       speed = 5,
       jumpHeight = 1.2,
+      collisionLayer = 0,
+      collisionMask = 0xffffffff,
+      collisionYaw = 0,
       queryLayer = 0,
-      queryYaw = 0,
+      queryYaw = collisionYaw,
+      mass = 1,
+      restitution = 0,
+      friction = 0,
     },
   ) {
     collider ??= type === 'character' ? 'capsule' : 'box';
@@ -220,6 +226,20 @@ class Physics {
       if (callback !== undefined && (type !== 'trigger' || typeof callback !== 'function'))
         throw new TypeError('onEnter and onExit must be functions on a trigger');
     }
+    if (!Number.isInteger(collisionLayer) || collisionLayer < 0 || collisionLayer > 31)
+      throw new RangeError('Expected collisionLayer from 0 to 31');
+    if (!Number.isInteger(collisionMask) || collisionMask < -0x80000000 || collisionMask > 0xffffffff)
+      throw new RangeError('Expected a 32-bit collisionMask');
+    const fixed = collider === 'box' && (type === 'static' || type === 'kinematic');
+    if (!finite(collisionYaw) || (collisionYaw !== 0 && (!fixed || !size)))
+      throw new RangeError('Expected finite collisionYaw on a fixed box with explicit size');
+    if (!finite(mass) || mass < 1e-6 || (type !== 'dynamic' && mass !== 1))
+      throw new RangeError('Expected dynamic mass between 1e-6 and 1e12');
+    if (
+      ![friction, restitution].every((v) => finite(v) && v >= 0 && v <= 1) ||
+      ((friction || restitution) && !fixed && type !== 'dynamic')
+    )
+      throw new RangeError('Expected box friction and restitution from 0 to 1');
     if (!Number.isInteger(queryLayer) || queryLayer < 0 || queryLayer > 31)
       throw new RangeError('Expected queryLayer from 0 to 31');
     if (!finite(queryYaw) || (queryYaw !== 0 && (collider !== 'box' || !size)))
@@ -243,7 +263,14 @@ class Physics {
       local: null,
     };
     this.#commands.push(kind, slot, generation, 0, 0, 0, 0, 0, 0);
-    if (queryLayer || queryYaw)
+    if (collisionLayer || collisionMask >>> 0 !== 0xffffffff || collisionYaw)
+      this.#commands.push(
+        18, slot, generation, collisionLayer, collisionMask & 0xffff, collisionMask >>> 16,
+        collisionYaw, 0, 0,
+      );
+    if (mass !== 1 || friction || restitution)
+      this.#commands.push(19, slot, generation, mass, friction, restitution, 0, 0, 0);
+    if (queryLayer || queryYaw !== collisionYaw)
       this.#commands.push(17, slot, generation, queryLayer, queryYaw, 0, 0, 0, 0);
     const command = (op, x = 0, y = 0, z = 0) => {
       if (this.#bySlot.get(slot) !== state) {
@@ -752,6 +779,7 @@ export class Game {
   start() {
     if (!this.#started) {
       this.physics.submit(this.#host(), 0);
+      this.levels[physicsReady]();
       this.#materials();
       this.#started = true;
     }
@@ -843,6 +871,7 @@ export class Game {
         callback({ tick: this.tick, delta: 1 / hz });
       }
       const batch = this.physics.submit(this.#host(), this.tick);
+      this.levels[physicsReady]();
       for (const [kind, actor, other] of batch) {
         // A previous callback may have unloaded a level and reused these
         // objects or slots. Never send an old event to a new attachment.
@@ -906,10 +935,10 @@ export class Game {
     if (this.levels.detail?.size) this.levels.detail.update(this.camera);
     const { invalid } = this.#materials();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
-    // Offscreen camera targets omit overlayRoot. Grade the HUD together with
-    // the world, and keep the default single-pass overlay path unchanged.
+    // A pass may reserve a final overlay scene. ColorGrade deliberately
+    // captures UI with the world, while Bloom resolves it after the blur.
     const pass = renderer === this.renderer && this.postProcess?.enabled ? this.postProcess : null;
-    const uiRoot = pass ? this.scene : (renderer.overlayRoot ?? this.scene);
+    const uiRoot = pass ? (pass.overlayRoot ?? this.scene) : (renderer.overlayRoot ?? this.scene);
     const overlay = this.hud.overlay(uiRoot, this.camera);
     let detachUI;
     try {

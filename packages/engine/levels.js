@@ -1,14 +1,15 @@
 import { ThirdPersonController } from './third-person.js';
 import { Combat } from './combat.js';
 import { DetailLevels } from './detail.js';
+import { buildSite } from './building.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
 import { WorldClock, Escort } from './world.js';
 import { addParty, addCampaign, addNPC } from './roleplay.js';
 import { Progress, copyState } from './progress.js';
 
-// Private to scene-asset.js. Prefab clones and colliders can leave together
-// without cancelling unrelated work in the parent level.
+export const physicsReady = Symbol('physicsReady');
+// Scene assets and building scopes can retire clones, tags and bodies together.
 export const sceneScope = Symbol('sceneScope');
 
 function unwind(cleanups) {
@@ -67,6 +68,22 @@ function awaitMount(resource, pending, token, ownScene = false) {
 class Level {
   #game;
   #cleanups = [];
+  #ready = new Set();
+  onReady(callback) {
+    this.#live();
+    if (typeof callback !== 'function') throw TypeError('Expected a ready callback');
+    const once = () => callback();
+    this.#ready.add(once);
+    return () => this.#ready.delete(once);
+  }
+  [physicsReady]() {
+    if (!this.#ready.size) return;
+    for (const once of [...this.#ready]) if (this.#ready.delete(once)) once();
+  }
+  buildSite(id, options) {
+    this.#live();
+    return buildSite(this, () => this[sceneScope](), key(id, 'build site ID'), options);
+  }
   #objects = new Map();
   #tags = new Map();
   #saved;
@@ -424,6 +441,7 @@ class Level {
     if (!list) return;
     this.#cleanups = null;
     this.#pending.clear();
+    this.#ready.clear();
     const errors = unwind(list);
     this.#objects.clear();
     this.#tags.clear();
@@ -438,6 +456,9 @@ class Level {
 export class Levels {
   #game;
   #builders = new Map();
+  [physicsReady]() {
+    this.#active?.[physicsReady]();
+  }
   #active;
   #switching = false;
   #progress;

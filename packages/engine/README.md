@@ -1,6 +1,6 @@
 # @tide3d/engine
 
-[物理与范围查询](PHYSICS.md) · [角色动画与挂点](ANIMATION.md) · [灯光与特效](RENDERING.md) · [资源预加载与场景切换](STREAMING.md)
+[物理与范围查询](PHYSICS.md) · [角色动画与挂点](ANIMATION.md) · [灯光与特效](RENDERING.md) · [资源预加载与场景切换](STREAMING.md) · [建造与世界分区](BUILDING.md)
 
 [通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
 
@@ -236,6 +236,7 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 
 ## 时间、输入和场景
 
+- 在关卡构造期间注册 `level.onReady(() => { ... })`，在该关下一次物理提交后查询地形、附近物品或建造区。回调只执行一次，初始场景可在 tick 0 读取。提前退出会自动注销。它不会等待后续异步加载。
 - `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键、空格、E 和 R，对应 `left/right/up/down/jump/interact/restart`。触摸按钮或自定义控制器用 `game.input.set(action, pressed)` 将按下或释放排到下一步。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
 - `new Game({scene, camera, touch: true})` 开启触控。左半屏按住后从落点拖动，偏移超过该轴长度的 4% 时触发方向键，可斜向移动。右半屏按下触发 `interact`，两指可以同时操作。松手、取消或失焦会释放相应控制。Web 只在显式启用时接管画布指针。原生窗口按实际屏幕比例扩展视野，保留原有取景。
 - 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`，持续状态由 `input.held` 查询。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。

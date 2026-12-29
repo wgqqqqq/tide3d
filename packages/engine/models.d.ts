@@ -1,4 +1,4 @@
-import type { Group, AnimationClip, Bone, Object3D } from '@tide3d/three';
+import type { Group, AnimationClip, Bone, Object3D, Vector3 } from '@tide3d/three';
 import type { Game } from './index.js';
 
 /** A clip name by itself registers a looping state. */
@@ -9,6 +9,8 @@ export type AnimationState =
       once?: boolean;
       /** One-shot only. Overlay the named bone and its descendants over the running loop. */
       mask?: string;
+      /** Independent one-shot channel. Requires a mask. Later declared channels take precedence where tracks overlap. */
+      layer?: string;
       /** Positive playback rate. Defaults to 1. */
       speed?: number;
       /** Blend time in seconds when entering this state. */
@@ -31,6 +33,8 @@ export interface AnimatorOptions<Base extends string = string, Once extends stri
   initial?: Base;
   /** Default blend time in seconds. Defaults to 0.1. */
   fade?: number;
+  /** Fires for each naturally completed one-shot after it starts fading out. */
+  onFinish?: (name: Once) => void;
   onMarker?: (event: AnimationMarker<Base | Once>) => void;
 }
 
@@ -39,6 +43,8 @@ export interface ModelAnimator<Base extends string = string, Once extends string
   readonly base: Base;
   /** Normalized position within the current iteration. */
   readonly progress: number;
+  /** Normalized time for an active state on any layer. Fading-out takes are excluded. */
+  progressOf(name: Base | Once): number | undefined;
   /** Change the loop to play now or when the current one-shot ends. */
   set(name: Base): boolean;
   /** Returns false when an equal or higher priority one-shot is playing. */
@@ -68,6 +74,10 @@ export interface GameModel {
   clone(): GameModel;
   /** Find an imported bone by name. Throws on an unknown name. */
   bone(name: string): Bone;
+  /** Solve the last two links toward a world-space goal. Returns false when clamped. Call after animation each tick. */
+  reach(end: string, target: Vector3, options?: { pole?: Vector3 }): boolean;
+  /** Restore the uncorrected pose. Also done automatically before mixer updates. */
+  resetReach(): void;
   /** Parent an object using its current local transform. Disposal detaches it, preserving resources. */
   mount(name: string, object: Object3D): BoneMount;
   /** Start a fixed-tick animator. Replaces prior playback on this model. */

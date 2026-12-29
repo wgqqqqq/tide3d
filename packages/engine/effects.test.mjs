@@ -13,7 +13,8 @@ const hooks = registerHooks({
       : next(name, context);
   },
 });
-const { StudioLighting, ParticleEmitter, ColorGrade, Game, GamePanel } = await import('./index.js');
+const { StudioLighting, ParticleEmitter, ColorGrade, SkyDome, Bloom, Game, GamePanel } =
+  await import('./index.js');
 hooks.deregister();
 const disposed = (...objects) => {
   const events = objects.map(() => 0);
@@ -205,4 +206,122 @@ test('the opt-in grade captures the HUD, resizes, restores the surface on error 
   assert.equal(renderer.overlayRoot.children.length, 0);
   remove();
   hud.dispose();
+});
+
+test('sky follows parented cameras, changes palette in place and owns its texture', () => {
+  const scene = new T.Scene(),
+    parent = new T.Group(),
+    camera = new T.PerspectiveCamera(50, 1, 0.1, 60);
+  parent.position.set(7, 0, 1);
+  parent.add(camera);
+  camera.position.set(0, 1, 3);
+  const sky = new SkyDome(scene, camera);
+  assert.deepEqual(sky.mesh.position.toArray(), [7, 1, 4]);
+  const m = sky.mesh.material;
+  assert.equal(m.fog, false);
+  assert.equal(m.side, T.BackSide);
+  const map = m.map;
+  const before = map.version;
+  sky.setColors(0x123456, 0xffcc99, 0x112233);
+  assert.equal(map, m.map);
+  assert.equal(map.version, before + 1);
+  assert.deepEqual(Array.from(map.image.data.slice(-4)), [18, 52, 86, 255]);
+  assert.deepEqual(Array.from(map.image.data.slice(0, 4)), [17, 34, 51, 255]);
+  camera.position.x = 3;
+  camera.far = 100;
+  sky.update(camera);
+  assert.equal(sky.mesh.position.x, 10);
+  assert.equal(sky.mesh.scale.x, 95);
+  const drops = disposed(map, m, sky.mesh.geometry);
+  sky.dispose();
+  sky.dispose();
+  assert.deepEqual(drops, [1, 1, 1]);
+  assert.equal(scene.children.length, 0);
+  assert.throws(() => sky.update(camera), /disposed/);
+  assert.throws(() => new SkyDome(scene, new T.OrthographicCamera()), /perspective/);
+});
+
+test('bloom filters in two directions, preserves UI and recycles its targets', () => {
+  assert.throws(() => new Bloom({ radius: 0 }), /radius/);
+  assert.throws(() => new Bloom({ threshold: -1 }), /threshold/);
+  assert.throws(() => new Bloom({ strength: NaN }), /strength/);
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera();
+  let target = null,
+    width = 641,
+    height = 359,
+    fail;
+  const draws = [];
+  const renderer = {
+    overlayRoot: new T.Scene(),
+    getRenderTarget() {
+      return target;
+    },
+    setRenderTarget(t) {
+      target = t;
+    },
+    getDrawingBufferSize(s) {
+      return s.set(width, height);
+    },
+    render(root) {
+      draws.push({ target, children: [...root.children] });
+      if (draws.length === fail) throw Error('GPU failure');
+    },
+  };
+  const game = new Game({ scene, camera, renderer });
+  const panel = new GamePanel(96, 64);
+  const off = game.ui.mount(panel, { x: 0.2, y: 0.2, width: 0.5, height: 0.5 });
+  const bloom = (game.postProcess = new Bloom());
+  game.render();
+  const [world, bright, x, y, end] = draws;
+  assert.equal(draws.length, 5);
+  assert.equal(world.target.texture.type, T.HalfFloatType);
+  assert.equal(world.target.depthBuffer, true);
+  assert.equal(world.children.length, 0);
+  assert.equal(bright.target.depthBuffer, false);
+  assert.equal(bright.target.width, 161);
+  assert.equal(bright.target.height, 90);
+  assert.notEqual(x.target, y.target);
+  assert.equal(bright.target, y.target);
+  assert.equal(end.target, null);
+  const uniforms = (pass) => pass.children[0].material.uniforms;
+  assert.equal(uniforms(bright).imageMap.value, world.target.texture);
+  assert.equal(uniforms(x).imageMap.value, bright.target.texture);
+  assert.equal(uniforms(y).imageMap.value, x.target.texture);
+  assert.equal(uniforms(x).axis.value.y, 0);
+  assert.equal(uniforms(y).axis.value.x, 0);
+  assert.equal(uniforms(end).imageMap.value, world.target.texture);
+  assert.equal(uniforms(end).bloomMap.value, y.target.texture);
+  assert.equal(end.children.length, 2);
+  assert.equal(end.children[1].parent, null);
+  width = 1280;
+  height = 720;
+  bloom.strength = 2;
+  bloom.threshold = 0.55;
+  bloom.radius = 1.5;
+  game.render();
+  assert.equal(draws[5].target, world.target);
+  assert.equal(bright.target.width, 320);
+  assert.equal(uniforms(x).axis.value.x, 1 / 320);
+  assert.equal(uniforms(x).sigma.value, 2.7);
+  assert.equal(uniforms(bright).threshold.value, 0.55);
+  assert.equal(uniforms(end).strength.value, 2);
+  fail = 13;
+  assert.throws(() => game.render(), /GPU failure/);
+  assert.equal(target, null);
+  assert.equal(end.children[1].parent, null);
+  const drops = disposed(
+    world.target,
+    bright.target,
+    x.target,
+    bright.children[0].geometry,
+    ...[bright, x, y, end].map((pass) => pass.children[0].material),
+  );
+  bloom.dispose();
+  bloom.dispose();
+  assert.ok(drops.every((n) => n === 1));
+  game.render();
+  assert.equal(draws.at(-1).target, null);
+  off();
+  panel.dispose();
 });

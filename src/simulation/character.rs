@@ -4,6 +4,7 @@ use super::{Body, Event, Handle, Kind, Motor, Simulation, Vec3};
 use crate::world::HZ;
 use rapier3d::{
     control::{CharacterLength, KinematicCharacterController},
+    geometry::{Group, InteractionGroups, InteractionTestMode},
     parry::{
         bounding_volume::BoundingVolume,
         partitioning::Bvh,
@@ -180,10 +181,18 @@ fn solid(kind: Kind, size: Vec3) -> ColliderBuilder {
 // Rebuild when the sorted handle set changes, otherwise refit only moved leaves.
 #[derive(Default)]
 pub(super) struct Solids {
-    handles: Vec<(Handle, ColliderHandle)>,
+    handles: Vec<(Handle, ColliderHandle, super::ContactSettings)>,
     colliders: ColliderSet,
     tree: Bvh,
     bodies: RigidBodySet,
+}
+
+fn groups(actor: &Body) -> InteractionGroups {
+    InteractionGroups::new(
+        Group::from_bits_retain(1 << actor.contact.layer),
+        Group::from_bits_retain(actor.contact.mask),
+        InteractionTestMode::And,
+    )
 }
 
 impl Solids {
@@ -193,20 +202,23 @@ impl Solids {
             .filter(|body| !matches!(body.kind, Kind::Character | Kind::Sensor | Kind::Trigger));
         if !solids
             .clone()
-            .map(|b| b.handle)
-            .eq(self.handles.iter().map(|h| h.0))
+            .map(|b| (b.handle, b.contact))
+            .eq(self.handles.iter().map(|h| (h.0, h.2)))
         {
             *self = Self::default();
             for body in solids {
-                let id = self
-                    .colliders
-                    .insert(solid(body.kind, body.size).translation(vector(body.position)));
-                self.handles.push((body.handle, id));
+                let id = self.colliders.insert(
+                    solid(body.kind, body.size)
+                        .collision_groups(groups(body))
+                        .rotation(Vector::Y * body.contact.yaw)
+                        .translation(vector(body.position)),
+                );
+                self.handles.push((body.handle, id, body.contact));
                 self.tree
                     .insert(self.colliders[id].compute_aabb(), id.into_raw_parts().0);
             }
         } else {
-            for (body, &(_, id)) in solids.zip(&self.handles) {
+            for (body, &(_, id, _)) in solids.zip(&self.handles) {
                 let next = vector(body.position);
                 if self.colliders[id].translation() != next {
                     self.colliders[id].set_translation(next);
@@ -218,13 +230,13 @@ impl Solids {
         }
     }
 
-    fn queries(&self) -> QueryPipeline<'_> {
+    fn queries(&self, groups: InteractionGroups) -> QueryPipeline<'_> {
         QueryPipeline {
             dispatcher: &DefaultQueryDispatcher,
             bvh: &self.tree,
             bodies: &self.bodies,
             colliders: &self.colliders,
-            filter: Default::default(),
+            filter: groups.into(),
         }
     }
 
@@ -235,9 +247,15 @@ impl Solids {
 
     // The controller's grounded flag also includes steep normals and a 5 cm
     // prediction margin. Identify the actual walkable support at the final pose.
-    fn support(&self, shape: &Capsule, pose: &Pose, gap: f32) -> Option<Handle> {
+    fn support(
+        &self,
+        shape: &Capsule,
+        pose: &Pose,
+        gap: f32,
+        groups: InteractionGroups,
+    ) -> Option<Handle> {
         let bounds = shape.compute_aabb(pose).loosened(gap);
-        self.queries()
+        self.queries(groups)
             .intersect_aabb_conservative(bounds)
             .filter_map(|(id, other)| {
                 let hit = contact(pose, shape, other.position(), other.shape(), gap).ok()??;
@@ -258,6 +276,7 @@ impl Solids {
         obstacle: ColliderHandle,
         stride: Vector,
         offset: f32,
+        groups: InteractionGroups,
     ) -> Option<Pose> {
         let collider = &self.colliders[obstacle];
         let top = collider.translation().y + collider.shape().as_cuboid()?.half_extents.y;
@@ -267,7 +286,7 @@ impl Solids {
             return None;
         }
         let lift = rise + 2. * offset;
-        let queries = self.queries();
+        let queries = self.queries(groups);
         let cast = |pos: &Pose, direction, range| {
             queries.cast_shape(
                 pos,
@@ -307,7 +326,8 @@ impl Solids {
     ) -> Option<Handle> {
         let shape = capsule(actor.size);
         let mut pose = Pose::from_translation(vector(actor.position));
-        let mut queries = self.queries();
+        let interaction = groups(actor);
+        let mut queries = self.queries(interaction);
         let offset = actor.size.x * 0.005;
         let controller = KinematicCharacterController {
             offset: CharacterLength::Absolute(offset),
@@ -340,7 +360,10 @@ impl Solids {
         if let Some(id) = previous_id {
             let ground = &self.colliders[id];
             if let Some(cuboid) = ground.shape().as_cuboid() {
-                let delta = (pose.translation - ground.translation()).abs();
+                let delta = ground
+                    .position()
+                    .inverse_transform_point(pose.translation)
+                    .abs();
                 let surface = ground.translation().y + cuboid.half_extents.y + actor.size.y * 0.5;
                 if delta.x <= cuboid.half_extents.x
                     && delta.z <= cuboid.half_extents.z
@@ -373,7 +396,14 @@ impl Solids {
         });
         queries.filter.exclude_collider = None;
         if let (Some(_), Some(obstacle)) = (previous, ledge)
-            && let Some(step) = self.stair(&shape, pose, obstacle, desired.with_y(0.) * DT, offset)
+            && let Some(step) = self.stair(
+                &shape,
+                pose,
+                obstacle,
+                desired.with_y(0.) * DT,
+                offset,
+                interaction,
+            )
         {
             actor.position = world(step.translation);
             actor.velocity = world(desired);
@@ -403,7 +433,7 @@ impl Solids {
             actor.position.y -= hit.time_of_impact;
             return Some(self.handle(id));
         }
-        self.support(&shape, &pose, offset * 2.)
+        self.support(&shape, &pose, offset * 2., interaction)
     }
 }
 
@@ -430,9 +460,12 @@ impl Simulation {
             let motor = self.world.get_mut::<Motor>(entity).unwrap();
             if tick == 0 {
                 let pose = Pose::from_translation(vector(actor.position));
-                motor.support =
-                    self.solids
-                        .support(&capsule(actor.size), &pose, actor.size.x * 0.01);
+                motor.support = self.solids.support(
+                    &capsule(actor.size),
+                    &pose,
+                    actor.size.x * 0.01,
+                    groups(&actor),
+                );
                 continue;
             }
             let previous = motor
@@ -443,6 +476,7 @@ impl Simulation {
                         .binary_search_by_key(&handle, |b| b.handle)
                         .ok()
                         .map(|i| bodies[i])
+                        .filter(|other| actor.contact.accepts(&other.contact))
                 });
             let carry = previous
                 .filter(|b| b.kind == Kind::Kinematic)

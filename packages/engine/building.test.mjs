@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import * as T from '../../target/tide3d-three/index.js';
+import { initSync, Simulation } from '../../target/tide3d-three/backend.js';
+
+initSync({
+  module: readFileSync(new URL('../../target/tide3d-three/backend_bg.wasm', import.meta.url)),
+});
+const hook = registerHooks({
+  resolve(name, ctx, next) {
+    return name === '@tide3d/three'
+      ? {
+          url: new URL('../../target/tide3d-three/index.js', import.meta.url).href,
+          shortCircuit: true,
+        }
+      : next(name, ctx);
+  },
+});
+const { Game, AssetStream } = await import('./index.js');
+hook.deregister();
+globalThis.__tideAgent = true;
+globalThis.__tideHost = { createSimulation: () => new Simulation() };
+const setup = () => new Game({ scene: new T.Scene(), camera: new T.PerspectiveCamera() });
+const model = new T.Mesh(new T.BoxGeometry(3, 2, 1));
+model.position.y = 1;
+const options = {
+  pieces: { wall: { model, size: [3, 2, 1], tags: ['barrier'], cost: { wood: 2 } } },
+  resources: { wood: 4 },
+  blocked: ({ x }) => x > 4,
+  persist: true,
+};
+const hit = (g, x = 0, z = 0) => g.physics.overlapSphere([x, 1, z], 0.1).length;
+test('one definition snaps, previews, checks and builds, sharing geometry with material isolation', () => {
+  const g = setup();
+  let site;
+  g.levels
+    .add('a', (l) => {
+      site = l.buildSite('camp', options);
+    })
+    .go('a');
+  g.start();
+  const before = g.scene.getObjectByName('a').children.length;
+  assert.equal(site.preview('wall', [0.2, 0], 1).ok, true);
+  assert.equal(site.preview('wall', [7, 0]).reason, 'blocked');
+  assert.equal(hit(g), 0);
+  const wall = site.place('wall', new T.Vector3(0.2, 0, 0.3), 1);
+  assert.equal(wall.x, 0);
+  assert.equal(wall.depth, 3);
+  assert.equal(g.find(wall.id).children[0].geometry, model.geometry);
+  assert.equal(g.find(wall.id).children[0].material, model.material);
+  assert.equal(site.check('wall', [0, 1]).reason, 'occupied');
+  assert.equal(site.place('wall', [0, 1]), undefined);
+  assert.equal(site.amount('wood'), 2);
+  assert.ok(site.place('wall', [2, 0]));
+  assert.equal(site.check('wall', [-3, 0]).reason, 'resources');
+  g.step();
+  assert.equal(hit(g, 0, 1), 1);
+  assert.equal(hit(g, 0, 2), 0);
+  assert.ok(site.remove(wall.id, { refund: true }));
+  assert.equal(site.remove(wall.id, { refund: true }), false);
+  assert.equal(site.amount('wood'), 2);
+  assert.equal(g.find(wall.id), undefined);
+  assert.equal(g.query('barrier').length, 1);
+  site.setActive(false);
+  g.step();
+  assert.equal(hit(g, 0, 1), 0);
+  assert.equal(g.scene.getObjectByName('a').children.length, before);
+  assert.equal(site.check('wall', [0, 0]).reason, 'inactive');
+});
+test('successful and blocked previews are directly inspectable JSON values', () => {
+  const g = setup();
+  let preview;
+  g.levels
+    .add('a', (l) => {
+      const site = l.buildSite('room', options);
+      l.inspect('build', () => ({ preview }));
+      preview = site.preview('wall', [0, 0]);
+      l.onInput('reject', () => {
+        preview = site.preview('wall', [7, 0]);
+      });
+    })
+    .go('a');
+  g.start();
+  assert.deepEqual(g.levels.gameplay().components.build.preview, preview);
+  assert.equal(preview.ok, true);
+  g.step([{ action: 'reject', pressed: true }]);
+  assert.equal(g.levels.gameplay().components.build.preview.reason, 'blocked');
+});
+test('failed ID registration rolls back cost, clone, collider and tags', () => {
+  const g = setup();
+  g.levels
+    .add('a', (l) => {
+      const site = l.buildSite('camp', options);
+      l.register('camp/1', new T.Group());
+      assert.throws(() => site.place('wall', [0, 0]), /Duplicate/);
+      assert.equal(site.amount('wood'), 4);
+      assert.equal(l.root.children.length, 0);
+      assert.deepEqual(site.buildings, []);
+    })
+    .go('a');
+  g.start();
+  assert.equal(hit(g), 0);
+});
+test('streaming releases the live scope and restores one set of shapes without charging again', () => {
+  const g = setup();
+  let site;
+  g.levels
+    .add('a', (l) => {
+      site = l.buildSite('camp', options);
+    })
+    .go('a');
+  const wall = site.place('wall', [0, 0]);
+  g.start();
+  for (let i = 0; i < 20; i++) {
+    site.setActive(false);
+    g.step();
+    assert.equal(hit(g), 0);
+    assert.equal(g.query('barrier').length, 0);
+    site.setActive(true);
+    g.step();
+    assert.equal(hit(g), 1);
+  }
+  site.setActive(false);
+  const checkpoint = g.save({ hp: 5 });
+  site.remove(wall.id, { refund: true });
+  assert.equal(g.load(checkpoint).hp, 5);
+  g.levels.go('a');
+  g.step();
+  assert.equal(site.amount('wood'), 2);
+  assert.equal(site.buildings[0].id, wall.id);
+  assert.equal(hit(g), 1);
+  assert.ok(site.place('wall', [3, 0]));
+  assert.equal(site.buildings[1].id, 'camp/2');
+  g.levels.clear();
+  g.step();
+  assert.equal(hit(g), 0);
+  assert.throws(() => site.place('wall', [0, 0]), /disposed/);
+});
+test('first physics result works on tick zero and is cancelled if the level departs', () => {
+  const g = setup(),
+    calls = [];
+  g.levels
+    .add('a', (l) => {
+      const site = l.buildSite('camp', { ...options, persist: false });
+      site.place('wall', [0, 0]);
+      l.onReady(() => calls.push([g.tick, hit(g)]));
+      l.onReady(() => calls.push('cancelled'))();
+    })
+    .go('a');
+  g.start();
+  g.step();
+  g.levels.go('a');
+  g.levels.go('a');
+  g.step();
+  g.step();
+  assert.deepEqual(calls, [
+    [0, 1],
+    [2, 1],
+  ]);
+});
+const flush = () => new Promise((r) => setImmediate(r));
+function streaming() {
+  const g = setup();
+  let bank, area, level;
+  g.levels
+    .add('a', (l) => {
+      level = l;
+      bank = l.own(new AssetStream({ budgetBytes: 8 }));
+      area = bank.regions(l, { radius: 3, retain: 4, preload: 8, concurrency: 1 });
+    })
+    .go('a');
+  g.start();
+  const scene = (id) =>
+    g.loadScene({
+      version: 1,
+      nodes: [{ id, at: [0, 1, 0], body: { type: 'static', size: [1, 1, 1] } }],
+    });
+  return { g, bank, area, scene, level };
+}
+test('closest cell wins, shell preloads without a body, hysteresis prevents flapping', async () => {
+  const { g, bank, area, scene } = streaming();
+  const loads = [];
+  for (const [key, x] of [
+    ['far', 7],
+    ['near', 0],
+  ])
+    area.add(
+      bank.define(
+        key,
+        () => {
+          loads.push(key);
+          return scene(key);
+        },
+        { bytes: 2 },
+      ),
+      [x, 0],
+    );
+  area.update([0, 0]);
+  assert.equal(area.stats.queued, 1);
+  await flush();
+  g.step();
+  assert.deepEqual(loads, ['near', 'far']);
+  assert.equal(hit(g), 1);
+  area.update([3.6, 0]);
+  await flush();
+  assert.deepEqual(area.stats.active, ['near']);
+  area.update([7, 0]);
+  await flush();
+  g.step();
+  assert.deepEqual(area.stats.active, ['far']);
+  assert.equal(g.find('near'), undefined);
+  assert.equal(hit(g), 1);
+  assert.equal(loads.length, 2);
+  g.levels.clear();
+  g.step();
+  assert.equal(bank.stats.ready, 0);
+  assert.equal(hit(g), 0);
+});
+test('late cell cannot attach after teleport, rejections stay observable until explicit retry', async () => {
+  const { g, bank, area, scene } = streaming();
+  let finish,
+    fail = true;
+  area.add(
+    bank.define(
+      'lag',
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+    [0, 0],
+  );
+  area.add(
+    bank.define('isle', () => {
+      if (fail) throw Error('bad tile');
+      return scene('isle');
+    }),
+    [20, 0],
+  );
+  area.update([0, 0]);
+  await flush();
+  area.update([20, 0]);
+  finish(await scene('lag'));
+  await flush();
+  assert.equal(g.find('lag'), undefined);
+  assert.match(area.stats.failures[0].error, /bad tile/);
+  fail = false;
+  area.update([20, 0]);
+  await flush();
+  assert.equal(g.find('isle'), undefined);
+  assert.ok(area.retry('isle'));
+  await flush();
+  assert.ok(g.find('isle'));
+  assert.equal(area.stats.running, 0);
+});
+
+test('zero cost stays numeric and a hit resolves the saved building identity', () => {
+  const game = setup();
+  game.levels
+    .add('free', (level) => {
+      const site = level.buildSite('park', {
+        pieces: { marker: { model, size: [1, 2, 1], cost: { stone: 0 } } },
+      });
+      const row = site.place('marker', [0, 0]);
+      assert.equal(site.amount('stone'), 0);
+      assert.equal(site.snapshot().resources.stone, 0);
+      level.onReady(() => {
+        const hit = game.physics.raycast([0, 1, 3], [0, 0, -1]);
+        assert.equal(hit.body.object.userData.buildingId, row.id);
+      });
+    })
+    .go('free');
+  game.start();
+});

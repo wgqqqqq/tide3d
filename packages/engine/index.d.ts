@@ -42,6 +42,8 @@ import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export type * from './building.js';
+export type * from './regions.js';
 export * from './stream.js';
 export * from './effects.js';
 export { NavGrid } from './navigation.js';
@@ -95,20 +97,40 @@ export interface GameHud {
   snapshot(): Record<string, number>;
 }
 interface QueryLayer {
+  /** Physical layer index 0..31. Defaults to 0, independent of spatial queries. */
+  collisionLayer?: number;
+  /** Both masks must include the opposite layer. Defaults to all 32 layers. */
+  collisionMask?: number;
   /** Spatial query layer index 0..31, default 0. Does not change collision response. */
   queryLayer?: number;
 }
 interface BoxShape extends QueryLayer {
   /** World Y radians for spatial queries only. Nonzero requires explicit size.
-   * Contacts and trigger events remain axis aligned. */
+   * Defaults to collisionYaw, or 0. Does not change physical contacts. */
   queryYaw?: number;
   collider?: 'box';
   /** Full world extents. Inferred only for centered BoxGeometry. */
   size?: Vec;
 }
+interface Surface {
+  /** Friction coefficient in [0,1]. Defaults to 0. */
+  friction?: number;
+  /** Fraction of relative normal speed returned in [0,1]. Defaults to 0. */
+  restitution?: number;
+}
+interface FixedSurface extends Surface {
+  /** World Y angle in radians for both contacts and queries. Requires explicit size. */
+  collisionYaw?: number;
+}
 export type BoxBodyOptions = BoxShape &
   (
-    | { type: 'dynamic' | 'static' | 'sensor' }
+    | ({
+        type: 'dynamic';
+        /** Kilograms in [1e-6,1e12]. Defaults to 1. */
+        mass?: number;
+      } & Surface)
+    | ({ type: 'static' } & FixedSurface)
+    | { type: 'sensor' }
     | {
         type: 'trigger';
         /** Called once per dynamic body entering this nonblocking box. */
@@ -145,7 +167,7 @@ export interface KinematicBody<T extends Object3D = Object3D> extends Body<T> {
   readonly type: 'kinematic';
   moveTo(x: number, y: number, z: number): void;
 }
-export type KinematicOptions = BoxShape;
+export type KinematicOptions = BoxShape & FixedSurface;
 export type BodyOptions =
   | BoxBodyOptions
   | RampBodyOptions
@@ -159,6 +181,7 @@ export interface Body<T extends Object3D = Object3D> {
   readonly velocity: Vec;
   /** Set horizontal velocity, retaining vertical velocity. */
   move(x: number, z: number): void;
+  /** Add world-space linear momentum. Delta velocity is impulse / mass. */
   applyImpulse(x: number, y: number, z: number): void;
   /** Move in world coordinates, clearing velocity. */
   teleport(x: number, y: number, z: number): void;
@@ -280,7 +303,7 @@ export class Game {
   readonly scene: Scene;
   readonly camera: Camera;
   readonly renderer?: TideRenderer;
-  postProcess?: import('./effects.js').ColorGrade;
+  postProcess?: import('./effects.js').ColorGrade | import('./effects.js').Bloom;
   readonly tick: number;
   readonly seed: number;
   readonly events: readonly GameEvent[];

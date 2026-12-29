@@ -82,7 +82,62 @@ level.onInput('interact', () => grip.dispose());
 - `model.bone(name)` 返回导入的 `THREE.Bone`，可以用 `bone.getWorldPosition(target)` 读位置。用 `model.scene.traverse(node => { if (node instanceof Bone) console.log(node.name) })` 枚举骨骼，`Bone` 从 `@tide3d/three` 导入。名字使用导入后的精确拼写。
 - `model.mount(name, object)` 将对象加到关节下，保留局部变换。返回的 `BoneMount` 调用 `dispose()` 可拆下挂件。关节与挂件的资源分别管理，拆下或销毁模型都不会销毁外部挂件。手动换父节点后旧句柄失效。未知关节会抛错。
 - `mask` 只用于 `once: true`。只覆盖这根骨骼及其后代中当前片段有关键帧的轨道。腿部、未命中的手指等沿用基础循环。传入没有匹配轨道的关节会在创建时抛错。按动作的 `fade` 秒数淡入，结束时从最后姿态按相同秒数淡回仍在运行的基础循环。播放中 `motion.set('idle')` 也可直接换底层动作。
-- 支持一个基础循环和一个前台动作。全身与分层动作共用优先级与标记规则。高优先级动作打断时按新动作的淡入时间过渡。后台基础循环的标记会跳过，切回后不会补发。当前沿用 GLTFLoader 直接命名的关节轨道，尚不支持多个独立叠加层、加法姿态、IK 或根运动驱动物理。
+- 省略 `layer` 时，所有蒙版动作共用一个默认层。该层有动作播放时，后台基础循环的标记会跳过，切回后不会补发。可按下节给不同部位命名以便组合。
+
+## 多层动作和完成事件
+
+例如让角色一边移动一边用右手敲击、左手摇杆。把 `layer` 加到带骨骼蒙版的单次动作，和原来一样调用 `trigger`。
+
+```ts
+const anim = level.own(pilot.animator({
+  idle: 'Idle',
+  run: 'Run',
+  hammer: {
+    clip: 'Hurt', once: true, layer: 'right', mask: 'Skeleton_arm_joint_R',
+    markers: { contact: 0.35 },
+  },
+  crank: {
+    clip: 'Strike', once: true, layer: 'left', mask: 'Skeleton_arm_joint_L__4_',
+    speed: 0.5,
+  },
+  flinch: { clip: 'Hurt', once: true, priority: 2 },
+}, {
+  onMarker: ({ marker }) => {
+    if (marker === 'contact') game.audio.play('hit');
+  },
+  onFinish: name => console.log('finished', name),
+}));
+level.onInput('jump', () => {
+  anim.trigger('hammer');
+  anim.trigger('crank');
+});
+```
+
+- 每个命名层独立计时。相同层内只允许更高 `priority` 的动作打断。全身动作需要超过所有活跃单次动作的优先级，才会一起打断它们。蒙版动作要打断全身动作，同样需要更高优先级。
+- 多层同时播放时，`anim.state` 和 `anim.progress` 显示最后触发且仍活跃的单次动作。用 `anim.progressOf('crank')` 获取指定状态的进度，未播放、只剩淡出或已经销毁时返回 `undefined`。进度 0 是刚开始播放。可单独查询仍在后台播放的循环。
+- 各命名层和基础循环分别发出自己的标记。固定步内先处理基础层，接着按每个层在状态表中首次出现的顺序处理。不同层覆盖同一关节的同一属性时，后声明的层按当前混合权重覆盖前面的层。优先给左右臂等独立部位分层。
+- 自然结束先发末尾标记，再切回基础动作或开始淡出，最后调用一次 `onFinish(name)`。打断、停止和离开关卡不会触发该完成回调。
+- 当前沿用 GLTFLoader 直接命名的关节轨道。实现为替换混合，尚未支持加法动画、命名层循环或根运动驱动物理。
+
+## 手脚对齐与两段式 IK
+
+`reach` 让两段相连的骨骼调整朝向，把手腕对齐到拉杆，或把脚踝贴合台阶目标。使用末端的骨骼名，父关节为肘或膝，上一级是肩或髋。用世界位置表示目标和可选的弯曲参考点 `pole`。目标超出可达范围时，肢体在最近可达位置停下，返回 `false`，其余情况返回 `true`。
+
+```ts
+import { Vector3 } from '@tide3d/three';
+
+// 在 pilot.animator(...) 之后注册。lever 是世界中的可交互物件。
+const goal = new Vector3();
+const elbow = new Vector3();
+level.onTick(() => {
+  lever.getWorldPosition(goal);
+  pilot.bone('Skeleton_arm_joint_R').getWorldPosition(elbow);
+  elbow.y -= 0.75;
+  pilot.reach('Skeleton_arm_joint_R__3_', goal, { pole: elbow });
+});
+```
+
+调用顺序很重要。先采样动画、调整角色的外观和目标，再在同一固定步执行 `reach`。修正只改变两个关节的朝向。下次采样或停止播放前会自动恢复。没有播放器时可以用 `pilot.resetReach()` 撤掉本轮全部修正。适用于正等比缩放、非零骨长的连续骨链。不会自动限制关节角度、执行碰撞检测或改变角色刚体。目标或参考点应为有限的 `Vector3`。
 
 ## 复用角色
 
@@ -101,7 +156,7 @@ game.scene.add(first.scene, second.scene);
 
 `markers` 把名字映射到 0 至 1 的片段位置。每次固定步更新骨骼后，按时间顺序发送越过的标记。同位置按表的枚举顺序发送。`onMarker({ state, marker, progress })` 里的 `progress` 是标记位置，`anim.progress` 是实际采样位置。标记 0 在第一次推进时发出，循环边界先发送上一圈的 1，再发送新一圈的 0。单次动作的末尾标记先于回到基础循环。
 
-标记只来自当前状态。回调中切换当前状态、替换播放器或离开关卡，均会取消旧动作尚未派发的标记。淡出中的动作继续参与混合。命中、无敌帧、位移和冷却由玩法与物理决定，建议用标记同步声音、闪光等表现。动画使用 `game.onTick`，按注册顺序执行。若本步已更新过动画，新动作从下一步开始推进。勿额外更新混合器。
+同一层只有当前状态派发标记。回调中切换当前状态、替换播放器或离开关卡，均会取消旧动作尚未派发的标记。淡出中的动作继续参与混合。命中、无敌帧、位移和冷却由玩法与物理决定，建议用标记同步声音、闪光等表现。动画使用 `game.onTick`，按注册顺序执行。若本步已更新过动画，新动作从下一步开始推进。勿额外更新混合器。
 
 ## 重开与资源归属
 
@@ -115,9 +170,10 @@ game.scene.add(first.scene, second.scene);
 
 ```sh
 node --test packages/engine/models.test.mjs
-node tools/three/sdk-usage.mjs motion-lab
-node tools/three/reference/motion-lab.mjs
+node tools/three/sdk-usage.mjs motion-lab rigging-lab
+node tools/three/reference/motion-lab.mjs all
+node tools/three/reference/rigging-lab.mjs all
 ```
 
 
-[Motion Lab](../../examples/motion-lab/README.md) 用同一份 GLB 对照真实手臂和腿部关节旋转。最后一条命令需要已构建的 Web 与 macOS 宿主。
+[Motion Lab](../../examples/motion-lab/README.md) 用同一份 GLB 对照真实手臂和腿部关节旋转。[Dynamo](../../examples/rigging-lab/README.md) 验证双手独立动作、回调、触及移动目标和超出臂长时的处理。最后两条命令需要已构建的 Web 与 macOS 宿主。

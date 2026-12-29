@@ -69,7 +69,10 @@ export function readsTarget(scene) {
   });
   return found;
 }
-function basic(m, instanced) {
+function basic(m, instanced, screen) {
+  // The linear output of an sRGB UI texture must be encoded once when
+  // composing directly to the display. Intermediate targets stay linear.
+  const encode = screen && m.toneMapped === false && m.map?.colorSpace === SRGBColorSpace;
   return {
     uniforms: { tint: { value: m.color }, opacity: { value: m.opacity }, map: { value: m.map } },
     vertexShader:
@@ -79,9 +82,13 @@ function basic(m, instanced) {
     fragmentShader:
       'varying vec2 vUv;uniform vec3 tint;uniform float opacity;' +
       (m.map ? 'uniform sampler2D map;' : '') +
-      'void main(){gl_FragColor=vec4(tint,opacity)' +
+      'void main(){vec4 pixel=vec4(tint,opacity)' +
       (m.map ? '*texture2D(map,vUv)' : '') +
-      ';}',
+      (encode
+        ? ';vec3 c=max(pixel.rgb,vec3(0.0));vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;' +
+          'pixel.rgb=mix(c*12.92,high,step(vec3(0.0031308),c))'
+        : '') +
+      ';gl_FragColor=pixel;}',
   };
 }
 const widths = { float: 1, vec2: 2, vec3: 3, vec4: 4 };
@@ -620,7 +627,7 @@ export class TargetPasses {
         start = g.drawRange.start;
       const count = Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count - start);
       if (count <= 0) continue;
-      const shader = m.isShaderMaterial ? m : basic(m, o.isInstancedMesh);
+      const shader = m.isShaderMaterial ? m : basic(m, o.isInstancedMesh, !target);
       const p = this.#program(m, shader, target, id);
       const handles = this.#mesh(o, p);
       const size = p.slots * 4;

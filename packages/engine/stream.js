@@ -1,3 +1,5 @@
+import { regions } from './regions.js';
+
 function size(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes < 0)
     throw RangeError('Expected nonnegative byte count');
@@ -146,6 +148,13 @@ export class AssetStream {
       this.#trimming = false;
     }
     if (errors.length) throw new AggregateError(errors, 'Asset eviction failed');
+  }
+
+  regions(level, options) {
+    if (this.#closed) throw Error('Asset stream is closed');
+    return level.own(
+      regions(this, level, options, (ref) => ref && this.#entries.get(ref.key)?.handle === ref),
+    );
   }
 
   slot(level) {

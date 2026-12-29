@@ -1,6 +1,6 @@
-# 灯光、粒子与调色
+# 灯光、天空、粒子与后处理
 
-在 `@tide3d/three` 的场景中直接使用标准网格和材质。`@tide3d/engine` 提供三个可选组件。下面的函数可放在关卡构造回调中，角色和地面由游戏提供。
+在 `@tide3d/three` 的场景中直接使用标准网格和材质。`@tide3d/engine` 提供可按需组合的渲染组件。下面的函数可放在关卡构造回调中，角色和地面由游戏提供。
 
 ```ts
 import * as T from '@tide3d/three';
@@ -46,3 +46,42 @@ function setup(game: Game, level: Level, player: T.Mesh, floor: T.Mesh) {
 `game.postProcess = level.own(new ColorGrade({ saturation: 0.6, vignette: 0.25 }))` 先将场景和面板渲染到全尺寸半浮点纹理，再用一个全屏着色器调整饱和度、边缘亮度并转到 sRGB。默认饱和度 1、暗角 0.35。暗角范围 0 到 1。设置 `enabled = false` 恢复默认直出。开启时 `renderer.info.tide` 描述最后一个全屏 pass，`passDraws` 为 1。当前会同时影响 HUD，增加一次全屏绘制和一张带深度的颜色目标。此路径针对 Game 自带的 TideRenderer 主画面。
 
 上述组件都能通过 `level.own(...)` 在离开时释放。关卡外自行创建的组件需手动调用 `dispose()`。现阶段验证 Web 与 macOS，移动真机另行验收。
+
+## 阳光、天空和雾
+
+`SkyDome` 画出从天顶经地平线延伸到地面的渐变，支持透视相机。将它直接挂在没有变换的游戏场景上。跟随角色的相机移动后，调用 `sky.update(camera)`，让天空保持在视野远端。灯光独立设置，已有 `StudioLighting` 或 `Atmosphere` 可以保留。越过相机远裁面的物体通常不可见，建议将场景内容控制在 `camera.far` 的 90% 以内。
+
+```ts
+import * as T from '@tide3d/three';
+import { Bloom, SkyDome } from '@tide3d/engine';
+
+// 在关卡构造函数内使用。camera 是游戏的透视相机。
+const sky = level.own(new SkyDome(game.scene, camera, {
+  zenith: 0x20103c, horizon: 0xff835c
+}));
+level.onTick(() => sky.update(camera));
+level.onInput('interact', () => sky.setColors(0x10103c, 0x454588));
+const mist = new T.FogExp2(0xb2768b, 0.025);
+game.scene.fog = mist;
+level.onLeave(() => {
+  if (game.scene.fog === mist) game.scene.fog = null;
+});
+
+game.postProcess = level.own(new Bloom({ strength: 1.2, threshold: 0.65 }));
+```
+
+- `setColors(zenith, horizon, ground?)` 复用一张 1 × 256 的 sRGB 纹理。渐变上下端位于球顶和球底。朝阳、星辰和云层可另用网格绘制。这个组件没有天体运动、大气散射或环境照明模型。
+- 场景雾沿用 `T.FogExp2(color,density)` 或 `T.Fog(color,near,far)`。设置 `material.fog = false` 可单独豁免某个物体，天空默认豁免。`Scene` 的雾请由调用方管理。带雾的后处理场景应有可见的标准材质网格，使相机目标走带光照的世界管线。仅基础材质和自定义着色器的离屏快捷路径不计算雾。
+
+## 泛光
+
+`new Bloom()` 提供五次绘制。世界先绘入全分辨率 RGBA16F 目标，提取亮部到宽高各为四分之一的缓冲区，用两个低分辨率目标轮换执行横向、纵向高斯模糊，最后叠回世界并转到 sRGB。HUD 在最终合成阶段绘制，白色文字和按钮不会发光。`renderer.info.tide.passDraws` 仅描述最后一次绘制中的调用数。
+
+| 属性 | 默认值 | 用法 |
+| --- | --- | --- |
+| `threshold` | 0.7 | 非负数。在离屏图像的线性空间，超过此值的最亮颜色通道决定提取比例。高于 1 只保留超亮部分 |
+| `strength` | 1.1 | 非负数。控制模糊图叠加量 |
+| `radius` | 1 | 正数。模糊标准差约为目标高度的 1% 乘以该数值，上限为低分辨率缓冲区的 10 个像素。可从 0.8 到 1.6 开始尝试 |
+| `enabled` | true | 设为 false 时直接绘制世界和 UI，跳过全部泛光步骤 |
+
+试着给灯泡设置 `new T.MeshStandardMaterial({ color: 0, emissive: 0xff9b32, emissiveIntensity: 2, toneMapped: false })`。泛光只根据图像亮度扩散，照亮周围物体还需场景灯光。当前 `Game.postProcess` 一次选择 `Bloom` 或 `ColorGrade`，泛光只用于主画布。切换时用 `level.own` 或 `dispose()` 管理目标。相较直接渲染，会额外使用一张全尺寸的半浮点颜色纹理及深度缓冲、两张低分辨率颜色纹理和四次全屏图元绘制。在移动设备上的开销尚未测量。见[灯影水门](../../examples/glow-lab/README.md)。

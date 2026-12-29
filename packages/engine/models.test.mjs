@@ -538,3 +538,238 @@ test('cloning a skinned model shares assets but keeps sockets, skeletons and pla
   third.dispose();
   assert.equal(released, 2);
 });
+
+test('named tracks run independent clocks, markers, weights and natural completions', async (t) => {
+  const { model, advance, leg, hand, spine } = await rig(t);
+  const events = [];
+  const a = model.animator(
+    {
+      run: { clip: 'Run', markers: { step: 0.25 } },
+      raise: {
+        clip: 'Hit',
+        once: true,
+        mask: 'spine',
+        layer: 'upper',
+        speed: 2,
+        markers: { lift: 0.5 },
+      },
+      kick: { clip: 'Hit', once: true, mask: 'leg', layer: 'lower', markers: { kick: 0.25 } },
+      stamp: { clip: 'Hit', once: true, mask: 'leg', layer: 'lower' },
+    },
+    {
+      fade: 0,
+      onMarker: (e) => events.push(e.marker),
+      onFinish: (name) => events.push(name + ' done'),
+    },
+  );
+  assert.equal(a.trigger('kick'), true);
+  assert.equal(a.trigger('raise'), true);
+  assert.equal(a.trigger('stamp'), false);
+  advance(1, 0.25);
+  assert.equal(a.progressOf('kick'), 0.25);
+  assert.equal(a.progressOf('raise'), 0.5);
+  assert.equal(a.progressOf('run'), 0.25);
+  assert.equal(a.state, 'raise');
+  assert.deepEqual(
+    [leg.position.x, spine.position.x, hand.position.y, hand.position.z],
+    [10, 40, 80, 8],
+  );
+  advance(1, 0.25);
+  assert.equal(a.progressOf('raise'), undefined);
+  assert.equal(a.state, 'kick');
+  assert.deepEqual(
+    [leg.position.x, spine.position.x, hand.position.y, hand.position.z],
+    [20, 4, 8, 16],
+  );
+  advance(1, 0.5);
+  assert.equal(a.state, 'run');
+  assert.deepEqual(events, ['step', 'lift', 'kick', 'raise done', 'kick done']);
+  model.dispose();
+  assert.equal(a.progressOf('run'), undefined);
+});
+
+test('later layers replace only shared tracks, including partial fade weights', async (t) => {
+  const { model, advance, leg, hand, spine } = await rig(t);
+  const a = model.animator(
+    {
+      run: 'Run',
+      pose: { clip: 'Hit', once: true, mask: 'spine', layer: 'torso' },
+      grip: { clip: 'Hit', once: true, mask: 'hand', layer: 'hand', fade: 0.5, speed: 2 },
+    },
+    { fade: 0 },
+  );
+  a.trigger('grip');
+  a.trigger('pose');
+  advance(1, 0.25);
+  assert.deepEqual(
+    [leg.position.x, spine.position.x, hand.position.y, hand.position.z],
+    [1, 20, 60, 8],
+  );
+  advance(1, 0.25);
+  assert.deepEqual(
+    [leg.position.x, spine.position.x, hand.position.y, hand.position.z],
+    [2, 40, 160, 16],
+  );
+  advance(1, 0.25);
+  assert.deepEqual(
+    [leg.position.x, spine.position.x, hand.position.y, hand.position.z],
+    [3, 60, 140, 24],
+  );
+  model.dispose();
+});
+
+test('full body interrupts every channel atomically and never finishes cancelled takes', async (t) => {
+  const { model, advance } = await rig(t);
+  const events = [];
+  const a = model.animator(
+    {
+      run: 'Run',
+      arm: { clip: 'Hit', once: true, mask: 'hand', layer: 'arm', priority: 3 },
+      leg: { clip: 'Hit', once: true, mask: 'leg', layer: 'leg', priority: 1 },
+      weak: { clip: 'Hit', once: true, priority: 2 },
+      strong: { clip: 'Hit', once: true, priority: 4 },
+    },
+    { onFinish: (name) => events.push(name) },
+  );
+  a.trigger('arm');
+  a.trigger('leg');
+  advance(1, 0.25);
+  assert.equal(a.trigger('weak'), false);
+  assert.equal(a.progressOf('leg'), 0.25);
+  assert.equal(a.progressOf('arm'), 0.25);
+  assert.equal(a.trigger('strong'), true);
+  assert.equal(a.progressOf('leg'), undefined);
+  assert.equal(a.progressOf('arm'), undefined);
+  assert.equal(a.trigger('arm'), false);
+  advance(1, 1);
+  assert.deepEqual(events, ['strong']);
+  model.dispose();
+});
+
+test('completion callbacks can retire parallel layers without stale events', async (t) => {
+  const { model, advance, ticks } = await rig(t);
+  const events = [];
+  const a = model.animator(
+    {
+      run: 'Run',
+      arm: { clip: 'Hit', once: true, mask: 'hand', layer: 'arm' },
+      leg: { clip: 'Hit', once: true, mask: 'leg', layer: 'leg', markers: { stale: 1 } },
+    },
+    {
+      onFinish: (name) => {
+        events.push(name);
+        model.dispose();
+      },
+      onMarker: () => events.push('stale'),
+    },
+  );
+  a.trigger('arm');
+  a.trigger('leg');
+  advance(1, 1);
+  assert.deepEqual(events, ['arm']);
+  assert.equal(ticks.size, 0);
+  assert.equal(a.state, 'leg');
+});
+
+test('invalid layer and finish callback declarations leave the old animator live', async (t) => {
+  const { model, advance } = await rig(t);
+  const a = model.animator({ run: 'Run' });
+  for (const bad of [
+    { clip: 'Hit', layer: 'arm', once: true },
+    { clip: 'Hit', layer: '', mask: 'hand', once: true },
+    { clip: 'Hit', layer: 2, mask: 'hand', once: true },
+  ])
+    assert.throws(() => model.animator({ run: 'Run', bad }), /layer/);
+  assert.throws(() => model.animator({ run: 'Run' }, { onFinish: true }), /onFinish/);
+  advance(1, 0.25);
+  assert.equal(a.progress, 0.25);
+  model.dispose();
+});
+
+async function chain(t) {
+  const { scene, models, bytes, advance } = fixture(t);
+  const joints = ['shoulder', 'elbow', 'wrist'].map((name) => {
+    const b = new T.Bone();
+    b.name = name;
+    return b;
+  });
+  const [shoulder, elbow, wrist] = joints;
+  scene.add(shoulder);
+  shoulder.add(elbow);
+  elbow.add(wrist);
+  elbow.position.x = wrist.position.x = 1;
+  const model = await models.load(bytes);
+  const point = (bone = wrist) => bone.getWorldPosition(new T.Vector3());
+  return { scene, model, shoulder, elbow, wrist, point, advance };
+}
+
+test('two-bone reach handles parent rotation, uniform scale, pole, resets and unreachable targets', async (t) => {
+  const { scene, model, shoulder, elbow, point } = await chain(t);
+  scene.position.set(2, -3, 5);
+  scene.rotation.set(0.7, -0.3, 0.2);
+  scene.scale.setScalar(2);
+  const start = point(),
+    goal = new T.Vector3(2, -3, 7),
+    pole = new T.Vector3(2, 0, 5);
+  assert.equal(model.reach('wrist', goal, { pole }), true);
+  assert.ok(point().distanceTo(goal) < 1e-6);
+  assert.ok(point(elbow).y > -1.5);
+  assert.ok(Math.abs(point().distanceTo(point(elbow)) - 2) < 1e-6);
+  assert.ok(Math.abs(point(shoulder).distanceTo(point(elbow)) - 2) < 1e-6);
+  assert.equal(model.reach('wrist', new T.Vector3(12, -3, 5)), false);
+  assert.ok(point().distanceTo(new T.Vector3(6, -3, 5)) < 1e-6);
+  model.resetReach();
+  assert.ok(point().distanceTo(start) < 1e-6);
+  model.dispose();
+});
+
+test('a collapsed goal, collinear pole and short target preserve both joint lengths', async (t) => {
+  const { model, point, wrist } = await chain(t);
+  const target = new T.Vector3();
+  assert.ok(model.reach('wrist', target, { pole: target }));
+  assert.ok(point().length() < 1e-6);
+  model.resetReach();
+  wrist.position.x = 0.5;
+  assert.equal(model.reach('wrist', target), false);
+  assert.ok(Math.abs(point().length() - 0.5) < 1e-6);
+  assert.throws(() => model.reach('elbow', target), /three bones/);
+  assert.throws(() => model.reach('wrist', new T.Vector3(NaN, 0, 0)), /finite/);
+  wrist.position.x = 0;
+  assert.throws(() => model.reach('wrist', target), /limb lengths/);
+  model.dispose();
+});
+
+test('IK is applied after animation and never accumulates into the next sampled pose', async (t) => {
+  const { model, point, advance } = await chain(t);
+  model.play('run');
+  advance(1, 0.25);
+  assert.ok(model.reach('wrist', new T.Vector3(1.5, 1, 0)));
+  advance(1, 0.25);
+  assert.ok(point().distanceTo(new T.Vector3(5, 0, 0)) < 1e-6);
+  model.reach('wrist', new T.Vector3(3, 0, 1));
+  model.stop();
+  assert.ok(point().distanceTo(new T.Vector3(2, 0, 0)) < 1e-6);
+  model.dispose();
+});
+
+test('an action starting after an IK solve records the original bind pose', async (t) => {
+  const { scene, bytes, models } = fixture(t);
+  const [root, joint, wrist] = ['root', 'joint', 'wrist'].map((name) =>
+    Object.assign(new T.Bone(), { name }),
+  );
+  scene.add(root);
+  root.add(joint);
+  joint.add(wrist);
+  joint.position.x = wrist.position.x = 1;
+  const clip = new T.AnimationClip('rest', 1, [
+    new T.QuaternionKeyframeTrack('root.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1]),
+  ]);
+  globalThis.__tideHost.parseGLB = () => ({ scene, animations: [clip] });
+  const model = await models.load(bytes);
+  model.reach('wrist', new T.Vector3(1, 1, 0), { pole: new T.Vector3(0, 2, 0) });
+  assert.ok(root.quaternion.angleTo(new T.Quaternion()) > 1);
+  model.play('rest');
+  model.stop();
+  assert.equal(root.quaternion.angleTo(new T.Quaternion()), 0);
+  model.dispose();
+});
