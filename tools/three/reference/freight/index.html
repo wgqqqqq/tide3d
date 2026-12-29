@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>夜港 · 七号泊位 | Tide3D</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #07131e;
+      --mint: #74ffe0;
+      --amber: #ffbc77;
+      --line: #254050;
+      --muted: #a2bacc;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: var(--ink);
+      margin: 0;
+      color: #ecf5fb;
+      font:
+        15px/1.65 -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+    }
+    main,
+    header {
+      width: min(1230px, 92%);
+      margin: auto;
+    }
+    header,
+    nav,
+    .row,
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      padding: 22px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    a {
+      color: var(--mint);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    strong,
+    .id,
+    .num,
+    td,
+    th,
+    .caption {
+      font:
+        14px/1.5 ui-monospace,
+        monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .id {
+      letter-spacing: 2px;
+      color: var(--amber);
+    }
+    b {
+      font-weight: 650;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(38px, 4vw, 66px);
+      letter-spacing: 0.04em;
+      line-height: 1.18;
+      margin: 15px 0;
+    }
+    h1 span {
+      color: var(--mint);
+    }
+    h2 {
+      font-size: 24px;
+    }
+    .hero {
+      margin: 36px auto;
+      display: grid;
+      grid-template-columns: 1fr 2.1fr;
+      gap: 4%;
+      align-items: center;
+    }
+    p {
+      color: var(--muted);
+      max-width: 880px;
+      margin: 10px 0;
+    }
+    nav {
+      margin-top: 19px;
+    }
+    button,
+    select,
+    .play {
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 8px 14px;
+      border: 1px solid #345568;
+      color: #c9e1ee;
+      background: #122638;
+      border-radius: 5px;
+    }
+    .play {
+      display: inline-block;
+      background: var(--mint);
+      color: var(--ink);
+      padding: 11px 22px;
+      border: 0;
+      border-bottom: 3px solid #1a8878;
+    }
+    button:hover,
+    select:hover {
+      color: white;
+      border-color: var(--mint);
+    }
+    button[aria-pressed='true'] {
+      background: #183938;
+      color: var(--mint);
+      border-color: #55d8bf;
+    }
+    .screen img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1.6;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+    }
+    .row {
+      justify-content: space-between;
+      margin: 14px 0;
+    }
+    .caption {
+      color: var(--muted);
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    .bar {
+      gap: 6px;
+    }
+    section {
+      margin: 30px 0 42px;
+      padding-top: 26px;
+      border-top: 1px solid var(--line);
+    }
+    .tile {
+      padding: 16px 19px;
+      background: #0e2131;
+      border-left: 3px solid var(--mint);
+    }
+    .tile span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .num {
+      font-size: 34px;
+      display: block;
+      letter-spacing: -1px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 18px 0;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      white-space: nowrap;
+    }
+    th,
+    td {
+      font-size: 13px;
+      padding: 10px 9px;
+      text-align: right;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      color: var(--muted);
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+      padding-left: 0;
+    }
+    tr:hover td {
+      background: #0b2234;
+    }
+    .miss {
+      color: var(--amber);
+    }
+    .ok {
+      color: var(--mint);
+    }
+    .foot {
+      padding: 24px 0 40px;
+      color: var(--muted);
+    }
+    kbd {
+      color: #d5edf8;
+      font: 13px monospace;
+      padding: 2px 5px;
+      background: #1b3446;
+      border-radius: 3px;
+    }
+    @media (max-width: 950px) {
+      .hero {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+      .grid {
+        grid-template-columns: 1fr 1fr;
+      }
+      .bar button {
+        padding: 7px 10px;
+      }
+    }
+    @media (max-width: 490px) {
+      .num {
+        font-size: 25px;
+      }
+      header {
+        padding: 14px 0;
+      }
+      .tile {
+        padding: 10px;
+      }
+      .id {
+        font-size: 12px;
+      }
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    [hidden] {
+      display: none;
+    }
+    .hero > * {
+      min-width: 0;
+    }
+  </style>
+  <header>
+    <b>◒　TIDE3D　<span class="id">NIGHTPORT / 07</span></b
+    ><a href="report.json">原始汇总 JSON ↗</a>
+  </header>
+  <main>
+    <div class="hero">
+      <div>
+        <div class="id">货运调度　·　夜班</div>
+        <h1>夜港<span> / </span>07</h1>
+        <p>
+          接下第一份引航合同。关闭直航段，让船队绕行，在 20 秒内交付 8
+          批货物。用赚来的钱升级吊机，再开快艇出港。
+        </p>
+        <p>
+          <kbd>B</kbd> 签约　<kbd>C</kbd> 改道　<kbd>M</kbd> 俯瞰<br /><kbd>U</kbd> 升级　<kbd
+            >P</kbd
+          >
+          存档　<kbd>W</kbd> 前进<br /><kbd>E</kbd> 破障　<kbd>S</kbd> 回港　<kbd>R</kbd> 清档重开
+        </p>
+        <nav id="games" hidden>
+          <a class="play" href="nightport/">驾驶快艇　→</a><a href="fleet/">千船调度 ↗</a>
+        </nav>
+        <nav id="controls" hidden>
+          <a href="vanilla/">原版 three.js</a> · <a href="sdk/">three.js + SDK</a>
+        </nav>
+      </div>
+      <div class="screen">
+        <div class="row">
+          <div class="bar" id="hosts"></div>
+          <select id="scene" aria-label="对照镜头"></select>
+        </div>
+        <a id="full" target="_blank"><img id="shot" alt="七号泊位实机截图" /></a>
+        <div class="caption" id="info">正在读取四组截图…</div>
+      </div>
+    </div>
+    <section>
+      <div class="row">
+        <h2>60 FPS 短测通过的最高档</h2>
+        <strong>1280 × 800 / 4× MSAA / Apple M4</strong>
+      </div>
+      <p>
+        每个数字都是至少两轮全部通过的最高实测档。固定模拟 60 Hz，每轮取 180 个连续回调间隔。平均
+        ≥59.5 FPS，P95 ≤17.5 ms，P99 ≤25 ms，末帧相对独立组 RGB 平均绝对误差 ≤2。上限受测试档位和
+        65,536 艘配置限制。
+      </p>
+      <div id="caps" class="grid"></div>
+      <p>
+        船队实际逐步跟船、改道和交付。灰色按钮表示该组未测当前档位。主视锥数字按船体包围球估算，未扣除遮挡。扩容至远景后，更多船只在画面外模拟。浏览器回调约
+        60 Hz，Metal 窗口独立调度。
+      </p>
+    </section>
+    <section>
+      <h2>持续航行　/　1,800 帧</h2>
+      <p>
+        两次返港、两次自动存档。每次回调推进一个固定步，合计 30
+        秒模拟时间。请同时查看最慢帧，平均值和 P99
+        可能掩盖个别长停顿。时间列单位为毫秒。点击帧率查阅逐帧数据，点击画面误差查看截图。
+      </p>
+      <div class="scroll" id="soak"></div>
+    </section>
+    <section>
+      <div class="row">
+        <h2>全部短测</h2>
+        <select aria-label="筛选测试档" id="filter">
+          <option value="">所有档位</option>
+        </select>
+      </div>
+      <p>
+        同一档只改动船数。更新与绘制是脚本调用耗时，可能包含排队和等待，无法据此计算 GPU
+        时间。帧率与画质分别标记。
+      </p>
+      <div class="scroll" id="runs"></div>
+      <div class="foot">
+        WebGL2 · 原版 three.js + Rapier 与独立 JS 船队，SDK 组使用 Rust/Wasm 模拟。WebGPU 与 Metal
+        共用同一份游戏包。全部截图均可点击查看原始分辨率。
+      </div>
+    </section>
+  </main>
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const d = await (await fetch('report.json')).json();
+    const names = { vanilla: 'three.js', sdk: 'three.js + SDK', web: 'Tide3D Web', macos: 'macOS' };
+    const shots = {
+      hero: '码头签约',
+      blocked: '护栏截停',
+      breach: '破障',
+      outbound: '吊机升级',
+      overview: '港区俯瞰',
+      away: '离港',
+      home: '返航结算',
+      reload: '重启续档',
+      reset: '清档重开',
+    };
+    let selected = 'web';
+    if (await fetch('nightport/index.html', { method: 'HEAD' }).then((r) => r.ok)) {
+      $('games').hidden = $('controls').hidden = false;
+    } else {
+      $('games').style.display = $('controls').style.display = 'none';
+    }
+    const fmt = (n) => (n == null ? '—' : n.toLocaleString('en-US'));
+    function show() {
+      const k = $('scene').value;
+      for (const b of $('hosts').children) {
+        b.disabled = !shots[k] && !d.load.some((x) => x.host === b.value && x.count === +k);
+        if (b.disabled && selected === b.value) selected = 'vanilla';
+      }
+      const row = d.voyage[selected],
+        view = row.views[k] || d.load.find((x) => x.host === selected && x.count === +k);
+      $('shot').src = $('full').href = view.src;
+      $('shot').alt = names[selected] + ' · ' + (shots[k] || k + ' 艘');
+      const s = row.states[k]?.shipping;
+      $('info').textContent =
+        names[selected] +
+        '  /  ' +
+        (s
+          ? s.deliveries + ' 批交货 · ' + s.credits + ' CR'
+          : view.visible.join('–') + ' 艘在主视锥内') +
+        '  /  RGB MAE ' +
+        view.vsGL.mae.toFixed(3) +
+        '  /  差异 >16 的像素 ' +
+        view.vsGL.pctOver16 +
+        '%';
+      for (const b of $('hosts').children) b.setAttribute('aria-pressed', b.value === selected);
+    }
+    for (const [id, name] of Object.entries(names)) {
+      const cap = d.capacity[id],
+        visible = d.load.find((r) => r.host === id && r.count === cap.top)?.visible,
+        b = document.createElement('button');
+      b.textContent = name;
+      b.value = id;
+      b.onclick = () => {
+        selected = id;
+        show();
+      };
+      $('hosts').append(b);
+      $('caps').insertAdjacentHTML(
+        'beforeend',
+        '<div class="tile"><b>' +
+          name +
+          '</b><div class="num">' +
+          fmt(cap.top) +
+          '</div><span>主视锥　' +
+          (visible?.map(fmt).join('–') ?? '—') +
+          '<br>仅计帧率　' +
+          fmt(cap.timingOnly) +
+          '</span></div>',
+      );
+    }
+    for (const [k, v] of Object.entries(shots)) $('scene').add(new Option(v, k));
+    for (const n of new Set(d.load.map((x) => x.count))) {
+      $('filter').add(new Option(fmt(n) + ' 艘', String(n)));
+      $('scene').add(new Option(fmt(n) + ' 艘', String(n)));
+    }
+    $('scene').onchange = show;
+    show();
+    function table(target, rows) {
+      const flag = (pass, text) =>
+        '<span class="' + (pass ? 'ok' : 'miss') + '">' + text + (pass ? ' ✓' : ' ×') + '</span>';
+      $(target).innerHTML =
+        '<table><thead><tr>' +
+        [
+          '平台',
+          '活跃',
+          '轮次',
+          '主视锥',
+          'FPS',
+          'P95',
+          'P99',
+          '最慢',
+          '>25 ms',
+          '更新',
+          '绘制',
+          'RGB MAE',
+        ]
+          .map((x) => '<th>' + x + '</th>')
+          .join('') +
+        '</tr></thead><tbody>' +
+        rows
+          .map(
+            (r) =>
+              '<tr>' +
+              [
+                names[r.host],
+                fmt(r.count),
+                r.round,
+                r.visible.join('–'),
+                '<a href="' + r.raw + '">' + flag(r.pass, r.fps.toFixed(2)) + '</a>',
+                r.p95.toFixed(2),
+                r.p99.toFixed(2),
+                r.max.toFixed(2),
+                r.over25,
+                r.update.toFixed(2),
+                r.draw.toFixed(2),
+                '<a href="' +
+                  r.src +
+                  '" target="_blank">' +
+                  flag(r.quality, r.vsGL.mae.toFixed(3)) +
+                  '</a>',
+              ]
+                .map((v) => '<td>' + v + '</td>')
+                .join('') +
+              '</tr>',
+          )
+          .join('') +
+        '</tbody></table>';
+    }
+    $('filter').onchange = () =>
+      table(
+        'runs',
+        d.load.filter((x) => !$('filter').value || x.count === +$('filter').value),
+      );
+    $('filter').onchange();
+    table('soak', d.soak);
+  </script>
+</html>
