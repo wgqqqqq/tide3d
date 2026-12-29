@@ -82,6 +82,32 @@ impl<K: Eq + Hash> SoundMixer<K> {
         self.clips.insert(cue, pcm);
         Ok(())
     }
+    /// Queue a shared clip at the current cursor. Pan -1 is hard left and +1 hard right.
+    pub fn play_clip(
+        &mut self,
+        clip: &super::SoundClip,
+        volume: f32,
+        pan: f32,
+    ) -> Result<(), &'static str> {
+        if self.sample_rate != super::SoundClip::RATE {
+            return Err("SoundClip requires a 48 kHz mixer");
+        }
+        if !(0.0..=1.0).contains(&volume) || !(-1.0..=1.0).contains(&pan) {
+            return Err("invalid volume or pan");
+        }
+        if self.voices.len() == self.limit {
+            self.voices.remove(0);
+        }
+        self.voices.push(Voice {
+            clip: clip.0.clone(),
+            start: self.cursor,
+            gains: [
+                (0.5 * (1. - pan)).sqrt() * volume,
+                (0.5 * (1. + pan)).sqrt() * volume,
+            ],
+        });
+        Ok(())
+    }
     /// Queue recognized events at their simulation tick. Late events start
     /// immediately. Spatial gains use distance and horizontal pan at emission.
     pub fn enqueue(&mut self, events: &mut SoundEvents<K>, listener: Vec3) -> usize {

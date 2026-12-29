@@ -11,7 +11,7 @@ export type {
 export type { GameModel } from './models.js';
 export type { Level } from './levels.js';
 export type { Actor, ActorOptions, Prefab } from './gameplay.js';
-export type { SoundOptions, SoundLayer } from './audio.js';
+export type { SoundOptions, SoundLayer, AudioPoint, PlaybackOptions } from './audio.js';
 export type { SaveSnapshot, StorageAdapter, Quests };
 import { Levels } from './levels.js';
 import type { NPC, NPCSnapshot } from './npc.js';
@@ -74,6 +74,15 @@ export type BoxBodyOptions = BoxShape &
         onExit?: (actor: Body) => void;
       }
   );
+export interface RampBodyOptions {
+  type: 'static';
+  collider: 'ramp';
+  /** Full world dimensions of the bounding box. Its center is the object origin. */
+  size: Vec;
+  /** World axis pointing from the low edge to the high edge. */
+  uphill: '+x' | '-x' | '+z' | '-z';
+}
+export type BodyOptions = BoxBodyOptions | RampBodyOptions;
 export interface Body<T extends Object3D = Object3D> {
   readonly id: number;
   readonly object: T;
@@ -87,9 +96,30 @@ export interface Body<T extends Object3D = Object3D> {
   teleport(x: number, y: number, z: number): void;
   destroy(): void;
 }
+export interface PhysicsRayHit {
+  readonly body: Body;
+  readonly distance: number;
+  readonly point: Vector3;
+  /** Outward unit normal. Zero for a ray starting strictly inside a shape. */
+  readonly normal: Vector3;
+}
+export interface PhysicsRayOptions {
+  /** Inclusive range in world units. Defaults to 1e12. */
+  maxDistance?: number;
+  /** Ignore a live body, for example the shooter. */
+  exclude?: Body;
+  /** Include both sensors and triggers. Defaults to false. */
+  includeSensors?: boolean;
+}
 export interface GamePhysics {
   readonly bridge: Readonly<GameSnapshot['bridge']>;
-  attach<T extends Object3D>(object: T, options: BoxBodyOptions): Body<T>;
+  attach<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
+  /** Nearest hit on the last completed step. Does not consume pending commands. */
+  raycast(
+    origin: Vec | Vector3,
+    direction: Vec | Vector3,
+    options?: PhysicsRayOptions,
+  ): PhysicsRayHit | null;
 }
 export interface GameEvent {
   readonly tick: number;

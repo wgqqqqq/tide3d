@@ -153,7 +153,7 @@ impl Surface {
             mapped_at_creation: false,
         });
         let select = Selection::new(frame, raster, &indices, &transforms, cells);
-        let color = raster.texture(device, frame.queue, None, false)?;
+        let color = raster.texture(device, frame.queue, None, false)?.group;
         Ok(Self {
             source: t.height.clone(),
             size: view.cell_size(),

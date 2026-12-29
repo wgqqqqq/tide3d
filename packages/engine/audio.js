@@ -11,6 +11,20 @@ const cues = {
 const waves = ['sine', 'sawtooth', 'square', 'noise'];
 const gestures = ['keydown', 'pointerdown', 'pointerup'];
 
+// Resolve Object3D poses at emission time. No per-frame sound source list.
+function pose(value) {
+  if (value?.isObject3D) {
+    value.updateWorldMatrix(true, false);
+    const m = value.matrixWorld.elements;
+    const length = Math.hypot(m[0], m[1], m[2]);
+    if (!(length > 0)) throw new RangeError('Expected a nonzero listener axis');
+    return [m[12], m[13], m[14], m[0] / length, m[1] / length, m[2] / length];
+  }
+  const [x, y, z] = Array.isArray(value) ? value : [value?.x, value?.y, value?.z];
+  if (![x, y, z].every(Number.isFinite)) throw new TypeError('Expected a finite audio position');
+  return [x, y, z, 1, 0, 0];
+}
+
 export class GameAudio {
   #sounds = new Map();
   #context;
@@ -19,7 +33,8 @@ export class GameAudio {
   #started = false;
   #muted = false;
 
-  constructor() {
+  constructor(listener = [0, 0, 0]) {
+    this.listener = listener;
     for (const [name, [frequency, endFrequency, duration]] of Object.entries(cues))
       this.define(name, { frequency, endFrequency, duration });
   }
@@ -38,6 +53,58 @@ export class GameAudio {
       throw new RangeError('Expected 20–16000 Hz, 0.01–2 seconds and volume 0–1');
     this.#sounds.set(name, { frequency, endFrequency, duration, volume });
     return this;
+  }
+
+  // A packaged byte view is decoded once, even before a user gesture. On
+  // native hosts the result is a callable handle retaining shared Rust PCM.
+  load(name, bytes, { volume = 1 } = {}) {
+    if (typeof name !== 'string' || !name.trim()) throw new TypeError('Expected a sound name');
+    if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
+    if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 8388616)
+      throw new RangeError('TIDE_WAV: expected at most 8 MiB of WAV data plus the RIFF header');
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1)
+      throw new RangeError('Expected volume 0–1');
+    const host = globalThis.__tideHost;
+    if (!host?.decodeSample) throw Error('TIDE_WAV: rebuild the Tide3D game host');
+    try {
+      const sample = host.decodeSample(bytes);
+      if (
+        host.native
+          ? typeof sample !== 'function'
+          : !(sample instanceof Float32Array && sample.length)
+      )
+        throw Error('invalid decoded sample');
+      this.#sounds.set(name, { volume, sample });
+    } catch (cause) {
+      throw new Error('TIDE_WAV: ' + name + ' ' + String(cause), { cause });
+    }
+    return this;
+  }
+
+  remove(name) {
+    return this.#sounds.delete(name);
+  }
+
+  playAt(name, source, { volume = 1, distance = 1 } = {}) {
+    if (
+      !Number.isFinite(distance) ||
+      distance <= 0 ||
+      !Number.isFinite(volume) ||
+      volume < 0 ||
+      volume > 1
+    )
+      throw new RangeError('Expected positive reference distance and volume 0–1');
+    const [x, y, z] = pose(source);
+    const [lx, ly, lz, rx, ry, rz] = pose(this.listener);
+    const dx = x - lx,
+      dy = y - ly,
+      dz = z - lz;
+    const d = Math.hypot(dx, dy, dz);
+    const pan = (dx * rx + dy * ry + dz * rz) / Math.max(d, distance);
+    return this.play(name, {
+      pan: Math.max(-1, Math.min(1, pan)),
+      volume: volume / (1 + d / distance),
+    });
   }
 
   get muted() {
@@ -67,13 +134,29 @@ export class GameAudio {
     globalThis.addEventListener?.('blur', this.#silence);
   }
 
-  play(name) {
+  play(name, { volume: gainScale = 1, pan = 0 } = {}) {
     const cue = this.#sounds.get(name);
     if (!cue) throw new RangeError('Unknown sound ' + name);
-    if (!this.#started || this.#muted || !cue.volume) return false;
-    const { frequency, endFrequency, duration, volume } = cue;
+    if (
+      !Number.isFinite(gainScale) ||
+      gainScale < 0 ||
+      gainScale > 1 ||
+      !Number.isFinite(pan) ||
+      Math.abs(pan) > 1
+    )
+      throw new RangeError('Expected volume 0–1 and pan -1..1');
+    const volume = cue.volume * gainScale;
+    if (!this.#started || this.#muted || !volume) return false;
+    const { frequency, endFrequency, duration, sample } = cue;
     const host = globalThis.__tideHost;
-    if (host?.native) return host.playSound?.(frequency, endFrequency, duration, volume) ?? false;
+    if (host?.native) {
+      if (sample) return sample(volume, pan);
+      return (
+        (pan === 0
+          ? host.playSound?.(frequency, endFrequency, duration, volume)
+          : host.playSound?.(frequency, endFrequency, duration, volume, pan)) ?? false
+      );
+    }
     const ctx = this.#context;
     if (ctx?.state !== 'running') return false;
     if (this.#voices.size >= 8) {
@@ -81,24 +164,41 @@ export class GameAudio {
       oldest.stop();
       this.#voices.delete(oldest);
     }
-    const node = ctx.createOscillator(),
-      gain = ctx.createGain(),
+    const gain = ctx.createGain(),
       t = ctx.currentTime;
-    node.frequency.setValueAtTime(frequency, t);
-    node.frequency.linearRampToValueAtTime(endFrequency, t + duration);
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(volume * Math.SQRT1_2, t + 0.004);
-    gain.gain.linearRampToValueAtTime(0, t + duration);
+    let node;
+    if (sample) {
+      if (!cue.buffer) {
+        const buffer = ctx.createBuffer(1, sample.length, 48000);
+        buffer.getChannelData(0).set(sample);
+        cue.buffer = buffer;
+      }
+      node = ctx.createBufferSource();
+      node.buffer = cue.buffer;
+      gain.gain.value = volume;
+    } else {
+      node = ctx.createOscillator();
+      node.frequency.setValueAtTime(frequency, t);
+      node.frequency.linearRampToValueAtTime(endFrequency, t + duration);
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(volume, t + 0.004);
+      gain.gain.linearRampToValueAtTime(0, t + duration);
+    }
     node.connect(gain);
-    gain.connect(ctx.destination);
+    const panner = ctx.createStereoPanner();
+    // Match Rust's square-root channel gains via the Web Audio pan angle.
+    panner.pan.value = (2 * Math.asin(pan)) / Math.PI;
+    gain.connect(panner);
+    panner.connect(ctx.destination);
     node.onended = () => {
       this.#voices.delete(node);
       node.disconnect();
       gain.disconnect();
+      panner.disconnect();
     };
     this.#voices.add(node);
     node.start(t);
-    node.stop(t + duration);
+    if (!sample) node.stop(t + duration);
     return true;
   }
 

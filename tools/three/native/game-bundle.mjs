@@ -7,6 +7,9 @@ import { createRequire } from 'node:module';
 const requireNative = createRequire(import.meta.url);
 const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 
+// The TypeScript starter derives its Uint8Array modules from this same list.
+export const binaryExtensions = ['.glb', '.bin', '.ttf', '.otf', '.wav'];
+
 export async function bundleGame(
   entry,
   { before = [], after = [], reference = false, plugins = [] } = {},
@@ -35,7 +38,7 @@ export async function bundleGame(
     minify: true,
     write: false,
     inject: [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
-    loader: { '.glb': 'binary', '.bin': 'binary', '.ttf': 'binary', '.otf': 'binary' },
+    loader: Object.fromEntries(binaryExtensions.map((ext) => [ext, 'binary'])),
     plugins: [
       ...plugins,
       {

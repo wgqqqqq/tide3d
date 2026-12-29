@@ -26,6 +26,7 @@ pub fn simulate(source: &str) -> Result<serde_json::Value, String> {
             bind(&api)?;
             // Model loading and UI setup can gate gameplay even in a logic run.
             super::canvas::bind(&api)?;
+            super::audio::silent(&api)?;
             api.set("decodeGLBImage", Func::from(super::decode_embedded_image))?;
             ctx.globals().set("__native", api)?;
             ctx.eval::<(), _>(include_str!("host.js"))?;

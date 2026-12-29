@@ -8,6 +8,8 @@
 
 Agent 和开发者只写场景与玩法。用 `@tide3d/three` 创建相机、网格和灯光，用 `@tide3d/engine` 给同一批对象加物理、控制和任务。换平台只改运行参数。下面的命令从 Tide3D 仓库根目录开始，只运行可信的本地项目。
 
+可以先从[荷塘跳跳鸭](../examples/puddle-pilot/README.md)看一个完整的单文件跳跃游戏。[试车场](../examples/ramp-yard/main.ts)演示坡面、地面查询与位置音效，[材质实验室](../examples/forge-lab/main.ts)演示法线、粗糙度与金属度贴图。
+
 ## 第一个项目
 
 安装稳定版 Rust、Node 22.15+、npm，按[宿主准备说明](../tools/three/native/README.md#开始)提供含固定提交的 three.js r188 源码。默认使用同级的 `../three.js`，也可用 `THREE_DIR` 指向绝对路径。准备对应平台的工具链。
@@ -36,6 +38,13 @@ npm run build -- --platform web
 | `web` | 浏览器 JS + Rust/Wasm + WebGPU | [Wasm 工具](runner.md#web-development)、支持 WebGPU 的浏览器。启动时输出本地网址，刷新重打包。构建后的 `web/` 可独立部署到 HTTPS 或 localhost |
 
 移动端启动时自动选择唯一一台匹配的模拟器。多台时用 `SIM` 传 iOS UDID 或 `ANDROID_SERIAL` 传 Android 模拟器序列号。`build` 只构建，`play` 会安装并启动。移动端生成开发包，所有项目共用开发应用 `dev.tide3d.game`，安装新项目会替换上一个开发包。请为每个项目设置独立的 `saveKey`。真机签名和商店发布另行验证。
+
+面向真机打包时，在仓库根目录运行下列命令。它们不安装应用。Android 输出 `target/mobile/TideGame-debug.apk`。iOS 需 `aarch64-apple-ios`，输出 `target/mobile/device/TideGame.app`，还需开发签名和描述文件。打包后自动核对应用标识、游戏脚本、清单与许可。[验收记录](alpha-2-pilot.zh-CN.md)单列实机结果。
+
+```sh
+cargo tide build --platform android examples/puddle-pilot/main.ts --device
+cargo tide build --platform ios examples/puddle-pilot/main.ts --device
+```
 
 ## 从一个场景到一个游戏
 

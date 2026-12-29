@@ -24,11 +24,12 @@ export async function files(bundle) {
 }
 
 export async function boot(config) {
-  const { default: init, connect, Simulation } = await import('/backend.js');
+  const { default: init, connect, Simulation, decodeSample } = await import('/backend.js');
   await init();
   let backend;
   globalThis.__tideHost = {
     init() {},
+    decodeSample,
     async connect(canvas) {
       backend = await connect(canvas);
       return backend;

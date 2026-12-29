@@ -45,6 +45,22 @@ impl BatchRenderer {
         Ok(())
     }
 
+    /// Bind optional linear roughness, metalness and tangent-space normal views
+    /// to a retained draw. Layout matches SurfaceMaps in driven/shading.wgsl.
+    /// Replacing the geometry resets the draw to its base-color map.
+    pub fn surface_maps(
+        &mut self,
+        device: &wgpu::Device,
+        id: u32,
+        maps: [Option<&wgpu::TextureView>; 3],
+        params: &[f32; 36],
+    ) -> AppResult {
+        if !params.iter().all(|x| x.is_finite()) {
+            return Err("Non-finite surface parameters".into());
+        }
+        self.renderer.surface_maps(device, id, maps, params)
+    }
+
     /// Update the active triangle list without re-uploading unchanged vertices.
     pub fn update_indices(
         &mut self,

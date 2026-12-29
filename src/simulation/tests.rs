@@ -321,3 +321,243 @@ fn trigger_wire_sweeps_after_the_blocking_door_opens() {
     assert_eq!(&crossed[22..], &[3., 1., 1., 3., 1., 4., 1., 1., 3., 1.]);
     assert_eq!(game.submit(&[1., 3.]).unwrap()[3], 0.);
 }
+
+fn slope(kind: Kind) -> Command {
+    Attach {
+        handle: WALL,
+        kind,
+        position: Vec3::Y,
+        size: Vec3::new(4., 2., 4.),
+    }
+}
+
+#[test]
+fn rays_see_wedges_not_bounds_and_never_advance_the_tick() {
+    let mut game = Simulation::default();
+    game.step(
+        0,
+        &[
+            slope(Kind::RampPosX),
+            cube(PICKUP, Kind::Trigger, 0.),
+            Teleport(PICKUP, Vec3::Y * 3.),
+        ],
+    )
+    .unwrap();
+    let origin = Vec3::new(0., 6., 0.);
+    let direction = Vec3::NEG_Y * 3.;
+    let hit = game.raycast(origin, direction, 5.).unwrap().unwrap();
+    assert_eq!(hit.handle, WALL);
+    assert_eq!(hit.point, Vec3::Y);
+    assert!((hit.normal - Vec3::new(-1., 2., 0.).normalize()).length() < 1e-6);
+    assert_eq!(game.raycast(origin, direction, 4.99).unwrap(), None);
+    assert_eq!(
+        game.raycast_filtered(origin, direction, 10., true, &[])
+            .unwrap()
+            .unwrap()
+            .handle,
+        PICKUP
+    );
+    assert_eq!(
+        game.raycast_filtered(origin, direction, 10., false, &[WALL])
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        game.raycast(origin, Vec3::ZERO, 10.).unwrap_err().code,
+        "TIDE_INVALID_RAY"
+    );
+    let packet = [1., 0., 6., 0., 0., -3., 0., 10., 1., 2., 1.];
+    assert_eq!(
+        &game.raycast_packet(&packet).unwrap()[..7],
+        &[1., 3., 1., 5., 0., 1., 0.]
+    );
+    assert!(game.raycast_packet(&packet[..10]).is_err());
+    game.step(1, &[Remove(WALL)]).unwrap();
+    assert_eq!(game.raycast_packet(&packet).unwrap(), [1.]);
+}
+
+#[test]
+fn ray_ties_inside_and_slot_reuse() {
+    let mut game = Simulation::default();
+    game.step(
+        0,
+        &[
+            cube(WALL, Kind::Static, 0.),
+            cube(PLAYER, Kind::Dynamic, 0.),
+        ],
+    )
+    .unwrap();
+    let hit = game.raycast(Vec3::ZERO, Vec3::X, 0.).unwrap().unwrap();
+    assert_eq!(
+        (hit.handle, hit.distance, hit.normal),
+        (PLAYER, 0., Vec3::ZERO)
+    );
+    let next = Handle {
+        generation: 2,
+        ..PLAYER
+    };
+    game.step(1, &[Remove(PLAYER), cube(next, Kind::Static, 0.)])
+        .unwrap();
+    let hit = game
+        .raycast_filtered(Vec3::X * 2., Vec3::NEG_X, 1.5, false, &[PLAYER])
+        .unwrap()
+        .unwrap();
+    assert_eq!((hit.handle, hit.normal), (next, Vec3::X));
+}
+
+#[test]
+fn box_crosses_all_four_slopes_and_returns_to_the_flat_without_launching() {
+    for (kind, axis) in [
+        (Kind::RampPosX, Vec3::X),
+        (Kind::RampNegX, Vec3::NEG_X),
+        (Kind::RampPosZ, Vec3::Z),
+        (Kind::RampNegZ, Vec3::NEG_Z),
+    ] {
+        let mut game = Simulation::default();
+        let floor = Attach {
+            handle: PICKUP,
+            kind: Kind::Static,
+            position: Vec3::NEG_Y * 0.5,
+            size: Vec3::new(30., 1., 30.),
+        };
+        let deck = Attach {
+            handle: Handle {
+                slot: 4,
+                generation: 1,
+            },
+            kind: Kind::Static,
+            position: axis * 4. + Vec3::Y,
+            size: Vec3::new(4., 2., 4.),
+        };
+        game.step(
+            0,
+            &[
+                Gravity(-18.),
+                floor,
+                slope(kind),
+                deck,
+                cube(PLAYER, Kind::Dynamic, 0.),
+                Teleport(PLAYER, -axis * 3. + Vec3::Y * 0.5),
+            ],
+        )
+        .unwrap();
+        for tick in 1..=120 {
+            let x = if tick <= 60 { tick } else { 120 - tick };
+            let x = x as f32 / 10. - 3.;
+            let speed = if tick <= 60 { 6. } else { -6. };
+            let snapshot = game
+                .step(tick, &[Move(PLAYER, axis.x * speed, axis.z * speed)])
+                .unwrap();
+            let body = snapshot.bodies[0];
+            let expected = axis * x + Vec3::Y * (0.5 + ((x + 2.5) * 0.5).clamp(0., 2.));
+            assert!(!game.physics.saturated(), "{kind:?} tick {tick} {body:?}");
+            assert!(
+                (body.position - expected).length() < 1e-4,
+                "{kind:?} tick {tick} {body:?}, expected {expected:?}"
+            );
+            assert_eq!(body.velocity.y, 0.);
+        }
+    }
+}
+
+#[test]
+fn ramp_blocks_the_back_and_underside_and_does_not_grab_jumps() {
+    let mut game = Simulation::default();
+    game.step(
+        0,
+        &[
+            slope(Kind::RampPosX),
+            cube(PLAYER, Kind::Dynamic, 4.),
+            Teleport(PLAYER, Vec3::new(4., 1., 0.)),
+        ],
+    )
+    .unwrap();
+    let b = game.step(1, &[Move(PLAYER, -500., 0.)]).unwrap().bodies[0];
+    assert_eq!(b.position, Vec3::new(2.5, 1., 0.));
+    let b = game
+        .step(
+            2,
+            &[
+                Teleport(PLAYER, Vec3::NEG_Y * 4.),
+                Impulse(PLAYER, Vec3::Y * 500.),
+            ],
+        )
+        .unwrap()
+        .bodies[0];
+    assert!((b.position.y + 0.5).abs() < 1e-5);
+    let b = game
+        .step(
+            3,
+            &[
+                Teleport(PLAYER, Vec3::Y * 1.75),
+                Impulse(PLAYER, Vec3::Y * 6.),
+            ],
+        )
+        .unwrap()
+        .bodies[0];
+    assert_eq!(b.velocity.y, 6.);
+    assert!((b.position.y - 1.85).abs() < 1e-5);
+}
+
+#[test]
+fn varied_slopes_with_partial_ticks() {
+    for (run, rise, speed) in [
+        (6., 2., 7.),
+        (3.5, 1.2, 3.1),
+        (8., 3., 500.),
+        (6., 1.5, 4.5),
+        (4., 2., 5.),
+        (5., 2., 5.5),
+    ] {
+        let mut sim = Simulation::default();
+        let x0 = -run * 0.5 - 1.;
+        sim.step(
+            0,
+            &[
+                Gravity(-18.),
+                Attach {
+                    handle: PLAYER,
+                    kind: Kind::Dynamic,
+                    position: Vec3::new(x0, 0.7, 0.),
+                    size: Vec3::new(0.6, 1.4, 0.6),
+                },
+                Attach {
+                    handle: PICKUP,
+                    kind: Kind::Static,
+                    position: Vec3::NEG_Y * 0.5,
+                    size: Vec3::new(100., 1., 10.),
+                },
+                Attach {
+                    handle: WALL,
+                    kind: Kind::RampPosX,
+                    position: Vec3::Y * (rise * 0.5),
+                    size: Vec3::new(run, rise, 4.),
+                },
+                Attach {
+                    handle: Handle {
+                        slot: 4,
+                        generation: 1,
+                    },
+                    kind: Kind::Static,
+                    position: Vec3::new(run * 0.5 + 10., rise * 0.5, 0.),
+                    size: Vec3::new(20., rise, 4.),
+                },
+            ],
+        )
+        .unwrap();
+        let count = ((run + 2.) * 60. / speed).ceil() as u32;
+        for tick in 1..=2 * count {
+            let sign = if tick <= count { 1. } else { -1. };
+            let b = sim
+                .step(tick, &[Move(PLAYER, speed * sign, 0.)])
+                .unwrap()
+                .bodies[0];
+            let x = x0 + tick.min(2 * count - tick) as f32 * speed / 60.;
+            let h = 0.7 + ((x + run * 0.5 + 0.3) * rise / run).clamp(0., rise);
+            assert!(
+                (b.position - Vec3::new(x, h, 0.)).length() < 2e-4 && !sim.physics.saturated(),
+                "run {run} rise {rise} speed {speed} tick {tick}/{count} {b:?}, expected {x} {h}"
+            );
+        }
+    }
+}

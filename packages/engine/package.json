@@ -50,6 +50,7 @@
     "session.d.ts",
     "ui.js",
     "ui.d.ts",
+    "PHYSICS.md",
     "README.md"
   ],
   "peerDependencies": {

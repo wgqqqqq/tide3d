@@ -207,6 +207,40 @@ fn bind(
     visibility::bind(&api)?;
     let state = host.clone();
     api.set(
+        "pbr_image",
+        Func::from(
+            move |ctx: Ctx, id: u32, width: u32, height: u32, pixels: TypedArray<u8>| {
+                let bytes = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached surface image"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .pbr_image(id, width, height, bytes)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "pbr_maps",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  rough: u32,
+                  metal: u32,
+                  normal: u32,
+                  params: TypedArray<f32>| {
+                state
+                    .borrow_mut()
+                    .bridge
+                    .pbr_maps(id, rough, metal, normal, params.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "shade",
         Func::from(
             move |ctx: Ctx,

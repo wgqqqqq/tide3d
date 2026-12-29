@@ -1,9 +1,30 @@
-//! The JS boundary transfers four bounded parameters per effect. The audio
+//! A decoded WAV lives behind a callable handle in QuickJS. The audio
 //! worker owns the device, synthesizes clips and mixes without GPU/UI waits.
 use rquickjs::{Object, function::Func};
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 mod layers;
+
+fn sample(
+    ctx: &rquickjs::Ctx<'_>,
+    bytes: rquickjs::TypedArray<'_, u8>,
+) -> rquickjs::Result<tide3d::gameplay::SoundClip> {
+    let bytes = bytes
+        .as_bytes()
+        .ok_or_else(|| rquickjs::Exception::throw_message(ctx, "Detached WAV"))?;
+    tide3d::gameplay::SoundClip::from_wav(bytes)
+        .map_err(|e| rquickjs::Exception::throw_message(ctx, e))
+}
+
+/// Validate assets during headless startup without any output bindings.
+pub(crate) fn silent(api: &Object<'_>) -> rquickjs::Result<()> {
+    api.set(
+        "decodeSample",
+        Func::from(|ctx: rquickjs::Ctx, bytes: rquickjs::TypedArray<'_, u8>| {
+            sample(&ctx, bytes).map(|_| Func::from(|_: f32, _: f32| false))
+        }),
+    )
+}
 
 pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
@@ -19,14 +40,34 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
         let sender = output.clone();
         let meter = stats.clone();
         api.set(
-            "playSound",
-            Func::from(move |from: f32, to: f32, seconds: f32, volume: f32| {
-                let cue = worker::Cue(from, to, seconds, volume);
-                if !cue.valid() {
-                    return false;
-                }
-                worker::send(&mut sender.borrow_mut(), &meter, Some(cue), None)
+            "decodeSample",
+            Func::from(move |ctx: Ctx, bytes: TypedArray<'_, u8>| {
+                let clip = sample(&ctx, bytes)?;
+                let current = sender.clone();
+                let stats = meter.clone();
+                Ok::<_, rquickjs::Error>(Func::from(move |volume: f32, pan: f32| {
+                    let cue = worker::Cue::Sample(clip.clone(), volume, pan);
+                    cue.valid() && worker::send(&mut current.borrow_mut(), &stats, Some(cue), None)
+                }))
             }),
+        )?;
+        let sender = output.clone();
+        let meter = stats.clone();
+        api.set(
+            "playSound",
+            Func::from(
+                move |from: f32,
+                      to: f32,
+                      seconds: f32,
+                      volume: f32,
+                      pan: rquickjs::function::Opt<f32>| {
+                    let cue = worker::Cue::Sweep(from, to, seconds, volume, pan.0.unwrap_or(0.));
+                    if !cue.valid() {
+                        return false;
+                    }
+                    worker::send(&mut sender.borrow_mut(), &meter, Some(cue), None)
+                },
+            ),
         )?;
         let sender = output.clone();
         let meter = stats.clone();
@@ -72,9 +113,10 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     }
     #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
     {
+        silent(api)?;
         api.set(
             "playSound",
-            Func::from(|_: f32, _: f32, _: f32, _: f32| false),
+            Func::from(|_: f32, _: f32, _: f32, _: f32, _: rquickjs::function::Opt<f32>| false),
         )?;
         api.set("stopSounds", Func::from(|| {}))?;
     }
@@ -94,12 +136,9 @@ mod worker {
         thread,
         time::{Duration, Instant},
     };
-    use tide3d::{
-        Vec3,
-        gameplay::{SoundEvents, SoundMixer},
-    };
+    use tide3d::gameplay::{SoundClip, SoundMixer};
 
-    const RATE: u32 = 48_000;
+    const RATE: u32 = SoundClip::RATE;
     #[derive(Default)]
     pub(super) struct Meter {
         pub written: AtomicU64,
@@ -114,33 +153,47 @@ mod worker {
         pub running: Arc<AtomicBool>,
     }
 
-    pub(super) struct Cue(pub f32, pub f32, pub f32, pub f32);
+    pub(super) enum Cue {
+        Sweep(f32, f32, f32, f32, f32),
+        Sample(SoundClip, f32, f32),
+    }
 
     impl Cue {
         pub(super) fn valid(&self) -> bool {
-            (20.0..=16_000.0).contains(&self.0)
-                && (20.0..=16_000.0).contains(&self.1)
-                && (0.01..=2.0).contains(&self.2)
-                && (0.0..=1.0).contains(&self.3)
+            let (volume, pan) = match *self {
+                Self::Sample(_, v, p) => (v, p),
+                Self::Sweep(start, end, duration, v, p) => {
+                    if !(20.0..=16_000.).contains(&start)
+                        || !(20.0..=16_000.).contains(&end)
+                        || !(0.01..=2.0).contains(&duration)
+                    {
+                        return false;
+                    }
+                    (v, p)
+                }
+            };
+            (0.0..=1.0).contains(&volume) && (-1.0..=1.0).contains(&pan)
         }
 
         fn enqueue(self, mixer: &mut SoundMixer<()>) {
-            let Cue(from, to, duration, volume) = self;
+            let (from, to, duration, volume, pan) = match self {
+                Self::Sample(clip, volume, pan) => {
+                    let _ = mixer.play_clip(&clip, volume, pan);
+                    return;
+                }
+                Self::Sweep(a, b, d, v, p) => (a, b, d, v, p),
+            };
             let frames = (duration * RATE as f32).round() as usize;
             let slope = (to - from) / duration;
             let samples: Vec<_> = (0..frames)
                 .map(|n| {
                     let t = n as f32 / RATE as f32;
                     let envelope = (t / 0.004).min((duration - t) / (duration - 0.004));
-                    volume * envelope * (TAU * t * (from + 0.5 * t * slope)).sin()
+                    envelope.clamp(0., 1.) * (TAU * t * (from + 0.5 * t * slope)).sin()
                 })
                 .collect();
-            // Existing voices retain their own PCM. Keep only the latest clip
-            // in the registry. Tick zero plays at the current mixer cursor.
-            if mixer.register((), samples).is_ok() {
-                let mut events = SoundEvents::default();
-                events.emit((), Vec3::ZERO, 0);
-                mixer.enqueue(&mut events, Vec3::ZERO);
+            if let Ok(clip) = SoundClip::from_mono(samples) {
+                let _ = mixer.play_clip(&clip, volume, pan);
             }
         }
     }
@@ -267,9 +320,9 @@ mod worker {
 
     #[test]
     fn bounded_sweep_fades_and_returns_to_silence() {
-        assert!(!Cue(f32::NAN, 440., 0.12, 0.2).valid());
-        assert!(!Cue(110., 440., 100., 0.2).valid());
-        let cue = Cue(220., 580., 0.1, 0.13);
+        assert!(!Cue::Sweep(f32::NAN, 440., 0.12, 0.2, 0.).valid());
+        assert!(!Cue::Sweep(110., 440., 100., 0.2, 0.).valid());
+        let cue = Cue::Sweep(220., 580., 0.1, 0.13, 0.);
         assert!(cue.valid());
         let mut mixer = SoundMixer::new(RATE, 8);
         cue.enqueue(&mut mixer);

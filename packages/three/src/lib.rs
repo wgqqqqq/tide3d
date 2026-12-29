@@ -30,6 +30,8 @@ pub struct Bridge {
     settings: App,
     scratch: Vec<Instance>,
     images: HashMap<u32, Weak<Texture>>,
+    // Linear images never alias sRGB views. A shared ORM texture needs one upload.
+    surfaces: HashMap<u32, wgpu::TextureView>,
 }
 
 fn srgb(v: f32) -> u8 {
@@ -50,6 +52,7 @@ impl Bridge {
             settings: App::new(),
             scratch: Vec::new(),
             images: HashMap::new(),
+            surfaces: HashMap::new(),
         }
     }
 
@@ -121,6 +124,82 @@ impl Bridge {
             },
         };
         self.renderer.upload(&self.device, &self.queue, id, &mesh)
+    }
+
+    /// Upload an immutable RGBA8 revision, or release its handle with 0x0.
+    pub fn pbr_image(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<(), String> {
+        use wgpu::util::DeviceExt;
+        if id == 0 {
+            return Err("Reserved surface image handle".into());
+        }
+        if width == 0 && height == 0 && pixels.is_empty() {
+            self.surfaces.remove(&id);
+            return Ok(());
+        }
+        if width == 0
+            || height == 0
+            || width.max(height) > self.device.limits().max_texture_dimension_2d
+            || u64::from(width) * u64::from(height) * 4 != pixels.len() as u64
+            || self.surfaces.contains_key(&id)
+        {
+            return Err("Expected a fresh linear RGBA8 image within device limits".into());
+        }
+        let image = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Tide3D linear surface map"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            pixels,
+        );
+        self.surfaces
+            .insert(id, image.create_view(&Default::default()));
+        Ok(())
+    }
+
+    pub fn pbr_maps(
+        &mut self,
+        id: u32,
+        rough: u32,
+        metal: u32,
+        normal: u32,
+        params: &[f32],
+    ) -> Result<(), String> {
+        let view = |handle| {
+            if handle == 0 {
+                Ok(None)
+            } else {
+                self.surfaces
+                    .get(&handle)
+                    .map(Some)
+                    .ok_or("Unknown linear surface image")
+            }
+        };
+        self.renderer.surface_maps(
+            &self.device,
+            id,
+            [view(rough)?, view(metal)?, view(normal)?],
+            params
+                .try_into()
+                .map_err(|_| "Invalid surface map layout")?,
+        )
     }
 
     pub fn shade(

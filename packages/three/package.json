@@ -28,6 +28,7 @@
     "backend.js",
     "backend_bg.wasm",
     "THREE-LICENSE.txt",
+    "PBR.md",
     "README.md"
   ],
   "dependencies": {

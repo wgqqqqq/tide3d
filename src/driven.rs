@@ -190,7 +190,8 @@ struct CullView {
 struct Batch {
     visible_for: Option<CullView>,
     key: Key,
-    texture: gpu::BindGroup,
+    texture: raster::BaseMap,
+    surface: Option<gpu::BindGroup>,
     image: Option<Arc<crate::Texture>>,
     scratch: Vec<usize>,
     meshes: Vec<GeometryBuffers>,
@@ -217,6 +218,10 @@ impl SyncStats {
 }
 
 impl Batch {
+    fn maps(&self) -> &gpu::BindGroup {
+        self.surface.as_ref().unwrap_or(&self.texture.group)
+    }
+
     fn index_counts(&self) -> [u32; 2] {
         [
             self.meshes[0].count,
@@ -642,6 +647,26 @@ impl DrivenRenderer {
         }
     }
 
+    pub(crate) fn surface_maps(
+        &mut self,
+        device: &gpu::Device,
+        id: u32,
+        maps: [Option<&gpu::TextureView>; 3],
+        params: &[f32; 36],
+    ) -> Result<(), String> {
+        let batch = self
+            .batches
+            .iter_mut()
+            .find(|b| b.key == Key::External(id))
+            .ok_or("Unknown surface batch")?;
+        batch.surface =
+            Some(
+                self.raster
+                    .map_group(device, &batch.texture.view, maps, Some(params)),
+            );
+        Ok(())
+    }
+
     pub(crate) fn sync_maps(
         &mut self,
         device: &gpu::Device,
@@ -698,6 +723,7 @@ impl DrivenRenderer {
             visible_for: None,
             key,
             texture,
+            surface: None,
             image,
             scratch: Vec::new(),
             meshes,
@@ -1093,7 +1119,7 @@ impl DrivenRenderer {
                 pass.set_pipeline(self.raster.variant(state, indexed_ids));
                 current = state;
             }
-            pass.set_bind_group(2, &b.texture, &[]);
+            pass.set_bind_group(2, b.maps(), &[]);
             if indexed_ids {
                 let lists = a.lists.as_ref().unwrap();
                 pass.set_bind_group(1, &lists.source_group, &[]);

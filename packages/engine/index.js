@@ -19,6 +19,7 @@ export { NavGrid } from './navigation.js';
 
 const hz = 60;
 const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9 };
+const rampKinds = { '+x': 10, '-x': 11, '+z': 12, '-z': 13 };
 const physicsEvents = [null, 'collision', 'pickup', 'triggerEnter', 'triggerExit'];
 const finite = (x) => Number.isFinite(x) && Math.abs(x) <= 1e12;
 
@@ -196,6 +197,8 @@ class Physics {
   #bySlot = new Map();
   #free = [];
   #commands = [];
+  #simulation;
+  #retired = [];
   byObject = new Map();
   bridge = { calls: 0, bytes: 0 };
 
@@ -205,13 +208,56 @@ class Physics {
     this.#commands.push(8, 0, 0, 0, gravity, 0, 0, 0, 0);
   }
 
-  attach(object, { type, collider = 'box', size, onEnter, onExit }) {
+  raycast(origin, direction, { maxDistance = 1e12, exclude, includeSensors = false } = {}) {
+    const vector = (v) => {
+      const xyz = v?.isVector3 ? v.toArray() : v;
+      if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every(finite))
+        throw new TypeError('Expected a finite xyz tuple or Vector3');
+      return xyz;
+    };
+    const start = vector(origin);
+    const dir = vector(direction);
+    if (!dir.some((x) => Math.fround(x) !== 0) || !finite(maxDistance) || maxDistance < 0)
+      throw new RangeError('Expected a nonzero direction and nonnegative range up to 1e12');
+    if (typeof includeSensors !== 'boolean') throw new TypeError('Expected boolean includeSensors');
+    const skip = this.#retired.slice();
+    if (exclude !== undefined) {
+      const state = this.byObject.get(exclude?.object);
+      if (!state || state.body !== exclude) throw new Error('TIDE_STALE_HANDLE: invalid ray exclusion');
+      skip.push(state.slot, state.generation);
+    }
+    if (!this.#simulation) return null;
+    const input = new Float32Array([1, ...start, ...dir, maxDistance, +includeSensors, ...skip]);
+    const result = this.#simulation.raycast(input);
     if (
-      !object?.isObject3D ||
-      !Object.prototype.hasOwnProperty.call(kinds, type) ||
-      collider !== 'box'
+      !(result instanceof Float32Array) ||
+      result[0] !== 1 ||
+      (result.length !== 1 && result.length !== 10)
     )
-      throw new TypeError('Expected a Three object and a static, dynamic, sensor or trigger box');
+      throw new Error('TIDE_INVALID_RAY: mismatched query output');
+    this.bridge.calls++;
+    this.bridge.bytes += input.byteLength + result.byteLength;
+    if (result.length === 1) return null;
+    return {
+      body: this.#state(result[1], result[2]).body,
+      distance: result[3],
+      point: new Vector3().fromArray(result, 4),
+      normal: new Vector3().fromArray(result, 7),
+    };
+  }
+
+  attach(object, { type, collider = 'box', size, uphill, onEnter, onExit }) {
+    if (!object?.isObject3D || !Object.prototype.hasOwnProperty.call(kinds, type))
+      throw new TypeError('Expected a Three object and a static, dynamic, sensor or trigger body');
+    let kind = kinds[type];
+    if (collider === 'ramp') {
+      if (type !== 'static' || !size || !Object.prototype.hasOwnProperty.call(rampKinds, uphill))
+        throw new TypeError('Expected a static ramp with size and uphill +x, -x, +z or -z');
+      if (size.some((x) => x < 1e-6)) throw new RangeError('Ramp dimensions must be at least 1e-6');
+      kind = rampKinds[uphill];
+    } else if (collider !== 'box' || uphill !== undefined) {
+      throw new TypeError('Expected a box or static ramp collider');
+    }
     for (const callback of [onEnter, onExit]) {
       if (callback !== undefined && (type !== 'trigger' || typeof callback !== 'function'))
         throw new TypeError('onEnter and onExit must be functions on a trigger');
@@ -234,7 +280,7 @@ class Physics {
       velocity: new Vector3(),
       local: null,
     };
-    this.#commands.push(kinds[type], slot, generation, 0, 0, 0, 0, 0, 0);
+    this.#commands.push(kind, slot, generation, 0, 0, 0, 0, 0, 0);
     const command = (op, x = 0, y = 0, z = 0) => {
       if (this.#bySlot.get(slot) !== state) {
         this.#game.diagnose(
@@ -266,6 +312,7 @@ class Physics {
       destroy: () => {
         if (state.pending !== null) this.#create(state);
         command(7);
+        this.#retired.push(slot, generation);
         this.#free.push([slot, generation + 1]);
         this.byObject.delete(object);
         this.#bySlot.delete(slot);
@@ -349,6 +396,8 @@ class Physics {
       result.length !== 4 + 9 * count + 5 * eventCount
     )
       throw new Error('TIDE_INVALID_BATCH: mismatched simulation output');
+    this.#simulation = simulation;
+    this.#retired.length = 0;
     this.#commands.length = 0;
     this.bridge.calls++;
     this.bridge.bytes += input.byteLength + result.byteLength;
@@ -615,7 +664,7 @@ export class Game {
     this.actors = new Actors(this);
     this.levels = new Levels(this, this.#progress);
     this.models = new Models(this);
-    this.audio = new GameAudio();
+    this.audio = new GameAudio(camera);
     this.ui = new GameUI();
   }
 

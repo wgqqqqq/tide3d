@@ -9,12 +9,16 @@ import { bundleGame } from './game-bundle.mjs';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { platform: { type: 'string', default: 'web' }, help: { type: 'boolean' } },
+  options: {
+    device: { type: 'boolean' },
+    platform: { type: 'string', default: 'web' },
+    help: { type: 'boolean' },
+  },
 });
 const [command, source = 'examples/alpha-1/main.ts'] = positionals;
 const platform = values.platform;
 const help =
-  'cargo tide play [ENTRY.js|ENTRY.ts] [--platform web|desktop|macos|ios|android]\ncargo tide build --platform web|desktop|macos|ios|android [ENTRY.js|ENTRY.ts]';
+  'cargo tide play [ENTRY.js|ENTRY.ts] [--platform web|desktop|macos|ios|android]\ncargo tide build --platform web|desktop|macos|ios|android [ENTRY.js|ENTRY.ts] [--device]\n--device builds a physical iOS or Android package without installing it.';
 if (values.help) {
   console.log(help);
   process.exit(0);
@@ -22,6 +26,7 @@ if (values.help) {
 if (
   !['play', 'build'].includes(command) ||
   positionals.length > 2 ||
+  (values.device && (command !== 'build' || !['ios', 'android'].includes(platform))) ||
   !['desktop', 'macos', 'web', 'ios', 'android'].includes(platform) ||
   !/\.[cm]?[jt]s$/i.test(source)
 )
@@ -51,7 +56,7 @@ if (platform === 'ios' || platform === 'android') {
     'tools/three/native/mobile-game.mjs',
     platform,
     js,
-    ...(launch ? [] : ['--build-only']),
+    ...(launch ? [] : [values.device ? '--device-build' : '--build-only']),
   ]);
 } else if (platform === 'web') {
   exec(process.execPath, ['tools/three/build.mjs']);

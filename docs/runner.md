@@ -11,7 +11,7 @@ cargo tide doctor
 
 ## JavaScript and TypeScript games
 
-Use the [host prerequisites](../tools/three/native/README.md#开始). The SDK creates one bundle before the platform is selected. The mobile commands target a booted simulator or emulator and share one development app ID. See the [game guide](gameplay-foundations.zh-CN.md) for host selection, storage and limits.
+Use the [host prerequisites](../tools/three/native/README.md#开始). The SDK creates one bundle before the platform is selected. Mobile play commands target a booted simulator or emulator and share one development app ID. Add `--device` to a mobile build to create an Android debug APK or an unsigned iOS device bundle without installing it. See the [game guide](gameplay-foundations.zh-CN.md) for host selection, storage and limits.
 
 ```sh
 cargo tide new ../my-game --lang ts         # or --lang js

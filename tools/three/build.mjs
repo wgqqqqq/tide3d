@@ -57,6 +57,7 @@ await copyFile(join(upstream, 'LICENSE'), join(out, 'THREE-LICENSE.txt'));
 for (const file of [
   'package.json',
   'README.md',
+  'PBR.md',
   'index.js',
   'index.d.ts',
   'scene.js',

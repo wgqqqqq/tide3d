@@ -1,6 +1,8 @@
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
+import { binaryExtensions } from './game-bundle.mjs';
+
 const [dir, lang] = process.argv.slice(2);
 if (!dir || !['js', 'ts'].includes(lang)) throw Error('Expected new PATH --lang ts|js');
 const root = resolve(import.meta.dirname, '../../..');
@@ -8,6 +10,12 @@ const sdk = relative(dir, root).replaceAll('\\', '/');
 const entry = 'main.' + lang;
 await mkdir(dir); // Refuse to overwrite an existing project.
 await copyFile(join(import.meta.dirname, 'starter.js'), join(dir, entry));
+if (lang === 'ts') {
+  const modules = binaryExtensions.map(
+    (ext) => "declare module '*" + ext + "' { const bytes: Uint8Array; export default bytes; }",
+  );
+  await writeFile(join(dir, 'assets.d.ts'), modules.join('\n') + '\n');
+}
 const json = (file, object) => writeFile(join(dir, file), JSON.stringify(object, null, 2) + '\n');
 await json('package.json', {
   private: true,
@@ -26,7 +34,7 @@ await json(lang === 'ts' ? 'tsconfig.json' : 'jsconfig.json', {
     strict: true,
     noEmit: true,
   },
-  include: [entry],
+  include: lang === 'ts' ? [entry, 'assets.d.ts'] : [entry],
 });
 await writeFile(join(dir, '.gitignore'), 'node_modules/\n');
 await writeFile(
@@ -57,8 +65,11 @@ await writeFile(
     'npm run play -- --platform ios',
     'npm run play -- --platform android',
     'npm run build -- --platform web',
+    'npm run build -- --platform android --device',
+    'npm run build -- --platform ios --device',
     '```',
     '',
+    'Use --device only with mobile builds for hardware. The iOS device bundle requires development signing.',
     'Use a booted iOS simulator or Android arm64 emulator. The mobile development slot dev.tide3d.game is shared across projects.',
     'Set a unique saveKey when saving progress. To relocate the engine, update tide.mjs and package.json.',
     '',

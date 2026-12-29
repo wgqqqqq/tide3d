@@ -1,9 +1,11 @@
 //! Fixed-step dynamics for translating boxes. Bodies are ordinary World components.
+mod ramp;
 use super::{Action, Character, CharacterMotion, Input};
 use crate::{
     Vec3,
     world::{Entity, HZ, Shape, World},
 };
+pub use ramp::Ramp;
 
 const DT: f32 = 1. / HZ;
 const EPS: f32 = 1.0e-5;
@@ -14,6 +16,7 @@ const SLEEP_SPEED: f32 = 0.5;
 #[derive(Clone, Copy, Debug)]
 pub struct RigidBody {
     half: Vec3,
+    ramp: Option<Ramp>,
     inverse_mass: f32,
     velocity: Vec3,
     restitution: f32,
@@ -26,6 +29,7 @@ impl RigidBody {
         assert!(half.is_finite() && half.min_element() > 0.);
         Self {
             half,
+            ramp: None,
             inverse_mass: 1.,
             velocity: Vec3::ZERO,
             restitution: 0.,
@@ -45,7 +49,12 @@ impl RigidBody {
         self.inverse_mass == 0.
     }
     pub fn mass(mut self, kilograms: f32) -> Self {
-        assert!(kilograms.is_finite() && kilograms > 0. && kilograms.recip().is_finite());
+        assert!(
+            self.ramp.is_none()
+                && kilograms.is_finite()
+                && kilograms > 0.
+                && kilograms.recip().is_finite()
+        );
         self.inverse_mass = kilograms.recip();
         self
     }
@@ -84,6 +93,7 @@ pub struct Contact {
 #[derive(Clone, Copy)]
 struct BoxState {
     supported: bool,
+    riding: bool,
     id: Entity,
     center: Vec3,
     body: RigidBody,
@@ -155,6 +165,7 @@ pub struct Physics {
     gravity: f32,
     step_height: f32,
     boxes: Vec<BoxState>,
+    ramps: Vec<BoxState>,
     hits: Vec<Hit>,
     contacts: Vec<Contact>,
     saturated: bool,
@@ -167,6 +178,7 @@ impl Default for Physics {
             gravity: 15.,
             step_height: 0.3,
             boxes: Vec::new(),
+            ramps: Vec::new(),
             hits: Vec::new(),
             contacts: Vec::new(),
             saturated: false,
@@ -208,6 +220,7 @@ impl Physics {
     pub fn step(&mut self, world: &mut World) -> &[Contact] {
         self.contacts.clear();
         self.boxes.clear();
+        self.ramps.clear();
         for (id, &body) in world.query::<RigidBody>() {
             let center = world.position(id).expect("live component");
             let mut state = BoxState {
@@ -215,9 +228,13 @@ impl Physics {
                 center,
                 body,
                 supported: false,
+                riding: false,
             };
             if !body.is_fixed() {
                 state.body.velocity.y -= self.gravity * DT;
+            }
+            if body.ramp.is_some() {
+                self.ramps.push(state);
             }
             self.boxes.push(state);
         }
@@ -225,13 +242,41 @@ impl Physics {
         // At each instant resolve all tied earliest impacts. Stop conservatively
         // rather than extrapolating through a wall during pathological pileups.
         for _ in 0..24 {
-            let dt = self.find_hits(remaining);
+            let mut limit = remaining;
+            if !self.ramps.is_empty() {
+                for state in &mut self.boxes {
+                    if state.body.is_fixed() || state.body.velocity.y > 0. {
+                        continue;
+                    }
+                    if let Some((speed, end, y)) = self
+                        .ramps
+                        .iter()
+                        .filter_map(|r| state.follow(r))
+                        .max_by(|a, b| a.0.total_cmp(&b.0))
+                    {
+                        state.center.y = y;
+                        state.riding = true;
+                        state.body.velocity.y = speed;
+                        state.supported = true;
+                        limit = limit.min(end);
+                    }
+                }
+            }
+            let dt = self.find_hits(limit);
             for state in &mut self.boxes {
                 state.center += state.body.velocity * dt;
             }
             remaining -= dt;
             for i in 0..self.hits.len() {
                 self.resolve(self.hits[i]);
+            }
+            if !self.ramps.is_empty() {
+                for state in &mut self.boxes {
+                    if state.riding {
+                        state.riding = false;
+                        state.body.velocity.y = 0.;
+                    }
+                }
             }
             if remaining <= 0. {
                 break;
@@ -299,12 +344,23 @@ impl Physics {
                 } else {
                     (i, j, a, b)
                 };
-                if let Some((time, normal, depth)) = sweep(
-                    a.center - b.center,
-                    a.body.velocity - b.body.velocity,
-                    a.body.half + b.body.half,
-                    dt,
-                ) {
+                let offset = a.center - b.center;
+                let velocity = a.body.velocity - b.body.velocity;
+                let hit = if b.body.ramp.is_some() {
+                    b.body.clip(offset, velocity, a.body.half, dt, true)
+                } else {
+                    sweep(offset, velocity, a.body.half + b.body.half, dt)
+                };
+                if let Some((time, normal, depth)) = hit {
+                    // The top of a joining deck can round slightly above
+                    // the very same crest computed from the slope.
+                    if a.riding
+                        && b.body.is_fixed()
+                        && normal.y == 0.
+                        && offset.y + velocity.y * time >= a.body.half.y + b.body.half.y - EPS
+                    {
+                        continue;
+                    }
                     record(Hit {
                         a: ai,
                         b: Some(bi),
@@ -349,6 +405,24 @@ impl Physics {
         } else {
             a.body.restitution.max(b.map_or(0., |b| b.body.restitution))
         };
+        // A walking contact keeps its commanded horizontal velocity. The
+        // next sweep supplies the vertical component up or down the slope.
+        if n.y > 0. && n.y < 1. && b.is_some_and(|b| b.body.ramp.is_some()) {
+            let state = &mut self.boxes[hit.a];
+            state.center.y += hit.depth / n.y;
+            state.body.velocity.y = speed * bounce / n.y;
+            state.supported = bounce == 0.;
+            if speed >= SLEEP_SPEED {
+                self.contacts.push(Contact {
+                    body: a.id,
+                    other: b.map(|b| b.id),
+                    normal: n,
+                    position: state.center - a.body.half * n.signum(),
+                    speed,
+                });
+            }
+            return;
+        }
         let correction = if hit.depth > 0. { hit.depth + EPS } else { 0. };
         let impulse = n * (speed * (1. + bounce));
         let a_mut = &mut self.boxes[hit.a];
@@ -395,10 +469,25 @@ impl Physics {
             let center = world.position(id).unwrap();
             let d = (p - center).abs();
             if d.x <= body.half.x && d.z <= body.half.z {
-                ground = ground.max(center.y + body.half.y);
+                let top = body
+                    .ramp
+                    .map_or(body.half.y, |r| r.height(p - center, body.half));
+                ground = ground.max(center.y + top);
             }
         }
         ground
+    }
+
+    fn ramps_under(&self, world: &World, from: Vec3, to: Vec3, floor: f32) -> bool {
+        world.query::<RigidBody>().any(|(id, body)| {
+            let Some(r) = body.ramp else { return false };
+            let center = world.position(id).unwrap();
+            let p = (from - center).abs();
+            p.x <= body.half.x
+                && p.z <= body.half.z
+                && (floor - center.y - r.height(to - center, body.half)).abs() < EPS
+                && (from.y - center.y - r.height(from - center, body.half)).abs() < EPS
+        })
     }
 
     fn blocker(&self, world: &World, foot: Vec3, velocity: Vec3, reach: f32) -> Option<Entity> {
@@ -415,6 +504,11 @@ impl Physics {
             let mut offset = foot - center;
             offset.y = 0.;
             if let Some((time, _, _)) = sweep(offset, velocity, body.half, nearest) {
+                if let Some(r) = body.ramp
+                    && center.y + r.height(offset + velocity * time, body.half) <= reach + EPS
+                {
+                    continue;
+                }
                 obstacle = Some(id);
                 nearest = time;
             }
@@ -467,7 +561,17 @@ impl Character {
         self.horizontal = (position - from) * HZ;
         let target_floor = physics.surface(world, position);
         self.vertical = vertical - self.movement.gravity * DT;
-        let base = if standing { floor } else { from.y };
+        let on_slope = standing
+            && !jumped
+            && target_floor < floor
+            && physics.ramps_under(world, from, position, target_floor);
+        let base = if on_slope {
+            target_floor
+        } else if standing {
+            floor
+        } else {
+            from.y
+        };
         position.y = (base + self.vertical * DT).max(target_floor);
         self.height = position.y - target_floor;
         let landed = !standing && self.height == 0.;

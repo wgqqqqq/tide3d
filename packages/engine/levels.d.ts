@@ -1,6 +1,6 @@
 import type { DetailLevels } from './detail.js';
 import type { Object3D, Group } from '@tide3d/three';
-import type { Game, Body, BoxBodyOptions, GameAssets, GameInput } from './index.js';
+import type { Game, Body, BodyOptions, GameAssets, GameInput } from './index.js';
 import type { Actor, ActorOptions } from './gameplay.js';
 import type { ClockOptions, WorldClock, Escort, EscortOptions } from './world.js';
 import type { RPG, RPGOptions } from './rpg.js';
@@ -54,7 +54,7 @@ export interface Level {
   actor<T extends Object3D>(object: T, options?: ActorOptions<T>): Actor<T>;
   /** Listen for an input press until manually stopped or until this level exits. */
   onInput: GameInput['on'];
-  body<T extends Object3D>(object: T, options: BoxBodyOptions): Body<T>;
+  body<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
   onTick(callback: (step: { tick: number; delta: number }) => void): () => void;
   onLeave(cleanup: () => void): void;
   own<T extends { dispose(): void }>(resource: T): T;

@@ -7,6 +7,14 @@ use tide3d::platform::browser::{Surface, error, open};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+/// Decode short effects independently of the canvas and GPU.
+#[wasm_bindgen(js_name = decodeSample)]
+pub fn decode_sample(bytes: &[u8]) -> Result<Vec<f32>, JsValue> {
+    tide3d::gameplay::SoundClip::from_wav(bytes)
+        .map(|clip| clip.samples().to_vec())
+        .map_err(error)
+}
+
 /// Fixed-step game logic. This entry point never opens a canvas or a GPU device.
 #[derive(Default)]
 #[wasm_bindgen]
@@ -51,6 +59,12 @@ impl Simulation {
     #[wasm_bindgen(js_name = sceneSnapshot)]
     pub fn scene_snapshot(&self) -> Vec<f32> {
         self.scene.snapshot()
+    }
+
+    pub fn raycast(&self, input: &[f32]) -> Result<Vec<f32>, JsValue> {
+        self.inner
+            .raycast_packet(input)
+            .map_err(|e| error(e.to_string()))
     }
 
     pub fn submit(&mut self, input: &[f32]) -> Result<Vec<f32>, JsValue> {
@@ -164,6 +178,29 @@ impl Backend {
     ) -> Result<(), JsValue> {
         self.bridge
             .upload(id, vertices, indices, width, height, rgba, map_id)
+            .map_err(error)
+    }
+    pub fn pbr_image(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .pbr_image(id, width, height, pixels)
+            .map_err(error)
+    }
+    pub fn pbr_maps(
+        &mut self,
+        id: u32,
+        rough: u32,
+        metal: u32,
+        normal: u32,
+        params: &[f32],
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .pbr_maps(id, rough, metal, normal, params)
             .map_err(error)
     }
     pub fn shade(

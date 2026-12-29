@@ -41,6 +41,78 @@ struct Illumination {
 // Bindings 0..3 of group 2 are used only by the compute pipelines.
 @group(2) @binding(4) var base_map: texture_2d<f32>;
 @group(2) @binding(5) var base_sampler: sampler;
+// Binding 6 is the depth pyramid in the compute shader.
+@group(2) @binding(7) var metal_map: texture_2d<f32>;
+@group(2) @binding(8) var normal_map: texture_2d<f32>;
+@group(2) @binding(9) var rough_map: texture_2d<f32>;
+struct MapTransform {
+    u: vec4f, // affine row + wrap (0 absent, 1 clamp, 2 repeat, 3 mirror)
+    v: vec4f, // negative wrap flips the image vertically
+}
+struct SurfaceMaps {
+    controls: vec4f, // normalScale.xy, shared rough/metal sample, reserved
+    base: MapTransform,
+    rough: MapTransform,
+    metal: MapTransform,
+    normal: MapTransform,
+}
+@group(2) @binding(10) var<uniform> maps: SurfaceMaps;
+
+fn transform_uv(uv: vec2f, t: MapTransform) -> vec2f {
+    let p = vec3f(uv, 1.);
+    return vec2f(dot(t.u.xyz,p),dot(t.v.xyz,p));
+}
+fn base_uv(uv: vec2f) -> vec2f {
+    if (maps.base.u.w == 0.) { return uv; }
+    let st = transform_uv(uv,maps.base);
+    return vec2f(st.x, select(st.y,1.-st.y,maps.base.v.w < 0.));
+}
+fn data_uv(st: vec2f, t: MapTransform, size: vec2u) -> vec2f {
+    let uv = vec2f(st.x, select(st.y,1.-st.y,t.v.w < 0.));
+    let mode = abs(vec2f(t.u.w,t.v.w));
+    let half_texel = 0.5 / vec2f(size);
+    let wrapped = select(uv, 1.-abs(fract(uv*0.5)*2.-1.), mode == vec2f(3.));
+    return select(clamp(wrapped,half_texel,1.-half_texel),uv,mode == vec2f(2.));
+}
+fn surface_factors(uv: vec2f) -> vec2f {
+    var factors = vec2f(1.);
+    if (maps.rough.u.w != 0.) {
+        let st = data_uv(transform_uv(uv,maps.rough),maps.rough,textureDimensions(rough_map));
+        let texel = textureSampleLevel(rough_map,base_sampler,st,0.);
+        factors.x = texel.g;
+        if (maps.controls.z != 0.) { factors.y = texel.b; }
+    }
+    if (maps.metal.u.w != 0. && maps.controls.z == 0.) {
+        let st = data_uv(transform_uv(uv,maps.metal),maps.metal,textureDimensions(metal_map));
+        factors.y = textureSampleLevel(metal_map,base_sampler,st,0.).b;
+    }
+    return factors;
+}
+// Cotangent frame from the transformed UVs, before image flip and wrapping.
+// WebGPU screen Y points down. Correct the screen winding without cancelling
+// mirrored UV islands. Keep the geometric normal on collapsed UV triangles.
+fn mapped_normal(n: vec3f, world: vec3f, uv: vec2f) -> vec3f {
+    if (maps.normal.u.w == 0.) { return n; }
+    let st = transform_uv(uv,maps.normal);
+    let qx = dpdx(world);
+    let qy = dpdy(world);
+    let sx = dpdx(st);
+    let sy = dpdy(st);
+    let px = cross(qy,n);
+    let py = cross(n,qx);
+    let t = px*sx.x + py*sy.x;
+    let b = px*sx.y + py*sy.y;
+    let len2 = max(dot(t,t),dot(b,b));
+    if (len2 <= 1.e-30 || sx.x*sy.y == sx.y*sy.x) { return n; }
+    let scale = sign(dot(qx,px))*inverseSqrt(len2);
+    let coord = data_uv(st,maps.normal,textureDimensions(normal_map));
+    let value = textureSampleLevel(normal_map,base_sampler,coord,0.).xyz*2.-1.;
+    let xy = value.xy*maps.controls.xy*scale;
+    let perturbed = t*xy.x + b*xy.y + n*value.z;
+    let length2 = dot(perturbed,perturbed);
+    if (length2 <= 1.e-16) { return n; }
+    return perturbed*inverseSqrt(length2);
+}
 
 struct Geometry {
     @location(0) position: vec3f,
@@ -123,7 +195,7 @@ fn cast_cutout(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 
 @fragment
 fn shadow_cutout(s:ShadowSurface) {
-    let texel = textureSample(base_map,base_sampler,map_uv(s.uv,s.options));
+    let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),s.options));
     let mask = coverage(s.options,texel.a);
     if (mask.x < mask.y) { discard; }
 }
@@ -237,6 +309,9 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
         let band=select(0.7,1.,dot(n,lighting.direction.xyz)>0.4);
         return base*(ambient+sun*band)/PI+m.emission;
     }
+    let factors = surface_factors(s.uv);
+    m.roughness *= factors.x;
+    m.metallic *= factors.y;
     let diffuse = base*(1.-m.metallic);
     let f0 = mix(vec3f(0.04),base,m.metallic);
     let rough = max(m.roughness,0.08);
@@ -329,10 +404,10 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let orthographic = dot(view.ortho.xyz,view.ortho.xyz)>0.;
     let v = normalize(select(delta,view.ortho.xyz,orthographic));
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
-    let n = select(-n0,n0,dot(n0,v)>=0.);
+    let n = mapped_normal(select(-n0,n0,dot(n0,v)>=0.),s.world,s.uv);
     // Sample before divergent control flow so implicit derivatives stay valid.
     let options = material_options(s.material);
-    let texel = textureSample(base_map,base_sampler,map_uv(s.uv,options));
+    let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
     let mask = coverage(options,texel.a);
     if (mask.x < mask.y) { discard; }
     let alpha = select(1.,mask.x,(options & 32u) != 0u);

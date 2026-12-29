@@ -46,12 +46,16 @@ impl Simulation {
             let v = Vec3::new(x, y, z);
             let size = Vec3::new(sx, sy, sz);
             let command = match op {
-                1. | 2. | 3. | 9. => {
+                1. | 2. | 3. | 9. | 10. | 11. | 12. | 13. => {
                     let kind = match op {
                         1. => Kind::Static,
                         2. => Kind::Dynamic,
                         3. => Kind::Sensor,
-                        _ => Kind::Trigger,
+                        9. => Kind::Trigger,
+                        10. => Kind::RampPosX,
+                        11. => Kind::RampNegX,
+                        12. => Kind::RampPosZ,
+                        _ => Kind::RampNegZ,
                     };
                     Command::Attach {
                         handle,
@@ -121,4 +125,62 @@ fn encode(snapshot: Snapshot) -> Vec<f32> {
         ]);
     }
     out
+}
+
+impl Simulation {
+    /// [version, origin xyz, direction xyz, range, includeSensors, ...excluded handle pairs].
+    /// A miss returns only the version. A hit appends a handle, distance, point and normal.
+    pub fn raycast_packet(&self, input: &[f32]) -> Result<Vec<f32>, Error> {
+        let invalid = || Error {
+            code: "TIDE_INVALID_RAY",
+            tick: self.next_tick.saturating_sub(1),
+            handle: None,
+            help: "use a v1 ray and zero or more slot/generation pairs",
+        };
+        let &[
+            VERSION,
+            ox,
+            oy,
+            oz,
+            dx,
+            dy,
+            dz,
+            range,
+            sensors @ (0. | 1.),
+            ref rows @ ..,
+        ] = input
+        else {
+            return Err(invalid());
+        };
+        let (rows, tail) = rows.as_chunks::<2>();
+        if !tail.is_empty() {
+            return Err(invalid());
+        }
+        let mut exclude = Vec::with_capacity(rows.len());
+        for &[slot, generation] in rows {
+            let slot = integer(slot).filter(|&id| id > 0).ok_or_else(invalid)?;
+            let generation = integer(generation)
+                .filter(|&id| id > 0)
+                .ok_or_else(invalid)?;
+            exclude.push(Handle { slot, generation });
+        }
+        let hit = self.raycast_filtered(
+            Vec3::new(ox, oy, oz),
+            Vec3::new(dx, dy, dz),
+            range,
+            sensors == 1.,
+            &exclude,
+        )?;
+        let mut out = vec![VERSION];
+        if let Some(hit) = hit {
+            out.extend([
+                hit.handle.slot as f32,
+                hit.handle.generation as f32,
+                hit.distance,
+            ]);
+            out.extend(hit.point.to_array());
+            out.extend(hit.normal.to_array());
+        }
+        Ok(out)
+    }
 }

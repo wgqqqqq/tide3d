@@ -22,6 +22,18 @@ test('JS and TS starters build the same game without an automation driver', asyn
     ids.add(buildId);
     assert.ok(license.length > 0);
     assert.doesNotMatch(bundle.toString(), /__tideAgent\s*=\s*(?:true|!0)/);
+    if (lang === 'ts') {
+      const config = JSON.parse(await readFile(join(dir, 'tsconfig.json'), 'utf8'));
+      assert.ok(config.include.includes('assets.d.ts'));
+      const modules = await readFile(join(dir, 'assets.d.ts'), 'utf8');
+      assert.match(modules, /module '\*\.wav'.*Uint8Array/);
+      await writeFile(join(dir, 'effect.wav'), Uint8Array.of(1, 2, 3));
+      await writeFile(file, "import wav from './effect.wav'; globalThis.sample = wav;");
+      const { bundle } = await bundleGame(file);
+      const host = {};
+      Function('globalThis', bundle.toString())(host);
+      assert.deepEqual(host.sample, Uint8Array.of(1, 2, 3));
+    }
     await writeFile(file, 'import "./backend.js";');
     await writeFile(join(dir, 'backend.js'), 'globalThis.userCode = "custom-local-backend";');
     assert.match((await bundleGame(file)).bundle.toString(), /custom-local-backend/);

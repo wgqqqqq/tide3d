@@ -12,6 +12,14 @@ import {
   DynamicDrawUsage,
   AdditiveBlending,
   ClampToEdgeWrapping,
+  RepeatWrapping,
+  MirroredRepeatWrapping,
+  TangentSpaceNormalMap,
+  LinearSRGBColorSpace,
+  NoColorSpace,
+  UVMapping,
+  RGBAFormat,
+  UnsignedByteType,
   Color,
   Matrix4,
   Vector2,
@@ -156,6 +164,125 @@ class Images {
   }
 }
 
+function wrapMode(value) {
+  if (value === ClampToEdgeWrapping) return 1;
+  if (value === RepeatWrapping) return 2;
+  if (value === MirroredRepeatWrapping) return 3;
+  fail('unsupported surface wrapping mode');
+}
+
+// SurfaceMaps in driven/shading.wgsl. Preserve raw UV0 in the vertex stream
+// and apply each affine transform separately, before wrapping and image flip.
+function writeTransform(dst, offset, map) {
+  if (map.matrixAutoUpdate) map.updateMatrix();
+  const e = map.matrix.elements;
+  dst.set(
+    [
+      e[0],
+      e[3],
+      e[6],
+      wrapMode(map.wrapS),
+      e[1],
+      e[4],
+      e[7],
+      wrapMode(map.wrapT) * (map.flipY ? -1 : 1),
+    ],
+    offset,
+  );
+}
+
+// The same image can be shared by G and B, including across batches. Keep
+// linear revisions separate from the sRGB cache, even for a shared Source.
+class SurfaceImages {
+  #records = new WeakMap();
+  #next = 0;
+
+  release(backend, records, counters) {
+    for (const record of records ?? []) {
+      if (record && --record.refs === 0) {
+        backend.pbr_image(record.id, 0, 0, noPixels);
+        counters.transferCalls++;
+      }
+    }
+  }
+
+  sync(backend, batch, replaced, counters) {
+    // Upload resets the Rust binding, even if validation below throws.
+    if (replaced) batch.surfaceParams = null;
+    const m = batch.material;
+    const maps = [m.roughnessMap, m.metalnessMap, m.normalMap];
+    const params = new Float32Array(36);
+    if (m.map) writeTransform(params, 4, m.map);
+    if (m.normalMap) {
+      if (m.normalMapType !== TangentSpaceNormalMap)
+        fail('only tangent-space normalMap is supported');
+      params[0] = m.normalScale.x;
+      params[1] = m.normalScale.y;
+    }
+    const records = [];
+    try {
+      for (const [i, map] of maps.entries()) {
+        if (!map) {
+          records.push(null);
+          continue;
+        }
+        if (
+          !map.isTexture ||
+          map.mapping !== UVMapping ||
+          map.type !== UnsignedByteType ||
+          map.format !== RGBAFormat ||
+          map.channel !== 0 ||
+          map.isCubeTexture ||
+          map.isCompressedTexture ||
+          map.isVideoTexture ||
+          map.isDataArrayTexture ||
+          map.isData3DTexture ||
+          map.isRenderTargetTexture ||
+          (map.colorSpace !== NoColorSpace && map.colorSpace !== LinearSRGBColorSpace)
+        )
+          fail('expected a linear 2D RGBA8 surface map on UV0');
+        if (!map.image?.width || !map.image.height) {
+          counters.pendingSurfaceMaps++;
+          records.push(null);
+          continue;
+        }
+        writeTransform(params, 12 + i * 8, map);
+        const source = map.source ?? map;
+        let record = this.#records.get(source);
+        if (!record?.refs || record.version !== source.version || record.image !== map.image) {
+          const [width, height, bytes] = pixels(map);
+          record = { id: ++this.#next, refs: 0, version: source.version, image: map.image };
+          backend.pbr_image(record.id, width, height, bytes);
+          this.#records.set(source, record);
+          counters.transferCalls++;
+          counters.textureUploads++;
+          counters.textureBytes += bytes.byteLength;
+        } else counters.textureReuses++;
+        record.refs++;
+        records.push(record);
+      }
+      if (!params.every(Number.isFinite))
+        fail('expected finite surface transforms and normalScale');
+      if (records[0] && maps[0] === maps[1]) params[2] = 1;
+      counters.surfaceBatches++;
+      if (unchanged(batch.surfaceParams, params) && unchanged(batch.surfaceRecords, records)) {
+        this.release(backend, records, counters);
+        return;
+      }
+      backend.pbr_maps(batch.id, ...records.map((r) => r?.id ?? 0), params);
+      counters.transferCalls++;
+      counters.transferBytes += params.byteLength;
+      counters.surfaceEdits++;
+    } catch (error) {
+      this.release(backend, records, counters);
+      throw error;
+    }
+    this.release(backend, batch.surfaceRecords, counters);
+    batch.surfaceRecords = records;
+    batch.surfaceParams = params;
+  }
+}
+
 function channel(v, max) {
   if (!Number.isFinite(v)) fail('vertex colors must be finite');
   return Math.round(Math.max(0, Math.min(1, v)) * max);
@@ -216,12 +343,13 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   let g = batch.source;
   if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
   const map = material.map,
+    mapped = map || batch.surface,
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
   if (rgb && (rgb.itemSize !== 3 || rgb.count !== p.count))
     fail('expected RGB vertex colors matching position count');
-  if (map?.matrixAutoUpdate) map.updateMatrix();
+  if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
   const ao = material.aoMap;
   const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
   if (ao?.matrixAutoUpdate) ao.updateMatrix();
@@ -252,8 +380,8 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     map?.version,
     map?.source?.version,
     map?.image,
-    map?.flipY,
-    ...(map?.matrix.elements || []),
+    batch.surface ? false : map?.flipY,
+    ...(batch.surface ? [] : map?.matrix.elements || []),
     ao,
     ao?.version,
     aoUV,
@@ -292,7 +420,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     (ao && (!aoUV || aoUV.itemSize !== 2 || aoUV.count !== p.count))
   )
     fail('invalid position, normal or UV attribute');
-  if (map && !uv) fail('mapped materials need UVs');
+  if (mapped && !uv) fail('mapped materials need UVs');
   if (
     map &&
     (map.isCubeTexture || map.isCompressedTexture || map.isVideoTexture || map.channel !== 0)
@@ -308,7 +436,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   if (
     backend.packVertices &&
     !batch.shade &&
-    !map &&
+    !mapped &&
     !ao &&
     !hasPose(mesh) &&
     (n || material.isMeshBasicMaterial) &&
@@ -372,11 +500,11 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     if (batch.shade) continue;
     if (rgb || sample) {
       const gain = (sample ? sample(i) : 1) * (batch.hdr ? 0.25 : 1);
-      const max = map ? 255 : 65535;
+      const max = mapped ? 255 : 65535;
       const r = channel((rgb ? rgb.getX(i) : 1) * gain, max);
       const green = channel((rgb ? rgb.getY(i) : 1) * gain, max);
       const b = channel((rgb ? rgb.getZ(i) : 1) * gain, max);
-      if (!map) {
+      if (!mapped) {
         data[o + 6] = r | ((b & 255) << 16);
         data[o + 7] = green | ((b >> 8) << 16);
         continue;
@@ -393,9 +521,9 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     }
     if (uv) {
       coord.fromBufferAttribute(uv, i);
-      if (map) coord.applyMatrix3(map.matrix);
+      if (map && !batch.surface) coord.applyMatrix3(map.matrix);
       data[o + 6] = coord.x;
-      data[o + 7] = map?.flipY ? 1 - coord.y : coord.y;
+      data[o + 7] = !batch.surface && map?.flipY ? 1 - coord.y : coord.y;
     }
   }
   images.upload(backend, batch, data, indices, map, counters);
@@ -477,15 +605,7 @@ const colorHex = Color.prototype.getHex;
 // Reading the factors every pass is intentional. three.js does not increment
 // material.version on basic edits such as roughness, opacity or color.set().
 function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, old) {
-  if (
-    m.wireframe ||
-    m.normalMap ||
-    m.roughnessMap ||
-    m.metalnessMap ||
-    (m.envMap && !m.isMeshStandardMaterial) ||
-    m.alphaMap ||
-    m.displacementMap
-  )
+  if (m.wireframe || (m.envMap && !m.isMeshStandardMaterial) || m.alphaMap || m.displacementMap)
     fail('unsupported material flags or maps on ' + m.type);
   let kind;
   if (m.isMeshBasicMaterial) kind = 0;
@@ -654,6 +774,7 @@ export class SceneSync {
   #batches = new Map();
   #id = 0;
   #images = new Images();
+  #surfaces = new SurfaceImages();
   #frustum = new Frustum();
   #clip = new Matrix4();
   draw(
@@ -738,6 +859,9 @@ export class SceneSync {
       nativeCulled: 0,
       nativeCullBytes: 0,
       verticesSaved: 0,
+      surfaceBatches: 0,
+      surfaceEdits: 0,
+      pendingSurfaceMaps: 0,
       textureUploads: 0,
       textureBytes: 0,
       canvasUploadBytes: 0,
@@ -879,6 +1003,9 @@ export class SceneSync {
         counters.customHooks++;
       if (m.emissiveMap && m.emissiveMap !== m.map && m.emissiveIntensity > 0)
         counters.independentEmissiveMaps++;
+      const surface = !!(m.roughnessMap || m.metalnessMap || m.normalMap);
+      if (surface && (!m.isMeshStandardMaterial || !backend.pbr_maps || !backend.pbr_image))
+        fail('unsupported material or backend for standard surface maps');
       if (m.aoMap) counters.vertexAO++;
       if (m.isMeshPhysicalMaterial) counters.physicalApproximations++;
       if (m.envMap) counters.environmentApproximations++;
@@ -947,11 +1074,12 @@ export class SceneSync {
       const batchKey =
         object.isInstancedMesh || hasPose(object) || baked
           ? 'o' + object.id
-          : m.transparent || m.emissiveMap || perBatch
+          : surface || m.transparent || m.emissiveMap || perBatch
             ? 'm' + m.id + ':' + shadowFlags
             : entry.style;
       const key =
         (screen ? 'ui:' : '') +
+        (surface ? 'surface:' + m.id + ':' : '') +
         g.id +
         ':' +
         (m.map?.id ?? '-') +
@@ -968,6 +1096,7 @@ export class SceneSync {
         b.start = start;
         b.count = count;
         b.material = m;
+        b.surface = surface;
         b.screen = screen;
         b.override = baked?.material ?? override;
         b.shade = baked?.shade;
@@ -1003,14 +1132,25 @@ export class SceneSync {
           continue;
         }
         if (b.image) b.image.refs--;
+        if (b.surface) this.#surfaces.release(backend, b.surfaceRecords, counters);
         counters.transferCalls++;
         backend.remove(b.id);
         this.#batches.delete(key);
         continue;
       }
       const mesh = b.objects[0];
-      if (geometry(backend, b, mesh, b.material, b.start, b.count, this.#images, counters))
-        uploads++;
+      const replaced = geometry(
+        backend,
+        b,
+        mesh,
+        b.material,
+        b.start,
+        b.count,
+        this.#images,
+        counters,
+      );
+      if (replaced) uploads++;
+      if (b.surface) this.#surfaces.sync(backend, b, replaced, counters);
       b.lastTarget = target;
       b.lastPass = pass;
       b.hidden = false;

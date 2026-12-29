@@ -15,7 +15,7 @@
 
 use crate::{
     Vec3,
-    gameplay::{Physics, RigidBody},
+    gameplay::{Physics, Ramp, RigidBody},
     world::{Entity, Shape, World},
 };
 use std::{
@@ -23,9 +23,11 @@ use std::{
     fmt,
 };
 
+mod query;
 #[cfg(test)]
 mod tests;
 mod wire;
+pub use query::RayHit;
 
 // Integers in the v1 interface must round-trip through an f32.
 const MAX_ID: u32 = (1 << 24) - 1;
@@ -44,6 +46,23 @@ pub enum Kind {
     Sensor = 3,
     /// Nonblocking zone with enter and exit transitions for each dynamic body.
     Trigger = 9,
+    /// Solid, fixed wedges rising along the named world axis.
+    RampPosX = 10,
+    RampNegX = 11,
+    RampPosZ = 12,
+    RampNegZ = 13,
+}
+
+impl Kind {
+    fn ramp(self) -> Option<Ramp> {
+        match self {
+            Self::RampPosX => Some(Ramp::PosX),
+            Self::RampNegX => Some(Ramp::NegX),
+            Self::RampPosZ => Some(Ramp::PosZ),
+            Self::RampNegZ => Some(Ramp::NegZ),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -270,6 +289,7 @@ impl Simulation {
                 || !valid(body.velocity)
                 || !valid(body.size)
                 || (body.size * 0.5).min_element() <= 0.
+                || (body.kind.ramp().is_some() && body.size.min_element() < 1e-6)
             {
                 return Err(invalid(
                     "TIDE_INVALID_VALUE",
@@ -316,11 +336,13 @@ impl Simulation {
             let rigid = match body.kind {
                 Kind::Sensor | Kind::Trigger => return,
                 Kind::Static => RigidBody::fixed(body.size),
+                kind if kind.ramp().is_some() => RigidBody::ramp(body.size, kind.ramp().unwrap()),
                 Kind::Dynamic => {
                     let mut rigid = RigidBody::new(body.size);
                     rigid.impulse(body.velocity);
                     rigid
                 }
+                _ => unreachable!(),
             };
             self.world.insert(entity, rigid);
         }

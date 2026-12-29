@@ -13,17 +13,20 @@ if (
   !['ios', 'android'].includes(platform) ||
   !entry ||
   !entry.endsWith('.js') ||
-  (flags.length && (flags.length !== 1 || flags[0] !== '--build-only'))
+  (flags.length && (flags.length !== 1 || !['--device-build', '--build-only'].includes(flags[0])))
 )
   throw Error(
-    'Usage: node tools/three/native/mobile-game.mjs ios|android <bundle.js> [--build-only]',
+    'Usage: node tools/three/native/mobile-game.mjs ios|android <bundle.js> [--build-only|--device-build]',
   );
 
 const ios = platform === 'ios';
+const hardware = flags[0] === '--device-build';
 const buildOnly = flags.length === 1;
 const root = resolve(import.meta.dirname, '../../..');
 const out = join(root, 'target/mobile');
-const app = join(out, ios ? 'TideGame.app' : 'TideGame-emulator.apk');
+const iosPath = hardware ? 'device/TideGame.app' : 'TideGame.app';
+const apk = hardware ? 'TideGame-debug.apk' : 'TideGame-emulator.apk';
+const app = join(out, ios ? iosPath : apk);
 const pkg = 'dev.tide3d.game';
 const bundle = await readFile(resolve(entry));
 const license = await readFile(join(dirname(resolve(entry)), 'THREE-LICENSE.txt'));
@@ -32,8 +35,8 @@ const sha256 = createHash('sha256').update(bundle).digest('hex');
 const env = {
   ...process.env,
   TIDE_SCENE: 'game',
-  TIDE_IOS_DEVICE: '0',
-  TIDE_ANDROID_EMULATOR: ios ? '0' : '1',
+  TIDE_IOS_DEVICE: ios && hardware ? '1' : '0',
+  TIDE_ANDROID_EMULATOR: ios || hardware ? '0' : '1',
 };
 if (process.platform === 'darwin')
   env.DEVELOPER_DIR ||= '/Applications/Xcode.app/Contents/Developer';
@@ -132,6 +135,7 @@ assert.equal(manifest.game, true);
 assert.deepEqual(manifest.cases, [{ name: 'game', sha256 }]);
 console.log(platform, pkg, 'bundle SHA-256', sha256);
 
+if (buildOnly) console.log(app);
 if (device) {
   const log = join(out, `game-${platform}-${randomUUID()}.log`);
   let pid;

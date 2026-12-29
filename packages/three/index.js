@@ -241,6 +241,8 @@ export class TideRenderer {
       this.#sync.draw(
         {
           upload: backend.upload.bind(backend),
+          pbr_image: backend.pbr_image?.bind(backend),
+          pbr_maps: backend.pbr_maps?.bind(backend),
           pose: backend.pose?.bind(backend),
           shade: backend.shade?.bind(backend),
           packVertices: backend.packVertices?.bind(backend),

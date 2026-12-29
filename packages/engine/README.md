@@ -239,6 +239,22 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 - Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
 - 当前 `sensor` 均为一次性拾取物。进入后立即隐藏并解除挂接，下一批将删除命令送给 Rust。`onPickup((sensor, actor) => …)` 收到两个句柄，可通过 `.object` 访问原物体。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。
 
+### 坡道、接地与回放
+
+`input.on` 和 `onTick` 读到上一完整步的 `body.worldPosition` 和 `body.velocity`。本步按顺序提交命令，Rust 先更新重力速度，再用新速度推进位置并处理碰撞。提交后 SDK 更新网格，再分发事件。碰撞事件只记录冲击，持续接地可用射线判定。以半宽 0.38、半高 0.5 的车身沿 +X 上坡为例。
+
+```ts
+game.physics.attach(slope, { type: 'static', collider: 'ramp', uphill: '+x', size: [6, 2, 3.4] });
+game.onTick(() => {
+  const [x, y, z] = body.worldPosition;
+  const hit = game.physics.raycast([x + 0.38, y, z], [0, -1, 0], { exclude: body, maxDistance: 5 });
+  const grounded = !!hit && hit.normal.y > 0 && hit.distance < 0.501;
+  if (grounded) chassis.rotation.z = Math.asin(-hit.normal.x);
+});
+```
+
+[完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板触发按下和松开两个边沿，持续方向看 `held`，单次触发用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
+
 ## 角色、任务和存档
 
 在上例的 `game.start()` 前添加巡逻角色。靠近后按 E 推进任务。
@@ -315,9 +331,22 @@ const unmount = game.ui.mount(panel, { x: 0.3, y: 0.8, width: 0.4, height: 0.16 
 
 用 `game.input.on('drop', callback)` 消费按键边沿。需要自定义手势时关闭 `panelInput`，用 `game.ui.hit(u, v)` 查询命中。离开关卡时调用 `unmount()` 和 `panel.dispose()`。面板由调用方持有，`game.ui.clear()` 移除全部挂载并清空标签。多个按钮重叠时，后挂载的面板及后登记的按钮优先。逻辑快照的 `ui` 字段仅包含 `label()`，可用任务计数和合成截图分别验证玩法和界面。
 
+- `panel.clear()` 清空像素和按钮热区并保留挂载。重画后重新登记按钮。`text` 的 y 从行顶算。`button` 可只登记热区，提供样式时必须有 `label`，可加 `background`、`color`、`scale`、`size`、`gap` 和 `italic`。文字自动居中并限制在按钮宽度内。
 - 设置 `size` 可以使用宿主字体。Web 通过 Canvas2D 排字，桌面 QuickJS 使用本地字体和 Rust 字形绘制。字形和宽度会随宿主变化，中文覆盖取决于已安装的字体。缺少绘字接口时使用内置 5 × 7 位图，未收录字符显示问号。只使用 `scale` 可保持像素风格。单行文字支持 `align` 和 `maxWidth`，字体模式按最大宽度压缩，位图模式按整字截短。
 - `panel.image(imageData, x, y)` 按原尺寸覆盖面板像素。可以传入 `getImageData()` 返回的 RGBA8 数据，用于小地图等动态内容。内容变化后再 `clear()` 并重绘，保持静态贴图可复用。
 - [云港空邮](../../examples/sky-post/README.md)演示三个面板共享一个 `Game`，从起飞到暂停、投递、结算和重开。
+
+## 短音效与位置播放
+
+```ts
+import latch from './clack.wav';
+game.audio.load('latch', latch, { volume: 0.6 });
+game.input.on('interact', () => game.audio.playAt('latch', door, { distance: 8 }));
+```
+
+使用仓库打包器导入 WAV 时得到 `Uint8Array`，新建 TS 模板自带资源类型。旧项目可加入[资源类型声明](../../examples/ramp-yard/assets.d.ts)。`load` 同步调用 Rust 解码，QuickJS 复用原生样本句柄，Web 复用 AudioBuffer。支持 8–96 kHz、1 或 2 声道、8/16/24/32 位整数 PCM 和 32 位浮点 WAV，最长 10 秒，RIFF 内容上限 8 MiB。混成单声道并重采样至 48 kHz。格式错误抛出 `TIDE_WAV`，重载失败保留原定义。
+
+`playAt` 在触发时采集对象的世界位置。也接受 `Vector3` 或坐标三元组。默认从 `game.camera` 听，可设置 `game.audio.listener`。到达 `distance` 时幅度减半，默认 1。位置变化不会追踪已播放的声音。`play('latch', { volume: 0.5, pan: -1 })` 可指定声像，范围 −1 到 1。`remove('latch')` 撤掉定义，已排队的声音可继续播放。浏览器需要真实按键或指针手势解锁。无窗口模拟仍验证样本，播放返回 false。
 
 ## 给已有渲染循环加菜单、暂停和持续音
 

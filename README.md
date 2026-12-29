@@ -16,6 +16,12 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Try the jumping game, physics and surfaces
+
+Run `cargo tide play examples/puddle-pilot/main.ts --platform web` or switch to `macos`. [Puddle Pilot](examples/puddle-pilot/README.md) is a seven-jump game written from the public SDK guides. Aim with the arrows and press Space to leap. The [input replay](examples/puddle-pilot/perfect.json) covers a perfect run.
+
+Use [Ramp Yard](examples/ramp-yard/main.ts) to drive and jump across an incline with surface queries and positional audio. [Forge Lab](examples/forge-lab/main.ts) shows the same copper rotor with progressively more material detail. Press Space to pause the light. See the [host checks](docs/alpha-2-pilot.zh-CN.md).
+
 ## Explore the RPG and two-level samples
 
 [**Beacon Isles**](examples/beacon-isles/README.md) is a small open-world RPG written in TypeScript. Meet [the harbor guard](examples/beacon-isles/guard.ts), take her optional quest and press F to assist in combat. After claiming the medal, press B to shop, 1 to buy a staff, I then 1 to equip it, and X to close the bag. Join [a tank and healer](examples/beacon-isles/campaign.ts) at the western grove. Equip the dropped ring with I, 3 and X. Report at the port with E to choose between hunting the thunderbird and escorting a fledgling. Open the skill tree with K, learn the first tier and choose one upgrade. Collect the wind seals in either order, open the bridge and escort a courier to the lighthouse. Run `cargo tide play examples/beacon-isles/main.ts --platform web` or change `web` to `macos`. Press Space to start, WASD to move, E to interact and Q for the map.

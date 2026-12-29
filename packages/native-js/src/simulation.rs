@@ -12,7 +12,25 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     instance.set("createEncounter", Func::from(encounter))?;
     instance.set("createSquad", Func::from(squad))?;
     instance.set("createNavGrid", Func::from(navigation))?;
-    let simulation = RefCell::new(Simulation::default());
+    let simulation = Rc::new(RefCell::new(Simulation::default()));
+    let queries = simulation.clone();
+    instance.set(
+        "raycast",
+        Func::from(move |input: TypedArray<'js, f32>| {
+            let ctx = input.ctx().clone();
+            if input.as_raw().is_none() {
+                return Err(Exception::throw_message(
+                    &ctx,
+                    "TIDE_INVALID_RAY detached input",
+                ));
+            }
+            let result = queries
+                .borrow()
+                .raycast_packet(input.as_ref())
+                .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+            TypedArray::new(ctx, result)
+        }),
+    )?;
     instance.set(
         "submit",
         Func::from(move |input: TypedArray<'js, f32>| {
@@ -296,5 +314,29 @@ fn squad_roles_in_quickjs_apply_heals_and_restore_threat() {
             next[1]===20 && next[6]===3 && next[9]===8 && next[10]===7 && next[12]===2
         "#).unwrap();
         assert!(passed);
+    });
+}
+
+#[test]
+fn raycast_uses_the_same_quickjs_world_and_preserves_the_tick() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        assert!(
+            ctx.eval::<bool, _>(
+                r#"
+            const sim = createSimulation();
+            const query = new Float32Array([1, 0,6,0, 0,-2,0, 9,0]);
+            sim.submit(new Float32Array([1,0, 10,3,1, 0,1,0, 4,2,4]));
+            const hit = sim.raycast(query);
+            hit instanceof Float32Array && hit.length === 10 && hit[1] === 3 &&
+                hit[3] === 5 && hit[5] === 1 && hit[7] < 0 && hit[8] > 0 &&
+                createSimulation().raycast(query).length === 1 &&
+                sim.submit(new Float32Array([1,1]))[1] === 1
+        "#
+            )
+            .unwrap()
+        );
     });
 }

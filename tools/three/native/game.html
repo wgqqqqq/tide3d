@@ -8,10 +8,10 @@
   canvas { display: block; }
 </style>
 <script type="module">
-  import init, { connect, Simulation } from './backend.js';
+  import init, { connect, Simulation, decodeSample } from './backend.js';
   try {
     await init();
-    globalThis.__tideHost = { init() {}, connect, createSimulation: () => new Simulation() };
+    globalThis.__tideHost = { init() {}, connect, decodeSample, createSimulation: () => new Simulation() };
     try { globalThis.__tideStorage = localStorage; } catch { /* Some origins disallow persistence. */ }
     await import('./game.js');
   } catch (error) {

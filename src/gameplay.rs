@@ -2,13 +2,15 @@
 mod input;
 mod physics;
 mod presentation;
+mod sample;
 use crate::{
     Vec3,
     world::{Entity, HZ, World},
 };
 pub use input::{Action, Input, Key};
-pub use physics::{Contact, Physics, RigidBody};
+pub use physics::{Contact, Physics, Ramp, RigidBody};
 pub use presentation::{JointPose, SoundMixer};
+pub use sample::SoundClip;
 
 /// Clock and linear cross-fade between application-defined states.
 /// Repeating a state leaves its clock running.

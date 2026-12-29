@@ -90,7 +90,8 @@ export function skinStream(mesh, backend, material, stamp, version) {
     mesh.morphTargetInfluences?.length ||
     mesh.getVertexAttribute !== SkinnedMesh.prototype.getVertexAttribute ||
     mesh.applyBoneTransform !== SkinnedMesh.prototype.applyBoneTransform ||
-    (material.map && (material.vertexColors || material.aoMap))
+    ((material.map || material.roughnessMap || material.metalnessMap || material.normalMap) &&
+      (material.vertexColors || material.aoMap))
   )
     return false;
   const { bones, boneInverses } = mesh.skeleton ?? {};

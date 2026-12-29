@@ -105,6 +105,12 @@ struct Targets {
     depth: gpu::TextureView,
 }
 
+#[derive(Clone)]
+pub(super) struct BaseMap {
+    pub view: gpu::TextureView,
+    pub group: gpu::BindGroup,
+}
+
 pub(super) struct Raster {
     pub(super) masked: bool,
     pub(super) view_group: gpu::BindGroup,
@@ -115,7 +121,8 @@ pub(super) struct Raster {
     lighting: LightBuffer,
     texture_layout: gpu::BindGroupLayout,
     sampler: gpu::Sampler,
-    white: Option<gpu::BindGroup>,
+    white: Option<BaseMap>,
+    plain: gpu::Buffer,
     pipeline: Option<Pipeline>,
     targets: Option<Targets>,
     sample_depth: bool,
@@ -273,19 +280,28 @@ impl Raster {
                 )],
             })
         });
+        let sampled = |binding| gpu::BindGroupLayoutEntry {
+            binding,
+            visibility: gpu::ShaderStages::FRAGMENT,
+            ty: gpu::BindingType::Texture {
+                sample_type: gpu::TextureSampleType::Float { filterable: true },
+                view_dimension: gpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
         let texture_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
-            label: Some("sRGB base map"),
+            label: Some("sRGB base and linear surface maps"),
             entries: &[
-                gpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: gpu::ShaderStages::FRAGMENT,
-                    ty: gpu::BindingType::Texture {
-                        sample_type: gpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: gpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                sampled(4),
+                sampled(9),
+                sampled(7),
+                sampled(8),
+                binding(
+                    10,
+                    gpu::ShaderStages::FRAGMENT,
+                    gpu::BufferBindingType::Uniform,
+                ),
                 gpu::BindGroupLayoutEntry {
                     binding: 5,
                     visibility: gpu::ShaderStages::FRAGMENT,
@@ -330,6 +346,11 @@ impl Raster {
             texture_layout,
             sampler,
             white: None,
+            plain: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                label: Some("No surface maps"),
+                contents: &[0; 36 * 4],
+                usage: Usage::UNIFORM,
+            }),
             pipeline: None,
             targets: None,
             sample_depth: false,
@@ -358,7 +379,7 @@ impl Raster {
         queue: &gpu::Queue,
         image: Option<&Texture>,
         mipmaps: bool,
-    ) -> Result<gpu::BindGroup, String> {
+    ) -> Result<BaseMap, String> {
         if image.is_none()
             && let Some(group) = &self.white
         {
@@ -407,24 +428,51 @@ impl Raster {
                 chain.as_deref().unwrap_or(pixels),
             )
             .create_view(&Default::default());
-        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
-            label: Some("Tide3D base map"),
+        let group = self.map_group(device, &view, [None; 3], None);
+        let base = BaseMap { view, group };
+        if image.is_none() {
+            self.white = Some(base.clone());
+        }
+        Ok(base)
+    }
+
+    pub(super) fn map_group(
+        &self,
+        device: &gpu::Device,
+        base: &gpu::TextureView,
+        maps: [Option<&gpu::TextureView>; 3],
+        params: Option<&[f32; 36]>,
+    ) -> gpu::BindGroup {
+        let uniform = params.map(|values| {
+            device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                label: Some("Surface map transforms"),
+                contents: bytemuck::cast_slice(values),
+                usage: Usage::UNIFORM,
+            })
+        });
+        // Inactive slots alias the base view. The shader skips their samples.
+        let image = |binding, view| gpu::BindGroupEntry {
+            binding,
+            resource: gpu::BindingResource::TextureView(view),
+        };
+        device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("Tide3D surface maps"),
             layout: &self.texture_layout,
             entries: &[
-                gpu::BindGroupEntry {
-                    binding: 4,
-                    resource: gpu::BindingResource::TextureView(&view),
-                },
+                image(4, base),
                 gpu::BindGroupEntry {
                     binding: 5,
                     resource: gpu::BindingResource::Sampler(&self.sampler),
                 },
+                image(9, maps[0].unwrap_or(base)),
+                image(7, maps[1].unwrap_or(base)),
+                image(8, maps[2].unwrap_or(base)),
+                gpu::BindGroupEntry {
+                    binding: 10,
+                    resource: uniform.as_ref().unwrap_or(&self.plain).as_entire_binding(),
+                },
             ],
-        });
-        if image.is_none() {
-            self.white = Some(group.clone());
-        }
-        Ok(group)
+        })
     }
 
     pub(super) fn pipeline(
@@ -788,7 +836,7 @@ impl Raster {
                         masked = cutout;
                     }
                     if masked {
-                        pass.set_bind_group(2, &b.texture, &[]);
+                        pass.set_bind_group(2, b.maps(), &[]);
                     }
                 }
                 b.meshes[0].bind(&mut pass);

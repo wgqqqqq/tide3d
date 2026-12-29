@@ -142,6 +142,11 @@ export interface TideFrameInfo {
   readonly materialSlots: number;
   readonly culled: number;
   readonly verticesSaved: number;
+  /** Visible batches using standard roughness, metalness or normal textures. */
+  readonly surfaceBatches: number;
+  readonly surfaceEdits: number;
+  /** Surface map references awaiting image data this frame. */
+  readonly pendingSurfaceMaps: number;
   readonly textureUploads: number;
   readonly textureReuses: number;
   readonly textureBytes: number;
