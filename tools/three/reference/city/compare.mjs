@@ -1,5 +1,5 @@
 // Exercise two mutually exclusive views of one *installed* NSH application.
-// node tools/three/reference/city/compare.mjs [--ios SIMULATOR_UDID] [--count 10000|100000] [--variants]
+// node tools/three/reference/city/compare.mjs [--ios SIMULATOR_UDID] [--count 10000|100000] [--variants | --modes dense,live,serial]
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,28 @@ const count = process.argv.includes('--count')
   : 100;
 assert([100, 10000, 100000].includes(count));
 const scale = count > 100;
-const variants = scale && process.argv.includes('--variants');
+const extra = [
+  'baseline',
+  'dense',
+  'live',
+  'serial',
+  'fixed2',
+  'fixed4',
+  'fixed6',
+  'copy',
+  'direct',
+  'driven',
+  'worker',
+];
+const modes = process.argv.includes('--modes')
+  ? String(process.argv[process.argv.indexOf('--modes') + 1]).split(',')
+  : process.argv.includes('--variants')
+    ? extra
+    : [];
+assert(
+  !modes.length || (scale && modes.every((m) => extra.includes(m))),
+  'Expected a scale and named modes: ' + extra.join(', '),
+);
 const dir = resolve(
   process.env.CITY_RESULTS || (scale ? 'target/city/scale/' + count : 'target/city/results'),
   platform,
@@ -47,6 +68,10 @@ async function measure(mode) {
     TIDE_CITY_COPY: mode === 'copy' ? '1' : null,
     TIDE_CITY_SERIAL: mode === 'serial' ? '1' : null,
     TIDE_CITY_WORKER: mode === 'worker' ? '1' : null,
+    TIDE_CITY_LIVE: ['baseline', 'live'].includes(mode) ? '1' : null,
+    TIDE_INSTANCE_STREAM: ['baseline', 'dense'].includes(mode) ? 'dense' : 'auto',
+    TIDE_WORLD_WORKERS:
+      mode === 'baseline' ? '6' : mode.startsWith('fixed') ? mode.slice(5) : 'auto',
     TIDE_RENDER_MODE: mode === 'direct' ? 'direct' : mode === 'driven' ? 'gpu' : 'auto',
   };
   for (const [name, value] of Object.entries(options)) {
@@ -126,6 +151,11 @@ async function measure(mode) {
         if (scale) {
           const {
             workerCount,
+            exportWorkerCount,
+            workerLimit,
+            live,
+            retainedScene,
+            jsPhases,
             poseBytes,
             summaryBytes,
             transferBytes,
@@ -144,10 +174,25 @@ async function measure(mode) {
             assert.equal(poseBytes, copy ? sim.submitted * 64 : 0);
             assert.equal(regionInstances, copy ? 0 : sim.submitted);
             if (serial) assert.equal(workerCount, 1);
+            assert.equal(retainedScene, !copy && !live, 'unexpected static scene reuse');
+            const { planarInstances, denseInstances, streamBytes, planarDispatches } = profile;
+            assert.equal(planarInstances + denseInstances, copy ? 0 : sim.submitted);
+            assert.equal(streamBytes, 16 * planarInstances + 68 * denseInstances);
+            assert.equal(planarDispatches, Number(planarInstances > 0));
+            assert(
+              Math.abs(
+                Object.values(profile.meanMs).reduce((a, b) => a + b, 0) - profile.encodeMs.mean,
+              ) < 0.002,
+            );
+            if (options.TIDE_INSTANCE_STREAM === 'dense') assert.equal(planarInstances, 0);
           }
           const workMs = native ? profile.encodeMs : work(workUs.map((t) => t / 1000));
           report.stages[capture] = {
             workMs,
+            exportWorkerCount,
+            workerLimit,
+            retainedScene,
+            jsPhases,
             callbackMs,
             callbacksPerSecond,
             workerCount,
@@ -230,12 +275,11 @@ function save() {
   writeFileSync(join(dir, 'compare.json'), JSON.stringify(results, null, 2) + '\n');
 }
 save();
-if (variants)
-  for (const mode of ['copy', 'serial', 'direct', 'driven', 'worker']) {
-    await delay(500);
-    const variant = await measure(mode);
-    assert.deepEqual(variant.states, gpu.states);
-    results[mode] = variant;
-    save();
-  }
+for (const mode of modes) {
+  await delay(500);
+  const variant = await measure(mode);
+  assert.deepEqual(variant.states, gpu.states);
+  results[mode] = variant;
+  save();
+}
 console.log('Matched dimensions and simulation state in', dir);

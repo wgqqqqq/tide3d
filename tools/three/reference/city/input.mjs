@@ -79,6 +79,7 @@ try {
       assert(restart.tick < resumed.tick);
       if (count > 100) {
         assert(full.moving > 0 && resumed.moving > resumed.visible);
+        if (mode === 'web') assert(full.retainedScene, 'expected a reusable static scene');
         for (const s of [full, zoom, pause, resumed, restored, restart]) {
           assert.equal(s.submitted, s.visible);
           if (mode === 'web') {

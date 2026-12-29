@@ -1,6 +1,8 @@
 //! cargo run --locked --release -p tide3d-world --example network_regions
 //! Fixed work per tick; excludes rendering, GPU uploads and JS. Each timed
-//! export writes a 64-byte matrix + 4-byte stable ID into a retained buffer.
+//! export uses retained buffers for the compact and legacy formats.
+//! TIDE_WORLD_WORKERS=auto|1|2|4|6 selects the native process policy.
+//! Pass --batch to time 6 steps per call, keeping 480 simulated ticks.
 use serde_json::json;
 use std::{hint::black_box, time::Instant};
 use tide3d_world::network::{NetworkRegions, Pose, Start};
@@ -66,6 +68,11 @@ fn city(n: usize) -> (NetworkRegions, usize) {
     (world, bridge)
 }
 
+fn planar(p: Pose) -> [f32; 4] {
+    let [x, z] = p.position.map(|v| v as f32);
+    let [dx, dz] = p.forward.map(|v| v as f32);
+    [x, z, dx, dz]
+}
 fn instance(p: Pose) -> [f32; 17] {
     let [x, z] = p.position.map(|v| v as f32);
     let [dx, dz] = p.forward.map(|v| v as f32);
@@ -96,7 +103,6 @@ struct Check {
     moving: usize,
     min_moving: usize,
     visible: usize,
-    workers: usize,
     signature: u64,
 }
 impl Check {
@@ -128,7 +134,14 @@ impl Check {
     }
 }
 
-fn trial(n: usize, parallel: bool) -> ([f64; 3], Check) {
+#[derive(Debug, Default, Clone, Copy)]
+struct Usage {
+    max_step: usize,
+    max_export: usize,
+    serial_steps: usize,
+    serial_exports: usize,
+}
+fn trial(n: usize, parallel: bool, steps: usize) -> ([f64; 5], Check, Usage) {
     let (mut world, bridge) = city(n);
     world.set_parallel(parallel);
     let mut check = Check {
@@ -136,54 +149,106 @@ fn trial(n: usize, parallel: bool) -> ([f64; 3], Check) {
         moving: 0,
         min_moving: world.len(),
         visible: 0,
-        workers: world.worker_count(),
         signature: 0,
     };
+    let mut usage = Usage::default();
     let mut dst = Vec::with_capacity(world.len());
+    let mut local = Vec::new();
+    let mut compact = Vec::with_capacity(world.len());
+    let mut local_compact = Vec::new();
+    let mut small = 0.;
+    let mut near_small = 0.;
     let mut ticks = 0.;
     let mut full = 0.;
     let mut near = 0.;
     const STEPS: usize = 480;
-    for t in 0..STEPS {
+    let interval = if steps == 1 { 15 } else { 12 };
+    for t in (0..STEPS).step_by(steps) {
         let start = Instant::now();
         world
-            .step((120..360).contains(&t).then_some(bridge))
+            .advance(steps, (120..360).contains(&t).then_some(bridge))
             .unwrap();
         ticks += start.elapsed().as_secs_f64();
+        usage.max_step = usage.max_step.max(world.worker_count());
+        usage.serial_steps += usize::from(world.worker_count() == 1);
         check.sample(&world);
-        if (t + 1).is_multiple_of(15) {
+        if (t + steps).is_multiple_of(interval) {
+            let start = Instant::now();
+            world.write_instances(ALL, &mut compact, planar);
+            small += start.elapsed().as_secs_f64();
+            usage.max_export = usage.max_export.max(world.export_worker_count());
+            usage.serial_exports += usize::from(world.export_worker_count() == 1);
+            let start = Instant::now();
+            world.write_instances(LOCAL, &mut local_compact, planar);
+            near_small += start.elapsed().as_secs_f64();
+            assert_eq!(world.export_worker_count(), 1);
             let start = Instant::now();
             world.write_instances(ALL, &mut dst, instance);
             full += start.elapsed().as_secs_f64();
             assert_eq!(dst.len(), world.len());
             check.include(black_box(&dst));
+            assert_eq!(compact.len(), dst.len());
+            for (a, b) in compact.iter().zip(&dst) {
+                assert_eq!(*a, [b[12], b[14], b[2], -b[0]]);
+            }
             let start = Instant::now();
-            world.write_instances(LOCAL, &mut dst, instance);
+            world.write_instances(LOCAL, &mut local, instance);
             near += start.elapsed().as_secs_f64();
-            check.visible = dst.len();
+            check.visible = local.len();
             assert_eq!(check.visible, 100);
-            check.include(black_box(&dst));
+            check.include(black_box(&local));
+            assert_eq!(local_compact, compact[..100]);
         }
     }
     assert!(check.min_moving > world.len() / 2);
     assert!(world.stats().rerouted > 0 && check.delivered > 0);
     let us = 1e6 / STEPS as f64;
-    ([ticks * us, full * 15. * us, near * 15. * us], check)
+    let export_us = us * interval as f64;
+    (
+        [
+            ticks * us,
+            full * export_us,
+            near * export_us,
+            small * export_us,
+            near_small * export_us,
+        ],
+        check,
+        usage,
+    )
 }
 
 fn main() {
+    let steps = if std::env::args().any(|s| s == "--batch") {
+        6
+    } else {
+        1
+    };
     let mut rows = Vec::new();
     for n in [100, 1000] {
-        let mut timings = [[[0.; RUNS]; 3]; 2];
-        let (_, mut expected) = trial(n, false);
-        let (_, threaded) = trial(n, true);
-        expected.workers = threaded.workers;
+        let mut timings = [[[0.; RUNS]; 5]; 2];
+        let mut totals = [Usage::default(); 2];
+        let (_, expected, _) = trial(n, false, steps);
+        let (_, threaded, _) = trial(n, true, steps);
+        if steps == 1 {
+            // The original 480-tick matrix + ID signature from round 27.
+            let signature = if n == 100 {
+                0x04a06120552b61af
+            } else {
+                0x0eb76302af38f01b
+            };
+            assert_eq!(expected.signature, signature);
+        }
+
         assert_eq!(expected, threaded);
         for i in 0..RUNS {
             for order in 0..2 {
                 let index = (order + i) % 2;
-                let (times, mut observed) = trial(n, index == 1);
-                observed.workers = expected.workers;
+                let (times, observed, usage) = trial(n, index == 1, steps);
+                let total = &mut totals[index];
+                total.max_step = total.max_step.max(usage.max_step);
+                total.max_export = total.max_export.max(usage.max_export);
+                total.serial_steps += usage.serial_steps;
+                total.serial_exports += usage.serial_exports;
                 assert_eq!(observed, expected);
                 for (slot, t) in timings[index].iter_mut().zip(times) {
                     slot[i] = t;
@@ -191,11 +256,14 @@ fn main() {
             }
         }
         for (index, values) in timings.into_iter().enumerate() {
-            let [step, full, local] = values.map(|mut a| {
+            let [step, full, local, compact, local_compact] = values.map(|mut a| {
                 a.sort_by(f64::total_cmp);
                 (a[RUNS / 2] * 1000.).round() / 1000.
             });
-            rows.push(json!({"agents":n*100,"workers":if index==0{1}else{expected.workers},
+            let u = totals[index];
+            rows.push(json!({"agents":n*100,"parallel":index==1, "workers":u.max_step,
+                "exportWorkers":u.max_export, "serialCalls":u.serial_steps, "serialExports":u.serial_exports,
+                "compactUs":compact, "localCompactUs":local_compact,
                 "stepUs":step,"fullExportUs":full,"localExportUs":local,
                 "delivered":expected.delivered,"moving":expected.moving,"minMoving":expected.min_moving,
                 "localVisible":expected.visible,"signature":format!("{:016x}",expected.signature)}));
@@ -204,7 +272,9 @@ fn main() {
     println!(
         "{}",
         json!({"clockHz":60,"ticks":480,"closedAfter":120,"openAfter":360,"regionsIndependent":true,
-      "warmups":1,"runs":RUNS,"measurement":"Median of run means, microseconds. Every 15th step exports 68 bytes/visible agent in full and local views. No bindings or GPU.",
+      "warmups":1,"runs":RUNS,"stepsPerCall":steps,"exportInterval":if steps==1{15}else{12},
+      "requested":std::env::var("TIDE_WORLD_WORKERS").unwrap_or_else(|_|"auto".into()),
+      "measurement":"Median of run means, microseconds per tick and per export (compact 16B or matrix + ID 68B). No bindings or GPU.",
       "rows":rows})
     );
 }

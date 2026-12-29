@@ -1,6 +1,7 @@
 //! The renderer borrows the owning simulation, not an ID into a global table.
 //! A camera change updates the projection without stepping the world.
 use super::{Layout, bounds, closure, detail, index, model, summary};
+use crate::InstanceSource;
 use tide3d::{Instance, Mat4, world::network::NetworkRegions};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -100,29 +101,31 @@ impl RegionBatch {
         }
         out
     }
-    pub(crate) fn instances(
+}
+
+impl InstanceSource for RegionBatch {
+    fn visible_count(&self) -> usize {
+        self.visible
+    }
+    fn write_planar(&self, output: &mut Vec<[f32; 4]>) -> bool {
+        self.world.write_instances(self.view, output, |pose| {
+            let [x, z] = pose.position;
+            let [dx, dz] = pose.forward;
+            [x as f32, z as f32, dx as f32, dz as f32]
+        });
+        true
+    }
+    fn write_dense(
         &self,
         output: &mut Vec<Instance>,
-        slot: u32,
-        parent: &[f32],
+        color: [u8; 4],
+        root: Option<Mat4>,
     ) -> Result<(), String> {
-        if slot >= tide3d::lighting::MAX_MATERIALS as u32 {
-            return Err("Invalid region material slot".into());
-        }
-        let root = crate::parent_matrix(parent)?;
-        if root.is_some_and(|m| !m.is_finite()) {
-            return Err("Invalid region parent".into());
-        }
-        let color = [255, 255, 255, slot as u8];
-        output.clear();
         self.world.write_instances(self.view, output, |pose| {
             let row = model(pose);
             let matrix = root.map_or(row, |m| (m * Mat4::from_cols_array(&row)).to_cols_array());
             Instance { matrix, color }
         });
-        if output.len() != self.visible {
-            return Err("Region draw count drifted".into());
-        }
         Ok(())
     }
 }
@@ -158,6 +161,14 @@ impl RegionBatch {
     pub fn workers(&self) -> usize {
         self.world.worker_count()
     }
+    #[cfg_attr(target_arch="wasm32", wasm_bindgen(js_name=exportWorkers))]
+    pub fn export_workers(&self) -> usize {
+        self.world.export_worker_count()
+    }
+    #[cfg_attr(target_arch="wasm32", wasm_bindgen(js_name=workerLimit))]
+    pub fn worker_limit(&self) -> usize {
+        self.world.worker_limit()
+    }
 }
 
 #[cfg(test)]
@@ -183,7 +194,8 @@ mod tests {
         assert_eq!(summary[7..], [2., 2.]);
         assert_eq!(flow.workers(), 1);
         let mut draw = Vec::new();
-        flow.instances(&mut draw, 3, &[]).unwrap();
+        flow.write_dense(&mut draw, [255, 255, 255, 3], None)
+            .unwrap();
         assert_eq!(draw.len(), 2);
         assert_eq!(draw[0].color, [255, 255, 255, 3]);
         assert_eq!(draw[0].matrix[12], 10.4);
@@ -197,13 +209,55 @@ mod tests {
         assert_eq!(window[7..], [1., 2.]);
         let mut parent = Mat4::IDENTITY.to_cols_array();
         parent[13] = 5.;
-        flow.instances(&mut draw, 2, &parent).unwrap();
+        flow.write_dense(
+            &mut draw,
+            [255, 255, 255, 2],
+            Some(Mat4::from_cols_array(&parent)),
+        )
+        .unwrap();
         assert_eq!(draw.len(), 1);
         assert_eq!(draw[0].matrix[12..15], [110.2, 5., 51.]);
         assert_eq!(flow.snapshot()[7], 1.);
         flow.update(0., -1., [0.; 4]).unwrap();
-        flow.instances(&mut draw, 1, &[]).unwrap();
+        flow.write_dense(&mut draw, [255, 255, 255, 1], None)
+            .unwrap();
         assert!(draw.is_empty());
+    }
+
+    #[test]
+    fn compact_source_preserves_heading_turns_and_dense_order_when_reused() {
+        let origins: Vec<_> = (0..4200).flat_map(|i| [100. * i as f64, 0., 1.]).collect();
+        let mut world = RegionBatch::new(
+            &[1., 4.],
+            &[0., 0., 20., 0., 20., 20.],
+            &[0., 1., 1., 2.],
+            &[0., 1., 10., 12., 2.],
+            &origins,
+        )
+        .unwrap();
+        let mut planar = Vec::new();
+        let mut dense = Vec::new();
+        for (steps, view) in [
+            (0., ALL),
+            (45., ALL),
+            (1., [-5., -5., 30., 25.]),
+            (0., [0.; 4]),
+            (20., ALL),
+        ] {
+            world.update(steps, -1., view).unwrap();
+            assert!(world.write_planar(&mut planar));
+            world.write_dense(&mut dense, [255; 4], None).unwrap();
+            assert_eq!(planar.len(), world.visible_count());
+            assert_eq!(planar.len(), dense.len());
+            for (&[x, z, dx, dz], instance) in planar.iter().zip(&dense) {
+                assert_eq!(
+                    instance.matrix,
+                    [
+                        -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x, 0., z, 1.
+                    ]
+                );
+            }
+        }
     }
 
     #[test]
@@ -222,9 +276,5 @@ mod tests {
             assert!(flow.update(steps, closed, view).is_err());
             assert_eq!(flow.snapshot(), initial);
         }
-        let mut draw = Vec::new();
-        assert!(flow.instances(&mut draw, u32::MAX, &[]).is_err());
-        assert!(flow.instances(&mut draw, 0, &[0.; 15]).is_err());
-        assert!(flow.instances(&mut draw, 0, &[f32::NAN; 16]).is_err());
     }
 }

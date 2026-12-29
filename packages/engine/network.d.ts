@@ -79,8 +79,12 @@ export interface NetworkStats {
 export class NetworkFlow {
   constructor(road: RoadNetwork, options: NetworkFlowOptions);
   readonly stats: NetworkStats;
-  /** Maximum simulation workers for this flow. Web currently uses one. */
+  /** Workers allowed by the most recent simulation step. Web currently uses one. */
   readonly workerCount: number;
+  /** Workers allowed by the most recent bound mesh export. */
+  readonly exportWorkerCount: number;
+  /** Maximum available workers for this flow. */
+  readonly workerLimit: number;
   /** Stable agent ID for a visible instance slot. Regional flows read the snapshot on demand. */
   idAt(index: number): number;
   /** Sorted by stable agent ID. Slots may change when the window moves. */

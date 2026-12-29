@@ -1,0 +1,293 @@
+//! cargo test --release --locked -p tide3d --test planar_stream -- --ignored --test-threads=1 --nocapture
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::{error::Error, time::Instant};
+use tide3d::{
+    App, BatchRenderer, Frame, Instance, Mat4, Material, Mesh, RenderMode, StandardMaterial, Vec3,
+    Vertex,
+    driven::{RenderPath, Stage},
+    wgpu as gpu,
+};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Pose = [f32; 4];
+
+struct Rig {
+    device: gpu::Device,
+    queue: gpu::Queue,
+    target: gpu::Texture,
+    view: gpu::TextureView,
+    app: App,
+}
+
+impl Rig {
+    fn new() -> Result<Self> {
+        let adapter =
+            pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
+        eprintln!(
+            "{} ({:?})",
+            adapter.get_info().name,
+            adapter.get_info().backend
+        );
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+        let target = device.create_texture(&gpu::TextureDescriptor {
+            label: None,
+            size: gpu::Extent3d {
+                width: 64,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: gpu::TextureDimension::D2,
+            format: gpu::TextureFormat::Rgba8Unorm,
+            usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let mut app = App::new();
+        for rgb in [0xfc8e11, 0x20e8ad] {
+            app.add_material(StandardMaterial::new().color(rgb));
+        }
+        Ok(Self {
+            device,
+            queue,
+            target,
+            view,
+            app,
+        })
+    }
+
+    fn renderer(&self) -> Result<BatchRenderer> {
+        let mut r = BatchRenderer::new(&self.device);
+        let mesh = Mesh {
+            vertices: [[-0.025, -0.025, 0.], [0.025, -0.025, 0.], [0., 0.025, 0.]]
+                .map(|position| Vertex {
+                    position,
+                    normal: [0., 0., 1.],
+                    uv: [0.; 2],
+                })
+                .to_vec(),
+            indices: vec![0, 1, 2],
+            material: Material::default(),
+            transform: Mat4::IDENTITY,
+        };
+        r.upload(&self.device, &self.queue, 1, &mesh)?;
+        assert!(r.supports_planar(&self.device, 100_000));
+        assert!(!r.supports_planar(&self.device, usize::MAX));
+        Ok(r)
+    }
+
+    fn draw(&self, r: &mut BatchRenderer, encoder: &mut gpu::CommandEncoder) -> Result<()> {
+        r.render(
+            Frame {
+                device: &self.device,
+                queue: &self.queue,
+                target: &self.view,
+                encoder,
+                format: self.target.format(),
+                size: (64, 64),
+            },
+            &self.app,
+            Mat4::IDENTITY,
+            Vec3::Z,
+        )?;
+        Ok(())
+    }
+
+    fn check(
+        &self,
+        r: &mut BatchRenderer,
+        visible: Option<u32>,
+        expand: u32,
+        cull: u32,
+    ) -> Result<Vec<u8>> {
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.draw(r, &mut encoder)?;
+        let graph = r.frame_graph();
+        assert_eq!(graph.planar_dispatches, expand);
+        assert_eq!(graph.stages().first() == Some(&Stage::Planar), expand > 0);
+        assert_eq!(graph.visibility_dispatches(), cull);
+        assert_eq!(
+            graph.path,
+            if visible.is_some() {
+                RenderPath::Instanced
+            } else {
+                RenderPath::Direct
+            }
+        );
+        let dst = self.device.create_buffer(&gpu::BufferDescriptor {
+            label: None,
+            size: 256 * 65,
+            usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        assert_eq!(r.copy_draw_counts(&mut encoder, &dst), visible.is_some());
+        encoder.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            gpu::TexelCopyBufferInfo {
+                buffer: &dst,
+                layout: gpu::TexelCopyBufferLayout {
+                    offset: 256,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(64),
+                },
+            },
+            self.target.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        dst.slice(..)
+            .map_async(gpu::MapMode::Read, move |s| tx.send(s).unwrap());
+        self.device.poll(gpu::PollType::wait_indefinitely())?;
+        rx.recv()??;
+        let data = dst.slice(..).get_mapped_range()?;
+        if let Some(n) = visible {
+            let counts = bytemuck::cast_slice::<u8, u32>(&data[..8]);
+            assert_eq!(counts, [n, 0]);
+            eprintln!(
+                "n={} visible={} expand={expand} cull={cull}",
+                r.stats().instances,
+                counts[0]
+            );
+        }
+        Ok(data[256..].to_vec())
+    }
+}
+
+fn sample(i: usize, n: usize, shift: f32) -> Pose {
+    let x = (i % 29) as f32 / 16. - 0.875 + shift;
+    let (dx, dz) = if i.is_multiple_of(2) {
+        (0., -1.)
+    } else {
+        (0.6, -0.8)
+    };
+    [if i < n / 4 { x } else { x + 4. }, 0.4, dx, dz]
+}
+
+fn model([x, z, dx, dz]: Pose, slot: u8) -> Instance {
+    Instance {
+        matrix: [
+            -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x, 0., z, 1.,
+        ],
+        color: [255, 255, 255, slot],
+    }
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter with compute and indexed indirect draws"]
+fn planar_edits_match_dense_draws() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut r = rig.renderer()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    for n in [10_000, 100_000, 101, 10_001] {
+        let poses: Vec<_> = (0..n).map(|i| sample(i, n, 0.)).collect();
+        let visible = Some((n / 4) as u32);
+        let dispatches = if n == 101 { 1 } else { 3 };
+        let mut expected: Vec<_> = poses.iter().copied().map(|p| model(p, 0)).collect();
+        rig.app.set_render_mode(RenderMode::Direct);
+        r.sync(d, q, 1, &expected)?;
+        let reference = rig.check(&mut r, None, 0, 0)?;
+        assert!(
+            reference
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| *p != reference[..4])
+        );
+        assert_eq!(r.sync_planar(d, q, 1, &poses, 0)?.bytes, n * 16);
+        assert_eq!(r.sync_planar(d, q, 1, &poses, 0)?.bytes, 0);
+        assert_eq!(r.resident_instances(1).unwrap(), expected);
+        assert!(reference == rig.check(&mut r, None, 1, 0)?);
+        rig.app.set_render_mode(RenderMode::GpuDriven);
+        assert!(reference == rig.check(&mut r, visible, 0, dispatches)?);
+        assert_eq!(r.sync_planar(d, q, 1, &poses, 0)?.bytes, 0);
+        assert!(reference == rig.check(&mut r, visible, 0, 0)?);
+        // The material slot is a uniform. Its edit keeps the visibility cache.
+        assert_eq!(r.sync_planar(d, q, 1, &poses, 1)?.bytes, 0);
+        let tinted = rig.check(&mut r, visible, 1, 0)?;
+        assert!(reference != tinted);
+        // Reject the last transform transactionally, including its slot.
+        let mut edited = poses.clone();
+        edited[n - 1][2] = f32::NAN;
+        assert!(r.sync_planar(d, q, 1, &edited, 0).is_err());
+        assert!(r.sync_planar(d, q, 1, &poses, 255).is_err());
+        assert!(tinted == rig.check(&mut r, visible, 0, 0)?);
+        edited[n - 1] = [0.96, 0.42, 0., -1.];
+        assert_eq!(r.sync_planar(d, q, 1, &edited, 0)?.bytes, n * 16);
+        let moved = rig.check(&mut r, Some((n / 4 + 1) as u32), 1, dispatches)?;
+        assert!(reference != moved);
+        // Pending expansion is cancelled on a same-count dense overwrite.
+        r.sync_planar(d, q, 1, &poses, 1)?;
+        assert_eq!(r.sync_dense(d, q, 1, &mut expected)?.bytes, n * 68);
+        assert!(expected.is_empty());
+        assert!(reference == rig.check(&mut r, visible, 0, dispatches)?);
+    }
+    r.sync_planar(d, q, 1, &[[0., 0.4, 0., -1.]], 0)?;
+    r.sync_planar(d, q, 1, &[], 0)?;
+    assert_eq!(r.stats().instances, 0);
+    rig.app.set_render_mode(RenderMode::Direct);
+    rig.check(&mut r, None, 0, 0)?;
+    r.sync_planar(d, q, 1, &[[0., 0.4, 0., -1.]], 0)?;
+    r.remove(1);
+    rig.check(&mut r, None, 0, 0)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "real GPU timing with one frame in flight"]
+fn bench_planar_vs_dense() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    let mut dense = rig.renderer()?;
+    let mut planar = rig.renderer()?;
+    for count in [10_000, 100_000] {
+        let mut poses: Vec<_> = (0..count).map(|i| sample(i, count, 0.)).collect();
+        let mut rows: Vec<Instance> = Vec::with_capacity(count);
+        for mode in [RenderMode::Direct, RenderMode::GpuDriven] {
+            rig.app.set_render_mode(mode);
+            let mut samples = [[vec![], vec![]], [vec![], vec![]]];
+            for i in 0usize..72 {
+                let offset = if i.is_multiple_of(2) { 0.01 } else { -0.01 };
+                for pose in &mut poses {
+                    pose[0] += offset;
+                }
+                for index in [i % 2, 1 - i % 2] {
+                    if index == 0 {
+                        rows.clear();
+                        rows.extend(poses.iter().copied().map(|p| model(p, 0)));
+                    }
+                    let mut encoder = d.create_command_encoder(&Default::default());
+                    let start = Instant::now();
+                    let (r, stats) = if index == 0 {
+                        let s = dense.sync_dense(d, q, 1, &mut rows)?;
+                        (&mut dense, s)
+                    } else {
+                        let s = planar.sync_planar(d, q, 1, &poses, 0)?;
+                        (&mut planar, s)
+                    };
+                    let sync_us = start.elapsed().as_secs_f64() * 1e6;
+                    rig.draw(r, &mut encoder)?;
+                    q.submit([encoder.finish()]);
+                    d.poll(gpu::PollType::wait_indefinitely())?;
+                    let total_us = start.elapsed().as_secs_f64() * 1e6;
+                    assert_eq!(stats.bytes, count * [68, 16][index]);
+                    assert_eq!(r.frame_graph().planar_dispatches, index as u32);
+                    if i >= 8 {
+                        samples[index][0].push(sync_us);
+                        samples[index][1].push(total_us);
+                    }
+                }
+            }
+            for (name, [mut sync, mut total]) in ["dense", "planar"].into_iter().zip(samples) {
+                sync.sort_unstable_by(f64::total_cmp);
+                total.sort_unstable_by(f64::total_cmp);
+                eprintln!(
+                    "{count} {mode:?} {name} sync_us p50={:.2} p95={:.2} completed_us p50={:.2} p95={:.2}",
+                    sync[31], sync[60], total[31], total[60]
+                );
+            }
+        }
+    }
+    Ok(())
+}

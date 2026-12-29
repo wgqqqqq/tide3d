@@ -900,9 +900,9 @@ impl Raster {
             pass.set_bind_group(0, &layer.group, &[]);
             // Offscreen objects can cast visible shadows. Don't use eye visibility here.
             let mut masked = false;
-            for b in batches.iter().filter(|b| !b.previous.is_empty()) {
+            for b in batches.iter().filter(|b| b.count() > 0) {
                 if self.host.side > 0 {
-                    let slot = usize::from(b.previous[0].color[3]);
+                    let slot = usize::from(b.first().unwrap().color[3]);
                     if self.host.casters[slot / 32] & (1 << (slot % 32)) == 0 {
                         continue;
                     }
@@ -921,7 +921,7 @@ impl Raster {
                 }
                 b.meshes[0].bind(&mut pass);
                 pass.set_vertex_buffer(1, b.data.as_ref().unwrap().source.slice(..));
-                pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
+                pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.count() as u32);
                 graph.shadow_draws += 1;
             }
             if let Some(tiles) = terrain {

@@ -23,8 +23,15 @@ fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
     instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;
     instance.set("createNetwork", Func::from(network))?;
-    regions::bind(&instance, host)?;
-    instance.set("createFlow", Func::from(flow))?;
+    regions::bind(&instance, host.clone())?;
+    instance.set(
+        "createFlow",
+        Func::from(
+            move |ctx: Ctx<'js>, options: TypedArray<'js, f64>, agents: TypedArray<'js, f64>| {
+                flow(ctx, options, agents, host.clone())
+            },
+        ),
+    )?;
     instance.set("createTraffic", Func::from(traffic))?;
     instance.set("createCombat", Func::from(combat))?;
     instance.set("createEncounter", Func::from(encounter))?;
@@ -283,31 +290,108 @@ fn network<'js>(
     Ok(obj)
 }
 
+// The JS object owns its simulation. Drawing borrows the renderer until
+// the upload returns. Freeing a world invalidates all of its closures.
+fn attach_source<'js, T: tide3d_three::InstanceSource + 'static>(
+    obj: &Object<'js>,
+    method: &'static str,
+    world: Rc<RefCell<Option<T>>>,
+    host: Renderer,
+) -> rquickjs::Result<()> {
+    let source = world.clone();
+    obj.set(
+        method,
+        Func::from(
+            move |ctx: Ctx<'js>, id: u32, slot: u32, parent: TypedArray<'js, f32>| {
+                if parent.as_raw().is_none() {
+                    return Err(Exception::throw_message(
+                        &ctx,
+                        "Detached instance transform",
+                    ));
+                }
+                let source = source.borrow();
+                let batch = source
+                    .as_ref()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Instance source disposed"))?;
+                let renderer = host
+                    .upgrade()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Missing instance renderer"))?;
+                let mut renderer = renderer.borrow_mut();
+                let bytes = renderer
+                    .bridge
+                    .sync_source(id, slot, parent.as_ref(), batch)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                renderer.bytes += bytes;
+                Ok::<_, rquickjs::Error>(bytes)
+            },
+        ),
+    )?;
+    obj.set(
+        "free",
+        Func::from(move || {
+            world.borrow_mut().take();
+        }),
+    )?;
+    Ok(())
+}
+fn flow_disposed(ctx: &Ctx<'_>) -> rquickjs::Error {
+    Exception::throw_message(ctx, "Flow disposed")
+}
+
 fn flow<'js>(
     ctx: Ctx<'js>,
     options: TypedArray<'js, f64>,
     agents: TypedArray<'js, f64>,
+    host: Renderer,
 ) -> rquickjs::Result<Object<'js>> {
     if options.as_raw().is_none() || agents.as_raw().is_none() {
         return Err(Exception::throw_message(&ctx, "Detached flow packet"));
     }
     let batch = tide3d_three::flow::FlowBatch::new(options.as_ref(), agents.as_ref())
         .map_err(|e| Exception::throw_message(&ctx, &e))?;
-    let batch = Rc::new(RefCell::new(batch));
+    let batch = Rc::new(RefCell::new(Some(batch)));
     let step = batch.clone();
     let bind = batch.clone();
     let read = batch.clone();
     let obj = Object::new(ctx)?;
+    attach_source(&obj, "syncFlow", batch.clone(), host)?;
+    let bound = batch.clone();
+    obj.set(
+        "advanceBound",
+        Func::from(
+            move |ctx: Ctx<'js>, advance: bool, closed: bool, start: f64, span: f64| {
+                let data = crate::phases::simulation(|| {
+                    bound
+                        .borrow_mut()
+                        .as_mut()
+                        .ok_or_else(|| flow_disposed(&ctx))?
+                        .update_bound(advance, closed, start, span)
+                        .map_err(|e| Exception::throw_message(&ctx, &e))
+                })?;
+                TypedArray::new(ctx, data)
+            },
+        ),
+    )?;
     obj.set(
         "step",
         Func::from(move |ctx: Ctx<'js>, closed: bool, start: f64, span: f64| {
-            TypedArray::new(ctx, step.borrow_mut().step(closed, start, span))
+            let packet = step
+                .borrow_mut()
+                .as_mut()
+                .ok_or_else(|| flow_disposed(&ctx))?
+                .step(closed, start, span);
+            TypedArray::new(ctx, packet)
         }),
     )?;
     obj.set(
         "observe",
         Func::from(move |ctx: Ctx<'js>, start: f64, span: f64| {
-            TypedArray::new(ctx, read.borrow().observe(start, span))
+            let packet = read
+                .borrow()
+                .as_ref()
+                .ok_or_else(|| flow_disposed(&ctx))?
+                .observe(start, span);
+            TypedArray::new(ctx, packet)
         }),
     )?;
     obj.set(
@@ -318,6 +402,8 @@ fn flow<'js>(
                     return Err(Exception::throw_message(&ctx, "Detached path samples"));
                 }
                 bind.borrow_mut()
+                    .as_mut()
+                    .ok_or_else(|| flow_disposed(&ctx))?
                     .bind_path(tangent, xyz.as_ref())
                     .map_err(|e| Exception::throw_message(&ctx, &e))
             },
@@ -328,6 +414,8 @@ fn flow<'js>(
         Func::from(move |ctx: Ctx<'js>, start: f64, span: f64| {
             let matrices = batch
                 .borrow()
+                .as_ref()
+                .ok_or_else(|| flow_disposed(&ctx))?
                 .transforms(start, span)
                 .map_err(|e| Exception::throw_message(&ctx, &e))?;
             TypedArray::new(ctx, matrices)
@@ -741,6 +829,27 @@ fn flow_window_and_instance_transforms() {
         const m = world.matrices(0,15);
         const b = world.step(false,0,0);
         a instanceof Float64Array && a.length===11 && a[5]===0 && m instanceof Float32Array && m.length===16 && m[12]===-2 && m[14]===-5 && b.length===5 && b[0]===1 && world.observe(0,100).length===17
+        "#).unwrap();
+        assert!(ok);
+    });
+}
+
+#[test]
+fn bound_flow_summary_and_release_in_quickjs() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx|{
+        bind(&ctx.globals()).unwrap();
+        let ok=ctx.eval::<bool,_>(r#"
+          const flow=createSimulation().createFlow(new Float64Array([100,2,4,3,1,40,60,1]),new Float64Array([5,-1,10,0,50,-1,8,0]));
+          flow.bindPath(1,new Float64Array([0,0,0,0,0,-25,25,0,-25,25,0,0]));
+          const summary=flow.advanceBound(true,false,0,15);
+          const ignored=flow.advanceBound(false,false,0,0);
+          let noGpu=false,disposed=false;
+          try {flow.syncFlow(1,0,new Float32Array(16))}catch(e){noGpu=/Missing instance renderer/.test(e.message)}
+          flow.free();flow.free();
+          try {flow.advanceBound(true,false,0,1)}catch(e){disposed=/disposed/.test(e.message)}
+          noGpu && disposed && summary.byteLength===48 && summary[0]===1 && summary[5]===1 && ignored[0]===1 && ignored[5]===0
         "#).unwrap();
         assert!(ok);
     });

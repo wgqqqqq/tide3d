@@ -104,16 +104,13 @@ impl Grouped {
                 self.visible_for = None;
                 return;
             };
-            let source = batches
-                .iter()
-                .filter(|b| !b.previous.is_empty())
-                .map(|b| Single {
-                    model: b.previous[0].matrix,
-                    center: b.bounds.center,
-                    indices: b.meshes[0].count,
-                    extent: b.bounds.half,
-                    count: 0,
-                });
+            let source = batches.iter().filter(|b| b.count() > 0).map(|b| Single {
+                model: b.first().unwrap().matrix,
+                center: b.bounds.center,
+                indices: b.meshes[0].count,
+                extent: b.bounds.half,
+                count: 0,
+            });
             let mut span = update(&mut self.rows, count, source);
             if self.commands.as_ref().is_none_or(|c| c.capacity < count) {
                 let rounded = count.next_power_of_two();

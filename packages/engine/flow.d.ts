@@ -27,6 +27,9 @@ export interface FlowStats {
   readonly waiting: number;
   readonly violations: number;
   readonly visible: number;
+  /** Returned only for bound observations. */
+  readonly poseBytes?: number;
+  readonly summaryBytes?: number;
 }
 export interface FlowAgent {
   readonly id: number;
@@ -46,6 +49,10 @@ export class Flow {
   step(closed?: boolean, view?: FlowView): FlowStats;
   /** Select another interval without advancing time. */
   observe(view?: FlowView): FlowStats;
+  /** Bind a full-capacity uncolored mesh once. Rust supplies the current route transforms. */
+  bind(mesh: InstancedMesh, route: Route): this;
+  /** Clear the bound mesh count and release ownership before calling sync(). */
+  unbind(): void;
   /** Copy the selected poses in agent ID order. Mesh geometry faces local -Z. */
   sync(mesh: InstancedMesh, route: Route): number;
   dispose(): void;

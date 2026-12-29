@@ -14,7 +14,12 @@ const dir = resolve(
   'ios-simulator',
 );
 const paths = process.argv.includes('--paths');
-const modes = paths ? ['direct', 'driven'] : ['gpu', 'three'];
+const against = process.argv.includes('--against')
+  ? process.argv[process.argv.indexOf('--against') + 1]
+  : null;
+if (against !== null)
+  assert(typeof against === 'string' && /^[a-z0-9]+$/.test(against) && against !== 'gpu');
+const modes = against ? ['gpu', against] : paths ? ['direct', 'driven'] : ['gpu', 'three'];
 const results = JSON.parse(readFileSync(join(dir, 'compare.json')));
 const [gpu, three] = modes.map((key) => results[key]);
 assert(gpu && three, 'Use compare.mjs --variants to capture Direct and GPU paths');
@@ -63,9 +68,14 @@ try {
   }
   console.table(errors);
   writeFileSync(
-    join(dir, paths ? 'paths.json' : 'pixels.json'),
+    join(dir, against ? 'vs-' + against + '.json' : paths ? 'paths.json' : 'pixels.json'),
     JSON.stringify(errors, null, 2) + '\n',
   );
+  if (process.argv.includes('--exact'))
+    assert(
+      errors.every((e) => e.rgbMAE === 0),
+      'pixel values differ',
+    );
 } finally {
   await browser.close();
 }

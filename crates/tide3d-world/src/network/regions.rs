@@ -7,23 +7,7 @@ use super::{Network, Pose, Start, Stats};
 use rayon::prelude::*;
 
 #[cfg(not(target_family = "wasm"))]
-fn pool() -> Option<&'static rayon::ThreadPool> {
-    // One bounded pool across all worlds. Keep cores available for the GPU
-    // submission and UI threads. Hosts without thread support use the caller.
-    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        let n = crate::Jobs::new(6).workers();
-        if n == 1 {
-            return None;
-        }
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(n)
-            .thread_name(|i| format!("tide-world-{i}"))
-            .build()
-            .ok()
-    })
-    .as_ref()
-}
+mod schedule;
 
 type Bounds = [f64; 4];
 
@@ -73,6 +57,8 @@ pub struct NetworkRegions {
     stats: Stats,
     moving: usize,
     parallel: bool,
+    #[cfg(not(target_family = "wasm"))]
+    schedule: schedule::Schedule,
 }
 
 impl NetworkRegions {
@@ -127,9 +113,9 @@ impl NetworkRegions {
             }
             let mut world = base.clone();
             for a in &mut world.agents {
-                a.cruise *= factor;
-                a.speed = a.cruise;
-                if !(a.cruise > 0. && a.cruise <= gap * super::RATE) {
+                a.speed *= factor;
+                a.distance = a.speed / super::RATE;
+                if !(a.speed > 0. && a.speed <= gap * super::RATE) {
                     return Err("Invalid scaled network speed");
                 }
             }
@@ -146,6 +132,8 @@ impl NetworkRegions {
             stats: Stats::default(),
             moving: 0,
             parallel: true,
+            #[cfg(not(target_family = "wasm"))]
+            schedule: schedule::Schedule::default(),
         };
         world.reduce();
         Ok(world)
@@ -170,19 +158,28 @@ impl NetworkRegions {
         self.parallel = enabled;
     }
 
-    #[cfg(not(target_family = "wasm"))]
-    fn workers(&self) -> Option<&'static rayon::ThreadPool> {
-        if self.parallel && self.regions.len() > 1 && self.len() >= 4096 {
-            pool()
-        } else {
-            None
-        }
-    }
-    /// Upper bound on the number of participants, including serial fallback.
+    /// Upper bound for the last advance, or a single-step estimate before it.
+    /// Worker counts describe scheduling, not simultaneous CPU utilization.
     pub fn worker_count(&self) -> usize {
         #[cfg(not(target_family = "wasm"))]
-        if let Some(p) = self.workers() {
-            return p.current_num_threads().min(self.regions.len());
+        if self.parallel {
+            return self.schedule.last_step(self.regions.len(), self.len());
+        }
+        1
+    }
+    /// Upper bound for the most recent export. Clipped windows are serial.
+    pub fn export_worker_count(&self) -> usize {
+        #[cfg(not(target_family = "wasm"))]
+        if self.parallel {
+            return self.schedule.last_export();
+        }
+        1
+    }
+    /// Configured limit, prior to per-job adaptation and pool availability.
+    pub fn worker_limit(&self) -> usize {
+        #[cfg(not(target_family = "wasm"))]
+        if self.parallel {
+            return self.schedule.limit(self.regions.len());
         }
         1
     }
@@ -207,8 +204,27 @@ impl NetworkRegions {
             Ok(())
         };
         #[cfg(not(target_family = "wasm"))]
-        if let Some(p) = self.workers() {
-            p.install(|| self.regions.par_iter_mut().enumerate().try_for_each(step))?;
+        if self.parallel {
+            let regions = self.regions.len();
+            let agents = self.len();
+            self.schedule.run(
+                regions,
+                agents,
+                schedule::Job::Advance(count),
+                |pool| match pool {
+                    Some(p) => {
+                        let grain = (regions / (p.current_num_threads() * 8)).max(1);
+                        p.install(|| {
+                            self.regions
+                                .par_iter_mut()
+                                .enumerate()
+                                .with_min_len(grain)
+                                .try_for_each(step)
+                        })
+                    }
+                    None => self.regions.iter_mut().enumerate().try_for_each(step),
+                },
+            )?;
             return Ok(self.reduce());
         }
         self.regions.iter_mut().enumerate().try_for_each(step)?;
@@ -262,31 +278,59 @@ impl NetworkRegions {
         dst: &mut Vec<T>,
         f: impl Fn(Pose) -> T + Send + Sync,
     ) {
-        if self.covers(view) {
+        if !self.covers(view) {
             #[cfg(not(target_family = "wasm"))]
-            if let Some(p) = self.workers() {
-                let size = self.regions[0].world.agents.len();
-                p.install(|| {
-                    (0..self.len())
-                        .into_par_iter()
-                        .with_min_len(1024)
-                        .map(|id| {
-                            let r = &self.regions[id / size];
-                            f(r.translate(r.world.pose(id % size)))
-                        })
-                        .collect_into_vec(dst)
-                });
-                return;
-            }
+            self.schedule.local();
+            dst.clear();
+            dst.extend(self.poses(view).map(f));
+            return;
+        }
+        let serial = |dst: &mut Vec<T>| {
             dst.clear();
             dst.reserve(self.len());
             for r in &self.regions {
                 dst.extend(r.world.poses().map(|p| f(r.translate(p))));
             }
-        } else {
-            dst.clear();
-            dst.extend(self.poses(view).map(f));
+        };
+        #[cfg(not(target_family = "wasm"))]
+        if self.parallel {
+            self.schedule.run(
+                self.regions.len(),
+                self.len(),
+                schedule::Job::Export(size_of::<T>()),
+                |pool| {
+                    let Some(pool) = pool else { return serial(dst) };
+                    let size = self.regions[0].world.agents.len();
+                    let grain = (self.regions.len() / (pool.current_num_threads() * 8)).max(1);
+                    pool.install(|| {
+                        if dst.len() == self.len() {
+                            // The common retained-buffer path writes contiguous
+                            // regions without a division or a lookup per pose.
+                            self.regions
+                                .par_iter()
+                                .zip(dst.par_chunks_mut(size))
+                                .with_min_len(grain)
+                                .for_each(|(r, output)| {
+                                    for (item, pose) in output.iter_mut().zip(r.world.poses()) {
+                                        *item = f(r.translate(pose));
+                                    }
+                                });
+                        } else {
+                            (0..self.len())
+                                .into_par_iter()
+                                .with_min_len(grain * size)
+                                .map(|id| {
+                                    let r = &self.regions[id / size];
+                                    f(r.translate(r.world.pose(id % size)))
+                                })
+                                .collect_into_vec(dst);
+                        }
+                    });
+                },
+            );
+            return;
         }
+        serial(dst);
     }
 }
 
@@ -421,11 +465,11 @@ mod tests {
     #[test]
     fn repeated_worlds_share_workers_but_release_all_region_state() {
         let origins: Vec<_> = (0..4096).map(|i| [i as f64 * 80., 0.]).collect();
-        let workers = pool().map(std::ptr::from_ref);
+        let workers = schedule::pool().map(std::ptr::from_ref);
         let mut dst = Vec::new();
         for _ in 0..3 {
             let mut world = NetworkRegions::new(&ROAD, &EDGES, &[A], 1., 4., &origins).unwrap();
-            assert_eq!(world.workers().map(std::ptr::from_ref), workers);
+            assert_eq!(schedule::pool().map(std::ptr::from_ref), workers);
             let topology = Arc::downgrade(&world.regions[0].world.map);
             let routes = Arc::downgrade(&world.regions[0].world.next);
             world.advance(5, Some(1)).unwrap();
@@ -440,6 +484,59 @@ mod tests {
             drop(world);
             assert!(topology.upgrade().is_none());
             assert!(routes.upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn retained_and_clipped_planar_exports_remain_serial_equivalent() {
+        // Above both native adaptive thresholds. Reuse the same output
+        // across the probe window, view changes and manual overrides.
+        let origins: Vec<_> = (0..1024).map(|i| [0., 50. * i as f64]).collect();
+        let nodes: Vec<_> = (0..=32).map(|i| [20. * i as f64, 0.]).collect();
+        let edges: Vec<_> = (0..32).map(|i| [i, i + 1]).collect();
+        let agents: Vec<_> = (0..32)
+            .map(|i| Start {
+                from: i,
+                to: i + 1,
+                goal: i + 1,
+                ..A
+            })
+            .collect();
+        let create = || NetworkRegions::new(&nodes, &edges, &agents, 1., 4., &origins).unwrap();
+        let mut threaded = create();
+        let mut serial = create();
+        serial.set_parallel(false);
+        let mut compact = Vec::new();
+        let mut expected = Vec::new();
+        let planar = |p: Pose| {
+            [
+                p.position[0] as f32,
+                p.position[1] as f32,
+                p.forward[0] as f32,
+                p.forward[1] as f32,
+            ]
+        };
+        for i in 0..16 {
+            threaded.set_parallel(i != 13);
+            let closed = (4..11).contains(&i).then_some(5);
+            assert_eq!(threaded.step(closed), serial.step(closed));
+            assert_eq!(threaded.moving(), serial.moving());
+            let view = if i == 12 { [-1., -1., 700., 5.] } else { ALL };
+            threaded.write_instances(view, &mut compact, planar);
+            serial.write_instances(view, &mut expected, planar);
+            assert_eq!(compact, expected);
+            assert_eq!(serial.worker_count(), 1);
+            assert_eq!(serial.export_worker_count(), 1);
+            if i == 12 {
+                assert_eq!(compact.len(), 32);
+                assert_eq!(threaded.export_worker_count(), 1);
+            }
+            if i == 13 {
+                assert_eq!(threaded.worker_count(), 1);
+                assert_eq!(threaded.export_worker_count(), 1);
+            }
+            assert!(threaded.worker_count() <= threaded.worker_limit());
+            assert!(threaded.export_worker_count() <= threaded.worker_limit());
         }
     }
 

@@ -432,6 +432,18 @@ impl Backend {
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn sync_flow(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f32],
+        flow: &super::flow::FlowBatch,
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .sync_source(id, slot, parent, flow)
+            .map_err(error)
+    }
+
     pub fn sync_regions(
         &mut self,
         id: u32,

@@ -109,6 +109,9 @@ export interface TideFrameInfo {
   readonly transferCalls: number;
   /** Array payload bytes for those calls, excluding scalar arguments. */
   readonly transferBytes: number;
+  /** All batches and visible instances borrowed from a bound Rust simulation. */
+  readonly boundBatches: number;
+  readonly boundInstances: number;
   /** Batches and visible instances sourced directly from Rust regional networks. */
   readonly regionBatches: number;
   readonly regionInstances: number;
@@ -194,6 +197,8 @@ export interface TideFrameInfo {
   readonly fragmentAO: number;
   readonly vertexAO: number;
   readonly diagnostics?: { readonly skipped: number; readonly simplified: number };
+  /** True when the previously submitted static scene was reused. */
+  readonly retainedScene?: boolean;
   readonly instanceBytes: number;
   readonly visibilityDispatches: number;
 }
@@ -287,6 +292,8 @@ export class TideRenderer {
   setClearColor(value: ColorRepresentation, alpha?: 1): void;
   getClearColor(target: Color): Color;
   render(scene: Object3D, camera: Camera): void;
+  /** Change revision after editing anything except the camera and already bound simulation streams. */
+  renderRetained(scene: Object3D, camera: Camera, revision: string | number): void;
   dispose(): void;
 }
 export { TideRenderer as WebGLRenderer };

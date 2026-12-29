@@ -21,10 +21,9 @@ const carts = new T.InstancedMesh(
   new T.BoxGeometry(1.4, 1, 2), new T.MeshStandardMaterial({ color: 0xff6436 }), 2,
 );
 scene.add(carts);
-flow.sync(carts, route);
+flow.bind(carts, route);
 game.onTick(({ tick }) => {
-  const stats = flow.step(tick >= 180 && tick < 480);
-  flow.sync(carts, route);
+  flow.step(tick >= 180 && tick < 480);
 });
 ```
 
@@ -35,5 +34,13 @@ game.onTick(({ tick }) => {
 - `flow.step(closed, { start, span })` 按里程只读回一个窗口，窗口可以绕过接缝。全部对象照常模拟。`flow.observe({ start, span })` 可在不推进时间的情况下重选。省略窗口时取全部，`span: 0` 只读计数。实例槽位随窗口变化，持久引用用 `id`。
 - `flow.sync(mesh, route)` 写入本次窗口的矩阵并返回数量。模型头朝局部 -Z，原点在路面。使用同一坐标系、匹配长度的闭合 Route，至多 65,536 段。实例容量须容纳可见对象。相同窗口的多个批次如底盘、车灯可复用矩阵计算。切关或重开时调用 `flow.dispose()`，几何和材质仍由调用方管理。
 - 用 `followRoute(camera, route, s, x, { height: 3, distance: 7, ahead: 8 })` 追拍，保持镜头焦距。`turn` 从 0 到 1 调整视线对前方弯道的跟随程度。相机应位于场景根下。
+
+## 直接渲染三维路径
+
+`bind(mesh, route)` 将当前窗口绑定到一个普通 `InstancedMesh`。网格容量需覆盖所有移动对象。网格可整体变换，不支持逐实例颜色、变形目标或自定义着色器。与 [NetworkFlow](NETWORK.md) 一样，绑定期间由 Rust 提供对象变换，实例槽位随窗口变化。曲线路径保留坡度、高度和横向偏移，始终上传完整三维矩阵。
+
+绑定后每次 `step` 或 `observe` 返回 48 字节摘要。`stats.poseBytes` 初始为 0，显式访问 `flow.agents` 才会读回当前窗口的完整状态，大小为 40 + 48 × 可见数字节。渲染后可通过 `renderer.info.tide.boundBatches` 和 `boundInstances` 查看场景中所有直接绑定的批次与实例数。构造时仍会读取初始窗口，若要推迟此项开销，可在构造参数中指定 `view: { span: 0 }`，绑定后再调用 `flow.observe()`。
+
+JS 侧的 `instanceMatrix` 在绑定期间不更新。需要在 JS 侧拾取、读取矩阵或同步多个网格时，先调用 `flow.unbind()` 解除绑定并将网格实例数清零，再调用 `flow.sync(carts, route)`。更新时改为每次观察后执行 `sync`。调用 `flow.dispose()` 会自动解除绑定。
 
 参考[赛车](../../examples/solara/README.md)与[分拣仓](../../examples/warehouse/README.md)。需要任意路网的点到点规划时，另见[导航系统](NAVIGATION.md)。

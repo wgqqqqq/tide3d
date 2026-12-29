@@ -128,11 +128,8 @@ impl Cache {
         geometry: &mut GeometryCache,
         driven: bool,
     ) -> bool {
-        let active = || batches.iter().filter(|b| !b.previous.is_empty());
-        if !driven
-            || !app.meshlets
-            || !active().all(|b| b.previous.len() == 1 && b.meshes.len() == 1)
-        {
+        let active = || batches.iter().filter(|b| b.count() > 0);
+        if !driven || !app.meshlets || !active().all(|b| b.count() == 1 && b.meshes.len() == 1) {
             let changed = self.streams.is_some();
             *self = Self::default();
             return changed;

@@ -105,3 +105,74 @@ test('invalid public input does not advance the clock or write an undersized mes
   assert.equal(f.stats.tick, 0);
   f.dispose();
 });
+
+test('a retained path borrows the current view, with no matrix readback until unbound', async () => {
+  const { SceneSync } = await import('../../target/tide3d-three/scene.js');
+  const { Scene, PerspectiveCamera } = await import('../../target/tide3d-three/index.js');
+  const sync = new SceneSync();
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100);
+  camera.position.z = 10;
+  const body = mesh(3),
+    matrix = body.instanceMatrix.array.slice();
+  scene.add(body);
+  let source;
+  let calls = 0;
+  const backend = {
+    upload() {},
+    remove() {},
+    render: () => false,
+    sync_flow(id, slot, parent, world) {
+      if (source) assert.equal(source, world);
+      source = world;
+      calls++;
+      assert.equal(parent.length, 16);
+      return body.count * 68;
+    },
+    sync() {
+      assert.fail('bound drawing returned matrices to JS');
+    },
+  };
+  const draw = () =>
+    sync.draw(backend, scene, camera, 64, 48, 0, null, { enabled: false }, false, null);
+  const flow = new Flow(options);
+  const control = new Flow(options);
+  assert.throws(() => flow.bind(body, undefined), /Route/);
+  assert.throws(() => flow.bind(mesh(2), route), /capacity/);
+  flow.bind(body, route);
+  assert.throws(() => control.bind(body, route), /already bound/);
+  assert.throws(() => control.sync(body, route), /unbind/);
+  assert.throws(() => flow.sync(mesh(3), route), /unbind/);
+  draw();
+  draw();
+  assert.equal(calls, 1);
+  const view = { start: -5, span: 11 };
+  control.step(false, view);
+  const stats = flow.step(false, view);
+  draw();
+  assert.equal(calls, 2);
+  assert.equal(stats.summaryBytes, 48);
+  assert.equal(stats.poseBytes, 0);
+  assert.equal(body.count, 2);
+  assert.deepEqual(body.instanceMatrix.array, matrix);
+  assert.deepEqual(flow.agents, control.agents);
+  assert.equal(stats.poseBytes, 40 + 48 * 2);
+  assert.equal(flow.observe({ span: 0 }).visible, 0);
+  draw();
+  assert.equal(calls, 2);
+  flow.observe();
+  control.observe();
+  draw();
+  assert.equal(calls, 3);
+  flow.unbind();
+  assert.equal(body.count, 0);
+  assert.equal(body.frustumCulled, true);
+  const other = mesh(3);
+  assert.equal(flow.sync(body, route), control.sync(other, route));
+  assert.deepEqual(body.instanceMatrix.array, other.instanceMatrix.array);
+  assert.equal(flow.stats.poseBytes, 64 * 3);
+  flow.bind(body, route).dispose();
+  assert.equal(body.count, 0);
+  assert.throws(() => flow.bind(body, route), /disposed/);
+  control.dispose();
+});

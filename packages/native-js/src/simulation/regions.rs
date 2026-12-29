@@ -48,12 +48,13 @@ fn region_object<'js>(ctx: Ctx<'js>, batch: RegionBatch, host: Renderer) -> Resu
         "advanceRegions",
         Func::from(
             move |ctx: Ctx<'js>, count: f64, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
-                let data = step
-                    .borrow_mut()
-                    .as_mut()
-                    .ok_or_else(|| disposed(&ctx))?
-                    .update(count, closed, [x0, z0, x1, z1])
-                    .map_err(|e| Exception::throw_message(&ctx, e))?;
+                let data = crate::phases::simulation(|| {
+                    step.borrow_mut()
+                        .as_mut()
+                        .ok_or("Regional network disposed")?
+                        .update(count, closed, [x0, z0, x1, z1])
+                })
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
                 TypedArray::new(ctx, data)
             },
         ),
@@ -82,48 +83,22 @@ fn region_object<'js>(ctx: Ctx<'js>, batch: RegionBatch, host: Renderer) -> Resu
             TypedArray::new(ctx, data)
         }),
     )?;
-    let workers = world.clone();
-    obj.set(
-        "workers",
-        Func::from(move |ctx: Ctx<'js>| {
-            Ok::<_, rquickjs::Error>(
-                workers
-                    .borrow()
-                    .as_ref()
-                    .ok_or_else(|| disposed(&ctx))?
-                    .workers(),
-            )
-        }),
-    )?;
-    let source = world.clone();
-    obj.set(
-        "syncRegions",
-        Func::from(
-            move |ctx: Ctx<'js>, id: u32, slot: u32, parent: TypedArray<'js, f32>| {
-                if parent.as_raw().is_none() {
-                    return Err(Exception::throw_message(&ctx, "Detached region transform"));
-                }
+    for (name, query) in [
+        ("workers", RegionBatch::workers as fn(&RegionBatch) -> usize),
+        ("exportWorkers", RegionBatch::export_workers),
+        ("workerLimit", RegionBatch::worker_limit),
+    ] {
+        let source = world.clone();
+        obj.set(
+            name,
+            Func::from(move |ctx: Ctx<'js>| {
                 let source = source.borrow();
-                let batch = source.as_ref().ok_or_else(|| disposed(&ctx))?;
-                let renderer = host.upgrade().ok_or_else(|| {
-                    Exception::throw_message(&ctx, "Missing regional network renderer")
-                })?;
-                let mut renderer = renderer.borrow_mut();
-                let bytes = renderer
-                    .bridge
-                    .sync_regions(id, slot, parent.as_ref(), batch)
-                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
-                renderer.bytes += bytes;
-                Ok::<_, rquickjs::Error>(bytes)
-            },
-        ),
-    )?;
-    obj.set(
-        "free",
-        Func::from(move || {
-            world.borrow_mut().take();
-        }),
-    )?;
+                let world = source.as_ref().ok_or_else(|| disposed(&ctx))?;
+                Ok::<_, rquickjs::Error>(query(world))
+            }),
+        )?;
+    }
+    super::attach_source(&obj, "syncRegions", world, host)?;
     Ok(obj)
 }
 
@@ -147,7 +122,7 @@ fn regional_network_summary_and_disposal_in_quickjs() {
             const detail = network.observe(), transforms = network.transforms();
             let missing=false, disposed=false;
             try { network.syncRegions(1,0,new Float32Array(16)) } catch(e){
-                missing = /Missing regional network renderer/.test(e.message);
+                missing = /Missing instance renderer/.test(e.message);
             }
             network.free();
             network.free();

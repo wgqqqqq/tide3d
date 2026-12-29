@@ -8,6 +8,7 @@ export class RegionFlow {
     this.gap = gap;
     this.offset = offset;
     this.closed = -1;
+    this.timing = globalThis.initialCity?.trial ? [0, 0] : null;
     this.n = road.nodes.length;
     this.open = road.plan(-1);
     this.width = agents.length;
@@ -190,8 +191,21 @@ export class RegionFlow {
     return this.advance(1, closed, view);
   }
   advance(steps, closed = -1, view) {
+    const timing = this.timing;
+    const begin = timing ? performance.now() : 0;
     for (let i = 0; i < steps; i++) this.move(closed);
-    return this.observe(view);
+    const moved = timing ? performance.now() : 0;
+    const stats = this.observe(view);
+    if (timing) {
+      if (this.tick % 120 === 1) timing.fill(0);
+      if ((this.tick - 1) % 120 >= 20) {
+        timing[0] += moved - begin;
+        timing[1] += performance.now() - moved;
+      }
+      if (this.tick % 120 === 0)
+        stats.jsPhases = { simulate: timing[0] / 100, extract: timing[1] / 100 };
+    }
+    return stats;
   }
   observe(view) {
     this.view = view;

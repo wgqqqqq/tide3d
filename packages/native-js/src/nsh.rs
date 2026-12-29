@@ -31,7 +31,13 @@ struct Encoded {
     encoder: gpu::CommandEncoder,
     output: Output,
 }
+struct Breakdown {
+    simulation_ms: f64,
+    streams: tide3d_three::StreamProfile,
+    planar_dispatches: u32,
+}
 struct Output {
+    phases: Breakdown,
     event: Option<Value>,
     step_ms: f64,
     startup_ms: Option<[f64; 4]>,
@@ -173,7 +179,16 @@ impl Session {
         if let Some(input) = input {
             scene.call("__tideViewInput", (input.to_string(),))?;
         }
-        let stats = scene.draw(frame, ms)?;
+        let (result, simulation_ms) = crate::phases::sample(|| scene.draw(frame, ms));
+        let stats = result?;
+        let phases = {
+            let mut state = scene.host.borrow_mut();
+            Breakdown {
+                simulation_ms,
+                streams: state.bridge.take_stream_profile(),
+                planar_dispatches: state.bridge.planar_dispatches(),
+            }
+        };
         let event = self
             .event
             .borrow_mut()
@@ -182,6 +197,7 @@ impl Session {
             .transpose()
             .map_err(|e| e.to_string())?;
         Ok(Output {
+            phases,
             event,
             startup_ms,
             step_ms: scene.step_ms,
@@ -326,15 +342,34 @@ impl ViewClock {
 #[derive(Default)]
 struct Window {
     cpu: VecDeque<[u64; 2]>,
+    timings: VecDeque<[f64; 5]>,
     completions: VecDeque<Arc<AtomicU64>>,
     frames: usize,
 }
 impl Window {
-    fn record(&mut self, frame: &mut GpuFrame<'_>, cpu: [f64; 2], s: &Stats, publish: bool) {
+    fn record(
+        &mut self,
+        frame: &mut GpuFrame<'_>,
+        cpu: [f64; 2],
+        s: &Stats,
+        phases: Breakdown,
+        publish: bool,
+    ) {
         self.frames += 1;
         if self.cpu.len() == 100 {
             self.cpu.pop_front();
+            self.timings.pop_front();
         }
+        // These disjoint wall-clock spans sum to encoding time. They
+        // include waits on other CPU threads. GPU completion is separate.
+        let streams = phases.streams;
+        self.timings.push_back([
+            phases.simulation_ms,
+            streams.extract_ms,
+            streams.upload_ms,
+            cpu[0] - phases.simulation_ms - streams.extract_ms - streams.upload_ms,
+            cpu[1] - cpu[0],
+        ]);
         self.cpu.push_back(cpu.map(|v| (v * 1000.).round() as u64));
         // No render-thread waits or GPU readbacks. Includes submit, queue
         // backlog and callback scheduling, not a hardware timestamp.
@@ -356,9 +391,16 @@ impl Window {
                 .map(|t| t.load(Ordering::Relaxed))
                 .filter(|&t| t > 0)
                 .collect();
+            let avg = |i: usize| {
+                self.timings.iter().map(|t| t[i]).sum::<f64>() / self.timings.len() as f64
+            };
             frame.emit(
                 "profile",
                 json!({"cpuUs":self.cpu,"completionUs":done,
+                "meanMs":{"simulate":avg(0),"extract":avg(1),"streamUpload":avg(2),
+                    "otherStep":avg(3),"outsideStep":avg(4)},
+                "planarDispatches":phases.planar_dispatches,
+                "planarInstances":streams.planar_instances,"denseInstances":streams.dense_instances,"streamBytes":streams.bytes,
                 "path":s.path,"draws":s.draws,"instances":s.instances,
                 "dispatches":s.dispatches,"instanceBytes":s.instance_bytes}),
             );
@@ -478,6 +520,7 @@ impl GpuRenderer for GameView {
             let ms = self.clock.sample(frame.time());
             match worker.encode(frame, input, ms, self.source, self.timeout) {
                 Ok(Output {
+                    phases,
                     stats: s,
                     step_ms: step,
                     startup_ms,
@@ -489,7 +532,7 @@ impl GpuRenderer for GameView {
                             frame.emit("startup", json!({"initMs":phases,"firstStepMs":step}));
                         }
                         if let Some(window) = &mut self.rolling {
-                            window.record(frame, [step, encode], &s, event.is_some());
+                            window.record(frame, [step, encode], &s, phases, event.is_some());
                         }
                     }
                     if let Some(value) = event {

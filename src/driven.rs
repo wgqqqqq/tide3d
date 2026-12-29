@@ -10,6 +10,7 @@ mod compute;
 mod graph;
 mod grouped;
 mod occlusion;
+mod planar;
 pub use graph::{FrameGraph, RenderPath, Stage};
 #[cfg(feature = "models")]
 mod pages;
@@ -219,7 +220,9 @@ struct Batch {
     scratch: Vec<usize>,
     meshes: Vec<GeometryBuffers>,
     bounds: Bounds,
+    // A planar batch stores compact poses instead of CPU model matrices.
     previous: Vec<Instance>,
+    planar: Option<Box<planar::Stream>>,
     data: Option<Allocation>,
 }
 
@@ -241,6 +244,57 @@ impl SyncStats {
 }
 
 impl Batch {
+    fn count(&self) -> usize {
+        self.planar
+            .as_deref()
+            .map_or(self.previous.len(), planar::Stream::len)
+    }
+
+    fn first(&self) -> Option<&Instance> {
+        self.planar
+            .as_deref()
+            .map(planar::Stream::first)
+            .or_else(|| self.previous.first())
+    }
+
+    fn needs_allocation(&self, bytes: u64, storage: bool) -> bool {
+        self.data
+            .as_ref()
+            .is_none_or(|a| a.source.size() < bytes || (!a.supports_visibility() && storage))
+    }
+
+    fn allocate(&mut self, device: &gpu::Device, count: usize, storage: bool) {
+        let limits = device.limits();
+        // Grow incrementally without rounding a supported batch past
+        // a binding or dispatch limit. Allocate exactly on first use.
+        let capacity = if self.data.is_some() {
+            let rounded = (count as u64).next_power_of_two();
+            if rounded * STRIDE <= limits.max_buffer_size
+                && (!storage || compute::fits(&limits, rounded))
+            {
+                rounded
+            } else {
+                count as u64
+            }
+        } else {
+            count as u64
+        };
+        let mut usage = Usage::VERTEX | Usage::COPY_DST;
+        if storage {
+            usage |= Usage::STORAGE;
+        }
+        let source = device.create_buffer(&gpu::BufferDescriptor {
+            label: Some("resident instances"),
+            size: capacity * STRIDE,
+            usage,
+            mapped_at_creation: false,
+        });
+        self.data = Some(Allocation {
+            source,
+            lists: None,
+        });
+    }
+
     fn maps(&self) -> &gpu::BindGroup {
         self.surface.as_ref().unwrap_or(&self.texture.group)
     }
@@ -326,10 +380,7 @@ impl Batch {
         }
         let gpu = compute.filter(|_| compute::fits(&limits, input.len() as u64));
         // Shrinking an oversized direct batch may permit GPU mode again.
-        let allocate = self
-            .data
-            .as_ref()
-            .is_none_or(|a| a.source.size() < bytes || (!a.supports_visibility() && gpu.is_some()));
+        let allocate = self.needs_allocation(bytes, gpu.is_some());
         // A simulation already knows its stream changed. Treat that as
         // a single span with no previous records to scan or compare.
         let old = if allocate || dense {
@@ -346,34 +397,7 @@ impl Batch {
             }
         }
         if allocate {
-            // Grow incrementally without rounding a supported batch past
-            // a binding or dispatch limit. Allocate exactly on first use.
-            let capacity = if self.data.is_some() {
-                let rounded = (input.len() as u64).next_power_of_two();
-                if rounded * STRIDE <= limits.max_buffer_size
-                    && (gpu.is_none() || compute::fits(&limits, rounded))
-                {
-                    rounded
-                } else {
-                    input.len() as u64
-                }
-            } else {
-                input.len() as u64
-            };
-            let mut usage = Usage::VERTEX | Usage::COPY_DST;
-            if gpu.is_some() {
-                usage |= Usage::STORAGE;
-            }
-            let source = device.create_buffer(&gpu::BufferDescriptor {
-                label: Some("resident instances"),
-                size: capacity * STRIDE,
-                usage,
-                mapped_at_creation: false,
-            });
-            self.data = Some(Allocation {
-                source,
-                lists: None,
-            });
+            self.allocate(device, input.len(), gpu.is_some());
         }
         let data = self.data.as_ref().unwrap();
         if input.len() != self.previous.len()
@@ -506,6 +530,7 @@ pub struct DrivenRenderer {
     workload: OnceLock<Workload>,
     group_limit: usize,
     compute: Option<Compute>,
+    planar_pipeline: Option<gpu::ComputePipeline>,
     raster: Raster,
     enabled: bool,
     lod_pixels: f32,
@@ -536,6 +561,7 @@ impl DrivenRenderer {
                 0
             },
             compute,
+            planar_pipeline: None,
             raster,
             enabled: !masked,
             lod_pixels: 28.,
@@ -683,7 +709,11 @@ impl DrivenRenderer {
         self.batches
             .iter()
             .find(|b| b.key == Key::External(id))
-            .map(|b| b.previous.as_slice())
+            .map(|b| {
+                b.planar
+                    .as_deref()
+                    .map_or(b.previous.as_slice(), planar::Stream::snapshot)
+            })
     }
 
     pub(crate) fn remove_external(&mut self, id: u32) {
@@ -795,6 +825,7 @@ impl DrivenRenderer {
             meshes,
             bounds,
             previous: Vec::new(),
+            planar: None,
             data: None,
         };
         if let Some(slot) = self.batches.iter_mut().find(|b| b.key == key) {
@@ -862,11 +893,15 @@ impl DrivenRenderer {
             .ok_or("upload this geometry before syncing instances")?;
         let instances = update.records();
         let scanned = instances.len();
-        let resized = batch.previous.len() != scanned;
+        let resized = batch.count() != scanned;
+        let switching = batch.planar.is_some();
         // Color and palette edits leave the grouped visibility table intact.
-        let regroup = resized || (scanned == 1 && batch.previous[0].matrix != instances[0].matrix);
+        let regroup = resized
+            || (scanned == 1
+                && (switching || batch.first().unwrap().matrix != instances[0].matrix));
         let stats = if let SourceUpdate::Diff(records, Some(slots)) = update
             && !resized
+            && !switching
         {
             batch.patch(queue, records, slots)?
         } else {
@@ -879,7 +914,10 @@ impl DrivenRenderer {
         };
         if resized {
             self.workload.take();
+        }
+        if resized || switching {
             batch.visible_for = None;
+            batch.planar = None;
         }
         self.grouped.dirty |= regroup;
         Ok(stats)
@@ -888,7 +926,7 @@ impl DrivenRenderer {
     fn active(&self) -> impl Iterator<Item = (&Batch, &Allocation)> {
         self.batches
             .iter()
-            .filter(|b| !b.previous.is_empty())
+            .filter(|b| b.count() > 0)
             .map(|b| (b, b.data.as_ref().unwrap()))
     }
 
@@ -909,7 +947,7 @@ impl DrivenRenderer {
             Workload::estimate(
                 self.active().map(|(b, a)| {
                     (
-                        b.previous.len() as u64,
+                        b.count() as u64,
                         u64::from(b.meshes[0].count / 3),
                         b.meshes.len(),
                         a.supports_visibility(),
@@ -1102,6 +1140,11 @@ impl DrivenRenderer {
         self.graph = FrameGraph::compile(
             path,
             needs_visibility,
+            self.planar_pipeline.is_some()
+                && self
+                    .batches
+                    .iter()
+                    .any(|b| b.planar.as_deref().is_some_and(planar::Stream::pending)),
             animated,
             self.raster.shadows_active(),
             self.terrain.as_ref().is_some_and(|s| s.stats.indirect),
@@ -1119,6 +1162,7 @@ impl DrivenRenderer {
         }
         for stage in self.graph.stages() {
             match stage {
+                Stage::Planar => self.expand_planar(encoder),
                 Stage::Depth => self.grouped.depth().depth(
                     encoder,
                     &self.raster,
@@ -1188,10 +1232,10 @@ impl DrivenRenderer {
         });
         pass.set_bind_group(0, &self.raster.view_group, &[]);
         for batch in &mut self.batches {
-            if batch.previous.is_empty() || (view.is_some() && batch.visible_for == view) {
+            if batch.count() == 0 || (view.is_some() && batch.visible_for == view) {
                 continue;
             }
-            let count = batch.previous.len() as u32;
+            let count = batch.count() as u32;
             let indices = batch.index_counts();
             let data = batch.data.as_mut().unwrap();
             let lists = data.lists.get_or_insert_with(|| {
@@ -1239,7 +1283,7 @@ impl DrivenRenderer {
                 pass.set_bind_group(1, &lists.source_group, &[]);
                 for (level, mesh) in b.meshes.iter().take(levels).enumerate() {
                     mesh.bind(pass);
-                    lists.draw(pass, level as u64, mesh.count, b.previous.len() as u32);
+                    lists.draw(pass, level as u64, mesh.count, b.count() as u32);
                 }
                 return;
             }
@@ -1254,14 +1298,14 @@ impl DrivenRenderer {
                 commands.draw(pass, i);
             } else {
                 b.meshes[0].bind(pass);
-                pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
+                pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.count() as u32);
             }
         };
         // Keep the command index assigned by the visibility pass. Sort draws,
         // never instances inside an InstancedMesh, for alpha compositing.
         let mut blended = Vec::new();
         for (i, (b, a)) in self.active().enumerate() {
-            let instance = &b.previous[0];
+            let instance = b.first().unwrap();
             let state = self.raster.state(instance.color[3]);
             if state.blended() {
                 let world = crate::Mat4::from_cols_array(&instance.matrix);

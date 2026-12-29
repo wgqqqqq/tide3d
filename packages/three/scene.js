@@ -733,10 +733,14 @@ function sync(backend, batch, slot, counters) {
         source.count !== count ||
         mesh.frustumCulled
       )
-        fail('NetworkFlow owns the instance attributes, count and culling while bound');
+        fail('Flow or NetworkFlow owns the instance attributes, count and culling while bound');
       const region = [source, source.revision, slot, ...matrix];
-      counters.regionBatches++;
-      counters.regionInstances += count;
+      counters.boundBatches++;
+      counters.boundInstances += count;
+      if (source.kind !== 'flow') {
+        counters.regionBatches++;
+        counters.regionInstances += count;
+      }
       if (unchanged(batch.state?.region, region)) return 0;
       const parent = Float32Array.from(matrix);
       counters.transferCalls++;
@@ -744,9 +748,12 @@ function sync(backend, batch, slot, counters) {
       // On Web the backend borrows the wasm-bindgen object. On native the
       // simulation holds only a weak reference to its owning renderer.
       let bytes;
-      if (backend.sync_regions) bytes = backend.sync_regions(batch.id, slot, parent, source.world);
-      else if (source.world.syncRegions) bytes = source.world.syncRegions(batch.id, slot, parent);
-      else fail('Regional network rendering requires a compatible Tide3D renderer');
+      const flow = source.kind === 'flow';
+      const submit = flow ? backend.sync_flow : backend.sync_regions;
+      const native = flow ? source.world.syncFlow : source.world.syncRegions;
+      if (submit) bytes = submit.call(backend, batch.id, slot, parent, source.world);
+      else if (native) bytes = native.call(source.world, batch.id, slot, parent);
+      else fail('Bound instances require a compatible Tide3D renderer');
       batch.state = { region };
       return bytes;
     }
@@ -1129,6 +1136,38 @@ export class SceneSync {
   #materialPass = 0;
   #materialEdits = none;
   #committed;
+  #snapshot;
+  invalidateSnapshot() {
+    this.#snapshot = undefined;
+  }
+  // A fixed scene may still have live simulation batches. Keep the selected
+  // draw list, camera packet and material table, never a copy of the poses.
+  #replay(plan, info, clock) {
+    const { backend, streams, width, height, view, palette, slots } = plan;
+    const counters = { ...plan.idle };
+    const start = clock();
+    let bytes = 0;
+    for (const batch of streams) bytes += sync(backend, batch, batch.slot, counters);
+    const synced = clock();
+    this.#committed = null;
+    const accepted = backend.render_materials
+      ? backend.render_materials(view, slots, none)
+      : backend.render(width, height, view, palette);
+    if (!accepted) return;
+    const submitted = clock();
+    if (backend.render_materials) this.#committed = plan.committed;
+    this.#snapshot = plan;
+    info.render.frame++;
+    info.render.calls = backend.draws();
+    info.render.triangles = plan.triangles;
+    counters.instanceBytes = bytes;
+    counters.path = backend.path();
+    counters.instances = backend.instances();
+    counters.visibilityDispatches = backend.dispatches();
+    counters.syncMs = start == null ? null : synced - start;
+    counters.submitMs = start == null ? null : submitted - synced;
+    info.tide = counters;
+  }
   #tree = new TransformSync();
   #batches = new Map();
   #id = 0;
@@ -1322,6 +1361,7 @@ export class SceneSync {
     unsupportedPrimitives = 'error',
     overlay = null,
     layer = null,
+    revision = undefined,
   ) {
     const custom = [];
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
@@ -1329,8 +1369,46 @@ export class SceneSync {
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
     const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
     const start = clock();
+    const last = this.#snapshot;
+    this.#snapshot = undefined;
+    const eligible =
+      revision !== undefined &&
+      !target &&
+      !diagnostic &&
+      !overlay?.children.length &&
+      camera.parent === null &&
+      !scene.overrideMaterial;
+    if (eligible && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    const key = eligible
+      ? [
+          backend,
+          scene,
+          camera,
+          revision,
+          width,
+          height,
+          background,
+          exposure,
+          shadows,
+          shadowMap?.type,
+          unsupportedPrimitives,
+          camera.layers.mask,
+          camera.coordinateSystem,
+          ...camera.matrixWorld.elements,
+          ...camera.projectionMatrix.elements,
+        ]
+      : null;
+    if (
+      key &&
+      last &&
+      unchanged(last.key, key) &&
+      last.bindings.every(([mesh, source, n]) => mesh[regionOwner] === source && mesh.count === n)
+    ) {
+      return this.#replay(last, info, clock);
+    }
     const matrix = this.#tree.update(backend, scene);
-    if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    if (!eligible && camera.parent === null && camera.matrixWorldAutoUpdate)
+      camera.updateMatrixWorld();
 
     const matrixMs = start == null ? null : clock() - start;
     const pass = ++this.#materialPass;
@@ -1360,6 +1438,8 @@ export class SceneSync {
       extractionBytes: 0,
       transferCalls: matrix.matrixCalls,
       transferBytes: matrix.matrixBytes,
+      boundBatches: 0,
+      boundInstances: 0,
       regionBatches: 0,
       regionInstances: 0,
       geometryBytes: 0,
@@ -1493,7 +1573,7 @@ export class SceneSync {
         object[regionOwner] &&
         (object[regionOwner].count !== object.count || m?.isShaderMaterial)
       )
-        fail('NetworkFlow requires a standard material and ownership of the instance count');
+        fail('Flow or NetworkFlow requires a standard material and ownership of the instance count');
       if (object.isInstancedMesh && object.count === 0) return;
       if (!g.attributes.position && !object[quads]) return;
       // Coarse CPU rejection precedes costly material work and uploads.
@@ -1891,6 +1971,62 @@ export class SceneSync {
       geometryUploads: uploads + (shaders?.tide.geometryUploads ?? 0),
       adapter: backend.adapter(),
       ...(diagnostic ? { diagnostics: diagnostic } : {}),
+      retainedScene: false,
     };
+    // Exclude live deformation, unready assets and custom passes. A zero
+    // count stream has no batch, so rebuilding on a count change is vital.
+    if (
+      key &&
+      !shaders &&
+      !counters.pendingSurfaceMaps &&
+      counters.environmentMap !== 'pending' &&
+      !counters.customHooks &&
+      !counters.bakedShaders &&
+      objects.every(
+        (o) =>
+          o.isMesh && !o.isSkinnedMesh && !o.morphTargetInfluences && !o.material?.isShaderMaterial,
+      )
+    ) {
+      const bindings = objects
+        .filter((o) => o[regionOwner])
+        .map((o) => [o, o[regionOwner], o.count]);
+      const streams = [...this.#batches.values()].filter((b) => b.objects[0]?.[regionOwner]);
+      if (
+        bindings.length &&
+        streams.length &&
+        bindings.every(([o, , n]) => n === 0 || streams.some((b) => b.objects[0] === o))
+      ) {
+        const idle = { ...info.tide };
+        for (const name in idle) if (typeof idle[name] === 'number') idle[name] = 0;
+        for (const field of [
+          'materialSlots',
+          'environmentIntensity',
+          'physicalApproximations',
+          'environmentApproximations',
+          'independentEmissiveMaps',
+          'vertexAO',
+          'fragmentAO',
+        ]) {
+          idle[field] = info.tide[field];
+        }
+        idle.retainedScene = true;
+        idle.transferCalls = 1;
+        idle.transferBytes = 4 * (view.length + (backend.render_materials ? 0 : palette.length));
+        this.#snapshot = {
+          key,
+          backend,
+          bindings,
+          streams,
+          triangles,
+          width,
+          height,
+          view: Float32Array.from(view),
+          palette: Float32Array.from(palette),
+          slots: slots.size,
+          committed: this.#committed,
+          idle,
+        };
+      }
+    }
   }
 }

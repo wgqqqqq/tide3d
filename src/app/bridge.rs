@@ -196,6 +196,7 @@ impl BatchRenderer {
 
     /// Borrow the last accepted world transforms and packed colors for a draw.
     /// Replacing the geometry clears this snapshot. No GPU readback is involved.
+    /// A planar stream expands a cached CPU copy only on explicit access.
     pub fn resident_instances(&self, id: u32) -> Option<&[Instance]> {
         self.renderer.external_instances(id)
     }
@@ -213,7 +214,8 @@ impl BatchRenderer {
     }
 
     /// Upload one fully dynamic instance stream and exchange ownership of
-    /// its CPU snapshot. On success `instances` contains the previous records.
+    /// its CPU snapshot. On success `instances` contains the previous records
+    /// (empty when switching from a compact planar stream).
     /// Clear it before refilling. A rejected update leaves both buffers intact.
     /// This bypasses the sparse diff and invalidates visibility every time.
     /// Use [Self::sync] for sparse changes and skip both for camera-only edits.
@@ -226,6 +228,27 @@ impl BatchRenderer {
     ) -> Result<SyncStats, String> {
         self.renderer
             .sync_dense_external(device, queue, id, instances)
+    }
+
+    /// Whether compact upright poses of this count fit the device. Callers
+    /// can choose [Self::sync_dense] for smaller or unsupported workloads.
+    pub fn supports_planar(&self, device: &wgpu::Device, count: usize) -> bool {
+        self.renderer.supports_planar(device, count)
+    }
+
+    /// Upload [x, z, forward_x, forward_z] records for upright meshes facing
+    /// local -Z. A single material slot and white tint apply to all records.
+    /// Model expansion runs on the next draw's encoder, before visibility.
+    /// An identical stream skips upload. Byte counts exclude configuration.
+    pub fn sync_planar(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        poses: &[[f32; 4]],
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer.sync_planar(device, queue, id, poses, slot)
     }
 
     /// Optional diagnostic readback of two u32 indirect counts per active

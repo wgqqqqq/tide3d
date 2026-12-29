@@ -1,0 +1,105 @@
+{
+  "stats": [
+    {
+      "mode": "planar",
+      "bytes": 65536,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 1232,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "unchanged",
+      "bytes": 0,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 256,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "translated",
+      "bytes": 278528,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "identity",
+      "bytes": 65536,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "partial",
+      "bytes": 17408,
+      "bound": 256,
+      "region": 256,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "restored",
+      "bytes": 65536,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "copied",
+      "bytes": 278528,
+      "bound": 0,
+      "region": 0,
+      "transfer": 262464,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 262144
+    },
+    {
+      "mode": "path",
+      "bytes": 204,
+      "bound": 3,
+      "region": 0,
+      "transfer": 1232,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "copied-path",
+      "bytes": 0,
+      "bound": 0,
+      "region": 0,
+      "transfer": 512,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 192
+    },
+    {
+      "mode": "empty",
+      "bytes": 0,
+      "bound": 0,
+      "region": 0,
+      "transfer": 224,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    }
+  ],
+  "errors": []
+}

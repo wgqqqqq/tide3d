@@ -69,11 +69,12 @@ fn panel() -> impl IntoElement {
         .filter(|n| matches!(n, 100 | 10000 | 100000))
         .unwrap_or(100);
     let copy = std::env::var_os("TIDE_CITY_COPY").is_some();
+    let live = std::env::var_os("TIDE_CITY_LIVE").is_some();
     let serial = std::env::var_os("TIDE_CITY_SERIAL").is_some();
     let worker = std::env::var_os("TIDE_CITY_WORKER").is_some();
     let defaults = move || {
         json!({"closed":false,"zoom":false,"night":false,"paused":false,"reset":0,
-        "trial":replay,"count":count,"copy":copy,"serial":serial,"shots":cfg!(target_os="ios")})
+        "trial":replay,"count":count,"copy":copy,"serial":serial,"live":live,"shots":cfg!(target_os="ios")})
     };
     let input = signal(defaults());
     let report = signal(Value::Null);

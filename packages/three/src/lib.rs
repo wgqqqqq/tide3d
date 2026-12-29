@@ -12,6 +12,8 @@ pub mod network;
 pub mod packet;
 pub mod settlement;
 pub mod squad;
+mod stream;
+pub use stream::{InstanceSource, StreamProfile};
 #[cfg(any(
     target_arch = "wasm32",
     feature = "pass-packet",
@@ -40,6 +42,7 @@ pub struct Bridge {
     extra: (usize, usize),
     settings: App,
     scratch: Vec<Instance>,
+    streams: stream::Streams,
     images: HashMap<u32, Weak<Texture>>,
     // Linear images never alias sRGB views. A shared ORM texture needs one upload.
     surfaces: HashMap<u32, wgpu::TextureView>,
@@ -65,6 +68,7 @@ impl Bridge {
             extra: (0, 0),
             settings: App::new(),
             scratch: Vec::new(),
+            streams: stream::Streams::new(),
             images: HashMap::new(),
             surfaces: HashMap::new(),
         }
@@ -460,8 +464,6 @@ impl Bridge {
             .map(|stats| stats.bytes)
     }
 
-    /// Fill the upload staging vector in Rust. Ownership of the previous
-    /// renderer snapshot returns here for reuse on the next dense update.
     pub fn sync_regions(
         &mut self,
         id: u32,
@@ -469,10 +471,7 @@ impl Bridge {
         parent: &[f32],
         regions: &network::RegionBatch,
     ) -> Result<usize, String> {
-        regions.instances(&mut self.scratch, slot, parent)?;
-        self.renderer
-            .sync_dense(&self.device, &self.queue, id, &mut self.scratch)
-            .map(|stats| stats.bytes)
+        self.sync_source(id, slot, parent, regions)
     }
 
     /// Update just one channel of a populated, fixed-layout instanced draw.

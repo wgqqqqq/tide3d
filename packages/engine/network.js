@@ -1,6 +1,11 @@
 // One Rust simulation per flow. An observation contains global counters plus
 // the selected positions. Neither editing the view nor reading it advances time.
-const regionOwner = Symbol.for('tide3d.network.regions');
+import {
+  instanceSource,
+  bindInstances,
+  updateInstances,
+  unbindInstances,
+} from './instance-binding.js';
 const header = 7,
   stride = 11;
 const validNode = (id, n) => Number.isInteger(id) && id >= 0 && id < n;
@@ -146,7 +151,6 @@ export class NetworkFlow {
   #regional;
   #capacity;
   #bound;
-  #workerCount = 1;
   #data;
   #agents;
   #stats;
@@ -161,7 +165,6 @@ export class NetworkFlow {
     try {
       if (this.#regional) {
         this.#capacity = options.agents.length * options.regions.length;
-        this.#workerCount = this.#world.workers();
       }
       this.observe(options.view);
     } catch (e) {
@@ -193,11 +196,7 @@ export class NetworkFlow {
       stats.moving = packet[8];
       stats.poseBytes = 0;
       stats.summaryBytes = packet.byteLength;
-      if (this.#bound) {
-        const source = this.#bound[regionOwner];
-        source.count = this.#bound.count = stats.visible;
-        source.revision++;
-      }
+      if (this.#bound) updateInstances(this.#bound, stats.visible);
       return stats;
     }
     if (this.#world.advancePacked) {
@@ -257,7 +256,13 @@ export class NetworkFlow {
     return this.#read(0, -1, view);
   }
   get workerCount() {
-    return this.#workerCount;
+    return this.#world?.workers?.() ?? 1;
+  }
+  get exportWorkerCount() {
+    return this.#world?.exportWorkers?.() ?? 1;
+  }
+  get workerLimit() {
+    return this.#world?.workerLimit?.() ?? this.workerCount;
   }
   get stats() {
     return this.#stats;
@@ -301,48 +306,19 @@ export class NetworkFlow {
   bind(mesh) {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!this.#regional) throw Error('NetworkFlow.bind requires regions');
-    if (this.#bound || mesh?.[regionOwner]) throw Error('NetworkFlow already bound');
-    if (
-      !mesh?.isInstancedMesh ||
-      mesh.instanceMatrix.count < this.#capacity ||
-      mesh.instanceColor ||
-      mesh.morphTexture ||
-      mesh.material?.isShaderMaterial
-    )
-      throw TypeError(
-        'Expected a full-capacity InstancedMesh without per-instance colors, morphs or custom shaders',
-      );
-    const matrix = mesh.instanceMatrix;
-    Object.defineProperty(mesh, regionOwner, {
-      configurable: true,
-      value: {
-        world: this.#world,
-        revision: 0,
-        count: this.#stats.visible,
-        matrix,
-        version: matrix.version,
-        array: matrix.array,
-        cull: mesh.frustumCulled,
-      },
-    });
-    this.#bound = mesh;
-    mesh.frustumCulled = false;
-    mesh.count = this.#stats.visible;
+    if (this.#bound) throw Error('NetworkFlow already bound');
+    this.#bound = bindInstances(this.#world, 'regions', mesh, this.#capacity, this.#stats.visible);
     return this;
   }
   unbind() {
-    const mesh = this.#bound;
-    if (!mesh) return;
-    mesh.count = 0;
-    mesh.frustumCulled = mesh[regionOwner].cull;
-    delete mesh[regionOwner];
+    unbindInstances(this.#bound);
     this.#bound = undefined;
   }
   sync(...meshes) {
     if (!this.#world) throw Error('NetworkFlow disposed');
     const p = this.#data,
       n = this.#stats.visible;
-    if (this.#bound || meshes.some((mesh) => mesh?.[regionOwner]))
+    if (this.#bound || meshes.some((mesh) => mesh?.[instanceSource]))
       throw Error('NetworkFlow owns this draw. Call unbind() before sync()');
     if (
       !meshes.length ||

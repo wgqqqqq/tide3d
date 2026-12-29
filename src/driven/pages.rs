@@ -41,13 +41,13 @@ impl DrivenRenderer {
             indices: source.indices.clone(),
             count: (source.indices.size() / 4) as u32,
         };
-        if !batch.previous.is_empty()
+        if batch.count() > 0
             && let Some(lists) = batch.data.as_ref().and_then(|d| d.lists.as_ref())
         {
             lists.configure(
                 queue,
                 batch.bounds,
-                batch.previous.len() as u32,
+                batch.count() as u32,
                 [batch.meshes[0].count, 0],
             );
         }

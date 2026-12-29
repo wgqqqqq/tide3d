@@ -61,6 +61,42 @@ CITY_RESULTS=target/city/ios-extra node "$p/compare.mjs" --ios "$SIM" --count 10
 CITY_RESULTS=target/city/ios-extra node "$p/pixels.mjs" 513 --count 100000 --paths
 ```
 
-每种规模的输出保存在 `target/city/scale/<数量>/<平台>`。默认对比原生自动路径和 WKWebView。传入 `--variants` 依次额外运行矩阵复制、串行、请求 Direct、请求 GPU Driven、独立 Worker 五组原生控制实验。可选路径受设备能力限制，按结果中的 `profile.path`、`dispatches` 读实际选择。命令在第 120、240、360、480 步核对状态。每段预热 20 次，收集 100 个回调间隔和 CPU 耗时。模拟器截图时暂停推进。工具不会用帧率阈值判定正确性。
+每种规模的输出保存在 `target/city/scale/<数量>/<平台>`。默认对比原生自动路径和 WKWebView。传入 `--variants` 额外运行下表中的原生控制实验。可选路径受设备能力限制，按结果中的 `profile.path`、`dispatches` 读实际选择。命令在第 120、240、360、480 步核对状态。每段预热 20 次，收集 100 个回调间隔和 CPU 耗时。模拟器截图时暂停推进。工具不会用帧率阈值判定正确性。
 
 原生程序可单独设置 `TIDE_CITY_COUNT=100000` 起步。默认在 NSH 渲染线程直接编码可信的本地脚本。设置 `TIDE_CITY_WORKER=1` 可回到独立 Worker。设置 `TIDE_CITY_SERIAL=1` 禁用分区并行，`TIDE_CITY_COPY=1` 显式读回实例矩阵，`TIDE_RENDER_MODE=direct|gpu|auto` 选择请求的渲染路径。前三个开关以变量存在为准，结束后取消设置。详见[分区 API](../../packages/engine/NETWORK.md)和[测试记录](../../docs/alpha-2-city-scale.zh-CN.md)。
+
+## 第二十八轮的移动端成本拆分
+
+默认路径自动选择线程预算和实例格式，对有明确版本号的固定布景启用复用。下面的命令在同一 release 程序中逐项关闭优化。先按上文完成 Web 及 Apple 两端的构建，设置已启动的 iPhone 16 模拟器标识 `SIM`。测试期间关闭其他性能任务。
+
+```sh
+p=tools/three/reference/city
+node packages/three/stream-check.mjs
+node "$p/regions-parity.mjs"
+node "$p/input.mjs" --scale
+for n in 100000 10000; do
+  export CITY_RESULTS=target/city/resident/$n
+  modes=baseline,dense,live
+  if [ "$n" = 100000 ]; then modes="$modes,serial,fixed6,driven"; fi
+  node "$p/compare.mjs" --count "$n" --ios "$SIM" --modes "$modes"
+  node "$p/compare.mjs" --count "$n" --modes "$modes,copy,direct"
+  node "$p/pixels.mjs" 513 --count "$n"
+  node "$p/pixels.mjs" 513 --count "$n" --against baseline --exact
+done
+unset CITY_RESULTS
+```
+
+每次测量都会先跑 `gpu`（GPUView 自动路径）与 `three`（WKWebView）。`--modes` 选择附加配置，`--variants` 运行全部附加项。各配置启动独立进程。
+
+| 配置 | 相对默认路径的变化 |
+| --- | --- |
+| `baseline` | 完整矩阵上传、普通场景提取、固定最多 6 线程。模拟上轮设置，程序仍用当前版本 |
+| `dense` | `TIDE_INSTANCE_STREAM=dense` 只关闭紧凑实例流 |
+| `live` | `TIDE_CITY_LIVE=1` 只关闭布景复用，每帧普通 `render` |
+| `fixed2` / `fixed4` / `fixed6` | `TIDE_WORLD_WORKERS` 覆盖调度上限与自动校准 |
+| `serial` | 串行推进和导出 |
+| `copy` | 从 JS 同步矩阵，使用普通场景提取 |
+| `direct` / `driven` | 请求直接绘制或 GPU 剔除。实例格式单独选择 |
+| `worker` | 使用独立 QuickJS Worker |
+
+`profile.meanMs` 的五个分项可相加，详细口径见 [NSH](../../docs/nsh.md)。WebView 的 `jsPhases` 在 JS 内分别计时推进及姿态写入。每阶段的 `workerCount` 和 `exportWorkerCount` 表示最后一个样本的调度上限，`workerLimit` 为进程允许的上限。`--against baseline --exact` 在任意视口像素不同时返回失败。结果见[第二十八轮报告](../../docs/alpha-2-resident.zh-CN.md)。

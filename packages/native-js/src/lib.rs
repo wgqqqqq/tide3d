@@ -15,6 +15,7 @@ mod heap_probe;
 mod image;
 mod materials;
 mod packing;
+mod phases;
 mod points;
 pub mod replay;
 mod simulation;

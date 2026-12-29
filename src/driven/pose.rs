@@ -150,10 +150,10 @@ impl DrivenRenderer {
 
     fn invalidate_external(&mut self, id: u32, queue: &gpu::Queue) {
         let b = self.external(id).unwrap();
-        if !b.previous.is_empty()
+        if b.count() > 0
             && let Some(lists) = b.data.as_ref().and_then(|d| d.lists.as_ref())
         {
-            lists.configure(queue, b.bounds, b.previous.len() as u32, b.index_counts());
+            lists.configure(queue, b.bounds, b.count() as u32, b.index_counts());
         }
         b.visible_for = None;
         self.grouped.dirty = true;

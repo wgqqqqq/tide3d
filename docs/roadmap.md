@@ -6,7 +6,7 @@ Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS si
 
 [Skybreak](../examples/skybreak/README.md) exercises a Rust capsule controller, a moving support, multi-touch actions, scoped level resources and skinned PBR rendering. [Validation](alpha-2-skybreak.zh-CN.md) covers Web and macOS gameplay, both mobile builds and iOS simulator resume. A physical handset playthrough remains open.
 
-[Pocket City](alpha-2-pocket-city.zh-CN.md) tests fixed-step navigation, packed instance transforms, independent matrix and color updates, and direct drawing into an embedded NSH target. Engine capability and performance now take priority. The [regional scaling test](alpha-2-city-scale.zh-CN.md) uses 10,000 and 100,000 moving agents with shared topology. It measures the cost of explicit JavaScript matrix transfers, Rust-owned instance generation and view filtering separately. See the [engineering plan](engine-plan.zh-CN.md) for the current priorities.
+[Pocket City](alpha-2-pocket-city.zh-CN.md) tests fixed-step navigation, packed instance transforms, independent matrix and color updates, and direct drawing into an embedded NSH target. Engine capability and performance now take priority. The [regional scaling test](alpha-2-city-scale.zh-CN.md) uses 10,000 and 100,000 simulated agents with shared topology. The [resident stream test](alpha-2-resident.zh-CN.md) compares compact GPU streams, retained scenes and adaptive scheduling against a matched native control and WKWebView. It measures the cost of explicit JavaScript matrix transfers, Rust-owned instance generation and view filtering separately. See the [engineering plan](engine-plan.zh-CN.md) for the current priorities.
 
 ## Current architecture
 

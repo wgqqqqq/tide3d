@@ -308,6 +308,16 @@ export class TideRenderer {
     this.dispose();
   }
   render(scene, camera) {
+    return this.#draw(scene, camera);
+  }
+  // Explicit snapshot contract. Only the bound instance sources and camera
+  // can change without a new scene revision.
+  renderRetained(scene, camera, revision) {
+    if (typeof revision !== 'string' && !Number.isSafeInteger(revision))
+      throw TypeError('renderRetained needs a scene revision (string or integer)');
+    return this.#draw(scene, camera, revision);
+  }
+  #draw(scene, camera, revision) {
     if (this.#disposed) throw new Error('Cannot render after dispose()');
     if (!this.#backend) {
       this.#pending = this.#multipass ? null : [scene, camera];
@@ -323,6 +333,7 @@ export class TideRenderer {
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {
+      this.#sync.invalidateSnapshot();
       this.#passes ??= new TargetPasses(this.#backend);
       this.#passes.draw(
         this.#target,
@@ -369,6 +380,7 @@ export class TideRenderer {
               );
               return stats;
             },
+        revision,
       );
     }
     if (render.frame !== frame) this.info.tide.shaderPolicy = this.shaderPolicy;

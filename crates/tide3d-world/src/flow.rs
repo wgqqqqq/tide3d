@@ -318,28 +318,43 @@ impl Flow {
         self.index();
     }
 
-    /// Return global [tick, passes, lane changes, yielding, violations], then
-    /// [id, progress, lateral offset, speed, target side, yielding] in ID order
-    /// for the half-open forward interval [start, start + span) on the loop.
-    pub fn read(&self, start: f64, span: f64) -> Vec<f64> {
-        let mut out = vec![
+    /// Global [tick, passes, lane changes, yielding, violations].
+    pub fn summary(&self) -> [f64; 5] {
+        [
             self.tick as f64,
             self.passes as f64,
             self.changes as f64,
             self.waiting as f64,
             self.violations as f64,
-        ];
+        ]
+    }
+
+    /// [id, progress, lateral offset, speed, target side, yielding] in ID order
+    /// for the half-open forward interval [start, start + span) on the loop.
+    pub fn visible_rows(&self, start: f64, span: f64) -> impl Iterator<Item = [f64; 6]> + '_ {
         let start = start.rem_euclid(self.length);
-        if span >= self.length {
-            out.reserve(self.agents.len() * 6);
-        }
-        for (i, a) in self.agents.iter().enumerate() {
-            if span >= self.length || distance(start, a.phase, self.length) < span {
+        self.agents
+            .iter()
+            .enumerate()
+            .filter(move |(_, a)| {
+                span >= self.length || distance(start, a.phase, self.length) < span
+            })
+            .map(move |(i, a)| {
                 let side = if a.lane == 0 { -1. } else { 1. };
                 let t = a.remaining as f64 / self.duration as f64;
                 let x = side * self.offset * (1. - 2. * t * t * (3. - 2. * t));
-                out.extend([i as f64, a.s, x, a.speed, side, f64::from(a.braking)]);
-            }
+                [i as f64, a.s, x, a.speed, side, f64::from(a.braking)]
+            })
+    }
+
+    /// Return global counters followed by the selected interval.
+    pub fn read(&self, start: f64, span: f64) -> Vec<f64> {
+        let mut out = self.summary().to_vec();
+        if span >= self.length {
+            out.reserve(self.agents.len() * 6);
+        }
+        for row in self.visible_rows(start, span) {
+            out.extend(row);
         }
         out
     }

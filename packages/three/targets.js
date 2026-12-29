@@ -1057,7 +1057,7 @@ export class TargetPasses {
       }
       requireValue(
         !o[Symbol.for('tide3d.network.regions')],
-        'NetworkFlow requires the standard material path',
+        'Bound instances require the standard material path',
       );
       let n = o.isInstancedMesh ? o.count : 1;
       if (!o.isInstancedMesh && g.isInstancedBufferGeometry) {

@@ -215,7 +215,7 @@ struct Agent {
     lane: usize,
     previous: usize,
     p: f64,
-    cruise: f64,
+    distance: f64, // Unobstructed travel per fixed tick.
     speed: f64,
     age: u64,
     trips: u64,
@@ -314,6 +314,7 @@ pub struct Network {
     offset: f64,
     closed: Option<usize>,
     next: Arc<[usize]>,
+    connected: bool,
     stats: Stats,
     moving: usize,
     // Keep the open plan plus the most recent closure, never one per edge.
@@ -369,7 +370,7 @@ impl Network {
                 lane,
                 previous: lane,
                 p: progress,
-                cruise,
+                distance: cruise / RATE,
                 speed: cruise,
                 age: 0,
                 trips: 0,
@@ -388,6 +389,7 @@ impl Network {
             gap,
             offset,
             closed: None,
+            connected: !next[..n].contains(&NONE),
             next: next.into(),
             moving: 0,
             stats: Stats::default(),
@@ -470,6 +472,9 @@ impl Network {
                     }
                 }
             }
+            // The graph is undirected. Reachability from one node suffices
+            // to skip per-agent stranded lookups while it stays connected.
+            self.connected = !next[..self.map.nodes.len()].contains(&NONE);
             let old = std::mem::replace(&mut self.next, next);
             if self.closed.is_none() || closed.is_none() {
                 self.cached = Some((self.closed, old));
@@ -484,7 +489,7 @@ impl Network {
         for (i, a) in self.agents.iter().enumerate() {
             let e = map.lanes[a.lane];
             let ahead = self.queues.links[i].ahead;
-            let mut d = a.cruise / RATE;
+            let mut d = a.distance;
             if ahead != NONE {
                 d = d.min((self.agents[ahead].p - a.p - self.gap).max(0.));
             }
@@ -537,13 +542,15 @@ impl Network {
             }
             a.speed = d * RATE;
             self.moving += usize::from(a.speed > 1e-7);
-            if d + 1e-9 < a.cruise / RATE {
+            if d + 1e-9 < a.distance {
                 a.age += 1;
                 self.stats.waiting += 1;
             } else {
                 a.age = 0;
             }
-            self.stats.stranded += usize::from(self.next[a.key(map)] == NONE);
+            if !self.connected {
+                self.stats.stranded += usize::from(self.next[a.key(map)] == NONE);
+            }
             self.stats.occupants += usize::from(Some(a.lane / 2) == closed);
         }
         Ok(self.stats)
@@ -559,9 +566,11 @@ impl Network {
     }
 
     /// All positions in stable ID order. Observing poses never advances time.
+    #[inline]
     pub fn poses(&self) -> impl Iterator<Item = Pose> + '_ {
         (0..self.agents.len()).map(|id| self.pose(id))
     }
+    #[inline]
     fn pose(&self, id: usize) -> Pose {
         let a = &self.agents[id];
         let lane = self.map.lanes[a.lane];
@@ -593,6 +602,7 @@ impl Network {
     }
     /// A cubic curve joins lane offsets at a turn or a U-turn. The clock
     /// traverses the reserved interval uniformly, not by arc length.
+    #[inline]
     fn crossing(&self, at: [f64; 2], v: [f64; 2], u: [f64; 2], p: f64) -> ([f64; 2], [f64; 2]) {
         let t = (p + self.gap) / (self.gap * 2.);
         let s = 1. - t;

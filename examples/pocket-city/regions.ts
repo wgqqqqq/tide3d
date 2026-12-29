@@ -2,7 +2,13 @@ import * as T from '@tide3d/three';
 import { NetworkFlow, type RoadNetwork, type NetworkAgentOptions } from '@tide3d/engine';
 
 export type Scale = 100 | 10000 | 100000;
-export type Workload = { count?: Scale; copy?: boolean; serial?: boolean; submitAll?: boolean };
+export type Workload = {
+  count?: Scale;
+  copy?: boolean;
+  serial?: boolean;
+  live?: boolean;
+  submitAll?: boolean;
+};
 
 // The detailed central island is always region 0. Each other island gets its
 // own traffic queues and cruise multiplier, all sharing the same road layout.
@@ -126,6 +132,9 @@ export function regionScene(
         tiles.material.color.setHex(lights ? 0x5b7c9d : 0xffffff);
       }
       return { ...flow.stats, workerCount: flow.workerCount ?? 1, submitted: cars.count };
+    },
+    schedule() {
+      return { workerLimit: flow.workerLimit ?? 1, exportWorkerCount: flow.exportWorkerCount ?? 1 };
     },
     dispose() {
       flow.dispose();

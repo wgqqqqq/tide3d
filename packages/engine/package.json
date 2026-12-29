@@ -71,6 +71,7 @@
     "settlement.d.ts",
     "procedural.js",
     "procedural.d.ts",
+    "instance-binding.js",
     "network.js",
     "network.d.ts",
     "NETWORK.md",

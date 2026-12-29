@@ -174,7 +174,7 @@ impl HiZ {
     pub fn select(&mut self, batches: &[Batch]) {
         let mut candidates = Vec::new();
         for (i, b) in batches.iter().enumerate() {
-            let Some(instance) = b.previous.first() else {
+            let Some(instance) = b.first() else {
                 continue;
             };
             let triangles = b.meshes[0].count / 3;
