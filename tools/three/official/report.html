@@ -332,14 +332,15 @@
   <main>
     <header><b>Tide3D　/　官方示例对照</b><small>THREE.JS　r188　·　9f7518675</small></header>
     <h1>同一份示例，三种渲染路径</h1>
-    <p>首批 8 个示例 · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
+    <p>实测 12 个示例 · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
     <div class="panel" id="preview">
       <nav id="views"></nav>
       <article id="details"></article>
       <div class="legend">
         以原版 WebGL 2 作为对照。截图取第 12 帧，点击放大。MAE 为每通道绝对差均值（0–255），Δ &gt;
         16 表示至少一条颜色通道相差超过 16 的像素占比。绘制数来自最后一次
-        render，不含之前的离屏遍数。固定步回放不衡量 FPS。
+        render，不含之前的离屏遍数。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB 通道变化超过
+        2 的像素占比。状态和 MAE 以开启时为准。固定步回放不衡量 FPS。
       </div>
     </div>
     <h2>候选目录</h2>
@@ -375,7 +376,7 @@
       <details open>
         <summary>如何读这份看板</summary>
         <p>
-          622 个候选按文件名前缀分为 WebGL 286、WebGPU 258、其他 78。优先池 32 个，包含首批 8
+          622 个候选按文件名前缀分为 WebGL 286、WebGPU 258、其他 78。优先池 32 个，其中已实测 12
           个。搜索会在全目录查找。源码线索来自 HTML
           文本检索，仅供选择测试。点击示例名可查看对应版本的上游源码。
         </p>
@@ -396,34 +397,225 @@
     </dialog>
   </main>
   <script>
-    const data=/*INVENTORY*/,rows=data.rows,$=id=>document.getElementById(id),labels=['立方体','实例拾取','透视拾取','正交拾取','glTF','动画混合','聚光阴影','离屏渲染'];
-    const names=['three.js · WebGL 2','Tide3D · WebGPU','macOS · Metal'];
-    const hints=['','', '', '', '天空纹理上限为 1024 × 512，留意背景细节与头盔金属高光。','对比蒙皮姿态和投影边缘。原生端通过命令触发混合。','单张方形投影与一台聚光阴影相机。注意雕像明暗交界、地面纹理和阴影。','辅助方向光使用远处的恒定光近似，核对 Phong 高光颜色和离屏采样方向。'];
-    const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-    const chip=(v='unknown',name='')=>'<span class="chip '+(v==='pass'?'verified':v)+'">'+name+({pass:'完整',partial:'近似',blocked:'阻塞',unknown:'未验证'})[v]+'</span>';
-    let size=8;
-    $('zoom').onclick=()=>$('zoom').close();
-    const reports=rows.flatMap(r=>r.results||[]);
-    $('summary').textContent='已出图 '+reports.filter(r=>r.image).length+' / 24　交互通过 '+reports.filter(r=>r.interaction==='pass').length+' / 24';
-    function detail(index){
-     const r=rows[index],e=r.results,info=e.find(x=>x.sourceHash);
-     $('views').innerHTML=labels.map((v,i)=>'<button class="'+(i===index?'active':'')+'" onclick="detail('+i+')">'+v+'</button>').join('');
-     $('details').innerHTML='<div class="row"><h2>'+r.label+'</h2><code>'+r.id+'</code></div><p>'+r.goal+' '+hints[index]+'</p><div class="shots">'+e.map((x,i)=>{
-     const pic=x.image?'<img alt="'+r.label+' '+names[i]+'" src="'+x.image+'">':'';
-     const metrics=x.diff?'MAE '+x.diff.mae+'　Δ &gt; 16　'+x.diff.pctOver16+'%':i===0&&pic?'基准截图':esc(x.note);
-     return '<figure><figcaption><b>'+names[i]+'</b><span>'+(pic?x.evidence.calls+' 次绘制':'')+'</span></figcaption>'+pic+'<div class="states">'+chip(x.api,'API ')+chip(x.visual,'画面 ')+chip(x.interaction,'交互 ')+'</div><p>'+metrics+'</p></figure>';
-     }).join('')+'</div><details><summary>'+(info?info.lines+' 行上游模块 · 核验过的模块改动 0 行 · ':'')+'宿主适配与交互记录</summary>'+e.map((x,i)=>'<p><b>'+names[i]+'</b>　'+esc(x.adapters)+'</p>').join('')+'<pre id="raw"></pre></details>';
-     $('raw').textContent=JSON.stringify(e,(k,v)=>k==='image'?undefined:v,2);
-     for(const img of $('details').querySelectorAll('img'))img.onclick=()=>{$('full').src=img.src;$('full').alt=img.alt;$('zoom').showModal()};
+    const data = /*INVENTORY*/ null,
+      rows = data.rows,
+      $ = (id) => document.getElementById(id),
+      labels = [
+        '立方体',
+        '实例拾取',
+        '透视拾取',
+        '正交拾取',
+        'glTF',
+        '动画混合',
+        '聚光阴影',
+        '离屏渲染',
+        'HDR',
+        '清漆',
+        '泛光',
+        '折射',
+      ];
+    const names = ['three.js · WebGL 2', 'Tide3D · WebGPU', 'macOS · Metal'];
+    const hints = [
+      '',
+      '',
+      '',
+      '',
+      '天空纹理上限为 1024 × 512，留意背景细节与头盔金属高光。',
+      '对比蒙皮姿态和投影边缘。原生端通过命令触发混合。',
+      '单张方形投影与一台聚光阴影相机。注意雕像明暗交界、地面纹理和阴影。',
+      '辅助方向光使用远处的恒定光近似，核对 Phong 高光颜色和离屏采样方向。',
+      '立方体转换为全景图后预滤波，细节受全景图分辨率限制。',
+      '清漆法线独立采样，暂用各向同性过滤。',
+      '五层 HDR 模糊叠加，使用 Tide3D 的后处理适配。',
+      'Tide3D 折射环境贴图，无法显示前方或背后的其他动态物体。',
+    ];
+    const esc = (s) =>
+      String(s ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    const chip = (v = 'unknown', name = '') =>
+      '<span class="chip ' +
+      (v === 'pass' ? 'verified' : v) +
+      '">' +
+      name +
+      { pass: '完整', partial: '近似', blocked: '阻塞', unknown: '未验证' }[v] +
+      '</span>';
+    let size = 12;
+    $('zoom').onclick = () => $('zoom').close();
+    const reports = rows.flatMap((r) => r.results || []);
+    $('summary').textContent =
+      '已出图 ' +
+      reports.filter((r) => r.image).length +
+      ' / 36　交互通过 ' +
+      reports.filter((r) => r.interaction === 'pass').length +
+      ' / 36';
+    function detail(index, off = false) {
+      const r = rows[index],
+        e = r.results,
+        info = e.find((x) => x.sourceHash);
+      $('views').innerHTML = labels
+        .map(
+          (v, i) =>
+            '<button class="' +
+            (i === index ? 'active' : '') +
+            '" onclick="detail(' +
+            i +
+            ')">' +
+            v +
+            '</button>',
+        )
+        .join('');
+      const toggle = e.every((x) => x.offImage)
+        ? '<button id="toggle" aria-pressed="' +
+          off +
+          '" onclick="detail(' +
+          index +
+          ',' +
+          !off +
+          ')">' +
+          (off ? '当前已关 · 恢复效果' : '当前已开 · 关闭效果') +
+          '</button>'
+        : '';
+      $('details').innerHTML =
+        '<div class="row"><h2>' +
+        r.label +
+        '</h2><code>' +
+        r.id +
+        '</code>' +
+        toggle +
+        '</div><p>' +
+        r.goal +
+        ' ' +
+        hints[index] +
+        '</p><div class="shots">' +
+        e
+          .map((x, i) => {
+            const pic = x.image
+              ? '<img alt="' +
+                r.label +
+                ' ' +
+                names[i] +
+                '" src="' +
+                (off ? x.offImage : x.image) +
+                '">'
+              : '';
+            const response = x.effectDiff
+              ? '<p>开关差异　' +
+                ((100 * x.effectDiff.pixelsOver2) / (768 * 512)).toFixed(2) +
+                '% 像素改变</p>'
+              : '';
+            const metrics =
+              x.visual === 'blocked'
+                ? esc(x.note)
+                : off
+                  ? '已关闭 ' + esc(x.effect)
+                  : x.diff
+                    ? 'MAE ' + x.diff.mae + '　Δ &gt; 16　' + x.diff.pctOver16 + '%'
+                    : i === 0 && pic
+                      ? '基准截图'
+                      : esc(x.note);
+            return (
+              '<figure><figcaption><b>' +
+              names[i] +
+              '</b><span>' +
+              (pic && !off ? x.evidence.calls + ' 次绘制' : '') +
+              '</span></figcaption>' +
+              pic +
+              '<div class="states">' +
+              chip(x.api, 'API ') +
+              chip(x.visual, '画面 ') +
+              chip(x.interaction, '交互 ') +
+              '</div><p>' +
+              metrics +
+              '</p>' +
+              response +
+              '</figure>'
+            );
+          })
+          .join('') +
+        '</div><details><summary>' +
+        (info ? info.lines + ' 行上游模块 · 核验过的模块改动 0 行 · ' : '') +
+        '宿主适配与交互记录</summary>' +
+        e.map((x, i) => '<p><b>' + names[i] + '</b>　' + esc(x.adapters) + '</p>').join('') +
+        '<pre id="raw"></pre></details>';
+      $('raw').textContent = JSON.stringify(
+        e,
+        (k, v) => (k === 'image' || k === 'offImage' ? undefined : v),
+        2,
+      );
+      for (const img of $('details').querySelectorAll('img'))
+        img.onclick = () => {
+          $('full').src = img.src;
+          $('full').alt = img.alt;
+          $('zoom').showModal();
+        };
     }
-    function show(v){size=v;$('q').value='';$('group').selectedIndex=0;render()}
-    function render(){
-     const s=$('q').value.trim().toLowerCase(),g=$('group').value;
-     $('sets').innerHTML=[[8,'首批 8'],[32,'优先池 32'],[622,'全部 622']].map(([k,v])=>'<button class="'+((s?622:size)===k?'active':'')+'" onclick="show('+k+')">'+v+'</button>').join('');
-     const pool=rows.slice(0,s?622:size).filter(r=>(g==='全部类型'||r.group===g)&&[r.id,r.label,r.section,...r.tags].join(' ').toLowerCase().includes(s));
-     $('count').textContent=pool.length+' 项';
-     $('body').innerHTML=pool.map(r=>'<tr><td><a href="https://github.com/mrdoob/three.js/blob/'+data.revision+'/examples/'+r.id+'.html" target="_blank" rel="noopener"><code>'+r.id+'</code> ↗</a><small>'+r.section+(r.rank?'　·　'+(r.rank<=8?'首批':'优先池'):'')+'</small></td><td>'+(r.tags.map(t=>'<span class="tag">'+t+'</span>').join('')||'—')+'</td><td>'+chip(r.results?.[1]?.status)+'</td><td>'+chip(r.results?.[2]?.status)+'</td><td>'+(r.rank&&r.rank<=8?'<button onclick="detail('+(r.rank-1)+');document.getElementById(\'preview\').scrollIntoView()">查看</button>':'—')+'</td></tr>').join('')||'<tr><td colspan="5">没有匹配项。请更换关键词或类型。</td></tr>';
+    function show(v) {
+      size = v;
+      $('q').value = '';
+      $('group').selectedIndex = 0;
+      render();
     }
-    $('q').oninput=render;$('group').onchange=render;detail(6);render();
+    function render() {
+      const s = $('q').value.trim().toLowerCase(),
+        g = $('group').value;
+      $('sets').innerHTML = [
+        [12, '实测 12'],
+        [32, '优先池 32'],
+        [622, '全部 622'],
+      ]
+        .map(
+          ([k, v]) =>
+            '<button class="' +
+            ((s ? 622 : size) === k ? 'active' : '') +
+            '" onclick="show(' +
+            k +
+            ')">' +
+            v +
+            '</button>',
+        )
+        .join('');
+      const pool = rows
+        .slice(0, s ? 622 : size)
+        .filter(
+          (r) =>
+            (g === '全部类型' || r.group === g) &&
+            [r.id, r.label, r.section, ...r.tags].join(' ').toLowerCase().includes(s),
+        );
+      $('count').textContent = pool.length + ' 项';
+      $('body').innerHTML =
+        pool
+          .map(
+            (r) =>
+              '<tr><td><a href="https://github.com/mrdoob/three.js/blob/' +
+              data.revision +
+              '/examples/' +
+              r.id +
+              '.html" target="_blank" rel="noopener"><code>' +
+              r.id +
+              '</code> ↗</a><small>' +
+              r.section +
+              (r.rank ? '　·　' + (r.rank <= 12 ? '实测' : '优先池') : '') +
+              '</small></td><td>' +
+              (r.tags.map((t) => '<span class="tag">' + t + '</span>').join('') || '—') +
+              '</td><td>' +
+              chip(r.results?.[1]?.status) +
+              '</td><td>' +
+              chip(r.results?.[2]?.status) +
+              '</td><td>' +
+              (r.rank && r.rank <= 12
+                ? '<button onclick="detail(' +
+                  (r.rank - 1) +
+                  ");document.getElementById('preview').scrollIntoView()\">查看</button>"
+                : '—') +
+              '</td></tr>',
+          )
+          .join('') || '<tr><td colspan="5">没有匹配项。请更换关键词或类型。</td></tr>';
+    }
+    $('q').oninput = render;
+    $('group').onchange = render;
+    detail(9);
+    render();
   </script>
 </html>

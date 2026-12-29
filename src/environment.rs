@@ -22,6 +22,40 @@ pub struct Environment {
 struct Probe {
     diffuse: Vec<u16>,
     specular: Vec<u16>,
+    transmission: Option<Transmission>,
+}
+
+// One linear north-first panorama, used only for smooth refraction.
+// A prefiltered 64px cube alone blurs glass even for zero thickness.
+struct Transmission {
+    width: u32,
+    height: u32,
+    rgba: Vec<u16>,
+}
+
+impl Transmission {
+    fn from_levels(levels: &[Panorama], north_first: bool) -> Option<Self> {
+        // Reuse the filtered levels already built for specular convolution.
+        // Cap retained data at 4 MiB per active HDR source.
+        let p = levels.iter().find(|p| p.w <= 1024 && p.h <= 512)?;
+        if p.w <= SIDE as usize * 2 {
+            return None;
+        }
+        let mut rgba = Vec::with_capacity(p.w * p.h * 4);
+        for j in 0..p.h {
+            let y = if north_first { j } else { p.h - 1 - j };
+            for rgb in &p.pixels[y * p.w..(y + 1) * p.w] {
+                rgba.extend(
+                    [rgb.x, rgb.y, rgb.z, 1.].map(|v| half::f16::from_f32(v.min(65504.)).to_bits()),
+                );
+            }
+        }
+        Some(Self {
+            width: p.w as u32,
+            height: p.h as u32,
+            rgba,
+        })
+    }
 }
 struct Panorama {
     w: usize,
@@ -111,6 +145,18 @@ impl Environment {
         rgba: &[u8],
         north_first: bool,
     ) -> Result<Self, String> {
+        Self::from_hdr_panorama(width, height, rgba, north_first, false)
+    }
+
+    /// Bake a linear RGBA16F probe, optionally retaining a bounded-resolution
+    /// copy of the panorama for smooth transmissive materials.
+    pub fn from_hdr_panorama(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        north_first: bool,
+        transmission: bool,
+    ) -> Result<Self, String> {
         let (w, h) = (width as usize, height as usize);
         if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(8)) != Some(rgba.len()) {
             return Err("expected a nonempty RGBA16F environment texture".into());
@@ -135,7 +181,7 @@ impl Environment {
         // A bright light smaller than the spacing of the GGX samples would
         // flicker or disappear. Integrate each tap over its angular footprint.
         let area = TAU * PI / (w * h) as f32;
-        Ok(Self::filtered(|d, omega| {
+        let mut env = Self::filtered(|d, omega| {
             let u = d.z.atan2(d.x) / TAU + 0.5;
             let v = d.y.clamp(-1., 1.).acos() / PI;
             let v = if north_first { v } else { 1. - v };
@@ -149,7 +195,12 @@ impl Environment {
             } else {
                 a.lerp(levels[i + 1].sample(u, v), lod.fract())
             }
-        }))
+        });
+        if transmission {
+            Arc::get_mut(&mut env.data).expect("new probe").transmission =
+                Transmission::from_levels(&levels, north_first);
+        }
+        Ok(env)
     }
 
     /// Sample a directional function returning linear radiance, including HDR.
@@ -173,6 +224,7 @@ impl Environment {
             data: Arc::new(Probe {
                 diffuse: convolve(DIFFUSE, 0, true, &sample),
                 specular: convolve(SIDE, LAST, false, &sample),
+                transmission: None,
             }),
         }
     }
@@ -302,9 +354,42 @@ fn cube(
     })
 }
 
+fn transmission_view(
+    device: &gpu::Device,
+    source: Option<(&gpu::Queue, &Transmission)>,
+) -> gpu::TextureView {
+    let (width, height) = source.map_or((1, 1), |(_, p)| (p.width, p.height));
+    let desc = gpu::TextureDescriptor {
+        label: Some("Tide3D transmission panorama"),
+        size: gpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: gpu::TextureDimension::D2,
+        format: gpu::TextureFormat::Rgba16Float,
+        usage: gpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    };
+    let texture = if let Some((queue, data)) = source {
+        device.create_texture_with_data(
+            queue,
+            &desc,
+            TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(&data.rgba),
+        )
+    } else {
+        device.create_texture(&desc)
+    };
+    texture.create_view(&Default::default())
+}
+
 pub(crate) struct Maps {
     probe: Option<Arc<Probe>>,
     pub views: [gpu::TextureView; 2],
+    pub transmission: gpu::TextureView,
     pub params: [f32; 4],
 }
 impl Maps {
@@ -313,6 +398,7 @@ impl Maps {
         Self {
             probe: None,
             views: [empty.clone(), empty],
+            transmission: transmission_view(device, None),
             params: [0.; 4],
         }
     }
@@ -345,6 +431,8 @@ impl Maps {
             cube(device, DIFFUSE, 1, Some((queue, &env.data.diffuse))),
             cube(device, SIDE, LAST + 1, Some((queue, &env.data.specular))),
         ];
+        self.transmission =
+            transmission_view(device, env.data.transmission.as_ref().map(|p| (queue, p)));
         self.probe = Some(env.data.clone());
         Ok(true)
     }
@@ -404,6 +492,34 @@ fn constant_light_survives_both_filters() {
         })
         .is_err()
     );
+}
+
+#[test]
+fn transmission_level_preserves_hdr_and_maps_south_first_rows_to_north_first() {
+    let north = Vec3::new(10., 0., 0.25);
+    let south = Vec3::new(0., 1.75, 0.);
+    let mut rows = vec![south; 2048 * 2];
+    rows.extend([north; 2048 * 2]);
+    let full = Panorama {
+        w: 2048,
+        h: 4,
+        pixels: rows,
+    };
+    let half = full.reduce();
+    let levels = [full, half];
+    let source = Transmission::from_levels(&levels, false).unwrap();
+    assert_eq!((source.width, source.height), (1024, 2));
+    let pixel = |c: Vec3| [c.x, c.y, c.z, 1.].map(|v| half::f16::from_f32(v).to_bits());
+    assert_eq!(source.rgba[..4], pixel(north));
+    assert_eq!(source.rgba[1024 * 4..1024 * 4 + 4], pixel(south));
+    let source = Transmission::from_levels(&levels, true).unwrap();
+    assert_eq!(source.rgba[..4], pixel(south));
+    let low = Panorama {
+        w: 64,
+        h: 32,
+        pixels: vec![north; 64 * 32],
+    };
+    assert!(Transmission::from_levels(&[low], true).is_none());
 }
 
 #[test]

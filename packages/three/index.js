@@ -1,6 +1,7 @@
 // Preserve Three's object identity for math, controls, picking and loaders.
 // The GPU implementation comes exclusively from Tide3D.
 export * from './three.core.js';
+export { PMREMGenerator } from './probes.js';
 import {
   Color,
   Scene,
@@ -54,6 +55,7 @@ export class TideRenderer {
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
   toneMappingExposure = 1;
+  transmissionResolutionScale = 1;
   shadowMap = { enabled: false, type: PCFShadowMap };
   info = {
     autoReset: true,
@@ -264,6 +266,7 @@ export class TideRenderer {
           environment_light: backend.environment_light?.bind(backend),
           pbr_image: backend.pbr_image?.bind(backend),
           pbr_mips: backend.pbr_mips?.bind(backend),
+          physical_maps: backend.physical_maps?.bind(backend),
           pbr_ao: backend.pbr_ao?.bind(backend),
           pbr_maps: backend.pbr_maps?.bind(backend),
           pose: backend.pose?.bind(backend),

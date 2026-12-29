@@ -127,3 +127,22 @@ renderer.setAnimationLoop(() => floor.render(renderer, scene, camera));
 使用 Game 时也可设置 `game.postProcess = floor` 并沿用游戏循环。`position` 可以直接移动，`strength` 取 0 到 1，`enabled = false` 会绕过效果。`scale` 控制倒影的宽高相对画布的比例，默认 0.5，可设为大于 0 且不超过 1 的数。离场时调用 `floor.dispose()`。示例见[弧光试车道](../../examples/apex-drive/main.ts)。
 
 每帧镜像相机按水平面裁剪，主相机与镜像相机分别渲染到线性半精度目标。额外绘制全分辨率深度遮挡遮罩，最后用五次采样柔化倒影，在颜色合成后执行输出变换。相机低于镜面或没有有效反射视域时走普通渲染。仅支持单个水平矩形、透视相机、原始材质和默认画布输出。遮罩临时替换可见网格的材质，按写深度的实体遮挡，未实现透明多层、镂空贴图或材质分组的精确遮挡。该通道需要重复遍历和绘制场景。车辆曲面高光仍来自 [PBR 环境反射](../three/PBR.md)。
+
+## three.js 泛光组合
+
+在自行管理渲染循环的场景里，沿用 three.js 的三个步骤。Tide3D 游戏打包器也识别对应的 `three/addons/postprocessing/` 导入，TS 可以直接从下列入口取得类型。
+
+```ts
+import { EffectComposer, RenderPass, UnrealBloomPass, OutputPass } from '@tide3d/engine/composer';
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const glow = new UnrealBloomPass(undefined, 1, 0.5, 0.8);
+composer.addPass(glow);
+composer.addPass(new OutputPass());
+renderer.setAnimationLoop(() => composer.render());
+```
+
+`strength` 控制强度，`radius` 在 0 到 1 之间混合各层权重，`threshold` 以线性亮度筛选光源。五层半浮点纹理从画布的一半依次缩小到 1/32，水平与垂直分开模糊。最终合成到不透明画布，使用 ACES 或关闭色调映射。设 `glow.enabled = false` 可以在相同曝光下对照效果。退出时停止循环并调用 `composer.dispose()`。
+
+目前仅接受这一种顺序。自定义目标、覆盖材质或其他后处理步骤会抛出异常。使用 Game 和 HUD 的项目仍可选上面的单尺度 `Bloom`。两种方式的半径和强度不能直接换算。参见[官方示例对照](../../tools/three/official/README.md)。

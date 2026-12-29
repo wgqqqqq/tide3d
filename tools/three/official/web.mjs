@@ -12,6 +12,7 @@ import {
   cases,
   pageSource,
 } from './assets.mjs';
+import { checkMaterial, effectFor } from './checks.mjs';
 import { clock, observe } from './probe.mjs';
 
 const cache = new Map();
@@ -44,6 +45,7 @@ async function run(browser, id, host) {
   const { html, sourceHash, lines } = pageSource(id, web);
   const path = '/examples/' + id + '.html',
     file = dir + '/' + id;
+  rmSync(file + '.off.png', { force: true });
   rmSync(file + '.png', { force: true });
   const page = await browser.newPage({
     viewport: { width: 768, height: 512 },
@@ -70,6 +72,12 @@ async function run(browser, id, host) {
           { name: 'DamagedHelmet', variants: { 'glTF-Binary': 'DamagedHelmet.glb' } },
         ]);
       else if (url === khronos + 'DamagedHelmet/glTF-Binary/DamagedHelmet.glb') body = helmet();
+      else if (
+        web &&
+        u.origin === origin &&
+        /^\/engine\/(composer|effects|bloom-glsl)\.js$/.test(u.pathname)
+      )
+        body = read('packages' + u.pathname);
       else if (u.origin === origin) body = local(u.pathname);
       else throw Error('External resource not pinned: ' + url);
       requests.add(u.pathname);
@@ -90,8 +98,10 @@ async function run(browser, id, host) {
     sourceHash,
     lines,
     changedLines: 0,
+    effect: effectFor(id),
     adapters: [
-      web ? '仅换 three 模块映射' : '原版页面',
+      web ? '替换 three 模块映射' : '原版页面',
+      ...(web && id.endsWith('unreal_bloom') ? ['映射 Tide3D 后处理模块'] : []),
       ...(id.endsWith('loader_gltf') ? ['固定模型列表和 DamagedHelmet GLB'] : []),
     ].join(' · '),
     ...(id.endsWith('loader_gltf') ? { modelRevision, helmetHash } : {}),
@@ -108,9 +118,18 @@ async function run(browser, id, host) {
     if (errors.length) throw Error(errors[0]);
     await page.evaluate(observe, {
       web,
+      effect: report.effect,
+      bloom: id.endsWith('unreal_bloom'),
+      onDemand: id.endsWith('transmission'),
       checkRay: /interactive_cubes|instancing_raycast/.test(id),
     });
-    await page.waitForFunction(() => window.pending() > 0, null, { polling: 50, timeout: 4000 });
+    if (id.endsWith('transmission'))
+      await page.waitForFunction(() => document.querySelector('canvas[width="768"]'), null, {
+        polling: 50,
+        timeout: 12000,
+      });
+    else
+      await page.waitForFunction(() => window.pending() > 0, null, { polling: 50, timeout: 4000 });
     if (id.endsWith('loader_gltf'))
       await page.waitForFunction(() => window.modelReady(), null, { polling: 50, timeout: 16000 });
     const frame = await page.evaluate(() => window.sample(12));
@@ -126,6 +145,7 @@ async function run(browser, id, host) {
         frame.visible && frame.env && frame.background && frame.mapCount,
         'GLB or environment missing',
       );
+    checkMaterial(id, frame);
     if (id.endsWith('geometry_cube')) assert.equal(frame.mapCount, 1, 'Crate texture missing');
     if (id.endsWith('blending')) assert.ok(frame.skinned > 0, 'No skinned mesh');
     if (id.endsWith('spotlight'))
@@ -148,6 +168,12 @@ async function run(browser, id, host) {
     });
     const png = await page.screenshot({ path: file + '.png' });
     assert.ok(png.length > 5000, 'Suspected empty frame');
+    if (report.effect) {
+      await page.evaluate(() => window.withoutEffect());
+      await page.waitForTimeout(90);
+      if (errors.length) throw Error(errors[0]);
+      await page.screenshot({ path: file + '.off.png' });
+    }
     report.status = 'partial';
     report.api = 'pass';
     report.note = '主场景已绘制，画面待比对';
@@ -163,9 +189,9 @@ async function run(browser, id, host) {
       report.action = await page.evaluate(() => window.sample(92));
     } else if (!id.endsWith('geometry_cube')) {
       await page.mouse.move(384, 256);
-      if (/loader_gltf|spotlight/.test(id)) {
+      if (/loader_gltf|spotlight|envmaps_hdr|clearcoat|transmission|unreal_bloom/.test(id)) {
         await page.mouse.down();
-        await page.mouse.move(440, 280, { steps: 3 });
+        await page.mouse.move(440, 280, { steps: id.endsWith('transmission') ? 1 : 3 });
         await page.mouse.up();
       }
       // These fixed coordinates hit different objects at tick 14 for the

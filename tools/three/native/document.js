@@ -165,7 +165,8 @@ export function installDocument(markup, fonts = [], search = '', trackStartup = 
     configurable: true,
     set(url) {
       src.set.call(this, url);
-      const bytes = root.__tideAssets?.[url];
+      const bytes =
+        root.__tideAssets?.[url] ?? root.__tideAssets?.[String(url).replace(/^\.\//, '')];
       if (!bytes) throw new Error('Missing bundled texture ' + url);
       root.__tideHost.loadImage(this, bytes);
       this.complete = true;

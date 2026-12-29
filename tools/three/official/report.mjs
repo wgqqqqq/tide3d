@@ -4,6 +4,7 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { launch } from '../../compare/browser.mjs';
 import { frameDiff } from '../reference/capture-run.mjs';
 import { root, revision, cases, git, pageSource } from './assets.mjs';
+import { effectFor } from './checks.mjs';
 const priority = [
   ['webgl_geometry_cube', '纹理立方体', '核对木纹方向、旋转和窗口缩放。'],
   ['webgl_instancing_raycast', '实例拾取', '同一指针应命中相同实例，只有目标颜色变化。'],
@@ -29,12 +30,24 @@ const priority = [
     '离屏渲染',
     '核对离屏纹理的方向、颜色、时间变化和切回屏幕后再采样。HTML 内嵌 Shader 需单独记录。',
   ],
-  ...[
-    'webgl_materials_envmaps_hdr',
+  ['webgl_materials_envmaps_hdr', 'HDR 环境反射', '对照环面亮斑和背景方向。关闭反射时应保留天空。'],
+  [
     'webgl_materials_physical_clearcoat',
+    '双层清漆',
+    '观察四个球体的反光和表面细节。关闭清漆后应保留底层法线。',
+  ],
+  [
     'webgl_postprocessing_unreal_bloom',
-    'webgl_instancing_performance',
+    '多尺度泛光',
+    '对照发光轮廓向暗部扩散的范围。关闭泛光时保留曝光和色调映射。',
+  ],
+  [
     'webgl_materials_physical_transmission',
+    '玻璃透射与折射',
+    '核对透射对环境方向、粗糙度和遮罩的响应。关闭透射时保留遮罩。',
+  ],
+  ...[
+    'webgl_instancing_performance',
     'webgl_animation_skinning_ik',
     'webgl_animation_keyframes',
     'webgl_materials_normalmap',
@@ -74,7 +87,7 @@ const checks = {
 
 const hosts = ['three', 'web', 'macos'];
 const rows = [];
-assert.deepEqual(select.slice(0, 8), cases);
+assert.deepEqual(select.slice(0, cases.length), cases);
 const list = JSON.parse(git('examples/files.json'));
 for (const [section, names] of Object.entries(list))
   for (const id of names) {
@@ -122,6 +135,7 @@ function record(id, host) {
     sourceHash,
     lines,
     adapters,
+    effect: raw.effect,
     note,
     status,
     api,
@@ -146,13 +160,23 @@ try {
   for (const row of rows.slice(0, cases.length)) {
     const { id } = row;
     const results = (row.results = hosts.map((h) => record(id, h)));
+    for (const x of results) {
+      if (x.status !== 'partial' || !effectFor(id)) continue;
+      assert.equal(x.effect, effectFor(id), 'Missing effect test, rerun ' + id + ' on ' + x.host);
+      const path = file(id, x.host);
+      x.effectDiff = await frameDiff(page, path + '.png', path + '.off.png', 768, 512);
+      if (!x.effectDiff.pixelsOver2) {
+        x.status = x.visual = 'blocked';
+        x.note = '关闭效果后没有可测的像素响应';
+      }
+    }
     const ref = results[0];
-    if (ref.api !== 'pass') continue;
+    if (ref.api !== 'pass' || ref.status === 'blocked') continue;
     ref.visual = 'pass';
     ref.status = ref.interaction === 'pass' ? 'pass' : 'partial';
     for (const x of results.slice(1)) {
       if (x.status !== 'partial') continue;
-      if (id.endsWith('rtt')) x.api = 'partial';
+      if (id.endsWith('rtt') || x.effect) x.api = 'partial';
       const frame = matched(ref.evidence, x.evidence, sharedView);
       x.sameAction = matched(ref.action, x.action, [...sharedView, ...interactionKeys(id)]);
       if (x.interaction === 'pass' && (!x.sameAction || ref.interaction !== 'pass'))
@@ -188,11 +212,14 @@ mkdirSync(root, { recursive: true });
 write(root + '/matrix.json', JSON.stringify(data, null, 2) + '\n');
 for (const row of rows)
   for (const r of row.results ?? []) {
+    if (r.effectDiff)
+      r.offImage =
+        'data:image/png;base64,' + read(file(row.id, r.host) + '.off.png').toString('base64');
     if (r.evidence && ['partial', 'pass'].includes(r.api))
       r.image = 'data:image/png;base64,' + read(file(row.id, r.host) + '.png').toString('base64');
   }
 const template = read(new URL('report.html', import.meta.url), 'utf8');
 write(
   root + '/index.html',
-  template.replace('/*INVENTORY*/', () => JSON.stringify(data).replaceAll('<', '\\u003c')),
+  template.replace('/*INVENTORY*/ null', () => JSON.stringify(data).replaceAll('<', '\\u003c')),
 );

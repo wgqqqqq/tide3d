@@ -1,6 +1,7 @@
 // Keep the application scene and the linear IBL source intact. This draw-only
 // proxy uses the regular RGBA8 texture path, with display conversion cached
 // separately from the renderer's illumination probe.
+import { panorama } from './probes.js';
 import {
   BackSide,
   DataTexture,
@@ -126,7 +127,7 @@ function sphere() {
 }
 
 export function skyMesh(scene, camera, exposure) {
-  const map = scene.background;
+  const map = panorama(scene.background);
   if (!map?.isTexture) return null;
   const hdr = map.type === HalfFloatType;
   if (

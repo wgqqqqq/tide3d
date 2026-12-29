@@ -49,10 +49,35 @@ const bone = new T.Bone();
 skin.add(bone);
 skin.bind(new T.Skeleton([bone]));
 scene.add(skin);
+// Reuse the two-color probe for three isolated physical material checks.
+let paint,glass,mask;
+if (mode === 'physical') {
+  scene.clear();
+  const pixel=(...channels)=>new T.DataTexture(new Uint8Array(channels),1,1);
+  paint=new T.MeshPhysicalMaterial({
+    color:0, metalness:1,clearcoat:1,
+    clearcoatNormalMap:pixel(255,128,255,255),
+    clearcoatNormalScale:new T.Vector2(0,0),
+  });
+  glass=new T.MeshPhysicalMaterial({
+    transmission:1, roughness:0, attenuationDistance:1, attenuationColor:0xff0000,
+    transmissionMap:pixel(255,0,0,255), thicknessMap:pixel(0,255,0,255)
+  });
+  mask=pixel(255,255,255,255);
+  tile(-1.2,paint);
+  tile(0,glass);
+  tile(1.2,new T.MeshPhysicalMaterial({transparent:true,alphaMap:mask,transmission:1,roughness:0}));
+}
 let tick = 0;
 renderer.setAnimationLoop(() => {
   const late = tick++ > 5;
   scene.environment = (mode === 'on' && !late) || (mode === 'off' && late) ? null : env;
+  if (mode === 'physical' && tick === 7) {
+    paint.clearcoatNormalScale.x=1;
+    glass.thickness=1;
+    mask.image.data[1]=0;
+    mask.needsUpdate=true;
+  }
   if (mode === 'off') scene.environmentIntensity = 0.25;
   if (mode === 'view' && tick === 1) renderer.compile(scene, camera);
   if (mode === 'view' && late) {
@@ -69,7 +94,7 @@ renderer.setAnimationLoop(() => {
 
 test('QuickJS filters a scene panorama for static and GPU-skinned materials', async () => {
   const root = await mkdtemp(resolve('target/environment-smoke-'));
-  const modes = ['on', 'off', 'view', 'rotate'];
+  const modes = ['on', 'off', 'view', 'rotate', 'physical'];
   try {
     const input = join(root, 'test.js');
     await writeFile(input, source);
@@ -84,9 +109,8 @@ test('QuickJS filters a scene panorama for static and GPU-skinned materials', as
     const platform = { darwin: 'macos', win32: 'windows' }[process.platform] ?? process.platform;
     const out = join(root, 'results', platform);
     const read = (name) => readFile(join(out, name + '.rgba'));
-    const [dark, lit, faint, restored, still, turned, zero, rotated] = await Promise.all(
-      modes.flatMap((mode) => [read(mode + '-5'), read(mode)]),
-    );
+    const [dark, lit, faint, restored, still, turned, zero, rotated, start, edited] =
+      await Promise.all(modes.flatMap((mode) => [read(mode + '-5'), read(mode)]));
     assert(restored.equals(dark) && zero.equals(dark));
     assert(still.equals(lit));
     const sample = (image, x) => {
@@ -109,6 +133,16 @@ test('QuickJS filters a scene panorama for static and GPU-skinned materials', as
       const [red, , blue] = sample(image, 320);
       assert(red < 60 && blue > 230);
     }
+    // A tilted coat reflects blue instead of the red highlight. A red
+    // volume absorbs blue transmission. A zero green channel hides glass.
+    const coat = sample(start, 200),
+      tilt = sample(edited, 200);
+    assert(coat[0] > 35 && coat[2] < 20 && tilt[2] > 35 && tilt[0] < 20, String([coat, tilt]));
+    for (const x of [320, 440]) {
+      const before = sample(start, x),
+        after = sample(edited, x);
+      assert(before[2] > 200 && after[2] < 40, String([x, before, after]));
+    }
     for (const mode of modes) {
       const report = JSON.parse(await readFile(join(out, mode + '.json'), 'utf8'));
       const passes = report.trace.map((row) => row.passes[0]);
@@ -117,6 +151,13 @@ test('QuickJS filters a scene panorama for static and GPU-skinned materials', as
         passes.reduce((bakes, p) => bakes + p.environmentBakes, 0),
         mode === 'view' ? 0 : 1,
       );
+      if (mode === 'physical') {
+        assert(passes.every((p) => p.surfaceBatches === 3));
+        assert.equal(passes[6].surfaceEdits, 3);
+        assert.equal(passes[6].textureBytes, 8); // thickness and revised alpha
+        assert(passes.slice(7).every((p) => p.surfaceEdits === 0));
+        continue;
+      }
       assert(passes.every((p) => p.gpuSkins === 1 && p.surfaceBatches === 1));
       assert(passes.slice(1).every((p) => p.geometryUploads === 0));
       assert.equal(passes[6].textureBytes, mode === 'on' ? 64 * 32 * 4 : 0);

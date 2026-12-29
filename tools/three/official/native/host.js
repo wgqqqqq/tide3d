@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { embeddedResources } from '../../native/model-loader.js';
 import { observe } from '../probe.mjs';
 import { controls } from './panel.js';
-import { assets, markup, files, actions, checkRay } from 'official:inputs';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { effect, assets, onDemand, bloom, markup, files, actions, checkRay } from 'official:inputs';
 import { installDocument } from '../../native/document.js';
 
 const root = globalThis;
@@ -69,26 +70,6 @@ if (markup) {
   document.getElementById = (id) => elements.get(id) ?? null;
 }
 root.__tideAssets = assets;
-if (!markup) {
-  const make = document.createElementNS.bind(document);
-  document.createElementNS = (ns, tag) => {
-    const node = make(ns, tag);
-    if (tag === 'img') {
-      const original = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'src');
-      Object.defineProperty(node, 'src', {
-        set(url) {
-          const data = assets[url];
-          if (!data || !/[.](jpe?g|png)$/i.test(url)) return original.set.call(node, url);
-          const mime = url.endsWith('.png') ? 'image/png' : 'image/jpeg';
-          Object.assign(node, root.__tideHost.decodeGLBImage(data, mime, 256 * 1024 * 1024));
-          node.complete = true;
-          Promise.resolve().then(() => node.dispatchEvent({ type: 'load' }));
-        },
-      });
-    }
-    return node;
-  };
-}
 root.Headers ??= class {
   constructor(values) {
     Object.assign(this, values);
@@ -138,15 +119,34 @@ root.contexts = new Set([root.__native.adapterName]);
 observe({
   web: true,
   checkRay,
-  core: { TideRenderer, Raycaster, Frustum, Matrix4, AnimationMixer, Vector2, Color },
+  onDemand,
+  bloom,
+  effect,
+  core: {
+    EffectComposer,
+    TideRenderer,
+    Raycaster,
+    Frustum,
+    Matrix4,
+    AnimationMixer,
+    Vector2,
+    Color,
+  },
 });
-let first = true;
+let first = true,
+  offCaptured = false;
 root.__step = () => {
   root.__tideReplayProbe = null;
   if (first) {
     first = false;
     // A loader may submit the environment during native initialization.
     if (renderer?.info?.render.frame) return;
+  }
+  if (effect && frame === 12 && !offCaptured) {
+    offCaptured = true;
+    root.withoutEffect();
+    root.__tideReplayProbe = { capture: 'off', frame, done: false };
+    return;
   }
   root.tick = ++frame;
   clock = (frame * 1000) / 60;
@@ -182,7 +182,8 @@ root.__step = () => {
       ).dispatchEvent(e);
     };
     dispatch('pointerdown', 384, 256);
-    for (let i = 1; i <= 3; i++) dispatch('pointermove', 384 + (i * 56) / 3, 256 + i * 8);
+    for (let i = onDemand ? 3 : 1; i <= 3; i++)
+      dispatch('pointermove', 384 + (i * 56) / 3, 256 + i * 8);
     dispatch('pointerup', 440, 280);
   }
   if (action?.command) {

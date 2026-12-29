@@ -21,6 +21,10 @@ const dir = dirname(fileURLToPath(import.meta.url)),
   output = join(root, 'macos');
 const git = (path) => upstream('examples/' + path);
 const prefix = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/';
+import { checkMaterial, effectFor } from './checks.mjs';
+const faces = (dir, suffix) =>
+  ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((k) => 'textures/cube/' + dir + '/' + k + '.' + suffix);
+const pisa = faces('pisaHDR', 'hdr');
 const catalog = {
   geometry_cube: ['textures/crate.gif'],
   instancing_raycast: [],
@@ -35,6 +39,17 @@ const catalog = {
     'models/ply/binary/Lucy100k.ply',
   ],
   rtt: [],
+  materials_envmaps_hdr: [...pisa, ...faces('pisa', 'png')],
+  materials_physical_clearcoat: [
+    ...pisa,
+    'textures/carbon/Carbon.png',
+    'textures/carbon/Carbon_Normal.png',
+    'textures/water/Water_1_M_Normal.jpg',
+    'textures/golfball.jpg',
+    'textures/pbr/Scratched_gold/Scratched_gold_01_1K_Normal.png',
+  ],
+  postprocessing_unreal_bloom: ['models/gltf/PrimaryIonDrive.glb'],
+  materials_physical_transmission: ['textures/equirectangular/royal_esplanade_2k.hdr.jpg'],
 };
 const names = process.argv.slice(2);
 assert.deepEqual(
@@ -49,6 +64,7 @@ for (const [name, paths] of Object.entries(catalog)) {
   const scratch = join(root, 'native-work', id);
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
+  rmSync(join(output, id + '.off.png'), { force: true });
   rmSync(join(output, id + '.png'), { force: true });
   const { html, sourceHash, lines } = pageSource(id, false);
   const source = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
@@ -64,12 +80,16 @@ for (const [name, paths] of Object.entries(catalog)) {
     sourceHash,
     lines,
     changedLines: 0,
+    effect: effectFor(id),
     host: 'macos',
     size: [768, 512],
     adapters: 'QuickJS + Metal；固定时钟与随机数；模块映射；资源随包；Stats 和 GUI 不绘制',
     stage: 'bundle',
   };
   try {
+    const onDemand = name.endsWith('transmission'),
+      bloom = name.endsWith('unreal_bloom');
+    if (bloom) report.adapters += '；Tide3D Bloom 后处理模块';
     const resources = Object.fromEntries(paths.map((p) => [p, git(p)]));
     const hdr = name === 'loader_gltf';
     if (hdr) {
@@ -99,7 +119,14 @@ for (const [name, paths] of Object.entries(catalog)) {
     if (name.startsWith('interactive') || name === 'rtt') actions[13].pointer = [485, 185];
     if (name === 'interactive_cubes') actions[13].pointer = [515, 290];
     if (name === 'geometry_cube') actions[13] = { resize: [640, 400] };
-    if (hdr || name === 'lights_spotlight') actions[13] = { orbit: true };
+    if (
+      hdr ||
+      name === 'lights_spotlight' ||
+      onDemand ||
+      bloom ||
+      pisa.every((p) => paths.includes(p))
+    )
+      actions[13] = { orbit: true };
     if (name === 'animation_skinning_blending') {
       actions[13] = { command: 'from walk to idle' };
       actions[14].done = false;
@@ -116,7 +143,13 @@ for (const [name, paths] of Object.entries(catalog)) {
         api.onLoad({ namespace: 'inputs', filter: /.*/ }, () => ({
           contents:
             entries.map((_, i) => 'import a' + i + ' from "binary:' + i + '";').join('\n') +
-            'export const assets={' +
+            'export const effect=' +
+            JSON.stringify(report.effect) +
+            ',onDemand=' +
+            onDemand +
+            ',bloom=' +
+            bloom +
+            ',assets={' +
             entries.map(([k], i) => JSON.stringify(k) + ':a' + i).join(',') +
             '},checkRay=' +
             JSON.stringify(name.startsWith('interactive') || name === 'instancing_raycast') +
@@ -125,7 +158,7 @@ for (const [name, paths] of Object.entries(catalog)) {
             ',actions=' +
             JSON.stringify(actions) +
             ',markup=' +
-            JSON.stringify(hdr ? html : '') +
+            JSON.stringify(hdr || onDemand || name.endsWith('clearcoat') ? html : '') +
             ';',
         }));
         api.onResolve({ filter: /^binary:/ }, ({ path }) => ({
@@ -213,6 +246,7 @@ for (const [name, paths] of Object.entries(catalog)) {
             : action.camera !== frame.camera &&
               (!id.endsWith('spotlight') || action.spotX !== frame.spotX);
     report.interaction = hit ? 'pass' : 'unknown';
+    checkMaterial(id, frame);
     if (hdr) assert.ok(frame.meshes && frame.env && frame.background, 'GLB or environment missing');
     if (id.endsWith('blending')) assert.ok(frame.skinned > 0, 'No skinned mesh');
     if (id.endsWith('spotlight'))
@@ -229,6 +263,10 @@ for (const [name, paths] of Object.entries(catalog)) {
     }
     const image = png(read(join(scratch, 'hero.rgba')), 768, 512);
     assert.ok(image.length > 5000, 'Suspected empty frame');
+    if (report.effect) {
+      assert.equal(get('off').state.frame, frame.tick);
+      write(join(output, id + '.off.png'), png(read(join(scratch, 'off.rgba')), 768, 512));
+    }
     write(join(output, id + '.png'), image);
     report.status = 'partial';
     report.api = name === 'rtt' ? 'partial' : 'pass';

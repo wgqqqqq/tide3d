@@ -2,6 +2,8 @@
 export default class Stats {
   dom = document.createElement('div');
   update() {}
+  begin() {}
+  end() {}
 }
 export const controls = new Map();
 export class GUI {
@@ -19,6 +21,12 @@ export class GUI {
       object,
       key,
       enabled: true,
+      step() {
+        return this;
+      },
+      name() {
+        return this;
+      },
       onChange(callback) {
         this.change = callback;
         return this;

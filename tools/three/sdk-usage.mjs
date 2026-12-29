@@ -25,7 +25,7 @@ for (const [pkg, version] of Object.entries(deps)) {
     throw Error('Expected ' + pkg + ' ' + version + ' in ' + sdk);
 }
 const program = ts.createProgram(
-  names.map((n) => resolve('examples', n, 'main.ts')),
+  [...names.map((n) => resolve('examples', n, 'main.ts')), resolve('packages/engine/composer.d.ts')],
   {
     strict: true,
     noEmit: true,
@@ -37,6 +37,7 @@ const program = ts.createProgram(
     paths: {
       '@tide3d/three': [sdk + '/index.d.ts'],
       '@tide3d/engine': ['packages/engine/index.d.ts'],
+      '@tide3d/engine/composer': ['packages/engine/composer.d.ts'],
     },
   },
 );

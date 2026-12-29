@@ -222,6 +222,8 @@ if (process.env.TIDE_PREFAB_GPU === '1')
       'gameplay.js',
       'levels.js',
       'logistics.js',
+      'shipping.js',
+      'trade.js',
       'settlement.js',
       'building.js',
       'third-person.js',

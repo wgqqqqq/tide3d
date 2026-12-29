@@ -22,6 +22,7 @@ pub mod logistics;
 mod partition;
 pub mod settlement;
 mod spatial;
+pub mod trade;
 pub mod traffic;
 pub mod workforce;
 pub use ecs::Component;

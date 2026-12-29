@@ -137,6 +137,14 @@ fn decode<'js>(ctx: Ctx<'js>, input: TypedArray<'js, u8>) -> rquickjs::Result<Ob
     let bytes = input
         .as_bytes()
         .ok_or_else(|| Exception::throw_message(&ctx, "Detached image source"))?;
+    // Standalone textures and glTF images share the bounded Rust decoder.
+    const MAX_RGBA_BYTES: u32 = 256 * 1024 * 1024;
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return decode_embedded_image(ctx, input, "image/png".into(), MAX_RGBA_BYTES);
+    }
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        return decode_embedded_image(ctx, input, "image/jpeg".into(), MAX_RGBA_BYTES);
+    }
     if bytes.get(8..12) == Some(b"WEBP") {
         let (w, h, data) = image::webp(bytes).map_err(|e| Exception::throw_message(&ctx, &e))?;
         let image = Object::new(ctx.clone())?;
@@ -276,14 +284,25 @@ fn bind(
     api.set(
         "environment_hdr",
         Func::from(
-            move |ctx: Ctx, width: u32, height: u32, pixels: TypedArray<u8>, flip_y: bool| {
+            move |ctx: Ctx,
+                  width: u32,
+                  height: u32,
+                  pixels: TypedArray<u8>,
+                  flip_y: bool,
+                  transmission: Opt<bool>| {
                 let bytes = pixels
                     .as_bytes()
                     .ok_or_else(|| Exception::throw_message(&ctx, "Detached HDR image"))?;
                 state
                     .borrow_mut()
                     .bridge
-                    .environment_hdr(width, height, bytes, flip_y)
+                    .environment_hdr_probe(
+                        width,
+                        height,
+                        bytes,
+                        flip_y,
+                        transmission.0.unwrap_or(false),
+                    )
                     .map_err(|e| Exception::throw_message(&ctx, &e))
             },
         ),
@@ -311,6 +330,19 @@ fn bind(
                     .borrow_mut()
                     .bridge
                     .pbr_image(id, width, height, bytes)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "physical_maps",
+        Func::from(
+            move |ctx: Ctx, id: u32, images: TypedArray<u32>, params: TypedArray<f32>| {
+                state
+                    .borrow_mut()
+                    .bridge
+                    .physical_maps(id, images.as_ref(), params.as_ref())
                     .map_err(|e| Exception::throw_message(&ctx, &e))
             },
         ),

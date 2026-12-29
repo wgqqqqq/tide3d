@@ -11,6 +11,28 @@ import type {
   WebGLRenderTarget,
 } from 'three/src/Three.Core.js';
 
+export interface PrefilteredEnvironment {
+  texture: import('three/src/Three.Core.js').Texture;
+  width: number;
+  height: number;
+  dispose(): void;
+}
+export class PMREMGenerator {
+  constructor(renderer: TideRenderer);
+  compileCubemapShader(): void;
+  compileEquirectangularShader(): void;
+  fromCubemap(cube: import('three/src/Three.Core.js').CubeTexture): PrefilteredEnvironment;
+  fromEquirectangular(map: import('three/src/Three.Core.js').Texture): PrefilteredEnvironment;
+  fromScene(
+    scene: import('three/src/Three.Core.js').Scene,
+    sigma?: number,
+    near?: number,
+    far?: number,
+    options?: { position?: import('three/src/Three.Core.js').Vector3 },
+  ): PrefilteredEnvironment;
+  dispose(): void;
+}
+
 export class PointIndex2D {
   /** Snapshot packed XY pairs. Results index the original point order. */
   constructor(points: Float64Array);
@@ -185,12 +207,20 @@ export class TideRenderer {
   readonly info: {
     autoReset: boolean;
     /** Renderer lifetime, one entry per affected material and warning code. */
-    readonly warnings: ReadonlyArray<{
-      readonly code: 'CLEARCOAT_UNORM8';
-      readonly materialId: number;
-      readonly objectId: number;
-      readonly message: string;
-    }>;
+    readonly warnings: ReadonlyArray<
+      | {
+          readonly code: 'PROBE_ROOM';
+          readonly message: string;
+          readonly objectId: number;
+          readonly materialId?: never;
+        }
+      | {
+          readonly code: 'CLEARCOAT_UNORM8' | 'TRANSMISSION_ENVIRONMENT' | 'PHYSICAL_NORMAL_FILTER';
+          readonly materialId: number;
+          readonly objectId: number;
+          readonly message: string;
+        }
+    >;
     reset(): void;
     readonly render: {
       readonly frame: number;
@@ -204,6 +234,8 @@ export class TideRenderer {
   outputColorSpace: 'srgb';
   toneMapping: 0 | 4 | 7;
   toneMappingExposure: number;
+  /** Accepted for compatibility. Probe refraction does not allocate a screen texture. */
+  transmissionResolutionScale: number;
   /** PCF and PCFSoft currently share the engine 3×3 filter. */
   readonly shadowMap: { enabled: boolean; type: 1 | 2 };
   /** Warm visible geometry and textures when connected. No presentation. */

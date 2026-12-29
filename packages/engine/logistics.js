@@ -1,3 +1,4 @@
+import { Shipping } from './shipping.js';
 // Stable names are resolved once. The hot path sends two integer commands
 // per network and receives the workforce and all factory summaries together.
 const defaults = { stock: 4, input: 2, output: 1, period: 60, price: 8, batch: 8 };
@@ -49,21 +50,13 @@ function read(a, ids) {
     factories: Object.freeze(factories),
   });
 }
-export class Logistics {
-  #population;
-  #seed;
-  #config;
-  #ids;
-  #handle;
-  #stats;
-  #closure = -1;
-  #priority = -2;
+export class Logistics extends Shipping {
   constructor(
     { population = 100, seed = 1, credits = 60, travel = 120, freight = 2, factories, ...extra },
     saved,
   ) {
-    this.#population = integer(population, 1, 65536, 'population');
-    this.#seed = integer(seed, 0, 0xffffffff, 'seed');
+    integer(population, 1, 65536, 'population');
+    integer(seed, 0, 0xffffffff, 'seed');
     if (Object.keys(extra).length)
       throw TypeError('Unknown logistics option ' + Object.keys(extra)[0]);
     if (!Array.isArray(factories) || factories.length < 1 || factories.length > 64)
@@ -76,87 +69,22 @@ export class Logistics {
       }
       return { id, ...defaults, ...settings };
     });
-    this.#ids = plans.map((p) => p.id);
-    if (new Set(this.#ids).size !== plans.length) throw TypeError('Duplicate factory ID');
-    this.#config = JSON.stringify({
+    const ids = plans.map((p) => p.id);
+    if (new Set(ids).size !== plans.length) throw TypeError('Duplicate factory ID');
+    const config = JSON.stringify({
       factories: plans,
       credits: integer(credits, 0, 1_000_000, 'credits'),
       travel: integer(travel, 1, 1_000_000, 'travel'),
       freight: integer(freight, 0, 1_000_000, 'freight'),
     });
-    if (saved === undefined) this.#replace('', -1, -2);
-    else this.#load(saved);
-  }
-  #replace(saved, closure, priority) {
-    const host = globalThis.__tideHost?.createSimulation?.();
-    let next;
-    try {
-      if (!host?.createLogistics) throw Error('TIDE_MISSING_LOGISTICS: rebuild the game host');
-      next = host.createLogistics(this.#population, this.#seed, this.#config, saved);
-      const stats = read(next.observe(), this.#ids);
-      this.#handle?.free?.();
-      this.#handle = next;
-      this.#stats = stats;
-      this.#closure = closure;
-      this.#priority = priority;
-    } catch (error) {
-      next?.free?.();
-      throw error;
-    } finally {
-      host?.free?.();
-    }
-  }
-  #live() {
-    if (!this.#handle) throw Error('Logistics disposed');
-  }
-  get stats() {
-    return this.#stats;
-  }
-  prioritize(id) {
-    this.#live();
-    const i = id === null ? -1 : this.#ids.indexOf(id);
-    if (i < 0 && id !== null) throw RangeError('Unknown factory ' + id);
-    this.#priority = i;
-  }
-  closeFor(ticks) {
-    this.#live();
-    this.#closure = integer(ticks, 0, 0x7fffffff, 'closure duration');
-  }
-  step() {
-    this.#live();
-    this.#stats = read(this.#handle.step(this.#closure, this.#priority), this.#ids);
-    this.#closure = -1;
-    this.#priority = -2;
-    return this.#stats;
-  }
-  snapshot() {
-    this.#live();
-    return {
-      version: 1,
-      data: this.#handle.snapshot(),
-      closure: this.#closure,
-      priority: this.#priority,
-    };
-  }
-  #load(saved) {
-    if (saved?.version !== 1 || typeof saved.data !== 'string' || !saved.data)
-      throw TypeError('Invalid logistics save');
-    this.#replace(
-      saved.data,
-      integer(saved.closure, -1, 0x7fffffff, 'saved closure'),
-      integer(saved.priority, -2, this.#ids.length - 1, 'saved priority'),
+    super(
+      ids,
+      (host, data) => {
+        if (!host?.createLogistics) throw Error('TIDE_MISSING_LOGISTICS: rebuild the game host');
+        return host.createLogistics(population, seed, config, data);
+      },
+      (a) => read(a, ids),
+      saved,
     );
-  }
-  restore(saved) {
-    this.#live();
-    this.#load(saved);
-  }
-  reset() {
-    this.#live();
-    this.#replace('', -1, -2);
-  }
-  dispose() {
-    this.#handle?.free?.();
-    this.#handle = undefined;
   }
 }

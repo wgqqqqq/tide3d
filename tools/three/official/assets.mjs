@@ -22,6 +22,10 @@ export const cases = [
   'animation_skinning_blending',
   'lights_spotlight',
   'rtt',
+  'materials_envmaps_hdr',
+  'materials_physical_clearcoat',
+  'postprocessing_unreal_bloom',
+  'materials_physical_transmission',
 ].map((x) => 'webgl_' + x);
 export const modelRevision = JSON.parse(read('tools/khronos.json')).revision;
 export const helmetHash = 'a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8';
@@ -52,8 +56,24 @@ export function pageSource(id, web) {
   assert.ok(cases.includes(id));
   const source = git('examples/' + id + '.html').toString();
   const moduleBody = (html) => html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-  const html = web ? source.replace('"../build/three.module.js"', '"../sdk/index.js"') : source;
-  if (web) assert.notEqual(html, source);
+  let html = web ? source.replace('"../build/three.module.js"', '"../sdk/index.js"') : source;
+  if (web) {
+    assert.notEqual(html, source);
+    if (id.endsWith('unreal_bloom')) {
+      const redirects = Object.fromEntries(
+        ['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass'].map((pass) => [
+          'three/addons/postprocessing/' + pass + '.js',
+          '../engine/composer.js',
+        ]),
+      );
+      redirects['@tide3d/three'] = '../sdk/index.js';
+      html = html.replace(/(<script type="importmap">)([\s\S]*?)(<\/script>)/, (_, a, s, b) => {
+        const map = JSON.parse(s);
+        Object.assign(map.imports, redirects);
+        return a + JSON.stringify(map) + b;
+      });
+    }
+  }
   assert.equal(moduleBody(html), moduleBody(source));
   return {
     html,

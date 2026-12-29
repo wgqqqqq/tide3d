@@ -16,6 +16,7 @@ pub mod squad;
     feature = "live-targets"
 ))]
 mod targets;
+pub mod trade;
 pub mod traffic;
 #[cfg(feature = "live-targets")]
 pub use targets::Targets;
@@ -177,8 +178,23 @@ impl Bridge {
         pixels: &[u8],
         flip_y: bool,
     ) -> Result<(), String> {
-        self.settings.environment = Some(Environment::from_equirectangular_rgba16f(
-            width, height, pixels, flip_y,
+        self.environment_hdr_probe(width, height, pixels, flip_y, false)
+    }
+
+    pub fn environment_hdr_probe(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        flip_y: bool,
+        transmission: bool,
+    ) -> Result<(), String> {
+        self.settings.environment = Some(Environment::from_hdr_panorama(
+            width,
+            height,
+            pixels,
+            flip_y,
+            transmission,
         )?);
         Ok(())
     }
@@ -331,9 +347,34 @@ impl Bridge {
         if !matches!(params.len(), 48 | 56 | 60) || (ao != 0 && params.len() != 56) {
             return Err("Invalid surface map layout".into());
         }
-        let mut extended = [0.; 60];
+        let mut extended = [0.; 108];
         extended[..params.len()].copy_from_slice(params);
-        let params = &extended;
+        self.physical_maps(
+            id,
+            &[rough, metal, normal, emission, ao, 0, 0, 0, 0],
+            &extended,
+        )
+    }
+
+    /// One changed surface per call. Handle order matches SurfaceImages.
+    pub fn physical_maps(&mut self, id: u32, images: &[u32], params: &[f32]) -> Result<(), String> {
+        let &[
+            rough,
+            metal,
+            normal,
+            emission,
+            ao,
+            coat,
+            transmission,
+            thickness,
+            alpha,
+        ] = images
+        else {
+            return Err("Expected nine surface image handles".into());
+        };
+        let params: &[f32; 108] = params
+            .try_into()
+            .map_err(|_| "Invalid physical surface layout")?;
         let view = |handle| {
             if handle == 0 {
                 Ok(None)
@@ -351,7 +392,7 @@ impl Bridge {
                 ..Default::default()
             })
         });
-        self.renderer.surface_maps_with_occlusion(
+        self.renderer.physical_maps(
             &self.device,
             id,
             [
@@ -360,6 +401,10 @@ impl Bridge {
                 view(normal)?,
                 srgb.as_ref().or(emissive),
                 view(ao)?,
+                view(coat)?,
+                view(transmission)?,
+                view(thickness)?,
+                view(alpha)?,
             ],
             params,
         )

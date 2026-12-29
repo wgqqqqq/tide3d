@@ -78,12 +78,21 @@ export async function bundleGame(
           api.onResolve({ filter: /^@tide3d\/engine$/ }, () => ({
             path: resolve('packages/engine/index.js'),
           }));
+          if (!reference) {
+            api.onResolve(
+              {
+                filter:
+                  /^(@tide3d\/engine\/composer|three\/addons\/postprocessing\/(EffectComposer|RenderPass|UnrealBloomPass|OutputPass)\.js)$/,
+              },
+              () => ({ path: resolve('packages/engine/composer.js') }),
+            );
+          }
           // The pinned r188 loaders, objects and their utility modules
           // import 'three' through the same alias as the rest of the game.
           api.onResolve(
             {
               filter:
-                /^three\/(?:addons|examples\/jsm)\/(?:loaders\/(?:GLTFLoader|SVGLoader)|objects\/MarchingCubes)\.js$/,
+                /^three\/(?:addons|examples\/jsm)\/(?:loaders\/(?:GLTFLoader|SVGLoader|HDRCubeTextureLoader|HDRLoader)|objects\/MarchingCubes|environments\/DebugEnvironment|textures\/FlakesTexture)\.js$/,
             },
             ({ path }) => ({
               namespace: 'gltf',
@@ -104,6 +113,10 @@ export async function bundleGame(
               path: path.replace(/^three\/(addons|examples\/jsm)\//, 'examples/jsm/'),
             }),
           );
+          api.onResolve({ namespace: 'gltf', filter: /^\.\.\/loaders\/HDRLoader\.js$/ }, () => ({
+            namespace: 'gltf',
+            path: 'examples/jsm/loaders/HDRLoader.js',
+          }));
           api.onLoad({ namespace: 'gltf', filter: /.*/ }, ({ path }) => ({ contents: git(path) }));
           const sdk = resolve('packages/three');
           api.onResolve({ filter: /^\.\/three\.core\.js$/ }, ({ resolveDir }) => {

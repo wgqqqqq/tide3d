@@ -107,6 +107,28 @@ impl BatchRenderer {
         maps: [Option<&wgpu::TextureView>; 5],
         params: &[f32; 60],
     ) -> AppResult {
+        let mut extended = [0.; 108];
+        extended[..60].copy_from_slice(params);
+        self.physical_maps(
+            device,
+            id,
+            [
+                maps[0], maps[1], maps[2], maps[3], maps[4], None, None, None, None,
+            ],
+            &extended,
+        )
+    }
+
+    /// SurfaceMaps layout in driven/shading.wgsl. The four extra linear
+    /// texture views supply coat normals, transmission, thickness and alpha.
+    /// Words 60..92 hold UV transforms, 92..108 the four physical controls.
+    pub fn physical_maps(
+        &mut self,
+        device: &wgpu::Device,
+        id: u32,
+        maps: [Option<&wgpu::TextureView>; 9],
+        params: &[f32; 108],
+    ) -> AppResult {
         if !params.iter().all(|x| x.is_finite()) {
             return Err("Non-finite surface parameters".into());
         }

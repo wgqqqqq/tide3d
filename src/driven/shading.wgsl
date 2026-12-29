@@ -45,6 +45,7 @@ struct Illumination {
 @group(0) @binding(3) var irradiance_map: texture_cube<f32>;
 @group(0) @binding(4) var reflection_map: texture_cube<f32>;
 @group(0) @binding(6) var spot_map: texture_2d<f32>;
+@group(0) @binding(7) var transmission_source: texture_2d<f32>;
 @group(0) @binding(5) var<uniform> caster: mat4x4f;
 // Bindings 0..3 of group 2 are used only by the compute pipelines.
 @group(2) @binding(4) var base_map: texture_2d<f32>;
@@ -68,8 +69,21 @@ struct SurfaceMaps {
     emissive_options: vec4f, // nearest, sRGB view, reuse base, occlusion intensity
     ao: MapTransform,
     phong: vec4f, // specular.rgb, shininess+1 (zero disables Blinn-Phong)
+    coat_normal: MapTransform,
+    transmission: MapTransform,
+    thickness: MapTransform,
+    alpha: MapTransform,
+    physical: vec4f, // coat normal scale xy, transmission, IOR
+    specular: vec4f, // linear specular rgb and intensity
+    attenuation: vec4f, // linear absorption tint and reciprocal distance
+    volume: vec4f, // thickness, nearest alpha, reserved
+
 }
 @group(2) @binding(10) var<uniform> maps: SurfaceMaps;
+@group(2) @binding(14) var coat_normal_map: texture_2d<f32>;
+@group(2) @binding(15) var transmission_map: texture_2d<f32>;
+@group(2) @binding(16) var thickness_map: texture_2d<f32>;
+@group(2) @binding(17) var alpha_map: texture_2d<f32>;
 @group(2) @binding(13) var ao_map:texture_2d<f32>;
 @group(2) @binding(11) var emission_map: texture_2d<f32>;
 
@@ -92,6 +106,13 @@ fn data_uv(st: vec2f, t: MapTransform, size: vec2u) -> vec2f {
 fn nearest_texel(image: texture_2d<f32>, st: vec2f) -> vec4f {
     let size = vec2f(textureDimensions(image));
     return textureLoad(image,vec2i(fract(st)*size),0);
+}
+
+fn alpha_sample(uv:vec2f) -> f32 {
+    if (maps.alpha.u.w == 0.) { return 1.; }
+    let coord=data_uv(transform_uv(uv,maps.alpha),maps.alpha,textureDimensions(alpha_map));
+    if (maps.volume.y != 0.) { return nearest_texel(alpha_map,coord).g; }
+    return textureSampleLevel(alpha_map,base_sampler,coord,0.).g;
 }
 
 fn surface_emission(uv: vec2f, texel: vec3f) -> vec3f {
@@ -121,9 +142,9 @@ fn surface_factors(uv: vec2f) -> vec2f {
 // Cotangent frame from the transformed UVs, before image flip and wrapping.
 // WebGPU screen Y points down. Correct the screen winding without cancelling
 // mirrored UV islands. Keep the geometric normal on collapsed UV triangles.
-fn mapped_normal(n: vec3f, world: vec3f, uv: vec2f) -> vec3f {
-    if (maps.normal.u.w == 0.) { return n; }
-    let st = transform_uv(uv,maps.normal);
+fn mapped_normal(n:vec3f, world:vec3f, uv:vec2f, image:texture_2d<f32>, transform:MapTransform, strength:vec2f) -> vec3f {
+    if (transform.u.w == 0.) { return n; }
+    let st = transform_uv(uv,transform);
     let qx = dpdx(world);
     let qy = dpdy(world);
     let sx = dpdx(st);
@@ -135,9 +156,9 @@ fn mapped_normal(n: vec3f, world: vec3f, uv: vec2f) -> vec3f {
     let len2 = max(dot(t,t),dot(b,b));
     if (len2 <= 1.e-30 || sx.x*sy.y == sx.y*sy.x) { return n; }
     let scale = sign(dot(qx,px))*inverseSqrt(len2);
-    let coord = data_uv(st,maps.normal,textureDimensions(normal_map));
-    let value = textureSampleLevel(normal_map,base_sampler,coord,0.).xyz*2.-1.;
-    let xy = value.xy*maps.controls.xy*scale;
+    let coord = data_uv(st,transform,textureDimensions(image));
+    let value = textureSampleGrad(image,base_sampler,coord,sx,sy).xyz*2.-1.;
+    let xy = value.xy*strength*scale;
     let perturbed = t*xy.x + b*xy.y + n*value.z;
     let length2 = dot(perturbed,perturbed);
     if (length2 <= 1.e-16) { return n; }
@@ -159,6 +180,7 @@ struct Surface {
     @location(3) uv: vec2f,
     @interpolate(flat) @location(4) material: u32,
     @location(5) tint: vec3f,
+    @interpolate(flat) @location(6) scale: vec3f,
 }
 fn material_options(slot: u32) -> u32 {
     return view.options[slot / 4u][slot % 4u];
@@ -197,7 +219,7 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let n = cofactor * normal * select(-1.,1.,dot(x,yz) >= 0.);
     var clip = view.clip * world;
     if ((options & 0x02000000u) != 0u) { clip.z = clip.w; }
-    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint);
+    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint, vec3f(length(x),length(y),length(z)));
 }
 @vertex
 fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
@@ -226,7 +248,7 @@ fn cast_cutout(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 @fragment
 fn shadow_cutout(s:ShadowSurface) {
     let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),s.options));
-    let mask = coverage(s.options,texel.a);
+    let mask = coverage(s.options,texel.a*alpha_sample(s.uv));
     if (mask.x < mask.y) { discard; }
 }
 
@@ -378,7 +400,35 @@ fn blinn_phong(n:vec3f,v:vec3f,l:vec3f,base:vec3f) -> vec3f {
     return (base+spec)*(max(dot(n,l),0.)/PI);
 }
 
-fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32) -> vec3f {
+// The exit point is projected along the camera ray into a distant probe.
+// This does not include local mesh silhouettes or another transmission pass.
+fn transmit_environment(s:Surface,n:vec3f,v:vec3f,rough:f32) -> vec3f {
+    let ior=maps.physical.w;
+    var thickness=maps.volume.x;
+    if (maps.thickness.u.w!=0.) {
+        let st=data_uv(transform_uv(s.uv,maps.thickness),maps.thickness,textureDimensions(thickness_map));
+        thickness*=textureSampleLevel(thickness_map,base_sampler,st,0.).g;
+    }
+    let travel=refract(-v,n,1./ior)*s.scale*thickness;
+    let exit=s.world-view.eye.xyz+travel;
+    let ray=exit*inverseSqrt(max(1.e-12,dot(exit,exit)));
+    let lod=rough*clamp(2.*ior-2.,0.,1.)*view.environment.w;
+    let d=rotate_probe(ray);
+    var incoming=textureSampleLevel(reflection_map,probe_sampler,d,lod).rgb;
+    let size=textureDimensions(transmission_source);
+    if (size.x>1u && lod<1.) {
+        let edge=0.5/f32(size.y);
+        let uv=vec2f(atan2(d.z,d.x)/(2.*PI)+0.5,
+                     clamp(acos(clamp(d.y,-1.,1.))/PI,edge,1.-edge));
+        let sharp=textureSampleLevel(transmission_source,probe_sampler,uv,0.).rgb;
+        incoming=mix(sharp,incoming,smoothstep(0.,1.,lod));
+    }
+    let optical_depth=length(travel)*maps.attenuation.w;
+    let attenuation=pow(max(maps.attenuation.rgb,vec3f(1.e-8)),vec3f(optical_depth));
+    return incoming*view.environment.x*attenuation;
+}
+
+fn standard(s:Surface, n:vec3f, coat_n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32) -> vec3f {
     var m = lighting.materials[s.material];
     m.emission *= emissive_texel;
     let base = albedo*m.base;
@@ -398,8 +448,18 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, hal
     let factors = surface_factors(s.uv);
     m.roughness *= factors.x;
     m.metallic *= factors.y;
-    let diffuse = base*(1.-m.metallic);
-    let f0 = mix(vec3f(0.04),base,m.metallic);
+    var glass=maps.physical.z;
+    if (maps.transmission.u.w!=0.) {
+        let st=data_uv(transform_uv(s.uv,maps.transmission),maps.transmission,textureDimensions(transmission_map));
+        glass*=textureSampleLevel(transmission_map,base_sampler,st,0.).r;
+    }
+    let diffuse = base*(1.-m.metallic)*(1.-glass);
+    var dielectric_f0 = vec3f(0.04);
+    if (maps.physical.w>0.) {
+        let ratio=(maps.physical.w-1.)/(maps.physical.w+1.);
+        dielectric_f0=min(vec3f(1.),maps.specular.rgb*(ratio*ratio))*maps.specular.w;
+    }
+    let f0 = mix(dielectric_f0,base,m.metallic);
     let rough = max(m.roughness,0.08);
     let alpha = rough*rough;
     let a2 = alpha*alpha;
@@ -415,7 +475,8 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, hal
     let coat_rough = max(0.08, f32(coat_bits >> 8u) / 255.);
     let coat_a2 = coat_rough*coat_rough*coat_rough*coat_rough;
     let coat_f0=vec3f(0.04);
-    let coat_f=0.04+0.96*pow5(1.-clamp(dot(n,v),0.,1.));
+    let coat_nv=clamp(dot(coat_n,v),0.,1.);
+    let coat_f=0.04+0.96*pow5(1.-coat_nv);
     var top = vec3f(0.);
     var color = m.emission;
     if (phong) {
@@ -430,7 +491,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, hal
         }
     } else {
         color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation);
-        if(coat>0.){ top += sun*ggx(n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.)); }
+        if(coat>0.){ top += sun*ggx(coat_n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.)); }
     }
     for (var i=0u; i<lighting.count; i++) {
         var point = lighting.points[i];
@@ -477,7 +538,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, hal
             color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
         } else {
             color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2,compensation);
-            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.));}
+            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(coat_n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.));}
         }
     }
     if (lambert || toon || phong) { return color; }
@@ -487,7 +548,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, hal
         if (view.environment.x>0.) {
             fill += view.environment.x*textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
         }
-        let dielectric = reflected_energy(vec3f(0.04),dfg);
+        let dielectric = reflected_energy(dielectric_f0,dfg);
         let specular = mix(dielectric,reflected_energy(base,dfg),m.metallic);
         let r = reflect(-v,n);
         // Occlude indirect light only. Geometry, direct lights, emissive and
@@ -502,9 +563,13 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, hal
         }
         color += fill*diffuse*(1.-dielectric)*ao;
         color += indirect_radiance(r,n,rough,half_width)*specular*spec_ao;
+        if (glass>0. && view.environment.x>0.) {
+            let transmitted=transmit_environment(s,n,v,m.roughness);
+            color += transmitted*base*(1.-m.metallic)*glass*(1.-dielectric);
+        }
         if (coat>0.) {
-            let cc = dfg_lookup(coat_rough,nv);
-            top += indirect_radiance(r,n,coat_rough,half_width)*(0.04*cc.x+cc.y);
+            let cc = dfg_lookup(coat_rough,coat_nv);
+            top += indirect_radiance(reflect(-v,coat_n),coat_n,coat_rough,half_width)*(0.04*cc.x+cc.y);
             color = color*(1.-coat*coat_f)+coat*top;
         }
         return color;
@@ -580,7 +645,10 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let orthographic = dot(view.ortho.xyz,view.ortho.xyz)>0.;
     let v = normalize(select(delta,view.ortho.xyz,orthographic));
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
-    let n = mapped_normal(select(-n0,n0,dot(n0,v)>=0.),s.world,s.uv);
+    let geometry_normal = select(-n0,n0,dot(n0,v)>=0.);
+    let n=mapped_normal(geometry_normal,s.world,s.uv,normal_map,maps.normal,maps.controls.xy);
+    // A clear finish has its own tangent frame, independent of base flakes.
+    let coat_n=mapped_normal(geometry_normal,s.world,s.uv,coat_normal_map,maps.coat_normal,maps.physical.xy);
     // Evaluate the sharp reflection footprint before alpha discard. The
     // finite-width GGX lobe dominates the footprint on rough surfaces.
     let horizon = reflect(-v,n).y;
@@ -602,7 +670,7 @@ fn studio(s:Surface) -> @location(0) vec4f {
         texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
     }
     let emissive_texel = surface_emission(s.uv,texel.rgb);
-    let mask = coverage(options,texel.a);
+    let mask = coverage(options,texel.a*alpha_sample(s.uv));
     if (mask.x < mask.y) { discard; }
     let alpha = select(1.,mask.x,(options & 32u) != 0u);
     let base = linear(s.color)*s.tint*texel.rgb;
@@ -610,7 +678,7 @@ fn studio(s:Surface) -> @location(0) vec4f {
     if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
-        color = standard(s,n,v,base,emissive_texel,half_width);
+        color = standard(s,n,coat_n,v,base,emissive_texel,half_width);
     }
     if (view.fog_end.z>0. && (options & 1u)==0u) {
         if (view.fog_end.z>1.5) {

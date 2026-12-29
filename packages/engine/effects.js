@@ -314,7 +314,7 @@ export class ParticleEmitter {
 
 // Mirror aces_display in src/driven/shading.wgsl for post-processed frames.
 // A negative value bypasses the fit. Zero exposure must still map to black.
-const displayExposure = (renderer) =>
+export const displayExposure = (renderer) =>
   renderer.toneMapping === ACESFilmicToneMapping ? renderer.toneMappingExposure : -1;
 // One camera target followed by a real full-screen shader. No per-frame
 // resource creation. The renderer translates sampling orientation for us.
@@ -452,7 +452,7 @@ export class SkyDome {
   }
 }
 
-function fullscreen(geometry, uniforms, fragment) {
+export function fullscreen(geometry, uniforms, fragment) {
   const scene = new Scene();
   const mesh = new Mesh(
     geometry,

@@ -35,7 +35,7 @@ export function clock() {
   };
 }
 // QuickJS supplies its bundled core so the same observers install synchronously.
-export async function observe({ web, checkRay, core }) {
+export async function observe({ web, checkRay, core, onDemand, bloom, effect }) {
   const T = core ?? (await import('three'));
   let view,
     scene,
@@ -43,8 +43,47 @@ export async function observe({ web, checkRay, core }) {
     passes = 0,
     targets = 0,
     weights = [];
+  let composer;
+  if (bloom) {
+    const { EffectComposer } =
+      core ?? (await import('three/addons/postprocessing/EffectComposer.js'));
+    const original = EffectComposer.prototype.render;
+    EffectComposer.prototype.render = function (...args) {
+      composer = this;
+      return original.apply(this, args);
+    };
+  }
+  // Draw again at the current clock and pose. Do not advance the upstream
+  // simulation, alter its input sequence or leave the material disabled.
+  window.withoutEffect = () => {
+    const old = new Map();
+    const set = (obj, value) => {
+      obj[effect] = value;
+      if (obj.isMaterial) obj.needsUpdate = true;
+    };
+    const mute = (obj) => {
+      if (obj?.[effect] > 0 && !old.has(obj)) {
+        old.set(obj, obj[effect]);
+        set(obj, 0);
+      }
+    };
+    try {
+      if (bloom) mute(composer.passes[1]);
+      else
+        scene.traverseVisible((o) => {
+          if (o.isMesh) mute(o.material);
+        });
+      if (!old.size) throw Error('No active ' + effect);
+      if (bloom) composer.render(0);
+      else view.render(scene, camera);
+    } finally {
+      for (const [obj, v] of old) set(obj, v);
+    }
+  };
   function visit(r, s, c) {
     if (!s.isScene) return;
+    // Postprocessing passes render fullscreen quads. Keep the world camera.
+    if (bloom && s.children?.[0]?.material?.isShaderMaterial) return;
     view = r;
     scene = s;
     camera = c;
@@ -82,6 +121,10 @@ export async function observe({ web, checkRay, core }) {
     });
     return loaded;
   };
+  window.redraw = () => {
+    if (view) view.render(scene, camera);
+    else window.dispatchEvent(new Event('resize'));
+  };
   let pointer;
   document.addEventListener('pointermove', (e) => {
     pointer = [e.clientX, e.clientY];
@@ -90,6 +133,7 @@ export async function observe({ web, checkRay, core }) {
     for (let i = 0; i < count; i++) {
       passes = targets = 0;
       window.advance();
+      if (onDemand && !passes) window.redraw();
     }
     if (!view || !passes) throw Error('No scene render');
     const f = new T.Frustum().setFromProjectionMatrix(
@@ -134,6 +178,18 @@ export async function observe({ web, checkRay, core }) {
     const joint = bones?.[Math.floor(bones.length / 2)]?.matrixWorld;
     return {
       tick: window.tick,
+      physical: items.filter((o) => o.material?.isMeshPhysicalMaterial).length,
+      clearcoatNormals: items.filter((o) => o.material?.clearcoatNormalMap?.image?.width).length,
+      baseNormals: items.filter((o) => o.material?.normalMap?.image?.width).length,
+      glass: items.filter((o) => o.material?.transmission > 0 && o.material?.alphaMap?.image?.width)
+        .length,
+      probeFaces: (scene.environment ?? scene.background)?.isCubeTexture
+        ? (scene.environment ?? scene.background).images.filter(
+            (im) => (im?.image ?? im)?.width > 0,
+          ).length
+        : 0,
+      reflective: items.filter((o) => o.material?.envMap).length,
+      animated: weights.some((x) => x > 0),
       viewMatrix: rounded(camera.matrixWorldInverse),
       projectionMatrix: rounded(camera.projectionMatrix),
       height: view.domElement.height,

@@ -4,6 +4,7 @@ import type { GamePanel, PanelPlacement } from './ui.js';
 import type { Object3D, Group } from '@tide3d/three';
 import type { Game, Body, BodyOptions, GameAssets, GameInput } from './index.js';
 import type { Actor, ActorOptions } from './gameplay.js';
+import type { Trade, TradeOptions } from './trade.js';
 import type { Logistics, LogisticsOptions } from './logistics.js';
 import type { Settlement, SettlementOptions } from './settlement.js';
 import type { ClockOptions, WorldClock, Escort, EscortOptions } from './world.js';
@@ -68,6 +69,8 @@ export interface Level {
   npc<T extends Object3D>(id: string, object: T, options: NPCOptions): NPC<T>;
   /** First eligible tick may trigger entry. Leaving the level retires the zone silently. */
   zone(id: string, object: Object3D, options: ZoneOptions): { readonly inside: boolean };
+  /** Persistent island markets, merchant NPCs and a fleet. The level owns stepping. */
+  trade(id: string, options: TradeOptions): Trade;
   /** Competing factory orders sharing a single carrier. Stepped and saved by this level. */
   logistics(id: string, options: LogisticsOptions): Logistics;
   /** Level-owned simulation with automatic fixed steps, inspection and save/load. */

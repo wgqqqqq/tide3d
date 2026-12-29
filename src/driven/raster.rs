@@ -227,6 +227,10 @@ fn view_bind(
                 binding: 6,
                 resource: gpu::BindingResource::TextureView(projected),
             },
+            gpu::BindGroupEntry {
+                binding: 7,
+                resource: gpu::BindingResource::TextureView(&env.transmission),
+            },
         ],
     })
 }
@@ -292,6 +296,7 @@ impl Raster {
                 cube(3),
                 cube(4),
                 sampled(6),
+                sampled(7),
             ],
         });
         let source_layout = capable.then(|| {
@@ -313,6 +318,10 @@ impl Raster {
                 sampled(8),
                 sampled(11),
                 sampled(13),
+                sampled(14),
+                sampled(15),
+                sampled(16),
+                sampled(17),
                 binding(
                     10,
                     gpu::ShaderStages::FRAGMENT,
@@ -388,7 +397,7 @@ impl Raster {
             white: None,
             plain: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
                 label: Some("No surface maps"),
-                contents: &[0; 60 * 4],
+                contents: &[0; 108 * 4],
                 usage: Usage::UNIFORM,
             }),
             pipeline: None,
@@ -468,7 +477,7 @@ impl Raster {
                 chain.as_deref().unwrap_or(pixels),
             )
             .create_view(&Default::default());
-        let group = self.map_group(device, &view, [None; 5], None, None);
+        let group = self.map_group(device, &view, [None; 9], None, None);
         let base = BaseMap { view, group };
         if image.is_none() {
             self.white = Some(base.clone());
@@ -480,8 +489,8 @@ impl Raster {
         &self,
         device: &gpu::Device,
         base: &gpu::TextureView,
-        maps: [Option<&gpu::TextureView>; 5],
-        params: Option<&[f32; 60]>,
+        maps: [Option<&gpu::TextureView>; 9],
+        params: Option<&[f32; 108]>,
         sampler: Option<&gpu::Sampler>,
     ) -> gpu::BindGroup {
         let uniform = params.map(|values| {
@@ -524,6 +533,10 @@ impl Raster {
                 image(8, maps[2].unwrap_or(base)),
                 image(11, maps[3].unwrap_or(base)),
                 image(13, maps[4].unwrap_or(base)),
+                image(14, maps[5].unwrap_or(base)),
+                image(15, maps[6].unwrap_or(base)),
+                image(16, maps[7].unwrap_or(base)),
+                image(17, maps[8].unwrap_or(base)),
                 gpu::BindGroupEntry {
                     binding: 10,
                     resource: uniform.as_ref().unwrap_or(&self.plain).as_entire_binding(),

@@ -96,9 +96,41 @@ test('unsupported sky configurations fail explicitly', () => {
   map.image.data[0] = 0x7c00;
   assert.throws(() => skyMesh(scene, camera, null), rejected);
   scene.background = new T.CubeTexture();
-  assert.throws(() => skyMesh(scene, camera, null), rejected);
+  assert.equal(skyMesh(scene, camera, null), null, 'wait for the six faces');
+  scene.background.mapping = T.CubeRefractionMapping;
+  assert.throws(() => skyMesh(scene, camera, null), /reflection cube/);
   scene.background = new T.Color('black');
   assert.equal(skyMesh(scene, camera, null), null);
   scene.background = null;
   assert.equal(skyMesh(scene, camera, null), null);
+});
+
+test('cube face orientation, HDR range and revision invalidation', async () => {
+  const { PMREMGenerator } = await import('../../target/tide3d-three/index.js');
+  const gen = new PMREMGenerator({ info: { warnings: [] } });
+  const data = Array.from(
+    { length: 6 },
+    (_, i) =>
+      new T.DataTexture(
+        new Uint16Array(4 * 4 * 4).fill(T.DataUtils.toHalfFloat(i + 1)),
+        4,
+        4,
+        T.RGBAFormat,
+        T.HalfFloatType,
+      ),
+  );
+  const cube = new T.CubeTexture(data);
+  cube.type = T.HalfFloatType;
+  cube.colorSpace = T.LinearSRGBColorSpace;
+  const a = gen.fromCubemap(cube).texture;
+  const sample = (x, y) => T.DataUtils.fromHalfFloat(a.image.data[(y * a.image.width + x) * 4]);
+  assert.deepEqual(
+    [sample(0, 4), sample(8, 4), sample(8, 7), sample(8, 0), sample(12, 4), sample(4, 4)],
+    [1, 2, 3, 4, 5, 6],
+  );
+  assert.equal(a, gen.fromCubemap(cube).texture);
+  data[0].needsUpdate = true;
+  assert.notEqual(a, gen.fromCubemap(cube).texture);
+  cube.images[1] = null;
+  assert.throws(() => gen.fromCubemap(cube), /loaded/);
 });

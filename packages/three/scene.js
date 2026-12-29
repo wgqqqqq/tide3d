@@ -2,6 +2,7 @@
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
 import { mipFlags, packMips } from './targets.js';
 import { InstanceRuns } from './instances.js';
+import { panorama } from './probes.js';
 import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
@@ -230,7 +231,7 @@ function writeTransform(dst, offset, map) {
 
 // Revisions are keyed by Source. The GPU can expose the same bytes through
 // linear and sRGB views, without uploading another copy for emissiveMap.
-function generatedEmission(map) {
+function generatedMips(map) {
   return (
     map.generateMipmaps &&
     !map.mipmaps?.length &&
@@ -262,8 +263,46 @@ class SurfaceImages {
     const m = batch.material;
     const ao = fragmentAO(m, backend);
     const maps = [m.roughnessMap, m.metalnessMap, m.normalMap, m.emissiveMap];
-    if (ao) maps.push(ao);
-    const params = new Float32Array(m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
+    const physical = extendedSurface(m);
+    if (ao || physical) maps.push(ao);
+    const params = new Float32Array(physical ? 108 : m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
+    if (physical) {
+      if (!backend.physical_maps) fail('physical surface requires an updated renderer');
+      const transmitting = m.transmission > 0;
+      maps.push(
+        m.clearcoat > 0 ? m.clearcoatNormalMap : null,
+        transmitting ? m.transmissionMap : null,
+        transmitting && m.thickness > 0 ? m.thicknessMap : null,
+        m.alphaMap,
+      );
+      if (maps[5]) m.clearcoatNormalScale.toArray(params, 92);
+      params[94] = m.transmission;
+      params[95] = m.ior;
+      m.specularColor.toArray(params, 96);
+      params[99] = m.specularIntensity;
+      if (transmitting) {
+        if (!(m.thickness >= 0 && m.attenuationDistance > 0) || m.dispersion)
+          fail(
+            'transmission needs nonnegative thickness, positive attenuationDistance and no dispersion',
+          );
+        m.attenuationColor.toArray(params, 100);
+        params[103] = 1 / m.attenuationDistance;
+        params[104] = m.thickness;
+      }
+      params[105] = Number(m.alphaMap?.magFilter === NearestFilter);
+      if (
+        !(
+          m.transmission >= 0 &&
+          m.transmission <= 1 &&
+          m.ior >= 1 &&
+          m.specularIntensity >= 0 &&
+          m.specularIntensity <= 1
+        )
+      )
+        fail(
+          'physical material requires transmission and specularIntensity in [0, 1] and ior >= 1',
+        );
+    }
     if (m.isMeshPhongMaterial) {
       if (m.specularMap) fail('MeshPhongMaterial.specularMap is unsupported');
       m.specular.toArray(params, 56);
@@ -317,7 +356,11 @@ class SurfaceImages {
           records.push(null);
           continue;
         }
-        const generate = i === 3 && generatedEmission(map);
+        if (i >= 5 && map.mipmaps?.length)
+          fail('manual physical texture mip levels are unsupported');
+        const generate =
+          (i === 3 || ((i === 5 || i === 2) && m.isMeshPhysicalMaterial && backend.pbr_mips)) &&
+          generatedMips(map);
         if (i === 3) {
           params[44] = Number(map.magFilter === NearestFilter);
           params[45] = Number(map.colorSpace === SRGBColorSpace);
@@ -330,7 +373,7 @@ class SurfaceImages {
             }
           }
         }
-        writeTransform(params, i === 4 ? 48 : 12 + i * 8, map);
+        writeTransform(params, i >= 5 ? 60 + (i - 5) * 8 : i === 4 ? 48 : 12 + i * 8, map);
         const source = map.source ?? map;
         const srgb = map.colorSpace === SRGBColorSpace;
         const cache = generate ? (srgb ? this.#srgbMips : this.#linearMips) : this.#records;
@@ -359,7 +402,12 @@ class SurfaceImages {
         return;
       }
       const [rough, metal, normal, emission] = records.map((r) => r?.id ?? 0);
-      if (ao) backend.pbr_ao(batch.id, rough, metal, normal, params, emission, records[4]?.id ?? 0);
+      if (physical) {
+        const ids = Uint32Array.from(records, (r) => r?.id ?? 0);
+        backend.physical_maps(batch.id, ids, params);
+        counters.transferBytes += ids.byteLength;
+      } else if (ao)
+        backend.pbr_ao(batch.id, rough, metal, normal, params, emission, records[4]?.id ?? 0);
       else backend.pbr_maps(batch.id, rough, metal, normal, params, emission);
       counters.transferCalls++;
       counters.transferBytes += params.byteLength;
@@ -441,11 +489,15 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
           material.metalnessMap ||
           material.normalMap ||
           material.emissiveMap ||
+          material.alphaMap ||
+          (material.clearcoat > 0 && material.clearcoatNormalMap) ||
+          (material.transmission > 0 &&
+            (material.transmissionMap || (material.thickness > 0 && material.thicknessMap))) ||
           fragmentAO(material, backend))),
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
-  if (rgb && (rgb.itemSize !== 3 || rgb.count !== p.count))
+  if (rgb && (![3, 4].includes(rgb.itemSize) || rgb.count !== p.count))
     fail('expected RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
   const ao = fragmentAO(material, backend) ? null : activeAO(material);
@@ -522,6 +574,12 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     (ao && (!aoUV || aoUV.itemSize !== 2 || aoUV.count !== p.count))
   )
     fail('invalid position, normal or UV attribute');
+  // glTF COLOR_0 may be RGBA even when every alpha is 1. Validate on
+  // attribute edits and use the stride-aware JS packer for four components.
+  if (rgb?.itemSize === 4)
+    for (let i = 0; i < rgb.count; i++) {
+      if (rgb.getW(i) !== 1) fail('non-opaque RGBA vertex alpha is unsupported');
+    }
   if (mapped && !uv) fail('mapped materials need UVs');
   if (
     map &&
@@ -537,6 +595,7 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   // on the general path. The native adapter returns owned packed arrays.
   if (
     backend.packVertices &&
+    rgb?.itemSize !== 4 &&
     !batch.shade &&
     !mapped &&
     !ao &&
@@ -711,16 +770,44 @@ const byte = (x) => Math.round(Math.max(0, Math.min(x, 1)) * 255);
 const white = new Color(0xffffff);
 const colorHex = Color.prototype.getHex;
 
+function sharedProbe(m, scene, backend) {
+  const map = m.envMap;
+  return !!(
+    backend.physical_maps &&
+    m.isMeshStandardMaterial &&
+    map &&
+    (map === scene.environment ||
+      (!scene.environment && (map === scene.background || map.userData?.tideProbe === true)))
+  );
+}
+function extendedSurface(m) {
+  return (
+    m.isMeshPhysicalMaterial &&
+    !!(
+      m.transmission !== 0 ||
+      m.alphaMap ||
+      (m.clearcoat > 0 && m.clearcoatNormalMap) ||
+      m.ior !== 1.5 ||
+      m.specularIntensity !== 1 ||
+      !m.specularColor.equals(white)
+    )
+  );
+}
+
 // Check effective inputs on each draw. Changing a scalar or map does not
 // require material.needsUpdate, and dormant slots must remain harmless.
 function strictMaterialIssue(m, scene, backend) {
   if (m.depthTest !== false && m.depthFunc !== undefined && m.depthFunc !== LessEqualDepth)
     return 'depthFunc is fixed for standard draws. Use LessEqualDepth or ShaderMaterial.';
-  if (m.envMap && (scene.environment || (m.envMapIntensity ?? m.reflectivity) !== 0))
+  if (
+    m.envMap &&
+    !sharedProbe(m, scene, backend) &&
+    (scene.environment || (m.envMapIntensity ?? m.reflectivity) !== 0)
+  )
     return 'per-material envMap is not sampled. Use scene.environment on a standard material.';
   const mask = m.emissiveMap;
   if (mask && m.emissiveIntensity && (m.emissive?.r || m.emissive?.g || m.emissive?.b)) {
-    const generate = generatedEmission(mask);
+    const generate = generatedMips(mask);
     if (
       mask.mipmaps?.length ||
       (!generate && mask.minFilter !== NearestFilter && mask.minFilter !== LinearFilter)
@@ -733,14 +820,16 @@ function strictMaterialIssue(m, scene, backend) {
     return "aoMap requires a standard material, UV0 and an occlusion-capable backend. Bake it or explicitly set shaderPolicy = 'legacy'.";
   if (!m.isMeshPhysicalMaterial) return;
   let unsupported;
-  if (m.transmission) unsupported = 'transmission';
+  if (m.transmission && !backend.physical_maps) unsupported = 'transmission';
+  else if (m.alphaMap && !backend.physical_maps) unsupported = 'alphaMap';
   else if (m.sheen) unsupported = 'sheen';
   else if (m.iridescence) unsupported = 'iridescence';
   else if (m.anisotropy) unsupported = 'anisotropy';
   else if (m.metalness !== 1 || m.metalnessMap) {
-    if (m.ior !== 1.5) unsupported = 'ior';
-    else if (m.specularIntensity !== 1) unsupported = 'specularIntensity';
-    else if (!m.specularColor.equals(white)) unsupported = 'specularColor';
+    if (m.ior !== 1.5 && !backend.physical_maps) unsupported = 'ior';
+    else if (m.specularIntensity !== 1 && !backend.physical_maps) unsupported = 'specularIntensity';
+    else if (!m.specularColor.equals(white) && !backend.physical_maps)
+      unsupported = 'specularColor';
     else if (m.specularIntensityMap) unsupported = 'specularIntensityMap';
     else if (m.specularColorMap) unsupported = 'specularColorMap';
   }
@@ -750,7 +839,7 @@ function strictMaterialIssue(m, scene, backend) {
     if (m.clearcoatMap) unsupported = 'clearcoatMap';
     else if (m.clearcoatRoughnessMap && m.clearcoatRoughness > 0)
       unsupported = 'clearcoatRoughnessMap';
-    else if (m.clearcoatNormalMap) unsupported = 'clearcoatNormalMap';
+    else if (m.clearcoatNormalMap && !backend.physical_maps) unsupported = 'clearcoatNormalMap';
     if (unsupported)
       return unsupported + ' is not sampled. Use scalar clearcoat and clearcoatRoughness.';
     if (!backend.pbr_maps || !backend.pbr_image)
@@ -769,7 +858,7 @@ function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, old) {
   if (
     m.wireframe ||
     (m.envMap && m.reflectivity !== 0 && !m.isMeshStandardMaterial) ||
-    m.alphaMap ||
+    (m.alphaMap && !m.isMeshPhysicalMaterial) ||
     m.displacementMap
   )
     fail('unsupported material flags or maps on ' + m.type);
@@ -777,10 +866,7 @@ function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, old) {
   if (m.isMeshBasicMaterial) kind = 0;
   else if (m.isMeshLambertMaterial) kind = 1;
   else if (m.isMeshToonMaterial) kind = 2;
-  else if (
-    m.isMeshPhongMaterial ||
-    (m.isMeshStandardMaterial && !m.transmission && !m.iridescence && !m.sheen)
-  )
+  else if (m.isMeshPhongMaterial || (m.isMeshStandardMaterial && !m.iridescence && !m.sheen))
     kind = 3;
   else fail('unsupported material ' + m.type);
   const rough = m.roughness ?? (m.isMeshPhongMaterial ? Math.sqrt(2 / (m.shininess + 2)) : 1);
@@ -978,6 +1064,8 @@ export class SceneSync {
   #instances = new InstanceRuns();
   #materialKeys = [];
   #warnedClearcoat = new WeakSet();
+  #warnedTransmission = new WeakSet();
+  #warnedNormalFilter = new WeakSet();
   #materialPass = 0;
   #materialEdits = none;
   #committed;
@@ -1035,8 +1123,39 @@ export class SceneSync {
 
   // A renderer has one active probe, shared by all batches and cameras.
   // Source edits rebake the cubes. Camera, intensity and yaw edits never do.
-  #syncEnvironment(backend, scene, counters) {
-    const map = scene.environment;
+  #syncEnvironment(backend, scene, counters, objects) {
+    let sourceMap = scene.environment;
+    let intensity = scene.environmentIntensity ?? 1;
+    let explicit = false,
+      implicit = false,
+      transmitting = false;
+    // One lighting probe per view. Reject competing environments instead
+    // of letting the last material alter every other object's reflections.
+    if (backend.physical_maps)
+      for (const object of objects) {
+        const m = scene.overrideMaterial ?? object.material;
+        if (!m?.isMeshStandardMaterial) continue;
+        if (m.transmission > 0) transmitting = true;
+        const input = m.envMap;
+        if (!input) {
+          implicit = true;
+          continue;
+        }
+        if (!sharedProbe(m, scene, backend)) continue;
+        const strength = m.envMapIntensity ?? 1;
+        if ((sourceMap && input !== sourceMap) || (explicit && strength !== intensity))
+          fail('only one shared environment and intensity per view');
+        sourceMap = input;
+        intensity = strength;
+        explicit = true;
+      }
+    if (
+      explicit &&
+      implicit &&
+      (!scene.environment || intensity !== (scene.environmentIntensity ?? 1))
+    )
+      fail('cannot mix different environment intensities or probes in a view');
+    const map = panorama(sourceMap);
     const hdr = map?.type === HalfFloatType;
     if (
       hdr &&
@@ -1071,7 +1190,6 @@ export class SceneSync {
       }
       return;
     }
-    const intensity = scene.environmentIntensity ?? 1;
     const rotation = scene.environmentRotation;
     const yaw = rotation?.y ?? 0;
     if (!Number.isFinite(intensity) || intensity < 0 || !Number.isFinite(Math.fround(intensity)))
@@ -1090,6 +1208,7 @@ export class SceneSync {
       current.version !== source.version ||
       current.image !== image ||
       current.hdr !== hdr ||
+      (hdr && transmitting && !current.transmitting) ||
       current.srgb !== srgb ||
       current.flipY !== flipY
     ) {
@@ -1106,13 +1225,21 @@ export class SceneSync {
         )
           fail('expected RGBA16F environment pixels');
         bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        backend.environment_hdr(width, height, bytes, flipY);
+        backend.environment_hdr(width, height, bytes, flipY, transmitting);
       } else {
         const pixels8 = pixels(map);
         bytes = pixels8[2];
         backend.environment_image(pixels8[0], pixels8[1], bytes, srgb, flipY);
       }
-      current = this.#environment = { source, version: source.version, image, srgb, flipY, hdr };
+      current = this.#environment = {
+        source,
+        version: source.version,
+        image,
+        srgb,
+        flipY,
+        hdr,
+        transmitting,
+      };
       counters.transferCalls++;
       counters.textureUploads++;
       counters.textureBytes += bytes.byteLength;
@@ -1244,7 +1371,7 @@ export class SceneSync {
     });
     this.#syncProjector(backend, lights, shadows);
     const view = viewData(scene, camera, background, lights, shadows);
-    this.#syncEnvironment(backend, scene, counters);
+    this.#syncEnvironment(backend, scene, counters, objects);
     // Linear render targets must not receive the canvas sRGB conversion.
     if (target) view.push(-4, 0);
     else if (exposure !== null) {
@@ -1357,6 +1484,8 @@ export class SceneSync {
       if (Array.isArray(m)) fail('material groups are not supported');
 
       if (!m.visible) return;
+      if (m.transmission > 0 && !scene.environment && !sharedProbe(m, scene, backend))
+        fail(describeMaterial(object, m, target) + 'transmission requires an environment probe');
       if (layer && !diagnostic) {
         if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
           fail(
@@ -1413,6 +1542,7 @@ export class SceneSync {
       }
       const sampledAO = fragmentAO(m, backend);
       const pbr = !!(
+        extendedSurface(m) ||
         sampledAO ||
         m.roughnessMap ||
         m.metalnessMap ||
@@ -1452,10 +1582,37 @@ export class SceneSync {
       const ao = sampledAO ? null : activeAO(m);
       if (sampledAO) counters.fragmentAO++;
       if (ao) counters.vertexAO++;
-      if (m.isMeshPhysicalMaterial && m.clearcoat > 0) counters.physicalApproximations++;
-      if (m.envMap && scene.environment)
+      const anisotropicNormal =
+        m.isMeshPhysicalMaterial &&
+        (m.normalMap?.anisotropy > 1 || (m.clearcoat > 0 && m.clearcoatNormalMap?.anisotropy > 1));
+      if (m.isMeshPhysicalMaterial && (m.clearcoat > 0 || m.transmission > 0 || anisotropicNormal))
+        counters.physicalApproximations++;
+      if (anisotropicNormal && !this.#warnedNormalFilter.has(m)) {
+        this.#warnedNormalFilter.add(m);
+        (info.warnings ??= []).push({
+          code: 'PHYSICAL_NORMAL_FILTER',
+          materialId: m.id,
+          objectId: object.id,
+          message:
+            describeMaterial(object, m, target) +
+            'physical normal maps use isotropic filtering. Requested anisotropy is ignored.',
+        });
+      }
+      if (m.transmission > 0 && !this.#warnedTransmission.has(m)) {
+        this.#warnedTransmission.add(m);
+        (info.warnings ??= []).push({
+          code: 'TRANSMISSION_ENVIRONMENT',
+          materialId: m.id,
+          objectId: object.id,
+          message:
+            describeMaterial(object, m, target) +
+            'transmission samples the distant environment. Local meshes, recursive refraction and transmissionResolutionScale are not sampled.',
+        });
+      }
+      if (m.envMap && scene.environment && !sharedProbe(m, scene, backend))
         fail('per-material envMap overrides of scene.environment are unsupported');
-      if (m.envMap && m.envMapIntensity !== 0) counters.environmentApproximations++;
+      if (m.envMap && m.envMapIntensity !== 0 && !sharedProbe(m, scene, backend))
+        counters.environmentApproximations++;
       const range = g.drawRange,
         start = range.start;
       const available = object[quads]

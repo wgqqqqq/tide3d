@@ -69,7 +69,7 @@ function fixture() {
   });
   const mesh = new T.Mesh(new T.PlaneGeometry(), material);
   scene.add(mesh);
-  return { mesh, material, scene, orm, images, batches, backend, draw };
+  return { mesh, material, scene, orm, images, batches, backend, draw, info };
 }
 
 test('Phong keeps its linear specular tint on resident geometry', () => {
@@ -312,6 +312,130 @@ test('HDR views preserve the exact byte offset and reuse the probe across light 
   env.image.data = words;
   env.needsUpdate = true;
   assert.throws(draw, /RGBA16F environment pixels/);
+});
+
+test('first glass draw upgrades an existing HDR probe exactly once and reports limitations', () => {
+  const { scene, backend, mesh, draw, info } = fixture();
+  const env = new T.DataTexture(new Uint16Array(4), 1, 1, T.RGBAFormat, T.HalfFloatType);
+  env.mapping = T.EquirectangularReflectionMapping;
+  scene.background = env;
+  const requests = [];
+  backend.physical_maps = backend.environment_image = backend.environment_light = () => {};
+  backend.environment_hdr = (_w, _h, _data, _flip, transmission) => requests.push(transmission);
+  const paint = (mesh.material = new T.MeshPhysicalMaterial({ envMap: env, normalMap: texture() }));
+  paint.normalMap.anisotropy = 16;
+  assert.equal(draw().environmentBakes, 1);
+  assert.equal(draw().environmentApproximations, 0);
+  paint.transmission = 1;
+  assert.equal(draw().environmentBakes, 1);
+  paint.thickness = 2;
+  paint.envMapIntensity = 0.5;
+  assert.equal(draw().environmentBakes, 0);
+  paint.transmission = 0;
+  draw();
+  paint.transmission = 1;
+  draw();
+  assert.deepEqual(requests, [false, true]);
+  assert.deepEqual(
+    info.warnings.map((w) => w.code),
+    ['PHYSICAL_NORMAL_FILTER', 'TRANSMISSION_ENVIRONMENT'],
+  );
+  paint.transmission = NaN;
+  assert.throws(draw, /transmission/);
+});
+
+test('coat and substrate normals use independent UVs, scales and revisions', () => {
+  const { mesh, backend, images, draw } = fixture();
+  const calls = [];
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  const normal = texture(),
+    coat = normal.clone();
+  coat.repeat.set(10, 6);
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    clearcoat: 1,
+    normalMap: normal,
+    normalScale: new T.Vector2(0.25, 0.25),
+    clearcoatNormalMap: coat,
+    clearcoatNormalScale: new T.Vector2(2, -2),
+  }));
+  assert.equal(draw().textureUploads, 1);
+  assert.equal(images.size, 1);
+  const [{ handles, params }] = calls;
+  assert.equal(handles.length, 9);
+  assert.equal(handles[2], handles[5]);
+  assert.equal(params.length, 108);
+  assert.deepEqual([...params.slice(92, 94)], [2, -2]);
+  assert.equal(params[60], 10);
+  assert.equal(params[65], 6);
+  assert.equal(params[28], 1);
+  assert.equal(draw().surfaceEdits, 0);
+  m.clearcoatNormalScale.y = 0.2;
+  const edit = draw();
+  assert.equal(edit.geometryUploads, 0);
+  assert.equal(edit.textureUploads, 0);
+  assert.equal(calls.at(-1).params[93], Math.fround(0.2));
+  m.clearcoatNormalMap = texture();
+  draw();
+  assert.equal(images.size, 2);
+  m.clearcoat = 0;
+  draw();
+  assert.equal(images.size, 1);
+  m.clearcoatNormalMap.channel = 1;
+  draw();
+  m.clearcoat = 1;
+  assert.throws(draw, /UV0/);
+});
+
+test('glass maps share allocations, keep the green alpha transform, require a probe and release', () => {
+  const { mesh, scene, backend, images, draw } = fixture();
+  const calls = [];
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  backend.environment_image = backend.environment_light = () => {};
+  const map = texture(),
+    alpha = texture();
+  alpha.wrapT = T.RepeatWrapping;
+  alpha.repeat.set(1, 3.5);
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    transparent: true,
+    transmission: 0.8,
+    thickness: 2.5,
+    ior: 1.25,
+    attenuationDistance: 4,
+    attenuationColor: 0xff0000,
+    transmissionMap: map,
+    thicknessMap: map,
+    alphaMap: alpha,
+  }));
+  assert.throws(draw, /transmission requires an environment/);
+  scene.environment = texture();
+  scene.environment.mapping = T.EquirectangularReflectionMapping;
+  assert.equal(draw().physicalApproximations, 1);
+  const [{ handles, params }] = calls;
+  assert.equal(handles[6], handles[7]);
+  assert.notEqual(handles[6], handles[8]);
+  assert.equal(images.size, 2);
+  assert.equal(params[89], 3.5);
+  assert.deepEqual([...params.slice(94, 96)], [Math.fround(0.8), 1.25]);
+  assert.deepEqual([...params.slice(100, 106)], [1, 0, 0, 0.25, 2.5, 1]);
+  m.ior = 1.6;
+  m.thickness = 0.2;
+  assert.equal(draw().surfaceEdits, 1);
+  assert.equal(calls.at(-1).params[95], Math.fround(1.6));
+  m.transmission = 0;
+  draw();
+  assert.equal(images.size, 1);
+  m.transmission = 1;
+  m.thickness = -1;
+  assert.throws(draw, /thickness/);
+  m.thickness = 1;
+  m.dispersion = 1;
+  assert.throws(draw, /dispersion/);
+  m.dispersion = 0;
+  m.ior = 0.8;
+  assert.throws(draw, /ior/);
+  scene.remove(mesh);
+  draw();
+  assert.equal(images.size, 0);
 });
 
 test('scalar clearcoat needs no UVs and updates without changing geometry', () => {

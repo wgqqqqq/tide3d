@@ -30,6 +30,15 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createTrade)]
+    pub fn create_trade(
+        &self,
+        config: &str,
+        saved: &str,
+    ) -> Result<super::trade::TradeBatch, JsValue> {
+        super::trade::TradeBatch::new(config, saved).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createLogistics)]
     pub fn create_logistics(
         &self,
@@ -288,9 +297,10 @@ impl Backend {
         height: u32,
         pixels: &[u8],
         flip_y: bool,
+        transmission: bool,
     ) -> Result<(), JsValue> {
         self.bridge
-            .environment_hdr(width, height, pixels, flip_y)
+            .environment_hdr_probe(width, height, pixels, flip_y, transmission)
             .map_err(error)
     }
     pub fn environment_light(&mut self, intensity: f32, rotation: f32) -> Result<(), JsValue> {
@@ -335,6 +345,14 @@ impl Backend {
         self.bridge
             .pbr_texture(id, width, height, pixels, Some(srgb))
             .map_err(error)
+    }
+    pub fn physical_maps(
+        &mut self,
+        id: u32,
+        images: &[u32],
+        params: &[f32],
+    ) -> Result<(), JsValue> {
+        self.bridge.physical_maps(id, images, params).map_err(error)
     }
     pub fn pbr_maps(
         &mut self,

@@ -4,6 +4,7 @@ import { DetailLevels } from './detail.js';
 import { buildSite } from './building.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { Trade } from './trade.js';
 import { Logistics } from './logistics.js';
 import { Settlement } from './settlement.js';
 import { WorldClock, Escort } from './world.js';
@@ -230,6 +231,18 @@ class Level {
       inside = false;
     });
     return zone;
+  }
+  trade(id, options) {
+    this.#live();
+    const name = key(id, 'trade ID');
+    const model = this.own(new Trade(options));
+    this.persist('trade:' + name, {
+      save: () => model.snapshot(),
+      restore: (data) => model.restore(data),
+    });
+    this.#observe('trade', name, () => model.stats);
+    this.onTick(() => model.step());
+    return model;
   }
   logistics(id, options) {
     this.#live();

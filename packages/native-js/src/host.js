@@ -46,7 +46,8 @@
       return { left: 0, top: 0, width: this.width, height: this.height };
     }
     set src(url) {
-      const data = root.__tideAssets?.[url];
+      const data =
+        root.__tideAssets?.[url] ?? root.__tideAssets?.[String(url).replace(/^\.\//, '')];
       if (!data) throw Error('Missing bundled texture ' + url);
       loadImage(this, data);
       this.complete = true;
@@ -179,7 +180,8 @@
         maxWidth > 8192
       )
         return null;
-      if (!__native.panelFont?.()) return __native.panelMask?.(String(value), size, maxWidth) ?? null;
+      if (!__native.panelFont?.())
+        return __native.panelMask?.(String(value), size, maxWidth) ?? null;
       const pad = Math.ceil(size / 4),
         height = size + pad * 2;
       const image = __native.canvas(maxWidth, height);
@@ -205,7 +207,8 @@
     decodeGLBImage: (bytes, mime, remaining) => __native.decodeGLBImage(bytes, mime, remaining),
     registerFont: (bytes) => __native.addFont(bytes),
     decodeSample: (bytes) => __native.decodeSample(bytes),
-    playSound: (from, to, seconds, volume, pan = 0) => __native.playSound(from, to, seconds, volume, pan),
+    playSound: (from, to, seconds, volume, pan = 0) =>
+      __native.playSound(from, to, seconds, volume, pan),
     sustainSounds: (packet) => __native.sustainSounds?.(packet) ?? false,
     soundStatus: () => __native.soundStatus?.(),
     stopSounds: () => __native.stopSounds(),

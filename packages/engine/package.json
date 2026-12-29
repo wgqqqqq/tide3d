@@ -6,6 +6,10 @@
   "main": "./index.js",
   "types": "./index.d.ts",
   "exports": {
+    "./composer": {
+      "types": "./composer.d.ts",
+      "import": "./composer.js"
+    },
     ".": {
       "types": "./index.d.ts",
       "import": "./index.js"
@@ -54,6 +58,10 @@
     "stream.js",
     "stream.d.ts",
     "STREAMING.md",
+    "shipping.js",
+    "trade.js",
+    "trade.d.ts",
+    "TRADE.md",
     "LOGISTICS.md",
     "logistics.js",
     "logistics.d.ts",
@@ -66,6 +74,8 @@
     "traffic.js",
     "traffic.d.ts",
     "effects.js",
+    "composer.js",
+    "composer.d.ts",
     "bloom-glsl.js",
     "effects.d.ts",
     "RENDERING.md",
