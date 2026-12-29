@@ -217,7 +217,7 @@ fn bind(
         ),
     )?;
     audio::bind(&api)?;
-    agent::bind(&api)?;
+    agent::bind(&api, Rc::downgrade(host))?;
     materials::bind(&api, host)?;
     skin::bind(&api, Rc::downgrade(host))?;
     packing::bind(&api)?;

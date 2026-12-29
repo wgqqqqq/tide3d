@@ -1,19 +1,19 @@
 //! Optional Native Shell adapter for trusted game bundles.
 //!
 //! NSH owns the device, target, command encoder, submission and UI. QuickJS
-//! is thread-affine. Transfer the encoder to its owner and back, never the
-//! JS context. Only the surface render thread waits for encoding. The UI
-//! doesn't wait, no pixel readback or intermediate presentation is needed.
+//! is thread-affine. By default a bounded worker borrows the encoder. Trusted
+//! bundles can opt into encoding directly on the surface thread instead.
 use crate::{NativeScene, Stats};
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, wgpu as gpu};
 use rquickjs::{CatchResultExt, function::Func};
 use serde_json::{Value, json};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
+    collections::VecDeque,
     rc::Rc,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
     },
     time::{Duration, Instant},
@@ -29,6 +29,9 @@ struct Request {
 }
 struct Encoded {
     encoder: gpu::CommandEncoder,
+    output: Output,
+}
+struct Output {
     event: Option<Value>,
     step_ms: f64,
     startup_ms: Option<[f64; 4]>,
@@ -53,41 +56,10 @@ impl Worker {
         std::thread::Builder::new()
             .name("tide-game".into())
             .spawn(move || {
-                let mut game = None;
-                let event = Rc::new(RefCell::new(None));
+                let mut game = Session::default();
                 let mut draw = |mut request: Request| -> Result<Encoded, String> {
-                    let mut startup_ms = None;
-                    if game.is_none() {
-                        let (w, h) = request.size;
-                        let scene = NativeScene::new_configured(
-                            &device,
-                            &queue,
-                            source,
-                            w,
-                            h,
-                            None,
-                            |runtime| interrupt_when_cancelled(runtime, cancelled.clone()),
-                        )?;
-                        let to_ui = event.clone();
-                        scene.context.with(|ctx| {
-                            ctx.globals()
-                                .set(
-                                    "__tideViewPost",
-                                    Func::from(move |raw: String| {
-                                        *to_ui.borrow_mut() = Some(raw);
-                                    }),
-                                )
-                                .catch(&ctx)
-                                .map_err(|e| e.to_string())
-                        })?;
-                        startup_ms = Some(scene.startup_ms);
-                        game = Some(scene);
-                    }
-                    let scene = game.as_mut().unwrap();
-                    if let Some(input) = request.input {
-                        scene.call("__tideViewInput", (input.to_string(),))?;
-                    }
-                    let stats = scene.draw(
+                    let output = game.draw(
+                        source,
                         tide3d::Frame {
                             device: &device,
                             queue: &queue,
@@ -96,20 +68,13 @@ impl Worker {
                             size: request.size,
                             format: request.format,
                         },
+                        request.input,
                         request.ms,
+                        |runtime| interrupt_when_cancelled(runtime, cancelled.clone()),
                     )?;
-                    let event = event
-                        .borrow_mut()
-                        .take()
-                        .map(|s| serde_json::from_str(&s))
-                        .transpose()
-                        .map_err(|e| e.to_string())?;
                     Ok(Encoded {
                         encoder: request.encoder,
-                        event,
-                        startup_ms,
-                        step_ms: scene.step_ms,
-                        stats,
+                        output,
                     })
                 };
                 for req in requests {
@@ -137,9 +102,8 @@ impl Worker {
         &mut self,
         frame: &mut GpuFrame<'_>,
         input: Option<Value>,
-        profile: bool,
         ms: f64,
-    ) -> Result<(Stats, f64), String> {
+    ) -> Result<Output, String> {
         let spare = self.spare.take().ok_or("Unavailable game encoder")?;
         let req = Request {
             size: (frame.width(), frame.height()),
@@ -160,16 +124,173 @@ impl Worker {
             RecvTimeoutError::Disconnected => "Game worker exited",
         })??;
         self.spare = Some(std::mem::replace(frame.encoder(), reply.encoder));
-        if profile && let Some(phases) = reply.startup_ms {
-            frame.emit(
-                "startup",
-                json!({"initMs":phases,"firstStepMs":reply.step_ms}),
-            );
+        Ok(reply.output)
+    }
+}
+
+#[derive(Default)]
+struct Session {
+    scene: Option<NativeScene>,
+    event: Rc<RefCell<Option<String>>>,
+}
+impl Session {
+    fn draw(
+        &mut self,
+        source: &str,
+        frame: tide3d::Frame<'_>,
+        input: Option<Value>,
+        ms: f64,
+        configure: impl FnOnce(&rquickjs::Runtime),
+    ) -> Result<Output, String> {
+        let mut startup_ms = None;
+        if self.scene.is_none() {
+            let (w, h) = frame.size;
+            let scene = NativeScene::new_configured(
+                frame.device,
+                frame.queue,
+                source,
+                w,
+                h,
+                None,
+                configure,
+            )?;
+            let to_ui = self.event.clone();
+            scene.context.with(|ctx| {
+                ctx.globals()
+                    .set(
+                        "__tideViewPost",
+                        Func::from(move |raw: String| {
+                            *to_ui.borrow_mut() = Some(raw);
+                        }),
+                    )
+                    .catch(&ctx)
+                    .map_err(|e| e.to_string())
+            })?;
+            startup_ms = Some(scene.startup_ms);
+            self.scene = Some(scene);
         }
-        if let Some(event) = reply.event {
-            frame.emit("state", event);
+        let scene = self.scene.as_mut().unwrap();
+        if let Some(input) = input {
+            scene.call("__tideViewInput", (input.to_string(),))?;
         }
-        Ok((reply.stats, reply.step_ms))
+        let stats = scene.draw(frame, ms)?;
+        let event = self
+            .event
+            .borrow_mut()
+            .take()
+            .map(|s| serde_json::from_str(&s))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        Ok(Output {
+            event,
+            startup_ms,
+            step_ms: scene.step_ms,
+            stats,
+        })
+    }
+}
+
+// GpuRenderer is Send, QuickJS is not. Keep only a revocable key in the
+// renderer. Each VM stays on the thread of its first draw, even on drop.
+struct LocalSession {
+    key: std::sync::Weak<()>,
+    game: Session,
+    since: Rc<Cell<Instant>>,
+}
+thread_local! {
+    static GAMES: RefCell<Vec<LocalSession>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Default)]
+struct Local {
+    key: Arc<()>,
+    owner: Option<std::thread::ThreadId>,
+}
+impl Local {
+    fn with_session<T>(
+        &mut self,
+        draw: impl FnOnce(&mut LocalSession) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let thread = std::thread::current().id();
+        let first = self.owner.is_none();
+        if *self.owner.get_or_insert(thread) != thread {
+            return Err("GameView changed render threads without preparing".into());
+        }
+        let key = Arc::downgrade(&self.key);
+        GAMES.with(|games| {
+            let mut games = games
+                .try_borrow_mut()
+                .map_err(|_| "Nested GameView render")?;
+            games.retain(|g| g.key.strong_count() > 0);
+            if first {
+                games.push(LocalSession {
+                    key: key.clone(),
+                    game: Session::default(),
+                    since: Rc::new(Cell::new(Instant::now())),
+                });
+            }
+            let session = games
+                .iter_mut()
+                .find(|g| g.key.ptr_eq(&key))
+                .ok_or("Lost GameView session")?;
+            draw(session)
+        })
+    }
+}
+impl Drop for Local {
+    fn drop(&mut self) {
+        let key = Arc::downgrade(&self.key);
+        // A drop elsewhere just revokes the key. Its VM is collected at the
+        // next local draw or when the owning surface thread exits.
+        let _ = GAMES.try_with(|games| {
+            if let Ok(mut games) = games.try_borrow_mut() {
+                games.retain(|g| !g.key.ptr_eq(&key));
+            }
+        });
+    }
+}
+
+enum Runner {
+    Worker(Worker),
+    Local(Local),
+}
+impl Runner {
+    fn encode(
+        &mut self,
+        frame: &mut GpuFrame<'_>,
+        input: Option<Value>,
+        ms: f64,
+        source: &str,
+        timeout: Duration,
+    ) -> Result<Output, String> {
+        match self {
+            Self::Worker(worker) => worker.encode(frame, input, ms),
+            Self::Local(local) => local.with_session(|session| {
+                session.since.set(Instant::now());
+                let device = frame.device().clone();
+                let queue = frame.queue().clone();
+                let target = frame.target().clone();
+                session.game.draw(
+                    source,
+                    tide3d::Frame {
+                        device: &device,
+                        queue: &queue,
+                        target: &target,
+                        size: (frame.width(), frame.height()),
+                        format: frame.format(),
+                        encoder: frame.encoder(),
+                    },
+                    input,
+                    ms,
+                    |runtime| {
+                        let since = session.since.clone();
+                        runtime.set_interrupt_handler(Some(Box::new(move || {
+                            since.get().elapsed() >= timeout
+                        })));
+                    },
+                )
+            }),
+        }
     }
 }
 
@@ -202,14 +323,59 @@ impl ViewClock {
     }
 }
 
+#[derive(Default)]
+struct Window {
+    cpu: VecDeque<[u64; 2]>,
+    completions: VecDeque<Arc<AtomicU64>>,
+    frames: usize,
+}
+impl Window {
+    fn record(&mut self, frame: &mut GpuFrame<'_>, cpu: [f64; 2], s: &Stats, publish: bool) {
+        self.frames += 1;
+        if self.cpu.len() == 100 {
+            self.cpu.pop_front();
+        }
+        self.cpu.push_back(cpu.map(|v| (v * 1000.).round() as u64));
+        // No render-thread waits or GPU readbacks. Includes submit, queue
+        // backlog and callback scheduling, not a hardware timestamp.
+        if self.frames % 10 == 1 {
+            if self.completions.len() == 10 {
+                self.completions.pop_front();
+            }
+            let elapsed = Arc::new(AtomicU64::new(0));
+            self.completions.push_back(elapsed.clone());
+            let start = Instant::now();
+            frame.on_gpu_done(move || {
+                elapsed.store(start.elapsed().as_micros() as u64, Ordering::Relaxed)
+            });
+        }
+        if publish && self.cpu.len() == 100 {
+            let done: Vec<_> = self
+                .completions
+                .iter()
+                .map(|t| t.load(Ordering::Relaxed))
+                .filter(|&t| t > 0)
+                .collect();
+            frame.emit(
+                "profile",
+                json!({"cpuUs":self.cpu,"completionUs":done,
+                "path":s.path,"draws":s.draws,"instances":s.instances,
+                "dispatches":s.dispatches,"instanceBytes":s.instance_bytes}),
+            );
+        }
+    }
+}
+
 /// Mount using `gpu_view().renderer(|| GameView::new(include_str!("game.js")))`.
 /// The optional `input` prop is a latest-value JSON snapshot. The bundle
 /// receives it in `__tideViewInput(json)` and may publish one state change
 /// per draw through `__tideViewPost(json)`. Set `paused` to park the frame
-/// clock. Dropping the view closes the channel and retires the JS context.
+/// clock. Dropping the view retires its session.
 pub struct GameView {
     source: &'static str,
-    worker: Option<Worker>,
+    worker: Option<Runner>,
+    local: bool,
+    rolling: Option<Window>,
     clock: ViewClock,
     dirty: bool,
     input: Option<Value>,
@@ -222,6 +388,8 @@ impl GameView {
         Self {
             source,
             worker: None,
+            local: false,
+            rolling: None,
             clock: ViewClock::default(),
             dirty: true,
             input: None,
@@ -230,7 +398,21 @@ impl GameView {
             timeout: Duration::from_secs(10),
         }
     }
-    /// Bound each wait on the shared render thread, including initial
+    /// Skip the worker hand-off on a stable NSH render thread. Trusted
+    /// bundles only. The timeout here interrupts JS cooperatively, but
+    /// a blocking native call can stall the entire surface thread.
+    pub fn on_render_thread(mut self) -> Self {
+        self.local = true;
+        self
+    }
+    /// Emit the last 100 CPU samples and sampled queue completion latency
+    /// on a state notification. Use with sparse notifications in profiling runs.
+    pub fn profile_on_state(mut self) -> Self {
+        self.rolling = Some(Window::default());
+        self.profile = None;
+        self
+    }
+    /// Bound each worker wait on the shared render thread, including initial
     /// evaluation (default 10 s). A timeout retires the view. The interrupt
     /// is cooperative and cannot stop a blocking native function.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -241,6 +423,7 @@ impl GameView {
     /// CPU milliseconds for JS step (including bindings) and total encoding
     /// (including the step and thread handoff). Neither is GPU completion.
     pub fn profile_once(mut self) -> Self {
+        self.rolling = None;
         self.profile = Some(Vec::with_capacity(120));
         self
     }
@@ -254,8 +437,15 @@ impl GpuRenderer for GameView {
         if let Some(samples) = &mut self.profile {
             samples.clear();
         }
+        if let Some(window) = &mut self.rolling {
+            *window = Window::default();
+        }
+        if self.local {
+            self.worker = Some(Runner::Local(Local::default()));
+            return;
+        }
         self.worker = match Worker::new(cx, self.source, self.timeout) {
-            Ok(w) => Some(w),
+            Ok(w) => Some(Runner::Worker(w)),
             Err(e) => {
                 self.error = Some(e);
                 None
@@ -279,15 +469,32 @@ impl GpuRenderer for GameView {
     }
     fn render(&mut self, frame: &mut GpuFrame<'_>) {
         if let Some(worker) = &mut self.worker {
-            let start = self.profile.as_ref().map(|_| Instant::now());
+            let start = (self.profile.is_some() || self.rolling.is_some()).then(Instant::now);
             let input = if std::mem::take(&mut self.dirty) {
                 self.input.clone()
             } else {
                 None
             };
             let ms = self.clock.sample(frame.time());
-            match worker.encode(frame, input, self.profile.is_some(), ms) {
-                Ok((s, step)) => {
+            match worker.encode(frame, input, ms, self.source, self.timeout) {
+                Ok(Output {
+                    stats: s,
+                    step_ms: step,
+                    startup_ms,
+                    event,
+                }) => {
+                    if let Some(start) = start {
+                        let encode = start.elapsed().as_secs_f64() * 1000.;
+                        if let Some(phases) = startup_ms {
+                            frame.emit("startup", json!({"initMs":phases,"firstStepMs":step}));
+                        }
+                        if let Some(window) = &mut self.rolling {
+                            window.record(frame, [step, encode], &s, event.is_some());
+                        }
+                    }
+                    if let Some(value) = event {
+                        frame.emit("state", value);
+                    }
                     if let (Some(samples), Some(start)) = (&mut self.profile, start) {
                         samples.push([step, start.elapsed().as_secs_f64() * 1000.]);
                         if samples.len() == 120 {
@@ -359,4 +566,34 @@ fn cancelled_game_interrupts_script_execution() {
         abort.store(true, Ordering::Release);
         assert!(ctx.eval::<(), _>("for(let i=0;i<10000000;i++){}").is_err());
     });
+}
+
+#[test]
+fn local_views_are_isolated_and_cannot_migrate_a_vm() {
+    let mut a = Local::default();
+    let mut b = Local::default();
+    a.with_session(|s| {
+        s.game.event.replace(Some("a".into()));
+        Ok(())
+    })
+    .unwrap();
+    b.with_session(|s| {
+        assert!(s.game.event.borrow().is_none());
+        Ok(())
+    })
+    .unwrap();
+    let mut a = std::thread::spawn(move || {
+        assert!(a.with_session(|_| Ok(())).is_err());
+        a
+    })
+    .join()
+    .unwrap();
+    a.with_session(|s| {
+        assert_eq!(s.game.event.borrow().as_deref(), Some("a"));
+        Ok(())
+    })
+    .unwrap();
+    drop(a);
+    drop(b);
+    GAMES.with(|games| assert!(games.borrow().is_empty()));
 }

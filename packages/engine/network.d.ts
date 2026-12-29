@@ -39,6 +39,10 @@ export interface NetworkAgentOptions {
 }
 export interface NetworkFlowOptions {
   agents: readonly NetworkAgentOptions[];
+  /** Independent copies in XZ. Each repeats the initial agents. Closures apply to region zero only. */
+  regions?: readonly (RoadNode & { readonly speedScale?: number })[];
+  /** Allow native worker threads for large regional worlds. Defaults to true. */
+  parallel?: boolean;
   /** Positive offset to the right of the link in metres. Defaults to 1.35. */
   offset?: number;
   /** Minimum longitudinal spacing in metres. Defaults to 4. */
@@ -65,11 +69,19 @@ export interface NetworkStats {
   readonly occupants: number;
   readonly violations: number;
   readonly visible: number;
+  /** Regional flows only. Moving agents across all regions, including those outside the view. */
+  readonly moving?: number;
+  /** Regional flow readbacks since the last update, in bytes. Zero for bind() without inspection. */
+  readonly poseBytes?: number;
+  /** Regional summary packet bytes per observation, excluding scalar arguments. */
+  readonly summaryBytes?: number;
 }
 export class NetworkFlow {
   constructor(road: RoadNetwork, options: NetworkFlowOptions);
   readonly stats: NetworkStats;
-  /** Stable agent ID for a visible instance slot, without creating snapshots. */
+  /** Maximum simulation workers for this flow. Web currently uses one. */
+  readonly workerCount: number;
+  /** Stable agent ID for a visible instance slot. Regional flows read the snapshot on demand. */
   idAt(index: number): number;
   /** Sorted by stable agent ID. Slots may change when the window moves. */
   readonly agents: readonly NetworkAgent[];
@@ -79,6 +91,11 @@ export class NetworkFlow {
   advance(count: number, closed?: number, view?: NetworkView): NetworkStats;
   /** Change the view without advancing the simulation. */
   observe(view?: NetworkView): NetworkStats;
+  /** Bind once for direct Rust rendering. Requires regions and an uncolored InstancedMesh
+   * with room for all agents. Read poses through agents, not the JS instance buffer. */
+  bind(mesh: InstancedMesh): this;
+  /** Release the binding and zero the mesh count. Use sync() to populate the JS instance buffer. */
+  unbind(): void;
   /** Set mesh.count and copy transforms at y=0 with local -Z forward. */
   sync(mesh: InstancedMesh, ...others: InstancedMesh[]): number;
   dispose(): void;

@@ -1,5 +1,10 @@
 //! Small undirected metric networks with one lane per direction.
 //! Positions are in the XZ plane, speeds in metres/second. No renderer required.
+use std::sync::Arc;
+
+mod regions;
+pub use regions::NetworkRegions;
+
 const NONE: usize = usize::MAX;
 const RATE: f64 = crate::HZ as f64;
 const MAX_NODES: usize = 512;
@@ -14,7 +19,7 @@ pub struct Start {
     pub goal: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub id: usize,
     pub position: [f64; 2],
@@ -202,6 +207,7 @@ impl RoadMap {
     }
 }
 
+#[derive(Clone)]
 struct Agent {
     home: usize,
     away: usize,
@@ -238,6 +244,7 @@ struct Neighbours {
     behind: usize,
 }
 
+#[derive(Clone)]
 struct Queues {
     tail: Vec<usize>,
     links: Vec<Neighbours>,
@@ -297,16 +304,20 @@ impl Queues {
     }
 }
 
+#[derive(Clone)]
 pub struct Network {
-    map: RoadMap,
+    // Cloning a world forks only its mutable state. Region templates can
+    // share the map, lane index and all-pairs route tables.
+    map: Arc<RoadMap>,
     agents: Vec<Agent>,
     gap: f64,
     offset: f64,
     closed: Option<usize>,
-    next: Vec<usize>,
+    next: Arc<[usize]>,
     stats: Stats,
+    moving: usize,
     // Keep the open plan plus the most recent closure, never one per edge.
-    cached: Option<(Option<usize>, Vec<usize>)>,
+    cached: Option<(Option<usize>, Arc<[usize]>)>,
     queues: Queues,
     free: Vec<f64>,
     busy: Vec<bool>,
@@ -372,12 +383,13 @@ impl Network {
             free: vec![0.; agents.len()],
             busy: vec![false; n],
             winner: vec![NONE; n],
-            map,
+            map: Arc::new(map),
             agents,
             gap,
             offset,
             closed: None,
-            next,
+            next: next.into(),
+            moving: 0,
             stats: Stats::default(),
         };
         world.stats.stranded = world
@@ -396,7 +408,7 @@ impl Network {
             && closed.is_some()
             && !self.cached.as_ref().is_some_and(|(key, _)| *key == closed)
         {
-            self.cached = Some((closed, self.map.routes(closed)));
+            self.cached = Some((closed, self.map.routes(closed).into()));
         }
         Ok(())
     }
@@ -414,7 +426,7 @@ impl Network {
             return Err("Unknown network node");
         }
         let alternative;
-        let next = if closed == self.closed {
+        let next: &[usize] = if closed == self.closed {
             &self.next
         } else if let Some((key, table)) = &self.cached
             && *key == closed
@@ -447,7 +459,7 @@ impl Network {
                 Some((key, table)) if key == closed => table,
                 previous => {
                     self.cached = previous;
-                    self.map.routes(closed)
+                    self.map.routes(closed).into()
                 }
             };
             if closed.is_some() {
@@ -495,6 +507,7 @@ impl Network {
         }
         self.busy.fill(false);
         self.stats.tick += 1;
+        self.moving = 0;
         self.stats.waiting = 0;
         self.stats.stranded = 0;
         self.stats.occupants = 0;
@@ -523,6 +536,7 @@ impl Network {
                 self.busy[map.lanes[a.lane].from] = true;
             }
             a.speed = d * RATE;
+            self.moving += usize::from(a.speed > 1e-7);
             if d + 1e-9 < a.cruise / RATE {
                 a.age += 1;
                 self.stats.waiting += 1;
@@ -538,36 +552,44 @@ impl Network {
         self.stats
     }
 
+    /// Agents with positive longitudinal speed on the last tick, ignoring
+    /// sub-micrometre floating point noise (threshold 1e-7 m/s).
+    pub fn moving(&self) -> usize {
+        self.moving
+    }
+
     /// All positions in stable ID order. Observing poses never advances time.
     pub fn poses(&self) -> impl Iterator<Item = Pose> + '_ {
-        self.agents.iter().enumerate().map(|(id, a)| {
-            let lane = self.map.lanes[a.lane];
-            let at = self.map.nodes[lane.from];
-            let u = lane.unit;
-            let (position, forward) = if a.p >= self.gap {
-                (
-                    [
-                        at[0] - u[1] * self.offset + u[0] * a.p,
-                        at[1] + u[0] * self.offset + u[1] * a.p,
-                    ],
-                    u,
-                )
-            } else {
-                let v = self.map.lanes[a.previous].unit;
-                self.crossing(at, v, u, a.p)
-            };
-            Pose {
-                id,
-                position,
-                forward,
-                speed: a.speed,
-                from: lane.from,
-                to: lane.to,
-                goal: a.goal,
-                progress: a.p,
-                trips: a.trips,
-            }
-        })
+        (0..self.agents.len()).map(|id| self.pose(id))
+    }
+    fn pose(&self, id: usize) -> Pose {
+        let a = &self.agents[id];
+        let lane = self.map.lanes[a.lane];
+        let at = self.map.nodes[lane.from];
+        let u = lane.unit;
+        let (position, forward) = if a.p >= self.gap {
+            (
+                [
+                    at[0] - u[1] * self.offset + u[0] * a.p,
+                    at[1] + u[0] * self.offset + u[1] * a.p,
+                ],
+                u,
+            )
+        } else {
+            let v = self.map.lanes[a.previous].unit;
+            self.crossing(at, v, u, a.p)
+        };
+        Pose {
+            id,
+            position,
+            forward,
+            speed: a.speed,
+            from: lane.from,
+            to: lane.to,
+            goal: a.goal,
+            progress: a.p,
+            trips: a.trips,
+        }
     }
     /// A cubic curve joins lane offsets at a turn or a U-turn. The clock
     /// traverses the reserved interval uniformly, not by arc length.

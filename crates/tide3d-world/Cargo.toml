@@ -9,3 +9,6 @@ publish.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 tide3d-core = { path = "../tide3d-core" }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+rayon = "1.12"

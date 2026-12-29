@@ -1,5 +1,7 @@
 //! Native and Web bindings share this network packet format and validation.
-use tide3d::world::network::{Network, Start};
+use tide3d::world::network::{Network, Pose, Start, Stats};
+mod regions;
+pub use regions::RegionBatch;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
@@ -34,10 +36,17 @@ fn bounds([x0, z0, x1, z1]: [f64; 4]) -> Result<(), &'static str> {
     }
 }
 
-impl NetworkBatch {
-    pub fn new(
+struct Layout<'a> {
+    nodes: &'a [[f64; 2]],
+    edges: Vec<[usize; 2]>,
+    starts: Vec<Start>,
+    offset: f64,
+    gap: f64,
+}
+impl<'a> Layout<'a> {
+    fn parse(
         config: &[f64],
-        nodes: &[f64],
+        nodes: &'a [f64],
         edges: &[f64],
         starts: &[f64],
     ) -> Result<Self, &'static str> {
@@ -72,6 +81,62 @@ impl NetworkBatch {
                 })
             })
             .collect::<Result<Vec<_>, &str>>()?;
+        Ok(Self {
+            nodes,
+            edges,
+            starts,
+            offset,
+            gap,
+        })
+    }
+}
+fn summary(s: Stats) -> [f64; 7] {
+    [
+        s.tick as f64,
+        s.delivered as f64,
+        s.waiting as f64,
+        s.stranded as f64,
+        s.rerouted as f64,
+        s.occupants as f64,
+        s.violations as f64,
+    ]
+}
+fn model(a: Pose) -> [f32; 16] {
+    let [x, z] = a.position;
+    let [dx, dz] = a.forward.map(|d| d as f32);
+    [
+        -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x as f32, 0., z as f32, 1.,
+    ]
+}
+fn detail(a: Pose) -> [f64; 11] {
+    [
+        a.id as f64,
+        a.position[0],
+        a.position[1],
+        a.forward[0],
+        a.forward[1],
+        a.speed,
+        a.from as f64,
+        a.to as f64,
+        a.goal as f64,
+        a.progress,
+        a.trips as f64,
+    ]
+}
+impl NetworkBatch {
+    pub fn new(
+        config: &[f64],
+        nodes: &[f64],
+        edges: &[f64],
+        starts: &[f64],
+    ) -> Result<Self, &'static str> {
+        let Layout {
+            nodes,
+            edges,
+            starts,
+            offset,
+            gap,
+        } = Layout::parse(config, nodes, edges, starts)?;
         Ok(Self {
             world: Network::new(nodes, &edges, &starts, offset, gap)?,
             ids: Vec::new(),
@@ -114,16 +179,7 @@ impl NetworkBatch {
         Ok(())
     }
     fn counters(&self) -> [f64; 7] {
-        let s = self.world.stats();
-        [
-            s.tick as f64,
-            s.delivered as f64,
-            s.waiting as f64,
-            s.stranded as f64,
-            s.rerouted as f64,
-            s.occupants as f64,
-            s.violations as f64,
-        ]
+        summary(self.world.stats())
     }
 
     /// Render packet with 7 f64 counters, a contiguous block of column-major
@@ -150,11 +206,7 @@ impl NetworkBatch {
             if x < x0 || x > x1 || z < z0 || z > z1 {
                 continue;
             }
-            let [dx, dz] = a.forward.map(|d| d as f32);
-            let matrix = [
-                -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x as f32, 0., z as f32, 1.,
-            ];
-            bytes.extend_from_slice(bytemuck::bytes_of(&matrix));
+            bytes.extend_from_slice(bytemuck::bytes_of(&model(a)));
             self.ids.push(a.id as f32);
         }
         bytes.extend_from_slice(bytemuck::cast_slice(&self.ids));
@@ -171,19 +223,7 @@ impl NetworkBatch {
         for a in poses {
             let [x, z] = a.position;
             if x >= x0 && x <= x1 && z >= z0 && z <= z1 {
-                out.extend([
-                    a.id as f64,
-                    x,
-                    z,
-                    a.forward[0],
-                    a.forward[1],
-                    a.speed,
-                    a.from as f64,
-                    a.to as f64,
-                    a.goal as f64,
-                    a.progress,
-                    a.trips as f64,
-                ]);
+                out.extend(detail(a));
             }
         }
         Ok(out)

@@ -72,6 +72,18 @@ impl Simulation {
         super::network::NetworkBatch::new(config, nodes, edges, agents).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = createRegions)]
+    pub fn create_regions(
+        &self,
+        config: &[f64],
+        nodes: &[f64],
+        edges: &[f64],
+        starts: &[f64],
+        regions: &[f64],
+    ) -> Result<super::network::RegionBatch, JsValue> {
+        super::network::RegionBatch::new(config, nodes, edges, starts, regions).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createFlow)]
     pub fn create_flow(
         &self,
@@ -420,6 +432,18 @@ impl Backend {
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn sync_regions(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f32],
+        regions: &super::network::RegionBatch,
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .sync_regions(id, slot, parent, regions)
+            .map_err(error)
+    }
+
     pub fn sync_channel(
         &mut self,
         id: u32,

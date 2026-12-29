@@ -109,6 +109,9 @@ export interface TideFrameInfo {
   readonly transferCalls: number;
   /** Array payload bytes for those calls, excluding scalar arguments. */
   readonly transferBytes: number;
+  /** Batches and visible instances sourced directly from Rust regional networks. */
+  readonly regionBatches: number;
+  readonly regionInstances: number;
   readonly matrixMs: number | null;
   readonly batchMs: number | null;
   readonly syncMs: number | null;

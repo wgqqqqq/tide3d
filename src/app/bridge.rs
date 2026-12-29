@@ -15,6 +15,8 @@ pub struct BatchRenderer {
     poses: crate::driven::pose::Poses,
     shades: crate::driven::shade::Shades,
     selector: adaptive::Selector,
+    #[cfg(not(target_arch = "wasm32"))]
+    three_mode: Option<adaptive::RenderMode>,
 }
 
 impl BatchRenderer {
@@ -32,6 +34,13 @@ impl BatchRenderer {
             poses: Default::default(),
             shades: Default::default(),
             selector: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            three_mode: match std::env::var("TIDE_RENDER_MODE").as_deref() {
+                Ok("direct") => Some(adaptive::RenderMode::Direct),
+                Ok("gpu") => Some(adaptive::RenderMode::GpuDriven),
+                Ok("auto") => Some(adaptive::RenderMode::Auto),
+                _ => None,
+            },
         }
     }
 
@@ -201,6 +210,29 @@ impl BatchRenderer {
     ) -> Result<SyncStats, String> {
         self.renderer
             .sync_key(device, queue, Key::External(id), instances, None)
+    }
+
+    /// Upload one fully dynamic instance stream and exchange ownership of
+    /// its CPU snapshot. On success `instances` contains the previous records.
+    /// Clear it before refilling. A rejected update leaves both buffers intact.
+    /// This bypasses the sparse diff and invalidates visibility every time.
+    /// Use [Self::sync] for sparse changes and skip both for camera-only edits.
+    pub fn sync_dense(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        instances: &mut Vec<Instance>,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_dense_external(device, queue, id, instances)
+    }
+
+    /// Optional diagnostic readback of two u32 indirect counts per active
+    /// batch. Record immediately after render, before submitting the encoder.
+    /// Returns false for a direct draw or an invalid destination.
+    pub fn copy_draw_counts(&self, encoder: &mut wgpu::CommandEncoder, dst: &wgpu::Buffer) -> bool {
+        self.renderer.copy_draw_counts(encoder, dst)
     }
 
     pub fn remove(&mut self, id: u32) {

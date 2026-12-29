@@ -3,8 +3,11 @@ use super::{drain_jobs, simulation, track_rejections};
 use rquickjs::{CatchResultExt, Context, Object, Runtime, function::Func};
 use std::time::Instant;
 
-pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
-    simulation::bind(api)?;
+pub(super) fn bind(
+    api: &Object<'_>,
+    host: std::rc::Weak<std::cell::RefCell<super::Host>>,
+) -> rquickjs::Result<()> {
+    simulation::bind_renderer(api, host)?;
     super::geometry::bind(api)?;
     let start = Instant::now();
     api.set(
@@ -32,7 +35,7 @@ pub fn simulate_with_storage(
     context.with(|ctx| {
         let setup = || -> rquickjs::Result<()> {
             let api = Object::new(ctx.clone())?;
-            bind(&api)?;
+            bind(&api, Default::default())?;
             // Model loading and UI setup can gate gameplay even in a logic run.
             super::canvas::bind(&api)?;
             super::audio::silent(&api)?;

@@ -9,6 +9,8 @@ use crate::{
 impl BatchRenderer {
     /// Render a frame from packages/three/scene.js. The caller owns the scene
     /// graph and supplies a dedicated App as reusable settings storage.
+    /// Native diagnostics may set TIDE_RENDER_MODE=direct|gpu|auto before
+    /// creating the renderer. Inspect frame_graph().path for actual execution.
     pub fn render_three(
         &mut self,
         frame: Frame<'_>,
@@ -29,6 +31,10 @@ impl BatchRenderer {
         layer: Option<&crate::driven::ColorLayer<'_>>,
     ) -> AppResult {
         let host = decode(settings, view, palette)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mode) = self.three_mode {
+            settings.set_render_mode(mode);
+        }
         self.prepare(&frame, settings)?;
         self.poses.encode(frame.encoder);
         self.shades.encode(frame.encoder);

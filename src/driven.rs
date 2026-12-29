@@ -187,6 +187,29 @@ struct CullView {
     occlusion: bool,
 }
 
+enum SourceUpdate<'a> {
+    Diff(&'a [Instance], Option<&'a [usize]>),
+    Dense(&'a mut Vec<Instance>),
+}
+
+impl SourceUpdate<'_> {
+    fn records(&self) -> &[Instance] {
+        match self {
+            Self::Diff(records, _) => records,
+            Self::Dense(records) => records,
+        }
+    }
+}
+
+// Non-short-circuit within one matrix so LLVM can validate four lanes
+// at once. Still stop at the first invalid record before any GPU writes.
+fn finite_transform(record: &Instance) -> bool {
+    record
+        .matrix
+        .iter()
+        .fold(true, |ok, value| ok & value.is_finite())
+}
+
 struct Batch {
     visible_for: Option<CullView>,
     key: Key,
@@ -249,7 +272,7 @@ impl Batch {
         let inspected = edits.len();
         // Do not touch the GPU until every changed record has passed validation.
         for &i in edits.iter() {
-            if !input[i].matrix.iter().all(|v| v.is_finite()) {
+            if !finite_transform(&input[i]) {
                 return Err("non-finite instance transform".into());
             }
         }
@@ -283,15 +306,22 @@ impl Batch {
         device: &gpu::Device,
         queue: &gpu::Queue,
         compute: Option<&Compute>,
-        input: &[Instance],
+        update: SourceUpdate<'_>,
     ) -> Result<usize, String> {
+        let dense = matches!(update, SourceUpdate::Dense(_));
+        let input = update.records();
         let bytes = size_of_val(input) as u64;
         let limits = device.limits();
         if bytes > limits.max_buffer_size || input.len() > u32::MAX as usize {
             return Err("instance batch exceeds device limits".into());
         }
         if input.is_empty() {
-            self.previous.clear();
+            if let SourceUpdate::Dense(input) = update {
+                std::mem::swap(input, &mut self.previous);
+                self.visible_for = None;
+            } else {
+                self.previous.clear();
+            }
             return Ok(0);
         }
         let gpu = compute.filter(|_| compute::fits(&limits, input.len() as u64));
@@ -300,7 +330,9 @@ impl Batch {
             .data
             .as_ref()
             .is_none_or(|a| a.source.size() < bytes || (!a.supports_visibility() && gpu.is_some()));
-        let old = if allocate {
+        // A simulation already knows its stream changed. Treat that as
+        // a single span with no previous records to scan or compare.
+        let old = if allocate || dense {
             &[][..]
         } else {
             &self.previous[..]
@@ -309,10 +341,7 @@ impl Batch {
         // Validate every span before performing any writes or updating the
         // CPU snapshot. A bad transform in the last span rejects the edit.
         for span in writes.ranges() {
-            if input[span.clone()]
-                .iter()
-                .any(|i| !i.matrix.iter().all(|x| x.is_finite()))
-            {
+            if !input[span.clone()].iter().all(finite_transform) {
                 return Err("non-finite instance transform".into());
             }
         }
@@ -351,6 +380,12 @@ impl Batch {
             && let Some(lists) = &data.lists
         {
             lists.configure(queue, self.bounds, input.len() as u32, self.index_counts());
+        }
+        if let SourceUpdate::Dense(input) = update {
+            queue.write_buffer(&data.source, 0, bytemuck::cast_slice(input));
+            std::mem::swap(input, &mut self.previous);
+            self.visible_for = None;
+            return Ok(bytes as usize);
         }
         // Visibility contains indices into the resident source. Color and
         // palette writes leave those indices valid, including on full sync.
@@ -795,32 +830,59 @@ impl DrivenRenderer {
         instances: &[Instance],
         changed: Option<&[usize]>,
     ) -> Result<SyncStats, String> {
+        self.sync_source(device, queue, key, SourceUpdate::Diff(instances, changed))
+    }
+
+    pub(crate) fn sync_dense_external(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        instances: &mut Vec<Instance>,
+    ) -> Result<SyncStats, String> {
+        self.sync_source(
+            device,
+            queue,
+            Key::External(id),
+            SourceUpdate::Dense(instances),
+        )
+    }
+
+    fn sync_source(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        key: Key,
+        update: SourceUpdate<'_>,
+    ) -> Result<SyncStats, String> {
         let batch = self
             .batches
             .iter_mut()
             .find(|b| b.key == key)
             .ok_or("upload this geometry before syncing instances")?;
-        let resized = batch.previous.len() != instances.len();
-        if resized {
-            self.workload.take();
-        }
+        let instances = update.records();
+        let scanned = instances.len();
+        let resized = batch.previous.len() != scanned;
         // Color and palette edits leave the grouped visibility table intact.
-        self.grouped.dirty |=
-            resized || (instances.len() == 1 && batch.previous[0].matrix != instances[0].matrix);
-        if let Some(slots) = changed
+        let regroup = resized || (scanned == 1 && batch.previous[0].matrix != instances[0].matrix);
+        let stats = if let SourceUpdate::Diff(records, Some(slots)) = update
             && !resized
         {
-            return batch.patch(queue, instances, slots);
-        }
-        let bytes = batch.sync(device, queue, self.compute.as_ref(), instances)?;
+            batch.patch(queue, records, slots)?
+        } else {
+            let bytes = batch.sync(device, queue, self.compute.as_ref(), update)?;
+            SyncStats {
+                bytes,
+                scanned,
+                sparse: 0,
+            }
+        };
         if resized {
+            self.workload.take();
             batch.visible_for = None;
         }
-        Ok(SyncStats {
-            bytes,
-            scanned: instances.len(),
-            sparse: 0,
-        })
+        self.grouped.dirty |= regroup;
+        Ok(stats)
     }
 
     fn active(&self) -> impl Iterator<Item = (&Batch, &Allocation)> {
@@ -1258,6 +1320,23 @@ impl DrivenRenderer {
 mod tests {
     use super::*;
     use crate::Mat4;
+
+    #[test]
+    fn instance_validation_covers_every_column_without_checking_packed_color() {
+        let mut record = Instance {
+            matrix: [f32::MAX; 16],
+            color: [255; 4],
+        };
+        assert!(finite_transform(&record));
+        for column in 0..16 {
+            for value in [f32::NAN, f32::NEG_INFINITY, f32::INFINITY] {
+                record.matrix[column] = value;
+                assert!(!finite_transform(&record));
+            }
+            record.matrix[column] = -f32::MAX;
+        }
+        assert!(finite_transform(&record));
+    }
 
     #[test]
     fn upload_span_handles_growth_truncation_and_interior_edits() {

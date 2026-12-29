@@ -298,3 +298,60 @@ test('packed snapshots defer full precision readback and match the older SDK pac
     for (const f of flows) f.dispose();
   }
 });
+
+test('regional rendering transfers only a summary until the caller explicitly reads poses', () => {
+  const road = RoadNetwork.grid(2, 2);
+  const options = {
+    agents: [{ from: 0, to: 1, speed: 12 }],
+    regions: [
+      { x: 0, z: 0 },
+      { x: 100, z: 20, speedScale: 0.5 },
+    ],
+    parallel: false,
+  };
+  const flow = new NetworkFlow(road, options);
+  const cars = mesh(2),
+    oldMatrix = cars.instanceMatrix.array.slice();
+  assert.equal(flow.workerCount, 1);
+  assert.throws(() => flow.bind(mesh(1)), /capacity/);
+  const colored = mesh(2);
+  colored.setColorAt(0, { toArray() {} });
+  assert.throws(() => flow.bind(colored), /colors/);
+  assert.equal(flow.bind(cars), flow);
+  assert.equal(cars.frustumCulled, false);
+  assert.throws(() => flow.bind(mesh(2)), /already bound/);
+  assert.throws(() => flow.sync(cars), /unbind/);
+  const stats = flow.advance(2);
+  assert.deepEqual(
+    [stats.tick, stats.visible, stats.moving, stats.summaryBytes, stats.poseBytes],
+    [2, 2, 2, 72, 0],
+  );
+  assert.deepEqual(cars.instanceMatrix.array, oldMatrix);
+  const second = flow.observe({ minX: 90, minZ: 0, maxX: 110, maxZ: 20 });
+  assert.equal(cars.count, 1);
+  assert.equal(second.tick, 2);
+  assert.equal(second.poseBytes, 0);
+  assert.equal(flow.idAt(0), 1);
+  assert.equal(flow.agents[0].x, 100.2);
+  assert.equal(second.poseBytes, 8 * (7 + 11));
+  flow.observe({ minX: 200, minZ: 0, maxX: 210, maxZ: 20 });
+  assert.equal(cars.count, 0);
+  flow.unbind();
+  assert.equal(cars.frustumCulled, true);
+  assert.equal(flow.sync(cars), 0);
+  flow.observe();
+  assert.equal(flow.sync(cars), 2);
+  assert.equal(flow.stats.poseBytes, 128);
+  assert.equal(cars.instanceMatrix.array[28], Math.fround(100.2));
+  flow.bind(cars).dispose();
+  assert.equal(cars.count, 0);
+  assert.equal(cars.frustumCulled, true);
+  flow.dispose();
+  assert.throws(() => flow.bind(cars), /disposed/);
+  assert.throws(() => new NetworkFlow(road, { ...options, regions: [] }), /regions/);
+  assert.throws(
+    () => new NetworkFlow(road, { ...options, regions: [{ x: 0, z: 0, speedScale: 0 }] }),
+    /region/,
+  );
+  road.dispose();
+});

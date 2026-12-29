@@ -44,6 +44,7 @@ const fail = (message) => {
   throw new Error('Tide3D: ' + message);
 };
 const version = (a) => a?.data?.version ?? a?.version;
+const regionOwner = Symbol.for('tide3d.network.regions');
 const unchanged = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
 
 function pixels(map) {
@@ -722,6 +723,33 @@ function sync(backend, batch, slot, counters) {
     if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
       fail('InstancedMesh.count exceeds buffer capacity');
     const matrix = world.__tideMatrixStorage ?? world.elements;
+    const source = mesh[regionOwner];
+    if (source) {
+      if (
+        c ||
+        source.matrix !== m ||
+        source.version !== m.version ||
+        source.array !== m.array ||
+        source.count !== count ||
+        mesh.frustumCulled
+      )
+        fail('NetworkFlow owns the instance attributes, count and culling while bound');
+      const region = [source, source.revision, slot, ...matrix];
+      counters.regionBatches++;
+      counters.regionInstances += count;
+      if (unchanged(batch.state?.region, region)) return 0;
+      const parent = Float32Array.from(matrix);
+      counters.transferCalls++;
+      counters.transferBytes += parent.byteLength;
+      // On Web the backend borrows the wasm-bindgen object. On native the
+      // simulation holds only a weak reference to its owning renderer.
+      let bytes;
+      if (backend.sync_regions) bytes = backend.sync_regions(batch.id, slot, parent, source.world);
+      else if (source.world.syncRegions) bytes = source.world.syncRegions(batch.id, slot, parent);
+      else fail('Regional network rendering requires a compatible Tide3D renderer');
+      batch.state = { region };
+      return bytes;
+    }
     // The renderer owns the last accepted world matrices and packed tints.
     // Reuse a channel only for the same layout, slot and parent transform.
     const layout = [mesh, slot, count, m, m.array, c, c?.array, ...matrix];
@@ -1332,6 +1360,8 @@ export class SceneSync {
       extractionBytes: 0,
       transferCalls: matrix.matrixCalls,
       transferBytes: matrix.matrixBytes,
+      regionBatches: 0,
+      regionInstances: 0,
       geometryBytes: 0,
       packedBatches: 0,
       packedVertices: 0,
@@ -1459,6 +1489,11 @@ export class SceneSync {
       let m = override ?? object.material;
       let g = object.geometry,
         baked;
+      if (
+        object[regionOwner] &&
+        (object[regionOwner].count !== object.count || m?.isShaderMaterial)
+      )
+        fail('NetworkFlow requires a standard material and ownership of the instance count');
       if (object.isInstancedMesh && object.count === 0) return;
       if (!g.attributes.position && !object[quads]) return;
       // Coarse CPU rejection precedes costly material work and uploads.

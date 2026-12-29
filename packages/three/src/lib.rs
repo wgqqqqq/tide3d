@@ -460,6 +460,21 @@ impl Bridge {
             .map(|stats| stats.bytes)
     }
 
+    /// Fill the upload staging vector in Rust. Ownership of the previous
+    /// renderer snapshot returns here for reuse on the next dense update.
+    pub fn sync_regions(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f32],
+        regions: &network::RegionBatch,
+    ) -> Result<usize, String> {
+        regions.instances(&mut self.scratch, slot, parent)?;
+        self.renderer
+            .sync_dense(&self.device, &self.queue, id, &mut self.scratch)
+            .map(|stats| stats.bytes)
+    }
+
     /// Update just one channel of a populated, fixed-layout instanced draw.
     /// Slot and other channel come from the renderer's existing CPU snapshot.
     pub fn sync_channel(

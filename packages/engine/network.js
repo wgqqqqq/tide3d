@@ -1,15 +1,25 @@
 // One Rust simulation per flow. An observation contains global counters plus
 // the selected positions. Neither editing the view nor reading it advances time.
+const regionOwner = Symbol.for('tide3d.network.regions');
 const header = 7,
   stride = 11;
 const validNode = (id, n) => Number.isInteger(id) && id >= 0 && id < n;
 function checkEdge(id, n) {
   if (id !== -1 && !validNode(id, n)) throw RangeError('Invalid closed edge');
 }
-function create(road, { offset = 1.35, gap = 4, agents }) {
+function create(road, { offset = 1.35, gap = 4, agents, regions, parallel = true }) {
   if (!(road instanceof RoadNetwork)) throw TypeError('Expected RoadNetwork');
   if (!Array.isArray(agents) || !Number.isFinite(offset) || !Number.isFinite(gap))
     throw TypeError('Expected agents and finite spacing');
+  if (
+    regions !== undefined &&
+    (!Array.isArray(regions) ||
+      regions.length === 0 ||
+      regions.length > 100000 ||
+      regions.length * agents.length > 100000 ||
+      typeof parallel !== 'boolean')
+  )
+    throw RangeError('Expected independent regions with up to 100000 agents total');
   const initial = new Float64Array(agents.length * 5);
   for (let i = 0; i < agents.length; i++) {
     const { from, to, speed, goal = to, progress } = agents[i];
@@ -30,12 +40,26 @@ function create(road, { offset = 1.35, gap = 4, agents }) {
   const host = globalThis.__tideHost?.createSimulation?.();
   try {
     if (!host?.createNetwork) throw Error('TIDE_MISSING_NETWORK: rebuild the Tide3D host');
-    return host.createNetwork(
-      new Float64Array([offset, gap]),
-      new Float64Array(road.nodes.flatMap((n) => [n.x, n.z])),
-      new Float64Array(road.edges.flat()),
-      initial,
-    );
+    const nodes = new Float64Array(road.nodes.flatMap((n) => [n.x, n.z]));
+    const edges = new Float64Array(road.edges.flat());
+    if (regions !== undefined) {
+      if (!host.createRegions) throw Error('TIDE_MISSING_REGIONS: rebuild the Tide3D host');
+      const origins = new Float64Array(regions.length * 3);
+      for (let i = 0; i < regions.length; i++) {
+        const { x, z, speedScale = 1 } = regions[i];
+        if (![x, z, speedScale].every(Number.isFinite) || speedScale <= 0)
+          throw RangeError('Invalid network region ' + i);
+        origins.set([x, z, speedScale], i * 3);
+      }
+      return host.createRegions(
+        new Float64Array([offset, gap, Number(parallel)]),
+        nodes,
+        edges,
+        initial,
+        origins,
+      );
+    }
+    return host.createNetwork(new Float64Array([offset, gap]), nodes, edges, initial);
   } finally {
     host?.free?.();
   }
@@ -119,6 +143,10 @@ export class RoadNetwork {
 export class NetworkFlow {
   #world;
   #edgeCount;
+  #regional;
+  #capacity;
+  #bound;
+  #workerCount = 1;
   #data;
   #agents;
   #stats;
@@ -129,7 +157,12 @@ export class NetworkFlow {
   constructor(road, options) {
     this.#world = create(road, options);
     this.#edgeCount = road.edges.length;
+    this.#regional = options.regions !== undefined;
     try {
+      if (this.#regional) {
+        this.#capacity = options.agents.length * options.regions.length;
+        this.#workerCount = this.#world.workers();
+      }
       this.observe(options.view);
     } catch (e) {
       this.dispose();
@@ -151,6 +184,21 @@ export class NetworkFlow {
       z0 = minZ;
       x1 = maxX;
       z1 = maxZ;
+    }
+    if (this.#regional) {
+      const packet = this.#world.advanceRegions(count, closed, x0, z0, x1, z1);
+      if (packet.length !== 9) throw Error('Invalid regional network summary');
+      this.#current = this.#agents = undefined;
+      const stats = this.#summary(packet, packet[7]);
+      stats.moving = packet[8];
+      stats.poseBytes = 0;
+      stats.summaryBytes = packet.byteLength;
+      if (this.#bound) {
+        const source = this.#bound[regionOwner];
+        source.count = this.#bound.count = stats.visible;
+        source.revision++;
+      }
+      return stats;
     }
     if (this.#world.advancePacked) {
       const packet = this.#world.advancePacked(count, closed, x0, z0, x1, z1);
@@ -208,19 +256,26 @@ export class NetworkFlow {
   observe(view) {
     return this.#read(0, -1, view);
   }
+  get workerCount() {
+    return this.#workerCount;
+  }
   get stats() {
     return this.#stats;
   }
   idAt(index) {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!validNode(index, this.#stats.visible)) throw RangeError('Invalid visible slot');
+    if (this.#regional) return this.agents[index].id;
     return this.#ids ? this.#ids[index] : this.#data[header + stride * index];
   }
   get agents() {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!this.#agents) {
       const out = [],
-        p = this.#data ?? this.#world.observe(...this.#bounds);
+        p = this.#regional
+          ? this.#world.observe()
+          : (this.#data ?? this.#world.observe(...this.#bounds));
+      if (this.#regional) this.#stats.poseBytes += p.byteLength;
       if (p.length !== header + stride * this.#stats.visible || p[0] !== this.#stats.tick)
         throw Error('Network snapshot out of sync');
       for (let i = header; i < p.length; i += stride) {
@@ -241,15 +296,65 @@ export class NetworkFlow {
     }
     return this.#agents;
   }
+  // One writer per mesh. The JS instance buffer remains untouched until
+  // unbind() followed by an explicit sync(). Rendering borrows the Rust world.
+  bind(mesh) {
+    if (!this.#world) throw Error('NetworkFlow disposed');
+    if (!this.#regional) throw Error('NetworkFlow.bind requires regions');
+    if (this.#bound || mesh?.[regionOwner]) throw Error('NetworkFlow already bound');
+    if (
+      !mesh?.isInstancedMesh ||
+      mesh.instanceMatrix.count < this.#capacity ||
+      mesh.instanceColor ||
+      mesh.morphTexture ||
+      mesh.material?.isShaderMaterial
+    )
+      throw TypeError(
+        'Expected a full-capacity InstancedMesh without per-instance colors, morphs or custom shaders',
+      );
+    const matrix = mesh.instanceMatrix;
+    Object.defineProperty(mesh, regionOwner, {
+      configurable: true,
+      value: {
+        world: this.#world,
+        revision: 0,
+        count: this.#stats.visible,
+        matrix,
+        version: matrix.version,
+        array: matrix.array,
+        cull: mesh.frustumCulled,
+      },
+    });
+    this.#bound = mesh;
+    mesh.frustumCulled = false;
+    mesh.count = this.#stats.visible;
+    return this;
+  }
+  unbind() {
+    const mesh = this.#bound;
+    if (!mesh) return;
+    mesh.count = 0;
+    mesh.frustumCulled = mesh[regionOwner].cull;
+    delete mesh[regionOwner];
+    this.#bound = undefined;
+  }
   sync(...meshes) {
     if (!this.#world) throw Error('NetworkFlow disposed');
     const p = this.#data,
-      n = this.#ids ? this.#ids.length : (p.length - header) / stride;
+      n = this.#stats.visible;
+    if (this.#bound || meshes.some((mesh) => mesh?.[regionOwner]))
+      throw Error('NetworkFlow owns this draw. Call unbind() before sync()');
     if (
       !meshes.length ||
       meshes.some((mesh) => !mesh?.isInstancedMesh || mesh.instanceMatrix.count < n)
     )
       throw RangeError('Expected an InstancedMesh large enough for this view');
+    if (this.#regional && !this.#current) {
+      const matrices = this.#world.transforms();
+      if (matrices.length !== n * 16) throw Error('Invalid regional transform packet');
+      this.#stats.poseBytes += matrices.byteLength;
+      this.#current = matrices;
+    }
     if (!this.#current) {
       const size = n * 16;
       if (this.#matrices.length < size)
@@ -279,6 +384,7 @@ export class NetworkFlow {
     return n;
   }
   dispose() {
+    this.unbind();
     this.#world?.free?.();
     this.#world =
       this.#matrices =

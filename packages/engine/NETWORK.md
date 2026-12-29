@@ -75,3 +75,38 @@ for (let i = 0; i < stats.visible; i++) {
 | occupants | 当前仍占用封闭路段的数量 |
 | violations | 封闭后新增驶入的累计次数 |
 | visible | 本次返回的实例数 |
+
+## 让 Rust 直接绘制区域车队
+
+当车辆共用一个模型和材质时，传入 `regions` 并调用一次 `bind()`。下面的例子让两个街区共用同一份路网。第二个街区的车辆以八成速度行驶。
+
+```ts
+import * as T from '@tide3d/three';
+import { RoadNetwork, NetworkFlow } from '@tide3d/engine';
+
+const roads = RoadNetwork.grid(3, 3, 20);
+const agents = [
+  { from: 3, to: 4, goal: 5, speed: 8 },
+  { from: 5, to: 4, goal: 3, speed: 7 },
+];
+const regions = [{ x: 0, z: 0 }, { x: 60, z: 0, speedScale: 0.8 }];
+const cars = new T.InstancedMesh(
+  new T.BoxGeometry(1.4, 1, 3).translate(0, 0.5, 0),
+  new T.MeshBasicMaterial({ color: 0xff7555 }),
+  agents.length * regions.length,
+);
+scene.add(cars);
+const flow = new NetworkFlow(roads, { agents, regions }).bind(cars);
+game.onTick(() => flow.step());
+```
+
+- 每个区域复制一套初始车辆与路口状态，区域之间互不通车。坐标以米计，`speedScale` 默认为 1，缩放后的速度仍须满足车速上限。总车数最多 100,000，稠密路网还受路口队列表容量限制。只用一个街区时可传 `regions: [{ x: 0, z: 0 }]`。
+- `step` 和 `advance` 推进全部区域，临时封路只作用于第一个区域。观察窗口按加上区域偏移后的 XZ 坐标筛选，在网格自身或父节点的变换之前应用。稳定 ID 为区域下标乘每区车辆数再加区域内的初始下标。原生宿主可并行推进独立区域，`flow.workerCount` 给出线程数上限。Web 当前串行运行，可用 `parallel: false` 在原生端强制串行。
+- 同一个车队只能绑定一个普通 `InstancedMesh`，容量必须容纳所有区域。可修改网格整体变换和标准材质，不支持逐实例颜色、变形目标或自定义着色器。绑定期间由车队维护实例数和变换，禁用网格级视锥剔除。不要改写实例属性或 `count`。JS 的 `instanceMatrix` 不随模拟更新，依赖它的 `getMatrixAt`、包围盒和射线拾取无法反映车辆位置。
+- 要在 JS 中使用矩阵或多部件车辆，先 `flow.unbind()`，再调用 `flow.sync(body, roof)`。解除绑定会还原网格的剔除选项并将实例数清零。切关时先停止更新，再调用 `flow.dispose()` 解除绑定并释放模拟。网格资源由调用方释放。
+
+### 读取传输量
+
+`stats.moving` 统计全局正在移动的车辆。区域车队每次观察只返回 9 个双精度数，`stats.summaryBytes` 固定为 72 字节。`stats.poseBytes` 每次观察后清零，记录随后显式读回的字节数。首次访问 `agents` 或 `idAt` 会读回当前窗口的完整快照，大小为 56 + 88 × 可见数。未绑定时首次 `sync` 会取回 64 × 可见数字节的矩阵。同一次观察内重复读取会复用缓存。
+
+渲染后查看 `renderer.info.tide.regionBatches` 和 `regionInstances`，可确认直连批次和窗口内的实例数。观察或网格变换变化时，渲染器为每个直连批次传递一个 64 字节的父变换。整帧的 `transferBytes` 还包含其他渲染数组，不含模拟摘要、标量参数和 Rust 到 GPU 的实例上传。即使 `poseBytes` 为零，Rust 仍需生成并上传 GPU 实例。

@@ -3,16 +3,27 @@ use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::{scene_state::SceneState, simulation::Simulation};
 
-pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
-    api.set("createSimulation", Func::from(create))
+mod regions;
+type Renderer = std::rc::Weak<RefCell<super::Host>>;
+
+#[cfg(test)]
+fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
+    bind_renderer(api, Renderer::default())
+}
+pub(super) fn bind_renderer<'js>(api: &Object<'js>, host: Renderer) -> rquickjs::Result<()> {
+    api.set(
+        "createSimulation",
+        Func::from(move |ctx: Ctx<'js>| create(ctx, host.clone())),
+    )
 }
 
-fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
     instance.set("createTrade", Func::from(trade))?;
     instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;
     instance.set("createNetwork", Func::from(network))?;
+    regions::bind(&instance, host)?;
     instance.set("createFlow", Func::from(flow))?;
     instance.set("createTraffic", Func::from(traffic))?;
     instance.set("createCombat", Func::from(combat))?;

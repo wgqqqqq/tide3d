@@ -1,0 +1,470 @@
+//! Independent copies of a road network share their immutable topology.
+//! Stable IDs and a barrier between updates and observations ensure that
+//! scheduling cannot change the visible order or simulation results.
+use super::{Network, Pose, Start, Stats};
+
+#[cfg(not(target_family = "wasm"))]
+use rayon::prelude::*;
+
+#[cfg(not(target_family = "wasm"))]
+fn pool() -> Option<&'static rayon::ThreadPool> {
+    // One bounded pool across all worlds. Keep cores available for the GPU
+    // submission and UI threads. Hosts without thread support use the caller.
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let n = crate::Jobs::new(6).workers();
+        if n == 1 {
+            return None;
+        }
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .thread_name(|i| format!("tide-world-{i}"))
+            .build()
+            .ok()
+    })
+    .as_ref()
+}
+
+type Bounds = [f64; 4];
+
+struct Region {
+    world: Network,
+    origin: [f64; 2],
+    area: Bounds,
+    base: usize,
+}
+
+impl Region {
+    fn translate(&self, mut p: Pose) -> Pose {
+        p.id += self.base;
+        p.position[0] += self.origin[0];
+        p.position[1] += self.origin[1];
+        p
+    }
+    fn intersects(&self, [x0, z0, x1, z1]: Bounds) -> bool {
+        let [left, near, right, far] = self.area;
+        left <= x1 && near <= z1 && right >= x0 && far >= z0
+    }
+}
+
+fn bounds(points: &[[f64; 2]], pad: f64) -> Bounds {
+    let mut b = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for &[x, z] in points {
+        b[0] = b[0].min(x - pad);
+        b[1] = b[1].min(z - pad);
+        b[2] = b[2].max(x + pad);
+        b[3] = b[3].max(z + pad);
+    }
+    b
+}
+
+/// Multiple independently routed regions with the same layout and fleet.
+/// Agents never cross between regions. Each network has its own reservations,
+/// queues and agent state. Region zero accepts temporary road closures.
+/// At most 100,000 agents and 8 million lane + junction slots in total.
+pub struct NetworkRegions {
+    regions: Vec<Region>,
+    area: Bounds,
+    stats: Stats,
+    moving: usize,
+    parallel: bool,
+}
+
+impl NetworkRegions {
+    pub fn new(
+        nodes: &[[f64; 2]],
+        edges: &[[usize; 2]],
+        starts: &[Start],
+        offset: f64,
+        gap: f64,
+        origins: &[[f64; 2]],
+    ) -> Result<Self, &'static str> {
+        Self::with_speeds(nodes, edges, starts, offset, gap, origins, &[])
+    }
+
+    /// Supply one positive multiplier for each region, or an empty list
+    /// for unchanged cruise speeds. IDs use region index then spawn order.
+    pub fn with_speeds(
+        nodes: &[[f64; 2]],
+        edges: &[[usize; 2]],
+        starts: &[Start],
+        offset: f64,
+        gap: f64,
+        origins: &[[f64; 2]],
+        speed_scales: &[f64],
+    ) -> Result<Self, &'static str> {
+        let n = origins.len();
+        if !(1..=100_000).contains(&n)
+            || starts.len() > 100_000 / n
+            || (!speed_scales.is_empty() && speed_scales.len() != n)
+            || !origins.iter().flatten().all(|x| x.abs() <= 1e6)
+        {
+            return Err("Invalid network region population, origins or speeds");
+        }
+        let base = Network::new(nodes, edges, starts, offset, gap)?;
+        // Limit the mutable queue and junction tables independently of
+        // population. A tiny fleet could otherwise replicate a dense graph.
+        if base.map.lanes.len() + nodes.len() > 8_000_000 / n {
+            return Err("Network region queue budget exceeded");
+        }
+        let mut all = bounds(origins, 0.);
+        // Turns are cubic Beziers in the convex hull of their controls.
+        // Gap plus lateral offset covers all controls, also for U-turns.
+        let local = bounds(nodes, gap + offset);
+        for (v, d) in all.iter_mut().zip(local) {
+            *v += d;
+        }
+        let mut regions = Vec::with_capacity(n);
+        for (i, &[x, z]) in origins.iter().enumerate() {
+            let factor = speed_scales.get(i).copied().unwrap_or(1.);
+            if !factor.is_finite() || factor <= 0. {
+                return Err("Invalid network region speed scale");
+            }
+            let mut world = base.clone();
+            for a in &mut world.agents {
+                a.cruise *= factor;
+                a.speed = a.cruise;
+                if !(a.cruise > 0. && a.cruise <= gap * super::RATE) {
+                    return Err("Invalid scaled network speed");
+                }
+            }
+            regions.push(Region {
+                world,
+                origin: [x, z],
+                area: [x + local[0], z + local[1], x + local[2], z + local[3]],
+                base: i * starts.len(),
+            });
+        }
+        let mut world = Self {
+            regions,
+            area: all,
+            stats: Stats::default(),
+            moving: 0,
+            parallel: true,
+        };
+        world.reduce();
+        Ok(world)
+    }
+
+    pub fn len(&self) -> usize {
+        self.regions.len() * self.regions[0].world.agents.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+    /// Entities with longitudinal speed above 1e-7 m/s on the last step.
+    pub fn moving(&self) -> usize {
+        self.moving
+    }
+
+    /// Opt out for reproducibility tests or a host that schedules externally.
+    pub fn set_parallel(&mut self, enabled: bool) {
+        self.parallel = enabled;
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn workers(&self) -> Option<&'static rayon::ThreadPool> {
+        if self.parallel && self.regions.len() > 1 && self.len() >= 4096 {
+            pool()
+        } else {
+            None
+        }
+    }
+    /// Upper bound on the number of participants, including serial fallback.
+    pub fn worker_count(&self) -> usize {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(p) = self.workers() {
+            return p.current_num_threads().min(self.regions.len());
+        }
+        1
+    }
+
+    /// Apply the closure in region zero. Other regions continue normally.
+    pub fn step(&mut self, closed: Option<usize>) -> Result<Stats, &'static str> {
+        self.advance(1, closed)
+    }
+
+    /// Advance every region by the same number of fixed steps. No events
+    /// pass between regions, so catch-up can be performed within each job.
+    pub fn advance(&mut self, count: usize, closed: Option<usize>) -> Result<Stats, &'static str> {
+        if !(1..=120).contains(&count) {
+            return Err("Expected 1 to 120 steps");
+        }
+        self.regions[0].world.map.check(closed)?;
+        let step = |(index, r): (usize, &mut Region)| -> Result<(), &'static str> {
+            let edge = if index == 0 { closed } else { None };
+            for _ in 0..count {
+                r.world.step(edge)?;
+            }
+            Ok(())
+        };
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(p) = self.workers() {
+            p.install(|| self.regions.par_iter_mut().enumerate().try_for_each(step))?;
+            return Ok(self.reduce());
+        }
+        self.regions.iter_mut().enumerate().try_for_each(step)?;
+        Ok(self.reduce())
+    }
+
+    fn reduce(&mut self) -> Stats {
+        let mut totals = Stats {
+            tick: self.regions[0].world.stats.tick,
+            ..Stats::default()
+        };
+        self.moving = 0;
+        for region in &self.regions {
+            let s = region.world.stats;
+            totals.delivered += s.delivered;
+            totals.stranded += s.stranded;
+            totals.rerouted += s.rerouted;
+            totals.occupants += s.occupants;
+            totals.violations += s.violations;
+            totals.waiting += s.waiting;
+            self.moving += region.world.moving;
+        }
+        self.stats = totals;
+        totals
+    }
+
+    fn covers(&self, [x0, z0, x1, z1]: Bounds) -> bool {
+        let [left, near, right, far] = self.area;
+        x0 <= left && z0 <= near && x1 >= right && z1 >= far
+    }
+
+    /// Inclusive [min_x, min_z, max_x, max_z]. Use infinities for all.
+    /// Rejected regions do no per-agent pose calculation.
+    pub fn poses(&self, view: Bounds) -> impl Iterator<Item = Pose> + '_ {
+        let [x0, z0, x1, z1] = view;
+        self.regions
+            .iter()
+            .filter(move |r| r.intersects(view))
+            .flat_map(|r| r.world.poses().map(|p| r.translate(p)))
+            .filter(move |p| {
+                let [x, z] = p.position;
+                x >= x0 && x <= x1 && z >= z0 && z <= z1
+            })
+    }
+
+    /// Fill a caller-owned target without a full intermediate pose array.
+    /// Full windows have a dense layout and can be partitioned by stable ID.
+    pub fn write_instances<T: Send + Sync>(
+        &self,
+        view: Bounds,
+        dst: &mut Vec<T>,
+        f: impl Fn(Pose) -> T + Send + Sync,
+    ) {
+        if self.covers(view) {
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(p) = self.workers() {
+                let size = self.regions[0].world.agents.len();
+                p.install(|| {
+                    (0..self.len())
+                        .into_par_iter()
+                        .with_min_len(1024)
+                        .map(|id| {
+                            let r = &self.regions[id / size];
+                            f(r.translate(r.world.pose(id % size)))
+                        })
+                        .collect_into_vec(dst)
+                });
+                return;
+            }
+            dst.clear();
+            dst.reserve(self.len());
+            for r in &self.regions {
+                dst.extend(r.world.poses().map(|p| f(r.translate(p))));
+            }
+        } else {
+            dst.clear();
+            dst.extend(self.poses(view).map(f));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    const ROAD: [[f64; 2]; 3] = [[0., 0.], [20., 0.], [40., 0.]];
+    const EDGES: [[usize; 2]; 2] = [[0, 1], [1, 2]];
+    const A: Start = Start {
+        from: 0,
+        to: 1,
+        progress: 14.,
+        cruise: 12.,
+        goal: 2,
+    };
+    const ALL: Bounds = [
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::INFINITY,
+    ];
+
+    #[test]
+    fn only_region_zero_detours_and_reopening_restores_shared_routes() {
+        let mut world = NetworkRegions::with_speeds(
+            &ROAD,
+            &EDGES,
+            &[A],
+            1.,
+            4.,
+            &[[0., 0.], [100., -100.]],
+            &[1., 0.5],
+        )
+        .unwrap();
+        let mut other = Network::new(&ROAD, &EDGES, &[Start { cruise: 6., ..A }], 1., 4.).unwrap();
+        let shared = world.regions[1].world.next.clone();
+        assert!(Arc::ptr_eq(
+            &world.regions[0].world.map,
+            &world.regions[1].world.map
+        ));
+        assert!(Arc::ptr_eq(&world.regions[0].world.next, &shared));
+        assert_eq!(world.poses(ALL).nth(1).unwrap().speed, 6.);
+        assert_eq!(world.moving(), 0);
+        for t in 1..=60 {
+            let stats = world.step((t <= 30).then_some(1)).unwrap();
+            other.step(None).unwrap();
+            let mut p = other.poses().next().unwrap();
+            p.id = 1;
+            p.position[0] += 100.;
+            p.position[1] -= 100.;
+            assert_eq!(world.poses(ALL).nth(1), Some(p));
+            assert_eq!(
+                world.moving(),
+                world.poses(ALL).filter(|p| p.speed > 1e-7).count()
+            );
+            assert_eq!(stats.tick, t);
+            assert_eq!(stats.stranded, usize::from(t <= 30));
+            assert!(Arc::ptr_eq(&world.regions[1].world.next, &shared));
+            assert_eq!(Arc::ptr_eq(&world.regions[0].world.next, &shared), t > 30);
+            if t == 30 {
+                assert_eq!(world.moving(), 1);
+            }
+        }
+        assert_eq!(world.moving(), 2);
+    }
+
+    #[test]
+    fn view_uses_global_ids_and_does_not_freeze_hidden_regions() {
+        let mut world = NetworkRegions::new(
+            &ROAD,
+            &EDGES,
+            &[A, Start { progress: 6., ..A }],
+            1.,
+            4.,
+            &[[0., 0.], [100., -100.], [200., -200.]],
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        world.write_instances(ALL, &mut ids, |p| p.id);
+        assert_eq!(ids, [0, 1, 2, 3, 4, 5]);
+        world.write_instances([106., -99., 106., -99.], &mut ids, |p| p.id);
+        assert_eq!(ids, [3]);
+        let view = [111., -99., 115., -99.];
+        world.write_instances(view, &mut ids, |p| p.id);
+        assert_eq!(ids, [2]);
+        world.write_instances([-100., -100., -90., -90.], &mut ids, |p| p.id);
+        assert!(ids.is_empty());
+        world.advance(30, None).unwrap();
+        world.write_instances(view, &mut ids, |p| p.id);
+        assert_eq!(ids, [3]);
+        assert_eq!(world.stats().tick, 30);
+        assert_eq!(world.moving(), 6);
+    }
+
+    #[test]
+    fn batch_and_parallel_paths_preserve_every_pose_and_stat() {
+        let nodes: Vec<_> = (0..=64).map(|i| [20. * i as f64, 0.]).collect();
+        let edges: Vec<_> = (0..64).map(|i| [i, i + 1]).collect();
+        let agents: Vec<_> = (0..64)
+            .map(|i| Start {
+                from: i,
+                to: i + 1,
+                goal: (i + 2) % 65,
+                ..A
+            })
+            .collect();
+        let origins: Vec<_> = (0..64).map(|i| [0., 50. * i as f64]).collect();
+        let speeds: Vec<_> = (0..64).map(|i| 0.8 + i as f64 / 100.).collect();
+        let create = || {
+            NetworkRegions::with_speeds(&nodes, &edges, &agents, 1., 4., &origins, &speeds).unwrap()
+        };
+        let mut serial = create();
+        serial.set_parallel(false);
+        let mut threaded = create();
+        let mut poses = Vec::new();
+        for closure in [None, Some(13), Some(45), None] {
+            for _ in 0..30 {
+                serial.step(closure).unwrap();
+            }
+            assert_eq!(threaded.advance(30, closure).unwrap(), serial.stats());
+            assert_eq!(threaded.moving(), serial.moving());
+            for view in [ALL, [310., 50., 510., 200.]] {
+                threaded.write_instances(view, &mut poses, |p| p);
+                assert!(serial.poses(view).eq(poses.iter().copied()));
+            }
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn repeated_worlds_share_workers_but_release_all_region_state() {
+        let origins: Vec<_> = (0..4096).map(|i| [i as f64 * 80., 0.]).collect();
+        let workers = pool().map(std::ptr::from_ref);
+        let mut dst = Vec::new();
+        for _ in 0..3 {
+            let mut world = NetworkRegions::new(&ROAD, &EDGES, &[A], 1., 4., &origins).unwrap();
+            assert_eq!(world.workers().map(std::ptr::from_ref), workers);
+            let topology = Arc::downgrade(&world.regions[0].world.map);
+            let routes = Arc::downgrade(&world.regions[0].world.next);
+            world.advance(5, Some(1)).unwrap();
+            world.write_instances(ALL, &mut dst, |p| p.id);
+            assert_eq!(dst.len(), world.len());
+            let view = [-10., -10., 50., 10.];
+            world.write_instances(view, &mut dst, |p| {
+                assert_eq!(p.id, 0, "offscreen agent reached matrix generation");
+                p.id
+            });
+            assert_eq!(dst, [0]);
+            drop(world);
+            assert!(topology.upgrade().is_none());
+            assert!(routes.upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn invalid_inputs_cannot_partially_advance_a_world() {
+        let create = |origins: &[[f64; 2]], speeds: &[f64]| {
+            NetworkRegions::with_speeds(&ROAD, &EDGES, &[A], 1., 4., origins, speeds)
+        };
+        assert!(create(&[], &[]).is_err());
+        assert!(create(&[[f64::NAN, 0.]], &[]).is_err());
+        for scales in [&[0.][..], &[21.], &[1., 1.], &[f64::INFINITY]] {
+            assert!(create(&[[0., 0.]], scales).is_err());
+        }
+        let mut w = create(&[[0., 0.]], &[]).unwrap();
+        let mut single = Network::new(&ROAD, &EDGES, &[A], 1., 4.).unwrap();
+        assert!(w.advance(0, None).is_err());
+        assert!(w.advance(121, None).is_err());
+        assert!(w.advance(2, Some(2)).is_err());
+        assert_eq!(w.stats(), single.stats());
+        assert_eq!(w.step(None), single.step(None));
+        assert!(w.poses(ALL).eq(single.poses()));
+        let mut empty =
+            NetworkRegions::new(&ROAD, &EDGES, &[], 1., 4., &[[0., 0.], [0., 0.]]).unwrap();
+        assert!(empty.is_empty());
+        empty.step(Some(1)).unwrap();
+        assert_eq!(empty.regions[1].world.closed, None);
+    }
+}
