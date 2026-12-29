@@ -130,6 +130,7 @@ export interface BloomOptions {
 /** Full-scene 5-pass bloom. Game overlays are composited after the glow. */
 export class Bloom {
   constructor(options?: BloomOptions);
+  readonly overlayRoot: Scene;
   enabled: boolean;
   threshold: number;
   radius: number;

@@ -46,6 +46,26 @@ game.start();
 
 给关卡提供观察数据时调用 `level.inspect('sonar', () => ({ stage }))`。回调须同步返回 JSON 值，按需采集，结果可从 `game.snapshot().components?.sonar` 和 `cargo tide inspect scene` 读取。返回值是取消函数。离开关卡自动清理。持久化仍用 `level.persist` 或 `game.save`。
 
+## 固定步交通
+
+[夜港](../../examples/nightport/README.md)里，`Traffic` 在 Rust 持有每条环线上的队列。把它交给关卡管理，每个模拟步调用一次。图形和经营规则保持独立。
+
+```ts
+import { Traffic } from '@tide3d/engine';
+
+const fleet = level.own(new Traffic({ count: 48 }));
+level.onTick(() => {
+  const result = fleet.step(channelClosed);
+  receipts += result.delivered * rate;
+  mesh.instanceMatrix.array.set(fleet.matrices);
+  mesh.instanceMatrix.needsUpdate = true;
+});
+```
+
+`mesh` 是同容量的 `THREE.InstancedMesh`。船头沿局部 −Z，矩阵按列主序排列。动态批次需维护包围体或关闭整批视锥裁剪。`step(true)` 让新到岔口的对象走较慢的支线，已经进入的对象按原路线航行。每条环线最多容纳 24 个对象，`origin`、`scale` 和 `pairsPerRow` 决定布局。当前只支持固定环线、跟车和分流，未覆盖任意航路网、船体刚体和自由转向。
+
+`snapshot()` 按需生成存档，用 `new Traffic(options, saved)` 恢复。业务账本应与船队一起保存。`deliveries` 是累计交付游标，`delivered` 是单步新增数。使用快照恢复后的第一次 `step` 返回值结算，避免重复计入存档步。若要跨场景持续航行，用游戏级固定步持有单一实例，在整个游戏结束时 `dispose()`，不要让离开的关卡释放它。
+
 ## 关卡对象与动态通道
 
 在上例的 `game.start()` 前可以给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。

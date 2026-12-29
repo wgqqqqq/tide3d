@@ -30,6 +30,15 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createTraffic)]
+    pub fn create_traffic(
+        &self,
+        options: &[f64],
+        saved: &[u32],
+    ) -> Result<super::traffic::TrafficBatch, JsValue> {
+        super::traffic::TrafficBatch::new(options, saved).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createCombat)]
     pub fn create_combat(&self, row: &[f64]) -> Result<super::combat::CombatBattle, JsValue> {
         super::combat::CombatBattle::new(row).map_err(error)

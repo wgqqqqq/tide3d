@@ -9,6 +9,7 @@ pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createTraffic", Func::from(traffic))?;
     instance.set("createCombat", Func::from(combat))?;
     instance.set("createEncounter", Func::from(encounter))?;
     instance.set("createSquad", Func::from(squad))?;
@@ -86,6 +87,37 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, scene.borrow().snapshot())),
     )?;
     Ok(instance)
+}
+
+fn traffic<'js>(
+    ctx: Ctx<'js>,
+    options: TypedArray<'js, f64>,
+    saved: TypedArray<'js, u32>,
+) -> rquickjs::Result<Object<'js>> {
+    if options.as_raw().is_none() || saved.as_raw().is_none() {
+        return Err(Exception::throw_message(&ctx, "Detached traffic packet"));
+    }
+    let batch = tide3d_three::traffic::TrafficBatch::new(options.as_ref(), saved.as_ref())
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let batch = Rc::new(RefCell::new(batch));
+    let step = batch.clone();
+    let read = batch.clone();
+    let out = Object::new(ctx)?;
+    out.set(
+        "step",
+        Func::from(move |ctx: Ctx<'js>, closed: bool| {
+            TypedArray::new(ctx, step.borrow_mut().step(closed))
+        }),
+    )?;
+    out.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, read.borrow().observe())),
+    )?;
+    out.set(
+        "snapshot",
+        Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, batch.borrow().snapshot())),
+    )?;
+    Ok(out)
 }
 
 fn combat<'js>(ctx: Ctx<'js>, row: TypedArray<'js, f64>) -> rquickjs::Result<Object<'js>> {
@@ -444,6 +476,31 @@ fn combat_in_quickjs_preserves_aim_and_warning_ticks_across_invalid_steps() {
               kill.join() === '3,5,1,1,2,0,1,3,1,1,1,0,0,0,0,0,0,0,0,0,1,0,1,0,0' &&
               createSimulation().createCombat(rules).observe()[0] === 0
         "#).unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn traffic_frame_and_snapshot_survive_quickjs_round_trip() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+            const opts = new Float64Array([1,48,0,0,0,1,16]);
+            const fleet = createSimulation().createTraffic(opts, new Uint32Array(0));
+            for(let i=0;i<180;i++) fleet.step(i>=35);
+            const frame = fleet.observe();
+            const header = new Uint32Array(frame.buffer,frame.byteOffset,12);
+            const copy = createSimulation().createTraffic(opts, fleet.snapshot());
+            frame instanceof Float32Array && frame.length===12+16*48 &&
+            header[2]===180 && header[4]===8 && header[6]===6 && header[11]===2285486249 &&
+            fleet.step(false).join()===copy.step(false).join()
+        "#,
+            )
+            .unwrap();
         assert!(passed);
     });
 }

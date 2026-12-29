@@ -19,6 +19,7 @@ mod ecs;
 mod jobs;
 mod partition;
 mod spatial;
+pub mod traffic;
 pub use ecs::Component;
 pub use jobs::{Jobs, Schedule, Tick};
 pub use partition::{Cell, WorldPartition};

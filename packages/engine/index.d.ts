@@ -46,6 +46,7 @@ export type * from './building.js';
 export type * from './regions.js';
 export * from './stream.js';
 export * from './effects.js';
+export * from './traffic.js';
 export type { GridObstacle } from './navigation.js';
 export { NavGrid } from './navigation.js';
 

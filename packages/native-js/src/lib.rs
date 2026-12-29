@@ -520,6 +520,18 @@ impl NativeScene {
             )
             .catch(&ctx)
             .map_err(|e| e.to_string())?;
+            // The replay clock is frozen between RAF callbacks. Expose a separate
+            // monotonic CPU timer only to instrumented desktop measurements.
+            if std::env::var_os("TIDE_VIEW_RECORD").is_some()
+                && std::env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1")
+            {
+                ctx.globals()
+                    .set(
+                        "__tideMeasureNow",
+                        Func::from(move || start.elapsed().as_secs_f64() * 1000.),
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
             if let Some(dir) = storage_dir {
                 storage::bind(&ctx, dir)
                     .catch(&ctx)

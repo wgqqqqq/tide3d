@@ -19,6 +19,7 @@ import { Input, attachControls } from './controls.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
 export * from './stream.js';
 export * from './effects.js';
+export * from './traffic.js';
 export { NavGrid } from './navigation.js';
 
 const hz = 60;

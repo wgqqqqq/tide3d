@@ -14,6 +14,7 @@ pub mod squad;
     feature = "live-targets"
 ))]
 mod targets;
+pub mod traffic;
 #[cfg(feature = "live-targets")]
 pub use targets::Targets;
 #[cfg(target_arch = "wasm32")]
@@ -327,31 +328,7 @@ impl Bridge {
         transforms: &[f32],
         colors: &[f32],
     ) -> Result<usize, String> {
-        let (rows, rest) = transforms.as_chunks::<16>();
-        if !rest.is_empty()
-            || (!colors.is_empty() && colors.len() != rows.len() * 3)
-            || slot >= tide3d::lighting::MAX_MATERIALS as u32
-        {
-            return Err(String::from("Invalid batch layout or material index"));
-        }
-        let root = if parent.is_empty() {
-            None
-        } else {
-            Some(Mat4::from_cols_array(
-                parent.try_into().map_err(|_| "Invalid parent transform")?,
-            ))
-        };
-        let tint = colors.as_chunks::<3>().0;
-        self.scratch.clear();
-        self.scratch.reserve(rows.len());
-        for (i, row) in rows.iter().enumerate() {
-            let matrix = root.map_or(*row, |m| (m * Mat4::from_cols_array(row)).to_cols_array());
-            let [r, g, b] = tint.get(i).map_or([255; 3], |v| v.map(srgb));
-            self.scratch.push(Instance {
-                matrix,
-                color: [r, g, b, slot as u8],
-            });
-        }
+        pack_instances(&mut self.scratch, slot, parent, transforms, colors)?;
         self.renderer
             .sync(&self.device, &self.queue, id, &self.scratch)
             .map(|stats| stats.bytes)
@@ -393,5 +370,109 @@ impl Bridge {
     }
     pub fn dispatches(&self) -> u32 {
         self.renderer.frame_graph().visibility_dispatches()
+    }
+}
+
+// Instance matrices are often already in world space, even when the host passes
+// an explicit identity parent. Keep the hot untinted loop free of matrix math.
+// A small per-span palette avoids powf for repeated ship, tree or crowd colors.
+// Compare all three channels on every hit so collisions cannot change pixels.
+fn pack_instances(
+    output: &mut Vec<Instance>,
+    slot: u32,
+    parent: &[f32],
+    transforms: &[f32],
+    colors: &[f32],
+) -> Result<(), String> {
+    let (rows, rest) = transforms.as_chunks::<16>();
+    if !rest.is_empty()
+        || (!colors.is_empty() && colors.len() != rows.len() * 3)
+        || slot >= tide3d::lighting::MAX_MATERIALS as u32
+    {
+        return Err(String::from("Invalid batch layout or material index"));
+    }
+    let parent = if parent.is_empty() || parent == Mat4::IDENTITY.to_cols_array() {
+        None
+    } else {
+        Some(Mat4::from_cols_array(
+            parent.try_into().map_err(|_| "Invalid parent transform")?,
+        ))
+    };
+    output.clear();
+    let white = [255, 255, 255, slot as u8];
+    if colors.is_empty() && parent.is_none() {
+        output.extend(rows.iter().map(|&matrix| Instance {
+            matrix,
+            color: white,
+        }));
+        return Ok(());
+    }
+    let tint = colors.as_chunks::<3>().0;
+    let mut palette = [([1.; 3], white); 8];
+    output.reserve(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        let matrix = parent.map_or(*row, |m| (m * Mat4::from_cols_array(row)).to_cols_array());
+        let color = if let Some(v) = tint.get(i) {
+            let (key, value) = &mut palette[i % 8];
+            if key != v {
+                *key = *v;
+                let [r, g, b] = v.map(srgb);
+                *value = [r, g, b, slot as u8];
+            }
+            *value
+        } else {
+            white
+        };
+        output.push(Instance { matrix, color });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instance_packets_preserve_world_transforms_and_dynamic_tints() {
+        let identity = Mat4::IDENTITY.to_cols_array();
+        let parent = Mat4::from_rotation_y(0.7);
+        let rows: Vec<_> = (0..35)
+            .map(|i| Mat4::from_translation(Vec3::new(i as f32, 0., 2.)).to_cols_array())
+            .collect();
+        let colors: Vec<_> = (0..rows.len())
+            .map(|i| [0.1 * (i % 4) as f32, if i < 25 { 0.1 } else { 0.45 }, 1.])
+            .collect();
+        let mut out = Vec::new();
+        for root in [None, Some(Mat4::IDENTITY), Some(parent)] {
+            let p = root.map(|m| m.to_cols_array());
+            for tinted in [true, false] {
+                let tint = if tinted { colors.as_flattened() } else { &[] };
+                pack_instances(
+                    &mut out,
+                    42,
+                    p.as_slice().as_flattened(),
+                    rows.as_flattened(),
+                    tint,
+                )
+                .unwrap();
+                assert_eq!(out.len(), rows.len());
+                for (i, inst) in out.iter().enumerate() {
+                    assert_eq!(
+                        inst.matrix,
+                        (root.unwrap_or(Mat4::IDENTITY) * Mat4::from_cols_array(&rows[i]))
+                            .to_cols_array()
+                    );
+                    let rgb = if tinted {
+                        colors[i].map(srgb)
+                    } else {
+                        [255; 3]
+                    };
+                    assert_eq!(&inst.color[..3], rgb);
+                    assert_eq!(inst.color[3], 42);
+                }
+            }
+        }
+        assert!(pack_instances(&mut out, 0, &identity[..15], &identity, &[]).is_err());
+        assert!(pack_instances(&mut out, 0, &identity, &identity, &[1.; 4]).is_err());
     }
 }
