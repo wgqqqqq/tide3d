@@ -1,9 +1,19 @@
 import * as T from '@tide3d/three';
-import { Game, streamCells, type Body } from '@tide3d/engine';
+import { Game, Traffic, streamCells, type Body } from '@tide3d/engine';
 import { amber, box, harbor, ochre, quay, windows } from './port';
 import { boom, skiff, waypoint } from './skiff';
 import { HarborPass, harborSky } from './tide';
 
+import { Freighters } from './freighters';
+import { book, newPort, settle, upgrade } from './operations';
+import { HarbourBoard } from './board';
+
+const fleetSize = 48;
+let fleet = new Traffic({ count: fleetSize });
+let port = newPort();
+let overview = false;
+let checkpoint = 0;
+let saveDue = false;
 const scene = new T.Scene();
 const renderer = new T.WebGLRenderer();
 renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -30,6 +40,11 @@ const game = new Game({
     KeyF: 'lamp',
     KeyL: 'windows',
     KeyV: 'depth',
+    KeyC: 'channel',
+    KeyB: 'book',
+    KeyU: 'upgrade',
+    KeyP: 'checkpoint',
+    KeyM: 'overview',
   },
 });
 const clock = { value: 0 };
@@ -38,9 +53,34 @@ const boat = skiff(),
   sky = harborSky(scene, clock);
 boat.scale.setScalar(1.12);
 scene.add(boat, marker);
-scene.fog = new T.FogExp2(0x39315c, 0.011);
+const haze = new T.FogExp2(0x39315c, 0.011);
+scene.fog = haze;
 const lamp = harbor(scene);
-game.postProcess = new HarborPass(scene, clock, boat);
+const pass = new HarborPass(scene, clock, boat);
+game.postProcess = pass;
+const board = new HarbourBoard(pass.overlayRoot);
+const ships = new Freighters(scene, fleetSize);
+
+game.input.on('overview', () => {
+  overview = !overview;
+});
+game.input.on('channel', () => {
+  port.closed = !port.closed;
+  saveDue = true;
+  board.notify(port.closed ? 'CHANNEL CLOSED / DETOUR' : 'CHANNEL OPEN');
+});
+game.input.on('upgrade', () => {
+  board.notify(upgrade(port));
+  saveDue = true;
+});
+game.input.on('book', () => {
+  board.notify(book(port, fleet.stats));
+  saveDue = true;
+});
+game.input.on('checkpoint', () => {
+  board.notify('CHECKPOINT SAVED');
+  saveDue = true;
+});
 
 function toggleLamp() {
   lamp.intensity = lamp.intensity ? 0 : 1450;
@@ -89,8 +129,14 @@ function path() {
 }
 function follow() {
   const { x, z } = boat.position;
-  camera.position.set(x, 3.5, z + 8.18);
-  camera.lookAt(x, 1.74, z - 14);
+  haze.density = overview ? 0.004 : 0.011;
+  if (overview) {
+    camera.position.set(x + 18, 50, z + 38);
+    camera.lookAt(x, 0, z - 41);
+  } else {
+    camera.position.set(x, 3.5, z + 8.18);
+    camera.lookAt(x, 1.74, z - 14);
+  }
   sky.position.copy(camera.position);
 }
 game.levels.add('port', (level) => {
@@ -98,6 +144,21 @@ game.levels.add('port', (level) => {
     save: () => ({ broken }),
     restore: (s: { broken: boolean }) => {
       broken = s.broken;
+    },
+  });
+  level.persist('shipping', {
+    save: () => ({ count: fleetSize, ledger: port, fleet: fleet.snapshot() }),
+    restore: (s) => {
+      if (s.count !== fleetSize) return;
+      const resumed = new Traffic({ count: fleetSize }, s.fleet);
+      if (s.ledger.settled !== resumed.stats.deliveries) {
+        resumed.dispose();
+        throw Error('Ledger and voyage checkpoint disagree');
+      }
+      fleet.dispose();
+      fleet = resumed;
+      port = s.ledger;
+      checkpoint = resumed.stats.tick;
     },
   });
   const cells = level.own(
@@ -127,15 +188,19 @@ game.levels.add('port', (level) => {
   const refresh = () => cells.update(8, boat.position.z + 8);
   refresh();
   follow();
+  ships.update(fleet.matrices, camera);
   level.own({
     dispose: () => {
       sparks.removeFromParent();
+      ships.dispose();
+      board.dispose();
+      fleet.dispose();
     },
   });
   level.onTick(({ delta, tick }) => {
     const p = boat.position;
     const [dx, dz] = game.input.axis();
-    p.x = T.MathUtils.clamp(p.x + dx * delta * 6, -3.8, 3.8);
+    p.x = T.MathUtils.clamp(p.x + dx * delta * 6, -1.45, 1.45);
     let travel = dz * delta * 12;
     if (travel < 0) {
       const hit = path();
@@ -172,6 +237,28 @@ game.levels.add('port', (level) => {
       }
     }
     follow();
+    const report = fleet.step(port.closed);
+    const reward = settle(port, report, inPort);
+    if (reward) {
+      board.notify(reward);
+      saveDue = true;
+    }
+    if (saveDue || report.tick % 900 === 0) {
+      game.save();
+      checkpoint = report.tick;
+      saveDue = false;
+    }
+    const visible = ships.update(fleet.matrices, camera);
+    board.update(port, report, broken, overview);
+    scene.userData.shipping = {
+      ...report,
+      ...port,
+      visible,
+      reflected: ships.reflected,
+      submitted: ships.submitted,
+      checkpoint,
+      overview,
+    };
     scene.userData.harbor = { z: p.z, visits, inPort, blocked, broken, ...cells.stats };
   });
 });
@@ -179,7 +266,7 @@ game.input.on('interact', () => {
   if (!collider || boat.position.z > -4) return;
   open();
   broken = true;
-  game.save();
+  saveDue = true;
   scene.add(sparks);
   burst = 0.01;
 });
@@ -190,7 +277,12 @@ game.input.on('restart', () => {
   sparks.removeFromParent();
   burst = 0;
   close();
-  game.save();
+  fleet.dispose();
+  fleet = new Traffic({ count: fleetSize });
+  port = newPort();
+  overview = false;
+  board.notify('NEW SHIFT');
+  saveDue = true;
 });
 game.load();
 game.levels.go('port');

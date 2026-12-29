@@ -173,9 +173,11 @@ export function harbor(scene: T.Scene) {
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // The city recedes in two layers behind the elevated railway.
   for (let i = 0; i < 67; i++) {
-    const x = ((i % 34) - 17) * 5.2,
-      z = -119 + Math.floor(i / 34) * 22;
-    const h = 5 + rand() ** 2 * 25 + Math.abs(x) * 0.25;
+    // Leave an open channel through the central skyline to the outer lanes.
+    const offset = ((i % 34) - 16.5) * 5.2;
+    const x = offset + Math.sign(offset) * 32,
+      z = -96 + Math.floor(i / 34) * 8;
+    const h = 5 + rand() ** 2 * 25 + Math.abs(offset) * 0.25;
     const w = 4 + rand() * 4;
     box(scene, windows[i % 3], x, h / 2, z, w, h, w);
     box(scene, blue, x, h + 0.75, z, w * 0.63, 1.5, w * 0.71);

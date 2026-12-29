@@ -52,7 +52,7 @@ export function harborSky(scene: T.Scene, clock: { value: number }) {
   return sky;
 }
 
-// The camera stays level in roll. Reflect its elevation, then flip the projected y coordinate.
+// Mirror across y=0. The shader flips the projected y coordinate.
 export class HarborPass extends Bloom {
   private reflection = new T.WebGLRenderTarget(640, 400, { type: T.HalfFloatType });
   private below = new T.PerspectiveCamera();
@@ -93,7 +93,8 @@ export class HarborPass extends Bloom {
        gl_FragColor=vec4(sea,1.);
       }`,
     });
-    this.water = new T.Mesh(new T.PlaneGeometry(300, 300), sea);
+    this.water = new T.Mesh(new T.PlaneGeometry(1200, 1200), sea);
+    this.water.position.z = -290;
     this.water.rotation.x = -Math.PI / 2;
     scene.add(this.water);
   }
@@ -101,6 +102,7 @@ export class HarborPass extends Bloom {
     const view = this.below.copy(camera);
     view.position.y *= -1;
     view.rotation.x *= -1;
+    view.rotation.z *= -1;
     const output = renderer.getRenderTarget();
     this.water.visible = false;
     try {
