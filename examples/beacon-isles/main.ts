@@ -29,6 +29,9 @@ const game = new Game({
     KeyB: 'shop',
     KeyI: 'bag',
     KeyH: 'crystal',
+    KeyJ: 'gateHit',
+    KeyG: 'gateRepair',
+    KeyT: 'gateClose',
     Digit1: 'one',
     Digit2: 'two',
     Digit3: 'three',
@@ -176,6 +179,44 @@ game.levels.add('isles', (level) => {
     if (lan.state !== 'fighting') say('等岚接近寄居蟹再助攻');
     else if (!lan.assist(hero.node)) say('靠近寄居蟹再按 F');
   });
+  function gateLock() {
+    if (!game.quests.complete('wind')) return '还需要两岛的风印';
+    if (story.committed) return '先完成东岛的委托，再为信使开闸';
+    return '';
+  }
+  function opened() {
+    raising = false;
+    if (!game.quests.complete('gate')) game.quests.advance('gate');
+    save();
+    say(gate.hp ? '风门开启，跟上信使' : '风门已击破，信使可以通行');
+  }
+  for (const id of ['gateHit', 'gateRepair', 'gateClose']) {
+    level.onInput(id, () => {
+      if (!session.playing || story.open || lan.line || complete()) return;
+      if (!atGate()) return say('靠近北桥的风门再操作');
+      if (id === 'gateHit') {
+        if (!gate.hp) return say('风门已破，按 G 修复');
+        const lock = gateLock();
+        if (gate.hp === 1 && lock) return say(lock);
+        gate.hit();
+        game.audio.play('hit');
+        if (!gate.hp) return opened();
+        say(gate.hp === 1 ? '风门濒临破损' : '风门受损');
+      } else if (id === 'gateRepair') {
+        if (gate.hp === 3) return say('风门完好');
+        gate.repair();
+        game.audio.play('pickup');
+        say(gate.open ? '风门已修复，按 T 关闸' : '风门已修复');
+      } else {
+        if (!gate.hp) return say('先按 G 修复风门');
+        if (!gate.open) return say(raising ? '请等风门完全开启' : '风门已经关闭');
+        if (!gate.close(hero.node, messenger.node)) return say('门下有人，离开通道再关闸');
+        game.audio.play('switch');
+        say('风门已关闭，按 E 再次开启');
+      }
+      save();
+    });
+  }
   function interact() {
     if (session.phase === 'paused') {
       session.resume();
@@ -193,8 +234,8 @@ game.levels.add('isles', (level) => {
     if (story.interact()) return;
     if (!map && lan.talk(hero.node)) return;
     if (atGate() && !gate.open) {
-      if (!game.quests.complete('wind')) say('还需要两岛的风印');
-      else if (story.committed) say('先完成东岛的委托，再为信使开闸');
+      const lock = gateLock();
+      if (lock) say(lock);
       else if (!raising) {
         raising = true;
         game.audio.play('portal');
@@ -313,9 +354,12 @@ game.levels.add('isles', (level) => {
     }
     const questHint = story.hint();
     if (questHint && (!map || story.open)) [task, hint, cta, actionId] = questHint;
+    if (session.playing && atGate() && !story.open && !lan.line) {
+      hint = `耐久 ${gate.hp}/3    J 击打    G 修复    T 关闸`;
+    }
     if (t < until && !lan.line && !story.open) task = notice;
     if (menu) {
-      const continuing = picked.size > 0 || lan.quest !== 'available' || lan.line !== null;
+      const continuing = gate.hp < 3 || picked.size > 0 || lan.quest !== 'available' || lan.line !== null;
       task = complete() ? '灯塔已点亮' : continuing ? '继续海岛之旅' : '收集风印，点亮北岬灯塔';
       hint = 'WASD 或方向键移动    E 互动    Q 地图';
       cta = complete() ? '再出发  R' : continuing ? '继续  空格' : '出发  空格';
@@ -362,11 +406,7 @@ game.levels.add('isles', (level) => {
         save();
         if (!story.battle) say(kind === 'wind' ? '获得风印！' : '捡到一枚珊瑚贝');
       }
-      if (raising && gate.lift(delta)) {
-        game.quests.advance('gate');
-        save();
-        say('风门开启，跟上信使');
-      }
+      if (raising && !gateLock() && gate.lift(delta)) opened();
       if (near(messenger.node.position.x, messenger.node.position.z, 7) || !gate.open) {
         route.update(delta);
       } else if (route.status !== 'arrived') say('信使在等你，回到北桥附近');

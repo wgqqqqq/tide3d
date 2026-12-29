@@ -12,8 +12,16 @@
 | 1、2、3 | 预览火塘（4 木 2 琥珀）、灯塔（3 木 2 琥珀）、尖桩（2 木）。尖桩会挡住夜兽并反伤 |
 | F、Q、B | 落地、旋转 90 度、取消。落点在镜头朝向前方 3 米，吸附至整米网格 |
 | X | 拆除 4.25 米内最近建筑并回收材料。火塘受损时在火塘 4 米内拆最近尖桩可转成 32 点修复。入夜后不能拆火塘 |
+| J、H | 击打或修复 4.25 米内最近的尖桩。每击扣 12，修满为 36。归零后不返还材料。尖桩受损会变矮，占地与盒体尺寸保持不变 |
+| U | 白天卸载或重挂营地。卸载期间暂停计时、角色移动和战斗，保留建筑记录。此时可用 K 存档、L 读回，按 U 再继续 |
 | 按住空格 | 连续挥斧，命中周围约 4 米内的所有夜兽。站在火塘旁能缓慢回血 |
 | P、K、L、R | 暂停或继续、手动存档、恢复上次存档、新开一局。R 不覆盖手动存档。跨进程恢复依赖宿主存储 |
+
+## 一分钟验证建筑状态
+
+在起点按住 E，收完一堆木材后松开。依次按 3、F、J，尖桩耐久降至 24。按 U 卸载营地，再按 K 保存。按 U 和 H 重新挂载并修复。按 L 恢复刚才卸载的营地，再按 U，尖桩回到受损高度。连按两次 J 可以将它彻底击毁。按 R 重开。
+
+[建造系统](../../packages/engine/BUILDING.md)管理每根尖桩的耐久和每座灯塔的攻击冷却。游戏读入旧进度时，只导入仍有对应建筑的记录。火塘生命、敌人和昼夜由游戏维护。夜兽沿目标方向直线接近，撞上尖桩后会啃咬并受到反伤。
 
 ## 建议通关路线
 
@@ -35,8 +43,11 @@
 ```sh
 cargo tide play examples/emberwatch/main.ts --platform web
 cargo tide play examples/emberwatch/main.ts --platform macos
+node tools/three/reference/emberwatch-camp.mjs all
+node tools/three/reference/emberwatch-lifetime.mjs
+node tools/three/reference/emberwatch-spikes.mjs all
 node tools/three/reference/emberwatch.mjs all
 node tools/three/reference/emberwatch-fixed.mjs
 ```
 
-[交互回放](../../tools/three/reference/emberwatch.mjs)检查预览、拆除与读档、胜利与失败。最后一条命令只在结算时取帧，输出同一份固定步输入与两个宿主的最终状态。见[实测记录](../../docs/alpha-2-frontier.zh-CN.md)。
+[交互回放](../../tools/three/reference/emberwatch.mjs)检查预览、拆除与读档、胜利与失败。最后一条命令只在结算时取帧，输出同一份固定步输入与两个宿主的最终状态。见[初次实测](../../docs/alpha-2-frontier.zh-CN.md)与[尖桩、卸载与存档回归](../../docs/alpha-2-lifecycle.zh-CN.md)。

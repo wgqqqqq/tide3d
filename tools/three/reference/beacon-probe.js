@@ -14,6 +14,8 @@ const readIsles = () => ({
   wind: game.quests.get('wind'),
   shells: game.quests.get('shells'),
   gate: game.quests.get('gate'),
+  lock: game.levels.gameplay().components.gate,
+  solid: game.physics.overlapSphere([0, 0.3, -7], 0.09).length,
   beacon: game.quests.get('beacon'),
   items: [...picked],
   saved,
@@ -97,7 +99,14 @@ const stages =
           ['paused', (s) => s.phase === 'paused', 'KeyM'],
           ['muted', (s) => s.muted && s.phase === 'paused', 'KeyM', 'KeyP', '+ArrowUp'],
           ['locked', (s) => s.z < -6.19, 'KeyE'],
-          ['denied', (s) => !s.gate && s.z > -6.3 && s.courier === -4, '-ArrowUp', '+KeyS'],
+          ['denied', (s) => !s.gate && s.z > -6.3 && s.courier === -4, '-ArrowUp', 'KeyJ'],
+          ['dent', (s) => s.lock.hp === 2, 'KeyJ'],
+          ['fragile', (s) => s.lock.hp === 1, 'KeyJ'],
+          [
+            'protected',
+            (s) => s.lock.hp === 1 && !s.gate && s.lock.blocked && s.solid === 1,
+            '+KeyS',
+          ],
           ['shell', (s) => s.shells === 1 && s.z >= 4.9, '-KeyS', '+KeyW'],
           ['home', (s) => s.z <= 0.2, '-KeyW', '+KeyA'],
           ['west', (s) => s.grove && s.x <= -14.7 && s.wind === 1 && s.saved, '-KeyA'],
@@ -254,8 +263,33 @@ const stages =
                   ],
                 ]),
             ['map', (s) => s.wide && s.detail.low === 26, 'KeyQ', '+ArrowUp'],
-            ['gate', (s) => s.z < -6.19 && !s.gate && s.courier === -4, '-ArrowUp', 'KeyE'],
-            ['open', (s) => s.gate && s.courier < -4.3, '+ArrowUp'],
+            [
+              'gate',
+              (s) => s.z < -5.14 && !s.gate && s.courier === -4 && s.lock.hp === 1,
+              '-ArrowUp',
+              'KeyJ',
+            ],
+            [
+              'broken',
+              (s) => s.gate && !s.lock.hp && s.lock.open && !s.lock.blocked && !s.solid,
+              'KeyG',
+            ],
+            [
+              'repaired',
+              (s) => s.lock.open && s.lock.hp === 3 && s.courier < -6.55 && s.courier > -7.4,
+              'KeyT',
+            ],
+            [
+              'occupied',
+              (s) => s.lock.open && !s.lock.blocked && !s.solid && s.courier < -8.3,
+              'KeyT',
+            ],
+            ['closed', (s) => !s.lock.open && s.lock.blocked && s.solid === 1 && s.gate, 'KeyE'],
+            [
+              'open',
+              (s) => s.lock.open && s.gate && !s.solid && !s.lock.blocked && s.courier < -8.3,
+              '+ArrowUp',
+            ],
             ['escort', (s) => s.z < -13.7, '-ArrowUp'],
             ['arrival', (s) => s.courier === -14 && !s.beacon, 'KeyE'],
             [
@@ -278,6 +312,9 @@ const stages =
                 !s.wind &&
                 !s.beacon &&
                 !s.gate &&
+                s.lock.hp === 3 &&
+                s.lock.blocked &&
+                s.solid === 1 &&
                 !s.shells &&
                 s.courier === -4 &&
                 s.friends === 1 &&

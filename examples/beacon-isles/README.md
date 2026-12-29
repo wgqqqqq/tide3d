@@ -31,6 +31,8 @@ cargo tide play examples/beacon-isles/main.ts --platform macos
 
 1. 东西两岛各有一枚风印，走近自动拾取，顺序自选。三枚珊瑚贝是可选目标，分别在港口南岸和东西两岛外侧。
 2. 回港后沿石道向北，到红色风门前按 E。等栅栏放下，信使随即出发。若离得太远，回到信使身边再一起走。
+
+   也可在北桥用 J 击打风门，每击扣 1 点耐久。任务条件未满足时至少保留 1 点，满足后击破就能通行。G 修满至 3，不会自动关闸。按 T 关闸，门下有玩家或信使会拒绝关闭。修复并关闸后可再按 E 开闸，任务奖励只结算一次。存档保留耐久和开关状态，开闸动画中途恢复时从关闭状态继续。
 3. 到北岬塔下等蓝帽信使送来灯芯，按 E 点灯。可以查看海贝收集进度，按 R 再来一局。
 
 ## 看代码
@@ -40,7 +42,7 @@ cargo tide play examples/beacon-isles/main.ts --platform macos
 | [guard.ts](guard.ts) | 岚的完整定义。巡逻点、台词、任务、战斗数值和暂停条件通过一次 `level.npc` 调用传入 |
 | [harbor.ts](harbor.ts) | 角色和寄居蟹造型、攻击、海星、奖励和战败动作 |
 | [main.ts](main.ts) | 一个 `Game`、一个关卡，使用公开 SDK 处理输入、任务、存档、护送、相机与重开 |
-| [world.ts](world.ts) | 沿海岸合并静态碰撞块，使用同一份可行走区域初始化 Rust 导航网格。闸门动画完成后同一步撤销阻挡和更新网格 |
+| [world.ts](world.ts) | 沿海岸合并静态碰撞块，使用同一份可行走区域初始化 Rust 导航网格。[闸门](../../packages/engine/SCENES.md)开启时立即更新网格，静态盒由下一个物理步提交 |
 | [art.ts](art.ts) | 程序化岛屿、树木预制体、风车和庆祝特效，使用普通 `Object3D`，没有平台分支 |
 | [hud.ts](hud.ts) | 多个 `GamePanel`，按状态变化重绘，按钮复用键盘动作 |
 | [campaign.ts](campaign.ts) | 装备与掉落、技能树、六段任务和小队职业 |
@@ -65,7 +67,7 @@ node tools/three/reference/beacon.mjs all hunt
 node tools/three/reference/beacon.mjs all rescue
 ```
 
-[双端验证](../../tools/three/reference/beacon.mjs)需要 [Playwright 和 WebGPU 浏览器](../../docs/compare.md)。首个参数还可以是 `web` 或 `macos`，第二个参数默认 `hunt`。按顺序运行两条命令，让原生窗口保持焦点，失焦时游戏会主动暂停。每条路线在每端分别检查 63 个节点。使用隔离存档，经过巡港战斗、击败雾灵和选择技能后三次重进，最后护送、点灯和清档。Web 使用浏览器键鼠，macOS 通过 QuickJS 宿主注入键鼠事件。验证包仅追加[观察与输入脚本](../../tools/three/reference/beacon-probe.js)，不修改游戏状态。交互以任务状态、装备、技能和胜负为准，动画与输入时刻允许浮动。输出位于 `target/beacon-check/run-*/`，包含各阶段画面和 `report.json`。
+[双端验证](../../tools/three/reference/beacon.mjs)需要 [Playwright 和 WebGPU 浏览器](../../docs/compare.md)。首个参数还可以是 `web` 或 `macos`，第二个参数默认 `hunt`。按顺序运行两条命令，让原生窗口保持焦点，失焦时游戏会主动暂停。每条路线在每端分别检查 70 个节点，包含风印不足时的保护、风门耐久读档、击破、修复、阻止夹人、关闸和再开闸。使用隔离存档，经过巡港战斗、击败雾灵和选择技能后三次重进，最后护送、点灯和清档。Web 使用浏览器键鼠，macOS 通过 QuickJS 宿主注入键鼠事件。验证包仅追加[观察与输入脚本](../../tools/three/reference/beacon-probe.js)，不修改游戏状态。交互以任务状态、装备、技能和胜负为准，动画与输入时刻允许浮动。输出位于 `target/beacon-check/run-*/`，包含各阶段画面和 `report.json`。
 
 四条独立的 60 Hz 回放用于检查固定模拟。下面以讨伐路线为例。救援替换成 `rescue-replay.json`，巡港支线用 `guard-replay.json` 和 540 步，跳过支线的主线用 `replay.json` 和 1,320 步。
 

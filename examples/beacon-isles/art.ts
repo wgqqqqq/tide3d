@@ -459,11 +459,20 @@ export function gate(root: T.Object3D) {
   add(frame, coral, 0, 3, 0, 4.68, 0.29, 0.55);
   add(frame, ink, 0, 3.28, 0, 5.08, 0.27, 0.93);
   add(frame, lemon, 0, 3, 0.36, 0.42, 0.57, 0.15, gem);
+  // The three inlays stay in view even when the bars are below the bridge.
+  const inlays = [-1, 0, 1].map((x) => add(frame, lemon, x, 3.43, 0, 0.74, 0.1, 0.54));
   const bars = group(frame, 0, 0, 0);
-  for (let k = -3; k <= 3; k++) add(bars, ink, k * 0.41, 1.22, 0, 0.107, 2.49, 0.135);
+  const slats = Array.from({ length: 7 }, (_, i) =>
+    add(bars, ink, (i - 3) * 0.41, 1.22, 0, 0.107, 2.49, 0.135),
+  );
   for (const i of [0, 1]) add(bars, wood, 0, 0.29 + 1.86 * i, 0, 3, 0.22, 0.19);
-  add(bars, lemon, 0, 1.18, 0.22, 0.97, 1.05, 0.27, gem);
-  return { frame, bars };
+  const clasp = add(bars, lemon, 0, 1.18, 0.22, 0.97, 1.05, 0.27, gem);
+  function showDurability(hp: number) {
+    inlays.forEach((light, i) => (light.visible = i < hp));
+    slats[1].visible = slats[5].visible = hp >= 3;
+    slats[2].visible = slats[4].visible = clasp.visible = hp >= 2;
+  }
+  return { frame, bars, showDurability };
 }
 export function treasure(root: T.Object3D, x: number, z: number) {
   const g = group(root, x, 0.46, z);

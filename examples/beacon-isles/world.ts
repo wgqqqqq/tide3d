@@ -48,8 +48,19 @@ export function crossing(level: Level, restored: boolean) {
   }
   grid.setBlockedCells(blocked);
   const passage = [cell(-1, -7), cell(0, -7), cell(1, -7)];
-  const { frame, bars } = gate(level.root);
+  const { frame, bars, showDurability } = gate(level.root);
   level.register('north.gate', frame, ['passage']);
+  // Legacy saves only record whether the gate has ever opened.
+  let hp = 3, fraction = restored ? 1 : 0;
+  level.persist<{ hp: number; open: boolean }>('north.gate', {
+    save: () => ({ hp, open: fraction === 1 }),
+    restore(state) {
+      if (!state || !Number.isInteger(state.hp) || state.hp < 0 || state.hp > 3) return;
+      if (typeof state.open !== 'boolean' || (state.open ? !restored : !state.hp)) return;
+      hp = state.hp;
+      fraction = state.open ? 1 : 0;
+    },
+  });
   const blocker = new T.Group();
   blocker.position.set(0, 0.3, -7);
   level.add(blocker);
@@ -57,24 +68,50 @@ export function crossing(level: Level, restored: boolean) {
     size: [3, 2, 1],
     grid,
     cells: passage,
-    enabled: !restored,
+    enabled: fraction < 1,
   });
-  let fraction = restored ? 1 : 0;
-  bars.visible = !restored;
+  function sync() {
+    bars.position.y = -fraction * 2.8;
+    bars.visible = fraction < 1;
+    showDurability(hp);
+    if (door.enabled !== bars.visible) door.setEnabled(bars.visible);
+  }
+  sync();
+  level.inspect('gate', () => ({
+    hp, open: !door.enabled, blocked: grid.isBlocked(...passage[1]), fraction,
+  }));
   return {
     grid,
+    get hp() {
+      return hp;
+    },
     get open() {
-      return fraction === 1;
+      return !door.enabled;
+    },
+    hit() {
+      if (!hp) return;
+      if (--hp === 0) fraction = 1;
+      sync();
+    },
+    repair() {
+      hp = 3;
+      sync();
+    },
+    close(player: T.Object3D, courier: T.Object3D) {
+      const overlaps = ({ position }: T.Object3D, radius: number) =>
+        Math.abs(position.x - blocker.position.x) < 1.5 + radius &&
+        Math.abs(position.z - blocker.position.z) < 0.5 + radius;
+      // Leave the courier room to reach the next cell centre before replanning.
+      if (!hp || overlaps(player, 0.26) || overlaps(courier, 0.55)) return false;
+      fraction = 0;
+      sync();
+      return true;
     },
     lift(delta: number) {
       if (fraction >= 1) return false;
       fraction = Math.min(1, fraction + delta * 1.4);
-      bars.position.y = -fraction * 2.8;
-      if (fraction < 1) return false;
-      // Transfer control only after the last bar has cleared the walkway.
-      bars.visible = false;
-      door.setEnabled(false);
-      return true;
+      sync();
+      return fraction === 1;
     },
   };
 }

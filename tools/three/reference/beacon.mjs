@@ -38,14 +38,14 @@ const test = await bundleGame(entry, {
 assert.notEqual(test.buildId, game.buildId);
 const report = { route, build: game.buildId, verificationBuild: test.buildId };
 const expected = [
-  ...'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal shop purchase supplies sell restock short bag equip rally paused muted locked denied shell home west focus wave heal turn second grove restored report drop ring choice storm tree lockedSkill surge mastery resumeEast mill'.split(
+  ...'menu port talk offer pursuit combat defeat retry assist suspended resumed strike volley returning turnin medal shop purchase supplies sell restock short bag equip rally paused muted locked denied dent fragile protected shell home west focus wave heal turn second grove restored report drop ring choice storm tree lockedSkill surge mastery resumeEast mill'.split(
     ' ',
   ),
   ...(route === 'hunt'
     ? 'thunder nova followup lastHit plume crossing'
     : 'chick walking waiting alongside crossing bell'
   ).split(' '),
-  ...'map gate open escort arrival finish restart'.split(' '),
+  ...'map gate broken repaired occupied closed open escort arrival finish restart'.split(' '),
 ];
 
 async function web() {
@@ -146,6 +146,8 @@ if (platform === 'all') {
     wind,
     shells,
     gate,
+    lock,
+    solid,
     beacon,
     items,
     saved,
@@ -169,6 +171,8 @@ if (platform === 'all') {
     wind,
     shells,
     gate,
+    lock,
+    solid,
     beacon,
     items,
     saved,
@@ -197,6 +201,7 @@ if (platform === 'all') {
   });
   for (const records of [report.web, report.macos.map((m) => m.state)]) {
     const at = (name) => records.find((r) => r.capture === name);
+    for (const stage of ['restored', 'resumeEast']) assert.equal(at(stage).lock.hp, 1);
     assert.deepEqual(at('grove').party, at('restored').party, 'west squad checkpoint');
     assert.deepEqual(at('grove').rpg, at('restored').rpg, 'campaign checkpoint');
     assert.deepEqual(at('mastery').rpg, at('resumeEast').rpg, 'saved skill tree and branch');

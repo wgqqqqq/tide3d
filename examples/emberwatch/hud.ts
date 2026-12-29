@@ -39,7 +39,7 @@ export function makeHud(level:Level) {
   const task=panel(496,84,'top')
   const radar=panel(191,191,'top-right')
   const build=panel(428,98,'bottom-left')
-  const help=panel(390,98,'bottom-right')
+  const help=panel(390,126,'bottom-right')
   const action=panel(518,95,'bottom')
   const modal=panel(702,238,'center')
   const cache=new Map<GamePanel,string>()
@@ -113,7 +113,7 @@ export function makeHud(level:Level) {
       })
     }
     if(redraw(help,d.selection??'normal')) {
-      plate(help,0,0,390,98)
+      plate(help,0,0,390,126)
       const buttons=d.selection?
         [['place','F PLACE'],['rotate','Q TURN'],['cancel','B BACK']]:
         [['interact','E GATHER'],['attack','SPACE SWING'],['pause','P II']]
@@ -127,7 +127,9 @@ export function makeHud(level:Level) {
         x+=w+9
       })
       line(help,'K SAVE   L LOAD   R RESTART',195,70,2,muted,true)
-      ;['save','load','restart'].forEach((k,i)=>help.button(k,i*130,60,130,38))
+      ;['save','load','restart'].forEach((k,i)=>help.button(k,i*130,60,130,36))
+      line(help,'J STRIKE   H REPAIR   U CAMP',195,99,2,ice,true)
+      ;['strike','repair','stream'].forEach((k,i)=>help.button(k,i*130,96,130,30))
     }
     const reason=d.preview?.reason
     let header=d.toast || (d.near?'HOLD E  /  '+d.near.toUpperCase():night?'HOLD SPACE NEAR THE FIRE':'WASD MOVE   SHIFT RUN')
@@ -137,7 +139,7 @@ export function makeHud(level:Level) {
     else if(d.selection) {
       header=d.preview?.ok?'F PLACE '+d.selection.toUpperCase():reason==='resources'?'GATHER MORE MATERIALS':
         reason==='occupied'?'ALREADY OCCUPIED':'BLOCKED  /  MOVE TO OPEN GROUND'
-      footer='AIM WITH CAMERA   Q TURN   B BACK'
+      footer=d.toast||'AIM WITH CAMERA   Q TURN   B BACK'
       tint=d.preview?.ok?ice:red
     }
     if(redraw(action,[header,footer,tint].join('/'))) {

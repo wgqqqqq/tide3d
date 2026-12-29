@@ -9,7 +9,7 @@ const keys = {
   KeyW:'up', KeyA:'left', KeyS:'down', KeyD:'right', KeyE:'interact', Space:'attack',
   Digit1:'hearth', Digit2:'lantern', Digit3:'fence', KeyF:'place', KeyQ:'rotate',
   KeyX:'salvage', KeyC:'center', KeyP:'pause', KeyK:'save', KeyL:'load', KeyR:'restart',
-  ShiftLeft:'sprint', KeyB:'cancel',
+  ShiftLeft:'sprint', KeyB:'cancel', KeyJ:'strike', KeyH:'repair', KeyU:'stream',
 }
 const game = new Game({scene,camera,keys,saveKey:'hearthwild-v1',panelInput:true,touch:true,look:true})
 const sky = new SkyDome(scene,camera,{zenith:0x48add6,horizon:0xffecb9})
@@ -41,10 +41,13 @@ type Enemy = Point & {id:number,hp:number,boss:boolean,hit:number,bite:number}
 type State = {
   phase:Phase, frame:number, hp:number, hearthHp:number, kills:number, upgrade:boolean, wave:number,
   nextId:number, enemies:Enemy[], harvest:number[], gatherCD:number, attackCD:number, damage:number,
-  fenceHP:Record<string,number>, towerCD:Record<string,number>, selection:Tool|null, turn:number,
+  selection:Tool|null, turn:number,
 }
-type Save = {v:1,x:number,z:number,yaw:number,facing:number,state:State}
-const darkAt=36*60, dawnAt=86*60
+type Save = {
+  v:1,x:number,z:number,yaw:number,facing:number,campActive?:boolean,
+  state:State & {fenceHP?:Record<string,number>, towerCD?:Record<string,number>},
+}
+const darkAt=36*60, dawnAt=86*60, spikeMax=36
 const waves = [[36,2,0],[45,3,0],[54,4,0],[63,4,1],[72,5,1],[79,6,2]]
 let slot:SaveSnapshot<Save> | undefined
 let restore:Save | undefined
@@ -59,10 +62,10 @@ const locations = [
 function play(level:Level) {
   const saved=restore
   restore=undefined
-  const state:State=saved?.state ?? {
+  const {fenceHP,towerCD,...state}:Save['state']=saved?.state ?? {
     phase:'ready', frame:0, hp:100, hearthHp:100, kills:0, upgrade:false, wave:0,
     nextId:1, enemies:[], harvest:locations.map(()=>0), gatherCD:0, attackCD:0, damage:0,
-    fenceHP:{}, towerCD:{}, selection:null, turn:0,
+    selection:null, turn:0,
   }
   const piece=workshop(level)
   glade(level,piece)
@@ -84,15 +87,28 @@ function play(level:Level) {
     const collider=level.body(stump,{type:'static',size:[.62,.42,.62],queryLayer:2})
     return {x,z,i,kind:wood?'wood' as const:'amber' as const,model,collider}
   })
+  const kit=campKit(piece)
   const site=level.buildSite('clearing',{
-    pieces:campKit(piece),grid:1,resources:{wood:0,amber:0},persist:true,
+    pieces:{
+      hearth:kit.hearth,
+      lantern:{...kit.lantern,state:{cd:0}},
+      fence:{...kit.fence,state:{hp:spikeMax},
+        onSync(model,s) {model.scale.y=Number(s.hp)/spikeMax},
+      },
+    },
+    grid:1,resources:{wood:0,amber:0},persist:true,active:saved?.campActive??true,
     blocked:p=>Math.abs(p.x)+p.width/2>13.25 || Math.abs(p.z)+p.depth/2>13.25 ||
       (Math.abs(p.x-pos.x)<p.width/2+.42 && Math.abs(p.z-pos.z)<p.depth/2+.42) ||
       nodes.some(n=>Math.abs(p.x-n.x)<p.width/2+.4 && Math.abs(p.z-n.z)<p.depth/2+.4),
   })
+  // Import old saves once, ignoring entries for demolished buildings.
+  for(const b of site.buildings) {
+    if(b.key==='fence' && fenceHP?.[b.id]!==undefined) site.setState(b.id,{hp:fenceHP[b.id]})
+    if(b.key==='lantern' && towerCD?.[b.id]!==undefined) site.setState(b.id,{cd:towerCD[b.id]})
+  }
   function hearth() { return site.buildings.find(b=>b.key==='hearth') }
   function towers() { return site.buildings.filter(b=>b.key==='lantern') }
-  function playing() {return state.phase==='day'||state.phase==='night'}
+  function playing() {return site.active && (state.phase==='day'||state.phase==='night')}
   const hud=makeHud(level)
   const glow=level.own(new ParticleEmitter(level.root,{
     color:0xff9633,capacity:95,rate:0,lifetime:1.23,speed:.49,lift:1.48,gravity:-.836,size:.061,seed:9,
@@ -204,13 +220,33 @@ function play(level:Level) {
     if(key==='hearth'&&hearth()) {cancel();return}
     const b=site.place(key,target(),state.turn)
     if(!b) {updatePreview();game.audio.play('deny');return}
-    if(key==='fence') state.fenceHP[b.id]=36
     splash.burst(new T.Vector3(b.x,.72,b.z),31)
     note(key==='hearth'?'HEARTH LIT  /  STAND NEAR TO HEAL':key==='lantern'?'LANTERN READY  /  AUTO FIRE':'SPIKES READY  /  SHRED WRAITHS','hammer',92)
     cancel()
   }
+  function nearest(spikes=false) {
+    return site.mounted.filter(b=>spikes ? b.key==='fence' && dist(b,pos)<=4.25 : dist(b,pos)<4.25)
+      .sort((a,b)=>dist(a,pos)-dist(b,pos))[0]
+  }
+  function hitSpikes(b:Building,amount:number) {
+    const hp=Math.max(0,Number(b.state.hp)-amount)
+    if(hp) site.setState(b.id,{hp})
+    else site.remove(b.id)
+    return hp
+  }
+  function tendSpikes(repair:boolean) {
+    const b=nearest(true)
+    if(!b) {note('MOVE CLOSER TO SPIKES','deny');return}
+    if(repair) {
+      site.setState(b.id,{hp:spikeMax})
+      note('SPIKES AT FULL HEALTH','hammer')
+    } else {
+      const hp=hitSpikes(b,12)
+      note(hp?'SPIKES  '+hp+'/'+spikeMax+' HP':'SPIKES DESTROYED  /  NO REFUND','swipe')
+    }
+  }
   function salvage() {
-    const b=site.buildings.filter(b=>dist(b,pos)<4.25).sort((a,b)=>dist(a,pos)-dist(b,pos))[0]
+    const b=nearest()
     if(!b) {note('MOVE CLOSER TO DISMANTLE','deny');return}
     if(b.key==='hearth' && state.frame>=darkAt) {note('HEARTH LOCKED AT NIGHT','deny');return}
     if(b.key==='fence'&&state.hearthHp<100 && hearth() && dist(pos,hearth()!)<4) {
@@ -236,14 +272,29 @@ function play(level:Level) {
   level.onInput('rotate',()=>{if(playing()) state.turn=(state.turn+1)%4})
   level.onInput('place',()=>{if(playing()) place()})
   level.onInput('salvage',()=>{if(playing()) salvage()})
+  level.onInput('strike',()=>{if(playing()) tendSpikes(false)})
+  level.onInput('repair',()=>{if(playing()) tendSpikes(true)})
+  level.onInput('stream',()=>{
+    if(state.phase==='night') {note('CAMP LOCKED AT NIGHT','deny');return}
+    if(state.phase!=='day') return
+    site.setActive(!site.active)
+    view.enabled=site.active
+    if(!site.active) {
+      cancel()
+      lamp.intensity=0
+      glow.clear()
+      splash.clear()
+    }
+    note(site.active?'CAMP RESTORED':'CAMP UNLOADED  /  TIME PAUSED')
+  })
   level.onInput('center',()=>{if(playing()) view.recenter()})
   level.onInput('pause',()=>{
     if(playing()) {state.phase='paused';view.enabled=false}
     else if(state.phase==='paused') {state.phase=state.frame>=darkAt?'night':'day';view.enabled=true}
   })
   level.onInput('save',()=>{
-    if(!playing() && state.phase!=='paused') return
-    slot=game.save<Save>({v:1,x:pos.x,z:pos.z,yaw:view.yaw,facing:hero.root.rotation.y,state})
+    if(state.phase!=='day' && state.phase!=='night' && state.phase!=='paused') return
+    slot=game.save<Save>({v:1,x:pos.x,z:pos.z,yaw:view.yaw,facing:hero.root.rotation.y,campActive:site.active,state})
     note('WATCH SAVED  /  L TO RESTORE','amber')
   })
   level.onInput('load',()=>{
@@ -292,13 +343,13 @@ function play(level:Level) {
     const base=hearth()
     const guards=towers()
     for(const b of guards) {
-      const cd=state.towerCD[b.id]??0
-      if(cd>0) {state.towerCD[b.id]=cd-1;continue}
+      const cd=Number(b.state.cd)
+      if(cd>0) {site.setState(b.id,{cd:cd-1});continue}
       const e=state.enemies.filter(e=>e.hp>0&&dist(b,e)<=8).sort((a,c)=>dist(a,b)-dist(c,b))[0]
       if(!e) continue
       shoot(b,e)
       damage(e,2)
-      state.towerCD[b.id]=53
+      site.setState(b.id,{cd:53})
       game.audio.play('zap')
     }
     if(game.input.held('attack')&&state.attackCD===0) {
@@ -330,9 +381,8 @@ function play(level:Level) {
           enemy.bite=enemy.boss?44:62
           const amount=enemy.boss?16:9
           if(barrier) {
-            state.fenceHP[barrier.id]-=amount
+            hitSpikes(barrier,amount)
             damage(enemy,7)
-            if(state.fenceHP[barrier.id]<=0) site.remove(barrier.id)
           } else {
             if(hunt) state.hp=Math.max(0,state.hp-amount)
             else state.hearthHp=Math.max(0,state.hearthHp-amount)
@@ -379,7 +429,7 @@ function play(level:Level) {
       sky.setColors(noon.clone().lerp(dusk,shade),haze.clone().lerp(sunset,shade))
     }
     sky.update(camera)
-    const base=hearth()
+    const base=site.active?hearth():undefined
     crown.visible=!!base&&state.upgrade
     lamp.intensity=base?(12+night*17+Math.sin(t*19)*1.33):0
     glow.rate=base?23:0
@@ -417,6 +467,7 @@ function play(level:Level) {
 
   function objective() {
     if(result) return result
+    if(!site.active) return 'CAMP OFFLINE  /  U TO RESUME'
     if(state.phase==='ready') return 'WALK NORTH + HOLD E TO GATHER'
     if(!hearth()) return site.amount('wood')>=4 && site.amount('amber')>=2?
       '1 HEARTH  /  F PLACE':'HOLD E NEAR LOGS AND CRYSTALS'
@@ -430,7 +481,7 @@ function play(level:Level) {
     hud({
       phase:state.phase, objective:objective(), seconds:Math.ceil(((state.frame<darkAt?darkAt:dawnAt)-state.frame)/60),
       hp:state.hp, hearthHp:base?state.hearthHp:0, wood:site.amount('wood'),amber:site.amount('amber'),
-      selection:state.selection, preview, buildings:site.buildings, enemies:state.enemies,
+      selection:state.selection, preview, buildings:site.mounted, enemies:state.enemies,
       wave:state.wave,kills:state.kills, upgrade:state.upgrade, pos,yaw:view.yaw,
       nodes:nodes.filter(n=>state.harvest[n.i]===0),hurt:state.damage>9,
       toast:ttl>0?toast:'',near:near?.kind??'',
@@ -438,11 +489,11 @@ function play(level:Level) {
   }
   level.inspect('run',()=>({
     phase:state.phase,time:round(state.frame/60),frame:state.frame,x:round(pos.x),y:round(pos.y),z:round(pos.z),
-    yaw:round(view.yaw),hp:state.hp,hearthHp:hearth()?state.hearthHp:0,
+    yaw:round(view.yaw),hp:state.hp,hearthHp:hearth()?state.hearthHp:0,campActive:site.active,
     resources:{wood:site.amount('wood'),amber:site.amount('amber')},
     nodes:nodes.map(n=>({kind:n.kind,x:n.x,z:n.z,ready:!state.harvest[n.i],respawn:round(state.harvest[n.i]/60)})),
     buildings:site.buildings.map(b=>({key:b.key,x:b.x,z:b.z,id:b.id,turn:b.turn,
-      hp:b.key==='hearth'?state.hearthHp:b.key==='fence'?state.fenceHP[b.id]:null})),
+      hp:b.key==='hearth'?state.hearthHp:b.key==='fence'?b.state.hp:null})),
     enemies:state.enemies.map(e=>({id:e.id,x:round(e.x),z:round(e.z),hp:e.hp,boss:e.boss})),
     preview,selection:state.selection,kills:state.kills,upgrade:state.upgrade,wave:state.wave,
     objective:objective(),feedback:ttl>0?toast:'',near:near?.kind??null,
@@ -477,7 +528,7 @@ function play(level:Level) {
     animate()
     draw()
   })
-  if(state.phase==='paused') view.enabled=false
+  if(state.phase==='paused'||!site.active) view.enabled=false
   updatePreview()
   animate()
   draw()
