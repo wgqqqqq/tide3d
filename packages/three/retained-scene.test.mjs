@@ -36,9 +36,18 @@ for (const native of [true, false])
         world: {},
       });
       let sends = 0,
+        generation = 0,
+        replays = 0,
         accept = true,
         edits = 0;
       const backend = {
+        createTransformTree: native ? nativeTree : null,
+        retained_view: () => generation,
+        render_retained(ticket) {
+          if (generation !== ticket) return false;
+          replays++;
+          return accept;
+        },
         upload() {},
         remove() {},
         sync: () => 68,
@@ -46,9 +55,13 @@ for (const native of [true, false])
           sends++;
           return mesh.count * 16;
         },
-        render: () => accept,
+        render() {
+          generation++;
+          return accept;
+        },
         render_materials: native
           ? (_view, _slots, rows) => {
+              generation++;
               edits += rows.length;
               return accept;
             }
@@ -85,6 +98,27 @@ for (const native of [true, false])
       assert.equal(info.tide.nodesVisited, 0);
       assert.equal(info.tide.instanceBytes, 0);
       assert.equal(sends, 1);
+      if (native) {
+        assert.equal(info.tide.transferBytes, 0);
+        assert.equal(replays, 1);
+        generation++;
+        assert.equal(draw(0), true);
+        assert.ok(info.tide.materialBytes > 0);
+        assert.equal(generation, 3);
+        assert.equal(draw(0), true);
+        assert.equal(info.tide.transferBytes, 0);
+        assert.equal(replays, 2);
+        try {
+          globalThis.__tideRetainedV30 = true;
+          assert.equal(draw(0), false);
+          assert.equal(draw(0), true);
+          assert.ok(info.tide.transferBytes > 0);
+          assert.equal(replays, 2);
+        } finally {
+          delete globalThis.__tideRetainedV30;
+        }
+        assert.equal(draw(0), false);
+      }
       source.revision++;
       assert.equal(draw(0), true);
       assert.equal(info.tide.regionInstances, 4);
@@ -100,7 +134,13 @@ for (const native of [true, false])
       assert.equal(draw(0), false);
       box.material.fog = false;
       assert.equal(draw(1), false);
-      if (native) assert(edits > 0);
+      if (native) {
+        assert(edits > 0);
+        generation++; // Force a full repair after a sparse material upload.
+        assert.equal(draw(1), true);
+        assert.ok(info.tide.materialBytes > 0);
+        assert.equal(info.tide.materialBytes, info.tide.materialSlots * 32);
+      }
       assert.equal(draw(1), true);
       const frame = info.render.frame;
       accept = false;
@@ -431,4 +471,96 @@ test('native invalidation fans out to shared views and restores fields after the
   assert.deepEqual(descriptor(), { ...original, value: 0.25 });
   assert.equal(material._listeners.dispose.length, 0);
   assert.equal(geometry._listeners.dispose.length, 0);
+});
+
+test('autonomous streams retain control of their state only while the binding is valid', () => {
+  const scene = new T.Scene(),
+    sync = new SceneSync(),
+    camera = new T.PerspectiveCamera();
+  const info = { render: { frame: 0 }, warnings: [] };
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 2);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  const backend = {
+    createTransformTree: nativeTree,
+    upload() {},
+    remove() {},
+    render: () => true,
+    sync_regions: () => assert.fail('must never use the region path'),
+    instances: () => 2,
+    draws: () => 1,
+    dispatches: () => 0,
+    path: () => 'test',
+    adapter: () => 'test',
+  };
+  let submissions = 0;
+  const bind = () => {
+    const state = {};
+    return (mesh[owner] = {
+      kind: 'autonomous',
+      matrix: mesh.instanceMatrix,
+      array: mesh.instanceMatrix.array,
+      count: 2,
+      version: 0,
+      revision: 0,
+      world: {
+        submit(host, batch, slot, counters, matrix) {
+          assert.equal(host, backend);
+          assert.equal(batch.objects[0], mesh);
+          assert.equal(slot, batch.slot);
+          assert.equal(matrix.length, 16);
+          counters.boundBatches++;
+          counters.boundInstances += 2;
+          submissions++;
+          if (batch.state === state) return 0;
+          batch.state = state;
+          return 32;
+        },
+      },
+    });
+  };
+  const draw = () => {
+    sync.draw(
+      backend,
+      scene,
+      camera,
+      60,
+      48,
+      0,
+      info,
+      {},
+      false,
+      null,
+      0,
+      'error',
+      null,
+      null,
+      null,
+    );
+    assert.equal(info.tide.boundBatches, 1);
+    assert.equal(info.tide.boundInstances, 2);
+    assert.equal(info.tide.regionBatches, 0);
+    return info.tide.instanceBytes;
+  };
+  const first = bind();
+  assert.equal(draw(), 32);
+  first.revision++;
+  assert.equal(draw(), 0);
+  assert.equal(info.tide.retainedScene, true);
+  bind();
+  assert.equal(draw(), 32);
+  assert.equal(info.tide.retainedScene, false);
+  assert.equal(draw(), 0);
+  mesh.count = 1;
+  assert.throws(draw, /count/);
+  mesh.count = 2;
+  mesh.frustumCulled = true;
+  assert.throws(draw, /owns/);
+  mesh.frustumCulled = false;
+  mesh.setColorAt(0, new T.Color());
+  assert.throws(draw, /owns/);
+  mesh.instanceColor = null;
+  mesh.instanceMatrix.needsUpdate = true;
+  assert.throws(draw, /owns/);
+  assert.equal(submissions, 4);
 });

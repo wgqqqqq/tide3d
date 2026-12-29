@@ -438,3 +438,6 @@ fn camera_uniform_tracks_pass_contents() -> Result<()> {
     d.poll(gpu::PollType::wait_indefinitely())?;
     Ok(())
 }
+
+#[path = "planar_stream/autonomous.rs"]
+mod autonomous;

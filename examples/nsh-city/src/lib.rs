@@ -76,9 +76,14 @@ fn panel() -> impl IntoElement {
     let manual = std::env::var_os("TIDE_CITY_MANUAL").is_some();
     let serial = std::env::var_os("TIDE_CITY_SERIAL").is_some();
     let worker = std::env::var_os("TIDE_CITY_WORKER").is_some();
+    let cycles = std::env::var("TIDE_CITY_CYCLES")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| (1..=120).contains(n))
+        .unwrap_or(1);
     let defaults = move || {
         json!({"closed":false,"zoom":false,"night":false,"paused":false,"reset":0,
-        "trial":replay,"count":count,"copy":copy,"serial":serial,"live":live,"manual":manual,
+        "trial":replay,"cycles":cycles,"count":count,"copy":copy,"serial":serial,"live":live,"manual":manual,
         "shots":cfg!(all(target_os="ios",target_abi="sim"))})
     };
     let input = signal(defaults());

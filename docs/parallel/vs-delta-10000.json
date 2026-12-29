@@ -1,0 +1,34 @@
+[
+  {
+    "capture": "all",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0,
+    "fractionOver16": 0
+  },
+  {
+    "capture": "cull",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0,
+    "fractionOver16": 0
+  },
+  {
+    "capture": "window",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0,
+    "fractionOver16": 0
+  },
+  {
+    "capture": "open",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0,
+    "fractionOver16": 0
+  }
+]

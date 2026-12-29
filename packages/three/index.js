@@ -278,6 +278,8 @@ export class TideRenderer {
           createTransformTree: backend.createTransformTree?.bind(backend),
           update_indices: backend.update_indices?.bind(backend),
           sync: backend.sync.bind(backend),
+          sync_autonomous: backend.sync_autonomous?.bind(backend),
+          seek_autonomous: backend.seek_autonomous?.bind(backend),
           remove: backend.remove.bind(backend),
           render: () => false,
         },

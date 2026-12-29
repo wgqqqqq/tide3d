@@ -2,7 +2,7 @@
 //! Positions are in the XZ plane, speeds in metres/second. No renderer required.
 use std::sync::Arc;
 
-mod regions;
+pub(crate) mod regions;
 pub use regions::NetworkRegions;
 
 const NONE: usize = usize::MAX;

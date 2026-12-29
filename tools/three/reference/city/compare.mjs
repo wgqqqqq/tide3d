@@ -27,7 +27,17 @@ const count = process.argv.includes('--count')
   : 100;
 assert([100, 10000, 100000].includes(count));
 const scale = count > 100;
+const cycles = process.argv.includes('--cycles')
+  ? Number(process.argv[process.argv.indexOf('--cycles') + 1])
+  : 1;
+assert(
+  Number.isInteger(cycles) && cycles >= 1 && cycles <= (scale ? 120 : 1),
+  'Expected 1–120 cycles for scale trials',
+);
 const extra = [
+  'r30',
+  'parallel',
+  'oldview',
   'previous',
   'r29',
   'scan',
@@ -59,7 +69,12 @@ assert(
   'Expected a scale and named modes: ' + extra.join(', '),
 );
 const dir = resolve(
-  process.env.CITY_RESULTS || (scale ? 'target/city/scale/' + count : 'target/city/results'),
+  process.env.CITY_RESULTS ||
+    (cycles > 1
+      ? 'target/city/sustained/' + count + '/' + cycles
+      : scale
+        ? 'target/city/scale/' + count
+        : 'target/city/results'),
   platform,
 );
 mkdirSync(dir, { recursive: true });
@@ -72,10 +87,16 @@ const summary = (a) => ({ median: quantile(a, 0.5), p95: quantile(a, 0.95), max:
 const work = (a) => {
   assert.equal(a.length, 100);
   assert(a.every((n) => Number.isFinite(n) && n >= 0) && a.some((n) => n > 0));
-  return { ...summary(a), mean: a.reduce((sum, x) => sum + x, 0) / a.length };
+  return {
+    ...summary(a),
+    p99: quantile(a, 0.99),
+    mean: a.reduce((sum, x) => sum + x, 0) / a.length,
+  };
 };
 const shots = scale
-  ? ['all', 'cull', 'window', 'open']
+  ? Array.from({ length: cycles }, (_, i) =>
+      ['all', 'cull', 'window', 'open'].map((s) => (i ? s + '-' + (i + 1) : s)),
+    ).flat()
   : ['day', 'detour', 'night', 'ready', 'open'];
 
 async function measure(mode) {
@@ -84,6 +105,8 @@ async function measure(mode) {
   const options = {
     TIDE_CITY_TRIAL: native ? 'gpu' : 'three',
     TIDE_CITY_COUNT: String(count),
+    TIDE_CITY_CYCLES: String(cycles),
+    TIDE_RETAINED_V30: ['r30', 'oldview', 'r29'].includes(mode) ? '1' : null,
     TIDE_CITY_COPY: mode === 'copy' ? '1' : null,
     TIDE_CITY_SERIAL: mode === 'serial' ? '1' : null,
     TIDE_CITY_WORKER: mode === 'worker' ? '1' : null,
@@ -91,15 +114,17 @@ async function measure(mode) {
     TIDE_CITY_MANUAL: ['previous', 'manual'].includes(mode) ? '1' : null,
     TIDE_RETAINED_SCAN: ['r29', 'scan'].includes(mode) ? '1' : null,
     TIDE_FUSION: ['r29', 'unfused', 'previous'].includes(mode) ? 'off' : null,
-    TIDE_INSTANCE_STREAM: ['baseline', 'dense'].includes(mode)
-      ? 'dense'
-      : ['previous', 'full'].includes(mode)
-        ? 'full'
-        : mode === 'motion'
-          ? 'motion'
-          : ['r29', 'delta'].includes(mode)
-            ? 'delta'
-            : 'auto',
+    TIDE_INSTANCE_STREAM: ['parallel', 'r30'].includes(mode)
+      ? mode
+      : ['baseline', 'dense'].includes(mode)
+        ? 'dense'
+        : ['previous', 'full'].includes(mode)
+          ? 'full'
+          : mode === 'motion'
+            ? 'motion'
+            : ['r29', 'delta'].includes(mode)
+              ? 'delta'
+              : 'auto',
     TIDE_VISIBILITY: ['previous', 'legacy'].includes(mode) ? 'legacy' : 'auto',
     TIDE_WORLD_WORKERS:
       mode === 'baseline' ? '6' : mode.startsWith('fixed') ? mode.slice(5) : 'auto',
@@ -135,7 +160,7 @@ async function measure(mode) {
         )
       : spawn(mac, [], { env });
   const states = [];
-  const report = { platform, mode, states };
+  const report = { platform, mode, states, cycles };
   if (phone) report.device = { kind: phone.kind, os: phone.os, model: phone.model };
   if (scale) report.stages = {};
   let profile,
@@ -151,7 +176,7 @@ async function measure(mode) {
     }
     if (child.exitCode === null) child.kill(phone ? 'SIGINT' : 'SIGTERM');
   };
-  const timer = setTimeout(stop, scale ? 120000 : 55000);
+  const timer = setTimeout(stop, scale ? Math.max(120000, cycles * 60000) : 55000);
   try {
     // Apple launchers can forward console output on either stream. Split
     // each independently before merging so fragmented JSON stays intact.
@@ -235,7 +260,13 @@ async function measure(mode) {
             ...sim
           } = state;
           assert.equal(sim.count, count);
-          assert.equal(sim.submitted, capture === 'window' ? 100 : count);
+          assert.equal(sim.cycles, cycles);
+          if (ios || phone) {
+            assert.equal(hostProcess?.simulator, ios, 'Device mismatch');
+            assert.equal(typeof hostProcess.lowPowerMode, 'boolean');
+            assert(hostProcess.cpuUs > 0 && hostProcess.rssKiB > 0);
+          }
+          assert.equal(sim.submitted, capture.split('-')[0] === 'window' ? 100 : count);
           assert.equal(sim.visible, sim.submitted);
           if (native) {
             assert(profile?.draws > 0, 'missing profile for ' + capture);
@@ -258,9 +289,9 @@ async function measure(mode) {
                 manual ? 'manual' : options.TIDE_RETAINED_SCAN ? 'scan' : 'events',
               );
             const b = profile.batches;
-            assert.equal(b.full + b.delta + b.motion, planarInstances ? 100 : 0);
+            assert.equal(b.full + b.delta + b.motion + b.parallel, planarInstances ? 100 : 0);
             if (options.TIDE_FUSION === 'off') assert.equal(b.fused, 0);
-            if (planarInstances && options.TIDE_INSTANCE_STREAM !== 'auto') {
+            if (planarInstances && !['auto', 'r30'].includes(options.TIDE_INSTANCE_STREAM)) {
               assert.equal(b[options.TIDE_INSTANCE_STREAM], 100);
             }
             if (planarInstances && options.TIDE_INSTANCE_STREAM !== 'full') {
@@ -278,6 +309,16 @@ async function measure(mode) {
           const workMs = native ? profile.encodeMs : work(workUs.map((t) => t / 1000));
           report.stages[capture] = {
             workMs,
+            // Sample windows include 100 callback intervals. These measure
+            // scheduler cadence, never the number of presented frames.
+            cadence: {
+              samples: intervals.length,
+              p99Ms: quantile(intervals, 0.99),
+              over25Ms: intervals.filter((ms) => ms > 25).length,
+              over50Ms: intervals.filter((ms) => ms > 50).length,
+              workP99Ms: native ? profile.encodeMs.p99 : workMs.p99,
+            },
+            hostMs,
             hostProcess,
             retainedChecks,
             retainedTracking,
@@ -320,22 +361,22 @@ async function measure(mode) {
         event.delivered,
         event.visible,
       );
-      if (ios) {
+      if (ios && cycles === 1) {
         await delay(220);
         run('io', sim, 'screenshot', join(dir, mode + '-' + capture + '.png'));
       }
-      if (capture === 'open') break;
+      if (capture === shots.at(-1)) break;
     }
     assert.equal(states.length, shots.length, 'Incomplete NSH replay. See ' + dir);
     if (scale) {
       assert.deepEqual(
         states.map((s) => s.tick),
-        [120, 240, 360, 480],
+        shots.map((_, i) => 120 * (i + 1)),
       );
       for (const [i, s] of states.entries()) {
-        assert(s.moving > count * 0.8 && !s.stranded && !s.violations);
-        assert.equal(s.closed, i === 1 || i === 2);
-        assert.equal(s.night, i === 3);
+        assert(s.moving > count * (i < 4 ? 0.8 : 0.5) && !s.stranded && !s.violations);
+        assert.equal(s.closed, i % 4 === 1 || i % 4 === 2);
+        assert.equal(s.night, i % 4 === 3);
         assert(s.delivered > (states[i - 1]?.delivered ?? 0));
       }
       assert(states[2].rerouted > 0);

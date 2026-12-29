@@ -50,6 +50,35 @@ impl Jobs {
         self.workers
     }
 
+    /// Pair each disjoint chunk with its own reusable scratch state. The callback
+    /// receives the chunk index, including a possible short final chunk. Shares
+    /// the native simulation pool and falls back to the caller on Web.
+    /// Panics if width is zero or there is not exactly one state per chunk.
+    pub fn shared_chunks<T: Send, S: Send>(
+        rows: &mut [T],
+        width: usize,
+        states: &mut [S],
+        visit: impl Fn(usize, &mut [T], &mut S) + Sync + Send,
+    ) {
+        assert_eq!(rows.len().div_ceil(width), states.len());
+        #[cfg(not(target_family = "wasm"))]
+        if states.len() > 1
+            && let Some(pool) = crate::network::regions::schedule::pool()
+        {
+            use rayon::prelude::*;
+            pool.install(|| {
+                rows.par_chunks_mut(width)
+                    .zip(states.par_iter_mut())
+                    .enumerate()
+                    .for_each(|(block, (rows, state))| visit(block, rows, state));
+            });
+            return;
+        }
+        for (i, (rows, state)) in rows.chunks_mut(width).zip(states).enumerate() {
+            visit(i, rows, state);
+        }
+    }
+
     /// Visit each row exactly once with its original dense index. All jobs
     /// finish before this returns. Scheduling order is unspecified. Assign
     /// results to the row itself and collect any events in a later ordered pass.

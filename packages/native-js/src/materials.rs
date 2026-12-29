@@ -39,6 +39,30 @@ fn apply(palette: &mut Vec<f32>, count: f64, edits: &[f32]) -> Result<(), &'stat
 }
 
 pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {
+    // The palette and view stay in Host. A different render submission
+    // invalidates every old ticket, even when both views use the same slots.
+    let state = host.clone();
+    api.set(
+        "retained_view",
+        Func::from(move || state.borrow().view_revision as f64),
+    )?;
+    let state = host.clone();
+    api.set(
+        "render_retained",
+        Func::from(move |ctx: Ctx, revision: f64| {
+            let err = |message: &str| Exception::throw_message(&ctx, message);
+            let mut host = state.try_borrow_mut().map_err(|_| err("Reentrant draw"))?;
+            if host.pending {
+                return Err(err("Only one render per native frame is supported"));
+            }
+            if host.view.is_empty() || revision != host.view_revision as f64 {
+                return Ok(false);
+            }
+            host.passes.use_scene();
+            host.pending = true;
+            Ok(true)
+        }),
+    )?;
     let state = host.clone();
     api.set(
         "render_materials",
@@ -56,6 +80,7 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                 host.passes.use_scene();
                 host.view.clear();
                 host.view.extend_from_slice(view.as_ref());
+                host.view_revision += 1;
                 host.pending = true;
                 Ok(true)
             },

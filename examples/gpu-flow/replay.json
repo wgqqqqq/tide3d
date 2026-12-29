@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "events": [
+    { "tick": 61, "action": "pause", "pressed": true },
+    { "tick": 62, "action": "pause", "pressed": false },
+    { "tick": 91, "action": "restart", "pressed": true },
+    { "tick": 92, "action": "restart", "pressed": false },
+    { "tick": 121, "action": "pause", "pressed": true },
+    { "tick": 122, "action": "pause", "pressed": false }
+  ]
+}

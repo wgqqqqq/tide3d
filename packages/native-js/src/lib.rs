@@ -49,6 +49,7 @@ struct Host {
     passes: targets::Passes,
     view: Vec<f32>,
     palette: Vec<f32>,
+    view_revision: u64,
     uploads: usize,
     bytes: usize,
     pending: bool,
@@ -470,6 +471,41 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "sync_autonomous",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  slot: u32,
+                  bounds: TypedArray<f32>,
+                  values: TypedArray<f32>| {
+                if bounds.as_raw().is_none() || values.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached flow data"));
+                }
+                let mut host = state.borrow_mut();
+                let n = host
+                    .bridge
+                    .sync_autonomous(id, slot, bounds.as_ref(), values.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                host.bytes += n;
+                Ok::<_, rquickjs::Error>(n)
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "seek_autonomous",
+        Func::from(move |ctx: Ctx, id: u32, tick: u32| {
+            let mut host = state.borrow_mut();
+            let n = host
+                .bridge
+                .seek_autonomous(id, tick)
+                .map_err(|e| Exception::throw_message(&ctx, &e))?;
+            host.bytes += n;
+            Ok::<_, rquickjs::Error>(n)
+        }),
+    )?;
+    let state = host.clone();
+    api.set(
         "sync",
         Func::from(
             move |ctx: Ctx,
@@ -553,6 +589,7 @@ fn bind(
                 host.palette.clear();
                 host.view.extend_from_slice(view.as_ref());
                 host.palette.extend_from_slice(palette.as_ref());
+                host.view_revision += 1;
                 host.pending = true;
                 Ok(true)
             },
@@ -629,6 +666,7 @@ impl NativeScene {
             passes: targets::Passes::new(device, queue),
             view: Vec::new(),
             palette: Vec::new(),
+            view_revision: 0,
             uploads: 0,
             bytes: 0,
             pending: false,
@@ -835,6 +873,7 @@ impl NativeScene {
             bytes,
             uploads,
             pending,
+            ..
         } = &mut *state;
         passes.flush_offscreen();
         if passes.has_presentation() {

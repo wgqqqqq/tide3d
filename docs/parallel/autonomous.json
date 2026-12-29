@@ -1,0 +1,131 @@
+{
+  "buildId": "bab819928cdaadd3cc8f33228771fe86bfc2f11b1c37249c14668c8e79d39242",
+  "viewport": {
+    "width": 640,
+    "height": 400
+  },
+  "hosts": {
+    "macos": {
+      "10000": {
+        "move": {
+          "seedBytes": 240000,
+          "steadyInstanceBytes": 0,
+          "tracking": "events",
+          "adapter": "Metal",
+          "transferBytes": 0,
+          "transferCalls": 2
+        },
+        "hold": {
+          "seedBytes": 240000,
+          "steadyInstanceBytes": 0,
+          "tracking": "events",
+          "adapter": "Metal",
+          "transferBytes": 0,
+          "transferCalls": 1
+        },
+        "reset": {
+          "seedBytes": 240000,
+          "steadyInstanceBytes": 0,
+          "tracking": "events",
+          "adapter": "Metal",
+          "transferBytes": 0,
+          "transferCalls": 1
+        },
+        "changedPixels": 158519
+      },
+      "100000": {
+        "move": {
+          "seedBytes": 2400000,
+          "steadyInstanceBytes": 0,
+          "tracking": "events",
+          "adapter": "Metal",
+          "transferBytes": 0,
+          "transferCalls": 2
+        },
+        "hold": {
+          "seedBytes": 2400000,
+          "steadyInstanceBytes": 0,
+          "tracking": "events",
+          "adapter": "Metal",
+          "transferBytes": 0,
+          "transferCalls": 1
+        },
+        "reset": {
+          "seedBytes": 2400000,
+          "steadyInstanceBytes": 0,
+          "tracking": "events",
+          "adapter": "Metal",
+          "transferBytes": 0,
+          "transferCalls": 1
+        },
+        "changedPixels": 192110
+      }
+    },
+    "webgpu": {
+      "10000": {
+        "move": {
+          "seedBytes": 240000,
+          "steadyInstanceBytes": 0,
+          "tracking": "scan",
+          "adapter": "WebGPU",
+          "transferBytes": 256,
+          "transferCalls": 2
+        },
+        "hold": {
+          "seedBytes": 240000,
+          "steadyInstanceBytes": 0,
+          "tracking": "scan",
+          "adapter": "WebGPU",
+          "transferBytes": 256,
+          "transferCalls": 1
+        },
+        "reset": {
+          "seedBytes": 240000,
+          "steadyInstanceBytes": 0,
+          "tracking": "scan",
+          "adapter": "WebGPU",
+          "transferBytes": 256,
+          "transferCalls": 1
+        },
+        "changedPixels": 158519
+      },
+      "100000": {
+        "move": {
+          "seedBytes": 2400000,
+          "steadyInstanceBytes": 0,
+          "tracking": "scan",
+          "adapter": "WebGPU",
+          "transferBytes": 256,
+          "transferCalls": 2
+        },
+        "hold": {
+          "seedBytes": 2400000,
+          "steadyInstanceBytes": 0,
+          "tracking": "scan",
+          "adapter": "WebGPU",
+          "transferBytes": 256,
+          "transferCalls": 1
+        },
+        "reset": {
+          "seedBytes": 2400000,
+          "steadyInstanceBytes": 0,
+          "tracking": "scan",
+          "adapter": "WebGPU",
+          "transferBytes": 256,
+          "transferCalls": 1
+        },
+        "changedPixels": 192110
+      }
+    }
+  },
+  "differingPixels": {
+    "10000": {
+      "start": 0,
+      "end": 0
+    },
+    "100000": {
+      "start": 0,
+      "end": 0
+    }
+  }
+}

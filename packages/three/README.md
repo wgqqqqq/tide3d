@@ -101,6 +101,8 @@ On a hit, `renderer.info.tide.retainedTracking` reports which invalidation strat
 - `scan` compares public values on Web and when the native owner is unavailable. To measure this control on native, set `globalThis.__tideRetainedScan = true` before drawing. Clear it to restore automatic selection.
 - `manual` uses the explicit revision overload below.
 
+On current native hosts, a hit reuses the Rust view and palette as long as the host revision matches. A stale revision causes a complete view and palette upload. The renderer still compares camera matrices, advances bound streams, and reports any stream payloads in `transferBytes`. This counts array payloads sent to the host, which can differ from GPU uploads. Set `globalThis.__tideRetainedV30 = true` before drawing to compare the previous event path with per-frame view submission. This diagnostic leaves `retainedTracking` unchanged.
+
 For an application that already tracks changes, `renderer.renderRetained(scene, camera, revision)` skips these automatic dependency checks. Change the integer or string revision after **any** edit to the scene, including transforms, visibility, material, texture, light or geometry changes. Camera matrices, viewport, binding identity and submitted counts are still checked. Without a new revision, edits can remain invisible.
 
 ### Exposure and warmup

@@ -280,6 +280,20 @@ impl BatchRenderer {
             .sync_planar_delta_owned(device, queue, id, poses, slot)
     }
 
+    /// Encode lossless planar edits in independent chunks. As with
+    /// `sync_planar_delta_owned`, refill `poses` after every successful call.
+    pub fn sync_planar_parallel_owned(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        poses: &mut Vec<[f32; 4]>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_planar_parallel_owned(device, queue, id, poses, slot)
+    }
+
     /// Write a full pose stream and recycle storage across updates. On success the contents of
     /// `poses` are unspecified. Refill the vector before its next use.
     pub fn sync_planar_full_owned(
@@ -306,6 +320,55 @@ impl BatchRenderer {
     ) -> Result<SyncStats, String> {
         self.renderer
             .sync_planar_motion_owned(device, queue, id, poses, slot)
+    }
+
+    /// Start a non-interacting GPU flow. Each seed contains [x, z, vx, vz]
+    /// in world units and units per second. Positions wrap inside the
+    /// half-open [min_x, min_z, max_x, max_z] rectangle. Each axis uses
+    /// 1/1024 units within +/-16384. Facing follows the seed velocity.
+    /// Sync once, then advance the batch before rendering and submitting.
+    pub fn sync_planar_flow(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        particles: &[[f32; 4]],
+        bounds: [f32; 4],
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_planar_flow(device, queue, id, particles, bounds, slot)
+    }
+
+    /// Advance by 60 Hz steps, coalescing calls before a draw. Zero pauses.
+    /// A clock beyond u32::MAX is rejected. No per-instance CPU work.
+    pub fn advance_planar_flow(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: u32,
+        steps: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer.step_planar_flow(queue, id, steps, false)
+    }
+
+    /// Restore the initial seed positions without re-uploading instances.
+    pub fn restart_planar_flow(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: u32,
+    ) -> Result<SyncStats, String> {
+        self.seek_planar_flow(queue, id, 0)
+    }
+
+    /// Jump to an absolute tick. Forward seeks reuse the live GPU state.
+    /// Backward seeks re-evaluate from immutable seeds.
+    pub fn seek_planar_flow(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: u32,
+        tick: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer.step_planar_flow(queue, id, tick, true)
     }
 
     /// Distinguish a queued GPU extrapolation from a static, unchanged pose stream.

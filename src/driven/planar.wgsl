@@ -56,6 +56,41 @@ fn advance(i: u32, mode: u32, color: u32) {
     instances[i].model[14] = z + z - previous_z + (tag >> 2u) - 1u;
 }
 
+// The packet prefix is one token per slot. Exceptions reference disjoint
+// chunk dictionaries. Bitwise additions preserve the exact CPU float bits.
+fn packed(i: u32, color: u32) {
+    let token = words[i];
+    let tag = token >> 30u;
+    if tag < 2u {
+        let column = 12u + 2u * tag;
+        instances[i].model[column] ^= token & 0x3fffffffu;
+        return;
+    }
+    if tag == 2u {
+        instances[i].model[12] += u32(extractBits(i32(token), 0u, 15u));
+        instances[i].model[14] += u32(extractBits(i32(token), 15u, 15u));
+        return;
+    }
+    let base = words[config.x + (i >> 11u)];
+    let at = base + (token & 8191u);
+    let dir = base + ((token >> 13u) & 8191u);
+    if (token & 0x4000000u) != 0u {
+        let delta = i32(words[at]);
+        instances[i].model[12] += u32(extractBits(delta, 0u, 16u));
+        instances[i].model[14] += u32(extractBits(delta, 16u, 16u));
+    } else {
+        instances[i].model[12] = words[at];
+        instances[i].model[14] = words[at + 1u];
+    }
+    let dx = words[dir];
+    let dz = words[dir + 1u];
+    instances[i].model[0] = dz ^ 0x80000000u;
+    instances[i].model[2] = dx;
+    instances[i].model[8] = dx ^ 0x80000000u;
+    instances[i].model[10] = dz ^ 0x80000000u;
+    instances[i].color = color;
+}
+
 @compute @workgroup_size(64)
 fn expand(@builtin(global_invocation_id) id: vec3u) {
     let i = id.x;
@@ -78,6 +113,7 @@ fn expand(@builtin(global_invocation_id) id: vec3u) {
         }
         case 3u: { instances[i].color = color; }
         case 4u, 5u, 6u: { advance(i, config.y >> 8u, color); }
+        case 7u: { packed(i, color); }
         default: { write_pose(i, 4u * i, color); }
     }
 }

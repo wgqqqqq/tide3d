@@ -716,7 +716,12 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   batch.triangles = count / 3;
   return true;
 }
-function sync(backend, batch, slot, counters) {
+function sameMatrix(saved, offset, matrix) {
+  if (matrix.length !== 16) return false;
+  for (let i = 0; i < 16; i++) if (saved[offset + i] !== matrix[i]) return false;
+  return true;
+}
+function sync(backend, batch, slot, counters, retained = false) {
   const mesh = batch.objects[0];
   if (mesh.isInstancedMesh) {
     const { count, instanceMatrix: m, instanceColor: c, matrixWorld: world } = mesh;
@@ -734,15 +739,19 @@ function sync(backend, batch, slot, counters) {
         mesh.frustumCulled
       )
         fail('Flow or NetworkFlow owns the instance attributes, count and culling while bound');
-      const region = [source, source.revision, slot, ...matrix];
+      if (source.kind === 'autonomous')
+        return source.world.submit(backend, batch, slot, counters, matrix);
+      const old = retained && batch.state?.region;
+      const reuse = old && old[0] === source && old[2] === slot && sameMatrix(old, 3, matrix);
+      const region = reuse ? old : [source, source.revision, slot, ...matrix];
       counters.boundBatches++;
       counters.boundInstances += count;
       if (source.kind !== 'flow') {
         counters.regionBatches++;
         counters.regionInstances += count;
       }
-      if (unchanged(batch.state?.region, region)) return 0;
-      const parent = Float32Array.from(matrix);
+      if (reuse ? old[1] === source.revision : unchanged(batch.state?.region, region)) return 0;
+      const parent = (reuse && batch.state.parent) || Float32Array.from(matrix);
       counters.transferCalls++;
       counters.transferBytes += parent.byteLength;
       // On Web the backend borrows the wasm-bindgen object. On native the
@@ -754,7 +763,10 @@ function sync(backend, batch, slot, counters) {
       if (submit) bytes = submit.call(backend, batch.id, slot, parent, source.world);
       else if (native) bytes = native.call(source.world, batch.id, slot, parent);
       else fail('Bound instances require a compatible Tide3D renderer');
-      batch.state = { region };
+      if (reuse) {
+        old[1] = source.revision;
+        batch.state.parent = parent;
+      } else batch.state = { region };
       return bytes;
     }
     // The renderer owns the last accepted world matrices and packed tints.
@@ -1000,7 +1012,30 @@ function selectLights(lights, shadows) {
   return { sun, projector, caster: shadows && projector?.castShadow ? projector : null };
 }
 
-function viewData(scene, camera, background, lights, sun, caster) {
+// Engine-only reads must not expose a mutable Matrix4 array to application
+// code. Exposure permanently switches its owner to per-frame matrix checks.
+function lightPosition(object, fast) {
+  const data = fast && object.matrixWorld.__tideMatrixStorage;
+  return data
+    ? new Vector3().fromArray(data, 12)
+    : new Vector3().setFromMatrixPosition(object.matrixWorld);
+}
+function intersects(frustum, object, fast) {
+  const data = fast && object.matrixWorld.__tideMatrixStorage;
+  if (
+    !data ||
+    object.boundingSphere !== undefined ||
+    frustum.intersectsObject !== Frustum.prototype.intersectsObject
+  )
+    return frustum.intersectsObject(object);
+  // Frustum uses only geometry and matrixWorld in this branch. Pass a
+  // private copy on extraction, never the host's mutable transform storage.
+  return frustum.intersectsObject({
+    geometry: object.geometry,
+    matrixWorld: new Matrix4().fromArray(data),
+  });
+}
+function viewData(scene, camera, background, lights, sun, caster, fast) {
   const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
@@ -1044,12 +1079,12 @@ function viewData(scene, camera, background, lights, sun, caster) {
   for (const light of lights) {
     const color = light.color.getHex(),
       intensity = light.intensity;
-    const pos = new Vector3().setFromMatrixPosition(light.matrixWorld);
+    const pos = lightPosition(light, fast);
     if (light.isAmbientLight) ambient.add(light.color.clone().multiplyScalar(intensity));
     else if (light.isDirectionalLight) {
       if (light.target.parent === null && light.target.matrixWorldAutoUpdate)
         light.target.updateMatrixWorld();
-      const d = pos.sub(new Vector3().setFromMatrixPosition(light.target.matrixWorld)).normalize();
+      const d = pos.sub(lightPosition(light.target, fast)).normalize();
       if (!d.lengthSq()) fail('directional light coincides with target');
       if (light !== sun) {
         // -2 selects an unshadowed, distant constant source in the bridge.
@@ -1086,7 +1121,7 @@ function viewData(scene, camera, background, lights, sun, caster) {
         fail('SpotLight intensity, distance and decay must be finite and nonnegative');
       if (!target?.isObject3D) fail('SpotLight.target must be an Object3D');
       if (target.parent === null && target.matrixWorldAutoUpdate) target.updateMatrixWorld();
-      const aim = new Vector3().setFromMatrixPosition(target.matrixWorld);
+      const aim = lightPosition(target, fast);
       if (pos.equals(aim) || !Number.isFinite(pos.distanceToSquared(aim)))
         fail('SpotLight needs a finite position and distinct finite target');
       const projected = light.map?.image?.width && light.map.image.height;
@@ -1623,12 +1658,29 @@ export class SceneSync {
     const counters = { ...plan.idle };
     const start = clock();
     let bytes = 0;
-    for (const batch of streams) bytes += sync(backend, batch, batch.slot, counters);
+    for (const batch of streams) bytes += sync(backend, batch, batch.slot, counters, plan.fast);
     const synced = clock();
     this.#committed = null;
-    const accepted = backend.render_materials
-      ? backend.render_materials(view, slots, none)
-      : backend.render(width, height, view, palette);
+    let accepted;
+    if (plan.ticket !== undefined) {
+      accepted = backend.render_retained(plan.ticket);
+      if (accepted) {
+        counters.transferBytes -= view.byteLength;
+      } else {
+        // A different renderer submitted in between. Restore both halves.
+        accepted = backend.render(width, height, view, palette);
+        if (accepted) {
+          plan.ticket = plan.committed.ticket = backend.retained_view();
+          counters.transferCalls++;
+          counters.materialEdits = slots;
+          counters.materialBytes = palette.byteLength;
+          counters.transferBytes += palette.byteLength;
+        }
+      }
+    } else
+      accepted = backend.render_materials
+        ? backend.render_materials(view, slots, none)
+        : backend.render(width, height, view, palette);
     if (!accepted) return;
     const submitted = clock();
     if (backend.render_materials) this.#committed = plan.committed;
@@ -1866,6 +1918,13 @@ export class SceneSync {
       camera.parent === null &&
       !scene.overrideMaterial;
     if (eligible && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    const fast =
+      eligible &&
+      !!backend.createTransformTree &&
+      globalThis.__tideRetainedV30 !== true &&
+      globalThis.__tideRetainedScan !== true;
+    // Compare camera matrices in place. The scalar key is shared by both
+    // paths so adding another dependency cannot invalidate matrix offsets.
     const key = eligible
       ? [
           backend,
@@ -1883,18 +1942,30 @@ export class SceneSync {
           !!layer,
           camera.layers.mask,
           camera.coordinateSystem,
-          ...camera.matrixWorld.elements,
-          ...camera.projectionMatrix.elements,
-          ...camera.matrixWorldInverse.elements,
         ]
       : null;
+    if (key && !fast)
+      key.push(
+        ...camera.matrixWorld.elements,
+        ...camera.projectionMatrix.elements,
+        ...camera.matrixWorldInverse.elements,
+      );
     if (
       (!last?.guard || last.guard.ordered()) &&
       key &&
       last &&
+      fast === last.fast &&
       unchanged(last.key, key) &&
+      (!fast ||
+        (sameMatrix(last.world, 0, camera.matrixWorld.elements) &&
+          sameMatrix(last.projection, 0, camera.projectionMatrix.elements) &&
+          sameMatrix(last.inverse, 0, camera.matrixWorldInverse.elements))) &&
       (!last.guard || last.guard.valid()) &&
-      last.bindings.every(([mesh, source, n]) => mesh[regionOwner] === source && mesh.count === n)
+      // Both the binding symbol and count are part of the automatic guard.
+      ((fast && last.guard) ||
+        last.bindings.every(
+          ([mesh, source, n]) => mesh[regionOwner] === source && mesh.count === n,
+        ))
     ) {
       return this.#replay(last, info, clock);
     }
@@ -1905,7 +1976,10 @@ export class SceneSync {
     const matrixMs = start == null ? null : clock() - start;
     const pass = ++this.#materialPass;
     const previous =
-      !target && backend.render_materials && this.#committed?.backend === backend
+      !target &&
+      backend.render_materials &&
+      this.#committed?.backend === backend &&
+      (this.#committed.ticket === undefined || this.#committed.ticket === backend.retained_view())
         ? this.#committed.styles
         : null;
     const slots = new Map(),
@@ -1997,7 +2071,7 @@ export class SceneSync {
     });
     const { sun, projector, caster } = selectLights(lights, shadows);
     if (projector?.isSpotLight) this.#syncProjector(backend, lights, projector);
-    const view = viewData(scene, camera, background, lights, sun, caster);
+    const view = viewData(scene, camera, background, lights, sun, caster, fast);
     this.#syncEnvironment(backend, scene, counters, objects);
     // Linear render targets must not receive the canvas sRGB conversion.
     if (target) view.push(-4, 0);
@@ -2078,7 +2152,7 @@ export class SceneSync {
         object.frustumCulled &&
         !object.isInstancedMesh &&
         !hasPose(object) &&
-        !frustum.intersectsObject(object) &&
+        !intersects(frustum, object, fast) &&
         !(object.castShadow && shadowVolume?.intersectsObject(object))
       ) {
         counters.culled++;
@@ -2297,8 +2371,10 @@ export class SceneSync {
           if (slot >= 255) fail('at most 255 visible material variants per frame');
           slots.set(entry.style, slot);
           if (backend.render_materials) styles.push(entry.style);
+          // A retained view may have to repair a stale host ticket after
+          // sparse edits. Keep its complete palette locally for that case.
+          if (!previous || (fast && backend.render_retained)) palette.push(...entry.row);
           if (!previous) {
-            palette.push(...entry.row);
             counters.materialEdits++;
           } else if (previous[slot] !== entry.style) {
             const offset = 9 * counters.materialEdits++;
@@ -2518,7 +2594,17 @@ export class SceneSync {
         idle.retainedTracking = guard?.tracking ?? 'manual';
         idle.transferCalls = 1;
         idle.transferBytes = 4 * (view.length + (backend.render_materials ? 0 : palette.length));
+        const ticket =
+          fast && this.#committed && backend.render_retained && backend.retained_view
+            ? backend.retained_view()
+            : undefined;
+        if (ticket !== undefined) this.#committed.ticket = ticket;
         this.#snapshot = {
+          fast,
+          ticket,
+          world: fast && camera.matrixWorld.elements.slice(),
+          projection: fast && camera.projectionMatrix.elements.slice(),
+          inverse: fast && camera.matrixWorldInverse.elements.slice(),
           key,
           guard,
           backend,

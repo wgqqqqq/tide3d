@@ -2,6 +2,10 @@
 //! the same vertex, culling and shadow paths as ordinary CPU-authored batches.
 use super::{DrivenRenderer, Instance, Key, OnceLock, STRIDE, SyncStats, Usage, compute, gpu};
 
+mod parallel;
+
+mod autonomous;
+
 type Pose = [f32; 4];
 
 // Packed into the high bits of the existing count/slot uniform, see planar.wgsl.
@@ -19,6 +23,7 @@ enum Update<'a> {
     Owned(&'a mut Vec<Pose>),
     FullOwned(&'a mut Vec<Pose>),
     Motion(&'a mut Vec<Pose>),
+    Parallel(&'a mut Vec<Pose>),
 }
 
 // Flatten whole packets for a vectorizable reduction. For the hot edit
@@ -155,12 +160,14 @@ fn encode_motion(
 }
 
 pub(super) struct Stream {
+    flow: Option<Box<autonomous::Flow>>,
     poses: gpu::Buffer,
     config: gpu::Buffer,
     group: gpu::BindGroup,
     dirty: bool,
     params: [u32; 2],
     packet: Vec<u32>,
+    parallel: parallel::Scratch,
     // Keep a compressed mirror for duplicate detection and opt-in CPU reads.
     records: Vec<Pose>,
     // Recycle the second-last frame with the producer. An empty history
@@ -220,12 +227,14 @@ impl Stream {
         });
         let (poses, group) = Self::bindings(device, pipeline, source, &config, motion);
         Self {
+            flow: None,
             poses,
             config,
             group,
             dirty: false,
             params: [0; 2],
             packet: Vec::new(),
+            parallel: parallel::Scratch::default(),
             records: Vec::new(),
             history: Vec::new(),
             expanded: OnceLock::new(),
@@ -238,7 +247,9 @@ impl Stream {
     }
 
     pub(super) fn len(&self) -> usize {
-        self.records.len()
+        self.flow
+            .as_deref()
+            .map_or(self.records.len(), autonomous::Flow::len)
     }
 
     pub(super) fn first(&self) -> &Instance {
@@ -247,6 +258,9 @@ impl Stream {
 
     pub(super) fn snapshot(&self) -> &[Instance] {
         self.expanded.get_or_init(|| {
+            if let Some(flow) = &self.flow {
+                return (0..flow.len()).map(|i| flow.instance(i)).collect();
+            }
             self.records
                 .iter()
                 .map(|p| unpack(*p, self.slot()))
@@ -332,6 +346,17 @@ impl DrivenRenderer {
         self.sync_planar_inner(device, queue, id, Update::Motion(poses), slot)
     }
 
+    pub(crate) fn sync_planar_parallel_owned(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        poses: &mut Vec<Pose>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.sync_planar_inner(device, queue, id, Update::Parallel(poses), slot)
+    }
+
     fn sync_planar_inner(
         &mut self,
         device: &gpu::Device,
@@ -342,7 +367,7 @@ impl DrivenRenderer {
     ) -> Result<SyncStats, String> {
         let poses: &[Pose] = match &update {
             Update::Full(p) | Update::Delta(p) => p,
-            Update::Owned(p) | Update::FullOwned(p) | Update::Motion(p) => p,
+            Update::Owned(p) | Update::FullOwned(p) | Update::Motion(p) | Update::Parallel(p) => p,
         };
         if slot >= crate::lighting::MAX_MATERIALS as u32 {
             return Err("Invalid planar material slot".into());
@@ -365,7 +390,10 @@ impl DrivenRenderer {
             .is_none_or(|s| bytemuck::cast_slice::<Pose, u8>(&s.records) != bytes);
         let n = poses.len();
         let resized = n != batch.count();
-        let allocate = batch.needs_allocation(n as u64 * STRIDE, true);
+        // Autonomous streams have a different layout and no CPU pose mirror.
+        // A producer taking ownership starts with a self-contained full upload.
+        let allocate = batch.needs_allocation(n as u64 * STRIDE, true)
+            || batch.planar.as_ref().is_some_and(|s| s.flow.is_some());
         // Validate before changing any GPU state or taking ownership. Only
         // scratch words can be changed on failure. Edits apply to the last
         // expanded source, never to a still pending packet.
@@ -389,6 +417,8 @@ impl DrivenRenderer {
                     } else {
                         encode_motion(&s.history, &s.records, poses, &mut s.packet)?
                     }
+                } else if matches!(update, Update::Parallel(_)) {
+                    parallel::encode(&s.records, poses, &mut s.packet, &mut s.parallel)?
                 } else {
                     encode_edits(&s.records, poses, &mut s.packet)?
                 }
@@ -456,7 +486,7 @@ impl DrivenRenderer {
                     count = stream.packet.len() / 5;
                     bytemuck::cast_slice(&stream.packet)
                 }
-                AXIS | CORRECT => bytemuck::cast_slice(&stream.packet),
+                AXIS | CORRECT | parallel::PACKED => bytemuck::cast_slice(&stream.packet),
                 COLOR | PREDICT => &[][..],
                 _ if reuse_full => &[][..],
                 _ => bytes,
@@ -488,7 +518,10 @@ impl DrivenRenderer {
             stream.expanded.take();
         }
         match update {
-            Update::Owned(staging) | Update::FullOwned(staging) | Update::Motion(staging)
+            Update::Owned(staging)
+            | Update::FullOwned(staging)
+            | Update::Motion(staging)
+            | Update::Parallel(staging)
                 if moved =>
             {
                 // Return the previous rows intact. Producers with stable
@@ -514,13 +547,23 @@ impl DrivenRenderer {
             label: Some("planar instance streams"),
             ..Default::default()
         });
-        pass.set_pipeline(self.planar_pipeline.as_ref().unwrap());
+        let mut previous_flow = None;
         for stream in self
             .batches
             .iter_mut()
             .filter_map(|b| b.planar.as_mut())
             .filter(|s| s.dirty)
         {
+            let flow = stream.flow.is_some();
+            if previous_flow != Some(flow) {
+                let pipeline = if flow {
+                    &self.flow_pipeline
+                } else {
+                    &self.planar_pipeline
+                };
+                pass.set_pipeline(pipeline.as_ref().unwrap());
+                previous_flow = Some(flow);
+            }
             pass.set_bind_group(0, &stream.group, &[]);
             pass.dispatch_workgroups(stream.params[0].div_ceil(64), 1, 1);
             self.graph.planar_dispatches += 1;

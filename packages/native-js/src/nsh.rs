@@ -164,6 +164,12 @@ impl Session {
             )?;
             let to_ui = self.event.clone();
             scene.context.with(|ctx| {
+                if std::env::var("TIDE_RETAINED_V30").as_deref() == Ok("1") {
+                    ctx.globals()
+                        .set("__tideRetainedV30", true)
+                        .catch(&ctx)
+                        .map_err(|e| e.to_string())?;
+                }
                 if std::env::var("TIDE_RETAINED_SCAN").as_deref() == Ok("1") {
                     ctx.globals()
                         .set("__tideRetainedScan", true)
@@ -354,7 +360,7 @@ struct Window {
     cpu: VecDeque<[u64; 2]>,
     timings: VecDeque<[f64; 5]>,
     stream_bytes: VecDeque<usize>,
-    paths: VecDeque<[usize; 5]>,
+    paths: VecDeque<[usize; 6]>,
     view_bytes: VecDeque<usize>,
     completions: VecDeque<Arc<AtomicU64>>,
     frames: usize,
@@ -386,6 +392,7 @@ impl Window {
             streams.motion_batches,
             streams.fused_batches,
             streams.probing_batches,
+            streams.parallel_batches,
         ]);
         self.view_bytes.push_back(phases.view_bytes);
         self.timings.push_back([
@@ -427,7 +434,7 @@ impl Window {
                     "otherStep":avg(3),"outsideStep":avg(4)},
                 "planarDispatches":phases.planar_dispatches,"planarClassified":phases.planar_classified,
                 "batches":{"full":batches(0),"delta":batches(1),"motion":batches(2),
-                    "fused":batches(3),"probing":batches(4)},
+                    "fused":batches(3),"probing":batches(4),"parallel":batches(5)},
                 "streamBytesPerFrame":self.stream_bytes,"viewBytesTotal":self.view_bytes.iter().sum::<usize>(),
                 "planarInstances":streams.planar_instances,"denseInstances":streams.dense_instances,"streamBytes":streams.bytes,
                 "path":s.path,"draws":s.draws,"instances":s.instances,

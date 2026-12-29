@@ -32,6 +32,7 @@ import {
 } from './three.core.js';
 
 const empty = new Uint8Array(0);
+const regionOwner = Symbol.for('tide3d.network.regions');
 const requireValue = (ok, message) => {
   if (!ok) throw Error('Tide3D render targets: ' + message);
 };
@@ -63,14 +64,18 @@ export function validateTarget(t) {
     'only full, non-empty targets are supported',
   );
 }
-// Full-scene camera renders require the lighting/material pipeline. A
-// ShaderMaterial-only composition chain retains its own GLSL pass path.
+// The scene pipeline submits bound instances even with a basic material.
+// A ShaderMaterial-only composition chain retains its own GLSL pass path.
 export function requiresScenePass(scene) {
   let found = false;
   scene.traverseVisible((o) => {
     const m = scene.overrideMaterial ?? o.material;
     if (!m?.visible) return;
-    if (o.isPoints || o.isLine || (o.isMesh && !m.isShaderMaterial && !m.isMeshBasicMaterial))
+    if (
+      o.isPoints ||
+      o.isLine ||
+      (o.isMesh && (o[regionOwner] || (!m.isShaderMaterial && !m.isMeshBasicMaterial)))
+    )
       found = true;
   });
   return found;
@@ -1055,10 +1060,7 @@ export class TargetPasses {
             (error?.message ?? error),
         );
       }
-      requireValue(
-        !o[Symbol.for('tide3d.network.regions')],
-        'Bound instances require the standard material path',
-      );
+      requireValue(!o[regionOwner], 'Bound instances require the standard material path');
       let n = o.isInstancedMesh ? o.count : 1;
       if (!o.isInstancedMesh && g.isInstancedBufferGeometry) {
         n = g.instanceCount;

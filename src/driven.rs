@@ -531,6 +531,7 @@ pub struct DrivenRenderer {
     group_limit: usize,
     compute: Option<Compute>,
     planar_pipeline: Option<gpu::ComputePipeline>,
+    flow_pipeline: Option<gpu::ComputePipeline>,
     raster: Raster,
     enabled: bool,
     lod_pixels: f32,
@@ -562,6 +563,7 @@ impl DrivenRenderer {
             },
             compute,
             planar_pipeline: None,
+            flow_pipeline: None,
             raster,
             enabled: !masked,
             lod_pixels: 28.,
@@ -1141,7 +1143,7 @@ impl DrivenRenderer {
         self.graph = FrameGraph::compile(
             path,
             needs_visibility,
-            self.planar_pipeline.is_some()
+            (self.planar_pipeline.is_some() || self.flow_pipeline.is_some())
                 && self
                     .batches
                     .iter()

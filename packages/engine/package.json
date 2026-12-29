@@ -75,6 +75,8 @@
     "network.js",
     "network.d.ts",
     "NETWORK.md",
+    "gpu-flow.js",
+    "gpu-flow.d.ts",
     "flow.js",
     "flow.d.ts",
     "FLOW.md",

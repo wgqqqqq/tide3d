@@ -1,0 +1,72 @@
+{
+  "platform": "ios-simulator",
+  "cycles": 2,
+  "count": 100000,
+  "width": 1179,
+  "height": 1584,
+  "presentedFps": null,
+  "energyJ": null,
+  "gpuHardwareMs": null,
+  "modes": {
+    "gpu": {
+      "samples": 800,
+      "intervalOver25Ms": 0,
+      "intervalOver50Ms": 0,
+      "worstWindowP99Ms": 17.563,
+      "peakSampledRssKiB": 165376,
+      "peakSampledFootprintKiB": 57394,
+      "checkpointWallMs": 14015.704958999999,
+      "checkpointHostCpuMs": 5540.776,
+      "thermalStates": [
+        "nominal"
+      ],
+      "lowPowerModes": [
+        false
+      ],
+      "perCycle": [
+        {
+          "cycle": 1,
+          "workMeanMs": 2.7574425,
+          "instancePayloadBytes": 222614148,
+          "intervalOver25Ms": 0
+        },
+        {
+          "cycle": 2,
+          "workMeanMs": 2.4074299999999997,
+          "instancePayloadBytes": 197159040,
+          "intervalOver25Ms": 0
+        }
+      ]
+    },
+    "three": {
+      "samples": 800,
+      "intervalOver25Ms": 1,
+      "intervalOver50Ms": 0,
+      "worstWindowP99Ms": 19,
+      "peakSampledRssKiB": 162288,
+      "peakSampledFootprintKiB": 23010,
+      "checkpointWallMs": 14048.986833,
+      "checkpointHostCpuMs": 469.998,
+      "thermalStates": [
+        "nominal"
+      ],
+      "lowPowerModes": [
+        false
+      ],
+      "perCycle": [
+        {
+          "cycle": 1,
+          "workMeanMs": 3.5925,
+          "instancePayloadBytes": null,
+          "intervalOver25Ms": 0
+        },
+        {
+          "cycle": 2,
+          "workMeanMs": 3.52,
+          "instancePayloadBytes": null,
+          "intervalOver25Ms": 1
+        }
+      ]
+    }
+  }
+}

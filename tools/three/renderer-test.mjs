@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { GpuFlow } from '../../packages/engine/gpu-flow.js';
 
 const core = resolve(process.env.THREE_DIR || '../three.js', 'build/three.core.js');
 registerHooks({
@@ -15,6 +16,7 @@ registerHooks({
   },
 });
 const T = await import('../../packages/three/index.js');
+const { requiresScenePass } = await import('../../packages/three/targets.js');
 let frame,
   accept = true;
 const backend = {
@@ -339,6 +341,58 @@ assert.throws(relight, /at most 8/);
 spot.visible = false;
 relight();
 assert.equal(backend.view.length, 56 + 6 * 12 + 2 * 6 + 2);
+
+// Warmup and camera targets share one autonomous batch, even for unlit streaks.
+const streaks = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 2);
+const streams = new T.Scene().add(streaks);
+assert.equal(requiresScenePass(streams), false);
+const particles = new Float32Array([1, 2, 3, 0, -1, -2, 0, -3]);
+const flow = new GpuFlow({ bounds: [-4, -4, 4, 4], particles }).bind(streaks);
+assert.equal(requiresScenePass(streams), true);
+const calls = [];
+let attachment;
+Object.assign(backend, {
+  sync: () => assert.fail('bound instances must not upload CPU matrices'),
+  sync_autonomous(id, slot, bounds, rows) {
+    assert.equal(this, backend);
+    assert.deepEqual(rows, particles);
+    calls.push(['sync', id]);
+    return 48;
+  },
+  seek_autonomous(id, tick) {
+    assert.equal(this, backend);
+    calls.push(['seek', id, tick]);
+    return 0;
+  },
+  target_buffer() {},
+  target_image(id) {
+    attachment = id;
+  },
+  target_draw: () => assert.fail('bound instances require the scene pipeline'),
+  target_scene(id) {
+    assert.equal(id, attachment);
+    calls.push(['target']);
+    return true;
+  },
+  target_release() {},
+});
+const beforeWarmup = counts();
+flow.step(3);
+assert.ok(renderer.compile(streams, camera).has(streaks.material));
+const batch = backend.uploads.at(-1).id;
+assert.deepEqual(calls, [['sync', batch], ['seek', batch, 3]]);
+flow.step();
+assert.ok((await renderer.compileAsync(streams, camera)).has(streaks.material));
+assert.deepEqual(calls.slice(2), [['seek', batch, 4]]);
+assert.deepEqual(counts(), beforeWarmup);
+renderer.setRenderTarget(new T.WebGLRenderTarget(32, 32));
+flow.restart();
+renderer.render(streams, camera);
+assert.deepEqual(calls.slice(3), [['seek', batch, 0], ['target']]);
+assert.equal(info.tide.boundInstances, 2);
+assert.equal(info.tide.instanceBytes, 0);
+flow.dispose();
+assert.equal(requiresScenePass(streams), false);
 renderer.dispose();
 console.log(
   'Renderer sizing, viewport, default target, counters, Object3D and vertex colours passed.',

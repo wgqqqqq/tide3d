@@ -432,6 +432,22 @@ impl Backend {
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn sync_autonomous(
+        &mut self,
+        id: u32,
+        slot: u32,
+        bounds: &[f32],
+        values: &[f32],
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .sync_autonomous(id, slot, bounds, values)
+            .map_err(error)
+    }
+
+    pub fn seek_autonomous(&mut self, id: u32, tick: u32) -> Result<usize, JsValue> {
+        self.bridge.seek_autonomous(id, tick).map_err(error)
+    }
+
     pub fn sync_flow(
         &mut self,
         id: u32,

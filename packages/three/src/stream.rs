@@ -39,6 +39,7 @@ pub struct StreamProfile {
     pub full_batches: usize,
     pub delta_batches: usize,
     pub motion_batches: usize,
+    pub parallel_batches: usize,
     pub fused_batches: usize,
     pub probing_batches: usize,
 }
@@ -48,6 +49,8 @@ pub struct StreamProfile {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum Mode {
     Auto,
+    Previous,
+    Parallel,
     Dense,
     Planar,
     Full,
@@ -58,6 +61,8 @@ impl Mode {
     fn from_host() -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         match std::env::var("TIDE_INSTANCE_STREAM").as_deref() {
+            Ok("parallel") => return Self::Parallel,
+            Ok("r30") => return Self::Previous,
             Ok("dense") => return Self::Dense,
             Ok("planar") => return Self::Planar,
             Ok("motion") => return Self::Motion,
@@ -108,6 +113,34 @@ fn layout(slot: u32, parent: &[f32]) -> Result<([u8; 4], Option<Mat4>), String> 
 }
 
 impl Bridge {
+    /// Upload immutable GPU motion seeds once per mesh allocation.
+    pub fn sync_autonomous(
+        &mut self,
+        id: u32,
+        slot: u32,
+        bounds: &[f32],
+        values: &[f32],
+    ) -> Result<usize, String> {
+        let bounds = bounds.try_into().map_err(|_| "Expected four flow bounds")?;
+        let (rows, rest) = values.as_chunks::<4>();
+        if !rest.is_empty() || rows.is_empty() {
+            return Err("Expected nonempty [x,z,vx,vz] rows".into());
+        }
+        let stats =
+            self.renderer
+                .sync_planar_flow(&self.device, &self.queue, id, rows, bounds, slot)?;
+        self.streams.remove(id);
+        self.streams.profile.bytes += stats.bytes;
+        Ok(stats.bytes)
+    }
+
+    /// Absolute ticks allow rebind, paused rendering, and multiple views.
+    pub fn seek_autonomous(&mut self, id: u32, tick: u32) -> Result<usize, String> {
+        let stats = self.renderer.seek_planar_flow(&self.queue, id, tick)?;
+        self.streams.profile.bytes += stats.bytes;
+        Ok(stats.bytes)
+    }
+
     pub fn take_stream_profile(&mut self) -> StreamProfile {
         std::mem::take(&mut self.streams.profile)
     }
@@ -157,7 +190,12 @@ impl Bridge {
         let extracted = std::time::Instant::now();
         #[cfg(not(target_arch = "wasm32"))]
         let mut policy =
-            (planar && streams.mode == Mode::Auto).then(|| streams.policies.entry(id).or_default());
+            (planar && matches!(streams.mode, Mode::Auto | Mode::Previous)).then(|| {
+                streams
+                    .policies
+                    .entry(id)
+                    .or_insert_with(|| adaptive::Policy::new(streams.mode == Mode::Previous))
+            });
         #[cfg(not(target_arch = "wasm32"))]
         let (mode, probing) = policy
             .as_mut()
@@ -169,6 +207,13 @@ impl Bridge {
             let renderer = &mut self.renderer;
             let poses = &mut streams.poses;
             match mode {
+                Mode::Parallel => renderer.sync_planar_parallel_owned(
+                    &self.device,
+                    &self.queue,
+                    id,
+                    poses,
+                    slot,
+                )?,
                 Mode::Full => {
                     renderer.sync_planar_full_owned(&self.device, &self.queue, id, poses, slot)?
                 }
@@ -204,6 +249,7 @@ impl Bridge {
             profile.fused_batches += usize::from(fused);
             profile.probing_batches += usize::from(probing);
             match mode {
+                Mode::Parallel => profile.parallel_batches += 1,
                 Mode::Full => profile.full_batches += 1,
                 Mode::Motion => profile.motion_batches += 1,
                 _ => profile.delta_batches += 1,

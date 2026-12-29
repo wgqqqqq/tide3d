@@ -22,11 +22,15 @@ pub fn sample() -> serde_json::Value {
 #[cfg(target_os = "ios")]
 pub fn sample() -> serde_json::Value {
     unsafe extern "C" {
+        fn tide3d_ios_power(cpu_us: *mut u64) -> i32;
         fn tide3d_ios_sample(rss: *mut u64, peak: *mut u64, footprint: *mut u64) -> i32;
     }
     let (mut rss, mut peak, mut footprint) = (0, 0, 0);
     // SAFETY: ios/telemetry.m writes up to three u64 values and retains no pointers.
     let state = unsafe { tide3d_ios_sample(&mut rss, &mut peak, &mut footprint) };
+    let mut cpu_us = 0;
+    // SAFETY: the helper writes one u64 synchronously and keeps no pointer.
+    let low_power = unsafe { tide3d_ios_power(&mut cpu_us) } != 0;
     let thermal = match state {
         0 => Some("nominal"),
         1 => Some("fair"),
@@ -40,6 +44,9 @@ pub fn sample() -> serde_json::Value {
         "peakRssKiB": (peak != 0).then_some(peak),
         "footprintKiB": (footprint != 0).then_some(footprint),
         "thermalState": thermal,
+        "cpuUs": (cpu_us != 0).then_some(cpu_us),
+        "lowPowerMode": low_power,
+        "simulator": cfg!(target_abi = "sim"),
     })
 }
 

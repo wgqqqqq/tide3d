@@ -18,16 +18,21 @@ const scaleStages = [
 ];
 globalThis.__cityTrial = (tick, ms, input) => {
   if (input.count > 100) {
-    if (ms < hold || seq === scaleStages.length) return { steps: 0 };
-    input.zoom = input.closed = seq === 1 || seq === 2;
-    input.submitAll = seq === 1;
-    input.night = seq === 3;
+    if (ms < hold || seq >= scaleStages.length * (input.cycles || 1)) return { steps: 0 };
+    const phase = seq % scaleStages.length;
+    const cycle = Math.floor(seq / scaleStages.length);
+    input.zoom = input.closed = phase === 1 || phase === 2;
+    input.submitAll = phase === 1;
+    input.night = phase === 3;
     if (tick % 120 >= 19) times.push(ms);
-    if (tick + 1 !== scaleStages[seq][0]) return { steps: 1 };
+    if (tick + 1 !== cycle * 480 + scaleStages[phase][0]) return { steps: 1 };
     const intervals = times.slice(1).map((t, i) => +(t - times[i]).toFixed(3));
     times.length = 0;
-    hold = ms + (input.shots ? 1200 : 0);
-    return { steps: 1, capture: scaleStages[seq++][1], intervals };
+    // Sustained trials never stop for screenshots or reset the world.
+    hold = ms + (input.shots && !(input.cycles > 1) ? 1200 : 0);
+    seq++;
+    const capture = scaleStages[phase][1] + (cycle ? '-' + (cycle + 1) : '');
+    return { steps: 1, capture, intervals };
   }
   if (ms < hold || seq === stages.length) return { steps: 0 };
   input.closed = seq >= 1 && seq <= 3;

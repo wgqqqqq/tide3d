@@ -63,7 +63,7 @@ fn policy() -> Policy {
     })
 }
 
-pub(super) fn pool() -> Option<&'static ThreadPool> {
+pub(crate) fn pool() -> Option<&'static ThreadPool> {
     static POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
     POOL.get_or_init(|| {
         let n = policy().workers;

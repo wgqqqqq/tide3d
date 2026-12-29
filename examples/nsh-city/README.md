@@ -101,7 +101,39 @@ unset CITY_RESULTS
 
 `profile.meanMs` 的五个分项可相加，详细口径见 [NSH](../../docs/nsh.md)。WebView 的 `jsPhases` 在 JS 内分别计时推进及姿态写入。每阶段的 `workerCount` 和 `exportWorkerCount` 表示最后一个样本的调度上限，`workerLimit` 为进程允许的上限。`--against baseline --exact` 在任意视口像素不同时返回失败。结果见[第二十八轮报告](../../docs/alpha-2-resident.zh-CN.md)。
 
+## 第三十一轮的并行增量与持续负载
+
+按顶部说明构建 Release 并设置 `SIM`。默认执行原生与 WKWebView 两组。`r30` 在同一程序内启用上轮视图同步与选路，`parallel` 固定分片编码，`delta` 和 `full` 为原差分与全量对照。`profile.batches.parallel` 统计编码方式，1 万辆在调用线程执行，10 万辆可使用共享线程池。每个阶段核对状态和视口，模拟器另核对截图。以下像素偏移适用于本次 iPhone 16 模拟器。
+
+```sh
+p=tools/three/reference/city
+for n in 100000 10000; do
+  export CITY_RESULTS=target/city/parallel/$n
+  node "$p/compare.mjs" --count "$n" --ios "$SIM" --modes r30,parallel,delta,full
+  node "$p/compare.mjs" --count "$n" --modes r30,parallel,delta,full
+  node "$p/pixels.mjs" 513 --count "$n"
+  for mode in r30 parallel delta full; do
+    node "$p/pixels.mjs" 513 --count "$n" --against "$mode" --exact
+  done
+done
+unset CITY_RESULTS
+node "$p/check-parallel.mjs" target/city/parallel
+CITY_RESULTS=target/city/continuous node "$p/compare.mjs" --ios "$SIM" --count 100000 --cycles 2
+node "$p/mobile-report.mjs" target/city/continuous/ios-simulator/compare.json
+```
+
+`--cycles` 可设为 1 至 120。多轮连续运行不重置世界，不采集截图。先在已配对的真机安装签名包，再执行以下命令。模拟器记录会被 `--physical` 拒绝。
+
+```sh
+CITY_RESULTS=target/city/phone node "$p/compare.mjs" --device "$PHONE" --count 100000 --cycles 10
+node "$p/mobile-report.mjs" target/city/phone/ios-device/compare.json --physical
+```
+
+不传目录运行 `node "$p/check-parallel.mjs"` 可复核[仓库记录](../../docs/alpha-2-parallel.zh-CN.md)。独立 GPU 流另用 `node "$p/autonomous.mjs"`，需先构建 Web SDK 和 Release 版 `tide-js`。
+
 ## 第三十轮的 CPU 与数据搬运对照
+
+本节为历史协议，重跑使用提交 `ff9c053`。
 
 先构建上述 Release 应用，设置 `SIM`。为保证各配置独立计时，避免同时运行编译或其他 GPU 测试。默认 `gpu` 和 `three` 始终执行，验证第 120、240、360、480 步的视口和模拟摘要。每个阶段观察最后 100 次回调。自动选择和强制路径的原生图像应完全相同。
 

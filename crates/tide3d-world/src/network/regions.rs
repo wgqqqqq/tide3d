@@ -7,7 +7,7 @@ use super::{Network, Pose, Start, Stats};
 use rayon::prelude::*;
 
 #[cfg(not(target_family = "wasm"))]
-mod schedule;
+pub(crate) mod schedule;
 
 type Bounds = [f64; 4];
 
