@@ -41,7 +41,7 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 | GPU 计算模块独立化 | 清理入口副作用和不必要的领域依赖，检查最小构建 | 以实际打包器验证 Game、GpuKernel 与路网入口各自包含的模块，检查公开 TS 导入 |
 | 样例与引擎解耦 | 固定航道归入预设，分离区域标识、封路与窗口选择 | 验证旧航线与存档，交换区域顺序、选非首区和空视图，复核 CPU、GPU 路径 |
 
-仓库基线命令为 `node --test packages/engine/*.test.mjs`、`node tools/three/reference/city/kernel-web.mjs`、`cargo tide verify alpha-1`。新增反例和结果随本轮验收记录归档。
+仓库基线命令为 `node --test packages/engine/*.test.mjs`、`node tools/three/reference/city/kernel-web.mjs`、`cargo tide verify alpha-1`。[验收记录](alpha-2-generality.zh-CN.md)包含隐藏 1,000 步、跨区换序、旧存档、打包边界和双端回归。
 
 ### Alpha-2 第三十二轮 · 可复用 GPU 计算与实例绘制
 

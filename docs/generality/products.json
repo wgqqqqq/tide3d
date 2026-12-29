@@ -1,0 +1,496 @@
+{
+  "revision": "5c6114d2b0be4419083826dd7d7883cf502d3175",
+  "city": {
+    "cpu10000": {
+      "equalToWebView": true,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "visible": 10000,
+          "delivered": 21,
+          "rerouted": 0,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 240,
+          "visible": 10000,
+          "delivered": 996,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 360,
+          "visible": 100,
+          "delivered": 2751,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 480,
+          "visible": 10000,
+          "delivered": 5706,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        }
+      ]
+    },
+    "cpu100000": {
+      "equalToWebView": true,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "visible": 100000,
+          "delivered": 214,
+          "rerouted": 0,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 240,
+          "visible": 100000,
+          "delivered": 10001,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 360,
+          "visible": 100,
+          "delivered": 27609,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 480,
+          "visible": 100000,
+          "delivered": 57157,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        }
+      ]
+    },
+    "kernel10000": {
+      "equalToWebView": true,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "visible": 10000,
+          "delivered": 21,
+          "rerouted": 0,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 240,
+          "visible": 10000,
+          "delivered": 991,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 360,
+          "visible": 100,
+          "delivered": 2751,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 480,
+          "visible": 10000,
+          "delivered": 5709,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        }
+      ]
+    },
+    "kernel100000": {
+      "equalToWebView": true,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "visible": 100000,
+          "delivered": 214,
+          "rerouted": 0,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 240,
+          "visible": 100000,
+          "delivered": 9964,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 360,
+          "visible": 100,
+          "delivered": 27609,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 480,
+          "visible": 100000,
+          "delivered": 57192,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        }
+      ]
+    },
+    "normal100": {
+      "equalToWebView": true,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "visible": 100,
+          "delivered": 0,
+          "rerouted": 0,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 360,
+          "visible": 81,
+          "delivered": 29,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 660,
+          "visible": 74,
+          "delivered": 94,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 960,
+          "visible": 100,
+          "delivered": 143,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        },
+        {
+          "tick": 1080,
+          "visible": 100,
+          "delivered": 165,
+          "rerouted": 1,
+          "violations": 0,
+          "stranded": 0
+        }
+      ]
+    }
+  },
+  "nightport": {
+    "buildId": "080b2fe66c29030482c0f562483ff8cf8e1456e4edd8dcaeffe3b2639b5fc0d1",
+    "shippingEqual": true,
+    "checkpoints": {
+      "hero": {
+        "tick": 20,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 1,
+        "delivered": 0,
+        "detours": 0,
+        "yielding": 0,
+        "checksum": 1061811206,
+        "credits": 44,
+        "level": 1,
+        "closed": false,
+        "settled": 1,
+        "awayDeliveries": 0,
+        "contracts": 0,
+        "contract": {
+          "loaded": 1,
+          "detoursAtStart": 0,
+          "deadline": 1203
+        },
+        "visible": 48,
+        "reflected": 48,
+        "submitted": 48,
+        "checkpoint": 4,
+        "overview": false
+      },
+      "blocked": {
+        "tick": 74,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 4,
+        "delivered": 1,
+        "detours": 2,
+        "yielding": 17,
+        "checksum": 1272673649,
+        "credits": 56,
+        "level": 1,
+        "closed": true,
+        "settled": 4,
+        "awayDeliveries": 0,
+        "contracts": 0,
+        "contract": {
+          "loaded": 4,
+          "detoursAtStart": 0,
+          "deadline": 1203
+        },
+        "visible": 48,
+        "reflected": 48,
+        "submitted": 48,
+        "checkpoint": 36,
+        "overview": false
+      },
+      "breach": {
+        "tick": 83,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 4,
+        "delivered": 0,
+        "detours": 2,
+        "yielding": 17,
+        "checksum": 1856929580,
+        "credits": 56,
+        "level": 1,
+        "closed": true,
+        "settled": 4,
+        "awayDeliveries": 0,
+        "contracts": 0,
+        "contract": {
+          "loaded": 4,
+          "detoursAtStart": 0,
+          "deadline": 1203
+        },
+        "visible": 48,
+        "reflected": 48,
+        "submitted": 48,
+        "checkpoint": 76,
+        "overview": false
+      },
+      "outbound": {
+        "tick": 224,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 10,
+        "delivered": 0,
+        "detours": 8,
+        "yielding": 33,
+        "checksum": 3642937060,
+        "credits": 180,
+        "level": 2,
+        "closed": true,
+        "settled": 10,
+        "awayDeliveries": 2,
+        "contracts": 1,
+        "contract": null,
+        "visible": 32,
+        "reflected": 30,
+        "submitted": 32,
+        "checkpoint": 218,
+        "overview": false
+      },
+      "overview": {
+        "tick": 270,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 12,
+        "delivered": 0,
+        "detours": 8,
+        "yielding": 35,
+        "checksum": 1603721574,
+        "credits": 196,
+        "level": 2,
+        "closed": true,
+        "settled": 12,
+        "awayDeliveries": 4,
+        "contracts": 1,
+        "contract": null,
+        "visible": 32,
+        "reflected": 31,
+        "submitted": 32,
+        "checkpoint": 218,
+        "overview": true
+      },
+      "away": {
+        "tick": 342,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 16,
+        "delivered": 0,
+        "detours": 12,
+        "yielding": 33,
+        "checksum": 3271652105,
+        "credits": 228,
+        "level": 2,
+        "closed": true,
+        "settled": 16,
+        "awayDeliveries": 8,
+        "contracts": 1,
+        "contract": null,
+        "visible": 14,
+        "reflected": 14,
+        "submitted": 14,
+        "checkpoint": 218,
+        "overview": false
+      },
+      "home": {
+        "tick": 634,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 24,
+        "delivered": 0,
+        "detours": 22,
+        "yielding": 33,
+        "checksum": 3014497280,
+        "credits": 292,
+        "level": 2,
+        "closed": true,
+        "settled": 24,
+        "awayDeliveries": 12,
+        "contracts": 1,
+        "contract": null,
+        "visible": 48,
+        "reflected": 48,
+        "submitted": 48,
+        "checkpoint": 634,
+        "overview": false
+      },
+      "reload": {
+        "tick": 635,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 24,
+        "delivered": 0,
+        "detours": 22,
+        "yielding": 33,
+        "checksum": 3461417546,
+        "credits": 292,
+        "level": 2,
+        "closed": true,
+        "settled": 24,
+        "awayDeliveries": 12,
+        "contracts": 1,
+        "contract": null,
+        "visible": 48,
+        "reflected": 48,
+        "submitted": 48,
+        "checkpoint": 634,
+        "overview": false
+      },
+      "reset": {
+        "tick": 1,
+        "active": 48,
+        "moving": 48,
+        "deliveries": 0,
+        "delivered": 0,
+        "detours": 0,
+        "yielding": 0,
+        "checksum": 2862358,
+        "credits": 80,
+        "level": 1,
+        "closed": false,
+        "settled": 0,
+        "awayDeliveries": 0,
+        "contracts": 0,
+        "contract": null,
+        "visible": 48,
+        "reflected": 48,
+        "submitted": 48,
+        "checkpoint": 1,
+        "overview": false
+      }
+    }
+  },
+  "distribution": {
+    "49f46c421f2a321b2a099698668f5fefeb5a689b": {
+      "game": {
+        "minifiedJsBundleBytes": 527245,
+        "containsLaneShader": true,
+        "byModule": {
+          "trade": 2057,
+          "settlement": 2256,
+          "logistics": 1872,
+          "traffic": 0,
+          "shipping": 1255,
+          "levels": 10445,
+          "party": 3783,
+          "gpu-network": 0,
+          "gpu-kernel": 4816,
+          "kernels/lanes": 9630,
+          "rpg": 8490,
+          "combat": 2275,
+          "squad": 3370
+        }
+      },
+      "engineOnly": {
+        "minifiedJsBundleBytes": 337823,
+        "containsLaneShader": true,
+        "byModule": {
+          "trade": 2057,
+          "settlement": 2256,
+          "logistics": 1872,
+          "traffic": 0,
+          "shipping": 1255,
+          "levels": 10445,
+          "party": 3783,
+          "gpu-network": 0,
+          "gpu-kernel": 4816,
+          "kernels/lanes": 9630,
+          "rpg": 8455,
+          "combat": 2275,
+          "squad": 3370
+        }
+      }
+    },
+    "5c6114d2b0be4419083826dd7d7883cf502d3175": {
+      "game": {
+        "minifiedJsBundleBytes": 511351,
+        "containsLaneShader": false,
+        "byModule": {
+          "trade": 2057,
+          "settlement": 2256,
+          "logistics": 1872,
+          "traffic": 0,
+          "shipping": 1255,
+          "levels": 10445,
+          "party": 3783,
+          "gpu-network": 0,
+          "gpu-kernel": 0,
+          "kernels/lanes": 0,
+          "rpg": 8490,
+          "combat": 2275,
+          "squad": 3370
+        }
+      },
+      "engineOnly": {
+        "minifiedJsBundleBytes": 261028,
+        "containsLaneShader": false,
+        "byModule": {
+          "trade": 0,
+          "settlement": 0,
+          "logistics": 0,
+          "traffic": 0,
+          "shipping": 0,
+          "levels": 0,
+          "party": 0,
+          "gpu-network": 0,
+          "gpu-kernel": 6057,
+          "kernels/lanes": 0,
+          "rpg": 0,
+          "combat": 0,
+          "squad": 0
+        }
+      }
+    }
+  }
+}

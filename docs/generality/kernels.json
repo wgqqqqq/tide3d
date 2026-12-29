@@ -1,0 +1,341 @@
+{
+  "viewport": {
+    "width": 640,
+    "height": 400
+  },
+  "cases": {
+    "sensors": {
+      "buildId": "935d0ff5db98461ae2f2012cff1c85d91bd172954f6a279d4d7c8df6d4cdca2c",
+      "macos": {
+        "count": 257,
+        "steps": 3,
+        "readbacks": 2
+      },
+      "webgpu": {
+        "count": 257,
+        "steps": 3,
+        "readbacks": 2
+      }
+    },
+    "stars": {
+      "buildId": "397823e74aca06c190b2873e0524220f5d415e7ea989c2bc5a045575309b66c4",
+      "macos": {
+        "adapter": "Metal",
+        "writes": [
+          {
+            "frame": 0,
+            "bytes": 524400
+          },
+          {
+            "frame": 1,
+            "bytes": 64
+          }
+        ],
+        "steadyFrames": 34,
+        "steadyInstanceBytes": 0,
+        "maxSteadyTransferBytes": 0,
+        "motion": {
+          "mae": 14.3831849,
+          "changed": 46256,
+          "peak": 252,
+          "over16": 46025
+        },
+        "reports": []
+      },
+      "webgpu": {
+        "adapter": "WebGPU",
+        "writes": [
+          {
+            "frame": 0,
+            "bytes": 524400
+          },
+          {
+            "frame": 1,
+            "bytes": 64
+          }
+        ],
+        "steadyFrames": 34,
+        "steadyInstanceBytes": 0,
+        "maxSteadyTransferBytes": 352,
+        "motion": {
+          "mae": 14.3831849,
+          "changed": 46256,
+          "peak": 252,
+          "over16": 46025
+        },
+        "reports": []
+      },
+      "crossHost": {
+        "start": {
+          "mae": 0,
+          "changed": 0,
+          "peak": 0,
+          "over16": 0
+        },
+        "end": {
+          "mae": 0,
+          "changed": 0,
+          "peak": 0,
+          "over16": 0
+        }
+      }
+    },
+    "lanes": {
+      "buildId": "8ef7b231e15087c4448b7c9314dc4bb29102c41d4e76618ec35de5c9ac2510f3",
+      "macos": {
+        "adapter": "Metal",
+        "writes": [
+          {
+            "frame": 0,
+            "bytes": 4164
+          },
+          {
+            "frame": 6,
+            "bytes": 672
+          },
+          {
+            "frame": 12,
+            "bytes": 16
+          },
+          {
+            "frame": 18,
+            "bytes": 16
+          },
+          {
+            "frame": 23,
+            "bytes": 672
+          }
+        ],
+        "steadyFrames": 31,
+        "steadyInstanceBytes": 0,
+        "maxSteadyTransferBytes": 0,
+        "motion": {
+          "mae": 1.70184115,
+          "changed": 4047,
+          "peak": 223,
+          "over16": 4047
+        },
+        "reports": [
+          {
+            "delivered": 4,
+            "moving": 10,
+            "observedTick": 18,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 64,
+            "tick": 18,
+            "violations": 0,
+            "visible": 16,
+            "waiting": 6
+          },
+          {
+            "delivered": 5,
+            "moving": 11,
+            "observedTick": 21,
+            "occupants": 2,
+            "poseBytes": 0,
+            "rerouted": 3,
+            "stranded": 0,
+            "summaryBytes": 64,
+            "tick": 21,
+            "violations": 0,
+            "visible": 16,
+            "waiting": 5
+          },
+          {
+            "delivered": 12,
+            "moving": 13,
+            "observedTick": 39,
+            "occupants": 1,
+            "poseBytes": 0,
+            "rerouted": 3,
+            "stranded": 0,
+            "summaryBytes": 64,
+            "tick": 39,
+            "violations": 0,
+            "visible": 8,
+            "waiting": 4
+          },
+          {
+            "delivered": 15,
+            "moving": 13,
+            "observedTick": 57,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 3,
+            "stranded": 0,
+            "summaryBytes": 64,
+            "tick": 57,
+            "violations": 0,
+            "visible": 16,
+            "waiting": 3
+          },
+          {
+            "delivered": 21,
+            "moving": 15,
+            "observedTick": 72,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 3,
+            "stranded": 0,
+            "summaryBytes": 64,
+            "tick": 72,
+            "violations": 0,
+            "visible": 16,
+            "waiting": 2
+          },
+          {
+            "delivered": 35,
+            "moving": 14,
+            "observedTick": 108,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 3,
+            "stranded": 0,
+            "summaryBytes": 64,
+            "tick": 108,
+            "violations": 0,
+            "visible": 16,
+            "waiting": 3
+          }
+        ]
+      },
+      "webgpu": {
+        "adapter": "WebGPU",
+        "writes": [
+          {
+            "frame": 0,
+            "bytes": 4164
+          },
+          {
+            "frame": 6,
+            "bytes": 672
+          },
+          {
+            "frame": 12,
+            "bytes": 16
+          },
+          {
+            "frame": 18,
+            "bytes": 16
+          },
+          {
+            "frame": 23,
+            "bytes": 672
+          }
+        ],
+        "steadyFrames": 31,
+        "steadyInstanceBytes": 0,
+        "maxSteadyTransferBytes": 288,
+        "motion": {
+          "mae": 1.70184115,
+          "changed": 4047,
+          "peak": 223,
+          "over16": 4047
+        },
+        "reports": [
+          {
+            "tick": 18,
+            "observedTick": 18,
+            "visible": 16,
+            "moving": 10,
+            "waiting": 6,
+            "stranded": 0,
+            "delivered": 4,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "poseBytes": 0,
+            "summaryBytes": 64
+          },
+          {
+            "tick": 21,
+            "observedTick": 21,
+            "visible": 16,
+            "moving": 11,
+            "waiting": 5,
+            "stranded": 0,
+            "delivered": 5,
+            "rerouted": 3,
+            "occupants": 2,
+            "violations": 0,
+            "poseBytes": 0,
+            "summaryBytes": 64
+          },
+          {
+            "tick": 39,
+            "observedTick": 39,
+            "visible": 8,
+            "moving": 13,
+            "waiting": 4,
+            "stranded": 0,
+            "delivered": 12,
+            "rerouted": 3,
+            "occupants": 1,
+            "violations": 0,
+            "poseBytes": 0,
+            "summaryBytes": 64
+          },
+          {
+            "tick": 57,
+            "observedTick": 57,
+            "visible": 16,
+            "moving": 13,
+            "waiting": 3,
+            "stranded": 0,
+            "delivered": 15,
+            "rerouted": 3,
+            "occupants": 0,
+            "violations": 0,
+            "poseBytes": 0,
+            "summaryBytes": 64
+          },
+          {
+            "tick": 72,
+            "observedTick": 72,
+            "visible": 16,
+            "moving": 15,
+            "waiting": 2,
+            "stranded": 0,
+            "delivered": 21,
+            "rerouted": 3,
+            "occupants": 0,
+            "violations": 0,
+            "poseBytes": 0,
+            "summaryBytes": 64
+          },
+          {
+            "tick": 108,
+            "observedTick": 108,
+            "visible": 16,
+            "moving": 14,
+            "waiting": 3,
+            "stranded": 0,
+            "delivered": 35,
+            "rerouted": 3,
+            "occupants": 0,
+            "violations": 0,
+            "poseBytes": 0,
+            "summaryBytes": 64
+          }
+        ]
+      },
+      "crossHost": {
+        "start": {
+          "mae": 0,
+          "changed": 0,
+          "peak": 0,
+          "over16": 0
+        },
+        "end": {
+          "mae": 0,
+          "changed": 0,
+          "peak": 0,
+          "over16": 0
+        }
+      }
+    }
+  }
+}
