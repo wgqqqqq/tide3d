@@ -29,18 +29,18 @@ level.onTick(({ tick }) => {
 
 ## 在移动平台上记录落点
 
-接上例。玩家按 E 时，若已站上平台，记下角色中心相对平台的位置。即使落地和按键发生在同一步，也能读取刚刚确定的支撑体。用按下事件的 `tick` 标记这次操作，后续补步就不会因按住按键而重复保存。
+接上例。玩家按 E 时，若已站上平台，记下角色中心相对平台的位置。即使落地和按键发生在同一步，也能读取刚刚确定的支撑体。
 
 ```ts
-let markTick = 0;
-level.onInput('interact', ({ tick }) => { markTick = tick; });
-level.afterPhysics(({ tick }) => {
-  if (tick !== markTick || hero.support !== lift) return;
+level.afterPhysics(() => {
+  if (!game.input.pressed('interact') || hero.support !== lift) return;
   const [x, y, z] = hero.worldPosition;
   const [px, py, pz] = lift.worldPosition;
   game.save({ offset: [x - px, y - py, z - pz] });
 });
 ```
+
+`game.input.pressed(action)` 表示本固定步内动作至少一次从松开变为按下。`onTick` 和 `afterPhysics` 都能重复读取。即使同一步内已松开，`pressed` 仍为 `true`，此时 `held` 为 `false`。零步帧保留待处理输入，持续按住时后续补步不会重复触发。
 
 1. 输入和 `onTick` 读取上一步位姿，提交本步移动。Rust 完成碰撞后，SDK 更新 `body.worldPosition`、速度、接地状态和 Three 对象，执行待处理的 `level.onReady`，再分发触发区与拾取事件。
 2. `game.afterPhysics` 和 `level.afterPhysics` 按订阅顺序同步执行，收到同一步的 `{ tick, delta }`。可在这里查询距离、调用 `game.actors.interact(player)` 或保存交互结果。存档仍由游戏显式选择数据。此时提交的移动或瞬移会在下一步生效。

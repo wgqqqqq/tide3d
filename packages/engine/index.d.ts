@@ -86,6 +86,8 @@ export interface GameInput {
   /** Queue an edge for the next simulation tick, including on zero-step frames. */
   set(action: string, pressed: boolean): void;
   held(action: string): boolean;
+  /** True on a rising edge this tick, even after release. Reads do not consume the edge. */
+  pressed(action: string): boolean;
   /** Unit XZ movement from left/right/up/down. Up is negative Z. */
   axis(): [number, number];
   /** Drag delta this simulation tick in fractions of viewport width and height, positive right/down. */
@@ -344,6 +346,11 @@ export class Game {
   ): Promise<SceneAsset>;
   save<T = null>(data?: T): SaveSnapshot<T>;
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
+  /** Restore the slot. A missing slot or null data yields a deep copy of initial. */
+  loadOr<T>(initial: T): T;
+  /** Overwrite the slot with zeroed quests and no level snapshots. Returns a deep copy
+   * of initial without resetting the tick or rebuilding the current level. */
+  restart<T>(initial: T): T;
   /** Return the active controller for a registered NPC. */
   npc(id: string): NPC | undefined;
   /** Look up a stable ID registered in the active level. */

@@ -124,13 +124,33 @@ export class Progress {
     this.#source = source;
   }
 
+  #write(state) {
+    const text = JSON.stringify(state, jsonValue);
+    const saved = JSON.parse(text);
+    this.#storage?.setItem(this.#key, text);
+    return saved;
+  }
+
   save(data = null) {
     const state = { version: 1, quests: this.quests.snapshot(), data };
     const rows = this.captureLevels();
     if (rows.size) state.levels = Object.fromEntries(rows);
-    const text = JSON.stringify(state, jsonValue);
-    this.#storage?.setItem(this.#key, text);
-    return JSON.parse(text);
+    return this.#write(state);
+  }
+
+  restart(initial) {
+    const quests = this.quests.snapshot();
+    for (const id of Object.keys(quests)) quests[id] = 0;
+    // Skip the old level's writers. Commit only after validation and storage succeed.
+    const saved = this.#write({ version: 1, quests, data: initial });
+    this.quests.restore(saved.quests);
+    this.commitLevels(new Map());
+    return saved.data;
+  }
+
+  loadOr(initial) {
+    const fallback = copyState(initial);
+    return this.load() ?? fallback;
   }
 
   load(snapshot) {

@@ -30,4 +30,6 @@ export class Progress {
   save<T = null>(data?: T): SaveSnapshot<T>;
   /** Restores counters and selects component data for the next level build. Missing slot returns undefined. */
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
+  loadOr<T>(initial: T): T;
+  restart<T>(initial: T): T;
 }

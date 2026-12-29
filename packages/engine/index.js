@@ -748,6 +748,12 @@ export class Game {
   load(snapshot) {
     return this.#progress.load(snapshot);
   }
+  loadOr(initial) {
+    return this.#progress.loadOr(initial);
+  }
+  restart(initial) {
+    return this.#progress.restart(initial);
+  }
 
   npc(id) {
     return controllerFor(this.find(id));

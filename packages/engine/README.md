@@ -309,19 +309,22 @@ game.input.on('interact', () => game.actors.interact(player));
 
 ### 续玩与重开
 
-`game.save(initial)` 和 `game.save(null)` 都会保存当前任务计数和关卡组件状态，参数只决定自定义数据。有存储时，写入 `null` 后调用 `game.load()` 会得到 `null`，槽位不存在时则得到 `undefined`。删除槽位需由宿主或存储适配器另行处理。
-
-以上例的 `deliver` 为唯一任务时，用这段代码替换下例的 `game.levels.go('dock')`。按 R 重开时，先载入任务归零且不含关卡状态的快照，再覆盖存档并重建关卡。
+先注册任务和关卡，再用这段代码替换下例的 `game.levels.go('dock')`。让存档和初值使用相同的数据结构。
 
 ```ts
-const initial = { checkpoint: 'dock' };
-game.levels.go((game.load<typeof initial>() ?? initial).checkpoint);
+const initial = { checkpoint: 'dock', cells: 1 };
+let state = game.loadOr(initial);
+game.levels.go(state.checkpoint);
+game.input.on('save', () => game.save(state));
 game.input.on('restart', () => {
-  game.load({ version: 1, quests: { deliver: 0 }, data: initial });
-  game.save(initial);
-  game.levels.go(initial.checkpoint);
+  state = game.restart(initial);
+  game.levels.go(state.checkpoint);
 });
 ```
+
+- `loadOr(initial)` 恢复任务和关卡快照，返回存档数据的深拷贝。没有存档或存档数据为 `null` 时返回初值的深拷贝。读档不会写入槽位。存档损坏时会抛错。
+- `restart(initial)` 用初值覆盖当前槽位，清零所有已注册任务，丢弃全部关卡快照，返回初值的深拷贝。全局 `tick` 继续递增，当前关卡保持运行，显式调用 `levels.go` 才会重建。初值必须是 JSON 数据。校验或同步写入失败会抛错并保留原有任务和关卡状态。没有存储适配器时只重置内存中的进度。
+- `game.save(initial)` 和 `game.save(null)` 都会保存当前任务计数和关卡组件状态，参数只决定自定义数据。写入 `null` 后 `game.load()` 返回 `null`，槽位不存在时返回 `undefined`。删除槽位需由宿主或存储适配器另行处理。
 
 ## 动画、机关、界面与关卡
 

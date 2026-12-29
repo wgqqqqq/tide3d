@@ -3,6 +3,7 @@
 export class Input {
   #queue = new Map();
   #held = new Map();
+  #pressedThisTick = new Set();
   #presses = new Map();
   #releases = new Map();
   #game;
@@ -40,6 +41,10 @@ export class Input {
 
   held(action) {
     return this.#held.has(action);
+  }
+
+  pressed(action) {
+    return this.#pressedThisTick.has(action);
   }
 
   axis() {
@@ -107,6 +112,7 @@ export class Input {
   }
 
   consume(tick) {
+    this.#pressedThisTick.clear();
     this.#dx = this.#pendingX;
     this.#dy = this.#pendingY;
     this.#pendingX = this.#pendingY = 0;
@@ -122,6 +128,7 @@ export class Input {
           continue;
         }
         this.#held.set(action, new Set([source]));
+        this.#pressedThisTick.add(action);
       } else {
         if (!sources?.delete(source) || sources.size) continue;
         this.#held.delete(action);

@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { Scene, PerspectiveCamera } from '../../target/tide3d-three/index.js';
+import { initSync, Simulation } from '../../target/tide3d-three/backend.js';
+
+initSync({
+  module: readFileSync(new URL('../../target/tide3d-three/backend_bg.wasm', import.meta.url)),
+});
+const hook = registerHooks({
+  resolve(name, context, next) {
+    if (name !== '@tide3d/three') return next(name, context);
+    return {
+      url: new URL('../../target/tide3d-three/index.js', import.meta.url).href,
+      shortCircuit: true,
+    };
+  },
+});
+const { Game } = await import('./index.js');
+hook.deregister();
+globalThis.__tideAgent = true;
+globalThis.__tideHost = { createSimulation: () => new Simulation() };
+
+function memory() {
+  const slots = new Map();
+  return {
+    getItem: (key) => slots.get(key),
+    setItem: (key, value) => slots.set(key, value),
+  };
+}
+
+function create(storage, saveKey = 'dock') {
+  const game = new Game({ scene: new Scene(), camera: new PerspectiveCamera(), storage, saveKey });
+  game.quests.add('cells', { target: 3 }).add('gate');
+  return game;
+}
+
+test('loadOr detaches defaults and restored data, never writing a missing slot', () => {
+  const storage = memory();
+  const game = create(storage);
+  const initial = { bag: ['key'] };
+  const state = game.loadOr(initial);
+  state.bag.push('lamp');
+  assert.deepEqual(initial.bag, ['key']);
+  assert.equal(game.load(), undefined);
+  game.quests.advance('cells');
+  game.save(state);
+  const restored = create(storage);
+  const copy = restored.loadOr(initial);
+  assert.deepEqual(copy, state);
+  assert.equal(restored.quests.get('cells'), 1);
+  copy.bag.pop();
+  assert.deepEqual(restored.loadOr(initial), state);
+  for (const value of [false, 0, '']) {
+    game.save(value);
+    assert.equal(restored.loadOr('default'), value);
+  }
+  game.quests.advance('gate');
+  game.save(null);
+  assert.equal(restored.load(), null);
+  const fallback = restored.loadOr(initial);
+  assert.deepEqual(fallback, initial);
+  assert.notEqual(fallback.bag, initial.bag);
+  assert.equal(restored.quests.complete('gate'), true);
+});
+
+test('restart replaces one slot and discards old and active levels without rebuilding or rewinding', () => {
+  const storage = memory();
+  const game = create(storage);
+  const other = create(storage, 'other');
+  other.save('keep');
+  let hp;
+  for (const room of ['dock', 'hill']) {
+    game.levels.add(room, (level) => {
+      const actor = (hp = { value: 10 });
+      level.persist('guard', {
+        save: () => actor.value,
+        restore: (value) => { actor.value = value; },
+      });
+    });
+  }
+  game.levels.go('dock');
+  hp.value = 2;
+  game.levels.go('hill');
+  hp.value = 3;
+  game.quests.advance('gate');
+  game.quests.advance('cells', 2);
+  assert.deepEqual(game.save('old').levels, { dock: { guard: 2 }, hill: { guard: 3 } });
+  game.start().step();
+  const initial = { bag: ['key'] };
+  // Resetting must not try to serialize a discarded live component.
+  hp.value = NaN;
+  const state = game.restart(initial);
+  assert.deepEqual(state, initial);
+  assert.equal(game.tick, 1);
+  assert.equal(game.levels.current, 'hill');
+  assert.ok(Number.isNaN(hp.value));
+  assert.deepEqual(game.quests.snapshot(), { cells: 0, gate: 0 });
+  state.bag.pop();
+  assert.deepEqual(initial.bag, ['key']);
+  assert.deepEqual(create(storage).load(), initial);
+  assert.equal(other.load(), 'keep');
+  const empty = { version: 1, quests: { cells: 0, gate: 0 }, data: initial };
+  assert.deepEqual(JSON.parse(storage.getItem('dock')), empty);
+  assert.deepEqual(game.save(initial), empty);
+  for (const room of ['dock', 'hill']) {
+    game.levels.go(room);
+    assert.equal(hp.value, 10);
+  }
+  game.step();
+  assert.equal(game.tick, 2);
+  assert.equal(game.quests.advance('cells', 5), 3);
+});
+
+test('invalid JSON and failed writes leave counters, storage and live level capture intact', () => {
+  const storage = memory();
+  const game = create(storage);
+  let hp = 1;
+  game.levels.add('dock', (level) => level.persist('guard', { save: () => hp, restore() {} }));
+  game.levels.go('dock');
+  game.quests.advance('gate');
+  const saved = game.save('old');
+  game.quests.advance('cells');
+  const cycle = {};
+  cycle.self = cycle;
+  for (const value of [undefined, NaN, Infinity, 1n, new Date(), { bad: () => {} }, cycle]) {
+    assert.throws(() => game.restart(value), TypeError);
+    assert.throws(() => game.loadOr(value), TypeError);
+  }
+  const write = storage.setItem;
+  storage.setItem = () => { throw Error('quota'); };
+  assert.throws(() => game.restart('new'), /quota/);
+  assert.deepEqual(JSON.parse(storage.getItem('dock')), saved);
+  assert.deepEqual(game.quests.snapshot(), { cells: 1, gate: 1 });
+  storage.setItem = write;
+  hp = 2;
+  assert.equal(game.save('old').levels.dock.guard, 2);
+  storage.setItem('dock', '{');
+  assert.throws(() => game.loadOr('default'), SyntaxError);
+  assert.deepEqual(game.quests.snapshot(), { cells: 1, gate: 1 });
+});
+
+test('restart without storage resets live progress and returns detached JSON', () => {
+  const game = create();
+  game.quests.advance('cells');
+  const initial = { bag: [] };
+  game.restart(initial).bag.push('key');
+  assert.deepEqual(initial.bag, []);
+  assert.equal(game.quests.get('cells'), 0);
+  assert.equal(game.load(), undefined);
+  assert.equal(game.loadOr(false), false);
+});

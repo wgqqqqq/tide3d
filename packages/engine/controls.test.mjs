@@ -60,6 +60,48 @@ const controls = () =>
   new GamePanel(8, 4).button('attack', 0, 0, 8, 4, { hold: true }).button('jump', 4, 0, 4, 2);
 const bounds = { x: 0.5, y: 0.5, width: 0.5, height: 0.5 };
 
+test('pressed preserves taps across both tick phases and clears on every catch-up step', (t) => {
+  const { game } = setup(t);
+  const { input } = game;
+  const before = [];
+  const after = [];
+  const edges = [];
+  function read() {
+    const left = input.pressed('left');
+    assert.equal(input.pressed('left'), left);
+    return [left, input.held('left'), input.pressed('right'), input.held('right')];
+  }
+  input.on('left', ({ tick }) => edges.push([tick, 'down', input.pressed('left')]));
+  input.onRelease('left', ({ tick }) => edges.push([tick, 'up', input.pressed('left')]));
+  game.onTick(() => before.push(read()));
+  game.afterPhysics(() => after.push(read()));
+
+  input.set('left', true);
+  input.set('left', false);
+  const replay = [
+    { tick: 1, action: 'right', pressed: true },
+    { tick: 2, action: 'right', pressed: true },
+    { tick: 3, action: 'right', pressed: false },
+    { tick: 3, action: 'right', pressed: true },
+    { tick: 3, action: 'right', pressed: false },
+  ];
+  assert.equal(game.advance(1 / 120, replay), 0);
+  assert.deepEqual(read(), [false, false, false, false]);
+  assert.equal(game.advance(7 / 120), 4);
+  assert.deepEqual(before, [
+    [true, false, true, true],
+    [false, false, false, true],
+    [false, false, true, false],
+    [false, false, false, false],
+  ]);
+  assert.deepEqual(after, before);
+  assert.deepEqual(edges, [
+    [1, 'down', true],
+    [1, 'up', true],
+  ]);
+  game.stop();
+});
+
 test('move, look, hold and tap together without duplicate catch-up edges or deltas', (t) => {
   const { game, __touch: send } = setup(t);
   const { input } = game;
@@ -126,6 +168,7 @@ test('only the last keyboard, script or pointer source releases an action', (t) 
   send(2, 'end');
   game.step();
   assert.ok(game.input.held('attack'));
+  assert.equal(game.input.pressed('attack'), false);
   game.input.set('attack', false);
   game.step();
   send(3, 'start', 0.625, 0.875);
