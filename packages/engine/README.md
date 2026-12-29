@@ -307,6 +307,22 @@ game.input.on('interact', () => game.actors.interact(player));
 - `const save = game.save({ checkpoint: 'dock' })` 保存任务计数和自定义 JSON。新游戏先声明相同任务，再用 `game.load(save)` 恢复计数并取回数据，可在挂接物理和启动前执行。`Game` 默认使用宿主提供的同步存储，也可传 `storage` 和 `saveKey` 指定存储与槽位。`game.load()` 读取该槽位，无存储时由调用方保管存档。关卡与物体由游戏代码重建。
 - `game.worldPosition(object, target?)` 返回 Three 的 `Vector3`。多个挂点用 `game.worldPositions([hand, item])` 共享一次[场景查询](../../docs/scene-state.md)。只在显式查询或 `snapshot()` 时遍历场景并向 Rust 提交变更。首次全量，后续仅发送有变化的局部矩阵、父 ID、可见性及删除行。Rust 回传全部节点的世界矩阵和层级可见性。查询镜像独立于物理步和渲染桥。
 
+### 续玩与重开
+
+`game.save(initial)` 和 `game.save(null)` 都会保存当前任务计数和关卡组件状态，参数只决定自定义数据。有存储时，写入 `null` 后调用 `game.load()` 会得到 `null`，槽位不存在时则得到 `undefined`。删除槽位需由宿主或存储适配器另行处理。
+
+以上例的 `deliver` 为唯一任务时，用这段代码替换下例的 `game.levels.go('dock')`。按 R 重开时，先载入任务归零且不含关卡状态的快照，再覆盖存档并重建关卡。
+
+```ts
+const initial = { checkpoint: 'dock' };
+game.levels.go((game.load<typeof initial>() ?? initial).checkpoint);
+game.input.on('restart', () => {
+  game.load({ version: 1, quests: { deliver: 0 }, data: initial });
+  game.save(initial);
+  game.levels.go(initial.checkpoint);
+});
+```
+
 ## 动画、机关、界面与关卡
 
 [《潮汐秘境》](../../examples/tide-vault/main.ts) 用一个脚本运行在四个宿主。`diver` 是通过静态导入取得的 GLB 字节。下面的代码放在异步初始化函数内。

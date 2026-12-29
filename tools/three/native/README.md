@@ -39,6 +39,8 @@ node tools/three/native/check-save.mjs examples/polar-greenhouse/main.ts --input
 
 按住 D 走 26 步，继续按住 D 并同时按下 E、P 再走一步。每段写大写字母组合和固定步数，`-:3` 表示松开全部按键等 3 步。首段等待时用 `--input=-:3,P:1`。默认 `P:1`。游戏自行绑定按键、在最后一步调用 `game.save()`，并在启动时调用 `game.load()` 恢复。脚本通过原生键盘事件和 `game.step()` 驱动一个正常调用 `game.start()` 的游戏。请让游戏启动后及每步结束时的 `scene.userData.trial` 包含可读的纯 JSON 状态。`--fields` 指定要比较的顶层字段，省略时取保存时的所有字段。
 
+如果在 `game.start()` 后立即同步注册 `game.renderer.ready.then(...)`，检查器会等这些回调的同步部分执行完，再读取第 0 步状态。回调中的资源加载及后续 `await` 不在等待范围内。
+
 命令把同一份带观测器的包交给两个 QuickJS 进程。第一个退出后，第二个从本次专用的临时目录读盘，在第 0 步核对恢复结果。即使设置了 `TIDE_SAVE_DIR`，也不会使用正式存档。试跑结束删除临时目录。标准输出为一份 JSON，包含 `buildId`、两个进程的 PID、读写记录、存档字节数、`initial`、`saved`、`restored` 和差异字段。成功要求至少一个所选字段发生变化，且读回后所有所选字段与保存时完全一致。业务目标是否达成还需核对对应字段值。
 
 失败时退出码非零，查看 `phase` 和 `error`。`NO_SAVE` 说明最后一步没有写盘，检查按键和存档时机。`NO_LOAD` 说明新进程未先读到同一存档，检查 `saveKey` 和启动顺序。`RESTORE_MISMATCH` 可按 `differences` 排查漏存或未应用的字段。`MISSING_FIELD` 表示某次观测缺字段。`UNCHANGED` 时请选择能改变状态的操作和字段。

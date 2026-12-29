@@ -71,6 +71,36 @@ test('QuickJS saves on a keyboard edge and a fresh process restores before tick 
   assert.equal(result.reload.io[0].hit, true);
 });
 
+test('wait for initialization registered on renderer.ready just after start', async (t) => {
+  const source = `
+    import { Game } from '@tide3d/engine';
+    import { Scene, PerspectiveCamera } from '@tide3d/three';
+    const scene = new Scene();
+    const game = new Game({ scene, camera: new PerspectiveCamera(), saveKey: '灯塔',
+      keys: { KeyP: 'save' } });
+    game.start();
+    game.renderer.ready.then(() => {
+      const state = scene.userData.trial = game.load() ?? { x: 0 };
+      game.onTick(() => {
+        state.x++;
+        if (game.input.held('save')) game.save(state);
+      });
+    });
+  `;
+  const result = await check(t, { source, input: 'P:1', fields: 'x' });
+  assert.deepEqual(result.initial, { x: 0 });
+  assert.deepEqual(result.saved, { x: 1 });
+  assert.deepEqual(result.restored, result.saved);
+});
+
+test('detect a ready callback that overwrites restored state before the first tick', async (t) => {
+  const source = entry() + 'game.renderer.ready.then(() => { state.x = 0; });';
+  const result = await check(t, { source, code: 'RESTORE_MISMATCH' });
+  assert.deepEqual(result.differences, ['x']);
+  assert.equal(result.saved.x, 4);
+  assert.equal(result.restored.x, 0);
+});
+
 test('reject a missing or stale save', async (t) => {
   for (const input of ['D:5', 'DP:1,D:4']) await check(t, { input, code: 'NO_SAVE' });
 });

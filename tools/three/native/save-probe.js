@@ -58,7 +58,9 @@ Game.prototype.start = function () {
   if (game && game !== this) throw Error('Expected a single Game');
   if (!game) {
     game = this;
-    game.renderer.ready.then(run);
+    // Let ready handlers registered synchronously after start() finish their
+    // synchronous setup before sampling tick zero. This does not await assets.
+    game.renderer.ready.then(() => Promise.resolve().then(run));
   }
   return result;
 };
