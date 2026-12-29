@@ -349,7 +349,8 @@ export class Game {
   /** Restore the slot. A missing slot or null data yields a deep copy of initial. */
   loadOr<T>(initial: T): T;
   /** Overwrite the slot with zeroed quests and no level snapshots. Returns a deep copy
-   * of initial without resetting the tick or rebuilding the current level. */
+   * of initial without resetting the tick or rebuilding the current level.
+   * Throws before writing if called during levels.go() or levels.clear(). */
   restart<T>(initial: T): T;
   /** Return the active controller for a registered NPC. */
   npc(id: string): NPC | undefined;

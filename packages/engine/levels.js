@@ -12,6 +12,7 @@ import { addParty, addCampaign, addNPC } from './roleplay.js';
 import { Progress, copyState } from './progress.js';
 
 export const physicsReady = Symbol('physicsReady');
+export const levelTransition = Symbol('levelTransition');
 // Scene assets and building scopes can retire clones, tags and bodies together.
 export const sceneScope = Symbol('sceneScope');
 
@@ -596,6 +597,9 @@ export class Levels {
   }
   get detail() {
     return this.#active?.detail;
+  }
+  get [levelTransition]() {
+    return this.#switching;
   }
   get current() {
     return this.#active?.name;

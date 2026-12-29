@@ -156,3 +156,43 @@ test('restart without storage resets live progress and returns detached JSON', (
   assert.equal(game.load(), undefined);
   assert.equal(game.loadOr(false), false);
 });
+
+test('restart inside a level builder fails before writing and keeps the previous level live', () => {
+  const storage = memory();
+  const write = storage.setItem;
+  let writes = 0;
+  storage.setItem = (key, value) => {
+    writes++;
+    write(key, value);
+  };
+  const game = create(storage);
+  let hp = 2;
+  game.levels.add('dock', (level) => level.persist('guard', { save: () => hp, restore() {} }));
+  game.levels.add('hill', () => game.restart('new'));
+  game.levels.go('dock');
+  game.quests.advance('gate');
+  const saved = game.save('old');
+
+  assert.throws(() => game.levels.go('hill'), /restart.*level transition/);
+  assert.equal(writes, 1);
+  assert.deepEqual(JSON.parse(storage.getItem('dock')), saved);
+  assert.equal(game.levels.current, 'dock');
+  assert.equal(game.quests.get('gate'), 1);
+  hp = 3;
+  assert.equal(game.save('old').levels.dock.guard, 3);
+  assert.equal(game.restart('new'), 'new');
+  assert.equal(game.save('new').levels, undefined);
+});
+
+test('restart is also rejected during level cleanup and allowed once clear returns', () => {
+  const game = create();
+  game.levels.add('dock', (level) => {
+    level.onLeave(() => assert.throws(() => game.restart('new'), /restart.*level transition/));
+  });
+  game.levels.go('dock');
+  game.quests.advance('gate');
+  game.levels.clear();
+  assert.equal(game.quests.get('gate'), 1);
+  assert.equal(game.restart('new'), 'new');
+  assert.equal(game.quests.get('gate'), 0);
+});

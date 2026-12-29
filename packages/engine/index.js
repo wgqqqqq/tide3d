@@ -10,7 +10,7 @@ import {
 import { Progress } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
 import { loadScene } from './scene-asset.js';
-import { Levels, physicsReady } from './levels.js';
+import { Levels, levelTransition, physicsReady } from './levels.js';
 import { controllerFor } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
@@ -752,6 +752,8 @@ export class Game {
     return this.#progress.loadOr(initial);
   }
   restart(initial) {
+    // A pending transition could commit its old snapshots after the reset.
+    if (this.levels[levelTransition]) throw Error('Call game.restart() outside a level transition');
     return this.#progress.restart(initial);
   }
 
