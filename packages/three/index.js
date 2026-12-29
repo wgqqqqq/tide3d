@@ -222,7 +222,9 @@ export class TideRenderer {
     if (this.toneMapping === NoToneMapping) return null;
     if (!(Number.isFinite(this.toneMappingExposure) && this.toneMappingExposure >= 0))
       throw new RangeError('Exposure must be finite and nonnegative');
-    return this.toneMappingExposure;
+    // Match WebGLRenderer: intermediate camera targets carry scene light.
+    // Applying ACES here would clip highlights before the bloom threshold.
+    return this.#target ? null : this.toneMappingExposure;
   }
   compile(scene, camera) {
     if (this.#disposed) throw new Error('Cannot compile after dispose()');

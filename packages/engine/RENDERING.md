@@ -73,6 +73,27 @@ game.postProcess = level.own(new Bloom({ strength: 1.2, threshold: 0.65 }));
 - `setColors(zenith, horizon, ground?)` 复用一张 1 × 256 的 sRGB 纹理。渐变上下端位于球顶和球底。朝阳、星辰和云层可另用网格绘制。这个组件没有天体运动、大气散射或环境照明模型。
 - 场景雾沿用 `T.FogExp2(color,density)` 或 `T.Fog(color,near,far)`。设置 `material.fog = false` 可单独豁免某个物体，天空默认豁免。`Scene` 的雾请由调用方管理。带雾的后处理场景应有可见的标准材质网格，使相机目标走带光照的世界管线。仅基础材质和自定义着色器的离屏快捷路径不计算雾。
 
+## 曝光和高光
+
+例如在游戏启动后响应画质开关。`game.renderer` 在默认窗口启动时创建，纯逻辑宿主可不提供渲染器。
+
+```ts
+import * as T from '@tide3d/three';
+import { Bloom } from '@tide3d/engine';
+
+const renderer = game.renderer;
+if (renderer) {
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  game.postProcess = level.own(new Bloom({ threshold: 1, strength: 0.75 }));
+}
+```
+
+- 默认 `T.NoToneMapping`。直接绘制时，ACES 在线性颜色上执行，单个材质可用 `toneMapped: false` 跳过。普通相机渲染目标保留线性颜色，依赖超亮值时请选择半浮点目标。自定义离屏管线以前若依赖提前映射的图像，需要在最终输出时执行转换。
+- `Bloom` 先保留线性 HDR、提取亮部、模糊并相加，最后按曝光做一次 ACES 和 sRGB 输出。`toneMappingExposure` 可以为 0，改曝光不改变提取阈值。`ColorGrade` 在颜色调整后执行同一输出转换，写回离屏目标时保留线性结果。
+- 全屏变换不会保留各个材质的 `toneMapped` 标记。`Bloom` 的游戏 HUD 最后叠加，`ColorGrade` 则会连同 HUD 一起处理。这是内部 HDR 运算，屏幕输出仍为 sRGB。未实现 HDR 显示器输出、自动曝光或任意 three.js 后处理链。
+- 在[灯影水门](../../examples/glow-lab/README.md)按 T 切换档位。[色块回归](../../tools/three/reference/hdr-output.mjs)用相同的发光材质对照 three.js r188 的 WebGLRenderer。
+
 ## 泛光
 
 `new Bloom()` 提供五次绘制。世界先绘入全分辨率 RGBA16F 目标，提取亮部到宽高各为四分之一的缓冲区，用两个低分辨率目标轮换执行横向、纵向高斯模糊，最后叠回世界并转到 sRGB。HUD 在最终合成阶段绘制，白色文字和按钮不会发光。`renderer.info.tide.passDraws` 仅描述最后一次绘制中的调用数。

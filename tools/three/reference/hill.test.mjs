@@ -43,7 +43,7 @@ async function fixture() {
   const scene = new T.Scene();
   const renderer = new T.WebGLRenderer({ canvas: { width: 960, height: 600, style: {} } });
   await renderer.ready;
-  return { renderer, scene, camera, uploads, frames, frees: () => frees };
+  return { renderer, scene, camera, uploads, frames, backend, frees: () => frees };
 }
 
 test('warmup, exposure, material opt-out, reset and final teardown', async () => {
@@ -100,4 +100,41 @@ test('screen-oriented primitives preserve source data, filter degenerate segment
   r.render(scene, camera);
   assert.equal(r.info.tide.expandedSegments, 0);
   r.dispose();
+});
+
+test('lit camera targets preserve linear highlights, display restores ACES', async () => {
+  const { renderer, scene, camera, frames, backend } = await fixture();
+  const m = new T.MeshStandardMaterial({ emissive: 0xffcc00, emissiveIntensity: 4 });
+  scene.add(new T.Mesh(new T.BoxGeometry(), m));
+  const intermediate = [];
+  Object.assign(backend, {
+    target_buffer() {},
+    target_image() {},
+    target_release() {},
+    target_draw: () => true,
+    target_scene(id, view, palette) {
+      intermediate.push({ view: [...view], palette: [...palette] });
+      return true;
+    },
+  });
+  const world = new T.WebGLRenderTarget(32, 32, { type: T.HalfFloatType });
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.25;
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(world);
+  renderer.render(scene, camera);
+  m.toneMapped = false;
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+  assert.equal(intermediate.length, 2);
+  for (const row of intermediate) {
+    assert.equal(row.view.length, frames[0].view.length - 2);
+    assert.equal(row.palette[7], 4);
+    assert.equal(row.palette[4], frames[0].palette[4]);
+  }
+  assert.deepEqual(frames[1].view.slice(-2), [-2, 1.25]);
+  assert.equal(frames[1].palette[4] - frames[0].palette[4], 256);
+  world.dispose();
+  renderer.dispose();
 });

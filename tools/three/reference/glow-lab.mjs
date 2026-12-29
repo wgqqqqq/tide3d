@@ -29,13 +29,21 @@ const stops=[
  ['night',s=>s.night,()=>tap('Space')],
  ['wide',s=>s.radius>2,()=>tap('KeyC')],
  ['side',s=>s.side,()=>{tap('KeyC');tap('Space');tap('KeyN')}],
- ['restore',s=>!s.side&&!s.night&&s.radius<2],
+ ['restore',s=>!s.side&&!s.night&&s.radius<2,()=>tap('KeyT')],
+ ['filmic',s=>s.exposure===1,()=>tap('KeyT')],
+ ['low',s=>s.exposure===0.55,()=>tap('KeyT')],
+ ['high',s=>s.exposure===1.5,()=>tap('KeyT')],
+ ['off',s=>s.exposure===null],
 ];
 `;
-const tags = 'sunset direct again clear mist night wide side restore'.split(' ');
+const tags = 'sunset direct again clear mist night wide side restore filmic low high off'.split(
+  ' ',
+);
 export const result = await checkGame('glow-lab', driver, tags, (rows) => {
   for (const state of rows) {
     const { capture, pass, pipeline } = state;
+    const stops = { filmic: 1, low: 0.55, high: 1.5 };
+    assert.equal(state.exposure, stops[capture] ?? null);
     assert.equal(state.gap, 0);
     assert.equal(state.bloom, capture !== 'direct');
     assert.equal(state.fog, capture !== 'clear');

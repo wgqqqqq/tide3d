@@ -12,7 +12,7 @@ const game = new Game({
   scene,
   camera,
   panelInput: true,
-  keys: { KeyB: 'bloom', KeyF: 'fog', KeyN: 'night', KeyC: 'view' },
+  keys: { KeyB: 'bloom', KeyF: 'fog', KeyN: 'night', KeyC: 'view', KeyT: 'exposure' },
 });
 game.levels.add('water', (level) => {
   const sky = level.own(new SkyDome(scene, camera, { zenith: 0x211460, horizon: 0xf8845e }));
@@ -20,6 +20,8 @@ game.levels.add('water', (level) => {
   scene.fog = mist;
   const bloom = level.own(new Bloom({ threshold: 0.63, radius: 1.35, strength: 1.15 }));
   game.postProcess = bloom;
+  const stops = [null, 1, 0.55, 1.5] as const;
+  let preset = 0;
   let night = false,
     side = false;
   const head = new GamePanel(1120, 69),
@@ -42,6 +44,13 @@ game.levels.add('water', (level) => {
         align: 'right',
       });
     bar.clear();
+    const exposure = stops[preset];
+    head.button('exposure', 418, 5, 287, 58, {
+      label: exposure === null ? 'T  ACES OFF' : 'T  ACES ' + exposure.toFixed(2),
+      scale: 3,
+      color: ink,
+      background: exposure === null ? pearl : gold,
+    });
     const buttons = [
       ['bloom', 'B  BLOOM', bloom.enabled],
       ['fog', 'F  MIST', !!scene.fog],
@@ -58,6 +67,15 @@ game.levels.add('water', (level) => {
       }),
     );
   }
+  level.onInput('exposure', () => {
+    const renderer = game.renderer;
+    if (!renderer) return;
+    preset = (preset + 1) % stops.length;
+    const exposure = stops[preset];
+    renderer.toneMapping = exposure === null ? T.NoToneMapping : T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = exposure ?? 1;
+    paint();
+  });
   level.onInput('bloom', () => {
     bloom.enabled = !bloom.enabled;
     paint();
@@ -87,8 +105,16 @@ game.levels.add('water', (level) => {
   });
   level.onLeave(() => {
     scene.fog = null;
+    if (game.renderer && preset !== 0) {
+      game.renderer.toneMapping = T.NoToneMapping;
+      game.renderer.toneMappingExposure = 1;
+    }
   });
   level.inspect('lab', () => ({
+    exposure:
+      game.renderer?.toneMapping === T.ACESFilmicToneMapping
+        ? game.renderer.toneMappingExposure
+        : null,
     bloom: bloom.enabled,
     fog: !!scene.fog,
     night,

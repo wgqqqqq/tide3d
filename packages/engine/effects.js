@@ -1,4 +1,5 @@
 import {
+  ACESFilmicToneMapping,
   AdditiveBlending,
   Color,
   BackSide,
@@ -306,6 +307,30 @@ export class ParticleEmitter {
   }
 }
 
+// Mirror aces_display in src/driven/shading.wgsl for post-processed frames.
+// A negative value bypasses the fit. Zero exposure must still map to black.
+const displayExposure = (renderer) =>
+  renderer.toneMapping === ACESFilmicToneMapping ? renderer.toneMappingExposure : -1;
+const displayTransform = `
+uniform float displayExposure;
+vec3 toDisplay(vec3 c){
+  c=max(c,vec3(0.0));
+  if(displayExposure>=0.0){
+    mat3 toAP1=mat3(0.59719,0.07600,0.02840,
+                    0.35458,0.90834,0.13383,
+                    0.04823,0.01566,0.83777);
+    mat3 toRGB=mat3(1.60475,-0.10208,-0.00327,
+                    -0.53108,1.10813,-0.07276,
+                    -0.07367,-0.00605,1.07602);
+    vec3 v=toAP1*min(c*(displayExposure/0.6),vec3(65504.0));
+    vec3 a=v*(v+0.0245786)-0.000090537;
+    vec3 b=v*(0.983729*v+0.432951)+0.238081;
+    c=clamp(toRGB*(a/b),0.0,1.0);
+  }
+  vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;
+  return mix(c*12.92,high,step(vec3(0.0031308),c));
+}`;
+
 // One camera target followed by a real full-screen shader. No per-frame
 // resource creation. The renderer translates sampling orientation for us.
 export class ColorGrade {
@@ -329,6 +354,8 @@ export class ColorGrade {
           imageMap: { value: this.#target.texture },
           saturation: { value: saturation },
           vignette: { value: vignette },
+          displayExposure: { value: -1 },
+          toScreen: { value: 1 },
         },
         vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
         fragmentShader: `
@@ -336,14 +363,15 @@ export class ColorGrade {
         uniform sampler2D imageMap;
         uniform float saturation;
         uniform float vignette;
+        uniform float toScreen;
+        ${displayTransform}
         void main(){
           vec3 rgb = texture2D(imageMap,vUv).rgb;
           float luma = dot(rgb,vec3(0.2126,0.7152,0.0722));
           vec2 d = 2.0*vUv-1.0;
           float light = 1.0-vignette*smoothstep(0.25,1.7,dot(d,d));
           vec3 color = max(mix(vec3(luma),rgb,saturation),vec3(0.0))*light;
-          vec3 high = 1.055*pow(color,vec3(1.0/2.4))-0.055;
-          gl_FragColor=vec4(mix(color*12.92,high,step(vec3(0.0031308),color)),1.0);
+          gl_FragColor=vec4(toScreen>0.5 ? toDisplay(color) : color,1.0);
         }`,
       }),
     );
@@ -357,6 +385,9 @@ export class ColorGrade {
     else renderer.getDrawingBufferSize(this.#size);
     if (!this.#size.x || !this.#size.y) return;
     this.#target.setSize(this.#size.x, this.#size.y);
+    const uniforms = this.#quad.material.uniforms;
+    uniforms.displayExposure.value = displayExposure(renderer);
+    uniforms.toScreen.value = output ? 0 : 1;
     try {
       renderer.setRenderTarget(this.#target);
       renderer.render(scene, camera);
@@ -491,13 +522,12 @@ void main(){
 }`;
 
 const composite = `
+${displayTransform}
 uniform sampler2D bloomMap;
 uniform float strength;
 void main(){
   vec3 c=texture2D(imageMap,vUv).rgb+texture2D(bloomMap,vUv).rgb*strength;
-  c=max(c,vec3(0.0));
-  vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;
-  gl_FragColor=vec4(mix(c*12.92,high,step(vec3(0.0031308),c)),1.0);
+  gl_FragColor=vec4(toDisplay(c),1.0);
 }`;
 
 // Capture -> threshold at quarter resolution -> two separable blur passes
@@ -523,6 +553,7 @@ export class Bloom {
     const axis = () => ({ value: new Vector2() });
     const source = (t) => ({ value: t.texture });
     const u = this.#uniforms;
+    u.exposure = { value: -1 };
     u.stride = axis();
     u.sigma = { value: 1 };
     u.dx = axis();
@@ -537,7 +568,12 @@ export class Bloom {
       fullscreen(geometry, { imageMap: source(b), axis: u.dy, sigma: u.sigma }, blur),
       fullscreen(
         geometry,
-        { imageMap: source(world), bloomMap: source(a), strength: u.strength },
+        {
+          imageMap: source(world),
+          bloomMap: source(a),
+          strength: u.strength,
+          displayExposure: u.exposure,
+        },
         composite,
       ),
     ];
@@ -578,6 +614,7 @@ export class Bloom {
     a.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     b.setSize(a.width, a.height);
     const u = this.#uniforms;
+    u.exposure.value = displayExposure(renderer);
     u.stride.value.set(0.25 / a.width, 0.25 / a.height);
     u.sigma.value = Math.max(0.01, Math.min(10, (this.radius * a.height) / 100));
     u.dx.value.set(1 / a.width, 0);
