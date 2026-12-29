@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three';
-import { V, unit, plus, mix, mod, clamp, atan2, full, PI } from './kit';
+import { Route } from '@tide3d/engine';
+import { type V, mod, clamp, full, PI } from './kit';
 // The circuit is parameterised in metres. Road, steering and opponents use the same arc-length table.
 const knots: V[] = [
   [0, 2, 0],
@@ -31,35 +32,16 @@ const curve = new T.CatmullRomCurve3(
   'centripetal',
 );
 curve.arcLengthDivisions = 2400;
-export const length = curve.getLength();
-const N = 1600,
-  points = curve.getSpacedPoints(N);
-export function center(s: number): V {
-  const j = (mod(s, length) * N) / length,
-    i = Math.floor(j),
-    a = points[i],
-    b = points[i + 1];
-  return [mix(a.x, b.x, j - i), mix(a.y, b.y, j - i), mix(a.z, b.z, j - i)];
-}
+export const route = new Route(curve, { segments: 1600, tangentStep: 1 });
+export const length = route.length;
+export const center = (s: number): V => route.center(s).toArray();
+// Ink bakes numeric triples as vertex colours and positions.
 export function frame(s: number) {
-  const p = center(s),
-    t = unit(plus(center(s + 1), center(s - 1), -1)),
-    side = unit([-t[2], 0, t[0]]);
-  const yaw = atan2(-t[0], -t[2]);
-  return {
-    p,
-    t,
-    side,
-    yaw,
-    point: (x: number, y = 0, z = 0): V => [
-      p[0] + x * side[0] - z * t[0],
-      p[1] + y - z * t[1],
-      p[2] + x * side[2] - z * t[2],
-    ],
-  };
+  const f = route.frame(s);
+  return { yaw: f.yaw, point: (x = 0, y = 0, z = 0): V => f.point(x, y, z).toArray() };
 }
 export function curvature(s: number) {
-  const d = frame(s - 4).yaw - frame(s + 4).yaw;
+  const d = route.frame(s - 4).yaw - route.frame(s + 4).yaw;
   return (mod(d + PI, full) - PI) / 8;
 }
 export const pads = [
@@ -71,13 +53,28 @@ export const pads = [
   { s: 1040, x: 0 },
   { s: length - 143, x: 3.15 },
 ];
-export const gap = (a: number, b: number) => mod(a - b + length * 0.5, length) - length * 0.5;
+export const gap = (a: number, b: number) => route.gap(a, b);
 export const laps = 2,
   finish = laps * length,
   grid = -32;
 export const lapAt = (s: number) => clamp(1 + Math.floor(s / length), 1, laps);
-export function pose(obj: T.Object3D, s: number, x: number, height: number, slip = 0) {
-  const f = frame(s);
-  obj.position.set(...f.point(x, height));
-  obj.rotation.set(Math.asin(f.t[1]), f.yaw + slip, 0, 'YXZ');
+
+// The visual gate, player collision line, flow and map all use circuit metres.
+export const zone = { start: 200, end: 284, side: 1 } as const;
+export const closeTick = 210, openTick = 510;
+export const pace = [54.3, 50.8, 47.2, 44.6, 41.7];
+export function lineup(speeds = pace) {
+  return {
+    length,
+    offset: 3.45,
+    gap: 5.75,
+    acceleration: 14,
+    changeSeconds: 0.7,
+    zone,
+    agents: speeds.map((cruise, id) => ({
+      s: grid + 4.92 * (id + 1),
+      side: id % 2 ? 1 as const : -1 as const,
+      cruise,
+    })),
+  };
 }

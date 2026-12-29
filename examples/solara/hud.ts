@@ -1,5 +1,5 @@
 import { Game, GamePanel } from '@tide3d/engine';
-import { center, length, pads } from './course';
+import { center, length, pads, zone, closeTick, gap } from './course';
 import { clock, Race } from './race';
 import { liveries } from './cars';
 import { clamp } from './kit';
@@ -91,6 +91,7 @@ export function dashboard(game: Game, touch: boolean) {
     map = panel(0, touch ? 513 : 655, 244, 222),
     art = mapArt();
   const flag = panel(469, 64, 502, 368);
+  const lane = panel(0, 117, 342, 76);
   const course = panel(1165, 652, 275, 223);
   const steer = touch ? panel(16, 739, 348, 159) : null,
     pedals = touch ? panel(1076, 739, 348, 159) : null;
@@ -232,8 +233,30 @@ export function dashboard(game: Game, touch: boolean) {
       for (let j = 0; j < 20; j++)
         plate(dial, 89 + 11.4 * j, 104, 8.9, 21, j < energy ? (r.boost ? off : blue) : slate);
     }
-    if (dirty(map, r.mode + Math.floor(r.time / 5)) && driving) {
+    const warning = !r.manual && r.time < closeTick;
+    const tone = warning ? gold : r.closed ? red : 0x50ffba;
+    const ahead = gap(zone.start, r.you.s);
+    const meters = (warning || r.closed) && ahead > 0 && ahead < 250 ? Math.ceil(ahead / 5) * 5 : 0;
+    const { waiting, passes } = r.flow.stats;
+    const status = warning ? '右道即将施工' : r.closed ? '右道封闭  靠左' : '双道开放';
+    const show = r.mode === 'race' && !r.paused;
+    if (dirty(lane, [show, status, meters, waiting, passes].join('/')) && show) {
+      plate(lane, -20, 0, 283, 37, tone);
+      plate(lane, -20, 37, 256, 30, ink);
+      label(lane, status, 19, 5, 20, ink);
+      if (meters)
+        pixel(lane, meters + 'M', 250, 10, 2, ink, 'right');
+      label(lane, '对手  ' + waiting + ' 排队   /   ' + passes + ' 次超车', 17, 41, 15, off);
+      plate(lane, 269, 0, 56, 37, ink);
+      label(lane, touch ? (r.closed ? '放行' : '封道') : 'C', 301, 5, 18, tone, 'center');
+      lane.button('closure', 0, 0, 339, 67);
+    }
+    if (dirty(map, r.mode + '/' + tone + '/' + Math.floor(r.time / 5)) && driving) {
       map.image(art, 31, 19);
+      for (let s = zone.start; s <= zone.end; s += 5) {
+        const [x, y] = location(s);
+        circle(map, 31 + x, 19 + y, 3, tone);
+      }
       for (const pad of pads)
         circle(map, 31 + location(pad.s)[0], 19 + location(pad.s)[1], 2, blue);
       for (let i = 5; i >= 0; i--) {
@@ -299,7 +322,7 @@ export function dashboard(game: Game, touch: boolean) {
           );
           label(
             flag,
-            touch ? '点击这里重新比赛' : '空格  氮气     M  声音     R  重开',
+            touch ? '点击这里重新比赛' : '空格  氮气    C  封道或放行    R  重开',
             248,
             162,
             20,

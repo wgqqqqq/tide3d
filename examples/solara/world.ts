@@ -1,6 +1,6 @@
 import * as T from '@tide3d/three';
 import { V, Ink, plus, full, cos, sin, seed, abs, tint, mix, blend, PI, clamp } from './kit';
-import { center, frame, curvature, pads, length } from './course';
+import { center, frame, curvature, pads, length, lineup, grid } from './course';
 import { balloon } from './sky';
 const indigo = 0x20203e,
   rose = 0xfe3950,
@@ -193,9 +193,10 @@ export function buildTrack(scene: T.Scene) {
         (i + j) % 2 ? snow : indigo,
       );
     }
-  for (let i = 0; i < 6; i++) {
-    const f = frame(-32 + i * 4.92);
-    const x = i === 0 ? 0 : i % 2 ? -3.48 : 3.48;
+  const { agents, offset } = lineup();
+  for (let i = 0; i <= agents.length; i++) {
+    const f = frame(i === 0 ? grid : agents[i - 1].s);
+    const x = i === 0 ? 0 : agents[i - 1].side * offset;
     for (let k of [-1, 1])
       centre.box(f.point(x + k * 1.48, 0.018, -1.7), 0.075, 0.014, 1.67, snow, f.yaw);
     centre.box(f.point(x, 0.019, -2.52), 3, 0.01, 0.085, snow, f.yaw);

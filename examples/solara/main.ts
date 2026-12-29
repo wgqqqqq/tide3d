@@ -1,18 +1,19 @@
 import * as T from '@tide3d/three';
-import { Game } from '@tide3d/engine';
-import { frame, grid, gap, pose, curvature, length } from './course';
-import { coupe } from './cars';
+import { Game, followRoute } from '@tide3d/engine';
+import { route, gap, curvature, length, zone } from './course';
+import { roadworks } from './works';
+import { coupe, placeCar } from './cars';
 import { horizon } from './sky';
 import { buildTrack } from './world';
 import { Race } from './race';
 import { dashboard } from './hud';
-import { clamp, mix, sin, cos, seed, Ink } from './kit';
+import { mix, sin, cos, seed, Ink } from './kit';
 
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(55, 1.6, 0.1, 800);
 const renderer = new T.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1);
-renderer.setSize(1440, 900);
+renderer.setSize(1280, 800);
 document.body.appendChild(renderer.domElement);
 const game = new Game({
   scene,
@@ -33,15 +34,16 @@ const game = new Game({
     KeyP: 'pause',
     KeyR: 'restart',
     KeyM: 'mute',
+    KeyC: 'closure',
     Enter: 'start',
   },
 });
 const sky = horizon(scene);
 const sectors = buildTrack(scene);
+const works = roadworks(scene);
 const cars = Array.from({ length: 6 }, (_, i) => {
   const model = coupe(i);
   scene.add(model.car);
-  pose(model.car, grid + i * 4.92, i === 0 ? 0 : i % 2 ? -3.48 : 3.48, 0);
   return model;
 });
 const touch =
@@ -71,6 +73,7 @@ let race = new Race(best, sound),
   cruise = false;
 const pressed = (a: string) => game.input.held(a);
 const restart = () => {
+  race.flow.dispose();
   race = new Race(race.best, sound);
   cruise = false;
   race.begin();
@@ -102,6 +105,7 @@ game.input.on('restart', () => {
 game.input.on('pause', () => {
   if (race.mode === 'lights' || race.mode === 'race') race.paused = !race.paused;
 });
+game.input.on('closure', () => race.toggleClosure());
 game.input.on('mute', () => {
   audio.muted = !audio.muted;
 });
@@ -125,31 +129,18 @@ const trails = dashRays.mesh(
 scene.add(trails);
 const view = () => {
   const p = race.you;
-  for (let i = 0; i < 6; i++) {
-    const a = race.cars[i],
-      m = cars[i];
-    const corner = curvature(a.s);
-    const lean = clamp(corner * a.v * a.v * 0.00077 + a.vx * 0.006, -0.092, 0.092);
-    pose(m.car, a.s, a.x, 0.022, -a.vx * 0.014);
-    m.body.rotation.z = lean;
-    m.body.rotation.x = a.braking && a.v > 0 ? -0.034 : 0;
-    m.fire.visible = !i && race.boost;
-    m.stop.visible = a.braking;
-  }
-  const f = frame(p.s);
+  for (let i = 0; i < cars.length; i++) placeCar(cars[i], race.cars[i], !i && race.boost);
+  works(p.s, race.closed, race.time);
   const d = p.v / 74,
     kick = race.bump * 0.008;
-  const pos = f.point(
-    p.x * 0.83 + kick * sin(race.time * 2.31),
-    2.77 + d * 0.49 + kick * cos(race.time),
-    7.32 + d * 0.4,
-  );
-  camera.position.set(...pos);
-  const target = frame(p.s + 8).point(p.x * 0.83 + p.vx * 0.092, 0.54);
-  const straight = f.point(p.x * 0.9, 0.54, -8);
-  camera.lookAt(
-    ...(straight.map((v, i) => mix(v, target[i], 0.12 + 0.77 * d)) as [number, number, number]),
-  );
+  followRoute(camera, route, p.s, p.x * 0.9, {
+    offset: -0.07 * p.x + kick * sin(race.time * 2.31),
+    height: 2.77 + d * 0.49 + kick * cos(race.time),
+    distance: 7.32 + d * 0.4,
+    lead: -0.07 * p.x + p.vx * 0.092,
+    targetHeight: 0.54,
+    turn: 0.12 + 0.77 * d,
+  });
   const fov = 55 + 6 * d + (race.boost ? 6 : 0);
   if (Math.abs(camera.fov - fov) > 0.018) {
     camera.fov = race.mode === 'lights' ? 55 : mix(camera.fov, fov, 0.133);
@@ -157,7 +148,7 @@ const view = () => {
   }
   sky.position.copy(camera.position);
   trails.visible = race.boost;
-  pose(trails, p.s, p.x, 0);
+  route.pose(trails, p.s, p.x, 0);
   for (const { node, s } of sectors) {
     const delta = gap(s, p.s);
     node.visible = delta > -75 && delta < 242;
@@ -198,6 +189,7 @@ game.onTick(({ tick }) => {
   }
   if ((before !== 'finish' && before !== 'grid' && !race.paused) || tick === 1) view();
   hud(race, audio.muted);
+  scene.userData.trial = stats();
 });
 function stats() {
   const p = race.you;
@@ -206,6 +198,11 @@ function stats() {
     lap: race.lap,
     place: race.rank,
     ticks: race.time,
+    s: p.s, x: p.x, v: p.v, vx: p.vx, juice: race.juice,
+    bend: curvature(p.s + 6),
+    length, zone, closed: race.closed, manual: race.manual,
+    barrierHits: race.barrierHits,
+    flow: race.flow.stats, agents: race.flow.agents,
     kmh: Math.round(p.v * 3.6),
     cruise,
     touch,
@@ -223,4 +220,5 @@ function stats() {
 Object.assign(globalThis, { solara: stats });
 view();
 hud(race, audio.muted);
+scene.userData.trial = stats();
 game.start();

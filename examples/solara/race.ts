@@ -1,5 +1,6 @@
-import { abs, clamp, min, max, sin, mix } from './kit';
-import { finish, length, curvature, grid, gap, lapAt, pads } from './course';
+import { Flow } from '@tide3d/engine';
+import { abs, clamp, min, max, mix } from './kit';
+import { finish, length, curvature, grid, gap, lapAt, pads, lineup, zone, closeTick, openTick } from './course';
 export type Mode = 'grid' | 'lights' | 'race' | 'finish';
 export type Pilot = { s: number; x: number; v: number; vx: number; braking: boolean };
 export type Controls = { steer: number; gas: boolean; brake: boolean; boost: boolean };
@@ -12,16 +13,13 @@ export const clock = (ticks: number) => {
 export class Race {
   mode: Mode = 'grid';
   paused = false;
-  cars: Pilot[] = Array.from({ length: 6 }, (_, i) => ({
-    s: grid + 4.92 * i,
-    x: i === 0 ? 0 : i % 2 ? -3.48 : 3.48,
-    v: 0,
-    vx: 0,
-    braking: false,
-  }));
-  get you() {
-    return this.cars[0];
-  }
+  readonly flow = new Flow(lineup());
+  readonly you: Pilot = { s: grid, x: 0, v: 0, vx: 0, braking: false };
+  cars: Readonly<Pilot>[] = [this.you];
+  closed = false;
+  manual = false;
+  barrierHits = 0;
+  private leaving = false;
   get lap() {
     return lapAt(this.you.s);
   }
@@ -46,7 +44,28 @@ export class Race {
   constructor(
     public best = 0,
     private sound: (name: string) => void = () => {},
-  ) {}
+  ) {
+    this.readCars();
+  }
+  toggleClosure() {
+    if (this.paused || this.mode === 'finish') return;
+    this.manual = true;
+    this.setClosure(!this.closed);
+  }
+  private setClosure(closed: boolean) {
+    this.closed = closed;
+    const d = gap(this.you.s, zone.start);
+    // As with the flow, a car already inside may clear the zone.
+    this.leaving = closed && d >= 0 && d < zone.end - zone.start && this.you.x > -1.1;
+  }
+  private readCars() {
+    // Snapshots only. The lateral derivative tilts the model during a merge.
+    for (const a of this.flow.agents) {
+      const i = a.id + 1;
+      const vx = (a.x - (this.cars[i]?.x ?? a.x)) * 60;
+      this.cars[i] = { s: a.s, x: a.x, v: a.speed, vx, braking: a.braking };
+    }
+  }
   begin() {
     if (this.mode !== 'grid') return;
     this.mode = 'lights';
@@ -62,34 +81,25 @@ export class Race {
     this.hits++;
     this.sound('hit');
   }
-  private opponents() {
-    for (let id = 1; id < 6; id++) {
-      const a = this.cars[id],
-        bend = curvature(a.s + 13);
-      const lane = id % 2 ? -3.45 : 3.45;
-      let target = mix(
-        lane,
-        clamp(lane * 0.57 + bend * 56 + 1.27 * sin(a.s * 0.025 + id * 1.43), -4.4, 4.4),
-        clamp((a.s - 20) / 110, 0, 1),
-      );
-      let cruise =
-        [0, 41.7, 44.6, 47.2, 50.8, 54.3][id] -
-        min(10, abs(bend) * 312) +
-        1.45 * sin(a.s / 45 + id);
-      // Pick an overtaking lane before slowing for traffic.
-      for (let j = 0; j < 6; j++) {
-        const b = this.cars[j],
-          lead = gap(b.s, a.s);
-        if (a.s < 20 || id === j || lead <= 0 || lead > 19 || abs(a.x - b.x) > 2.68) continue;
-        const side = b.x > 2 ? -1 : b.x < -2 ? 1 : a.x < b.x ? -1 : 1;
-        target = clamp(b.x + side * 3.7, -4.7, 4.7);
-        if (lead < 6.9 && abs(a.x - b.x) < 2.18) cruise = min(cruise, max(0, b.v - 2));
-      }
-      a.vx = mix(a.vx, clamp((target - a.x) * 2.7, -5.6, 5.6), 0.087);
-      a.x += a.vx / 60;
-      a.braking = cruise + 3 < a.v;
-      a.v += clamp(cruise - a.v, -0.36, (11.7 + id * 0.78) / 60);
-      a.s += a.v / 60;
+  private barrier() {
+    if (!this.closed) return;
+    const p = this.you;
+    const d = gap(p.s, zone.start);
+    if (d > zone.end - zone.start + 2.3 || d < -32) {
+      this.leaving = false;
+      return;
+    }
+    if (this.leaving) return;
+    // The striped taper guides the player's front bumper clear of the barrier.
+    const limit = -1.1 + 6.65 * clamp((-d - 2.4) / 29.6, 0, 1);
+    if (p.x <= limit) return;
+    p.x = limit;
+    p.vx = min(-3.6, p.vx);
+    if (!this.wallDelay) {
+      this.impact();
+      this.barrierHits++;
+      this.wallDelay = 43;
+      p.v *= 0.62;
     }
   }
   tick(input: Controls) {
@@ -111,7 +121,12 @@ export class Race {
     if (this.padDelay > 0) this.padDelay--;
     if (this.contact > 0) this.contact--;
     if (this.wallDelay > 0) this.wallDelay--;
-    this.opponents();
+    if (!this.manual) {
+      if (this.time === closeTick) this.setClosure(true);
+      if (this.time === openTick) this.setClosure(false);
+    }
+    this.flow.step(this.closed);
+    this.readCars();
     const wasBoosting = this.boost;
     if (!input.boost || this.juice >= 20) this.empty = false;
     this.boost = input.boost && this.juice > 0 && !this.empty && !input.brake;
@@ -165,21 +180,19 @@ export class Race {
       if (ds > 3.4 && p.v >= ai.v) {
         p.s = max(prev, p.s + ds - 4.34);
         if (!this.contact) p.v = max(0, min(p.v, ai.v - 3));
-      } else if (ds < -3.4) {
-        ai.s += abs(ds) - 4.34;
-        ai.v = min(p.v, ai.v);
       } else {
+        // A rear or flank contact nudges the player away. The opponents
+        // always keep the poses and pace returned by the simulation.
         const side = dx > 0 ? 1 : -1;
-        p.x = clamp(p.x + side * (2.06 - abs(dx)) * 0.5, -5.5, 5.5);
-        ai.x = clamp(p.x - side * 2.06, -5.5, 5.5);
+        p.x = clamp(ai.x + side * 2.06, -5.53, 5.53);
         p.vx = side * 3.6;
-        ai.vx = -side * 3.6;
       }
       if (!this.contact) {
         this.impact();
         this.contact = 36;
       }
     }
+    this.barrier();
     if (prev < length && p.s >= length) {
       this.split = this.time;
       this.notice('FINAL LAP', 82);

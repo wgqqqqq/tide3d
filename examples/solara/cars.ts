@@ -1,5 +1,7 @@
 import * as T from '@tide3d/three';
-import { Ink, V, plus, tint, blend, shadow, sin, cos, PI, full } from './kit';
+import { Ink, type V, plus, tint, blend, shadow, sin, cos, PI, full, clamp } from './kit';
+import { curvature, route } from './course';
+import type { Pilot } from './race';
 const coal = 0x101224,
   black = 0x090a18,
   steel = 0x40445e,
@@ -215,3 +217,12 @@ export function coupe(index: number) {
 }
 const glaze = 0xffefcb,
   brass = 0xffca6a;
+
+
+export function placeCar(model: ReturnType<typeof coupe>, a: Readonly<Pilot>, boost = false) {
+  route.pose(model.car, a.s, a.x, 0.022, -a.vx * 0.014);
+  model.body.rotation.z = clamp(curvature(a.s) * a.v * a.v * 0.00077 + a.vx * 0.006, -0.092, 0.092);
+  model.body.rotation.x = a.braking && a.v > 0 ? -0.034 : 0;
+  model.fire.visible = boost;
+  model.stop.visible = a.braking;
+}
