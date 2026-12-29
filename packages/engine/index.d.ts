@@ -311,7 +311,10 @@ export class Game {
   readonly scene: Scene;
   readonly camera: Camera;
   readonly renderer?: TideRenderer;
-  postProcess?: import('./effects.js').ColorGrade | import('./effects.js').Bloom;
+  postProcess?:
+    | import('./effects.js').ColorGrade
+    | import('./effects.js').Bloom
+    | import('./effects.js').PlanarReflection;
   readonly tick: number;
   readonly seed: number;
   readonly events: readonly GameEvent[];

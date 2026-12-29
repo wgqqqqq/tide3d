@@ -24,7 +24,7 @@ mod desktop {
     use tide3d_js::NativeScene;
     use winit::{
         application::ApplicationHandler,
-        dpi::LogicalSize,
+        dpi::{LogicalSize, PhysicalSize},
         event::{ElementState, MouseButton, WindowEvent},
         event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
         keyboard::{KeyCode, PhysicalKey},
@@ -344,6 +344,7 @@ mod desktop {
 
     struct App {
         list: Scenes,
+        physical_size: Option<PhysicalSize<u32>>,
         view: Option<View>,
         remaining: Option<u32>,
         result: Result<()>,
@@ -357,6 +358,10 @@ mod desktop {
             let attrs = Window::default_attributes()
                 .with_title("Tide3D")
                 .with_inner_size(LogicalSize::new(960., 600.));
+            let attrs = match self.physical_size {
+                Some(size) => attrs.with_inner_size(size),
+                None => attrs,
+            };
             let open =
                 || -> Result<View> { View::open(Arc::new(event_loop.create_window(attrs)?)) };
             match open() {
@@ -515,7 +520,23 @@ mod desktop {
         if remaining == Some(0) {
             return Err("TIDE_FRAME_LIMIT must be positive".into());
         }
+        // Optionally match the physical pixel size of a Web comparison.
+        // Normal interactive windows keep the existing logical size.
+        let physical_size = env::var("TIDE_VIEW_SIZE")
+            .ok()
+            .map(|s| -> Result<_> {
+                let (w, h) = s
+                    .split_once('x')
+                    .ok_or("Expected TIDE_VIEW_SIZE=WIDTHxHEIGHT")?;
+                let size = PhysicalSize::new(w.parse::<u32>()?, h.parse::<u32>()?);
+                if size.width == 0 || size.height == 0 {
+                    return Err("Expected nonzero TIDE_VIEW_SIZE dimensions".into());
+                }
+                Ok(size)
+            })
+            .transpose()?;
         let mut app = App {
+            physical_size,
             list: Scenes::open(Path::new(&root), start.as_deref())?,
             view: None,
             remaining,

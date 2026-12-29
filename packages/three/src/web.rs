@@ -216,6 +216,17 @@ impl Backend {
             .environment_image(width, height, pixels, srgb, flip_y)
             .map_err(error)
     }
+    pub fn environment_hdr(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        flip_y: bool,
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .environment_hdr(width, height, pixels, flip_y)
+            .map_err(error)
+    }
     pub fn environment_light(&mut self, intensity: f32, rotation: f32) -> Result<(), JsValue> {
         self.bridge
             .environment_light(intensity, rotation)

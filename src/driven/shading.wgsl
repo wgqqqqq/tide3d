@@ -318,6 +318,13 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     let alpha = rough*rough;
     let a2 = alpha*alpha;
     let lambert = m.flags.x==4u;
+    let coat_bits = u32(maps.controls.w);
+    let coat = f32(coat_bits & 255u) / 255.;
+    let coat_rough = max(0.08, f32(coat_bits >> 8u) / 255.);
+    let coat_a2 = coat_rough*coat_rough*coat_rough*coat_rough;
+    let coat_f0=vec3f(0.04);
+    let coat_f=0.04+0.96*pow5(1.-clamp(dot(n,v),0.,1.));
+    var top = vec3f(0.);
     var color = m.emission;
     if (lambert) {
         color += base*(select(ambient,ambient/PI,host) + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
@@ -326,6 +333,7 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
         }
     } else {
         color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
+        if(coat>0.){ top += sun*ggx(n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2); }
     }
     for (var i=0u; i<lighting.count; i++) {
         let point = lighting.points[i];
@@ -344,13 +352,14 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
             color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
         } else {
             color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2);
+            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(n,v,l,vec3f(0.),coat_f0,coat_a2);}
         }
     }
     if (lambert) { return color; }
     // Three's ambient and hemisphere lights supply diffuse irradiance only.
     if (host) {
         color += ambient * diffuse / PI;
-        if (view.environment.x == 0.) { return color; }
+        if (view.environment.x == 0.) { return color*(1.-coat*coat_f)+coat*top; }
     }
     let grazing = pow5(1.-clamp(dot(n,v),0.,1.));
     let specular = mix(f0,max(vec3f(1.-rough),f0),grazing);
@@ -365,6 +374,10 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
         let irradiance=textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
         let reflection=textureSampleLevel(reflection_map,base_sampler,rotate_probe(reflect(-v,n)),rough*view.environment.w).rgb;
         color+=view.environment.x*((1.-specular)*diffuse*irradiance+specular*reflection);
+        if(coat>0.){
+            top+=view.environment.x*coat_f*textureSampleLevel(reflection_map,base_sampler,rotate_probe(reflect(-v,n)),coat_rough*view.environment.w).rgb;
+            color=color*(1.-coat*coat_f)+coat*top;
+        }
     }
     // The host applies its own optional ACES transform after shading.
     if (host) { return color; }

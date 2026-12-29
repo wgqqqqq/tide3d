@@ -23,6 +23,46 @@ struct Probe {
     diffuse: Vec<u16>,
     specular: Vec<u16>,
 }
+struct Panorama {
+    w: usize,
+    h: usize,
+    pixels: Vec<Vec3>,
+}
+impl Panorama {
+    fn sample(&self, u: f32, v: f32) -> Vec3 {
+        let x = u * self.w as f32 - 0.5;
+        let y = (v * self.h as f32 - 0.5).clamp(0., (self.h - 1) as f32);
+        let i = (x.floor() as isize).rem_euclid(self.w as isize) as usize;
+        let j = y as usize;
+        let row = |k: usize| {
+            self.pixels[k * self.w + i]
+                .lerp(self.pixels[k * self.w + (i + 1) % self.w], x - x.floor())
+        };
+        row(j).lerp(row((j + 1).min(self.h - 1)), y.fract())
+    }
+
+    fn reduce(&self) -> Self {
+        let (w, h) = ((self.w / 2).max(1), (self.h / 2).max(1));
+        let mut pixels = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let rows = y * self.h / h..(y + 1) * self.h / h;
+            for x in 0..w {
+                let columns = x * self.w / w..(x + 1) * self.w / w;
+                let mut sum = Vec3::ZERO;
+                let mut weight = 0.;
+                for j in rows.clone() {
+                    let area = (PI * (j as f32 + 0.5) / self.h as f32).sin();
+                    for i in columns.clone() {
+                        sum += self.pixels[j * self.w + i] * area;
+                        weight += area;
+                    }
+                }
+                pixels.push(sum / weight);
+            }
+        }
+        Self { w, h, pixels }
+    }
+}
 impl Environment {
     /// Bake an sRGB latitude/longitude texture. The north pole is at the top.
     pub fn from_equirectangular(map: &Texture) -> Result<Self, String> {
@@ -63,10 +103,59 @@ impl Environment {
         }))
     }
 
+    /// Borrow linear RGBA16F rows (little-endian). Filter in floating point
+    /// so that irradiance and specular mip levels retain values above one.
+    pub fn from_equirectangular_rgba16f(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        north_first: bool,
+    ) -> Result<Self, String> {
+        let (w, h) = (width as usize, height as usize);
+        if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(8)) != Some(rgba.len()) {
+            return Err("expected a nonempty RGBA16F environment texture".into());
+        }
+        let pixels = rgba
+            .chunks_exact(8)
+            .map(|p| {
+                Vec3::from_array(std::array::from_fn(|i| {
+                    let j = i * 2;
+                    let c = half::f16::from_le_bytes([p[j], p[j + 1]]).to_f32();
+                    if c.is_finite() { c.max(0.) } else { 0. }
+                }))
+            })
+            .collect();
+        let mut levels = vec![Panorama { w, h, pixels }];
+        while let Some(prev) = levels.last() {
+            if prev.w == 1 && prev.h == 1 {
+                break;
+            }
+            levels.push(prev.reduce());
+        }
+        // A bright light smaller than the spacing of the GGX samples would
+        // flicker or disappear. Integrate each tap over its angular footprint.
+        let area = TAU * PI / (w * h) as f32;
+        Ok(Self::filtered(|d, omega| {
+            let u = d.z.atan2(d.x) / TAU + 0.5;
+            let v = d.y.clamp(-1., 1.).acos() / PI;
+            let v = if north_first { v } else { 1. - v };
+            let latitude = (1. - d.y * d.y).max(0.).sqrt().max(1. / h as f32);
+            let lod =
+                (0.5 * (omega / (area * latitude)).max(1.).log2()).min((levels.len() - 1) as f32);
+            let i = lod as usize;
+            let a = levels[i].sample(u, v);
+            if lod.fract() == 0. {
+                a
+            } else {
+                a.lerp(levels[i + 1].sample(u, v), lod.fract())
+            }
+        }))
+    }
+
     /// Sample a directional function returning linear radiance, including HDR.
     /// The closure runs during construction only.
     pub fn from_fn(radiance: impl Fn(Vec3) -> [f32; 3]) -> Self {
-        let sample = |d| {
+        Self::filtered(|d, _| {
             Vec3::from_array(radiance(d).map(|x| {
                 if x.is_finite() {
                     x.clamp(0., 65504.)
@@ -74,7 +163,10 @@ impl Environment {
                     0.
                 }
             }))
-        };
+        })
+    }
+
+    fn filtered(sample: impl Fn(Vec3, f32) -> Vec3) -> Self {
         Self {
             intensity: 1.,
             rotation: 0.,
@@ -108,7 +200,7 @@ fn axis(face: u32, u: f32, v: f32) -> Vec3 {
 
 // Cosine-weighted diffuse and GGX-filtered reflected directions with V=N.
 // Use the same low-discrepancy sample set in each texel's tangent space.
-fn kernel(rough: f32, diffuse: bool) -> Vec<(Vec3, f32)> {
+fn kernel(rough: f32, diffuse: bool) -> Vec<(Vec3, f32, f32)> {
     let count = if diffuse { 256u32 } else { 64 };
     let mut taps = Vec::new();
     for i in 0..count {
@@ -121,19 +213,28 @@ fn kernel(rough: f32, diffuse: bool) -> Vec<(Vec3, f32)> {
         };
         if z > 0. {
             let r = (1. - z * z).max(0.).sqrt();
+            let a2 = rough.powi(4);
+            let pdf = if diffuse {
+                z / PI
+            } else if a2 == 0. {
+                1.
+            } else {
+                a2 / (4. * PI * (0.5 * (z + 1.) * (a2 - 1.) + 1.).powi(2))
+            };
             taps.push((
                 Vec3::new(r * phi.cos(), r * phi.sin(), z),
                 if diffuse { 1. } else { z },
+                1. / (count as f32 * pdf),
             ));
         }
     }
-    let weight = taps.iter().map(|(_, w)| w).sum::<f32>();
-    for (_, w) in &mut taps {
+    let weight = taps.iter().map(|(_, w, _)| w).sum::<f32>();
+    for (_, w, _) in &mut taps {
         *w /= weight;
     }
     taps
 }
-fn convolve(side: u32, last: u32, diffuse: bool, sample: &impl Fn(Vec3) -> Vec3) -> Vec<u16> {
+fn convolve(side: u32, last: u32, diffuse: bool, sample: &impl Fn(Vec3, f32) -> Vec3) -> Vec<u16> {
     let mut data = Vec::new();
     let kernels: Vec<_> = (0..=last)
         .map(|level| kernel(level as f32 / LAST as f32, diffuse))
@@ -146,11 +247,11 @@ fn convolve(side: u32, last: u32, diffuse: bool, sample: &impl Fn(Vec3) -> Vec3)
                 for x in 0..width {
                     let n = axis(face, coord(x), coord(y));
                     let rgb = if !diffuse && level == 0 {
-                        sample(n)
+                        sample(n, 0.)
                     } else {
                         let (t, b) = n.any_orthonormal_pair();
                         taps.iter()
-                            .map(|(l, w)| sample(t * l.x + b * l.y + n * l.z) * *w)
+                            .map(|(l, w, omega)| sample(t * l.x + b * l.y + n * l.z, *omega) * *w)
                             .sum()
                     };
                     data.extend(
@@ -303,4 +404,18 @@ fn constant_light_survives_both_filters() {
         })
         .is_err()
     );
+}
+
+#[test]
+fn half_float_panorama_preserves_bright_texels_and_rejects_invalid_extents() {
+    let data = [4., 0.5, 2., 1.].map(|v| half::f16::from_f32(v).to_le_bytes());
+    let rgba = data.as_flattened();
+    let probe = Environment::from_equirectangular_rgba16f(1, 1, rgba, true).unwrap();
+    for levels in [&probe.data.specular, &probe.data.diffuse] {
+        for texel in levels.chunks_exact(4) {
+            assert_eq!(texel, data.map(u16::from_le_bytes));
+        }
+    }
+    assert!(Environment::from_equirectangular_rgba16f(1, 1, &rgba[..7], false).is_err());
+    assert!(Environment::from_equirectangular_rgba16f(u32::MAX, u32::MAX, rgba, false).is_err());
 }

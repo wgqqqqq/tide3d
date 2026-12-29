@@ -21,6 +21,7 @@ material.normalScale.set(0.8, 0.8);
 | --- | --- | --- |
 | `roughnessMap`、`metalnessMap` | supported | 片元按线性 G、B 分别乘粗糙度和金属度。可分用两张，也可共用同一张。GGX 保留原来 0.08 的最小粗糙度 |
 | `normalMap`、`normalScale` | approximate | 逐像素解码 RGB 切线空间法线，支持独立 X、Y 强度和负值。用世界位置和 UV 导数构造切线框架，忽略顶点 tangent。退化 UV 保留几何法线，接缝与 r188 可能有差异 |
+| `MeshPhysicalMaterial` 清漆 | approximate | 实时路径使用 `clearcoat` 和 `clearcoatRoughness` 两个标量。各量化为 8 位，叠加 GGX 高光和环境反射，使用底层法线。仅标量时无需 UV。独立清漆贴图、透射和虹彩仍缺失，计入 `physicalApproximations`。见[车漆](../../examples/apex-drive/coupe.ts) |
 | 数据来源 | supported | 普通线性 RGBA8 二维图像和 `Uint8Array` 的 `DataTexture`，颜色空间用默认 `NoColorSpace` 或 `LinearSRGBColorSpace`。几何需要 `uv`，每张图都可单独设置变换、翻转、重复、镜像重复或边缘钳制 |
 | 过滤与光照 | approximate | 数据贴图单级双线性采样。忽略自选过滤、mipmap 和各向异性。底色 `map` 仍按原有 sRGB 路径处理。环境反射见下文，材质扩展、AO 与投影沿用旧路径 |
 | 非法组合 | unsupported | 非标准材质路径、对象空间法线、缺 UV、非 UV0、sRGB 数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
@@ -58,14 +59,15 @@ scene.environmentRotation.y = Math.PI / 8;
 | 能力 | 状态 | 实际行为 |
 | --- | --- | --- |
 | 全景图 | supported | 实时后端接收可读的 RGBA8 二维图像。默认 `DataTexture` 先放南极一行，最后放北极一行。北极在首行时设 `flipY = true`。默认颜色空间与 `LinearSRGBColorSpace` 按线性值读取，`SRGBColorSpace` 在预过滤前解码，忽略 Alpha |
+| 线性 HDR 全景 | supported | `new T.DataTexture(halfs, width, height, T.RGBAFormat, T.HalfFloatType)`，其中 `halfs` 为 `Uint16Array` 的 IEEE 754 半精度位模式。设置等距柱状反射映射，颜色空间为线性或默认值。Rust 按采样覆盖范围读取不同分辨率的全景，保留超过 1 的辐亮度。见[示例](../../examples/showcase/runtime.ts) |
 | 环境光照 | approximate | 使用 Rust [环境光](../../docs/modern.md)管线。漫反射按法线采样 8×8 的余弦加权立方体，反射按视角和法线采样 64×64 到 1×1 的七级 GGX 预过滤立方体。金属度控制漫反射和反射颜色，粗糙度选择层级，Fresnel 使用近似值。结果与原版 PMREM 可能不同 |
 | 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 沿用粗糙度换算，Lambert 只取漫反射。Basic 和 Toon 保留原表现。环境图与场景中的灯光叠加，背景仍用纯色 |
 | 动态调整 | supported | `environmentIntensity` 默认为 1，须有限且非负。设为 0 暂停照明并保留预过滤结果。`environmentRotation.y` 按弧度绕竖轴旋转。恢复强度、转动相机或绕 Y 轴旋转都无需重新上传图像 |
-| 不支持的组合 | unsupported | 暂不支持浮点 HDR 输入、立方体、压缩图、视频、渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。场景环境图与材质 `envMap` 同时设置会报错。单独使用材质 `envMap` 仍只计入 `environmentApproximations` |
+| 不支持的组合 | unsupported | 暂不支持 Float32 全景、直接传入压缩的 .hdr 文件、立方体、压缩图、视频、渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。场景环境图与材质 `envMap` 同时设置会报错。单独使用材质 `envMap` 仍只计入 `environmentApproximations` |
 
 每个渲染器保留一套活动环境图。首用时 Rust 同步预过滤，下一次实际绘制上传两个立方体。可以提前 `await renderer.compileAsync(scene, camera)` 完成预过滤。修改像素后设 `panorama.needsUpdate = true`。更换来源、图像、编码或行序也会重新预过滤。设 `scene.environment = null` 后再渲染会释放当前环境图。切换两个不同环境的场景会重复预过滤，连续渐变建议改强度。
 
-检查 `renderer.info.tide.environmentMap` 的 `none`、`pending` 或 `equirectangular` 以及 `environmentIntensity`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交新预过滤的次数。`textureBytes` 包含传给 Rust 的原图字节，GPU 立方体的字节另计。
+检查 `renderer.info.tide.environmentMap` 的 `none`、`pending`、`equirectangular` 或 `equirectangular-hdr` 以及 `environmentIntensity`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交新预过滤的次数。`textureBytes` 包含传给 Rust 的原图字节，GPU 立方体的字节另计。
 
 ## 复验
 

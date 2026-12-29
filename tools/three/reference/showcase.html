@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D · 渲染对照台</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #10181e;
+        --fg: #eff4f2;
+        --mid: #97abae;
+        --line: #364648;
+        --signal: #ffdc55;
+        --data: Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--ink);
+        color: var(--fg);
+        font:
+          14px/1.6 -apple-system,
+          'PingFang SC',
+          sans-serif;
+      }
+      main,
+      header {
+        width: min(95%, 1560px);
+        margin: auto;
+      }
+      header,
+      nav,
+      footer,
+      .toolbar,
+      .actions,
+      .legend,
+      .data {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        height: 66px;
+        border-bottom: 1px solid var(--line);
+      }
+      .logo {
+        font:
+          italic 900 23px 'Avenir Next',
+          sans-serif;
+        letter-spacing: -1px;
+      }
+      .logo svg {
+        vertical-align: -4px;
+        width: 36px;
+        margin-right: 7px;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button,
+      select,
+      .actions a {
+        cursor: pointer;
+        font: inherit;
+        color: var(--fg);
+        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 7px 12px;
+      }
+      header a {
+        margin-left: auto;
+      }
+      a:hover,
+      button:hover,
+      select:hover {
+        color: var(--signal);
+        border-color: var(--signal);
+      }
+      :focus-visible {
+        outline: 2px solid var(--signal);
+        outline-offset: 2px;
+      }
+      nav {
+        margin: 20px 0;
+        gap: 16px;
+      }
+      nav button {
+        flex: 1;
+        display: flex;
+        gap: 15px;
+        align-items: center;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        position: relative;
+        border-bottom: 2px solid var(--line);
+        text-align: left;
+        padding-bottom: 12px;
+      }
+      nav img {
+        width: clamp(76px, 8.5vw, 140px);
+        aspect-ratio: 1.87;
+        object-fit: cover;
+      }
+      nav b {
+        display: block;
+        font-weight: 600;
+        font-size: clamp(14px, 1.18vw, 19px);
+      }
+      nav em,
+      .caption,
+      .data {
+        font: 12px/1.6 var(--data);
+        letter-spacing: 0.04em;
+      }
+      nav em,
+      small,
+      footer,
+      .caption,
+      .hint {
+        color: var(--mid);
+      }
+      nav button[aria-pressed='true'] {
+        border-color: var(--signal);
+        color: var(--signal);
+      }
+      nav button[aria-pressed='true'] em {
+        color: inherit;
+      }
+      nav button[aria-pressed='false'] img {
+        opacity: 0.73;
+      }
+      article {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(310px, 25vw, 390px);
+        gap: clamp(24px, 3vw, 50px);
+      }
+      #view {
+        position: relative;
+        aspect-ratio: 1.6;
+        --x: 50%;
+        isolation: isolate;
+        background: #080c0e;
+        overflow: hidden;
+      }
+      #view img,
+      #slider {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+      #left {
+        clip-path: inset(0 calc(100% - var(--x)) 0 0);
+      }
+      #slider {
+        z-index: 3;
+        opacity: 0;
+        cursor: ew-resize;
+        touch-action: pan-y;
+      }
+      #view:focus-within {
+        outline: 2px solid var(--signal);
+        outline-offset: 2px;
+      }
+      #rule {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: var(--x);
+        width: 2px;
+        transform: translateX(-50%);
+        background: var(--signal);
+      }
+      #rule:after {
+        content: '◂  ▸';
+        color: var(--ink);
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 46px;
+        transform: translate(-50%, -50%);
+        font: bold 18px/32px sans-serif;
+        text-align: center;
+        background: var(--signal);
+        border-radius: 3px;
+      }
+      .legend {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        right: 14px;
+        justify-content: space-between;
+        pointer-events: none;
+      }
+      .legend span {
+        font: 600 12px/2 var(--data);
+        background: #0c151bde;
+        color: white;
+        padding: 2px 10px;
+        border-radius: 2px;
+      }
+      .toolbar {
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+        gap: 9px;
+      }
+      .toolbar select:last-child {
+        margin-left: auto;
+      }
+      select {
+        background: var(--ink);
+        max-width: 100%;
+        height: 39px;
+      }
+      .data {
+        justify-content: space-between;
+        margin: 11px 0;
+        color: var(--mid);
+        flex-wrap: wrap;
+      }
+      .data strong {
+        color: var(--signal);
+        font-weight: 500;
+      }
+      aside h1 {
+        font:
+          italic 800 clamp(28px, 2.15vw, 38px) / 1.1 'Avenir Next Condensed',
+          'Arial Narrow',
+          sans-serif;
+        letter-spacing: -0.02em;
+        margin: 6px 0 12px;
+      }
+      p {
+        margin: 10px 0 16px;
+      }
+      aside .caption {
+        color: var(--signal);
+      }
+      h2 {
+        margin: 18px 0 5px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      table {
+        border-collapse: collapse;
+        font: 13px/1.6 var(--data);
+        width: 100%;
+        text-align: right;
+      }
+      th,
+      td {
+        padding: 9px 0;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        font-family: -apple-system, sans-serif;
+      }
+      th {
+        font-weight: 400;
+        color: var(--mid);
+        font-size: 12px;
+      }
+      .hint,
+      small,
+      footer {
+        font-size: 12px;
+        line-height: 1.65;
+      }
+      .actions {
+        gap: 8px;
+      }
+      .actions a {
+        flex: 1;
+        text-align: center;
+        white-space: nowrap;
+        padding: 10px 4px;
+      }
+      .actions a:first-child {
+        color: var(--ink);
+        background: var(--signal);
+        border-color: var(--signal);
+        font-weight: 650;
+      }
+      .actions a:first-child:hover {
+        background: #fff0a8;
+      }
+      footer {
+        padding: 16px 0 30px;
+        border-top: 1px solid var(--line);
+        margin-top: 15px;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 1000px) {
+        article {
+          grid-template-columns: 1fr;
+          gap: 8px;
+        }
+        aside {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 18px;
+        }
+        nav img {
+          width: 80px;
+        }
+        nav button {
+          gap: 8px;
+        }
+      }
+      @media (max-width: 680px) {
+        nav button {
+          display: block;
+        }
+        nav img {
+          width: 100%;
+        }
+        nav {
+          gap: 9px;
+          margin: 14px 0;
+        }
+        nav em,
+        header small {
+          display: none;
+        }
+        aside {
+          display: block;
+        }
+        .toolbar {
+          gap: 6px;
+        }
+        .toolbar select {
+          font-size: 12px;
+          padding: 3px;
+          flex: 1;
+          min-width: 0;
+        }
+        .legend {
+          inset: 6px 6px auto;
+        }
+        .legend span {
+          font-size: 10px;
+          padding: 1px 6px;
+        }
+        .data {
+          font-size: 10px;
+          gap: 3px;
+        }
+        #rule:after {
+          width: 32px;
+          font-size: 14px;
+          line-height: 25px;
+        }
+        header {
+          height: 56px;
+        }
+        header a {
+          font-size: 12px;
+        }
+        .logo {
+          font-size: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="logo"
+        ><svg viewBox="0 0 48 32" fill="none" stroke="var(--signal)" stroke-width="5">
+          <path d="M2 20L16 5H43L29 20H2M11 28H31L45 13" /></svg
+        >TIDE3D</span
+      ><b>渲染对照台</b><small>Apple M4 &nbsp; / &nbsp; 1280 × 800</small
+      ><a href="report.json" download>原始数据 ↓</a>
+    </header>
+    <main>
+      <nav aria-label="场景"></nav>
+      <article>
+        <section>
+          <div class="toolbar">
+            <select aria-label="对照组合" id="pair">
+              <option value="three web">three.js 对 Web</option>
+              <option value="three macos">three.js 对 macOS</option>
+              <option value="web macos">Web 对 macOS</option>
+            </select>
+            <select aria-label="效果运行环境" id="host" hidden>
+              <option value="three">原版 three.js</option>
+              <option value="web">Tide3D Web</option>
+              <option value="macos">Tide3D macOS</option>
+            </select>
+            <select aria-label="机位" id="frame"></select>
+            <select aria-label="效果对比" id="effect"></select>
+          </div>
+          <div id="view">
+            <img id="right" alt="右侧实测画面" /><img id="left" alt="左侧实测画面" />
+            <div class="legend"><span id="a"></span><span id="b"></span></div>
+            <div id="rule"></div>
+            <input
+              aria-label="拖动对比原始画面"
+              id="slider"
+              type="range"
+              value="50"
+              min="0"
+              max="100"
+              step="0.1"
+            />
+          </div>
+          <div class="data">
+            <span id="delta"></span><span>拖动分界线查看细节</span
+            ><a id="open" target="_blank" rel="noopener">右侧原图 ↗</a>
+          </div>
+        </section>
+        <aside>
+          <div>
+            <span class="caption" id="tag"></span>
+            <h1 id="title"></h1>
+            <p id="note"></p>
+            <div class="actions">
+              <a id="tide" target="_blank" rel="noopener">▶ 运行 Tide3D</a
+              ><a id="ref" target="_blank" rel="noopener">原版 three.js ↗</a>
+            </div>
+            <p class="hint" id="keys"></p>
+          </div>
+          <div>
+            <table>
+              <thead>
+                <tr>
+                  <th>运行环境</th>
+                  <th>FPS</th>
+                  <th>P95 ms</th>
+                  <th>MAE</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p class="hint">
+              FPS 与 P95 取自移动区间的 120 个回调间隔。浏览器约 60 Hz，原生约 120 Hz，不能据此推算
+              GPU 加速比。MAE 为所选机位与原版的 RGB 平均绝对误差，范围 0–255。
+            </p>
+            <h2>同一份 TypeScript</h2>
+            <p id="loc"></p>
+          </div>
+        </aside>
+      </article>
+      <footer>
+        <span
+          >原版 three.js r188 · WebGL 2　/　Tide3D Web · WebGPU　/　Tide3D macOS · QuickJS +
+          Metal</span
+        ><span>启动按钮打开浏览器实时场景。原生版请用下载包内的 .command 文件。</span>
+      </footer>
+    </main>
+    <script type="module">
+      const report = await (await fetch('./report.json')).json();
+      const $ = (id) => document.getElementById(id);
+      const list = {
+        'neon-rain': [
+          '雨夜赛博都市',
+          'NEON RAIN',
+          '雨巷',
+          '沿车道前进，看招牌和车灯怎样映进湿沥青。重点对照远处光晕、车底暗部和路面的倒影。',
+          'WASD 移动，方向键左右转向，Shift 加速。',
+        ],
+        'apex-drive': [
+          '超跑展示与驾驶',
+          'APEX DRIVE',
+          '弧光试车道',
+          '先看引擎盖上的清漆高光，再切到跟车镜头。车身使用 HDR 环境反射，地面实时反射车身和灯带。',
+          'W 驶出，A / D 转向，空格刹车，C 换漆。',
+        ],
+        'verdant-reach': [
+          '森林遗迹开放世界',
+          'VERDANT REACH',
+          '翠境星门',
+          '沿石桥走到星门，观察左侧树冠的阴影和池中倒影。越过地块边界时，周围始终保留九块林地。',
+          'WASD 移动，方向键环视，Shift 加速。',
+        ],
+      };
+      const labels = { three: 'three.js', web: 'Tide3D Web', macos: 'Tide3D macOS' };
+      const locationOf = (demo, host, tag) => 'frames/' + demo + '/' + host + '/' + tag + '.png';
+      let demo;
+      const tabs = document.querySelector('nav');
+      function select(id) {
+        demo = id;
+        const [, en, name, note, keys] = list[id];
+        for (const b of tabs.children)
+          b.setAttribute('aria-pressed', String(b.dataset.demo === id));
+        $('title').textContent = en;
+        $('tag').textContent = name;
+        $('note').textContent = note;
+        $('keys').textContent = keys + 'R 复位。I / M / H 分别切换环境光、平面反射和阴影。';
+        $('tide').href = id + '/';
+        $('ref').href = 'reference/' + id + '/';
+        $('loc').textContent =
+          '场景 ' +
+          report.demos[id].lines +
+          ' 行，共享入口 ' +
+          report.shared.lines +
+          ' 行。三组共用相同的场景代码，平台改动 0 行。';
+        $('frame').innerHTML =
+          '<option value="hero">初始机位</option><option value="motion">移动中</option><option value="drive">' +
+          (id === 'apex-drive' ? '跟车转向' : '继续前进') +
+          '</option>' +
+          (id === 'verdant-reach' ? '<option value="gate">星门开启</option>' : '');
+        $('effect').innerHTML =
+          '<option value="">完整画面</option><option value="nohdr">关闭 HDR 环境光</option><option value="nomirror">关闭反射</option><option value="noshadow">关闭阴影</option>' +
+          (id === 'apex-drive' ? '<option value="bare">关闭清漆</option>' : '');
+        render();
+      }
+      for (const [id, [title, en]] of Object.entries(list)) {
+        const b = document.createElement('button');
+        b.dataset.demo = id;
+        b.innerHTML =
+          '<img alt="" src="' +
+          locationOf(id, 'web', 'hero') +
+          '"><span><b>' +
+          title +
+          '</b><em>' +
+          en +
+          '</em></span>';
+        b.onclick = () => select(id);
+        tabs.append(b);
+      }
+      function render() {
+        const scene = report.demos[demo],
+          tag = $('frame').value,
+          effect = $('effect').value;
+        $('pair').hidden = !!effect;
+        $('host').hidden = !effect;
+        const [a, b] = effect ? [null, $('host').value] : $('pair').value.split(' ');
+        const host = scene.hosts[b];
+        $('a').textContent = labels[effect ? b : a] + (effect ? ' · 开' : '');
+        $('b').textContent = labels[b] + (effect ? ' · 关' : '');
+        $('left').src = locationOf(demo, effect ? b : a, tag);
+        $('right').src = $('open').href = locationOf(demo, b, effect || tag);
+        const diff = host.views[tag][a === 'three' ? 'vsThree' : 'vsWeb'];
+        $('delta').textContent = effect
+          ? '初始机位 · ' + host.effects[effect].pixelsOver2.toLocaleString() + ' 像素变化 > 2'
+          : 'RGB MAE  ' + diff.mae.toFixed(3);
+        document.querySelector('tbody').innerHTML = Object.entries(scene.hosts)
+          .map(
+            ([id, r]) =>
+              '<tr><td>' +
+              labels[id] +
+              '</td><td>' +
+              r.fps.toFixed(1) +
+              '</td><td>' +
+              r.p95.toFixed(2) +
+              '</td><td>' +
+              (r.views[tag].vsThree?.mae.toFixed(2) ?? '—') +
+              '</td></tr>',
+          )
+          .join('');
+      }
+      $('pair').onchange = render;
+      $('host').onchange = render;
+      $('effect').onchange = () => {
+        if ($('effect').value) {
+          if ($('host').hidden) $('host').value = $('pair').value.split(' ')[1];
+          $('frame').value = 'hero';
+        }
+        render();
+      };
+      $('frame').onchange = () => {
+        $('effect').value = '';
+        render();
+      };
+      $('slider').oninput = () => $('view').style.setProperty('--x', $('slider').value + '%');
+      select('apex-drive');
+    </script>
+  </body>
+</html>

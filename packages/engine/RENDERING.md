@@ -106,3 +106,24 @@ if (renderer) {
 | `enabled` | true | 设为 false 时直接绘制世界和 UI，跳过全部泛光步骤 |
 
 试着给灯泡设置 `new T.MeshStandardMaterial({ color: 0, emissive: 0xff9b32, emissiveIntensity: 2, toneMapped: false })`。泛光只根据图像亮度扩散，照亮周围物体还需场景灯光。当前 `Game.postProcess` 一次选择 `Bloom` 或 `ColorGrade`，泛光只用于主画布。切换时用 `level.own` 或 `dispose()` 管理目标。相较直接渲染，会额外使用一张全尺寸的半浮点颜色纹理及深度缓冲、两张低分辨率颜色纹理和四次全屏图元绘制。在移动设备上的开销尚未测量。见[灯影水门](../../examples/glow-lab/README.md)。
+
+## 水平面实时反射
+
+`PlanarReflection` 可以直接用于已有透视相机与水平路面、水池。把矩形放在路面略上方，保证深度可区分。路面原有的颜色、法线和粗糙度仍由材质决定。
+
+```ts
+import * as T from '@tide3d/three';
+import { PlanarReflection } from '@tide3d/engine';
+
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+const floor = new PlanarReflection({
+  center: [0, 0.002, 0], width: 15.6, depth: 60, strength: 0.36,
+});
+
+renderer.setAnimationLoop(() => floor.render(renderer, scene, camera));
+```
+
+使用 Game 时也可设置 `game.postProcess = floor` 并沿用游戏循环。`position` 可以直接移动，`strength` 取 0 到 1，`enabled = false` 会绕过效果。`scale` 控制倒影的宽高相对画布的比例，默认 0.5，可设为大于 0 且不超过 1 的数。离场时调用 `floor.dispose()`。示例见[弧光试车道](../../examples/apex-drive/main.ts)。
+
+每帧镜像相机按水平面裁剪，主相机与镜像相机分别渲染到线性半精度目标。额外绘制全分辨率深度遮挡遮罩，最后用五次采样柔化倒影，在颜色合成后执行输出变换。相机低于镜面或没有有效反射视域时走普通渲染。仅支持单个水平矩形、透视相机、原始材质和默认画布输出。遮罩临时替换可见网格的材质，按写深度的实体遮挡，未实现透明多层、镂空贴图或材质分组的精确遮挡。该通道需要重复遍历和绘制场景。车辆曲面高光仍来自 [PBR 环境反射](../three/PBR.md)。

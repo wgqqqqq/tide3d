@@ -237,6 +237,22 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "environment_hdr",
+        Func::from(
+            move |ctx: Ctx, width: u32, height: u32, pixels: TypedArray<u8>, flip_y: bool| {
+                let bytes = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached HDR image"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .environment_hdr(width, height, bytes, flip_y)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "environment_light",
         Func::from(move |ctx: Ctx, intensity: f32, rotation: f32| {
             state

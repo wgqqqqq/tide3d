@@ -99,6 +99,25 @@ export class SkyDome {
   dispose(): void;
 }
 
+export interface PlanarReflectionOptions {
+  width: number;
+  depth: number;
+  center?: readonly [number, number, number];
+  /** Blend weight from 0 to 1. */
+  strength?: number;
+  /** Reflected view's linear resolution relative to the canvas. Default 0.5. */
+  scale?: number;
+}
+export class PlanarReflection {
+  constructor(options: PlanarReflectionOptions);
+  strength: number;
+  readonly position: Vector3;
+  readonly overlayRoot: Scene;
+  enabled: boolean;
+  render(renderer: TideRenderer, scene: Scene, camera: PerspectiveCamera): void;
+  dispose(): void;
+}
+
 export interface BloomOptions {
   /** Linear peak channel cutoff. Default 0.7. */
   threshold?: number;

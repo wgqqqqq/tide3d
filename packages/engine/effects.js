@@ -3,6 +3,10 @@ import {
   AdditiveBlending,
   Color,
   BackSide,
+  DoubleSide,
+  Plane,
+  PerspectiveCamera,
+  Vector4,
   SphereGeometry,
   LinearFilter,
   SRGBColorSpace,
@@ -483,6 +487,198 @@ function fullscreen(geometry, uniforms, fragment) {
   mesh.frustumCulled = false;
   scene.add(mesh);
   return { scene, mesh };
+}
+
+// Single horizontal reflector. The mask is drawn with the real scene's depth
+// so a passing car or a tree in front of water cannot acquire a ghost image.
+const reflected = `
+${displayTransform}
+uniform sampler2D mirrorMap;
+uniform sampler2D maskMap;
+uniform float strength;
+uniform vec2 pixel;
+void main() {
+  vec3 c=texture2D(imageMap,vUv).rgb;
+  float weight=texture2D(maskMap,vUv).r*strength;
+  vec2 p=vec2(1.0-vUv.x,vUv.y);
+  vec2 d=pixel*vec2(0.45,1.25);
+  vec3 reflected=texture2D(mirrorMap,p).rgb*0.4;
+  reflected+=0.15*(texture2D(mirrorMap,p+d).rgb+texture2D(mirrorMap,p-d).rgb);
+  d.x=-d.x;
+  reflected+=0.15*(texture2D(mirrorMap,p+d).rgb+texture2D(mirrorMap,p-d).rgb);
+  gl_FragColor=vec4(toDisplay(mix(c,reflected,weight)),1.);
+}`;
+
+export class PlanarReflection {
+  #eye = new PerspectiveCamera();
+  #size = new Vector2();
+  #dir = new Vector3();
+  #plane = new Plane();
+  #clip = new Vector4();
+  #corner = new Vector4();
+  #black = new MeshBasicMaterial({ color: 0, side: DoubleSide, fog: false });
+  #skip = new MeshBasicMaterial({ visible: false });
+  #zero = new Color(0);
+  #objects = [];
+  #original = [];
+  #target;
+  #surface;
+  #resolve;
+  #scale;
+  enabled = true;
+  constructor({ width, depth, center = [0, 0, 0], strength = 0.4, scale = 0.5 }) {
+    if (
+      !positive(width) ||
+      !positive(depth) ||
+      !positive(scale) ||
+      scale > 1 ||
+      !Array.isArray(center) ||
+      center.length !== 3 ||
+      !center.every(Number.isFinite) ||
+      !nonnegative(strength) ||
+      strength > 1
+    )
+      throw RangeError('Invalid planar reflection');
+    this.#scale = scale;
+    const m = new Mesh(
+      new PlaneGeometry(width, depth),
+      new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide, fog: false }),
+    );
+    m.position.fromArray(center);
+    m.rotation.x = -Math.PI / 2;
+    this.#surface = m;
+    const hdr = () => new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    const world = hdr(),
+      reflection = hdr(),
+      mask = new WebGLRenderTarget(1, 1);
+    this.#target = [world, reflection, mask];
+    this.#resolve = fullscreen(
+      new PlaneGeometry(2, 2),
+      {
+        imageMap: { value: world.texture },
+        mirrorMap: { value: reflection.texture },
+        maskMap: { value: mask.texture },
+        strength: { value: strength },
+        pixel: { value: new Vector2() },
+        displayExposure: { value: -1 },
+      },
+      reflected,
+    );
+  }
+  get overlayRoot() {
+    return this.#resolve.scene;
+  }
+  get strength() {
+    return this.#resolve.mesh.material.uniforms.strength.value;
+  }
+  set strength(value) {
+    if (!nonnegative(value) || value > 1) throw RangeError('Expected reflection strength in [0, 1]');
+    this.#resolve.mesh.material.uniforms.strength.value = value;
+  }
+  get position() {
+    return this.#surface.position;
+  }
+  #reflectedCamera(camera) {
+    const eye = this.#eye,
+      y = this.position.y;
+    camera.getWorldPosition(eye.position);
+    if (eye.position.y <= y + 1e-4) return false;
+    eye.position.y = 2 * y - eye.position.y;
+    const direction = camera.getWorldDirection(this.#dir);
+    direction.y *= -1;
+    eye.up.set(0, 1, 0).transformDirection(camera.matrixWorld);
+    eye.up.y *= -1;
+    eye.lookAt(direction.add(eye.position));
+    eye.updateMatrixWorld();
+    eye.near = camera.near;
+    eye.far = camera.far;
+    eye.layers.mask = camera.layers.mask;
+    eye.projectionMatrix.copy(camera.projectionMatrix);
+    // Replace the near plane with the reflecting plane in eye coordinates.
+    const plane = this.#plane;
+    plane.normal.set(0, 1, 0);
+    plane.constant = -y;
+    plane.applyMatrix4(eye.matrixWorldInverse);
+    const v = this.#clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const q = this.#corner
+      .set(Math.sign(v.x) || 1, Math.sign(v.y) || 1, 1, 1)
+      .applyMatrix4(camera.projectionMatrixInverse);
+    if (v.dot(q) <= 1e-6) return false;
+    v.multiplyScalar(2 / v.dot(q));
+    const e = eye.projectionMatrix.elements;
+    e[2] = v.x;
+    e[6] = v.y;
+    e[10] = v.z + 1;
+    e[14] = v.w;
+    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+    return true;
+  }
+  #mask(renderer, scene, camera, target) {
+    const bg = scene.background,
+      fog = scene.fog,
+      shadow = renderer.shadowMap.enabled;
+    try {
+      scene.background = this.#zero;
+      scene.fog = null;
+      renderer.shadowMap.enabled = false;
+      scene.traverseVisible((o) => {
+        if (!o.isMesh) return;
+        this.#objects.push(o);
+        this.#original.push(o.material);
+        o.material = o.material.visible && o.material.depthWrite ? this.#black : this.#skip;
+      });
+      scene.add(this.#surface);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+    } finally {
+      this.#surface.removeFromParent();
+      for (let i = 0; i < this.#objects.length; i++) this.#objects[i].material = this.#original[i];
+      this.#objects.length = this.#original.length = 0;
+      renderer.shadowMap.enabled = shadow;
+      scene.background = bg;
+      scene.fog = fog;
+    }
+  }
+  render(renderer, scene, camera) {
+    if (!this.#target) throw Error('PlanarReflection disposed');
+    if (renderer.getRenderTarget() || !camera.isPerspectiveCamera || scene.overrideMaterial)
+      throw Error(
+        'PlanarReflection expects a perspective camera, game canvas and original materials',
+      );
+    if (!this.enabled || !this.#reflectedCamera(camera)) return renderer.render(scene, camera);
+    renderer.getDrawingBufferSize(this.#size);
+    const { x: w, y: h } = this.#size;
+    if (!w || !h) return;
+    const [world, reflection, mask] = this.#target;
+    world.setSize(w, h);
+    mask.setSize(w, h);
+    reflection.setSize(Math.ceil(w * this.#scale), Math.ceil(h * this.#scale));
+    const u = this.#resolve.mesh.material.uniforms;
+    u.displayExposure.value = displayExposure(renderer);
+    u.pixel.value.set(1 / reflection.width, 1 / reflection.height);
+    try {
+      renderer.setRenderTarget(reflection);
+      renderer.render(scene, this.#eye);
+      renderer.setRenderTarget(world);
+      renderer.render(scene, camera);
+      this.#mask(renderer, scene, camera, mask);
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    renderer.render(this.#resolve.scene, camera);
+  }
+  dispose() {
+    if (!this.#target) return;
+    this.enabled = false;
+    for (const target of this.#target) target.dispose();
+    this.#target = null;
+    this.#black.dispose();
+    this.#skip.dispose();
+    for (const mesh of [this.#surface, this.#resolve.mesh]) {
+      mesh.material.dispose();
+      mesh.geometry.dispose();
+    }
+  }
 }
 
 const bright = `

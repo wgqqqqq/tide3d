@@ -247,3 +247,43 @@ test('unsupported scene environments, overlapping maps and invalid light setting
   material.envMap = env;
   assert.throws(draw, /per-material envMap/);
 });
+
+test('HDR views preserve the exact byte offset and reuse the probe across light edits', () => {
+  const { scene, backend, draw } = fixture();
+  const words = new Uint16Array([0xeeee, 0x4400, 0x3800, 0x4000, 0x3c00, 0xeeee]);
+  const env = new T.DataTexture(words.subarray(1, 5), 1, 1, T.RGBAFormat, T.HalfFloatType);
+  env.mapping = T.EquirectangularReflectionMapping;
+  env.flipY = true;
+  env.colorSpace = T.LinearSRGBColorSpace;
+  scene.environment = env;
+  const calls = [];
+  backend.environment_image = backend.environment_light = () => {};
+  backend.environment_hdr = (w, h, data, flip) => calls.push([w, h, ...data, flip]);
+  const first = draw();
+  assert.equal(first.environmentMap, 'equirectangular-hdr');
+  assert.equal(first.environmentBakes, 1);
+  assert.deepEqual(calls, [[1, 1, 0, 68, 0, 56, 0, 64, 0, 60, true]]);
+  scene.environmentRotation.y = 0.75;
+  scene.environmentIntensity = 0.25;
+  assert.equal(draw().environmentBakes, 0);
+  assert.equal(calls.length, 1);
+  env.colorSpace = T.SRGBColorSpace;
+  assert.throws(draw, /linear RGBA16F/);
+  env.colorSpace = T.LinearSRGBColorSpace;
+  env.image.data = words;
+  env.needsUpdate = true;
+  assert.throws(draw, /RGBA16F environment pixels/);
+});
+
+test('scalar clearcoat needs no UVs and updates without changing geometry', () => {
+  const { mesh, batches, draw } = fixture();
+  mesh.geometry.deleteAttribute('uv');
+  mesh.material = new T.MeshPhysicalMaterial({ clearcoat: 0.5, clearcoatRoughness: 0.25 });
+  draw();
+  assert.equal([...batches.values()][0].params[3], 128 + 256 * 64);
+  mesh.material.clearcoatRoughness = 1;
+  assert.equal(draw().geometryUploads, 0);
+  assert.equal([...batches.values()][0].params[3], 128 + 256 * 255);
+  mesh.material.clearcoatRoughness = NaN;
+  assert.throws(draw, /invalid clearcoat/);
+});

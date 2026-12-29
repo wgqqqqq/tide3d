@@ -13,8 +13,16 @@ const hooks = registerHooks({
       : next(name, context);
   },
 });
-const { StudioLighting, ParticleEmitter, ColorGrade, SkyDome, Bloom, Game, GamePanel } =
-  await import('./index.js');
+const {
+  PlanarReflection,
+  StudioLighting,
+  ParticleEmitter,
+  ColorGrade,
+  SkyDome,
+  Bloom,
+  Game,
+  GamePanel,
+} = await import('./index.js');
 hooks.deregister();
 const disposed = (...objects) => {
   const events = objects.map(() => 0);
@@ -347,4 +355,62 @@ test('bloom filters in two directions, preserves UI and recycles its targets', (
   assert.equal(draws.at(-1).target, null);
   off();
   panel.dispose();
+});
+
+test('planar reflection clips a reflected camera and always restores the scene, target and shadows', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(45, 2, 0.1, 150);
+  camera.position.set(0, 5, 6);
+  camera.lookAt(0, 0, 0);
+  const object = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  const original = object.material;
+  const bg = (scene.background = new T.Color(0x222222));
+  const fog = (scene.fog = new T.Fog(0, 0, 70));
+  scene.add(object);
+  const mirror = new PlanarReflection({ width: 20, depth: 30, center: [0, 1, 0] });
+  assert.throws(() => (mirror.strength = 2), RangeError);
+  mirror.strength = 0.27;
+  let target = null,
+    throws = true;
+  const calls = [];
+  const renderer = {
+    shadowMap: { enabled: true },
+    getDrawingBufferSize: (v) => v.set(601, 300),
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => (target = t),
+    render(s, c) {
+      calls.push({ s, c, target });
+      if (!this.shadowMap.enabled) {
+        assert.equal(scene.children.length, 2);
+        assert.notEqual(object.material, original);
+        if (throws) throw Error('mask');
+      }
+    },
+  };
+  assert.throws(() => mirror.render(renderer, scene, camera), /mask/);
+  assert.equal(target, null);
+  assert.equal(renderer.shadowMap.enabled, true);
+  assert.equal(scene.fog, fog);
+  assert.equal(scene.background, bg);
+  assert.deepEqual(scene.children, [object]);
+  assert.equal(object.material, original);
+  const counts = disposed(...calls.map((o) => o.target));
+  throws = false;
+  calls.length = 0;
+  mirror.render(renderer, scene, camera);
+  assert.equal(calls[0].c.position.y, -3);
+  assert.equal(calls[0].target.width, 301);
+  assert.equal(calls[1].c, camera);
+  assert.equal(calls[2].target.width, 601);
+  assert.equal(calls[3].s, mirror.overlayRoot);
+  assert.equal(calls[3].target, null);
+  assert.equal(mirror.strength, 0.27);
+  camera.position.y = 0;
+  calls.length = 0;
+  mirror.render(renderer, scene, camera);
+  assert.deepEqual(calls, [{ s: scene, c: camera, target: null }]);
+  mirror.dispose();
+  mirror.dispose();
+  assert.deepEqual(counts, [1, 1, 1]);
+  assert.throws(() => mirror.render(renderer, scene, camera), /disposed/);
 });

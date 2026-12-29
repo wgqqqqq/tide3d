@@ -146,6 +146,19 @@ impl Bridge {
         Ok(())
     }
 
+    pub fn environment_hdr(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        flip_y: bool,
+    ) -> Result<(), String> {
+        self.settings.environment = Some(Environment::from_equirectangular_rgba16f(
+            width, height, pixels, flip_y,
+        )?);
+        Ok(())
+    }
+
     /// Keep both filtered cubes resident while animating the scene lighting.
     pub fn environment_light(&mut self, intensity: f32, rotation: f32) -> Result<(), String> {
         if !intensity.is_finite() || intensity < 0. || !rotation.is_finite() {

@@ -158,7 +158,7 @@ export interface TideFrameInfo {
   /** Objects with a per-material envMap that cannot be sampled. */
   readonly environmentApproximations: number;
   /** Scene lighting uses a prefiltered approximation of the source panorama. */
-  readonly environmentMap: 'none' | 'pending' | 'equirectangular';
+  readonly environmentMap: 'none' | 'pending' | 'equirectangular' | 'equirectangular-hdr';
   readonly environmentIntensity: number;
   /** Number of scene environment probes filtered this pass. */
   readonly environmentBakes: number;

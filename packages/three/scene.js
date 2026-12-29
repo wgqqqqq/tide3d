@@ -21,6 +21,7 @@ import {
   UVMapping,
   EquirectangularReflectionMapping,
   RGBAFormat,
+  HalfFloatType,
   UnsignedByteType,
   Color,
   Matrix4,
@@ -214,6 +215,12 @@ class SurfaceImages {
     const m = batch.material;
     const maps = [m.roughnessMap, m.metalnessMap, m.normalMap];
     const params = new Float32Array(36);
+    if (m.isMeshPhysicalMaterial && m.clearcoat > 0) {
+      if (!Number.isFinite(m.clearcoat) || !Number.isFinite(m.clearcoatRoughness))
+        fail('invalid clearcoat');
+      // Two UNORM8 values share the spare surface control, exactly representable in f32.
+      params[3] = byte(m.clearcoat) + 256 * byte(m.clearcoatRoughness);
+    }
     if (m.map) writeTransform(params, 4, m.map);
     if (m.normalMap) {
       if (m.normalMapType !== TangentSpaceNormalMap)
@@ -345,7 +352,9 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
   let g = batch.source;
   if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
   const map = material.map,
-    mapped = map || batch.surface,
+    mapped =
+      map ||
+      (batch.surface && (material.roughnessMap || material.metalnessMap || material.normalMap)),
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
@@ -781,6 +790,12 @@ export class SceneSync {
   // Source edits rebake the cubes. Camera, intensity and yaw edits never do.
   #syncEnvironment(backend, scene, counters) {
     const map = scene.environment;
+    const hdr = map?.type === HalfFloatType;
+    if (
+      hdr &&
+      (!map.isDataTexture || map.colorSpace === SRGBColorSpace || !backend.environment_hdr)
+    )
+      fail('expected a linear RGBA16F DataTexture and HDR environment support');
     const srgb = map?.colorSpace === SRGBColorSpace;
     if (map && (!backend.environment_image || !backend.environment_light))
       fail('scene.environment requires the live renderer');
@@ -788,7 +803,7 @@ export class SceneSync {
       map &&
       (!map.isTexture ||
         map.mapping !== EquirectangularReflectionMapping ||
-        map.type !== UnsignedByteType ||
+        (!hdr && map.type !== UnsignedByteType) ||
         map.format !== RGBAFormat ||
         map.isCubeTexture ||
         map.isCompressedTexture ||
@@ -798,7 +813,7 @@ export class SceneSync {
         map.isRenderTargetTexture ||
         (!srgb && map.colorSpace !== NoColorSpace && map.colorSpace !== LinearSRGBColorSpace))
     )
-      fail('scene.environment needs an equirectangular RGBA8 reflection texture');
+      fail('scene.environment needs an equirectangular RGBA8 or RGBA16F reflection texture');
     const image = map?.image;
     if (!image?.width || !image.height || (map.isDataTexture && !image.data)) {
       if (map) counters.environmentMap = 'pending';
@@ -827,12 +842,30 @@ export class SceneSync {
       current.source !== source ||
       current.version !== source.version ||
       current.image !== image ||
+      current.hdr !== hdr ||
       current.srgb !== srgb ||
       current.flipY !== flipY
     ) {
-      const [width, height, bytes] = pixels(map);
-      backend.environment_image(width, height, bytes, srgb, flipY);
-      current = this.#environment = { source, version: source.version, image, srgb, flipY };
+      let bytes;
+      if (hdr) {
+        const { width, height, data } = image;
+        if (
+          !(data instanceof Uint16Array) ||
+          !Number.isSafeInteger(width) ||
+          !Number.isSafeInteger(height) ||
+          width < 1 ||
+          height < 1 ||
+          data.length !== width * height * 4
+        )
+          fail('expected RGBA16F environment pixels');
+        bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        backend.environment_hdr(width, height, bytes, flipY);
+      } else {
+        const pixels8 = pixels(map);
+        bytes = pixels8[2];
+        backend.environment_image(pixels8[0], pixels8[1], bytes, srgb, flipY);
+      }
+      current = this.#environment = { source, version: source.version, image, srgb, flipY, hdr };
       counters.transferCalls++;
       counters.textureUploads++;
       counters.textureBytes += bytes.byteLength;
@@ -844,7 +877,7 @@ export class SceneSync {
       current.yaw = yaw;
       counters.transferCalls++;
     }
-    counters.environmentMap = 'equirectangular';
+    counters.environmentMap = hdr ? 'equirectangular-hdr' : 'equirectangular';
     counters.environmentIntensity = intensity;
   }
 
@@ -1078,7 +1111,12 @@ export class SceneSync {
         counters.customHooks++;
       if (m.emissiveMap && m.emissiveMap !== m.map && m.emissiveIntensity > 0)
         counters.independentEmissiveMaps++;
-      const surface = !!(m.roughnessMap || m.metalnessMap || m.normalMap);
+      const surface = !!(
+        m.roughnessMap ||
+        m.metalnessMap ||
+        m.normalMap ||
+        (m.isMeshPhysicalMaterial && m.clearcoat > 0 && backend.pbr_maps && backend.pbr_image)
+      );
       if (surface && (!m.isMeshStandardMaterial || !backend.pbr_maps || !backend.pbr_image))
         fail('unsupported material or backend for standard surface maps');
       if (m.aoMap) counters.vertexAO++;
