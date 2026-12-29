@@ -45,6 +45,18 @@ impl BatchRenderer {
         Ok(())
     }
 
+    /// Replace the base-color binding for an uploaded draw without auxiliary surface maps.
+    /// The bind group keeps the supplied sampled view and filtering sampler alive.
+    pub fn bind_sampled_base(
+        &mut self,
+        device: &wgpu::Device,
+        id: u32,
+        base: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> AppResult {
+        self.renderer.bind_sampled_base(device, id, base, sampler)
+    }
+
     /// Bind optional linear roughness, metalness and tangent-space normal views
     /// to a retained draw. Layout matches SurfaceMaps in driven/shading.wgsl.
     /// Replacing the geometry resets the draw to its base-color map.

@@ -36,6 +36,7 @@ struct Illumination {
     points: array<PointSource,8>,
     cones: array<SpotCone,8>,
     materials: array<MaterialRow,256>,
+    dfg: array<vec4u,64>,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> lighting: Illumination;
@@ -46,6 +47,7 @@ struct Illumination {
 // Bindings 0..3 of group 2 are used only by the compute pipelines.
 @group(2) @binding(4) var base_map: texture_2d<f32>;
 @group(2) @binding(5) var base_sampler: sampler;
+@group(2) @binding(12) var probe_sampler: sampler;
 // Binding 6 is the depth pyramid in the compute shader.
 @group(2) @binding(7) var metal_map: texture_2d<f32>;
 @group(2) @binding(8) var normal_map: texture_2d<f32>;
@@ -296,9 +298,53 @@ fn pow5(x: f32) -> f32 {
     return square*square*x;
 }
 
+// Bilinear clamp-to-edge lookup of integrated GGX (roughness, N.V).
+// The static table occupies the tail of the lighting uniform, so updates
+// of lights and material records never need to resubmit it.
+fn dfg_texel(coord: vec2u) -> vec2f {
+    let row = lighting.dfg[coord.y*4u + coord.x/4u];
+    return unpack2x16unorm(row[coord.x%4u]);
+}
+fn dfg_lookup(rough: f32, nv: f32) -> vec2f {
+    let p = clamp(vec2f(rough,nv)*16.-0.5,vec2f(0.),vec2f(15.));
+    let lo = vec2u(p);
+    let hi = min(lo+1u,vec2u(15u));
+    let t = fract(p);
+    return mix(mix(dfg_texel(lo),dfg_texel(vec2u(hi.x,lo.y)),t.x),
+               mix(dfg_texel(vec2u(lo.x,hi.y)),dfg_texel(hi),t.x),t.y);
+}
+
+// Fdez-Agüera multiple scattering. Evaluate the two interfaces separately
+// before mixing by metalness, as the energy correction is nonlinear in F0.
+fn reflected_energy(f0: vec3f, dfg: vec2f) -> vec3f {
+    let escape = 1. - dfg.x - dfg.y;
+    let average = f0+(1.-f0)/21.;
+    return (f0*dfg.x+dfg.y)/(1.-escape*average);
+}
+
+fn indirect_radiance(r: vec3f, n: vec3f, rough: f32, half_width: f32) -> vec3f {
+    let alpha = rough*rough;
+    let direction = mix(r,n,alpha*alpha);
+    let lookup = direction*inverseSqrt(max(1.e-12,dot(direction,direction)));
+    // Filter the sky/ground step over the GGX lobe. On polished surfaces
+    // also integrate across the pixel footprint to avoid a jagged horizon.
+    let t = 2.*alpha/(1.+alpha);
+    let y = clamp(lookup.y,-1.,1.);
+    let width2 = t*t*(1.-y*y);
+    let edges = vec2f(y+half_width,y-half_width);
+    let weights = sqrt(edges*edges+width2);
+    let blend = clamp(0.5+y/max(2.e-4,weights.x+weights.y),0.,1.);
+    var radiance = (lighting.ambient+mix(view.ground.rgb,view.sky.rgb,blend))/PI;
+    if (view.environment.x>0.) {
+        radiance += view.environment.x*textureSampleLevel(reflection_map,probe_sampler,
+            rotate_probe(lookup),rough*view.environment.w).rgb;
+    }
+    return radiance;
+}
+
 // Cook-Torrance BRDF times the projected solid angle. GGX normal
 // distribution, height-correlated Smith visibility and Schlick Fresnel.
-fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32) -> vec3f {
+fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32, compensation:vec3f) -> vec3f {
     let nl = clamp(dot(n,l),0.,1.);
     let nv = clamp(dot(n,v),1.e-4,1.);
     let half_sum = v+l;
@@ -310,11 +356,13 @@ fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32) -> vec3f {
     let smith_v = nl*sqrt(nv*nv*(1.-a2)+a2);
     let smith_l = nv*sqrt(nl*nl*(1.-a2)+a2);
     let visibility = 0.5/max(smith_v+smith_l,1.e-6);
-    let fresnel = f0 + (1.-f0)*pow5(1.-vh);
-    return nl*((1.-fresnel)*diffuse/PI + distribution*visibility*fresnel);
+    let edge = pow5(1.-vh);
+    let fresnel = f0 + (1.-f0)*edge;
+    let dielectric = select(fresnel,vec3f(0.04+0.96*edge),view.sky.w>0.);
+    return nl*((1.-dielectric)*diffuse/PI + distribution*visibility*fresnel*compensation);
 }
 
-fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> vec3f {
+fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32) -> vec3f {
     var m = lighting.materials[s.material];
     m.emission *= emissive_texel;
     let base = albedo*m.base;
@@ -338,6 +386,12 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     let alpha = rough*rough;
     let a2 = alpha*alpha;
     let lambert = m.flags.x==4u;
+    let nv = clamp(dot(n,v),0.,1.);
+    var dfg = vec2f(1.,0.);
+    if (host && !toon && !lambert) {
+        dfg = dfg_lookup(rough,nv);
+    }
+    let compensation = 1.+f0*(1./(dfg.x+dfg.y)-1.);
     let coat_bits = u32(maps.controls.w);
     let coat = f32(coat_bits & 255u) / 255.;
     let coat_rough = max(0.08, f32(coat_bits >> 8u) / 255.);
@@ -352,11 +406,11 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     } else if (lambert) {
         color += base*(select(ambient,ambient/PI,host) + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
         if(view.environment.x>0.){
-            color += base*view.environment.x*textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
+            color += base*view.environment.x*textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
         }
     } else {
-        color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2);
-        if(coat>0.){ top += sun*ggx(n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2); }
+        color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation);
+        if(coat>0.){ top += sun*ggx(n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.)); }
     }
     for (var i=0u; i<lighting.count; i++) {
         let point = lighting.points[i];
@@ -390,19 +444,32 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
         } else if (lambert) {
             color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
         } else {
-            color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2);
-            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(n,v,l,vec3f(0.),coat_f0,coat_a2);}
+            color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2,compensation);
+            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.));}
         }
     }
     if (lambert || toon) { return color; }
-    // Three's ambient and hemisphere lights supply diffuse irradiance only.
     if (host) {
-        color += ambient * diffuse / PI;
-        if (view.environment.x == 0.) { return color*(1.-coat*coat_f)+coat*top; }
+        // Our cosine-convolved cube already stores irradiance divided by PI.
+        var fill = ambient/PI;
+        if (view.environment.x>0.) {
+            fill += view.environment.x*textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
+        }
+        let dielectric = reflected_energy(vec3f(0.04),dfg);
+        let specular = mix(dielectric,reflected_energy(base,dfg),m.metallic);
+        let r = reflect(-v,n);
+        color += fill*diffuse*(1.-dielectric);
+        color += indirect_radiance(r,n,rough,half_width)*specular;
+        if (coat>0.) {
+            let cc = dfg_lookup(coat_rough,nv);
+            top += indirect_radiance(r,n,coat_rough,half_width)*(0.04*cc.x+cc.y);
+            color = color*(1.-coat*coat_f)+coat*top;
+        }
+        return color;
     }
     let grazing = pow5(1.-clamp(dot(n,v),0.,1.));
     let specular = mix(f0,max(vec3f(1.-rough),f0),grazing);
-    if (!host) {
+    {
         // Approximate a broad sky reflection, blurring the horizon with roughness.
         let ry = reflect(-v,n).y;
         let blur = 0.08 + rough;
@@ -410,16 +477,14 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
         color += lighting.ambient*((0.8+0.2*n.y)*diffuse + sky*specular);
     }
     if (view.environment.x>0.) {
-        let irradiance=textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
-        let reflection=textureSampleLevel(reflection_map,base_sampler,rotate_probe(reflect(-v,n)),rough*view.environment.w).rgb;
+        let irradiance=textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
+        let reflection=textureSampleLevel(reflection_map,probe_sampler,rotate_probe(reflect(-v,n)),rough*view.environment.w).rgb;
         color+=view.environment.x*((1.-specular)*diffuse*irradiance+specular*reflection);
         if(coat>0.){
-            top+=view.environment.x*coat_f*textureSampleLevel(reflection_map,base_sampler,rotate_probe(reflect(-v,n)),coat_rough*view.environment.w).rgb;
+            top+=view.environment.x*coat_f*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(reflect(-v,n)),coat_rough*view.environment.w).rgb;
             color=color*(1.-coat*coat_f)+coat*top;
         }
     }
-    // The host applies its own optional ACES transform after shading.
-    if (host) { return color; }
     if (view.settings.w>1.5) { return min(color,vec3f(65504.)); }
     // Soft highlight rolloff with a common RGB scale to preserve hue.
     let peak = max(color.x,max(color.y,color.z));
@@ -463,6 +528,10 @@ fn studio(s:Surface) -> @location(0) vec4f {
     let v = normalize(select(delta,view.ortho.xyz,orthographic));
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
     let n = mapped_normal(select(-n0,n0,dot(n0,v)>=0.),s.world,s.uv);
+    // Evaluate the sharp reflection footprint before alpha discard. The
+    // finite-width GGX lobe dominates the footprint on rough surfaces.
+    let horizon = reflect(-v,n).y;
+    let half_width = 0.5*length(vec2f(dpdx(horizon),dpdy(horizon)));
     // Sample before divergent control flow so implicit derivatives stay valid.
     let options = material_options(s.material);
     var texel: vec4f;
@@ -485,7 +554,7 @@ fn studio(s:Surface) -> @location(0) vec4f {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
         let emissive_texel = surface_emission(s.uv,texel.rgb,options);
-        color = standard(s,n,v,base,emissive_texel);
+        color = standard(s,n,v,base,emissive_texel,half_width);
     }
     if (view.fog_end.z>0. && (options & 1u)==0u) {
         color = aces_display(color, view.fog_end.w);

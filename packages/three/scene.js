@@ -1,5 +1,6 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
+import { mipFlags, packMips } from './targets.js';
 import { InstanceRuns } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
@@ -120,6 +121,23 @@ class Images {
   }
   upload(backend, batch, data, indices, map, counters) {
     let record, decoded, surface, image;
+    const flags = mipFlags(
+      map,
+      !!backend.mip_base && !batch.surface && !batch.material.isPointsMaterial,
+    );
+    if (flags) {
+      const levels = flags & 128 ? packMips(map) : pixels(map)[2];
+      backend.upload(batch.id, data, indices, 0, 0, noPixels, 0);
+      backend.mip_base(batch.id, map.image.width, map.image.height, flags, levels);
+      if (batch.image) batch.image.refs--;
+      batch.image = null;
+      counters.geometryBytes += data.byteLength + indices.byteLength;
+      counters.transferCalls++;
+      counters.transferBytes += levels.byteLength;
+      counters.textureBytes += levels.byteLength;
+      counters.textureUploads++;
+      return;
+    }
     if (map?.image?.width && map.image.height) {
       const source = map.source ?? map;
       record = this.#records.get(source);
@@ -416,6 +434,9 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
     map,
     map?.version,
     map?.source?.version,
+    map
+      ? mipFlags(map, !!backend.mip_base && !batch.surface && !batch.material.isPointsMaterial)
+      : 0,
     map?.image,
     batch.surface ? false : map?.flipY,
     ...(batch.surface ? [] : map?.matrix.elements || []),
@@ -563,7 +584,13 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
       data[o + 7] = !batch.surface && map?.flipY ? 1 - coord.y : coord.y;
     }
   }
-  images.upload(backend, batch, data, indices, map, counters);
+  try {
+    images.upload(backend, batch, data, indices, map, counters);
+  } catch (e) {
+    batch.geometry = null;
+    if (map?.mipmaps?.length) fail(describeMaterial(mesh, material, 0) + 'map: ' + e.message);
+    throw e;
+  }
   if (syncShade(backend, batch, counters, data, vertices) === false) {
     // Backend storage limits can be smaller than the source geometry. Reuse
     // the original interpreter if the compute path cannot bind this mesh.
@@ -1267,6 +1294,30 @@ export class SceneSync {
         pbr || !!(m.emissiveMap && emissionCapable && backend.pbr_maps && backend.pbr_image);
       if (pbr && (!m.isMeshStandardMaterial || !backend.pbr_maps || !backend.pbr_image))
         fail('unsupported material or backend for standard surface maps');
+      if (m.map?.mipmaps?.length) {
+        let flags;
+        try {
+          flags = mipFlags(m.map);
+        } catch (e) {
+          fail(describeMaterial(object, m, target) + 'map: ' + e.message);
+        }
+        if (flags && (!backend.mip_base || surface || m.isPointsMaterial))
+          fail(
+            describeMaterial(object, m, target) +
+              'map.mipmaps needs a mesh with only a base texture and an updated renderer. Remove auxiliary maps or use ShaderMaterial.',
+          );
+      }
+      for (const key of ['roughnessMap', 'metalnessMap', 'normalMap'])
+        if (
+          m[key]?.mipmaps?.length &&
+          m[key].minFilter !== NearestFilter &&
+          m[key].minFilter !== LinearFilter
+        )
+          fail(
+            describeMaterial(object, m, target) +
+              key +
+              '.mipmaps unsupported. Use a single level or ShaderMaterial.',
+          );
       const ao = activeAO(m);
       if (ao) counters.vertexAO++;
       if (m.isMeshPhysicalMaterial && m.clearcoat > 0) counters.physicalApproximations++;

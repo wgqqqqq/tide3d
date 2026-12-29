@@ -21,6 +21,7 @@ export function engineId() {
   for (const path of [
     'Cargo.lock',
     'Cargo.toml',
+    'build.rs',
     'tools/three/build.mjs',
     'tools/agent/host.mjs',
     'tools/agent/web.mjs',

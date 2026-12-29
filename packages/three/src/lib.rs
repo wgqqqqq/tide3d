@@ -4,6 +4,7 @@
 pub mod capture;
 pub mod combat;
 pub mod encounter;
+mod mips;
 pub mod navigation;
 pub mod packet;
 pub mod squad;
@@ -131,6 +132,20 @@ impl Bridge {
             },
         };
         self.renderer.upload(&self.device, &self.queue, id, &mesh)
+    }
+
+    pub fn mip_base(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        flags: u32,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let (view, sampler) =
+            mips::uploaded(&self.device, &self.queue, width, height, flags, bytes)?;
+        self.renderer
+            .bind_sampled_base(&self.device, id, &view, &sampler)
     }
 
     /// Bake the scene's probe from borrowed pixels. A 0x0 image releases it.

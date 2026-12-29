@@ -312,6 +312,12 @@ impl Raster {
                     ty: gpu::BindingType::Sampler(gpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                gpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: gpu::ShaderStages::FRAGMENT,
+                    ty: gpu::BindingType::Sampler(gpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let sampler = device.create_sampler(&gpu::SamplerDescriptor {
@@ -432,7 +438,7 @@ impl Raster {
                 chain.as_deref().unwrap_or(pixels),
             )
             .create_view(&Default::default());
-        let group = self.map_group(device, &view, [None; 4], None);
+        let group = self.map_group(device, &view, [None; 4], None, None);
         let base = BaseMap { view, group };
         if image.is_none() {
             self.white = Some(base.clone());
@@ -446,6 +452,7 @@ impl Raster {
         base: &gpu::TextureView,
         maps: [Option<&gpu::TextureView>; 4],
         params: Option<&[f32; 48]>,
+        sampler: Option<&gpu::Sampler>,
     ) -> gpu::BindGroup {
         let uniform = params.map(|values| {
             device.create_buffer_init(&gpu::util::BufferInitDescriptor {
@@ -475,6 +482,11 @@ impl Raster {
                 image(4, base),
                 gpu::BindGroupEntry {
                     binding: 5,
+                    resource: gpu::BindingResource::Sampler(sampler.unwrap_or(&self.sampler)),
+                },
+                // Surface filtering must not change the reflection probe's LOD.
+                gpu::BindGroupEntry {
+                    binding: 12,
                     resource: gpu::BindingResource::Sampler(&self.sampler),
                 },
                 image(9, maps[0].unwrap_or(base)),

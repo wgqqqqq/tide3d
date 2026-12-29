@@ -216,6 +216,27 @@ fn bind(
     visibility::bind(&api)?;
     let state = host.clone();
     api.set(
+        "mip_base",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  width: u32,
+                  height: u32,
+                  flags: u32,
+                  pixels: TypedArray<u8>| {
+                let data = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached mip levels"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .mip_base(id, width, height, flags, data)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "environment_image",
         Func::from(
             move |ctx: Ctx,

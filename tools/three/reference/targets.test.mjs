@@ -433,3 +433,60 @@ test('target material blend and color write changes invalidate shader state', ()
   assert.throws(run, /unsupported material blending/);
   passes.dispose();
 });
+
+test('fragment sampling, LOD diagnostics and cache follow the texture assigned to a uniform', () => {
+  const images = [],
+    programs = [];
+  const backend = {
+    adapter: () => 'Test',
+    target_draw: () => true,
+    target_buffer() {},
+    target_program(...args) {
+      programs.push(args);
+    },
+    target_image(id, w, h, flags, data) {
+      images.push({ flags, data });
+    },
+  };
+  const passes = new TargetPasses(backend);
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera();
+  camera.position.z = 3;
+  const tex = new T.DataTexture(new Uint8Array(16), 2, 2);
+  tex.minFilter = T.NearestMipmapNearestFilter;
+  const sheet = { value: tex };
+  const m = new T.ShaderMaterial({
+    uniforms: { sheet },
+    vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'uniform sampler2D sheet;void main(){gl_FragColor=texture2D(sheet,vec2(0.5));}',
+  });
+  scene.add(new T.Mesh(new T.BoxGeometry(), m));
+  const info = { render: { frame: 0 } };
+  const draw = () =>
+    passes.draw(null, scene, camera, { width: 64, height: 64 }, new T.Color(), info);
+  draw();
+  draw();
+  assert.equal(programs.length, 1);
+  assert.equal(images.length, 1);
+  tex.mipmaps = [tex.image, { width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) }];
+  draw();
+  draw();
+  assert.equal(programs.length, 2);
+  assert.ok(programs[1].some((s) => typeof s === 'string' && s.includes('tideImplicit')));
+  assert.equal(images.length, 2);
+  assert.equal(images[1].flags, 128 | 8 | 256 | 512);
+  assert.equal(images[1].data.length, 20);
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  draw();
+  assert.equal(programs.length, 2);
+  assert.equal(images.length, 3);
+  m.fragmentShader =
+    'uniform sampler2D sheet;void main(){gl_FragColor=textureLod(sheet,vec2(0.5),1.);}';
+  draw();
+  assert.equal(programs.length, 3);
+  sheet.value = new T.DataTexture(new Uint8Array(16), 2, 2);
+  assert.throws(draw, /explicit textureLod needs/);
+  sheet.value = tex;
+  tex.anisotropy = 2;
+  assert.throws(draw, /anisotropy 1/);
+});

@@ -15,6 +15,14 @@ import {
   Material,
   Matrix4,
   NearestFilter,
+  LinearFilter,
+  LinearMipmapNearestFilter,
+  NearestMipmapNearestFilter,
+  LinearMipmapLinearFilter,
+  NearestMipmapLinearFilter,
+  ClampToEdgeWrapping,
+  LinearSRGBColorSpace,
+  NoColorSpace,
   NoBlending,
   NormalBlending,
   RepeatWrapping,
@@ -144,6 +152,96 @@ function guardedInputs(source, defines, builtins) {
   requireValue(!stack.length, 'unclosed shader conditional');
   return result.join('\n');
 }
+// A manual DataTexture chain includes level zero. Keep the ordinary default
+// Texture path separate; no implicit CPU generation or per-frame repacking.
+const usesLevels = (t) =>
+  !!t?.mipmaps?.length && t.minFilter !== NearestFilter && t.minFilter !== LinearFilter;
+// Keep unsupported single-level sources on their existing upload path.
+// A single-level DataTexture still needs the requested nearest/linear filter.
+export function mipFlags(t, single = false) {
+  const chain = usesLevels(t);
+  if (
+    !chain &&
+    !(
+      single &&
+      t?.isDataTexture &&
+      t.image?.width &&
+      t.image.height &&
+      t.image.data &&
+      !t.mipmaps?.length &&
+      !t.generateMipmaps &&
+      (t.magFilter === NearestFilter || t.minFilter === NearestFilter) &&
+      [NearestFilter, LinearFilter].includes(t.minFilter)
+    )
+  )
+    return 0;
+  const { minFilter: min, magFilter: mag } = t;
+  const supported =
+    t.isDataTexture &&
+    !t.isDataArrayTexture &&
+    !t.isData3DTexture &&
+    t.type === UnsignedByteType &&
+    t.format === RGBAFormat &&
+    t.channel === 0 &&
+    [NoColorSpace, LinearSRGBColorSpace, SRGBColorSpace].includes(t.colorSpace) &&
+    [NearestFilter, LinearFilter].includes(mag) &&
+    (!chain ||
+      [
+        NearestMipmapNearestFilter,
+        LinearMipmapNearestFilter,
+        NearestMipmapLinearFilter,
+        LinearMipmapLinearFilter,
+      ].includes(min)) &&
+    [t.wrapS, t.wrapT].every((x) => x === RepeatWrapping || x === ClampToEdgeWrapping) &&
+    t.anisotropy === 1 &&
+    !t.premultiplyAlpha;
+  if (!supported && !chain) return 0;
+  requireValue(
+    supported,
+    'manual mipmaps require RGBA8 DataTexture UV0, linear or sRGB, clamp or repeat, anisotropy 1',
+  );
+  return (
+    (chain ? 128 : 2048) |
+    (mag === NearestFilter ? 8 : 0) |
+    (t.wrapS === RepeatWrapping ? 16 : 0) |
+    (t.colorSpace === SRGBColorSpace ? 32 : 0) |
+    ([NearestFilter, NearestMipmapNearestFilter, NearestMipmapLinearFilter].includes(min)
+      ? 256
+      : 0) |
+    ([NearestMipmapNearestFilter, LinearMipmapNearestFilter].includes(min) ? 512 : 0) |
+    (t.wrapT === RepeatWrapping ? 1024 : 0)
+  );
+}
+export function packMips(t) {
+  const { width, height } = t.image;
+  requireValue(
+    Number.isSafeInteger(width) &&
+      Number.isSafeInteger(height) &&
+      Math.min(width, height) > 0 &&
+      t.mipmaps.length === Math.floor(Math.log2(Math.max(width, height))) + 1,
+    'supply the complete mipmaps chain from level 0 through 1x1',
+  );
+  let bytes = 0;
+  for (const [i, level] of t.mipmaps.entries()) {
+    const w = Math.max(1, Math.floor(width / 2 ** i)),
+      h = Math.max(1, Math.floor(height / 2 ** i));
+    requireValue(
+      level?.width === w &&
+        level?.height === h &&
+        level?.data instanceof Uint8Array &&
+        level.data.length === w * h * 4,
+      'mipmaps[' + i + '] must be a packed ' + w + 'x' + h + ' RGBA8 level',
+    );
+    bytes += level.data.length;
+  }
+  const out = new Uint8Array(bytes);
+  let offset = 0;
+  for (const level of t.mipmaps) {
+    out.set(level.data, offset);
+    offset += level.data.length;
+  }
+  return out;
+}
 function translate(m, instanced, colored) {
   const clean = (s) =>
     s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').replace(/precision\s+\w+\s+float\s*;/g, '');
@@ -270,23 +368,47 @@ function translate(m, instanced, colored) {
       ';\n';
     const t = m.uniforms[name]?.value;
     const texcoord = t?.isRenderTargetTexture || t?.flipY ? 'vec2(tc.x,1.0-tc.y)' : 'tc';
+    const levels = usesLevels(t);
+    const implicitLod = levels || !!(mipFlags(t, true) & 2048);
+    const sampler = 'sampler2D(tideT' + i + ',tideS' + i + ')';
+    // Only fragment texture() may derive its LOD from the pixel footprint.
+    // Vertex texture2D without an explicit level still means level zero.
     header +=
-      'vec4 tideRead' +
-      i +
-      '(vec2 tc){return textureLod(sampler2D(tideT' +
-      i +
-      ',tideS' +
-      i +
-      '),' +
-      texcoord +
-      ',0.0);}\n';
-    const sample = (source) =>
-      source.replace(
-        new RegExp('\\btexture(?:2D)?\\s*\\(\\s*' + name + '\\s*,', 'g'),
-        'tideRead' + i + '(',
+      'vec4 tideRead' + i + '(vec2 tc){return textureLod(' + sampler + ',' + texcoord + ',0.0);}\n';
+    if (implicitLod)
+      fs =
+        'vec4 tideImplicit' +
+        i +
+        '(vec2 tc){return texture(' +
+        sampler +
+        ',' +
+        texcoord +
+        ');}\n' +
+        fs;
+    const lodCall = new RegExp(
+      '\\b(?:textureLod|texture2DLodEXT)\\s*\\(\\s*' + name + '\\s*,',
+      'g',
+    );
+    if (vs.match(lodCall) || fs.match(lodCall)) {
+      requireValue(
+        levels,
+        name +
+          ': explicit textureLod needs a complete manual mipmaps chain. Use texture2D for single-level input.',
       );
-    vs = sample(vs);
-    fs = sample(fs);
+      header +=
+        'vec4 tideLod' +
+        i +
+        '(vec2 tc,float level){return textureLod(' +
+        sampler +
+        ',' +
+        texcoord +
+        ',level);}\n';
+      vs = vs.replace(lodCall, 'tideLod' + i + '(');
+      fs = fs.replace(lodCall, 'tideLod' + i + '(');
+    }
+    const implicit = new RegExp('\\btexture(?:2D)?\\s*\\(\\s*' + name + '\\s*,', 'g');
+    vs = vs.replace(implicit, 'tideRead' + i + '(');
+    fs = fs.replace(implicit, (implicitLod ? 'tideImplicit' : 'tideRead') + i + '(');
   });
   const attrDecl = [...attrs]
     .map(
@@ -385,14 +507,16 @@ export class TargetPasses {
     }
     const record = this.#record(target ?? t);
     const { width, height } = t.image;
+    const levels = mipFlags(t, !target);
     const flags =
+      levels ||
       (target ? 1 : 0) |
-      (t.type === HalfFloatType ? 2 : 0) |
-      (target?.depthBuffer ? 4 : 0) |
-      (t.magFilter === NearestFilter ? 8 : 0) |
-      (t.wrapS === RepeatWrapping ? 16 : 0) |
-      (t.colorSpace === SRGBColorSpace ? 32 : 0) |
-      (target?.samples === 4 ? 64 : 0);
+        (t.type === HalfFloatType ? 2 : 0) |
+        (target?.depthBuffer ? 4 : 0) |
+        (t.magFilter === NearestFilter ? 8 : 0) |
+        (t.wrapS === RepeatWrapping ? 16 : 0) |
+        (t.colorSpace === SRGBColorSpace ? 32 : 0) |
+        (target?.samples === 4 ? 64 : 0);
     // Changing samples or depthBuffer need not bump the texture version.
     if (
       record.id &&
@@ -404,7 +528,7 @@ export class TargetPasses {
     )
       return record.id;
     const id = record.id ?? this.#id(record);
-    const data = target ? empty : pixels(t);
+    const data = target ? empty : levels & 128 ? packMips(t) : pixels(t);
     this.backend.target_image(id, width, height, flags, data);
     Object.assign(record, { id, version: t.version, texture: t, flags, width, height });
     this.counters.textureUploads += target ? 0 : 1;
@@ -637,9 +761,9 @@ export class TargetPasses {
       target?.samples,
     ].join('/');
     const cached = programs.get(variant);
-    const flipped = (k) => {
+    const sampling = (k) => {
       const t = shader.uniforms[k]?.value;
-      return !!(t?.isRenderTargetTexture || t?.flipY);
+      return Number(!!(t?.isRenderTargetTexture || t?.flipY)) | (mipFlags(t, true) & (128 | 2048));
     };
     if (
       cached &&
@@ -647,7 +771,7 @@ export class TargetPasses {
       cached.map === !!m.map &&
       cached.vertex === shader.vertexShader &&
       cached.fragment === shader.fragmentShader &&
-      cached.p.samplers.every((name, i) => cached.flips[i] === flipped(name))
+      cached.p.samplers.every((name, i) => cached.sampling[i] === sampling(name))
     )
       return cached.p;
     const key = JSON.stringify([
@@ -656,7 +780,8 @@ export class TargetPasses {
       shader.vertexShader,
       shader.fragmentShader,
       Object.keys(shader.uniforms)
-        .filter((k) => flipped(k))
+        .filter((k) => sampling(k))
+        .map((k) => k + ':' + sampling(k))
         .sort(),
     ]);
     let p = this.#programs.get(key);
@@ -698,7 +823,7 @@ export class TargetPasses {
       map: !!m.map,
       vertex: shader.vertexShader,
       fragment: shader.fragmentShader,
-      flips: p.samplers.map(flipped),
+      sampling: p.samplers.map(sampling),
     });
     return p;
   }
@@ -997,7 +1122,22 @@ export class TargetPasses {
       for (const key of p.samplers) {
         const texture = shader.uniforms[key]?.value ?? noMap;
         requireValue(texture !== target?.texture, 'Render target feedback loop');
-        const handle = this.#image(texture);
+        let handle;
+        try {
+          handle = this.#image(texture);
+        } catch (e) {
+          throw Error(
+            m.type +
+              ' ' +
+              (m.name || '#' + m.id) +
+              ' on ' +
+              (o.name || '#' + o.id) +
+              ' uniform ' +
+              key +
+              ': ' +
+              e.message,
+          );
+        }
         if (!dirty && old[9 + keys.length] !== handle) dirty = true;
         keys.push(handle);
       }

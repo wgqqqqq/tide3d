@@ -440,6 +440,7 @@ impl TryFrom<StandardMaterial> for PackedMaterial {
 struct Uniforms {
     lights: PackedLights,
     materials: [PackedMaterial; MAX_MATERIALS + 1],
+    dfg: [u32; 256], // immutable RG16 Unorm, read as 64 vec4u rows
 }
 
 pub(crate) struct LightBuffer {
@@ -455,6 +456,7 @@ impl LightBuffer {
             lights: PackedLights::try_from(&lights).unwrap(),
             materials: [PackedMaterial::try_from(StandardMaterial::default()).unwrap();
                 MAX_MATERIALS + 1],
+            dfg: include!(concat!(env!("OUT_DIR"), "/dfg.rs")),
         };
         let buffer = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
             label: Some("Tide3D lights and materials"),
@@ -528,7 +530,7 @@ mod tests {
     fn uniform_layout_and_defaults() {
         assert_eq!(size_of::<PackedLights>(), 560);
         assert_eq!(size_of::<PackedMaterial>(), 48);
-        assert_eq!(size_of::<Uniforms>(), 12848);
+        assert_eq!(size_of::<Uniforms>(), 13872);
         assert_eq!(
             PackedLights::try_from(&Lighting::default()).unwrap().studio,
             1

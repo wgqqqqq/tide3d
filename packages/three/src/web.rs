@@ -216,6 +216,18 @@ impl Backend {
             .upload(id, vertices, indices, width, height, rgba, map_id)
             .map_err(error)
     }
+    pub fn mip_base(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        flags: u32,
+        bytes: &[u8],
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .mip_base(id, width, height, flags, bytes)
+            .map_err(error)
+    }
     pub fn environment_image(
         &mut self,
         width: u32,

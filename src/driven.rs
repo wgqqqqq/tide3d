@@ -652,6 +652,25 @@ impl DrivenRenderer {
         }
     }
 
+    pub(crate) fn bind_sampled_base(
+        &mut self,
+        device: &gpu::Device,
+        id: u32,
+        base: &gpu::TextureView,
+        sampler: &gpu::Sampler,
+    ) -> Result<(), String> {
+        let batch = self
+            .batches
+            .iter_mut()
+            .find(|b| b.key == Key::External(id))
+            .ok_or("Unknown texture batch")?;
+        batch.surface = Some(
+            self.raster
+                .map_group(device, base, [None; 4], None, Some(sampler)),
+        );
+        Ok(())
+    }
+
     pub(crate) fn surface_maps(
         &mut self,
         device: &gpu::Device,
@@ -667,7 +686,7 @@ impl DrivenRenderer {
         batch.surface =
             Some(
                 self.raster
-                    .map_group(device, &batch.texture.view, maps, Some(params)),
+                    .map_group(device, &batch.texture.view, maps, Some(params), None),
             );
         Ok(())
     }

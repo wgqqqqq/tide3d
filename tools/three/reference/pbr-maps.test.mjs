@@ -353,3 +353,39 @@ test('emissiveMap alone needs UVs, shared base samples once, unsupported inputs 
   mesh.geometry.deleteAttribute('uv');
   assert.throws(draw, /need UVs/);
 });
+
+test('base DataTexture respects minification and invalidates its pyramid only on edits', () => {
+  const { mesh, backend, draw } = fixture();
+  const map = texture();
+  mesh.material = new T.MeshStandardMaterial({ map });
+  const uploads = [];
+  backend.mip_base = (id, width, height, flags, data) =>
+    uploads.push({ width, height, flags, data });
+  draw();
+  draw();
+  assert.equal(uploads.length, 1);
+  assert.ok(uploads[0].flags & 2048);
+  assert.equal(uploads[0].data.length, 8);
+  map.mipmaps = [map.image, { width: 1, height: 1, data: new Uint8Array([0, 255, 0, 255]) }];
+  map.minFilter = T.LinearMipmapLinearFilter;
+  draw();
+  draw();
+  assert.equal(uploads.length, 2);
+  assert.equal(uploads[1].flags, 128 | 8);
+  assert.deepEqual([...uploads[1].data], [...map.image.data, 0, 255, 0, 255]);
+  map.mipmaps[1].data[0] = 70;
+  map.needsUpdate = true;
+  draw();
+  assert.equal(uploads[2].data[8], 70);
+  mesh.material.normalMap = texture();
+  assert.throws(draw, /map.mipmaps needs a mesh/);
+  mesh.material.normalMap = null;
+  map.mipmaps.pop();
+  map.needsUpdate = true;
+  assert.throws(draw, /complete mipmaps chain/);
+  map.mipmaps.push({ width: 1, height: 1, data: new Uint8Array(3) });
+  assert.throws(draw, /mipmaps\[1\]/);
+  map.mipmaps[1].data = new Uint8Array(4);
+  draw();
+  assert.equal(uploads.length, 4);
+});

@@ -15,6 +15,30 @@ const material = new T.MeshStandardMaterial({
 material.normalScale.set(0.8, 0.8);
 ```
 
+## 无全景图的金属
+
+已有的 `AmbientLight` 和 `HemisphereLight` 会同时照亮非金属和金属，不用增加假光源。漫反射按法线区分天光与地面光，镜面反射方向由观察方向和法线共同确定。粗糙表面会模糊地平线。标准材质在 Rust 和 GPU 路径使用构建时生成的 16 × 16 GGX 积分表。环境图与上述光源叠加，先检查是否把同一照明计入两次。该近似不提供附近物体的实时反射。
+
+## 手动多级纹理
+
+`DataTexture.mipmaps` 从第 0 级到 1×1，以下代码传入程序生成的两级完整纹理。普通网格可直接赋给 `MeshBasicMaterial.map` 或只使用一张底图的 `MeshStandardMaterial.map`。
+
+```ts
+const base = new Uint8Array(2 * 2 * 4).fill(255);
+const map = new T.DataTexture(base, 2, 2);
+map.mipmaps = [map.image, { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) }];
+map.generateMipmaps = false;
+map.minFilter = T.LinearMipmapLinearFilter;
+map.magFilter = T.LinearFilter;
+map.needsUpdate = true;
+const material = new T.MeshStandardMaterial({ map });
+```
+
+- 完整链路支持 RGBA8、UV0、线性或 sRGB、各轴独立 ClampToEdge 或 Repeat、各向异性 1。每级宽高除以二向下取整，最小为 1。各级独立提供紧密排列的 `Uint8Array`。编辑像素后设置 `needsUpdate`。
+- 选择带 Mipmap 的四种缩小过滤之一。片元 `texture2D` 或 `texture` 会根据屏幕足迹选级，顶点阶段默认取第零级。显式 `textureLod` 要求已启用且完整的手工级别。单级 RGBA8 数据图也能选择最近邻采样。
+- 无自动生成通用多级纹理的承诺。点精灵、发光图、法线图、粗糙度图、金属度图和同时带上述表面图的底图不走这条多级路径。启用不支持的手工链会报错。底图按绘制批次绑定，跨批次共享手工链尚有重复上传成本。环境反射使用独立的过滤器。
+- 运行 `node tools/three/reference/sampling-check.mjs` 查看灰卡、显式和隐式级别、斜视棋盘读回结果。准备步骤见[暮色石廊](../../examples/dusk-gallery/README.md)。
+
 ## 支持范围
 
 | 能力 | 状态 | 实际行为 |

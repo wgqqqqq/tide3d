@@ -87,8 +87,10 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
     view[20..27].copy_from_slice(&[16777215., 1., 16777215., 1.5, 0.32, 0., 1.]);
     view[55] = 1.; // Orthographic eye. Both samples have the same view vector.
     let mut app = App::new();
-    let mut read = |renderer: &mut BatchRenderer,
-                    material: &[f32; 8]|
+    let sample = |renderer: &mut BatchRenderer,
+                  app: &mut App,
+                  view: &[f32; 56],
+                  material: &[f32; 8]|
      -> Result<[u8; 2], Box<dyn std::error::Error>> {
         let mut encoder = device.create_command_encoder(&Default::default());
         renderer.render_three(
@@ -100,8 +102,8 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
                 format,
                 size: (64, 8),
             },
-            &mut app,
-            &view,
+            app,
+            view,
             material,
         )?;
         encoder.copy_texture_to_buffer(
@@ -128,6 +130,9 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
         };
         staging.unmap();
         Ok(values)
+    };
+    let mut read = |renderer: &mut BatchRenderer, material: &[f32; 8]| {
+        sample(renderer, &mut app, &view, material)
     };
     let mut draw = |maps: [Option<&gpu::TextureView>; 3],
                     rough: f32,
@@ -205,6 +210,70 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
     assert!(
         lit.abs_diff(128) <= 2 && dark < 4,
         "sRGB emission {lit} vs {dark}"
+    );
+    // Reference cards, orthographic and without a tone mapper. The r188
+    // shades of sRGB 0xc0c0c0 have very similar brightness across metals.
+    renderer.surface_maps(&device, 1, [None; 3], &[0.; 36])?;
+    view[23] = 0.;
+    view[27] = 16777215.;
+    view[28] = 16777215.;
+    let card = |metal, rough| [0.527115, 0.527115, 0.527115, 3., metal, rough, 0., 0.];
+    let mut red = |view: &[f32; 56], app: &mut App, material: &[f32; 8]| {
+        sample(&mut renderer, app, view, material).map(|sample| sample[0])
+    };
+    for (ambient, sky) in [(1.35, 0.), (0., 1.35)] {
+        view[21] = ambient;
+        view[29] = sky;
+        for (metal, reference) in [(0., 133), (0.5, 131), (1., 129)] {
+            let actual = red(&view, &mut app, &card(metal, 0.48))?;
+            assert!(
+                actual.abs_diff(reference) <= 3,
+                "ambient {ambient}, sky {sky}, metal {metal}: {actual}"
+            );
+        }
+    }
+
+    // A constant radiance probe must contribute once. Its baked diffuse
+    // map already includes the cosine convolution divided by pi.
+    let probe = tide3d::Environment::from_fn(|_| [1.35 / std::f32::consts::PI; 3]);
+    for metal in [0., 0.5, 1.] {
+        let material = card(metal, 0.48);
+        app.environment = None;
+        view[29] = 0.;
+        assert_eq!(red(&view, &mut app, &material)?, 0);
+        view[29] = 1.35;
+        let sky = red(&view, &mut app, &material)?;
+        view[29] = 0.;
+        app.environment = Some(probe.clone());
+        let env = red(&view, &mut app, &material)?;
+        view[29] = 0.675;
+        app.environment = Some(probe.clone().intensity(0.5));
+        let mixed = red(&view, &mut app, &material)?;
+        assert!(
+            sky.abs_diff(env) <= 1 && sky.abs_diff(mixed) <= 1,
+            "metal {metal}: sky={sky}, probe={env}, half each={mixed}"
+        );
+    }
+
+    // On a vertical polished metal surface the reflected sky is bright
+    // when viewed from below. A rough finish blurs the horizon.
+    app.environment = None;
+    view[29] = 1.35;
+    view[28] = 0.;
+    view[55] = 0.8;
+    let mut contrast = |rough| -> Result<i16, Box<dyn std::error::Error>> {
+        let material = card(1., rough);
+        view[54] = -0.6;
+        let sky = red(&view, &mut app, &material)?;
+        view[54] = 0.6;
+        let ground = red(&view, &mut app, &material)?;
+        Ok(i16::from(sky) - i16::from(ground))
+    };
+    let polished = contrast(0.12)?;
+    let rough = contrast(1.)?;
+    assert!(
+        polished > 100 && rough.abs() <= 2,
+        "polished {polished}, rough {rough}"
     );
     Ok(())
 }

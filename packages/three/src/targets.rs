@@ -143,6 +143,22 @@ impl Targets {
         if samples != 1 && !target {
             return Err("Multisampling requires a render target".into());
         }
+        if flags & (super::mips::MANUAL | super::mips::SINGLE) != 0 {
+            let (view, sampler) = super::mips::uploaded(device, queue, w, h, flags, data)?;
+            self.images.insert(
+                id,
+                Image {
+                    view,
+                    msaa: None,
+                    sampler,
+                    depth: None,
+                    format,
+                    size: (w, h),
+                    target: false,
+                },
+            );
+            return Ok(());
+        }
         let make = |format, usage, sample_count| {
             device.create_texture(&gpu::TextureDescriptor {
                 label: Some("three texture"),
