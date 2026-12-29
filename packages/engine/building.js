@@ -1,3 +1,4 @@
+import { inventoryBinding, resourceAmounts } from './inventory.js';
 import { Group, MeshBasicMaterial } from '@tide3d/three';
 
 const amount = (n) => Number.isSafeInteger(n) && n >= 0;
@@ -60,14 +61,6 @@ function navigationBinding({ grid, origin = [0, 0], cellSize = 1 }) {
   };
 }
 
-function stock(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw TypeError('Invalid resources');
-  const map = new Map(Object.entries(value));
-  for (const [key, n] of map)
-    if (!validName(key) || !amount(n)) throw TypeError('Invalid resource ' + key);
-  return map;
-}
 function point(position) {
   const [x, z] = position?.isVector3 ? [position.x, position.z] : position;
   if (![x, z].every((n) => Number.isFinite(n) && Math.abs(n) <= 1e9))
@@ -87,7 +80,16 @@ export function buildSite(
   level,
   scopeFor,
   id,
-  { pieces, navigation, grid = 1, y = 0, resources = {}, blocked, persist = false, active = true },
+  {
+    pieces,
+    navigation,
+    grid = 1,
+    y = 0,
+    inventory: source,
+    blocked,
+    persist = false,
+    active = true,
+  },
 ) {
   if (
     !validName(id) ||
@@ -117,7 +119,7 @@ export function buildSite(
     catalog.set(key, {
       model: p.model,
       size: [...p.size],
-      cost: stock(p.cost ?? {}),
+      cost: resourceAmounts(p.cost ?? {}),
       solid: p.solid !== false,
       state: fields(p.state === undefined ? {} : p.state),
       onSync: p.onSync,
@@ -125,8 +127,9 @@ export function buildSite(
       tags: [...(p.tags ?? [])],
     });
   }
-  let wallet = stock(resources),
-    next = 1,
+  const store = inventoryBinding(source);
+  const inventory = store.inventory;
+  let next = 1,
     ghost,
     syncing = false,
     disposed = false;
@@ -152,12 +155,7 @@ export function buildSite(
     if (!active) reason = 'inactive';
     else if (Array.from(records.values()).some((other) => overlap(row, other))) reason = 'occupied';
     else if (blocked?.(row)) reason = 'blocked';
-    else
-      for (const [name, n] of catalog.get(key).cost)
-        if ((wallet.get(name) ?? 0) < n) {
-          reason = 'resources';
-          break;
-        }
+    else if (!inventory.has(catalog.get(key).cost)) reason = 'resources';
     return reason ? { ...row, ok: false, reason } : { ...row, ok: true };
   }
   function transform(node, row) {
@@ -247,9 +245,9 @@ export function buildSite(
   }
   function snapshot() {
     return {
-      version: 1,
+      version: 2,
       next,
-      resources: Object.fromEntries(wallet),
+      inventory: store.snapshot(),
       buildings: Array.from(records.values(), ({ id, key, x, z, turn, state }) => ({
         ...(Object.keys(state).length ? { state: { ...state } } : {}),
         id,
@@ -262,31 +260,33 @@ export function buildSite(
   }
   function restore(saved) {
     if (
-      saved?.version !== 1 ||
+      saved?.version !== 2 ||
       !Array.isArray(saved.buildings) ||
       !amount(saved.next) ||
       !saved.next
     )
       throw Error('Invalid building checkpoint');
-    wallet = stock(saved.resources);
-    next = saved.next;
+    const checked = new Map();
     for (const data of saved.buildings) {
       const number = Number(data.id?.slice(id.length + 1));
       const row = shape(data.key, [data.x, data.z], data.turn);
       if (
         !amount(number) ||
         number < 1 ||
-        number >= next ||
+        number >= saved.next ||
         data.id !== id + '/' + number ||
-        records.has(data.id) ||
+        checked.has(data.id) ||
         row.x !== data.x ||
         row.z !== data.z ||
         row.turn !== data.turn ||
-        Array.from(records.values()).some((r) => overlap(r, row))
+        Array.from(checked.values()).some((r) => overlap(r, row))
       )
         throw Error('Invalid saved building ' + data.id);
-      records.set(data.id, building(row, data.id, catalog.get(row.key).state, data.state));
+      checked.set(data.id, building(row, data.id, catalog.get(row.key).state, data.state));
     }
+    store.restore(saved.inventory);
+    next = saved.next;
+    for (const [key, row] of checked) records.set(key, row);
   }
   const site = {
     get active() {
@@ -303,16 +303,8 @@ export function buildSite(
     check: evaluate,
     hide,
     snapshot,
-    amount(name) {
-      return wallet.get(name) ?? 0;
-    },
-    grant(name, n = 1) {
-      live();
-      const total = (wallet.get(name) ?? 0) + n;
-      if (!validName(name) || !amount(n) || !amount(total))
-        throw TypeError('Invalid resource grant');
-      wallet.set(name, total);
-      return total;
+    get inventory() {
+      return inventory;
     },
     preview(key, position, turn) {
       const result = evaluate(key, position, turn);
@@ -335,9 +327,7 @@ export function buildSite(
       const { ok, reason, ...shape } = evaluate(key, position, turn);
       if (!ok) return;
       const row = building(shape, id + '/' + next, catalog.get(key).state);
-      mount(row);
-      for (const [resource, n] of catalog.get(key).cost)
-        wallet.set(resource, (wallet.get(resource) ?? 0) - n);
+      if (!inventory.spend(catalog.get(key).cost, () => mount(row))) return;
       next++;
       records.set(row.id, row);
       hide();
@@ -348,13 +338,11 @@ export function buildSite(
       const row = records.get(id);
       if (!row) return false;
       const cost = catalog.get(row.key).cost;
-      if (refund)
-        for (const [name, n] of cost)
-          if (!amount((wallet.get(name) ?? 0) + n)) throw RangeError('Resource overflow');
-      mounted.get(id)?.dispose();
+      const release = () => mounted.get(id)?.dispose();
+      if (refund) inventory.grant(cost, release);
+      else release();
       mounted.delete(id);
       records.delete(id);
-      if (refund) for (const [name, n] of cost) wallet.set(name, (wallet.get(name) ?? 0) + n);
       return true;
     },
     dispose() {

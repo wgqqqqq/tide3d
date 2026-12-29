@@ -221,23 +221,8 @@ if (process.env.TIDE_PREFAB_GPU === '1')
     for (const name of [
       'gameplay.js',
       'levels.js',
-      'logistics.js',
-      'shipping.js',
-      'trade.js',
-      'settlement.js',
-      'building.js',
-      'third-person.js',
-      'roleplay.js',
       'progress.js',
-      'npc.js',
-      'world.js',
-      'combat.js',
-      'squad.js',
-      'party.js',
-      'rpg.js',
       'scatter.js',
-      'encounter.js',
-      'navigator.js',
       'detail.js',
     ])
       files.set('/' + name, await readFile(new URL(name, import.meta.url)));

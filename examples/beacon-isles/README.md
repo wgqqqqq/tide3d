@@ -39,7 +39,7 @@ cargo tide play examples/beacon-isles/main.ts --platform macos
 
 | 文件 | 关注点 |
 | --- | --- |
-| [guard.ts](guard.ts) | 岚的完整定义。巡逻点、台词、任务、战斗数值和暂停条件通过一次 `level.npc` 调用传入 |
+| [guard.ts](guard.ts) | 用 `addNPC` 定义巡逻和台词，`huntQuest` 负责追敌与返程。由应用决定何时隐藏寄居蟹、如何结算奖励 |
 | [harbor.ts](harbor.ts) | 角色和寄居蟹造型、攻击、海星、奖励和战败动作 |
 | [main.ts](main.ts) | 一个 `Game`、一个关卡，使用公开 SDK 处理输入、任务、存档、护送、相机与重开 |
 | [world.ts](world.ts) | 沿海岸合并静态碰撞块，使用同一份可行走区域初始化 Rust 导航网格。[闸门](../../packages/engine/SCENES.md)开启时立即更新网格，静态盒由下一个物理步提交 |

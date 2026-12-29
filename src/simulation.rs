@@ -31,7 +31,7 @@ mod tests;
 mod wire;
 pub use query::{QueryFilter, RayHit};
 
-// Integers in the v1 interface must round-trip through an f32.
+// Integers in the v2 interface must round-trip through an f32.
 const MAX_ID: u32 = (1 << 24) - 1;
 
 /// Local to one simulation. A slot starts at generation 1 and advances on reuse.
@@ -45,9 +45,8 @@ pub struct Handle {
 pub enum Kind {
     Static = 1,
     Dynamic = 2,
-    Sensor = 3,
     /// Nonblocking zone with enter and exit transitions for each dynamic body.
-    Trigger = 9,
+    Sensor = 9,
     /// Solid, fixed wedges rising along the named world axis.
     RampPosX = 10,
     RampNegX = 11,
@@ -157,12 +156,10 @@ pub struct Body {
 pub enum Event {
     /// Dynamic body and its collision partner, at most once per pair per tick.
     Contact(Handle, Handle),
-    /// Dynamic body and sensor. Gameplay decides whether to remove the sensor.
-    SensorEnter(Handle, Handle),
     /// Dynamic body and persistent zone. A swept pass can exit on this same tick.
-    TriggerEnter(Handle, Handle),
+    SensorEnter(Handle, Handle),
     /// Leaving a live zone, including via teleport. Removal silently drops pairs.
-    TriggerExit(Handle, Handle),
+    SensorExit(Handle, Handle),
 }
 
 #[derive(Debug, PartialEq)]
@@ -449,7 +446,7 @@ impl Simulation {
                     _ if !matches!(body.kind, Kind::Dynamic | Kind::Character) => {
                         return Err(invalid(
                             "TIDE_NOT_DYNAMIC",
-                            "use teleport for static bodies, sensors and triggers",
+                            "use teleport for static bodies and sensors",
                         ));
                     }
                     Command::Move(_, x, z) => body.velocity = Vec3::new(x, body.velocity.y, z),
@@ -543,7 +540,7 @@ impl Simulation {
             collider.contact = body.contact;
             self.world.teleport(entity, body.position);
             let rigid = match body.kind {
-                Kind::Sensor | Kind::Trigger => return,
+                Kind::Sensor => return,
                 Kind::Static | Kind::Kinematic => RigidBody::fixed(body.size),
                 Kind::Character => {
                     let support = self
@@ -609,10 +606,7 @@ impl Simulation {
         #[cfg(feature = "character")]
         self.advance_characters(tick, &mut bodies, &mut events);
         if tick > 0 {
-            let sensors: Vec<_> = bodies
-                .iter()
-                .filter(|b| matches!(b.kind, Kind::Sensor | Kind::Trigger))
-                .collect();
+            let sensors: Vec<_> = bodies.iter().filter(|b| b.kind == Kind::Sensor).collect();
             let mut inside = BTreeSet::new();
             for actor in bodies
                 .iter()
@@ -621,8 +615,8 @@ impl Simulation {
                 for sensor in &sensors {
                     let pair = (actor.handle, sensor.handle);
                     if !actor.contact.accepts(&sensor.contact) {
-                        if sensor.kind == Kind::Trigger && self.inside.contains(&pair) {
-                            events.push(Event::TriggerExit(pair.0, pair.1));
+                        if self.inside.contains(&pair) {
+                            events.push(Event::SensorExit(pair.0, pair.1));
                         }
                         continue;
                     }
@@ -642,17 +636,13 @@ impl Simulation {
                         inside.insert(pair);
                     }
                     let entered = !previous && crossed;
-                    if sensor.kind == Kind::Trigger {
-                        if entered {
-                            events.push(Event::TriggerEnter(pair.0, pair.1));
-                        }
-                        // A swept pass-through must not leave a switch held. Only
-                        // live pairs reach this point, even after slot reuse.
-                        if !overlaps && (previous || entered) {
-                            events.push(Event::TriggerExit(pair.0, pair.1));
-                        }
-                    } else if entered {
+                    if entered {
                         events.push(Event::SensorEnter(pair.0, pair.1));
+                    }
+                    // A swept pass emits both edges. A removed or replaced pair
+                    // never participates in the next batch.
+                    if !overlaps && (previous || entered) {
+                        events.push(Event::SensorExit(pair.0, pair.1));
                     }
                 }
             }

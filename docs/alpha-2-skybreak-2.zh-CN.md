@@ -1,5 +1,7 @@
 # Alpha-2 第八轮 · 天穹突袭的第三人称动作关卡
 
+> 本文记录当轮实现。当前 SDK 和存档格式见[第三十四轮迁移说明](alpha-2-gameplay-boundaries.zh-CN.md)。
+
 [正式研发计划](engine-plan.zh-CN.md)以 [RFC v1](architecture-rfc-v1.zh-CN.md) 为基线。[上一轮](alpha-2-skybreak.zh-CN.md)验证了角色通过坡桥和渡台。这一轮把瞄准、闪避、破盾、首领战和重开接到[同一个 TS 入口](../examples/skybreak/main.ts)。只验收 Web 与 macOS，移动端仍需另行验证。
 
 ## 四条 P0

@@ -4,6 +4,9 @@ function integer(n, min, max, field) {
   if (!Number.isInteger(n) || n < min || n > max) throw RangeError('Invalid shipping ' + field);
   return n;
 }
+export function siteIndex(value, count) {
+  return integer(value, -1, count - 1, 'site index');
+}
 export class Shipping {
   #create;
   #read;
@@ -63,14 +66,14 @@ export class Shipping {
   snapshot() {
     this.#live();
     return {
-      version: 1,
+      version: 2,
       data: this.#handle.snapshot(),
       closure: this.#closure,
       priority: this.#priority,
     };
   }
   #load(saved) {
-    if (saved?.version !== 1 || typeof saved.data !== 'string' || !saved.data)
+    if (saved?.version !== 2 || typeof saved.data !== 'string' || !saved.data)
       throw TypeError('Invalid shipping save');
     this.#replace(
       saved.data,

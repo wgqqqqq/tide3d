@@ -7,16 +7,19 @@ import {
   TideRenderer,
   Vector3,
 } from '@tide3d/three';
-import { Progress } from './progress.js';
+import { Progress, copyState } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
 import { loadScene } from './scene-asset.js';
 import { Levels, levelTransition, physicsReady } from './levels.js';
-import { controllerFor } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 import { Input, attachControls } from './controls.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export { Goals } from './goals.js';
+export { addPickup } from './pickup.js';
+export { Inventory } from './inventory.js';
+export * from './components.js';
 export * from './stream.js';
 export * from './effects.js';
 export * from './network.js';
@@ -35,9 +38,9 @@ export * from './procedural.js';
 export { NavGrid } from './navigation.js';
 
 const hz = 60;
-const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9, character: 14, kinematic: 15 };
+const kinds = { static: 1, dynamic: 2, sensor: 9, character: 14, kinematic: 15 };
 const rampKinds = { '+x': 10, '-x': 11, '+z': 12, '-z': 13 };
-const physicsEvents = [null, 'collision', 'pickup', 'triggerEnter', 'triggerExit'];
+const physicsEvents = { 1: 'collision', 3: 'sensorEnter', 4: 'sensorExit' };
 const finite = (x) => Number.isFinite(x) && Math.abs(x) <= 1e12;
 
 function queryVector(v) {
@@ -50,11 +53,6 @@ function queryVector(v) {
 function checkRadius(radius) {
   if (!finite(radius) || Math.fround(radius) <= 0)
     throw new RangeError('Expected a positive finite radius up to 1e12');
-}
-
-function listen(set, callback) {
-  set.add(callback);
-  return () => set.delete(callback);
 }
 
 // Cache registration order across steps. A transition can cancel callbacks
@@ -103,6 +101,8 @@ function present(game) {
     inverse.copy(originalInverse);
   }
 }
+
+const PHYSICS_VERSION = 2;
 
 // One handle per live attachment. Stable inspector ids refer to the scene
 // object, while the protocol can reuse a slot only at the next generation.
@@ -171,10 +171,9 @@ class Physics {
     if (!Number.isInteger(mask) || mask < -0x80000000 || mask > 0xffffffff)
       throw new RangeError('Expected a 32-bit query mask');
     const overlap = method === 'overlapSphere';
-    const version = overlap || mask >>> 0 !== 0xffffffff ? 2 : 1;
     header.push(+includeSensors);
     if (radius) header.push(radius);
-    if (version === 2) header.push(mask & 0xffff, mask >>> 16);
+    header.push(mask & 0xffff, mask >>> 16);
     const skip = this.#retired.slice();
     if (exclude !== undefined) {
       const state = this.byObject.get(exclude?.object);
@@ -183,7 +182,7 @@ class Physics {
       skip.push(state.slot, state.generation);
     }
     if (!this.#simulation) return null;
-    const input = new Float32Array([version, ...header, ...skip]);
+    const input = new Float32Array([PHYSICS_VERSION, ...header, ...skip]);
     if (!this.#simulation[method])
       throw new Error(
         (overlap ? 'TIDE_MISSING_OVERLAP' : 'TIDE_MISSING_SWEEP') +
@@ -192,7 +191,7 @@ class Physics {
     const result = this.#simulation[method](input);
     if (
       !(result instanceof Float32Array) ||
-      result[0] !== version ||
+      result[0] !== PHYSICS_VERSION ||
       (overlap ? result.length % 2 !== 1 : result.length !== 1 && result.length !== 10)
     )
       throw new Error(
@@ -262,8 +261,8 @@ class Physics {
       throw new TypeError('Expected a box or static ramp collider');
     }
     for (const callback of [onEnter, onExit]) {
-      if (callback !== undefined && (type !== 'trigger' || typeof callback !== 'function'))
-        throw new TypeError('onEnter and onExit must be functions on a trigger');
+      if (callback !== undefined && (type !== 'sensor' || typeof callback !== 'function'))
+        throw new TypeError('onEnter and onExit must be functions on a sensor');
     }
     if (!Number.isInteger(collisionLayer) || collisionLayer < 0 || collisionLayer > 31)
       throw new RangeError('Expected collisionLayer from 0 to 31');
@@ -447,14 +446,14 @@ class Physics {
   submit(simulation, tick) {
     for (const state of this.byObject.values()) if (state.pending !== null) this.#create(state);
     const input = new Float32Array(2 + this.#commands.length);
-    input[0] = 1;
+    input[0] = PHYSICS_VERSION;
     input[1] = tick;
     input.set(this.#commands, 2);
     const result = simulation.submit(input);
     const [version, step, count, eventCount] = result;
     if (
       !(result instanceof Float32Array) ||
-      version !== 1 ||
+      version !== PHYSICS_VERSION ||
       tick !== step ||
       count !== this.#bySlot.size ||
       result.length !== 4 + 9 * count + 5 * eventCount
@@ -476,7 +475,7 @@ class Physics {
       const poses = simulation.characterStates();
       if (
         !(poses instanceof Float32Array) ||
-        poses[0] !== 1 ||
+        poses[0] !== PHYSICS_VERSION ||
         poses[1] !== tick ||
         poses[2] !== this.#characters ||
         poses.length !== 3 + 5 * this.#characters
@@ -491,8 +490,7 @@ class Physics {
       }
     }
     this.sync();
-    // Several actors can enter one sensor in the same batch. Resolve handles
-    // before callbacks, then deliver a single pickup per consumable sensor.
+    // Resolve the whole batch before user callbacks can retire any handle.
     const events = [];
     for (; i < result.length; i += 5) {
       const a = this.#state(result[i + 1], result[i + 2]).body;
@@ -705,7 +703,6 @@ export class Game {
   #seen = new Set();
   #ticks = new StepCallbacks();
   #afterPhysics = new StepCallbacks();
-  #pickups = new Set();
   #started = false;
   #runningStep = false;
   #remaining = 0;
@@ -724,6 +721,7 @@ export class Game {
     renderer,
     storage = globalThis.__tideStorage,
     saveKey,
+    progress,
     touch = false,
     look = false,
     keys = {},
@@ -737,8 +735,7 @@ export class Game {
     this.renderer = renderer;
     this.#controls = { touch, look, panelInput, keys: { ...keys } };
     this.physics = new Physics(this, gravity);
-    this.#progress = new Progress({ storage, saveKey });
-    this.quests = this.#progress.quests;
+    this.#progress = new Progress({ storage, saveKey, progress });
     this.assets = new GameAssets();
     this.actors = new Actors(this);
     this.levels = new Levels(this, this.#progress);
@@ -746,6 +743,8 @@ export class Game {
     this.audio = new GameAudio(camera);
     this.ui = new GameUI((mount) => this.input.unmount(mount));
   }
+
+  get progress() { return this.#progress.progress; }
 
   loadScene(layout, files) {
     return loadScene(this.models, layout, files);
@@ -771,9 +770,6 @@ export class Game {
     return this.#progress.restart(initial);
   }
 
-  npc(id) {
-    return controllerFor(this.find(id));
-  }
   find(id) {
     return this.levels.find(id);
   }
@@ -826,10 +822,6 @@ export class Game {
     // A cancelled and re-added function must not inherit its old turn.
     return this.#afterPhysics.add((step) => callback(step));
   }
-  onPickup(callback) {
-    return listen(this.#pickups, callback);
-  }
-
   start() {
     if (!this.#started) {
       this.physics.submit(this.#host(), 0);
@@ -936,14 +928,8 @@ export class Game {
         const type = physicsEvents[kind];
         if (!type) throw new Error('TIDE_INVALID_BATCH: unknown physics event');
         this.events.push({ tick: this.tick, type, a: actor.id, b: other.id });
-        if (type === 'triggerEnter' || type === 'triggerExit') {
-          const callback = type === 'triggerEnter' ? state.onEnter : state.onExit;
-          callback?.(actor);
-        } else if (type === 'pickup') {
-          other.object.visible = false;
-          other.destroy();
-          for (const callback of this.#pickups) callback(other, actor);
-        }
+        if (type === 'sensorEnter') state.onEnter?.(actor);
+        if (type === 'sensorExit') state.onExit?.(actor);
       }
       this.#afterPhysics.run(this.tick, after);
     } finally {
@@ -1040,8 +1026,6 @@ export class Game {
       };
       const binding = registered.get(object);
       if (binding) Object.assign(item, binding);
-      const npc = controllerFor(object);
-      if (npc) item.npc = npc.snapshot();
       if (object.material)
         item.material = Array.isArray(object.material)
           ? object.material.map((m) => this.id(m))
@@ -1066,7 +1050,7 @@ export class Game {
       level: this.levels.current,
       ...this.levels.gameplay(),
       detail: this.levels.detail?.size ? this.levels.detail.snapshot() : undefined,
-      quests: this.quests.snapshot(),
+      ...(this.progress && { progress: copyState(this.progress.snapshot()) }),
       sceneSync: query.sceneSync,
       events: this.events.map((e) => ({ ...e })),
       diagnostics: this.diagnostics.map((d) => ({ ...d, evidence: { ...d.evidence } })),
@@ -1080,7 +1064,8 @@ export { GameSession } from './session.js';
 
 export { GridNavigator } from './navigator.js';
 
-export { NPC } from './npc.js';
+export * from './npc.js';
+export * from './hunt.js';
 
 export { DetailLevels } from './detail.js';
 

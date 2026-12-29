@@ -18,7 +18,7 @@ const loader = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
+const { Game, Goals } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -37,7 +37,7 @@ function setup() {
 test('rays return live body identity and query the last committed pose without advancing time', () => {
   const { game, box } = setup();
   const hero = game.physics.attach(box(0, 3, 0), { type: 'dynamic' });
-  const zone = game.physics.attach(box(0, 2, 0), { type: 'trigger' });
+  const zone = game.physics.attach(box(0, 2, 0), { type: 'sensor' });
   const floor = game.physics.attach(box(0, -0.5, 0), { type: 'static' });
   const start = new THREE.Vector3(0, 5, 0);
   const cast = (options) => game.physics.raycast(start, [0, -2, 0], options);
@@ -186,12 +186,13 @@ test('a capsule hits a wall, interacts and saves its resolved pose on the same t
   const storage = { getItem: (key) => slots.get(key), setItem: (key, text) => slots.set(key, text) };
   function open() {
     const game = new Game({
+      progress: new Goals(),
       scene: new THREE.Scene(),
       camera: new THREE.PerspectiveCamera(),
       gravity: 0,
       storage,
     });
-    game.quests.add('delivery', { target: 2 });
+    game.progress.add('delivery', { target: 2 });
     const saved = game.load();
     let hero;
     game.levels.add('hall', (level) => {
@@ -209,7 +210,7 @@ test('a capsule hits a wall, interacts and saves its resolved pose on the same t
       });
       level.actor(place(0.5), {
         radius: 0.1,
-        onInteract: () => game.quests.advance('delivery'),
+        onInteract: () => game.progress.advance('delivery'),
       });
       let deliver, save;
       level.onInput('interact', ({ tick }) => (deliver = tick));
@@ -237,9 +238,9 @@ test('a capsule hits a wall, interacts and saves its resolved pose on the same t
   assert.ok(position[0] > 0.49 && position[0] <= 0.5);
   assert.deepEqual(hero.object.position.toArray(), position);
   assert.deepEqual(game.events.map((e) => [e.tick, e.type]), [[1, 'collision']]);
-  assert.equal(game.quests.get('delivery'), 1);
+  assert.equal(game.progress.get('delivery'), 1);
   game.step([{ action: 'right', pressed: false }]);
-  assert.equal(game.quests.get('delivery'), 1);
+  assert.equal(game.progress.get('delivery'), 1);
 
   const restored = open();
   assert.deepEqual(restored.saved, { tick: 1 });
@@ -247,7 +248,7 @@ test('a capsule hits a wall, interacts and saves its resolved pose on the same t
   assert.deepEqual(restored.hero.object.position.toArray(), position);
   restored.game.step();
   assert.deepEqual(restored.hero.worldPosition, position);
-  assert.equal(restored.game.quests.get('delivery'), 1);
+  assert.equal(restored.game.progress.get('delivery'), 1);
   assert.deepEqual(restored.game.diagnostics, []);
 });
 
@@ -344,7 +345,7 @@ test('sphere sweep measures center travel and surface contact at a grazing edge'
 test('sphere sweeps honor committed tick, trigger opt-in and same-slot replacement', () => {
   const { game, box } = setup();
   const wall = game.physics.attach(box(0, 0, 0), { type: 'static' });
-  const sensor = game.physics.attach(box(0, 0, 2), { type: 'trigger' });
+  const sensor = game.physics.attach(box(0, 0, 2), { type: 'sensor' });
   const cast = (options) => game.physics.sweepSphere([0, 0, 4], 0.25, [0, 0, -2], options);
   game.start();
   assert.equal(cast({ includeSensors: true }).body, sensor);
@@ -371,7 +372,7 @@ test('overlap uses live body identities, exact corners, committed poses and gene
   const { game, box } = setup();
   const p = game.physics;
   const wall = p.attach(box(1, 0, 0), { type: 'static', queryLayer: 5 });
-  const trigger = p.attach(box(0, 0, 0), { type: 'trigger' });
+  const trigger = p.attach(box(0, 0, 0), { type: 'sensor' });
   const corner = p.attach(box(0.8, 0.8, 0.8), { type: 'static' });
   const center = new THREE.Vector3();
   const scan = (options) => p.overlapSphere(center, 0.5, options);
@@ -459,7 +460,7 @@ test('physical filters accept bit 31 independently of query layers and scale imp
     [2, 1 << 31, 'other'],
   ]) {
     game.physics.attach(box(0, 0, 0), {
-      type: 'trigger',
+      type: 'sensor',
       collisionLayer: layer,
       collisionMask: mask,
       onEnter: () => names.push(n),

@@ -264,7 +264,7 @@ export function relay() {
   const game = new Game({
     scene,
     camera,
-    saveKey: 'relay.23',
+    saveKey: 'relay.23.v2',
     keys: { KeyA: 'left', KeyD: 'right', KeyP: 'save', KeyE: 'use', KeyR: 'reset' },
   });
   scene.add(new T.HemisphereLight(0xd3f6ff, 0xfdd6ad, 1.23));

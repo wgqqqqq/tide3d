@@ -16,7 +16,8 @@ impl LogisticsBatch {
 impl LogisticsBatch {
     pub fn observe(&self) -> Vec<f64> {
         let s = self.0.ledger();
-        let mut data = Vec::with_capacity(22 + s.factories.len() * 9);
+        let mut data = Vec::with_capacity(23 + s.sites.len() * 9);
+        data.push(2.);
         data.extend(self.0.workers().observe());
         data.extend([
             s.credits as f64,
@@ -28,15 +29,15 @@ impl LogisticsBatch {
         ]);
         if let Some(order) = &s.shipment {
             data.extend([
-                order.destination as f64,
-                s.plan.factories[order.destination].batch as f64,
+                order.terms as f64,
+                order.quantity as f64,
                 (s.tick - order.departed) as f64,
-                s.plan.travel as f64,
+                order.duration as f64,
             ]);
         } else {
             data.extend([-1., 0., 0., 0.]);
         }
-        for (p, r) in s.factories.iter().zip(&s.plan.factories) {
+        for (p, r) in s.sites.iter().zip(&s.plan.sites) {
             data.extend([
                 p.stock as f64,
                 p.produced as f64,
@@ -52,6 +53,9 @@ impl LogisticsBatch {
         data
     }
     pub fn step(&mut self, closure: i32, priority: i32) -> Result<Vec<f64>, String> {
+        if closure < -1 {
+            return Err("Invalid closure duration".into());
+        }
         match priority {
             -2 => {}
             -1 => self.0.prioritize(None)?,

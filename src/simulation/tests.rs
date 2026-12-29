@@ -47,7 +47,7 @@ fn tick_zero_is_an_initial_snapshot_then_60_hz() {
 }
 
 #[test]
-fn swept_pickup_before_wall_and_none_behind_it() {
+fn swept_sensor_before_wall_and_none_behind_it() {
     let mut game = Simulation::default();
     let far = Handle {
         slot: 4,
@@ -70,7 +70,8 @@ fn swept_pickup_before_wall_and_none_behind_it() {
         state.events,
         [
             Event::Contact(PLAYER, WALL),
-            Event::SensorEnter(PLAYER, PICKUP)
+            Event::SensorEnter(PLAYER, PICKUP),
+            Event::SensorExit(PLAYER, PICKUP)
         ]
     );
     let state = game.step(2, &[Remove(PICKUP)]).unwrap();
@@ -100,10 +101,10 @@ fn enter_once_per_overlap_and_generation_with_no_teleport_sweep() {
         .step(3, &[Remove(PICKUP), cube(next, Kind::Sensor, 0.)])
         .unwrap();
     assert_eq!(state.events, [Event::SensorEnter(PLAYER, next)]);
-    for (tick, x) in [(4, -2.), (5, 2.)] {
-        let state = game.step(tick, &[Teleport(PLAYER, Vec3::X * x)]).unwrap();
-        assert!(state.events.is_empty());
-    }
+    let left = game.step(4, &[Teleport(PLAYER, Vec3::X * -2.)]).unwrap();
+    assert_eq!(left.events, [Event::SensorExit(PLAYER, next)]);
+    let across = game.step(5, &[Teleport(PLAYER, Vec3::X * 2.)]).unwrap();
+    assert!(across.events.is_empty());
     let state = game.step(6, &[Teleport(PLAYER, Vec3::ZERO)]).unwrap();
     assert_eq!(state.events, [Event::SensorEnter(PLAYER, next)]);
 }
@@ -174,43 +175,47 @@ fn malformed_wire_data_does_not_advance_the_world() {
     let mut game = Simulation::default();
     let cases: &[(&[f32], &str)] = &[
         (&[], "TIDE_INVALID_BATCH"),
-        (&[1., 0., 0.], "TIDE_INVALID_BATCH"),
-        (&[2., 0.], "TIDE_VERSION"),
-        (&[1., 1.], "TIDE_INVALID_TICK"),
-        (&[1., 0.25], "TIDE_INVALID_TICK"),
+        (&[2., 0., 0.], "TIDE_INVALID_BATCH"),
+        (&[1., 0.], "TIDE_VERSION"),
         (
-            &[1., 0., 2., 0.1, 1., 0., 0., 0., 1., 1., 1.],
+            &[2., 0., 3., 1., 1., 0., 0., 0., 1., 1., 1.],
+            "TIDE_INVALID_COMMAND",
+        ),
+        (&[2., 1.], "TIDE_INVALID_TICK"),
+        (&[2., 0.25], "TIDE_INVALID_TICK"),
+        (
+            &[2., 0., 2., 0.1, 1., 0., 0., 0., 1., 1., 1.],
             "TIDE_INVALID_HANDLE",
         ),
         (
-            &[1., 0., 2., 1., 1., 0., 0., 0., 1., 0., 1.],
+            &[2., 0., 2., 1., 1., 0., 0., 0., 1., 0., 1.],
             "TIDE_INVALID_VALUE",
         ),
         (
-            &[1., 0., 2., 1., 1., f32::NAN, 0., 0., 1., 1., 1.],
+            &[2., 0., 2., 1., 1., f32::NAN, 0., 0., 1., 1., 1.],
             "TIDE_INVALID_VALUE",
         ),
         (
-            &[1., 0., 8., 0., 0., 0., 1., 0., 0., 0., 0.],
+            &[2., 0., 8., 0., 0., 0., 1., 0., 0., 0., 0.],
             "TIDE_INVALID_GRAVITY",
         ),
         (
-            &[1., 0., 4., 1., 1., 0., 1., 0., 0., 0., 0.],
+            &[2., 0., 4., 1., 1., 0., 1., 0., 0., 0., 0.],
             "TIDE_INVALID_COMMAND",
         ),
     ];
     for &(batch, code) in cases {
         assert_eq!(game.submit(batch).unwrap_err().code, code);
     }
-    game.submit(&[1., 0., 1., 1., 1., 0., 0., 0., 1., 1., 1.])
+    game.submit(&[2., 0., 1., 1., 1., 0., 0., 0., 1., 1., 1.])
         .unwrap();
     assert_eq!(
-        game.submit(&[1., 1., 5., 1., 1., 1., 0., 0., 0., 0., 0.])
+        game.submit(&[2., 1., 5., 1., 1., 1., 0., 0., 0., 0., 0.])
             .unwrap_err()
             .code,
         "TIDE_NOT_DYNAMIC"
     );
-    assert_eq!(game.submit(&[1., 1.]).unwrap()[2], 1.);
+    assert_eq!(game.submit(&[2., 1.]).unwrap()[2], 1.);
 }
 
 #[test]
@@ -229,21 +234,21 @@ fn wire_layout_matches_direct_rust_with_events() {
         .unwrap();
     let first = wire
         .submit(&[
-            1., 0., 8., 0., 0., 0., 0., 0., 0., 0., 0., 2., 1., 1., 0., 0., 0., 1., 1., 1., 3., 2.,
+            2., 0., 8., 0., 0., 0., 0., 0., 0., 0., 0., 2., 1., 1., 0., 0., 0., 1., 1., 1., 9., 2.,
             1., 1.5, 0., 0., 1., 1., 1.,
         ])
         .unwrap();
     assert_eq!(first[2] as usize, initial.bodies.len());
     let next = game.step(1, &[Move(PLAYER, 60., 0.)]).unwrap();
     let out = wire
-        .submit(&[1., 1., 4., 1., 1., 60., 0., 0., 0., 0., 0.])
+        .submit(&[2., 1., 4., 1., 1., 60., 0., 0., 0., 0., 0.])
         .unwrap();
-    assert_eq!(&out[..4], &[1., 1., 2., 1.]);
+    assert_eq!(&out[..4], &[2., 1., 2., 1.]);
     assert_eq!(&out[4..7], &[1., 1., 2.]);
     assert_eq!(out[7..10], next.bodies[0].position.to_array());
     assert_eq!(out[10..13], next.bodies[0].velocity.to_array());
     assert_eq!(next.events, [Event::SensorEnter(PLAYER, PICKUP)]);
-    assert_eq!(&out[22..], &[2., 1., 1., 2., 1.]);
+    assert_eq!(&out[22..], &[3., 1., 1., 2., 1.]);
 }
 
 #[test]
@@ -254,21 +259,21 @@ fn trigger_repeats_on_reentry_and_observes_only_live_pairs() {
             0,
             &[
                 cube(PLAYER, Kind::Dynamic, 0.),
-                cube(PICKUP, Kind::Trigger, 0.),
+                cube(PICKUP, Kind::Sensor, 0.),
                 cube(WALL, Kind::Dynamic, 2.),
             ],
         )
         .unwrap();
     assert!(init.events.is_empty());
-    let enter = Event::TriggerEnter(PLAYER, PICKUP);
-    let exit = Event::TriggerExit(PLAYER, PICKUP);
+    let enter = Event::SensorEnter(PLAYER, PICKUP);
+    let exit = Event::SensorExit(PLAYER, PICKUP);
     assert_eq!(game.step(1, &[]).unwrap().events, [enter]);
     assert!(game.step(2, &[]).unwrap().events.is_empty());
 
     // Moving the zone places both actors on its inclusive boundaries.
     assert_eq!(
         game.step(3, &[Teleport(PICKUP, Vec3::X)]).unwrap().events,
-        [Event::TriggerEnter(WALL, PICKUP)]
+        [Event::SensorEnter(WALL, PICKUP)]
     );
     assert_eq!(
         game.step(4, &[Teleport(PLAYER, Vec3::NEG_X * 3.)])
@@ -293,10 +298,10 @@ fn trigger_repeats_on_reentry_and_observes_only_live_pairs() {
         generation: 2,
         ..PICKUP
     };
-    let replace = [Remove(PICKUP), cube(next, Kind::Trigger, 0.)];
+    let replace = [Remove(PICKUP), cube(next, Kind::Sensor, 0.)];
     assert_eq!(
         game.step(7, &replace).unwrap().events,
-        [Event::TriggerEnter(PLAYER, next)]
+        [Event::SensorEnter(PLAYER, next)]
     );
     assert!(game.step(8, &[Remove(PLAYER)]).unwrap().events.is_empty());
 }
@@ -304,22 +309,22 @@ fn trigger_repeats_on_reentry_and_observes_only_live_pairs() {
 #[test]
 fn trigger_wire_sweeps_after_the_blocking_door_opens() {
     let mut game = Simulation::default();
-    let mut start = vec![1., 0.];
+    let mut start = vec![2., 0.];
     for (op, slot, x) in [(2., 1., 0.), (1., 2., 2.), (9., 3., 4.)] {
         start.extend([op, slot, 1., x, 0., 0., 1., 1., 1.]);
     }
     assert_eq!(game.submit(&start).unwrap()[24], 9.);
     let blocked = game
-        .submit(&[1., 1., 4., 1., 1., 600., 0., 0., 0., 0., 0.])
+        .submit(&[2., 1., 4., 1., 1., 600., 0., 0., 0., 0., 0.])
         .unwrap();
     assert_eq!(blocked[7], 1.);
     assert_eq!(&blocked[31..], &[1., 1., 1., 2., 1.]);
-    let mut open = vec![1., 2., 7., 2., 1., 0., 0., 0., 0., 0., 0.];
+    let mut open = vec![2., 2., 7., 2., 1., 0., 0., 0., 0., 0., 0.];
     open.extend([4., 1., 1., 600., 0., 0., 0., 0., 0.]);
     let crossed = game.submit(&open).unwrap();
     assert!(crossed[7] > 5.);
     assert_eq!(&crossed[22..], &[3., 1., 1., 3., 1., 4., 1., 1., 3., 1.]);
-    assert_eq!(game.submit(&[1., 3.]).unwrap()[3], 0.);
+    assert_eq!(game.submit(&[2., 3.]).unwrap()[3], 0.);
 }
 
 fn slope(kind: Kind) -> Command {
@@ -338,7 +343,7 @@ fn rays_see_wedges_not_bounds_and_never_advance_the_tick() {
         0,
         &[
             slope(Kind::RampPosX),
-            cube(PICKUP, Kind::Trigger, 0.),
+            cube(PICKUP, Kind::Sensor, 0.),
             Teleport(PICKUP, Vec3::Y * 3.),
         ],
     )
@@ -366,14 +371,20 @@ fn rays_see_wedges_not_bounds_and_never_advance_the_tick() {
         game.raycast(origin, Vec3::ZERO, 10.).unwrap_err().code,
         "TIDE_INVALID_RAY"
     );
-    let packet = [1., 0., 6., 0., 0., -3., 0., 10., 1., 2., 1.];
+    let packet = [2., 0., 6., 0., 0., -3., 0., 10., 1., 65535., 65535., 2., 1.];
     assert_eq!(
         &game.raycast_packet(&packet).unwrap()[..7],
-        &[1., 3., 1., 5., 0., 1., 0.]
+        &[2., 3., 1., 5., 0., 1., 0.]
     );
-    assert!(game.raycast_packet(&packet[..10]).is_err());
+    for len in [9, 10, 12] {
+        assert!(game.raycast_packet(&packet[..len]).is_err());
+    }
+    let mut legacy = packet;
+    legacy[0] = 1.;
+    assert!(game.raycast_packet(&legacy[..9]).is_err());
+    assert!(game.raycast_packet(&legacy).is_err());
     game.step(1, &[Remove(WALL)]).unwrap();
-    assert_eq!(game.raycast_packet(&packet).unwrap(), [1.]);
+    assert_eq!(game.raycast_packet(&packet).unwrap(), [2.]);
 }
 
 #[test]
@@ -666,7 +677,7 @@ fn rotated_queries_filter_in_world_space_and_leave_contacts_axis_aligned() {
 fn sphere_query_packets_reject_malformed_filters_and_reset_on_slot_reuse() {
     let mut sim = Simulation::default();
     sim.submit(&[
-        1., 0., 1., 3., 1., 0., 0., 0., 1., 1., 1., 17., 3., 1., 31., 0., 0., 0., 0., 0., 9., 2.,
+        2., 0., 1., 3., 1., 0., 0., 0., 1., 1., 1., 17., 3., 1., 31., 0., 0., 0., 0., 0., 9., 2.,
         1., 0., 0., 0., 1., 1., 1.,
     ])
     .unwrap();
@@ -842,18 +853,18 @@ fn physical_masks_require_both_sides_and_revoke_trigger_overlap() {
             mask(PLAYER, 31, 1 << 2),
             cube(WALL, Kind::Static, 2.),
             mask(WALL, 2, 1),
-            cube(PICKUP, Kind::Trigger, 2.),
+            cube(PICKUP, Kind::Sensor, 2.),
             mask(PICKUP, 2, 1 << 31),
         ],
     )
     .unwrap();
     let hit = sim.step(1, &[Move(PLAYER, 120., 0.)]).unwrap();
     assert_eq!(hit.bodies[0].position.x, 2.);
-    assert_eq!(hit.events, [Event::TriggerEnter(PLAYER, PICKUP)]);
+    assert_eq!(hit.events, [Event::SensorEnter(PLAYER, PICKUP)]);
     let exit = sim
         .step(2, &[Move(PLAYER, 0., 0.), mask(PLAYER, 31, 0)])
         .unwrap();
-    assert_eq!(exit.events, [Event::TriggerExit(PLAYER, PICKUP)]);
+    assert_eq!(exit.events, [Event::SensorExit(PLAYER, PICKUP)]);
     let hits = sim.overlap_sphere(Vec3::X * 2., 0.1).unwrap();
     assert_eq!(hits, [PLAYER, WALL]);
     assert!(sim.step(3, &[]).unwrap().events.is_empty());
@@ -904,7 +915,7 @@ fn yawed_fixed_boxes_deflect_a_fast_box_and_agree_with_queries() {
 fn invalid_contact_rows_reject_the_whole_tick() {
     let mut sim = Simulation::default();
     let mut batch = [
-        1., 0., 2., 1., 1., 0., 0., 0., 1., 1., 1., 18., 1., 1., 31., 65535., 65536., 0., 0., 0.,
+        2., 0., 2., 1., 1., 0., 0., 0., 1., 1., 1., 18., 1., 1., 31., 65535., 65536., 0., 0., 0.,
         19., 1., 1., 2., 0.2, 1., 0., 0., 0.,
     ];
     assert_eq!(sim.submit(&batch).unwrap_err().code, "TIDE_INVALID_COMMAND");

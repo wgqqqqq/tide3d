@@ -39,7 +39,7 @@ function validate(states, policy) {
   } = Object.fromEntries(Object.entries(states).map(([k, v]) => [k, v.dispatch]));
   assert.equal(hero.population, 100);
   assert.ok(hero.blocked && hero.priority === policy && storm.blocked);
-  assert.ok(storm.factories.every((x) => x.queued && x.stalled));
+  assert.ok(storm.sites.every((x) => x.queued && x.stalled));
   assert.ok(launch.shipment.id === policy && launch.carriers > 0);
   assert.ok(redirect.priority === other && redirect.shipment.id === policy);
   assert.notDeepEqual(launch.aim, approach.aim);
@@ -60,13 +60,13 @@ function validate(states, policy) {
     elapsed: shipping.shipment.elapsed + 1,
   });
   assert.ok(offsite.away && offsite.offsite === 6 && offsite.shipment.id === other);
-  assert.ok(offsite.crew && offsite.factories.find((x) => x.id === policy).makers > 0);
+  assert.ok(offsite.crew && offsite.sites.find((x) => x.id === policy).makers > 0);
   assert.ok(!home.away && home.received === 6 && home.retired >= 9);
   assert.ok(map.map && map.priority === policy && map.received === 12);
   assert.ok(production.received === 24);
   assert.equal(result.last, policy === 'yard' ? 'MET' : 'MISSED');
   assert.deepEqual(
-    result.factories.map((x) => x.produced),
+    result.sites.map((x) => x.produced),
     policy === 'yard' ? [9, 6] : [3, 18],
   );
   assert.ok(
@@ -77,7 +77,7 @@ function validate(states, policy) {
       reset.priority === null,
   );
   for (const { dispatch: s } of Object.values(states)) {
-    const [a, b] = s.factories;
+    const [a, b] = s.sites;
     assert.equal(a.stock + a.consumed, a.delivered);
     assert.equal(b.stock + b.consumed, b.delivered);
     assert.equal(60 + a.produced * 16 + b.produced * 5, s.credits + s.spent);

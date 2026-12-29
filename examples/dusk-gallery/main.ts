@@ -18,7 +18,7 @@ const game = new Game({
   scene,
   camera,
   renderer,
-  saveKey: 'dusk.solarium.1',
+  saveKey: 'dusk.solarium.v2',
   keys: {
     KeyW: 'up',
     KeyA: 'left',

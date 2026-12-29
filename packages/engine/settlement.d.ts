@@ -9,6 +9,8 @@ export interface SettlementOptions {
   capacity?: number;
   /** Unit load possible with a full crew. */
   batch?: number;
+  /** Carriers required to move a full batch. Default 3. */
+  crew?: number;
   /** Consume input to produce output every period. */
   input?: number;
   output?: number;
@@ -57,7 +59,7 @@ export type SettlementStats = Readonly<{
   bypass: boolean;
 }>;
 export interface SettlementSave {
-  version: 1;
+  version: 2;
   data: string;
   closure: number;
   hire: boolean;
@@ -70,7 +72,7 @@ export class Settlement {
   closeFor(ticks: number): void;
   /** Buy permanent access to the alternate route if affordable. */
   hire(): void;
-  /** Omit this call when using level.settlement(). */
+  /** Omit this call when using addSettlement(). */
   step(): SettlementStats;
   reset(): void;
   snapshot(): SettlementSave;

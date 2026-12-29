@@ -18,7 +18,7 @@ const hook = registerHooks({
     };
   },
 });
-const { Game, NavGrid } = await import('./index.js');
+const { addParty, Game, NavGrid } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -49,7 +49,7 @@ function fort({ data, enemyDamage = 1 } = {}) {
   };
   game.levels.add('fort', (level) => {
     s.grid = level.own(new NavGrid(10, 3));
-    s.party = level.party('watch', {
+    s.party = addParty(level, 'watch', {
       grid: s.grid,
       origin: at(0, 0),
       cellSize: 2,
@@ -260,7 +260,7 @@ test('a healer can attack but cannot heal through a closed gate; opening it enab
       object.position.set(x, 0, z);
       return { id, object, hp: 15, damage: 1, cooldown: 0.016, range: 3.5 };
     };
-    party = level.party('watch', {
+    party = addParty(level, 'watch', {
       grid,
       allies: [
         { ...member('tank', 1, 0), role: 'tank' },

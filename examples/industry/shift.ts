@@ -26,7 +26,7 @@ export function setup(id: string, fov = 54) {
     scene,
     renderer,
     camera,
-    saveKey: id + '.v1.' + population,
+    saveKey: id + '.v2.' + population,
     keys: {
       KeyW: 'up',
       KeyA: 'left',

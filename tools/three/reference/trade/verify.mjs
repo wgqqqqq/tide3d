@@ -39,13 +39,13 @@ try {
       images,
       first: result.trade.last,
       goal: result.trade.goal,
-      fleet: fleet.trade.ships,
+      fleet: fleet.trade.carriers,
       won: finish.trade.won,
       delivered: finish.trade.delivered,
       decisions: finish.trade.decisions,
       credits: finish.trade.credits,
       profit: finish.trade.profit,
-      merchants: finish.trade.islands,
+      merchants: finish.trade.sites,
     };
   }
   assert.equal(summary.mill.playable, summary.yard.playable);

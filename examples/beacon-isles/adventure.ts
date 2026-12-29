@@ -1,4 +1,5 @@
-import { GamePanel, type Game, type Level, type NavGrid, type NPC } from '@tide3d/engine';
+import type { PortGuard } from './guard';
+import { addClock, GamePanel, type Game, type Level, type NavGrid } from '@tide3d/engine';
 import type { Object3D } from '@tide3d/three';
 import { campaign, expedition } from './campaign';
 import { eastIsland } from './east';
@@ -17,7 +18,7 @@ export function adventure(
   level: Level,
   grid: NavGrid,
   hero: Object3D,
-  lan: NPC,
+  lan: PortGuard,
   view: ReturnType<typeof scenery>,
   playing: () => boolean,
   save: () => void,
@@ -27,7 +28,7 @@ export function adventure(
     message = '';
   const enabled = () => playing() && !page;
   const rpg = campaign(level, enabled);
-  const clock = level.clock('isles', { hour: 11, daySeconds: 240, enabled });
+  const clock = addClock(level, 'isles', { hour: 11, daySeconds: 240, enabled });
   const port = level.zone('harbor', hero, {
     center: [0, 0],
     radius: 4.5,
@@ -50,7 +51,7 @@ export function adventure(
   const atGrove = () => grove.inside;
   // Existing v1 checkpoints may have the medal but no campaign record.
   const badge = () => rpg.advance('badge');
-  if (lan.reward) badge();
+  if (lan.behavior.reward) badge();
   if (rpg.complete('grove')) rpg.loot('grove');
   const crew = westCrew(level, hero);
   const party = expedition(
@@ -77,7 +78,7 @@ export function adventure(
   const bar = level.own(new GamePanel(340, 218));
   level.onLeave(game.ui.mount(bar, { x: 0.024, y: 0.159, width: 0.224, height: 0.23 }));
   function open(next: Page | null) {
-    if (!playing() || !lan.reward) return;
+    if (!playing() || !lan.behavior.reward) return;
     if (next === 'shop' && !atPort()) {
       say('回到风灯港才能交易');
       return;
@@ -173,7 +174,7 @@ export function adventure(
 
   let lastBar = '';
   function draw() {
-    const show = playing() && !!lan.reward;
+    const show = playing() && !!lan.behavior.reward;
     drawSheet(show ? page : null, message);
     const west = rpg.current === 'grove' && atGrove();
     const boss = east.near && east.hunting();

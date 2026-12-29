@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, type Level, type GameModel } from '@tide3d/engine';
+import { addTrade, Game, type Level, type GameModel } from '@tide3d/engine';
 import suit from '../skybreak/aviator.glb';
 import { archipelago } from './islands';
 
@@ -19,7 +19,7 @@ const game = new Game({
   scene,
   camera,
   renderer,
-  saveKey: 'nightport.trade.v1',
+  saveKey: 'nightport.trade.v2',
   keys: {
     KeyA: 'yard',
     KeyD: 'mill',
@@ -33,13 +33,14 @@ const game = new Game({
 });
 
 function open(level: Level, captain: GameModel) {
-  const fleet = level.trade('ferries', {
+  const fleet = addTrade(level, 'ferries', {
     credits: 240,
-    ships: 3,
+    carriers: ['port', 'port', 'port'],
+    price: 6,
     capacity: 4,
     travel: 180,
     freight: 2,
-    islands: [
+    sites: [
       { id: 'port', stock: 24, target: 8, produce: 4, consume: 0, period: 60 },
       { id: 'yard', stock: 0, target: 8, produce: 0, consume: 2, period: 60 },
       { id: 'mill', stock: 0, target: 8, produce: 0, consume: 2, period: 60 },
@@ -85,7 +86,7 @@ function open(level: Level, captain: GameModel) {
   });
   level.onTick(() => {
     const state = fleet.stats,
-      [, yard, mill] = state.islands;
+      [, yard, mill] = state.sites;
     // One contract per round trip. Loading commits the destination and price.
     const goal = {
       shift: log.shift,

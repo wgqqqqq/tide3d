@@ -29,11 +29,12 @@ test('one route unlocks both levels with either renderer and a missed jump keeps
     game.step(events.filter((e) => jump || e.action !== 'jump'));
     while (game.tick < 220) game.step();
     assert.equal(game.snapshot().level, 'atoll');
+    assert.equal(game.snapshot().ui.keys, 'CORES 2/2');
     while (game.tick < 476) game.step();
     const snap = game.snapshot();
     assert.equal(snap.level, 'ember');
     assert.deepEqual(snap.diagnostics, []);
-    assert.equal(snap.events.filter((e) => e.type === 'pickup').length, 4);
+    assert.equal(snap.ui.keys, 'CORES 2/2');
     assert.deepEqual(saved, { stage: 'ember', won: jump });
     assert.equal(snap.ui.action.includes('RESTORED'), jump);
     game.step([{ action: 'restart', pressed: true }]);

@@ -1,9 +1,10 @@
+import { addRPG, addParty } from '@tide3d/engine';
 import type { Level, NavGrid, SquadHit, SquadSnapshot } from '@tide3d/engine';
 import type { Object3D } from '@tide3d/three';
 import { origin } from './world';
 
 export function campaign(level: Level, enabled: () => boolean) {
-  return level.rpg(
+  return addRPG(level,
     'keeper',
     {
       levels: [100, 200],
@@ -51,7 +52,7 @@ export function expedition(
   engage: () => boolean,
   onHits: (hits: SquadHit[], state: SquadSnapshot) => void,
 ) {
-  return level.party('west', {
+  return addParty(level, 'west', {
     grid,
     origin,
     enabled,

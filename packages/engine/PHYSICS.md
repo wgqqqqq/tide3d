@@ -1,6 +1,6 @@
 # 物理、角色控制与空间查询
 
-[固定步与交互](#在移动平台上记录落点) · [质量与碰撞分层](#推动箱子碰撞分层和斜放墙体) · [范围与查询层](#查找范围内的所有目标) · [旋转盒查询](#让查询匹配斜放的箱子) · [射线](#探测地面) · [球体扫掠](#让有宽度的物体穿过窄门)
+[固定步与交互](#在移动平台上记录落点) · [传感器与拾取](#传感器和一次性拾取) · [质量与碰撞分层](#推动箱子碰撞分层和斜放墙体) · [范围与查询层](#查找范围内的所有目标) · [旋转盒查询](#让查询匹配斜放的箱子) · [射线](#探测地面) · [球体扫掠](#让有宽度的物体穿过窄门)
 
 ## 让角色随平台移动，再跳离平台
 
@@ -42,11 +42,36 @@ level.afterPhysics(() => {
 
 `game.input.pressed(action)` 表示本固定步内动作至少一次从松开变为按下。`onTick` 和 `afterPhysics` 都能重复读取。即使同一步内已松开，`pressed` 仍为 `true`，此时 `held` 为 `false`。零步帧保留待处理输入，持续按住时后续补步不会重复触发。
 
-1. 输入和 `onTick` 读取上一步位姿，提交本步移动。Rust 完成碰撞后，SDK 更新 `body.worldPosition`、速度、接地状态和 Three 对象，执行待处理的 `level.onReady`，再分发触发区与拾取事件。
+1. 输入和 `onTick` 读取上一步位姿，提交本步移动。Rust 完成碰撞后，SDK 更新 `body.worldPosition`、速度、接地状态和 Three 对象，执行待处理的 `level.onReady`，再分发碰撞和传感器事件。
 2. `game.afterPhysics` 和 `level.afterPhysics` 按订阅顺序同步执行，收到同一步的 `{ tick, delta }`。可在这里查询距离、调用 `game.actors.interact(player)` 或保存交互结果。存档仍由游戏显式选择数据。此时提交的移动或瞬移会在下一步生效。
 3. 每个固定步执行一次，`delta` 为 1/60 秒。初始化的 tick 0、零步帧和绘制都不会触发。固定步回调内可调用 `game.advance(0, events)` 将输入排到下一步或指定的未来 tick，返回 0，不推进时钟。回调内调用 `game.step()` 或传入正秒数的 `game.advance()` 会抛错。
 
 两种订阅都返回取消函数。取消立即生效，关卡订阅在退出或构建失败时自动取消。每步在消费输入后、执行 `onTick` 前确定本步订阅。在 `onTick`、物理事件或 `afterPhysics` 中新增的订阅从下一步开始，切关时也遵循此规则。需要跨关卡观察时使用 `game.afterPhysics`。
+
+## 传感器和一次性拾取
+
+`type: 'sensor'` 表示可反复进入的非阻挡箱体。`onEnter(actor)` 和 `onExit(actor)` 接收动态箱体或胶囊角色的 `Body`。同一对象停留期间不重复进入，单步穿过时先进入再离开。下面假设 `pad` 和 `coin` 是已加入关卡的网格。请在模块顶部导入 `addPickup`，在关卡构建回调里挂接物体。
+
+```ts
+import { addPickup, type Body } from '@tide3d/engine';
+
+const inside = new Set<Body>();
+level.body(pad, {
+  type: 'sensor', size: [3, 1, 3],
+  onEnter: actor => inside.add(actor),
+  onExit: actor => inside.delete(actor),
+});
+
+let score = 0;
+addPickup(level, coin, {
+  size: [0.5, 0.5, 0.5],
+  onCollect: () => { score++; },
+});
+```
+
+`game.events` 记录 `sensorEnter` 和 `sensorExit`，其中 `a` 为运动对象 ID，`b` 为传感器 ID。销毁任一刚体会立即中止这对句柄的后续分发，不补发退出事件。手动销毁示例中的角色时也应将其从 `inside` 删除。
+
+`addPickup` 接受 `level` 或 `game`，返回传感器的 `Body`。首次进入会先销毁刚体并隐藏网格，再调用 `onCollect(item, actor)`，因此同一步有多个角色进入也只会结算一次。奖励和存档由调用方负责。需要在收集前判断角色资格或检查背包容量时，直接用 `sensor`，确认收集成功后再销毁刚体。需要限制可触发对象所属的层时可传 `collisionMask`。
 
 ## 推动箱子、碰撞分层和斜放墙体
 
@@ -68,7 +93,7 @@ level.onInput('interact', () => load.applyImpulse(12, 0, 0));
 
 - `mass` 仅用于动态箱体，单位千克，默认 1，可取 10⁻⁶ 至 10¹²。上例每次施加冲量，X 速度增加 6。`move(x, z)` 直接设置水平速度，`teleport` 清空速度，均保留质量和表面设置。
 - `friction` 和 `restitution` 适用于动态、静态、可平移箱体，范围 0 到 1，默认 0。两箱接触时分别取两方系数的较大值。摩擦以正向冲量乘以摩擦系数为上限，沿切向减速到零。无重力且没有挤压力时，平放的箱体会继续滑行。相对法向速度小于每秒 0.5 时不反弹。胶囊角色继续使用原来的行走控制和支撑规则。
-- `collisionLayer` 表示自身物理层编号 0 至 31，默认 0。`collisionMask` 是允许接触的层掩码，默认全开。只有双方都允许对方的层才会阻挡、支撑、拾取或触发。设置 `collisionMask: 0` 可关闭这些交互。`queryLayer` 独立控制射线、球扫掠和范围查询，适合可以瞄准但不能挡路的物件。
+- `collisionLayer` 表示自身物理层编号 0 至 31，默认 0。`collisionMask` 是允许接触的层掩码，默认全开。只有双方都允许对方的层才会阻挡、支撑或触发传感器。设置 `collisionMask: 0` 可关闭这些交互。`queryLayer` 独立控制射线、球扫掠和范围查询，适合可以瞄准但不能挡路的物件。
 - `collisionYaw` 适用于静态或仅平移的平台箱体，传绕世界 Y 轴的固定弧度，非零时必须显式提供旋转前的长宽高。底层按五个分离轴检测平移箱体与斜墙的连续接触，胶囊角色使用相同朝向的 Rapier 形状。空间查询默认跟随该朝向，另传 `queryYaw` 可单独覆盖。动态箱体本身保持轴对齐，尚无角速度、扭矩或旋转平台带动。
 - 以上参数通过 `game.physics.attach` 或 `level.body` 创建时设置，SDK 更换配置需要重新挂接。关卡结束时，后者会自动移除刚体。`level.onReady(() => { ... })` 可在首次提交成功后读取查询结果。
 
@@ -101,7 +126,7 @@ body.move(6, 0);
 
 - 斜坡是静态实心三棱柱。原点在轴对齐包围盒中心，`size` 是世界坐标中的 XYZ 全长，必填，每个分量至少为 10⁻⁶。`uphill` 可取 `'+x'`、`'-x'`、`'+z'` 或 `'-z'`。示例中坡脚在 X = −2、Y = 0，坡顶在 X = 2、Y = 2。视觉物体的旋转不会改变坡向。
 - 动态体保持轴对齐。箱底沿上坡方向的前缘首先接触斜面，所以中心距离坡脚半个箱宽时就会开始抬升。支撑产生的高度变化不会积累成起跳速度。`body.applyImpulse(0, 6, 0)` 可从坡面跳起。背面、侧面和底面有实体碰撞。
-- 这是面向行走的支撑模型，暂不模拟转动、沿坡自由滑动、轮胎摩擦、任意旋转楔体或三角网格地形。传感器与触发区仍是轴对齐箱体，沿用每步首尾位置间的线段检测。
+- 这是面向行走的支撑模型，暂不模拟转动、沿坡自由滑动、轮胎摩擦、任意旋转楔体或三角网格地形。传感器仍是轴对齐箱体，检测本步首尾位置之间的扫掠。
 
 ## 探测地面
 
@@ -116,7 +141,7 @@ const hit = game.physics.raycast([x + 0.5, y, z], [0, -1, 0], {
 const grounded = hit !== null && hit.distance <= 0.5001 && hit.normal.y > 0;
 ```
 
-起点和方向接受三元组或 `THREE.Vector3`。方向必须非零，Rust 会归一化。距离按世界单位计，包含终点，默认最大值为 10¹²。默认仅查询实体，`includeSensors: true` 同时包含传感器和触发区。`exclude` 可跳过一个本游戏的有效刚体。
+起点和方向接受三元组或 `THREE.Vector3`。方向必须非零，Rust 会归一化。距离按世界单位计，包含终点，默认最大值为 10¹²。默认仅查询实体，`includeSensors: true` 也包含传感器。`exclude` 可跳过一个本游戏的有效刚体。
 
 命中返回 `{ body, distance, point, normal }`。其中 `body` 保持原对象身份，`point` 和 `normal` 是独立的 `THREE.Vector3`。从实体内部出发时距离和法线均为零。等距时选句柄较小的对象。未命中或尚未发布初始步时返回 `null`。查询不会消费待提交的命令。瞬移和新挂接在下一次模拟提交后可见，已销毁的句柄立即排除。
 
@@ -164,9 +189,9 @@ level.onInput('interact', () => {
 ```
 
 - 结果沿用创建时的 `Body` 身份，按内部句柄排序。访问网格用 `body.object`。首次模拟提交前或未命中时返回空数组。读取最近完成的模拟步，不触发拾取、伤害或碰撞事件。新挂接和瞬移在下次提交后可见，`destroy()` 立即排除旧对象。查询本身不做遮挡判断。
-- `queryLayer` 是 0 至 31 的单个整数，默认 0。三种查询都接受 `mask`、`exclude`、`includeSensors`。默认查询全部层，忽略传感器和触发区。传 `mask: (1 << 2) | (1 << 5)` 只查第 2、5 层，`mask: 0` 没有命中。第 31 层支持 JS 位运算的有符号结果。即使启用 `includeSensors: true` 仍会应用掩码和单个有效刚体的排除条件。
+- `queryLayer` 是 0 至 31 的单个整数，默认 0。三种查询都接受 `mask`、`exclude`、`includeSensors`。默认查询全部层，忽略传感器。传 `mask: (1 << 2) | (1 << 5)` 只查第 2、5 层，`mask: 0` 没有命中。第 31 层支持 JS 位运算的有符号结果。即使启用 `includeSensors: true` 仍会应用掩码和单个有效刚体的排除条件。
 - 范围判定使用盒体最近点、直立胶囊的轴线和半径、四向斜坡的实心三棱柱。贴近边界时受单精度舍入影响。查询遍历已提交的物理对象，按命中数量返回数据，尚未提供空间索引加速。
-- 查询层和相机的 `object.layers` 彼此独立。查询层不改变物理解算、触发区事件或渲染可见性。
+- 查询层和相机的 `object.layers` 彼此独立。查询层不改变物理解算、传感器事件或渲染可见性。
 
 ### 让查询匹配斜放的箱子
 
@@ -180,7 +205,7 @@ level.body(panel, {
 });
 ```
 
-`overlapSphere`、`raycast`、`sweepSphere` 使用该角度，射线和扫掠仍然返回世界空间的接触点与法线。只传 `queryYaw` 时实体碰撞和触发区仍按轴对齐盒体求解。需要斜墙阻挡时使用 `collisionYaw`。 视觉旋转不会自动改写查询角度。当前 TS 入口修改角度或层时需要销毁并重新挂接。暂不支持俯仰、翻滚或任意网格查询。
+`overlapSphere`、`raycast`、`sweepSphere` 使用该角度，射线和扫掠仍然返回世界空间的接触点与法线。只传 `queryYaw` 时实体碰撞和传感器仍按轴对齐盒体求解。需要斜墙阻挡时使用 `collisionYaw`。视觉旋转不会自动改写查询角度。当前 TS 入口修改角度或层时需要销毁并重新挂接。暂不支持俯仰、翻滚或任意网格查询。
 
 [回声阵列](../../examples/overlap-lab/main.ts)里按空格切换半径，C 切换全部、太阳能板和月光塔，E 开关传感器。底部三个按钮执行相同操作。远处的斜板包围盒距中心约 3.05 米，真实盒面约 3.23 米，因此 3.15 米的查询会跳过它。点亮所有层、打开传感器并扩大到 5.25 米，命中数应为 7。
 
@@ -199,16 +224,9 @@ let filter = QueryFilter { mask: 1 << 2, exclude: &[player], ..Default::default(
 let nearby = simulation.overlap_sphere_filtered(center, 4.0, filter)?;
 ```
 
-固定步协议 v1 追加操作码 10、11、12、13，分别对应 +X、−X、+Z、−Z。沿用九项创建行和状态行。旧指令、事件及包头保持不变。新能力需要更新宿主。QuickJS 和 Wasm 共享只读的 `raycast(Float32Array)`、`sweepSphere(Float32Array)` 和 `overlapSphere(Float32Array)` 查询包。
+QuickJS 和 Wasm 统一使用[固定步物理协议 v2](../../docs/simulation-protocol.md)。`submit` 批次头为 `[2, tick]`，返回快照头 `[2, tick, bodyCount, eventCount]`。`characterStates()` 只读，返回头 `[2, tick, count]`。创建传感器用操作码 9，对应事件 3 和 4。斜坡方向 +X、−X、+Z、−Z 分别用 10 至 13。查询层和朝向用 17，接触过滤和箱体表面分别用 18 和 19。
 
-| 内容 | 布局 |
-| --- | --- |
-| 射线 | `[1, ox, oy, oz, dx, dy, dz, range, includeSensors, ...排除的槽位与代际对]` |
-| 球形扫掠 | `[1, ox, oy, oz, dx, dy, dz, range, includeSensors, radius, ...排除的槽位与代际对]` |
-| 未命中 | `[1]` |
-| 命中 | `[1, slot, generation, distance, px, py, pz, nx, ny, nz]` |
-
-v2 只扩展只读查询。射线和扫掠将版本改为 2，在排除对之前插入掩码低、高各 16 位，输出版本也改为 2。范围查询输入为 `[2, cx, cy, cz, radius, includeSensors, low16, high16, ...排除对]`，输出为 `[2, ...命中的槽位与代际对]`。固定步提交保持 v1，查询层和朝向用操作码 17，接触过滤和箱体表面分别用 18、19。详见[固定步协议](../../docs/simulation-protocol.md)。
+三种[只读查询](../../docs/simulation-protocol.md#只读空间查询)的输入、输出首项都为 2。掩码必须用低、高各 16 位表示，查全部层也要传 `65535, 65535`。球形扫掠的半径在掩码之前，所有排除句柄对在掩码之后。v1 物理批次和查询均会被拒绝。更换 SDK 后请同时更新 Wasm 和原生宿主。
 
 ## 回归
 

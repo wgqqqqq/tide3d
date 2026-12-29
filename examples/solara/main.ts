@@ -19,7 +19,7 @@ const game = new Game({
   scene,
   camera,
   renderer,
-  saveKey: 'solara.gp.1',
+  saveKey: 'solara.gp.v2',
   panelInput: true,
   keys: {
     KeyW: 'up',

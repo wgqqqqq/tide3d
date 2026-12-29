@@ -1,3 +1,5 @@
+import type { Inventory, InventorySnapshot, ResourceAmounts } from './inventory.js';
+
 export interface RPGItem {
   name?: string;
   /** Omit to keep this item out of the shop. */
@@ -40,6 +42,8 @@ export interface RPGQuest {
   choices?: Record<string, RPGChoice>;
 }
 export interface RPGOptions {
+  /** A record seeds private stock. An Inventory is shared and persisted by its owner. */
+  inventory?: Inventory | ResourceAmounts;
   coins?: number;
   /** Cumulative XP thresholds for levels 2, 3, etc. Each level grants one skill point. */
   levels?: readonly number[];
@@ -50,17 +54,16 @@ export interface RPGOptions {
   /** Ordered objectives. Only the first unfinished quest is active. */
   quests?: readonly RPGQuest[];
 }
-interface Inventory {
+export interface RPGSnapshot {
   coins: number;
-  items: Record<string, number>;
+  gear: string[];
+  inventory: InventorySnapshot | null;
   equipment: Record<string, string>;
   /** Remaining fixed ticks by skill, only while cooling down. */
   cooldowns: Record<string, number>;
   quests: Record<string, number>;
   lastTrade: number;
-}
-export interface RPGSnapshot extends Inventory {
-  version: 2;
+  version: 3;
   xp: number;
   level: number;
   points: number;
@@ -68,8 +71,6 @@ export interface RPGSnapshot extends Inventory {
   learned: string[];
   looted: string[];
   choices: Record<string, string>;
-  /** Branches absent from v1 saves whose subsequent objectives already had progress. */
-  skipped: string[];
 }
 /**
  * Single-player inventory, shop and campaign. Unknown IDs and malformed arguments
@@ -77,6 +78,8 @@ export interface RPGSnapshot extends Inventory {
  */
 export class RPG {
   constructor(options?: RPGOptions);
+  /** Stackable goods only. Unique gear stays under RPG ownership. */
+  readonly inventory: Inventory;
   readonly coins: number;
   readonly xp: number;
   readonly level: number;
@@ -116,6 +119,6 @@ export class RPG {
   progress(id: string): number;
   complete(id: string): boolean;
   snapshot(): RPGSnapshot;
-  /** Restores compatible v1 and v2 saves. No partial changes on failure. */
-  restore(state: RPGSnapshot | (Inventory & { version: 1 })): void;
+  /** Validates the complete v3 checkpoint before replacing owned state. */
+  restore(state: RPGSnapshot): void;
 }

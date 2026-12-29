@@ -140,7 +140,7 @@ fn replay_slope_and_return() {
                 last = b.position;
                 let grounded = match kind {
                     Kind::Character => support(&sim).is_some(),
-                    // The v1 box has no support query. Its solver clears Y velocity on contact.
+                    // The dynamic box has no support query. Its solver clears Y velocity on contact.
                     _ => b.velocity.y == 0.,
                 };
                 if !grounded {
@@ -269,7 +269,7 @@ fn targets_are_atomic_and_teleports_do_not_carry() {
     );
     assert_eq!(support(&sim), Some(OBSTACLE));
     let initial = sim.character_states_packet();
-    assert_eq!(initial, [1., 0., 1., 1., 1., 1., 3., 1.]);
+    assert_eq!(initial, [2., 0., 1., 1., 1., 1., 3., 1.]);
     assert_eq!(
         sim.step(1, &[MoveTo(OBSTACLE, Vec3::X), MoveTo(FLOOR, Vec3::Z)])
             .unwrap_err()
@@ -327,7 +327,7 @@ fn targets_are_atomic_and_teleports_do_not_carry() {
     assert!((frame.bodies[0].position.x - 5.).abs() < 0.001);
     assert_eq!(support(&sim), Some(FLOOR));
     sim.step(6, &[Remove(PLAYER)]).unwrap();
-    assert_eq!(sim.character_states_packet(), [1., 6., 0.]);
+    assert_eq!(sim.character_states_packet(), [2., 6., 0.]);
 }
 
 #[test]
@@ -335,14 +335,14 @@ fn capsule_packet_shape_rays_and_trigger_pass() {
     let mut sim = Simulation::default();
     for (x, y, z) in [(0.6, 1.8, 0.8), (0.6, 0.5, 0.6), (0., 1.8, 0.)] {
         assert_eq!(
-            sim.submit(&[1., 0., 14., 1., 1., 0., 0., 0., x, y, z])
+            sim.submit(&[2., 0., 14., 1., 1., 0., 0., 0., x, y, z])
                 .unwrap_err()
                 .code,
             "TIDE_INVALID_VALUE"
         );
     }
     sim.submit(&[
-        1., 0., 14., 1., 1., 0., 0., 0., 0.6, 1.8, 0.6, 9., 2., 1., 1., 0., 0., 0.5, 0.5, 0.5,
+        2., 0., 14., 1., 1., 0., 0., 0., 0.6, 1.8, 0.6, 9., 2., 1., 1., 0., 0., 0.5, 0.5, 0.5,
     ])
     .unwrap();
     assert_eq!(
@@ -359,8 +359,8 @@ fn capsule_packet_shape_rays_and_trigger_pass() {
     assert_eq!(
         crossed.events,
         [
-            Event::TriggerEnter(PLAYER, FLOOR),
-            Event::TriggerExit(PLAYER, FLOOR)
+            Event::SensorEnter(PLAYER, FLOOR),
+            Event::SensorExit(PLAYER, FLOOR)
         ]
     );
 }
@@ -442,17 +442,17 @@ fn round_corners_do_not_false_trigger() {
         STANDING,
         &[attach(
             OBSTACLE,
-            Kind::Trigger,
+            Kind::Sensor,
             STANDING + Vec3::new(0.32, 0., 0.32),
             Vec3::splat(0.1),
         )],
     );
     assert!(sim.step(1, &[]).unwrap().events.is_empty());
     let state = sim.step(2, &[Move(PLAYER, 12., 12.)]).unwrap();
-    assert_eq!(state.events, [Event::TriggerEnter(PLAYER, OBSTACLE)]);
+    assert_eq!(state.events, [Event::SensorEnter(PLAYER, OBSTACLE)]);
     assert_eq!(sim.step(3, &[]).unwrap().events, []);
     let state = sim.step(4, &[Teleport(PLAYER, STANDING)]).unwrap();
-    assert_eq!(state.events, [Event::TriggerExit(PLAYER, OBSTACLE)]);
+    assert_eq!(state.events, [Event::SensorExit(PLAYER, OBSTACLE)]);
 }
 
 #[test]
@@ -594,13 +594,20 @@ fn sphere_sweep_handles_filters_invalid_packets_and_identity() {
             .handle,
         PLAYER
     );
-    let mut packet = [1., 0., 4., 0., 0., -2., 0., 4., 0., 0.25, 2., 1.];
+    let mut packet = [
+        2., 0., 4., 0., 0., -2., 0., 4., 0., 0.25, 65535., 65535., 2., 1.,
+    ];
     assert_eq!(
         &sim.sweep_sphere_packet(&packet).unwrap()[..4],
-        &[1., 3., 1., 3.25]
+        &[2., 3., 1., 3.25]
     );
-    assert!(sim.sweep_sphere_packet(&packet[..9]).is_err());
-    assert!(sim.sweep_sphere_packet(&packet[..11]).is_err());
+    for len in [9, 10, 11, 13] {
+        assert!(sim.sweep_sphere_packet(&packet[..len]).is_err());
+    }
+    let mut legacy = packet;
+    legacy[0] = 1.;
+    assert!(sim.sweep_sphere_packet(&legacy[..10]).is_err());
+    assert!(sim.sweep_sphere_packet(&legacy).is_err());
     for bad in [0., -1., f32::NAN, f32::INFINITY, 2e12] {
         packet[9] = bad;
         assert!(sim.sweep_sphere_packet(&packet).is_err());

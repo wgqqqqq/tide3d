@@ -1,5 +1,5 @@
-/** One merchant per island. Quantities, credits and 60 Hz durations are integers. */
-export interface TradeIslandOptions {
+/** One merchant per site. Quantities, credits and 60 Hz durations are integers. */
+export interface TradeSiteOptions {
   id: string;
   stock?: number;
   target?: number;
@@ -7,16 +7,21 @@ export interface TradeIslandOptions {
   consume?: number;
   period?: number;
   cash?: number;
+  /** Suspend production when stock + inbound reaches this amount. */
+  limit?: number;
 }
 export interface TradeOptions {
-  islands: readonly TradeIslandOptions[];
-  ships?: number;
+  sites: readonly TradeSiteOptions[];
+  /** Starting site ID of each carrier, in dispatch order. */
+  carriers: readonly string[];
+  /** Reference price. Default 6. */
+  price?: number;
   capacity?: number;
   travel?: number;
   freight?: number;
   credits?: number;
 }
-export type TradeIslandStats = Readonly<{
+export type TradeSiteStats = Readonly<{
   id: string;
   stock: number;
   target: number;
@@ -35,7 +40,7 @@ export type TradeIslandStats = Readonly<{
   reserved: number;
   volume: number;
 }>;
-export type TradeShipStats = Readonly<{
+export type TradeCarrierStats = Readonly<{
   id: number;
   from: string;
   to: string;
@@ -62,11 +67,11 @@ export type TradeStats = Readonly<{
   blocked: boolean;
   remaining: number;
   priority: string | null;
-  islands: readonly TradeIslandStats[];
-  ships: readonly TradeShipStats[];
+  sites: readonly TradeSiteStats[];
+  carriers: readonly TradeCarrierStats[];
 }>;
 export type TradeSave = Readonly<{
-  version: 1;
+  version: 2;
   data: string;
   closure: number;
   priority: number;
@@ -77,9 +82,9 @@ export class Trade {
   readonly stats: TradeStats;
   /** Only affects future departures. Null returns to highest-margin dispatch. */
   prioritize(id: string | null): void;
-  /** Delay new departures. Ships on the water continue to their destinations. */
+  /** Delay new departures. Committed shipments continue to their destinations. */
   closeFor(ticks: number): void;
-  /** Call only when not using level.trade(), which steps and saves automatically. */
+  /** Call only when not using addTrade(), which steps and saves automatically. */
   step(): TradeStats;
   reset(): void;
   snapshot(): TradeSave;

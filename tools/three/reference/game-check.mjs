@@ -116,7 +116,14 @@ export async function checkGame(name, driver, tags, validate, limits = {}) {
     mkdirSync(dir);
     writeFileSync(file, test.bundle);
     execFileSync('target/release/tide-view', [file], {
-      env: { ...process.env, TIDE_SAVE_DIR: join(run, 'saves'), TIDE_VIEW_RECORD: dir },
+      // The driver owns all input edges, including held keys. Ignore real
+      // window focus and input, and only advance while the surface is visible.
+      env: {
+        ...process.env,
+        TIDE_SAVE_DIR: join(run, 'saves'),
+        TIDE_VIEW_RECORD: dir,
+        TIDE_VIEW_SURFACE_REPLAY: '1',
+      },
       stdio: 'inherit',
       timeout: nativeMs,
     });

@@ -1,5 +1,6 @@
 import type { Camera, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
-import type { SaveSnapshot, StorageAdapter, Quests } from './progress.js';
+import type { ComponentSnapshots } from './components.js';
+import type { SaveSnapshot, StorageAdapter, ProgressSource } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
 export type {
   LabelStyle,
@@ -35,15 +36,18 @@ import type { SceneAsset, SceneLayout } from './scene-asset.js';
 export type { Level, Barrier, BarrierOptions } from './levels.js';
 export type { Actor, ActorOptions, Prefab } from './gameplay.js';
 export type { SoundOptions, SoundLayer, AudioPoint, PlaybackOptions } from './audio.js';
-export type { SaveSnapshot, StorageAdapter, Quests };
+export { Goals } from './goals.js';
+export type { SaveSnapshot, StorageAdapter, ProgressSource };
 import { Levels } from './levels.js';
-import type { NPC, NPCSnapshot } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
 export type * from './building.js';
 export type * from './regions.js';
+export { Inventory } from './inventory.js';
+export type { InventorySnapshot, ResourceAmounts } from './inventory.js';
+export * from './components.js';
 export * from './stream.js';
 export * from './effects.js';
 export * from './network.js';
@@ -82,6 +86,7 @@ export interface GameOptions {
   /** Defaults to a synchronous storage adapter supplied by the host, if any. */
   storage?: StorageAdapter;
   saveKey?: string;
+  progress?: ProgressSource;
 }
 
 export interface ActionEvent {
@@ -155,13 +160,20 @@ export type BoxBodyOptions = BoxShape &
         collisionYaw?: never;
       }
     | {
-        type: 'trigger';
+        type: 'sensor';
         /** Called once per dynamic body entering this nonblocking box. */
         onEnter?: (actor: Body) => void;
         /** A swept crossing can enter and exit in the same tick. Removal cancels events. */
         onExit?: (actor: Body) => void;
       }
   );
+/** One-shot consumption is an optional interaction built on persistent sensors. */
+export type PickupOptions<T extends Object3D = Object3D> = BoxShape & {
+  onCollect?: (item: Body<T>, actor: Body) => void;
+};
+export function addPickup<T extends Object3D>(
+  owner: Game | import('./levels.js').Level, object: T, options?: PickupOptions<T>
+): Body<T>;
 export interface RampBodyOptions extends QueryLayer {
   type: 'static';
   collider: 'ramp';
@@ -222,7 +234,7 @@ export interface PhysicsQueryOptions {
   mask?: number;
   /** Ignore a live body, for example the shooter. */
   exclude?: Body;
-  /** Include both sensors and triggers. Defaults to false. */
+  /** Include sensors. Defaults to false. */
   includeSensors?: boolean;
 }
 export interface PhysicsRayOptions extends PhysicsQueryOptions {
@@ -254,7 +266,7 @@ export interface GamePhysics {
 }
 export interface GameEvent {
   readonly tick: number;
-  readonly type: 'pickup' | 'collision' | 'triggerEnter' | 'triggerExit';
+  readonly type: 'collision' | 'sensorEnter' | 'sensorExit';
   readonly a: number;
   readonly b: number;
 }
@@ -267,7 +279,7 @@ export interface GameDiagnostic {
   readonly evidence: Record<string, unknown>;
   readonly suggestion: string;
 }
-export interface GameSnapshot {
+export interface GameSnapshot extends ComponentSnapshots {
   tick: number;
   seed: number;
   scene: Array<{
@@ -275,7 +287,6 @@ export interface GameSnapshot {
     parent: number | null;
     gameIds?: string[];
     tags?: string[];
-    npc?: NPCSnapshot;
     name: string;
     type: string;
     visible: boolean;
@@ -299,18 +310,11 @@ export interface GameSnapshot {
   hud: Record<string, number>;
   ui: Record<string, string>;
   level?: string;
-  trade?: Record<string, import('./trade.js').TradeStats>;
-  logistics?: Record<string, import('./logistics.js').LogisticsStats>;
-  settlements?: Record<string, import('./settlement.js').SettlementStats>;
-  clocks?: Record<string, import('./world.js').ClockSnapshot>;
-  escorts?: Record<string, import('./world.js').EscortSnapshot>;
   zones?: Record<string, boolean>;
-  parties?: Record<string, import('./party.js').PartySnapshot>;
   components?: Record<string, unknown>;
-  campaigns?: Record<string, import('./rpg.js').RPGSnapshot>;
   /** Last detail selection. Headless runs may never have rendered. */
   detail?: import('./detail.js').DetailSnapshot;
-  quests: Record<string, number>;
+  progress?: unknown;
   /** Query-only deltas since the preceding worldPosition(s) or snapshot call. */
   sceneSync: {
     visited: number;
@@ -340,7 +344,7 @@ export class Game {
   readonly input: GameInput;
   readonly physics: GamePhysics;
   readonly hud: GameHud;
-  readonly quests: Quests;
+  readonly progress?: ProgressSource;
   readonly assets: GameAssets;
   readonly actors: Actors;
   readonly levels: Levels;
@@ -358,12 +362,10 @@ export class Game {
   /** Restore the slot. A missing slot or null data yields a deep copy of initial.
    * Throws during levels.go() or levels.clear(). */
   loadOr<T>(initial: T): T;
-  /** Overwrite the slot with zeroed quests and no level snapshots. Returns a deep copy
+  /** Overwrite the slot with initial progress and no level snapshots. Returns a deep copy
    * of initial without resetting the tick or rebuilding the current level.
    * Throws before writing if called during levels.go() or levels.clear(). */
   restart<T>(initial: T): T;
-  /** Return the active controller for a registered NPC. */
-  npc(id: string): NPC | undefined;
   /** Look up a stable ID registered in the active level. */
   find(id: string): Object3D | undefined;
   /** A fresh array of objects in tag registration order in the active level. */
@@ -375,8 +377,6 @@ export class Game {
   /** Once per fixed tick after pose updates and physics events, starting at tick 1.
    * Read the resolved pose for interactions and saves. Motion commands apply next tick. */
   afterPhysics(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
-  /** The sensor is hidden and consumed before the callback. */
-  onPickup(callback: (sensor: Body, actor: Body) => void): Unsubscribe;
   start(): this;
   stop(): void;
   step(events?: readonly ActionEvent[]): void;
@@ -393,8 +393,8 @@ export type { SessionPhase } from './session.js';
 
 export { GridNavigator } from './navigator.js';
 
-export { NPC } from './npc.js';
-export type { NPCOptions, NPCEvent, NPCQuest, NPCState, NPCSnapshot } from './npc.js';
+export * from './npc.js';
+export * from './hunt.js';
 
 export { DetailLevels } from './detail.js';
 export type { DetailOptions, DetailSnapshot } from './detail.js';

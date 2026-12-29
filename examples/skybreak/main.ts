@@ -1,6 +1,6 @@
 /// <reference path="./assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, GamePanel, type GameModel, type SceneAsset, type Level } from '@tide3d/engine';
+import { addCombat, addThirdPerson, Game, GamePanel, type GameModel, type SceneAsset, type Level } from '@tide3d/engine';
 import { daylight, course } from './world';
 import { hud } from './hud';
 import { effects } from './effects';
@@ -17,7 +17,7 @@ const game = new Game({
   touch: true,
   panelInput: true,
   look: true,
-  saveKey: 'skybreak.2',
+  saveKey: 'skybreak.2.v2',
   keys: {
     KeyW: 'up',
     KeyA: 'left',
@@ -40,7 +40,7 @@ function mission(level: Level, asset: SceneAsset, pilot: GameModel) {
   hero.add(pilot.scene);
   level.onLeave(() => hero.remove(pilot.scene));
   const body = level.character(hero, { speed: 5.6, jumpHeight: 1.36 });
-  const rig = level.thirdPerson(body, { sprintMultiplier: 2.15, height: 2.15, distance: 5.1 });
+  const rig = addThirdPerson(level, body, { sprintMultiplier: 2.15, height: 2.15, distance: 5.1 });
   const { deck, exit, gate, beam, drones, seals, shield } = course(level, stage);
   const boss = drones.find((d) => d.boss)!;
   const fx = effects(level, hero),
@@ -64,7 +64,7 @@ function mission(level: Level, asset: SceneAsset, pilot: GameModel) {
       },
     ),
   );
-  const combat = level.combat({
+  const combat = addCombat(level, {
     hp: 5,
     shield: 1,
     damage: 1,

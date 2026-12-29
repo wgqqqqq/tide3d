@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three'
-import { Bloom, Game, ParticleEmitter, SkyDome, type Building, type Level, type Placement, type SaveSnapshot } from '@tide3d/engine'
+import { addBuildSite, addThirdPerson, Bloom, Game, ParticleEmitter, SkyDome, type Building, type Level, type Placement, type SaveSnapshot } from '@tide3d/engine'
 import { cache, campKit, glade, group, ranger, workshop, wraith } from './art'
 import { makeHud } from './hud'
 
@@ -11,7 +11,7 @@ const keys = {
   KeyX:'salvage', KeyC:'center', KeyP:'pause', KeyK:'save', KeyL:'load', KeyR:'restart',
   ShiftLeft:'sprint', KeyB:'cancel', KeyJ:'strike', KeyH:'repair', KeyU:'stream',
 }
-const game = new Game({scene,camera,keys,saveKey:'hearthwild-v1',panelInput:true,touch:true,look:true})
+const game = new Game({scene,camera,keys,saveKey:'hearthwild-v2',panelInput:true,touch:true,look:true})
 const sky = new SkyDome(scene,camera,{zenith:0x48add6,horizon:0xffecb9})
 const fog = new T.FogExp2(0xbadac0,.026)
 scene.fog = fog
@@ -75,7 +75,7 @@ function play(level:Level) {
   hero.root.rotation.y=saved?.facing??Math.PI
   level.add(level.register('keeper',hero.root,['player']))
   const body=level.character(hero.root,{height:1.8,radius:.337,speed:5})
-  const view=level.thirdPerson(body,{distance:6.23,height:4.47,aimHeight:.02,lookAhead:2.37,
+  const view=addThirdPerson(level, body,{distance:6.23,height:4.47,aimHeight:.02,lookAhead:2.37,
     heightRange:[2.4,6.25],yaw:saved?.yaw??0,sprintMultiplier:1.53,cameraRadius:.16})
   const nodes=locations.map(([x,z],i)=>{
     const wood=i%2===0
@@ -88,7 +88,7 @@ function play(level:Level) {
     return {x,z,i,kind:wood?'wood' as const:'amber' as const,model,collider}
   })
   const kit=campKit(piece)
-  const site=level.buildSite('clearing',{
+  const site=addBuildSite(level, 'clearing',{
     pieces:{
       hearth:kit.hearth,
       lantern:{...kit.lantern,state:{cd:0}},
@@ -96,7 +96,7 @@ function play(level:Level) {
         onSync(model,s) {model.scale.y=Number(s.hp)/spikeMax},
       },
     },
-    grid:1,resources:{wood:0,amber:0},persist:true,active:saved?.campActive??true,
+    grid:1,persist:true,active:saved?.campActive??true,
     blocked:p=>Math.abs(p.x)+p.width/2>13.25 || Math.abs(p.z)+p.depth/2>13.25 ||
       (Math.abs(p.x-pos.x)<p.width/2+.42 && Math.abs(p.z-pos.z)<p.depth/2+.42) ||
       nodes.some(n=>Math.abs(p.x-n.x)<p.width/2+.4 && Math.abs(p.z-n.z)<p.depth/2+.4),
@@ -194,7 +194,7 @@ function play(level:Level) {
       state.gatherCD=18
       state.harvest[n.i]=32*60
       n.model.stock.visible=false
-      site.grant(n.kind,count)
+      site.inventory.grant({[n.kind]:count})
       const origin=new T.Vector3(n.x,.86,n.z)
       ;(n.kind==='wood'?wisps:splash).burst(origin,17)
       note('+'+count+' '+n.kind.toUpperCase(),n.kind,43)
@@ -304,7 +304,7 @@ function play(level:Level) {
     game.levels.go('glade')
   })
   level.onInput('restart',()=>{
-    game.load({version:1,quests:{},levels:{},data:null})
+    game.load({version:2,levels:{},data:null})
     restore=undefined
     game.levels.go('glade')
   })
@@ -469,7 +469,7 @@ function play(level:Level) {
     if(result) return result
     if(!site.active) return 'CAMP OFFLINE  /  U TO RESUME'
     if(state.phase==='ready') return 'WALK NORTH + HOLD E TO GATHER'
-    if(!hearth()) return site.amount('wood')>=4 && site.amount('amber')>=2?
+    if(!hearth()) return site.inventory.has({wood:4,amber:2})?
       '1 HEARTH  /  F PLACE':'HOLD E NEAR LOGS AND CRYSTALS'
     if(state.upgrade) return 'KEEP THE FIRE ALIVE UNTIL DAWN'
     if(towers().length<2) return 'BUILD TWO LANTERNS  '+towers().length+'/2'
@@ -480,7 +480,7 @@ function play(level:Level) {
     const base=hearth()
     hud({
       phase:state.phase, objective:objective(), seconds:Math.ceil(((state.frame<darkAt?darkAt:dawnAt)-state.frame)/60),
-      hp:state.hp, hearthHp:base?state.hearthHp:0, wood:site.amount('wood'),amber:site.amount('amber'),
+      hp:state.hp, hearthHp:base?state.hearthHp:0, wood:site.inventory.count('wood'),amber:site.inventory.count('amber'),
       selection:state.selection, preview, buildings:site.mounted, enemies:state.enemies,
       wave:state.wave,kills:state.kills, upgrade:state.upgrade, pos,yaw:view.yaw,
       nodes:nodes.filter(n=>state.harvest[n.i]===0),hurt:state.damage>9,
@@ -490,7 +490,7 @@ function play(level:Level) {
   level.inspect('run',()=>({
     phase:state.phase,time:round(state.frame/60),frame:state.frame,x:round(pos.x),y:round(pos.y),z:round(pos.z),
     yaw:round(view.yaw),hp:state.hp,hearthHp:hearth()?state.hearthHp:0,campActive:site.active,
-    resources:{wood:site.amount('wood'),amber:site.amount('amber')},
+    resources:{wood:site.inventory.count('wood'),amber:site.inventory.count('amber')},
     nodes:nodes.map(n=>({kind:n.kind,x:n.x,z:n.z,ready:!state.harvest[n.i],respawn:round(state.harvest[n.i]/60)})),
     buildings:site.buildings.map(b=>({key:b.key,x:b.x,z:b.z,id:b.id,turn:b.turn,
       hp:b.key==='hearth'?state.hearthHp:b.key==='fence'?b.state.hp:null})),

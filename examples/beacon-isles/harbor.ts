@@ -1,6 +1,7 @@
+import type { PortGuard } from './guard';
 // Decorations react to NPC events. Only the controller moves the character.
 import * as T from '@tide3d/three';
-import type { Level, NPC, NPCEvent } from '@tide3d/engine';
+import type { Level, HuntEvent, NPCEvent } from '@tide3d/engine';
 
 const cream = 0xfff8d0,
   navy = 0x1e2b4f,
@@ -126,7 +127,7 @@ export function harborCast(level: Level, player: T.Object3D) {
   return {
     ranger,
     crab,
-    event(e: NPCEvent) {
+    event(e: NPCEvent | HuntEvent) {
       if (e.type === 'attack') {
         impact = 0.32;
         helped = !!e.assist;
@@ -137,11 +138,14 @@ export function harborCast(level: Level, player: T.Object3D) {
         }
       }
     },
-    animate(npc: NPC, t: number, dt: number) {
+    animate(npc: PortGuard, t: number, dt: number) {
       impact = Math.max(0, impact - dt);
       swing = Math.max(0, swing - dt);
-      medal.visible = !!npc.reward;
-      sign.visible = npc.quest === 'available' || npc.quest === 'ready' || npc.quest === 'failed';
+      medal.visible = !!npc.behavior.reward;
+      sign.visible =
+        npc.behavior.quest === 'available' ||
+        npc.behavior.quest === 'ready' ||
+        npc.behavior.quest === 'failed';
       sign.position.y = 2.57 + 0.13 * Math.sin(4 * t);
       sign.rotation.y = t * 1.8;
       body.position.y = npc.state === 'defeated' ? 0 : 0.055 * Math.abs(Math.sin(t * 7));

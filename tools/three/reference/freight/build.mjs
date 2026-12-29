@@ -35,8 +35,8 @@ export async function build(host, count, mode) {
         let source = input.replace(/const fleetSize = \d+;/, 'const fleetSize = ' + count + ';');
         // Separate playable variants on one origin. Measurement profiles are isolated.
         if (!mode && count !== 48)
-          source = source.replace("'nightport.v1'", "'nightport." + host + '.' + count + ".v1'");
-        if (host === 'sdk') source = source.replace("'nightport.v1'", "'nightport.sdk.v1'");
+          source = source.replace("'nightport.v2'", "'nightport." + host + '.' + count + ".v2'");
+        if (host === 'sdk') source = source.replace("'nightport.v2'", "'nightport.sdk.v2'");
         if (mode)
           source =
             'import { measure } from ' +

@@ -10,7 +10,7 @@ pub struct RayHit {
 }
 
 /// Common filters for spatial queries. By default every layer is visible,
-/// sensors and triggers are skipped, and no individual handle is excluded.
+/// sensors are skipped, and no individual handle is excluded.
 #[derive(Debug, Clone, Copy)]
 pub struct QueryFilter<'a> {
     pub mask: u32,
@@ -31,8 +31,7 @@ impl Default for QueryFilter<'_> {
 impl QueryFilter<'_> {
     fn includes(&self, collider: &Collider) -> bool {
         self.mask & (1 << collider.query_layer) != 0
-            && (self.include_sensors
-                || !matches!(collider.kind, super::Kind::Sensor | super::Kind::Trigger))
+            && (self.include_sensors || collider.kind != super::Kind::Sensor)
             && !self.exclude.contains(&collider.handle)
     }
 }

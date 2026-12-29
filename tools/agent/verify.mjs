@@ -74,7 +74,7 @@ for (const bad of [true, false]) {
   }
   const hero = find('player');
   assert.deepEqual(
-    logic.events.filter((e) => e.type === 'pickup').map((e) => e.tick),
+    logic.events.filter((e) => e.type === 'sensorEnter').map((e) => e.tick),
     [20, 59, 98],
   );
   assert(

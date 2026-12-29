@@ -7,7 +7,7 @@ import { display } from './hud'
 
 const scene=new T.Scene()
 const camera=new T.PerspectiveCamera(59,1.6,.17,640)
-const game=new Game({scene,camera,saveKey:'dune-run-07',keys:{
+const game=new Game({scene,camera,saveKey:'dune-run-07.v2',keys:{
   KeyG:'toggle',KeyR:'reset',KeyP:'store',KeyA:'west',KeyD:'east',KeyE:'shield'
 }})
 const renderer=game.renderer

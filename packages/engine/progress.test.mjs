@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Goals } from './goals.js';
 import { Progress } from './progress.js';
 
 function game(options) {
-  const progress = new Progress(options);
-  progress.quests.add('collect', { target: 3 }).add('escape');
+  const progress = new Progress({ ...options, progress: new Goals() });
+  progress.progress.add('collect', { target: 3 }).add('escape');
   return progress;
 }
 
@@ -17,7 +18,7 @@ function memory() {
 }
 
 test('independent objectives count to their target and reject invalid operations', () => {
-  const { quests } = game();
+  const { progress: quests } = game();
   assert.equal(quests.advance('collect', 2), 2);
   assert.equal(quests.complete('collect'), false);
   assert.equal(quests.advance('collect', 10), 3);
@@ -35,25 +36,25 @@ test('independent objectives count to their target and reject invalid operations
   }
   assert.throws(() => quests.add('new', { target: 0 }));
   assert.deepEqual(quests.snapshot(), { collect: 3, escape: 1 });
-  assert.deepEqual(game().quests.snapshot(), { collect: 0, escape: 0 });
+  assert.deepEqual(game().progress.snapshot(), { collect: 0, escape: 0 });
 });
 
 test('manual save and restore detach game data and counters in both directions', () => {
   const first = game();
-  first.quests.advance('collect');
+  first.progress.advance('collect');
   const data = { inventory: ['key'], player: [1.5, 0, -4], door: false };
   const saved = first.save(data);
-  first.quests.advance('collect');
+  first.progress.advance('collect');
   data.player[0] = 8;
   const second = game();
   const restored = second.load(saved);
   assert.deepEqual(restored.player, [1.5, 0, -4]);
-  assert.equal(second.quests.get('collect'), 1);
+  assert.equal(second.progress.get('collect'), 1);
   restored.inventory.push('torch');
-  saved.quests.collect = 3;
+  saved.progress.collect = 3;
   assert.deepEqual(saved.data.inventory, ['key']);
-  assert.equal(second.quests.get('collect'), 1);
-  assert.equal(first.quests.get('collect'), 2);
+  assert.equal(second.progress.get('collect'), 1);
+  assert.equal(first.progress.get('collect'), 2);
   assert.equal(second.load(), undefined);
   assert.equal(second.save().data, null);
 });
@@ -62,46 +63,80 @@ test('optional storage uses isolated slots and explicit checkpoints take precede
   const storage = memory();
   const first = game({ storage });
   assert.equal(first.load(), undefined);
-  first.quests.advance('collect', 2);
+  first.progress.advance('collect', 2);
   const checkpoint = first.save({ level: 4 });
-  assert.deepEqual(JSON.parse(storage.getItem('tide3d.save')), checkpoint);
+  assert.deepEqual(JSON.parse(storage.getItem('tide3d.save.v2')), checkpoint);
   const second = game({ storage, saveKey: 'slot-2' });
   assert.equal(second.load(), undefined);
   second.save(false);
   assert.deepEqual(second.load(checkpoint), { level: 4 });
-  assert.equal(second.quests.get('collect'), 2);
+  assert.equal(second.progress.get('collect'), 2);
   assert.equal(second.load(), false);
-  assert.equal(second.quests.get('collect'), 0);
+  assert.equal(second.progress.get('collect'), 0);
   assert.deepEqual(game({ storage }).load(), { level: 4 });
 });
 
 test('bad data never overwrites a prior save or partially resets active counters', () => {
   const storage = memory();
   const current = game({ storage });
-  current.quests.advance('collect');
+  current.progress.advance('collect');
   const saved = current.save({ level: 3 });
   const cycle = {};
   cycle.other = cycle;
   for (const bad of [undefined, Infinity, NaN, 1n, () => {}, new Date(), new Map(), cycle]) {
     assert.throws(() => current.save({ bad }), TypeError);
-    assert.deepEqual(JSON.parse(storage.getItem('tide3d.save')), saved);
+    assert.deepEqual(JSON.parse(storage.getItem('tide3d.save.v2')), saved);
   }
   for (const bad of [
     null,
-    { ...saved, version: 2 },
-    { version: 1, quests: {} },
-    { ...saved, quests: { collect: 0 } },
-    { ...saved, quests: { collect: 2, unknown: 1 } },
-    { ...saved, quests: { collect: 2, escape: 2 } },
-    { ...saved, quests: { collect: 2, escape: -1 } },
-    { ...saved, quests: { collect: 2, escape: 0.5 } },
+    { ...saved, version: 1 },
+    { version: 2, progress: {} },
+    { ...saved, progress: { collect: 0 } },
+    { ...saved, progress: { collect: 2, unknown: 1 } },
+    { ...saved, progress: { collect: 2, escape: 2 } },
+    { ...saved, progress: { collect: 2, escape: -1 } },
+    { ...saved, progress: { collect: 2, escape: 0.5 } },
   ]) {
     assert.throws(() => current.load(bad));
-    assert.deepEqual(current.quests.snapshot(), saved.quests);
+    assert.deepEqual(current.progress.snapshot(), saved.progress);
   }
-  for (const text of ['{', '{"version":1,"quests":{"collect":2,"escape":0},"data":1e999}']) {
-    storage.setItem('tide3d.save', text);
+  for (const text of ['{', '{"version":2,"progress":{"collect":2,"escape":0},"data":1e999}']) {
+    storage.setItem('tide3d.save.v2', text);
     assert.throws(() => current.load());
-    assert.deepEqual(current.quests.snapshot(), saved.quests);
+    assert.deepEqual(current.progress.snapshot(), saved.progress);
   }
+});
+
+test('plain checkpoints need no quest package and refuse foreign progress', () => {
+  const storage = memory();
+  storage.setItem('tide3d.save', 'old save');
+  const basic = new Progress({ storage });
+  assert.equal(basic.load(), undefined);
+  assert.equal(basic.progress, undefined);
+  assert.deepEqual(basic.save('north'), { version: 2, data: 'north' });
+  assert.equal(storage.getItem('tide3d.save'), 'old save');
+  assert.throws(() => basic.load({ version: 1, data: null, quests: {} }));
+  assert.throws(() => basic.load({ version: 2, data: null, quests: {} }));
+  assert.throws(() => basic.load(game().save()));
+  assert.throws(() => game().load(basic.save()));
+  assert.equal(basic.restart(42), 42);
+  assert.equal(basic.load(), 42);
+});
+
+test('game-wide progress can be an unrelated synchronous model', () => {
+  let selected = 'blue';
+  const model = {
+    initial: () => 'red',
+    snapshot: () => selected,
+    restore: (v) => {
+      selected = v;
+    },
+  };
+  assert.throws(() => new Progress({ progress: {} }));
+  const game = new Progress({ progress: model });
+  const saved = game.save('notes');
+  assert.equal(game.restart(null), null);
+  assert.equal(selected, 'red');
+  assert.equal(game.load(saved), 'notes');
+  assert.equal(selected, 'blue');
 });

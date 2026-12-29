@@ -40,7 +40,7 @@ function build(pure, replay, matched = false, first = v1) {
           'import {measure} from ' +
           JSON.stringify(resolve('tools/three/reference/dusk-probe.mjs')) +
           ';\n' +
-          read(path, 'utf8') +
+          read(path, 'utf8').replace('dusk.solarium.1', 'dusk.solarium.v2') +
           '\nmeasure({renderer,scene,camera,' +
           (pure ? 'step,draw' : 'step:()=>game.step(),draw:()=>game.render()') +
           '});',

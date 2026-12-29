@@ -14,7 +14,7 @@ const game = new Game({
   gravity: 0,
   touch: true,
   panelInput: true,
-  saveKey: 'reef-relay.1',
+  saveKey: 'reef-relay.v2',
   keys: { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' },
 });
 const title = new GamePanel(646, 100);

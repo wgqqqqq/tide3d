@@ -1,0 +1,140 @@
+{
+  "baseline": "808b4c8",
+  "milestone": "Alpha-2 / 34",
+  "host": {
+    "web": "Chromium 159.0.8154.113 / WebGPU",
+    "macos": "Apple M4 / QuickJS / Metal"
+  },
+  "tests": {
+    "rustLib": 305,
+    "node": 356,
+    "tsEntries": 42,
+    "alpha1": true,
+    "prefabWebGPU": 6,
+    "emberwatchHeadlessCycles": 100
+  },
+  "minimalGameBundle": {
+    "referenceBytes": 511321,
+    "currentBytes": 460140,
+    "scope": "minified JS only, fixed three.core, imports Game and assigns globalThis.selected"
+  },
+  "checks": {
+    "beacon-isles-hunt": {
+      "checkpointsPerHost": 70,
+      "playable": "b0218cf7ef8f9e72226913d683b3c1685650c2ba0043c59e68bcde9cbf1854be",
+      "verification": "3facc03c318c1d122b4fa45e970a2279b9d7273cd12cbac0eb8f3b7c7553c857",
+      "comparison": "ordered checkpoints and scripted assertions"
+    },
+    "beacon-isles-rescue": {
+      "checkpointsPerHost": 70,
+      "playable": "b0218cf7ef8f9e72226913d683b3c1685650c2ba0043c59e68bcde9cbf1854be",
+      "verification": "308273fbaec0e70ab0f6966667cf51935e9c396aa15c5702354283dc1a30b5d4",
+      "comparison": "ordered checkpoints and scripted assertions"
+    },
+    "emberwatch": {
+      "checkpointsPerHost": 26,
+      "playable": "002cd015d85369ba5ffeec2a5bc732d90de8c37c172c845a4aad45a30b385e52",
+      "verification": "f9718ae88f5cfdb0d72614235230db6a41d2b18b586e70555a0440237fa9a4e4",
+      "comparison": "ordered checkpoints and scripted assertions"
+    },
+    "frontier-lab": {
+      "checkpointsPerHost": 12,
+      "playable": "372446072538129365f4975bc8bda8fcdfeaccd1d6b792f43b36f9bd64a368b5",
+      "verification": "0d73280f71befdcac9676de5f59db4b3009e2a090836c38700278e810d9cd40e",
+      "comparison": "ordered checkpoints and scripted assertions"
+    },
+    "overlap-lab": {
+      "checkpointsPerHost": 8,
+      "playable": "fbcfd98993af74cdb51606daeb2e68e38a24cb917ab18e4189ac94f061d135de",
+      "verification": "f741c00bcefd1d5a698491567315173ded7d74721d9b7b7ef61b79e61a98ba3d",
+      "comparison": "ordered checkpoints and scripted assertions"
+    },
+    "outpost-100": {
+      "checkpointsPerHost": 11,
+      "verification": "1d2209f63f8da1024e1bfa1fd9da88f2be7b91940a3f797d37376db6d2338cbc",
+      "comparison": "same state at each checkpoint including process restart",
+      "outputAtClear": 28
+    },
+    "nightport-storm-100": {
+      "checkpointsPerHost": 11,
+      "verification": "88358d113b812569a5defc80b932e99775aaa994c2ad8f82bf7b159b02c0b622",
+      "comparison": "same state at each checkpoint including process restart",
+      "outputAtClear": 19
+    },
+    "trade-yard": {
+      "checkpointsPerHost": 14,
+      "verification": "7d736b047c0e689755a00bbb738086ba355bd64e4cbcf2d917bbf0e6d4e85fee",
+      "comparison": "same state at each checkpoint including process restart",
+      "playable": "4dc23cbf04ce781b91bbcfd6d0b5878380516a16a676d646cd6120deb783fa46",
+      "maxReportedPixelMAE": 0,
+      "credits": 432,
+      "target": "MET"
+    },
+    "trade-mill": {
+      "checkpointsPerHost": 14,
+      "verification": "ef0c610dba0d5e17f4b6fce215c42511e545b973c652f27ea707af3a7e6d6248",
+      "comparison": "same state at each checkpoint including process restart",
+      "playable": "4dc23cbf04ce781b91bbcfd6d0b5878380516a16a676d646cd6120deb783fa46",
+      "maxReportedPixelMAE": 0,
+      "credits": 420,
+      "target": "MISSED"
+    },
+    "dispatch-yard": {
+      "checkpointsPerHost": 14,
+      "verification": "0db4bc440c792331ddfc90392a8ea753ec1fddbac562b39c98c9226dc93f2730",
+      "comparison": "same state at each checkpoint including process restart",
+      "playable": "0d45d474061db41b89768de2511854c704dcbdda0e47e997561123a8cdeae553",
+      "maxReportedPixelMAE": 0,
+      "credits": 224,
+      "target": "MET"
+    },
+    "dispatch-mill": {
+      "checkpointsPerHost": 14,
+      "verification": "c4ab7be680604b17c43f054363b3972d84784643e0e220f446fff82e05038b59",
+      "comparison": "same state at each checkpoint including process restart",
+      "playable": "0d45d474061db41b89768de2511854c704dcbdda0e47e997561123a8cdeae553",
+      "maxReportedPixelMAE": 0,
+      "credits": 188,
+      "target": "MISSED"
+    },
+    "relay-battery": {
+      "checkpointsPerHost": 11,
+      "verification": "670f65218df8bc092a236a77e219ae8405e3809a9cd1a7699a304e805d3cee44",
+      "comparison": "same inventory actions, three in-memory snapshot restores, two colour checks",
+      "pixels": [
+        {
+          "marker": 11373,
+          "relay": 9212
+        },
+        {
+          "marker": 11373,
+          "relay": 0
+        }
+      ]
+    },
+    "sky-post": {
+      "playable": "31f3e66ca6e0cbdafed450d84933105de1df1b06173f6868579b3ac7393c8f9b",
+      "ticks": 320,
+      "endFramesPerHost": 1,
+      "progress": {
+        "deliveries": 3
+      },
+      "maxPositionDelta": 1.7763568394002505e-15
+    },
+    "night-watch": {
+      "playable": "445365dc7402370210dd5b101b636047b77ecc7e0d18d3ee3711991e56daca83",
+      "ticks": 240,
+      "endFramesPerHost": 1,
+      "progress": {
+        "sparks": 3,
+        "beacon": 1
+      },
+      "maxPositionDelta": 1.7763568394002505e-15
+    }
+  },
+  "limits": [
+    "No mobile, FPS or manual input acceptance.",
+    "Emberwatch 1280x800: web letterboxes a 16:9 scene, native fills the window.",
+    "Isolated desktop replay after a paused rescue run and lateral input drift in Emberwatch. No changes to ordinary gameplay focus handling."
+  ]
+}

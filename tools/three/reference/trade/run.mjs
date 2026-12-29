@@ -41,20 +41,20 @@ function validate(states, policy) {
   const first = policy === 'yard' ? 1 : 2,
     other = 3 - first;
   assert.equal(hero.priority, policy);
-  assert.ok(hero.blocked && hero.ships.every((x) => !x.active));
+  assert.ok(hero.blocked && hero.carriers.every((x) => !x.active));
   assert.deepEqual(
-    hero.islands.map((x) => x.decision),
+    hero.sites.map((x) => x.decision),
     ['sell', 'buy', 'buy'],
   );
-  assert.equal(launch.islands[first].incoming, 8);
-  assert.equal(launch.islands[other].incoming, 4);
-  assert.equal(launch.islands[first].decision, 'hold');
-  assert.ok(launch.ships.every((x) => x.active && x.quantity === 4));
-  assert.equal(quotes.priority, quotes.islands[other].id);
+  assert.equal(launch.sites[first].incoming, 8);
+  assert.equal(launch.sites[other].incoming, 4);
+  assert.equal(launch.sites[first].decision, 'hold');
+  assert.ok(launch.carriers.every((x) => x.active && x.quantity === 4));
+  assert.equal(quotes.priority, quotes.sites[other].id);
   assert.ok(quotes.markets && !fleet.markets);
   assert.deepEqual(
-    fleet.ships.map((x) => x.to),
-    launch.ships.map((x) => x.to),
+    fleet.carriers.map((x) => x.to),
+    launch.carriers.map((x) => x.to),
   );
   assert.equal(new Set(fleet.positions.map((x) => x.join(','))).size, 3);
   for (const [i, p] of fleet.positions.entries()) assert.notDeepEqual(p, launch.positions[i]);
@@ -66,27 +66,27 @@ function validate(states, policy) {
   assert.equal(reload.priority, shipping.priority);
   assert.equal(reload.credits, shipping.credits);
   assert.deepEqual(
-    reload.ships,
-    shipping.ships.map((x) => ({ ...x, elapsed: x.elapsed + 1 })),
+    reload.carriers,
+    shipping.carriers.map((x) => ({ ...x, elapsed: x.elapsed + 1 })),
   );
   assert.equal(receipt.mode, 0);
   assert.equal(receipt.delivered, 12);
-  assert.equal(receipt.islands[first].delivered, 8);
-  assert.equal(receipt.islands[other].delivered, 4);
+  assert.equal(receipt.sites[first].delivered, 8);
+  assert.equal(receipt.sites[other].delivered, 4);
   assert.ok(receipt.earned > 0 && receipt.credits > 240);
-  assert.ok(receipt.ships.every((x) => x.trips === 1 && x.quantity === 0 && x.active));
+  assert.ok(receipt.carriers.every((x) => x.trips === 1 && x.quantity === 0 && x.active));
   assert.equal(map.mode, 2);
   assert.equal(result.last, policy === 'yard' ? 'MET' : 'MISSED');
   // The same D preference draws different loads if delivery one left surplus.
   const balanced = policy === 'yard';
   assert.deepEqual(
-    second.ships.map((x) => x.quantity),
+    second.carriers.map((x) => x.quantity),
     balanced ? [4, 4, 4] : [4, 2, 4],
   );
-  assert.equal(second.islands[2].stock, balanced ? 0 : 2);
-  assert.equal(second.islands[2].incoming, balanced ? 8 : 6);
-  assert.equal(second.islands[2].decision, 'hold');
-  assert.ok(second.ships.every((x) => x.active));
+  assert.equal(second.sites[2].stock, balanced ? 0 : 2);
+  assert.equal(second.sites[2].incoming, balanced ? 8 : 6);
+  assert.equal(second.sites[2].decision, 'hold');
+  assert.ok(second.carriers.every((x) => x.active));
   assert.equal(second.priority, 'mill');
   assert.equal(auto.priority, null);
   assert.ok(merchants.markets && merchants.decisions > quotes.decisions);
@@ -96,18 +96,18 @@ function validate(states, policy) {
   assert.equal(finish.credits, balanced ? 432 : 420);
   assert.ok(reset.tick < 10 && !reset.delivered && !reset.spent && !reset.won);
   for (const { trade: s } of Object.values(states)) {
-    const sum = (key) => s.islands.reduce((n, i) => n + i[key], 0);
+    const sum = (key) => s.sites.reduce((n, i) => n + i[key], 0);
     assert.equal(
-      sum('stock') + sum('consumed') + s.ships.reduce((n, v) => n + v.quantity, 0),
+      sum('stock') + sum('consumed') + s.carriers.reduce((n, v) => n + v.quantity, 0),
       24 + sum('produced'),
     );
     assert.equal(s.delivered, sum('delivered'));
     assert.equal(s.credits, 240 + s.earned - s.spent);
     assert.equal(sum('cash') + s.credits + 2 * sum('orders'), 30240);
-    for (const i of s.islands) {
+    for (const i of s.sites) {
       assert.equal(
         i.incoming,
-        s.ships.filter((v) => v.to === i.id).reduce((n, v) => n + v.quantity, 0),
+        s.carriers.filter((v) => v.to === i.id).reduce((n, v) => n + v.quantity, 0),
       );
     }
   }

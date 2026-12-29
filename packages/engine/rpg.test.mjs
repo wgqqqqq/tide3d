@@ -104,7 +104,8 @@ test('checkpoints preserve integer cooldowns, equipped items and one-shot chain 
   const restored = campaign();
   const saved = new Progress().load(checkpoint);
   restored.restore(saved);
-  saved.items.spear = 99;
+  saved.inventory.amounts.potion = 99;
+  saved.gear.length = 0;
   assert.deepEqual(restored.snapshot(), r.snapshot());
   assert.equal(restored.cooldown('wave'), 14);
   for (let i = 0; i < 14; i++) {
@@ -156,12 +157,14 @@ test('malformed checkpoints cannot partially replace a live game', () => {
   r.advance('signal');
   const before = r.snapshot();
   for (const patch of [
-    { version: 3 },
-    { items: [] },
+    { version: 2 },
+    { inventory: null },
     { lastTrade: -1 },
-    { items: { spear: 2 } },
-    { items: { spear: 1, unknown: 2 } },
-    { items: {} },
+    { gear: ['spear', 'spear'] },
+    { gear: ['spear', 'unknown'] },
+    { gear: ['spear', 'potion'] },
+    { gear: [] },
+    { inventory: { ...before.inventory, amounts: { potion: -1 } } },
     { equipment: { head: 'spear' } },
     { cooldowns: { wave: 16 } },
     { cooldowns: { unknown: 1 } },
@@ -326,34 +329,6 @@ test('player chooses once, reloads mid-quest, earns one path reward then rejoins
   }
 });
 
-test('v1 saves retain the inventory and skip inserted branches only after downstream progress', () => {
-  for (const tower of [0, 1]) {
-    const r = journey();
-    r.restore({
-      version: 1,
-      coins: 8,
-      items: { ring: 1 },
-      equipment: { finger: 'ring' },
-      cooldowns: {},
-      lastTrade: 9,
-      quests: { port: 1, tower },
-    });
-    assert.equal(r.current, tower ? null : 'east');
-    assert.equal(r.equipped('finger'), 'ring');
-    assert.equal(r.choice('east'), null);
-    assert.equal(r.complete('east'), !!tower);
-    assert.deepEqual(r.snapshot().skipped, tower ? ['east'] : []);
-    assert.equal(r.coins, 8);
-    assert.equal(r.xp, 0);
-    assert.equal(r.points, 0);
-    assert.equal(r.count('sword') + r.count('shield'), 0);
-    const newer = journey();
-    newer.restore(r.snapshot());
-    assert.deepEqual(newer.snapshot(), r.snapshot());
-    assert.equal(newer.choose('east', 'rescue'), !tower);
-  }
-});
-
 test('cycles, invalid thresholds, foreign sources and malformed rewards fail before play', () => {
   for (const options of [
     { levels: [0] },
@@ -401,9 +376,7 @@ test('malformed progression saves cannot grant points, break dependencies, or pr
     { choices: { east: 'bad' } },
     { choices: { tower: 'unknown' } },
     { quests: { port: 0, east: 0, tower: 0 } },
-    { skipped: ['east'] },
-    { skipped: ['tower'] },
-    { skipped: ['east'], choices: {}, quests: { port: 1, east: 2, tower: 0 } },
+    { choices: {}, quests: { port: 1, east: 2, tower: 0 } },
   ]) {
     assert.throws(() => r.restore({ ...s, coins: 777, ...patch }));
     assert.deepEqual(r.snapshot(), s);
@@ -426,7 +399,7 @@ test('overflow rolls back the common reward, branch and drop claim together with
 });
 
 // Exercise Game.step and the level checkpoint hooks with a real Rust/Wasm simulation.
-test('level.rpg owns ticks, pause, departure, re-entry and explicit save restoration', async () => {
+test('addRPG owns ticks, pause, departure, re-entry and explicit save restoration', async () => {
   const sdk = '../../target/tide3d-three/';
   const { Scene, PerspectiveCamera } = await import(sdk + 'index.js');
   const { Simulation, initSync } = await import(sdk + 'backend.js');
@@ -437,15 +410,15 @@ test('level.rpg owns ticks, pause, departure, re-entry and explicit save restora
       return { url: new URL(sdk + 'index.js', import.meta.url).href, shortCircuit: true };
     },
   });
-  const { Game } = await import('./index.js').finally(() => hooks.deregister());
+  const { addRPG, Game } = await import('./index.js').finally(() => hooks.deregister());
   globalThis.__tideAgent = true;
   globalThis.__tideHost = { createSimulation: () => new Simulation() };
   let playing = true;
   const game = new Game({ scene: new Scene(), camera: new PerspectiveCamera() }).start();
   let hero;
   game.levels.add('dock', (level) => {
-    hero = level.rpg('hero', campaignOptions(), { enabled: () => playing });
-    assert.throws(() => level.rpg('hero', campaignOptions()), /Duplicate persistent ID/);
+    hero = addRPG(level, 'hero', campaignOptions(), { enabled: () => playing });
+    assert.throws(() => addRPG(level, 'hero', campaignOptions()), /Duplicate persistent ID/);
   });
   game.levels.add('inn', () => {});
   game.levels.go('dock');
@@ -479,7 +452,7 @@ test('level.rpg owns ticks, pause, departure, re-entry and explicit save restora
   game.step();
   assert.equal(hero.cooldown('wave'), 14);
 
-  save.levels.dock['rpg:hero'].items = {};
+  save.levels.dock['rpg:hero'].gear = [];
   game.load(save);
   assert.throws(() => game.levels.go('dock'), { code: 'TIDE_RPG_SAVE' });
   assert.equal(game.levels.current, undefined);

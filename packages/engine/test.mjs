@@ -19,7 +19,7 @@ const loader = registerHooks({
     };
   },
 });
-const { Game, GamePanel } = await import('./index.js');
+const { Game, Goals, GamePanel, addPickup } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideSeed = 42;
@@ -77,9 +77,8 @@ test('afterPhysics follows each tick and its events, even on catch-up frames', (
   const trigger = new THREE.Mesh(new THREE.BoxGeometry());
   const gem = trigger.clone();
   scene.add(trigger, gem);
-  game.physics.attach(trigger, { type: 'trigger', onEnter: () => calls.push('enter') });
-  game.physics.attach(gem, { type: 'sensor' });
-  game.onPickup(() => calls.push('picked'));
+  game.physics.attach(trigger, { type: 'sensor', onEnter: () => calls.push('enter') });
+  addPickup(game, gem, { onCollect: () => calls.push('picked') });
   game.onTick(({ tick }) => calls.push('tick' + tick));
   game.afterPhysics(({ tick, delta }) => {
     assert.equal(delta, 1 / 60);
@@ -161,16 +160,16 @@ test('swept pickup first, solid wall, no repeat and deterministic frame grouping
     const wall = new THREE.Mesh(new THREE.BoxGeometry());
     wall.position.x = 5;
     scene.add(wall, gem);
-    game.physics.attach(gem, { type: 'sensor', size: [1, 1, 1] });
+    addPickup(game, gem, { size: [1, 1, 1], onCollect });
     game.physics.attach(wall, { type: 'static' });
     game.hud.set('score', 0);
     let count = 0;
-    game.onPickup((sensor, actor) => {
+    function onCollect(sensor, actor) {
       assert.equal(sensor.object, gem);
       assert.equal(actor.object, player);
       assert.equal(gem.visible, false);
       game.hud.set('score', ++count);
-    });
+    }
     game.onTick(() => body.move(game.input.held('right') ? 600 : 0, 0));
     game.start();
     game.advance(0, [
@@ -181,7 +180,7 @@ test('swept pickup first, solid wall, no repeat and deterministic frame grouping
     const snap = game.snapshot();
     assert.deepEqual(snap.hud, { score: 1 });
     assert.deepEqual(body.worldPosition, [4, 0, 0]);
-    assert.equal(snap.events.filter((e) => e.type === 'pickup').length, 1);
+    assert.equal(snap.events.filter((e) => e.type === 'sensorEnter').length, 1);
     assert.ok(snap.events.some((e) => e.type === 'collision'));
     assert.ok(snap.bridge.bytes > 0);
     const { sceneSync, ...state } = snap;
@@ -468,34 +467,34 @@ test('save and restore explicit progress before attaching bodies, custom input q
     storage: { getItem: (key) => files.get(key), setItem: (key, text) => files.set(key, text) },
   };
   const open = () => {
-    const game = new Game({ scene: new THREE.Scene(), ...options });
-    game.quests.add('deliver', { target: 2 });
+    const game = new Game({ progress: new Goals(), scene: new THREE.Scene(), ...options });
+    game.progress.add('deliver', { target: 2 });
     return game;
   };
   const game = open();
   assert.equal(game.load(), undefined);
-  game.quests.advance('deliver');
+  game.progress.advance('deliver');
   const snapshot = game.save({ checkpoint: 'dock' });
-  assert.equal(JSON.parse(files.get('save-a')).quests.deliver, 1);
+  assert.equal(JSON.parse(files.get('save-a')).progress.deliver, 1);
   const restored = open();
   assert.deepEqual(restored.load(), { checkpoint: 'dock' });
-  assert.equal(restored.quests.get('deliver'), 1);
+  assert.equal(restored.progress.get('deliver'), 1);
   assert.deepEqual(restored.load(snapshot), { checkpoint: 'dock' });
   let interactions = 0;
   restored.input.on('interact', () => {
     interactions++;
-    restored.quests.advance('deliver');
+    restored.progress.advance('deliver');
   });
   restored.input.set('interact', true);
   restored.start();
   restored.advance(0);
-  assert.equal(restored.quests.complete('deliver'), false);
+  assert.equal(restored.progress.complete('deliver'), false);
   restored.input.set('interact', true);
   restored.step();
   restored.step();
   assert.equal(interactions, 1);
-  assert.equal(restored.quests.complete('deliver'), true);
-  assert.deepEqual(restored.snapshot().quests, { deliver: 2 });
+  assert.equal(restored.progress.complete('deliver'), true);
+  assert.deepEqual(restored.snapshot().progress, { deliver: 2 });
 });
 
 function interactiveHost(t, native, extra = {}) {

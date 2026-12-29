@@ -73,7 +73,7 @@ fn logic_only_has_simulation_but_no_renderer() {
         if (!rejected) throw Error("corrupt image accepted");
         const world = __tideHost.createSimulation();
         Promise.resolve().then(() => globalThis.__tideReplayProbe =
-            Array.from(world.submit(new Float32Array([1,0]))));
+            Array.from(world.submit(new Float32Array([2,0]))));
     "#,
     )
     .unwrap();

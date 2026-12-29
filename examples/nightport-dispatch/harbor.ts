@@ -177,7 +177,7 @@ export function harborView(
       deck.position.z = z;
       actor.scene.rotation.y = Math.PI + side(s.priority) * 0.71;
       cells.update(8, z + 8);
-      const [yard, mill] = s.factories;
+      const [yard, mill] = s.sites;
       updateBins[0](yard.stock, s.priority === 'yard');
       updateBins[1](mill.stock, s.priority === 'mill');
       const aim = focus || 1;

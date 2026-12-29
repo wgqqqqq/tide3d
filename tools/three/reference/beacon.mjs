@@ -118,7 +118,14 @@ function macos() {
   writeFileSync(file, test.bundle);
   for (let visit = 0; visit < 4; visit++) {
     execFileSync('target/release/tide-view', [file], {
-      env: { ...process.env, TIDE_SAVE_DIR: save, TIDE_VIEW_RECORD: dir },
+      // Verification supplies its own keyboard/pointer edges. Real window
+      // activation can otherwise pause the fight between two recorded inputs.
+      env: {
+        ...process.env,
+        TIDE_SAVE_DIR: save,
+        TIDE_VIEW_RECORD: dir,
+        TIDE_VIEW_SURFACE_REPLAY: '1',
+      },
       stdio: 'inherit',
       timeout: 90000,
     });
@@ -187,7 +194,7 @@ if (platform === 'all') {
     points: rpg.points,
     weather: weather.weather,
     easternBattle: east.status,
-    campaign: { items: rpg.items, coins: rpg.coins, equipment: rpg.equipment, quests: rpg.quests },
+    campaign: { gear: rpg.gear, inventory: rpg.inventory, coins: rpg.coins, equipment: rpg.equipment, quests: rpg.quests },
     battle: party.status,
     survivors: party.status === 'won' ? party.allies.map((a) => a.hp > 0) : undefined,
     crab,

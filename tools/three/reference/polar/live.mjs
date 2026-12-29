@@ -37,7 +37,7 @@ async function session(pure) {
       await tap('p');
       const snapshot = await page.evaluate(
         (k) => JSON.parse(localStorage.getItem(k)),
-        pure ? 'polar.glasshouse.03' : 'polar-garden-07-v1',
+        pure ? 'polar.glasshouse.03' : 'polar-garden-07-v2',
       );
       const s = pure ? snapshot : snapshot?.data;
       assert.ok(s, label + ' save');

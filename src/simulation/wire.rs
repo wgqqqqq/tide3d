@@ -1,7 +1,7 @@
 //! One typed-array adapter for QuickJS and Wasm. See docs/simulation-protocol.md.
 use super::{Command, Error, Event, Handle, Kind, MAX_ID, QueryFilter, Simulation, Snapshot, Vec3};
 
-const VERSION: f32 = 1.;
+const VERSION: f32 = 2.;
 const STRIDE: usize = 9;
 
 fn integer(n: f32) -> Option<u32> {
@@ -9,7 +9,7 @@ fn integer(n: f32) -> Option<u32> {
 }
 
 impl Simulation {
-    /// Consume a v1 batch and return the completed pose and event snapshot.
+    /// Consume a v2 batch and return the completed pose and event snapshot.
     pub fn submit(&mut self, input: &[f32]) -> Result<Vec<f32>, Error> {
         let invalid = |code, help| Error {
             code,
@@ -21,7 +21,7 @@ impl Simulation {
             return Err(invalid("TIDE_INVALID_BATCH", "supply a version and tick"));
         };
         if *version != VERSION {
-            return Err(invalid("TIDE_VERSION", "use simulation protocol version 1"));
+            return Err(invalid("TIDE_VERSION", "use simulation protocol version 2"));
         }
         let tick = integer(*tick)
             .ok_or_else(|| invalid("TIDE_INVALID_TICK", "use a 24-bit integer tick"))?;
@@ -46,12 +46,11 @@ impl Simulation {
             let v = Vec3::new(x, y, z);
             let size = Vec3::new(sx, sy, sz);
             let command = match op {
-                1. | 2. | 3. | 9. | 10. | 11. | 12. | 13. | 14. | 15. => {
+                1. | 2. | 9. | 10. | 11. | 12. | 13. | 14. | 15. => {
                     let kind = match op {
                         1. => Kind::Static,
                         2. => Kind::Dynamic,
-                        3. => Kind::Sensor,
-                        9. => Kind::Trigger,
+                        9. => Kind::Sensor,
                         10. => Kind::RampPosX,
                         11. => Kind::RampNegX,
                         12. => Kind::RampPosZ,
@@ -113,7 +112,7 @@ impl Simulation {
                         code: "TIDE_INVALID_COMMAND",
                         tick,
                         handle: Some(handle),
-                        help: "use v1 opcodes and zero every unused field",
+                        help: "use v2 opcodes and zero every unused field",
                     });
                 }
             };
@@ -165,9 +164,8 @@ fn encode(snapshot: Snapshot) -> Vec<f32> {
     for event in snapshot.events {
         let (op, actor, other) = match event {
             Event::Contact(a, b) => (1., a, b),
-            Event::SensorEnter(a, b) => (2., a, b),
-            Event::TriggerEnter(a, b) => (3., a, b),
-            Event::TriggerExit(a, b) => (4., a, b),
+            Event::SensorEnter(a, b) => (3., a, b),
+            Event::SensorExit(a, b) => (4., a, b),
         };
         out.extend([
             op,
@@ -181,7 +179,7 @@ fn encode(snapshot: Snapshot) -> Vec<f32> {
 }
 
 impl Simulation {
-    /// [version, origin xyz, direction xyz, range, includeSensors, ...excluded handle pairs].
+    /// [version, origin xyz, direction xyz, range, includeSensors, mask low/high u16, ...excluded pairs].
     /// A miss returns only the version. A hit appends a handle, distance, point and normal.
     pub fn raycast_packet(&self, input: &[f32]) -> Result<Vec<f32>, Error> {
         self.query_packet(input, false)
@@ -202,10 +200,10 @@ impl Simulation {
             handle: None,
             help: "use a v2 overlap and zero or more slot/generation pairs",
         };
-        let &[2., x, y, z, radius, sensors @ (0. | 1.), ref rows @ ..] = input else {
+        let &[VERSION, x, y, z, radius, sensors @ (0. | 1.), ref rows @ ..] = input else {
             return Err(invalid());
         };
-        let (mask, exclude) = query_filter(2., rows).ok_or_else(invalid)?;
+        let (mask, exclude) = query_filter(rows).ok_or_else(invalid)?;
         let hits = self.overlap_sphere_filtered(
             Vec3::new(x, y, z),
             radius,
@@ -216,7 +214,7 @@ impl Simulation {
             },
         )?;
         let mut out = Vec::with_capacity(1 + hits.len() * 2);
-        out.push(2.);
+        out.push(VERSION);
         for hit in hits {
             out.extend([hit.slot as f32, hit.generation as f32]);
         }
@@ -228,10 +226,10 @@ impl Simulation {
             code: "TIDE_INVALID_RAY",
             tick: self.next_tick.saturating_sub(1),
             handle: None,
-            help: "use a v1 or masked v2 ray and zero or more slot/generation pairs",
+            help: "use a masked v2 ray and zero or more slot/generation pairs",
         };
         let &[
-            version @ (VERSION | 2.),
+            VERSION,
             ox,
             oy,
             oz,
@@ -254,7 +252,7 @@ impl Simulation {
         } else {
             (0., rows)
         };
-        let (mask, exclude) = query_filter(version, rows).ok_or_else(invalid)?;
+        let (mask, exclude) = query_filter(rows).ok_or_else(invalid)?;
         let hit = self.cast_filtered(
             Vec3::new(ox, oy, oz),
             radius,
@@ -266,7 +264,7 @@ impl Simulation {
                 exclude: &exclude,
             },
         )?;
-        let mut out = vec![version];
+        let mut out = vec![VERSION];
         if let Some(hit) = hit {
             out.extend([
                 hit.handle.slot as f32,
@@ -280,16 +278,11 @@ impl Simulation {
     }
 }
 
-// Split the 32-bit mask into two lossless f32 lanes. Unmasked v1 callers
-// continue to see every layer without changing the exclusion pair layout.
-fn query_filter(version: f32, rows: &[f32]) -> Option<(u32, Vec<Handle>)> {
-    let (mask, rows) = if version == 2. {
-        let (&[low, high], rows) = rows.split_first_chunk::<2>()?;
-        let word = |x| integer(x).filter(|&x| x <= 0xffff);
-        (word(low)? | (word(high)? << 16), rows)
-    } else {
-        (u32::MAX, rows)
-    };
+// Split the 32-bit mask into two lossless f32 lanes.
+fn query_filter(rows: &[f32]) -> Option<(u32, Vec<Handle>)> {
+    let (&[low, high], rows) = rows.split_first_chunk::<2>()?;
+    let word = |x| integer(x).filter(|&x| x <= 0xffff);
+    let mask = word(low)? | (word(high)? << 16);
     let (rows, tail) = rows.as_chunks::<2>();
     if !tail.is_empty() {
         return None;

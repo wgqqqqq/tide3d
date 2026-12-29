@@ -21,9 +21,9 @@ impl TradeBatch {
 impl TradeBatch {
     pub fn observe(&self) -> Vec<f64> {
         let s = self.0.ledger();
-        let mut data = Vec::with_capacity(9 + s.islands.len() * 13 + s.ships.len() * 8);
+        let mut data = Vec::with_capacity(9 + s.sites.len() * 13 + s.carriers.len() * 8);
         data.extend([
-            1.,
+            2.,
             s.tick as f64,
             s.credits as f64,
             s.spent as f64,
@@ -33,8 +33,8 @@ impl TradeBatch {
             s.remaining as f64,
             s.priority.map_or(-1., |i| i as f64),
         ]);
-        for (m, p) in s.islands.iter().zip(&s.plan.islands) {
-            let (decision, price, volume) = m.quote(p.target);
+        for (m, p) in s.sites.iter().zip(&s.plan.sites) {
+            let (decision, price, volume) = m.quote(p.target, s.plan.price);
             data.extend([
                 m.stock as f64,
                 price as f64,
@@ -55,16 +55,16 @@ impl TradeBatch {
                 volume as f64,
             ]);
         }
-        for ship in &s.ships {
+        for carrier in &s.carriers {
             data.extend([
-                ship.from as f64,
-                ship.to as f64,
-                ship.quantity as f64,
-                ship.elapsed as f64,
-                ship.trips as f64,
-                ship.spent as f64,
-                ship.earned as f64,
-                ship.price as f64,
+                carrier.from as f64,
+                carrier.to() as f64,
+                carrier.quantity() as f64,
+                carrier.trip.map_or(0, |trip| s.tick - trip.departed) as f64,
+                carrier.trips as f64,
+                carrier.spent as f64,
+                carrier.earned as f64,
+                carrier.price() as f64,
             ]);
         }
         data
@@ -81,9 +81,9 @@ impl TradeBatch {
                     .0
                     .ledger()
                     .plan
-                    .islands
+                    .sites
                     .get(n as usize)
-                    .ok_or("Unknown priority island")?
+                    .ok_or("Unknown priority site")?
                     .id
                     .clone();
                 self.0.prioritize(Some(&id))?;

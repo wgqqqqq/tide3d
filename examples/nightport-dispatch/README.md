@@ -14,7 +14,7 @@ TIDE_SAVE_DIR="$HOME/Library/Application Support/Tide3D/Dispatch" cargo tide pla
 - 按 **F** 在工厂和矿石产地间切换，观察送货、工人换岗和重新挂载的货架。**N** 查看人员分工，**M** 切换俯视，**L** 开关追踪船只的聚光灯。
 - 按 **P** 保存，重新进入自动续玩。在途目的地、货物和进度随档恢复。每 900 步及每班结束也会自动保存。**R** 重开并覆盖存档。关闭程序时暂停。浏览器与原生程序各自保管存档。
 
-[生产线声明、调度和合同](main.ts)与[场景](harbor.ts)分离。采用 [level.logistics](../../packages/engine/LOGISTICS.md) 托管 100 名模拟工人。画面中的调度员为单个骨骼角色。天空、码头、信号牌、雨和船体由代码生成。动态聚光灯没有开启投影纹理或阴影。
+[生产线声明、调度和合同](main.ts)与[场景](harbor.ts)分离。采用 [addLogistics](../../packages/engine/LOGISTICS.md) 托管 100 名模拟工人。画面中的调度员为单个骨骼角色。天空、码头、信号牌、雨和船体由代码生成。动态聚光灯没有开启投影纹理或阴影。
 
 调度员直接复用 [aviator.glb](../skybreak/aviator.glb)，其网格、骨骼和基础动作改编自 © 2017 Cesium 的 [Cesium Man](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan)，由 Tide3D 改制飞行服、材质和动作。许可为 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。分发时请保留[完整署名](../skybreak/CREDITS.md)。
 

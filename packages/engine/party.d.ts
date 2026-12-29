@@ -29,7 +29,7 @@ export interface PartySnapshot extends SquadSnapshot {
   positions: Record<string, [number, number]>;
 }
 export class Party {
-  /** Construct through level.party(). */
+  /** Construct through addParty(level, id, options). */
   private constructor();
   readonly status: SquadStatus;
   readonly canAssist: boolean;

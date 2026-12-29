@@ -19,7 +19,7 @@ document.body.appendChild(renderer.domElement)
 const scene=new THREE.Scene()
 const camera=new THREE.PerspectiveCamera(48,1.6,.12,154)
 const game=new Game({
-  scene,camera,renderer,saveKey:'polar-garden-07-v1',
+  scene,camera,renderer,saveKey:'polar-garden-07-v2',
   keys:{KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',KeyE:'interact',KeyP:'save',KeyR:'restart',
     KeyQ:'dispatch',KeyX:'cancel'}
 })

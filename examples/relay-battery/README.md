@@ -1,6 +1,6 @@
 # 一块电池，建中继站还是抢修？
 
-Alpha-2 第 23 轮 P1 D 的独立逻辑示例。关卡创建时把底面中心位于原点的静态模型传给 [relayBattery(level, model)](relay.ts)。`level.rpg` 管理唯一可用库存，一次性掉落发放一块电池。抢修与建造按同步调用顺序竞争，先成功的操作占用电池。
+Alpha-2 第 34 轮复用的库存互通样例。关卡创建时把底面中心位于原点的静态模型传给 [relayBattery(level, model)](relay.ts)。`addRPG` 管理唯一可用库存，一次性掉落发放一块电池。抢修与建造按同步调用顺序竞争，先成功的操作占用电池。
 
 | 操作 | 电池去向 |
 | --- | --- |
@@ -10,7 +10,7 @@ Alpha-2 第 23 轮 P1 D 的独立逻辑示例。关卡创建时把底面中心�
 | `reserve()` | 从背包取出一块，抢修进入 `reserved` |
 | `cancel()` 或 `finish()` | 仅对预留生效。取消退回一块，完工消耗已预留的电池 |
 
-背包和建筑由 SDK 各自存档，`level.persist` 只保存抢修阶段。读档后可撤销预留，也可直接完工。
+背包拥有电池库存，建造点使用同一份库存且只保存建筑记录。`level.persist` 只保存抢修阶段。读档后可撤销预留，也可直接完工。
 
 ## 复跑
 
@@ -22,8 +22,18 @@ node --experimental-strip-types --experimental-default-type=module --test exampl
 
 [测试](relay.test.mjs)用新建的 Game 读取 JSON 快照，检查两种操作顺序、重复操作、挂载失败和存档恢复。测试直接读取预览模型材质，仅覆盖 Node/Wasm 逻辑与场景树。未验证渲染像素、窗口输入、磁盘存档或跨进程重启。
 
-## 组合成本和限制
+## WebGPU 与 macOS Metal 同包验收
 
-[relay.ts](relay.ts) 共 62 行，含声明、空行和注释。其中预览、建造和拆除三个方法合计 16 行，另有 1 行库存检查和抢修时 2 处清除预览。建造点的 `cost` 和自动退款只操作其内部库存。此例省略 `cost`，自行扣款和退款，用 `blocked` 让预览和落地都查询背包。这里缺电是唯一的阻挡规则，才能把 `blocked` 映射到 `resources`。库存变化时清掉失效的预览，再次调用 `preview` 即可刷新。
+已构建上述 Wasm、`target/release/tide-js` 并安装 Playwright 与 Chrome 时运行：
 
-仅示范一个模型、一项抢修及本例生成的存档。同步放置与扣款之间没有其他写入方。多种材料、额外禁建条件、异步订单和跨系统事务均未验证。没有改动 SDK 或偏离 RFC v1 的单一状态写入约定。
+```sh
+node tools/three/reference/relay-battery.mjs
+```
+
+[探针](../../tools/three/reference/relay-battery.ts)把同一份样例和测试模型打包一次。两个宿主都用样例的公开方法做预留、撤销、建造、拆除、完工和 JSON 读档，核对 11 个检查点。分别采集建成和拆除后的真实画面，检查青色中继站消失且红色参照物仍然可见。`target/relay-battery/summary.json` 保存构建 ID、逻辑检查点和两端像素计数。该验收不检查手动输入、磁盘存档、进程重启或完整画面的一致性。
+
+## 共享规则
+
+[relay.ts](relay.ts) 直接传入 `inventory: bag.inventory`。建造点按 `cost: { battery: 1 }` 验证并扣款，拆除时传 `{ refund: true }`。预览和落地共用同一套数量检查，无需额外的阻挡回调或消费失败后的手动拆除。
+
+本例验证一个模型与一项抢修。更多边界由 [Inventory 测试](../../packages/engine/inventory.test.mjs)和[建造测试](../../packages/engine/building.test.mjs)覆盖，包括多种材料、转账序号去重、退款溢出和跨站点重入。

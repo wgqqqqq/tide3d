@@ -229,7 +229,7 @@ test('afterPhysics skips retired levels and starts with the next eligible onTick
     crate.position.x = 5;
     level.add(plate, crate);
     level.body(plate, {
-      type: 'trigger',
+      type: 'sensor',
       size: [2, 2, 2],
       onEnter: () => game.levels.go('lift'),
     });
@@ -375,4 +375,75 @@ test('region hysteresis prevents repeated entry, supports pause and retires on e
   assert.ok(!zone.inside);
   assert.deepEqual(events, ['enter', 'exit', 'enter']);
   assert.equal(game.snapshot().zones, undefined);
+});
+
+test('retiring a patrol inside an interaction cannot remove a reused object in another level', () => {
+  const game = createGame();
+  const player = new Group();
+  const resident = new Group();
+  game.scene.add(player);
+  const visited = [];
+  game.levels.add('start', (level) => {
+    level.actor(resident, {
+      ...patrol,
+      onInteract(_, actor) {
+        visited.push('start');
+        actor.remove();
+        game.levels.clear();
+        game.levels.go('next');
+        actor.remove();
+      },
+    });
+    level.onInput('use', () => game.actors.interact(player));
+  });
+  game.levels.add('next', (level) => {
+    level.actor(resident, {
+      ...patrol,
+      onInteract(_, actor) {
+        visited.push('next');
+        game.levels.clear();
+        actor.remove();
+      },
+    });
+    level.onInput('use', () => game.actors.interact(player));
+  });
+  game.levels.go('start');
+  game.step();
+  assert.equal(resident.position.x, 1 / 60);
+  press(game, 'use');
+  assert.equal(resident.position.x, 2 / 60);
+  press(game, 'use');
+  game.step();
+  assert.deepEqual(visited, ['start', 'next']);
+  assert.equal(resident.position.x, 2 / 60);
+  assert.equal(resident.parent, null);
+  assert.equal(game.actors.interact(player), false);
+});
+
+test('a plain game and level do not create gameplay rules or save state for them', () => {
+  const game = createGame();
+  game.levels.add('blank', (level) => {
+    for (const key of [
+      'npc',
+      'trade',
+      'logistics',
+      'settlement',
+      'buildSite',
+      'rpg',
+      'party',
+      'clock',
+      'escort',
+      'combat',
+      'thirdPerson',
+    ])
+      assert.equal(key in level, false, key);
+  });
+  game.levels.go('blank');
+  game.step();
+  assert.deepEqual(game.save(), { version: 2, data: null });
+  assert.equal('quests' in game, false);
+  const scene = game.snapshot();
+  assert.equal('progress' in scene, false);
+  assert.equal('campaigns' in scene, false);
+  game.levels.clear();
 });

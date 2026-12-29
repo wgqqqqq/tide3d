@@ -1,3 +1,4 @@
+import type { Inventory, InventorySnapshot, ResourceAmounts } from './inventory.js';
 import type { Object3D, Vector3 } from '@tide3d/three';
 import type { NavGrid } from './navigation.js';
 export type BuildingState = Readonly<Record<string, number | boolean | string>>;
@@ -7,7 +8,7 @@ export interface BuildingPiece {
   model: Object3D;
   /** Width, height and depth in world units. */
   size: readonly [number, number, number];
-  cost?: Readonly<Record<string, number>>;
+  cost?: ResourceAmounts;
   solid?: boolean;
   /** Defaults for JSON scalar fields owned by this instance. */
   state?: BuildingState;
@@ -41,9 +42,10 @@ export interface BuildSiteOptions {
   /** World XZ of grid cell (0, 0) and distance between cell centres. */
   navigation?: { grid: NavGrid; origin?: readonly [number, number]; cellSize?: number };
   y?: number;
-  resources?: Readonly<Record<string, number>>;
+  /** A record seeds private stock. An Inventory is shared and persisted by its owner. */
+  inventory?: Inventory | ResourceAmounts;
   blocked?: (piece: Footprint) => boolean;
-  /** Include stock and placements when saving and rebuilding this level. */
+  /** Include private stock and placements when saving and rebuilding this level. */
   persist?: boolean;
   active?: boolean;
 }
@@ -55,17 +57,16 @@ export interface BuildSite {
   /** Patch declared fields. Returns false for an unknown or removed ID. */
   setState(id: string, patch: BuildingState): boolean;
   setActive(active: boolean): void;
-  amount(name: string): number;
-  grant(name: string, amount?: number): number;
+  readonly inventory: Inventory;
   check(key: string, position: GroundPoint, turn?: number): Placement;
   preview(key: string, position: GroundPoint, turn?: number): Placement;
   hide(): void;
   place(key: string, position: GroundPoint, turn?: number): Building | undefined;
   remove(id: string, options?: { refund?: boolean }): boolean;
   snapshot(): {
-    version: 1;
+    version: 2;
     next: number;
-    resources: Record<string, number>;
+    inventory: InventorySnapshot | null;
     buildings: (Pick<Building, 'key' | 'x' | 'z' | 'id' | 'turn'> & { state?: BuildingState })[];
   };
   dispose(): void;

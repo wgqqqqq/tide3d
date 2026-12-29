@@ -1,3 +1,5 @@
+import { inventoryBinding } from './inventory.js';
+
 const text = (value, label) => {
   if (typeof value !== 'string' || !value.trim()) throw TypeError('Expected a non-empty ' + label);
   return value;
@@ -43,9 +45,9 @@ export class RPG {
   #learned = new Set();
   #looted = new Set();
   #choices = new Map();
-  #skipped = new Set();
   #coins;
-  #bag = new Map();
+  #stock;
+  #gear = new Set();
   #equipment = new Map();
   #cooldowns = new Map();
   #progress = new Map();
@@ -54,6 +56,7 @@ export class RPG {
   constructor(options = {}) {
     const {
       coins = 0,
+      inventory,
       items = {},
       skills = {},
       quests = [],
@@ -61,6 +64,7 @@ export class RPG {
       drops = {},
     } = record(options, 'RPG options');
     this.#coins = integer(coins, 'coins');
+    this.#stock = inventoryBinding(inventory);
     if (!Array.isArray(levels)) throw TypeError('Expected XP thresholds');
     this.#levels = [];
     for (const xp of levels)
@@ -154,18 +158,20 @@ export class RPG {
   #grant(rewards) {
     let coins = this.#coins,
       xp = this.#xp;
-    const bag = new Map(this.#bag);
+    const gear = new Set(this.#gear);
+    const grants = new Map();
     for (const reward of rewards) {
       coins = integer(coins + reward.coins, 'coins');
       xp = integer(xp + reward.xp, 'XP');
       for (const [item, count] of reward.loot) {
-        if (this.#items.get(item).slot && bag.has(item)) continue;
-        bag.set(item, integer((bag.get(item) ?? 0) + count, 'quantity'));
+        if (this.#items.get(item).slot) gear.add(item);
+        else grants.set(item, integer((grants.get(item) ?? 0) + count, 'quantity'));
       }
     }
+    this.inventory.grant(Object.fromEntries(grants));
     this.#coins = coins;
     this.#xp = xp;
-    this.#bag = bag;
+    this.#gear = gear;
   }
   loot(id) {
     if (this.looted(id)) return false;
@@ -231,19 +237,27 @@ export class RPG {
     return this.#power(this.#equipment);
   }
 
+  get inventory() {
+    return this.#stock.inventory;
+  }
   count(id) {
-    lookup(this.#items, id, 'item');
-    return this.#bag.get(id) ?? 0;
+    return lookup(this.#items, id, 'item').slot
+      ? Number(this.#gear.has(id))
+      : this.inventory.count(id);
   }
   #change(id, amount, cost = 0) {
-    const item = lookup(this.#items, id, 'item');
-    const next = (this.#bag.get(id) ?? 0) + amount;
-    if (next < 0 || (item.slot && (next > 1 || this.equipped(item.slot) === id))) return false;
+    const { slot } = lookup(this.#items, id, 'item');
     if (cost > this.#coins) return false;
-    integer(next, 'quantity');
-    this.#coins = integer(this.#coins - cost, 'coins');
-    if (next) this.#bag.set(id, next);
-    else this.#bag.delete(id);
+    const coins = integer(this.#coins - cost, 'coins');
+    if (slot) {
+      // A unique piece of gear is never available as a recipe ingredient.
+      if (Math.abs(amount) !== 1 || this.#gear.has(id) === amount > 0 || this.equipped(slot) === id)
+        return false;
+      if (amount > 0) this.#gear.add(id);
+      else this.#gear.delete(id);
+    } else if (amount > 0) this.inventory.grant({ [id]: amount });
+    else if (!this.inventory.spend({ [id]: -amount })) return false;
+    this.#coins = coins;
     return true;
   }
   give(id, quantity = 1) {
@@ -336,16 +350,16 @@ export class RPG {
   }
   snapshot() {
     return {
-      version: 2,
+      version: 3,
       xp: this.xp,
       level: this.level,
       points: this.points,
       learned: [...this.#learned],
       looted: [...this.#looted],
       choices: Object.fromEntries(this.#choices),
-      skipped: [...this.#skipped],
       coins: this.#coins,
-      items: Object.fromEntries(this.#bag),
+      gear: [...this.#gear],
+      inventory: this.#stock.snapshot(),
       equipment: Object.fromEntries(this.#equipment),
       cooldowns: Object.fromEntries(this.#cooldowns),
       quests: Object.fromEntries(this.#progress),
@@ -354,25 +368,16 @@ export class RPG {
   }
 
   restore(state) {
-    const { version, coins, items, equipment, cooldowns, quests, lastTrade } = record(
+    const { version, coins, equipment, cooldowns, quests, lastTrade, inventory } = record(
       state,
       'checkpoint',
     );
-    const legacy = version === 1;
-    if (!legacy && version !== 2) throw RangeError('Unsupported RPG checkpoint version');
-    if (
-      legacy &&
-      ['xp', 'level', 'points', 'learned', 'looted', 'choices', 'skipped'].some((key) =>
-        Object.hasOwn(state, key),
-      )
-    )
-      throw RangeError('Unexpected progression in a v1 checkpoint');
-    const xp = legacy ? 0 : integer(state.xp, 'XP');
-    const learned = identifiers(legacy ? [] : state.learned, this.#skills, 'skill');
-    const looted = identifiers(legacy ? [] : state.looted, this.#drops, 'drop');
-    const choices = new Map(Object.entries(record(legacy ? {} : state.choices, 'choices')));
-    const skipped = identifiers(legacy ? [] : state.skipped, this.#quests, 'skipped quest');
-    if (!legacy && (state.level !== this.#level(xp) || state.points !== this.#points(xp, learned)))
+    if (version !== 3) throw RangeError('Unsupported RPG checkpoint version');
+    const xp = integer(state.xp, 'XP');
+    const learned = identifiers(state.learned, this.#skills, 'skill');
+    const looted = identifiers(state.looted, this.#drops, 'drop');
+    const choices = new Map(Object.entries(record(state.choices, 'choices')));
+    if (state.level !== this.#level(xp) || state.points !== this.#points(xp, learned))
       throw RangeError('Invalid level or skill points');
     for (const id of learned) {
       const { cost, prerequisite } = this.#skills.get(id);
@@ -381,16 +386,14 @@ export class RPG {
     }
     integer(coins, 'coins');
     integer(lastTrade, 'trade sequence');
-    const bag = new Map(Object.entries(record(items, 'inventory')));
+    const gear = identifiers(state.gear, this.#items, 'gear');
     const slots = new Map(Object.entries(record(equipment, 'equipment')));
     const timers = new Map(Object.entries(record(cooldowns, 'cooldowns')));
     const progress = new Map(Object.entries(record(quests, 'quests')));
-    for (const [id, count] of bag) {
-      const gear = lookup(this.#items, id, 'item').slot;
-      integer(count, 'quantity', 1, gear ? 1 : Number.MAX_SAFE_INTEGER);
-    }
+    for (const id of gear)
+      if (!this.#items.get(id).slot) throw RangeError('Expected equippable gear');
     for (const [slot, id] of slots) {
-      if (!bag.has(id) || this.#items.get(id).slot !== slot)
+      if (!gear.has(id) || this.#items.get(id).slot !== slot)
         throw RangeError('Invalid equipped item');
     }
     this.#power(slots);
@@ -400,32 +403,18 @@ export class RPG {
     }
     for (const [id, choice] of choices)
       lookup(lookup(this.#quests, id, 'quest').paths, choice, 'choice');
-    // An inserted branch in a v1 chain starts unselected. Preserve older
-    // victories past this point without inventing a choice or paying either path.
-    let laterProgress = false;
-    for (const [id, { paths, target }] of [...this.#quests].reverse()) {
-      if (legacy && paths.size && !progress.has(id)) {
-        progress.set(id, laterProgress ? target : 0);
-        if (laterProgress) skipped.add(id);
-      }
-      if (
-        skipped.has(id) &&
-        (!laterProgress || !paths.size || choices.has(id) || progress.get(id) !== target)
-      )
-        throw RangeError('Invalid skipped branch ' + id);
-      if (progress.get(id) > 0) laterProgress = true;
-    }
     if (progress.size !== this.#quests.size) throw RangeError('Quest chain mismatch');
     let locked = false;
     for (const [id, quest] of this.#quests) {
       const value = integer(progress.get(id), 'progress for ' + id, 0, locked ? 0 : quest.target);
       if (locked && choices.has(id)) throw RangeError('Choice on a locked quest');
-      if (value > 0 && quest.paths.size && !choices.has(id) && !skipped.has(id))
+      if (value > 0 && quest.paths.size && !choices.has(id))
         throw RangeError('Missing quest choice ' + id);
       if (value < quest.target) locked = true;
     }
     // No live state changes until every cross-reference has been checked.
-    this.#bag = bag;
+    this.#stock.restore(inventory);
+    this.#gear = gear;
     this.#equipment = slots;
     this.#cooldowns = timers;
     this.#progress = progress;
@@ -433,7 +422,6 @@ export class RPG {
     this.#learned = learned;
     this.#looted = looted;
     this.#choices = choices;
-    this.#skipped = skipped;
     this.#coins = coins;
     this.#lastTrade = lastTrade;
   }

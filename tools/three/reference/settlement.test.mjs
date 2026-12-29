@@ -96,3 +96,33 @@ test('carrier staffing determines the actual order size', () => {
     model.dispose();
   }
 });
+
+test('one worker can fully staff or partially staff the same route under different crew policies', () => {
+  for (const [crew, quantity] of [
+    [1, 9],
+    [6, 2],
+  ]) {
+    const sim = new Settlement({ population: 1, stock: 0, batch: 9, crew });
+    assert.equal(sim.step().inTransit, quantity);
+    assert.throws(() => sim.restore({ ...sim.snapshot(), version: 1 }), /snapshot/);
+    sim.dispose();
+  }
+  assert.throws(() => new Settlement({ crew: 0 }));
+});
+
+test('the native settlement host rejects incomplete recipes and unknown commands', () => {
+  for (const wrong of [0, [], true, '']) assert.throws(() => new Settlement(wrong), /options/);
+  const sim = new Settlement();
+  const config = JSON.parse(JSON.parse(sim.snapshot().data)[2]).recipe;
+  sim.dispose();
+  const host = new Simulation();
+  const open = (p) => host.createSettlement(100, 1, JSON.stringify(p), '');
+  assert.throws(() => open({ ...config, crew: undefined }));
+  assert.throws(() => open({ ...config, rescue: true }));
+  const handle = open(config);
+  assert.equal(handle.observe()[0], 2);
+  assert.throws(() => handle.step(-2, true));
+  assert.equal(handle.observe()[1], 0);
+  handle.free();
+  host.free();
+});

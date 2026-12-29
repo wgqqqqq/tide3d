@@ -18,7 +18,7 @@ const loader = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
+const { Game, addPickup } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -43,7 +43,7 @@ test('pressure plate opens a solid door and can be entered again', () => {
   let enters = 0;
   const exits = [];
   game.physics.attach(plate, {
-    type: 'trigger',
+    type: 'sensor',
     onEnter(actor) {
       assert.equal(actor, hero);
       assert.deepEqual(actor.worldPosition, [2, 0, 0]);
@@ -68,7 +68,7 @@ test('pressure plate opens a solid door and can be entered again', () => {
   assert.equal(plate.visible, true);
   assert.deepEqual(
     game.events.map((e) => e.type),
-    ['collision', 'triggerEnter', 'triggerExit', 'triggerEnter'],
+    ['collision', 'sensorEnter', 'sensorExit', 'sensorEnter'],
   );
 });
 
@@ -77,12 +77,12 @@ test('a pass-through emits both edges and a newly attached trigger cannot receiv
   const zone = box(2);
   const events = [];
   const replacement = {
-    type: 'trigger',
+    type: 'sensor',
     onEnter: () => events.push('in'),
     onExit: () => events.push('out'),
   };
   const original = game.physics.attach(zone, {
-    type: 'trigger',
+    type: 'sensor',
     onEnter() {
       events.push('original');
       original.destroy();
@@ -107,11 +107,11 @@ test('a pass-through emits both edges and a newly attached trigger cannot receiv
 test('removing the actor inside a callback cancels later callbacks for that generation', () => {
   const { game, hero, box } = setup();
   const invalid = box(1);
-  assert.throws(() => game.physics.attach(invalid, { type: 'trigger', onExit: 42 }), /onExit/);
+  assert.throws(() => game.physics.attach(invalid, { type: 'sensor', onExit: 42 }), /onExit/);
   assert.throws(() => game.physics.attach(invalid, { type: 'static', onEnter() {} }), /onEnter/);
   const observed = [];
   game.physics.attach(box(), {
-    type: 'trigger',
+    type: 'sensor',
     onEnter(actor) {
       if (actor === hero) {
         hero.destroy();
@@ -119,7 +119,7 @@ test('removing the actor inside a callback cancels later callbacks for that gene
       }
     },
   });
-  game.physics.attach(box(), { type: 'trigger', onEnter: (actor) => observed.push(actor) });
+  game.physics.attach(box(), { type: 'sensor', onEnter: (actor) => observed.push(actor) });
   game.start();
   game.step();
   assert.deepEqual(observed, []);
@@ -127,4 +127,35 @@ test('removing the actor inside a callback cancels later callbacks for that gene
   assert.equal(observed.length, 1);
   assert.notEqual(observed[0], hero);
   assert.equal(observed[0].object, hero.object);
+});
+
+test('two actors share a reusable sensor but can only consume an opt-in pickup once', () => {
+  const { game, hero, box } = setup();
+  assert.throws(() => game.physics.attach(box(), { type: 'trigger' }), /body type/);
+  assert.equal(game.onPickup, undefined);
+  const other = game.physics.attach(box(2), { type: 'dynamic' });
+  const pad = box();
+  const plate = game.physics.attach(pad, { type: 'sensor', size: [10, 10, 10] });
+  const gem = box();
+  const calls = [];
+  addPickup(game, gem, {
+    size: [10, 10, 10],
+    onCollect: (item, actor) => {
+      assert.equal(item.object, gem);
+      assert.equal(gem.visible, false);
+      calls.push(actor);
+    },
+  });
+  const contacts = () => game.events.filter((e) => e.b === plate.id).map((e) => e.type);
+  game.start();
+  game.step();
+  assert.deepEqual(contacts(), ['sensorEnter', 'sensorEnter']);
+  assert.ok([hero, other].includes(calls[0]));
+  hero.teleport(8, 0, 0);
+  game.step();
+  hero.teleport(0, 0, 0);
+  game.step();
+  assert.deepEqual(contacts(), ['sensorEnter', 'sensorEnter', 'sensorExit', 'sensorEnter']);
+  assert.equal(pad.visible, true);
+  assert.equal(calls.length, 1);
 });

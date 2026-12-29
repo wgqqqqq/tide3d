@@ -13,12 +13,17 @@ const hooks = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
+const { Game, Goals } = await import('./index.js');
 hooks.deregister();
 
 function create(storage) {
-  const game = new Game({ scene: new Scene(), camera: new PerspectiveCamera(), storage });
-  game.quests.add('gate');
+  const game = new Game({
+    progress: new Goals(),
+    scene: new Scene(),
+    camera: new PerspectiveCamera(),
+    storage,
+  });
+  game.progress.add('gate');
   return game;
 }
 
@@ -36,7 +41,7 @@ test('component state follows save/load across game instances and preserves cust
   const values = { hp: 4, point: [4, 3], stage: 'escort' };
   first.levels.add('port', (level) => connect(level, values));
   first.levels.go('port');
-  first.quests.advance('gate');
+  first.progress.advance('gate');
   const saved = first.save({ items: ['lamp'] });
   assert.deepEqual(saved.levels.port['npc:guard'], values);
   values.point[0] = 100;
@@ -48,7 +53,7 @@ test('component state follows save/load across game instances and preserves cust
   assert.deepEqual(second.load(), { items: ['lamp'] });
   second.levels.add('port', (level) => connect(level, restored));
   second.levels.go('port');
-  assert.equal(second.quests.get('gate'), 1);
+  assert.equal(second.progress.get('gate'), 1);
   assert.deepEqual(restored, { hp: 4, point: [4, 3], stage: 'escort' });
 });
 
@@ -82,7 +87,7 @@ test('same ID in different rooms, re-entry, clear and pre-disposal capture are i
 
 test('R and explicit load supersede an active room, including a save before go', () => {
   const game = create();
-  const empty = { version: 1, quests: { gate: 0 }, data: null };
+  const empty = { version: 2, progress: { gate: 0 }, data: null };
   assert.deepEqual(game.save(), empty);
   let state;
   game.levels.add('port', (level) => connect(level, (state = { hp: 10 })));
@@ -117,8 +122,8 @@ test('failed restore may mutate its detached copy, never the preceding level or 
     });
   });
   game.load({
-    version: 1,
-    quests: { gate: 1 },
+    version: 2,
+    progress: { gate: 1 },
     data: null,
     levels: { tower: { door: { locks: [1] } } },
   });
@@ -139,17 +144,17 @@ test('invalid state is rejected before replacing counters, the active room or du
   game.levels.add('port', (level) => level.persist('guard', { save: () => value, restore() {} }));
   game.levels.add('road', () => {});
   game.levels.go('port');
-  game.quests.advance('gate');
+  game.progress.advance('gate');
   const saved = game.save();
   for (const levels of [[], null, 2, { room: [] }, { room: null }, { room: { ' ': 2 } }]) {
-    assert.throws(() => game.load({ ...saved, quests: { gate: 0 }, levels }));
-    assert.equal(game.quests.get('gate'), 1);
+    assert.throws(() => game.load({ ...saved, progress: { gate: 0 }, levels }));
+    assert.equal(game.progress.get('gate'), 1);
   }
   for (value of [Infinity, new Date(), undefined, Promise.resolve(1), { nested: () => {} }]) {
     assert.throws(() => game.save(), TypeError);
     assert.throws(() => game.levels.go('road'), TypeError);
     assert.equal(game.levels.current, 'port');
-    assert.deepEqual(JSON.parse(store.get('tide3d.save')), saved);
+    assert.deepEqual(JSON.parse(store.get('tide3d.save.v2')), saved);
   }
   value = 2;
   game.levels.go('road');

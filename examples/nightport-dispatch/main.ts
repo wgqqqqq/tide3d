@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, type Level, type GameModel } from '@tide3d/engine';
+import { addLogistics, Game, type Level, type GameModel } from '@tide3d/engine';
 import suit from '../skybreak/aviator.glb';
 import { harborView } from './harbor';
 
@@ -19,7 +19,7 @@ const game = new Game({
   scene,
   camera,
   renderer,
-  saveKey: 'nightport.dispatch.v1',
+  saveKey: 'nightport.dispatch.v2',
   keys: {
     KeyA: 'yard',
     KeyD: 'mill',
@@ -34,15 +34,17 @@ const game = new Game({
 });
 
 function shift(level: Level, captain: GameModel) {
-  const line = level.logistics('channel', {
+  const line = addLogistics(level, 'channel', {
     population: 100,
     seed: 7104,
     credits: 60,
     travel: 210,
+    capacity: 12,
+    burst: 2,
     freight: 2,
-    factories: [
+    sites: [
       { id: 'yard', stock: 0, batch: 6, input: 2, period: 60, output: 1, price: 16 },
-      { id: 'mill', stock: 0, batch: 6, input: 2, period: 60, output: 2, price: 5 },
+      { id: 'mill', rank: 1, stock: 0, batch: 6, input: 2, period: 60, output: 2, price: 5 },
     ],
   });
   const view = harborView(game, level, scene, camera, captain);
@@ -66,7 +68,7 @@ function shift(level: Level, captain: GameModel) {
   level.persist('logbook', {
     save: () => ({ ...log }),
     restore: (v: typeof log) => {
-      if (v.received !== line.stats.factories.reduce((n, f) => n + f.delivered, 0))
+      if (v.received !== line.stats.sites.reduce((n, f) => n + f.delivered, 0))
         throw Error('Delivery log mismatch');
       log = { ...v };
       checkpoint = line.stats.tick;
@@ -103,7 +105,7 @@ function shift(level: Level, captain: GameModel) {
   let prior = line.stats.shipment;
   level.onTick(() => {
     const s = line.stats,
-      [yard, mill] = s.factories;
+      [yard, mill] = s.sites;
     const received = yard.delivered + mill.delivered;
     if (received !== log.received) {
       if (!prior || prior.quantity !== received - log.received) throw Error('Shipment mismatch');

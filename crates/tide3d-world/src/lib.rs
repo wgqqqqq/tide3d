@@ -25,6 +25,7 @@ mod partition;
 pub mod path;
 pub mod settlement;
 mod spatial;
+pub mod supply;
 pub mod trade;
 pub mod traffic;
 pub mod workforce;

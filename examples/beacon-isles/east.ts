@@ -1,3 +1,4 @@
+import { addParty, addEscort } from '@tide3d/engine';
 import type { Game, Level, NavGrid, RPG, WorldClock } from '@tide3d/engine';
 import type { Object3D } from '@tide3d/three';
 import { traveller } from './art';
@@ -34,7 +35,7 @@ export function eastIsland(
     game.audio.play('win');
     save();
   };
-  const battle = level.party('mill', {
+  const battle = addParty(level, 'mill', {
     grid,
     origin,
     enabled,
@@ -61,7 +62,7 @@ export function eastIsland(
       else save();
     },
   });
-  const walk = level.escort('fledgling', art.chick, {
+  const walk = addEscort(level, 'fledgling', art.chick, {
     leader: hero,
     grid,
     origin,

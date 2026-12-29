@@ -17,7 +17,7 @@ const hooks = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
+const { addThirdPerson, Game } = await import('./index.js');
 const { ThirdPersonController } = await import('./third-person.js');
 hooks.deregister();
 globalThis.__tideAgent = true;
@@ -241,7 +241,7 @@ test('level failure restores the active view and restart retires old steering', 
   game.levels.add('course', (level) => {
     hero = new T.Group();
     level.add(hero);
-    const current = level.thirdPerson(level.character(hero, { speed: 6 }));
+    const current = addThirdPerson(level, level.character(hero, { speed: 6 }));
     rig = current;
     level.onTick(() => current.update());
     level.onInput('reset', () => current.recenter());
@@ -250,7 +250,7 @@ test('level failure restores the active view and restart retires old steering', 
     const other = new T.Group();
     other.position.x = 900;
     level.add(other);
-    level.thirdPerson(level.character(other), { yaw: 1.1 });
+    addThirdPerson(level, level.character(other), { yaw: 1.1 });
     throw Error('Abort level');
   });
   game.levels.go('course');

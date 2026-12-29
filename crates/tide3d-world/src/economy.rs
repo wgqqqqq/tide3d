@@ -2,6 +2,7 @@
 //! The fixed-step simulation owns inventories, in-flight goods and payments.
 //! Region visibility and presentation have no effect on its progress.
 
+use crate::supply::{self, Transfer};
 use serde::{Deserialize, Serialize};
 
 /// Quantities and currency are integers. Durations are in 60 Hz ticks.
@@ -12,6 +13,7 @@ pub struct Recipe {
     pub reserve: u64,
     pub capacity: u64,
     pub batch: u64,
+    pub crew: u32,
     pub input: u64,
     pub output: u64,
     pub period: u64,
@@ -28,6 +30,7 @@ impl Recipe {
         let positive = [
             self.capacity,
             self.batch,
+            u64::from(self.crew),
             self.input,
             self.output,
             self.period,
@@ -58,18 +61,20 @@ impl Recipe {
         Ok(())
     }
 
+    fn process(self) -> supply::Recipe {
+        supply::Recipe {
+            input: self.input,
+            output: self.output,
+            period: self.period,
+        }
+    }
+
     /// Replenish when stock covers at most one trip on the slower route.
     fn reorder(self) -> u64 {
-        (self.input * self.travel.max(self.detour).div_ceil(self.period)).min(self.capacity - 1)
+        self.process()
+            .reorder_at(self.travel.max(self.detour))
+            .min(self.capacity - 1)
     }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Shipment {
-    quantity: u64,
-    departure: u64,
-    detour: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,7 +85,7 @@ struct Ledger {
     tick: u64,
     stock: u64,
     reserve: u64,
-    shipment: Option<Shipment>,
+    shipment: Option<Transfer<bool>>,
     produced: u64,
     credits: u64,
     delivered: u64,
@@ -103,7 +108,7 @@ impl Economy {
     pub fn from_recipe(recipe: Recipe) -> Result<Self, String> {
         recipe.validate()?;
         Ok(Self(Ledger {
-            version: 1,
+            version: 2,
             recipe,
             tick: 0,
             stock: recipe.stock,
@@ -141,7 +146,7 @@ impl Economy {
         recipe.validate()?;
         let ledger: Ledger =
             serde_json::from_str(saved).map_err(|e| format!("Invalid economy checkpoint: {e}"))?;
-        if ledger.version != 1 || ledger.recipe != recipe || !ledger.consistent() {
+        if ledger.version != 2 || ledger.recipe != recipe || !ledger.consistent() {
             return Err("Economy checkpoint does not match recipe or ledger".into());
         }
         Ok(Self(ledger))
@@ -167,21 +172,17 @@ impl Economy {
     /// carrier has zero duration. The original route stays fixed after departure.
     pub fn shipment(&self) -> (u64, u64, bool) {
         match self.0.shipment {
-            Some(order) => (
-                self.0.tick - order.departure,
-                self.0.duration(order),
-                order.detour,
-            ),
+            Some(order) => (self.0.tick - order.departed, order.duration, order.terms),
             None => (0, 0, false),
         }
     }
 
     /// Advance a fully staffed chain.
     pub fn step(&mut self, blocked: bool, hire: bool) -> [f64; 16] {
-        self.step_with(blocked, hire, [1, 3, 1])
+        self.step_with(blocked, hire, [1, self.0.recipe.crew, 1])
     }
 
-    /// One worker enables each facility. A carrier crew of three can move a
+    /// One worker enables each facility. A full transport crew can move a
     /// full batch. The output rate never scales with the total population.
     pub fn step_with(&mut self, blocked: bool, hire: bool, workers: [u32; 3]) -> [f64; 16] {
         let s = &mut self.0;
@@ -193,10 +194,7 @@ impl Economy {
             s.spend(r.hire_cost);
         }
 
-        if let Some(order) = s.shipment
-            && s.tick - order.departure == s.duration(order)
-        {
-            s.shipment = None;
+        if let Some(order) = Transfer::receive(&mut s.shipment, s.tick) {
             s.stock += order.quantity;
             s.delivered += order.quantity;
         }
@@ -209,31 +207,37 @@ impl Economy {
 
         // A stalled consumer may restart as soon as inputs arrive. Missed
         // cycles never accrue as future production or income.
-        if workers[2] != 0 && s.tick >= s.next_production && s.stock >= r.input {
-            s.stock -= r.input;
+        if workers[2] != 0
+            && let Some(units) = r
+                .process()
+                .produce(&mut s.stock, &mut s.next_production, s.tick)
+        {
             s.consumed += r.input;
-            s.produced += r.output;
-            s.credits += r.output * r.price;
-            s.next_production = s.tick + r.period;
+            s.produced += units;
+            s.credits += units * r.price;
         }
         if s.stock < r.input {
             s.starved_ticks += 1;
         }
 
         if workers[1] != 0 && s.can_dispatch(blocked) {
-            let lift = (u64::from(workers[1].min(3)) * r.batch).div_ceil(3);
+            let lift = (u64::from(workers[1].min(r.crew)) * r.batch).div_ceil(u64::from(r.crew));
             let quantity = lift.min(s.reserve).min(r.capacity - s.stock);
-            s.reserve -= quantity;
+            Transfer::dispatch(
+                &mut s.shipment,
+                &mut s.reserve,
+                quantity,
+                s.tick,
+                if blocked { r.detour } else { r.travel },
+                blocked,
+            )
+            .expect("validated free carrier and source");
+
             if blocked {
                 s.detours += 1;
                 s.spend(r.freight);
             }
             s.trips += 1;
-            s.shipment = Some(Shipment {
-                quantity,
-                departure: s.tick,
-                detour: blocked,
-            });
         }
         self.observe()
     }
@@ -272,14 +276,6 @@ impl Economy {
 }
 
 impl Ledger {
-    fn duration(&self, order: Shipment) -> u64 {
-        if order.detour {
-            self.recipe.detour
-        } else {
-            self.recipe.travel
-        }
-    }
-
     fn can_dispatch(&self, blocked: bool) -> bool {
         self.shipment.is_none()
             && self.reserve != 0
@@ -320,13 +316,13 @@ impl Ledger {
         let cargo = match s.shipment {
             None => 0,
             Some(order) => {
-                if order.departure == 0
-                    || order.departure > s.tick
-                    || s.tick - order.departure >= self.duration(order)
+                if order.departed == 0
+                    || !order.in_flight(s.tick)
+                    || order.duration != if order.terms { r.detour } else { r.travel }
                     || order.quantity == 0
                     || order.quantity > r.batch
-                    || (order.detour && s.detours == 0)
-                    || (!order.detour && s.trips <= s.detours)
+                    || (order.terms && s.detours == 0)
+                    || (!order.terms && s.trips <= s.detours)
                 {
                     return false;
                 }
@@ -368,7 +364,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const CONFIG: &str = r#"{"stock":14,"reserve":16,"capacity":24,"batch":8,
+    const CONFIG: &str = r#"{"stock":14,"reserve":16,"capacity":24,"batch":8,"crew":3,
         "input":2,"output":1,"period":60,"travel":60,"detour":84,
         "hireCost":20,"freight":2,"price":8,"credits":60}"#;
 
@@ -523,6 +519,7 @@ mod tests {
             travel: 42,
             detour: 72,
             hire_cost: 12,
+            crew: 3,
             freight: 3,
             price: 6,
             credits: 40,
@@ -581,7 +578,7 @@ mod tests {
             assert!(Economy::new(CONFIG, &data.to_string()).is_err(), "{key}");
         }
         let mut stale = valid;
-        stale["shipment"]["departure"] = json!(1);
+        stale["shipment"]["departed"] = json!(1);
         assert!(Economy::new(CONFIG, &stale.to_string()).is_err());
     }
 }

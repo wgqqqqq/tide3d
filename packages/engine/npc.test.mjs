@@ -18,7 +18,7 @@ const hook = registerHooks({
     };
   },
 });
-const { Game, NavGrid } = await import('./index.js');
+const { Game, NavGrid, addNPC, getNPC, huntQuest } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -39,7 +39,7 @@ function harbour({ data, enabled = () => true, combat = {}, persist = true } = {
     const model = new Group();
     model.position.set(1, 0, 1);
     level.add(hero, enemy);
-    guard = level.npc('guard', model, {
+    guard = addNPC(level, 'guard', model, {
       name: 'Iris',
       grid,
       patrol: [
@@ -48,21 +48,29 @@ function harbour({ data, enabled = () => true, combat = {}, persist = true } = {
       ],
       speed: 6,
       dialogue: ['Hello', 'Help me'],
-      quest: { title: 'Defend', enemy, reward: 'Badge' },
+      behavior: huntQuest({
+        title: 'Defend',
+        enemy,
+        reward: 'Badge',
+        onEvent: (e) => events.push(e),
+        onDefeated: (dead) => {
+          enemy.visible = !dead;
+        },
+        combat: {
+          range: 1,
+          hp: 6,
+          damage: 2,
+          enemyHp: 8,
+          enemyDamage: 1,
+          cooldown: 0.25,
+          enemyCooldown: 0.25,
+          assistRange: 3,
+          assistDamage: 4,
+          ...combat,
+        },
+      }),
       enabled,
       persist,
-      combat: {
-        range: 1,
-        hp: 6,
-        damage: 2,
-        enemyHp: 8,
-        enemyDamage: 1,
-        cooldown: 0.25,
-        enemyCooldown: 0.25,
-        assistRange: 3,
-        assistDamage: 4,
-        ...combat,
-      },
       onEvent: (e) => events.push(e),
     });
   });
@@ -79,7 +87,7 @@ function harbour({ data, enabled = () => true, combat = {}, persist = true } = {
 test('one declaration patrols, talks, waits at a closed gate, fights and awards exactly once', () => {
   const s = harbour();
   const { game, guard, hero, enemy, grid, events, tick, accept } = s;
-  assert.equal(game.npc('guard'), guard);
+  assert.equal(getNPC(game.find('guard')), guard);
   assert.deepEqual(game.query('npc'), [guard.object]);
   tick(5);
   assert.ok(guard.object.position.x > 1.4);
@@ -100,36 +108,35 @@ test('one declaration patrols, talks, waits at a closed gate, fights and awards 
   accept();
   tick(90);
   assert.equal(guard.state, 'blocked');
-  assert.equal(guard.enemyHp, 8);
+  assert.equal(guard.behavior.enemyHp, 8);
   grid.setBlocked(3, 1, false);
   tick(31);
   assert.equal(guard.state, 'fighting');
-  assert.equal(guard.hp, 5);
-  assert.equal(guard.enemyHp, 6);
-  assert.equal(guard.assist(hero), false);
+  assert.equal(guard.behavior.hp, 5);
+  assert.equal(guard.behavior.enemyHp, 6);
+  assert.equal(guard.behavior.assist(hero), false);
   hero.position.x = 4;
-  assert.ok(guard.assist(hero));
+  assert.ok(guard.behavior.assist(hero));
   tick();
-  assert.equal(guard.enemyHp, 2);
-  guard.assist(hero);
+  assert.equal(guard.behavior.enemyHp, 2);
+  guard.behavior.assist(hero);
   tick();
-  assert.equal(guard.enemyHp, 2);
+  assert.equal(guard.behavior.enemyHp, 2);
   tick(70);
-  assert.equal(guard.quest, 'ready');
+  assert.equal(guard.behavior.quest, 'ready');
   assert.equal(enemy.visible, false);
   hero.position.x = 1;
   assert.equal(guard.talk(hero), true);
-  assert.equal(guard.reward, 'Badge');
+  assert.equal(guard.behavior.reward, 'Badge');
   assert.equal(guard.talk(hero), false);
   assert.equal(events.filter((e) => e.type === 'reward').length, 1);
-  const row = game.snapshot().scene.find((s) => s.npc);
-  assert.deepEqual(row.npc, guard.snapshot());
+  assert.deepEqual(game.snapshot().components['npc:guard'], guard.snapshot());
   const restored = harbour({ data: game.save() });
-  assert.equal(restored.guard.reward, 'Badge');
+  assert.equal(restored.guard.behavior.reward, 'Badge');
   assert.equal(restored.enemy.visible, false);
   assert.equal(restored.guard.talk(restored.hero), false);
   game.levels.clear();
-  assert.equal(game.npc('guard'), undefined);
+  assert.equal(getNPC(game.find('guard')), undefined);
   assert.equal(guard.talk(hero), false);
 });
 
@@ -152,7 +159,7 @@ test('combat checkpoint restores HP and cooldowns without replaying an attack', 
     b.tick();
     assert.deepEqual(b.game.save(), a.game.save());
   }
-  assert.equal(a.guard.quest, 'ready');
+  assert.equal(a.guard.behavior.quest, 'ready');
 });
 
 test('failed combat can be retried, and a wall prevents strikes and interactions', () => {
@@ -165,14 +172,14 @@ test('failed combat can be retried, and a wall prevents strikes and interactions
   hero.position.set(1, 0, 0);
   accept();
   tick(2);
-  assert.equal(guard.enemyHp, 8);
+  assert.equal(guard.behavior.enemyHp, 8);
   grid.setBlocked(3, 1, false);
   tick(1);
-  assert.equal(guard.quest, 'failed');
-  assert.equal(guard.hp, 0);
+  assert.equal(guard.behavior.quest, 'failed');
+  assert.equal(guard.behavior.hp, 0);
   assert.ok(guard.talk(hero));
-  assert.equal(guard.hp, 1);
-  assert.equal(guard.enemyHp, 8);
+  assert.equal(guard.behavior.hp, 1);
+  assert.equal(guard.behavior.enemyHp, 8);
   assert.equal(events.at(-1).type, 'retry');
 });
 
@@ -194,17 +201,113 @@ test('a plain patrol NPC needs no combat data and can talk repeatedly', () => {
   const game = createGame();
   game.levels.add('road', (level) => {
     const grid = level.own(new NavGrid(3, 3));
-    level.npc('farmer', new Group(), { grid, dialogue: ['Morning!'] });
+    addNPC(level, 'farmer', new Group(), { grid, dialogue: ['Morning!'] });
     level.add(level.register('hero', new Group()));
   });
   game.levels.go('road');
-  const farmer = game.npc('farmer');
+  const farmer = getNPC(game.find('farmer'));
   for (let i = 0; i < 3; i++) {
     farmer.talk(game.find('hero'));
     assert.equal(farmer.line, 'Morning!');
     farmer.talk(game.find('hero'));
     assert.equal(farmer.line, null);
   }
-  assert.equal(farmer.quest, 'none');
-  assert.equal(farmer.hp, null);
+  assert.equal(farmer.behavior, undefined);
+  assert.equal(farmer.snapshot().behavior, null);
+});
+
+test('custom noncombat policy owns motion, state and release', () => {
+  let disposed = 0;
+  function robot(data, kind = 'inspection') {
+    const game = createGame();
+    if (data) game.load(data);
+    let unit;
+    game.levels.add('hangar', (level) => {
+      const grid = level.own(new NavGrid(6, 2));
+      unit = addNPC(level, 'unit', new Group(), {
+        grid,
+        speed: 6,
+        patrol: [[0, 1]],
+        behavior: (actor) => {
+          let scanning = false;
+          return {
+            kind,
+            get state() {
+              return scanning ? 'scanning' : undefined;
+            },
+            interact() {
+              scanning = true;
+            },
+            step(delta) {
+              if (!scanning) return false;
+              if (actor.move([4, 0], delta)) scanning = false;
+              return false; // Movement already consumed this tick. No patrol write.
+            },
+            inspect: () => ({ scanning }),
+            save: () => scanning,
+            restore(value) {
+              if (typeof value !== 'boolean') throw TypeError('invalid inspection phase');
+              scanning = value;
+            },
+            dispose() {
+              disposed++;
+            },
+          };
+        },
+      });
+      level.add(level.register('driver', new Group()));
+    });
+    game.levels.go('hangar');
+    return { game, unit };
+  }
+  const first = robot();
+  assert.equal(first.unit.state, 'patrol');
+  assert(first.unit.talk(first.game.find('driver')));
+  first.game.step();
+  assert.equal(first.unit.state, 'scanning');
+  assert.equal(first.unit.object.position.z, 0);
+  const save = first.game.save();
+  const next = robot(save);
+  assert.deepEqual(next.game.snapshot().components['npc:unit'].behavior, {
+    kind: 'inspection',
+    scanning: true,
+  });
+  for (let i = 0; i < 42; i++) {
+    first.game.step();
+    next.game.step();
+    assert.deepEqual(next.game.save(), first.game.save());
+  }
+  assert.equal(next.unit.state, 'patrol');
+  const model = next.unit.object;
+  next.game.levels.clear();
+  assert.equal(getNPC(model), undefined);
+  assert.equal(disposed, 1);
+  assert.throws(() => robot(save, 'different'), /Cannot restore NPC/);
+  assert.equal(disposed, 2);
+  save.levels.hangar['npc:unit'].behavior.data = 42;
+  assert.throws(() => robot(save), /invalid inspection phase/);
+});
+
+test('presentation is owned by the game even after the combat policy finishes', () => {
+  const game = createGame();
+  let guide;
+  const other = new Group();
+  game.levels.add('arena', (level) => {
+    const grid = level.own(new NavGrid(3, 3));
+    level.add(other);
+    guide = addNPC(level, 'trainer', new Group(), {
+      grid,
+      behavior: huntQuest({
+        title: 'Practice',
+        enemy: other,
+        reward: 'Score',
+        combat: { enemyHp: 1 },
+      }),
+    });
+  });
+  game.levels.go('arena');
+  guide.talk(other);
+  game.step();
+  assert.equal(guide.behavior.quest, 'ready');
+  assert.equal(other.visible, true);
 });

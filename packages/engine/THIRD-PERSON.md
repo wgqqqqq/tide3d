@@ -1,16 +1,18 @@
 # 第三人称移动和跟随相机
 
-Alpha-2 的 `level.thirdPerson` 把拖动视角、转身、移动和镜头避障交给同一个控制器。动作关卡可以边跑边瞄准，探索关卡可以在平台上等候、跳离。两者使用相同的[角色胶囊](PHYSICS.md)和[跨端输入](CONTROLS.md)。
+Alpha-2 的 `addThirdPerson` 把拖动视角、转身、移动和镜头避障交给同一个控制器。动作关卡可以边跑边瞄准，探索关卡可以在平台上等候、跳离。两者使用相同的[角色胶囊](PHYSICS.md)和[跨端输入](CONTROLS.md)。
 
 ## 在固定步中驱动
 
 创建 `Game` 时传入 `touch: true, look: true, keys: { ShiftLeft: 'sprint' }`。下面的代码放在关卡构建函数内。把模型挂在直立的 `hero` 下，模型正面朝局部 +Z。默认方向键移动，空格跳跃，E 回正。触屏可用面板的按住按钮绑定 `sprint`。
 
 ```ts
+import { addThirdPerson } from '@tide3d/engine';
+
 hero.position.set(0, 0.9, 6);
 level.add(hero);
 const body = level.character(hero, { speed: 5.6, jumpHeight: 1.36 });
-const view = level.thirdPerson(body, { distance: 5.15, height: 2.25 });
+const view = addThirdPerson(level, body, { distance: 5.15, height: 2.25 });
 
 level.onInput('interact', () => view.recenter());
 level.onInput('jump', () => {
@@ -53,7 +55,7 @@ const { moving, sprinting } = view.update({
 | `cameraRadius` | `0` | 正值时沿相机臂扫过指定半径的球，单位与场景相同。默认只查中心射线 |
 | `sprintMultiplier` | 1.65 | 冲刺速度倍率，最小值为 1 |
 
-`view.yaw` 和 `view.height` 记录当前偏航和期望高度，`recenter()` 恢复初始值。控制器从首次更新开始沿胶囊中心上方 `aimHeight` 向期望机位查询障碍，跳过自身和传感器。命中时 `view.occluded` 为真，障碍移开后立即恢复距离。设置 `level.thirdPerson(body, { cameraRadius: 0.35 })` 可以提前发现离轴的墙角。半径过大会让狭窄处镜头过近。球形近似不精确匹配相机的近裁面，两种方式都不会检测只有视觉网格的装饰。跟随位置取自上一步物理快照，未做渲染插值。
+`view.yaw` 和 `view.height` 记录当前偏航和期望高度，`recenter()` 恢复初始值。控制器从首次更新开始沿胶囊中心上方 `aimHeight` 向期望机位查询障碍，跳过自身和传感器。命中时 `view.occluded` 为真，障碍移开后立即恢复距离。设置 `addThirdPerson(level, body, { cameraRadius: 0.35 })` 可以提前发现离轴的墙角。半径过大会让狭窄处镜头过近。球形近似不精确匹配相机的近裁面，两种方式都不会检测只有视觉网格的装饰。跟随位置取自上一步物理快照，未做渲染插值。
 
 [通行与镜头专项](../../examples/clearance-lab/main.ts)内按 C 切换视角，按空格改变门宽。镜头半径始终为 0.7，独立于按 E 变更的货舱大小。
 

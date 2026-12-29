@@ -3,7 +3,7 @@
 用 `ProceduralWorld` 把一块地形、松林、码头和阵雨挂在同一个 three.js 节点上。下面的函数放在已布光的关卡中调用。运输模拟与画面共用同一个封航状态，恢复存档时雨丝也会定位到相应时刻。
 
 ```ts
-import { ProceduralWorld, type Level } from '@tide3d/engine';
+import { addSettlement, ProceduralWorld, type Level } from '@tide3d/engine';
 
 function harbor(level: Level) {
   const world = level.own(new ProceduralWorld(level.root, { seed: 42 }));
@@ -16,7 +16,7 @@ function harbor(level: Level) {
   world.district(dock, { rows: 2, columns: 5, height: 3, light: 0xffb45a });
 
   const rain = world.weather({ type: 'rain', size: [40, 12, 32], count: 600 });
-  const port = level.settlement('harbor');
+  const port = addSettlement(level, 'harbor');
   level.onTick(() => {
     const { tick, blocked } = port.stats;
     rain.update(tick, blocked);
@@ -25,7 +25,7 @@ function harbor(level: Level) {
 }
 ```
 
-在游戏事件中调用返回对象的 `closeFor(600)` 即可从下一模拟步开始封航 10 秒。`level.settlement` 会自动推进模拟。换成 `style: 'cactus'` 和 `type: 'dust'` 可用于荒漠。见[夜港风暴](../../examples/nightport/storm.ts)和[峡谷前哨](../../examples/outpost/landscape.ts)。
+在游戏事件中调用返回对象的 `closeFor(600)` 即可从下一模拟步开始封航 10 秒。`addSettlement` 会自动推进模拟。换成 `style: 'cactus'` 和 `type: 'dust'` 可用于荒漠。见[夜港风暴](../../examples/nightport/storm.ts)和[峡谷前哨](../../examples/outpost/landscape.ts)。
 
 ## 放置与查询
 

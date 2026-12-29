@@ -1,19 +1,20 @@
+import { addRPG, addBuildSite } from '@tide3d/engine';
 import type { GroundPoint, Level, Placement } from '@tide3d/engine';
 import type { Object3D } from '@tide3d/three';
 
 type Repair = 'idle' | 'reserved' | 'complete';
 
 export function relayBattery(level: Level, model: Object3D) {
-  const bag = level.rpg('pack', {
+  const bag = addRPG(level, 'pack', {
     items: { battery: {} },
     drops: { starter: { items: { battery: 1 } } },
   });
   bag.loot('starter'); // One grant, including across loads.
 
-  const site = level.buildSite('tower', {
-    pieces: { relay: { model, size: [1, 1, 1] } },
+  const site = addBuildSite(level, 'tower', {
+    inventory: bag.inventory,
+    pieces: { relay: { model, size: [1, 1, 1], cost: { battery: 1 } } },
     persist: true,
-    blocked: () => bag.count('battery') === 0,
   });
   let repair: Repair = 'idle';
   level.persist<Repair>('repair', {
@@ -26,20 +27,15 @@ export function relayBattery(level: Level, model: Object3D) {
     get repair() { return repair; },
     get relays() { return site.buildings; },
     preview(at: GroundPoint): Placement {
-      const result = site.preview('relay', at);
-      // This site only uses blocked for battery shortages.
-      return result.reason === 'blocked' ? { ...result, reason: 'resources' } : result;
+      return site.preview('relay', at);
     },
     build(at: GroundPoint) {
-      const relay = site.place('relay', at); // Recheck before charging.
-      if (!relay) return;
-      if (bag.use('battery')) return relay.id;
-      site.remove(relay.id);
+      return site.place('relay', at)?.id;
     },
     dismantle(id: string) {
-      if (!site.remove(id)) return false;
+      if (!site.remove(id, { refund: true })) return false;
       site.hide();
-      return bag.give('battery');
+      return true;
     },
     reserve() {
       if (repair !== 'idle' || !bag.use('battery')) return false;

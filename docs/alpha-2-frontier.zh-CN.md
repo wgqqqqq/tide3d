@@ -1,5 +1,7 @@
 # Alpha-2 第十一轮 · 从物理和渲染到第三人称生存建造
 
+> 本文记录当轮实现。当前 SDK 和存档格式见[第三十四轮迁移说明](alpha-2-gameplay-boundaries.zh-CN.md)。
+
 [正式计划](engine-plan.zh-CN.md) · [能力清单](capabilities.zh-CN.md) · [《林火守夜》操作与攻略](../examples/emberwatch/README.md) · [上一批](alpha-2-systems.zh-CN.md)
 
 ## 四个专项先验收

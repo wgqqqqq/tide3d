@@ -2,6 +2,10 @@
 // Each step returns a host input command once its observed predicate holds.
 const hunting = verificationRoute === 'hunt';
 const chosenSpell = hunting ? 'nova' : 'rush';
+const readGuard = () => {
+  const npc = getNPC(game.find('lan')).snapshot();
+  return { ...npc, ...npc.behavior };
+};
 const readIsles = () => ({
   ...story.snapshot(),
   tick: game.tick,
@@ -11,24 +15,24 @@ const readIsles = () => ({
   x: game.find('player').position.x,
   z: game.find('player').position.z,
   courier: game.find('courier').position.z,
-  wind: game.quests.get('wind'),
-  shells: game.quests.get('shells'),
-  gate: game.quests.get('gate'),
+  wind: goals.get('wind'),
+  shells: goals.get('shells'),
+  gate: goals.get('gate'),
   lock: game.levels.gameplay().components.gate,
   solid: game.physics.overlapSphere([0, 0.3, -7], 0.09).length,
-  beacon: game.quests.get('beacon'),
+  beacon: goals.get('beacon'),
   items: [...picked],
   saved,
   friends: game.query('friend').length,
   npcCount: game.query('npc').length,
-  npc: game.npc('lan').snapshot(),
+  npc: readGuard(),
   lanX: game.find('lan').position.x,
   lanZ: game.find('lan').position.z,
   crab: game.find('reef.crab').visible,
   detail: game.levels.detail.snapshot(),
 });
 const stages =
-  game.npc('lan').quest === 'available'
+  getNPC(game.find('lan')).behavior.quest === 'available'
     ? [
         ['menu', (s) => s.phase === 'menu' && s.tick > 10 && s.detail.low === 26, 'click'],
         [
@@ -53,7 +57,7 @@ const stages =
         ['assist', (s) => s.npc.hp === 5 && s.npc.enemyHp === 11 && s.saved, 'KeyP'],
         ['suspended', (s) => s.phase === 'paused' && s.npc.enemyHp === 11],
       ]
-    : game.quests.get('wind') === 0
+    : goals.get('wind') === 0
       ? [
           [
             'resumed',
@@ -84,13 +88,13 @@ const stages =
             'KeyB',
           ],
           ['shop', (s) => s.page === 'shop', 'Digit1'],
-          ['purchase', (s) => s.rpg.items.staff === 1 && s.rpg.coins === 4, 'Digit2'],
-          ['supplies', (s) => s.rpg.items.spark === 1 && s.rpg.coins === 2, 'Digit3'],
-          ['sell', (s) => s.rpg.coins === 3 && !s.rpg.items.spark, 'Digit2'],
-          ['restock', (s) => s.rpg.coins === 1 && s.rpg.items.spark === 1, 'Digit2'],
+          ['purchase', (s) => s.rpg.gear.includes('staff') && s.rpg.coins === 4, 'Digit2'],
+          ['supplies', (s) => s.rpg.inventory.amounts.spark === 1 && s.rpg.coins === 2, 'Digit3'],
+          ['sell', (s) => s.rpg.coins === 3 && !s.rpg.inventory.amounts.spark, 'Digit2'],
+          ['restock', (s) => s.rpg.coins === 1 && s.rpg.inventory.amounts.spark === 1, 'Digit2'],
           [
             'short',
-            (s) => s.rpg.coins === 1 && s.rpg.items.spark === 1 && s.message === '金币不足',
+            (s) => s.rpg.coins === 1 && s.rpg.inventory.amounts.spark === 1 && s.message === '金币不足',
             'KeyI',
           ],
           ['bag', (s) => s.page === 'bag' && !s.rpg.equipment.hand, 'Digit1'],
@@ -125,7 +129,7 @@ const stages =
           [
             'turn',
             (s) =>
-              !s.rpg.items.spark &&
+              !s.rpg.inventory.amounts.spark &&
               s.party.enemies[0].hp === 0 &&
               s.party.allies.every((a) => a.target === 'ember'),
           ],
@@ -140,7 +144,7 @@ const stages =
               s.quest === 'report' &&
               s.party.status === 'won' &&
               s.rpg.coins === 7 &&
-              s.rpg.items.ring === 1 &&
+              s.rpg.gear.includes('ring') &&
               s.rpg.level === 2 &&
               s.saved,
           ],
@@ -235,7 +239,7 @@ const stages =
                       s.east.status === 'won' &&
                       s.quest === 'light' &&
                       s.rpg.equipment.back === 'plume' &&
-                      !s.rpg.items.bell &&
+                      !s.rpg.gear.includes('bell') &&
                       s.weather.weather === 'clear',
                     '+ArrowLeft',
                   ],
@@ -257,7 +261,7 @@ const stages =
                       s.escort.status === 'arrived' &&
                       s.quest === 'light' &&
                       s.rpg.equipment.back === 'bell' &&
-                      !s.rpg.items.plume &&
+                      !s.rpg.gear.includes('plume') &&
                       s.weather.weather === 'clear',
                     'KeyQ',
                   ],
@@ -326,7 +330,7 @@ const stages =
                 s.escort.status === 'idle' &&
                 s.weather.weather === 'clear' &&
                 !s.rpg.coins &&
-                !s.rpg.items.staff &&
+                !s.rpg.gear.includes('staff') &&
                 s.party.status === 'active' &&
                 s.npc.hp === 6 &&
                 s.npc.enemyHp === 16 &&

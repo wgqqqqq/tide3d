@@ -1,15 +1,17 @@
 # 玩家战斗、蓄力预警和闪避
 
-Alpha-2 第八轮。用 `level.combat()` 配置一名玩家和 1 至 32 个敌人。在每个活动的固定步调用一次 `step()`，传入双方距离和本步输入。Rust 判定射程、攻击时机、护盾、伤害和死亡。TS 负责选敌、移动和反馈。退出关卡、同名重开或关卡构建失败时，关卡负责释放对应的战斗实例。
+Alpha-2 第八轮。用 `addCombat(level, options)` 配置一名玩家和 1 至 32 个敌人。在每个活动的固定步调用一次 `step()`，传入双方距离和本步输入。Rust 判定射程、攻击时机、护盾、伤害和死亡。TS 负责选敌、移动和反馈。退出关卡、同名重开或关卡构建失败时，关卡负责释放对应的战斗实例。
 
 ## 给角色加上攻击和闪避
 
 把下面的代码放进关卡构建函数。假设角色 `hero`、普通敌人 `drone`、首领 `boss` 已在同一父节点下，并且父节点没有缩放。将 `attack` 和 `dodge` 绑定到键盘或[触屏按钮](CONTROLS.md)。如果已经有角色控制器，复用原来的 `rig`，每步只更新一次。
 
 ```ts
-const rig = level.thirdPerson(level.character(hero));
+import { addThirdPerson, addCombat } from '@tide3d/engine';
+
+const rig = addThirdPerson(level, level.character(hero));
 const targets = [drone, boss];
-const fight = level.combat({
+const fight = addCombat(level, {
   hp: 5, shield: 2, range: 8, damage: 2, cooldownTicks: 15,
   invulnerabilityTicks: 30, dodgeTicks: 12, dodgeCooldownTicks: 45,
   enemies: [

@@ -1,4 +1,4 @@
-import { streamCells } from '@tide3d/engine';
+import { addSettlement, streamCells } from '@tide3d/engine';
 import * as T from '@tide3d/three';
 import { setup, shift, population } from '../industry/shift';
 import { amber, aqua, box, harbor, ink, ochre, quay, white } from '../nightport/port';
@@ -26,7 +26,7 @@ const pass = new HarborPass(scene, clock, boat);
 game.postProcess = pass;
 
 game.levels.add('port', (level) => {
-  const yard = level.settlement('shipyard', { population, stock: 14, seed: 7104 });
+  const yard = addSettlement(level, 'shipyard', { population, stock: 14, seed: 7104 });
   const weather = level.own(storm(scene));
   const docks = level.own(
     streamCells(

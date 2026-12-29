@@ -13,11 +13,11 @@ cargo tide play examples/sky-post/main.ts --platform macos
 2. 飞机下方的虚线变绿时按空格或点击投递。错过目标后等飞机返航。
 3. 按 P 暂停或继续，按 M 静音，按 R 重开。失焦后需手动继续。三件都送达后在本地保留最低投递次数。
 
-在 [main.ts](main.ts) 查看如何用 `game.ui.mount()` 和 `game.ui.hit()` 组织三个面板，配合 `GameSession`、`game.audio.sustain()`、`game.quests` 和 `game.save()`。美术部分在 [harbor.ts](harbor.ts)。中文由 Web 和 macOS 的宿主字体绘制，其他环境需要可用的中文字形。
+在 [main.ts](main.ts) 查看如何用 `game.ui.mount()` 和 `game.ui.hit()` 组织三个面板，配合 `GameSession`、`game.audio.sustain()`、`Goals` 和 `game.save()`。美术部分在 [harbor.ts](harbor.ts)。中文由 Web 和 macOS 的宿主字体绘制，其他环境需要可用的中文字形。
 
 ## 可重复验证
 
-下列命令使用[按键记录](replay.json)运行 320 个固定步。第 1 步起飞，第 41、140、239 步投递。最终应出现 `final.quests.deliveries === 3`。这项检查只验证逻辑。检查画面和声音时请使用上面的可玩入口。
+下列命令使用[按键记录](replay.json)运行 320 个固定步。第 1 步起飞，第 41、140、239 步投递。最终应出现 `final.progress.deliveries === 3`。这项检查只验证逻辑。检查画面和声音时请使用上面的可玩入口。
 
 ```sh
 cargo tide simulate --entry examples/sky-post/main.ts --input examples/sky-post/replay.json --host macos --ticks 320 --headless --json

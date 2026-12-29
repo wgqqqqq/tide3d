@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
+import { addBuildSite, Game, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
 import kit from '../skybreak/kit.glb';
 import { lodge, shore } from './island';
 
@@ -9,6 +9,7 @@ const camera = new T.PerspectiveCamera(36, 1.6, 0.1, 90);
 const sun = shore(scene);
 const cabin = lodge();
 const game = new Game({
+  saveKey: 'frontier-lab.v2',
   scene,
   camera,
   panelInput: true,
@@ -19,7 +20,7 @@ let round = 0;
 game.levels.add('islands', (level) => {
   const visits = ++round;
   const lanes = level.own(new NavGrid(7, 5));
-  const site = level.buildSite('base', {
+  const site = addBuildSite(level, 'base', {
     navigation: { grid: lanes, origin: [-3, -2] },
     pieces: {
       cabin: {
@@ -33,7 +34,7 @@ game.levels.add('islands', (level) => {
         },
       },
     },
-    resources: { wood: 5 },
+    inventory: { wood: 5 },
     persist: true,
   });
   const bank = level.own(new AssetStream({ budgetBytes: 65536 }));
@@ -84,7 +85,7 @@ game.levels.add('islands', (level) => {
       .text(away ? 'FROST CAY' : 'PINE CAY', 24, 11, { scale: 5, color: cream })
       .text(label, 24, 61, { scale: 2 })
       .rect(832, 0, 268, 88, ink)
-      .text('WOOD   ' + site.amount('wood'), 1075, 11, { scale: 4, color: cream, align: 'right' })
+      .text('WOOD   ' + site.inventory.count('wood'), 1075, 11, { scale: 4, color: cream, align: 'right' })
       .text('CABIN COST   3', 1075, 58, { scale: 2, align: 'right' });
     const home = site.mounted[0];
     if (home) {
@@ -198,7 +199,7 @@ game.levels.add('islands', (level) => {
       pending: areas.stats.running + areas.stats.queued,
       loads,
       landmarks: level.query('landmark').length,
-      wood: site.amount('wood'),
+      wood: site.inventory.count('wood'),
       buildings: site.buildings.length,
       turn: site.buildings[0]?.turn ?? turn,
       live: level.query('house').length,

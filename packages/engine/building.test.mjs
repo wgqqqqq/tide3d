@@ -18,7 +18,7 @@ const hook = registerHooks({
       : next(name, ctx);
   },
 });
-const { Game, AssetStream, NavGrid } = await import('./index.js');
+const { addBuildSite, Game, AssetStream, NavGrid } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -27,7 +27,7 @@ const model = new T.Mesh(new T.BoxGeometry(3, 2, 1));
 model.position.y = 1;
 const options = {
   pieces: { wall: { model, size: [3, 2, 1], tags: ['barrier'], cost: { wood: 2 } } },
-  resources: { wood: 4 },
+  inventory: { wood: 4 },
   blocked: ({ x }) => x > 4,
   persist: true,
 };
@@ -37,7 +37,7 @@ test('one definition snaps, previews, checks and builds, sharing geometry with m
   let site;
   g.levels
     .add('a', (l) => {
-      site = l.buildSite('camp', options);
+      site = addBuildSite(l, 'camp', options);
     })
     .go('a');
   g.start();
@@ -52,7 +52,7 @@ test('one definition snaps, previews, checks and builds, sharing geometry with m
   assert.equal(g.find(wall.id).children[0].material, model.material);
   assert.equal(site.check('wall', [0, 1]).reason, 'occupied');
   assert.equal(site.place('wall', [0, 1]), undefined);
-  assert.equal(site.amount('wood'), 2);
+  assert.equal(site.inventory.count('wood'), 2);
   assert.ok(site.place('wall', [2, 0]));
   assert.equal(site.check('wall', [-3, 0]).reason, 'resources');
   g.step();
@@ -60,7 +60,7 @@ test('one definition snaps, previews, checks and builds, sharing geometry with m
   assert.equal(hit(g, 0, 2), 0);
   assert.ok(site.remove(wall.id, { refund: true }));
   assert.equal(site.remove(wall.id, { refund: true }), false);
-  assert.equal(site.amount('wood'), 2);
+  assert.equal(site.inventory.count('wood'), 2);
   assert.equal(g.find(wall.id), undefined);
   assert.equal(g.query('barrier').length, 1);
   site.setActive(false);
@@ -74,7 +74,7 @@ test('successful and blocked previews are directly inspectable JSON values', () 
   let preview;
   g.levels
     .add('a', (l) => {
-      const site = l.buildSite('room', options);
+      const site = addBuildSite(l, 'room', options);
       l.inspect('build', () => ({ preview }));
       preview = site.preview('wall', [0, 0]);
       l.onInput('reject', () => {
@@ -92,10 +92,10 @@ test('failed ID registration rolls back cost, clone, collider and tags', () => {
   const g = setup();
   g.levels
     .add('a', (l) => {
-      const site = l.buildSite('camp', options);
+      const site = addBuildSite(l, 'camp', options);
       l.register('camp/1', new T.Group());
       assert.throws(() => site.place('wall', [0, 0]), /Duplicate/);
-      assert.equal(site.amount('wood'), 4);
+      assert.equal(site.inventory.count('wood'), 4);
       assert.equal(l.root.children.length, 0);
       assert.deepEqual(site.buildings, []);
     })
@@ -108,7 +108,7 @@ test('streaming releases the live scope and restores one set of shapes without c
   let site;
   g.levels
     .add('a', (l) => {
-      site = l.buildSite('camp', options);
+      site = addBuildSite(l, 'camp', options);
     })
     .go('a');
   const wall = site.place('wall', [0, 0]);
@@ -128,7 +128,7 @@ test('streaming releases the live scope and restores one set of shapes without c
   assert.equal(g.load(checkpoint).hp, 5);
   g.levels.go('a');
   g.step();
-  assert.equal(site.amount('wood'), 2);
+  assert.equal(site.inventory.count('wood'), 2);
   assert.equal(site.buildings[0].id, wall.id);
   assert.equal(hit(g), 1);
   assert.ok(site.place('wall', [3, 0]));
@@ -143,7 +143,7 @@ test('first physics result works on tick zero and is cancelled if the level depa
     calls = [];
   g.levels
     .add('a', (l) => {
-      const site = l.buildSite('camp', { ...options, persist: false });
+      const site = addBuildSite(l, 'camp', { ...options, persist: false });
       site.place('wall', [0, 0]);
       l.onReady(() => calls.push([g.tick, hit(g)]));
       l.onReady(() => calls.push('cancelled'))();
@@ -160,7 +160,7 @@ test('first physics result works on tick zero and is cancelled if the level depa
     [2, 1],
   ]);
 });
-test('one state per ID survives dormancy and checkpoints, including old snapshots', () => {
+test('one state per ID survives dormancy and checkpoints with optional state fields', () => {
   const game = setup();
   let site;
   const state = { hp: 6, title: 'red', locked: false };
@@ -171,7 +171,7 @@ test('one state per ID survives dormancy and checkpoints, including old snapshot
   };
   game.levels
     .add('a', (level) => {
-      site = level.buildSite('camp', {
+      site = addBuildSite(level, 'camp', {
         pieces: { wall: { model, size: [3, 2, 1], state, onSync } },
         persist: true,
       });
@@ -233,7 +233,7 @@ test('100 rotated builds release state, tags, nav and physical footprints withou
     .add('a', (level) => {
       grid = level.own(new NavGrid(7, 7));
       grid.setBlocked(3, 4);
-      site = level.buildSite('camp', {
+      site = addBuildSite(level, 'camp', {
         ...options,
         navigation: { grid, origin: [-3, -3] },
         pieces: { wall: { ...options.pieces.wall, state: { hp: 3 } } },
@@ -243,7 +243,7 @@ test('100 rotated builds release state, tags, nav and physical footprints withou
   game.start();
   for (let i = 0; i < 100; i++) {
     const b = site.place('wall', [0, 0], 1);
-    assert.equal(site.amount('wood'), 2);
+    assert.equal(site.inventory.count('wood'), 2);
     site.setState(b.id, { hp: 1 });
     game.step();
     assert.ok(grid.isBlocked(3, 2));
@@ -260,7 +260,7 @@ test('100 rotated builds release state, tags, nav and physical footprints withou
     }
     site.remove(b.id, { refund: true });
     game.step();
-    assert.equal(site.amount('wood'), 4);
+    assert.equal(site.inventory.count('wood'), 4);
     assert.equal(grid.isBlocked(3, 2), false);
     assert.equal(grid.isBlocked(3, 4), true);
     assert.equal(hit(game), 0);
@@ -276,7 +276,7 @@ test('a failed appearance callback cannot spend resources or leave live bindings
   game.levels
     .add('a', (level) => {
       grid = level.own(new NavGrid(5, 5));
-      site = level.buildSite('camp', {
+      site = addBuildSite(level, 'camp', {
         ...options,
         navigation: { grid },
         pieces: {
@@ -295,7 +295,7 @@ test('a failed appearance callback cannot spend resources or leave live bindings
   game.step();
   assert.equal(grid.revision, 0);
   assert.equal(hit(game, 1, 1), 0);
-  assert.equal(site.amount('wood'), 4);
+  assert.equal(site.inventory.count('wood'), 4);
   assert.equal(site.snapshot().next, 1);
   game.levels.clear();
 });
@@ -400,12 +400,12 @@ test('zero cost stays numeric and a hit resolves the saved building identity', (
   const game = setup();
   game.levels
     .add('free', (level) => {
-      const site = level.buildSite('park', {
+      const site = addBuildSite(level, 'park', {
         pieces: { marker: { model, size: [1, 2, 1], cost: { stone: 0 } } },
       });
       const row = site.place('marker', [0, 0]);
-      assert.equal(site.amount('stone'), 0);
-      assert.equal(site.snapshot().resources.stone, 0);
+      assert.equal(site.inventory.count('stone'), 0);
+      assert.deepEqual(site.snapshot().inventory.amounts, {});
       level.onReady(() => {
         const hit = game.physics.raycast([0, 1, 3], [0, 0, -1]);
         assert.equal(hit.body.object.userData.buildingId, row.id);
@@ -413,4 +413,52 @@ test('zero cost stays numeric and a hit resolves the saved building identity', (
     })
     .go('free');
   game.start();
+});
+
+test('two sites borrow one store, with no second spend in onSync or duplicate save data', () => {
+  const game = setup();
+  let a, b;
+  let nested = true;
+  game.levels
+    .add('camp', (level) => {
+      a = addBuildSite(level, 'a', options);
+      b = addBuildSite(level, 'b', {
+        inventory: a.inventory,
+        persist: true,
+        pieces: {
+          post: {
+            ...options.pieces.wall,
+            cost: { wood: 2, stone: 1 },
+            onSync() {
+              if (nested) a.inventory.spend({ wood: 1 });
+            },
+          },
+        },
+      });
+    })
+    .go('camp');
+  game.start();
+  assert.equal(b.check('post', [0, 0]).reason, 'resources');
+  a.inventory.grant({ stone: 1 });
+  assert.throws(() => b.place('post', [0, 0]), /in use/);
+  assert.deepEqual(a.inventory.snapshot().amounts, { wood: 4, stone: 1 });
+  assert.equal(b.buildings.length, 0);
+  assert.equal(game.find('b/1'), undefined);
+  nested = false;
+  assert.equal(b.place('post', [0, 0]).id, 'b/1');
+  const checkpoint = game.save();
+  assert.deepEqual(checkpoint.levels.camp['build:a'].inventory.amounts, { wood: 2 });
+  assert.equal(checkpoint.levels.camp['build:b'].inventory, null);
+  a.inventory.grant({ stone: Number.MAX_SAFE_INTEGER });
+  assert.throws(() => b.remove('b/1', { refund: true }), /overflow/);
+  assert.ok(game.find('b/1'));
+  assert.equal(b.buildings.length, 1);
+  assert.equal(a.inventory.count('wood'), 2);
+  game.load(checkpoint);
+  game.levels.go('camp');
+  assert.equal(a.inventory, b.inventory);
+  assert.deepEqual(a.inventory.snapshot().amounts, { wood: 2 });
+  assert.ok(b.remove('b/1', { refund: true }));
+  assert.deepEqual(a.inventory.snapshot().amounts, { wood: 4, stone: 1 });
+  game.stop();
 });

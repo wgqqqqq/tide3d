@@ -33,7 +33,7 @@ cargo tide profile --run "$id" --host macos --frames 180 --json
 | 工作项 | 对齐前已有 | 本轮实现与验证 | 仍有边界 |
 | --- | --- | --- | --- |
 | A1-01 独立模拟 | Rust `GameLoop`、World、箱体物理及角色控制已有固定步。JS 不能以同一协议提交和查询 | [Simulation](../src/simulation.rs) 接入 World 与 Physics。原生 Rust 直接提交命令，QuickJS 和 Wasm 共用 [v1 适配器](../src/simulation/wire.rs)。验证错误批次回滚、代际校验和 60 Hz 一致性 | 轴对齐箱体平移。传感器按起终点线段近似，逐步回传全部活跃刚体 |
-| A1-02 统一创作 | `@tide3d/three` 能表达场景，游戏需要手写循环、输入及同步 | [Game](../packages/engine/index.js) 接受同一批 Three 对象，添加输入、物理、拾取及 HUD。测试零步输入、30/120 Hz 分组、父节点运动、越权写入和销毁复用 | 初版 HUD 仅有数字，传感器默认一次性。仅在所提供宿主中初始化模拟 |
+| A1-02 统一创作 | `@tide3d/three` 能表达场景，游戏需要手写循环、输入及同步 | [Game](../packages/engine/index.js) 接受同一批 Three 对象，添加输入、物理及 HUD。`addPickup` 按需挂接拾取行为。测试零步输入、30/120 Hz 分组、父节点运动、越权写入和销毁复用 | 初版 HUD 仅有数字，传感器默认一次性。仅在所提供宿主中初始化模拟 |
 | A1-03 观测 | 原有 runner 以示例和固定视图为主 | [CLI](../tools/agent/cli.mjs) 将模拟、检查、截图、采样关联到运行 ID。归档校验脚本、引擎、输入和图片，支持从头重算 | 当前 CLI 的场景、材质检查针对 TS 游戏。纯 Rust 可直接查询模拟快照，统一 CLI 查询适配待补。外部资源和异步事件未入档 |
 | A1-04 跨端与修复 | 既有 JS 四端宿主和 `TIDEGPU1` 回放能验证单独的画面 | 同一包由 QuickJS + Metal 和浏览器 JS + Rust/Wasm + WebGPU 执行。比对原始 RGB、事件、位置、诊断与分段性能 | macOS 为离屏渲染，Web 另测真实键盘。移动交互属于 Alpha-2。固定视图仍只作为绘制回归 |
 | A1-05 增量同步 | [SceneSync](../packages/three/scene.js) 已缓存几何、纹理和实例批次 | 增加访问节点、提交调用、数组字节与矩阵计时。[渲染桥测试](../tools/three/renderer-test.mjs) 验证相机移动、静止与同帧连续写 | JS 仍按帧访问可见节点，检查材质并比较矩阵。资源代际、换父顺序与 Rust 常驻场景协议未覆盖全链路 |

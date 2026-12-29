@@ -67,6 +67,3 @@ export class MirroredCircuit {
     this.#world = undefined;
   }
 }
-
-// Backwards-compatible name for the original v1 preset.
-export { MirroredCircuit as Traffic };

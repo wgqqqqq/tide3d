@@ -62,7 +62,7 @@ level.onTick(() => {
 
 `fleet.matrices` 是当前步的列主序矩阵，步进后重新读取。`streamCells` 只管理近处设备和护栏。快艇船头用 `sweepSphere` 近似检测护栏碰撞，快艇和货船分道航行，未模拟船体之间的刚体碰撞。
 
-`level.persist` 将护栏状态、船队快照和账本一起写入 `nightport.v1`。每 900 步（15 秒模拟时间）自动存一次，破障、切换航线、接单、升级、合同完成或超时也会触发保存。关卡加载时用 `new Traffic({ count: 48 }, saved)` 恢复 `fleet.snapshot()`，核对累计交货量与账本的已结算笔数，避免重复入账。旧存档保留护栏状态，首次创建船队。快艇每次从泊位出发，关闭游戏期间不进行离线结算。
+`level.persist` 将护栏状态、船队快照和账本一起写入 `nightport.v2`。每 900 步（15 秒模拟时间）自动存一次，破障、切换航线、接单、升级、合同完成或超时也会触发保存。关卡加载时用 `new Traffic({ count: 48 }, saved)` 恢复 `fleet.snapshot()`，核对累计交货量与账本的已结算笔数，避免重复入账。旧键上的存档不受影响。快艇每次从泊位出发，关闭游戏期间不进行离线结算。
 
 可从 `scene.userData.shipping` 读取当前步数据。`active` 和 `moving` 分别是活跃与移动货船数。`visible` 和 `reflected` 分别按船体包围球估算主相机和倒影相机视锥内的数量，`submitted` 是两者并集，均未扣除遮挡。`awayDeliveries` 只累计入口区块卸载期间的交货量。`checkpoint` 记录上次保存的模拟步。
 

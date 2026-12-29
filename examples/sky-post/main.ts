@@ -1,17 +1,18 @@
 // Press Space or click the drop button when the guide turns green.
 import * as THREE from '@tide3d/three';
-import { Game, GamePanel, GameSession } from '@tide3d/engine';
+import { Goals, Game, GamePanel, GameSession } from '@tide3d/engine';
 import { harbor } from './harbor';
 
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-10, 10, 6.25, -6.25, 0.1, 80);
 camera.position.set(0, 9, 23);
 camera.lookAt(0, 0, 0);
-const game = new Game({ scene, camera, saveKey: 'sky-post.v1' });
+const goals = new Goals();
+const game = new Game({ progress: goals, scene, camera, saveKey: 'sky-post.v2' });
 const stops = [-5.7, 0, 5.7];
-game.quests.add('deliveries', { target: stops.length });
+goals.add('deliveries', { target: stops.length });
 function resetDeliveries() {
-  game.load({ version: 1, quests: { deliveries: 0 }, data: null });
+  game.load({ version: 2, progress: { deliveries: 0 }, data: null });
 }
 
 const { plane, prop, parcel, guide, arrow, light } = harbor(scene, stops);
@@ -151,7 +152,7 @@ globalThis.addEventListener?.('pointerdown', (e) => {
 session.ready();
 // Keep the menu visible on the first frame, even with zero simulation ticks.
 function pose() {
-  const score = game.quests.get('deliveries');
+  const score = goals.get('deliveries');
   plane.position.set(x, 3.22 + 0.13 * Math.sin(elapsed * 3), 0.72);
   plane.rotation.y = dir === 1 ? -0.23 : Math.PI + 0.23;
   plane.rotation.z = 0.08 * Math.cos(elapsed * 3);
@@ -176,8 +177,8 @@ game.onTick(({ delta }) => {
     if (drop) {
       drop = Math.max(0, drop - delta);
       if (!drop) {
-        if (Math.abs(aim - stops[game.quests.get('deliveries')]) < 0.88) {
-          const score = game.quests.advance('deliveries');
+        if (Math.abs(aim - stops[goals.get('deliveries')]) < 0.88) {
+          const score = goals.advance('deliveries');
           tip = '';
           game.audio.play(score === stops.length ? 'win' : 'pickup');
           if (score === stops.length) {

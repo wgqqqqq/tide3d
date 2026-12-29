@@ -4,7 +4,10 @@ import { Vector3 } from '@tide3d/three';
 // a physics body. Interaction distance is measured in world coordinates.
 export class Actors {
   #game;
-  #actors = new Map();
+  // A bare attachment only reserves its object. Only actors with an
+  // interaction handler participate in nearest-neighbour lookups.
+  #actors = new WeakMap();
+  #interactions = new Map();
   constructor(game) {
     this.#game = game;
   }
@@ -25,41 +28,46 @@ export class Actors {
         throw new TypeError('Expected an XYZ waypoint');
       return new Vector3().fromArray(p);
     });
-    const route = new Vector3();
-    let index = 0;
+    let stop;
     const actor = {
       object,
       paused: false,
       remove: () => {
-        if (this.#actors.get(object)?.actor !== actor) return;
-        stop();
+        if (this.#actors.get(object) !== actor) return;
         this.#actors.delete(object);
+        this.#interactions.delete(object);
+        stop?.();
+        stop = undefined;
       },
     };
-    const stop = this.#game.onTick(({ delta }) => {
-      if (actor.paused || !points.length || !speed) return;
-      let travel = speed * delta;
-      // Bound work even for zero-length loops.
-      for (let i = 0; i <= points.length && travel > 0; i++) {
-        route.subVectors(points[index], object.position);
-        const distance = route.length();
-        if (distance > travel) {
-          object.position.addScaledVector(route, travel / distance);
-          break;
+    if (points.length && speed > 0) {
+      const route = new Vector3();
+      let index = 0;
+      stop = this.#game.onTick(({ delta }) => {
+        if (actor.paused) return;
+        let travel = speed * delta;
+        // Bound work even for zero-length loops.
+        for (let i = 0; i <= points.length && travel > 0; i++) {
+          route.subVectors(points[index], object.position);
+          const distance = route.length();
+          if (distance > travel) {
+            object.position.addScaledVector(route, travel / distance);
+            break;
+          }
+          object.position.copy(points[index]);
+          travel -= distance;
+          index = (index + 1) % points.length;
         }
-        object.position.copy(points[index]);
-        travel -= distance;
-        index = (index + 1) % points.length;
-      }
-    });
-    this.#actors.set(object, { actor, radius, onInteract });
+      });
+    }
+    this.#actors.set(object, actor);
+    if (onInteract) this.#interactions.set(object, { actor, radius, onInteract });
     return actor;
   }
 
   interact(player) {
     const available = [];
-    for (const entry of this.#actors.values()) {
-      if (!entry.onInteract) continue;
+    for (const entry of this.#interactions.values()) {
       let node = entry.actor.object;
       while (node && node.visible && node !== this.#game.scene) node = node.parent;
       if (node === this.#game.scene && node.visible) available.push(entry);

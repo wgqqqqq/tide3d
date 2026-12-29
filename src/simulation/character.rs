@@ -199,7 +199,7 @@ impl Solids {
     fn sync(&mut self, bodies: &[Body]) {
         let solids = bodies
             .iter()
-            .filter(|body| !matches!(body.kind, Kind::Character | Kind::Sensor | Kind::Trigger));
+            .filter(|body| !matches!(body.kind, Kind::Character | Kind::Sensor));
         if !solids
             .clone()
             .map(|b| (b.handle, b.contact))

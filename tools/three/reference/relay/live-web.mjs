@@ -46,7 +46,7 @@ async function play(browser, images, id) {
       await page.waitForSelector('canvas');
       await page.waitForTimeout(900);
     }
-    const slot = () => page.evaluate(() => JSON.parse(localStorage.getItem('relay.23')));
+    const slot = () => page.evaluate(() => JSON.parse(localStorage.getItem('relay.23.v2')));
     async function press(keys, ms = 80) {
       await page.keyboard.press(keys, { delay: ms });
       await page.waitForTimeout(160);

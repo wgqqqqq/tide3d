@@ -1,5 +1,7 @@
 # 用 JS 或 TS 写一次游戏，跨端原生运行
 
+自 Alpha-2 第三十四轮起，关卡组件按需导入，物理协议与存档外层采用 v2。升级时参阅[接口调整与验证](alpha-2-gameplay-boundaries.zh-CN.md)。
+
 先试[原创开放世界《风灯群岛》](../examples/beacon-isles/README.md)。从三维场景到关卡托管、Rust 寻路、风门联动和读档都用同一份 TS。
 
 [Alpha-2 双端可玩入口、操作和验证边界](playable-games.zh-CN.md) 覆盖求是之城、OX Alpha 和原创样例《云港空邮》。
@@ -51,14 +53,16 @@ cargo tide build --platform ios examples/puddle-pilot/main.ts --device
 有了 `scene`、`camera`、`hero` 和 `keeper`，把巡逻和交付写在同一套 Three 对象上。片段假定两个角色已经在场景里。
 
 ```ts
-const game = new Game({ scene, camera, touch: true, saveKey: 'harbor.v1' });
-game.quests.add('delivery');
+import { Game, Goals } from '@tide3d/engine';
+
+const goals = new Goals().add('delivery');
+const game = new Game({ scene, camera, progress: goals, touch: true, saveKey: 'harbor.v2' });
 game.actors.add(keeper, {
   path: [[4, 0, 0], [5, 0, 0]],
   speed: 0.7,
   radius: 2,
   onInteract() {
-    game.quests.advance('delivery');
+    goals.advance('delivery');
     game.save({ checkpoint: 'pier' });
   },
 });

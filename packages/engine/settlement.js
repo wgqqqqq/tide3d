@@ -5,6 +5,7 @@ const defaults = {
   reserve: 16,
   capacity: 24,
   batch: 8,
+  crew: 3,
   input: 2,
   output: 1,
   period: 60,
@@ -20,40 +21,40 @@ function integer(x, max, label) {
   return x;
 }
 function read(p) {
-  if (p.length !== 32 || p[0] !== p[16]) throw Error('Invalid settlement report');
+  if (p[0] !== 2 || p.length !== 33 || p[1] !== p[17]) throw Error('Invalid settlement report');
   return Object.freeze({
-    tick: p[0],
-    stock: p[1],
-    reserve: p[2],
-    inTransit: p[3],
-    produced: p[4],
-    credits: p[5],
-    quote: p[6],
-    delivered: p[7],
-    trips: p[8],
-    detours: p[9],
-    starvedTicks: p[10],
-    stalled: !!p[11],
-    hired: !!p[12],
-    spent: p[13],
-    extracted: p[14],
-    consumed: p[15],
-    population: p[17],
-    gatherers: p[18],
-    carriers: p[19],
-    makers: p[20],
-    idle: p[21],
-    changes: p[22],
-    cooperations: p[23],
-    trust: p[24],
-    decisions: p[25],
-    checksum: p[26],
-    waiting: p[27],
-    remaining: p[28],
-    blocked: p[28] > 0,
-    elapsed: p[29],
-    duration: p[30],
-    bypass: !!p[31],
+    tick: p[1],
+    stock: p[2],
+    reserve: p[3],
+    inTransit: p[4],
+    produced: p[5],
+    credits: p[6],
+    quote: p[7],
+    delivered: p[8],
+    trips: p[9],
+    detours: p[10],
+    starvedTicks: p[11],
+    stalled: !!p[12],
+    hired: !!p[13],
+    spent: p[14],
+    extracted: p[15],
+    consumed: p[16],
+    population: p[18],
+    gatherers: p[19],
+    carriers: p[20],
+    makers: p[21],
+    idle: p[22],
+    changes: p[23],
+    cooperations: p[24],
+    trust: p[25],
+    decisions: p[26],
+    checksum: p[27],
+    waiting: p[28],
+    remaining: p[29],
+    blocked: p[29] > 0,
+    elapsed: p[30],
+    duration: p[31],
+    bypass: !!p[32],
   });
 }
 export class Settlement {
@@ -64,7 +65,10 @@ export class Settlement {
   #stats;
   #closure = -1;
   #hire = false;
-  constructor({ population = 100, seed = 1, ...rules } = {}, saved) {
+  constructor(options = {}, saved) {
+    if (!options || typeof options !== 'object' || Array.isArray(options))
+      throw TypeError('Expected settlement options');
+    const { population = 100, seed = 1, ...rules } = options;
     this.#population = integer(population, 65536, 'population');
     if (!population) throw RangeError('Invalid population');
     this.#seed = integer(seed, 0xffffffff, 'seed');
@@ -129,12 +133,12 @@ export class Settlement {
   }
   snapshot() {
     this.#live();
-    return { version: 1, data: this.#handle.snapshot(), closure: this.#closure, hire: this.#hire };
+    return { version: 2, data: this.#handle.snapshot(), closure: this.#closure, hire: this.#hire };
   }
   restore(saved) {
     this.#live();
     if (
-      saved?.version !== 1 ||
+      saved?.version !== 2 ||
       typeof saved.data !== 'string' ||
       !saved.data ||
       typeof saved.hire !== 'boolean' ||

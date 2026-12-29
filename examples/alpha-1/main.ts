@@ -1,6 +1,6 @@
 // Beacon Run · collect the three sunstones before reaching the east gate.
 import * as THREE from '@tide3d/three';
-import { Game } from '@tide3d/engine';
+import { addPickup, Game } from '@tide3d/engine';
 import { island, courier, stone } from './island';
 
 const scene = new THREE.Scene();
@@ -29,13 +29,12 @@ const gems = [-2.6, 0, 2.6].map((x, i) => {
   gem.name = 'sunstone-' + (i + 1);
   gem.position.set(x, 0.78, 0.8);
   scene.add(gem);
-  game.physics.attach(gem, { type: 'sensor', size: [0.46, 0.8, 0.6] });
+  addPickup(game, gem, { size: [0.46, 0.8, 0.6], onCollect: () => game.hud.set('gems', ++score) });
   return gem;
 });
 
 let score = 0;
 game.hud.set('gems', score);
-game.onPickup(() => game.hud.set('gems', ++score));
 game.input.on('jump', () => {
   if (body.worldPosition[1] <= 0.501) body.applyImpulse(0, 6, 0);
 });

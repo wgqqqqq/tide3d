@@ -1,38 +1,39 @@
-# 多船调度与跨岛市场
+# 单商品市场
 
-把市场挂在常驻关卡，岛屿画面可以独立加载与卸载。每岛有一个自主经营的商户，共用一支船队，交易一种货物。商户负责本岛库存和报价，玩家决定下一批货物的调度偏好。
+用 `addTrade` 把市场挂到常驻关卡。每个站点有独立的库存、预算和报价。`carriers` 给出各运输单元的起始站点，同一站点可以重复。关卡负责推进和存档，场景决定画面中的道路、港口或轨道。
 
 ```ts
-import type { Level } from '@tide3d/engine';
+import { addTrade, type Level } from '@tide3d/engine';
 
 export function routes(level: Level) {
-  const market = level.trade('channel', {
-    ships: 3,
-    islands: [
-      { id: 'port', stock: 24, produce: 4 },
-      { id: 'yard', consume: 2 },
+  const market = addTrade(level, 'grain', {
+    sites: [
+      { id: 'farm', stock: 24, produce: 4 },
+      { id: 'bakery', consume: 2 },
       { id: 'mill', consume: 2 },
     ],
+    carriers: ['farm', 'farm', 'mill'],
   });
-  if (!market.stats.tick) market.closeFor(120);
-  level.onInput('yard', () => market.prioritize('yard'));
-  level.onInput('mill', () => market.prioritize('mill'));
+  level.onInput('bread', () => market.prioritize('bakery'));
   level.onInput('auto', () => market.prioritize(null));
   return market;
 }
 ```
 
-在 Game 的 keys 中绑定动作，如 `{ KeyA: 'yard', KeyD: 'mill', Space: 'auto' }`。在 `level.onTick` 中读取 `market.stats`，按 `ships[i].from`、`to` 和 `elapsed / duration` 插值。空船回航时 active 为真且 quantity 为零。完整用例见[夜港](../../examples/nightport-trade/main.ts)。
+在 `Game` 的 `keys` 绑定动作，如 `{ KeyA: 'bread', Space: 'auto' }`。在 `level.onTick` 读取 `market.stats`。按 `carriers[i].from`、`to` 和 `elapsed / duration` 插值。空载移动时 `active` 为真且 `quantity` 为零。`sites` 报表保留声明顺序。完整用例见[夜港](../../examples/nightport-trade/main.ts)。
 
-| 范围 | 配置字段 | 默认值 |
+| 范围 | 字段 | 默认值 |
 | --- | --- | --- |
-| 船队 | ships、capacity、travel、freight、credits | 3、4、180、2、240 |
-| 商户 | stock、target、produce、consume、period、cash | 0、8、0、0、60、10,000 |
+| 运输 | capacity、travel、freight、credits | 4、180、2、240 |
+| 市场 | price | 6 |
+| 每站 | stock、target、produce、consume、period、cash | 0、8、0、0、60、10,000 |
+| 每站 | limit | 目标库存的三倍 |
 
-- 2 至 64 个不同 ID 的岛、1 至 64 艘船。所有船从第一个岛出发，航时按单程计算。所有选项为整数，单位为货物件数、信用点、60 Hz 固定步。不同航线目前等时。
-- 每步先结算到港船，再由到期商户消费和生产，最后按船号派单。消费不足计入累计 shortage。库存与在途合计达到三倍目标时暂停生产。超过目标的现货可以出售，库存越高卖价越低。缺货商户按包含在途数量的缺口报价，缺口越大出价越高。cash 包含给在途订单锁定的 reserved，商户无力支付时停止下单。decisions 统计商户完成的周期性经营决策次数。
-- 每次派单后重新计算余量和价格。只接能覆盖往返运费并获利的订单，优先派往指定岛，其余选本次收益最高的订单，同分按声明顺序。空船没有可售库存时驶向最低报价货源。封航和优先级变更在下一步生效，已出航船只依约履行。调用 `closeFor(0)` 可提前复航。
-- 船队出发即支付货款和双程运费，交货才按锁定单价结算。profit 记录累计现金净流量 earned − spent，含在途已付款项。初始现金总额等于商户现金、船队现金与累计运费之和。各岛独立持有有限预算，单向贸易可能在买方用尽预算后停止。当前商户行为为规则驱动。
-- `game.snapshot().trade.channel` 提供最近完成步的只读报表。关卡自动推进并保存，换关卡会释放句柄，返回时从保存的步恢复。需要离区继续运营时，将模型留在常驻关卡。独立模型可用 `new Trade(options)`、`step()`、`snapshot()`、`restore(saved)`、`reset()` 和 `dispose()`。改动岛顺序或配置时使用新存档键。
+- 配置 2 至 64 个不同 ID 的站点和 1 至 64 个运输单元。时间单位为 60 Hz 固定步，所有数值均为整数。`travel` 是单程时间，各线路等时。
+- 每步先交付，到期站点再消费和生产。缺货计入 `shortage`。现货与在途之和达到 `limit` 时暂停本次生产。设为 0 可禁产，最大为 300 万。阈值在生产前检查，完成一批后可能超过阈值。
+- `price` 为 2 至 100 万的基准价。现货超过目标时出售余量，库存越多卖价越低。采购按计入在途量的缺口报价，缺口越大出价越高。`cash` 包含为在途订单冻结的 `reserved`，可用余额限制采购量。
+- 按 `carriers` 顺序派单，每单后更新报价和可用量。只接能覆盖往返运费并获利的订单，优先满足指定站点，再按本单收益降序和站点 ID 升序选定目的地。无现货可售时空载前往最低报价货源。`closeFor(n)` 和 `prioritize(id)` 下步生效，已承诺订单依约履行。`closeFor(0)` 提前恢复。
+- 发车时支付货款和往返运费，到达时按锁定单价结算。`profit` 是已收减已付，包含在途采购成本。商户现金、运输余额与累计运费之和守恒。单向贸易可能耗尽买方预算。
+- `game.snapshot().trade?.grain` 提供最近完成步的报表。独立模拟使用 `new Trade(options)`、`step()`、`snapshot()`、`restore(saved)`、`reset()` 和 `dispose()`。当前版本只读取 v2 快照。已有项目升级时请为游戏设置新的 `saveKey`，保留旧档供原版本使用。修改配置或站点顺序后请换存档键。
 
-Rust 原生入口为 `tide3d::world::trade::Trade`。在仓库根目录运行 `cargo test --locked -p tide3d-world --lib trade::` 验证守恒、改派和存档。构建 Web SDK 后运行 `node --test tools/three/reference/trade.test.mjs` 验证同一 Rust/Wasm 模拟与关卡 API。参见[公开类型](trade.d.ts)。
+Rust 的 `trade::Trade` 负责报价、承诺和结算，`supply::Transfer<T>` 负责出库与一次性交付。运行 `cargo test --locked -p tide3d-world --lib trade::` 验证守恒与改派。构建 Web SDK 后运行 `node --test tools/three/reference/trade.test.mjs`。[公开类型](trade.d.ts)。

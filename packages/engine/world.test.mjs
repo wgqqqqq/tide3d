@@ -18,7 +18,7 @@ const hook = registerHooks({
     };
   },
 });
-const { Game, NavGrid, WorldClock } = await import('./index.js');
+const { addClock, addEscort, Game, NavGrid, WorldClock } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -41,7 +41,7 @@ function port(data, speed = 120) {
   const enabled = () => s.playing;
   game.levels.add('port', (level) => {
     s.grid = level.own(new NavGrid(7, 1));
-    s.clock = level.clock('sun', { hour: 22, daySeconds: 0.4, enabled });
+    s.clock = addClock(level, 'sun', { hour: 22, daySeconds: 0.4, enabled });
     const leader = new Group(),
       courier = new Group();
     courier.position.set(-6, 0, 2);
@@ -49,7 +49,7 @@ function port(data, speed = 120) {
     level.add(leader);
     s.leader = leader;
     s.courier = courier;
-    s.escort = level.escort('courier', courier, {
+    s.escort = addEscort(level, 'courier', courier, {
       grid: s.grid,
       leader,
       enabled,

@@ -3,12 +3,13 @@
 //! while the destination is unloaded. JSON is confined to creation/checkpoints.
 use crate::{
     economy::{Economy, Recipe},
-    workforce::Workforce,
+    supply::advance_closure,
+    workforce::ProductionCrew,
 };
 
 pub struct Settlement {
     industry: Economy,
-    workforce: Workforce,
+    workforce: ProductionCrew,
     remaining: u32,
 }
 
@@ -27,15 +28,15 @@ impl Settlement {
     pub fn restore(count: u32, seed: u32, recipe: Recipe, saved: &str) -> Result<Self, String> {
         let (version, remaining, industry, workers): (u8, u32, String, String) = if saved.is_empty()
         {
-            (1, 0, String::new(), String::new())
+            (2, 0, String::new(), String::new())
         } else {
             serde_json::from_str(saved).map_err(|_| "Invalid settlement checkpoint")?
         };
-        if version != 1 || (!saved.is_empty() && (industry.is_empty() || workers.is_empty())) {
+        if version != 2 || (!saved.is_empty() && (industry.is_empty() || workers.is_empty())) {
             return Err("Invalid settlement version or incomplete checkpoint".into());
         }
         let industry = Economy::restore(recipe, &industry)?;
-        let workforce = Workforce::new(count, seed, &workers)?;
+        let workforce = ProductionCrew::new(count, seed, &workers)?;
         if industry.tick() != workforce.tick() {
             return Err("Settlement clocks disagree".into());
         }
@@ -48,7 +49,7 @@ impl Settlement {
 
     pub fn snapshot(&self) -> String {
         serde_json::to_string(&(
-            1u8,
+            2u8,
             self.remaining,
             self.industry.snapshot(),
             self.workforce.snapshot(),
@@ -59,7 +60,7 @@ impl Settlement {
     /// Pass Some(n) to close for n ticks including this one, Some(0) to
     /// reopen. The report and the dispatch logic describe the same tick.
     pub fn step(&mut self, closure: Option<u32>, hire: bool) {
-        self.remaining = closure.unwrap_or_else(|| self.remaining.saturating_sub(1));
+        advance_closure(&mut self.remaining, closure);
         let closed = self.remaining > 0;
         self.workforce.step(self.industry.needs(closed));
         self.industry
@@ -69,7 +70,7 @@ impl Settlement {
     pub fn economy(&self) -> &Economy {
         &self.industry
     }
-    pub fn workers(&self) -> &Workforce {
+    pub fn workers(&self) -> &ProductionCrew {
         &self.workforce
     }
     pub fn remaining(&self) -> u32 {
@@ -88,6 +89,7 @@ mod tests {
             reserve: 8,
             capacity: 8,
             batch: 6,
+            crew: 3,
             input: 2,
             output: 1,
             period: 3,

@@ -4,18 +4,20 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import * as T from '../../target/tide3d-three/index.js';
 import { initSync, Simulation } from '../../target/tide3d-three/backend.js';
-import { relayBattery } from './relay.ts';
 
 const sdk = new URL('../../target/tide3d-three/', import.meta.url);
 initSync({ module: readFileSync(new URL('backend_bg.wasm', sdk)) });
 const hook = registerHooks({
   resolve(name, context, next) {
+    if (name === '@tide3d/engine')
+      return { url: new URL('../../packages/engine/index.js', import.meta.url).href, shortCircuit: true };
     return name === '@tide3d/three'
       ? { url: new URL('index.js', sdk).href, shortCircuit: true }
       : next(name, context);
   },
 });
 const { Game } = await import('../../packages/engine/index.js');
+const { relayBattery } = await import('./relay.ts');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -59,6 +61,9 @@ test('reserve after preview, reload, cancel once and build', (t) => {
   assert.equal(a.build(pad), undefined);
   assert.equal(a.relays.length, 0);
 
+  const snapshot = JSON.parse(first.save()).levels.camp;
+  assert.equal(snapshot['build:tower'].inventory, null);
+  assert.deepEqual(snapshot['rpg:pack'].inventory.amounts, {});
   const { station: b, ghosts } = start(t, first.save());
   assert.equal(b.repair, 'reserved');
   assert.equal(b.available, 0);
@@ -82,6 +87,9 @@ test('build first, reload, refund only the current building and then reserve', (
   const id = first.station.build(pad);
   assert.ok(id);
   assert.equal(first.station.reserve(), false);
+  const snapshot = JSON.parse(first.save()).levels.camp;
+  assert.equal(snapshot['build:tower'].inventory, null);
+  assert.deepEqual(snapshot['rpg:pack'].inventory.amounts, {});
   const { station: b, ghosts } = start(t, first.save());
   assert.equal(b.preview(pad).reason, 'occupied');
   assert.equal(b.preview(other).reason, 'resources');

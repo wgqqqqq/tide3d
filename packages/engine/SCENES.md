@@ -41,7 +41,7 @@ game.levels.go('gallery');
 以下例子用了[天穹突袭的静态零件](../../examples/skybreak/kit.glb)。假设已有 `game`，`kit` 是构建器导入的 GLB 字节。
 
 ```ts
-import type { SceneLayout } from '@tide3d/engine';
+import { addThirdPerson, type SceneLayout } from '@tide3d/engine';
 
 const layout = {
   version: 1,
@@ -58,7 +58,7 @@ game.levels.add('yard', (level) => {
   level.whenReady(yard, (asset) => {
     const stage = asset.spawn(level);
     const hero = level.character(stage.get('player'));
-    const rig = level.thirdPerson(hero);
+    const rig = addThirdPerson(level, hero);
     const deck = stage.kinematic('deck');
     level.onTick(({ tick }) => {
       rig.update();

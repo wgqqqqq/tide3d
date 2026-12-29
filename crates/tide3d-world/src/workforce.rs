@@ -1,54 +1,75 @@
-//! Deterministic work shifts independent of scene residency. A worker has a
-//! preferred trade and a regular partner. Specialists wait for their trade.
-//! Generalists can fill vacancies and will keep working with a trusted peer.
+//! Fixed-step assignment of arbitrary roles. A plan defines the qualified
+//! tasks in priority order for each worker, optional partners and shift policy.
+//! The production component owns its staffing rules and numeric wire format.
+mod production;
+pub use production::ProductionCrew;
 use serde::{Deserialize, Serialize};
 
-const IDLE: u8 = 3;
-const SHIFT: u8 = 30;
-const RESTED: u8 = 120;
-const MAX_TRUST: u8 = 180;
-const MAX_COUNT: u32 = 65_536;
+const MAX_COUNT: usize = 65_536;
 
-/// Immutable traits are regenerated from stable worker IDs, including load.
-struct Profile {
-    trade: u8,
-    specialist: bool,
-    second: u8,
-    stamina: u8,
+/// A worker can only fill tasks in this list, even when following a partner.
+#[derive(Clone, Debug, Serialize)]
+pub struct Worker {
+    pub preference: Vec<u8>,
+    pub stamina: u8,
 }
 
-impl Profile {
-    fn new(id: u32, seed: u32, count: u32) -> Self {
-        // Balance every six hires, including a same-trade pair and a pair of
-        // generalists whose trades differ. Keep small teams cross-trained.
-        let mut bits = (id ^ seed)
-            .wrapping_mul(747_796_405)
-            .wrapping_add(2_891_336_453);
-        bits ^= bits >> 16;
-        let trade = ([0, 1, 2, 2, 0, 1][(id % 6) as usize] + (seed % 3) as u8) % 3;
-        Self {
-            trade,
-            specialist: count >= 6 && id % 6 < 3,
-            second: (trade + 1 + (bits & 1) as u8) % 3,
-            stamina: RESTED + ((bits >> 8) % 136) as u8,
+/// All durations are measured in simulation ticks. The worker index is the
+/// stable identifier. Pairs must be disjoint but need not be neighbours.
+#[derive(Clone, Debug, Serialize)]
+pub struct Schedule {
+    pub workers: Vec<Worker>,
+    pub pairs: Vec<[usize; 2]>,
+    pub interval: u8,
+    pub rested: u8,
+    pub recovery: u8,
+    pub trust_limit: u8,
+    pub follow_at: u8,
+}
+
+impl Schedule {
+    fn validate<const N: usize>(&self) -> Result<(), String> {
+        if !(1..=255).contains(&N)
+            || !(1..=MAX_COUNT).contains(&self.workers.len())
+            || self.interval == 0
+            || self.rested < self.interval
+            || self.recovery == 0
+            || self.follow_at == 0
+            || self.follow_at > self.trust_limit
+            || self.pairs.len() > self.workers.len() / 2
+        {
+            return Err("Invalid workforce schedule".into());
         }
+        for profile in &self.workers {
+            let mut seen = [false; N];
+            if profile.stamina < self.rested
+                || profile.preference.is_empty()
+                || profile.preference.iter().any(|&job| {
+                    let i = usize::from(job);
+                    i >= N || std::mem::replace(&mut seen[i], true)
+                })
+            {
+                return Err("Invalid worker preference or stamina".into());
+            }
+        }
+        let mut paired = vec![false; self.workers.len()];
+        for &index in self.pairs.iter().flatten() {
+            if index >= paired.len() || std::mem::replace(&mut paired[index], true) {
+                return Err("Invalid workforce pairing".into());
+            }
+        }
+        Ok(())
     }
 
-    fn choose(&self, old: u8, energy: u8, peer: u8, trust: u8, needs: [bool; 3]) -> u8 {
-        if energy < SHIFT || (old == IDLE && energy < RESTED) {
-            return IDLE;
-        }
-        let open = |job: u8| job != IDLE && needs[job as usize];
-        if self.specialist {
-            return if open(self.trade) { self.trade } else { IDLE };
-        }
-        if trust >= SHIFT && open(peer) {
-            return peer;
-        }
-        [self.trade, self.second, 3 - self.trade - self.second]
-            .into_iter()
-            .find(|&job| open(job))
-            .unwrap_or(IDLE)
+    // Recompute once on creation. Keep immutable policies out of saves while
+    // refusing a checkpoint under different preferences, shifts or partners.
+    fn fingerprint(&self) -> u64 {
+        serde_json::to_vec(self)
+            .expect("integer schedule")
+            .iter()
+            .fold(0xcbf29ce484222325, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+            })
     }
 }
 
@@ -56,189 +77,197 @@ impl Profile {
 #[serde(deny_unknown_fields)]
 struct State {
     version: u8,
-    seed: u32,
+    plan: u64,
     tick: u64,
     last_decision: u64,
-    needs: [bool; 3],
+    needs: Vec<bool>,
     changes: u64,
     cooperations: u64,
     decisions: u64,
-    workers: Vec<[u8; 2]>, // [assignment, remaining stamina] at last_decision
-    bonds: Vec<u8>,        // one reciprocal relationship per adjacent pair
+    workers: Vec<[u8; 2]>, // [assignment or N when idle, remaining stamina]
+    bonds: Vec<u8>,
 }
 
-/// Aggregate observations are cached. No worker objects cross the script
-/// boundary on regular updates, including the ticks between staffing changes.
-pub struct Workforce {
-    profiles: Vec<Profile>,
+/// The number of tasks belongs to the caller. Stable task slots start at 0.
+pub struct Workforce<const N: usize> {
+    plan: Schedule,
     state: State,
-    totals: [u32; 4],
-    trust: u32,
+    follow: Vec<u8>,
+    totals: [u32; N],
+    idle: u32,
     waiting: u32,
-    checksum: u32,
+    trust: u32,
 }
 
-impl Workforce {
-    pub fn new(count: u32, seed: u32, saved: &str) -> Result<Self, String> {
-        if !(1..=MAX_COUNT).contains(&count) {
-            return Err("Invalid workforce population".into());
-        }
-        let profiles: Vec<_> = (0..count).map(|id| Profile::new(id, seed, count)).collect();
-        let state = if saved.is_empty() {
-            State {
-                version: 1,
-                seed,
-                tick: 0,
-                last_decision: 0,
-                needs: [false; 3],
-                changes: 0,
-                cooperations: 0,
-                decisions: 0,
-                workers: profiles.iter().map(|p| [IDLE, p.stamina]).collect(),
-                bonds: vec![0; count as usize / 2],
-            }
-        } else {
-            let bad = "Invalid workforce checkpoint";
-            let state: State = serde_json::from_str(saved).map_err(|_| bad)?;
-            if state.version != 1
-                || state.seed != seed
-                || state.workers.len() != profiles.len()
-                || state.bonds.len() != profiles.len() / 2
-                || state.bonds.iter().any(|&trust| trust > MAX_TRUST)
-                || state.tick < state.last_decision
-                || state.tick - state.last_decision >= u64::from(SHIFT)
-                || (state.tick != 0 && state.last_decision == 0)
-                || [state.tick, state.decisions, state.cooperations]
-                    .iter()
-                    .any(|&v| v >= 1 << 53)
-                || state.changes > state.decisions
-                || state.decisions > state.tick.saturating_mul(count.into())
-                || !state.decisions.is_multiple_of(count.into())
-                || state.cooperations > state.tick.saturating_mul((count / 2).into())
-                || state
-                    .workers
-                    .iter()
-                    .zip(&profiles)
-                    .any(|(&[job, energy], profile)| {
-                        energy > profile.stamina
-                            || job > IDLE
-                            || (job != IDLE
-                                && (!state.needs[job as usize]
-                                    || energy < SHIFT
-                                    || profile.specialist && job != profile.trade))
-                    })
-            {
-                return Err(bad.into());
-            }
-            state
+impl<const N: usize> Workforce<N> {
+    const IDLE: u8 = N as u8;
+
+    pub fn new(plan: Schedule) -> Result<Self, String> {
+        plan.validate::<N>()?;
+        let n = plan.workers.len();
+        let state = State {
+            version: 2,
+            plan: plan.fingerprint(),
+            tick: 0,
+            last_decision: 0,
+            needs: vec![false; N],
+            changes: 0,
+            cooperations: 0,
+            decisions: 0,
+            workers: plan
+                .workers
+                .iter()
+                .map(|p| [Self::IDLE, p.stamina])
+                .collect(),
+            bonds: vec![0; plan.pairs.len()],
         };
         let mut world = Self {
-            profiles,
+            plan,
             state,
-            totals: [0; 4],
-            trust: 0,
+            follow: vec![Self::IDLE; n],
+            totals: [0; N],
+            idle: 0,
             waiting: 0,
-            checksum: 0,
+            trust: 0,
         };
         world.summarize();
         Ok(world)
     }
 
+    /// Validate the entire checkpoint before replacing the active state.
+    pub fn restore(&mut self, saved: &str) -> Result<(), String> {
+        let bad = "Invalid workforce checkpoint";
+        let state: State = serde_json::from_str(saved).map_err(|_| bad)?;
+        let count = self.plan.workers.len() as u64;
+        if state.version != 2
+            || state.plan != self.state.plan
+            || state.needs.len() != N
+            || state.workers.len() != self.plan.workers.len()
+            || state.bonds.len() != self.plan.pairs.len()
+            || state
+                .bonds
+                .iter()
+                .any(|&trust| trust > self.plan.trust_limit)
+            || state.tick < state.last_decision
+            || state.tick - state.last_decision >= u64::from(self.plan.interval)
+            || (state.tick != 0 && state.last_decision == 0)
+            || [state.tick, state.decisions, state.cooperations]
+                .iter()
+                .any(|&v| v >= 1 << 53)
+            || state.changes > state.decisions
+            || state.decisions > state.tick.saturating_mul(count)
+            || !state.decisions.is_multiple_of(count)
+            || state.cooperations > state.tick.saturating_mul(self.plan.pairs.len() as u64)
+            || state
+                .workers
+                .iter()
+                .zip(&self.plan.workers)
+                .any(|(&[job, energy], profile)| {
+                    energy > profile.stamina
+                        || job > Self::IDLE
+                        || (job != Self::IDLE
+                            && (!state.needs[job as usize]
+                                || energy < self.plan.interval
+                                || !profile.preference.contains(&job)))
+                })
+        {
+            return Err(bad.into());
+        }
+        self.state = state;
+        self.summarize();
+        Ok(())
+    }
+
     pub fn tick(&self) -> u64 {
         self.state.tick
     }
-
-    /// Active crew in source, carrier and consumer order.
-    pub fn staffing(&self) -> [u32; 3] {
-        let [source, transport, consumer, _] = self.totals;
-        [source, transport, consumer]
+    pub fn staffing(&self) -> [u32; N] {
+        self.totals
+    }
+    pub fn idle(&self) -> u32 {
+        self.idle
+    }
+    pub fn assignments(&self) -> impl ExactSizeIterator<Item = Option<u8>> + '_ {
+        self.state
+            .workers
+            .iter()
+            .map(|&[job, _]| (job != Self::IDLE).then_some(job))
     }
 
-    /// Tick, population, gatherers, carriers, makers, idle, cumulative changes
-    /// (including idle transitions), partner-ticks of shared work, total trust,
-    /// individual decisions, worker state checksum and rested subset of idle.
-    pub fn observe(&self) -> [f64; 12] {
-        let s = &self.state;
-        [
-            s.tick as f64,
-            s.workers.len() as f64,
-            self.totals[0].into(),
-            self.totals[1].into(),
-            self.totals[2].into(),
-            self.totals[3].into(),
-            s.changes as f64,
-            s.cooperations as f64,
-            self.trust.into(),
-            s.decisions as f64,
-            self.checksum.into(),
-            self.waiting.into(),
-        ]
-    }
-
-    /// Advance one 60 Hz tick. Reconsider jobs immediately on any demand
-    /// change and at least twice per second. Charge the actual elapsed work,
-    /// so a burst of vacancies cannot grant extra rest or instant friendship.
-    pub fn step(&mut self, needs: [bool; 3]) -> [f64; 12] {
+    /// Return true when assignments were reconsidered. Demand changes trigger
+    /// an immediate decision. All agents see the same *previous* assignments.
+    pub fn step(&mut self, needs: [bool; N]) -> bool {
         let s = &mut self.state;
+        let plan = &self.plan;
         s.tick += 1;
         let elapsed = (s.tick - s.last_decision) as u8;
-        if s.tick > 1 && elapsed < SHIFT && s.needs == needs {
-            return self.observe();
+        if s.tick > 1 && elapsed < plan.interval && s.needs == needs {
+            return false;
         }
         s.last_decision = s.tick;
-        s.needs = needs;
+        s.needs.copy_from_slice(&needs);
         s.decisions += s.workers.len() as u64;
-        for (i, pair) in s.workers.chunks_mut(2).enumerate() {
-            // Both people see the same pre-decision jobs.
-            let old = [pair[0][0], pair.get(1).map_or(IDLE, |p| p[0])];
-            let trust = if let Some(bond) = s.bonds.get_mut(i) {
-                if old[0] != IDLE && old[0] == old[1] {
-                    *bond = bond.saturating_add(elapsed).min(MAX_TRUST);
-                    s.cooperations += u64::from(elapsed);
-                } else {
-                    *bond = bond.saturating_sub(elapsed);
-                }
-                *bond
+        self.follow.fill(Self::IDLE);
+        for (&[a, b], bond) in plan.pairs.iter().zip(&mut s.bonds) {
+            let (left, right) = (s.workers[a][0], s.workers[b][0]);
+            if left != Self::IDLE && left == right {
+                *bond = bond.saturating_add(elapsed).min(plan.trust_limit);
+                s.cooperations += u64::from(elapsed);
             } else {
-                0
-            };
-            for (j, [job, energy]) in pair.iter_mut().enumerate() {
-                let profile = &self.profiles[2 * i + j];
-                *energy = if *job == IDLE {
-                    energy.saturating_add(3 * elapsed).min(profile.stamina)
-                } else {
-                    energy.saturating_sub(elapsed)
-                };
-                let next = profile.choose(*job, *energy, old[1 - j], trust, needs);
-                s.changes += u64::from(next != *job);
-                *job = next;
+                *bond = bond.saturating_sub(elapsed);
+            }
+            if *bond >= plan.follow_at {
+                self.follow[a] = right;
+                self.follow[b] = left;
             }
         }
+        for (i, [job, energy]) in s.workers.iter_mut().enumerate() {
+            let profile = &plan.workers[i];
+            *energy = if *job == Self::IDLE {
+                energy
+                    .saturating_add(plan.recovery.saturating_mul(elapsed))
+                    .min(profile.stamina)
+            } else {
+                energy.saturating_sub(elapsed)
+            };
+            let preferred = self.follow[i];
+            let next = if *energy < plan.interval || (*job == Self::IDLE && *energy < plan.rested) {
+                Self::IDLE
+            } else if preferred != Self::IDLE
+                && needs[preferred as usize]
+                && profile.preference.contains(&preferred)
+            {
+                preferred
+            } else {
+                profile
+                    .preference
+                    .iter()
+                    .copied()
+                    .find(|&task| needs[task as usize])
+                    .unwrap_or(Self::IDLE)
+            };
+            s.changes += u64::from(next != *job);
+            *job = next;
+        }
         self.summarize();
-        self.observe()
+        true
     }
 
     fn summarize(&mut self) {
-        self.totals = [0; 4];
+        self.totals.fill(0);
         self.waiting = 0;
-        self.trust = 0;
-        let mut checksum = self.state.seed;
+        self.idle = 0;
+        self.trust = self.state.bonds.iter().map(|&v| u32::from(v)).sum();
         for &[job, energy] in &self.state.workers {
-            self.totals[job as usize] += 1;
-            self.waiting += u32::from(job == IDLE && energy >= RESTED);
-            checksum = checksum
-                .wrapping_mul(31)
-                .wrapping_add(u16::from_le_bytes([job, energy]).into());
+            if job == Self::IDLE {
+                self.idle += 1;
+                self.waiting += u32::from(energy >= self.plan.rested);
+            } else {
+                self.totals[job as usize] += 1;
+            }
         }
-        for &bond in &self.state.bonds {
-            self.trust += u32::from(bond);
-            checksum = checksum.wrapping_mul(31).wrapping_add(bond.into());
-        }
-        self.checksum = checksum;
     }
 
-    /// Persist only mutable state. Catch-up to the next decision continues
-    /// from the stored decision clock, even for a mid-shift checkpoint.
     pub fn snapshot(&self) -> String {
         serde_json::to_string(&self.state).expect("integer workforce state")
     }
@@ -248,88 +277,73 @@ impl Workforce {
 mod tests {
     use super::*;
 
-    #[test]
-    fn all_population_tiers_react_to_vacancies_and_need_rest() {
-        for count in [100, 1000, 10000] {
-            let mut world = Workforce::new(count, 42, "").unwrap();
-            let start = world.step([true; 3]);
-            assert!(start[2..5].iter().all(|&workers| workers > 0.));
-            assert_eq!(start[9], count as f64);
-            let closed = world.step([true, false, true]);
-            assert_eq!(closed[3], 0.);
-            assert!(closed[2] + closed[4] > start[2] + start[4]);
-            assert!(closed[11] > 0.);
-            let reopened = world.step([false, true, false]);
-            assert!(reopened[3] > start[3]);
-            assert_eq!(reopened[4], 0.);
-            let mut rested = false;
-            for _ in 0..540 {
-                let r = world.step([true; 3]);
-                assert_eq!(r[2..=5].iter().sum::<f64>(), count as f64);
-                assert!(r[2..=4].iter().all(|&workers| workers > 0.));
-                rested |= r[5] > r[11];
-            }
-            assert!(rested);
-            assert!(world.observe()[7] > 0.);
-            assert!(world.observe()[9] < 30. * count as f64);
-            assert!(world.snapshot().len() < count as usize * 12 + 300);
+    fn schedule() -> Schedule {
+        Schedule {
+            workers: vec![
+                Worker {
+                    preference: vec![3, 1],
+                    stamina: 29,
+                },
+                Worker {
+                    preference: vec![0],
+                    stamina: 21,
+                },
+                Worker {
+                    preference: vec![1, 3],
+                    stamina: 22,
+                },
+            ],
+            pairs: vec![[2, 0]],
+            interval: 4,
+            rested: 15,
+            recovery: 2,
+            trust_limit: 10,
+            follow_at: 4,
         }
     }
 
     #[test]
-    fn working_together_changes_a_later_choice() {
-        // IDs 4 and 5 prefer different trades. They initially work on the
-        // same open task. Only the experienced pair stays together at reopen.
-        let mut experienced = Workforce::new(6, 0, "").unwrap();
-        let mut new_hires = Workforce::new(6, 0, "").unwrap();
-        for _ in 0..30 {
-            experienced.step([false, false, true]);
+    fn custom_priorities_nonadjacent_partners_and_mid_shift_replay() {
+        let mut shifts = Workforce::<4>::new(schedule()).unwrap();
+        shifts.step([true, true, false, false]);
+        assert_eq!(shifts.staffing(), [1, 2, 0, 0]);
+        for _ in 0..3 {
+            assert!(!shifts.step([true, true, false, false]));
         }
-        new_hires.step([false, false, true]);
-        let old_group = experienced.step([true; 3]);
-        let new_group = new_hires.step([true; 3]);
-        assert_eq!(experienced.state.bonds[2], 30);
-        assert_eq!(new_hires.state.bonds[2], 1);
-        assert_eq!((old_group[4], new_group[4]), (4., 2.));
-        for _ in 0..61 {
-            experienced.step([false; 3]);
+        let mut restored = Workforce::<4>::new(schedule()).unwrap();
+        restored.restore(&shifts.snapshot()).unwrap();
+        for i in 0..50 {
+            let open = [true; 4];
+            shifts.step(open);
+            restored.step(open);
+            assert_eq!(shifts.snapshot(), restored.snapshot());
+            if i == 0 {
+                assert_eq!(
+                    shifts.assignments().collect::<Vec<_>>(),
+                    [Some(1), Some(0), Some(1)]
+                );
+            }
         }
-        assert_eq!(experienced.observe()[8], 0.);
-        assert_eq!(experienced.observe()[11], 6.);
-        assert_eq!(experienced.step([true; 3])[4], 2.);
+        let mut independent = schedule();
+        independent.pairs.clear();
+        let mut free = Workforce::<4>::new(independent).unwrap();
+        assert!(free.restore(&shifts.snapshot()).is_err());
+        assert_eq!(free.tick(), 0);
+        free.step([true; 4]);
+        assert_eq!(free.staffing(), [1, 1, 0, 1]);
+        free.step([false; 4]);
+        assert_eq!(free.idle(), 3);
     }
 
     #[test]
-    fn mid_shift_resume_is_identical_for_odd_and_even_teams() {
-        for count in [1, 2, 3, 5, 101, 1000] {
-            let mut a = Workforce::new(count, u32::MAX, "").unwrap();
-            for _ in 0..239 {
-                a.step([true, true, false]);
-            }
-            let mut b = Workforce::new(count, u32::MAX, &a.snapshot()).unwrap();
-            assert_eq!(a.observe(), b.observe());
-            for i in 0..360 {
-                let demand = [i > 13, i % 17 > 3, i < 100];
-                assert_eq!(a.step(demand), b.step(demand));
-            }
-            assert_eq!(a.snapshot(), b.snapshot());
+    fn rejects_repeated_jobs_unknown_tasks_and_overlapping_pairs() {
+        for invalid in [vec![0, 0], vec![4], vec![]] {
+            let mut plan = schedule();
+            plan.workers[0].preference = invalid;
+            assert!(Workforce::<4>::new(plan).is_err());
         }
-    }
-
-    #[test]
-    fn rejects_wrong_configuration_and_invalid_worker_state() {
-        assert!(Workforce::new(0, 4, "").is_err());
-        assert!(Workforce::new(MAX_COUNT + 1, 4, "").is_err());
-        let mut w = Workforce::new(7, 4, "").unwrap();
-        w.step([false; 3]);
-        assert!(Workforce::new(7, 5, &w.snapshot()).is_err());
-        assert!(Workforce::new(6, 4, &w.snapshot()).is_err());
-        for job in [1, 42] {
-            w.state.workers[3][0] = job;
-            assert!(Workforce::new(7, 4, &w.snapshot()).is_err());
-        }
-        w.state.workers[3][0] = IDLE;
-        w.state.bonds[0] = u8::MAX;
-        assert!(Workforce::new(7, 4, &w.snapshot()).is_err());
+        let mut plan = schedule();
+        plan.pairs = vec![[1, 1]];
+        assert!(Workforce::<4>::new(plan).is_err());
     }
 }

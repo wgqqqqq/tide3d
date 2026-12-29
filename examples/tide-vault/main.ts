@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, type Level } from '@tide3d/engine';
+import { addPickup, Game, type Level } from '@tide3d/engine';
 import diver from './diver.glb';
 import { ruins } from './ruins';
 
@@ -8,7 +8,7 @@ async function play() {
   const camera = new T.OrthographicCamera(-9.5, 9.5, 5.94, -5.94, 0.1, 100);
   camera.position.set(2.6, 17, 19);
   camera.lookAt(0, 0.18, 0);
-  const game = new Game({ scene, camera, touch: true, saveKey: 'tide-vault.v1' });
+  const game = new Game({ scene, camera, touch: true, saveKey: 'tide-vault.v2' });
   const hero = new T.Group();
   hero.name = 'Diver';
   const model = await game.models.load(diver);
@@ -42,10 +42,10 @@ async function play() {
     score();
     hint('FIND TWO GOLD CORES');
     const area = ruins(level, night);
-    for (const gem of area.cores) level.body(gem, { type: 'sensor', size: [1.05, 2, 1.05] });
+    for (const gem of area.cores) addPickup(level, gem, { size: [1.05, 2, 1.05], onCollect: collect });
     const gate = level.body(area.gate, { type: 'static', size: [0.52, 3, 6.2] });
     level.body(area.pad, {
-      type: 'trigger',
+      type: 'sensor',
       size: [1.1, 1.5, 1.1],
       onEnter() {
         if (cores < 2 || opened) return;
@@ -59,7 +59,7 @@ async function play() {
     });
     for (const spike of area.traps)
       level.body(spike, {
-        type: 'trigger',
+        type: 'sensor',
         size: [0.5, 0.42, spike.userData.span],
         onEnter(actor) {
           audio.play('hit');
@@ -68,7 +68,7 @@ async function play() {
         },
       });
     level.body(area.portal, {
-      type: 'trigger',
+      type: 'sensor',
       size: [1.85, 2.8, 2],
       onEnter() {
         if (!opened) return;
@@ -82,12 +82,12 @@ async function play() {
     });
   }
   levels.add('atoll', (level) => enter(level, false)).add('ember', (level) => enter(level, true));
-  game.onPickup(() => {
+  function collect() {
     audio.play('pickup');
     cores++;
     score();
     hint(cores === 2 ? 'STEP ON THE BLUE PAD' : 'ONE MORE CORE');
-  });
+  }
   const jump = () => {
     if (!won && body.worldPosition[1] < 0.66) {
       body.applyImpulse(0, 6, 0);

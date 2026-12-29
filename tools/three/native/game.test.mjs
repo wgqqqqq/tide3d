@@ -89,9 +89,43 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
   const game = await measure('Game');
   assert.ok(game.length > 0);
   assert.deepEqual(
-    game.filter((id) => /^(gpu-|kernels\/)/.test(id)),
+    game.filter((id) =>
+      /^(gpu-|kernels\/|components|building|combat|npc|hunt|encounter|inventory|logistics|party|rpg|settlement|squad|trade|world|third-person|goals|pickup)/.test(
+        id,
+      ),
+    ),
     [],
   );
+
+  assert.deepEqual(await measure('Goals'), ['goals.js']);
+  assert.deepEqual(await measure('Inventory'), ['inventory.js']);
+  assert.deepEqual(await measure('addPickup'), ['pickup.js']);
+  const npc = await measure('addNPC');
+  assert.ok(npc.includes('npc.js'));
+  assert.deepEqual(
+    npc.filter((id) => /^(hunt|encounter|rpg|party|trade|settlement)/.test(id)),
+    [],
+  );
+
+  // Level bindings live in one file. Using one must not retain its siblings.
+  for (const [symbol, include] of [
+    ['addTrade', 'trade.js'],
+    ['addSettlement', 'settlement.js'],
+    ['addLogistics', 'logistics.js'],
+    ['addBuildSite', 'building.js'],
+    ['addRPG', 'rpg.js'],
+  ]) {
+    const entry = await measure(symbol);
+    assert.ok(entry.includes(include), symbol);
+    assert.deepEqual(
+      entry.filter((id) =>
+        /^(trade|settlement|logistics|rpg|building|combat|npc|hunt|party|squad|third-person)\.js$/.test(
+          id,
+        ),
+      ),
+      [include],
+    );
+  }
 
   const network = await measure('GpuNetworkFlow');
   assert.ok(network.includes('gpu-kernel.js'));

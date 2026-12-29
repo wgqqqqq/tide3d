@@ -184,7 +184,11 @@ fn settlement<'js>(
     out.set(
         "step",
         Func::from(move |ctx: Ctx<'js>, closure: i32, hire: bool| {
-            TypedArray::new(ctx, step.borrow_mut().step(closure, hire))
+            let data = step
+                .borrow_mut()
+                .step(closure, hire)
+                .map_err(|e| Exception::throw_message(&ctx, &e))?;
+            TypedArray::new(ctx, data)
         }),
     )?;
     out.set(
@@ -598,16 +602,16 @@ fn moving_platform_and_character_share_the_quickjs_snapshot() {
             .eval::<bool, _>(
                 r#"
             const world = createSimulation();
-            world.submit(new Float32Array([1,0, 8,0,0,0,-18,0,0,0,0,
+            world.submit(new Float32Array([2,0, 8,0,0,0,-18,0,0,0,0,
                 14,1,1,0,0.9,0,0.6,1.8,0.6, 15,2,1,0,-0.5,0,2,1,2]));
             const initial = world.characterStates();
-            const riding = world.submit(new Float32Array([1,1,16,2,1,0.1,-0.5,0,0,0,0]));
-            const jumping = world.submit(new Float32Array([1,2,
+            const riding = world.submit(new Float32Array([2,1,16,2,1,0.1,-0.5,0,0,0,0]));
+            const jumping = world.submit(new Float32Array([2,2,
                 16,2,1,0.2,-0.5,0,0,0,0, 5,1,1,0,6,0,0,0,0]));
-            initial instanceof Float32Array && initial.join() === '1,0,1,1,1,1,2,1' &&
+            initial instanceof Float32Array && initial.join() === '2,0,1,1,1,1,2,1' &&
                 Math.abs(riding[7] - 0.1) < 0.001 && Math.abs(jumping[7] - 0.1) < 0.001 &&
-                jumping[11] > 5 && world.characterStates().join() === '1,2,1,1,1,0,0,0' &&
-                createSimulation().characterStates().join() === '1,0,0'
+                jumping[11] > 5 && world.characterStates().join() === '2,2,1,1,1,0,0,0' &&
+                createSimulation().characterStates().join() === '2,0,0'
         "#,
             )
             .unwrap();
@@ -625,15 +629,15 @@ fn independent_headless_worlds_and_retry() {
             .eval::<bool, _>(
                 r#"
             const game = createSimulation();
-            const start = game.submit(new Float32Array([1,0, 2,1,1, 0,0,0, 1,1,1]));
+            const start = game.submit(new Float32Array([2,0, 2,1,1, 0,0,0, 1,1,1]));
             let message;
-            try { game.submit(new Float32Array([1,1, 7,1,2, 0,0,0, 0,0,0])); }
+            try { game.submit(new Float32Array([2,1, 7,1,2, 0,0,0, 0,0,0])); }
             catch (error) { message = error.message; }
-            const batch = new Float32Array([0,1,1, 4,1,1, 60,0,0, 0,0,0]);
+            const batch = new Float32Array([0,2,1, 4,1,1, 60,0,0, 0,0,0]);
             const step = game.submit(batch.subarray(1));
-            start instanceof Float32Array && start[7] === 0 && step[7] === 1 &&
+            start instanceof Float32Array && start[0] === 2 && start[7] === 0 && step[7] === 1 &&
                 message.includes('TIDE_STALE_HANDLE') &&
-                createSimulation().submit(new Float32Array([1,0]))[2] === 0
+                createSimulation().submit(new Float32Array([2,0]))[2] === 0
         "#,
             )
             .unwrap();
@@ -654,7 +658,7 @@ fn scene_state_precedes_physics_and_keeps_queries_independent() {
             const row = (id, parent, x) => [1,id,parent,1, 1,0,0,0, 0,1,0,0, 0,0,1,0, x,0,0,1];
             world.syncScene(new Float32Array([1,0, ...row(1,2,5), ...row(2,0,-3)]));
             const initial = world.sceneSnapshot();
-            world.submit(new Float32Array([1,0]));
+            world.submit(new Float32Array([2,0]));
             world.syncScene(new Float32Array([1,2, ...row(2,0,4)]));
             let rejected = false;
             try { world.syncScene(new Float32Array([1,3, ...row(2,1,5)])); }
@@ -779,19 +783,20 @@ fn raycast_uses_the_same_quickjs_world_and_preserves_the_tick() {
             ctx.eval::<bool, _>(
                 r#"
             const sim = createSimulation();
-            const query = new Float32Array([1, 0,6,0, 0,-2,0, 9,0]);
-            sim.submit(new Float32Array([1,0, 10,3,1, 0,1,0, 4,2,4]));
+            const ray = [2, 0,6,0, 0,-2,0, 9,0];
+            const query = new Float32Array([...ray, 65535,65535]);
+            sim.submit(new Float32Array([2,0, 10,3,1, 0,1,0, 4,2,4]));
             const hit = sim.raycast(query);
-            const ball = sim.sweepSphere(new Float32Array([...query, 0.5]));
+            const ball = sim.sweepSphere(new Float32Array([...ray, 0.5, 65535,65535]));
             const overlap = sim.overlapSphere(new Float32Array([2, 0,1,0, 0.2,0,1,0]));
             overlap instanceof Float32Array && overlap.join() === '2,3,1' &&
-            ball instanceof Float32Array && ball.length === 10 && ball[1] === 3 &&
+            ball instanceof Float32Array && ball.length === 10 && ball[0] === 2 && ball[1] === 3 &&
                 Math.abs(ball[3] - (5 - Math.sqrt(5) / 4)) < 1e-3 &&
                 Math.abs(ball[4] - Math.sqrt(5) / 10) < 1e-3 &&
-            hit instanceof Float32Array && hit.length === 10 && hit[1] === 3 &&
+            hit instanceof Float32Array && hit.length === 10 && hit[0] === 2 && hit[1] === 3 &&
                 hit[3] === 5 && hit[5] === 1 && hit[7] < 0 && hit[8] > 0 &&
                 createSimulation().raycast(query).length === 1 &&
-                sim.submit(new Float32Array([1,1]))[1] === 1
+                sim.submit(new Float32Array([2,1]))[1] === 1
         "#
             )
             .unwrap()

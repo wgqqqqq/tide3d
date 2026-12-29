@@ -11,6 +11,6 @@ cargo tide play examples/relay-station/one.ts --platform web
 cargo tide play examples/relay-station/one.ts --platform desktop
 ```
 
-按住 D 走到右侧设备，按 E 消耗一块电池点亮航标，按 P 保存。按 A 退回左侧，再次启动时应回到保存处。按 R 恢复起始进度。同一存储下三份入口共用 `relay.23`。提前按住 E 需要松开再按。
+按住 D 走到右侧设备，按 E 消耗一块电池点亮航标，按 P 保存。按 A 退回左侧，再次启动时应回到保存处。按 R 恢复起始进度。同一存储下三份入口共用 `relay.23.v2`。提前按住 E 需要松开再按。
 
 [场景和 HUD](stage.ts)由试题提供。作者只拿到[任务](../../tools/three/reference/relay/brief.zh-CN.md)、[场景接口](../../tools/three/reference/relay/stage.d.ts)、公开文档、类型和试跑入口。见[双端验收与复跑命令](../../docs/alpha-2-relay.zh-CN.md)。[电池共享](../relay-battery)另有独立的逻辑示例。

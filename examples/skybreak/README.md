@@ -29,6 +29,8 @@ cargo tide play examples/skybreak/main.ts --platform macos
 [main.ts](main.ts) 组织关卡和输入。[world.ts](world.ts) 负责布景与照明，[effects.ts](effects.ts) 负责命中、闪避和推进器，[hud.ts](hud.ts) 负责界面和触控。下面是最小的装配示例，假设已导入资源并创建 `game`。在这个片段里，平台只有碰撞体，完整的可见跑道由 `course()` 添加。
 
 ```ts
+import { addThirdPerson, addCombat } from '@tide3d/engine';
+
 const [stage, pilot] = await Promise.all([
   game.loadScene(layout, { kit }),
   game.models.load(suit),
@@ -39,12 +41,12 @@ game.levels.add('ridge', (level) => {
   pilot.scene.position.y = -0.9;
   hero.add(pilot.scene);
   level.onLeave(() => hero.remove(pilot.scene));
-  const rig = level.thirdPerson(level.character(hero));
+  const rig = addThirdPerson(level, level.character(hero));
   const anim = level.own(pilot.animator({
     idle: 'Idle', run: 'Run', hurt: { clip: 'Hurt', once: true }
   }));
   const enemy = world.get('scout');
-  const combat = level.combat({
+  const combat = addCombat(level, {
     hp: 5, damage: 1, cooldownTicks: 13, range: 9,
     enemies: [{ hp: 3, damage: 1, range: 4, cooldownTicks: 58, windupTicks: 68 }],
   });

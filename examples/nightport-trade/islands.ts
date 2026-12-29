@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import type { Game, Level, GameModel, TradeStats, TradeShipStats } from '@tide3d/engine';
+import type { Game, Level, GameModel, TradeStats, TradeCarrierStats } from '@tide3d/engine';
 import { HarbourBoard } from '../nightport/board';
 import { amber, aqua, box, glow, ink, ochre, white, windows, red } from '../nightport/port';
 import { HarborPass, harborSky } from '../nightport/tide';
@@ -192,7 +192,7 @@ function tug(scene: T.Scene, id: number) {
   }
   return {
     boat,
-    update: (s: TradeShipStats, t: number, berth: number) => {
+    update: (s: TradeCarrierStats, t: number, berth: number) => {
       const a = docks[s.from],
         b = docks[s.to];
       const f = s.active ? s.elapsed / s.duration : 0;
@@ -324,12 +324,12 @@ export function archipelago(
     },
     draw(s: TradeStats, log: Log, goal: Goal, saved: number) {
       const t = (clock.value = s.tick / 60),
-        [port, yard, mill] = s.islands;
+        [port, yard, mill] = s.sites;
       // Keep the western berths for westbound ships, including on return.
-      const side = (q: TradeShipStats) => docks[q.from].x + docks[q.to].x;
-      const order = s.ships.slice().sort((a, b) => side(a) - side(b) || a.id - b.id);
-      const positions = s.ships.map((ship, i) => fleet[i].update(ship, t, order.indexOf(ship)));
-      for (const [i, p] of s.islands.entries()) docksView[i](p.stock, s.priority === p.id, t);
+      const side = (q: TradeCarrierStats) => docks[q.from].x + docks[q.to].x;
+      const order = s.carriers.slice().sort((a, b) => side(a) - side(b) || a.id - b.id);
+      const positions = s.carriers.map((ship, i) => fleet[i].update(ship, t, order.indexOf(ship)));
+      for (const [i, p] of s.sites.entries()) docksView[i](p.stock, s.priority === p.id, t);
       lanes[0](s.priority === 'yard', t);
       lanes[1](s.priority === 'mill', t);
       const p = fleet[0].boat.position;
@@ -347,7 +347,7 @@ export function archipelago(
       }
       sky.position.copy(camera.position);
       const next = s.priority === 'yard' ? 'A' : s.priority === 'mill' ? 'D' : 'AUTO';
-      const trip = s.ships.filter((q) => q.quantity).length;
+      const trip = s.carriers.filter((q) => q.quantity).length;
       const status = s.blocked
         ? 'TIDE ' + Math.ceil(s.remaining / 60) + 'S'
         : trip

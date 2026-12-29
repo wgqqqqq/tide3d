@@ -8,13 +8,13 @@
 
 [通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
 
-[架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
+[第 34 轮迁移说明](../../docs/alpha-2-gameplay-boundaries.zh-CN.md) · [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
 
 `Game` 直接使用 `@tide3d/three` 创建的场景、相机和物体。在 Tide3D 的 QuickJS 或 Web 宿主中运行同一份 TypeScript。物理世界由 Rust 持有。标准 three.js 场景仍可自行使用渲染器，采用 `Game` 时只启动一个循环。
 
 ```ts
 import * as THREE from '@tide3d/three';
-import { Game } from '@tide3d/engine';
+import { Game, addPickup } from '@tide3d/engine';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
@@ -29,7 +29,6 @@ scene.add(player, floor, gem);
 
 const game = new Game({ scene, camera });
 game.physics.attach(floor, { type: 'static' });
-game.physics.attach(gem, { type: 'sensor' });
 const body = game.physics.attach(player, { type: 'dynamic' });
 
 game.input.on('jump', () => body.applyImpulse(0, 6, 0));
@@ -40,7 +39,7 @@ game.onTick(() => {
 
 let score = 0;
 game.hud.set('score', score);
-game.onPickup(() => game.hud.set('score', ++score));
+addPickup(game, gem, { onCollect: () => game.hud.set('score', ++score) });
 game.start();
 ```
 
@@ -52,7 +51,7 @@ game.start();
 
 ## 固定步交通
 
-[夜港](../../examples/nightport/README.md)里，`MirroredCircuit` 明确选用固定双环预设，包含镜像路径、分流和过线计数。旧名 `Traffic` 仍指向同一构造器，沿用 v1 存档。自定义节点、边和目标请用 `RoadNetwork` 与 `NetworkFlow`。把它交给关卡管理，每个模拟步调用一次。图形和经营规则保持独立。
+[夜港](../../examples/nightport/README.md)里，`MirroredCircuit` 明确选用固定双环预设，包含镜像路径、分流和过线计数。自定义节点、边和目标请用 `RoadNetwork` 与 `NetworkFlow`。把它交给关卡管理，每个模拟步调用一次。图形和经营规则保持独立。
 
 ```ts
 import { MirroredCircuit } from '@tide3d/engine';
@@ -98,33 +97,47 @@ game.levels.go('port');
 
 ## 一个可交互的 NPC
 
-假设已经创建 `game` 并为它配置 `keys: { KeyF: 'assist' }`。在 `level` 构建函数中提供三个同级模型、寻路网格和玩家。如果地图原点不是 `[0,0]`，把 `origin` 和 `cellSize` 一起传给角色。
+由关卡托管模型和控制器。把玩家放在 `level.root` 下，用模型的局部 XZ 坐标定义路径。
 
 ```ts
-level.add(player, crab);
-crab.position.set(6, 0, 1);
-model.position.set(1, 0, 1);
-const guard = level.npc('watch', model, {
+import { addNPC, getNPC } from '@tide3d/engine';
+
+const guide = addNPC(level, 'guide', model, {
   grid,
   patrol: [[1, 1], [1, 3]],
-  dialogue: ['港口有麻烦。', '请帮我赶走寄居蟹！'],
-  quest: { title: '守护港口', enemy: crab, reward: '星章' },
-  combat: { hp: 8, damage: 2, enemyHp: 12, assistDamage: 3 },
-  onEvent: () => game.save(),
+  dialogue: ['早上好。'],
 });
-level.onInput('interact', () => guard.talk(player));
-level.onInput('assist', () => guard.assist(player));
+level.onInput('interact', () => guide.talk(player));
 ```
 
-- `model` 是独立的普通 three.js 对象。`level.npc` 自动注册 ID 与 `npc` 标签、挂接父级、订阅固定步并托管清理。玩家和敌人应在 `level.root` 下，同一角色只由一个控制器移动。省略 `quest`、`combat` 可创建普通巡逻角色。
-- `canTalk(player)` 检查距离和网格遮挡。`talk(player)` 逐条显示 `guard.line`，最后一次确认接任务。`cancel()` 退出交谈。追击沿网格重新寻路，接触后自动互攻。玩家通过 `assist(player)` 请求一次协助，近战接触、协助距离、网格通路和独立冷却共同决定是否命中。冷却配置用秒，向上取整到固定模拟步。`enabled: () => session.playing` 可挂到游戏的暂停状态。
-- 战败后靠近对话重新挑战。战胜后敌人隐藏，角色返回出生格。再对话一次发出 `reward` 事件，`guard.reward` 持有奖励标识。具体道具、UI 和音效由游戏呈现。未领取前 `quest` 为 `ready`，返程途中 `state` 为 `returning`。
-- `game.save(data)` 写入关卡组件、任务计数与自己的 JSON。若还有背包等游戏数据，在事件回调中调用项目统一的存档函数，避免覆盖 `data`。先 `game.load()` 再 `game.levels.go(name)`，角色自动恢复位置、巡逻目标、台词行、任务、生命、冷却和领奖状态，路径按当前网格重算。`persist: false` 可关闭角色持久化。损坏的角色存档会以 `TIDE_NPC_SAVE` 和 `entityId` 指出来源。
-- `game.npc('watch')?.snapshot()` 和 `game.snapshot().scene` 可读状态。引擎不会替玩家决定保存时机，也不保存脚本闭包。参考[实际角色定义](../../examples/beacon-isles/guard.ts)及[游戏接线](../../examples/beacon-isles/main.ts)。
+- `getNPC(game.find('guide'))` 读取活动控制器。`guide.canTalk(player)` 检查距离与通路。`talk` 逐条显示 `guide.line`，`cancel()` 取消交谈。`enabled: () => session.playing` 可随游戏暂停。
+- `behavior` 是可选的行为工厂。`actor.move([x,z], delta)` 复用角色导航器。`step(delta)` 返回 `true` 时占用本步，返回 `false` 时继续巡逻。`interact(player)` 在最后一次确认时运行。`interaction` 也可以设为 `'immediate'` 跳过对话，或 `'disabled'` 暂停交谈。`kind` 标识行为。自定义持久化必须成对提供 `save` 与 `restore`。`inspect` 提供独立的调试数据，退出时执行 `dispose`。
+- `game.save(data)` 记录位置、巡逻目标、对话行与行为数据，`persist: false` 关闭持久化。`game.load()` 后再 `game.levels.go(name)` 会恢复并重新规划路线。NPC 存档为 v2，旧格式、行为种类不符或损坏的数据会报 `TIDE_NPC_SAVE`，并附带 `entityId`。可用 `guide.snapshot()` 或 `game.snapshot().components['npc:guide']` 观测状态。
+
+[风灯群岛](../../examples/beacon-isles/guard.ts)显式选择狩猎任务。只有用到它时才导入决斗组件。是否隐藏敌人、如何发奖和何时存档由应用决定。
+
+```ts
+import { addNPC, huntQuest } from '@tide3d/engine';
+
+const guard = addNPC(level, 'watch', ranger, {
+  grid,
+  dialogue: ['请帮我赶走寄居蟹！'],
+  behavior: huntQuest({
+    title: '守护港口', enemy: crab, reward: '星章',
+    combat: { hp: 8, damage: 2, enemyHp: 12, assistDamage: 3 },
+    onDefeated: defeated => { crab.visible = !defeated; },
+    onEvent: () => game.save(),
+  }),
+});
+level.onInput('interact', () => guard.talk(player));
+level.onInput('assist', () => guard.behavior.assist(player));
+```
+
+角色在最后一句确认后接任务。近战接触、协助距离、网格通路和独立冷却决定命中，冷却单位为秒。失败可重试。获胜后 `guard.behavior.quest` 变为 `'ready'`，返程后再对话触发一次 `'reward'`。`guard.behavior.reward` 持有标识。敌人和玩家应与守卫处于同一关卡根节点下。
 
 ### 其他关卡组件
 
-`level.persist('lever', { save: () => open, restore: value => { open = value } })` 可托管其他显式 JSON 状态。每个关卡内键唯一，保留 `npc:角色ID` 给 NPC。注册时同步恢复，切换时先暂存活动状态，目标构建成功后再提交。`game.load` 选择下次构建使用的状态，当前关卡继续运行至切换。`level.whenReady(promise, mount)` 让晚到的可选资源仅挂到仍然有效的关卡，退出后返回 false，原共享下载仍可完成。
+`level.persist('lever', { save: () => open, restore: value => { open = value } })` 可托管其他显式 JSON 状态。每个关卡内键唯一，保留 `npc:角色ID` 给 NPC。注册时同步恢复，切换时先暂存活动状态，目标构建成功后再提交。关卡就绪后只保存本轮已注册的键，未激活关卡保持原档。请在构造时声明 `whenReady`、`onReady` 等延迟挂载，挂载完成前或挂载失败时未注册的键仍然保留。`game.load` 选择下次构建使用的状态，当前关卡继续运行至切换。`level.whenReady(promise, mount)` 让晚到的可选资源仅挂到仍然有效的关卡，退出后返回 false，原共享下载仍可完成。
 
 `level.detail.add(mesh, coarseGeometry, { size: 2, below: 0.1 })` 让 `Game.render` 在物体的投影直径低于视口高度约 10% 时自动使用指定低模。`size` 是局部直径。成组预制体可以传入 `Map<原几何, 低模几何>`。默认阈值两侧有 8% 迟滞。`game.levels.detail?.snapshot()` 统计最近一次选档，包含屏幕外登记物体。只支持静态网格，几何由调用方持有，离开关卡恢复原几何。切档可触发上传。
 
@@ -133,7 +146,9 @@ level.onInput('assist', () => guard.assist(player));
 在关卡构建器里声明一次规则。下面的 `hero`、`guard`、`scout` 和 `wisp` 是已放到可走格子的 three.js 对象，后三者交给小队控制位置。`grid` 的原点为 `[0, 0]`。示例沿用默认的互动和跳跃按键，实际游戏使用 F、H 和独立背包面板。
 
 ```ts
-const heroRPG = level.rpg('hero', {
+import { addRPG, addParty } from '@tide3d/engine';
+
+const heroRPG = addRPG(level, 'hero', {
   coins: 8,
   items: { staff: { slot: 'hand', price: 8, power: 3 } },
   skills: { wave: { power: 6, cooldown: 1.6, requires: 'staff' } },
@@ -141,7 +156,7 @@ const heroRPG = level.rpg('hero', {
 });
 const grove = level.zone('grove', hero, { center: [8, 4], radius: 3, exitRadius: 4 });
 const stats = { hp: 14, damage: 2, range: 1.5, cooldown: 0.7 };
-const team = level.party('north', {
+const team = addParty(level, 'north', {
   grid,
   deploy: () => heroRPG.complete('arm'),
   engage: () => grove.inside,
@@ -166,7 +181,7 @@ level.onInput('jump', () => {
 });
 ```
 
-- `level.rpg` 在固定步推进技能冷却。`level.party` 将模型注册到关卡，可调用 `game.query('ally')`、`game.find('mist')`。两者在 `game.save()` 时自动写入 `rpg:hero` 和 `party:north`。`game.load()` 后进入关卡恢复。将游戏的暂停判定传给 `enabled`，见 [实际装配](../../examples/beacon-isles/adventure.ts)。
+- `addRPG` 在固定步推进技能冷却。`addParty` 将模型注册到关卡，可调用 `game.query('ally')`、`game.find('mist')`。两者在 `game.save()` 时自动写入 `rpg:hero` 和 `party:north`。`game.load()` 后进入关卡恢复。将游戏的暂停判定传给 `enabled`，见 [实际装配](../../examples/beacon-isles/adventure.ts)。
 - `buy`、`sell`、`give`、`use` 支持数量。装备唯一，占用槽位时需要先 `unequip(slot)` 才能卖出。价格未定义的物品只能通过奖励等途径获得。`advance` 只推进当前任务，奖励发放一次。`cast` 在未解锁或冷却中返回 0。`cooldown` 的查询值为剩余模拟步数，配置值为秒。`new RPG(options)` 可独立使用，此时自行调用 `step` 和存档。
 - `level.zone` 使用角色父节点局部 XZ，首次有效固定步可触发 `onEnter`，走出外圈触发 `onExit`。`deploy` 控制显示与集结，`engage` 控制战斗。友军追击，敌人驻防，双方依据网格遮挡决定是否可命中。`team.retry()` 仅在败退时重置。已有移动系统可独立用 `new Squad({ allies, enemies })`，每个固定步按友军行、敌人列提交距离表。上限每方 32 个，见 [底层接口](squad.d.ts)。
 - 坦克可设 `threatMultiplier`，默认 4。物品可设 `sellPrice`，默认买价的一半向下取整，0 禁止出售，也可给只有掉落来源的物品定回收价。
@@ -186,12 +201,14 @@ const counts = rocks.snapshot();
 
 ## 职业、升级和分支选择
 
-给前面的 `level.party` 队员加上角色即可启用职业规则。`role: 'tank'` 的伤害产生四倍仇恨，`role: 'damage'` 的伤害按原值累计。`role: 'healer', heal: 3` 优先回复射程内生命比例最低的存活队友，也能治疗自己。无伤员时参与输出。治疗与攻击共用冷却，只有实际恢复量产生仇恨。`onHits` 中治疗事件附有 `heal` 字段，`damage` 为零。快照里的 `target` 始终指向进攻目标。没有指定职业的旧队伍保留旧的集火规则。
+给前面的 `addParty` 队员加上角色即可启用职业规则。`role: 'tank'` 的伤害产生四倍仇恨，`role: 'damage'` 的伤害按原值累计。`role: 'healer', heal: 3` 优先回复射程内生命比例最低的存活队友，也能治疗自己。无伤员时参与输出。治疗与攻击共用冷却，只有实际恢复量产生仇恨。`onHits` 中治疗事件附有 `heal` 字段，`damage` 为零。快照里的 `target` 始终指向进攻目标。没有指定职业的旧队伍保留旧的集火规则。
 
 下面的片段是独立的任务示例。选中一个分支后，游戏在对应目标完成时调用 `advance`。默认技能可直接用，升级技能才消费技能点。
 
 ```ts
-const rpg = level.rpg('keeper', {
+import { addRPG } from '@tide3d/engine';
+
+const rpg = addRPG(level, 'keeper', {
   levels: [100, 200],
   items: { ring: { slot: 'ring', power: 2 } },
   drops: { grove: { xp: 100, items: { ring: 1 } } },
@@ -209,20 +226,20 @@ rpg.learn('surge');
 rpg.choose('east', 'rescue');
 ```
 
-`levels` 使用累计经验阈值。每升一级给 1 点，可用 `rpg.level`、`rpg.xp`、`rpg.points` 查询。技能声明 `prerequisite` 后默认消耗 1 点，`cost` 可显式指定。装备条件 `requires` 在施法时检查。`loot` 按稳定来源去重，`choose` 仅接受当前任务的首个合法选择。读入旧存档时，已经过关的玩家跳过新增分支，不补发两种互斥奖励。该迁移只覆盖可识别的 v1 线性任务，修改既有任务 ID 或技能定义仍需项目自行迁移。
+`levels` 使用累计经验阈值。每升一级给 1 点，可用 `rpg.level`、`rpg.xp`、`rpg.points` 查询。技能声明 `prerequisite` 后默认消耗 1 点，`cost` 可显式指定。装备条件 `requires` 在施法时检查。`loot` 按稳定来源去重，`choose` 仅接受当前任务的首个合法选择。RPG 读取 v3 快照。普通堆叠物品用 `rpg.inventory.count(id)` 查询，装备由 RPG 独立追踪。传入共享的 `Inventory` 时，由库的持有者存一次余额，详见[库存与建造](BUILDING.md)。
 
 ### 世界时钟、天气与护送
 
 ```ts
-import { Atmosphere } from '@tide3d/engine';
+import { addClock, addEscort, Atmosphere } from '@tide3d/engine';
 
-const clock = level.clock('isles', { hour: 11, daySeconds: 240 });
+const clock = addClock(level, 'isles', { hour: 11, daySeconds: 240 });
 const sky = level.own(new Atmosphere(level.root, { rain: 480 }));
 level.onTick(({ tick }) => {
   const weather = clock.weather === 'storm' ? 'storm' : 'clear';
   sky.update(tick / 60, clock.hour, weather);
 });
-const escort = level.escort('chick', chick, {
+const escort = addEscort(level, 'chick', chick, {
   grid, leader: hero, destination: [1, 1], radius: 5,
   onArrive() {
     if (rpg.choice('east') === 'rescue') rpg.advance('east');
@@ -238,7 +255,7 @@ level.onInput('interact', () => {
 });
 ```
 
-`clock.advanceTo` 只向前跳时，`setWeather` 省略时长时持续到下次改动。`level.clock` 与 `level.escort` 均可传入 `enabled` 统一暂停。护送的终点是关卡局部 XZ，跟随者和主角位于同一层级。开始时主角需要在半径内，离开后跟随者停下等候。`status` 可为 `idle`、`moving`、`waiting`、`blocked` 或 `arrived`。`game.save()` 时按组件 ID 保存，`game.snapshot()` 和 `inspect scene` 可查 `clocks`、`escorts`。
+`clock.advanceTo` 只向前跳时，`setWeather` 省略时长时持续到下次改动。`addClock` 与 `addEscort` 均可传入 `enabled` 统一暂停。护送的终点是关卡局部 XZ，跟随者和主角位于同一层级。开始时主角需要在半径内，离开后跟随者停下等候。`status` 可为 `idle`、`moving`、`waiting`、`blocked` 或 `arrived`。`game.save()` 时按组件 ID 保存，`game.snapshot()` 和 `inspect scene` 可查 `clocks`、`escorts`。
 
 `Atmosphere` 提供一对灯光与可选实例雨丝。传入 `{ shadows: true, center, size }` 开启单平行光投影，设置网格 `castShadow` 和接收面 `receiveShadow`。自行传入渲染器时需启用 `renderer.shadowMap.enabled`。接入时替换原来的通用照明，避免叠加。由场景传入动画秒、世界小时和 `clear` 或 `storm`。见[完整示例](../../examples/beacon-isles/art.ts)。
 
@@ -264,10 +281,10 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 - `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键、空格、E 和 R，对应 `left/right/up/down/jump/interact/restart`。触摸按钮或自定义控制器用 `game.input.set(action, pressed)` 将按下或释放排到下一步。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
 - `new Game({scene, camera, touch: true})` 开启触控。左半屏按住后从落点拖动，偏移超过该轴长度的 4% 时触发方向键，可斜向移动。右半屏按下触发 `interact`，两指可以同时操作。松手、取消或失焦会释放相应控制。Web 只在显式启用时接管画布指针。原生窗口按实际屏幕比例扩展视野，保留原有取景。
 - 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`。用 `input.pressed(action)` 查询这一步是否刚按下，同一步松开仍为真，在 `onTick` 和 `afterPhysics` 多次读取都有效。按住时从下一步起只剩 `input.held(action)` 为真。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
-- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，触发区和拾取事件已处理。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
+- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，传感器回调已处理。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
 - `body.move(x,z)` 设置持续水平速度，`applyImpulse(x,y,z)` 叠加速度，`teleport(x,y,z)` 以世界坐标瞬移并清零速度。默认竖直重力为 -18，平面玩法可传 `gravity: 0`。地板需显式挂接。
 - Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
-- 当前 `sensor` 均为一次性拾取物。进入后立即隐藏并解除挂接，下一批将删除命令送给 Rust。`onPickup((sensor, actor) => …)` 收到两个句柄，可通过 `.object` 访问原物体。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。
+- `sensor` 仅报告进入和离开。一次性拾取用 `addPickup(level, mesh, { onCollect(item, actor) { … } })`。首次进入会先撤销挂接并隐藏网格，再通知游戏。同一步有多人进入时只消费一次。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。
 
 ### 坡道、接地与回放
 
@@ -285,22 +302,25 @@ game.onTick(() => {
 
 [天穹突袭](../../examples/skybreak/README.md)将同一套角色操作用于浏览器与原生宿主。将胶囊中心设在地面上方 0.9，再用 `const heroBody = level.character(hero)`，每步调用 `heroBody.walk(game.input.axis())`，起跳调用 `heroBody.jump()`。运动平台由 `level.kinematic(deck, { size })` 创建，设置 `moveTo(x, y, z)` 即可带动乘客。见[物理接口](PHYSICS.md)和[多指输入与关卡资源](CONTROLS.md)。
 
-想把同一角色用在第三人称动作游戏里，可以用 [`game.loadScene(layout, files)`](SCENES.md) 载入摆放清单，用 [`level.thirdPerson(heroBody)`](THIRD-PERSON.md) 接管移动、朝向和跟随相机。在固定步调用 `rig.update()` 即可。用 [`model.animator(states)`](ANIMATION.md) 声明跑跳与受击的优先级，再用 [`level.combat(options)`](COMBAT.md) 处理护盾、蓄力和闪避。[完整关卡](../../examples/skybreak/main.ts)把四个接口接在一起。
+想把同一角色用在第三人称动作游戏里，可以用 [`game.loadScene(layout, files)`](SCENES.md) 载入摆放清单，用 [`addThirdPerson(level, heroBody)`](THIRD-PERSON.md) 接管移动、朝向和跟随相机。在固定步调用 `rig.update()` 即可。用 [`model.animator(states)`](ANIMATION.md) 声明跑跳与受击的优先级，再用 [`addCombat(level, options)`](COMBAT.md) 处理护盾、蓄力和闪避。[完整关卡](../../examples/skybreak/main.ts)把四个接口接在一起。
 
 [完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板默认触发按下和松开两个边沿，`hold: true` 将按住状态保留到松手或取消。持续方向看 `held`，在固定步内检查一次性动作用 `pressed`，需要监听按键事件用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
 
 ## 角色、任务和存档
 
-在上例的 `game.start()` 前添加巡逻角色。靠近后按 E 推进任务。
+`Game` 默认只保存自定义 JSON 与用过的关卡组件。需要任务计数时，在创建时传入 `Goals`。下面沿用第一个例子的场景、相机与玩家。替换原有的 `new Game(...)` 并在启动前添加巡逻角色。靠近后按 E 推进任务。
 
 ```ts
+import { Game, Goals } from '@tide3d/engine';
+
+const goals = new Goals().add('deliver');
+const game = new Game({ scene, camera, progress: goals });
 const keeper = game.assets.spawn('keeper', () => new THREE.Mesh(new THREE.ConeGeometry(0.3, 1, 8)));
 keeper.position.x = 1;
 scene.add(keeper);
-game.quests.add('deliver', { target: 1 });
 game.actors.add(keeper, {
   path: [[1, 0, 0], [3, 0, 0]],
-  onInteract: () => game.quests.advance('deliver'),
+  onInteract: () => goals.advance('deliver'),
 });
 game.input.on('interact', () => game.actors.interact(player));
 ```
@@ -308,6 +328,8 @@ game.input.on('interact', () => game.actors.interact(player));
 - 巡逻点使用父节点局部坐标，交互按世界距离选择范围内最近的可见角色。`game.assets.load(key, loader)` 复用加载结果，`spawn(key, create)` 克隆模板并共享几何和材质。
 - `const save = game.save({ checkpoint: 'dock' })` 保存任务计数和自定义 JSON。新游戏先声明相同任务，再用 `game.load(save)` 恢复计数并取回数据，可在挂接物理和启动前执行。`Game` 默认使用宿主提供的同步存储，也可传 `storage` 和 `saveKey` 指定存储与槽位。`game.load()` 读取该槽位，无存储时由调用方保管存档。关卡与物体由游戏代码重建。
 - `game.worldPosition(object, target?)` 返回 Three 的 `Vector3`。多个挂点用 `game.worldPositions([hand, item])` 共享一次[场景查询](../../docs/scene-state.md)。只在显式查询或 `snapshot()` 时遍历场景并向 Rust 提交变更。首次全量，后续仅发送有变化的局部矩阵、父 ID、可见性及删除行。Rust 回传全部节点的世界矩阵和层级可见性。查询镜像独立于物理步和渲染桥。
+
+默认槽位为 `tide3d.save.v2`。存档外层为 `{ version: 2, data, progress?, levels? }`。`progress` 仅在构造时指定进度源时出现。自定义进度源需要同步的 `initial()`、`snapshot()` 和 `restore(value)`。前两者返回可由后者恢复的 JSON，恢复前一次校验全部数据。切换到新格式时使用新的 `saveKey`。v1 档与进度配置不匹配的档都会拒绝，旧槽位由应用自行处理。
 
 ### 续玩与重开
 
@@ -329,7 +351,7 @@ game.afterPhysics(() => {
 
 - `loadOr(initial)` 恢复任务和关卡快照，返回存档数据的深拷贝。没有存档或存档数据为 `null` 时返回初值的深拷贝。读档不会写入槽位。损坏的 JSON 或存档外层格式会抛错。自定义字段和旧存档迁移由游戏负责。
 - 先读档，再切关。为避免把两个时间点的任务和角色混在一起，`load()`、`load(snapshot)` 和 `loadOr(initial)` 在 `levels.go()` 或 `levels.clear()` 执行期间会抛错。旧代码若在关卡构造或退出回调中读档，请移到进入关卡之前或清理返回之后。参见[中继站简版](../../examples/relay-station/simple.ts)。
-- `restart(initial)` 用初值覆盖当前槽位，清零所有已注册任务，丢弃全部关卡快照，返回初值的深拷贝。全局 `tick` 继续递增，当前关卡保持运行，显式调用 `levels.go` 才会重建。请先重开再切关。在 `levels.go()` 或 `levels.clear()` 执行期间调用 `restart` 会在写入前抛错。初值必须是 JSON 数据。校验或同步写入失败会抛错并保留原有任务和关卡状态。没有存储适配器时只重置内存中的进度。
+- `restart(initial)` 用初值覆盖当前槽位，重置可选的进度源，丢弃全部关卡快照，返回初值的深拷贝。全局 `tick` 继续递增，当前关卡保持运行，显式调用 `levels.go` 才会重建。请先重开再切关。在 `levels.go()` 或 `levels.clear()` 执行期间调用 `restart` 会在写入前抛错。初值必须是 JSON 数据。校验或同步写入失败会抛错并保留原有任务和关卡状态。没有存储适配器时只重置内存中的进度。
 - `game.save(initial)` 和 `game.save(null)` 都会保存当前任务计数和关卡组件状态，参数只决定自定义数据。写入 `null` 后 `game.load()` 返回 `null`，槽位不存在时返回 `undefined`。删除槽位需由宿主或存储适配器另行处理。
 
 ## 动画、机关、界面与关卡
@@ -347,7 +369,7 @@ game.levels.add('dock', level => {
     level.own(new THREE.MeshBasicMaterial({ color: 0x33aaff })));
   level.add(plate);
   level.body(plate, {
-    type: 'trigger',
+    type: 'sensor',
     onEnter() {
       game.ui.label('objective', 'GATE OPEN', { color: 0x7bffe6, progress: 1 });
       game.audio.play('switch');
@@ -360,7 +382,7 @@ game.levels.go('dock');
 ```
 
 - 游戏宿主使用固定 r188 的 GLTFLoader 解析内含几何与动画的 GLB。禁止外链。原生端支持二进制 `bufferView` 内的 PNG/JPEG，按模型限制解码后的 RGBA 总量为 256 MiB，单边最多 4096。原生不接收图片 URI。解码失败会报告 `TIDE_GLB_IMAGE`，不会静默丢掉贴图。`play(name, { fade: 0.1 })` 按固定步更新 Three AnimationMixer，重复选择相同动作会继续播放。`stop()` 停止，`dispose()` 解除订阅并释放导入图的自有资源。
-- `trigger` 是可反复经过的非阻挡区域，`onEnter` 和 `onExit` 收到动态物体的句柄。穿越时可在同一步送出两个事件，销毁不派发离开事件。`sensor` 保持一次性拾取语义。
+- `sensor` 是可反复经过的非阻挡区域，`onEnter` 和 `onExit` 收到动态物体的句柄。穿越时可在同一步送出两个事件，销毁不派发离开事件。
 - `game.ui.label(id,text,options)` 更新单行位图。`anchor` 支持 `top-left`、`top-right`、`bottom`、`center`。`progress` 是 0 到 1 的比例。内置字形支持拉丁大写、数字与少量标点，其他字符回退到问号。可用 `remove(id)` 或 `clear()`。数字 HUD 与标签使用独立布局。
 - `game.audio.play('pickup')` 等短音效在原生端进入独立混音线程，浏览器需要真实按键或触摸解锁。支持 `pickup / switch / hit / jump / portal / win`、`define(name, { frequency, endFrequency, duration, volume })` 和 `muted`。返回值表示成功排队，播放设备和权限会影响实际输出。
 - 先异步加载资源，再同步执行 `game.levels.go(name)`。关卡构建函数通过 `level.add` 挂接场景，通过 `body`、`onTick`、`onLeave` 管理句柄和订阅。离开时逆序执行清理并清空 `level.assets`。`level.own(resource)` 用于关卡独占的可释放资源。保留在 `game.assets` 的对象可以跨关卡复用。构建异常会清理新关卡登记的资源，调用方对共享对象做的修改需自行恢复。`game.levels.clear()` 退出当前关卡。
@@ -434,7 +456,7 @@ run.ready()
 
 ## Agent 宿主
 
-宿主安装 `globalThis.__tideHost.createSimulation()`，每个游戏拥有独立的 [v1 模拟实例](../../docs/simulation-protocol.md)。回放时宿主在导入创作代码前设置 `__tideAgent = true`、`__tideSeed`。此时 `start()` 仅初始化并注册 `globalThis.__tideGame`，无需 DOM、渲染器或 GPU。种子由宿主应用于随机数序列，`game.seed` 记录其数值。
+宿主安装 `globalThis.__tideHost.createSimulation()`，每个游戏拥有独立的 [v2 模拟实例](../../docs/simulation-protocol.md)。回放时宿主在导入创作代码前设置 `__tideAgent = true`、`__tideSeed`。此时 `start()` 仅初始化并注册 `globalThis.__tideGame`，无需 DOM、渲染器或 GPU。种子由宿主应用于随机数序列，`game.seed` 记录其数值。
 
 - `game.step([{ tick: 1, action: 'right', pressed: true }])` 同步推进一步。可以一次传入未来多步的事件，省略 tick 时排入下一步。`game.advance(seconds, events)` 接受宿主帧间隔并返回步数。两者均不触发绘制。
 - `game.snapshot()` 按需遍历场景。对象 ID 在当前游戏内稳定，`position/visible` 为局部状态，`worldPosition/effectiveVisible` 来自 Rust。`sceneSync` 记录本次查询的访问节点、调用和字节，`changes.added/updated/removed` 按上次显式查询列出局部变更 ID。`events` 累计记录碰撞和拾取，`a/b` 指向参与对象 ID。诊断按错误码、对象、材质及属性去重，保留首次证据。模拟桥 `bridge.calls/bytes` 累计包含初始提交及双向 TypedArray 字节。场景上传和 GPU 计时由渲染器另行提供。

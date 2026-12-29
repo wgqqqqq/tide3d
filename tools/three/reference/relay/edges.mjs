@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const out = resolve(process.env.RELAY_OUT || 'target/relay');
-const key = 'relay.23';
+const key = 'relay.23.v2';
 const initial = { x: -2, lit: false, cells: 1, uses: 0 };
 // Name, input, final x, powered, write ticks, ends with reset.
 const cases = [

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { addThirdPerson, Game, GamePanel } from '@tide3d/engine';
 import { dock } from './dock';
 
 const scene = new T.Scene();
@@ -45,7 +45,7 @@ game.levels.add('dock', (level) => {
   level.add(anchor);
   anchor.add(visual.surveyor);
   const body = level.character(anchor);
-  const rig = level.thirdPerson(body, {
+  const rig = addThirdPerson(level, body, {
     yaw: -Math.PI / 2,
     height: 0.44,
     aimHeight: 0,

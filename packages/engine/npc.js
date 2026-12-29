@@ -1,8 +1,7 @@
 import { GridNavigator, clear } from './navigator.js';
-import { Encounter } from './encounter.js';
 
 const controls = new WeakMap();
-export function controllerFor(object) {
+export function getNPC(object) {
   return controls.get(object);
 }
 
@@ -10,8 +9,12 @@ const text = (s) => typeof s === 'string' && s.trim();
 const positive = (n) => Number.isFinite(n) && n > 0;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-// The level owns the controller. Patrol and pursuit share a single writer
-// for local XZ. Combat, including timers and HP, lives in the Rust encounter.
+export function addNPC(level, id, object, options) {
+  return new NPC(level, id, object, options);
+}
+
+// Patrol and custom behaviours share one level-owned navigator. A controller
+// has no knowledge of a particular interaction, reward or combat model.
 export class NPC {
   #grid;
   #origin;
@@ -19,20 +22,15 @@ export class NPC {
   #radius;
   #waypoints;
   #lines;
-  #mission;
-  #rules;
-  #battle;
   #route;
   #goal;
   #active;
   #notify;
-  #quest;
   #waypoint = 0;
   #line = -1;
-  #assisting;
   #home;
-  #returning = false;
   #live = true;
+  #mayMove = false;
 
   constructor(
     level,
@@ -47,12 +45,12 @@ export class NPC {
       patrol = [],
       radius = 2,
       dialogue = [],
-      quest,
-      combat,
+      behavior,
       tags = [],
       enabled = () => true,
       onEvent = () => {},
       persist = true,
+      ...extra
     } = {},
   ) {
     this.id = id;
@@ -77,6 +75,9 @@ export class NPC {
       !dialogue.every(text)
     )
       invalid('name, radius, tags, dialogue or callbacks');
+    if (Object.keys(extra).length) invalid('unknown options: ' + Object.keys(extra).join(', '));
+    if (behavior !== undefined && typeof behavior !== 'function')
+      invalid('expected a behavior factory');
     if (!grid?.isBlocked || !Array.isArray(origin)) invalid('expected a NavGrid and local origin');
     this.#grid = grid;
     this.#origin = [...origin];
@@ -92,43 +93,40 @@ export class NPC {
     if (!validPoint(this.#home) || !Array.isArray(patrol) || !patrol.every(validPoint))
       invalid('spawn or patrol outside the grid');
     this.#waypoints = patrol.map((p) => [...p]);
-    this.#quest = quest ? 'available' : 'none';
-    if (combat && !quest) invalid('combat needs a quest target');
-    if (quest) {
-      if (
-        !text(quest.title) ||
-        !text(quest.reward) ||
-        !quest.enemy?.isObject3D ||
-        quest.enemy === object ||
-        quest.enemy.parent !== level.root ||
-        !validPoint([quest.enemy.position.x, quest.enemy.position.z])
-      )
-        invalid('quest needs a title, a distinct enemy in the level root and a reward');
-      this.#mission = { ...quest };
-      this.#rules = {
-        hp: 10,
-        damage: 2,
-        cooldown: 0.75,
-        enemyHp: 8,
-        enemyDamage: 1,
-        enemyCooldown: 1,
-        range: cellSize * 1.15,
-        assistDamage: 2,
-        assistRange: cellSize * 3,
-        ...combat,
-      };
-      if (!positive(this.#rules.assistRange)) invalid('assistRange');
-    }
     level.register(id, object, ['npc', ...tags]);
     level.actor(object);
     controls.set(object, this);
     level.onLeave(() => {
       this.#live = false;
-      this.#assisting = null;
       this.#route.stop();
-      this.#battle?.dispose();
       controls.delete(object);
+      this.behavior?.dispose?.();
     });
+    this.behavior = behavior?.({
+      root: level.root,
+      object,
+      cellSize,
+      home: Object.freeze(this.#home),
+      active: () => this.#live && this.#active(),
+      inBounds: (point) => !!validPoint(point),
+      near: (a, b, r) => this.#near(a, b, r),
+      move: (point, delta) => {
+        if (!this.#mayMove || !this.#live)
+          throw Error('NPC movement requires one command during a fixed step');
+        this.#mayMove = false;
+        return this.#walk(point, delta);
+      },
+      stop: () => this.#stop(),
+    });
+    const task = this.behavior;
+    if (behavior) {
+      if (!text(task?.kind) || (task.save === undefined) !== (task.restore === undefined))
+        invalid('expected a named behavior with matching save and restore hooks');
+      for (const key of ['step', 'interact', 'pause', 'save', 'restore', 'inspect', 'dispose'])
+        if (task[key] !== undefined && typeof task[key] !== 'function')
+          invalid('invalid behavior hook ' + key);
+    }
+    level.inspect('npc:' + id, () => this.snapshot());
     if (persist)
       level.persist('npc:' + id, {
         save: () => this.#save(),
@@ -143,57 +141,33 @@ export class NPC {
           }
         },
       });
-    if (quest && !this.#battle) this.#battle = new Encounter(this.#rules);
     level.onTick(({ delta }) => this.#step(delta));
   }
 
-  get quest() {
-    return this.#quest;
-  }
-  get hp() {
-    return this.#battle?.hp ?? null;
-  }
-  get maxHp() {
-    return this.#rules?.hp ?? null;
-  }
-  get maxEnemyHp() {
-    return this.#rules?.enemyHp ?? null;
-  }
   get lastLine() {
     return this.#line >= 0 && this.#line === this.#lines.length - 1;
-  }
-  get enemyHp() {
-    return this.#battle?.enemyHp ?? null;
-  }
-  get reward() {
-    return this.quest === 'completed' ? this.#mission.reward : null;
   }
   get line() {
     return this.#lines[this.#line] ?? null;
   }
   get state() {
     if (this.#line >= 0) return 'dialogue';
-    if (this.quest === 'failed') return 'defeated';
     if (this.#route.status === 'blocked') return 'blocked';
-    if (this.#returning) return 'returning';
-    if (this.quest === 'active') return this.#battle.status;
-    if (this.quest === 'ready' || !this.#waypoints.length) return 'idle';
-    return 'patrol';
+    return this.behavior?.state ?? (this.#waypoints.length ? 'patrol' : 'idle');
   }
   snapshot() {
     return {
       id: this.id,
       name: this.name,
       state: this.state,
-      quest: this.quest,
-      title: this.#mission?.title ?? '',
       line: this.line,
-      reward: this.reward,
-      hp: this.hp,
-      maxHp: this.maxHp,
-      maxEnemyHp: this.maxEnemyHp,
-      enemyHp: this.enemyHp,
       waypoint: this.#waypoint,
+      behavior: this.behavior
+        ? {
+            ...this.behavior.inspect?.(),
+            kind: this.behavior.kind,
+          }
+        : null,
     };
   }
   #cell(x, z) {
@@ -211,53 +185,25 @@ export class NPC {
     return (
       this.#live &&
       this.#active() &&
-      this.quest !== 'active' &&
-      !this.#returning &&
-      this.quest !== 'completed' &&
-      (this.#mission !== undefined || this.#lines.length > 0) &&
+      this.behavior?.interaction !== 'disabled' &&
+      (typeof this.behavior?.interact === 'function' || this.#lines.length > 0) &&
       this.#near(player, this.object, this.#radius)
     );
   }
   talk(player) {
     if (!this.canTalk(player)) return false;
-    if (this.quest === 'ready') {
-      this.#quest = 'completed';
-      this.#notify({ type: 'reward' });
-      return true;
-    }
-    const retry = this.quest === 'failed';
-    if (!retry && this.#line + 1 < this.#lines.length) {
+    if (this.behavior?.interaction !== 'immediate' && this.#line + 1 < this.#lines.length) {
       this.#line++;
       this.#notify({ type: 'talk' });
       return true;
     }
     this.cancel();
-    if (this.#mission) {
-      if (retry) {
-        this.#battle.dispose();
-        this.#battle = new Encounter(this.#rules);
-      }
-      this.#quest = 'active';
-      this.#stop();
-      this.#notify({ type: retry ? 'retry' : 'accept' });
-    }
+    this.behavior?.interact?.(player);
     return true;
   }
   cancel() {
     this.#line = -1;
   }
-  assist(player) {
-    if (
-      !this.#live ||
-      !this.#active() ||
-      this.quest !== 'active' ||
-      !this.#near(player, this.#mission.enemy, this.#rules.assistRange)
-    )
-      return false;
-    this.#assisting = player;
-    return true;
-  }
-
   #stop() {
     this.#route.stop();
     this.#goal = null;
@@ -282,53 +228,38 @@ export class NPC {
     return status === 'arrived';
   }
   #step(delta) {
-    const helper = this.#assisting;
-    this.#assisting = null;
-    if (!this.#active() || this.line !== null || this.quest === 'failed') return;
-    if (this.#returning) {
-      if (this.#walk(this.#home, delta)) this.#returning = false;
-    } else if (this.quest === 'active') {
-      this.#engage(helper, delta);
-    } else if (this.quest !== 'ready' && this.#waypoints.length) {
-      if (this.#walk(this.#waypoints[this.#waypoint], delta))
-        this.#waypoint = (this.#waypoint + 1) % this.#waypoints.length;
+    if (!this.#active() || this.line !== null) {
+      this.behavior?.pause?.();
+      return;
     }
-  }
-  #engage(helper, delta) {
-    const { enemy } = this.#mission;
-    const pos = enemy.position;
-    const here = this.object.position;
-    if (enemy.parent !== this.object.parent) return;
-    const contact = this.#near(this.object, enemy, this.#rules.range);
-    if (contact) {
-      this.#stop();
-      this.object.rotation.y = Math.atan2(pos.x - here.x, pos.z - here.z);
-    } else this.#walk([pos.x, pos.z], delta);
-    const assist = !!helper && this.#near(helper, enemy, this.#rules.assistRange);
-    const damage = this.#battle.step(contact ? distance(here, pos) : Number.MAX_VALUE, assist);
-    const won = this.#battle.status === 'won',
-      lost = this.#battle.status === 'lost';
-    if (won) {
-      this.#quest = 'ready';
-      this.#returning = true;
-      enemy.visible = false;
+    if (this.behavior?.step) {
+      this.#mayMove = true;
+      try {
+        // A behavior that already moved owns this tick, even if it forgot
+        // to return true. Patrol must never consume the same delta again.
+        if (this.behavior.step(delta) || !this.#mayMove || !this.#live) return;
+      } finally {
+        this.#mayMove = false;
+      }
     }
-    if (lost) this.#quest = 'failed';
-    if (damage.hit || damage.counter || damage.assist) this.#notify({ type: 'attack', ...damage });
-    if (this.#live && (won || lost)) this.#notify({ type: won ? 'victory' : 'defeat' });
+    if (this.#waypoints.length && this.#walk(this.#waypoints[this.#waypoint], delta))
+      this.#waypoint = (this.#waypoint + 1) % this.#waypoints.length;
   }
 
   #save() {
     const { x, z } = this.object.position;
     return {
-      version: 1,
+      version: 2,
       position: [x, z],
       heading: this.object.rotation.y,
       waypoint: this.#waypoint,
       line: this.#line,
-      quest: this.quest,
-      returning: this.#returning,
-      battle: this.#battle?.snapshot() ?? null,
+      behavior: this.behavior
+        ? {
+            kind: this.behavior.kind,
+            data: this.behavior.save?.() ?? null,
+          }
+        : null,
     };
   }
   #restore(s) {
@@ -336,7 +267,7 @@ export class NPC {
       throw RangeError('Invalid NPC checkpoint for "' + this.id + '"');
     };
     if (
-      s?.version !== 1 ||
+      s?.version !== 2 ||
       !Array.isArray(s.position) ||
       s.position.length !== 2 ||
       !s.position.every(Number.isFinite) ||
@@ -348,25 +279,14 @@ export class NPC {
       !Number.isInteger(s.line) ||
       s.line < -1 ||
       s.line >= this.#lines.length ||
-      (s.line >= 0 && !['none', 'available'].includes(s.quest)) ||
-      typeof s.returning !== 'boolean' ||
-      (s.returning && s.quest !== 'ready')
+      (this.behavior ? s.behavior?.kind !== this.behavior.kind : s.behavior !== null)
     )
       bad();
-    if (this.#mission) {
-      const statuses = {
-        available: ['chasing'],
-        active: ['chasing', 'fighting'],
-        ready: ['won'],
-        failed: ['lost'],
-        completed: ['won'],
-      };
-      if (!Object.hasOwn(statuses, s.quest) || !statuses[s.quest].includes(s.battle?.status)) bad();
-      this.#battle = new Encounter(this.#rules, s.battle);
-      this.#mission.enemy.visible = this.enemyHp > 0;
-    } else if (s.quest !== 'none' || s.battle !== null) bad();
-    this.#quest = s.quest;
-    this.#returning = s.returning;
+    if (this.behavior) {
+      if (this.behavior.restore) this.behavior.restore(s.behavior.data);
+      else if (s.behavior.data !== null) bad();
+      if (s.line >= 0 && ['immediate', 'disabled'].includes(this.behavior.interaction)) bad();
+    }
     this.#waypoint = s.waypoint;
     this.#line = s.line;
     this.object.position.x = s.position[0];

@@ -1,61 +1,4 @@
-// A checkpoint keeps counters, explicit game data and optional level component state.
-class Quests {
-  #goals = new Map();
-
-  add(id, { target = 1 } = {}) {
-    if (typeof id !== 'string' || !id.trim() || this.#goals.has(id))
-      throw new TypeError('Expected a unique non-empty quest id');
-    if (!Number.isSafeInteger(target) || target < 1)
-      throw new RangeError('Expected a positive integer target');
-    this.#goals.set(id, { target, value: 0 });
-    return this;
-  }
-
-  #goal(id) {
-    const goal = this.#goals.get(id);
-    if (!goal) throw new RangeError('Unknown quest ' + id);
-    return goal;
-  }
-
-  advance(id, amount = 1) {
-    const goal = this.#goal(id);
-    if (!Number.isSafeInteger(amount) || amount < 0)
-      throw new RangeError('Expected a non-negative integer amount');
-    goal.value = Math.min(goal.target, goal.value + amount);
-    return goal.value;
-  }
-
-  get(id) {
-    return this.#goal(id).value;
-  }
-
-  complete(id) {
-    const goal = this.#goal(id);
-    return goal.value === goal.target;
-  }
-
-  snapshot() {
-    return Object.fromEntries(Array.from(this.#goals, ([id, goal]) => [id, goal.value]));
-  }
-
-  restore(values) {
-    if (
-      !values ||
-      typeof values !== 'object' ||
-      Array.isArray(values) ||
-      Object.keys(values).length !== this.#goals.size
-    )
-      throw new TypeError('Save does not match the registered quests');
-    // Validate the whole checkpoint before changing a single live counter.
-    for (const [id, goal] of this.#goals) {
-      const n = values[id];
-      if (!Object.hasOwn(values, id) || !Number.isSafeInteger(n) || n < 0 || n > goal.target)
-        throw new RangeError('Invalid saved progress for quest ' + id);
-    }
-    for (const [id, goal] of this.#goals) goal.value = values[id];
-  }
-}
-
+// The optional game-wide progress source is independent of level components.
 // JSON.stringify normally drops callbacks and turns non-finite numbers into
 // null. Reject lossy values before passing anything to the optional host.
 function jsonValue(key, value) {
@@ -93,13 +36,16 @@ function readLevels(levels = {}) {
 }
 
 export class Progress {
-  quests = new Quests();
+  #progress;
+  get progress() {
+    return this.#progress;
+  }
   #storage;
   #key;
   #levels = new Map();
   #source;
 
-  constructor({ storage, saveKey = 'tide3d.save' } = {}) {
+  constructor({ storage, progress, saveKey = 'tide3d.save.v2' } = {}) {
     if (
       storage != null &&
       (typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function')
@@ -107,6 +53,14 @@ export class Progress {
       throw new TypeError('Expected storage with getItem and setItem');
     if (typeof saveKey !== 'string' || !saveKey.trim())
       throw new TypeError('Expected a non-empty saveKey');
+    if (
+      progress !== undefined &&
+      !['initial', 'snapshot', 'restore'].every(
+        (method) => typeof progress?.[method] === 'function',
+      )
+    )
+      throw TypeError('Expected a synchronous progress source with initial, snapshot and restore');
+    this.#progress = progress;
     this.#storage = storage;
     this.#key = saveKey;
   }
@@ -114,9 +68,14 @@ export class Progress {
   // Stage the outgoing level before its cleanups run. Only a successful
   // transition commits this map. The current source remains live on failure.
   captureLevels() {
-    const components = this.#source?.capture();
-    if (!components) return this.#levels;
-    return new Map(this.#levels).set(this.#source.name, components);
+    const source = this.#source;
+    if (!source) return this.#levels;
+    const components = source.capture();
+    if (!components && !this.#levels.has(source.name)) return this.#levels;
+    const rows = new Map(this.#levels);
+    if (components) rows.set(source.name, components);
+    else rows.delete(source.name);
+    return rows;
   }
 
   commitLevels(rows, source) {
@@ -132,18 +91,19 @@ export class Progress {
   }
 
   save(data = null) {
-    const state = { version: 1, quests: this.quests.snapshot(), data };
+    const state = { version: 2, data };
+    if (this.#progress) state.progress = this.#progress.snapshot();
     const rows = this.captureLevels();
     if (rows.size) state.levels = Object.fromEntries(rows);
     return this.#write(state);
   }
 
   restart(initial) {
-    const quests = this.quests.snapshot();
-    for (const id of Object.keys(quests)) quests[id] = 0;
-    // Skip the old level's writers. Commit only after validation and storage succeed.
-    const saved = this.#write({ version: 1, quests, data: initial });
-    this.quests.restore(saved.quests);
+    const state = { version: 2, data: initial };
+    if (this.#progress) state.progress = this.#progress.initial();
+    // Never touch the live model if validation or writing to disk fails.
+    const saved = this.#write(state);
+    this.#progress?.restore(saved.progress);
     this.commitLevels(new Map());
     return saved.data;
   }
@@ -161,10 +121,15 @@ export class Progress {
     if (text == null) return undefined;
     if (typeof text !== 'string') throw new TypeError('Expected synchronous JSON storage');
     const saved = JSON.parse(text, jsonValue);
-    if (saved?.version !== 1 || !Object.hasOwn(saved, 'data'))
-      throw new TypeError('Expected a v1 save with explicit game data');
+    if (
+      saved?.version !== 2 ||
+      !Object.hasOwn(saved, 'data') ||
+      Object.keys(saved).some((key) => !['version', 'data', 'levels', 'progress'].includes(key)) ||
+      Object.hasOwn(saved, 'progress') !== !!this.#progress
+    )
+      throw new TypeError('Expected a v2 save matching the configured progress source');
     const rows = readLevels(saved.levels);
-    this.quests.restore(saved.quests);
+    this.#progress?.restore(saved.progress);
     // Loading selects a checkpoint for the next build. A still-visible old
     // level must not overwrite it, even if save() precedes go().
     this.commitLevels(rows);

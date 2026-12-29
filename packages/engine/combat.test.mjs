@@ -19,7 +19,7 @@ const hook = registerHooks({
     return { url, shortCircuit: true };
   },
 });
-const { Game } = await import('./index.js');
+const { addCombat, Game } = await import('./index.js');
 hook.deregister();
 
 const enemy = { hp: 2, range: 2, damage: 2, windupTicks: 2, cooldownTicks: 1 };
@@ -139,10 +139,10 @@ test('level rollback and same-level restart dispose only the retired battle', ()
   const { levels } = new Game({ scene: new Scene(), camera: new PerspectiveCamera() });
   let active, broken;
   levels.add('arena', (level) => {
-    active = level.combat(rules);
+    active = addCombat(level, rules);
   });
   levels.add('broken', (level) => {
-    broken = level.combat(rules);
+    broken = addCombat(level, rules);
     throw Error('build failed');
   });
   levels.go('arena');
@@ -164,7 +164,7 @@ test('held shots and a short dodge produce the same ticks at 30 and 120 Hz', () 
     const game = new Game({ scene: new Scene(), camera: new PerspectiveCamera() });
     const trace = [];
     game.levels.add('arena', (level) => {
-      const combat = level.combat({
+      const combat = addCombat(level, {
         ...rules,
         enemies: [{ ...enemy, hp: 10, windupTicks: 1 }],
       });

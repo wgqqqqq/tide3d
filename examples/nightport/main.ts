@@ -30,7 +30,7 @@ const game = new Game({
   scene,
   camera,
   renderer,
-  saveKey: 'nightport.v1',
+  saveKey: 'nightport.v2',
   keys: {
     KeyW: 'up',
     KeyA: 'left',

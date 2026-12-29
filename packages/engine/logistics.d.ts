@@ -1,22 +1,28 @@
 /** Integer quantities. All durations use 60 Hz fixed ticks. */
-export interface FactoryOptions {
+export interface LogisticsSiteOptions {
   id: string;
   stock?: number;
   batch?: number;
+  /** Lower ranks win ties, then IDs in ascending order. */
+  rank?: number;
   input?: number;
   output?: number;
   period?: number;
   price?: number;
 }
 export interface LogisticsOptions {
-  factories: readonly FactoryOptions[];
+  sites: readonly LogisticsSiteOptions[];
+  /** Initial stock and maximum quantity at the source. */
+  capacity?: number;
+  /** Maximum consecutive priority orders when others wait. Zero disables priority. */
+  burst?: number;
   population?: number;
   seed?: number;
   credits?: number;
   travel?: number;
   freight?: number;
 }
-export type FactoryStats = Readonly<{
+export type LogisticsSiteStats = Readonly<{
   id: string;
   stock: number;
   produced: number;
@@ -49,15 +55,15 @@ export type LogisticsStats = Readonly<{
   priority: string | null;
   blocked: boolean;
   shipment: Readonly<{ id: string; quantity: number; elapsed: number; duration: number }> | null;
-  factories: readonly FactoryStats[];
+  sites: readonly LogisticsSiteStats[];
 }>;
 export type LogisticsSave = Readonly<{
-  version: 1;
+  version: 2;
   data: string;
   closure: number;
   priority: number;
 }>;
-/** Factories share one vehicle, one workforce, a depot and a cash balance. */
+/** Sites share one vehicle, one workforce, a depot and a cash balance. */
 export class Logistics {
   constructor(options: LogisticsOptions, saved?: LogisticsSave);
   readonly stats: LogisticsStats;
@@ -65,7 +71,7 @@ export class Logistics {
   prioritize(id: string | null): void;
   /** Block new trips for N ticks starting next step. Zero reopens. */
   closeFor(ticks: number): void;
-  /** Omit this call with level.logistics(), which owns stepping and persistence. */
+  /** Omit this call with addLogistics(), which owns stepping and persistence. */
   step(): LogisticsStats;
   reset(): void;
   snapshot(): LogisticsSave;

@@ -1,4 +1,4 @@
-import { Bloom } from '@tide3d/engine';
+import { addSettlement, Bloom } from '@tide3d/engine';
 import { setup, shift, population } from '../industry/shift';
 import { landscape } from './landscape';
 import { recipe } from './rules';
@@ -8,7 +8,7 @@ const pass = new Bloom({ strength: 0.45, threshold: 0.94 });
 game.postProcess = pass;
 
 game.levels.add('canyon', (level) => {
-  const plant = level.settlement('battery', { ...recipe, population, seed: 4207 });
+  const plant = addSettlement(level, 'battery', { ...recipe, population, seed: 4207 });
   const canyon = level.own(landscape(scene));
   shift(level, game, plant, pass.overlayRoot, {
     title: 'SOL / 04',

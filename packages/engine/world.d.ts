@@ -26,7 +26,7 @@ export class WorldClock {
   setWeather(name: string, seconds?: number): void;
   /** Move forward to the next occurrence. Does nothing at the requested hour. */
   advanceTo(hour: number): void;
-  /** One fixed 60 Hz step. Auto-called by level.clock(). */
+  /** One fixed 60 Hz step. Auto-called by addClock(level, id, options). */
   step(): void;
   snapshot(): ClockSnapshot;
   restore(state: ClockSnapshot): void;

@@ -1,16 +1,10 @@
-import { ThirdPersonController } from './third-person.js';
-import { Combat } from './combat.js';
 import { DetailLevels } from './detail.js';
-import { buildSite } from './building.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
-import { Trade } from './trade.js';
-import { Logistics } from './logistics.js';
-import { Settlement } from './settlement.js';
-import { WorldClock, Escort } from './world.js';
-import { addParty, addCampaign, addNPC } from './roleplay.js';
 import { Progress, copyState } from './progress.js';
 
+export const inspectGroup = Symbol('inspectGroup');
+export const levelHost = Symbol('levelHost');
 export const physicsReady = Symbol('physicsReady');
 export const levelTransition = Symbol('levelTransition');
 // Scene assets and building scopes can retire clones, tags and bodies together.
@@ -45,29 +39,44 @@ function synchronous(value, action, id) {
   throw TypeError('Expected synchronous ' + action + ' for "' + id + '"');
 }
 
+// Saving or leaving from inside a mount must still protect unclaimed keys.
+// On failure keep one marker until exit, never a resource, error or callback.
+const failedMount = Symbol('failedMount');
+function runMount(pending, action) {
+  pending.set(action, null);
+  try {
+    return action();
+  } catch (error) {
+    if (pending.has(action)) pending.set(failedMount, null);
+    throw error;
+  } finally {
+    pending.delete(action);
+  }
+}
+
 // A pending load must not pin a retired scene through its mount callback.
 // Disposal clears the map. Shared downloads can still finish for other users.
 function awaitMount(resource, pending, token, ownScene = false) {
   return Promise.resolve(resource).then(
     (value) => {
       const mount = pending.get(token);
+      pending.delete(token);
       if (ownScene) {
-        pending.delete(token);
         // A successful instance pins shared resources until it is removed.
         // With no active level, or if spawn throws, unload immediately.
         try {
-          return mount?.(value);
+          return mount && runMount(pending, () => mount(value));
         } finally {
           value.dispose();
         }
       }
       if (!mount) return false;
-      pending.delete(token);
-      synchronous(mount(value), 'mount', 'level.whenReady');
+      runMount(pending, () => synchronous(mount(value), 'mount', 'level.whenReady'));
       return true;
     },
     (error) => {
       if (!pending.delete(token)) return ownScene ? undefined : false;
+      pending.set(failedMount, null);
       throw error;
     },
   );
@@ -87,11 +96,9 @@ class Level {
   }
   [physicsReady]() {
     if (!this.#ready.size) return;
-    for (const once of [...this.#ready]) if (this.#ready.delete(once)) once();
-  }
-  buildSite(id, options) {
-    this.#live();
-    return buildSite(this, () => this[sceneScope](), key(id, 'build site ID'), options);
+    for (const once of [...this.#ready]) {
+      if (this.#ready.delete(once)) runMount(this.#pending, once);
+    }
   }
   #scopes = new WeakMap();
   #objects = new Map();
@@ -103,9 +110,9 @@ class Level {
   // Level-local readbacks are separate from checkpoints. Custom data lives
   // under components so it cannot overwrite core fields such as tick or seed.
   inspect(id, read) {
-    return this.#observe('components', id, read);
+    return this[inspectGroup]('components', id, read);
   }
-  #observe(group, id, read) {
+  [inspectGroup](group, id, read) {
     this.#live();
     key(id, 'inspection ID');
     if (typeof read !== 'function') throw TypeError('Expected an inspection callback');
@@ -142,6 +149,11 @@ class Level {
     this.onLeave(() => this.root.removeFromParent());
     this.onLeave(() => this.assets.clear());
     this.detail = this.own(new DetailLevels());
+  }
+  [levelHost](...ids) {
+    this.#live();
+    if (ids.length) key(ids[0], 'component ID');
+    return this.#game;
   }
   #live() {
     if (!this.#cleanups) throw Error('Inactive level ' + this.name);
@@ -187,10 +199,6 @@ class Level {
     }
     return index;
   }
-  npc(id, object, options) {
-    this.#live();
-    return addNPC(this, id, object, options);
-  }
   // A level-local proximity trigger. Unlike a body it can track a script-owned
   // Object3D. A wider release radius prevents cycling on a region boundary.
   zone(id, object, { center, radius, exitRadius = radius, enabled = () => true, onEnter, onExit }) {
@@ -218,7 +226,7 @@ class Level {
       },
     };
     this.#zones.set(id, zone);
-    this.#observe('zones', id, () => zone.inside);
+    this[inspectGroup]('zones', id, () => zone.inside);
     this.onTick(() => {
       if (!enabled()) return;
       const p = object.position;
@@ -232,82 +240,6 @@ class Level {
       inside = false;
     });
     return zone;
-  }
-  trade(id, options) {
-    this.#live();
-    const name = key(id, 'trade ID');
-    const model = this.own(new Trade(options));
-    this.persist('trade:' + name, {
-      save: () => model.snapshot(),
-      restore: (data) => model.restore(data),
-    });
-    this.#observe('trade', name, () => model.stats);
-    this.onTick(() => model.step());
-    return model;
-  }
-  logistics(id, options) {
-    this.#live();
-    const name = key(id, 'logistics ID');
-    const model = this.own(new Logistics(options));
-    this.persist('logistics:' + name, {
-      save: () => model.snapshot(),
-      restore: (data) => model.restore(data),
-    });
-    this.#observe('logistics', name, () => model.stats);
-    this.onTick(() => model.step());
-    return model;
-  }
-  settlement(id, options) {
-    this.#live();
-    const name = key(id, 'settlement ID');
-    const model = this.own(new Settlement(options));
-    this.persist('settlement:' + name, {
-      save: () => model.snapshot(),
-      restore: (data) => model.restore(data),
-    });
-    this.#observe('settlements', name, () => model.stats);
-    this.onTick(() => model.step());
-    return model;
-  }
-  clock(id, { enabled = () => true, ...options } = {}) {
-    this.#live();
-    if (typeof enabled !== 'function') throw TypeError('Expected a clock enabled callback');
-    const clock = new WorldClock(options);
-    this.persist('clock:' + key(id, 'clock ID'), {
-      save: () => clock.snapshot(),
-      restore: (data) => {
-        try {
-          clock.restore(data);
-        } catch (cause) {
-          throw Object.assign(new Error('Cannot restore clock ' + id, { cause }), {
-            code: 'TIDE_WORLD_SAVE',
-          });
-        }
-      },
-    });
-    this.#observe('clocks', id, () => clock.snapshot());
-    this.onTick(() => {
-      if (enabled()) clock.step();
-    });
-    return clock;
-  }
-  escort(id, object, options) {
-    this.#live();
-    const escort = new Escort(this, key(id, 'escort ID'), object, options);
-    this.#observe('escorts', id, () => escort.snapshot());
-    return escort;
-  }
-  party(id, options) {
-    this.#live();
-    const party = addParty(this, key(id, 'party ID'), options);
-    this.#observe('parties', id, () => party.snapshot());
-    return party;
-  }
-  rpg(id, options, clock) {
-    this.#live();
-    const campaign = addCampaign(this, key(id, 'RPG ID'), options, clock);
-    this.#observe('campaigns', id, () => campaign.snapshot());
-    return campaign;
   }
   // Never hand a component a reference into the last committed checkpoint.
   persist(id, hooks) {
@@ -328,12 +260,15 @@ class Level {
     }
   }
   capture() {
-    if (!this.#writers.size) return;
-    const snapshot = new Map(Object.entries(this.#saved));
+    // Once all mounts have succeeded only registered components own state.
+    // Keep the original checkpoint intact if this staged transition fails.
+    const snapshot = new Map(
+      this.#pending.size || this.#ready.size ? Object.entries(this.#saved) : [],
+    );
     for (const [id, hooks] of this.#writers) {
       snapshot.set(id, synchronous(hooks.save(), 'save', id));
     }
-    return copyState(Object.fromEntries(snapshot));
+    if (snapshot.size) return copyState(Object.fromEntries(snapshot));
   }
   whenReady(resource, mount) {
     this.#live();
@@ -422,14 +357,6 @@ class Level {
       forget(this.#cleanups, stop);
       stop();
     };
-  }
-  combat(options) {
-    this.#live();
-    return this.own(new Combat(options));
-  }
-  thirdPerson(body, options) {
-    this.#live();
-    return this.own(new ThirdPersonController(this.#game, body, options));
   }
   character(object, options) {
     return this.body(object, { ...options, type: 'character' });

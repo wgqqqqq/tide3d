@@ -44,7 +44,7 @@ export async function build(pure, version, sequence, realTime = false) {
         const args = pure ? 'step,draw' : 'step:()=>game.step(),draw:()=>game.render()';
         return {
           contents:
-            read(path, 'utf8') +
+            read(path, 'utf8').replace('polar-garden-07-v1', 'polar-garden-07-v2') +
             (realTime
               ? '\n;(' + sequence + ')(scene,' + pure + ');'
               : '\nimport { replay as observePolar } from ' +

@@ -34,6 +34,3 @@ export class MirroredCircuit {
   snapshot(): number[];
   dispose(): void;
 }
-
-// Backwards-compatible name for the original v1 preset.
-export { MirroredCircuit as Traffic };

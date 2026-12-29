@@ -99,3 +99,36 @@ test('patrol, pause and nearest visible interaction follow scene parents', () =>
   parent.visible = true;
   assert(!actors.interact(hero));
 });
+
+test('bare and stationary actors reserve their objects without scheduling movement', () => {
+  const scene = new THREE.Scene();
+  const player = new THREE.Group();
+  const station = new THREE.Group();
+  scene.add(player, station);
+  const actors = new Actors({
+    scene,
+    onTick: () => assert.fail('stationary actor subscribed to movement'),
+    worldPositions(objects) {
+      assert.deepEqual(objects, [player, station]);
+      return objects.map((object) => object.getWorldPosition(new THREE.Vector3()));
+    },
+  });
+  for (let i = 0; i < 32; i++) {
+    const prop = new THREE.Group();
+    scene.add(prop);
+    actors.add(prop);
+    assert.throws(() => actors.add(prop), /unique actor/);
+  }
+  assert.equal(actors.interact(player), false);
+  actors.add(station, {
+    path: [[1, 0, 0]],
+    speed: 0,
+    onInteract(_, actor) {
+      actor.remove();
+      actor.remove();
+    },
+  });
+  assert.equal(actors.interact(player), true);
+  assert.equal(actors.interact(player), false);
+  actors.add(station).remove();
+});

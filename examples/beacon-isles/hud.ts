@@ -1,10 +1,11 @@
-import { GamePanel, type Game, type SessionPhase, type NPC } from '@tide3d/engine';
+import type { PortGuard } from './guard';
+import { GamePanel, type Game, type Goals, type SessionPhase } from '@tide3d/engine';
 
 const ink = 0x102d42,
   cream = 0xfff8db,
   gold = 0xffcf53,
   mint = 0x83ead0;
-export function panels(game: Game) {
+export function panels(game: Game, goals: Goals) {
   const title = new GamePanel(400, 100),
     tools = new GamePanel(476, 80),
     tip = new GamePanel(890, 106);
@@ -21,16 +22,16 @@ export function panels(game: Game) {
     detail: string,
     cta: string,
     map: boolean,
-    npc: NPC,
+    npc: PortGuard,
     actionId: string,
   ) => {
     const muted = game.audio.muted;
-    const seals = game.quests.get('wind'),
-      shells = game.quests.get('shells');
+    const seals = goals.get('wind'),
+      shells = goals.get('shells');
     const key = [
-      npc.quest,
-      npc.hp,
-      npc.enemyHp,
+      npc.behavior.quest,
+      npc.behavior.hp,
+      npc.behavior.enemyHp,
       phase,
       region,
       task,
@@ -53,24 +54,37 @@ export function panels(game: Game) {
       .text('风印  ' + seals + '/2', 375, 15, { align: 'right', size: 27, color: gold })
       .text('海贝  ' + shells + '/3', 375, 55, { align: 'right', size: 25, color: cream });
     fight.clear();
-    if (phase !== 'finished' && (npc.quest === 'active' || npc.quest === 'failed')) {
+    if (
+      phase !== 'finished' &&
+      (npc.behavior.quest === 'active' || npc.behavior.quest === 'failed')
+    ) {
       fight
         .rect(0, 0, 490, 94, ink)
-        .text('岚   ' + npc.hp + ' / ' + npc.maxHp, 18, 10, { size: 26, color: mint })
-        .text('寄居蟹   ' + npc.enemyHp + ' / ' + npc.maxEnemyHp, 472, 10, {
+        .text('岚   ' + npc.behavior.hp + ' / ' + npc.behavior.maxHp, 18, 10, {
+          size: 26,
+          color: mint,
+        })
+        .text('寄居蟹   ' + npc.behavior.enemyHp + ' / ' + npc.behavior.maxEnemyHp, 472, 10, {
           size: 26,
           color: cream,
           align: 'right',
         })
         .rect(19, 58, 210, 15, 0x284d62)
         .rect(260, 58, 210, 15, 0x284d62);
-      if (npc.hp) fight.rect(19, 58, Math.round((npc.hp / npc.maxHp!) * 210), 15, mint);
-      if (npc.enemyHp)
-        fight.rect(260, 58, Math.round((npc.enemyHp / npc.maxEnemyHp!) * 210), 15, 0xff7369);
-    } else if (npc.reward) {
+      if (npc.behavior.hp)
+        fight.rect(19, 58, Math.round((npc.behavior.hp / npc.behavior.maxHp!) * 210), 15, mint);
+      if (npc.behavior.enemyHp)
+        fight.rect(
+          260,
+          58,
+          Math.round((npc.behavior.enemyHp / npc.behavior.maxEnemyHp!) * 210),
+          15,
+          0xff7369,
+        );
+    } else if (npc.behavior.reward) {
       fight
         .rect(100, 0, 290, 70, ink)
-        .text('★   ' + npc.reward, 245, 14, { size: 30, color: gold, align: 'center' });
+        .text('★   ' + npc.behavior.reward, 245, 14, { size: 30, color: gold, align: 'center' });
     }
     tools.clear();
     const action = phase === 'playing' ? '暂停 P' : phase === 'paused' ? '继续 P' : '重开 R';
