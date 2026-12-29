@@ -85,6 +85,10 @@ node "$suite/verify.mjs"
 node "$suite/live-web.mjs"
 node "$suite/edges.mjs"
 node "$suite/publish.mjs"
+for id in one two three; do
+  TIDE_SAVE_DIR="$(mktemp -d)" TIDE_FRAME_LIMIT=30 TIDE_VIEW_SIZE=1280x800 \
+    target/release/tide-view "$PWD/target/relay/site/$id/game.js" || exit 1
+done
 python3 -m http.server 47863 --bind 127.0.0.1 --directory target/relay/site
 ```
 
