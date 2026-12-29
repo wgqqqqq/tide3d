@@ -362,7 +362,8 @@ export class Game {
   start(): this;
   stop(): void;
   step(events?: readonly ActionEvent[]): void;
-  /** Queue input and run 0–6 simulation ticks without presentation. */
+  /** Queue input and run 0–6 simulation ticks without presentation.
+   * In fixed-step callbacks, only advance(0, events) is allowed. It queues input for future ticks. */
   advance(seconds: number, events?: readonly ActionEvent[]): number;
   snapshot(): GameSnapshot;
   render(renderer?: Pick<TideRenderer, 'render'>, options?: { diagnostic?: boolean }): void;

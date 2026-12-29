@@ -117,6 +117,24 @@ test('afterPhysics subscriptions can be cancelled or replaced during dispatch', 
   assert.deepEqual(calls, [2]);
 });
 
+test('advance(0) in fixed-step callbacks queues input for later ticks without advancing time', () => {
+  const { game } = setup();
+  const held = [];
+  game.onTick(({ tick }) => {
+    if (tick === 1) assert.equal(game.advance(0, [{ action: 'jump', pressed: true }]), 0);
+    held.push(game.input.held('jump'));
+  });
+  game.afterPhysics(({ tick }) => {
+    if (tick === 1)
+      assert.equal(game.advance(0, [{ tick: 3, action: 'jump', pressed: false }]), 0);
+  });
+  game.start();
+  assert.equal(game.advance(5 / 120), 2);
+  assert.deepEqual(held, [false, true]);
+  assert.equal(game.advance(1 / 120), 1);
+  assert.deepEqual(held, [false, true, false]);
+});
+
 test('afterPhysics rejects nested steps before queuing input or changing the clock', () => {
   const { game } = setup();
   const events = [{ action: 'jump', pressed: true }];

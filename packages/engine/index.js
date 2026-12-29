@@ -873,7 +873,8 @@ export class Game {
   }
 
   advance(seconds, events = []) {
-    if (this.#runningStep) throw new Error('Call advance() outside callbacks');
+    if (this.#runningStep && seconds !== 0)
+      throw new Error('Call advance() with nonzero time outside callbacks');
     if (!Number.isFinite(seconds) || seconds < 0)
       throw new RangeError('Expected elapsed seconds >= 0');
     this.input.enqueue(this.tick + 1, events);

@@ -44,7 +44,7 @@ level.afterPhysics(({ tick }) => {
 
 1. 输入和 `onTick` 读取上一步位姿，提交本步移动。Rust 完成碰撞后，SDK 更新 `body.worldPosition`、速度、接地状态和 Three 对象，执行待处理的 `level.onReady`，再分发触发区与拾取事件。
 2. `game.afterPhysics` 和 `level.afterPhysics` 按订阅顺序同步执行，收到同一步的 `{ tick, delta }`。可在这里查询距离、调用 `game.actors.interact(player)` 或保存交互结果。存档仍由游戏显式选择数据。此时提交的移动或瞬移会在下一步生效。
-3. 每个固定步执行一次，`delta` 为 1/60 秒。初始化的 tick 0、零步帧和绘制都不会触发。回调内不能再次调用 `game.step()` 或 `game.advance()`。
+3. 每个固定步执行一次，`delta` 为 1/60 秒。初始化的 tick 0、零步帧和绘制都不会触发。固定步回调内可调用 `game.advance(0, events)` 将输入排到下一步或指定的未来 tick，返回 0，不推进时钟。回调内调用 `game.step()` 或传入正秒数的 `game.advance()` 会抛错。
 
 两种订阅都返回取消函数。取消立即生效，关卡订阅在退出或构建失败时自动取消。每步在消费输入后、执行 `onTick` 前确定本步订阅。在 `onTick`、物理事件或 `afterPhysics` 中新增的订阅从下一步开始，切关时也遵循此规则。需要跨关卡观察时使用 `game.afterPhysics`。
 
