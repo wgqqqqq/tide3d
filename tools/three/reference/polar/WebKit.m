@@ -1,5 +1,6 @@
 // Standalone macOS WebGL control. No Tide3D library or rendering callbacks.
-// Usage: Polar-WebKit index.html [record-dir unique-test-store-uuid]
+// Usage: Player index.html [record-dir unique-test-store-uuid]
+//        Player --remove-test-store unique-test-store-uuid
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 
@@ -18,6 +19,17 @@ static void fail(NSString *message) {
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     NSArray *args = NSProcessInfo.processInfo.arguments;
+    if (args.count == 3 && [args[1] isEqual:@"--remove-test-store"]) {
+        NSUUID *store = [[NSUUID alloc] initWithUUIDString:args[2]];
+        if (!store) fail(@"Invalid test profile");
+        // Initialize WebKit's main run loop even though cleanup has no view.
+        [WKWebsiteDataStore nonPersistentDataStore];
+        [WKWebsiteDataStore removeDataStoreForIdentifier:store completionHandler:^(NSError *error) {
+            if (error) fail(error.description);
+            [NSApp terminate:nil];
+        }];
+        return;
+    }
     if (args.count != 2 && args.count != 4) fail(@"Expected index.html [directory UUID]");
     if (args.count == 4) self.record = args[2];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
@@ -31,7 +43,7 @@ static void fail(NSString *message) {
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
     self.window.releasedWhenClosed = NO;
-    self.window.title = @"极夜温室   /   three.js · WebKit · WebGL 2";
+    self.window.title = @"three.js · WebKit · WebGL 2";
     self.view = [[WKWebView alloc] initWithFrame:frame configuration:config];
     self.view.navigationDelegate = self;
     self.window.contentView = self.view;
@@ -52,10 +64,23 @@ static void fail(NSString *message) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 210*NSEC_PER_SEC), dispatch_get_main_queue(), ^{fail(@"Replay timeout");});
     }
 }
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)nav {
+    if (webView.title.length) self.window.title = [webView.title stringByAppendingString:@" · WebKit · WebGL 2"];
+}
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     fail(error.description);
 }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView { fail(@"WebKit terminated"); }
+- (void)finishReplay {
+    // The capture page may report its renderer separately from the game state.
+    [self.view evaluateJavaScript:@"JSON.stringify(window.__tideCaptureInfo?.() ?? null)"
+        completionHandler:^(id result, NSError *error) {
+            if (error) fail(error.description);
+            fprintf(stdout, "%s\n", [result UTF8String]);
+            // Let pending WebKit storage messages drain before the next process.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{[NSApp terminate:nil];});
+        }];
+}
 - (void)poll {
     [self.view evaluateJavaScript:@"JSON.stringify(window.__fault||window.__tideReplayProbe||null)"
         completionHandler:^(id result, NSError *error){
@@ -81,8 +106,7 @@ static void fail(NSString *message) {
             if (![png writeToFile:[base stringByAppendingString:@".png"] atomically:YES]) fail(@"Cannot save image");
             fprintf(stderr,"Captured %s %ldx%ld\n",tag.UTF8String,(long)bitmap.pixelsWide,(long)bitmap.pixelsHigh);
             if ([state[@"done"] boolValue]) {
-                // Let pending WebKit storage messages drain before the next process.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{[NSApp terminate:nil];});
+                [self finishReplay];
             } else {
                 [self.view evaluateJavaScript:@"window.__tideReplayProbe=null" completionHandler:^(id value,NSError *err){
                     if (err) fail(err.description);
