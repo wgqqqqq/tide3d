@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D · 场景对照</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --ink: #151c29;
+        --muted: #616776;
+        --line: #d8d9d7;
+        --hot: #ed4923;
+        --bg: #f7f7f4;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          15px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          sans-serif;
+      }
+      body,
+      h1,
+      p {
+        margin: 0;
+      }
+      main,
+      header {
+        margin: auto;
+        width: 94%;
+        max-width: 1520px;
+      }
+      header,
+      .brand,
+      nav,
+      aside,
+      .intro,
+      .title,
+      .pair,
+      .platform,
+      .metric,
+      .stats,
+      a,
+      .bar,
+      footer,
+      .controls,
+      .stage {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      .intro,
+      .platform,
+      .bar,
+      footer {
+        justify-content: space-between;
+      }
+      header {
+        height: 74px;
+        border-bottom: 1px solid var(--line);
+        position: relative;
+      }
+      .brand {
+        gap: 10px;
+        font-size: 23px;
+        font-weight: 800;
+        letter-spacing: -1px;
+      }
+      .brand span {
+        font-size: 13px;
+        color: var(--muted);
+        font-weight: 500;
+        letter-spacing: 1px;
+        padding-left: 14px;
+        margin-left: 4px;
+        border-left: 1px solid var(--line);
+      }
+      svg {
+        flex: none;
+        display: block;
+      }
+      button,
+      a,
+      select {
+        font: inherit;
+        cursor: pointer;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        text-decoration: none;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #059fab;
+        outline-offset: 3px;
+      }
+      nav {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        height: 100%;
+        gap: 25px;
+      }
+      nav button {
+        height: 100%;
+        font-size: 15px;
+        font-weight: 600;
+        border-bottom: 3px solid transparent;
+        color: var(--muted);
+        padding: 3px 3px 0;
+      }
+      nav button.active {
+        border-color: var(--hot);
+        color: var(--ink);
+      }
+      nav button:hover,
+      .bar button:hover {
+        color: var(--hot);
+      }
+      aside {
+        padding: 4px;
+        background: #e9e9e5;
+        border-radius: 9px;
+      }
+      aside button {
+        min-width: 82px;
+        font-size: 14px;
+        color: var(--muted);
+        padding: 5px 14px;
+        font-weight: 550;
+        border-radius: 6px;
+      }
+      aside button.active {
+        background: white;
+        color: var(--ink);
+        box-shadow: 0 1px 4px #1017281c;
+      }
+      .intro {
+        padding: 25px 0 23px;
+        gap: 16px;
+        align-items: end;
+      }
+      h1 {
+        font-size: clamp(30px, 3vw, 44px);
+        letter-spacing: -0.045em;
+        line-height: 1.2;
+      }
+      .title {
+        gap: 14px;
+      }
+      .title span,
+      .mark {
+        color: var(--hot);
+        font:
+          700 12px/1.2 ui-monospace,
+          monospace;
+        letter-spacing: 1px;
+      }
+      .title span {
+        border: 1px solid currentColor;
+        padding: 5px 8px;
+        border-radius: 5px;
+      }
+      .intro p {
+        margin-top: 9px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .controls {
+        gap: 10px;
+      }
+      a {
+        background: var(--ink);
+        color: #fff;
+        border-radius: 8px;
+        gap: 10px;
+        padding: 12px 19px;
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      a:first-child {
+        background: #fff;
+        border: 1px solid var(--line);
+        color: var(--ink);
+        padding: 11px 18px;
+      }
+      a:hover {
+        box-shadow: 0 1px 6px #17213222;
+        transform: translateY(-1px);
+      }
+      a:last-child svg {
+        color: #ff7349;
+      }
+      .pair {
+        gap: 18px;
+      }
+      article {
+        min-width: 0;
+        flex: 1;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: #fff;
+        overflow: hidden;
+      }
+      .platform,
+      .metric {
+        padding: 13px 17px;
+      }
+      .platform strong {
+        font-size: 18px;
+        letter-spacing: -0.3px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .platform small,
+      .stats,
+      .metric,
+      footer {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .scene,
+      .scene img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1.6;
+      }
+      .scene {
+        background: #e5e7e9;
+        cursor: zoom-in;
+        position: relative;
+      }
+      .scene svg {
+        position: absolute;
+        right: 14px;
+        bottom: 14px;
+        background: #121723c9;
+        color: white;
+        opacity: 0;
+        border-radius: 6px;
+        padding: 6px;
+      }
+      .scene:hover svg {
+        opacity: 1;
+      }
+      .metric {
+        gap: 22px;
+        flex-wrap: wrap;
+        padding-block: 11px;
+      }
+      .metric b,
+      .stats b {
+        color: var(--ink);
+        font:
+          600 13px ui-monospace,
+          monospace;
+      }
+      .bar {
+        gap: 12px;
+        margin: 22px 0 11px;
+      }
+      .stage {
+        gap: 10px;
+        font-weight: 600;
+        font-size: 17px;
+      }
+      .stage select {
+        border: 1px solid var(--line);
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-weight: 500;
+        font-size: 14px;
+        background: #fff;
+      }
+      .stage button {
+        border: 1px solid var(--line);
+        padding: 6px;
+        border-radius: 100%;
+        background: white;
+      }
+      .stats {
+        gap: 14px;
+      }
+      .strip {
+        display: flex;
+        gap: 9px;
+        overflow-x: auto;
+        scrollbar-width: thin;
+        padding: 4px 3px 8px;
+      }
+      .strip button {
+        position: relative;
+        border-radius: 8px;
+        overflow: hidden;
+        flex: 1 0 120px;
+        text-align: left;
+        isolation: isolate;
+        aspect-ratio: 1.87;
+        background: var(--ink);
+        color: white;
+        font-size: 13px;
+        font-weight: 550;
+      }
+      .strip button.active {
+        outline: 3px solid var(--hot);
+        outline-offset: 0;
+      }
+      .strip button:hover img {
+        transform: scale(1.06);
+      }
+      .strip img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.2s;
+      }
+      .strip span {
+        position: absolute;
+        inset: 0;
+        padding: 0 10px 7px;
+        display: flex;
+        align-items: end;
+        background: linear-gradient(transparent 35%, #0a1225ed);
+      }
+      footer {
+        margin: 12px 0 27px;
+        border-top: 1px solid var(--line);
+        padding-top: 15px;
+        gap: 20px;
+        align-items: start;
+      }
+      footer p {
+        max-width: 48%;
+        line-height: 1.75;
+      }
+      footer p:last-child {
+        text-align: right;
+      }
+      dialog {
+        border: 0;
+        border-radius: 12px;
+        max-width: 96vw;
+        padding: 0;
+        overflow: hidden;
+        background: var(--ink);
+        color: white;
+      }
+      dialog::backdrop {
+        background: #070c17d9;
+      }
+      dialog img {
+        display: block;
+        max-width: 96vw;
+        max-height: 83vh;
+      }
+      dialog button {
+        font-size: 23px;
+      }
+      @media (max-width: 980px) {
+        .brand span {
+          display: none;
+        }
+        .intro {
+          flex-wrap: wrap;
+        }
+        .metric {
+          gap: 8px;
+        }
+        .metric span {
+          font-size: 12px;
+        }
+        .platform,
+        .metric {
+          padding: 10px;
+        }
+        .stats,
+        .stage {
+          flex-wrap: wrap;
+        }
+        .bar {
+          flex-wrap: wrap;
+        }
+        .strip button {
+          flex-basis: 110px;
+        }
+      }
+      @media (max-width: 730px) {
+        header {
+          height: 106px;
+          align-items: flex-start;
+          padding-top: 12px;
+        }
+        nav {
+          bottom: 0;
+          height: 44px;
+          width: 100%;
+          justify-content: center;
+        }
+        .intro {
+          padding: 18px 0;
+        }
+        .pair,
+        footer {
+          display: grid;
+          grid-template-columns: 100%;
+        }
+        .controls a {
+          padding: 10px 12px;
+          font-size: 13px;
+        }
+        .title {
+          gap: 9px;
+        }
+        .title span {
+          font-size: 10px;
+        }
+        .stats {
+          gap: 10px;
+          font-size: 12px;
+        }
+        .metric {
+          gap: 15px;
+        }
+        .stage {
+          font-size: 15px;
+        }
+        .platform strong {
+          font-size: 16px;
+        }
+        .bar {
+          margin-top: 14px;
+        }
+        footer p {
+          max-width: 100%;
+        }
+        footer p:last-child {
+          text-align: left;
+        }
+        footer {
+          gap: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="33" height="30" viewBox="0 0 35 29" aria-hidden="true">
+          <path
+            d="M1 17Q7 2 17 7T34 1Q30 19 18 14T1 17M1 28Q7 13 17 18T34 12Q30 30 18 25T1 28"
+            fill="#ed4923"
+          /></svg
+        >Tide3D <span>场景对照</span>
+      </div>
+      <nav aria-label="选择场景"><button>日落飞驰</button><button>七号分拣仓</button></nav>
+      <aside aria-label="选择平台"><button>Web</button><button>macOS</button></aside>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <div class="title">
+            <h1></h1>
+            <span></span>
+          </div>
+          <p id="desc"></p>
+        </div>
+        <div class="controls">
+          <a target="_blank" rel="noopener">试玩 three.js</a
+          ><a target="_blank" rel="noopener">试玩 Tide3D</a>
+        </div>
+      </div>
+      <div class="pair"></div>
+      <div class="bar">
+        <div class="stage">
+          回放节点<select aria-label="全部回放节点"></select
+          ><button aria-label="上一帧"></button><button aria-label="下一帧"></button>
+        </div>
+        <div class="stats"></div>
+      </div>
+      <div class="strip" aria-label="精选节点"></div>
+      <footer>
+        <p id="keys"></p>
+        <p id="note"></p>
+      </footer>
+    </main>
+    <dialog>
+      <div class="platform"><strong></strong><button aria-label="关闭">×</button></div>
+      <img alt="放大查看" />
+    </dialog>
+    <script>
+      const report = /*REPORT*/ [];
+      const info = {
+        solara: {
+          title: '日落飞驰',
+          badge: 'SOLARA GP',
+          intro: '两圈海岸赛道，五辆对手车。观察右道封闭后车队如何让行、并道，再重新超越。',
+          keys: 'Enter 发车，A / D 转向，S 刹车，空格加速，C 控制封道，P 暂停，R 重开。',
+          shots: ['hero', 'queue', 'barrier', 'released', 'merge', 'ridge', 'impact', 'finish'],
+          label: {
+            hero: '发车区',
+            start: '起跑',
+            warning: '封道信号',
+            barrier: '施工区',
+            exit: '驶离施工区',
+            pass: '超车',
+            ridge: '山脊弯道',
+            lap: '第二圈',
+            finish: '冲线',
+            queue: '封道排队',
+            released: '恢复通行',
+            merge: '车队提速',
+            impact: '碰撞路障',
+            switch: '手动开放',
+            'switch-back': '再次封闭',
+          },
+        },
+        warehouse: {
+          title: '七号分拣仓',
+          badge: 'PARCEL DEPOT',
+          intro: '同一套移动系统，换成仓库机器人。切换检修通道，比较 6 台与 100 台车的出库过程。',
+          keys: 'Enter 派单，空格开关检修道，C 跟拍，B 切换车队规模，R 重置。百车模式车体等比缩至 45%。',
+          shots: ['hero', 'close', 'hold', 'drop', 'delivered', 'crowd', 'sort', 'complete'],
+          label: {
+            hero: '仓库全景',
+            loading: '检修开始',
+            close: '一号车跟拍',
+            hold: '装货让行',
+            open: '重新开放',
+            drop: '货物交接',
+            delivered: '小队完成',
+            fleet: '百车发车',
+            crowd: '百车检修',
+            sort: '恢复分拣',
+            complete: '整批出库',
+            reset: '新一班次',
+          },
+        },
+      };
+      const $ = (s) => document.querySelector(s),
+        all = (s) => Array.from(document.querySelectorAll(s));
+      const icon = (path, size = 18) =>
+        `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+      const wave = $('.brand svg').outerHTML.replace('33', '22').replace('30', '20');
+      const three = icon('M3 3L22 7L8 22Z M6 12L13 5L15 14Z M6 12L8 22', 20);
+      let game = 'solara',
+        mac = false,
+        tag = 'queue';
+      const active = (b, on) => {
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      };
+      const shot = (h, t) => 'shots/' + game + '/' + h + '/' + t + '.png';
+      function load() {
+        const o = info[game];
+        all('nav button').forEach((b, i) => active(b, game === Object.keys(info)[i]));
+        $('h1').textContent = o.title;
+        $('.title span').textContent = o.badge;
+        $('#desc').textContent = o.intro;
+        $('#keys').textContent = o.keys;
+        all('a').forEach((a, i) => {
+          a.href = './' + game + '/' + (i ? 'tide' : 'three') + '/';
+        });
+        $('select').replaceChildren(...Object.entries(o.label).map(([v, t]) => new Option(t, v)));
+        redraw();
+      }
+      function redraw() {
+        all('aside button').forEach((b, i) => active(b, mac === !!i));
+        const right = mac ? 'metal' : 'web';
+        $('.strip').replaceChildren(
+          ...info[game].shots.map((t) => {
+            const b = document.createElement('button');
+            b.innerHTML =
+              '<img alt="" src="' + shot(right, t) + '"><span>' + info[game].label[t] + '</span>';
+            b.onclick = () => {
+              tag = t;
+              render();
+            };
+            return b;
+          }),
+        );
+        render();
+      }
+      function render() {
+        const o = info[game],
+          data = report[game],
+          hosts = mac ? ['webkit', 'metal'] : ['three', 'web'];
+        $('select').value = tag;
+        all('.strip button').forEach((b, i) => active(b, tag === o.shots[i]));
+        const err = data.images[hosts.join('-')].rows[tag].mae;
+        $('.stats').innerHTML =
+          '第 <b>' +
+          data.steps[tag] +
+          '</b> 步 <span>1280 × 800</span> <span>RGB 平均绝对误差 <b>' +
+          err.toFixed(2) +
+          '</b> / 255</span>';
+        $('.pair').replaceChildren(
+          ...hosts.map((h, i) => {
+            const el = document.createElement('article'),
+              run = data.runs[h];
+            const label = ['three.js', 'Tide3D'][i];
+            const env = {
+              three: 'Chrome · WebGL 2',
+              web: 'Chrome · WebGPU',
+              webkit: 'WKWebView · WebGL 2',
+              metal: 'QuickJS · Metal',
+            }[h];
+            el.innerHTML =
+              '<div class="platform"><strong>' +
+              (i ? wave : three) +
+              label +
+              '</strong><small>' +
+              env +
+              '</small></div><button class="scene"><img src="' +
+              shot(h, tag) +
+              '" alt="' +
+              label +
+              ' · ' +
+              o.label[tag] +
+              '">' +
+              icon('M4 9V4H9 M15 4H20V9 M4 15V20H9 M20 15V20H15', 32) +
+              '</button><div class="metric">' +
+              [
+                ['模拟步', run.meanStepMs],
+                ['渲染调用', run.meanRenderCallMs],
+                ['帧间隔', run.meanIntervalMs],
+              ]
+                .map(([k, v]) => '<span>' + k + ' <b>' + v.toFixed(2) + '</b> ms</span>')
+                .join('') +
+              '</div>';
+            el.querySelector('button').onclick = () => {
+              $('dialog strong').textContent = label + '  /  ' + env + '  /  ' + o.label[tag];
+              $('dialog img').src = shot(h, tag);
+              $('dialog').showModal();
+            };
+            return el;
+          }),
+        );
+        $('#note').textContent =
+          '画面可点击放大，试玩打开 Web 版。耗时为' +
+          (game === 'solara' ? '封道前' : '百车运行中') +
+          '固定步回放的 90 帧均值，不含 GPU 完成计时。各节点共用这组耗时。';
+      }
+      all('a').forEach((a) =>
+        a.insertAdjacentHTML(
+          'afterbegin',
+          '<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1L11 7L1 13Z" fill="currentColor"/></svg>',
+        ),
+      );
+      all('nav button').forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            game = Object.keys(info)[i];
+            tag = game === 'solara' ? 'queue' : 'crowd';
+            load();
+          }),
+      );
+      all('aside button').forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            mac = !!i;
+            redraw();
+          }),
+      );
+      $('select').onchange = (e) => {
+        tag = e.target.value;
+        render();
+      };
+      all('.stage button').forEach((b, i) => {
+        b.innerHTML = icon(i ? 'M9 5L16 12L9 19' : 'M15 5L8 12L15 19', 14);
+        b.onclick = () => {
+          const list = Object.keys(info[game].label);
+          tag = list[(list.indexOf(tag) + (i ? 1 : -1) + list.length) % list.length];
+          render();
+        };
+      });
+      $('dialog button').onclick = () => $('dialog').close();
+      $('dialog').onclick = (e) => {
+        if (e.target === $('dialog')) $('dialog').close();
+      };
+      load();
+    </script>
+  </body>
+</html>

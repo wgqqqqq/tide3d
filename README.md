@@ -16,6 +16,17 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Race Solara GP or run Parcel Depot
+
+[Solara GP](examples/solara) and [Parcel Depot](examples/warehouse) use the same [Rust movement system](packages/engine/FLOW.md). Press Enter to start. In the race, steer with A/D and press C to close or reopen a lane. In the depot, close a service aisle with Space, follow a robot with C and switch fleet size with B.
+
+```sh
+cargo tide play examples/solara/main.ts --platform desktop
+cargo tide play examples/warehouse/main.ts --platform web
+```
+
+Swap the platforms to play either game on both hosts. See the [side-by-side three.js comparison](docs/alpha-2-mobility.zh-CN.md) for the paired captures and replay commands.
+
 ## Play Rift Rush
 
 Race through three sectors in 60 seconds. Collect at least six cores and keep your craft intact. Press G to start or pause, A/D to change lanes, E to shield, P to save during the race and R to restart. Run `cargo tide play examples/rift-rush/main.ts --platform desktop` or use `--platform web`.

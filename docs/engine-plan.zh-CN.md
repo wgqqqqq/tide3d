@@ -34,6 +34,10 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 先跑逻辑不变量，再跑 Chrome 的 WebGL 2、WebGPU 以及 macOS 的 WKWebView、QuickJS + Metal。比较玩法、图像、作者增量与粗略开销，分别记录宿主适配和已知限制。以 `cargo test -p tide3d-world`、`npm test --prefix packages/engine` 和 `node tools/three/reference/mobility/run.mjs` 为验收入口。若 JS 在目标规模足够且更易写，保留 JS 实现并重新评估下沉价值。
 
+**本轮实测**　[《日落飞驰》和《七号分拣仓》对照与复跑](alpha-2-mobility.zh-CN.md)。两份作品共用 [Route](../packages/engine/ROUTE.md) 和 [Flow](../packages/engine/FLOW.md)。四组回放在赛车 15 个和仓库 12 个节点对齐。120 种排列下 600 辆次完赛，100 台机器人恢复通行后完成 16 箱交付。纯 JS 对照保留。千主体模拟读回更快，小规模赛车未体现整局耗时优势。
+
+**后续顺序**　先让玩家切入车队能触发让行，再验证高密度区域检修前能否排空。现有模型限定双车道环线，玩家碰撞只影响自身。100 台长封道时仍有 6 台滞留检修区，发货完成和区域清空要分别验收。暂不增加专用赛车 DSL。
+
 ### Alpha-2 第二十四轮 · 自由美术与完整竞速游戏
 
 1. 先解决上轮三组都要手写按键所属步号、存档空值与重开行为不清晰的问题。提供只读的 `input.pressed(action)`、`game.loadOr(initial)` 和 `game.restart(initial)`。延续既有回调和存档格式，检查同一步多次读、补步、关卡、初值隔离和写入失败。用 `npm test --prefix packages/engine` 回归。
