@@ -34,6 +34,8 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 沿用 RFC v1，QuickJS 和 Web 宿主共用 SDK，Rust 引擎独立。用 `node tools/three/reference/skybreak.mjs all` 验证关卡，保留 `cargo tide verify alpha-1`、SDK、Rust 和旧游戏回归。渲染画面与逻辑状态分别记录。
 
+[第八轮验收与复跑命令](alpha-2-skybreak-2.zh-CN.md)记录了四个通用接口、双端各 21 个检查点和未覆盖项。
+
 ### Alpha-2 第七轮 · 第三人称动作关卡与物理手机验收
 
 本轮先交付《天穹突袭》（Skybreak）的一局。玩家控制带骨骼和 PBR 贴图的角色，跑上斜坡、搭乘移动平台、攻击目标，失败可重试，通关可重开。方向、视角、跳跃和攻击可组合。沿用 RFC v1，让同一份 TS 使用 three.js 对象，Rust 持有物理状态，平台差异留在宿主。为验证跨端交付，本轮将一台物理手机的实玩验收提前到 P0。

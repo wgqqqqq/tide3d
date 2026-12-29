@@ -8,7 +8,28 @@ export type {
   PanelImage,
   PanelBounds,
 } from './ui.js';
-export type { GameModel } from './models.js';
+export type {
+  GameModel,
+  ModelAnimator,
+  AnimationState,
+  AnimatorOptions,
+  AnimationMarker,
+} from './models.js';
+export type {
+  Combat,
+  CombatOptions,
+  CombatEnemyOptions,
+  CombatEnemy,
+  CombatInput,
+  CombatEvents,
+} from './combat.js';
+export type {
+  ThirdPersonController,
+  ThirdPersonOptions,
+  ThirdPersonInput,
+} from './third-person.js';
+export type { SceneAsset, SceneNode, SceneInstance, SceneLayout } from './scene-asset.js';
+import type { SceneAsset, SceneLayout } from './scene-asset.js';
 export type { Level } from './levels.js';
 export type { Actor, ActorOptions, Prefab } from './gameplay.js';
 export type { SoundOptions, SoundLayer, AudioPoint, PlaybackOptions } from './audio.js';
@@ -247,6 +268,11 @@ export class Game {
   readonly models: Models;
   readonly audio: GameAudio;
   readonly ui: GameUI;
+  /** Preload a validated level layout and its static GLB templates. */
+  loadScene(
+    layout: SceneLayout | { version: number; nodes: readonly { id: string }[] },
+    files?: Readonly<Record<string, Uint8Array | ArrayBuffer>>,
+  ): Promise<SceneAsset>;
   save<T = null>(data?: T): SaveSnapshot<T>;
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
   /** Return the active controller for a registered NPC. */

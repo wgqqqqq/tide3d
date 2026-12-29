@@ -1,3 +1,5 @@
+import { ThirdPersonController } from './third-person.js';
+import { Combat } from './combat.js';
 import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
@@ -313,6 +315,14 @@ class Level {
     const stop = this.#game.onTick((step) => callback(step));
     this.onLeave(stop);
     return stop;
+  }
+  combat(options) {
+    this.#live();
+    return this.own(new Combat(options));
+  }
+  thirdPerson(body, options) {
+    this.#live();
+    return this.own(new ThirdPersonController(this.#game, body, options));
   }
   character(object, options) {
     return this.body(object, { ...options, type: 'character' });

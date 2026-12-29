@@ -9,6 +9,7 @@ pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createCombat", Func::from(combat))?;
     instance.set("createEncounter", Func::from(encounter))?;
     instance.set("createSquad", Func::from(squad))?;
     instance.set("createNavGrid", Func::from(navigation))?;
@@ -78,6 +79,38 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, scene.borrow().snapshot())),
     )?;
     Ok(instance)
+}
+
+fn combat<'js>(ctx: Ctx<'js>, row: TypedArray<'js, f64>) -> rquickjs::Result<Object<'js>> {
+    if row.as_raw().is_none() {
+        return Err(Exception::throw_message(&ctx, "Detached combat packet"));
+    }
+    let combat = tide3d_three::combat::CombatBattle::new(row.as_ref())
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let battle = Rc::new(RefCell::new(combat));
+    let read = battle.clone();
+    let out = Object::new(ctx)?;
+    out.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, read.borrow().observe())),
+    )?;
+    out.set(
+        "step",
+        Func::from(
+            move |distances: TypedArray<'js, f64>, target: f64, attack: bool, dodge: bool| {
+                let ctx = distances.ctx();
+                if distances.as_raw().is_none() {
+                    return Err(Exception::throw_message(ctx, "Detached combat distances"));
+                }
+                let result = battle
+                    .borrow_mut()
+                    .step(distances.as_ref(), target, attack, dodge)
+                    .map_err(|e| Exception::throw_message(ctx, &e))?;
+                TypedArray::new(ctx.clone(), result)
+            },
+        ),
+    )?;
+    Ok(out)
 }
 
 fn encounter<'js>(ctx: Ctx<'js>, row: TypedArray<'js, f64>) -> rquickjs::Result<Object<'js>> {
@@ -372,5 +405,32 @@ fn raycast_uses_the_same_quickjs_world_and_preserves_the_tick() {
             )
             .unwrap()
         );
+    });
+}
+
+#[test]
+fn combat_in_quickjs_preserves_aim_and_warning_ticks_across_invalid_steps() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx.eval::<bool, _>(r#"
+            const rules = new Float64Array([99, 1, 5,1,5,2,2,3,2,4, 1,1,2,1,2,1, 2,1,2,1,2,1]).subarray(1);
+            const fight = createSimulation().createCombat(rules);
+            const near = new Float64Array([99, 1,1]).subarray(1);
+            const first = fight.step(near, 2, true, false);
+            let rejected = false;
+            try { fight.step(near, 3, true, true); } catch (e) { rejected = true; }
+            const still = fight.observe();
+            const dodge = fight.step(near, 1, true, true);
+            const kill = fight.step(near, 1, true, false);
+            rejected && first instanceof Uint32Array &&
+              first.join() === '1,5,1,0,2,0,0,0,1,2,0,0,0,0,0,1,1,0,1,0,1,0,0,1,0' &&
+              still[0] === 1 && still[8] === 0 && still[18] === 1 &&
+              dodge.join() === '2,5,1,0,1,0,2,4,0,0,0,0,1,1,0,1,1,2,0,1,1,0,2,0,1' &&
+              kill.join() === '3,5,1,1,2,0,1,3,1,1,1,0,0,0,0,0,0,0,0,0,1,0,1,0,0' &&
+              createSimulation().createCombat(rules).observe()[0] === 0
+        "#).unwrap();
+        assert!(passed);
     });
 }

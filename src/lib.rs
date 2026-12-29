@@ -4,7 +4,7 @@
 /// CPU asset handles, bounded streaming and native background decoding.
 pub use tide3d_assets as assets;
 #[cfg(feature = "combat")]
-pub use tide3d_combat::{encounter, squad};
+pub use tide3d_combat::{combat, encounter, squad};
 pub use tide3d_core::{
     Batch, Geometry, GeometryCache, InstanceHit, InstancesMut, MaterialId, Object, ObjectMut,
     Raycaster,

@@ -10,6 +10,9 @@ import type { Party, PartyOptions } from './party.js';
 import type { NPC, NPCOptions } from './npc.js';
 import type { Progress } from './progress.js';
 
+import type { ThirdPersonController, ThirdPersonOptions } from './third-person.js';
+import type { Combat, CombatOptions } from './combat.js';
+
 export interface ZoneOptions {
   /** Parent-local XZ. Evaluated at fixed ticks, before the physics step. */
   center: readonly [number, number];
@@ -62,6 +65,8 @@ export interface Level {
   onInput: GameInput['on'];
   /** Listen for the last source to release or cancel an action until level exit. */
   onRelease: GameInput['onRelease'];
+  thirdPerson(body: CharacterBody, options?: ThirdPersonOptions): ThirdPersonController;
+  combat(options: CombatOptions): Combat;
   character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
   kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
   body<T extends Object3D>(object: T, options: BodyOptions): Body<T>;

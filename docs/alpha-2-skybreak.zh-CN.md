@@ -1,5 +1,7 @@
 # Alpha-2 第七轮 · 天穹突袭验收
 
+本文记录版本 `c4c495c`。当前示例已扩展，复跑请看[第八轮验收](alpha-2-skybreak-2.zh-CN.md)。
+
 本轮按[正式研发计划](engine-plan.zh-CN.md)完成了[第三人称动作关卡](../examples/skybreak/README.md)。一份 TS 在浏览器和 macOS 原生窗口完成整局。**物理手机实玩仍待验收。**
 
 ## 四条任务的结论

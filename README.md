@@ -18,7 +18,9 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 ## Play Skybreak
 
-Run `cargo tide play examples/skybreak/main.ts --platform web` or switch to `macos`. In [Skybreak](examples/skybreak/README.md), steer a skinned pilot up a bridge, ride a shuttle, defeat three drones and jump through the last checkpoint. Hold F to fire, use WASD to move and Space to jump. Drag to turn the camera. Touch controls work simultaneously.
+Run `cargo tide play examples/skybreak/main.ts --platform web` or switch to `macos`. In [Skybreak](examples/skybreak/README.md), steer a skinned pilot up a bridge, ride a shuttle, jump a barricade and break the Archon's shield. Use WASD to move, hold F to fire, tap Q to dodge and Space to jump. Drag to turn, hold L to track a target or press E to recenter. Touch controls work simultaneously.
+
+The same TypeScript entry uses [scene layouts](packages/engine/SCENES.md), [character animation](packages/engine/ANIMATION.md), a [third-person camera](packages/engine/THIRD-PERSON.md) and [fixed-step combat](packages/engine/COMBAT.md). [Web and macOS checks](docs/alpha-2-skybreak-2.zh-CN.md) cover a full run and restart.
 
 The [character API](packages/engine/PHYSICS.md) uses a Rust capsule controller. [Input and level resources](packages/engine/CONTROLS.md), [PBR lighting](packages/three/PBR.md) and [Rapier evaluation](docs/rapier-evaluation.zh-CN.md) describe the current scope and limits.
 

@@ -255,6 +255,8 @@ game.onTick(() => {
 
 [天穹突袭](../../examples/skybreak/README.md)将同一套角色操作用于浏览器与原生宿主。将胶囊中心设在地面上方 0.9，再用 `const heroBody = level.character(hero)`，每步调用 `heroBody.walk(game.input.axis())`，起跳调用 `heroBody.jump()`。运动平台由 `level.kinematic(deck, { size })` 创建，设置 `moveTo(x, y, z)` 即可带动乘客。见[物理接口](PHYSICS.md)和[多指输入与关卡资源](CONTROLS.md)。
 
+想把同一角色用在第三人称动作游戏里，可以用 [`game.loadScene(layout, files)`](SCENES.md) 载入摆放清单，用 [`level.thirdPerson(heroBody)`](THIRD-PERSON.md) 接管移动、朝向和跟随相机。在固定步调用 `rig.update()` 即可。用 [`model.animator(states)`](ANIMATION.md) 声明跑跳与受击的优先级，再用 [`level.combat(options)`](COMBAT.md) 处理护盾、蓄力和闪避。[完整关卡](../../examples/skybreak/main.ts)把四个接口接在一起。
+
 [完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板默认触发按下和松开两个边沿，`hold: true` 将按住状态保留到松手或取消。持续方向看 `held`，单次触发用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
 
 ## 角色、任务和存档

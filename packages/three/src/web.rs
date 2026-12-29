@@ -30,6 +30,11 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createCombat)]
+    pub fn create_combat(&self, row: &[f64]) -> Result<super::combat::CombatBattle, JsValue> {
+        super::combat::CombatBattle::new(row).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createEncounter)]
     pub fn create_encounter(&self, row: &[f64]) -> Result<super::encounter::Duel, JsValue> {
         super::encounter::Duel::new(row).map_err(error)

@@ -1,8 +1,8 @@
 # 天穹突袭 · Skybreak
 
-穿过空岛上的高架桥，击落三架巡逻机，跃过路障，进入青色门。离开地面或失去全部生命后可以重开，通关会保存最佳用时。关卡约十秒可跑完，适合反复试验。
+驾驶飞行服穿过悬空跑道，击落四架巡逻机，打破守门者 Archon 的护盾并进入传送门。一局十几秒。路线藏着三枚遗物，可以试试全收集或无伤通关。游戏只保存最佳用时。
 
-从仓库根目录按[宿主准备说明](../../tools/three/native/README.md)配置环境，然后选一个入口。
+从仓库根目录按[宿主准备说明](../../tools/three/native/README.md)配置环境，然后任选一端启动。
 
 ```sh
 cargo tide play examples/skybreak/main.ts --platform web
@@ -11,36 +11,69 @@ cargo tide play examples/skybreak/main.ts --platform macos
 
 | 操作 | 键鼠 | 触控 |
 | --- | --- | --- |
-| 移动 | WASD 或方向键 | 左半屏按住拖动 |
+| 移动 | WASD 或方向键 | 左半屏拖动 |
 | 转向 | 鼠标拖动 | 右半屏空白区拖动 |
-| 镜头回正 | E | CAM RESET |
-| 连续攻击 | 按住 F | 按住 FIRE |
-| 跳跃 | 空格 | SPACE JUMP |
+| 镜头回正 | E | CENTER |
+| 跟随射程内最近目标 | 按住 L | 按住 LOCK |
+| 连续射击 | 按住 F | 按住 FIRE |
+| 闪避 | Q | DASH |
+| 跳跃 | 空格 | JUMP |
 | 重开 | R | RETRY 或结算按钮 |
 
-按住攻击会自动锁定射程内最近的无人机，每架需要三次命中。眼睛逐渐放大代表它正在蓄力，拉开距离可以打断。先清掉桥两侧的两架，再走到发光圆环中心，平台会自动发车。到对岸后在红色路障前约两步起跳，清掉最后一架，走到门内。
+1. 按住 F，向前跑上坡桥。射击会自动选敌，按住 L 可以让镜头也朝向目标。松开 L 后按 E 回正。红圈收紧时留意 `DODGE NOW`，按 Q 可以免伤，移动中闪避还会加速。
+2. 击落前三架无人机后，站到渡台中央。到岸后继续向前，在红白路障前起跳，拿到第二枚遗物。第三枚在竞技场右侧。
+3. 最后的巡逻机和首领都要击倒。首领的四格金色护盾耗尽后才能削减生命，单次命中会造成两点伤害。能量墙消失后走进门。跌落、被击倒或通关都能重开。
 
-## 从代码开始
+## 用四个接口搭出关卡
 
-[main.ts](main.ts) 组织输入、跟随相机、战斗和通关。[world.ts](world.ts) 定义场景、碰撞体和环境图。[hud.ts](hud.ts) 用关卡自己的面板显示状态并接收按键。角色 GLB 和短音效都在构建时内联，重开复用同一个骨骼模型。
+[main.ts](main.ts) 组织关卡和输入。[world.ts](world.ts) 负责布景与照明，[effects.ts](effects.ts) 负责命中、闪避和推进器，[hud.ts](hud.ts) 负责界面和触控。下面是最小的装配示例，假设已导入资源并创建 `game`。在这个片段里，平台只有碰撞体，完整的可见跑道由 `course()` 添加。
 
 ```ts
-const hero = level.character(pilot, { speed: 5.6, jumpHeight: 1.36 });
-const deck = level.kinematic(platform, { size: [5, 0.56, 4.4] });
-level.onInput('jump', () => hero.jump());
-level.onTick(({ tick }) => {
-  hero.walk(game.input.axis());
-  deck.moveTo(0, 1.32, -17.2 + 4 * Math.cos(tick / 60));
+const [stage, pilot] = await Promise.all([
+  game.loadScene(layout, { kit }),
+  game.models.load(suit),
+]);
+game.levels.add('ridge', (level) => {
+  const world = stage.spawn(level);
+  const hero = world.get('pilot');
+  pilot.scene.position.y = -0.9;
+  hero.add(pilot.scene);
+  level.onLeave(() => hero.remove(pilot.scene));
+  const rig = level.thirdPerson(level.character(hero));
+  const anim = level.own(pilot.animator({
+    idle: 'Idle', run: 'Run', hurt: { clip: 'Hurt', once: true }
+  }));
+  const enemy = world.get('scout');
+  const combat = level.combat({
+    hp: 5, damage: 1, cooldownTicks: 13, range: 9,
+    enemies: [{ hp: 3, damage: 1, range: 4, cooldownTicks: 58, windupTicks: 68 }],
+  });
+  level.onTick(() => {
+    rig.update();
+    anim.set(rig.moving ? 'run' : 'idle');
+    const hit = combat.step([enemy.position.distanceTo(hero.position)], {
+      attack: game.input.held('attack'),
+    });
+    if (hit.hurt) anim.trigger('hurt');
+    if (hit.killed === 0) enemy.visible = false;
+  });
 });
+game.levels.go('ridge');
 ```
 
-这个独立小例子假设对象已经放好，平台往返运动。实际关卡在玩家登船后才触发单程过渡。行走、接地、支撑与平台带动由 Rust 计算。TS 读取支撑句柄做关卡判断。三维碰撞、视角和按键的约定见[角色物理](../../packages/engine/PHYSICS.md)及[输入与资源生命周期](../../packages/engine/CONTROLS.md)。
+- [场景资产](../../packages/engine/SCENES.md)将 [ridge.json](ridge.json) 的 27 个摆放点与 [kit.glb](kit.glb) 中的五类静态部件组合。清单控制碰撞体尺寸、出生点、敌人和遗物位置。
+- [第三人称控制器](../../packages/engine/THIRD-PERSON.md)负责相机相对移动、转向、锁定与避障。地面、跳跃、斜坡和平台由 [Rust 角色物理](../../packages/engine/PHYSICS.md)处理。
+- [角色动画](../../packages/engine/ANIMATION.md)在待机、奔跑和跳跃之间切换。站立开火、受击和闪避按优先级打断。移动射击保留跑跳姿态，枪口和命中特效独立播放。
+- [战斗组件](../../packages/engine/COMBAT.md)在 Rust 中结算冷却、蓄力、伤害和闪避。关卡传入敌人距离，使用 `Infinity` 暂时隔离首领。
 
-角色的骨骼、基础网格和动作来自 [Cesium Man](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan)，飞行服和 PBR 图集由 Tide3D 制作。素材说明见 [CREDITS.md](CREDITS.md)。源码中的 [离线制作工具](../../tools/skybreak-suit.mjs) 可用原 GLB 复现角色。只玩游戏无需下载或重新生成素材。
+## 素材与复跑
+
+角色基础网格、骨骼和步行动画来自 [Cesium Man](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan)。Tide3D 制作了飞行服、贴图、五个额外动作和场景零件。素材已随仓库提供，详情见 [CREDITS.md](CREDITS.md)。只有重新制作资产时才需要原始 GLB。
 
 ```sh
 node tools/three/build.mjs
 node tools/skybreak-suit.mjs /path/to/CesiumMan.glb
+node tools/skybreak-kit.mjs
 ```
 
-[验收记录和复跑命令](../../docs/alpha-2-skybreak.zh-CN.md)包含 Web、macOS、移动构建及模拟器测量。
+[双端验收记录和复跑命令](../../docs/alpha-2-skybreak-2.zh-CN.md)区分了普通试玩包、带输入脚本的窗口测试和材质对照。

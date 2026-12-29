@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import type { Level } from '@tide3d/engine';
+import type { Level, SceneInstance } from '@tide3d/engine';
 
 const paint = (color: number, metalness = 0.15) =>
   new T.MeshStandardMaterial({ color, roughness: 0.55, metalness });
@@ -86,7 +86,30 @@ function mast(p: T.Object3D, x: number, y: number, z: number, h: number) {
   piece(root, rock, light, 0, h + 0.35, 0, 0.15, 0.32, 0.15);
 }
 export function daylight(scene: T.Scene) {
-  scene.background = new T.Color(0x95defd);
+  scene.background = new T.Color(0x91c9ec);
+  const band = new Uint8Array(256 * 4);
+  const horizon = new T.Color(0xffedc7),
+    zenith = new T.Color(0x337dd0);
+  for (let i = 0; i < 256; i++) {
+    const rgb = horizon
+      .clone()
+      .lerp(zenith, T.MathUtils.smoothstep(i, 121, 169))
+      .convertLinearToSRGB();
+    band.set(
+      [Math.round(rgb.r * 255), Math.round(rgb.g * 255), Math.round(rgb.b * 255), 255],
+      i * 4,
+    );
+  }
+  const sky = new T.DataTexture(band, 1, 256);
+  sky.colorSpace = T.SRGBColorSpace;
+  sky.magFilter = sky.minFilter = T.LinearFilter;
+  sky.needsUpdate = true;
+  const dome = new T.Mesh(
+    new T.SphereGeometry(105, 32, 28),
+    new T.MeshBasicMaterial({ map: sky, side: T.BackSide, fog: false }),
+  );
+  dome.position.z = -15;
+  scene.add(dome);
   scene.fog = new T.Fog(0xffe6d8, 16, 80);
   const sun = new T.DirectionalLight(0xffe3bd, 2.7);
   sun.position.set(-8, 13, 6);
@@ -113,14 +136,19 @@ export function daylight(scene: T.Scene) {
   scene.environmentIntensity = 0.57;
   const cloud = flat(0xfff2e6),
     haze = flat(0xe2edff);
-  piece(scene, orb, flat(0xffecaf), -25, 15, -83, 8);
+  const disk = new T.MeshBasicMaterial({ color: 0xfff5ca, fog: false });
+  piece(scene, orb, disk, -27, 15, -81, 7.5);
+  for (const radius of [8.6, 9.1]) {
+    const arc = new T.TorusGeometry(radius, 0.075, 5, 64);
+    piece(scene, arc, disk, -27, 15, -81, 1);
+  }
   for (let i = 0; i < 34; i++) {
     const x = (i % 2 ? 1 : -1) * (12 + ((i * 31) % 51)),
       z = 16 - i * 2.5,
       y = 2 + Math.sin(i * 57) * 9;
     piece(scene, rock, haze, x, -17, z, 10, 5, 8);
-    piece(scene, rock, cloud, x, y, z, 7, 1.3, 2.1);
-    piece(scene, rock, cloud, x + 1, y + 0.45, z, 3, 2, 2);
+    piece(scene, rock, cloud, x, y, z, 6, 0.66, 2.1);
+    piece(scene, rock, cloud, x + 1, y + 0.45, z, 2.5, 1.25, 2);
   }
   for (let i = 0; i < 14; i++) {
     const x = (i % 2 ? 1 : -1) * (11 + ((i * 7) % 14)),
@@ -138,12 +166,21 @@ export function daylight(scene: T.Scene) {
   for (let i = 0; i < 9; i++)
     piece(scene, rock, haze, Math.sin(i) * 36, -6, -71 + (i % 3) * 4, 12, 10 + (i % 5) * 3, 12);
 }
-export function course(level: Level) {
+export function course(level: Level, stage: SceneInstance) {
   const world = level.root;
-  function court(z: number, y: number, w: number, d: number) {
+  world.traverse((node) => {
+    if (node instanceof T.Mesh) {
+      node.receiveShadow = true;
+      node.castShadow = true;
+    }
+  });
+  function court(id: string) {
+    const floor = stage.get(id),
+      [w, h, d] = stage.size(id);
+    const y = floor.position.y + h / 2,
+      z = floor.position.z;
     island(world, 0, y - 0.48, z, w * 0.64);
-    const floor = box(world, night, 0, y - 0.3, z, w, 0.6, d);
-    level.body(floor, { type: 'static', size: [w, 0.6, d] });
+    box(floor, night, 0, 0, 0, w, h, d);
     for (let i = -2; i <= 2; i++) {
       box(
         world,
@@ -158,7 +195,9 @@ export function course(level: Level) {
     }
     for (const side of [-1, 1]) {
       const x = side * w * 0.46;
-      for (const edge of [-1, 1]) mast(world, x, y, z + edge * (d / 2 - 0.55), 3.4);
+      if (id === 'arena') mast(world, x, y, z - d / 2 + 0.46, 6.2);
+      for (let i = 1; i < d; i += 1.45)
+        box(world, steel, side * w * 0.248, y + 0.006, z - d / 2 + i, w * 0.49, 0.008, 0.018);
       box(world, gold, x, y - 0.12, z, 0.19, 0.27, d);
       box(world, night, side * w * 0.083, y + 0.008, z, 0.067, 0.016, d);
       box(world, plume, side * w * 0.3, y + 0.017, z, 0.06, 0.026, d);
@@ -175,14 +214,14 @@ export function course(level: Level) {
         ).rotation.y = side * -0.44;
     }
   }
-  court(5.5, 0, 9, 9);
-  court(-8, 1.6, 8, 6);
-  court(-29.7, 1.6, 10, 12.6);
-  const ramp = group(world, 0, 0.8, -2);
-  level.body(ramp, { type: 'static', collider: 'ramp', uphill: '-z', size: [5, 1.6, 6] });
+  court('runway');
+  court('dock');
+  court('arena');
+  const ramp = stage.get('bridge'),
+    [, rise, run] = stage.size('bridge');
   const path = group(ramp, 0, 0, 0);
-  path.rotation.x = Math.atan2(1.6, 6);
-  const len = Math.hypot(1.6, 6);
+  path.rotation.x = Math.atan2(rise, run);
+  const len = Math.hypot(rise, run);
   box(path, night, 0, -0.19, 0, 5, 0.38, len);
   for (let i = -4; i <= 4; i++)
     box(path, steel, 0, -0.04, (i * len) / 9, 4.62, 0.09, len / 9 - 0.035);
@@ -192,7 +231,7 @@ export function course(level: Level) {
     for (let i = -2; i <= 2; i++)
       box(path, light, 0.32 * dir, 0.02, i * 1.1, 0.76, 0.025, 0.13).rotation.y = -dir * 0.54;
   }
-  const lift = group(world, 0, 1.32, -13.2);
+  const lift = stage.get('shuttle');
   box(lift, night, 0, 0, 0, 5, 0.56, 4.4);
   box(lift, gold, 0, 0.18, 0, 4.88, 0.21, 4.26);
   for (let i = -3; i <= 3; i++) box(lift, steel, i * 0.64, 0.275, 0, 0.59, 0.035, 3.78);
@@ -202,11 +241,18 @@ export function course(level: Level) {
     box(world, steel, dir * 2.92, 1.07, -17.2, 0.2, 0.3, 12.4);
     box(world, plume, dir * 2.92, 1.24, -17.2, 0.12, 0.06, 12.4);
   }
-  const wall = box(world, red, 0, 1.98, -27, 10, 0.76, 0.55);
-  level.body(wall, { type: 'static', size: [10, 0.76, 0.55] });
-  for (let i = -9; i <= 9; i++)
-    box(world, light, i * 0.5, 1.98, -26.71, 0.18, 0.68, 0.03).rotation.z = -0.5;
-  const exit = group(world, 0, 3.6, -34);
+  const wall = stage.get('hurdle'),
+    [width, h, d] = stage.size('hurdle');
+  box(wall, red, 0, 0, 0, width, h, d);
+  for (let i = -14; i <= 14; i++)
+    box(wall, light, i * 0.5, 0, d / 2 + 0.01, 0.18, h * 0.88, 0.03).rotation.z = -0.5;
+  const shield = stage.get('shield');
+  for (let i = -3; i <= 3; i++) box(shield, hot, 0, i * 0.345, 0, 15, 0.039, 0.08);
+  for (const x of [-7.25, 7.25]) {
+    box(shield, night, x, 0.5, 0, 0.5, 3.25, 0.5);
+    box(shield, hot, x, 0.5, 0.25, 0.18, 3, 0.07);
+  }
+  const exit = stage.get('exit');
   piece(exit, ring, gold, 0, 0, 0, 2.35);
   piece(exit, ring, plume, 0, 0, 0, 2);
   for (let i = 0; i < 12; i++) {
@@ -215,21 +261,15 @@ export function course(level: Level) {
   }
   const gate = piece(exit, orb, plume, 0, 0, 0, 1.93, 1.93, 0.16);
   const beam = box(world, plume, 0, 0, 0, 0.05, 0.05, 1);
-  const drones = [
-    [-0.95, 1.64, 1.55],
-    [1.4, 3.4, -8.6],
-    [-1.6, 3.65, -31.7],
-  ].map(([x, y, z]) => {
-    const bot = group(world, x, y, z);
-    piece(bot, rock, night, 0, 0, 0, 0.64, 0.58, 0.5);
-    piece(bot, ring, hot, 0, 0, 0.37, 0.36);
-    const eye = piece(bot, orb, light, 0, 0, 0.45, 0.22);
-    for (const s of [-1, 1]) {
-      box(bot, red, s * 0.7, 0, 0, 0.42, 0.9, 0.6).rotation.z = -s * 0.38;
-      box(bot, gold, s * 0.83, 0.21, 0, 0.35, 0.18, 0.64);
-      box(bot, hot, s * 0.71, -0.36, 0, 0.24, 0.4, 0.29);
-    }
-    return { bot, eye, y, hp: 3, windup: 0 };
+  const drones = level.query('enemy').map((bot, index) => {
+    const boss = bot === stage.get('archon');
+    const halo = piece(bot, ring, hot, 0, 0, 0.79, 1);
+    const lock = piece(bot, ring, plume, 0, 0, 0.88, 0.7, 0.7, 0.25);
+    const flash = piece(bot, orb, light, 0, 0, 0.72, 0.34);
+    halo.visible = lock.visible = flash.visible = false;
+    return { bot, halo, lock, flash, boss, index, home: bot.position.clone(), blink: 0 };
   });
-  return { deck: level.kinematic(lift, { size: [5, 0.56, 4.4] }), gate, exit, beam, drones };
+  const seals = level.query('relic').map((node) => ({ node, y: node.position.y }));
+  gate.visible = beam.visible = false;
+  return { deck: stage.kinematic('shuttle'), gate, exit, beam, drones, seals, shield };
 }

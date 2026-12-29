@@ -9,6 +9,7 @@ import {
 } from '@tide3d/three';
 import { Progress } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
+import { loadScene } from './scene-asset.js';
 import { Levels } from './levels.js';
 import { controllerFor } from './npc.js';
 import { Models } from './models.js';
@@ -619,6 +620,9 @@ export class Game {
     this.ui = new GameUI((mount) => this.input.unmount(mount));
   }
 
+  loadScene(layout, files) {
+    return loadScene(this.models, layout, files);
+  }
   save(data) {
     return this.#progress.save(data);
   }

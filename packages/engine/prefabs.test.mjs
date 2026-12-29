@@ -221,10 +221,12 @@ if (process.env.TIDE_PREFAB_GPU === '1')
     for (const name of [
       'gameplay.js',
       'levels.js',
+      'third-person.js',
       'roleplay.js',
       'progress.js',
       'npc.js',
       'world.js',
+      'combat.js',
       'squad.js',
       'party.js',
       'rpg.js',

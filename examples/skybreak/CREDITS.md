@@ -8,8 +8,8 @@ See the [upstream credit](https://github.com/KhronosGroup/glTF-Sample-Assets/blo
 
 Tide3D removed the original image and logo, created a new flight suit with helmet,
 turbine pack, armor, boots, UVs and three PBR maps, retimed the walk cycle
-and authored Idle, Jump and Strike poses. The modified GLB is shared under the
+and authored Idle, Jump, Strike, Dash and Hurt poses. The modified GLB is shared under the
 same CC BY 4.0 license. No endorsement is implied.
 
-Course, enemies and interface by Tide3D. The mechanical effect is from
+Course, static GLB kit, enemies and interface by Tide3D. The mechanical effect is from
 Tide3D's Ramp Yard example. No soundtrack is included.

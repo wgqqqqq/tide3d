@@ -17,7 +17,7 @@ console.log(run);
 const observer = `
 const checking = [];
 for(const action of ['ping','interact']) game.input.on(action,()=>checking.push(action));
-let checkpoint=0, lastTick=0;
+let checkpoint=0, lastTick=0, mountedFrame;
 const restored = stage===2;
 const stops = restored ? [
   ['restore',s=>s.stage===2 && !s.playing && !s.gate,'tap'],
@@ -43,6 +43,13 @@ globalThis.readRelay=()=>{
  const state={...game.levels.gameplay().components.dive,x:pos.x,z:pos.z,overlayMeshes,gpuSkins,matrixScanned};
  const [capture,match,...actions]=stops[checkpoint];
  if(!state.ready||!match(state))return null;
+ // An async GLB may have mounted between draws. Observe a frame rendered
+ // after the mount, then check its skin count independently below.
+ if(capture==='start'||capture==='restore'||capture==='restart'){
+  mountedFrame??=game.renderer.info.render.frame;
+  if(game.renderer.info.render.frame===mountedFrame)return null;
+  mountedFrame=undefined;
+ }
  lastTick=game.tick;
  return {...state,capture,actions,presses:[...checking],done:++checkpoint===stops.length};
 };

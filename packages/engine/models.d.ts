@@ -1,9 +1,68 @@
 import type { Group, AnimationClip } from '@tide3d/three';
 import type { Game } from './index.js';
+
+/** A clip name by itself registers a looping state. */
+export type AnimationState =
+  | string
+  | {
+      clip: string;
+      once?: boolean;
+      /** Positive playback rate. Defaults to 1. */
+      speed?: number;
+      /** Blend time in seconds when entering this state. */
+      fade?: number;
+      /** Only a higher priority can interrupt a one-shot. Defaults to 0. */
+      priority?: number;
+      /** Named cues at normalized clip positions in [0, 1]. */
+      markers?: Readonly<Record<string, number>>;
+    };
+
+export interface AnimationMarker<State extends string = string> {
+  state: State;
+  marker: string;
+  /** The configured cue position, even when the tick crosses several cues. */
+  progress: number;
+}
+
+export interface AnimatorOptions<Base extends string = string, Once extends string = string> {
+  /** Defaults to the first looping state. */
+  initial?: Base;
+  /** Default blend time in seconds. Defaults to 0.1. */
+  fade?: number;
+  onMarker?: (event: AnimationMarker<Base | Once>) => void;
+}
+
+export interface ModelAnimator<Base extends string = string, Once extends string = string> {
+  readonly state: Base | Once;
+  readonly base: Base;
+  /** Normalized position within the current iteration. */
+  readonly progress: number;
+  /** Change the loop to play now or when the current one-shot ends. */
+  set(name: Base): boolean;
+  /** Returns false when an equal or higher priority one-shot is playing. */
+  trigger(name: Once): boolean;
+  /** Stop this animator while keeping the model available for another level. */
+  dispose(): void;
+}
+
+type LoopNames<T> = {
+  [K in keyof T]: T[K] extends { once: true } ? never : K;
+}[keyof T] &
+  string;
+type OnceNames<T> = {
+  [K in keyof T]: T[K] extends string | { clip: string; once?: false } ? never : K;
+}[keyof T] &
+  string;
+
 export interface GameModel {
   readonly scene: Group;
   readonly animations: readonly AnimationClip[];
   readonly current: string | undefined;
+  /** Start a fixed-tick animator. Replaces prior playback on this model. */
+  animator<T extends Record<string, AnimationState>>(
+    states: T,
+    options?: AnimatorOptions<LoopNames<T>, OnceNames<T>>,
+  ): ModelAnimator<LoopNames<T>, OnceNames<T>>;
   /** Repeat calls keep the same clip running. Fade duration is in seconds. */
   play(name: string, options?: { fade?: number }): this;
   stop(): this;

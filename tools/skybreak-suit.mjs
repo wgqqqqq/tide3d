@@ -238,7 +238,7 @@ function pose(name, duration, frame) {
       // The source run has no double-support frame. Plant both legs and the
       // pelvis in the authored rest pose for standing and firing.
       const a =
-        name !== 'Jump' && node >= 3 && node <= 11
+        !['Jump', 'Dash'].includes(name) && node >= 3 && node <= 11
           ? [...file.nodes[node][path]]
           : Array.from(src.slice(frame * width, frame * width + width));
       const bend = Math.sin(t * Math.PI) ** 2;
@@ -257,6 +257,16 @@ function pose(name, duration, frame) {
           );
         if (name === 'Strike' && node === 14)
           q.multiply(new T.Quaternion().setFromEuler(new T.Euler(-0.5 * bend, 0.68 * bend, 0)));
+        if (name === 'Dash' && node === 12)
+          q.multiply(
+            new T.Quaternion().setFromEuler(new T.Euler(0.34 * bend, 0.73 * bend, -0.22 * bend)),
+          );
+        if (name === 'Hurt' && node === 12)
+          q.multiply(
+            new T.Quaternion().setFromEuler(new T.Euler(-0.23 * bend, -0.48 * bend, 0.34 * bend)),
+          );
+        if (name === 'Hurt' && node === 20)
+          q.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -0.24 * bend));
         values.push(...q.toArray());
       } else values.push(...a);
     }
@@ -268,6 +278,8 @@ function pose(name, duration, frame) {
 pose('Idle', 1.7, 5);
 pose('Jump', 0.66, 13);
 pose('Strike', 0.32, 6);
+pose('Dash', 0.3, 10);
+pose('Hurt', 0.38, 15);
 const quick = store(
   times.map((t) => (t - times[0]) * 0.46),
   'SCALAR',
