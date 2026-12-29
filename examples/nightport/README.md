@@ -90,4 +90,4 @@ scene.add(lamp, lamp.target);
 
 [快艇和航标](skiff.ts)使用标准 `ShaderMaterial.depthFunc`。[海面与天空](tide.ts)在泛光前用镜像相机绘制640 × 400 的反射，再用波纹扰动采样。反射假设水面水平，不提供任意平面裁剪、折射或水体模拟。探照灯不投射阴影。
 
-[早期渲染样例的三端实测与复验](../../docs/alpha-2-nightport.zh-CN.md) · [研发计划](../../docs/engine-plan.zh-CN.md)
+[四组航运对照](../../docs/alpha-2-freight.zh-CN.md) · [早期渲染样例的三端实测与复验](../../docs/alpha-2-nightport.zh-CN.md) · [研发计划](../../docs/engine-plan.zh-CN.md)
