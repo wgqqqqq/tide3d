@@ -8,6 +8,7 @@ pub mod flow;
 pub mod logistics;
 mod mips;
 pub mod navigation;
+pub mod network;
 pub mod packet;
 pub mod settlement;
 pub mod squad;
@@ -459,6 +460,25 @@ impl Bridge {
             .map(|stats| stats.bytes)
     }
 
+    /// Update just one channel of a populated, fixed-layout instanced draw.
+    /// Slot and other channel come from the renderer's existing CPU snapshot.
+    pub fn sync_channel(
+        &mut self,
+        id: u32,
+        parent: &[f32],
+        transforms: &[f32],
+        colors: &[f32],
+    ) -> Result<usize, String> {
+        let resident = self
+            .renderer
+            .resident_instances(id)
+            .ok_or("Unknown instance batch")?;
+        pack_channel(&mut self.scratch, resident, parent, transforms, colors)?;
+        self.renderer
+            .sync(&self.device, &self.queue, id, &self.scratch)
+            .map(|stats| stats.bytes)
+    }
+
     pub fn draw(&mut self, frame: Frame<'_>, view: &[f32], palette: &[f32]) -> Result<(), String> {
         self.extra = (0, 0);
         #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
@@ -498,10 +518,64 @@ impl Bridge {
     }
 }
 
-// Instance matrices are often already in world space, even when the host passes
-// an explicit identity parent. Keep the hot untinted loop free of matrix math.
+fn parent_matrix(parent: &[f32]) -> Result<Option<Mat4>, String> {
+    if parent.is_empty() || parent == Mat4::IDENTITY.to_cols_array() {
+        Ok(None)
+    } else {
+        Ok(Some(Mat4::from_cols_array(
+            parent.try_into().map_err(|_| "Invalid parent transform")?,
+        )))
+    }
+}
+
 // A small per-span palette avoids powf for repeated ship, tree or crowd colors.
 // Compare all three channels on every hit so collisions cannot change pixels.
+fn tint(cell: &mut ([f32; 3], [u8; 4]), rgb: [f32; 3], slot: u8) -> [u8; 4] {
+    if cell.0 != rgb {
+        let [r, g, b] = rgb.map(srgb);
+        *cell = (rgb, [r, g, b, slot]);
+    }
+    cell.1[3] = slot;
+    cell.1
+}
+
+fn pack_channel(
+    output: &mut Vec<Instance>,
+    resident: &[Instance],
+    parent: &[f32],
+    transforms: &[f32],
+    colors: &[f32],
+) -> Result<(), String> {
+    if resident.is_empty() {
+        return Err("Expected a populated instance batch".into());
+    }
+    let n = resident.len();
+    if colors.is_empty() && transforms.len() == n * 16 && parent.len() == 16 {
+        let parent = parent_matrix(parent)?;
+        output.clear();
+        let rows = transforms.as_chunks::<16>().0;
+        output.extend(resident.iter().zip(rows).map(|(old, &row)| Instance {
+            matrix: parent.map_or(row, |m| (m * Mat4::from_cols_array(&row)).to_cols_array()),
+            color: old.color,
+        }));
+    } else if transforms.is_empty() && colors.len() == n * 3 && parent.is_empty() {
+        let mut palette = [([1.; 3], [255; 4]); 8];
+        output.clear();
+        output.reserve(n);
+        for (i, (old, &rgb)) in resident.iter().zip(colors.as_chunks::<3>().0).enumerate() {
+            output.push(Instance {
+                matrix: old.matrix,
+                color: tint(&mut palette[i % 8], rgb, old.color[3]),
+            });
+        }
+    } else {
+        return Err("Expected one channel matching the resident instance count".into());
+    }
+    Ok(())
+}
+
+// Instance matrices are often already in world space, even when the host passes
+// an explicit identity parent. Keep the hot untinted loop free of matrix math.
 fn pack_instances(
     output: &mut Vec<Instance>,
     slot: u32,
@@ -516,13 +590,7 @@ fn pack_instances(
     {
         return Err(String::from("Invalid batch layout or material index"));
     }
-    let parent = if parent.is_empty() || parent == Mat4::IDENTITY.to_cols_array() {
-        None
-    } else {
-        Some(Mat4::from_cols_array(
-            parent.try_into().map_err(|_| "Invalid parent transform")?,
-        ))
-    };
+    let parent = parent_matrix(parent)?;
     output.clear();
     let white = [255, 255, 255, slot as u8];
     if colors.is_empty() && parent.is_none() {
@@ -532,19 +600,13 @@ fn pack_instances(
         }));
         return Ok(());
     }
-    let tint = colors.as_chunks::<3>().0;
+    let tints = colors.as_chunks::<3>().0;
     let mut palette = [([1.; 3], white); 8];
     output.reserve(rows.len());
     for (i, row) in rows.iter().enumerate() {
         let matrix = parent.map_or(*row, |m| (m * Mat4::from_cols_array(row)).to_cols_array());
-        let color = if let Some(v) = tint.get(i) {
-            let (key, value) = &mut palette[i % 8];
-            if key != v {
-                *key = *v;
-                let [r, g, b] = v.map(srgb);
-                *value = [r, g, b, slot as u8];
-            }
-            *value
+        let color = if let Some(v) = tints.get(i) {
+            tint(&mut palette[i % 8], *v, slot as u8)
         } else {
             white
         };
@@ -556,6 +618,31 @@ fn pack_instances(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_packets_match_full_sync_and_reject_mismatched_layouts() {
+        let root = Mat4::from_rotation_y(0.7).to_cols_array();
+        let mut rows = [Mat4::IDENTITY.to_cols_array(); 2];
+        let colors = [0., 0.8, 0.4, 1., 1., 1.];
+        let mut first = Vec::new();
+        let mut channel = Vec::new();
+        let mut full = Vec::new();
+        pack_instances(&mut first, 17, &root, rows.as_flattened(), &[]).unwrap();
+        pack_channel(&mut channel, &first, &[], &[], &colors).unwrap();
+        pack_instances(&mut full, 17, &root, rows.as_flattened(), &colors).unwrap();
+        assert_eq!(channel, full);
+        rows[1][12] = 19.;
+        pack_channel(&mut first, &channel, &root, rows.as_flattened(), &[]).unwrap();
+        pack_instances(&mut full, 17, &root, rows.as_flattened(), &colors).unwrap();
+        assert_eq!(first, full);
+        assert!(pack_channel(&mut first, &[], &[], &[], &colors).is_err());
+        assert!(pack_channel(&mut first, &channel, &[], &[], &colors[3..]).is_err());
+        assert!(pack_channel(&mut first, &channel, &root, &rows[0], &[]).is_err());
+        assert!(pack_channel(&mut first, &channel, &[], &[], &[]).is_err());
+        assert!(pack_channel(&mut first, &channel, &root, &[], &colors).is_err());
+        assert!(pack_channel(&mut first, &channel, &root, rows.as_flattened(), &colors).is_err());
+        assert_eq!(first, full);
+    }
 
     #[test]
     fn instance_packets_preserve_world_transforms_and_dynamic_tints() {

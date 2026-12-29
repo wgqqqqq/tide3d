@@ -1,0 +1,85 @@
+import type { InstancedMesh } from '@tide3d/three';
+
+export interface RoadNode {
+  readonly x: number;
+  readonly z: number;
+}
+export interface RoadGraph {
+  readonly nodes: readonly RoadNode[];
+  /** Pairs of node indices. Edges work in both directions. */
+  readonly edges: readonly (readonly number[])[];
+}
+export class RoadNetwork {
+  /** Centred XZ grid, row-major. Each node connects to +X then +Z. Default spacing 20. */
+  static grid(columns: number, rows: number, spacing?: number): RoadNetwork;
+  constructor(graph: RoadGraph);
+  readonly nodes: readonly RoadNode[];
+  readonly edges: readonly (readonly [number, number])[];
+  /** Includes endpoints. An empty path means no connection. Pass the closed edge index, or -1. */
+  path(from: number, to: number, closed?: number): number[];
+  /** Release cached preview routes. Calling path() again recreates them on demand. */
+  dispose(): void;
+}
+export interface NetworkView {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+}
+export interface NetworkAgentOptions {
+  /** Initial directed link. */
+  from: number;
+  to: number;
+  /** Station to visit, alternating with the initial from. Defaults to to. */
+  goal?: number;
+  /** Initial distance along the link in metres. Defaults to the midpoint. */
+  progress?: number;
+  /** Cruise speed in metres per second. */
+  speed: number;
+}
+export interface NetworkFlowOptions {
+  agents: readonly NetworkAgentOptions[];
+  /** Positive offset to the right of the link in metres. Defaults to 1.35. */
+  offset?: number;
+  /** Minimum longitudinal spacing in metres. Defaults to 4. */
+  gap?: number;
+  view?: NetworkView;
+}
+export interface NetworkAgent extends RoadNode {
+  readonly id: number;
+  readonly yaw: number;
+  readonly speed: number;
+  readonly from: number;
+  readonly to: number;
+  readonly goal: number;
+  /** During a turn this starts negative on the outgoing link. */
+  readonly progress: number;
+  readonly trips: number;
+}
+export interface NetworkStats {
+  readonly tick: number;
+  readonly delivered: number;
+  readonly waiting: number;
+  readonly stranded: number;
+  readonly rerouted: number;
+  readonly occupants: number;
+  readonly violations: number;
+  readonly visible: number;
+}
+export class NetworkFlow {
+  constructor(road: RoadNetwork, options: NetworkFlowOptions);
+  readonly stats: NetworkStats;
+  /** Stable agent ID for a visible instance slot, without creating snapshots. */
+  idAt(index: number): number;
+  /** Sorted by stable agent ID. Slots may change when the window moves. */
+  readonly agents: readonly NetworkAgent[];
+  /** Advance the entire world at 60 Hz. Only positions inside the inclusive view are returned. */
+  step(closed?: number, view?: NetworkView): NetworkStats;
+  /** Run 1–120 fixed steps under the same closure, observing only the last one. */
+  advance(count: number, closed?: number, view?: NetworkView): NetworkStats;
+  /** Change the view without advancing the simulation. */
+  observe(view?: NetworkView): NetworkStats;
+  /** Set mesh.count and copy transforms at y=0 with local -Z forward. */
+  sync(mesh: InstancedMesh, ...others: InstancedMesh[]): number;
+  dispose(): void;
+}

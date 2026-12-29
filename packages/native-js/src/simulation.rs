@@ -12,6 +12,7 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     instance.set("createTrade", Func::from(trade))?;
     instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;
+    instance.set("createNetwork", Func::from(network))?;
     instance.set("createFlow", Func::from(flow))?;
     instance.set("createTraffic", Func::from(traffic))?;
     instance.set("createCombat", Func::from(combat))?;
@@ -174,6 +175,101 @@ fn settlement<'js>(
     )?;
     out.set("snapshot", Func::from(move || batch.borrow().snapshot()))?;
     Ok(out)
+}
+
+fn network<'js>(
+    ctx: Ctx<'js>,
+    config: TypedArray<'js, f64>,
+    nodes: TypedArray<'js, f64>,
+    edges: TypedArray<'js, f64>,
+    agents: TypedArray<'js, f64>,
+) -> rquickjs::Result<Object<'js>> {
+    if [&config, &nodes, &edges, &agents]
+        .iter()
+        .any(|v| v.as_raw().is_none())
+    {
+        return Err(Exception::throw_message(&ctx, "Detached network packet"));
+    }
+    let batch = tide3d_three::network::NetworkBatch::new(
+        config.as_ref(),
+        nodes.as_ref(),
+        edges.as_ref(),
+        agents.as_ref(),
+    )
+    .map_err(|e| Exception::throw_message(&ctx, e))?;
+    let network = Rc::new(RefCell::new(batch));
+    let step = network.clone();
+    let route = network.clone();
+    let planner = network.clone();
+    let obj = Object::new(ctx)?;
+    obj.set(
+        "prepareRoute",
+        Func::from(move |ctx: Ctx<'js>, closed: f64| {
+            planner
+                .borrow_mut()
+                .prepare_route(closed)
+                .map_err(|e| Exception::throw_message(&ctx, e))
+        }),
+    )?;
+    obj.set(
+        "route",
+        Func::from(move |ctx: Ctx<'js>, from: f64, to: f64, closed: f64| {
+            let packet = route
+                .borrow()
+                .path(from, to, closed)
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, packet)
+        }),
+    )?;
+    obj.set(
+        "step",
+        Func::from(
+            move |ctx: Ctx<'js>, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
+                let packet = step
+                    .borrow_mut()
+                    .advance(closed, [x0, z0, x1, z1])
+                    .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, packet)
+            },
+        ),
+    )?;
+    let packed = network.clone();
+    obj.set(
+        "advancePacked",
+        Func::from(
+            move |ctx: Ctx<'js>, count: f64, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
+                let packet = packed
+                    .borrow_mut()
+                    .packed(count, closed, [x0, z0, x1, z1])
+                    .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, packet)
+            },
+        ),
+    )?;
+    let advance = network.clone();
+    obj.set(
+        "advance",
+        Func::from(
+            move |ctx: Ctx<'js>, count: f64, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
+                let packet = advance
+                    .borrow_mut()
+                    .advance_many(count, closed, [x0, z0, x1, z1])
+                    .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, packet)
+            },
+        ),
+    )?;
+    obj.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>, x0: f64, z0: f64, x1: f64, z1: f64| {
+            let packet = network
+                .borrow()
+                .read([x0, z0, x1, z1])
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, packet)
+        }),
+    )?;
+    Ok(obj)
 }
 
 fn flow<'js>(
@@ -657,6 +753,41 @@ fn traffic_frame_and_snapshot_survive_quickjs_round_trip() {
             frame instanceof Float32Array && frame.length===12+16*48 &&
             header[2]===180 && header[4]===8 && header[6]===6 && header[11]===2285486249 &&
             fleet.step(false).join()===copy.step(false).join()
+        "#,
+            )
+            .unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn network_routes_and_local_observation_in_quickjs() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+            const sim = createSimulation();
+            const batch = sim.createNetwork(
+              new Float64Array([1,4]),
+              new Float64Array([0,0,20,0,40,0]),
+              new Float64Array([0,1,1,2]),
+              new Float64Array([0,1,10,12,2])
+            );
+            batch.prepareRoute(1);
+            const open = batch.route(0,2,-1);
+            const blocked = batch.route(0,2,1);
+            batch.prepareRoute(1);
+            const untouched = batch.observe(-Infinity,-Infinity,Infinity,Infinity);
+            const local = batch.step(1,-5,-5,5,5);
+            const full = batch.observe(-Infinity,-Infinity,Infinity,Infinity);
+            open instanceof Float64Array && open.join() === '0,1,2' &&
+              untouched[0]===0 && untouched[3]===0 && untouched[8]===10 &&
+              blocked.length===0 && local.length===7 && local[3]===1 &&
+              full instanceof Float64Array && full.length===18 && full[0]===1 &&
+              full[8]===10.2 && full[9]===1 && full[10]===1 && full[11]===0
         "#,
             )
             .unwrap();

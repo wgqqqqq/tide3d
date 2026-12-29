@@ -644,6 +644,13 @@ impl DrivenRenderer {
         self.batches.iter().any(|b| b.key == key)
     }
 
+    pub(crate) fn external_instances(&self, id: u32) -> Option<&[Instance]> {
+        self.batches
+            .iter()
+            .find(|b| b.key == Key::External(id))
+            .map(|b| b.previous.as_slice())
+    }
+
     pub(crate) fn remove_external(&mut self, id: u32) {
         if let Some(i) = self.batches.iter().position(|b| b.key == Key::External(id)) {
             self.batches.remove(i);

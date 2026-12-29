@@ -185,6 +185,12 @@ impl BatchRenderer {
             .pose(&mut self.poses, device, queue, id, rest, bones)
     }
 
+    /// Borrow the last accepted world transforms and packed colors for a draw.
+    /// Replacing the geometry clears this snapshot. No GPU readback is involved.
+    pub fn resident_instances(&self, id: u32) -> Option<&[Instance]> {
+        self.renderer.external_instances(id)
+    }
+
     /// Change transforms, colors or palette indices. Skip on camera-only frames.
     pub fn sync(
         &mut self,

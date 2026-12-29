@@ -722,18 +722,23 @@ function sync(backend, batch, slot, counters) {
     if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
       fail('InstancedMesh.count exceeds buffer capacity');
     const matrix = world.__tideMatrixStorage ?? world.elements;
-    const state = [slot, count, m, m.version, c, c?.version, ...matrix];
-    if (unchanged(batch.state, state)) return 0;
+    // The renderer owns the last accepted world matrices and packed tints.
+    // Reuse a channel only for the same layout, slot and parent transform.
+    const layout = [mesh, slot, count, m, m.array, c, c?.array, ...matrix];
+    const previous = unchanged(batch.state?.layout, layout) ? batch.state : null;
+    const moved = !previous || previous.matrixVersion !== m.version;
+    const tinted = !previous || previous.colorVersion !== c?.version;
+    if (!moved && !tinted) return 0;
+    const partial = count > 0 && c && moved !== tinted && backend.sync_channel;
+    const transforms = !partial || moved ? m.array.subarray(0, count * 16) : none;
+    const colors = c && (!partial || tinted) ? c.array.subarray(0, count * 3) : none;
+    const parent = partial ? (moved ? Float32Array.from(matrix) : none) : matrix;
     counters.transferCalls++;
-    counters.transferBytes += 4 * (16 + count * (c ? 19 : 16));
-    const bytes = backend.sync(
-      batch.id,
-      slot,
-      matrix,
-      m.array.subarray(0, count * 16),
-      c ? c.array.subarray(0, count * 3) : none,
-    );
-    batch.state = state;
+    counters.transferBytes += 4 * (parent.length + transforms.length + colors.length);
+    const bytes = partial
+      ? backend.sync_channel(batch.id, parent, transforms, colors)
+      : backend.sync(batch.id, slot, parent, transforms, colors);
+    batch.state = { layout, matrixVersion: m.version, colorVersion: c?.version };
     return bytes;
   }
   const length = batch.objects.length * 16;

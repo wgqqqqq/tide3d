@@ -61,6 +61,17 @@ impl Simulation {
         super::settlement::SettlementBatch::new(count, seed, config, saved).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = createNetwork)]
+    pub fn create_network(
+        &self,
+        config: &[f64],
+        nodes: &[f64],
+        edges: &[f64],
+        agents: &[f64],
+    ) -> Result<super::network::NetworkBatch, JsValue> {
+        super::network::NetworkBatch::new(config, nodes, edges, agents).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createFlow)]
     pub fn create_flow(
         &self,
@@ -407,6 +418,17 @@ impl Backend {
     ) -> Result<usize, JsValue> {
         self.bridge
             .sync(id, slot, parent, transforms, colors)
+            .map_err(error)
+    }
+    pub fn sync_channel(
+        &mut self,
+        id: u32,
+        parent: &[f32],
+        transforms: &[f32],
+        colors: &[f32],
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .sync_channel(id, parent, transforms, colors)
             .map_err(error)
     }
     pub fn render(

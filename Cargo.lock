@@ -3189,6 +3189,7 @@ dependencies = [
  "base64",
  "gif",
  "image-webp",
+ "nsh-gpu",
  "pollster",
  "rquickjs",
  "serde_json",

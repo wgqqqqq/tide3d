@@ -6,6 +6,8 @@
 pub mod agent;
 mod audio;
 mod canvas;
+#[cfg(feature = "nsh")]
+pub mod nsh;
 pub use canvas::{PanelRasterizer, install_panel_rasterizer};
 mod geometry;
 #[cfg(test)]
@@ -487,6 +489,25 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "sync_channel",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  world: TypedArray<f32>,
+                  matrix: TypedArray<f32>,
+                  colors: TypedArray<f32>| {
+                let mut host = state.borrow_mut();
+                let n = host
+                    .bridge
+                    .sync_channel(id, world.as_ref(), matrix.as_ref(), colors.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                host.bytes += n;
+                Ok::<_, rquickjs::Error>(n)
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "pose",
         Func::from(
             move |ctx: Ctx, id: u32, rest: TypedArray<f32>, bones: TypedArray<f32>| {
@@ -574,9 +595,22 @@ impl NativeScene {
         height: u32,
         storage_dir: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
+        Self::new_configured(device, queue, source, width, height, storage_dir, |_| {})
+    }
+
+    fn new_configured(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        source: &str,
+        width: u32,
+        height: u32,
+        storage_dir: Option<std::path::PathBuf>,
+        configure: impl FnOnce(&Runtime),
+    ) -> Result<Self, String> {
         let start = std::time::Instant::now();
         let mut eval_start = start;
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
+        configure(&runtime);
         // Larger trusted local apps opt in via the generated bundle header.
         let heap_mb = if source.starts_with("/* tide3d:large-scene */") {
             1024

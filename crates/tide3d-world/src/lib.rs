@@ -20,6 +20,7 @@ mod ecs;
 pub mod flow;
 mod jobs;
 pub mod logistics;
+pub mod network;
 mod partition;
 pub mod path;
 pub mod settlement;

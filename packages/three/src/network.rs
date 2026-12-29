@@ -1,0 +1,340 @@
+//! Native and Web bindings share this network packet format and validation.
+use tide3d::world::network::{Network, Start};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub struct NetworkBatch {
+    world: Network,
+    // Reuse the ID list while streaming the matrix block into the return packet.
+    ids: Vec<f32>,
+}
+
+fn index(value: f64) -> Result<usize, &'static str> {
+    if (0.0..=u32::MAX as f64).contains(&value) && value.fract() == 0. {
+        Ok(value as usize)
+    } else {
+        Err("Expected an integer network index")
+    }
+}
+
+fn closure(value: f64) -> Result<Option<usize>, &'static str> {
+    if value == -1. {
+        Ok(None)
+    } else {
+        index(value).map(Some)
+    }
+}
+
+fn bounds([x0, z0, x1, z1]: [f64; 4]) -> Result<(), &'static str> {
+    if x0 <= x1 && z0 <= z1 {
+        Ok(())
+    } else {
+        Err("Invalid network window")
+    }
+}
+
+impl NetworkBatch {
+    pub fn new(
+        config: &[f64],
+        nodes: &[f64],
+        edges: &[f64],
+        starts: &[f64],
+    ) -> Result<Self, &'static str> {
+        let &[offset, gap] = config else {
+            return Err("Expected offset and gap");
+        };
+        let (nodes, nt) = nodes.as_chunks::<2>();
+        let (edges, et) = edges.as_chunks::<2>();
+        let (starts, at) = starts.as_chunks::<5>();
+        if !nt.is_empty()
+            || !et.is_empty()
+            || !at.is_empty()
+            || nodes.len() > 512
+            || edges.len() > 512 * 511 / 2
+            || starts.len() > 100_000
+        {
+            return Err("Invalid network packet lengths");
+        }
+        let edges = edges
+            .iter()
+            .map(|&[i, j]| Ok([index(i)?, index(j)?]))
+            .collect::<Result<Vec<_>, &str>>()?;
+        let starts = starts
+            .iter()
+            .map(|&[a, b, progress, cruise, goal]| {
+                Ok(Start {
+                    from: index(a)?,
+                    to: index(b)?,
+                    progress,
+                    cruise,
+                    goal: index(goal)?,
+                })
+            })
+            .collect::<Result<Vec<_>, &str>>()?;
+        Ok(Self {
+            world: Network::new(nodes, &edges, &starts, offset, gap)?,
+            ids: Vec::new(),
+        })
+    }
+    pub fn prepare_route(&mut self, closed: f64) -> Result<(), &'static str> {
+        self.world.prepare_route(closure(closed)?)
+    }
+    pub fn path(&self, from: f64, to: f64, closed: f64) -> Result<Vec<f64>, &'static str> {
+        Ok(self
+            .world
+            .route(index(from)?, index(to)?, closure(closed)?)?
+            .into_iter()
+            .map(|id| id as f64)
+            .collect())
+    }
+    pub fn advance(&mut self, closed: f64, view: [f64; 4]) -> Result<Vec<f64>, &'static str> {
+        self.advance_many(1., closed, view)
+    }
+    /// Catch up a fixed step clock without materializing intermediate positions.
+    pub fn advance_many(
+        &mut self,
+        count: f64,
+        closed: f64,
+        view: [f64; 4],
+    ) -> Result<Vec<f64>, &'static str> {
+        self.run(count, closed, view)?;
+        self.read(view)
+    }
+    fn run(&mut self, count: f64, closed: f64, view: [f64; 4]) -> Result<(), &'static str> {
+        let count = index(count)?;
+        if !(1..=120).contains(&count) {
+            return Err("Expected 1 to 120 steps");
+        }
+        bounds(view)?;
+        let edge = closure(closed)?;
+        for _ in 0..count {
+            self.world.step(edge)?;
+        }
+        Ok(())
+    }
+    fn counters(&self) -> [f64; 7] {
+        let s = self.world.stats();
+        [
+            s.tick as f64,
+            s.delivered as f64,
+            s.waiting as f64,
+            s.stranded as f64,
+            s.rerouted as f64,
+            s.occupants as f64,
+            s.violations as f64,
+        ]
+    }
+
+    /// Render packet with 7 f64 counters, a contiguous block of column-major
+    /// f32 matrices, then one f32 ID per matrix. IDs are bounded by 100,000.
+    /// Count 0 observes the existing state without changing the closure.
+    pub fn packed(
+        &mut self,
+        count: f64,
+        closed: f64,
+        view: [f64; 4],
+    ) -> Result<Vec<u8>, &'static str> {
+        if count == 0. {
+            bounds(view)?;
+        } else {
+            self.run(count, closed, view)?;
+        }
+        let [x0, z0, x1, z1] = view;
+        let poses = self.world.poses();
+        let mut bytes = Vec::with_capacity(56 + 68 * poses.size_hint().0);
+        bytes.extend_from_slice(bytemuck::bytes_of(&self.counters()));
+        self.ids.clear();
+        for a in poses {
+            let [x, z] = a.position;
+            if x < x0 || x > x1 || z < z0 || z > z1 {
+                continue;
+            }
+            let [dx, dz] = a.forward.map(|d| d as f32);
+            let matrix = [
+                -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x as f32, 0., z as f32, 1.,
+            ];
+            bytes.extend_from_slice(bytemuck::bytes_of(&matrix));
+            self.ids.push(a.id as f32);
+        }
+        bytes.extend_from_slice(bytemuck::cast_slice(&self.ids));
+        Ok(bytes)
+    }
+
+    /// Global stats followed by 11 values per visible agent in ID order.
+    pub fn read(&self, view: [f64; 4]) -> Result<Vec<f64>, &'static str> {
+        bounds(view)?;
+        let [x0, z0, x1, z1] = view;
+        let poses = self.world.poses();
+        let mut out = Vec::with_capacity(7 + 11 * poses.size_hint().0);
+        out.extend(self.counters());
+        for a in poses {
+            let [x, z] = a.position;
+            if x >= x0 && x <= x1 && z >= z0 && z <= z1 {
+                out.extend([
+                    a.id as f64,
+                    x,
+                    z,
+                    a.forward[0],
+                    a.forward[1],
+                    a.speed,
+                    a.from as f64,
+                    a.to as f64,
+                    a.goal as f64,
+                    a.progress,
+                    a.trips as f64,
+                ]);
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl NetworkBatch {
+    #[wasm_bindgen(js_name = prepareRoute)]
+    pub fn prepare(&mut self, closed: f64) -> Result<(), JsValue> {
+        self.prepare_route(closed)
+            .map_err(tide3d::platform::browser::error)
+    }
+    pub fn route(&self, from: f64, to: f64, closed: f64) -> Result<Vec<f64>, JsValue> {
+        self.path(from, to, closed)
+            .map_err(tide3d::platform::browser::error)
+    }
+    pub fn step(
+        &mut self,
+        closed: f64,
+        x0: f64,
+        z0: f64,
+        x1: f64,
+        z1: f64,
+    ) -> Result<Vec<f64>, JsValue> {
+        self.advance(closed, [x0, z0, x1, z1])
+            .map_err(tide3d::platform::browser::error)
+    }
+    #[wasm_bindgen(js_name = advance)]
+    pub fn step_many(
+        &mut self,
+        count: f64,
+        closed: f64,
+        x0: f64,
+        z0: f64,
+        x1: f64,
+        z1: f64,
+    ) -> Result<Vec<f64>, JsValue> {
+        self.advance_many(count, closed, [x0, z0, x1, z1])
+            .map_err(tide3d::platform::browser::error)
+    }
+    #[wasm_bindgen(js_name = advancePacked)]
+    pub fn step_packed(
+        &mut self,
+        count: f64,
+        closed: f64,
+        x0: f64,
+        z0: f64,
+        x1: f64,
+        z1: f64,
+    ) -> Result<Vec<u8>, JsValue> {
+        self.packed(count, closed, [x0, z0, x1, z1])
+            .map_err(tide3d::platform::browser::error)
+    }
+    pub fn observe(&self, x0: f64, z0: f64, x1: f64, z1: f64) -> Result<Vec<f64>, JsValue> {
+        self.read([x0, z0, x1, z1])
+            .map_err(tide3d::platform::browser::error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_view_preserves_counters_ids_and_model_axes() {
+        let mut batch = NetworkBatch::new(
+            &[1., 4.],
+            &[0., 0., 20., 0.],
+            &[0., 1.],
+            &[0., 1., 5., 6., 1., 1., 0., 7., 6., 0.],
+        )
+        .unwrap();
+        let view = [-20., -2., 20., 0.];
+        assert!(batch.packed(121., -1., view).is_err());
+        assert!(batch.packed(3., -1., [f64::NAN; 4]).is_err());
+        let bytes = batch.packed(0., -1., view).unwrap();
+        assert_eq!(bytes.len(), 56 + 68);
+        assert_eq!(&bytes[..56], bytemuck::cast_slice::<f64, u8>(&[0.; 7]));
+        let values: Vec<f32> = bytes[56..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_ne_bytes)
+            .collect();
+        assert_eq!(
+            values,
+            [
+                0., 0., -1., 0., 0., 1., 0., 0., 1., 0., 0., 0., 13., 0., -1., 1., 1.
+            ]
+        );
+        let empty = batch.packed(6., -1., [100.; 4]).unwrap();
+        assert_eq!(empty.len(), 56);
+        assert_eq!(f64::from_ne_bytes(empty[..8].try_into().unwrap()), 6.);
+        assert_eq!(
+            batch.packed(0., -1., [-50., -50., 50., 50.]).unwrap().len(),
+            56 + 2 * 68
+        );
+    }
+
+    #[test]
+    fn packet_validation_precedes_simulation_and_window_does_not_advance() {
+        let nodes = [0., 0., 20., 0.];
+        let config = [1., 4.];
+        let edges = [0., 1.];
+        let agents = [0., 1., 5., 6., 1., 1., 0., 7., 6., 0.];
+        assert!(NetworkBatch::new(&config, &nodes, &[0., 0.1], &agents).is_err());
+        assert!(NetworkBatch::new(&config, &nodes, &edges, &agents[..9]).is_err());
+        let mut batch = NetworkBatch::new(&config, &nodes, &edges, &agents).unwrap();
+        let all = [-100., -100., 100., 100.];
+        assert!(batch.advance(-1., [f64::NAN; 4]).is_err());
+        assert!(batch.advance(1., all).is_err());
+        assert!(batch.advance(-1.5, all).is_err());
+        let first = batch.read(all).unwrap();
+        assert_eq!(first.len(), 7 + 2 * 11);
+        assert_eq!(first[0], 0.);
+        let at = batch.read([5., 1., 5., 1.]).unwrap();
+        assert_eq!(at[7..], first[7..18]);
+        let empty = batch.advance(-1., [100.; 4]).unwrap();
+        assert_eq!(empty.len(), 7);
+        assert_eq!(empty[0], 1.);
+        let next = batch.read(all).unwrap();
+        assert_eq!(&next[..7], empty);
+        assert!(next[8] > first[8]);
+        assert!(next[19] < first[19]);
+    }
+}
+
+#[test]
+fn batch_is_equivalent_to_individual_fixed_steps() {
+    let make = || {
+        NetworkBatch::new(
+            &[1., 4.],
+            &[0., 0., 20., 0.],
+            &[0., 1.],
+            &[0., 1., 5., 6., 1.],
+        )
+        .unwrap()
+    };
+    let (mut one, mut many) = (make(), make());
+    let area = [-20., -20., 20., 20.];
+    for n in [0., 121., -1., 2.5, f64::NAN] {
+        assert!(many.advance_many(n, -1., area).is_err());
+    }
+    for _ in 0..120 {
+        one.advance(-1., area).unwrap();
+    }
+    assert_eq!(
+        many.advance_many(120., -1., area).unwrap(),
+        one.read(area).unwrap()
+    );
+}
