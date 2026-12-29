@@ -1,4 +1,6 @@
-# 胶囊角色、移动平台、射线与斜坡
+# 物理、角色控制与空间查询
+
+[范围与查询层](#查找范围内的所有目标) · [旋转盒查询](#让查询匹配斜放的箱子) · [射线](#探测地面) · [球体扫掠](#让有宽度的物体穿过窄门)
 
 ## 让角色随平台移动，再跳离平台
 
@@ -94,13 +96,63 @@ const center = origin.clone().addScaledVector(direction, hit?.distance ?? 5);
 - 起点与物体重叠或刚好接触会返回距离 0、零法线和起始球心。此时不能用返回值计算推出方向。等距时按句柄选择。
 - 盒体按平面和圆角精确判定，角色按直立胶囊判定。四向斜坡沿用 Rapier 凸棱柱，靠近接触边界时保留单精度求解容差。扫掠针对上一步的静止快照，不预测其它物体运动，也不推断可见网格形状。
 
+## 查找范围内的所有目标
+
+范围治疗、近距离拾取都可以直接使用 `game.physics.overlapSphere(center, radius, options?)`。它返回与球相交或相切的全部 `Body`，每个刚体只出现一次。中心接受 XYZ 三元组或 `THREE.Vector3`，按世界坐标解释。半径是正的有限世界长度，上限 10¹²，转成单精度后仍须大于 0。
+
+把下面的代码放在关卡构建回调中。假设 `pilot` 和 `ally` 是已经加入关卡的两个角色模型。使用 `game.physics.character` 和 `game.physics.attach` 也能指定同样的查询层。
+
+```ts
+const team = 2;
+const me = level.character(pilot, { queryLayer: team });
+const friend = level.character(ally, { queryLayer: team });
+
+level.onInput('interact', () => {
+  const nearby = game.physics.overlapSphere(me.worldPosition, 4, {
+    mask: 1 << team,
+    exclude: me,
+  });
+  game.hud.set('inRange', Number(nearby.includes(friend)));
+});
+```
+
+- 结果沿用创建时的 `Body` 身份，按内部句柄排序。访问网格用 `body.object`。首次模拟提交前或未命中时返回空数组。读取最近完成的模拟步，不触发拾取、伤害或碰撞事件。新挂接和瞬移在下次提交后可见，`destroy()` 立即排除旧对象。查询本身不做遮挡判断。
+- `queryLayer` 是 0 至 31 的单个整数，默认 0。三种查询都接受 `mask`、`exclude`、`includeSensors`。默认查询全部层，忽略传感器和触发区。传 `mask: (1 << 2) | (1 << 5)` 只查第 2、5 层，`mask: 0` 没有命中。第 31 层支持 JS 位运算的有符号结果。即使启用 `includeSensors: true` 仍会应用掩码和单个有效刚体的排除条件。
+- 范围判定使用盒体最近点、直立胶囊的轴线和半径、四向斜坡的实心三棱柱。贴近边界时受单精度舍入影响。查询遍历已提交的物理对象，按命中数量返回数据，尚未提供空间索引加速。
+- 查询层和相机的 `object.layers` 彼此独立。查询层不改变物理解算、触发区事件或渲染可见性。
+
+### 让查询匹配斜放的箱子
+
+下面的 `panel` 没有旋转或缩放的父级。`queryYaw` 按世界 Y 轴弧度定义一个固定的盒体朝向。非零角度需要显式给出旋转前的三轴全长，以免重复旋转世界包围盒。
+
+```ts
+panel.rotation.y = -Math.PI / 4;
+level.body(panel, {
+  type: 'static', size: [3.3, 1.6, 0.65], queryLayer: 1,
+  queryYaw: panel.rotation.y,
+});
+```
+
+`overlapSphere`、`raycast`、`sweepSphere` 使用该角度，射线和扫掠仍然返回世界空间的接触点与法线。**实体碰撞和触发区检测依然按轴对齐盒体求解。** 视觉旋转不会自动改写查询角度。当前 TS 入口修改角度或层时需要销毁并重新挂接。暂不支持俯仰、翻滚或任意网格查询。
+
+[回声阵列](../../examples/overlap-lab/main.ts)里按空格切换半径，C 切换全部、太阳能板和月光塔，E 开关传感器。底部三个按钮执行相同操作。远处的斜板包围盒距中心约 3.05 米，真实盒面约 3.23 米，因此 3.15 米的查询会跳过它。点亮所有层、打开传感器并扩大到 5.25 米，命中数应为 7。
+
 ## Rust 与协议
 
 纯 Rust 可用 `RigidBody::ramp(size, Ramp::PosX)` 配合 `Physics::step` 或 `Character::step_on`。独立模拟入口提供 `Kind::RampPosX` 等四个方向，以及 `Simulation::raycast` 和 `raycast_filtered`。直接调用 `RigidBody::cast_ray` 时，起点相对于包围盒中心。
 
-默认 `character` 特性提供 `Simulation::sweep_sphere(origin, radius, direction, max_distance)`。用 `sweep_sphere_filtered` 可另传传感器开关和排除句柄切片。返回值沿用 `RayHit`。关闭该特性的最小构建仍可查询射线。
+默认 `character` 特性提供 `Simulation::sweep_sphere(origin, radius, direction, max_distance)`。用 `sweep_sphere_filtered` 可另传传感器开关和排除句柄切片。返回值沿用 `RayHit`。关闭该特性的最小构建仍可使用射线与范围查询。
 
-固定步协议 v1 追加操作码 10、11、12、13，分别对应 +X、−X、+Z、−Z。沿用九项创建行和状态行。旧指令、事件及包头保持不变。新能力需要更新宿主。QuickJS 和 Wasm 共享只读的 `raycast(Float32Array)` 和 `sweepSphere(Float32Array)` 查询包。
+`Simulation::overlap_sphere(center, radius)` 返回 `Result<Vec<Handle>, Error>`。在 `Command::Attach` 后提交 `Command::QueryShape { handle, layer: 2, yaw: 0.0 }` 可设置查询层和盒体朝向。通过 `QueryFilter` 为 `overlap_sphere_filtered`、`raycast_with`、`sweep_sphere_with` 指定相同的过滤条件。
+
+```rust
+use tide3d::simulation::QueryFilter;
+
+let filter = QueryFilter { mask: 1 << 2, exclude: &[player], ..Default::default() };
+let nearby = simulation.overlap_sphere_filtered(center, 4.0, filter)?;
+```
+
+固定步协议 v1 追加操作码 10、11、12、13，分别对应 +X、−X、+Z、−Z。沿用九项创建行和状态行。旧指令、事件及包头保持不变。新能力需要更新宿主。QuickJS 和 Wasm 共享只读的 `raycast(Float32Array)`、`sweepSphere(Float32Array)` 和 `overlapSphere(Float32Array)` 查询包。
 
 | 内容 | 布局 |
 | --- | --- |
@@ -108,6 +160,8 @@ const center = origin.clone().addScaledVector(direction, hit?.distance ?? 5);
 | 球形扫掠 | `[1, ox, oy, oz, dx, dy, dz, range, includeSensors, radius, ...排除的槽位与代际对]` |
 | 未命中 | `[1]` |
 | 命中 | `[1, slot, generation, distance, px, py, pz, nx, ny, nz]` |
+
+v2 只扩展只读查询。射线和扫掠将版本改为 2，在排除对之前插入掩码低、高各 16 位，输出版本也改为 2。范围查询输入为 `[2, cx, cy, cz, radius, includeSensors, low16, high16, ...排除对]`，输出为 `[2, ...命中的槽位与代际对]`。固定步提交保持 v1，查询层和朝向用新增操作码 17。详见[固定步协议](../../docs/simulation-protocol.md)。
 
 ## 回归
 
@@ -118,4 +172,12 @@ cargo test --locked -p tide3d --lib -- gameplay:: simulation::
 cargo test --locked -p tide3d-js --lib simulation::
 node tools/three/build.mjs
 node --test packages/engine/physics.test.mjs packages/engine/trigger.test.mjs packages/engine/third-person.test.mjs
+```
+
+准备好 [Web 和原生宿主](../../docs/gameplay-foundations.zh-CN.md)后可执行专项，自动输入与画面采集另用最后一行命令。
+
+```sh
+cargo tide play examples/overlap-lab/main.ts --platform web
+cargo tide play examples/overlap-lab/main.ts --platform desktop
+node tools/three/reference/overlap-lab.mjs all
 ```

@@ -20,6 +20,8 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 Run `cargo tide play examples/clearance-lab/main.ts --platform web` or switch to `macos`. Compare [ray and sphere queries](examples/clearance-lab/README.md), [scene loading and unloading](examples/scene-lab/README.md), [input recovery](examples/input-lab/README.md) and [Frog Pond](examples/pond-lab/README.md). The [capability inventory](docs/capabilities.zh-CN.md) links to focused checks and records what still needs a full game.
 
+The second batch covers [filtered area queries](examples/overlap-lab/README.md), [layered animation and bone attachments](examples/motion-lab/README.md), [lighting and particles](examples/light-lab/README.md) and [scene preloading](examples/stream-lab/README.md). Run `node tools/three/reference/labs.mjs all 10` after building both hosts.
+
 ## Play Skybreak
 
 Run `cargo tide play examples/skybreak/main.ts --platform web` or switch to `macos`. In [Skybreak](examples/skybreak/README.md), steer a skinned pilot up a bridge, ride a shuttle, jump a barricade and break the Archon's shield. Use WASD to move, hold F to fire, tap Q to dodge and Space to jump. Drag to turn, hold L to track a target or press E to recenter. Touch controls work simultaneously.

@@ -27,6 +27,7 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             Simulation::raycast_packet as fn(&Simulation, &[f32]) -> _,
         ),
         ("sweepSphere", Simulation::sweep_sphere_packet),
+        ("overlapSphere", Simulation::overlap_sphere_packet),
     ] {
         let queries = simulation.clone();
         instance.set(
@@ -404,6 +405,8 @@ fn raycast_uses_the_same_quickjs_world_and_preserves_the_tick() {
             sim.submit(new Float32Array([1,0, 10,3,1, 0,1,0, 4,2,4]));
             const hit = sim.raycast(query);
             const ball = sim.sweepSphere(new Float32Array([...query, 0.5]));
+            const overlap = sim.overlapSphere(new Float32Array([2, 0,1,0, 0.2,0,1,0]));
+            overlap instanceof Float32Array && overlap.join() === '2,3,1' &&
             ball instanceof Float32Array && ball.length === 10 && ball[1] === 3 &&
                 Math.abs(ball[3] - (5 - Math.sqrt(5) / 4)) < 1e-3 &&
                 Math.abs(ball[4] - Math.sqrt(5) / 10) < 1e-3 &&

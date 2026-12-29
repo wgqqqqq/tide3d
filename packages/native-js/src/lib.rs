@@ -80,17 +80,26 @@ fn track_rejections(runtime: &Runtime) -> Rejections {
     pending
 }
 
+// Parallel GLB decodes can enqueue thousands of Promise reactions per model.
+// Bound each checkpoint, but only fail if work remains at the exact limit.
+const MAX_JOBS_PER_TURN: usize = 65_536;
+
 fn drain_jobs(runtime: &Runtime, rejected: &Rejections) -> Result<(), String> {
-    for _ in 0..4096 {
+    for _ in 0..MAX_JOBS_PER_TURN {
         if !runtime.execute_pending_job().map_err(|e| e.to_string())? {
-            let errors = std::mem::take(&mut *rejected.borrow_mut());
-            if errors.is_empty() {
-                return Ok(());
-            }
-            return Err(errors.into_values().collect::<Vec<_>>().join("\n"));
+            break;
         }
     }
-    Err("Excessive pending JS jobs".into())
+    if runtime.is_job_pending() {
+        return Err(format!(
+            "Excessive pending JS jobs after {MAX_JOBS_PER_TURN} microtasks"
+        ));
+    }
+    let errors = std::mem::take(&mut *rejected.borrow_mut());
+    if errors.is_empty() {
+        return Ok(());
+    }
+    Err(errors.into_values().collect::<Vec<_>>().join("\n"))
 }
 
 pub struct NativeScene {
@@ -731,6 +740,34 @@ mod tests {
                 )
             );
         });
+    }
+
+    #[test]
+    fn asset_bursts_drain_but_recursive_jobs_are_bounded() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let rejected = track_rejections(&runtime);
+        context.with(|ctx| {
+            ctx.eval::<(), _>(
+                "let n=0; const job=()=>{if(++n<9000)Promise.resolve().then(job)}; job()",
+            )
+            .unwrap();
+        });
+        drain_jobs(&runtime, &rejected).unwrap();
+        assert_eq!(context.with(|ctx| ctx.eval::<i32, _>("n").unwrap()), 9000);
+        context.with(|ctx| {
+            ctx.eval::<(), _>(
+                "let more=true; const loop=()=>{if(more)Promise.resolve().then(loop)}; loop()",
+            )
+            .unwrap();
+        });
+        assert!(
+            drain_jobs(&runtime, &rejected)
+                .unwrap_err()
+                .contains("pending JS jobs")
+        );
+        context.with(|ctx| ctx.eval::<(), _>("more=false").unwrap());
+        drain_jobs(&runtime, &rejected).unwrap();
     }
 
     #[test]

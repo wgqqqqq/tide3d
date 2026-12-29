@@ -11,6 +11,7 @@ export type {
 } from './ui.js';
 export type {
   GameModel,
+  BoneMount,
   ModelAnimator,
   AnimationState,
   AnimatorOptions,
@@ -41,6 +42,8 @@ import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export * from './stream.js';
+export * from './effects.js';
 export { NavGrid } from './navigation.js';
 
 type Vec = readonly [number, number, number];
@@ -91,7 +94,14 @@ export interface GameHud {
   set(key: string, value: number): void;
   snapshot(): Record<string, number>;
 }
-interface BoxShape {
+interface QueryLayer {
+  /** Spatial query layer index 0..31, default 0. Does not change collision response. */
+  queryLayer?: number;
+}
+interface BoxShape extends QueryLayer {
+  /** World Y radians for spatial queries only. Nonzero requires explicit size.
+   * Contacts and trigger events remain axis aligned. */
+  queryYaw?: number;
   collider?: 'box';
   /** Full world extents. Inferred only for centered BoxGeometry. */
   size?: Vec;
@@ -107,7 +117,7 @@ export type BoxBodyOptions = BoxShape &
         onExit?: (actor: Body) => void;
       }
   );
-export interface RampBodyOptions {
+export interface RampBodyOptions extends QueryLayer {
   type: 'static';
   collider: 'ramp';
   /** Full world dimensions of the bounding box. Its center is the object origin. */
@@ -115,7 +125,7 @@ export interface RampBodyOptions {
   /** World axis pointing from the low edge to the high edge. */
   uphill: '+x' | '-x' | '+z' | '-z';
 }
-export interface CharacterOptions {
+export interface CharacterOptions extends QueryLayer {
   /** Vertical capsule centered on the object, full height including both caps. */
   height?: number;
   radius?: number;
@@ -161,19 +171,26 @@ export interface PhysicsRayHit {
   /** Outward unit normal. Zero for a ray starting strictly inside a shape. */
   readonly normal: Vector3;
 }
-export interface PhysicsRayOptions {
-  /** Inclusive range in world units. Defaults to 1e12. */
-  maxDistance?: number;
+export interface PhysicsQueryOptions {
+  /** Visible query layers as a 32-bit bitmask. Defaults to all layers. */
+  mask?: number;
   /** Ignore a live body, for example the shooter. */
   exclude?: Body;
   /** Include both sensors and triggers. Defaults to false. */
   includeSensors?: boolean;
+}
+export interface PhysicsRayOptions extends PhysicsQueryOptions {
+  /** Inclusive range in world units. Defaults to 1e12. */
+  maxDistance?: number;
 }
 export interface GamePhysics {
   readonly bridge: Readonly<GameSnapshot['bridge']>;
   character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
   kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
   attach<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
+  /** Bodies touching or intersecting a positive-radius sphere on the last
+   * completed step. Sorted by handle, empty before start. */
+  overlapSphere(center: Vec | Vector3, radius: number, options?: PhysicsQueryOptions): Body[];
   /** Nearest hit on the last completed step. Does not consume pending commands. */
   raycast(
     origin: Vec | Vector3,
@@ -263,6 +280,7 @@ export class Game {
   readonly scene: Scene;
   readonly camera: Camera;
   readonly renderer?: TideRenderer;
+  postProcess?: import('./effects.js').ColorGrade;
   readonly tick: number;
   readonly seed: number;
   readonly events: readonly GameEvent[];

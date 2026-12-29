@@ -54,14 +54,48 @@ game.levels.add('ridge', (level) => {
 | 调用 | 效果 |
 | --- | --- |
 | `model.animator(states, options?)` | 先检查整张表，再替换旧播放器。立即播放 `options.initial` 指定的循环，默认使用表中第一个循环。状态名由游戏定义，片段名与 GLB 中的名字一致。 |
-| `anim.set('run')` | 更新基础循环，有变化时返回 `true`。重复选择返回 `false`，保留播放位置。单次动作期间只更新 `base`。 |
-| `anim.trigger('fire')` | 播放一次并返回 `true`，结束后从头播放最新的基础循环。只有更高的 `priority` 可以打断单次动作。被拒绝的调用返回 `false`，不会排队。 |
+| `anim.set('run')` | 更新基础循环，有变化时返回 `true`。重复选择返回 `false`，保留播放位置。全身单次动作期间只更新 `base`，分层动作期间立即切换底层循环。 |
+| `anim.trigger('fire')` | 播放一次并返回 `true`，全身动作结束后从头播放最新的基础循环，带 `mask` 的动作保留基础循环进度。只有更高的 `priority` 可以打断单次动作。被拒绝的调用返回 `false`，不会排队。 |
 | `anim.state` 和 `anim.base` | 分别返回当前状态名和最新的基础状态名。开火时可能分别为 `fire` 和 `run`，对应的 `model.current` 为片段名 `Strike`。 |
 | `anim.progress` | 当前这轮片段已播放的比例，循环时回到 0。 |
 | `anim.dispose()` | 停止本次播放，恢复原姿态，取消固定步订阅。可重复调用。旧句柄保留最后读数，后续 `set` 和 `trigger` 均返回 `false`。 |
 
 - 字符串 `'Run'` 等价于 `{ clip: 'Run' }`。单次动作需要 `once: true`。`speed` 为正倍速，默认 1。`priority` 默认为 0。进入某状态时用该状态的 `fade` 覆盖全局淡入秒数，默认 0.1 秒，0 表示直接切换。相同片段可在多个状态中使用。
 - 片段需要正时长。缺失片段、初始状态非循环、无效速度和越界标记都会在创建时抛错，原有播放继续运行。用 `set` 播放单次动作或用 `trigger` 播放循环也会抛错。TS 可从内联表推断两组可用状态名。
+
+## 挂点和分层动作
+
+角色可以跑步时挥动信号棒，也可以一边走路一边挥手打招呼。模型骨架决定关节名。下面的片段放在 `level.whenReady` 里，`pilot` 是已挂到关卡的飞行员，`baton` 是自己的 `Object3D`。先把棒的握把放在局部原点，按握持姿势微调棒的局部变换。
+
+```ts
+const grip = level.own(pilot.mount('Skeleton_arm_joint_R__3_', baton));
+const motion = level.own(pilot.animator({
+  run: 'Run',
+  idle: 'Idle',
+  swing: { clip: 'Strike', once: true, mask: 'Skeleton_torso_joint_2', fade: 0.08 },
+  hurt: { clip: 'Hurt', once: true, priority: 1 },
+}));
+level.onInput('attack', () => motion.trigger('swing'));
+level.onInput('interact', () => grip.dispose());
+```
+
+- `model.bone(name)` 返回导入的 `THREE.Bone`，可以用 `bone.getWorldPosition(target)` 读位置。用 `model.scene.traverse(node => { if (node instanceof Bone) console.log(node.name) })` 枚举骨骼，`Bone` 从 `@tide3d/three` 导入。名字使用导入后的精确拼写。
+- `model.mount(name, object)` 将对象加到关节下，保留局部变换。返回的 `BoneMount` 调用 `dispose()` 可拆下挂件。关节与挂件的资源分别管理，拆下或销毁模型都不会销毁外部挂件。手动换父节点后旧句柄失效。未知关节会抛错。
+- `mask` 只用于 `once: true`。只覆盖这根骨骼及其后代中当前片段有关键帧的轨道。腿部、未命中的手指等沿用基础循环。传入没有匹配轨道的关节会在创建时抛错。按动作的 `fade` 秒数淡入，结束时从最后姿态按相同秒数淡回仍在运行的基础循环。播放中 `motion.set('idle')` 也可直接换底层动作。
+- 支持一个基础循环和一个前台动作。全身与分层动作共用优先级与标记规则。高优先级动作打断时按新动作的淡入时间过渡。后台基础循环的标记会跳过，切回后不会补发。当前沿用 GLTFLoader 直接命名的关节轨道，尚不支持多个独立叠加层、加法姿态、IK 或根运动驱动物理。
+
+## 复用角色
+
+```ts
+const first = await game.models.load(suit);
+const second = first.clone();
+second.scene.position.x = 2;
+first.play('Idle');
+second.play('Run');
+game.scene.add(first.scene, second.scene);
+```
+
+`model.clone()` 复制导入的节点及当前姿态，重绑骨架，实例拥有独立的播放器。新实例不继承挂件、输入回调和播放进度。几何、材质、纹理与动画片段共享，修改共享材质会影响所有角色。需要独立外观时自行克隆材质并负责释放。每个实例用完后都调用 `dispose()`，最后一个实例退出时释放导入的共享资源。只对骨架仍完整保存在模型内的 GLB 使用该接口。参考固定版本的 [SkeletonUtils.clone](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/examples/jsm/utils/SkeletonUtils.js#L384-L426)。
 
 ## 动作标记和固定步
 
@@ -73,7 +107,7 @@ game.levels.add('ridge', (level) => {
 
 每个模型同时只有一个播放器。`model.play(name)` 接管循环播放，`model.stop()` 停止当前播放，重新创建动画机也会注销旧动画机。旧关卡稍后执行的 `dispose()` 不会停止新播放。跨关卡复用时，把模型加载放在关卡外，用 `level.whenReady` 避免在已退出或构建失败的关卡中挂载，交给 `level.own` 的是动画机。最终不用模型时调用 `model.dispose()` 释放导入资源。
 
-角色物理挂在父节点，动画控制子树和骨骼。当前仅混合整段动画，不支持骨骼遮罩、分层射击或用动画轨迹驱动物理。沿用 [three.js r188 的 AnimationAction](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationAction.js) 和 [AnimationMixer](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationMixer.js)。同一模型的状态共用一个混合器，淡入时按当前权重继续过渡。状态选择和标记在 JS SDK 中实现，无需平台分支。
+角色物理挂在父节点，动画控制子树和骨骼。沿用 [three.js r188 的 AnimationAction](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationAction.js) 和 [AnimationMixer](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationMixer.js)。同一模型的状态共用一个混合器。创建动画机时按遮罩覆盖范围把基础轨道分组，淡入时只衰减命中轨道的权重。状态选择和标记在 JS SDK 中实现，无需平台分支。
 
 ## 复验
 
@@ -81,4 +115,9 @@ game.levels.add('ridge', (level) => {
 
 ```sh
 node --test packages/engine/models.test.mjs
+node tools/three/sdk-usage.mjs motion-lab
+node tools/three/reference/motion-lab.mjs
 ```
+
+
+[Motion Lab](../../examples/motion-lab/README.md) 用同一份 GLB 对照真实手臂和腿部关节旋转。最后一条命令需要已构建的 Web 与 macOS 宿主。

@@ -296,3 +296,80 @@ test('sphere sweeps honor committed tick, trigger opt-in and same-slot replaceme
   assert.throws(() => cast({ includeSensors: 1 }), /boolean/);
   assert.equal(game.tick, 2);
 });
+
+test('overlap uses live body identities, exact corners, committed poses and generation order', () => {
+  const { game, box } = setup();
+  const p = game.physics;
+  const wall = p.attach(box(1, 0, 0), { type: 'static', queryLayer: 5 });
+  const trigger = p.attach(box(0, 0, 0), { type: 'trigger' });
+  const corner = p.attach(box(0.8, 0.8, 0.8), { type: 'static' });
+  const center = new THREE.Vector3();
+  const scan = (options) => p.overlapSphere(center, 0.5, options);
+  assert.deepEqual(scan(), []);
+  game.start();
+  assert.deepEqual(scan(), [wall]);
+  assert.deepEqual(scan({ exclude: wall }), []);
+  assert.deepEqual(scan({ includeSensors: true }), [wall, trigger]);
+  assert.deepEqual(scan({ includeSensors: true, mask: 1 }), [trigger]);
+  assert.deepEqual(scan({ mask: 0 }), []);
+  assert.deepEqual(p.overlapSphere([0, 0, 0], 0.52), [wall, corner]);
+  wall.teleport(5, 0, 0);
+  assert.equal(scan()[0], wall);
+  game.step();
+  assert.deepEqual(scan(), []);
+  trigger.destroy();
+  const next = p.attach(trigger.object, { type: 'static' });
+  assert.deepEqual(scan({ includeSensors: true }), []);
+  assert.throws(() => scan({ exclude: trigger }), /TIDE_STALE_HANDLE/);
+  game.step();
+  assert.equal(scan()[0], next);
+  assert.deepEqual(p.overlapSphere(center, 9), [wall, next, corner]);
+  assert.equal(game.tick, 2);
+});
+
+test('ray, sweep and overlap share explicit world yaw and signed or unsigned layer masks', () => {
+  const { game, box } = setup();
+  const p = game.physics;
+  const wall = p.attach(box(0, 0, 0), {
+    type: 'static',
+    size: [4, 1, 0.5],
+    queryYaw: Math.PI / 4,
+    queryLayer: 31,
+  });
+  const other = p.attach(box(1, 0, 1), { type: 'static' });
+  game.start();
+  const from = new THREE.Vector3(2, 0, 2);
+  const dir = [-1, 0, -1];
+  const normal = from.clone().normalize();
+  for (const mask of [1 << 31, 0x80000000]) {
+    const hit = p.raycast(from, dir, { mask });
+    assert.equal(hit.body, wall);
+    assert.ok(hit.normal.distanceTo(normal) < 1e-5);
+    const sweep = p.sweepSphere(from, 0.125, dir, { mask });
+    assert.equal(sweep.body, wall);
+    assert.ok(sweep.point.distanceTo(hit.point) < 1e-5);
+    assert.deepEqual(p.overlapSphere(normal, 0.7, { mask }), []);
+    assert.deepEqual(p.overlapSphere(normal, 0.8, { mask }), [wall]);
+    assert.deepEqual(p.overlapSphere(normal, 0.8, { mask: mask | 1 }), [wall, other]);
+  }
+  assert.equal(p.raycast(from, dir, { mask: 1 }).body, other);
+  assert.equal(p.sweepSphere(from, 0.125, dir, { mask: 2 }), null);
+});
+
+test('query validation rejects invalid layers, masks and radius before crossing the bridge', () => {
+  const { game, box } = setup();
+  const p = game.physics;
+  const origin = [0, 0, 0];
+  const mesh = box(0, 0, 0);
+  for (const queryLayer of [0.5, -1, 32, '0', NaN])
+    assert.throws(() => p.attach(mesh, { type: 'static', queryLayer }), /queryLayer/);
+  for (const queryYaw of [NaN, Infinity, 0.2])
+    assert.throws(() => p.attach(mesh, { type: 'static', queryYaw }), /queryYaw/);
+  for (const mask of [Infinity, 0.5, -0x80000001, 0x100000000, '0'])
+    assert.throws(() => p.overlapSphere(origin, 1, { mask }), /mask/);
+  for (const radius of [0, -1, NaN, Infinity, 1e-80, 2e12, '1', undefined])
+    assert.throws(() => p.overlapSphere(origin, radius), /radius/);
+  assert.throws(() => p.overlapSphere([0, Infinity, 0], 1), /finite/);
+  assert.throws(() => p.overlapSphere(origin, 1, { includeSensors: 1 }), /boolean/);
+  assert.equal(p.bridge.calls, 0);
+});

@@ -1,5 +1,5 @@
 //! One typed-array adapter for QuickJS and Wasm. See docs/simulation-protocol.md.
-use super::{Command, Error, Event, Handle, Kind, MAX_ID, Simulation, Snapshot, Vec3};
+use super::{Command, Error, Event, Handle, Kind, MAX_ID, QueryFilter, Simulation, Snapshot, Vec3};
 
 const VERSION: f32 = 1.;
 const STRIDE: usize = 9;
@@ -71,6 +71,16 @@ impl Simulation {
                 6. if size == Vec3::ZERO => Command::Teleport(handle, v),
                 7. if v == Vec3::ZERO && size == Vec3::ZERO => Command::Remove(handle),
                 16. if size == Vec3::ZERO => Command::MoveTo(handle, v),
+                17. if z == 0.
+                    && size == Vec3::ZERO
+                    && integer(x).is_some_and(|layer| layer < 32) =>
+                {
+                    Command::QueryShape {
+                        handle,
+                        layer: x as u8,
+                        yaw: y,
+                    }
+                }
                 8. if slot == 0.
                     && generation == 0.
                     && x == 0.
@@ -164,15 +174,45 @@ impl Simulation {
         self.query_packet(input, true)
     }
 
+    /// [2, center xyz, radius, includeSensors, mask low/high u16, ...excluded pairs].
+    /// The result starts with 2 followed by all matching handle pairs.
+    pub fn overlap_sphere_packet(&self, input: &[f32]) -> Result<Vec<f32>, Error> {
+        let invalid = || Error {
+            code: "TIDE_INVALID_OVERLAP",
+            tick: self.next_tick.saturating_sub(1),
+            handle: None,
+            help: "use a v2 overlap and zero or more slot/generation pairs",
+        };
+        let &[2., x, y, z, radius, sensors @ (0. | 1.), ref rows @ ..] = input else {
+            return Err(invalid());
+        };
+        let (mask, exclude) = query_filter(2., rows).ok_or_else(invalid)?;
+        let hits = self.overlap_sphere_filtered(
+            Vec3::new(x, y, z),
+            radius,
+            QueryFilter {
+                mask,
+                include_sensors: sensors == 1.,
+                exclude: &exclude,
+            },
+        )?;
+        let mut out = Vec::with_capacity(1 + hits.len() * 2);
+        out.push(2.);
+        for hit in hits {
+            out.extend([hit.slot as f32, hit.generation as f32]);
+        }
+        Ok(out)
+    }
+
     fn query_packet(&self, input: &[f32], sphere: bool) -> Result<Vec<f32>, Error> {
         let invalid = || Error {
             code: "TIDE_INVALID_RAY",
             tick: self.next_tick.saturating_sub(1),
             handle: None,
-            help: "use a v1 ray and zero or more slot/generation pairs",
+            help: "use a v1 or masked v2 ray and zero or more slot/generation pairs",
         };
         let &[
-            VERSION,
+            version @ (VERSION | 2.),
             ox,
             oy,
             oz,
@@ -195,27 +235,19 @@ impl Simulation {
         } else {
             (0., rows)
         };
-        let (rows, tail) = rows.as_chunks::<2>();
-        if !tail.is_empty() {
-            return Err(invalid());
-        }
-        let mut exclude = Vec::with_capacity(rows.len());
-        for &[slot, generation] in rows {
-            let slot = integer(slot).filter(|&id| id > 0).ok_or_else(invalid)?;
-            let generation = integer(generation)
-                .filter(|&id| id > 0)
-                .ok_or_else(invalid)?;
-            exclude.push(Handle { slot, generation });
-        }
+        let (mask, exclude) = query_filter(version, rows).ok_or_else(invalid)?;
         let hit = self.cast_filtered(
             Vec3::new(ox, oy, oz),
             radius,
             Vec3::new(dx, dy, dz),
             range,
-            sensors == 1.,
-            &exclude,
+            QueryFilter {
+                mask,
+                include_sensors: sensors == 1.,
+                exclude: &exclude,
+            },
         )?;
-        let mut out = vec![VERSION];
+        let mut out = vec![version];
         if let Some(hit) = hit {
             out.extend([
                 hit.handle.slot as f32,
@@ -227,4 +259,27 @@ impl Simulation {
         }
         Ok(out)
     }
+}
+
+// Split the 32-bit mask into two lossless f32 lanes. Unmasked v1 callers
+// continue to see every layer without changing the exclusion pair layout.
+fn query_filter(version: f32, rows: &[f32]) -> Option<(u32, Vec<Handle>)> {
+    let (mask, rows) = if version == 2. {
+        let (&[low, high], rows) = rows.split_first_chunk::<2>()?;
+        let word = |x| integer(x).filter(|&x| x <= 0xffff);
+        (word(low)? | (word(high)? << 16), rows)
+    } else {
+        (u32::MAX, rows)
+    };
+    let (rows, tail) = rows.as_chunks::<2>();
+    if !tail.is_empty() {
+        return None;
+    }
+    let mut exclude = Vec::with_capacity(rows.len());
+    for &[slot, generation] in rows {
+        let slot = integer(slot).filter(|&id| id > 0)?;
+        let generation = integer(generation).filter(|&id| id > 0)?;
+        exclude.push(Handle { slot, generation });
+    }
+    Some((mask, exclude))
 }

@@ -79,6 +79,13 @@ impl Simulation {
             .map_err(|e| error(e.to_string()))
     }
 
+    #[wasm_bindgen(js_name = overlapSphere)]
+    pub fn overlap_sphere(&self, input: &[f32]) -> Result<Vec<f32>, JsValue> {
+        self.inner
+            .overlap_sphere_packet(input)
+            .map_err(|e| error(e.to_string()))
+    }
+
     #[wasm_bindgen(js_name = characterStates)]
     pub fn character_states(&self) -> Vec<f32> {
         self.inner.character_states_packet()

@@ -561,3 +561,178 @@ fn varied_slopes_with_partial_ticks() {
         }
     }
 }
+
+#[test]
+fn sphere_overlap_counts_touching_and_resolves_edges_capsules_and_ramps() {
+    let mut sim = Simulation::default();
+    sim.step(0, &[cube(WALL, Kind::Static, 0.)]).unwrap();
+    let near = |p| sim.overlap_sphere(p, 0.5).unwrap();
+    assert_eq!(near(Vec3::X), [WALL]);
+    assert_eq!(near(Vec3::new(0.8, 0.8, 0.8)), []);
+    assert_eq!(near(Vec3::new(0.78, 0.78, 0.78)), [WALL]);
+
+    for (kind, up) in [
+        (Kind::RampPosX, Vec3::X),
+        (Kind::RampNegX, Vec3::NEG_X),
+        (Kind::RampPosZ, Vec3::Z),
+        (Kind::RampNegZ, Vec3::NEG_Z),
+    ] {
+        let mut sim = Simulation::default();
+        sim.step(0, &[cube(WALL, kind, 0.)]).unwrap();
+        let normal = (Vec3::Y - up).normalize();
+        let side = up.cross(Vec3::Y);
+        // The closest point is on the sloped edge. The end face is 0.3 away
+        // and the inclined plane 0.4 away.
+        let center = side * 0.8 + normal * 0.4;
+        assert_eq!(sim.overlap_sphere(center, 0.499).unwrap(), []);
+        assert_eq!(sim.overlap_sphere(center, 0.501).unwrap(), [WALL]);
+        assert_eq!(
+            sim.overlap_sphere(-up + Vec3::NEG_Y * 0.5, 0.5).unwrap(),
+            [WALL]
+        );
+    }
+
+    #[cfg(feature = "character")]
+    {
+        let mut sim = Simulation::default();
+        sim.step(
+            0,
+            &[Attach {
+                handle: PLAYER,
+                kind: Kind::Character,
+                position: Vec3::ZERO,
+                size: Vec3::new(1., 2., 1.),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            sim.overlap_sphere(Vec3::new(0.5, 1., 0.5), 0.35).unwrap(),
+            []
+        );
+        assert_eq!(sim.overlap_sphere(Vec3::Y * 1.25, 0.25).unwrap(), [PLAYER]);
+    }
+}
+
+#[test]
+fn rotated_queries_filter_in_world_space_and_leave_contacts_axis_aligned() {
+    let mut sim = Simulation::default();
+    sim.step(
+        0,
+        &[
+            Attach {
+                handle: WALL,
+                kind: Kind::Static,
+                position: Vec3::ZERO,
+                size: Vec3::new(4., 1., 0.5),
+            },
+            QueryShape {
+                handle: WALL,
+                layer: 31,
+                yaw: std::f32::consts::FRAC_PI_4,
+            },
+            cube(PLAYER, Kind::Dynamic, -4.),
+            cube(PICKUP, Kind::Sensor, 0.),
+        ],
+    )
+    .unwrap();
+    let n = (Vec3::X + Vec3::Z).normalize();
+    let filter = QueryFilter {
+        mask: 1 << 31,
+        ..Default::default()
+    };
+    assert_eq!(sim.overlap_sphere(n, 0.7).unwrap(), []);
+    assert_eq!(sim.overlap_sphere(n, 0.8).unwrap(), [WALL]);
+    let hit = sim.raycast_with(n * 2., -n, 5., filter).unwrap().unwrap();
+    assert_eq!(hit.handle, WALL);
+    assert!((hit.distance - 1.75).abs() < 1e-5);
+    assert!(hit.point.distance(n * 0.25) < 1e-5);
+    assert!(hit.normal.distance(n) < 1e-5);
+    #[cfg(feature = "character")]
+    {
+        let ball = sim
+            .sweep_sphere_with(n * 2., 0.125, -n, 5., filter)
+            .unwrap()
+            .unwrap();
+        assert!((ball.distance - 1.625).abs() < 1e-5);
+        assert!(ball.point.distance(hit.point) < 1e-5);
+        assert!(ball.normal.distance(n) < 1e-5);
+    }
+    let tick = sim.step(1, &[Move(PLAYER, 420., 0.)]).unwrap();
+    assert_eq!(tick.events, [Event::Contact(PLAYER, WALL)]);
+    assert_eq!(tick.bodies[0].position, Vec3::X * -2.5);
+}
+
+#[test]
+fn sphere_query_packets_reject_malformed_filters_and_reset_on_slot_reuse() {
+    let mut sim = Simulation::default();
+    sim.submit(&[
+        1., 0., 1., 3., 1., 0., 0., 0., 1., 1., 1., 17., 3., 1., 31., 0., 0., 0., 0., 0., 9., 2.,
+        1., 0., 0., 0., 1., 1., 1.,
+    ])
+    .unwrap();
+    let packet = [2., 0., 0., 0., 1., 1., 1., 32768.];
+    let query = |p: &[f32]| sim.overlap_sphere_packet(p).unwrap();
+    assert_eq!(query(&packet), [2., 2., 1., 3., 1.]);
+    assert_eq!(
+        query(&[2., 0., 0., 0., 1., 1., 1., 32768., 2., 1.]),
+        [2., 3., 1.]
+    );
+    for row in [6, 7, 9] {
+        let mut malformed = packet.to_vec();
+        malformed.push(2.);
+        assert!(sim.overlap_sphere_packet(&malformed[..row]).is_err());
+    }
+    for (index, value) in [
+        (0, 1.),
+        (2, f32::INFINITY),
+        (4, 0.),
+        (4, f32::NAN),
+        (5, 2.),
+        (6, 0.1),
+        (7, 65536.),
+    ] {
+        let mut p = packet;
+        p[index] = value;
+        assert_eq!(
+            sim.overlap_sphere_packet(&p).unwrap_err().code,
+            "TIDE_INVALID_OVERLAP"
+        );
+    }
+    assert!(
+        sim.step(
+            1,
+            &[
+                QueryShape {
+                    handle: WALL,
+                    layer: 0,
+                    yaw: 0.
+                },
+                QueryShape {
+                    handle: PICKUP,
+                    layer: 32,
+                    yaw: 0.
+                }
+            ]
+        )
+        .is_err()
+    );
+    let high = QueryFilter {
+        mask: 1 << 31,
+        ..Default::default()
+    };
+    assert_eq!(
+        sim.overlap_sphere_filtered(Vec3::ZERO, 1., high).unwrap(),
+        [WALL]
+    );
+    let next = Handle {
+        generation: 2,
+        ..WALL
+    };
+    sim.step(1, &[Remove(WALL), cube(next, Kind::Static, 0.)])
+        .unwrap();
+    assert_eq!(
+        sim.overlap_sphere_filtered(Vec3::ZERO, 1., high).unwrap(),
+        []
+    );
+    assert_eq!(sim.overlap_sphere(Vec3::ZERO, 1.).unwrap(), [next]);
+}

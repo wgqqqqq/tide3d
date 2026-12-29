@@ -28,10 +28,23 @@
 | 14 | Attach · Character | 创建 Y 轴直立的胶囊角色，位置为中心，尺寸是 `[直径, 含两端的全高, 直径]`。全高 ≥ 直径 ≥ 0.001 |
 | 15 | Attach · Kinematic | 创建可平移的实心箱体，中心和全长同 op 1 |
 | 16 | MoveTo | 指定运动学箱体本步结束时的世界中心，后三项填零。最后一个目标生效 |
+| 17 | QueryShape | X 为查询层索引 0–31，Y 为世界 Y 轴旋转弧度，绝对值最大 10¹²。默认均为 0。只有盒体允许非零旋转。其余字段填零 |
 
-新增斜坡、角色和运动学命令需要支持它们的宿主。`raycast` 和 `sweepSphere` 另用只读查询包，读取最近一次已提交的姿态，不推进 tick。输入、过滤、有效期及返回格式见[物理接口](../packages/engine/PHYSICS.md#rust-与协议)。
+新增命令需要支持它们的宿主。op 17 可在创建行之后同批提交，也可由 Rust 后续更新。同一代句柄最后一次设置有效，复用槽位恢复默认值。属性仅影响空间查询，不改变碰撞、触发区、可见性或状态行。查询角度固定，不自动同步视觉旋转。
 
 `tick`、`slot`、`generation` 最大值均为 16,777,215。物体槽位为正整数，首次使用的代际为 1。SDK 分配槽位，删除后重用必须恰好加一。代际耗尽需换槽位，tick 耗尽需新建模拟。先验证整批命令，再将每个槽位的最终状态写入 ECS。重复写以顺序为准，删除、重建后的旧句柄断言在同一批次中仍然生效。
+
+## 只读空间查询
+
+`raycast`、`sweepSphere` 和 `overlapSphere` 共用最近一次提交的 Rust 状态，不推进 tick。SDK 的 `exclude` 和待移除句柄一起编码为排除对。所有方法都接收零个或多个正整数 `slot, generation` 对，`includeSensors` 仅接受 0 或 1。旧版 v1 射线和扫掠继续查询全部层。v2 查询把掩码拆为低、高两个 0–65535 整数，避免经过浮点传输时丢失低位。层索引与掩码匹配、传感器开关和句柄排除共同生效。
+
+| 方法 | v2 输入，表内每行末尾均可追加排除对 | v2 输出 |
+| --- | --- | --- |
+| raycast | `[2, ox, oy, oz, dx, dy, dz, range, includeSensors, low16, high16]` | 未命中为 `[2]`，命中时追加 `slot, generation, distance, px, py, pz, nx, ny, nz` |
+| sweepSphere | `[2, ox, oy, oz, dx, dy, dz, range, includeSensors, radius, low16, high16]` | 同射线 |
+| overlapSphere | `[2, cx, cy, cz, radius, includeSensors, low16, high16]` | `[2, ...命中句柄对]`，按句柄升序，未命中为 `[2]` |
+
+示例 `[2, 0, 1, 0, 4, 1, 1, 32768]` 在 (0, 1, 0) 查询半径 4 的球，包含第 0 层和第 31 层的实体、传感器及触发区。半径须为正，最大值为 10¹²。使用约定、v1 格式和用例见[物理接口](../packages/engine/PHYSICS.md#rust-与协议)。
 
 ## 输出
 
@@ -93,6 +106,8 @@ SDK 在同步完本步物理结果后按事件顺序调用回调，`game.events`
 | `TIDE_INVALID_HANDLE` / `TIDE_STALE_HANDLE` | 整数范围、活跃对象、代际和重用顺序 |
 | `TIDE_INVALID_COMMAND` / `TIDE_INVALID_VALUE` | 操作码、保留字段、尺寸和数值范围 |
 | `TIDE_NOT_DYNAMIC` / `TIDE_INVALID_GRAVITY` | 移动与施力权限、重力生效步与方向 |
+| `TIDE_INVALID_QUERY_SHAPE` | 查询层或角度不合法。op 17 的层字段编码错误按 `TIDE_INVALID_COMMAND` 拒绝 |
+| `TIDE_INVALID_RAY` / `TIDE_INVALID_OVERLAP` | 检查只读查询版本、中心与方向、半径、范围、传感器开关、掩码与排除对 |
 | `TIDE_NOT_KINEMATIC` / `TIDE_CHARACTER_DISABLED` | op 16 要求运动学箱体。精简构建使用 op 14 时需启用 `character` 特性 |
 
 ```sh

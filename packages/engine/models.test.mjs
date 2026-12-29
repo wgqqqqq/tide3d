@@ -339,3 +339,202 @@ test('invalid tables and commands fail before retiring or changing a running sta
   assert.equal(a.trigger('fire'), false);
   model.dispose();
 });
+
+async function rig(t) {
+  const state = fixture(t);
+  const bones = {};
+  for (const name of ['leg', 'spine', 'hand', 'head']) {
+    const joint = new T.Bone();
+    joint.name = name;
+    bones[name] = joint;
+  }
+  state.scene.add(bones.leg, bones.spine, bones.head);
+  bones.spine.add(bones.hand);
+  const track = (path, value) => new T.NumberKeyframeTrack(path, [0, 1], [0, value]);
+  const actions = [
+    new T.AnimationClip('Run', 1, [
+      track('leg.position[x]', 4),
+      track('spine.position[x]', 8),
+      track('hand.position[y]', 16),
+      track('hand.position[z]', 32),
+    ]),
+    new T.AnimationClip('Hit', 1, [
+      track('leg.position[x]', 40),
+      track('spine.position[x]', 80),
+      track('hand.position[y]', 160),
+    ]),
+    new T.AnimationClip('Stop', 1, [track('leg.position[x]', -4), track('spine.position[x]', -8)]),
+  ];
+  globalThis.__tideHost.parseGLB = () => ({ scene: state.scene, animations: actions });
+  return { ...state, ...bones, model: await state.models.load(state.bytes) };
+}
+
+test('a masked shot fades over a live loop, even with partial tracks and a wrap', async (t) => {
+  const { model, ticks, advance, leg, spine, hand } = await rig(t);
+  const cues = [];
+  const anim = model.animator(
+    {
+      run: { clip: 'Run', markers: { step: 0.5 } },
+      shoot: { clip: 'Hit', once: true, mask: 'spine', fade: 0.5, markers: { fire: 0.25 } },
+    },
+    { onMarker: ({ marker }) => cues.push([marker, hand.position.y]) },
+  );
+  const pose = () => [leg.position.x, spine.position.x, hand.position.y, hand.position.z];
+  advance(1, 0.25);
+  assert.deepEqual(pose(), [1, 2, 4, 8]);
+  assert.ok(anim.trigger('shoot'));
+  assert.deepEqual(pose(), [1, 2, 4, 8]);
+  advance(1, 0.25);
+  assert.deepEqual(pose(), [2, 12, 24, 16]);
+  advance(1, 0.25);
+  assert.deepEqual(pose(), [3, 40, 80, 24]);
+  advance(1, 0.5);
+  assert.equal(anim.state, 'run');
+  assert.equal(anim.progress, 0.25);
+  assert.deepEqual(pose(), [1, 80, 160, 8]);
+  advance(1, 0.25);
+  assert.deepEqual(pose(), [2, 42, 84, 16]);
+  advance(1, 0.25);
+  assert.deepEqual(pose(), [3, 6, 12, 24]);
+  assert.deepEqual(cues, [
+    ['fire', 24],
+    ['step', 84],
+  ]);
+  assert.equal(model.animations[1].tracks.length, 3);
+  assert.equal(ticks.size, 1);
+  anim.trigger('shoot');
+  advance(1, 0.25);
+  anim.dispose();
+  assert.equal(ticks.size, 0);
+  assert.deepEqual(pose(), [0, 0, 0, 0]);
+  model.dispose();
+});
+
+test('base changes underneath an overlay and priority can interrupt across masks and full-body states', async (t) => {
+  const { model, advance, leg, spine, hand } = await rig(t);
+  const cues = [];
+  const anim = model.animator(
+    {
+      run: 'Run',
+      idle: 'Stop',
+      shoot: { clip: 'Hit', once: true, mask: 'spine', markers: { late: 0.75 } },
+      wrist: { clip: 'Hit', once: true, mask: 'hand', priority: 1, fade: 0.5 },
+      fall: { clip: 'Hit', once: true, priority: 2 },
+    },
+    { fade: 0, onMarker: ({ marker }) => cues.push(marker) },
+  );
+  assert.ok(anim.trigger('shoot'));
+  advance(1, 0.25);
+  assert.ok(anim.set('idle'));
+  advance(1, 0.25);
+  assert.equal(anim.state, 'shoot');
+  assert.equal(anim.base, 'idle');
+  assert.equal(leg.position.x, -1);
+  assert.equal(spine.position.x, 40);
+  assert.ok(anim.trigger('wrist'));
+  assert.equal(anim.trigger('shoot'), false);
+  advance(1, 0.25);
+  assert.equal(leg.position.x, -2);
+  assert.equal(spine.position.x, 28);
+  assert.equal(hand.position.y, 80);
+  assert.ok(anim.trigger('fall'));
+  assert.equal(anim.trigger('wrist'), false);
+  advance(1, 0.25);
+  assert.deepEqual([leg.position.x, spine.position.x, hand.position.y], [10, 20, 40]);
+  assert.deepEqual(cues, []);
+  model.dispose();
+});
+
+test('invalid masks do not replace the previous animator', async (t) => {
+  const { model, advance } = await rig(t);
+  const anim = model.animator({ move: 'Run' });
+  for (const [mask, once, error] of [
+    ['nope', true, /Unknown bone/],
+    ['head', true, /No animation tracks/],
+    ['spine', false, /one-shot/],
+  ]) {
+    assert.throws(() => model.animator({ move: 'Run', bad: { clip: 'Hit', once, mask } }), error);
+  }
+  advance(1, 0.25);
+  assert.equal(anim.progress, 0.25);
+  model.dispose();
+});
+
+test('mounts follow animated joints, release on level exit and respect reparenting and resource ownership', async (t) => {
+  const { model, game, advance, hand, spine } = await rig(t);
+  const tool = new T.Mesh();
+  tool.geometry.addEventListener('dispose', () => assert.fail('external object disposed'));
+  tool.position.set(0.1, 0.2, 0.3);
+  assert.equal(model.bone('hand'), hand);
+  assert.throws(() => model.mount('nope', tool), /Unknown bone/);
+  assert.throws(() => model.mount('hand', spine), /ancestor/);
+  assert.throws(() => model.mount('hand', {}), /Object3D/);
+  const levels = new Levels(game);
+  levels.add('lab', (level) => {
+    level.own(model.mount('hand', tool));
+    level.own(model.animator({ move: 'Run' }));
+  });
+  levels.go('lab');
+  advance(1, 0.25);
+  assert.deepEqual(tool.getWorldPosition(new T.Vector3()).toArray(), [2.1, 4.2, 8.3]);
+  levels.clear();
+  assert.equal(tool.parent, null);
+  const old = model.mount('hand', tool);
+  const next = model.mount('hand', tool);
+  old.dispose();
+  assert.equal(tool.parent, hand);
+  game.scene.add(tool);
+  next.dispose();
+  assert.equal(tool.parent, game.scene);
+  const final = model.mount('spine', tool);
+  model.dispose();
+  assert.equal(tool.parent, null);
+  final.dispose();
+  assert.throws(() => model.bone('hand'), /disposed/);
+});
+
+test('cloning a skinned model shares assets but keeps sockets, skeletons and players local', async (t) => {
+  const { models, bytes, scene, advance, ticks } = fixture(t);
+  const skin = new T.SkinnedMesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  const wrist = new T.Bone();
+  wrist.name = 'wrist';
+  scene.add(skin, wrist);
+  skin.bind(new T.Skeleton([wrist]));
+  const clip = new T.AnimationClip('Run', 1, [
+    new T.NumberKeyframeTrack('wrist.position[x]', [0, 1], [0, 4]),
+  ]);
+  globalThis.__tideHost.parseGLB = () => ({ scene, animations: [clip] });
+  const pilot = await models.load(bytes);
+  const tool = new T.Mesh();
+  pilot.mount('wrist', tool);
+  const copy = pilot.clone();
+  const second = copy.scene.getObjectByProperty('isSkinnedMesh', true);
+  assert.notEqual(copy.bone('wrist'), wrist);
+  assert.equal(copy.bone('wrist').children.length, 0);
+  assert.equal(second.geometry, skin.geometry);
+  assert.equal(second.material, skin.material);
+  assert.equal(copy.animations[0], clip);
+  assert.notEqual(second.skeleton, skin.skeleton);
+  assert.equal(second.skeleton.bones[0], copy.bone('wrist'));
+  assert.notEqual(second.skeleton.boneInverses[0], skin.skeleton.boneInverses[0]);
+  let released = 0;
+  skin.geometry.addEventListener('dispose', () => released++);
+  skin.material.addEventListener('dispose', () => released++);
+  copy.play('Run');
+  advance(1, 0.25);
+  assert.equal(wrist.position.x, 0);
+  assert.equal(copy.bone('wrist').position.x, 1);
+  pilot.dispose();
+  assert.equal(tool.parent, null);
+  assert.equal(released, 0);
+  assert.throws(() => pilot.clone(), /disposed/);
+  advance(1, 0.25);
+  assert.equal(copy.bone('wrist').position.x, 2);
+  const third = copy.clone();
+  copy.dispose();
+  assert.equal(released, 0);
+  assert.equal(ticks.size, 0);
+  third.dispose();
+  third.dispose();
+  assert.equal(released, 2);
+});

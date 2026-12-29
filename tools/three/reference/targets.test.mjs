@@ -59,6 +59,7 @@ test('target pass retains resource and program handles, resizes and rejects feed
   assert.equal(images.length, 1);
   assert.equal(buffers, before);
   assert.equal(info.tide.geometryBytes, 0);
+  assert.equal(info.tide.passDraws, 1);
   mesh.material.map = target.texture;
   draw(null);
   assert.equal(draws.at(-1).commands[9], images[0][0]);

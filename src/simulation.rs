@@ -29,7 +29,7 @@ mod query;
 #[cfg(test)]
 mod tests;
 mod wire;
-pub use query::RayHit;
+pub use query::{QueryFilter, RayHit};
 
 // Integers in the v1 interface must round-trip through an f32.
 const MAX_ID: u32 = (1 << 24) - 1;
@@ -81,6 +81,13 @@ pub enum Command {
         kind: Kind,
         position: Vec3,
         size: Vec3,
+    },
+    /// Configure spatial queries only. Layer 0..31 and world Y angle in radians.
+    /// Nonzero yaw requires a box. Physical contacts remain axis aligned.
+    QueryShape {
+        handle: Handle,
+        layer: u8,
+        yaw: f32,
     },
     /// Set X and Z velocities in world units/s. Preserve vertical velocity.
     Move(Handle, f32, f32),
@@ -141,6 +148,9 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 struct Collider {
+    query_layer: u8,
+    // Precomputed sine and cosine of the explicit box query orientation.
+    query_yaw: (f32, f32),
     handle: Handle,
     kind: Kind,
     size: Vec3,
@@ -241,6 +251,7 @@ impl Simulation {
         }
         let mut edits = BTreeMap::new();
         let mut origins = BTreeMap::new();
+        let mut query_shapes = BTreeMap::new();
         let mut teleported = BTreeSet::new();
         let mut gravity = None;
         for &command in commands {
@@ -257,6 +268,7 @@ impl Simulation {
                     continue;
                 }
                 Command::Attach { handle, .. }
+                | Command::QueryShape { handle, .. }
                 | Command::Move(handle, ..)
                 | Command::MoveTo(handle, _)
                 | Command::Impulse(handle, _)
@@ -318,6 +330,19 @@ impl Simulation {
                         entry.live = None;
                         continue;
                     }
+                    Command::QueryShape { layer, yaw, .. } => {
+                        if layer >= 32
+                            || !(-1e12..=1e12).contains(&yaw)
+                            || (yaw != 0.
+                                && (body.kind.ramp().is_some() || body.kind == Kind::Character))
+                        {
+                            return Err(invalid(
+                                "TIDE_INVALID_QUERY_SHAPE",
+                                "use layer 0..31 and finite yaw up to 1e12 for boxes only",
+                            ));
+                        }
+                        query_shapes.insert(handle, (layer, yaw.sin_cos()));
+                    }
                     Command::Teleport(_, position) => {
                         body.position = position;
                         body.velocity = Vec3::ZERO;
@@ -374,7 +399,14 @@ impl Simulation {
         }
         for (slot, edit) in edits {
             let reset = edit.live.is_some_and(|b| teleported.contains(&b.handle));
+            let query_shape = edit.live.and_then(|b| query_shapes.remove(&b.handle));
             self.commit(slot, edit, reset);
+            if let Some((layer, yaw)) = query_shape {
+                let entity = self.slots[&slot].live.unwrap();
+                let collider = self.world.get_mut::<Collider>(entity).unwrap();
+                collider.query_layer = layer;
+                collider.query_yaw = yaw;
+            }
         }
         self.next_tick += 1;
         Ok(self.advance(tick, &origins))
@@ -397,6 +429,8 @@ impl Simulation {
                 self.world.insert(
                     entity,
                     Collider {
+                        query_layer: 0,
+                        query_yaw: (0., 1.),
                         handle: body.handle,
                         kind: body.kind,
                         size: body.size,

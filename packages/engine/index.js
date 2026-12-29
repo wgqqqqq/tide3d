@@ -17,6 +17,8 @@ import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 import { Input, attachControls } from './controls.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export * from './stream.js';
+export * from './effects.js';
 export { NavGrid } from './navigation.js';
 
 const hz = 60;
@@ -24,6 +26,18 @@ const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9, character: 14, kin
 const rampKinds = { '+x': 10, '-x': 11, '+z': 12, '-z': 13 };
 const physicsEvents = [null, 'collision', 'pickup', 'triggerEnter', 'triggerExit'];
 const finite = (x) => Number.isFinite(x) && Math.abs(x) <= 1e12;
+
+function queryVector(v) {
+  const xyz = v?.isVector3 ? v.toArray() : v;
+  if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every(finite))
+    throw new TypeError('Expected a finite xyz tuple or Vector3');
+  return xyz;
+}
+
+function checkRadius(radius) {
+  if (!finite(radius) || Math.fround(radius) <= 0)
+    throw new RangeError('Expected a positive finite radius up to 1e12');
+}
 
 function listen(set, callback) {
   set.add(callback);
@@ -77,52 +91,77 @@ class Physics {
   }
 
   sweepSphere(origin, radius, direction, options) {
-    if (!finite(radius) || Math.fround(radius) <= 0)
-      throw new RangeError('Expected a positive finite radius up to 1e12');
+    checkRadius(radius);
     return this.#cast(origin, direction, radius, options);
   }
 
-  #cast(origin, direction, radius, { maxDistance = 1e12, exclude, includeSensors = false } = {}) {
-    const vector = (v) => {
-      const xyz = v?.isVector3 ? v.toArray() : v;
-      if (!Array.isArray(xyz) || xyz.length !== 3 || !xyz.every(finite))
-        throw new TypeError('Expected a finite xyz tuple or Vector3');
-      return xyz;
-    };
-    const start = vector(origin);
-    const dir = vector(direction);
+  overlapSphere(center, radius, options) {
+    checkRadius(radius);
+    const result = this.#query('overlapSphere', [...queryVector(center), radius], options);
+    const bodies = [];
+    if (!result) return bodies;
+    for (let i = 1; i < result.length; i += 2)
+      bodies.push(this.#state(result[i], result[i + 1]).body);
+    return bodies;
+  }
+
+  #cast(origin, direction, radius, options = {}) {
+    const { maxDistance = 1e12 } = options;
+    const start = queryVector(origin);
+    const dir = queryVector(direction);
     if (!dir.some((x) => Math.fround(x) !== 0) || !finite(maxDistance) || maxDistance < 0)
       throw new RangeError('Expected a nonzero direction and nonnegative range up to 1e12');
-    if (typeof includeSensors !== 'boolean') throw new TypeError('Expected boolean includeSensors');
-    const skip = this.#retired.slice();
-    if (exclude !== undefined) {
-      const state = this.byObject.get(exclude?.object);
-      if (!state || state.body !== exclude)
-        throw new Error('TIDE_STALE_HANDLE: invalid ray exclusion');
-      skip.push(state.slot, state.generation);
-    }
-    if (!this.#simulation) return null;
-    const header = [1, ...start, ...dir, maxDistance, +includeSensors];
-    if (radius) header.push(radius);
-    const input = new Float32Array([...header, ...skip]);
-    if (radius && !this.#simulation.sweepSphere)
-      throw new Error('TIDE_MISSING_SWEEP: rebuild the Tide3D game host');
-    const result = radius ? this.#simulation.sweepSphere(input) : this.#simulation.raycast(input);
-    if (
-      !(result instanceof Float32Array) ||
-      result[0] !== 1 ||
-      (result.length !== 1 && result.length !== 10)
-    )
-      throw new Error('TIDE_INVALID_RAY: mismatched query output');
-    this.bridge.calls++;
-    this.bridge.bytes += input.byteLength + result.byteLength;
-    if (result.length === 1) return null;
+    const result = this.#query(
+      radius ? 'sweepSphere' : 'raycast',
+      [...start, ...dir, maxDistance],
+      options,
+      radius,
+    );
+    if (!result || result.length === 1) return null;
     return {
       body: this.#state(result[1], result[2]).body,
       distance: result[3],
       point: new Vector3().fromArray(result, 4),
       normal: new Vector3().fromArray(result, 7),
     };
+  }
+
+  #query(method, header, { exclude, includeSensors = false, mask = 0xffffffff } = {}, radius) {
+    if (typeof includeSensors !== 'boolean') throw new TypeError('Expected boolean includeSensors');
+    // JS bitwise expressions involving layer 31 produce signed int32 values.
+    if (!Number.isInteger(mask) || mask < -0x80000000 || mask > 0xffffffff)
+      throw new RangeError('Expected a 32-bit query mask');
+    const overlap = method === 'overlapSphere';
+    const version = overlap || mask >>> 0 !== 0xffffffff ? 2 : 1;
+    header.push(+includeSensors);
+    if (radius) header.push(radius);
+    if (version === 2) header.push(mask & 0xffff, mask >>> 16);
+    const skip = this.#retired.slice();
+    if (exclude !== undefined) {
+      const state = this.byObject.get(exclude?.object);
+      if (!state || state.body !== exclude)
+        throw new Error('TIDE_STALE_HANDLE: invalid query exclusion');
+      skip.push(state.slot, state.generation);
+    }
+    if (!this.#simulation) return null;
+    const input = new Float32Array([version, ...header, ...skip]);
+    if (!this.#simulation[method])
+      throw new Error(
+        (overlap ? 'TIDE_MISSING_OVERLAP' : 'TIDE_MISSING_SWEEP') +
+          ': rebuild the Tide3D game host',
+      );
+    const result = this.#simulation[method](input);
+    if (
+      !(result instanceof Float32Array) ||
+      result[0] !== version ||
+      (overlap ? result.length % 2 !== 1 : result.length !== 1 && result.length !== 10)
+    )
+      throw new Error(
+        (overlap ? 'TIDE_INVALID_OVERLAP' : 'TIDE_INVALID_RAY') + ': mismatched query output',
+      );
+    this.bridge.calls++;
+    this.bridge.bytes += input.byteLength + result.byteLength;
+    return result;
   }
 
   character(object, options = {}) {
@@ -146,6 +185,8 @@ class Physics {
       height = 1.8,
       speed = 5,
       jumpHeight = 1.2,
+      queryLayer = 0,
+      queryYaw = 0,
     },
   ) {
     collider ??= type === 'character' ? 'capsule' : 'box';
@@ -179,6 +220,10 @@ class Physics {
       if (callback !== undefined && (type !== 'trigger' || typeof callback !== 'function'))
         throw new TypeError('onEnter and onExit must be functions on a trigger');
     }
+    if (!Number.isInteger(queryLayer) || queryLayer < 0 || queryLayer > 31)
+      throw new RangeError('Expected queryLayer from 0 to 31');
+    if (!finite(queryYaw) || (queryYaw !== 0 && (collider !== 'box' || !size)))
+      throw new RangeError('Expected a finite queryYaw on a box with explicit size');
     if (this.byObject.has(object)) throw new Error('Object already has a body');
     if (!size && object.geometry?.type !== 'BoxGeometry')
       throw new TypeError('Provide world size [x,y,z] for non-box geometry');
@@ -198,6 +243,8 @@ class Physics {
       local: null,
     };
     this.#commands.push(kind, slot, generation, 0, 0, 0, 0, 0, 0);
+    if (queryLayer || queryYaw)
+      this.#commands.push(17, slot, generation, queryLayer, queryYaw, 0, 0, 0, 0);
     const command = (op, x = 0, y = 0, z = 0) => {
       if (this.#bySlot.get(slot) !== state) {
         this.#game.diagnose(
@@ -859,13 +906,17 @@ export class Game {
     if (this.levels.detail?.size) this.levels.detail.update(this.camera);
     const { invalid } = this.#materials();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
-    const uiRoot = renderer.overlayRoot ?? this.scene;
+    // Offscreen camera targets omit overlayRoot. Grade the HUD together with
+    // the world, and keep the default single-pass overlay path unchanged.
+    const pass = renderer === this.renderer && this.postProcess?.enabled ? this.postProcess : null;
+    const uiRoot = pass ? this.scene : (renderer.overlayRoot ?? this.scene);
     const overlay = this.hud.overlay(uiRoot, this.camera);
     let detachUI;
     try {
       for (const entry of invalid) entry.material[entry.property] = entry.safe;
       detachUI = this.ui.overlay(uiRoot, this.camera);
-      renderer.render(this.scene, this.camera);
+      if (pass) pass.render(renderer, this.scene, this.camera);
+      else renderer.render(this.scene, this.camera);
     } finally {
       detachUI?.();
       overlay?.removeFromParent();

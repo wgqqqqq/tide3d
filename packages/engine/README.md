@@ -1,5 +1,7 @@
 # @tide3d/engine
 
+[物理与范围查询](PHYSICS.md) · [角色动画与挂点](ANIMATION.md) · [灯光与特效](RENDERING.md) · [资源预加载与场景切换](STREAMING.md)
+
 [通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
 
 [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)

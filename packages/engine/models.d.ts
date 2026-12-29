@@ -1,4 +1,4 @@
-import type { Group, AnimationClip } from '@tide3d/three';
+import type { Group, AnimationClip, Bone, Object3D } from '@tide3d/three';
 import type { Game } from './index.js';
 
 /** A clip name by itself registers a looping state. */
@@ -7,6 +7,8 @@ export type AnimationState =
   | {
       clip: string;
       once?: boolean;
+      /** One-shot only. Overlay the named bone and its descendants over the running loop. */
+      mask?: string;
       /** Positive playback rate. Defaults to 1. */
       speed?: number;
       /** Blend time in seconds when entering this state. */
@@ -54,10 +56,20 @@ type OnceNames<T> = {
 }[keyof T] &
   string;
 
+export interface BoneMount {
+  dispose(): void;
+}
+
 export interface GameModel {
   readonly scene: Group;
   readonly animations: readonly AnimationClip[];
   readonly current: string | undefined;
+  /** Copy the imported hierarchy and pose, sharing geometry, materials and clips. New mixer, no attachments. */
+  clone(): GameModel;
+  /** Find an imported bone by name. Throws on an unknown name. */
+  bone(name: string): Bone;
+  /** Parent an object using its current local transform. Disposal detaches it, preserving resources. */
+  mount(name: string, object: Object3D): BoneMount;
   /** Start a fixed-tick animator. Replaces prior playback on this model. */
   animator<T extends Record<string, AnimationState>>(
     states: T,

@@ -699,9 +699,9 @@ export class TargetPasses {
       stream.draws = null;
       if (!backend.target_draw_compact(id, calls, words, data.subarray(0, used))) return;
       stream.draws = next;
-      c.passDraws = calls;
     } else if (!backend.target_draw(id, canvas.width, canvas.height, words, data.subarray(0, used)))
       return;
+    c.passDraws = calls;
     c.submitMs = start == null ? null : clock() - synced;
     c.materialSlots = this.#programs.size;
     c.passBytes = 4 * (commands.length + used);

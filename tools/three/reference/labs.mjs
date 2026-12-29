@@ -7,14 +7,20 @@ import assert from 'node:assert/strict';
 const mode = process.argv[2] ?? 'all';
 assert.ok(
   ['all', 'macos', 'web'].includes(mode),
-  'Usage: node tools/three/reference/labs.mjs [all|web|macos]',
+  'Usage: node tools/three/reference/labs.mjs [all|web|macos] [9|10]',
 );
+const batches = {
+  9: ['clearance', 'scene', 'input', 'pond'],
+  10: ['overlap', 'motion', 'light', 'stream'],
+};
+const batch = process.argv[3] ?? '9';
+assert.ok(Object.hasOwn(batches, batch), 'Expected batch 9 or 10');
 const out = resolve('target/lab-check');
 mkdirSync(out, { recursive: true });
 const run = mkdtempSync(join(out, 'run-'));
 console.log(run);
 const results = {};
-for (const name of ['clearance', 'scene', 'input', 'pond']) {
+for (const name of batches[batch]) {
   const {
     result: { run: dir, report },
   } = await import('./' + name + '-lab.mjs');
@@ -28,5 +34,5 @@ for (const name of ['clearance', 'scene', 'input', 'pond']) {
   };
 }
 const perHost = Object.values(results).reduce((sum, lab) => sum + lab.checks.length, 0);
-writeFileSync(join(run, 'labs.json'), JSON.stringify({ mode, perHost, results }, null, 2));
+writeFileSync(join(run, 'labs.json'), JSON.stringify({ mode, batch, perHost, results }, null, 2));
 console.log('Verified', perHost, 'checkpoints per selected host. Results in', run);
