@@ -101,7 +101,39 @@ unset CITY_RESULTS
 
 `profile.meanMs` 的五个分项可相加，详细口径见 [NSH](../../docs/nsh.md)。WebView 的 `jsPhases` 在 JS 内分别计时推进及姿态写入。每阶段的 `workerCount` 和 `exportWorkerCount` 表示最后一个样本的调度上限，`workerLimit` 为进程允许的上限。`--against baseline --exact` 在任意视口像素不同时返回失败。结果见[第二十八轮报告](../../docs/alpha-2-resident.zh-CN.md)。
 
+## 第三十轮的 CPU 与数据搬运对照
+
+先构建上述 Release 应用，设置 `SIM`。为保证各配置独立计时，避免同时运行编译或其他 GPU 测试。默认 `gpu` 和 `three` 始终执行，验证第 120、240、360、480 步的视口和模拟摘要。每个阶段观察最后 100 次回调。自动选择和强制路径的原生图像应完全相同。
+
+```sh
+p=tools/three/reference/city
+for n in 100000 10000; do
+  export CITY_RESULTS=target/city/motion/$n
+  modes=r29,motion,delta,full
+  if [ "$n" = 100000 ]; then modes="$modes,unfused,scan"; fi
+  node "$p/compare.mjs" --count "$n" --ios "$SIM" --modes "$modes"
+  node "$p/compare.mjs" --count "$n" --modes "$modes"
+  node "$p/pixels.mjs" 513 --count "$n"
+  for mode in $(echo "$modes" | tr , ' '); do
+    node "$p/pixels.mjs" 513 --count "$n" --against "$mode" --exact
+  done
+done
+unset CITY_RESULTS
+node "$p/check-motion.mjs" target/city/motion
+```
+
+| 选项 | 对应设置 |
+| --- | --- |
+| `r29` | 同一程序启用旧场景检查、分步导出和固定差分 |
+| `full`、`delta`、`motion` | `TIDE_INSTANCE_STREAM` 固定全量、差分或 GPU 预测修正 |
+| `scan` | `TIDE_RETAINED_SCAN=1` 切回旧场景检查 |
+| `unfused` | `TIDE_FUSION=off` 恢复推进与导出分步执行 |
+
+`profile.batches` 按 100 次回调合计各编码路径、融合批次与校准批次。`retainedTracking` 记录场景检查方法。`unfused` 和 `scan` 仍自动选择编码，需同时查看实际选择。固定 `motion` 仍可在修正包过大时发送全量。运行 `node tools/three/reference/city/check-motion.mjs` 可离线核对[实测记录](../../docs/alpha-2-motion.zh-CN.md)。
+
 ## 第二十九轮的增量流对照
+
+以下为历史协议。重跑本节使用提交 `04cc490`。当前构建的自动选择可能采用其他编码，使用上方第三十轮命令。
 
 使用上一节的准备命令重新构建 Web、macOS 和 iOS 模拟器。只要绑定的是受支持的大批量直立平面实例，位姿更新就自动尝试无损增量。固定布景可用 `renderer.renderRetained(scene, camera)`，SDK 检查常用变换、灯光、层级、材质与属性版本。自由编辑的场景仍可调用 `render`。见 [SDK 限制](../../packages/three/README.md)。
 

@@ -117,7 +117,10 @@ class Subscription {
     // Only transitions across the exact false boundary matter. A second
     // toggle before the next draw cancels the first, even in a hidden subtree.
     const changes = this.owner.visChanges;
-    if (changes && !changes.delete(this.slot)) changes.add(this.slot);
+    if (changes) {
+      this.owner.visibilityRevision++;
+      if (!changes.delete(this.slot)) changes.add(this.slot);
+    }
   }
 
   expose() {
@@ -277,6 +280,7 @@ class SceneOwner {
   dirty = new Set();
   check = new Set();
   visChanges = new Set();
+  visibilityRevision = 0;
   customTraversal = false;
   selection = null;
 
@@ -337,7 +341,8 @@ class SceneOwner {
     const dirty = this.visChanges;
     let selection = this.selection;
     if (!selection || dirty.size) {
-      let flags = emptyFlags, edits = emptyEdits;
+      let flags = emptyFlags,
+        edits = emptyEdits;
       if (!selection) {
         flags = new Uint8Array(nodes.length);
         for (let i = 0; i < nodes.length; i++) {
@@ -401,9 +406,13 @@ class SceneTransforms {
     const owner = this.#owner;
     if (!owner?.nodes || owner.branches.length || owner.customTraversal) return null;
     const exposed = owner.check.size;
+    const visibility = owner.visibilityRevision;
     // New exposure of Matrix4.elements invalidates the snapshot once; already
     // exposed matrices are checked by value on the next and subsequent draws.
     return {
+      invalidateOrder() {
+        owner.release();
+      },
       owns(node) {
         const token = node.__tideHandle;
         return token?.owner === owner && !owner.check.has(token.slot);
@@ -411,6 +420,7 @@ class SceneTransforms {
       valid() {
         return (
           owner.nodes &&
+          owner.visibilityRevision === visibility &&
           owner.check.size === exposed &&
           !owner.dirty.size &&
           Object3D.prototype.updateMatrixWorld === ordinary &&

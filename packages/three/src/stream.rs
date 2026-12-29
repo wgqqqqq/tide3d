@@ -1,5 +1,8 @@
 //! Retained Rust simulations can feed the same instanced drawing path without
 //! publishing their per-object state to JavaScript.
+#[cfg(not(target_arch = "wasm32"))]
+mod adaptive;
+
 use super::{Bridge, Instance, Mat4, parent_matrix};
 
 /// A deterministic, already selected view in instance-slot order.
@@ -12,6 +15,12 @@ pub trait InstanceSource {
         color: [u8; 4],
         root: Option<Mat4>,
     ) -> Result<(), String>;
+    /// Whether the next planar export was prepared inside the simulation pass.
+    fn fused_planar(&self) -> bool {
+        false
+    }
+    /// Reclaim the previous frame's storage after a successful fused upload.
+    fn recycle_planar(&self, _rows: &mut Vec<[f32; 4]>) {}
     /// Return false for sources requiring elevation, roll, or non-uniform scale.
     /// Otherwise replace output with [x, z, forward.x, forward.z] for each slot.
     fn write_planar(&self, _output: &mut Vec<[f32; 4]>) -> bool {
@@ -27,14 +36,23 @@ pub struct StreamProfile {
     pub planar_instances: usize,
     pub dense_instances: usize,
     pub bytes: usize,
+    pub full_batches: usize,
+    pub delta_batches: usize,
+    pub motion_batches: usize,
+    pub fused_batches: usize,
+    pub probing_batches: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Only native hosts pin strategies or time probes. Web defaults to delta.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum Mode {
     Auto,
     Dense,
     Planar,
     Full,
+    Delta,
+    Motion,
 }
 impl Mode {
     fn from_host() -> Self {
@@ -42,6 +60,8 @@ impl Mode {
         match std::env::var("TIDE_INSTANCE_STREAM").as_deref() {
             Ok("dense") => return Self::Dense,
             Ok("planar") => return Self::Planar,
+            Ok("motion") => return Self::Motion,
+            Ok("delta") => return Self::Delta,
             Ok("full") => return Self::Full,
             _ => (),
         }
@@ -56,6 +76,8 @@ impl Mode {
 
 pub(crate) struct Streams {
     mode: Mode,
+    #[cfg(not(target_arch = "wasm32"))]
+    policies: std::collections::HashMap<u32, adaptive::Policy>,
     poses: Vec<[f32; 4]>,
     profile: StreamProfile,
 }
@@ -63,9 +85,15 @@ impl Streams {
     pub(super) fn new() -> Self {
         Self {
             mode: Mode::from_host(),
+            #[cfg(not(target_arch = "wasm32"))]
+            policies: Default::default(),
             poses: Vec::new(),
             profile: StreamProfile::default(),
         }
+    }
+    pub(super) fn remove(&mut self, _id: u32) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.policies.remove(&_id);
     }
 }
 fn layout(slot: u32, parent: &[f32]) -> Result<([u8; 4], Option<Mat4>), String> {
@@ -110,9 +138,10 @@ impl Bridge {
         let streams = &mut self.streams;
         #[cfg(not(target_arch = "wasm32"))]
         let start = std::time::Instant::now();
-        let planar = streams.mode.candidate(n, root)
-            && self.renderer.supports_planar(&self.device, n)
-            && source.write_planar(&mut streams.poses);
+        let candidate =
+            streams.mode.candidate(n, root) && self.renderer.supports_planar(&self.device, n);
+        let fused = candidate && source.fused_planar();
+        let planar = candidate && source.write_planar(&mut streams.poses);
         if !planar {
             source.write_dense(&mut self.scratch, color, root)?;
         }
@@ -126,28 +155,59 @@ impl Bridge {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let extracted = std::time::Instant::now();
-        let stats = if planar && streams.mode != Mode::Full {
-            self.renderer.sync_planar_delta_owned(
-                &self.device,
-                &self.queue,
-                id,
-                &mut streams.poses,
-                slot,
-            )?
-        } else if planar {
-            self.renderer
-                .sync_planar(&self.device, &self.queue, id, &streams.poses, slot)?
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut policy =
+            (planar && streams.mode == Mode::Auto).then(|| streams.policies.entry(id).or_default());
+        #[cfg(not(target_arch = "wasm32"))]
+        let (mode, probing) = policy
+            .as_mut()
+            .map_or((streams.mode, false), |p| p.select(n));
+        // Web hosts have no native timing source. Keep deterministic delta encoding.
+        #[cfg(target_arch = "wasm32")]
+        let (mode, probing) = (Mode::Delta, false);
+        let stats = if planar {
+            let renderer = &mut self.renderer;
+            let poses = &mut streams.poses;
+            match mode {
+                Mode::Full => {
+                    renderer.sync_planar_full_owned(&self.device, &self.queue, id, poses, slot)?
+                }
+                Mode::Motion => {
+                    renderer.sync_planar_motion_owned(&self.device, &self.queue, id, poses, slot)?
+                }
+                _ => {
+                    renderer.sync_planar_delta_owned(&self.device, &self.queue, id, poses, slot)?
+                }
+            }
         } else {
             self.renderer
                 .sync_dense(&self.device, &self.queue, id, &mut self.scratch)?
         };
+        if fused && planar {
+            source.recycle_planar(&mut streams.poses);
+        }
         let profile = &mut streams.profile;
         #[cfg(not(target_arch = "wasm32"))]
         {
             profile.extract_ms += extracted.duration_since(start).as_secs_f64() * 1000.;
+            // A stationary or material-only frame tells us nothing about
+            // the speed of encoding motion. A perfect prediction does.
+            if let Some(policy) = policy
+                && (stats.bytes != 0
+                    || (mode == Mode::Motion && self.renderer.planar_prediction_pending(id)))
+            {
+                policy.record(extracted.elapsed().as_nanos() as u64, stats.bytes);
+            }
             profile.upload_ms += extracted.elapsed().as_secs_f64() * 1000.;
         }
         if planar {
+            profile.fused_batches += usize::from(fused);
+            profile.probing_batches += usize::from(probing);
+            match mode {
+                Mode::Full => profile.full_batches += 1,
+                Mode::Motion => profile.motion_batches += 1,
+                _ => profile.delta_batches += 1,
+            }
             profile.planar_instances = profile.planar_instances.saturating_add(n);
         } else {
             profile.dense_instances = profile.dense_instances.saturating_add(n);

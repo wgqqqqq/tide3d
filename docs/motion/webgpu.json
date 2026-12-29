@@ -1,0 +1,137 @@
+{
+  "stats": [
+    {
+      "mode": "planar",
+      "bytes": 65536,
+      "reused": false,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 1232,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "unchanged",
+      "bytes": 0,
+      "reused": false,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 256,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "translated",
+      "bytes": 278528,
+      "reused": false,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "identity",
+      "bytes": 65536,
+      "reused": false,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "partial",
+      "bytes": 17408,
+      "reused": false,
+      "bound": 256,
+      "region": 256,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "restored",
+      "bytes": 65536,
+      "reused": false,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "moving",
+      "bytes": 16384,
+      "reused": true,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 320,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "held",
+      "bytes": 0,
+      "reused": true,
+      "bound": 4096,
+      "region": 4096,
+      "transfer": 256,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "copied",
+      "bytes": 278528,
+      "reused": false,
+      "bound": 0,
+      "region": 0,
+      "transfer": 262464,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 262144
+    },
+    {
+      "mode": "path",
+      "bytes": 204,
+      "reused": false,
+      "bound": 3,
+      "region": 0,
+      "transfer": 1232,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    },
+    {
+      "mode": "copied-path",
+      "bytes": 0,
+      "reused": false,
+      "bound": 0,
+      "region": 0,
+      "transfer": 512,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 192
+    },
+    {
+      "mode": "empty",
+      "bytes": 0,
+      "reused": false,
+      "bound": 0,
+      "region": 0,
+      "transfer": 224,
+      "path": "Direct",
+      "adapter": "WebGPU",
+      "pose": 0
+    }
+  ],
+  "errors": []
+}

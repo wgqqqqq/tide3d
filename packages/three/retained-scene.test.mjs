@@ -124,7 +124,42 @@ for (const native of [true, false])
     },
   );
 
-test('automatic retained views validate public three.js edits before submitting', () => {
+// Model the native tree's private storage and exposure hook. This stub
+// only tests dependency invalidation; Metal replay covers matrix arithmetic.
+function nativeTree() {
+  return {
+    scan(scene) {
+      scene.updateMatrixWorld();
+      const slots = [];
+      scene.traverse((o) => {
+        slots.push(o);
+        for (const matrix of [o.matrix, o.matrixWorld]) {
+          if (matrix.__tideMatrixStorage) continue;
+          matrix.__tideMatrixStorage = matrix.elements;
+          Object.defineProperty(matrix, 'elements', {
+            get() {
+              this.__tideHandle?.expose();
+              return this.__tideMatrixStorage;
+            },
+          });
+        }
+      });
+      return { slots, nodes: slots.length, branches: [], skins: [], updates: 0 };
+    },
+    extract(flags) {
+      const slots = Uint32Array.from(Array.from(flags.keys()).filter((i) => flags[i] & 2));
+      return { slots, visited: flags.length };
+    },
+    delta(slots) {
+      return { nodes: slots.length, updates: 0 };
+    },
+  };
+}
+
+test('automatic retained views validate three.js edits with Web checks', () => automatic(false));
+test('automatic retained views validate three.js edits with native events', () => automatic(true));
+
+function automatic(native) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(60, 1, 0.1, 100);
   const sync = new SceneSync(),
@@ -153,6 +188,7 @@ test('automatic retained views validate public three.js edits before submitting'
     view,
     palette;
   const host = {
+    createTransformTree: native ? nativeTree : null,
     upload() {
       uploads++;
     },
@@ -196,6 +232,7 @@ test('automatic retained views validate public three.js edits before submitting'
   assert.equal(draw(), false);
   assert.equal(draw(), true);
   assert.equal(info.tide.retainedChecks, 6);
+  assert.equal(info.tide.retainedTracking, native ? 'events' : 'scan');
   const initial = uploads;
   source.revision++;
   assert.equal(draw(), true);
@@ -240,6 +277,63 @@ test('automatic retained views validate public three.js edits before submitting'
   invalidate(() => scene.add(box));
   invalidate(() => scene.children.reverse());
   invalidate(() => (decor.count = 5));
+  if (native) {
+    invalidate(() => mesh.geometry.dispose());
+    invalidate(() => mesh.material.dispose());
+    const derived = Object.create(mesh.material);
+    derived.opacity = 0.25;
+    assert.equal(derived.opacity, 0.25);
+    assert.equal(mesh.material.opacity, 1);
+    assert.equal(draw(), true);
+    const previous = mesh.material;
+    const sealed = Object.seal(new T.MeshBasicMaterial());
+    invalidate(() => (mesh.material = sealed));
+    invalidate(() => (sealed.opacity = 0.5));
+    const frozen = new T.MeshBasicMaterial();
+    invalidate(() => (mesh.material = frozen));
+    Object.freeze(frozen);
+    assert.throws(() => (frozen.opacity = 0.25), TypeError);
+    assert.equal(frozen.opacity, 1);
+    invalidate(() => (mesh.material = previous));
+    invalidate(() => {
+      parent.matrixWorld.elements[12]++;
+    });
+    invalidate(() => {
+      parent.matrixWorld.elements[12]++;
+    });
+    invalidate(() => {
+      scene.add(mesh);
+      parent.add(box);
+    });
+    invalidate(() => {
+      parent.visible = false;
+    });
+    invalidate(() => {
+      box.position.y++;
+    });
+    invalidate(() => {
+      parent.visible = true;
+    });
+    try {
+      invalidate(() => {
+        globalThis.__tideRetainedScan = true;
+      });
+      assert.equal(info.tide.retainedTracking, 'scan');
+    } finally {
+      delete globalThis.__tideRetainedScan;
+    }
+    assert.equal(draw(), false);
+    assert.equal(draw(), true);
+    assert.equal(info.tide.retainedTracking, 'events');
+    const second = new T.DirectionalLight(0xff00ff);
+    invalidate(() => scene.add(second, ...Array.from({ length: 15 }, () => new T.Group())));
+    assert.equal(view[22], sun.color.getHex());
+    invalidate(() => {
+      camera.position.x++;
+      scene.children.reverse();
+    });
+    assert.equal(view[22], second.color.getHex());
+  }
   // A manual transform or an unsupported material bypasses automatic reuse.
   box.matrixAutoUpdate = false;
   assert.equal(draw(), false);
@@ -250,4 +344,91 @@ test('automatic retained views validate public three.js edits before submitting'
   assert.equal(draw(), false);
   mesh.instanceMatrix.needsUpdate = true;
   assert.throws(draw, /owns/);
+}
+
+test('native invalidation fans out to shared views and restores fields after the last release', () => {
+  const material = new T.MeshBasicMaterial();
+  const geometry = new T.BoxGeometry();
+  const descriptor = () => Object.getOwnPropertyDescriptor(material.color, 'r');
+  const original = descriptor();
+  const view = () => {
+    const sync = new SceneSync(),
+      scene = new T.Scene(),
+      camera = new T.PerspectiveCamera();
+    const info = { render: { frame: 0 }, warnings: [] };
+    const mesh = new T.InstancedMesh(geometry, material, 1);
+    mesh.frustumCulled = false;
+    mesh[owner] = {
+      matrix: mesh.instanceMatrix,
+      array: mesh.instanceMatrix.array,
+      version: 0,
+      count: 1,
+      revision: 0,
+      world: {},
+    };
+    scene.add(mesh);
+    let accepted = true;
+    const backend = {
+      createTransformTree: nativeTree,
+      upload() {},
+      remove() {},
+      sync_regions: () => 16,
+      render: () => accepted,
+      instances: () => 1,
+      draws: () => 1,
+      dispatches: () => 0,
+      path: () => 'test',
+      adapter: () => 'test',
+    };
+    return {
+      draw() {
+        sync.draw(
+          backend,
+          scene,
+          camera,
+          60,
+          48,
+          0,
+          info,
+          {},
+          false,
+          null,
+          0,
+          'error',
+          null,
+          null,
+          null,
+        );
+        return info.tide.retainedScene;
+      },
+      close: () => sync.invalidateSnapshot(),
+      reject: () => {
+        accepted = false;
+      },
+    };
+  };
+  const a = view(),
+    b = view();
+  const check = () => {
+    assert.equal(a.draw(), false);
+    assert.equal(b.draw(), false);
+    assert.equal(a.draw(), true);
+    assert.equal(b.draw(), true);
+  };
+  check();
+  material.color.r = 0.25;
+  check();
+  geometry.deleteAttribute('uv');
+  check();
+  material.dispose();
+  check();
+  a.close();
+  assert.equal(typeof descriptor().get, 'function');
+  material.color.g = 0.75;
+  assert.equal(b.draw(), false);
+  b.reject();
+  b.draw();
+  assert.deepEqual(descriptor(), { ...original, value: 0.25 });
+  assert.equal(material._listeners.dispose.length, 0);
+  assert.equal(geometry._listeners.dispose.length, 0);
 });

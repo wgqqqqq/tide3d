@@ -141,7 +141,9 @@ impl Bridge {
                 ..Default::default()
             },
         };
-        self.renderer.upload(&self.device, &self.queue, id, &mesh)
+        self.renderer.upload(&self.device, &self.queue, id, &mesh)?;
+        self.streams.remove(id);
+        Ok(())
     }
 
     pub fn mip_base(
@@ -445,6 +447,7 @@ impl Bridge {
     }
 
     pub fn remove(&mut self, id: u32) {
+        self.streams.remove(id);
         self.renderer.remove(id)
     }
 

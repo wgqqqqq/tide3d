@@ -1,0 +1,114 @@
+{
+  "bridge": 76,
+  "closeAfter": 120,
+  "zoomAfter": 240,
+  "openAfter": 360,
+  "rows": [
+    {
+      "count": 10000,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "moving": 9093,
+          "delivered": 21,
+          "waiting": 927,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 10000
+        },
+        {
+          "tick": 240,
+          "moving": 8945,
+          "delivered": 996,
+          "waiting": 1104,
+          "stranded": 0,
+          "rerouted": 1,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 10000
+        },
+        {
+          "tick": 360,
+          "moving": 8720,
+          "delivered": 2751,
+          "waiting": 1310,
+          "stranded": 0,
+          "rerouted": 1,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 100
+        },
+        {
+          "tick": 480,
+          "moving": 8447,
+          "delivered": 5706,
+          "waiting": 1579,
+          "stranded": 0,
+          "rerouted": 1,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 10000
+        }
+      ],
+      "minMoving": 8301,
+      "compared": 40177,
+      "maxPoseError": 4.440892098500626e-16,
+      "maxMatrixError": 0
+    },
+    {
+      "count": 100000,
+      "checkpoints": [
+        {
+          "tick": 120,
+          "moving": 90961,
+          "delivered": 214,
+          "waiting": 9252,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 100000
+        },
+        {
+          "tick": 240,
+          "moving": 89357,
+          "delivered": 10001,
+          "waiting": 11109,
+          "stranded": 0,
+          "rerouted": 1,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 100000
+        },
+        {
+          "tick": 360,
+          "moving": 87220,
+          "delivered": 27609,
+          "waiting": 13066,
+          "stranded": 0,
+          "rerouted": 1,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 100
+        },
+        {
+          "tick": 480,
+          "moving": 84564,
+          "delivered": 57157,
+          "waiting": 15687,
+          "stranded": 0,
+          "rerouted": 1,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 100000
+        }
+      ],
+      "minMoving": 83061,
+      "compared": 400176,
+      "maxPoseError": 4.440892098500626e-16,
+      "maxMatrixError": 0
+    }
+  ]
+}

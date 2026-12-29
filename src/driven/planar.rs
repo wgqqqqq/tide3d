@@ -9,14 +9,22 @@ const FULL: u32 = 0;
 const AXIS: u32 = 1;
 const SPARSE: u32 = 2;
 const COLOR: u32 = 3;
+const SEED: u32 = 4;
+const PREDICT: u32 = 5;
+const CORRECT: u32 = 6;
 
 enum Update<'a> {
     Full(&'a [Pose]),
     Delta(&'a [Pose]),
     Owned(&'a mut Vec<Pose>),
+    FullOwned(&'a mut Vec<Pose>),
+    Motion(&'a mut Vec<Pose>),
 }
 
-fn valid(raw: &[u32; 4]) -> bool {
+// Flatten whole packets for a vectorizable reduction. For the hot edit
+// path the compiler can inline the same check on a single four-word row.
+#[inline]
+fn valid(raw: &[u32]) -> bool {
     raw.iter()
         .fold(true, |ok, v| ok & (v & 0x7f80_0000 != 0x7f80_0000))
 }
@@ -69,7 +77,7 @@ fn encode_edits(previous: &[Pose], next: &[Pose], packet: &mut Vec<u32>) -> Resu
             x | z | (u32::from(z != 0) << 30)
         } else {
             if packet.len() + 4 >= 4 * n {
-                if !after[i + 1..].iter().all(valid) {
+                if !valid(after[i + 1..].as_flattened()) {
                     return Err(INVALID.into());
                 }
                 return Ok(FULL);
@@ -83,6 +91,69 @@ fn encode_edits(previous: &[Pose], next: &[Pose], packet: &mut Vec<u32>) -> Resu
     Ok(AXIS)
 }
 
+// Predict the next X/Z bit patterns from two consecutive samples. Integer
+// extrapolation wraps on both processors, including across exponent and sign
+// changes. No floating point equality, tolerance or accumulated prediction error.
+// One header per three poses: 20-bit raw-record offset, three nibbles
+// containing biased X/Z residuals (-1..=1). X code 3 escapes to a full pose.
+fn encode_motion(
+    history: &[Pose],
+    previous: &[Pose],
+    next: &[Pose],
+    packet: &mut Vec<u32>,
+) -> Result<u32, String> {
+    let n = next.len();
+    let before = bytemuck::cast_slice::<Pose, [u32; 4]>(history);
+    let last = bytemuck::cast_slice::<Pose, [u32; 4]>(previous);
+    let now = bytemuck::cast_slice::<Pose, [u32; 4]>(next);
+    debug_assert_eq!(last.len(), n);
+    debug_assert_eq!(before.len(), n);
+    let headers = n.div_ceil(3);
+    packet.resize(headers, 0);
+    let mut errors = 0;
+    for (group, ((old, prev), current)) in before
+        .chunks(3)
+        .zip(last.chunks(3))
+        .zip(now.chunks(3))
+        .enumerate()
+    {
+        let offset = (packet.len() - headers) / 4;
+        if offset >= 1 << 20 || packet.len() >= 4 * n {
+            if !valid(now[group * 3..].as_flattened()) {
+                return Err(INVALID.into());
+            }
+            return Ok(SEED);
+        }
+        let mut header = (offset as u32) << 12;
+        for (lane, ((a, b), c)) in old.iter().zip(prev).zip(current).enumerate() {
+            if !valid(c) {
+                return Err(INVALID.into());
+            }
+            let x = c[0].wrapping_add(a[0]).wrapping_sub(b[0].wrapping_mul(2));
+            let z = c[1].wrapping_add(a[1]).wrapping_sub(b[1].wrapping_mul(2));
+            let turn = (c[2] ^ b[2]) | (c[3] ^ b[3]);
+            errors |= x | z | turn;
+            let dx = x.wrapping_add(1);
+            let dz = z.wrapping_add(1);
+            let tag = if (dx <= 2) & (dz <= 2) & (turn == 0) {
+                dx | (dz << 2)
+            } else {
+                packet.extend_from_slice(c);
+                3
+            };
+            header |= tag << (4 * lane);
+        }
+        packet[group] = header;
+    }
+    Ok(if errors == 0 {
+        PREDICT
+    } else if packet.len() >= 4 * n {
+        SEED
+    } else {
+        CORRECT
+    })
+}
+
 pub(super) struct Stream {
     poses: gpu::Buffer,
     config: gpu::Buffer,
@@ -92,6 +163,9 @@ pub(super) struct Stream {
     packet: Vec<u32>,
     // Keep a compressed mirror for duplicate detection and opt-in CPU reads.
     records: Vec<Pose>,
+    // Recycle the second-last frame with the producer. An empty history
+    // disables prediction until a SEED dispatch captures the previous X/Z.
+    history: Vec<Pose>,
     expanded: OnceLock<Vec<Instance>>,
     first: Instance,
 }
@@ -106,17 +180,19 @@ fn unpack([x, z, dx, dz]: Pose, slot: u32) -> Instance {
 }
 
 impl Stream {
-    fn new(device: &gpu::Device, pipeline: &gpu::ComputePipeline, source: &gpu::Buffer) -> Self {
+    fn bindings(
+        device: &gpu::Device,
+        pipeline: &gpu::ComputePipeline,
+        source: &gpu::Buffer,
+        config: &gpu::Buffer,
+        motion: bool,
+    ) -> (gpu::Buffer, gpu::BindGroup) {
         let poses = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("planar poses"),
             usage: Usage::STORAGE | Usage::COPY_DST,
-            size: source.size() / STRIDE * size_of::<Pose>() as u64,
-            mapped_at_creation: false,
-        });
-        let config = device.create_buffer(&gpu::BufferDescriptor {
-            label: Some("planar count and material"),
-            usage: Usage::UNIFORM | Usage::COPY_DST,
-            size: 8,
+            // The tail holds previous X/Z. The largest packet occupies 16 B
+            // per pose. This binding remains smaller than the instance source.
+            size: source.size() / STRIDE * if motion { 24 } else { 16 },
             mapped_at_creation: false,
         });
         let group = device.create_bind_group(&gpu::BindGroupDescriptor {
@@ -124,9 +200,25 @@ impl Stream {
             layout: &pipeline.get_bind_group_layout(0),
             entries: &std::array::from_fn::<_, 3, _>(|i| gpu::BindGroupEntry {
                 binding: i as u32,
-                resource: [&poses, source, &config][i].as_entire_binding(),
+                resource: [&poses, source, config][i].as_entire_binding(),
             }),
         });
+        (poses, group)
+    }
+
+    fn new(
+        device: &gpu::Device,
+        pipeline: &gpu::ComputePipeline,
+        source: &gpu::Buffer,
+        motion: bool,
+    ) -> Self {
+        let config = device.create_buffer(&gpu::BufferDescriptor {
+            label: Some("planar count and material"),
+            usage: Usage::UNIFORM | Usage::COPY_DST,
+            size: 8,
+            mapped_at_creation: false,
+        });
+        let (poses, group) = Self::bindings(device, pipeline, source, &config, motion);
         Self {
             poses,
             config,
@@ -135,6 +227,7 @@ impl Stream {
             params: [0; 2],
             packet: Vec::new(),
             records: Vec::new(),
+            history: Vec::new(),
             expanded: OnceLock::new(),
             first: unpack([0.; 4], 0),
         }
@@ -174,6 +267,16 @@ impl DrivenRenderer {
         self.compute.is_some() && compute::fits(&device.limits(), count.max(1) as u64)
     }
 
+    // A motion batch can advance with no payload. Query before encoding
+    // the draw, which consumes the pending prediction exactly once.
+    pub(crate) fn planar_prediction_pending(&self, id: u32) -> bool {
+        self.batches
+            .iter()
+            .find(|batch| batch.key == Key::External(id))
+            .and_then(|batch| batch.planar.as_deref())
+            .is_some_and(|s| s.dirty && s.params[1] >> 8 == PREDICT)
+    }
+
     pub(crate) fn sync_planar(
         &mut self,
         device: &gpu::Device,
@@ -207,6 +310,28 @@ impl DrivenRenderer {
         self.sync_planar_inner(device, queue, id, Update::Owned(poses), slot)
     }
 
+    pub(crate) fn sync_planar_full_owned(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        poses: &mut Vec<Pose>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.sync_planar_inner(device, queue, id, Update::FullOwned(poses), slot)
+    }
+
+    pub(crate) fn sync_planar_motion_owned(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        poses: &mut Vec<Pose>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.sync_planar_inner(device, queue, id, Update::Motion(poses), slot)
+    }
+
     fn sync_planar_inner(
         &mut self,
         device: &gpu::Device,
@@ -217,7 +342,7 @@ impl DrivenRenderer {
     ) -> Result<SyncStats, String> {
         let poses: &[Pose] = match &update {
             Update::Full(p) | Update::Delta(p) => p,
-            Update::Owned(p) => p,
+            Update::Owned(p) | Update::FullOwned(p) | Update::Motion(p) => p,
         };
         if slot >= crate::lighting::MAX_MATERIALS as u32 {
             return Err("Invalid planar material slot".into());
@@ -248,17 +373,28 @@ impl DrivenRenderer {
             Some(s) if !moved && (!s.dirty || s.params[1] >> 8 == COLOR) => COLOR,
             Some(s)
                 if moved
-                    && !matches!(update, Update::Full(_))
+                    && !matches!(update, Update::Full(_) | Update::FullOwned(_))
                     && !s.dirty
                     && !allocate
                     && !resized
                     && s.slot() == slot
                     && n <= (i32::MAX as usize) / 4 =>
             {
-                encode_edits(&s.records, poses, &mut s.packet)?
+                if matches!(update, Update::Motion(_)) {
+                    if s.history.is_empty() {
+                        if !valid(bytemuck::cast_slice(poses)) {
+                            return Err(INVALID.into());
+                        }
+                        SEED
+                    } else {
+                        encode_motion(&s.history, &s.records, poses, &mut s.packet)?
+                    }
+                } else {
+                    encode_edits(&s.records, poses, &mut s.packet)?
+                }
             }
             _ => {
-                if moved && !bytemuck::cast_slice(poses).iter().all(valid) {
+                if moved && !valid(bytemuck::cast_slice(poses)) {
                     return Err(INVALID.into());
                 }
                 FULL
@@ -292,8 +428,25 @@ impl DrivenRenderer {
                     cache: None,
                 })
             });
-            Box::new(Stream::new(device, pipeline, &data.source))
+            Box::new(Stream::new(
+                device,
+                pipeline,
+                &data.source,
+                matches!(update, Update::Motion(_)),
+            ))
         });
+        // Allocate the history tail only for streams that use prediction.
+        // SEED depends solely on the expanded instances, so replacing the
+        // packet allocation here needs neither a copy nor a second warmup.
+        if mode == SEED && stream.poses.size() < 24 * n as u64 {
+            (stream.poses, stream.group) = Stream::bindings(
+                device,
+                self.planar_pipeline.as_ref().unwrap(),
+                &data.source,
+                &stream.config,
+                true,
+            );
+        }
         let mut uploaded = 0;
         if moved || stream.slot() != slot {
             let reuse_full = !moved && stream.dirty && stream.params[1] >> 8 == FULL;
@@ -303,8 +456,8 @@ impl DrivenRenderer {
                     count = stream.packet.len() / 5;
                     bytemuck::cast_slice(&stream.packet)
                 }
-                AXIS => bytemuck::cast_slice(&stream.packet),
-                COLOR => &[][..],
+                AXIS | CORRECT => bytemuck::cast_slice(&stream.packet),
+                COLOR | PREDICT => &[][..],
                 _ if reuse_full => &[][..],
                 _ => bytes,
             };
@@ -317,6 +470,13 @@ impl DrivenRenderer {
                 queue.write_buffer(&stream.poses, 0, payload);
                 uploaded = payload.len();
             }
+            // A second pending update becomes a self-contained FULL packet.
+            // Invalidate history even on a pending material-only replacement.
+            if matches!(mode, SEED | CORRECT | PREDICT) {
+                std::mem::swap(&mut stream.records, &mut stream.history);
+            } else if mode != COLOR {
+                stream.history.clear();
+            }
             stream.dirty = true;
         }
         if moved {
@@ -328,7 +488,9 @@ impl DrivenRenderer {
             stream.expanded.take();
         }
         match update {
-            Update::Owned(staging) if moved => {
+            Update::Owned(staging) | Update::FullOwned(staging) | Update::Motion(staging)
+                if moved =>
+            {
                 // Return the previous rows intact. Producers with stable
                 // counts can refill their existing disjoint slices in place.
                 std::mem::swap(staging, &mut stream.records);
@@ -393,6 +555,28 @@ fn packet_cost_and_finite_checks() {
     // The last record still needs validation after the threshold fallback.
     next[99][0] = f32::INFINITY;
     assert!(encode_edits(&prev, &next, &mut packed).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn motion_corrects_residuals_and_reseeds() {
+    let base = [[4., -4., 0., 1.]; 10];
+    let last = [[4.25, -4.25, 0., 1.]; 10];
+    let mut next = [[4.5, -4.5, 0., 1.]; 10];
+    let mut packet = Vec::new();
+    assert_eq!(encode_motion(&base, &last, &next, &mut packet), Ok(PREDICT));
+    next[0][0] = f32::from_bits(4.5f32.to_bits() - 1);
+    next[0][1] = f32::from_bits((-4.5f32).to_bits() + 1);
+    next[1][0] = -0.;
+    next[2][2] = -0.;
+    assert_eq!(encode_motion(&base, &last, &next, &mut packet), Ok(CORRECT));
+    assert_eq!(packet[0], 0x338);
+    assert_eq!(packet[1], 0x2555);
+    assert_eq!(packet.len(), 4 + 2 * 4);
+    next.fill([0., 0., 1., 0.]);
+    assert_eq!(encode_motion(&base, &last, &next, &mut packet), Ok(SEED));
+    next[9][3] = f32::NAN;
+    assert!(encode_motion(&base, &last, &next, &mut packet).is_err());
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -549,5 +733,71 @@ fn exact_gpu_records() -> Result<(), Box<dyn std::error::Error>> {
     renderer.sync_planar_delta_owned(&device, &queue, 1, &mut staging, 8)?;
     assert_eq!(staging.as_ptr(), allocation);
     check(&mut renderer, &poses, 8)?;
+
+    // A cold motion stream needs two samples. The next two GPU dispatches
+    // must advance without any pose upload, including after a frozen draw.
+    renderer.batches[0].planar = None;
+    let motion = |r: &mut DrivenRenderer, poses: &[Pose], slot| {
+        r.sync_planar_motion_owned(&device, &queue, 1, &mut poses.to_vec(), slot)
+            .map(|s| s.bytes)
+    };
+    for step in 0..4 {
+        poses.fill([4. + step as f32 * 0.25, -4. - step as f32 * 0.25, 0., 1.]);
+        assert_eq!(
+            motion(&mut renderer, &poses, 8)?,
+            if step < 2 { 16 * n } else { 0 }
+        );
+        assert!(renderer.batches[0].planar.as_ref().unwrap().pending());
+        assert_eq!(renderer.planar_prediction_pending(1), step >= 2);
+        assert!(!renderer.planar_prediction_pending(2));
+        check(&mut renderer, &poses, 8)?;
+        assert_eq!(motion(&mut renderer, &poses, 8)?, 0);
+        assert!(!renderer.batches[0].planar.as_ref().unwrap().pending());
+        assert!(!renderer.planar_prediction_pending(1));
+        check(&mut renderer, &poses, 8)?;
+    }
+    // Exercise all nine small corrections, adjacent escapes, sign changes,
+    // the trailing partial group and recovery from a rejected update.
+    for (i, pose) in poses.iter_mut().enumerate() {
+        pose[0] = f32::from_bits(5f32.to_bits() - 1 + (i % 3) as u32);
+        pose[1] = f32::from_bits((-5f32).to_bits() - 1 + (i / 3 % 3) as u32);
+    }
+    poses[0][0] = -0.;
+    poses[1][1] = 11.;
+    poses[2][2] = -0.;
+    poses[n - 1] = [1., 2., 0., f32::INFINITY];
+    assert!(motion(&mut renderer, &poses, 8).is_err());
+    poses[n - 1][3] = -1.;
+    assert_eq!(
+        motion(&mut renderer, &poses, 8)?,
+        n.div_ceil(3) * 4 + 4 * 16
+    );
+    check(&mut renderer, &poses, 8)?;
+
+    // The final sync wins even if a correction is pending at a slot switch.
+    poses[5][0] = -11.;
+    motion(&mut renderer, &poses, 8)?;
+    assert_eq!(motion(&mut renderer, &poses, 9)?, n * 16);
+    check(&mut renderer, &poses, 9)?;
+    for full in [false, true] {
+        poses[0][1] -= 1.;
+        if full {
+            assert_eq!(
+                renderer
+                    .sync_planar_full_owned(&device, &queue, 1, &mut poses.clone(), 9)?
+                    .bytes,
+                n * 16
+            );
+        } else {
+            assert_eq!(edit(&mut renderer, &poses, 9)?, 20);
+        }
+        check(&mut renderer, &poses, 9)?;
+        poses[1][1] += 1.;
+        assert_eq!(motion(&mut renderer, &poses, 9)?, 16 * n);
+        check(&mut renderer, &poses, 9)?;
+        poses[1][1] += 1.;
+        assert_eq!(motion(&mut renderer, &poses, 9)?, 0);
+        check(&mut renderer, &poses, 9)?;
+    }
     Ok(())
 }

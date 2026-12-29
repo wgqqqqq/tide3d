@@ -304,6 +304,53 @@ fn bench_planar_vs_dense() -> Result<()> {
 
 #[test]
 #[ignore = "requires compute and indexed indirect draws"]
+fn planar_prediction_updates_visibility_without_payloads() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    for mode in [RenderMode::Direct, RenderMode::GpuDriven] {
+        rig.app.set_render_mode(mode);
+        let mut r = rig.renderer()?;
+        let mut reference = rig.renderer()?;
+        let mut poses = Vec::new();
+        let mut dense = Vec::new();
+        for n in [10_000usize, 100_000, 513, 512, 10_003] {
+            let culled = mode == RenderMode::GpuDriven;
+            let dispatches = if !culled {
+                0
+            } else if n <= 512 {
+                1
+            } else {
+                3
+            };
+            // Cross the right clip plane between steps 2 and 3 without
+            // changing the exponent of the X bit pattern at any point.
+            let mut previous = None;
+            for step in 0..5 {
+                let x = 1.0 + (step + 23) as f32 / 1024.;
+                let mut rows = vec![[x, 0.4, 0., -1.]; n];
+                // One marker moves two actual screen pixels on every step.
+                rows[0][0] = 0.515625 + step as f32 / 16.;
+                dense.clear();
+                dense.extend(rows.iter().copied().map(|pose| model(pose, 0)));
+                poses.clone_from(&rows);
+                let stats = r.sync_planar_motion_owned(d, q, 1, &mut poses, 0)?;
+                assert_eq!(stats.bytes, if step < 2 { 16 * n } else { 0 });
+                let visible = culled.then_some(if step <= 2 { n as u32 } else { 1 });
+                let image = rig.check(&mut r, visible, 1, dispatches)?;
+                assert_eq!(r.sync_planar_motion_owned(d, q, 1, &mut rows, 0)?.bytes, 0);
+                assert!(image == rig.check(&mut r, visible, 0, 0)?);
+                assert!(previous.as_ref() != Some(&image));
+                reference.sync_dense(d, q, 1, &mut dense)?;
+                assert!(image == rig.check(&mut reference, visible, 0, dispatches)?);
+                previous = Some(image);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires compute and indexed indirect draws"]
 fn planar_visibility_follows_the_final_transform() -> Result<()> {
     // A partial update may overwrite the upload packet with only one axis
     // per record. Classification must read the expanded GPU transform.

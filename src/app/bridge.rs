@@ -280,6 +280,39 @@ impl BatchRenderer {
             .sync_planar_delta_owned(device, queue, id, poses, slot)
     }
 
+    /// Write a full pose stream and recycle storage across updates. On success the contents of
+    /// `poses` are unspecified. Refill the vector before its next use.
+    pub fn sync_planar_full_owned(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        poses: &mut Vec<[f32; 4]>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_planar_full_owned(device, queue, id, poses, slot)
+    }
+
+    /// Predict from resident samples and correct bit-exactly across updates. On success the contents of
+    /// `poses` are unspecified. Refill the vector before its next use.
+    pub fn sync_planar_motion_owned(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        poses: &mut Vec<[f32; 4]>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_planar_motion_owned(device, queue, id, poses, slot)
+    }
+
+    /// Distinguish a queued GPU extrapolation from a static, unchanged pose stream.
+    pub fn planar_prediction_pending(&self, id: u32) -> bool {
+        self.renderer.planar_prediction_pending(id)
+    }
+
     /// Optional diagnostic readback of two u32 indirect counts per active
     /// batch. Record immediately after render, before submitting the encoder.
     /// Returns false for a direct draw or an invalid destination.

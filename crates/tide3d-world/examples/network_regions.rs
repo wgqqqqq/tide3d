@@ -3,6 +3,7 @@
 //! export uses retained buffers for the compact and legacy formats.
 //! TIDE_WORLD_WORKERS=auto|1|2|4|6 selects the native process policy.
 //! Pass --batch to time 6 steps per call, keeping 480 simulated ticks.
+//! Pass --fusion to compare the separate and fused full planar paths every call.
 use serde_json::json;
 use std::{hint::black_box, time::Instant};
 use tide3d_world::network::{NetworkRegions, Pose, Start};
@@ -141,7 +142,7 @@ struct Usage {
     serial_steps: usize,
     serial_exports: usize,
 }
-fn trial(n: usize, parallel: bool, steps: usize) -> ([f64; 5], Check, Usage) {
+fn trial(n: usize, parallel: bool, steps: usize, fusion: Option<bool>) -> ([f64; 5], Check, Usage) {
     let (mut world, bridge) = city(n);
     world.set_parallel(parallel);
     let mut check = Check {
@@ -165,17 +166,26 @@ fn trial(n: usize, parallel: bool, steps: usize) -> ([f64; 5], Check, Usage) {
     let interval = if steps == 1 { 15 } else { 12 };
     for t in (0..STEPS).step_by(steps) {
         let start = Instant::now();
-        world
-            .advance(steps, (120..360).contains(&t).then_some(bridge))
-            .unwrap();
+        let closed = (120..360).contains(&t).then_some(bridge);
+        if fusion == Some(true) {
+            world.advance_planar(steps, closed, &mut compact).unwrap();
+        } else {
+            world.advance(steps, closed).unwrap();
+            if fusion == Some(false) {
+                world.write_instances(ALL, &mut compact, planar);
+            }
+        }
         ticks += start.elapsed().as_secs_f64();
+        black_box(&compact);
         usage.max_step = usage.max_step.max(world.worker_count());
         usage.serial_steps += usize::from(world.worker_count() == 1);
         check.sample(&world);
         if (t + steps).is_multiple_of(interval) {
-            let start = Instant::now();
-            world.write_instances(ALL, &mut compact, planar);
-            small += start.elapsed().as_secs_f64();
+            if fusion.is_none() {
+                let start = Instant::now();
+                world.write_instances(ALL, &mut compact, planar);
+                small += start.elapsed().as_secs_f64();
+            }
             usage.max_export = usage.max_export.max(world.export_worker_count());
             usage.serial_exports += usize::from(world.export_worker_count() == 1);
             let start = Instant::now();
@@ -189,7 +199,10 @@ fn trial(n: usize, parallel: bool, steps: usize) -> ([f64; 5], Check, Usage) {
             check.include(black_box(&dst));
             assert_eq!(compact.len(), dst.len());
             for (a, b) in compact.iter().zip(&dst) {
-                assert_eq!(*a, [b[12], b[14], b[2], -b[0]]);
+                assert_eq!(
+                    a.map(f32::to_bits),
+                    [b[12], b[14], b[2], -b[0]].map(f32::to_bits)
+                );
             }
             let start = Instant::now();
             world.write_instances(LOCAL, &mut local, instance);
@@ -217,18 +230,53 @@ fn trial(n: usize, parallel: bool, steps: usize) -> ([f64; 5], Check, Usage) {
     )
 }
 
+fn fusion_comparison(steps: usize) {
+    let mut rows = vec![];
+    for n in [100, 1000] {
+        let (_, expected, _) = trial(n, false, steps, Some(false));
+        for parallel in [false, true] {
+            let mut samples = [[0.; RUNS]; 2];
+            for run in 0..=RUNS {
+                for first in 0..2 {
+                    let mode = (run + first) % 2;
+                    let (times, check, _) = trial(n, parallel, steps, Some(mode == 1));
+                    assert_eq!(expected, check);
+                    if run > 0 {
+                        samples[mode][run - 1] = times[0] * steps as f64;
+                    }
+                }
+            }
+            let [separate, fused] = samples.map(|mut a| {
+                a.sort_by(f64::total_cmp);
+                (a[RUNS / 2] * 1000.).round() / 1000.
+            });
+            rows.push(json!({"agents":n*100, "parallel":parallel,
+                "separateUs":separate, "fusedUs":fused, "signature":format!("{:016x}",expected.signature)}));
+        }
+    }
+    println!(
+        "{}",
+        json!({"clockHz":60,"ticks":480,"stepsPerCall":steps,"warmups":1,"runs":RUNS,
+        "measurement":"Median of run means, microseconds per advance + full planar output every call. No JS, upload or GPU.",
+        "requested":std::env::var("TIDE_WORLD_WORKERS").unwrap_or_else(|_|"auto".into()),"rows":rows})
+    );
+}
+
 fn main() {
     let steps = if std::env::args().any(|s| s == "--batch") {
         6
     } else {
         1
     };
+    if std::env::args().any(|s| s == "--fusion") {
+        return fusion_comparison(steps);
+    }
     let mut rows = Vec::new();
     for n in [100, 1000] {
         let mut timings = [[[0.; RUNS]; 5]; 2];
         let mut totals = [Usage::default(); 2];
-        let (_, expected, _) = trial(n, false, steps);
-        let (_, threaded, _) = trial(n, true, steps);
+        let (_, expected, _) = trial(n, false, steps, None);
+        let (_, threaded, _) = trial(n, true, steps, None);
         if steps == 1 {
             // The original 480-tick matrix + ID signature from round 27.
             let signature = if n == 100 {
@@ -243,7 +291,7 @@ fn main() {
         for i in 0..RUNS {
             for order in 0..2 {
                 let index = (order + i) % 2;
-                let (times, observed, usage) = trial(n, index == 1, steps);
+                let (times, observed, usage) = trial(n, index == 1, steps, None);
                 let total = &mut totals[index];
                 total.max_step = total.max_step.max(usage.max_step);
                 total.max_export = total.max_export.max(usage.max_export);

@@ -231,6 +231,70 @@ impl NetworkRegions {
         Ok(self.reduce())
     }
 
+    /// Advance and write [x, z, forward_x, forward_z] in stable ID order.
+    /// All regions participate. For clipped views use advance + write_instances.
+    /// Catch-up emits only on the final step and retains the caller's storage.
+    pub fn advance_planar(
+        &mut self,
+        count: usize,
+        closed: Option<usize>,
+        output: &mut Vec<[f32; 4]>,
+    ) -> Result<Stats, &'static str> {
+        if !(1..=120).contains(&count) {
+            return Err("Expected 1 to 120 steps");
+        }
+        self.regions[0].world.map.check(closed)?;
+        let size = self.regions[0].world.agents.len();
+        output.resize(self.len(), [0.; 4]);
+        if size == 0 {
+            return self.advance(count, closed);
+        }
+        let step = |(r, rows): (&mut Region, &mut [[f32; 4]])| {
+            let edge = if r.base == 0 { closed } else { None };
+            for _ in 1..count {
+                r.world.step(edge)?;
+            }
+            let [x, z] = r.origin;
+            r.world.step_with(edge, |i, a, projection| {
+                let p = projection.pose(i, a);
+                rows[i] = [
+                    (p.position[0] + x) as f32,
+                    (p.position[1] + z) as f32,
+                    p.forward[0] as f32,
+                    p.forward[1] as f32,
+                ];
+            })?;
+            Ok::<_, &'static str>(())
+        };
+        let serial = |regions: &mut [Region], dst: &mut [[f32; 4]]| {
+            regions
+                .iter_mut()
+                .zip(dst.chunks_exact_mut(size))
+                .try_for_each(step)
+        };
+        #[cfg(not(target_family = "wasm"))]
+        if self.parallel {
+            let regions = self.regions.len();
+            self.schedule
+                .run(regions, self.len(), schedule::Job::Fused(count), |pool| {
+                    let Some(pool) = pool else {
+                        return serial(&mut self.regions, output);
+                    };
+                    let grain = (regions / (pool.current_num_threads() * 8)).max(1);
+                    pool.install(|| {
+                        self.regions
+                            .par_iter_mut()
+                            .zip(output.par_chunks_exact_mut(size))
+                            .with_min_len(grain)
+                            .try_for_each(step)
+                    })
+                })?;
+            return Ok(self.reduce());
+        }
+        serial(&mut self.regions, output)?;
+        Ok(self.reduce())
+    }
+
     fn reduce(&mut self) -> Stats {
         let mut totals = Stats {
             tick: self.regions[0].world.stats.tick,
@@ -538,6 +602,78 @@ mod tests {
             assert!(threaded.worker_count() <= threaded.worker_limit());
             assert!(threaded.export_worker_count() <= threaded.worker_limit());
         }
+    }
+
+    #[test]
+    fn fused_output_is_bit_exact_through_queues_turns_and_multi_step_detours() {
+        let nodes = [[0., 0.], [20., 0.], [20., 20.], [0., 20.]];
+        let edges = [[0, 1], [1, 2], [2, 3], [3, 0]];
+        let agents: Vec<_> = (0..4)
+            .flat_map(|i| {
+                [14., 10., 6.].map(move |progress| Start {
+                    from: i,
+                    to: (i + 1) % 4,
+                    progress,
+                    cruise: 24. - progress,
+                    goal: (i + 2) % 4,
+                })
+            })
+            .collect();
+        let origins: Vec<_> = (0..2800).map(|i| [i as f64 * 20.13, -11.17]).collect();
+        let speeds: Vec<_> = (0..2800).map(|i| 0.8 + (i % 5) as f64 / 8.).collect();
+        let create = || {
+            NetworkRegions::with_speeds(&nodes, &edges, &agents, 1.35, 4., &origins, &speeds)
+                .unwrap()
+        };
+        let mut serial = create();
+        serial.set_parallel(false);
+        let mut fused = create();
+        let mut output = vec![[f32::NAN; 4]; fused.len() + 1];
+        let initial = output.as_ptr();
+        for i in 0..17 {
+            let steps = match i {
+                0 => 10,
+                5 => 9,
+                9 => 6,
+                _ => 1,
+            };
+            let closed = (4..11).contains(&i).then_some(1);
+            fused.set_parallel(i != 15);
+            assert_eq!(
+                fused.advance_planar(steps, closed, &mut output),
+                serial.advance(steps, closed)
+            );
+            assert_eq!(fused.worker_count(), fused.export_worker_count());
+            assert_eq!(fused.moving(), serial.moving());
+            assert_eq!(output.len(), serial.len());
+            assert_eq!(output.as_ptr(), initial);
+            assert!(fused.poses(ALL).eq(serial.poses(ALL)));
+            for p in serial.poses(ALL) {
+                let [x, z] = p.position;
+                let [dx, dz] = p.forward;
+                assert_eq!(
+                    output[p.id].map(f32::to_bits),
+                    [x, z, dx, dz].map(|v| (v as f32).to_bits())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn empty_and_invalid_fused_steps_keep_the_output_contract() {
+        let mut empty = NetworkRegions::new(&ROAD, &EDGES, &[], 1., 4., &[[0., 0.]]).unwrap();
+        let mut dst = vec![[1.; 4]];
+        for invalid in [(0, None), (121, None), (1, Some(5))] {
+            assert!(
+                empty
+                    .advance_planar(invalid.0, invalid.1, &mut dst)
+                    .is_err()
+            );
+            assert_eq!(empty.stats().tick, 0);
+            assert_eq!(dst, [[1.; 4]]);
+        }
+        assert_eq!(empty.advance_planar(3, None, &mut dst).unwrap().tick, 3);
+        assert!(dst.is_empty());
     }
 
     #[test]

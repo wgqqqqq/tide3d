@@ -29,6 +29,11 @@ assert([100, 10000, 100000].includes(count));
 const scale = count > 100;
 const extra = [
   'previous',
+  'r29',
+  'scan',
+  'unfused',
+  'motion',
+  'delta',
   'full',
   'manual',
   'legacy',
@@ -84,11 +89,17 @@ async function measure(mode) {
     TIDE_CITY_WORKER: mode === 'worker' ? '1' : null,
     TIDE_CITY_LIVE: ['baseline', 'live'].includes(mode) ? '1' : null,
     TIDE_CITY_MANUAL: ['previous', 'manual'].includes(mode) ? '1' : null,
+    TIDE_RETAINED_SCAN: ['r29', 'scan'].includes(mode) ? '1' : null,
+    TIDE_FUSION: ['r29', 'unfused', 'previous'].includes(mode) ? 'off' : null,
     TIDE_INSTANCE_STREAM: ['baseline', 'dense'].includes(mode)
       ? 'dense'
       : ['previous', 'full'].includes(mode)
         ? 'full'
-        : 'auto',
+        : mode === 'motion'
+          ? 'motion'
+          : ['r29', 'delta'].includes(mode)
+            ? 'delta'
+            : 'auto',
     TIDE_VISIBILITY: ['previous', 'legacy'].includes(mode) ? 'legacy' : 'auto',
     TIDE_WORLD_WORKERS:
       mode === 'baseline' ? '6' : mode.startsWith('fixed') ? mode.slice(5) : 'auto',
@@ -211,6 +222,7 @@ async function measure(mode) {
             workerLimit,
             live,
             retainedChecks,
+            retainedTracking,
             retainedScene,
             jsPhases,
             poseBytes,
@@ -240,9 +252,20 @@ async function measure(mode) {
             assert.equal(manual, Boolean(options.TIDE_CITY_MANUAL));
             if (phone) assert(hostProcess?.rssKiB > 0, 'missing on-device telemetry');
             if (options.TIDE_VISIBILITY === 'legacy') assert.equal(profile.planarClassified, 0);
-            if (planarInstances && options.TIDE_INSTANCE_STREAM === 'auto') {
-              assert(streamBytes > 0 && streamBytes <= limit);
-              assert(profile.streamByteStats.max <= limit && profile.streamByteStats.mean < limit);
+            if (retainedScene)
+              assert.equal(
+                retainedTracking,
+                manual ? 'manual' : options.TIDE_RETAINED_SCAN ? 'scan' : 'events',
+              );
+            const b = profile.batches;
+            assert.equal(b.full + b.delta + b.motion, planarInstances ? 100 : 0);
+            if (options.TIDE_FUSION === 'off') assert.equal(b.fused, 0);
+            if (planarInstances && options.TIDE_INSTANCE_STREAM !== 'auto') {
+              assert.equal(b[options.TIDE_INSTANCE_STREAM], 100);
+            }
+            if (planarInstances && options.TIDE_INSTANCE_STREAM !== 'full') {
+              assert(streamBytes >= 0 && streamBytes <= limit);
+              assert(profile.streamByteStats.max <= limit);
             } else assert.equal(profile.streamByteStats.total, 100 * limit);
             assert.equal(planarDispatches, Number(planarInstances > 0));
             assert(
@@ -257,6 +280,7 @@ async function measure(mode) {
             workMs,
             hostProcess,
             retainedChecks,
+            retainedTracking,
             exportWorkerCount,
             workerLimit,
             retainedScene,

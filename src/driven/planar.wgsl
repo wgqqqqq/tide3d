@@ -5,7 +5,7 @@ struct Instance {
     color: u32,
 }
 
-@group(0) @binding(0) var<storage, read> words: array<u32>;
+@group(0) @binding(0) var<storage, read_write> words: array<u32>;
 @group(0) @binding(1) var<storage, read_write> instances: array<Instance>;
 @group(0) @binding(2) var<uniform> config: vec2u;
 
@@ -23,6 +23,37 @@ fn write_pose(i: u32, start: u32, color: u32) {
         x, 0u, z, 0x3f800000u
     );
     instances[i].color = color;
+}
+
+// Only the current invocation reads and replaces its history. The packet
+// and the history tail never overlap, even on a full seed upload.
+fn advance(i: u32, mode: u32, color: u32) {
+    let base = 4u * config.x + 2u * i;
+    let x = instances[i].model[12];
+    let z = instances[i].model[14];
+    let previous_x = words[base];
+    let previous_z = words[base + 1u];
+    words[base] = x;
+    words[base + 1u] = z;
+    if mode == 4u {
+        write_pose(i, 4u * i, color);
+        return;
+    }
+    var tag = 5u; // both residuals zero
+    if mode == 6u {
+        let header = words[i / 3u];
+        let shift = 4u * (i % 3u);
+        tag = (header >> shift) & 15u;
+        if (tag & 3u) == 3u {
+            let earlier = header & ((1u << shift) - 1u);
+            let escapes = countOneBits(earlier & (earlier >> 1u) & 0x111u);
+            let start = (config.x + 2u) / 3u + 4u * ((header >> 12u) + escapes);
+            write_pose(i, start, color);
+            return;
+        }
+    }
+    instances[i].model[12] = x + x - previous_x + (tag & 3u) - 1u;
+    instances[i].model[14] = z + z - previous_z + (tag >> 2u) - 1u;
 }
 
 @compute @workgroup_size(64)
@@ -46,6 +77,7 @@ fn expand(@builtin(global_invocation_id) id: vec3u) {
             write_pose(words[start], start + 1u, color);
         }
         case 3u: { instances[i].color = color; }
+        case 4u, 5u, 6u: { advance(i, config.y >> 8u, color); }
         default: { write_pose(i, 4u * i, color); }
     }
 }

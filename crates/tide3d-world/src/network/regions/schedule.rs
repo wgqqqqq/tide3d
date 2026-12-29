@@ -129,6 +129,7 @@ impl Samples {
 pub(super) enum Job {
     Advance(usize),
     Export(usize),
+    Fused(usize),
 }
 
 impl Job {
@@ -138,6 +139,8 @@ impl Job {
             Job::Advance(_) => 1,
             Job::Export(0..=16) => 2,
             Job::Export(_) => 3,
+            Job::Fused(1) => 4,
+            Job::Fused(_) => 5,
         }
     }
 }
@@ -146,7 +149,7 @@ impl Job {
 pub(super) struct Schedule {
     // Single steps, catch-up batches and exports amortize scheduling
     // differently. Never hold a lock across work or user callbacks.
-    samples: [Mutex<Samples>; 4],
+    samples: [Mutex<Samples>; 6],
     last_step: AtomicUsize,
     last_export: AtomicUsize,
 }
@@ -178,24 +181,32 @@ impl Schedule {
         f: impl FnOnce(Option<&'static ThreadPool>) -> T,
     ) -> T {
         let p = policy();
-        let (count, last) = match job {
-            Job::Advance(count) => (count, &self.last_step),
-            Job::Export(_) => (1, &self.last_export),
+        let count = match job {
+            Job::Advance(count) | Job::Fused(count) => count,
+            Job::Export(_) => 1,
+        };
+        let record = |workers| {
+            if !matches!(job, Job::Export(_)) {
+                self.last_step.store(workers, Relaxed);
+            }
+            if !matches!(job, Job::Advance(_)) {
+                self.last_export.store(workers, Relaxed);
+            }
         };
         let work = agents * count;
         let limit = p.limit(regions, work);
         let Some(pool) = (limit > 1).then(pool).flatten() else {
-            last.store(1, Relaxed);
+            record(1);
             return f(None);
         };
         // Never inject a long serial catch-up into a frame for calibration.
         if !p.adaptive || work > 262_144 {
-            last.store(limit, Relaxed);
+            record(limit);
             return f(Some(pool));
         }
         let samples = &self.samples[job.slot()];
         let (parallel, pair) = samples.lock().unwrap().select();
-        last.store(if parallel { limit } else { 1 }, Relaxed);
+        record(if parallel { limit } else { 1 });
         let start = pair.map(|_| Instant::now());
         let answer = f(parallel.then_some(pool));
         if let (Some(start), Some(pair)) = (start, pair) {

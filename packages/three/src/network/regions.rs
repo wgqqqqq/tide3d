@@ -2,6 +2,7 @@
 //! A camera change updates the projection without stepping the world.
 use super::{Layout, bounds, closure, detail, index, model, summary};
 use crate::InstanceSource;
+use std::sync::Mutex;
 use tide3d::{Instance, Mat4, world::network::NetworkRegions};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -13,11 +14,22 @@ const ALL: [f64; 4] = [
     f64::INFINITY,
 ];
 
+// Borrowing through InstanceSource is read-only for the simulation.
+// A successful full planar draw requests one publication on the next
+// update. A source that stops drawing pays for at most one unused frame.
+#[derive(Default)]
+struct PlanarFrame {
+    requested: bool,
+    ready: bool,
+    rows: Vec<[f32; 4]>,
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct RegionBatch {
     world: NetworkRegions,
     view: [f64; 4],
     visible: usize,
+    frame: Option<Mutex<PlanarFrame>>,
 }
 
 impl RegionBatch {
@@ -57,6 +69,9 @@ impl RegionBatch {
             world,
             view: ALL,
             visible,
+            frame: (cfg!(target_arch = "wasm32")
+                || std::env::var("TIDE_FUSION").as_deref() != Ok("off"))
+            .then(Mutex::default),
         })
     }
     /// Nine scalar fields regardless of the number of simulated or visible agents.
@@ -71,8 +86,27 @@ impl RegionBatch {
         if steps > 120 {
             return Err("Expected 0 to 120 steps");
         }
+        let frame = self.frame.as_mut().map(|f| f.get_mut().unwrap());
         if steps > 0 {
-            self.world.advance(steps, closure(closed)?)?;
+            let edge = closure(closed)?;
+            if let Some(frame) = frame {
+                let emit = frame.requested && view == ALL;
+                if emit {
+                    self.world.advance_planar(steps, edge, &mut frame.rows)?;
+                } else {
+                    self.world.advance(steps, edge)?;
+                }
+                frame.requested = false;
+                frame.ready = emit;
+            } else {
+                self.world.advance(steps, edge)?;
+            }
+        } else if self.view != view
+            && let Some(frame) = frame
+        {
+            // A paused camera can still invalidate the projection.
+            frame.requested = false;
+            frame.ready = false;
         }
         self.view = view;
         self.visible = if view == ALL {
@@ -107,7 +141,28 @@ impl InstanceSource for RegionBatch {
     fn visible_count(&self) -> usize {
         self.visible
     }
+    fn fused_planar(&self) -> bool {
+        self.frame.as_ref().is_some_and(|f| f.lock().unwrap().ready)
+    }
+    fn recycle_planar(&self, output: &mut Vec<[f32; 4]>) {
+        // Return the renderer's old allocation directly to this producer.
+        // Restore the original staging vector for the next source, which
+        // may have a very different number of agents.
+        if let Some(frame) = &self.frame {
+            std::mem::swap(&mut frame.lock().unwrap().rows, output);
+        }
+    }
     fn write_planar(&self, output: &mut Vec<[f32; 4]>) -> bool {
+        if self.view == ALL
+            && let Some(f) = &self.frame
+        {
+            let mut frame = f.lock().unwrap();
+            frame.requested = true;
+            if std::mem::take(&mut frame.ready) {
+                std::mem::swap(&mut frame.rows, output);
+                return true;
+            }
+        }
         self.world.write_instances(self.view, output, |pose| {
             let [x, z] = pose.position;
             let [dx, dz] = pose.forward;
@@ -258,6 +313,109 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fused_planar_is_demand_driven_consumed_once_and_invalidated_on_camera_changes() {
+        let create = || test_world(&[0., 0., 1., 100., 50., 0.5]).unwrap();
+        let mut source = create();
+        source.frame = Some(Mutex::default());
+        let mut control = create();
+        control.frame = None;
+        let mut dst = Vec::new();
+        let mut expected = Vec::new();
+        let mut draw = |source: &RegionBatch, control: &RegionBatch, fused| {
+            assert_eq!(source.fused_planar(), fused);
+            let allocation = source.frame.as_ref().unwrap().lock().unwrap().rows.as_ptr();
+            assert!(source.write_planar(&mut dst));
+            assert!(control.write_planar(&mut expected));
+            if fused {
+                assert_eq!(dst.as_ptr(), allocation);
+            }
+            assert_eq!(dst, expected);
+            assert!(!source.fused_planar());
+        };
+        let update = |source: &mut RegionBatch, control: &mut RegionBatch, steps, view| {
+            assert_eq!(
+                source.update(steps, -1., view).unwrap(),
+                control.update(steps, -1., view).unwrap()
+            );
+            assert_eq!(source.snapshot(), control.snapshot());
+            assert_eq!(source.matrices(), control.matrices());
+        };
+        update(&mut source, &mut control, 1., ALL);
+        update(&mut source, &mut control, 3., ALL);
+        assert!(
+            source
+                .frame
+                .as_ref()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        draw(&source, &control, false);
+        update(&mut source, &mut control, 34., ALL);
+        assert!(source.update(1., 9., ALL).is_err());
+        update(&mut source, &mut control, 0., ALL);
+        draw(&source, &control, true);
+        draw(&source, &control, false);
+        update(&mut source, &mut control, 1., ALL);
+        assert!(source.fused_planar());
+        let local = [90., 0., 160., 100.];
+        update(&mut source, &mut control, 0., local);
+        draw(&source, &control, false);
+        update(&mut source, &mut control, 1., local);
+        draw(&source, &control, false);
+        update(&mut source, &mut control, 1., ALL);
+        draw(&source, &control, false);
+        update(&mut source, &mut control, 1., ALL);
+        assert!(source.fused_planar());
+        // Successive simulation calls without any draw must discard the
+        // unconsumed frame rather than returning stale transforms.
+        update(&mut source, &mut control, 1., ALL);
+        draw(&source, &control, false);
+        update(&mut source, &mut control, 1., ALL);
+        draw(&source, &control, true);
+    }
+
+    #[test]
+    fn recycled_rows_stay_with_the_source_across_mixed_counts_and_repeated_draws() {
+        let mut sources = [
+            test_world(&[0., 0., 1.]).unwrap(),
+            test_world(&[0., 0., 1., 100., 50., 0.5]).unwrap(),
+        ];
+        let mut records = [Vec::new(), Vec::new()];
+        for (source, previous) in sources.iter_mut().zip(&mut records) {
+            source.frame = Some(Mutex::default());
+            source.write_planar(previous);
+        }
+        let mut staging = vec![[13.; 4]; 7];
+        let scratch = staging.as_ptr();
+        for _ in 0..4 {
+            for (source, previous) in sources.iter_mut().zip(&mut records) {
+                source.update(1., -1., ALL).unwrap();
+                let old = previous.as_ptr();
+                assert!(source.fused_planar());
+                assert!(source.write_planar(&mut staging));
+                std::mem::swap(previous, &mut staging);
+                source.recycle_planar(&mut staging);
+                assert_eq!(staging.as_ptr(), scratch);
+                assert_eq!(staging, [[13.; 4]; 7]);
+                let recycled = source.frame.as_ref().unwrap().lock().unwrap().rows.as_ptr();
+                assert_eq!(recycled, old);
+                let mut another_view = Vec::new();
+                assert!(!source.fused_planar());
+                source.write_planar(&mut another_view);
+                assert_eq!(another_view, *previous);
+            }
+        }
+        // A freshly created source never publishes a recycled old frame.
+        let fresh = test_world(&[0., 0., 1.]).unwrap();
+        assert!(!fresh.fused_planar());
+        fresh.write_planar(&mut staging);
+        assert_eq!(staging, [[10., 1., 1., 0.]]);
     }
 
     #[test]

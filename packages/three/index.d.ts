@@ -201,6 +201,8 @@ export interface TideFrameInfo {
   readonly retainedScene?: boolean;
   /** Scene nodes validated for automatic reuse. Does not count instances. */
   readonly retainedChecks?: number;
+  /** Invalidation strategy of the reused scene, omitted on a fresh extraction. */
+  readonly retainedTracking?: 'events' | 'scan' | 'manual';
   readonly instanceBytes: number;
   readonly visibilityDispatches: number;
 }

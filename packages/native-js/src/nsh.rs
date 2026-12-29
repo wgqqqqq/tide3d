@@ -164,6 +164,12 @@ impl Session {
             )?;
             let to_ui = self.event.clone();
             scene.context.with(|ctx| {
+                if std::env::var("TIDE_RETAINED_SCAN").as_deref() == Ok("1") {
+                    ctx.globals()
+                        .set("__tideRetainedScan", true)
+                        .catch(&ctx)
+                        .map_err(|e| e.to_string())?;
+                }
                 ctx.globals()
                     .set(
                         "__tideViewPost",
@@ -348,6 +354,7 @@ struct Window {
     cpu: VecDeque<[u64; 2]>,
     timings: VecDeque<[f64; 5]>,
     stream_bytes: VecDeque<usize>,
+    paths: VecDeque<[usize; 5]>,
     view_bytes: VecDeque<usize>,
     completions: VecDeque<Arc<AtomicU64>>,
     frames: usize,
@@ -366,12 +373,20 @@ impl Window {
             self.cpu.pop_front();
             self.timings.pop_front();
             self.stream_bytes.pop_front();
+            self.paths.pop_front();
             self.view_bytes.pop_front();
         }
         // These disjoint wall-clock spans sum to encoding time. They
         // include waits on other CPU threads. GPU completion is separate.
         let streams = phases.streams;
         self.stream_bytes.push_back(streams.bytes);
+        self.paths.push_back([
+            streams.full_batches,
+            streams.delta_batches,
+            streams.motion_batches,
+            streams.fused_batches,
+            streams.probing_batches,
+        ]);
         self.view_bytes.push_back(phases.view_bytes);
         self.timings.push_back([
             phases.simulation_ms,
@@ -404,12 +419,15 @@ impl Window {
             let avg = |i: usize| {
                 self.timings.iter().map(|t| t[i]).sum::<f64>() / self.timings.len() as f64
             };
+            let batches = |i: usize| self.paths.iter().map(|p| p[i]).sum::<usize>();
             frame.emit(
                 "profile",
                 json!({"cpuUs":self.cpu,"completionUs":done,
                 "meanMs":{"simulate":avg(0),"extract":avg(1),"streamUpload":avg(2),
                     "otherStep":avg(3),"outsideStep":avg(4)},
                 "planarDispatches":phases.planar_dispatches,"planarClassified":phases.planar_classified,
+                "batches":{"full":batches(0),"delta":batches(1),"motion":batches(2),
+                    "fused":batches(3),"probing":batches(4)},
                 "streamBytesPerFrame":self.stream_bytes,"viewBytesTotal":self.view_bytes.iter().sum::<usize>(),
                 "planarInstances":streams.planar_instances,"denseInstances":streams.dense_instances,"streamBytes":streams.bytes,
                 "path":s.path,"draws":s.draws,"instances":s.instances,

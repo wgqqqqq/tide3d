@@ -455,6 +455,17 @@ impl Network {
     /// Existing reservations may clear. Every junction grants at most one
     /// entering vehicle, favouring the longest wait then the lowest ID.
     pub fn step(&mut self, closed: Option<usize>) -> Result<Stats, &'static str> {
+        self.step_with(closed, |_, _, _| {})
+    }
+
+    // The final phase commits each agent once. Later grants only change queue
+    // links, so a consumer can project this pose immediately, without another
+    // traversal. A simulation-only step has an empty, monomorphized callback.
+    fn step_with(
+        &mut self,
+        closed: Option<usize>,
+        mut publish: impl FnMut(usize, &Agent, &Projection<'_>),
+    ) -> Result<Stats, &'static str> {
         if closed != self.closed {
             self.map.check(closed)?;
             let next = match self.cached.take() {
@@ -516,6 +527,11 @@ impl Network {
         self.stats.waiting = 0;
         self.stats.stranded = 0;
         self.stats.occupants = 0;
+        let projection = Projection {
+            map,
+            gap: self.gap,
+            offset: self.offset,
+        };
         for (i, a) in self.agents.iter_mut().enumerate() {
             let e = map.lanes[a.lane];
             let mut d = self.free[i];
@@ -552,6 +568,7 @@ impl Network {
                 self.stats.stranded += usize::from(self.next[a.key(map)] == NONE);
             }
             self.stats.occupants += usize::from(Some(a.lane / 2) == closed);
+            publish(i, a, &projection);
         }
         Ok(self.stats)
     }
@@ -572,7 +589,24 @@ impl Network {
     }
     #[inline]
     fn pose(&self, id: usize) -> Pose {
-        let a = &self.agents[id];
+        Projection {
+            map: &self.map,
+            gap: self.gap,
+            offset: self.offset,
+        }
+        .pose(id, &self.agents[id])
+    }
+}
+
+struct Projection<'a> {
+    map: &'a RoadMap,
+    gap: f64,
+    offset: f64,
+}
+
+impl Projection<'_> {
+    #[inline]
+    fn pose(&self, id: usize, a: &Agent) -> Pose {
         let lane = self.map.lanes[a.lane];
         let at = self.map.nodes[lane.from];
         let u = lane.unit;

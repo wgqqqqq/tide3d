@@ -400,6 +400,7 @@ export class TideRenderer {
     this.setAnimationLoop(null);
     this.#disposed = true;
     this.#pending = null;
+    this.#sync?.invalidateSnapshot();
     this.#sync = null;
     this.#overlay = null;
     this.#passes?.dispose();
