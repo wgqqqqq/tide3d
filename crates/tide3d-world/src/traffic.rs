@@ -1,16 +1,11 @@
-//! Fixed-step, no-passing traffic on repeated racetracks. Progress is integer
-//! millimetres on a reference circuit. The bypass shares the main lane's
-//! headway, so no special cases are needed when the two branches merge.
-//! Simulation and save state are independent of scene residency.
-const CAPACITY: usize = 24;
-const MAX_COUNT: usize = 65_536;
-const STRAIGHT: u32 = 56_100;
-const TURN: u32 = 4_555;
-const LAP: u32 = 2 * (STRAIGHT + TURN);
-const FORK: u32 = 15_000;
-const MERGE: u32 = 33_000;
-const GAP: u32 = 3_800;
-const DIVERTED: u32 = 1 << 20;
+//! Compatibility entry for the mirrored double-loop preset. Integer motion
+//! is independent of the preset, its delivery accounting and matrix output.
+mod double_loop;
+pub mod motion;
+
+pub use double_loop::Layout;
+use motion::{MAX_COUNT, Motion};
+
 pub const HEADER: usize = 12;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -24,29 +19,10 @@ pub struct Stats {
     pub checksum: u32,
 }
 
-/// A mirrored pair fits up to 48 agents. Additional pairs form a rectangular
-/// grid beyond the first row. Local -Z is forward. Units are metres.
-#[derive(Clone, Copy, Debug)]
-pub struct Layout {
-    pub origin: [f64; 3],
-    pub scale: f64,
-    pub pairs_per_row: u32,
-}
-
-impl Default for Layout {
-    fn default() -> Self {
-        Self {
-            origin: [0.; 3],
-            scale: 1.,
-            pairs_per_row: 16,
-        }
-    }
-}
-
 #[derive(Debug)]
 pub struct Traffic {
     layout: Layout,
-    state: Vec<u32>,
+    motion: Motion,
     stats: Stats,
 }
 
@@ -54,10 +30,6 @@ fn checksum(entries: &[u32]) -> u32 {
     entries
         .iter()
         .fold(0u32, |h, p| h.wrapping_mul(31).wrapping_add(*p))
-}
-
-fn gap(p: u32, next: u32) -> u32 {
-    if next > p { next - p } else { LAP - p + next }
 }
 
 impl Traffic {
@@ -69,22 +41,14 @@ impl Traffic {
         {
             return Err("Invalid traffic count or layout");
         }
-        let mut state = vec![0; count];
-        // Fill a pair evenly; IDs on each circuit are in cyclic travel order.
-        for (lane, cars) in state.chunks_mut(CAPACITY).enumerate() {
-            let len = cars.len() as u32;
-            let phase = (lane as u32 * 1877 + 12000) % LAP;
-            for (i, p) in cars.iter_mut().enumerate() {
-                *p = (phase + i as u32 * LAP / len) % LAP;
-            }
-        }
+        let motion = Motion::new(count, double_loop::PATH)?;
         let stats = Stats {
-            checksum: checksum(&state),
+            checksum: checksum(motion.packed()),
             ..Stats::default()
         };
         Ok(Self {
             layout,
-            state,
+            motion,
             stats,
         })
     }
@@ -93,53 +57,21 @@ impl Traffic {
         self.stats
     }
     pub fn count(&self) -> usize {
-        self.state.len()
+        self.motion.positions().len()
     }
 
-    /// Each agent checks its leader's pre-step position, including across the
-    /// wrap. Closing an edge only diverts new entrants. Existing traffic clears.
     pub fn step(&mut self, closed: bool) -> Stats {
-        let mut s = Stats {
+        let events = self.motion.step(closed);
+        self.stats = Stats {
             tick: self.stats.tick + 1,
-            deliveries: self.stats.deliveries,
-            detours: self.stats.detours,
-            ..Stats::default()
+            deliveries: self.stats.deliveries + u64::from(events.crossings),
+            detours: self.stats.detours + u64::from(events.detours),
+            delivered: events.crossings,
+            moving: events.moving,
+            yielding: events.yielding,
+            checksum: events.checksum,
         };
-        for (lane, cars) in self.state.chunks_mut(CAPACITY).enumerate() {
-            let first = cars[0];
-            for i in 0..cars.len() {
-                let old = cars[i];
-                let p = old & !DIVERTED;
-                let leader = cars.get(i + 1).copied().unwrap_or(first) & !DIVERTED;
-                let mut diverted = old & DIVERTED != 0;
-                let id = (lane * CAPACITY + i) as u32;
-                let cruise = 100 + (id * 17 + 5) % 46;
-                // Reserve extra traversal time along the longer, narrower bypass.
-                let wanted = if diverted { cruise * 2 / 3 } else { cruise };
-                let speed = wanted.min(gap(p, leader) - GAP);
-                s.moving += u32::from(speed != 0);
-                s.yielding += u32::from(speed < wanted);
-                let mut q = p + speed;
-                if closed && p < FORK && q >= FORK {
-                    diverted = true;
-                    s.detours += 1;
-                }
-                if q >= MERGE {
-                    diverted = false;
-                }
-                if p < STRAIGHT && q >= STRAIGHT {
-                    s.delivered += 1;
-                }
-                if q >= LAP {
-                    q -= LAP;
-                }
-                cars[i] = if diverted { q | DIVERTED } else { q };
-                s.checksum = s.checksum.wrapping_mul(31).wrapping_add(cars[i]);
-            }
-        }
-        s.deliveries += u64::from(s.delivered);
-        self.stats = s;
-        s
+        self.stats
     }
 
     pub fn header(&self) -> [u32; HEADER] {
@@ -164,7 +96,7 @@ impl Traffic {
     pub fn snapshot(&self) -> Vec<u32> {
         let mut row = Vec::with_capacity(HEADER + self.count());
         row.extend(self.header());
-        row.extend_from_slice(&self.state);
+        row.extend_from_slice(self.motion.packed());
         row
     }
 
@@ -180,25 +112,8 @@ impl Traffic {
             return Err(bad);
         }
         let state = &row[HEADER..];
-        if checksum(state) != row[11] {
+        if checksum(state) != row[11] || !self.motion.restore(state) {
             return Err(bad);
-        }
-        for lane in state.chunks(CAPACITY) {
-            let mut length = 0;
-            for (i, &v) in lane.iter().enumerate() {
-                let p = v & !DIVERTED;
-                if p >= LAP || (p != v && !(FORK..MERGE).contains(&p)) {
-                    return Err(bad);
-                }
-                let d = gap(p, lane[(i + 1) % lane.len()] & !DIVERTED);
-                if !(GAP..=LAP).contains(&d) {
-                    return Err(bad);
-                }
-                length += d;
-            }
-            if length != LAP {
-                return Err(bad);
-            }
         }
         let wide = |i: usize| u64::from(row[i]) | (u64::from(row[i + 1]) << 32);
         self.stats = Stats {
@@ -210,7 +125,6 @@ impl Traffic {
             yielding: row[10],
             checksum: row[11],
         };
-        self.state.copy_from_slice(state);
         Ok(())
     }
 
@@ -220,76 +134,8 @@ impl Traffic {
         if out.len() != self.count() * 16 {
             return Err("Wrong traffic matrix capacity");
         }
-        let Layout {
-            origin: [x, y, z],
-            scale,
-            pairs_per_row,
-        } = self.layout;
-        for (lane, cars) in self.state.chunks(CAPACITY).enumerate() {
-            let sign = if lane % 2 == 0 { 1. } else { -1. };
-            let pair = lane / 2;
-            let (col, depth) = if pair == 0 {
-                (0, 0.)
-            } else {
-                let n = pairs_per_row as usize;
-                ((pair - 1) % n, 90. + ((pair - 1) / n) as f64 * 70.)
-            };
-            for (i, &bits) in cars.iter().enumerate() {
-                let (offset, t, dx, dz) = pose(bits);
-                let column = 4.3 + col as f64 * 8.6;
-                let px = x + scale * sign * (column + offset);
-                let pz = z - scale * (depth + t);
-                let a = (dz * scale) as f32;
-                let b = (dx * sign * scale) as f32;
-                let j = (lane * CAPACITY + i) * 16;
-                out[j..j + 16].copy_from_slice(&[
-                    a,
-                    0.,
-                    b,
-                    0.,
-                    0.,
-                    scale as f32,
-                    0.,
-                    0.,
-                    -b,
-                    0.,
-                    a,
-                    0.,
-                    px as f32,
-                    y as f32,
-                    pz as f32,
-                    1.,
-                ]);
-            }
-        }
+        double_loop::project(self.layout, &self.motion, out);
         Ok(())
-    }
-}
-
-fn pose(bits: u32) -> (f64, f64, f64, f64) {
-    let p = bits & !DIVERTED;
-    let (p, sign) = if p >= LAP / 2 {
-        (p - LAP / 2, -1.)
-    } else {
-        (p, 1.)
-    };
-    let (mut x, mut t, mut dx, mut dz) = (-1.45, 16.45 + f64::from(p) * 0.001, 0., 1.);
-    if p >= STRAIGHT {
-        let (s, c) = (f64::from(p - STRAIGHT) * std::f64::consts::PI / f64::from(TURN)).sin_cos();
-        (x, t, dx, dz) = (-1.45 * c, 72.55 + 1.45 * s, s, c);
-    } else if bits & DIVERTED != 0 {
-        let d = (p - FORK).min(MERGE - p);
-        let u = (f64::from(d) / 5000.).min(1.);
-        x += 1.2 * u * u * (3. - 2. * u);
-        let k = if p - FORK < MERGE - p { 1.44 } else { -1.44 };
-        let slope = k * u * (1. - u);
-        dz = 1. / (1. + slope * slope).sqrt();
-        dx = slope * dz;
-    }
-    if sign < 0. {
-        (-x, 89. - t, -dx, -dz)
-    } else {
-        (x, t, dx, dz)
     }
 }
 
@@ -307,14 +153,17 @@ mod tests {
             assert_eq!(clear.moving, 48);
             assert_eq!(queued.moving, 48);
             assert_eq!(clear.detours, 0);
-            for lane in closed.state.chunks(CAPACITY) {
+            let path = double_loop::PATH;
+            let progress: Vec<_> = closed.motion.positions().map(|(p, _)| p).collect();
+            for lane in progress.chunks(path.capacity) {
                 let mut sum = 0;
-                for (i, p) in lane.iter().enumerate() {
-                    let d = gap(p & !DIVERTED, lane[(i + 1) % lane.len()] & !DIVERTED);
-                    assert!(d >= GAP);
+                for (i, &p) in lane.iter().enumerate() {
+                    let next = lane[(i + 1) % lane.len()];
+                    let d = (next + path.length - p) % path.length;
+                    assert!(d >= path.spacing);
                     sum += d;
                 }
-                assert_eq!(sum, LAP);
+                assert_eq!(sum, path.length);
             }
         }
         assert!(closed.stats().yielding > 0 && closed.stats().detours > 48);
@@ -331,11 +180,11 @@ mod tests {
             other.step(true);
         }
         assert_eq!(active.stats().detours, 1);
-        assert!(active.state[0] & DIVERTED != 0);
+        assert!(active.motion.positions().next().unwrap().1);
         for _ in 0..300 {
             assert_eq!(active.step(false), other.step(true));
         }
-        assert_eq!(active.state[0] & DIVERTED, 0);
+        assert!(!active.motion.positions().next().unwrap().1);
     }
 
     #[test]
@@ -357,6 +206,31 @@ mod tests {
             assert_eq!(resumed.step(false), original.step(false));
         }
         assert_eq!(resumed.snapshot(), original.snapshot());
+    }
+
+    #[test]
+    fn legacy_v1_snapshot_keeps_branch_bits_and_rejects_out_of_range_entries() {
+        // Captured from the original two-agent preset after 50 closed steps.
+        let v1 = [1, 2, 50, 0, 0, 0, 1, 0, 0, 2, 0, 33096576, 1065091, 78755];
+        let mut world = Traffic::new(2, Layout::default()).unwrap();
+        for _ in 0..50 {
+            world.step(true);
+        }
+        assert_eq!(world.snapshot(), v1);
+        let mut resumed = Traffic::new(2, Layout::default()).unwrap();
+        resumed.restore(&v1).unwrap();
+        for invalid in [
+            u32::MAX,
+            double_loop::PATH.length,
+            v1[HEADER + 1] | (1 << 20),
+        ] {
+            let mut bad = v1;
+            bad[HEADER + 1] = invalid;
+            bad[11] = checksum(&bad[HEADER..]);
+            assert!(resumed.restore(&bad).is_err());
+            assert_eq!(resumed.snapshot(), v1);
+        }
+        assert_eq!(world.step(false), resumed.step(false));
     }
 
     #[test]

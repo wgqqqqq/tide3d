@@ -155,3 +155,49 @@ fn hide(@builtin(global_invocation_id) id: vec3u) {
     assert!(r.resident_output(d, q, 1, 1).is_err());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a compute adapter"]
+fn projection_free_steps_keep_state_without_touching_draw_storage() -> Result<()> {
+    use tide3d::instance_kernel::InstanceKernel;
+    let rig = Rig::new()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    let mut kernel = InstanceKernel::new(
+        d,
+        q,
+        r#"
+        @group(0) @binding(0) var<storage,read_write> state: array<u32>;
+        @group(0) @binding(3) var<storage,read_write> poses: array<u32>;
+        @group(0) @binding(4) var<storage,read_write> report: array<u32>;
+        @group(0) @binding(5) var<uniform> config: vec4u;
+        @compute @workgroup_size(1) fn main() {
+            state[0] += config.x;
+            report[0] = state[0];
+            report[1] = config.z;
+            report[2] = arrayLength(&poses);
+            report[3] = poses[0];
+            if config.z != 0u { poses[0] = state[0]; }
+        }"#,
+        1,
+        [&[0], &[0], &[0]],
+        4,
+    )?;
+    let output = d.create_buffer(&gpu::BufferDescriptor {
+        label: None,
+        size: 68 * 16,
+        usage: gpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    assert!(kernel.compute(1).is_err());
+    assert!(kernel.advance(121).is_err());
+    assert_eq!(kernel.advance(120)?, 16);
+    assert_eq!(kernel.advance(120)?, 0);
+    assert_eq!(kernel.read()?, [240, 0, 17, 0]);
+    kernel.dispatch(&output, 1, 0, 16)?;
+    assert_eq!(kernel.read()?, [241, 16, 272, 0]);
+    kernel.advance(1)?;
+    assert_eq!(kernel.read()?, [242, 0, 17, 0]);
+    kernel.dispatch(&output, 0, 0, 16)?;
+    assert_eq!(kernel.read()?, [242, 16, 272, 241]);
+    Ok(())
+}

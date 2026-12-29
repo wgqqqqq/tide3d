@@ -91,7 +91,10 @@ const agents = [
   { from: 3, to: 4, goal: 5, speed: 8 },
   { from: 5, to: 4, goal: 3, speed: 7 },
 ];
-const regions = [{ x: 0, z: 0 }, { x: 60, z: 0, speedScale: 0.8 }];
+const regions = [
+  { id: 'west', x: 0, z: 0 },
+  { id: 'east', x: 60, z: 0, speedScale: 0.8 },
+];
 const cars = new T.InstancedMesh(
   new T.BoxGeometry(1.4, 1, 3).translate(0, 0.5, 0),
   new T.MeshBasicMaterial({ color: 0xff7555 }),
@@ -99,11 +102,13 @@ const cars = new T.InstancedMesh(
 );
 scene.add(cars);
 const flow = new NetworkFlow(roads, { agents, regions }).bind(cars);
-game.onTick(() => flow.step());
+const repair = { region: 'east', edge: 0 };
+game.onTick(() => flow.step(flow.stats.tick < 120 ? repair : -1));
 ```
 
 - 每个区域复制一套初始车辆与路口状态，区域之间互不通车。坐标以米计，`speedScale` 默认为 1，缩放后的速度仍须满足车速上限。总车数最多 100,000，稠密路网还受路口队列表容量限制。只用一个街区时可传 `regions: [{ x: 0, z: 0 }]`。
-- `step` 和 `advance` 推进全部区域，临时封路只作用于第一个区域。观察窗口按加上区域偏移后的 XZ 坐标筛选，在网格自身或父节点的变换之前应用。稳定 ID 为区域下标乘每区车辆数再加区域内的初始下标。原生宿主可并行推进独立区域。用 `flow.workerCount` 查看最近一次推进的线程数上限，渲染完成后用 `flow.exportWorkerCount` 查看最近一次实例导出的上限。`flow.workerLimit` 是调度器允许的上限。这些值不代表实际同时占用的核心数。Web 当前串行运行，可用 `parallel: false` 在原生端强制串行。
+- `step` 和 `advance` 推进全部区域。`{ region: 'east', edge: 0 }` 按名称封路，交换声明顺序仍作用于同一区域。区域名称可选，在车队内必须唯一且非空。一次只能封闭一个区域的一条边，更换目标会重开上一条边。传数字沿用旧行为，指定第一个区域的边。省略或传 `-1` 全部开放。
+- 观察窗口按加上区域偏移后的 XZ 坐标筛选，在网格自身或父节点的变换之前应用。车辆 ID 为区域下标乘每区车辆数再加区域内的初始下标，同一车队内保持稳定。新建车队时调整声明顺序会改变车辆 ID。原生宿主可并行推进独立区域。用 `flow.workerCount` 查看最近一次推进的线程数上限，渲染完成后用 `flow.exportWorkerCount` 查看最近一次实例导出的上限。`flow.workerLimit` 是调度器允许的上限。这些值不代表实际同时占用的核心数。Web 当前串行运行，可用 `parallel: false` 在原生端强制串行。
 - 同一个车队只能绑定一个普通 `InstancedMesh`，容量必须容纳所有区域。可修改网格整体变换和标准材质，不支持逐实例颜色、变形目标或自定义着色器。绑定期间由车队维护实例数和变换，禁用网格级视锥剔除。不要改写实例属性或 `count`。JS 的 `instanceMatrix` 不随模拟更新，依赖它的 `getMatrixAt`、包围盒和射线拾取无法反映车辆位置。
 - 要在 JS 中使用矩阵或多部件车辆，先 `flow.unbind()`，再调用 `flow.sync(body, roof)`。解除绑定会还原网格的剔除选项并将实例数清零。切关时先停止更新，再调用 `flow.dispose()` 解除绑定并释放模拟。网格资源由调用方释放。
 

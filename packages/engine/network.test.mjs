@@ -355,3 +355,47 @@ test('regional rendering transfers only a summary until the caller explicitly re
   );
   road.dispose();
 });
+
+test('named closures follow regions across reordered declarations and hidden windows', () => {
+  const road = RoadNetwork.grid(3, 1);
+  const agents = [{ from: 0, to: 1, goal: 2, speed: 12, progress: 14 }];
+  const regions = [
+    { id: 'west', x: 0, z: 0 },
+    { id: 'east', x: 80, z: 0 },
+  ];
+  const a = new NetworkFlow(road, { agents, regions });
+  const b = new NetworkFlow(road, { agents, regions: [...regions].reverse() });
+  const legacy = new NetworkFlow(road, { agents, regions });
+  const hidden = { minX: 160, minZ: -10, maxX: 220, maxZ: 10 };
+  const east = { minX: 50, minZ: -10, maxX: 110, maxZ: 10 };
+  // Mutating caller-owned options must not change established identities.
+  regions[0].id = 'moved';
+  for (const invalid of [{ region: 'moved', edge: 1 }, { region: 'east', edge: 3 }, { edge: 0 }])
+    assert.throws(() => a.step(invalid), RangeError);
+  assert.equal(a.stats.tick, 0);
+  assert.throws(
+    () => new NetworkFlow(road, { agents, regions: [regions[0], regions[0]] }),
+    /unique/,
+  );
+  assert.throws(
+    () => new NetworkFlow(road, { agents, regions: [{ x: 0, z: 0, id: ' ' }] }),
+    /nonempty/,
+  );
+  const westClosure = { region: 'west', edge: 1 };
+  assert.deepEqual(a.advance(30, westClosure, hidden), legacy.advance(30, 1, hidden));
+  assert.deepEqual(b.advance(30, westClosure, hidden), a.stats);
+  for (const flow of [a, b, legacy]) {
+    assert.equal(flow.stats.visible, 0);
+    assert.equal(flow.stats.stranded, 1);
+    assert.equal(flow.observe(east).visible, 1);
+    assert(flow.agents[0].x > 76);
+  }
+  for (const closure of [{ region: 'east', edge: 1 }, -1]) {
+    assert.deepEqual(a.advance(20, closure), b.advance(20, closure));
+    const pose = ({ id, ...value }) => value;
+    assert.deepEqual(a.agents.map(pose), b.agents.map(pose).reverse());
+  }
+  assert.equal(a.stats.stranded, 0);
+  for (const flow of [a, b, legacy]) flow.dispose();
+  road.dispose();
+});

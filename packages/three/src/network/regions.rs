@@ -81,8 +81,19 @@ impl RegionBatch {
         closed: f64,
         view: [f64; 4],
     ) -> Result<Vec<f64>, &'static str> {
+        self.update_in(count, 0., closed, view)
+    }
+
+    pub fn update_in(
+        &mut self,
+        count: f64,
+        region: f64,
+        closed: f64,
+        view: [f64; 4],
+    ) -> Result<Vec<f64>, &'static str> {
         bounds(view)?;
         let steps = index(count)?;
+        let region = index(region)?;
         if steps > 120 {
             return Err("Expected 0 to 120 steps");
         }
@@ -92,14 +103,15 @@ impl RegionBatch {
             if let Some(frame) = frame {
                 let emit = frame.requested && view == ALL;
                 if emit {
-                    self.world.advance_planar(steps, edge, &mut frame.rows)?;
+                    self.world
+                        .advance_planar_in(steps, region, edge, &mut frame.rows)?;
                 } else {
-                    self.world.advance(steps, edge)?;
+                    self.world.advance_in(steps, region, edge)?;
                 }
                 frame.requested = false;
                 frame.ready = emit;
             } else {
-                self.world.advance(steps, edge)?;
+                self.world.advance_in(steps, region, edge)?;
             }
         } else if self.view != view
             && let Some(frame) = frame
@@ -201,6 +213,21 @@ impl RegionBatch {
         self.update(count, closed, [x0, z0, x1, z1])
             .map_err(tide3d::platform::browser::error)
     }
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name=advanceRegionsIn)]
+    pub fn advance_regions_in(
+        &mut self,
+        count: f64,
+        region: f64,
+        closed: f64,
+        x0: f64,
+        z0: f64,
+        x1: f64,
+        z1: f64,
+    ) -> Result<Vec<f64>, JsValue> {
+        self.update_in(count, region, closed, [x0, z0, x1, z1])
+            .map_err(tide3d::platform::browser::error)
+    }
     #[wasm_bindgen(js_name=observe)]
     pub fn inspect(&self) -> Vec<f64> {
         self.snapshot()
@@ -238,6 +265,26 @@ mod tests {
             &[0., 1., 10., 12., 2.],
             regions,
         )
+    }
+
+    #[test]
+    fn region_selection_survives_fusion_and_clipped_views() {
+        let mut flow = test_world(&[0., 0., 1., 100., 50., 1.]).unwrap();
+        flow.frame = Some(Mutex::default());
+        let mut rows = Vec::new();
+        flow.write_planar(&mut rows);
+        let summary = flow.update_in(60., 1., 1., ALL).unwrap();
+        assert_eq!(summary[3], 1.);
+        assert!(flow.fused_planar());
+        assert!(flow.update_in(1., 2., 1., ALL).is_err());
+        assert!(flow.fused_planar());
+        flow.write_planar(&mut rows);
+        assert!(rows[0][0] > 16.);
+        assert_eq!(rows[1][0], 116.);
+        flow.update_in(10., 1., 1., [90., 0., 160., 100.]).unwrap();
+        assert_eq!(flow.snapshot()[8], 116.);
+        flow.update(10., -1., ALL).unwrap();
+        assert!(flow.snapshot()[19] > 116.);
     }
 
     #[test]

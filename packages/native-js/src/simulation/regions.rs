@@ -2,6 +2,7 @@
 //! borrowed only during sync, so destroying a host cannot leave stale handles.
 use super::{Ctx, Exception, Func, Object, Rc, RefCell, Renderer, TypedArray};
 use rquickjs::Result;
+use rquickjs::function::Flat;
 use tide3d_three::network::RegionBatch;
 
 pub(super) fn bind<'js>(simulation: &Object<'js>, host: Renderer) -> Result<()> {
@@ -53,6 +54,26 @@ fn region_object<'js>(ctx: Ctx<'js>, batch: RegionBatch, host: Renderer) -> Resu
                         .as_mut()
                         .ok_or("Regional network disposed")?
                         .update(count, closed, [x0, z0, x1, z1])
+                })
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, data)
+            },
+        ),
+    )?;
+    let step = world.clone();
+    obj.set(
+        "advanceRegionsIn",
+        Func::from(
+            move |ctx: Ctx<'js>,
+                  count: f64,
+                  region: f64,
+                  closed: f64,
+                  Flat((x0, z0, x1, z1)): Flat<(f64, f64, f64, f64)>| {
+                let data = crate::phases::simulation(|| {
+                    step.borrow_mut()
+                        .as_mut()
+                        .ok_or("Regional network disposed")?
+                        .update_in(count, region, closed, [x0, z0, x1, z1])
                 })
                 .map_err(|e| Exception::throw_message(&ctx, e))?;
                 TypedArray::new(ctx, data)
@@ -127,7 +148,10 @@ fn regional_network_summary_and_disposal_in_quickjs() {
             network.free();
             network.free();
             try { network.observe() } catch(e){ disposed=/disposed/.test(e.message) }
-            missing && disposed && other.workers()===1 && other.observe()[0]===0 &&
+            const prior = other.observe()[0];
+            const named = other.advanceRegionsIn(100,1,1,100,0,120,60);
+            missing && disposed && other.workers()===1 && prior===0 &&
+              named[3]===1 && other.observe()[8]===116 &&
               summary instanceof Float64Array && summary.byteLength===72 &&
               summary[0]===2 && summary[7]===1 && summary[8]===2 &&
               detail.length===18 && detail[7]===1 &&

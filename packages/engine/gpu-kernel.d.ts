@@ -20,11 +20,14 @@ export type GpuKernelOptions =
 export class GpuKernel {
   constructor(options: GpuKernelOptions);
   readonly isGpuKernel: true;
+  /** Requested fixed steps. */
   readonly tick: number;
+  /** Submitted steps. Read the report explicitly to observe GPU completion. */
+  readonly submittedTick: number;
   /** One opaque instanced mesh. The GPU writes world-space transforms. */
   bind(mesh: InstancedMesh, visibleCount?: number): this;
   controls(packet: Packet): this;
-  /** Schedule up to 120 fixed steps before the next render. */
+  /** Schedule up to 120 fixed steps before the next render or flushSimulation. A zero visibleCount hides output only. */
   step(steps?: number, visibleCount?: number): this;
   /** Native diagnostic. Synchronously waits for the submitted work. */
   read(): Uint32Array;

@@ -1,6 +1,6 @@
 // Only configuration and display data live in JS. The native simulation holds
 // lane ownership, route choices and the delivery cursor across scene changes.
-export class Traffic {
+export class MirroredCircuit {
   #world;
   #stats;
   #matrices;
@@ -67,3 +67,6 @@ export class Traffic {
     this.#world = undefined;
   }
 }
+
+// Backwards-compatible name for the original v1 preset.
+export { MirroredCircuit as Traffic };

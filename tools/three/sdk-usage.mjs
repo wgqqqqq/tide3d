@@ -37,6 +37,7 @@ const program = ts.createProgram(
     paths: {
       '@tide3d/three': [sdk + '/index.d.ts'],
       '@tide3d/engine': ['packages/engine/index.d.ts'],
+      '@tide3d/engine/compute': ['packages/engine/gpu-kernel.d.ts'],
       '@tide3d/engine/composer': ['packages/engine/composer.d.ts'],
     },
   },

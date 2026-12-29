@@ -38,21 +38,33 @@ pub(super) fn bind<'js>(api: &Object<'js>, renderer: &Rc<RefCell<Host>>) -> rqui
                 let result = Object::new(ctx.clone())?;
                 let handle = resource.clone();
                 let owner = weak.clone();
+                let dispatch = Rc::new(move |view: Option<(u32, u32, u32)>, steps: u32| {
+                    let host = owner.upgrade().ok_or("Disposed renderer")?;
+                    let mut h = host.borrow_mut();
+                    let mut slot_ref = handle.borrow_mut();
+                    let kernel = slot_ref.as_mut().ok_or("Disposed kernel")?;
+                    let size = match view {
+                        Some((id, slot, count)) => {
+                            h.bridge.run_kernel(kernel, id, slot, count, steps)
+                        }
+                        None => h.bridge.advance_kernel(kernel, steps),
+                    }?;
+                    h.bytes += size;
+                    Ok::<_, String>(size)
+                });
+                let advance = dispatch.clone();
+                result.set(
+                    "advance",
+                    Func::from(move |ctx: Ctx, steps: u32| {
+                        advance(None, steps).map_err(|e| Exception::throw_message(&ctx, &e))
+                    }),
+                )?;
                 result.set(
                     "submit",
                     Func::from(
                         move |ctx: Ctx, id: u32, slot: u32, count: u32, steps: u32| {
-                            let err = |e: &str| Exception::throw_message(&ctx, e);
-                            let host = owner.upgrade().ok_or_else(|| err("Disposed renderer"))?;
-                            let mut h = host.borrow_mut();
-                            let mut slot_ref = handle.borrow_mut();
-                            let kernel = slot_ref.as_mut().ok_or_else(|| err("Disposed kernel"))?;
-                            let size = h
-                                .bridge
-                                .run_kernel(kernel, id, slot, count, steps)
-                                .map_err(|e| err(&e))?;
-                            h.bytes += size;
-                            Ok::<_, rquickjs::Error>(size)
+                            dispatch(Some((id, slot, count)), steps)
+                                .map_err(|e| Exception::throw_message(&ctx, &e))
                         },
                     ),
                 )?;

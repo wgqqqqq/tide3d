@@ -1,3 +1,62 @@
+// Keep the private key shared with older SDKs. Only these adapters know
+// the Rust view ABI. A new producer supplies submit without a registry.
+export const instanceSource = Symbol.for('tide3d.network.regions');
+
+function borrowedView(web, native, regional) {
+  return (source, backend, batch, slot, counters, matrix) => {
+    counters.boundBatches++;
+    counters.boundInstances += source.count;
+    if (regional) {
+      counters.regionBatches++;
+      counters.regionInstances += source.count;
+    }
+    const last = batch.state;
+    const reuse =
+      last?.source === source &&
+      last.slot === slot &&
+      matrix.length === 16 &&
+      last.matrix.every((x, i) => x === matrix[i]);
+    if (reuse && last.revision === source.revision && last.count === source.count) return 0;
+
+    // Compare at the original precision but only transfer the f32 parent.
+    // A failed upload must leave the previous revision available for retry.
+    const parent = reuse ? last.parent : Float32Array.from(matrix);
+    let bytes;
+    if (typeof backend[web] === 'function')
+      bytes = backend[web](batch.id, slot, parent, source.world);
+    else if (typeof source.world?.[native] === 'function')
+      bytes = source.world[native](batch.id, slot, parent);
+    else throw Error('Tide3D: Bound instances require a compatible Tide3D renderer');
+    counters.transferCalls++;
+    counters.transferBytes += parent.byteLength;
+    if (!reuse) batch.state = { source, slot, matrix: Array.from(matrix), parent };
+    batch.state.revision = source.revision;
+    batch.state.count = source.count;
+    return bytes;
+  };
+}
+
+const adapters = Object.freeze({
+  flow: borrowedView('sync_flow', 'syncFlow', false),
+  regions: borrowedView('sync_regions', 'syncRegions', true),
+});
+
+export function submitInstances(source, backend, batch, slot, counters, matrix) {
+  // Geometry prewarming must not consume pending simulation or producer data.
+  if (backend.prewarm === true) return 0;
+  if (typeof source.submit === 'function')
+    return source.submit(backend, batch, slot, counters, matrix, adapters);
+
+  // Pre-protocol bindings put submit on the world or only exposed a view.
+  // The original regional binding did not carry a discriminator.
+  if (typeof source.world?.submit === 'function')
+    return source.world.submit(backend, batch, slot, counters, matrix);
+  if (source.kind === 'flow') return adapters.flow(source, backend, batch, slot, counters, matrix);
+  if (source.kind === 'regions' || source.kind === undefined)
+    return adapters.regions(source, backend, batch, slot, counters, matrix);
+  throw TypeError('Tide3D: Bound instance source has no submit method');
+}
+
 // Compare private native matrix versions and material tints. The version is
 // unique to one matrix write in this QuickJS runtime. A public array, custom
 // transform or legacy backend retains the ordinary sync path.

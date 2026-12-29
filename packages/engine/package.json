@@ -3,9 +3,14 @@
   "version": "0.2.0",
   "description": "Fixed-step games and inspection on Tide3D Three objects",
   "type": "module",
+  "sideEffects": false,
   "main": "./index.js",
   "types": "./index.d.ts",
   "exports": {
+    "./compute": {
+      "types": "./gpu-kernel.d.ts",
+      "import": "./gpu-kernel.js"
+    },
     "./composer": {
       "types": "./composer.d.ts",
       "import": "./composer.js"
@@ -73,6 +78,7 @@
     "procedural.d.ts",
     "instance-binding.js",
     "network.js",
+    "network-regions.js",
     "network.d.ts",
     "NETWORK.md",
     "gpu-kernel.js",

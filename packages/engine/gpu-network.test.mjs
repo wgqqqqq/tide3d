@@ -72,7 +72,7 @@ test('seeds encode FIFO links in local slot order and preserve integer cruise di
   assert.equal(state[22], 9000);
   assert.equal(controls[0], 0xffffffff);
   assert.deepEqual(controls.slice(4, 13), open);
-  assert.deepEqual(controls.slice(13), open);
+  assert.deepEqual(controls.slice(13, 22), open);
   for (const patch of [
     { agents: [] },
     { agents: Array(129).fill(agents[0]) },
@@ -141,7 +141,7 @@ test('flow sends closure updates only on change and never labels late observatio
   ]);
   assert.equal(changes.length, 1);
   assert.deepEqual(changes[0].slice(4, 13), road.nextLanes(1));
-  assert.deepEqual(changes[0].slice(13), road.nextLanes());
+  assert.deepEqual(changes[0].slice(13, 22), road.nextLanes());
   const pending = flow.inspectAsync();
   flow.step();
   render();
@@ -187,4 +187,79 @@ test('fixed JS control preserves headway and runs all regions behind a local vie
   assert.equal(flow.step().visible, 4);
   assert.equal(flow.stats.stranded, 0);
   flow.dispose();
+});
+
+test('a non-leading projection changes slots without changing a pending closure or its report', async () => {
+  const road = RoadNetwork.grid(3, 1);
+  const regions = [
+    { id: 'west', x: 0, z: 0 },
+    { id: 'north', x: 0, z: 80 },
+    { id: 'east', x: 80, z: 0 },
+  ];
+  const blank = { ...local, minX: 120, maxX: 180 };
+  const east = { ...local, minX: 50, maxX: 110 };
+  const both = { ...local, maxX: 110 };
+  const closure = { region: 'east', edge: 1 };
+  assert.throws(
+    () => new GpuNetworkFlow(road, { agents, regions: [regions[0], regions[0]] }),
+    /unique/,
+  );
+  const mesh = {
+    isInstancedMesh: true,
+    instanceMatrix: { count: 6, array: new Float32Array(96), version: 0 },
+    material: {},
+    frustumCulled: true,
+  };
+  const flow = new GpuNetworkFlow(road, { agents, regions, view: blank }).bind(mesh);
+  const packets = [];
+  let report = new Uint32Array(24);
+  const host = {
+    create_kernel(shader, groups, state, data, control) {
+      packets.push(control.slice());
+      return {
+        controls: (v) => packets.push(v.slice()),
+        submit: () => 0,
+        read: () => report,
+        free() {},
+      };
+    },
+  };
+  const batch = { id: 1 };
+  const counters = { boundBatches: 0, boundInstances: 0, transferCalls: 0, transferBytes: 0 };
+  const identity = Array.from({ length: 16 }, (_, i) => +(i % 5 === 0));
+  const render = () => mesh[instanceSource].world.submit(host, batch, 0, counters, identity);
+  assert.equal(mesh.count, 0);
+  assert.throws(() => flow.step({ region: 'missing', edge: 1 }), /region/);
+  assert.throws(() => flow.step(closure, { ...east, maxX: 80 }), /whole/);
+  assert.equal(flow.stats.tick, 0);
+  flow.step(closure, local);
+  assert.equal(flow.submittedTick, 0);
+  flow.observe(east);
+  assert.equal(mesh.count, 2);
+  assert.throws(() => flow.step(1), /pending/);
+  render();
+  assert.equal(flow.submittedTick, 1);
+  const none = 0xffffffff;
+  assert.deepEqual(Array.from(packets[0].slice(0, 3)), [1, 2, 22]);
+  assert.deepEqual(Array.from(packets[0].slice(22)), [none, none, 0]);
+  report[23] = 2;
+  const prior = flow.inspectAsync();
+  flow.step(closure, { ...east, minX: 48 });
+  render();
+  assert.equal(packets.length, 1);
+  flow.step({ region: 'west', edge: 1 }, both);
+  render();
+  assert.deepEqual(Array.from(packets[1].slice(22)), [0, none, 2]);
+  assert.deepEqual(packets[1].slice(13, 22), road.nextLanes());
+  assert.throws(() => flow.inspect(), /sync/);
+  report = new Uint32Array(24);
+  report[7] = 2;
+  assert.equal(flow.inspect().observedTick, 3);
+  assert.equal((await prior).observedTick, 1);
+  assert.equal(flow.stats.observedTick, 3);
+  assert.equal(flow.observe(blank).visible, 0);
+  assert.equal(flow.observe().visible, 6);
+  assert.equal(flow.stats.tick, 3);
+  flow.dispose();
+  road.dispose();
 });

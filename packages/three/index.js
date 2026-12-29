@@ -20,6 +20,19 @@ export { heightfieldGeometry, PointIndex2D } from './geometry.js';
 
 import { TargetPasses, validateTarget, readsTarget, requiresScenePass } from './targets.js';
 
+const pendingSimulation = Symbol.for('tide3d.pendingSimulation');
+
+function submitPending(root, backend, counters) {
+  const jobs = root[pendingSimulation];
+  if (!jobs?.size) return;
+  counters ??= {};
+  counters.transferCalls ??= 0;
+  counters.transferBytes ??= 0;
+  counters.instanceBytes ??= 0;
+  // Successful jobs remove themselves. Failures remain scheduled for retry.
+  for (const submit of jobs) submit(backend.kernelOwner ?? backend, counters);
+}
+
 // Report only offscreen renderbuffer capabilities that this renderer
 // actually exposes. Native surface MSAA is separate from user-created targets.
 const renderbufferQueries = Object.freeze({
@@ -249,6 +262,11 @@ export class TideRenderer {
     if (typeof run !== 'function') throw TypeError('Expected a standalone GpuKernel');
     run.call(kernel, this.#backend, steps);
   }
+  flushSimulation(root) {
+    if (!this.#backend || this.#disposed) throw Error('Await renderer.ready before computing');
+    if (!root?.isObject3D) throw TypeError('Expected a scene or Object3D');
+    submitPending(root, this.#backend);
+  }
   compile(scene, camera) {
     if (this.#disposed) throw new Error('Cannot compile after dispose()');
     if (!scene?.isObject3D || !camera?.isCamera)
@@ -284,7 +302,7 @@ export class TideRenderer {
           createTransformTree: backend.createTransformTree?.bind(backend),
           update_indices: backend.update_indices?.bind(backend),
           sync: backend.sync.bind(backend),
-          kernelOwner: backend,
+          prewarm: true,
           sync_autonomous: backend.sync_autonomous?.bind(backend),
           seek_autonomous: backend.seek_autonomous?.bind(backend),
           remove: backend.remove.bind(backend),
@@ -392,6 +410,8 @@ export class TideRenderer {
         revision,
       );
     }
+    // Visible producers have already consumed their tickets in the draw pass.
+    submitPending(scene, this.#backend, render.frame !== frame ? this.info.tide : undefined);
     if (render.frame !== frame) this.info.tide.shaderPolicy = this.shaderPolicy;
     // Replay collects references here. Rust reads them only after the
     // queue has drained, outside of the CPU submission measurement.

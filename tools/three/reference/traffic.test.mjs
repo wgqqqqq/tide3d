@@ -98,3 +98,57 @@ test('a closure changes throughput without overlapping 2.6 by 0.8 hulls', () => 
   });
   assert.deepEqual(deliveries, [98, 86]);
 });
+
+// Frozen from 49f46c4:tools/three/reference/vanilla-traffic.js. Run these
+// options from tick 0 with the edge closed only on tick 29. The inputs are
+// literal v1 saves so a change to both current implementations cannot hide a
+// migration failure. Pose rows hold matrix elements [0, 2, 12, 14].
+test('v1 traffic resumes at the fork, delivers once and rejoins after reopening', (t) => {
+  const options = { count: 3, origin: [-4, 0.75, 7], scale: 1.5 };
+  const atFork = [1, 3, 28, 0, 0, 0, 0, 0, 0, 3, 0, 16185517, 14940, 55852, 96765];
+  const diverted = [1, 3, 29, 0, 0, 0, 1, 0, 0, 3, 0, 1023971879, 1063621, 55974, 96904];
+  const matrices = (...rows) =>
+    new Float32Array(
+      rows.flatMap(([a, b, x, z]) => [a, 0, b, 0, 0, 1.5, 0, 0, -b, 0, a, 0, x, 0.75, z, 1]),
+    );
+
+  const first = new Traffic(options, atFork);
+  t.after(() => first.dispose());
+  assert.deepEqual(first.snapshot(), atFork);
+  assert.equal(first.step(true).detours, 1);
+  assert.deepEqual(first.snapshot(), diverted);
+
+  const restored = new Traffic(options, diverted);
+  t.after(() => restored.dispose());
+  assert.deepEqual(
+    restored.matrices,
+    matrices(
+      [1.4998762607574463, 0.019263451918959618, 0.2754347622394562, -40.24250030517578],
+      [1.5, 0, 0.275, -101.636],
+      [-1.5, -0, 4.625, -47.4515],
+    ),
+  );
+  assert.equal(restored.step(false).delivered, 0);
+  assert.equal(restored.step(false).delivered, 1);
+  assert.deepEqual(
+    restored.snapshot(),
+    [1, 3, 31, 0, 1, 0, 1, 0, 1, 3, 0, 1024114261, 1063761, 56218, 97182],
+  );
+  assert.deepEqual(
+    restored.matrices,
+    matrices(
+      [1.4980294704437256, 0.07686185091733932, 0.28221026062965393, -40.45249938964844],
+      [1.495035171508789, 0.12194253504276276, 0.28219908475875854, -102.00181579589844],
+      [-1.5, -0, 4.625, -47.0345],
+    ),
+  );
+  for (let tick = 32; tick <= 286; tick++) restored.step(false);
+  assert.deepEqual(
+    restored.snapshot(),
+    [1, 3, 286, 0, 1, 0, 1, 0, 0, 3, 0, 34465120, 33035, 87328, 11317],
+  );
+  assert.deepEqual(
+    restored.matrices,
+    matrices([1.5, 0, 0.275, -67.2275], [-1.5, -0, 4.625, -61.8155], [1.5, 0, 0.275, -34.6505]),
+  );
+});

@@ -1,6 +1,6 @@
 // Each workgroup owns one independent network. All decisions are based on
 // the same integer snapshot. Only the final projection uses floating point.
-export default String.raw`
+export default `
 @group(0) @binding(0) var<storage, read_write> state: array<u32>;
 @group(0) @binding(1) var<storage, read> data: array<u32>;
 @group(0) @binding(2) var<storage, read> controls: array<u32>;
@@ -101,7 +101,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i:
     let seed = origins + regions * 2u + id * 3u;
     let base = id * 8u;
     let stats = region * 8u;
-    let closed = select(NONE, controls[0], region == 0u);
+    let closed = select(NONE, controls[0], region == controls[1]);
     let present = i < width;
     let me = i + 1u;
 
@@ -260,8 +260,14 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i:
             if rerouted != 0u { atomicAdd(&totals[2], rerouted); }
             if violations != 0u { atomicAdd(&totals[3], violations); }
         }
-        if id < config.z {
-            project(id, point(origins + 2u * region), lane, previous, p, gap);
+        // Remap only the projection. State, links and report slots never move.
+        var slot = id;
+        if controls[2] != 0u {
+            let start = controls[controls[2] + region];
+            slot = select(start + i, NONE, start == NONE);
+        }
+        if slot < config.z {
+            project(slot, point(origins + 2u * region), lane, previous, p, gap);
         }
     }
     workgroupBarrier();

@@ -1,6 +1,7 @@
 // The render-target path supports MeshBasicMaterial and a subset of GLSL ES
 // ShaderMaterial. Naga validates both stages. Keep geometry, texture and
 // program handles persistent, with one command stream per render() pass.
+import { instanceSource } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
 import {
@@ -32,7 +33,6 @@ import {
 } from './three.core.js';
 
 const empty = new Uint8Array(0);
-const regionOwner = Symbol.for('tide3d.network.regions');
 const requireValue = (ok, message) => {
   if (!ok) throw Error('Tide3D render targets: ' + message);
 };
@@ -74,7 +74,7 @@ export function requiresScenePass(scene) {
     if (
       o.isPoints ||
       o.isLine ||
-      (o.isMesh && (o[regionOwner] || (!m.isShaderMaterial && !m.isMeshBasicMaterial)))
+      (o.isMesh && (o[instanceSource] || (!m.isShaderMaterial && !m.isMeshBasicMaterial)))
     )
       found = true;
   });
@@ -1060,7 +1060,7 @@ export class TargetPasses {
             (error?.message ?? error),
         );
       }
-      requireValue(!o[regionOwner], 'Bound instances require the standard material path');
+      requireValue(!o[instanceSource], 'Bound instances require the standard material path');
       let n = o.isInstancedMesh ? o.count : 1;
       if (!o.isInstancedMesh && g.isInstancedBufferGeometry) {
         n = g.instanceCount;

@@ -5,6 +5,14 @@ export class RegionFlow {
     this.project = project;
     this.road = road;
     this.regions = regions;
+    this.regionIds = new Map();
+    regions.forEach(({ id }, i) => {
+      if (id === undefined) return;
+      if (typeof id !== 'string' || !id.trim() || this.regionIds.has(id))
+        throw RangeError('Invalid region ID');
+      this.regionIds.set(id, i);
+    });
+    this.region = 0;
     // The GPU comparison uses integer motion and the same graph/queues.
     // Leave the default floating-point reference available for Rust runs.
     const unit = fixed ? 60000 : 1;
@@ -87,7 +95,7 @@ export class RegionFlow {
     const goal = this.goal[i];
     return goal !== to ? goal : goal === this.home[i] ? this.away[i] : this.home[i];
   }
-  move(closed) {
+  move(closed, region = 0) {
     const {
       links,
       lookup,
@@ -109,14 +117,15 @@ export class RegionFlow {
       gap,
       width,
     } = this;
-    if (closed !== this.closed) {
+    if (closed !== this.closed || region !== this.region) {
       if (closed >= 0) {
         if (this.detourEdge !== closed) {
           this.detourEdge = closed;
           this.detour = this.road.plan(closed);
         }
-        const before = this.next ?? open;
-        for (let i = 0; i < width; i++) {
+        const before = region === this.region ? (this.next ?? open) : open;
+        const first = region * width;
+        for (let i = first; i < first + width; i++) {
           const via = links[lane[i]].to,
             k = via * n + this.target(i, via);
           if (before[k] >= 0 && this.detour[k] >= 0 && before[k] !== this.detour[k])
@@ -125,6 +134,7 @@ export class RegionFlow {
       }
       this.next = closed < 0 ? open : this.detour;
       this.closed = closed;
+      this.region = region;
     }
     let moving = 0,
       waiting = 0,
@@ -135,7 +145,7 @@ export class RegionFlow {
         end = first + width,
         b = r * n,
         f = r * links.length;
-      const next = r === 0 && closed >= 0 ? this.next : open;
+      const next = r === region && closed >= 0 ? this.next : open;
       priority.fill(-1);
       for (let i = first; i < end; i++) {
         const a = ahead[i],
@@ -177,7 +187,7 @@ export class RegionFlow {
             goal[i] = goal[i] === home[i] ? away[i] : home[i];
           }
           link = links[dest];
-          if (r === 0 && link.edge === closed) this.violations++;
+          if (r === region && link.edge === closed) this.violations++;
         } else {
           d = Math.min(d, Math.max(0, link.length - gap - p[i]));
           p[i] += d;
@@ -189,7 +199,7 @@ export class RegionFlow {
           age[i]++;
           waiting++;
         } else age[i] = 0;
-        if (r === 0 && link.edge === closed) occupants++;
+        if (r === region && link.edge === closed) occupants++;
         if (next[link.to * n + this.target(i, link.to)] < 0) stranded++;
       }
     }
@@ -205,7 +215,13 @@ export class RegionFlow {
   advance(steps, closed = -1, view) {
     const timing = this.timing;
     const begin = timing ? performance.now() : 0;
-    for (let i = 0; i < steps; i++) this.move(closed);
+    let region = 0;
+    if (closed && typeof closed === 'object') {
+      region = this.regionIds.get(closed.region);
+      if (region === undefined) throw RangeError('Unknown region');
+      closed = closed.edge;
+    }
+    for (let i = 0; i < steps; i++) this.move(closed, region);
     const moved = timing ? performance.now() : 0;
     const stats = this.observe(view);
     if (timing) {

@@ -33,8 +33,66 @@ function projection(update) {
 }`;
 }
 
-// Resources belong to the bound mesh, not its transient draw batch. Changing
-// camera, material slot or visible prefix must never rewind the simulation.
+// A subtree can be rendered or flushed without traversing its hidden nodes.
+// Track only bound producers and move their tickets on Object3D reparenting.
+// Neither the renderer nor a global registry keeps detached scenes alive.
+const pendingSimulation = Symbol.for('tide3d.pendingSimulation');
+
+function trackSimulation(mesh, submit) {
+  const path = [];
+  let pending = false,
+    disposed = false;
+  function detach() {
+    for (const node of path) {
+      node.removeEventListener?.('added', attach);
+      node.removeEventListener?.('removed', attach);
+      node[pendingSimulation]?.delete(submit);
+    }
+    path.length = 0;
+  }
+  function attach() {
+    // EventDispatcher copies listeners before dispatch. Another listener
+    // may dispose the producer while this callback is already in that copy.
+    if (disposed) return;
+    detach();
+    for (let node = mesh; node; node = node.parent) {
+      path.push(node);
+      node.addEventListener?.('added', attach);
+      node.addEventListener?.('removed', attach);
+      if (!node[pendingSimulation])
+        Object.defineProperty(node, pendingSimulation, { value: new Set() });
+      if (pending) node[pendingSimulation].add(submit);
+    }
+  }
+  try {
+    attach();
+  } catch (error) {
+    detach();
+    throw error;
+  }
+  return {
+    request() {
+      if (pending) return;
+      pending = true;
+      for (const node of path) node[pendingSimulation].add(submit);
+    },
+    complete() {
+      if (!pending) return;
+      pending = false;
+      for (const node of path) node[pendingSimulation].delete(submit);
+    },
+    dispose() {
+      disposed = true;
+      detach();
+    },
+  };
+}
+
+const compute = Symbol.for('tide3d.compute');
+const projectionControls = Symbol.for('tide3d.projection');
+
+// A visible batch can fuse a pending step with projection. Other batches
+// project the same state with zero steps, including after a headless flush.
 export class GpuKernel {
   #seed;
   #pending = 0;
@@ -51,6 +109,7 @@ export class GpuKernel {
   #mesh;
   #owner;
   #resident;
+  #ticket;
   constructor({
     state,
     update,
@@ -89,6 +148,9 @@ export class GpuKernel {
   get tick() {
     return this.#clock;
   }
+  get submittedTick() {
+    return this.#clock - this.#pending;
+  }
   #live() {
     if (!this.#seed) throw Error('GpuKernel disposed');
   }
@@ -99,28 +161,46 @@ export class GpuKernel {
     if (!mesh?.material || Array.isArray(mesh.material) || mesh.material.transparent)
       throw TypeError('GpuKernel expects a single opaque material');
     const capacity = this.#capacity ?? mesh.instanceMatrix?.count;
-    if (!Number.isSafeInteger(visible) || visible < 1 || visible > capacity)
+    if (!Number.isSafeInteger(visible) || visible < 0 || visible > capacity || !capacity)
       throw RangeError('Invalid visible prefix');
-    this.#mesh = bindInstances(
+    const previous = mesh.count;
+    bindInstances(
       { submit: (...args) => this.#submit(...args) },
       'kernel',
       mesh,
       capacity,
       visible,
     );
+    try {
+      this.#ticket = trackSimulation(mesh, (host, counters) => this.#advance(host, counters));
+    } catch (error) {
+      unbindInstances(mesh);
+      mesh.count = previous;
+      throw error;
+    }
+    this.#mesh = mesh;
+    this.#ticket.request();
     this.#capacity = capacity;
     this.#visible = visible;
     return this;
   }
   controls(values) {
     this.#live();
-    if (this.#pending) throw Error('Render pending steps before changing controls');
+    if (this.#pending) throw Error('Submit pending steps before changing controls');
+    return this[projectionControls](values);
+  }
+  // Trusted adapters can move a view independently of their simulation inputs.
+  [projectionControls](values) {
+    this.#live();
     const next = packet(values);
     if (next.length !== this.#control.length) throw RangeError('Control length cannot change');
     this.#control = next;
     this.#dirty = true;
     this.#revision++;
-    if (this.#mesh) updateInstances(this.#mesh, this.#visible);
+    if (this.#mesh) {
+      updateInstances(this.#mesh, this.#visible);
+      this.#ticket.request();
+    }
     return this;
   }
   step(steps = 1, visible = this.#visible) {
@@ -128,19 +208,22 @@ export class GpuKernel {
     if (!this.#mesh) throw Error('Bind a mesh before stepping');
     if (!Number.isInteger(steps) || steps < 0 || steps + this.#pending > 120)
       throw RangeError('Expected at most 120 pending fixed steps');
-    if (!Number.isSafeInteger(visible) || visible < 1 || visible > this.#capacity)
+    if (!Number.isSafeInteger(visible) || visible < 0 || visible > this.#capacity)
       throw RangeError('Invalid visible prefix');
-    if (steps || this.#visible !== visible) this.#revision++;
+    if (steps || this.#visible !== visible) {
+      this.#revision++;
+      this.#ticket.request();
+    }
     this.#pending += steps;
     this.#clock += steps;
     this.#visible = visible;
     updateInstances(this.#mesh, visible);
     return this;
   }
-  [Symbol.for('tide3d.compute')](host, steps) {
+  [compute](host, steps) {
     this.#live();
     if (this.#mesh || this.#capacity !== undefined)
-      throw Error('Use step and render for instance kernels');
+      throw Error('Use step and render or flushSimulation for instance kernels');
     if (!Number.isSafeInteger(steps) || steps < 0 || steps > 120)
       throw RangeError('Expected 0–120 fixed steps');
     this.#revision++;
@@ -148,11 +231,29 @@ export class GpuKernel {
     this.#run(host, 0, 0, 0, steps);
     this.#clock += steps;
   }
+  #advance(host, counters) {
+    const seed = this.#prepare(host, counters);
+    if (!this.#resident.advance && !host.advance_kernel)
+      throw Error(
+        'TIDE_MISSING_KERNEL_ADVANCE: rebuild the Tide3D host for simulation without a view',
+      );
+    const config = this.#resident.advance
+      ? this.#resident.advance(this.#pending)
+      : host.advance_kernel(this.#resident, this.#pending);
+    this.#complete();
+    counters.transferCalls++;
+    counters.instanceBytes += seed + config;
+  }
+  #complete() {
+    this.#submitted = this.#revision;
+    this.#pending = 0;
+    this.#ticket?.complete();
+  }
   #run(host, id, slot, visible, steps) {
     const bytes = this.#resident.submit
       ? this.#resident.submit(id, slot, visible, steps)
       : host.run_kernel(this.#resident, id, slot, visible, steps);
-    this.#submitted = this.#revision;
+    this.#complete();
     return bytes;
   }
   #prepare(host, counters) {
@@ -200,14 +301,13 @@ export class GpuKernel {
       return bytes;
     const config = this.#run(host, batch.id, slot, this.#visible, this.#pending);
     counters.transferCalls++;
-    this.#pending = 0;
     batch.state = { kernel: this, slot, visible: this.#visible, revision: this.#revision };
     return bytes + config;
   }
   #rendered() {
     this.#live();
     if (!this.#resident || this.#pending || this.#submitted !== this.#revision)
-      throw Error('Render before reading the kernel report');
+      throw Error('Render or flushSimulation before reading the kernel report');
     return this.#resident;
   }
   read() {
@@ -220,6 +320,8 @@ export class GpuKernel {
     return kernel.ticket ? kernel.ticket().read() : kernel.read();
   }
   dispose() {
+    this.#ticket?.dispose();
+    this.#ticket = undefined;
     unbindInstances(this.#mesh);
     this.#resident?.free();
     this.#mesh = this.#seed = this.#control = this.#resident = this.#owner = undefined;

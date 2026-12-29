@@ -12,6 +12,7 @@ pub struct InstanceKernel {
     pipeline: gpu::ComputePipeline,
     storage: [gpu::Buffer; 5],
     output: Option<(Option<gpu::Buffer>, gpu::BindGroup)>,
+    scratch: Option<gpu::Buffer>,
     writes_instances: bool,
     config: Option<[u32; 4]>,
     groups: u32,
@@ -172,6 +173,7 @@ impl InstanceKernel {
             pipeline,
             storage,
             output: None,
+            scratch: None,
             writes_instances,
             config: None,
             groups,
@@ -212,6 +214,27 @@ impl InstanceKernel {
 
     pub fn writes_instances(&self) -> bool {
         self.writes_instances
+    }
+
+    /// Advance a bound kernel without a view. Binding 3 still needs a valid
+    /// buffer even when visibleCount is zero. Validation caps its minimum
+    /// binding size at one instance. Never alias a previous draw allocation.
+    pub fn advance(&mut self, steps: u32) -> Result<usize, String> {
+        if !self.writes_instances || steps > 120 {
+            return Err("Expected a bound kernel and at most 120 fixed steps".into());
+        }
+        let scratch = self
+            .scratch
+            .get_or_insert_with(|| {
+                self.device.create_buffer(&gpu::BufferDescriptor {
+                    label: Some("kernel without projection"),
+                    size: 68,
+                    usage: Usage::STORAGE,
+                    mapped_at_creation: false,
+                })
+            })
+            .clone();
+        self.encode(Some(&scratch), [steps, 0, 0, 0])
     }
 
     /// Dispatch a standalone kernel with no mesh dependency.

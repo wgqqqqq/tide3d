@@ -33,7 +33,13 @@ try {
     }),
   );
   // Only expose the SDK sources imported by this check.
-  for (const file of ['network.js', 'flow.js', 'route.js', 'instance-binding.js']) {
+  for (const file of [
+    'network.js',
+    'network-regions.js',
+    'flow.js',
+    'route.js',
+    'instance-binding.js',
+  ]) {
     const body = await readFile(new URL('../engine/' + file, import.meta.url));
     await page.route(site.url + 'engine/' + file, (route) =>
       route.fulfill({ contentType: 'text/javascript', body }),

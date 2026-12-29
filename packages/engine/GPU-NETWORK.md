@@ -53,10 +53,11 @@ async function inspect() {
 ## 运行语义
 
 - 调用 `bind(mesh)` 后再推进。使用容量覆盖全部对象的单材质不透明网格，不支持每实例颜色、变形目标或自定义材质。保持世界矩阵为单位矩阵。GPU 在渲染时写入输出，JS 中的 `instanceMatrix` 不会同步变化。
-- `step(closed, view)` 推进一步，`advance(steps, closed, view)` 推进多步。两次实际绘制间可积累至多 120 步。改变封路状态前需先绘制上批步骤。一次只能封闭一条双向边，`-1` 表示全部开放。已有车辆可以驶出关闭的边。
-- `regions` 复用相同拓扑和初始车辆。每区可指定平移与 `speedScale`，区域之间没有交通交互，封路只影响第零区。默认仅一个原点区域。全图支持 1–65,535 个区域、合计最多 100,000 个实例，还受设备计算与存储能力限制。
-- 默认提交全部实例。`observe(view)` 只更改观察范围。传入的 XZ 轴对齐矩形须完整覆盖从第零区开始的连续若干区域，并排除其余区域。每区边界为节点范围向外扩展间距与偏移之和。部分裁剪会明确报错。未绘制区域仍参与所有模拟步。
-- `stats.tick` 是已提交的逻辑步，`visible` 是待绘制数量。其余交通计数来自最近观测，时间标记为 `observedTick`。两端均可在绘制后调用 `await inspectAsync()`。原生另提供同步 `inspect()`，会等待 GPU。每次读取每区 32 字节，不回传逐车位姿。请求可能晚于下一次推进返回，应按 `observedTick` 使用结果。
+- `step(closed, view)` 推进一步，`advance(steps, closed, view)` 推进多步。两次 GPU 提交间可积累至多 120 步。改变封路状态前需先提交上批步骤。没有画面时可用 `renderer.flushSimulation(mesh)`。一次只能封闭一条双向边，`-1` 表示全部开放。已有车辆可以驶出关闭的边。
+- `regions` 复用相同拓扑和初始车辆。每区可指定平移、`speedScale` 和唯一的非空字符串 `id`，区域之间没有交通交互。与 [NetworkFlow](NETWORK.md) 一样，`line.step({ region: 'east', edge: 1 })` 按名称封路，交换声明顺序仍作用于同一区域。更换目标会重开原来的边。传数字沿用旧行为，指定第一个区域的边。默认仅一个原点区域。全图支持 1–65,535 个区域、合计最多 100,000 个实例，还受设备计算与存储能力限制。
+- 默认提交全部实例。`observe(view)` 只更改观察范围。XZ 轴对齐矩形可选择任意完整区域，包括非连续下标或空集。每区边界为节点范围向外扩展间距与偏移之和。部分裁剪会明确报错。观察窗口可以在提交前改变。未绘制区域仍参与所有模拟步。实例按声明顺序紧凑输出，模拟状态与报告槽位保持不变。
+- 每区预留一个 32 位输出偏移。连续前缀和空集只需可见数。切换到其他区域组合或从中切回时，上传包含偏移和前后两份路表的控制包。窗口平移但选中集合不变时，无需更新控制包。
+- `line.stats.tick` 是请求的逻辑步，`line.submittedTick` 是已提交至 GPU 的逻辑步，`visible` 是待绘制数量。其余交通计数来自最近观测，时间标记为 `observedTick`。两端均可在提交后调用 `await inspectAsync()`。原生另提供同步 `inspect()`，会等待 GPU。每次读取每区 32 字节，不回传逐车位姿。请求可能晚于下一次推进返回，应按 `observedTick` 使用结果。
 - 当需要将路权或碰撞用于同一步游戏决策时，应直接使用独立的 Rust 模拟。此组件的跟车基于同一通道的直接前车。车辆按前车间距限制速度，对下游队尾预留出口空间。路口一次只允许一辆车进入，等待时间最长者优先，同龄按初始顺序。它不包含自由空间避障、换道或轮胎动力学。
 
 ## 数值和数据边界
@@ -67,11 +68,13 @@ async function inspect() {
 
 ## 复核命令
 
-在仓库根目录完成 [SDK 构建](../three/README.md) 后执行以下命令。Node 测试覆盖路由表、数据布局、提交时序和独立 JS 规则，渲染提交使用测试后端。最后一项需可用的 Chrome WebGPU，在实际设备上核验 WGSL 输出。
+在仓库根目录完成 [SDK 构建](../three/README.md) 后执行以下命令。Node 测试覆盖路由表、数据布局、提交时序和独立 JS 规则，渲染提交使用测试后端。最后两项需可用的 Chrome WebGPU，在实际设备上核验 WGSL 输出。
 
 ```sh
 node --test packages/engine/gpu-network.test.mjs packages/engine/network.test.mjs
 cargo test --locked -p tide3d-world --lib route_preview
 cargo test --locked -p tide3d-js --lib network_routes_and_local_observation_in_quickjs
 node tools/three/reference/city/kernel-check.mjs
+# 需先构建 target/release/tide-js，核对 WebGPU 和原生宿主上的区域换序与空视野
+node tools/three/reference/city/kernel-web.mjs --regions
 ```

@@ -49,7 +49,7 @@ fn bounds(points: &[[f64; 2]], pad: f64) -> Bounds {
 
 /// Multiple independently routed regions with the same layout and fleet.
 /// Agents never cross between regions. Each network has its own reservations,
-/// queues and agent state. Region zero accepts temporary road closures.
+/// queues and agent state. One selected region can have a temporary closure.
 /// At most 100,000 agents and 8 million lane + junction slots in total.
 pub struct NetworkRegions {
     regions: Vec<Region>,
@@ -184,20 +184,45 @@ impl NetworkRegions {
         1
     }
 
-    /// Apply the closure in region zero. Other regions continue normally.
+    /// Compatibility shorthand for a closure in the first region.
     pub fn step(&mut self, closed: Option<usize>) -> Result<Stats, &'static str> {
         self.advance(1, closed)
     }
 
-    /// Advance every region by the same number of fixed steps. No events
-    /// pass between regions, so catch-up can be performed within each job.
+    /// Compatibility shorthand for a closure in the first region.
     pub fn advance(&mut self, count: usize, closed: Option<usize>) -> Result<Stats, &'static str> {
+        self.advance_in(count, 0, closed)
+    }
+
+    // Validate before dispatch so a bad command cannot partially advance the world.
+    fn check(
+        &self,
+        count: usize,
+        region: usize,
+        closed: Option<usize>,
+    ) -> Result<(), &'static str> {
         if !(1..=120).contains(&count) {
             return Err("Expected 1 to 120 steps");
         }
-        self.regions[0].world.map.check(closed)?;
+        self.regions
+            .get(region)
+            .ok_or("Unknown network region")?
+            .world
+            .map
+            .check(closed)
+    }
+
+    /// Step every region. Only the selected origin index receives the closure.
+    /// Moving a closure to another region also reopens the previous one.
+    pub fn advance_in(
+        &mut self,
+        count: usize,
+        region: usize,
+        closed: Option<usize>,
+    ) -> Result<Stats, &'static str> {
+        self.check(count, region, closed)?;
         let step = |(index, r): (usize, &mut Region)| -> Result<(), &'static str> {
-            let edge = if index == 0 { closed } else { None };
+            let edge = if index == region { closed } else { None };
             for _ in 0..count {
                 r.world.step(edge)?;
             }
@@ -240,17 +265,29 @@ impl NetworkRegions {
         closed: Option<usize>,
         output: &mut Vec<[f32; 4]>,
     ) -> Result<Stats, &'static str> {
-        if !(1..=120).contains(&count) {
-            return Err("Expected 1 to 120 steps");
-        }
-        self.regions[0].world.map.check(closed)?;
+        self.advance_planar_in(count, 0, closed, output)
+    }
+
+    /// Same closure semantics as advance_in, with a fused final projection.
+    pub fn advance_planar_in(
+        &mut self,
+        count: usize,
+        region: usize,
+        closed: Option<usize>,
+        output: &mut Vec<[f32; 4]>,
+    ) -> Result<Stats, &'static str> {
+        self.check(count, region, closed)?;
         let size = self.regions[0].world.agents.len();
         output.resize(self.len(), [0.; 4]);
         if size == 0 {
-            return self.advance(count, closed);
+            return self.advance_in(count, region, closed);
         }
         let step = |(r, rows): (&mut Region, &mut [[f32; 4]])| {
-            let edge = if r.base == 0 { closed } else { None };
+            let edge = if r.base == region * size {
+                closed
+            } else {
+                None
+            };
             for _ in 1..count {
                 r.world.step(edge)?;
             }
@@ -420,7 +457,7 @@ mod tests {
     ];
 
     #[test]
-    fn only_region_zero_detours_and_reopening_restores_shared_routes() {
+    fn legacy_first_region_detours_and_reopening_restores_shared_routes() {
         let mut world = NetworkRegions::with_speeds(
             &ROAD,
             &EDGES,
@@ -461,6 +498,38 @@ mod tests {
             }
         }
         assert_eq!(world.moving(), 2);
+    }
+
+    #[test]
+    fn routing_target_is_independent_of_view_order_and_projection_path() {
+        let make = |origins: &[[f64; 2]]| {
+            NetworkRegions::new(&ROAD, &EDGES, &[A], 1., 4., origins).unwrap()
+        };
+        let mut original = make(&[[0., 0.], [100., 0.]]);
+        original.set_parallel(false);
+        let mut swapped = make(&[[100., 0.], [0., 0.]]);
+        let mut rows = Vec::new();
+        for (region, edge) in [(0, Some(1)), (1, Some(1)), (1, None)] {
+            let expected = original.advance_in(30, region, edge).unwrap();
+            assert_eq!(
+                swapped
+                    .advance_planar_in(30, 1 - region, edge, &mut rows)
+                    .unwrap(),
+                expected
+            );
+            assert_eq!(original.regions[region].world.closed, edge);
+            assert_eq!(swapped.regions[1 - region].world.closed, edge);
+            assert_eq!(swapped.regions[region].world.closed, None);
+            for (pose, row) in original.poses(ALL).zip(rows.iter().rev()) {
+                assert_eq!(row[..2], pose.position.map(|n| n as f32));
+                assert_eq!(row[2..], pose.forward.map(|n| n as f32));
+            }
+        }
+        let prior = rows.clone();
+        assert!(swapped.advance_planar_in(1, 2, Some(1), &mut rows).is_err());
+        assert!(swapped.advance_in(1, 2, Some(1)).is_err());
+        assert_eq!(rows, prior);
+        assert_eq!(swapped.stats(), original.stats());
     }
 
     #[test]

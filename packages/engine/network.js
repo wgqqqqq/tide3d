@@ -1,5 +1,6 @@
 // One Rust simulation per flow. An observation contains global counters plus
 // the selected positions. Neither editing the view nor reading it advances time.
+import { indexRegions, closureTarget } from './network-regions.js';
 import {
   instanceSource,
   bindInstances,
@@ -154,7 +155,7 @@ export class RoadNetwork {
 export class NetworkFlow {
   #world;
   #edgeCount;
-  #regional;
+  #regions;
   #capacity;
   #bound;
   #data;
@@ -165,11 +166,12 @@ export class NetworkFlow {
   #matrices = new Float32Array(0);
   #current;
   constructor(road, options) {
+    this.#regions = indexRegions(options.regions);
     this.#world = create(road, options);
     this.#edgeCount = road.edges.length;
-    this.#regional = options.regions !== undefined;
+
     try {
-      if (this.#regional) {
+      if (this.#regions) {
         this.#capacity = options.agents.length * options.regions.length;
       }
       this.observe(options.view);
@@ -178,9 +180,9 @@ export class NetworkFlow {
       throw e;
     }
   }
-  #read(count, closed, view) {
+  #read(count, closure, view) {
     if (!this.#world) throw Error('NetworkFlow disposed');
-    checkEdge(closed, this.#edgeCount);
+    const { region, edge: closed } = closureTarget(closure, this.#regions, this.#edgeCount);
     let x0 = -Infinity,
       z0 = -Infinity,
       x1 = Infinity,
@@ -194,8 +196,12 @@ export class NetworkFlow {
       x1 = maxX;
       z1 = maxZ;
     }
-    if (this.#regional) {
-      const packet = this.#world.advanceRegions(count, closed, x0, z0, x1, z1);
+    if (this.#regions) {
+      if (region && !this.#world.advanceRegionsIn)
+        throw Error('TIDE_MISSING_REGION_TARGET: rebuild the Tide3D host');
+      const packet = region
+        ? this.#world.advanceRegionsIn(count, region, closed, x0, z0, x1, z1)
+        : this.#world.advanceRegions(count, closed, x0, z0, x1, z1);
       if (packet.length !== 9) throw Error('Invalid regional network summary');
       this.#current = this.#agents = undefined;
       const stats = this.#summary(packet, packet[7]);
@@ -276,17 +282,17 @@ export class NetworkFlow {
   idAt(index) {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!validNode(index, this.#stats.visible)) throw RangeError('Invalid visible slot');
-    if (this.#regional) return this.agents[index].id;
+    if (this.#regions) return this.agents[index].id;
     return this.#ids ? this.#ids[index] : this.#data[header + stride * index];
   }
   get agents() {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!this.#agents) {
       const out = [],
-        p = this.#regional
+        p = this.#regions
           ? this.#world.observe()
           : (this.#data ?? this.#world.observe(...this.#bounds));
-      if (this.#regional) this.#stats.poseBytes += p.byteLength;
+      if (this.#regions) this.#stats.poseBytes += p.byteLength;
       if (p.length !== header + stride * this.#stats.visible || p[0] !== this.#stats.tick)
         throw Error('Network snapshot out of sync');
       for (let i = header; i < p.length; i += stride) {
@@ -311,7 +317,7 @@ export class NetworkFlow {
   // unbind() followed by an explicit sync(). Rendering borrows the Rust world.
   bind(mesh) {
     if (!this.#world) throw Error('NetworkFlow disposed');
-    if (!this.#regional) throw Error('NetworkFlow.bind requires regions');
+    if (!this.#regions) throw Error('NetworkFlow.bind requires regions');
     if (this.#bound) throw Error('NetworkFlow already bound');
     this.#bound = bindInstances(this.#world, 'regions', mesh, this.#capacity, this.#stats.visible);
     return this;
@@ -331,7 +337,7 @@ export class NetworkFlow {
       meshes.some((mesh) => !mesh?.isInstancedMesh || mesh.instanceMatrix.count < n)
     )
       throw RangeError('Expected an InstancedMesh large enough for this view');
-    if (this.#regional && !this.#current) {
+    if (this.#regions && !this.#current) {
       const matrices = this.#world.transforms();
       if (matrices.length !== n * 16) throw Error('Invalid regional transform packet');
       this.#stats.poseBytes += matrices.byteLength;
@@ -369,6 +375,7 @@ export class NetworkFlow {
     this.unbind();
     this.#world?.free?.();
     this.#world =
+      this.#regions =
       this.#matrices =
       this.#ids =
       this.#current =

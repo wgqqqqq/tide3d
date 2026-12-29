@@ -447,6 +447,12 @@ impl Backend {
             .map_err(error)?;
         Ok(WebKernel { inner })
     }
+    pub fn advance_kernel(&mut self, kernel: &mut WebKernel, steps: u32) -> Result<usize, JsValue> {
+        self.bridge
+            .advance_kernel(&mut kernel.inner, steps)
+            .map_err(error)
+    }
+
     pub fn run_kernel(
         &mut self,
         kernel: &mut WebKernel,

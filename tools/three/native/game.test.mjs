@@ -42,3 +42,59 @@ test('JS and TS starters build the same game without an automation driver', asyn
   }
   assert.equal(ids.size, 1);
 });
+
+// Measure emitted modules, not all parsed imports. The root barrel intentionally
+// exposes gameplay and compute together, while plain ESM can skip it entirely.
+test('production game bundles keep computation, gameplay and lane shaders independent', async (t) => {
+  await mkdir('target', { recursive: true });
+  const root = await mkdtemp(resolve('target', 'game imports-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entry = join(root, 'main.ts');
+  async function measure(symbol, suffix = '') {
+    await writeFile(
+      entry,
+      `import { ${symbol} } from '@tide3d/engine${suffix}'; globalThis.selected = ${symbol};`,
+    );
+    let metadata;
+    const { bundle } = await bundleGame(entry, {
+      plugins: [
+        {
+          name: 'inspect-modules',
+          setup(api) {
+            api.initialOptions.metafile = true;
+            api.onEnd(({ metafile }) => {
+              metadata = metafile;
+            });
+          },
+        },
+      ],
+    });
+    const engineModules = (inputs) =>
+      Object.keys(inputs)
+        .filter((id) => id.startsWith('packages/engine/'))
+        .sort();
+    const output = Object.values(metadata.outputs)[0].inputs;
+    const emitted = engineModules(output).filter((id) => output[id].bytesInOutput > 0);
+    // The direct ESM entry should not even load the unused modules.
+    if (suffix) assert.deepEqual(engineModules(metadata.inputs), emitted);
+    const modules = emitted.map((id) => id.slice('packages/engine/'.length));
+    t.diagnostic(`${symbol}${suffix} ${bundle.length} B · ${modules.join(', ')}`);
+    return modules;
+  }
+
+  const compute = await measure('GpuKernel');
+  assert.deepEqual(compute, ['gpu-kernel.js', 'instance-binding.js']);
+  assert.deepEqual(await measure('GpuKernel', '/compute'), compute);
+
+  const game = await measure('Game');
+  assert.ok(game.length > 0);
+  assert.deepEqual(
+    game.filter((id) => /^(gpu-|kernels\/)/.test(id)),
+    [],
+  );
+
+  const network = await measure('GpuNetworkFlow');
+  assert.ok(network.includes('gpu-kernel.js'));
+  assert.ok(network.includes('kernels/lanes.js'));
+  assert.ok(!network.includes('levels.js'));
+});

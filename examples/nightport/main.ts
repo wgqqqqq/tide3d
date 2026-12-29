@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, Traffic, streamCells, type Body } from '@tide3d/engine';
+import { Game, MirroredCircuit, streamCells, type Body } from '@tide3d/engine';
 import { amber, box, harbor, ochre, quay, windows } from './port';
 import { boom, skiff, waypoint } from './skiff';
 import { HarborPass, harborSky } from './tide';
@@ -9,7 +9,7 @@ import { book, newPort, settle, upgrade } from './operations';
 import { HarbourBoard } from './board';
 
 const fleetSize = 48;
-let fleet = new Traffic({ count: fleetSize });
+let fleet = new MirroredCircuit({ count: fleetSize });
 let port = newPort();
 let overview = false;
 let checkpoint = 0;
@@ -150,7 +150,7 @@ game.levels.add('port', (level) => {
     save: () => ({ count: fleetSize, ledger: port, fleet: fleet.snapshot() }),
     restore: (s) => {
       if (s.count !== fleetSize) return;
-      const resumed = new Traffic({ count: fleetSize }, s.fleet);
+      const resumed = new MirroredCircuit({ count: fleetSize }, s.fleet);
       if (s.ledger.settled !== resumed.stats.deliveries) {
         resumed.dispose();
         throw Error('Ledger and voyage checkpoint disagree');
@@ -278,7 +278,7 @@ game.input.on('restart', () => {
   burst = 0;
   close();
   fleet.dispose();
-  fleet = new Traffic({ count: fleetSize });
+  fleet = new MirroredCircuit({ count: fleetSize });
   port = newPort();
   overview = false;
   board.notify('NEW SHIFT');

@@ -26,6 +26,7 @@ export function strict(entry) {
     paths: {
       '@tide3d/three': [sdk + '/index.d.ts'],
       '@tide3d/engine': [resolve('packages/engine/index.d.ts')],
+      '@tide3d/engine/compute': [resolve('packages/engine/gpu-kernel.d.ts')],
       three: [sdk + '/node_modules/@types/three/index.d.ts'],
     },
   });

@@ -1,7 +1,7 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
 import { mipFlags, packMips } from './targets.js';
-import { InstanceRuns } from './instances.js';
+import { InstanceRuns, instanceSource, submitInstances } from './instances.js';
 import { panorama } from './probes.js';
 import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
@@ -44,7 +44,6 @@ const fail = (message) => {
   throw new Error('Tide3D: ' + message);
 };
 const version = (a) => a?.data?.version ?? a?.version;
-const regionOwner = Symbol.for('tide3d.network.regions');
 const unchanged = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
 
 function pixels(map) {
@@ -721,53 +720,26 @@ function sameMatrix(saved, offset, matrix) {
   for (let i = 0; i < 16; i++) if (saved[offset + i] !== matrix[i]) return false;
   return true;
 }
-function sync(backend, batch, slot, counters, retained = false) {
+function sync(backend, batch, slot, counters) {
   const mesh = batch.objects[0];
   if (mesh.isInstancedMesh) {
     const { count, instanceMatrix: m, instanceColor: c, matrixWorld: world } = mesh;
     if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
       fail('InstancedMesh.count exceeds buffer capacity');
     const matrix = world.__tideMatrixStorage ?? world.elements;
-    const source = mesh[regionOwner];
+    const source = mesh[instanceSource];
     if (source) {
       if (
         c ||
+        mesh.morphTexture ||
         source.matrix !== m ||
         source.version !== m.version ||
         source.array !== m.array ||
         source.count !== count ||
         mesh.frustumCulled
       )
-        fail('Flow or NetworkFlow owns the instance attributes, count and culling while bound');
-      if (source.kind === 'autonomous' || source.kind === 'kernel')
-        return source.world.submit(backend, batch, slot, counters, matrix);
-      const old = retained && batch.state?.region;
-      const reuse = old && old[0] === source && old[2] === slot && sameMatrix(old, 3, matrix);
-      const region = reuse ? old : [source, source.revision, slot, ...matrix];
-      counters.boundBatches++;
-      counters.boundInstances += count;
-      if (source.kind !== 'flow') {
-        counters.regionBatches++;
-        counters.regionInstances += count;
-      }
-      if (reuse ? old[1] === source.revision : unchanged(batch.state?.region, region)) return 0;
-      const parent = (reuse && batch.state.parent) || Float32Array.from(matrix);
-      counters.transferCalls++;
-      counters.transferBytes += parent.byteLength;
-      // On Web the backend borrows the wasm-bindgen object. On native the
-      // simulation holds only a weak reference to its owning renderer.
-      let bytes;
-      const flow = source.kind === 'flow';
-      const submit = flow ? backend.sync_flow : backend.sync_regions;
-      const native = flow ? source.world.syncFlow : source.world.syncRegions;
-      if (submit) bytes = submit.call(backend, batch.id, slot, parent, source.world);
-      else if (native) bytes = native.call(source.world, batch.id, slot, parent);
-      else fail('Bound instances require a compatible Tide3D renderer');
-      if (reuse) {
-        old[1] = source.revision;
-        batch.state.parent = parent;
-      } else batch.state = { region };
-      return bytes;
+        fail('The bound instance source owns the instance attributes, count and culling');
+      return submitInstances(source, backend, batch, slot, counters, matrix);
     }
     // The renderer owns the last accepted world matrices and packed tints.
     // Reuse a channel only for the same layout, slot and parent transform.
@@ -1540,12 +1512,12 @@ function sceneGuard(scene, transforms, shadows) {
         instanceColor,
         morphTexture,
         morphTargetInfluences,
-        [regionOwner]: source,
+        [instanceSource]: source,
       } = o;
       if (events) {
         watch(o, meshInputs);
         // The stream binding is a deletable symbol, not an observed field.
-        checks.push(() => o[regionOwner] === source);
+        checks.push(() => o[instanceSource] === source);
       } else
         checks.push(
           () =>
@@ -1559,7 +1531,7 @@ function sceneGuard(scene, transforms, shadows) {
             o.instanceColor === instanceColor &&
             o.morphTexture === morphTexture &&
             o.morphTargetInfluences === morphTargetInfluences &&
-            o[regionOwner] === source,
+            o[instanceSource] === source,
         );
       if (o.frustumCulled && !o.isInstancedMesh) {
         const sphere =
@@ -1658,7 +1630,7 @@ export class SceneSync {
     const counters = { ...plan.idle };
     const start = clock();
     let bytes = 0;
-    for (const batch of streams) bytes += sync(backend, batch, batch.slot, counters, plan.fast);
+    for (const batch of streams) bytes += sync(backend, batch, batch.slot, counters);
     const synced = clock();
     this.#committed = null;
     let accepted;
@@ -1964,7 +1936,7 @@ export class SceneSync {
       // Both the binding symbol and count are part of the automatic guard.
       ((fast && last.guard) ||
         last.bindings.every(
-          ([mesh, source, n]) => mesh[regionOwner] === source && mesh.count === n,
+          ([mesh, source, n]) => mesh[instanceSource] === source && mesh.count === n,
         ))
     ) {
       return this.#replay(last, info, clock);
@@ -2136,12 +2108,10 @@ export class SceneSync {
       let g = object.geometry,
         baked;
       if (
-        object[regionOwner] &&
-        (object[regionOwner].count !== object.count || m?.isShaderMaterial)
+        object[instanceSource] &&
+        (object[instanceSource].count !== object.count || m?.isShaderMaterial)
       )
-        fail(
-          'Flow or NetworkFlow requires a standard material and ownership of the instance count',
-        );
+        fail('Bound instances require a standard material and ownership of the instance count');
       if (object.isInstancedMesh && object.count === 0) return;
       if (!g.attributes.position && !object[quads]) return;
       // Coarse CPU rejection precedes costly material work and uploads.
@@ -2559,9 +2529,9 @@ export class SceneSync {
       )
     ) {
       const bindings = objects
-        .filter((o) => o[regionOwner])
-        .map((o) => [o, o[regionOwner], o.count]);
-      const streams = [...this.#batches.values()].filter((b) => b.objects[0]?.[regionOwner]);
+        .filter((o) => o[instanceSource])
+        .map((o) => [o, o[instanceSource], o.count]);
+      const streams = [...this.#batches.values()].filter((b) => b.objects[0]?.[instanceSource]);
       if (
         bindings.length &&
         streams.length &&

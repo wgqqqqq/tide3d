@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 const requireNative = createRequire(import.meta.url);
+const engine = requireNative('../../../packages/engine/package.json');
 const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 
 // The TypeScript starter derives its Uint8Array modules from this same list.
@@ -75,14 +76,18 @@ export async function bundleGame(
               path: 'r188',
             }));
           }
-          api.onResolve({ filter: /^@tide3d\/engine$/ }, () => ({
-            path: resolve('packages/engine/index.js'),
-          }));
+          // Resolve the same public entry points that a packaged app imports.
+          api.onResolve({ filter: /^@tide3d\/engine(\/|$)/ }, ({ path }) => {
+            const key = path.replace(engine.name, '.');
+            if (reference && key === './composer') return;
+            const entry = engine.exports[key];
+            if (entry) return { path: resolve('packages/engine', entry.import) };
+          });
           if (!reference) {
             api.onResolve(
               {
                 filter:
-                  /^(@tide3d\/engine\/composer|three\/addons\/postprocessing\/(EffectComposer|RenderPass|UnrealBloomPass|OutputPass)\.js)$/,
+                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|UnrealBloomPass|OutputPass)\.js$/,
               },
               () => ({ path: resolve('packages/engine/composer.js') }),
             );

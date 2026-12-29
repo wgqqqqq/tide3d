@@ -24,7 +24,7 @@ export interface TrafficStats {
 }
 
 /** A fixed-step, mirrored road circuit simulation. Local -Z is forward. */
-export class Traffic {
+export class MirroredCircuit {
   constructor(options: TrafficOptions, saved?: readonly number[]);
   readonly stats: TrafficStats;
   /** Column-major render snapshot. Read the current view after every step. */
@@ -34,3 +34,6 @@ export class Traffic {
   snapshot(): number[];
   dispose(): void;
 }
+
+// Backwards-compatible name for the original v1 preset.
+export { MirroredCircuit as Traffic };

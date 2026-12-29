@@ -183,3 +183,65 @@ test('a short update owns its exact vec4 slice and whole instance rows', () => {
   k.dispose();
   assert.equal(freed, true);
 });
+
+test('hidden steps survive dispatch failure and disposal cancels outstanding work', () => {
+  const m = mesh(2);
+  const k = new GpuKernel(options()).bind(m, 0);
+  const pending = m[Symbol.for('tide3d.pendingSimulation')];
+  const attempts = [];
+  let freed = 0;
+  const host = {
+    create_kernel: () => ({
+      advance(...args) {
+        attempts.push(args);
+        if (attempts.length === 1) throw Error('failed');
+        return 16;
+      },
+      free() {
+        freed++;
+      },
+      read: () => new Uint32Array([120]),
+    }),
+  };
+  const counters = { transferCalls: 0, transferBytes: 0, instanceBytes: 0 };
+  const flush = () => {
+    for (const submit of pending) submit(host, counters);
+  };
+  k.step(120);
+  assert.throws(flush, /failed/);
+  assert.equal(k.submittedTick, 0);
+  assert.equal(k.tick, 120);
+  assert.throws(() => k.read());
+  assert.throws(() => k.controls(new Uint32Array([8])));
+  flush();
+  flush();
+  assert.deepEqual(attempts, Array(2).fill([120]));
+  assert.equal(k.submittedTick, 120);
+  assert.equal(k.read()[0], 120);
+  assert.equal(pending.size, 0);
+  k.step();
+  k.dispose();
+  flush();
+  assert.equal(pending.size, 0);
+  assert.equal(attempts.length, 2);
+  assert.equal(freed, 1);
+});
+
+test('an ancestor that rejects scheduling cannot leave a half-bound producer', () => {
+  const m = mesh(2);
+  const k = new GpuKernel(options());
+  m.parent = Object.preventExtensions({});
+  assert.throws(() => k.bind(m, 0), TypeError);
+  assert.equal(m.count, 2);
+  assert.equal(m.frustumCulled, true);
+  assert.equal(m[instanceSource], undefined);
+  m.parent = {};
+  k.bind(m, 1).step();
+  const jobs = m.parent[Symbol.for('tide3d.pendingSimulation')];
+  assert.equal(jobs.size, 1);
+  const old = { create_kernel: () => ({ free() {} }) };
+  assert.throws(() => [...jobs][0](old, {}), /TIDE_MISSING_KERNEL_ADVANCE/);
+  assert.equal(k.submittedTick, 0);
+  k.dispose();
+  assert.equal(jobs.size, 0);
+});

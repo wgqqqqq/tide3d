@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { Ball, Cuboid } from '@dimforge/rapier3d-compat';
 import { bright, blur, composite } from '../../../../packages/engine/bloom-glsl.js';
-export { Traffic } from '../vanilla-traffic.js';
+export { Traffic, Traffic as MirroredCircuit } from '../vanilla-traffic.js';
 const rot = { x: 0, y: 0, z: 0, w: 1 },
   zero = { x: 0, y: 0, z: 0 };
 class Channel {

@@ -7,9 +7,13 @@ import { join, resolve } from 'node:path';
 import { launch } from '../../../compare/browser.mjs';
 import { difference, png } from '../../../compare/frame-metrics.mjs';
 import { bundleGame } from '../../native/game-bundle.mjs';
-import { RoadNetwork, GpuNetworkFlow } from './network.js';
+import { RoadNetwork, NetworkFlow, GpuNetworkFlow } from './network.js';
 
-const out = resolve(process.env.TIDE_KERNEL_RESULTS || 'target/kernel-check');
+// --regions exercises the same logical schedule in two declaration orders.
+const targeted = process.argv.includes('--regions');
+const out = resolve(
+  process.env.TIDE_KERNEL_RESULTS || (targeted ? 'target/kernel-regions' : 'target/kernel-check'),
+);
 const viewport = { width: 640, height: 400 };
 const native = process.platform === 'darwin' ? 'macos' : process.platform;
 const directory = join(out, 'results', native);
@@ -30,7 +34,17 @@ const options = {
     { x: 32, z: 0, speedScale: 0.85 },
   ],
 };
+if (targeted) {
+  options.regions = [
+    { ...options.regions[0], id: 'west' },
+    { id: 'north', x: 0, z: -96, speedScale: 0.72 },
+    { ...options.regions[1], id: 'east' },
+  ];
+}
 const local = { minX: -62, minZ: -30, maxX: -2, maxZ: 30 };
+const east = { ...local, minX: 2, maxX: 62 };
+const empty = { ...local, minX: 80, maxX: 100 };
+const both = { ...local, maxX: 62 };
 const road = RoadNetwork.grid(3, 3);
 const closure = road.edges.findIndex(([a, b]) => a === 4 && b === 5);
 const reference = new GpuNetworkFlow(road, options);
@@ -39,10 +53,33 @@ const schedule = Array.from({ length: 36 }, (_, i) => ({
   view: i >= 12 && i < 18 ? local : undefined,
   read: checkpoints.includes(i),
 }));
+if (targeted) {
+  for (const [i, frame] of schedule.entries()) {
+    frame.closed = i < 23 ? { region: i < 12 ? 'east' : 'west', edge: closure } : -1;
+    // Start on a non-leading region. Then switch without changing count,
+    // hide every region, restore a disjoint pair, and return to the west.
+    frame.view = i < 6 ? east : i < 12 ? local : i < 18 ? empty : i < 23 ? both : local;
+  }
+}
 const expected = schedule.map(({ closed, view }) => reference.advance(3, closed, view));
+const control = new NetworkFlow(road, options);
+const cpuStats = targeted
+  ? schedule.map(({ closed, view }) => control.advance(3, closed, view))
+  : [];
+const counters = [
+  'tick',
+  'moving',
+  'waiting',
+  'stranded',
+  'delivered',
+  'rerouted',
+  'occupants',
+  'violations',
+  'visible',
+  'poseBytes',
+];
 mkdirSync(out, { recursive: true });
-const probe = join(out, 'clock.js'),
-  lanes = join(out, 'traffic.js');
+const probe = join(out, 'clock.js');
 writeFileSync(
   probe,
   `
@@ -64,13 +101,15 @@ prototype.setAnimationLoop = function (update) {
 };
 `,
 );
-writeFileSync(
-  lanes,
-  `
+function trafficEntry(name, regions) {
+  const lanes = join(out, name + '-source.js');
+  writeFileSync(
+    lanes,
+    `
 import * as T from '@tide3d/three';
-import { RoadNetwork, GpuNetworkFlow } from '@tide3d/engine';
+import { RoadNetwork, NetworkFlow, GpuNetworkFlow } from '@tide3d/engine';
 const schedule=${JSON.stringify(schedule)};
-const options=${JSON.stringify(options)};
+const options=${JSON.stringify({ ...options, regions })};
 const renderer=new T.WebGLRenderer();
 renderer.setSize(640,400,false);
 document.body.appendChild(renderer.domElement);
@@ -81,6 +120,16 @@ camera.up.set(0,0,-1);
 camera.position.set(0,100,0);
 camera.lookAt(0,0,0);
 const road=RoadNetwork.grid(3,3);
+if (${targeted}) {
+  const cpu=new NetworkFlow(road,options);
+  const expected=${JSON.stringify(cpuStats)};
+  for(const [i,{closed,view}] of schedule.entries()){
+    const stats=cpu.advance(3,closed,view);
+    for(const key of ${JSON.stringify(counters)})
+      if(stats[key]!==expected[i][key]) throw Error('CPU region mismatch at frame '+i+' '+key);
+  }
+  cpu.dispose();
+}
 const asphalt=new T.MeshBasicMaterial({color:0x203856});
 for(const region of options.regions){
   for(const [a,b] of road.edges){
@@ -97,16 +146,22 @@ renderer.setAnimationLoop(()=>{
   const frames=globalThis.__tideReplayProbe;
   const i=frames.length;
   const {closed,view,read}=schedule[i];
-  fleet.advance(3,closed,view);
+  if (${targeted} && i===6) {
+    fleet.advance(3,closed,schedule[i-1].view);
+    fleet.observe(view);
+  } else fleet.advance(3,closed,view);
   renderer.renderRetained(scene,camera);
+  if(fleet.submittedTick !== fleet.stats.tick) throw Error('Simulation step was not submitted');
   if(read) fleet.inspectAsync().then(
     stats=>{frames[i].stats=stats;},
     error=>{frames[i].error=String(error);}
   );
 });
 `,
-);
+  );
 
+  return lanes;
+}
 const sensorCount = 257;
 const sensors = join(out, 'integrate.js');
 writeFileSync(
@@ -183,9 +238,13 @@ function verifySensors(host, result) {
 }
 
 const cases = [
-  { name: 'sensors', entry: sensors },
-  { name: 'stars', entry: 'examples/instance-kernel/main.ts' },
-  { name: 'lanes', entry: lanes },
+  ...(targeted
+    ? [{ name: 'swapped', entry: trafficEntry('swapped', [...options.regions].reverse()) }]
+    : [
+        { name: 'sensors', entry: sensors },
+        { name: 'stars', entry: 'examples/instance-kernel/main.ts' },
+      ]),
+  { name: 'lanes', entry: trafficEntry('lanes', options.regions) },
 ];
 const summary = { viewport, cases: {} };
 for (const { name, entry } of cases) {
@@ -201,7 +260,7 @@ execFileSync(process.env.TIDE_JS_BIN || 'target/release/tide-js', [out], { stdio
 
 function verify(name, host, { frames, start, end }) {
   assert.equal(frames.length, 36);
-  const traffic = name === 'lanes';
+  const traffic = name === 'lanes' || name === 'swapped';
   const reports = [];
   const writes = [];
   const steady = [];
@@ -211,10 +270,13 @@ function verify(name, host, { frames, start, end }) {
     if (i === 0) assert(frame.instanceBytes > 0, where + ' no seed upload');
     const transition = traffic ? [6, 12, 18, 23].includes(i) : i === 1;
     if (i > 0 && !transition) {
-      assert(frame.retainedScene, where + ' scene lost');
+      // A zero-instance batch leaves the retained draw list. The simulation
+      // must keep stepping without re-uploading instances in that interval.
+      if (frame.boundInstances) assert(frame.retainedScene, where + ' scene lost');
       assert.equal(frame.instanceBytes, 0, where + ' unexpected instance upload');
-      if (host === native) assert.equal(frame.transferBytes, 0, where + ' native transfer');
-      else assert(frame.transferBytes < 1024, where + ' Web transfer');
+      if (host === native && frame.boundInstances)
+        assert.equal(frame.transferBytes, 0, where + ' native transfer');
+      else assert(frame.transferBytes < 1024, where + ' host transfer');
       steady.push(frame.transferBytes);
     }
     if (frame.instanceBytes) writes.push({ frame: i, bytes: frame.instanceBytes });
@@ -225,23 +287,29 @@ function verify(name, host, { frames, start, end }) {
       const ref = expected[i];
       assert.equal(stats.observedTick, ref.tick, where);
       assert.equal(stats.summaryBytes, options.regions.length * 32, where);
-      for (const field of [
-        'tick',
-        'moving',
-        'waiting',
-        'stranded',
-        'delivered',
-        'rerouted',
-        'occupants',
-        'violations',
-        'visible',
-        'poseBytes',
-      ])
-        assert.equal(stats[field], ref[field], where + ' ' + field);
+      for (const field of counters) assert.equal(stats[field], ref[field], where + ' ' + field);
       reports.push(stats);
     }
   }
   if (traffic) assert(reports.at(-1).delivered > 0 && reports.at(-1).rerouted > 0);
+  if (targeted) {
+    // Only the projected fleet is yellow. Matching summaries alone cannot
+    // detect a stale prefix or matrix slots addressed by source ID.
+    for (const [image, side] of [
+      [start, 1],
+      [end, 0],
+    ]) {
+      const pixels = [0, 0];
+      for (let p = 0; p < image.length; p += 4) {
+        if (image[p] > 200 && image[p + 1] > 120 && image[p + 2] < 160)
+          pixels[Number((p / 4) % viewport.width >= viewport.width / 2)]++;
+      }
+      assert(
+        pixels[side] > 100 && pixels[1 - side] === 0,
+        name + ' ' + host + ' wrong projected region ' + pixels,
+      );
+    }
+  }
   const motion = difference(start, end);
   assert(motion.over16 > 500, name + ' ' + host + ' missing motion');
   summary.cases[name][host] = {
@@ -258,6 +326,7 @@ function verify(name, host, { frames, start, end }) {
 
 const browser = await launch();
 try {
+  const orderFrames = new Map();
   const files = {
     '/': ['text/html; charset=utf-8', readFileSync('tools/three/native/game.html')],
     '/backend.js': ['text/javascript', readFileSync('target/tide3d-three/backend.js')],
@@ -328,7 +397,7 @@ try {
       globalThis.resume = true;
     });
     const end = await shot(36);
-    if (name === 'lanes')
+    if (name === 'lanes' || name === 'swapped')
       await page.waitForFunction(
         (ids) =>
           ids.every((i) => {
@@ -351,6 +420,20 @@ try {
         join(out, name + '-' + native + '-' + n + '.png'),
         png(a[key], viewport.width, viewport.height),
       );
+      if (targeted) {
+        for (const [host, pixels] of [
+          [native, a[key]],
+          ['webgpu', b[key]],
+        ]) {
+          const id = host + key;
+          if (orderFrames.has(id))
+            assert(
+              orderFrames.get(id).equals(pixels),
+              id + ' changed with region declaration order',
+            );
+          else orderFrames.set(id, pixels);
+        }
+      }
       pair[key] = difference(a[key], b[key]);
       assert(pair[key].mae < 1, name + ' ' + key + ' cross-host mismatch');
     }

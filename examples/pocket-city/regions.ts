@@ -17,18 +17,19 @@ export type Workload = {
   submitAll?: boolean;
 };
 
-// The detailed central island is always region 0. Each other island gets its
-// own traffic queues and cruise multiplier, all sharing the same road layout.
+// The sample chooses which island gets the detailed scenery and closures.
+// Its logical name is independent of its position in the region array.
+const centerId = 'center';
 export function islands(count: number) {
   const columns = Math.ceil(Math.sqrt(count));
   const center = Math.floor(columns / 2);
-  const regions = [{ x: 0, z: 0, speedScale: 1 }];
+  const regions = [{ id: centerId, x: 0, z: 0, speedScale: 1 }];
   for (let i = 0; regions.length < count; i++) {
     const x = (i % columns) - center,
       z = Math.floor(i / columns) - center;
     if (x === 0 && z === 0) continue;
     const speedScale = (86 + ((regions.length * 17) % 28)) / 100;
-    regions.push({ x: x * 224, z: z * 224, speedScale });
+    regions.push({ id: x + '/' + z, x: x * 224, z: z * 224, speedScale });
   }
   return regions;
 }
@@ -99,8 +100,10 @@ export function regionScene(
   );
   const transform = new T.Matrix4(),
     color = new T.Color();
-  for (let i = 1; i < regions.length; i++) {
-    const { x, z } = regions[i];
+  let tile = 0;
+  for (const { id, x, z } of regions) {
+    if (id === centerId) continue;
+    const i = ++tile;
     tiles.setMatrixAt(i - 1, transform.makeTranslation(x, 0, z));
     tiles.setColorAt(
       i - 1,
@@ -135,7 +138,7 @@ export function regionScene(
     update(steps: number, edge: number, closeup: boolean, lights: boolean, submitAll: boolean) {
       const local = closeup && !submitAll;
       const view = local ? window : undefined;
-      if (steps) flow.advance(steps, edge, view);
+      if (steps) flow.advance(steps, { region: centerId, edge }, view);
       else if (local !== narrowed) flow.observe(view);
       if (config.copy && (steps || local !== narrowed || !flow.stats.tick)) cpu!.sync(cars);
       narrowed = local;

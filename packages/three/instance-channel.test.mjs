@@ -4,6 +4,13 @@ import { registerHooks } from 'node:module';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import {
+  bindInstances,
+  instanceSource,
+  unbindInstances,
+  updateInstances,
+} from '../engine/instance-binding.js';
+import { submitInstances } from './instances.js';
 
 const core = pathToFileURL(
   resolve(process.env.THREE_DIR || '../three.js', 'build/three.core.js'),
@@ -157,10 +164,130 @@ test('regional draws borrow the world across native and Wasm, invalidate on pare
     assert.deepEqual(submitted.at(-1), ['wasm', 1, 5, 1]);
     assert.equal(submitted.length, 3);
     mesh.instanceMatrix.needsUpdate = true;
-    assert.throws(draw, /NetworkFlow/);
+    assert.throws(draw, /source owns/);
     flow.dispose();
     assert.deepEqual(draw(), []);
   } finally {
     globalThis.__tideHost = previous;
   }
+});
+
+test('an unregistered particle producer owns its mesh until release, including an empty view', () => {
+  const { mesh, scene, draw, backend } = fixture();
+  mesh.instanceColor = null;
+  const parent = new T.Group();
+  scene.add(parent);
+  parent.add(mesh);
+  const frames = [];
+  const particles = {
+    submit(host, batch, slot, counters, matrix) {
+      assert.equal(this, particles);
+      assert.equal(host, backend);
+      assert.equal(batch.objects[0], mesh);
+      assert.equal(slot, batch.slot);
+      counters.boundBatches++;
+      counters.boundInstances += mesh.count;
+      frames.push([mesh.count, matrix[12], mesh[instanceSource].revision]);
+      return 0;
+    },
+  };
+  backend.sync_regions = () => assert.fail('an unknown kind must not fall back to a regional view');
+  assert.throws(() => bindInstances({}, 'mist', mesh, 2, 1), /submit/);
+  assert.throws(() => bindInstances(particles, 'mist', mesh, 2, 3), /capacity/);
+  assert.equal(mesh[instanceSource], undefined);
+  assert.equal(mesh.frustumCulled, true);
+  assert.equal(bindInstances(particles, 'mist', mesh, 2, 0), mesh);
+  const source = mesh[instanceSource];
+  assert.equal(source.world, particles);
+  assert.equal(typeof source.submit, 'function');
+  assert.equal(mesh.frustumCulled, false);
+  draw();
+  assert.deepEqual(frames, []);
+  updateInstances(mesh, 1);
+  assert.throws(() => updateInstances(mesh, -1), /capacity/);
+  assert.throws(() => updateInstances(mesh, 3), /capacity/);
+  assert.deepEqual(draw(), []);
+  parent.position.x = 5;
+  updateInstances(mesh, 2);
+  draw();
+  assert.deepEqual(frames, [
+    [1, 0, 1],
+    [2, 5, 2],
+  ]);
+  mesh.morphTexture = {};
+  assert.throws(draw, /instanced morph/);
+  mesh.morphTexture = null;
+  unbindInstances(mesh);
+  unbindInstances(mesh);
+  assert.equal(mesh.frustumCulled, true);
+  assert.equal(mesh.count, 0);
+  assert.equal(mesh[instanceSource], undefined);
+  draw();
+  assert.equal(frames.length, 2);
+  bindInstances(particles, 'mist', mesh, 2, 1);
+  assert.notEqual(mesh[instanceSource], source);
+  draw();
+  assert.deepEqual(frames.at(-1), [1, 5, 0]);
+});
+
+test('borrowed view adapters retain only successful submissions for this slot and binding', () => {
+  const { mesh } = fixture();
+  mesh.instanceColor = null;
+  const calls = [];
+  const world = {
+    syncFlow(id, slot, parent) {
+      assert.equal(this, world);
+      calls.push(['native', id, slot, parent[12]]);
+      return 32;
+    },
+  };
+  const host = {};
+  const batch = { id: 9 };
+  const counters = {
+    transferBytes: 0,
+    transferCalls: 0,
+    boundBatches: 0,
+    boundInstances: 0,
+    regionBatches: 0,
+    regionInstances: 0,
+  };
+  const matrix = new T.Matrix4().elements;
+  const send = (source, slot) => submitInstances(source, host, batch, slot, counters, matrix);
+  bindInstances(world, 'flow', mesh, 2, 2);
+  const source = mesh[instanceSource];
+  assert.equal(send(source, 3), 32);
+  assert.equal(send(source, 3), 0);
+  assert.equal(send(source, 4), 32);
+  host.sync_flow = function (id, slot, parent, handle) {
+    assert.equal(handle, world);
+    assert.equal(this, host);
+    calls.push(['web', id, slot, parent[12]]);
+    return 32;
+  };
+  matrix[12] = 1 / 3;
+  assert.equal(send(source, 4), 32);
+  assert.equal(send(source, 4), 0);
+  unbindInstances(mesh);
+  bindInstances(world, 'flow', mesh, 2, 2);
+  assert.equal(send(mesh[instanceSource], 4), 32);
+  assert.deepEqual(calls, [
+    ['native', 9, 3, 0],
+    ['native', 9, 4, 0],
+    ['web', 9, 4, Math.fround(1 / 3)],
+    ['web', 9, 4, Math.fround(1 / 3)],
+  ]);
+  assert.deepEqual(counters, {
+    transferBytes: 4 * 64,
+    transferCalls: 4,
+    boundBatches: 6,
+    boundInstances: 12,
+    regionBatches: 0,
+    regionInstances: 0,
+  });
+  // Old SDK bindings retain their ABI even when the consumer is upgraded.
+  const legacy = { world, kind: 'flow', revision: 0, count: 2 };
+  assert.equal(send(legacy, 4), 32);
+  assert.equal(send(legacy, 4), 0);
+  assert.throws(() => send({ world, kind: 'unsupported' }, 4), /submit/);
+  assert.equal(send({ world: { submit: () => 17 }, kind: 'kernel' }, 4), 17);
 });

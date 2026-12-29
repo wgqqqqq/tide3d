@@ -40,10 +40,17 @@ export interface NetworkAgentOptions {
   /** Cruise speed in metres per second. */
   speed: number;
 }
+export interface NetworkRegion extends RoadNode {
+  /** Optional unique, nonempty name. Use it to address a closure independently of draw order. */
+  readonly id?: string;
+  readonly speedScale?: number;
+}
+/** An edge index closes the first region for compatibility. -1 opens all regions. */
+export type NetworkClosure = number | { readonly region: string; readonly edge: number };
 export interface NetworkFlowOptions {
   agents: readonly NetworkAgentOptions[];
-  /** Independent copies in XZ. Each repeats the initial agents. Closures apply to region zero only. */
-  regions?: readonly (RoadNode & { readonly speedScale?: number })[];
+  /** Independent copies in XZ. Each repeats the initial agents. */
+  regions?: readonly NetworkRegion[];
   /** Allow native worker threads for large regional worlds. Defaults to true. */
   parallel?: boolean;
   /** Positive offset to the right of the link in metres. Defaults to 1.35. */
@@ -93,9 +100,9 @@ export class NetworkFlow {
   /** Sorted by stable agent ID. Slots may change when the window moves. */
   readonly agents: readonly NetworkAgent[];
   /** Advance the entire world at 60 Hz. Only positions inside the inclusive view are returned. */
-  step(closed?: number, view?: NetworkView): NetworkStats;
+  step(closed?: NetworkClosure, view?: NetworkView): NetworkStats;
   /** Run 1–120 fixed steps under the same closure, observing only the last one. */
-  advance(count: number, closed?: number, view?: NetworkView): NetworkStats;
+  advance(count: number, closed?: NetworkClosure, view?: NetworkView): NetworkStats;
   /** Change the view without advancing the simulation. */
   observe(view?: NetworkView): NetworkStats;
   /** Bind once for direct Rust rendering. Requires regions and an uncolored InstancedMesh
