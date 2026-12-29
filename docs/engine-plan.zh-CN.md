@@ -21,6 +21,12 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 沿用 [RFC v1](architecture-rfc-v1.zh-CN.md)。P0 为同一份 TS 在 Web 与原生可玩。A 线优先解决新游戏也会遇到的能力缺口，存量游戏特有适配仍属 P1。保留 Rust 独立入口、GPU Driven、世界系统和既有移动回归。Web 与 macOS 不替代手机真机验收。
 
+### Alpha-2 第二十四轮 · 自由美术与完整竞速游戏
+
+1. 先解决上轮三组都要手写按键所属步号、存档空值与重开行为不清晰的问题。提供只读的 `input.pressed(action)`、`game.loadOr(initial)` 和 `game.restart(initial)`。延续既有回调和存档格式，检查同一步多次读、补步、关卡、初值隔离和写入失败。用 `npm test --prefix packages/engine` 回归。
+2. 先验证接口，再冻结 SDK、绑定、宿主、试题和公开资料。两名独立作者分别用原版 three.js r188 和 Tide3D 从空目录完成[《裂隙飞驰》](../tools/three/reference/rift/brief.zh-CN.md)。各自负责美术、比赛、音效、界面和存档。封存初稿与后续修改。验收人不修游戏。
+3. 在 WebGL 2、WebGPU、macOS WKWebView WebGL 2、macOS QuickJS + Metal 上分别检查胜败、重开、暂停、护盾、途中保存和重启续玩。比较工时、试错和代码量。不同美术按构图、层次、读图和反馈分项观察。相同作品再比双端画面。记录失败与限制，避免用一次独立对照推断整体成本或性能。
+
 ### Alpha-2 第二十三轮 · 固定场景专项盲测
 
 [第 22 轮](alpha-2-polar.zh-CN.md)中，作者明确记录了方向光顺序导致的报错，以及为了统一移动、交互、存档而自行写碰撞的原因。原作未用建造与背包的组合。与 Antigravity 复核后，优先解决已阻碍创作的两处问题，并将原生读档检查提前到创作期。保留两份《极夜温室》原稿。沿用 RFC v1 的单一状态写入方和固定步，保留既有 API 行为。
