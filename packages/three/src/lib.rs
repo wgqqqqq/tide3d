@@ -4,6 +4,7 @@
 pub mod capture;
 pub mod combat;
 pub mod encounter;
+pub mod flow;
 pub mod logistics;
 mod mips;
 pub mod navigation;

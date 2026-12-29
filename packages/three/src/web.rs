@@ -61,6 +61,15 @@ impl Simulation {
         super::settlement::SettlementBatch::new(count, seed, config, saved).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = createFlow)]
+    pub fn create_flow(
+        &self,
+        options: &[f64],
+        agents: &[f64],
+    ) -> Result<super::flow::FlowBatch, JsValue> {
+        super::flow::FlowBatch::new(options, agents).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createTraffic)]
     pub fn create_traffic(
         &self,

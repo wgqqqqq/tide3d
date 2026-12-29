@@ -17,9 +17,11 @@
 #![forbid(unsafe_code)]
 pub mod economy;
 mod ecs;
+pub mod flow;
 mod jobs;
 pub mod logistics;
 mod partition;
+pub mod path;
 pub mod settlement;
 mod spatial;
 pub mod trade;

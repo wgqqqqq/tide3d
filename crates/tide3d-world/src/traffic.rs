@@ -191,7 +191,7 @@ impl Traffic {
                     return Err(bad);
                 }
                 let d = gap(p, lane[(i + 1) % lane.len()] & !DIVERTED);
-                if d < GAP || d > LAP {
+                if !(GAP..=LAP).contains(&d) {
                     return Err(bad);
                 }
                 length += d;

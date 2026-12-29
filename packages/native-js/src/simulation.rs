@@ -12,6 +12,7 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     instance.set("createTrade", Func::from(trade))?;
     instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;
+    instance.set("createFlow", Func::from(flow))?;
     instance.set("createTraffic", Func::from(traffic))?;
     instance.set("createCombat", Func::from(combat))?;
     instance.set("createEncounter", Func::from(encounter))?;
@@ -173,6 +174,59 @@ fn settlement<'js>(
     )?;
     out.set("snapshot", Func::from(move || batch.borrow().snapshot()))?;
     Ok(out)
+}
+
+fn flow<'js>(
+    ctx: Ctx<'js>,
+    options: TypedArray<'js, f64>,
+    agents: TypedArray<'js, f64>,
+) -> rquickjs::Result<Object<'js>> {
+    if options.as_raw().is_none() || agents.as_raw().is_none() {
+        return Err(Exception::throw_message(&ctx, "Detached flow packet"));
+    }
+    let batch = tide3d_three::flow::FlowBatch::new(options.as_ref(), agents.as_ref())
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let batch = Rc::new(RefCell::new(batch));
+    let step = batch.clone();
+    let bind = batch.clone();
+    let read = batch.clone();
+    let obj = Object::new(ctx)?;
+    obj.set(
+        "step",
+        Func::from(move |ctx: Ctx<'js>, closed: bool, start: f64, span: f64| {
+            TypedArray::new(ctx, step.borrow_mut().step(closed, start, span))
+        }),
+    )?;
+    obj.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>, start: f64, span: f64| {
+            TypedArray::new(ctx, read.borrow().observe(start, span))
+        }),
+    )?;
+    obj.set(
+        "bindPath",
+        Func::from(
+            move |ctx: Ctx<'js>, tangent: f64, xyz: TypedArray<'js, f64>| {
+                if xyz.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached path samples"));
+                }
+                bind.borrow_mut()
+                    .bind_path(tangent, xyz.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    obj.set(
+        "matrices",
+        Func::from(move |ctx: Ctx<'js>, start: f64, span: f64| {
+            let matrices = batch
+                .borrow()
+                .transforms(start, span)
+                .map_err(|e| Exception::throw_message(&ctx, &e))?;
+            TypedArray::new(ctx, matrices)
+        }),
+    )?;
+    Ok(obj)
 }
 
 fn traffic<'js>(
@@ -563,6 +617,25 @@ fn combat_in_quickjs_preserves_aim_and_warning_ticks_across_invalid_steps() {
               createSimulation().createCombat(rules).observe()[0] === 0
         "#).unwrap();
         assert!(passed);
+    });
+}
+
+#[test]
+fn flow_window_and_instance_transforms() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let ok=ctx.eval::<bool,_>(r#"
+        const sim = createSimulation();
+        const world = sim.createFlow(new Float64Array([100,2,4,3,1,40,60,1]),new Float64Array([5,-1,10,0,50,-1,8,0]));
+        world.bindPath(1,new Float64Array([0,0,0,0,0,-25,25,0,-25,25,0,0]));
+        const a = world.observe(0,15);
+        const m = world.matrices(0,15);
+        const b = world.step(false,0,0);
+        a instanceof Float64Array && a.length===11 && a[5]===0 && m instanceof Float32Array && m.length===16 && m[12]===-2 && m[14]===-5 && b.length===5 && b[0]===1 && world.observe(0,100).length===17
+        "#).unwrap();
+        assert!(ok);
     });
 }
 
