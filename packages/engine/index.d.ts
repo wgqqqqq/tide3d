@@ -400,3 +400,5 @@ export { WorldClock, Escort } from './world.js';
 export { Atmosphere } from './atmosphere.js';
 export type { ClockOptions, ClockSnapshot, EscortOptions, EscortSnapshot } from './world.js';
 export type { AtmosphereOptions, AtmosphereSnapshot } from './atmosphere.js';
+
+export { streamCells } from './regions.js';

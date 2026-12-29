@@ -117,3 +117,102 @@ export function regions(
   };
   return api;
 }
+
+// Synchronous generated content. Asset-backed regions retain their own async
+// leases and preload queue. World coordinates, never visit order, choose a seed.
+export function streamCells(size, radius, create, release, seed = 0) {
+  if (
+    !(Number.isFinite(size) && size > 0) ||
+    !Number.isSafeInteger(radius) ||
+    radius < 0 ||
+    !Number.isSafeInteger(seed) ||
+    typeof create !== 'function' ||
+    typeof release !== 'function'
+  )
+    throw new TypeError(
+      'Expected positive size, nonnegative integer radius, two callbacks and an integer seed',
+    );
+  let live = new Map(),
+    closed = false,
+    busy = false,
+    lastX,
+    lastZ;
+  const stats = { live: 0, loaded: 0, retired: 0 };
+  const discard = (cells) => {
+    const errors = [];
+    for (const value of cells) {
+      try {
+        release(value);
+      } catch (e) {
+        errors.push(e);
+      }
+      stats.retired++;
+    }
+    if (errors.length) throw new AggregateError(errors, 'Generated cell disposal failed');
+  };
+  return {
+    get stats() {
+      return { ...stats };
+    },
+    update(x, z) {
+      if (closed || busy) throw Error('Generated cell stream closed or busy');
+      const cx = Math.floor(x / size),
+        cz = Math.floor(z / size);
+      if (
+        ![cx, cz].every(
+          (v) => Number.isSafeInteger(v) && Number.isSafeInteger(Math.abs(v) + radius + 1),
+        )
+      )
+        throw RangeError('Invalid cell coordinates');
+      if (cx === lastX && cz === lastZ) return;
+      busy = true;
+      try {
+        const next = new Map(),
+          created = [];
+        try {
+          for (let j = cz - radius; j <= cz + radius; j++)
+            for (let i = cx - radius; i <= cx + radius; i++) {
+              const key = i + ',' + j;
+              if (live.has(key)) {
+                next.set(key, live.get(key));
+                continue;
+              }
+              let k = Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca77) ^ seed;
+              k = Math.imul(k ^ (k >>> 16), 0x7feb352d);
+              const value = create(i, j, (k ^ (k >>> 15)) >>> 0);
+              created.push(value);
+              next.set(key, value);
+              stats.loaded++;
+            }
+        } catch (e) {
+          try {
+            discard(created);
+          } catch (cleanup) {
+            throw new AggregateError([e, cleanup], 'Cell creation and rollback failed');
+          }
+          throw e;
+        }
+        const old = live;
+        live = next;
+        lastX = cx;
+        lastZ = cz;
+        stats.live = live.size;
+        for (const key of next.keys()) old.delete(key);
+        discard(old.values());
+      } finally {
+        busy = false;
+      }
+    },
+    dispose() {
+      if (closed) return;
+      if (busy) throw Error('Generated cell stream busy');
+      closed = true;
+      stats.live = 0;
+      try {
+        discard(live.values());
+      } finally {
+        live.clear();
+      }
+    },
+  };
+}

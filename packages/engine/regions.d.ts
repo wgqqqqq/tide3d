@@ -23,3 +23,19 @@ export interface Regions {
   };
   dispose(): void;
 }
+
+/** A synchronous square of generated XZ cells. Own with level.own().
+ * Cells use floor(position/size). Keep persistent changes keyed by (x,z)
+ * outside the callbacks. release owns only that cell's resources. */
+export function streamCells<T>(
+  size: number,
+  radius: number,
+  create: (ix: number, iz: number, seed: number) => T,
+  release: (cell: T) => void,
+  seed?: number,
+): CellStream;
+export interface CellStream {
+  update(x: number, z: number): void;
+  readonly stats: { readonly live: number; readonly loaded: number; readonly retired: number };
+  dispose(): void;
+}

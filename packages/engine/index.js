@@ -1038,3 +1038,5 @@ export { StaticScatter } from './scatter.js';
 
 export { WorldClock, Escort } from './world.js';
 export { Atmosphere } from './atmosphere.js';
+
+export { streamCells } from './regions.js';

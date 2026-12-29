@@ -734,7 +734,8 @@ export class Bloom {
   #passes;
   #uniforms;
   enabled = true;
-  constructor({ threshold = 0.7, radius = 1, strength = 1.1 } = {}) {
+  constructor({ threshold = 0.7, radius = 1, strength = 1.1, samples = 0 } = {}) {
+    if (![0, 1, 4].includes(samples)) throw RangeError('Bloom samples must be 0, 1 or 4');
     this.#uniforms = { strength: { value: 0 }, threshold: { value: 0 }, radius: 1 };
     this.strength = strength;
     this.threshold = threshold;
@@ -744,6 +745,7 @@ export class Bloom {
     const world = target(true),
       a = target(false),
       b = target(false);
+    world.samples = samples;
     this.#targets = [world, a, b];
     const geometry = new PlaneGeometry(2, 2);
     const axis = () => ({ value: new Vector2() });
@@ -828,7 +830,15 @@ export class Bloom {
     } finally {
       renderer.setRenderTarget(output);
     }
-    renderer.render(resolve.scene, camera);
+    // Keep the linear-to-display conversion and the same scene path when
+    // toggling glow. Skipping the resolve changes the background and exposure.
+    const strength = u.strength.value;
+    if (!this.enabled) u.strength.value = 0;
+    try {
+      renderer.render(resolve.scene, camera);
+    } finally {
+      u.strength.value = strength;
+    }
   }
   dispose() {
     if (!this.#targets) return;

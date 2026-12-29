@@ -119,6 +119,7 @@ export class PlanarReflection {
 }
 
 export interface BloomOptions {
+  samples?: 0 | 1 | 4;
   /** Linear peak channel cutoff. Default 0.7. */
   threshold?: number;
   /** Gaussian width relative to 1% of image height, capped at 10 quarter-size texels. Default 1. */

@@ -63,7 +63,9 @@ for (const file of program.getSourceFiles()) {
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const declaration = checker.getResolvedSignature(node)?.declaration;
       if (declaration?.getSourceFile().fileName.startsWith(engine)) {
-        const owner = declaration.parent.name?.getText();
+        const owner = ts.isFunctionDeclaration(declaration)
+          ? 'engine'
+          : declaration.parent.name?.getText();
         const method = ts.isNewExpression(node) ? 'new' : declaration.name?.getText();
         if (!owner || !method) throw Error('Unclassified SDK call in ' + path);
         const key = owner + '.' + method;

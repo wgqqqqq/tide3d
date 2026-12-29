@@ -393,3 +393,26 @@ run.ready()
 - `game.render(renderer)` 在渲染器就绪后绘制场景及 HUD，不推进模拟。材质的 roughness、metalness、opacity 超出 [0,1] 时，初始化、快照或渲染会记录 `MAT_RANGE`，默认拒绝绘制。仅显式传入 `{ diagnostic: true }` 才在绘制期间临时限制值域，随后恢复原值。修复后从 tick 0 重跑，核对诊断、事件和截图。
 
 模拟命令按步批量发送至 Rust，回传挂接物体的全量状态。材质检查在 JS 侧执行。回放从起点重算，业务存档由游戏显式创建。当前 SDK 需要仓库提供的宿主适配，纯 Rust 游戏仍直接调用 Rust API。
+
+
+### 代码生成的地块
+
+[日冕航线](../../examples/helios-drift/README.md)按相机附近的地块生成塔群。`streamCells` 接收格宽、半径、创建回调、释放回调和可选的世界种子。下面的 `makeSector` 由作者提供，返回带有独立几何的 `InstancedMesh`。
+
+```ts
+import { streamCells } from '@tide3d/engine';
+
+const city = streamCells(64, 3, (x, z, seed) => {
+  const mesh = makeSector(x, z, seed);
+  scene.add(mesh);
+  return mesh;
+}, mesh => {
+  mesh.removeFromParent();
+  mesh.dispose();
+  mesh.geometry.dispose();
+}, 3761);
+
+city.update(player.position.x, player.position.z);
+```
+
+在模拟步中调用 `update`。半径 3 时常驻 49 格，只在跨格时同步创建与释放。格坐标用向下取整，离开后返回同一格将得到相同种子。创建失败时释放本次已返回的对象并保留旧集合，创建函数内部尚未返回的资源由创建者清理。`city.stats` 提供常驻数、累计创建数和释放数。用 `level.own(city)` 托管生命周期，或在退出时调用 `city.dispose()`。共享材质和玩家进度由关卡持有，异步加载资源沿用原来的区域管理。`new Bloom({ samples: 4 })` 对世界颜色目标开启 4 倍多重采样。`enabled` 关闭时保留线性目标和最终显示变换，辉光强度为零。
