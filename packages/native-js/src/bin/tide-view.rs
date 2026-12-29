@@ -100,6 +100,7 @@ mod desktop {
         dragging: bool,
         record: Option<PathBuf>,
         hidden: bool,
+        surface_replay: bool,
         // Desktop capture only. A covered Metal window has no drawable.
         offscreen: Option<gpu::Texture>,
         next_capture: Option<Instant>,
@@ -163,6 +164,8 @@ mod desktop {
                 pointer: None,
                 cursor: None,
                 dragging: false,
+                surface_replay: record.is_some()
+                    && env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1"),
                 record,
                 hidden: false,
                 offscreen: None,
@@ -177,6 +180,10 @@ mod desktop {
             remaining: &mut Option<u32>,
             event_loop: &ActiveEventLoop,
         ) -> Result<()> {
+            // A queued redraw can arrive after the final recorded checkpoint.
+            if event_loop.exiting() {
+                return Ok(());
+            }
             let size = self.window.inner_size();
             let size = (size.width, size.height);
             if (self.hidden && self.record.is_none()) || size.0 == 0 || size.1 == 0 {
@@ -241,6 +248,12 @@ mod desktop {
                     Image::Validation => return Err("Invalid presentation surface".into()),
                 }
             };
+            // A newly launched Mac window can be occluded while becoming visible.
+            // Surface benchmarks must not advance the replay on offscreen frames.
+            if image.is_none() && self.surface_replay {
+                self.next_capture = Some(Instant::now() + Duration::from_millis(16));
+                return Ok(());
+            }
             let texture = if let Some(frame) = &image {
                 self.next_capture = None;
                 self.offscreen = None;
@@ -406,6 +419,14 @@ mod desktop {
             }
             match event {
                 WindowEvent::CloseRequested => event_loop.exit(),
+                // A replay owns its own input edges. Window activation during
+                // launch must not cancel a key held by the recorded player.
+                WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Focused(_)
+                | WindowEvent::CursorMoved { .. }
+                | WindowEvent::CursorLeft { .. }
+                | WindowEvent::MouseInput { .. }
+                    if view.surface_replay => {}
                 WindowEvent::KeyboardInput {
                     event,
                     is_synthetic: false,

@@ -12,8 +12,9 @@ export const binaryExtensions = ['.glb', '.bin', '.ttf', '.otf', '.wav'];
 
 export async function bundleGame(
   entry,
-  { before = [], after = [], reference = false, plugins = [] } = {},
+  { before = [], after = [], reference = false, standalone = false, plugins = [] } = {},
 ) {
+  if (standalone && !reference) throw Error('Standalone comparisons require upstream three.js');
   const { build } = process.env.ESBUILD
     ? await import(process.env.ESBUILD)
     : requireNative('esbuild');
@@ -37,13 +38,19 @@ export async function bundleGame(
     target: 'es2022',
     minify: true,
     write: false,
-    inject: [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
+    inject: standalone
+      ? []
+      : [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
     loader: Object.fromEntries(binaryExtensions.map((ext) => [ext, 'binary'])),
     plugins: [
       ...plugins,
       {
         name: 'tide-game',
         setup(api) {
+          if (standalone)
+            api.onResolve({ filter: /^@tide3d\// }, () => {
+              throw Error('The upstream control cannot use the Tide3D SDK');
+            });
           // The benchmark swaps the renderer only. Both builds share the
           // same Three core, GLTFLoader, game logic and simulation protocol.
           api.onResolve({ filter: /^(three|@tide3d\/three)$/ }, () =>
