@@ -130,6 +130,11 @@ try {
         );
       }
     }
+    // Registration and gross rendering regressions in this fixed 1280×800 scene.
+    // Do not apply these budgets to games with different art or animation timing.
+    checks.visual = Object.values(comparison).every(
+      ({ mae, pctOver16 }) => mae <= 2 && pctOver16 <= 2,
+    );
     const diffs = Object.values(comparison).map((d) => d.mae);
     const summary = {
       id,
