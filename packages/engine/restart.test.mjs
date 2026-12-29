@@ -65,37 +65,39 @@ test('loadOr detaches defaults and restored data, never writing a missing slot',
   assert.equal(restored.quests.complete('gate'), true);
 });
 
-test('restart replaces one slot and discards old and active levels without rebuilding or rewinding', () => {
+test('restart replaces one slot and drops all room snapshots without rewinding', () => {
   const storage = memory();
   const game = create(storage);
   const other = create(storage, 'other');
   other.save('keep');
-  let hp;
+  let guard;
   for (const room of ['dock', 'hill']) {
     game.levels.add(room, (level) => {
-      const actor = (hp = { value: 10 });
+      const actor = (guard = { hp: 10 });
       level.persist('guard', {
-        save: () => actor.value,
-        restore: (value) => { actor.value = value; },
+        save: () => actor.hp,
+        restore: (value) => {
+          actor.hp = value;
+        },
       });
     });
   }
   game.levels.go('dock');
-  hp.value = 2;
+  guard.hp = 2;
   game.levels.go('hill');
-  hp.value = 3;
+  guard.hp = 3;
   game.quests.advance('gate');
   game.quests.advance('cells', 2);
   assert.deepEqual(game.save('old').levels, { dock: { guard: 2 }, hill: { guard: 3 } });
   game.start().step();
   const initial = { bag: ['key'] };
   // Resetting must not try to serialize a discarded live component.
-  hp.value = NaN;
+  guard.hp = NaN;
   const state = game.restart(initial);
   assert.deepEqual(state, initial);
   assert.equal(game.tick, 1);
   assert.equal(game.levels.current, 'hill');
-  assert.ok(Number.isNaN(hp.value));
+  assert.ok(Number.isNaN(guard.hp));
   assert.deepEqual(game.quests.snapshot(), { cells: 0, gate: 0 });
   state.bag.pop();
   assert.deepEqual(initial.bag, ['key']);
@@ -106,7 +108,7 @@ test('restart replaces one slot and discards old and active levels without rebui
   assert.deepEqual(game.save(initial), empty);
   for (const room of ['dock', 'hill']) {
     game.levels.go(room);
-    assert.equal(hp.value, 10);
+    assert.equal(guard.hp, 10);
   }
   game.step();
   assert.equal(game.tick, 2);
@@ -129,7 +131,10 @@ test('invalid JSON and failed writes leave counters, storage and live level capt
     assert.throws(() => game.loadOr(value), TypeError);
   }
   const write = storage.setItem;
-  storage.setItem = () => { throw Error('quota'); };
+  storage.setItem = () => {
+    assert.deepEqual(game.quests.snapshot(), { cells: 1, gate: 1 });
+    throw Error('quota');
+  };
   assert.throws(() => game.restart('new'), /quota/);
   assert.deepEqual(JSON.parse(storage.getItem('dock')), saved);
   assert.deepEqual(game.quests.snapshot(), { cells: 1, gate: 1 });
