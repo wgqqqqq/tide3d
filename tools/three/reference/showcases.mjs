@@ -9,15 +9,25 @@ import {
   mkdirSync,
   readdirSync,
   copyFileSync,
+  mkdtempSync,
+  rmSync,
 } from 'node:fs';
 import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 
+const night = process.argv[2] === 'nightport';
 const helios = process.argv[2] === 'helios';
-const root = resolve(process.env.SHOWCASE_OUT || (helios ? 'target/helios' : 'target/showcases'));
-const demos = helios ? ['helios-drift'] : ['neon-rain', 'apex-drive', 'verdant-reach'],
+const root = resolve(
+  process.env.SHOWCASE_OUT ||
+    (night ? 'target/nightport' : helios ? 'target/helios' : 'target/showcases'),
+);
+const demos = night
+    ? ['nightport']
+    : helios
+      ? ['helios-drift']
+      : ['neon-rain', 'apex-drive', 'verdant-reach'],
   hosts = ['three', 'web', 'macos'];
-const [which = 'all', where = 'all'] = process.argv.slice(helios ? 3 : 2);
+const [which = 'all', where = 'all'] = process.argv.slice(night || helios ? 3 : 2);
 const width = 1280,
   height = 800;
 const html =
@@ -25,6 +35,17 @@ const html =
 const probe = {
   name: 'measure',
   setup(api) {
+    if (night) {
+      api.onLoad({ filter: /nightport[/\\]main\.ts$/ }, ({ path }) => ({
+        contents:
+          'import {measure} from "../../tools/three/reference/nightport-probe.mjs";\n' +
+          read(path, 'utf8') +
+          '\nmeasure({renderer,scene,camera,game,path,cold:broken,toggleLamp,toggleWindows,cycleDepth});',
+        loader: 'ts',
+        resolveDir: resolve('examples/nightport'),
+      }));
+      return;
+    }
     api.onLoad({ filter: /(?:showcase|helios-drift)[/\\]runtime\.ts$/ }, ({ path }) => {
       const source = read(path, 'utf8');
       const marker = source.indexOf('  renderer.setAnimationLoop(');
@@ -47,20 +68,27 @@ const probe = {
 const save = (path, obj) => write(path, JSON.stringify(obj, null, 2) + '\n');
 const load = (path) => JSON.parse(read(path, 'utf8'));
 const folder = (demo, host) => join(root, demo, host);
-function native(dir, bundle) {
+function native(dir, bundle, profile, cold) {
   const file = join(dir, 'probe.js');
   write(file, bundle);
   const result = spawnSync('/usr/bin/time', ['-l', 'target/release/tide-view', file], {
     stdio: 'pipe',
     encoding: 'utf8',
-    env: { ...process.env, TIDE_VIEW_SIZE: width + 'x' + height, TIDE_VIEW_RECORD: dir },
+    env: {
+      ...process.env,
+      ...(profile ? { TIDE_SAVE_DIR: profile } : {}),
+      TIDE_VIEW_SIZE: width + 'x' + height,
+      TIDE_VIEW_RECORD: dir,
+    },
     timeout: 240000,
   });
   if (result.status !== 0) throw Error(result.stderr || result.error);
   const peakRssMiB = Math.round(
     Number(result.stderr.match(/(\d+)\s+maximum resident set size/)[1]) / 1048576,
   );
-  const offscreenFramesBeforeHero = load(join(dir, 'hero.json')).offscreenFrames;
+  const offscreenFramesBeforeHero = load(
+    join(dir, cold ? 'reload.json' : 'hero.json'),
+  ).offscreenFrames;
   const states = {};
   for (const [, name] of result.stderr.matchAll(/^Captured ([a-z0-9-]+)$/gm)) {
     const data = load(join(dir, name + '.json'));
@@ -80,16 +108,35 @@ function native(dir, bundle) {
     offscreenFramesDuringRun: 0,
   };
 }
-async function web(dir, bundle, reference) {
-  const browser = await launch();
+function shell(reference) {
+  const host = read('tools/three/native/game.html', 'utf8');
+  if (!reference) return host;
+  // Share simulation but give the reference its own localStorage key even
+  // when both interactive builds are served from the same gallery origin.
+  return night
+    ? host.replace('<title>Tide3D', '<title>three.js r188').replace(
+        '= localStorage;',
+        `= {
+   getItem:k=>localStorage.getItem('reference.'+k),
+   setItem:(k,v)=>localStorage.setItem('reference.'+k,v)
+ };`,
+      )
+    : html;
+}
+async function web(dir, bundle, reference, profile) {
+  const context = profile ? await launch(profile) : undefined;
+  const browser = context ? context.browser() : await launch();
   try {
     const files = {
-      '/': ['text/html', reference ? html : read('tools/three/native/game.html')],
+      '/': ['text/html', shell(reference)],
       '/game.js': ['text/javascript', bundle],
       '/backend.js': ['text/javascript', read('target/tide3d-three/backend.js')],
       '/backend_bg.wasm': ['application/wasm', read('target/tide3d-three/backend_bg.wasm')],
     };
-    const page = await browser.newPage({ viewport: { width, height } });
+    const page = context
+      ? await context.newPage()
+      : await browser.newPage({ viewport: { width, height } });
+    if (context) await page.setViewportSize({ width, height });
     await page.route('http://127.0.0.1/**', (r) => {
       const f = files[new URL(r.request().url()).pathname];
       return f ? r.fulfill({ contentType: f[0], body: f[1] }) : r.fulfill({ status: 404 });
@@ -155,17 +202,54 @@ async function gallery() {
     for (const reference of [false, true]) {
       const dir = join(out, reference ? 'reference' : '', demo);
       mkdirSync(dir, { recursive: true });
-      write(join(dir, 'index.html'), reference ? html : read('tools/three/native/game.html'));
+      write(join(dir, 'index.html'), shell(reference));
       write(
         join(dir, 'game.js'),
         (await bundleGame('examples/' + demo + '/main.ts', { reference })).bundle,
       );
       const files = ['THREE-LICENSE.txt'];
-      if (!reference) files.push('backend.js', 'backend_bg.wasm');
+      if (!reference || night) files.push('backend.js', 'backend_bg.wasm');
       for (const file of files) copyFileSync(join('target/tide3d-three', file), join(dir, file));
     }
   }
   console.log(out);
+}
+async function voyage(host, dir, bundle) {
+  const profile = night ? mkdtempSync(join(dir, 'profile-')) : undefined;
+  const run = (cold) =>
+    host === 'macos'
+      ? native(dir, bundle, profile, cold)
+      : web(dir, bundle, host === 'three', profile);
+  try {
+    const first = await run(false);
+    if (night) console.log('Restarting',host,first.states.return?.harbor);
+    if (!night) return first;
+    const { hero, blocked, broken, motion, drive, return: back } = first.states;
+    assert.ok(hero.harbor.mesh && hero.harbor.hit && !hero.harbor.broken);
+    assert.ok(blocked.harbor.blocked > 0 && blocked.harbor.hit && blocked.harbor.mesh);
+    assert.ok(motion.samples.some((s) => s.changing));
+    assert.ok(!drive.harbor.inPort && drive.harbor.z < -40);
+    assert.ok(back.harbor.inPort && back.harbor.visits > 1 && Math.abs(back.harbor.z) < 0.5);
+    const second = await run(true);
+    assert.equal(first.backend, second.backend);
+    assert.ok(second.states.cold?.harbor.z < -12, 'No saved passage after restart');
+    assert.equal(second.states.reload.harbor.visits, 1);
+    for (const { harbor: h } of [
+      broken,
+      motion,
+      drive,
+      back,
+      second.states.reload,
+      second.states.cold,
+    ]) {
+      assert.ok(h.broken && !h.mesh && !h.hit);
+      assert.equal(h.loaded - h.retired, h.live);
+    }
+    Object.assign(first.states, second.states);
+    return first;
+  } finally {
+    if (profile) rmSync(profile, { recursive: true, force: true });
+  }
 }
 if (which === 'gallery') await gallery();
 else if (which !== 'report') {
@@ -182,7 +266,7 @@ else if (which !== 'report') {
       const { bundle } = await bundleGame(entry, { reference, plugins: [probe] });
       if (host === 'web') tide = bundle;
       if (host === 'macos' && tide) assert.ok(bundle.equals(tide));
-      const run = host === 'macos' ? native(dir, bundle) : await web(dir, bundle, reference);
+      const run = await voyage(host, dir, bundle);
       const { times } = run.states.motion;
       assert.equal(times.length, 120);
       assert.ok(times.every((x) => Number.isFinite(x) && x > 0));
@@ -265,7 +349,8 @@ async function report() {
       warmup: 30,
       intervals: 120,
       stepHz: 60,
-      shared: helios ? { lines: 0, nonblank: 0 } : countLines('examples/showcase/runtime.ts'),
+      shared:
+        night || helios ? { lines: 0, nonblank: 0 } : countLines('examples/showcase/runtime.ts'),
       demos: {},
     };
     for (const demo of demos) {
@@ -280,9 +365,11 @@ async function report() {
         const run = (data.hosts[host] = load(join(folder(demo, host), 'run.json')));
         const { states } = run;
         run.effects = {};
-        for (const effect of helios
-          ? ['nobloom', 'restored']
-          : ['nomirror', 'nohdr', 'noshadow', ...(states.bare ? ['bare'] : []), 'restored']) {
+        for (const effect of night
+          ? ['nospot', 'nowindows', 'always', 'never', 'restored']
+          : helios
+            ? ['nobloom', 'restored']
+            : ['nomirror', 'nohdr', 'noshadow', ...(states.bare ? ['bare'] : []), 'restored']) {
           run.effects[effect] = await diff(shot(host, 'hero'), shot(host, effect));
         }
         for (const [feature, difference] of Object.entries(run.effects)) {
@@ -296,6 +383,19 @@ async function report() {
           'motion',
           'drive',
           ...(helios ? ['vista', 'reset'] : []),
+          ...(night
+            ? [
+                'blocked',
+                'broken',
+                'return',
+                'reload',
+                'cold',
+                'nospot',
+                'nowindows',
+                'always',
+                'never',
+              ]
+            : []),
           ...(states.gate ? ['gate'] : []),
         ]) {
           assert.ok(

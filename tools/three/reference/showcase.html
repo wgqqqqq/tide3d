@@ -463,39 +463,50 @@
       const report = await (await fetch('./report.json')).json();
       const $ = (id) => document.getElementById(id);
       const helios = !!report.demos['helios-drift'];
-      const list = helios
+      const night = !!report.demos.nightport;
+      const list = night
         ? {
-            'helios-drift': [
-              '日冕航线',
-              'HELIOS DRIFT',
-              '日冕航线　/　程序化飞行世界',
-              '驾驶双喷口飞船穿过六个中继环。行星、云海、飞船和城市都由代码生成。切换机位，比较窗格的细线、飞船背光面和穿环时的辉光。',
-              'W / S 进退，A / D 横移，方向键转向与升降。Shift 加速，B 切换辉光，R 复位并保留进度。',
+            nightport: [
+              '夜港',
+              'NIGHTPORT',
+              '夜港　/　七号泊位',
+              '驾驶快艇冲出七号泊位。靠近护栏将被拦下，按 E 破障。驶过两岸的仓库再倒船回港，护栏会保持开启，退出后也能读档。三端共用玩法和物理。',
+              'W / S 前进或倒船，A / D 横移，E 或空格破障。F 探照灯，L 窗灯，V 切换航标深度，R 重置存档。',
             ],
           }
-        : {
-            'neon-rain': [
-              '雨夜赛博都市',
-              'NEON RAIN',
-              '雨巷',
-              '沿车道前进，看招牌和车灯怎样映进湿沥青。重点对照远处光晕、车底暗部和路面的倒影。',
-              'WASD 移动，方向键左右转向，Shift 加速。',
-            ],
-            'apex-drive': [
-              '超跑展示与驾驶',
-              'APEX DRIVE',
-              '弧光试车道',
-              '先看引擎盖上的清漆高光，再切到跟车镜头。车身使用 HDR 环境反射，地面实时反射车身和灯带。',
-              'W 驶出，A / D 转向，空格刹车，C 换漆。',
-            ],
-            'verdant-reach': [
-              '森林遗迹开放世界',
-              'VERDANT REACH',
-              '翠境星门',
-              '沿石桥走到星门，观察左侧树冠的阴影和池中倒影。越过地块边界时，周围始终保留九块林地。',
-              'WASD 移动，方向键环视，Shift 加速。',
-            ],
-          };
+        : helios
+          ? {
+              'helios-drift': [
+                '日冕航线',
+                'HELIOS DRIFT',
+                '日冕航线　/　程序化飞行世界',
+                '驾驶双喷口飞船穿过六个中继环。行星、云海、飞船和城市都由代码生成。切换机位，比较窗格的细线、飞船背光面和穿环时的辉光。',
+                'W / S 进退，A / D 横移，方向键转向与升降。Shift 加速，B 切换辉光，R 复位并保留进度。',
+              ],
+            }
+          : {
+              'neon-rain': [
+                '雨夜赛博都市',
+                'NEON RAIN',
+                '雨巷',
+                '沿车道前进，看招牌和车灯怎样映进湿沥青。重点对照远处光晕、车底暗部和路面的倒影。',
+                'WASD 移动，方向键左右转向，Shift 加速。',
+              ],
+              'apex-drive': [
+                '超跑展示与驾驶',
+                'APEX DRIVE',
+                '弧光试车道',
+                '先看引擎盖上的清漆高光，再切到跟车镜头。车身使用 HDR 环境反射，地面实时反射车身和灯带。',
+                'W 驶出，A / D 转向，空格刹车，C 换漆。',
+              ],
+              'verdant-reach': [
+                '森林遗迹开放世界',
+                'VERDANT REACH',
+                '翠境星门',
+                '沿石桥走到星门，观察左侧树冠的阴影和池中倒影。越过地块边界时，周围始终保留九块林地。',
+                'WASD 移动，方向键环视，Shift 加速。',
+              ],
+            };
       const labels = { three: 'three.js', web: 'Tide3D Web', macos: 'Tide3D macOS' };
       const locationOf = (demo, host, tag) => 'frames/' + demo + '/' + host + '/' + tag + '.png';
       let demo;
@@ -508,9 +519,8 @@
         $('title').textContent = en;
         $('tag').textContent = name;
         $('note').textContent = note;
-        $('keys').textContent = helios
-          ? keys
-          : keys + 'R 复位。I / M / H 分别切换环境光、平面反射和阴影。';
+        $('keys').textContent =
+          night || helios ? keys : keys + 'R 复位。I / M / H 分别切换环境光、平面反射和阴影。';
         $('tide').href = id + '/';
         $('ref').href = 'reference/' + id + '/';
         $('loc').textContent =
@@ -538,24 +548,42 @@
             '<option value="">完整画面</option><option value="nobloom">关闭辉光</option>';
           $('pair').value = 'three macos';
         }
+        if (night) {
+          $('loc').textContent =
+            '共用 ' +
+            report.demos[id].lines +
+            ' 行 TS，含着色器和玩法。平台改动 0 行。画面开关在同一模拟步对比。';
+          $('frame').innerHTML =
+            '<option value="hero">七号泊位</option><option value="blocked">护栏拦截</option><option value="broken">破障</option><option value="motion">穿越码头</option><option value="drive">驶离港区</option><option value="return">跨区返回</option><option value="reload">重新读档</option><option value="cold">读档后通行</option>';
+          $('effect').innerHTML =
+            '<option value="">完整画面</option><option value="nospot">关闭探照灯</option><option value="nowindows">关闭窗灯</option><option value="always">航标总是通过</option><option value="never">航标永不通过</option>';
+          $('pair').value = 'three macos';
+        }
         render();
       }
-      if (helios) {
-        document.title = '日冕航线 · Tide3D';
+      if (night || helios) {
+        document.title = night ? '夜港 · Tide3D' : '日冕航线 · Tide3D';
         document.documentElement.style.setProperty('--signal', '#ffbd92');
         document.documentElement.style.setProperty('--ink', '#11121f');
-        tabs.setAttribute('aria-label', '飞行机位');
-        for (const [tag, title, detail] of [
-          ['hero', '日落港', '起点'],
-          ['motion', '首环后', '前进 150 步'],
-          ['drive', '穿越塔群', '前进 210 步'],
-          ['vista', '第三环', '跨区 · 已收集 3 环'],
-        ]) {
+        tabs.setAttribute('aria-label', night ? '夜港机位' : '飞行机位');
+        for (const [tag, title, detail] of night
+          ? [
+              ['hero', '七号泊位', '灯塔与航标'],
+              ['broken', '破障', '护栏已移除'],
+              ['drive', '离港', '起点已卸载'],
+              ['return', '返航', '重新加载港区'],
+            ]
+          : [
+              ['hero', '日落港', '起点'],
+              ['motion', '首环后', '前进 150 步'],
+              ['drive', '穿越塔群', '前进 210 步'],
+              ['vista', '第三环', '跨区 · 已收集 3 环'],
+            ]) {
           const b = document.createElement('button');
           b.dataset.frame = tag;
           b.innerHTML =
             '<img alt="" src="' +
-            locationOf('helios-drift', 'macos', tag) +
+            locationOf(night ? 'nightport' : 'helios-drift', 'macos', tag) +
             '"><span><b>' +
             title +
             '</b><em>' +
@@ -586,15 +614,17 @@
         const scene = report.demos[demo],
           tag = $('frame').value,
           effect = $('effect').value;
-        if (helios)
+        if (night || helios)
           for (const b of tabs.children)
             b.setAttribute('aria-pressed', String(b.dataset.frame === tag));
         $('pair').hidden = !!effect;
         $('host').hidden = !effect;
         const [a, b] = effect ? [null, $('host').value] : $('pair').value.split(' ');
         const host = scene.hosts[b];
-        $('a').textContent = labels[effect ? b : a] + (effect ? ' · 开' : '');
-        $('b').textContent = labels[b] + (effect ? ' · 关' : '');
+        $('a').textContent =
+          labels[effect ? b : a] + (effect ? ' · ' + (night ? '基准' : '开') : '');
+        $('b').textContent =
+          labels[b] + (effect ? ' · ' + (night ? $('effect').selectedOptions[0].text : '关') : '');
         $('left').src = locationOf(demo, effect ? b : a, tag);
         $('right').src = $('open').href = locationOf(demo, b, effect || tag);
         const diff = host.views[tag][a === 'three' ? 'vsThree' : 'vsWeb'];
@@ -630,7 +660,7 @@
         render();
       };
       $('slider').oninput = () => $('view').style.setProperty('--x', $('slider').value + '%');
-      select(helios ? 'helios-drift' : 'apex-drive');
+      select(night ? 'nightport' : helios ? 'helios-drift' : 'apex-drive');
     </script>
   </body>
 </html>

@@ -18,14 +18,17 @@ async function playwright() {
   }
 }
 
-export async function launch() {
+export async function launch(profile) {
   const { chromium } = await playwright();
+  // Restart the browser with the same on-disk origin storage for save tests.
+  const start = (options) =>
+    profile ? chromium.launchPersistentContext(profile, options) : chromium.launch(options);
   const executablePath = process.env.CHROME_PATH;
-  if (executablePath) return chromium.launch({ executablePath });
+  if (executablePath) return start({ executablePath });
   // Prefer a local stable Chrome if installed. Never download a browser on launch.
   try {
-    return await chromium.launch({ channel: 'chrome' });
+    return await start({ channel: 'chrome' });
   } catch {
-    return chromium.launch();
+    return start();
   }
 }

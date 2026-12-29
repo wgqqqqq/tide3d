@@ -35,6 +35,8 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 先跑 `node tools/three/reference/material-check.mjs` 等专项，再用 `node tools/three/reference/showcases.mjs nightport all` 对照 three.js r188、Tide3D WebGPU 与 macOS Metal。三端核对局部像素、同机位画面、行数及移动与跨格回调间隔。两种 Tide3D 宿主用 `sweepSphere`、关卡生命周期与持久化分开验收破坏前后、真实卸载返回与冷启动读档。原版提供渲染参照，不重建物理。共享 SDK 的渲染对照不能代表纯 three.js 的独立开发成本。
 
+[第十六轮实测与复跑](alpha-2-nightport.zh-CN.md)及[夜港源码](../examples/nightport/README.md)记录三端 27 组专项、画质开关、实际跨格与冷启动通行。三个 P0 已在当前范围内验收。保留聚光灯阴影、完整多级纹理过滤与任意着色器块改写为后续缺口。当前跨格只有一个计时样本，暂不据此重写生成器。
+
 ### Alpha-2 第十五轮 · 程序化创作与原生自定义材质
 
 优先让 AI 用熟悉的 three.js 几何、材质、实例和 TypeScript 函数生成可交互世界。程序化创作与 GLB 等外部资产可以组合。沿用 RFC v1、QuickJS、wgpu 和当前 GPU Driven 路径，Rust 引擎保持独立。暂缓地貌专用语法、任意着色器字符串改写及完整 TSL。先验证通用接口的实际复用。
