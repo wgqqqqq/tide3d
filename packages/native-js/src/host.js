@@ -140,23 +140,22 @@
     root.innerHeight = h;
     windowEvents.dispatchEvent({ type: 'resize' });
   };
-  root.__pointer = (x, y) =>
-    document.dispatchEvent({
-      type: 'mousemove',
-      clientX: x,
-      clientY: y,
-      preventDefault() {},
-    });
-  root.__pointerButton = (x, y, down) =>
+  const pointer = (type, x, y) =>
     windowEvents.dispatchEvent({
-      type: down ? 'pointerdown' : 'pointerup',
+      type,
       clientX: x,
       clientY: y,
-      button: 0,
+      button: type === 'pointermove' ? -1 : 0,
       pointerId: 1,
       pointerType: 'mouse',
       preventDefault() {},
     });
+  root.__pointer = (x, y) => {
+    document.dispatchEvent({ type: 'mousemove', clientX: x, clientY: y, preventDefault() {} });
+    pointer('pointermove', x, y);
+  };
+  root.__pointerButton = (x, y, down) => pointer(down ? 'pointerdown' : 'pointerup', x, y);
+  root.__pointerCancel = (x, y) => pointer('pointercancel', x, y);
   root.__keyboard = (code, pressed) =>
     windowEvents.dispatchEvent({
       type: pressed ? 'keydown' : 'keyup',

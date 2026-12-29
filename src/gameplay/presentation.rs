@@ -1,7 +1,14 @@
 //! Host-side skeletal sampling and mono effects routed to stereo PCM.
 use super::{AnimationState, SoundEvents};
 use crate::{Mat4, Quat, Vec3, world::HZ};
-use std::{collections::HashMap, hash::Hash, sync::Arc};
+use std::{
+    collections::HashMap,
+    hash::Hash,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 /// A joint's local transform, before hierarchy and inverse bind matrices.
 /// Supply unit quaternions in the same coordinate system for both clips.
@@ -47,6 +54,7 @@ impl<S: Copy + PartialEq> AnimationState<S> {
 
 struct Voice {
     clip: Arc<[f32]>,
+    cancelled: Option<Arc<AtomicBool>>,
     start: u64,
     gains: [f32; 2],
 }
@@ -89,17 +97,38 @@ impl<K: Eq + Hash> SoundMixer<K> {
         volume: f32,
         pan: f32,
     ) -> Result<(), &'static str> {
+        self.play_clip_scoped(clip, volume, pan, None)
+    }
+    /// A shared flag cancels a group of voices at the next block boundary.
+    /// An already cancelled clip never steals a voice or enters the mixer.
+    pub fn play_clip_scoped(
+        &mut self,
+        clip: &super::SoundClip,
+        volume: f32,
+        pan: f32,
+        cancelled: Option<Arc<AtomicBool>>,
+    ) -> Result<(), &'static str> {
         if self.sample_rate != super::SoundClip::RATE {
             return Err("SoundClip requires a 48 kHz mixer");
         }
         if !(0.0..=1.0).contains(&volume) || !(-1.0..=1.0).contains(&pan) {
             return Err("invalid volume or pan");
         }
+        if cancelled
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            return Ok(());
+        }
         if self.voices.len() == self.limit {
-            self.voices.remove(0);
+            self.discard_cancelled();
+            if self.voices.len() == self.limit {
+                self.voices.remove(0);
+            }
         }
         self.voices.push(Voice {
             clip: clip.0.clone(),
+            cancelled,
             start: self.cursor,
             gains: [
                 (0.5 * (1. - pan)).sqrt() * volume,
@@ -134,6 +163,7 @@ impl<K: Eq + Hash> SoundMixer<K> {
             }
             self.voices.push(Voice {
                 clip: clip.clone(),
+                cancelled: None,
                 start,
                 gains,
             });
@@ -141,10 +171,18 @@ impl<K: Eq + Hash> SoundMixer<K> {
         }
         queued
     }
+    fn discard_cancelled(&mut self) {
+        self.voices.retain(|v| {
+            !v.cancelled
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        });
+    }
     /// Fill the next interleaved stereo block, including silence. Returns the
     /// number of voices still active or scheduled at the end of this block.
     pub fn mix(&mut self, output: &mut [[f32; 2]]) -> usize {
         output.fill([0.; 2]);
+        self.discard_cancelled();
         for voice in &self.voices {
             let delay = voice.start.saturating_sub(self.cursor);
             if delay >= output.len() as u64 {

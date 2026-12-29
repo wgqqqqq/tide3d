@@ -46,7 +46,7 @@ impl Simulation {
             let v = Vec3::new(x, y, z);
             let size = Vec3::new(sx, sy, sz);
             let command = match op {
-                1. | 2. | 3. | 9. | 10. | 11. | 12. | 13. => {
+                1. | 2. | 3. | 9. | 10. | 11. | 12. | 13. | 14. | 15. => {
                     let kind = match op {
                         1. => Kind::Static,
                         2. => Kind::Dynamic,
@@ -55,7 +55,9 @@ impl Simulation {
                         10. => Kind::RampPosX,
                         11. => Kind::RampNegX,
                         12. => Kind::RampPosZ,
-                        _ => Kind::RampNegZ,
+                        13. => Kind::RampNegZ,
+                        14. => Kind::Character,
+                        _ => Kind::Kinematic,
                     };
                     Command::Attach {
                         handle,
@@ -68,6 +70,7 @@ impl Simulation {
                 5. if size == Vec3::ZERO => Command::Impulse(handle, v),
                 6. if size == Vec3::ZERO => Command::Teleport(handle, v),
                 7. if v == Vec3::ZERO && size == Vec3::ZERO => Command::Remove(handle),
+                16. if size == Vec3::ZERO => Command::MoveTo(handle, v),
                 8. if slot == 0.
                     && generation == 0.
                     && x == 0.
@@ -88,6 +91,27 @@ impl Simulation {
             commands.push(command);
         }
         self.step(tick, &commands).map(encode)
+    }
+
+    /// [version, tick, count, ... (slot, generation, grounded, support slot, support generation)].
+    pub fn character_states_packet(&self) -> Vec<f32> {
+        let states = self.character_states();
+        let mut out = Vec::with_capacity(3 + 5 * states.len());
+        out.extend([
+            VERSION,
+            self.next_tick.saturating_sub(1) as f32,
+            states.len() as f32,
+        ]);
+        for state in states {
+            out.extend([
+                state.handle.slot as f32,
+                state.handle.generation as f32,
+                u8::from(state.support.is_some()) as f32,
+                state.support.map_or(0, |h| h.slot) as f32,
+                state.support.map_or(0, |h| h.generation) as f32,
+            ]);
+        }
+        out
     }
 }
 

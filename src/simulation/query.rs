@@ -49,18 +49,21 @@ impl Simulation {
             if exclude.contains(&c.handle) {
                 continue;
             }
-            let sensor;
-            let body = match self.world.get::<RigidBody>(entity) {
-                Some(body) => body,
+            let center = self.world.position(entity).unwrap();
+            let limit = closest.map_or(max_distance, |hit| hit.distance);
+            let start = origin - center;
+            let hit = match self.world.get::<RigidBody>(entity) {
+                Some(body) => body.cast_ray(start, direction, limit),
+                #[cfg(feature = "character")]
+                None if c.kind == super::Kind::Character => {
+                    super::character::ray(c.size, start, unit, limit)
+                }
                 None if include_sensors => {
-                    sensor = RigidBody::fixed(c.size);
-                    &sensor
+                    RigidBody::fixed(c.size).cast_ray(start, direction, limit)
                 }
                 None => continue,
             };
-            let center = self.world.position(entity).unwrap();
-            let limit = closest.map_or(max_distance, |hit| hit.distance);
-            if let Some((distance, normal)) = body.cast_ray(origin - center, direction, limit) {
+            if let Some((distance, normal)) = hit {
                 if closest.is_some_and(|hit| hit.distance == distance && hit.handle < c.handle) {
                     continue;
                 }

@@ -263,11 +263,36 @@ class Level {
     if (!object.parent) this.root.add(object);
     return actor;
   }
+  mount(panel, bounds) {
+    this.#live();
+    const detach = this.#game.ui.mount(panel, bounds);
+    let mounted = true;
+    const release = () => {
+      if (!mounted) return;
+      mounted = false;
+      detach();
+      panel.dispose();
+    };
+    this.onLeave(release);
+    return release;
+  }
+  sound(name, wav, options) {
+    this.#live();
+    const release = this.#game.audio.mountSample(name, wav, options);
+    this.onLeave(release);
+    return release;
+  }
   onInput(action, callback) {
+    return this.#listen('on', action, callback);
+  }
+  onRelease(action, callback) {
+    return this.#listen('onRelease', action, callback);
+  }
+  #listen(method, action, callback) {
     this.#live();
     if (typeof callback !== 'function') throw TypeError('Expected an input callback');
     // Keep subscriptions distinct even when two levels use the same function.
-    const stop = this.#game.input.on(action, (event) => callback(event));
+    const stop = this.#game.input[method](action, (event) => callback(event));
     this.onLeave(stop);
     return stop;
   }
@@ -288,6 +313,12 @@ class Level {
     const stop = this.#game.onTick((step) => callback(step));
     this.onLeave(stop);
     return stop;
+  }
+  character(object, options) {
+    return this.body(object, { ...options, type: 'character' });
+  }
+  kinematic(object, options) {
+    return this.body(object, { ...options, type: 'kinematic' });
   }
   body(object, options) {
     this.#live();

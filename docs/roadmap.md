@@ -4,6 +4,8 @@
 
 Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS simulator. Reef exercises animated triangle meshes in a desktop window, a browser, and an NSH GPU view. The hosts share one Rust simulation, renderer and shader set. Each host owns its event loop, clock and GPU surface. An offscreen test exercises the interface for embedding in another application.
 
+[Skybreak](../examples/skybreak/README.md) exercises a Rust capsule controller, a moving support, multi-touch actions, scoped level resources and skinned PBR rendering. [Validation](alpha-2-skybreak.zh-CN.md) covers Web and macOS gameplay, both mobile builds and iOS simulator resume. A physical handset playthrough remains open.
+
 ## Current architecture
 
 The [runtime](runtime.md) connects fixed-step games, world partitioning and resource budgets to the same application facade. The perspective graph schedules optional occlusion, visibility and [crowd animation](crowd.md). Static [meshlets](meshlets.md) have their own depth benchmark. See the [staged plan](engine-plan.zh-CN.md) for acceptance criteria and subsequent integration.

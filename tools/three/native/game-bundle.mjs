@@ -88,10 +88,13 @@ export async function bundleGame(
             ({ path }) => ({ namespace: 'gltf', path: 'examples/jsm/' + path.slice(3) }),
           );
           api.onResolve(
-            { filter: /^three\/(addons|examples\/jsm)\/utils\/BufferGeometryUtils\.js$/ },
-            () => ({
+            {
+              filter:
+                /^three\/(addons|examples\/jsm)\/utils\/(?:BufferGeometryUtils|SkeletonUtils)\.js$/,
+            },
+            ({ path }) => ({
               namespace: 'gltf',
-              path: 'examples/jsm/utils/BufferGeometryUtils.js',
+              path: path.replace(/^three\/(addons|examples\/jsm)\//, 'examples/jsm/'),
             }),
           );
           api.onLoad({ namespace: 'gltf', filter: /.*/ }, ({ path }) => ({ contents: git(path) }));

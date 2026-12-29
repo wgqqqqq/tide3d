@@ -126,6 +126,40 @@ impl Bridge {
         self.renderer.upload(&self.device, &self.queue, id, &mesh)
     }
 
+    /// Bake the scene's probe from borrowed pixels. A 0x0 image releases it.
+    pub fn environment_image(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        srgb: bool,
+        flip_y: bool,
+    ) -> Result<(), String> {
+        self.settings.environment = if width == 0 && height == 0 && pixels.is_empty() {
+            None
+        } else {
+            Some(Environment::from_equirectangular_rgba8(
+                width, height, pixels, srgb, flip_y,
+            )?)
+        };
+        Ok(())
+    }
+
+    /// Keep both filtered cubes resident while animating the scene lighting.
+    pub fn environment_light(&mut self, intensity: f32, rotation: f32) -> Result<(), String> {
+        if !intensity.is_finite() || intensity < 0. || !rotation.is_finite() {
+            return Err("Expected nonnegative environment intensity and finite rotation".into());
+        }
+        let env = self
+            .settings
+            .environment
+            .as_mut()
+            .ok_or("Missing scene environment image")?;
+        env.intensity = intensity;
+        env.rotation = rotation;
+        Ok(())
+    }
+
     /// Upload an immutable RGBA8 revision, or release its handle with 0x0.
     pub fn pbr_image(
         &mut self,

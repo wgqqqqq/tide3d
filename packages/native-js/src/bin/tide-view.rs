@@ -97,6 +97,7 @@ mod desktop {
         start: Instant,
         pointer: Option<(f64, f64)>,
         cursor: Option<(f64, f64)>,
+        dragging: bool,
         record: Option<PathBuf>,
         hidden: bool,
         // Desktop capture only. A covered Metal window has no drawable.
@@ -161,6 +162,7 @@ mod desktop {
                 start: Instant::now(),
                 pointer: None,
                 cursor: None,
+                dragging: false,
                 record,
                 hidden: false,
                 offscreen: None,
@@ -438,6 +440,7 @@ mod desktop {
                     view.window.request_redraw();
                 }
                 WindowEvent::Focused(false) => {
+                    view.dragging = false;
                     if let Some(scene) = &view.scene
                         && let Err(e) = scene.blur()
                     {
@@ -449,14 +452,25 @@ mod desktop {
                     view.cursor = Some((position.x, position.y));
                     view.pointer = view.cursor;
                 }
-                WindowEvent::CursorLeft { .. } => view.cursor = None,
+                WindowEvent::CursorLeft { .. } => {
+                    // A release outside the window need not reach winit.
+                    let cursor = view.cursor.take();
+                    if std::mem::take(&mut view.dragging)
+                        && let (Some((x, y)), Some(scene)) = (cursor, &view.scene)
+                        && let Err(e) = scene.pointer_cancel(x, y)
+                    {
+                        self.result = Err(e.into());
+                        event_loop.exit();
+                    }
+                }
                 WindowEvent::MouseInput {
                     state,
                     button: MouseButton::Left,
                     ..
                 } => {
+                    view.dragging = state == ElementState::Pressed && view.cursor.is_some();
                     if let (Some((x, y)), Some(scene)) = (view.cursor, &view.scene)
-                        && let Err(e) = scene.pointer_button(x, y, state == ElementState::Pressed)
+                        && let Err(e) = scene.pointer_button(x, y, view.dragging)
                     {
                         self.result = Err(e.into());
                         event_loop.exit();

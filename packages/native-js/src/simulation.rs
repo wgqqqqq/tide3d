@@ -13,6 +13,13 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     instance.set("createSquad", Func::from(squad))?;
     instance.set("createNavGrid", Func::from(navigation))?;
     let simulation = Rc::new(RefCell::new(Simulation::default()));
+    let characters = simulation.clone();
+    instance.set(
+        "characterStates",
+        Func::from(move |ctx: Ctx<'js>| {
+            TypedArray::new(ctx, characters.borrow().character_states_packet())
+        }),
+    )?;
     let queries = simulation.clone();
     instance.set(
         "raycast",
@@ -161,6 +168,33 @@ fn navigation<'js>(ctx: Ctx<'js>, width: u32, height: u32) -> rquickjs::Result<O
         }),
     )?;
     Ok(out)
+}
+
+#[test]
+fn moving_platform_and_character_share_the_quickjs_snapshot() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+            const world = createSimulation();
+            world.submit(new Float32Array([1,0, 8,0,0,0,-18,0,0,0,0,
+                14,1,1,0,0.9,0,0.6,1.8,0.6, 15,2,1,0,-0.5,0,2,1,2]));
+            const initial = world.characterStates();
+            const riding = world.submit(new Float32Array([1,1,16,2,1,0.1,-0.5,0,0,0,0]));
+            const jumping = world.submit(new Float32Array([1,2,
+                16,2,1,0.2,-0.5,0,0,0,0, 5,1,1,0,6,0,0,0,0]));
+            initial instanceof Float32Array && initial.join() === '1,0,1,1,1,1,2,1' &&
+                Math.abs(riding[7] - 0.1) < 0.001 && Math.abs(jumping[7] - 0.1) < 0.001 &&
+                jumping[11] > 5 && world.characterStates().join() === '1,2,1,1,1,0,0,0' &&
+                createSimulation().characterStates().join() === '1,0,0'
+        "#,
+            )
+            .unwrap();
+        assert!(passed);
+    });
 }
 
 #[test]

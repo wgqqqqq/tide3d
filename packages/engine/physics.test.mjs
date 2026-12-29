@@ -106,7 +106,12 @@ test('invalid ramp and query inputs fail before changing the simulation', () => 
   const { game, box } = setup();
   const mesh = box(0, 0, 0);
   const ramp = { type: 'static', collider: 'ramp', uphill: '-z', size: [2, 1, 2] };
-  for (const bad of [{ type: 'dynamic' }, { uphill: 'y' }, { size: undefined }, { size: [1, 0, 1] }])
+  for (const bad of [
+    { type: 'dynamic' },
+    { uphill: 'y' },
+    { size: undefined },
+    { size: [1, 0, 1] },
+  ])
     assert.throws(() => game.physics.attach(mesh, { ...ramp, ...bad }), /ramp/i);
   const body = game.physics.attach(mesh, ramp);
   game.start();
@@ -145,4 +150,97 @@ test('a dynamic body jumps clear of a ramp and lands on its uphill edge', () => 
   }
   assert.ok(peak > 1.2);
   assert.ok(game.events.some((event) => event.type === 'collision' && event.b === ramp.id));
+});
+
+test('a capsule rides a kinematic support, can jump once and leaves the moving platform', () => {
+  const { game, box } = setup();
+  const deck = game.physics.kinematic(box(0, -0.5, 0), { size: [4, 1, 5] });
+  const hero = game.physics.character(box(0, 0.9, 0), { jumpHeight: 1.3 });
+  assert.equal(hero.jump(), false);
+  game.start();
+  for (let i = 0; i < 5; i++) game.step();
+  assert.equal(hero.support, deck);
+  for (let i = 1; i <= 60; i++) {
+    deck.moveTo(i / 30, -0.5, 0);
+    game.step();
+    assert.equal(hero.grounded, true);
+  }
+  assert.ok(Math.abs(hero.worldPosition[0] - 2) < 0.01);
+  assert.equal(hero.jump(), true);
+  assert.equal(hero.jump(), false);
+  let peak = 0;
+  for (let i = 1; i <= 24; i++) {
+    deck.moveTo(2 + i / 30, -0.5, 0);
+    game.step();
+    peak = Math.max(peak, hero.worldPosition[1]);
+    assert.equal(hero.support, null);
+    assert.equal(hero.jump(), false);
+  }
+  assert.ok(Math.abs(peak - 2.2) < 0.01);
+  assert.ok(Math.abs(hero.worldPosition[0] - 2) < 0.01);
+  game.stop();
+});
+
+test('level-owned capsule ascends a ramp, respects scaled input and releases old handles', () => {
+  const { game } = setup();
+  let hero, lift;
+  game.levels.add('steps', (level) => {
+    const place = (x, y, z) => {
+      const node = new THREE.Group();
+      node.position.set(x, y, z);
+      level.add(node);
+      return node;
+    };
+    level.body(place(0, -0.5, 2), { type: 'static', size: [6, 1, 4] });
+    level.body(place(0, 1, -2), {
+      type: 'static',
+      collider: 'ramp',
+      size: [6, 2, 4],
+      uphill: '-z',
+    });
+    lift = level.kinematic(place(0, 1.5, -6), { size: [6, 1, 4] });
+    hero = level.character(place(0, 0.9, 1), { speed: 6 });
+  });
+  game.levels.go('steps');
+  game.start();
+  for (let i = 0; i < 10; i++) {
+    hero.walk([0, -3], 0.5);
+    game.step();
+  }
+  assert.ok(Math.abs(hero.worldPosition[2] - 0.5) < 0.01);
+  for (let i = 0; i < 62; i++) {
+    hero.walk([0, -1]);
+    game.step();
+  }
+  assert.equal(hero.support, lift);
+  assert.ok(Math.abs(hero.worldPosition[1] - 2.9) < 0.01);
+  const retired = [hero, lift];
+  game.levels.go('steps');
+  game.step();
+  assert.throws(() => retired[0].jump(), /STALE_HANDLE/);
+  assert.throws(() => retired[0].walk([0, 0]), /STALE_HANDLE/);
+  assert.throws(() => retired[1].moveTo(0, 1, 0), /STALE_HANDLE/);
+  assert.notEqual(hero.support, retired[1]);
+  game.levels.clear();
+  game.step();
+  assert.equal(game.physics.byObject.size, 0);
+  game.stop();
+});
+
+test('invalid capsule dimensions and nonfinite commands fail before submission', () => {
+  const { game, box } = setup();
+  const o = box(0, 0.9, 0);
+  for (const options of [
+    { radius: 0.6, height: 1 },
+    { speed: -1 },
+    { jumpHeight: NaN },
+    { radius: 0 },
+    { height: Infinity },
+  ]) {
+    assert.throws(() => game.physics.character(o, options), RangeError);
+  }
+  const hero = game.physics.character(o);
+  assert.throws(() => hero.walk([NaN, 0]), RangeError);
+  assert.throws(() => hero.walk([1, 0], -1), RangeError);
+  assert.throws(() => game.physics.kinematic(box(0, 0, 0), { size: [1, 0, 1] }), RangeError);
 });

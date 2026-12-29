@@ -207,6 +207,38 @@ fn bind(
     visibility::bind(&api)?;
     let state = host.clone();
     api.set(
+        "environment_image",
+        Func::from(
+            move |ctx: Ctx,
+                  width: u32,
+                  height: u32,
+                  pixels: TypedArray<u8>,
+                  srgb: bool,
+                  flip_y: bool| {
+                let bytes = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached environment image"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .environment_image(width, height, bytes, srgb, flip_y)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "environment_light",
+        Func::from(move |ctx: Ctx, intensity: f32, rotation: f32| {
+            state
+                .borrow_mut()
+                .bridge
+                .environment_light(intensity, rotation)
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        }),
+    )?;
+    let state = host.clone();
+    api.set(
         "pbr_image",
         Func::from(
             move |ctx: Ctx, id: u32, width: u32, height: u32, pixels: TypedArray<u8>| {
@@ -594,6 +626,10 @@ impl NativeScene {
         self.call("__pointerButton", (x, y, down))
     }
 
+    pub fn pointer_cancel(&self, x: f64, y: f64) -> Result<(), String> {
+        self.call("__pointerCancel", (x, y))
+    }
+
     pub fn pointer_move(&self, x: f64, y: f64) -> Result<(), String> {
         self.call("__pointer", (x, y))
     }
@@ -670,6 +706,11 @@ mod tests {
                 __blur();
                 window.removeEventListener('keydown', key);
                 __keyboard('Space', true);
+                for (const type of ['pointerdown', 'pointermove', 'pointercancel'])
+                    window.addEventListener(type, e => calls.push([e.type, e.pointerId, e.clientX].join('/')));
+                __pointerButton(15, 21, true);
+                __pointer(20, 19);
+                __pointerCancel(20, 19);
                 __touch(4, 'start', 0, 0);
                 __tideHost.touch = (id, phase, x, y) => calls.push([id, phase, x, y].join('/'));
                 __touch(4, 'start', 0, 0.8);
@@ -685,6 +726,7 @@ mod tests {
                 events,
                 concat!(
                     "keydown/ArrowRight keyup/ArrowRight keydown/KeyR blur ",
+                    "pointerdown/1/15 pointermove/1/20 pointercancel/1/20 ",
                     "4/start/0/0.8 7/start/1/0.8 4/move/0.2/0.5 7/cancel/1/0.8 4/end/0.3/0.5"
                 )
             );

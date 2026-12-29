@@ -50,6 +50,8 @@
     "session.d.ts",
     "ui.js",
     "ui.d.ts",
+    "controls.js",
+    "CONTROLS.md",
     "PHYSICS.md",
     "README.md"
   ],

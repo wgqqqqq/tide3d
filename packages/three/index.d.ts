@@ -155,7 +155,13 @@ export interface TideFrameInfo {
   /** Visible objects with custom material hooks not yet evaluated by this backend. */
   readonly customHooks: number;
   readonly physicalApproximations: number;
+  /** Objects with a per-material envMap that cannot be sampled. */
   readonly environmentApproximations: number;
+  /** Scene lighting uses a prefiltered approximation of the source panorama. */
+  readonly environmentMap: 'none' | 'pending' | 'equirectangular';
+  readonly environmentIntensity: number;
+  /** Number of scene environment probes filtered this pass. */
+  readonly environmentBakes: number;
   readonly expandedPoints: number;
   readonly expandedSegments: number;
   readonly independentEmissiveMaps: number;

@@ -200,6 +200,10 @@ impl Physics {
         self.gravity = acceleration;
         self
     }
+    #[cfg(feature = "character")]
+    pub(crate) fn gravity_y(&self) -> f32 {
+        -self.gravity
+    }
     pub fn step_height(mut self, height: f32) -> Self {
         assert!(height.is_finite() && height >= 0.);
         self.step_height = height;

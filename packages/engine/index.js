@@ -14,11 +14,12 @@ import { controllerFor } from './npc.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
+import { Input, attachControls } from './controls.js';
 export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
 export { NavGrid } from './navigation.js';
 
 const hz = 60;
-const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9 };
+const kinds = { static: 1, dynamic: 2, sensor: 3, trigger: 9, character: 14, kinematic: 15 };
 const rampKinds = { '+x': 10, '-x': 11, '+z': 12, '-z': 13 };
 const physicsEvents = [null, 'collision', 'pickup', 'triggerEnter', 'triggerExit'];
 const finite = (x) => Number.isFinite(x) && Math.abs(x) <= 1e12;
@@ -26,147 +27,6 @@ const finite = (x) => Number.isFinite(x) && Math.abs(x) <= 1e12;
 function listen(set, callback) {
   set.add(callback);
   return () => set.delete(callback);
-}
-
-class Input {
-  #queue = new Map();
-  #held = new Set();
-  #actions = new Map();
-  #game;
-
-  constructor(game) {
-    this.#game = game;
-  }
-
-  set(action, pressed) {
-    this.enqueue(this.#game.tick + 1, [{ action, pressed }]);
-  }
-
-  on(action, callback) {
-    if (typeof action !== 'string' || !action || typeof callback !== 'function')
-      throw TypeError('Expected an input action and callback');
-    if (!this.#actions.has(action)) this.#actions.set(action, new Set());
-    const listeners = this.#actions.get(action);
-    listeners.add(callback);
-    return () => {
-      if (listeners.delete(callback) && !listeners.size) this.#actions.delete(action);
-    };
-  }
-
-  held(action) {
-    return this.#held.has(action);
-  }
-
-  enqueue(next, events) {
-    for (const { tick = next, action, pressed } of events) {
-      if (
-        !Number.isSafeInteger(tick) ||
-        tick < next ||
-        typeof action !== 'string' ||
-        !action ||
-        typeof pressed !== 'boolean'
-      )
-        throw new TypeError('Expected a future tick, action and boolean pressed');
-      if (!this.#queue.has(tick)) this.#queue.set(tick, []);
-      this.#queue.get(tick).push({ tick, action, pressed });
-    }
-  }
-
-  consume(tick) {
-    const events = this.#queue.get(tick);
-    if (!events) return;
-    this.#queue.delete(tick);
-    for (const event of events) {
-      if (!event.pressed) this.#held.delete(event.action);
-      else if (!this.held(event.action)) {
-        this.#held.add(event.action);
-        // An action can switch levels. Drop removed listeners, but never
-        // deliver this same press to listeners installed during the switch.
-        const listeners = this.#actions.get(event.action);
-        if (listeners) {
-          for (const fn of [...listeners]) if (listeners.has(fn)) fn(event);
-        }
-      }
-    }
-  }
-}
-
-// One floating directional pad and independent interaction fingers. Both
-// hosts use normalized top-left coordinates; keep each finger's original role.
-function touchControls(canvas, set, hitPanel, allowPad) {
-  let stick;
-  const buttons = new Set();
-  const panels = new Set();
-  function move(dx, dy) {
-    set('left', dx < -0.04);
-    set('right', dx > 0.04);
-    set('up', dy < -0.04);
-    set('down', dy > 0.04);
-  }
-  function touch(id, phase, x, y) {
-    if (phase === 'start') {
-      if (stick?.id === id || buttons.has(id) || panels.has(id)) return;
-      if (hitPanel(x, y)) {
-        panels.add(id);
-        return;
-      }
-      if (!allowPad) return;
-      if (x < 0.5) stick ??= { id, x, y };
-      else {
-        buttons.add(id);
-        set('interact', true);
-      }
-    } else if (phase === 'move' && stick?.id === id) {
-      move(x - stick.x, y - stick.y);
-    } else if (phase === 'end' || phase === 'cancel') {
-      if (panels.delete(id)) return;
-      if (stick?.id === id) {
-        stick = undefined;
-        move(0, 0);
-      }
-      if (buttons.delete(id) && !buttons.size) set('interact', false);
-    }
-  }
-  const phases = {
-    pointerdown: 'start',
-    pointermove: 'move',
-    pointerup: 'end',
-    pointercancel: 'cancel',
-    lostpointercapture: 'cancel',
-  };
-  const pointer = (event) => {
-    const id = event.pointerId;
-    const phase = phases[event.type];
-    if (phase === 'start') {
-      if (event.button > 0) return;
-      if (event.isTrusted !== false) canvas.setPointerCapture?.(id);
-    } else if (stick?.id !== id && !buttons.has(id) && !panels.has(id)) return;
-    const rect = canvas.getBoundingClientRect();
-    touch(
-      id,
-      phase,
-      (event.clientX - rect.left) / rect.width,
-      (event.clientY - rect.top) / rect.height,
-    );
-  };
-  const previous = canvas?.style.touchAction;
-  if (canvas) {
-    canvas.style.touchAction = 'none';
-    for (const type of Object.keys(phases)) canvas.addEventListener(type, pointer);
-  }
-  return {
-    touch,
-    reset() {
-      stick = undefined;
-      buttons.clear();
-      panels.clear();
-    },
-    detach() {
-      if (!canvas) return;
-      for (const type of Object.keys(phases)) canvas.removeEventListener(type, pointer);
-      canvas.style.touchAction = previous;
-    },
-  };
 }
 
 // Native targets fill the whole surface, independent of the JS canvas size.
@@ -199,12 +59,15 @@ class Physics {
   #commands = [];
   #simulation;
   #retired = [];
+  #gravity;
+  #characters = 0;
   byObject = new Map();
   bridge = { calls: 0, bytes: 0 };
 
   constructor(game, gravity) {
     this.#game = game;
     if (!finite(gravity) || gravity > 0) throw new RangeError('Expected gravity <= 0');
+    this.#gravity = gravity;
     this.#commands.push(8, 0, 0, 0, gravity, 0, 0, 0, 0);
   }
 
@@ -223,7 +86,8 @@ class Physics {
     const skip = this.#retired.slice();
     if (exclude !== undefined) {
       const state = this.byObject.get(exclude?.object);
-      if (!state || state.body !== exclude) throw new Error('TIDE_STALE_HANDLE: invalid ray exclusion');
+      if (!state || state.body !== exclude)
+        throw new Error('TIDE_STALE_HANDLE: invalid ray exclusion');
       skip.push(state.slot, state.generation);
     }
     if (!this.#simulation) return null;
@@ -246,11 +110,49 @@ class Physics {
     };
   }
 
-  attach(object, { type, collider = 'box', size, uphill, onEnter, onExit }) {
+  character(object, options = {}) {
+    return this.attach(object, { ...options, type: 'character' });
+  }
+
+  kinematic(object, options = {}) {
+    return this.attach(object, { ...options, type: 'kinematic' });
+  }
+
+  attach(
+    object,
+    {
+      type,
+      collider,
+      size,
+      uphill,
+      onEnter,
+      onExit,
+      radius = 0.34,
+      height = 1.8,
+      speed = 5,
+      jumpHeight = 1.2,
+    },
+  ) {
+    collider ??= type === 'character' ? 'capsule' : 'box';
     if (!object?.isObject3D || !Object.prototype.hasOwnProperty.call(kinds, type))
-      throw new TypeError('Expected a Three object and a static, dynamic, sensor or trigger body');
+      throw new TypeError('Expected a Three object and a supported body type');
     let kind = kinds[type];
-    if (collider === 'ramp') {
+    const character = type === 'character';
+    if (character) {
+      if (collider !== 'capsule' || size !== undefined || uphill !== undefined)
+        throw new TypeError('Characters use radius and height for a vertical capsule');
+      if (
+        ![radius, height, speed, jumpHeight].every(finite) ||
+        radius < 0.0005 ||
+        height < 2 * radius ||
+        speed < 0 ||
+        jumpHeight < 0
+      )
+        throw new RangeError(
+          'Expected positive radius, height >= diameter and nonnegative speed and jumpHeight',
+        );
+      size = [2 * radius, height, 2 * radius];
+    } else if (collider === 'ramp') {
       if (type !== 'static' || !size || !Object.prototype.hasOwnProperty.call(rampKinds, uphill))
         throw new TypeError('Expected a static ramp with size and uphill +x, -x, +z or -z');
       if (size.some((x) => x < 1e-6)) throw new RangeError('Ramp dimensions must be at least 1e-6');
@@ -291,12 +193,13 @@ class Physics {
         );
         throw new Error('TIDE_STALE_HANDLE: released body ' + id);
       }
-      if ((op === 4 || op === 5) && type !== 'dynamic')
+      if ((op === 4 || op === 5) && type !== 'dynamic' && !character)
         throw new Error('Velocity and impulses require a dynamic body');
       if (![x, y, z].every(finite)) throw new RangeError('Expected finite motion values');
       this.#commands.push(op, slot, generation, x, y, z, 0, 0, 0);
     };
-    state.body = Object.freeze({
+    if (character) this.#characters++;
+    const api = {
       id,
       object,
       type,
@@ -309,15 +212,48 @@ class Physics {
       move: (x, z) => command(4, x, 0, z),
       applyImpulse: (x, y, z) => command(5, x, y, z),
       teleport: (x, y, z) => command(6, x, y, z),
+      ...(type === 'kinematic' && { moveTo: (x, y, z) => command(16, x, y, z) }),
+      ...(character && {
+        walk: ([x, z], multiplier = 1) => {
+          if (![x, z, multiplier].every(finite) || multiplier < 0)
+            throw new RangeError('Expected a finite XZ axis and nonnegative speed factor');
+          const v = (speed * multiplier) / Math.max(1, Math.hypot(x, z));
+          command(4, x * v, 0, z * v);
+        },
+        jump: () => {
+          if (this.#bySlot.get(slot) !== state)
+            throw new Error('TIDE_STALE_HANDLE: released character');
+          if (
+            !state.grounded ||
+            state.jumpTick === this.#game.tick ||
+            !jumpHeight ||
+            !this.#gravity
+          )
+            return false;
+          // Semi-implicit Euler applies gravity before the first displacement.
+          const impulse = Math.sqrt(-2 * this.#gravity * jumpHeight) - this.#gravity / (2 * hz);
+          command(5, 0, impulse, 0);
+          state.jumpTick = this.#game.tick;
+          return true;
+        },
+      }),
       destroy: () => {
         if (state.pending !== null) this.#create(state);
         command(7);
+        if (character) this.#characters--;
         this.#retired.push(slot, generation);
         this.#free.push([slot, generation + 1]);
         this.byObject.delete(object);
         this.#bySlot.delete(slot);
       },
-    });
+    };
+    if (character) {
+      Object.defineProperties(api, {
+        grounded: { enumerable: true, get: () => state.grounded ?? false },
+        support: { enumerable: true, get: () => state.support ?? null },
+      });
+    }
+    state.body = Object.freeze(api);
     this.byObject.set(object, state);
     this.#bySlot.set(slot, state);
     return state.body;
@@ -407,6 +343,24 @@ class Physics {
       state.position.fromArray(result, i + 3);
       state.velocity.fromArray(result, i + 6);
       state.local ??= state.body.object.position.clone();
+    }
+    if (this.#characters) {
+      const poses = simulation.characterStates();
+      if (
+        !(poses instanceof Float32Array) ||
+        poses[0] !== 1 ||
+        poses[1] !== tick ||
+        poses[2] !== this.#characters ||
+        poses.length !== 3 + 5 * this.#characters
+      )
+        throw new Error('TIDE_INVALID_BATCH: mismatched character states');
+      this.bridge.calls++;
+      this.bridge.bytes += poses.byteLength;
+      for (let j = 3; j < poses.length; j += 5) {
+        const state = this.#state(poses[j], poses[j + 1]);
+        state.grounded = poses[j + 2] === 1;
+        state.support = poses[j + 3] ? this.#state(poses[j + 3], poses[j + 4]).body : null;
+      }
     }
     this.sync();
     // Several actors can enter one sensor in the same batch. Resolve handles
@@ -629,9 +583,7 @@ export class Game {
   #remaining = 0;
   #detach;
   #autoSize = false;
-  #touch;
-  #keys;
-  #panelInput;
+  #controls;
   #progress;
   #simulation;
   #mirror = new SceneMirror();
@@ -645,6 +597,7 @@ export class Game {
     storage = globalThis.__tideStorage,
     saveKey,
     touch = false,
+    look = false,
     keys = {},
     panelInput = false,
   }) {
@@ -654,9 +607,7 @@ export class Game {
     this.camera = camera;
     this.seed = seed;
     this.renderer = renderer;
-    this.#touch = touch;
-    this.#keys = { ...keys };
-    this.#panelInput = panelInput;
+    this.#controls = { touch, look, panelInput, keys: { ...keys } };
     this.physics = new Physics(this, gravity);
     this.#progress = new Progress({ storage, saveKey });
     this.quests = this.#progress.quests;
@@ -665,7 +616,7 @@ export class Game {
     this.levels = new Levels(this, this.#progress);
     this.models = new Models(this);
     this.audio = new GameAudio(camera);
-    this.ui = new GameUI();
+    this.ui = new GameUI((mount) => this.input.unmount(mount));
   }
 
   save(data) {
@@ -751,77 +702,12 @@ export class Game {
       document.body.appendChild(this.renderer.domElement);
       this.#autoSize = true;
     }
-    const keys = {
-      __proto__: null,
-      ArrowLeft: 'left',
-      ArrowRight: 'right',
-      ArrowUp: 'up',
-      ArrowDown: 'down',
-      Space: 'jump',
-      KeyE: 'interact',
-      KeyR: 'restart',
-      ...this.#keys,
-    };
     const host = globalThis.__tideHost;
     if (host) host.game = true;
-    // Combine keyboard and touch without letting one cancel the other.
-    const held = new Map();
-    const control = (source, action, pressed) => {
-      const before = held.get(action) ?? 0;
-      const after = pressed ? before | source : before & ~source;
-      if (before === after) return;
-      held.set(action, after);
-      if (!!before !== !!after) this.input.set(action, !!after);
-    };
-    const hitPanel = (u, v) => {
-      const action = this.#panelInput && this.ui.hit(u, v);
-      if (!action) return false;
-      control(4, action, true);
-      control(4, action, false);
-      return true;
-    };
-    // Native fingers arrive without pointerdown. On Web the canvas handles
-    // both UI and gestures, so its bubbling event must not hit the UI twice.
-    const canvas = this.#touch && !host?.native ? this.renderer.domElement : null;
-    const pad =
-      this.#touch || (host?.native && this.#panelInput)
-        ? touchControls(
-            canvas,
-            (action, pressed) => control(2, action, pressed),
-            hitPanel,
-            this.#touch,
-          )
-        : null;
-    if (host && pad) host.touch = pad.touch;
-    const pressedKeys = new Set();
-    const key = (e) => {
-      const action = keys[e.code];
-      if (!action || e.repeat) return;
-      e.preventDefault?.();
-      if (e.type === 'keydown') pressedKeys.add(e.code);
-      else {
-        pressedKeys.delete(e.code);
-        for (const code of pressedKeys) if (keys[code] === action) return;
-      }
-      control(1, action, e.type === 'keydown');
-    };
-    const release = () => {
-      pad?.reset();
-      pressedKeys.clear();
-      for (const [action, sources] of held) if (sources) this.input.set(action, false);
-      held.clear();
-    };
-    const bindings = { keydown: key, keyup: key, blur: release };
-    if (this.#panelInput) {
-      bindings.pointerdown = (event) => {
-        if (event.button !== 0 || (canvas && event.target === canvas)) return;
-        const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect();
-        if (!width || !height) return;
-        hitPanel((event.clientX - left) / width, (event.clientY - top) / height);
-      };
-    }
+    const detachControls = attachControls(this, this.#controls);
+    let resize;
     if (this.#autoSize) {
-      bindings.resize = () => {
+      resize = () => {
         const { innerWidth: w, innerHeight: h } = globalThis;
         const p = this.camera.projectionMatrix.elements;
         const aspect = p[5] / p[0];
@@ -836,18 +722,13 @@ export class Game {
           );
         this.renderer.domElement.style.margin = 'auto';
       };
-      bindings.resize();
+      resize();
+      globalThis.addEventListener?.('resize', resize);
     }
-    for (const [event, fn] of Object.entries(bindings)) globalThis.addEventListener?.(event, fn);
     this.#detach = () => {
-      for (const [event, fn] of Object.entries(bindings))
-        globalThis.removeEventListener?.(event, fn);
-      release();
-      pad?.detach();
-      if (host) {
-        host.game = false;
-        if (pad && host.touch === pad.touch) delete host.touch;
-      }
+      if (resize) globalThis.removeEventListener?.('resize', resize);
+      detachControls();
+      if (host) host.game = false;
       this.renderer.setAnimationLoop(null);
     };
     let previous;

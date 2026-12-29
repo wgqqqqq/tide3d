@@ -46,7 +46,12 @@ const js = join(out, 'game.js');
 const { bundle, buildId, license } = await bundleGame(entry);
 await mkdir(out, { recursive: true });
 await writeFile(js, bundle);
-await writeFile(join(out, 'THREE-LICENSE.txt'), license);
+// Keep author-supplied asset notices with the license on all four hosts.
+const credits = await readFile(join(dirname(entry), 'CREDITS.md'), 'utf8').catch((error) => {
+  if (error.code !== 'ENOENT') throw error;
+  return '';
+});
+await writeFile(join(out, 'THREE-LICENSE.txt'), credits ? license + '\n\n' + credits : license);
 console.log('Tide3D · ' + source + ' · ' + buildId);
 console.log(js);
 const exec = (bin, args, env = {}) =>

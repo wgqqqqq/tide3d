@@ -29,11 +29,14 @@ pub(crate) fn silent(api: &Object<'_>) -> rquickjs::Result<()> {
 pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
     {
-        use rquickjs::{Ctx, TypedArray};
+        use rquickjs::{Ctx, Function, TypedArray};
         use std::{
             cell::RefCell,
             rc::Rc,
-            sync::{Arc, atomic::Ordering::Relaxed},
+            sync::{
+                Arc,
+                atomic::{AtomicBool, Ordering::Relaxed},
+            },
         };
         let stats = Arc::new(worker::Meter::default());
         let output = Rc::new(RefCell::new(None::<worker::Output>));
@@ -41,14 +44,20 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
         let meter = stats.clone();
         api.set(
             "decodeSample",
-            Func::from(move |ctx: Ctx, bytes: TypedArray<'_, u8>| {
+            Func::from(move |ctx: Ctx<'js>, bytes: TypedArray<'js, u8>| {
                 let clip = sample(&ctx, bytes)?;
                 let current = sender.clone();
                 let stats = meter.clone();
-                Ok::<_, rquickjs::Error>(Func::from(move |volume: f32, pan: f32| {
-                    let cue = worker::Cue::Sample(clip.clone(), volume, pan);
+                // Cancellation travels with the clip, even when the worker's
+                // command queue is full. Other clips and layers keep playing.
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let flag = cancelled.clone();
+                let play = Function::new(ctx, move |volume: f32, pan: f32| {
+                    let cue = worker::Cue::Sample(clip.clone(), volume, pan, flag.clone());
                     cue.valid() && worker::send(&mut current.borrow_mut(), &stats, Some(cue), None)
-                }))
+                })?;
+                play.set("stop", Func::from(move || cancelled.store(true, Relaxed)))?;
+                Ok::<_, rquickjs::Error>(play)
             }),
         )?;
         let sender = output.clone();
@@ -155,13 +164,18 @@ mod worker {
 
     pub(super) enum Cue {
         Sweep(f32, f32, f32, f32, f32),
-        Sample(SoundClip, f32, f32),
+        Sample(SoundClip, f32, f32, Arc<AtomicBool>),
     }
 
     impl Cue {
         pub(super) fn valid(&self) -> bool {
             let (volume, pan) = match *self {
-                Self::Sample(_, v, p) => (v, p),
+                Self::Sample(_, v, p, ref flag) => {
+                    if flag.load(Relaxed) {
+                        return false;
+                    }
+                    (v, p)
+                }
                 Self::Sweep(start, end, duration, v, p) => {
                     if !(20.0..=16_000.).contains(&start)
                         || !(20.0..=16_000.).contains(&end)
@@ -177,8 +191,8 @@ mod worker {
 
         fn enqueue(self, mixer: &mut SoundMixer<()>) {
             let (from, to, duration, volume, pan) = match self {
-                Self::Sample(clip, volume, pan) => {
-                    let _ = mixer.play_clip(&clip, volume, pan);
+                Self::Sample(clip, volume, pan, cancelled) => {
+                    let _ = mixer.play_clip_scoped(&clip, volume, pan, Some(cancelled));
                     return;
                 }
                 Self::Sweep(a, b, d, v, p) => (a, b, d, v, p),
@@ -319,6 +333,25 @@ mod worker {
     }
 
     #[test]
+    fn retired_samples_stop_queued_and_active_voices_without_muting_the_game() {
+        let clip = SoundClip::from_mono(vec![0.25; 4800]).unwrap();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let effect = || Cue::Sample(clip.clone(), 1., 1., cancelled.clone());
+        let mut mixer = SoundMixer::new(RATE, 2);
+        mixer.play_clip(&clip, 1., -1.).unwrap();
+        effect().enqueue(&mut mixer);
+        let mut block = [[0.; 2]; 480];
+        assert_eq!(mixer.mix(&mut block), 2);
+        assert_eq!(block[0], [0.25, 0.25]);
+        let pending = effect();
+        cancelled.store(true, Relaxed);
+        assert!(!effect().valid());
+        pending.enqueue(&mut mixer);
+        assert_eq!(mixer.mix(&mut block), 1);
+        assert!(block.iter().all(|frame| *frame == [0.25, 0.]));
+    }
+
+    #[test]
     fn bounded_sweep_fades_and_returns_to_silence() {
         assert!(!Cue::Sweep(f32::NAN, 440., 0.12, 0.2, 0.).valid());
         assert!(!Cue::Sweep(110., 440., 100., 0.2, 0.).valid());
@@ -348,6 +381,13 @@ fn quickjs_validates_before_opening_the_output() {
         assert!(
             ctx.eval::<bool, _>(
                 r#"
+            const sample = decodeSample(new Uint8Array([
+                82,73,70,70, 38,0,0,0, 87,65,86,69, 102,109,116,32,
+                16,0,0,0, 1,0,1,0, 128,187,0,0, 0,119,1,0, 2,0,16,0,
+                100,97,116,97, 2,0,0,0, 0,0
+            ]));
+            sample.stop();
+            !sample(1, 0) &&
             !sustainSounds(new Float32Array([0, NaN, 1, 1000])) &&
             !sustainSounds(new Float32Array([1, 80, 1])) &&
             sustainSounds(new Float32Array(0)) &&

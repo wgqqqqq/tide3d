@@ -26,17 +26,28 @@ struct Probe {
 impl Environment {
     /// Bake an sRGB latitude/longitude texture. The north pole is at the top.
     pub fn from_equirectangular(map: &Texture) -> Result<Self, String> {
-        let w = map.width as usize;
-        let h = map.height as usize;
-        if w == 0
-            || h == 0
-            || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(map.rgba.len())
-        {
+        Self::from_equirectangular_rgba8(map.width, map.height, &map.rgba, true, true)
+    }
+
+    /// Bake borrowed RGBA8 rows, decoding sRGB if requested. South-first rows
+    /// match an unflipped three.js DataTexture. Alpha does not affect radiance.
+    pub fn from_equirectangular_rgba8(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        srgb: bool,
+        north_first: bool,
+    ) -> Result<Self, String> {
+        let w = width as usize;
+        let h = height as usize;
+        if w == 0 || h == 0 || w.checked_mul(h).and_then(|n| n.checked_mul(4)) != Some(rgba.len()) {
             return Err("expected a nonempty RGBA environment texture".into());
         }
         let lut: [f32; 256] = std::array::from_fn(|i| {
             let v = i as f32 / 255.;
-            if v <= 0.04045 {
+            if !srgb {
+                v
+            } else if v <= 0.04045 {
                 v / 12.92
             } else {
                 ((v + 0.055) / 1.055).powf(2.4)
@@ -45,10 +56,10 @@ impl Environment {
         Ok(Self::from_fn(|d| {
             let u = d.z.atan2(d.x) / TAU + 0.5;
             let v = d.y.clamp(-1., 1.).acos() / PI;
-            let offset = 4
-                * ((v * h as f32).floor().min((h - 1) as f32) as usize * w
-                    + ((u * w as f32) as usize % w));
-            std::array::from_fn(|i| lut[map.rgba[offset + i] as usize])
+            let y = ((v * h as f32) as usize).min(h - 1);
+            let row = if north_first { y } else { h - 1 - y };
+            let offset = 4 * (row * w + (u * w as f32) as usize % w);
+            std::array::from_fn(|i| lut[rgba[offset + i] as usize])
         }))
     }
 
@@ -236,6 +247,32 @@ impl Maps {
         self.probe = Some(env.data.clone());
         Ok(true)
     }
+}
+
+#[test]
+fn panorama_row_order_and_transfer_function_apply_before_filtering() {
+    // South-first DataTexture rows and north-first image rows.
+    let rows = [128, 0, 0, 255, 0, 128, 0, 255];
+    let linear = Environment::from_equirectangular_rgba8(1, 2, &rows, false, false).unwrap();
+    let srgb = Environment::from_equirectangular(&Texture {
+        width: 1,
+        height: 2,
+        rgba: rows.to_vec(),
+    })
+    .unwrap();
+    let face = |env: &Environment, index: usize| {
+        // First texel of the sharp mip in the +Y and -Y faces.
+        let offset = index * (env.data.specular.len() / 6);
+        env.data.specular[offset..offset + 3]
+            .iter()
+            .map(|&v| half::f16::from_bits(v).to_f32())
+            .collect::<Vec<_>>()
+    };
+    let mid = |v| half::f16::from_f32(v).to_f32();
+    assert_eq!(face(&linear, 2), [0., mid(128. / 255.), 0.]);
+    assert_eq!(face(&linear, 3), [mid(128. / 255.), 0., 0.]);
+    assert_eq!(face(&srgb, 2), [mid(0.21586), 0., 0.]);
+    assert_eq!(face(&srgb, 3), [0., mid(0.21586), 0.]);
 }
 
 #[test]

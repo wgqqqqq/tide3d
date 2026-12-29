@@ -253,7 +253,9 @@ game.onTick(() => {
 });
 ```
 
-[完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板触发按下和松开两个边沿，持续方向看 `held`，单次触发用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
+[天穹突袭](../../examples/skybreak/README.md)将同一套角色操作用于浏览器与原生宿主。将胶囊中心设在地面上方 0.9，再用 `const heroBody = level.character(hero)`，每步调用 `heroBody.walk(game.input.axis())`，起跳调用 `heroBody.jump()`。运动平台由 `level.kinematic(deck, { size })` 创建，设置 `moveTo(x, y, z)` 即可带动乘客。见[物理接口](PHYSICS.md)和[多指输入与关卡资源](CONTROLS.md)。
+
+[完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板默认触发按下和松开两个边沿，`hold: true` 将按住状态保留到松手或取消。持续方向看 `held`，单次触发用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
 
 ## 角色、任务和存档
 

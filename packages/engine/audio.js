@@ -27,8 +27,9 @@ function pose(value) {
 
 export class GameAudio {
   #sounds = new Map();
+  #scoped = new Map();
   #context;
-  #voices = new Set();
+  #voices = new Map();
   #layers = [];
   #started = false;
   #muted = false;
@@ -57,7 +58,7 @@ export class GameAudio {
 
   // A packaged byte view is decoded once, even before a user gesture. On
   // native hosts the result is a callable handle retaining shared Rust PCM.
-  load(name, bytes, { volume = 1 } = {}) {
+  #decode(name, bytes, { volume = 1 } = {}) {
     if (typeof name !== 'string' || !name.trim()) throw new TypeError('Expected a sound name');
     if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
     if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 8388616)
@@ -74,11 +75,36 @@ export class GameAudio {
           : !(sample instanceof Float32Array && sample.length)
       )
         throw Error('invalid decoded sample');
-      this.#sounds.set(name, { volume, sample });
+      return { volume, sample };
     } catch (cause) {
       throw new Error('TIDE_WAV: ' + name + ' ' + String(cause), { cause });
     }
+  }
+
+  load(name, bytes, options) {
+    this.#sounds.set(name, this.#decode(name, bytes, options));
     return this;
+  }
+
+  // Incoming builders run before the outgoing level is disposed. Keep
+  // independent bindings so either one can retire or roll back by identity.
+  mountSample(name, bytes, options) {
+    const cue = this.#decode(name, bytes, options);
+    const stack = this.#scoped.get(name) ?? [];
+    this.#scoped.set(name, stack);
+    stack.push(cue);
+    return () => {
+      const index = stack.indexOf(cue);
+      if (index < 0) return;
+      stack.splice(index, 1);
+      if (!stack.length) this.#scoped.delete(name);
+      cue.sample.stop?.();
+      for (const [node, sound] of this.#voices) {
+        if (sound !== cue) continue;
+        node.stop();
+        this.#voices.delete(node);
+      }
+    };
   }
 
   remove(name) {
@@ -135,7 +161,7 @@ export class GameAudio {
   }
 
   play(name, { volume: gainScale = 1, pan = 0 } = {}) {
-    const cue = this.#sounds.get(name);
+    const cue = this.#scoped.get(name)?.at(-1) ?? this.#sounds.get(name);
     if (!cue) throw new RangeError('Unknown sound ' + name);
     if (
       !Number.isFinite(gainScale) ||
@@ -160,7 +186,7 @@ export class GameAudio {
     const ctx = this.#context;
     if (ctx?.state !== 'running') return false;
     if (this.#voices.size >= 8) {
-      const oldest = this.#voices.values().next().value;
+      const oldest = this.#voices.keys().next().value;
       oldest.stop();
       this.#voices.delete(oldest);
     }
@@ -196,7 +222,7 @@ export class GameAudio {
       gain.disconnect();
       panner.disconnect();
     };
-    this.#voices.add(node);
+    this.#voices.set(node, cue);
     node.start(t);
     if (!sample) node.stop(t + duration);
     return true;
@@ -284,7 +310,7 @@ export class GameAudio {
   #silence = () => {
     for (const layer of this.#layers) layer.stop();
     this.#layers.length = 0;
-    for (const node of this.#voices) node.stop();
+    for (const node of this.#voices.keys()) node.stop();
     this.#voices.clear();
     if (this.#started) globalThis.__tideHost?.stopSounds?.();
   };

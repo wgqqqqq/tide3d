@@ -211,6 +211,8 @@ impl View {
             t.stage();
         }
         self.queue.present(image);
+        #[cfg(all(feature = "js", not(feature = "compare")))]
+        session.presented(size.width, size.height);
         if !self.presented {
             self.presented = true;
             eprintln!("Tide3D presented {}x{}", size.width, size.height);
@@ -231,7 +233,20 @@ struct App {
 }
 
 impl App {
+    // Inactive windows receive no redraws. Notify a live JS game before
+    // suspending the surface so it can stop its audio and release input now.
+    fn blur_game(&mut self) {
+        #[cfg(all(feature = "js", not(feature = "compare")))]
+        if self.focused
+            && !self.occluded
+            && let Err(e) = self.session.blur(self.view.as_ref().map(|v| &v.renderer))
+        {
+            eprintln!("Tide3D JS blur error: {e}");
+        }
+    }
+
     fn suspend(&mut self) {
+        self.blur_game();
         self.session.suspend();
         self.view = None;
         self.window = None;
@@ -335,6 +350,9 @@ impl ApplicationHandler for App {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Destroyed => self.suspend(),
             WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.blur_game();
+                }
                 self.focused = focused;
                 self.session.focus(focused);
                 if focused {
@@ -342,6 +360,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Occluded(hidden) => {
+                if hidden {
+                    self.blur_game();
+                }
                 self.occluded = hidden;
                 self.session.visible(!hidden);
                 if !hidden {

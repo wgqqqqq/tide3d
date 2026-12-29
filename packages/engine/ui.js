@@ -148,6 +148,11 @@ async function register(bytes) {
 }
 
 export class GameUI {
+  #release;
+  constructor(release) {
+    this.#release = release;
+  }
+
   async registerFont(bytes) {
     if (!(bytes instanceof Uint8Array) || !bytes.byteLength)
       throw TypeError('TIDE_FONT: expected non-empty Uint8Array font data');
@@ -169,13 +174,24 @@ export class GameUI {
     const bounds = { x, y, width, height };
     this.#panels.set(panel, bounds);
     return () => {
-      if (this.#panels.get(panel) === bounds) this.#panels.delete(panel);
+      if (this.#panels.get(panel) === bounds) this.#unmount(panel, bounds);
     };
   }
+  #unmount(panel, bounds) {
+    this.#panels.delete(panel);
+    bounds.removed = true;
+    this.#release?.(bounds);
+  }
+  buttonAt(u, v) {
+    let hit = null;
+    for (const [panel, mount] of this.#panels) {
+      const button = panel.buttonAt(u, v, mount);
+      if (button) hit = { action: button.action, hold: button.hold, mount };
+    }
+    return hit;
+  }
   hit(u, v) {
-    let action = null;
-    for (const [panel, bounds] of this.#panels) action = panel.hitViewport(u, v, bounds) ?? action;
-    return action;
+    return this.buttonAt(u, v)?.action ?? null;
   }
   label(id, text, { anchor = 'top-left', color = 0xf7fbff, progress } = {}) {
     if (
@@ -225,7 +241,7 @@ export class GameUI {
     this.#labels.delete(id);
   }
   clear() {
-    this.#panels.clear();
+    for (const [panel, bounds] of this.#panels) this.#unmount(panel, bounds);
     for (const key of this.#labels.keys()) this.remove(key);
   }
   snapshot() {
@@ -462,9 +478,10 @@ export class GamePanel {
       height <= 0
     )
       throw TypeError('Expected an action and a positive button area');
-    if (style) {
-      const { label, background, ...text } = style;
-      if (background !== undefined) this.rect(x, y, width, height, background);
+    const { label, background, hold = false, ...text } = style ?? {};
+    if (typeof hold !== 'boolean') throw TypeError('Expected a boolean hold');
+    if (background !== undefined) this.rect(x, y, width, height, background);
+    if (label !== undefined) {
       const line = text.size ?? (text.scale ?? 2) * 7;
       this.text(label, x + width / 2, y + (height - line) / 2, {
         ...text,
@@ -472,21 +489,27 @@ export class GamePanel {
         maxWidth: width,
       });
     }
-    this.#buttons.push({ action, x, y, width, height });
+    this.#buttons.push({ action, x, y, width, height, hold });
     return this;
   }
-  hit(x, y) {
+  #button(x, y) {
     if (x < 0 || y < 0 || x >= this.width || y >= this.height) return null;
     for (let i = this.#buttons.length - 1; i >= 0; i--) {
       const b = this.#buttons[i];
-      if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) return b.action;
+      if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) return b;
     }
     return null;
   }
-  hitViewport(u, v, { x = 0, y = 0, width = 1, height = 1 } = {}) {
+  hit(x, y) {
+    return this.#button(x, y)?.action ?? null;
+  }
+  buttonAt(u, v, { x = 0, y = 0, width = 1, height = 1 } = {}) {
     checkBounds(x, y, width, height);
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return null;
-    return this.hit(((u - x) * this.width) / width, ((v - y) * this.height) / height);
+    return this.#button(((u - x) * this.width) / width, ((v - y) * this.height) / height);
+  }
+  hitViewport(u, v, bounds) {
+    return this.buttonAt(u, v, bounds)?.action ?? null;
   }
   overlay(scene, camera, { x = 0, y = 0, width = 1, height = 1 } = {}) {
     if (!this.#pixels) throw Error('Panel disposed');

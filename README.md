@@ -16,6 +16,12 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Play Skybreak
+
+Run `cargo tide play examples/skybreak/main.ts --platform web` or switch to `macos`. In [Skybreak](examples/skybreak/README.md), steer a skinned pilot up a bridge, ride a shuttle, defeat three drones and jump through the last checkpoint. Hold F to fire, use WASD to move and Space to jump. Drag to turn the camera. Touch controls work simultaneously.
+
+The [character API](packages/engine/PHYSICS.md) uses a Rust capsule controller. [Input and level resources](packages/engine/CONTROLS.md), [PBR lighting](packages/three/PBR.md) and [Rapier evaluation](docs/rapier-evaluation.zh-CN.md) describe the current scope and limits.
+
 ## Try the jumping game, physics and surfaces
 
 Run `cargo tide play examples/puddle-pilot/main.ts --platform web` or switch to `macos`. [Puddle Pilot](examples/puddle-pilot/README.md) is a seven-jump game written from the public SDK guides. Aim with the arrows and press Space to leap. The [input replay](examples/puddle-pilot/perfect.json) covers a perfect run.

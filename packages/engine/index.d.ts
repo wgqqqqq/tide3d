@@ -32,6 +32,8 @@ export interface GameOptions {
   renderer?: TideRenderer;
   /** Opt in to left-side directional drag and right-side interaction. */
   touch?: boolean;
+  /** Drag on the right to look instead of interacting. Mouse drags can start on either side. */
+  look?: boolean;
   /** Add or override KeyboardEvent.code bindings. Keys may share an action. */
   keys?: Readonly<Record<string, string>>;
   /** Press a mounted GamePanel button before routing remaining fingers to movement/interact. */
@@ -51,6 +53,15 @@ export interface GameInput {
   /** Queue an edge for the next simulation tick, including on zero-step frames. */
   set(action: string, pressed: boolean): void;
   held(action: string): boolean;
+  /** Unit XZ movement from left/right/up/down. Up is negative Z. */
+  axis(): [number, number];
+  /** Drag delta this simulation tick in fractions of viewport width and height, positive right/down. */
+  look(): [number, number];
+  /** Fires when the last source releases the action, including cancellation and blur. */
+  onRelease(
+    action: string,
+    callback: (event: Required<ActionEvent> & { pressed: false; cancelled: boolean }) => void,
+  ): Unsubscribe;
   /** Only fires on the rising edge. */
   on(action: string, callback: (event: Required<ActionEvent>) => void): Unsubscribe;
 }
@@ -82,11 +93,36 @@ export interface RampBodyOptions {
   /** World axis pointing from the low edge to the high edge. */
   uphill: '+x' | '-x' | '+z' | '-z';
 }
-export type BodyOptions = BoxBodyOptions | RampBodyOptions;
+export interface CharacterOptions {
+  /** Vertical capsule centered on the object, full height including both caps. */
+  height?: number;
+  radius?: number;
+  /** World units per second at full input. */
+  speed?: number;
+  jumpHeight?: number;
+}
+export interface CharacterBody<T extends Object3D = Object3D> extends Body<T> {
+  readonly type: 'character';
+  readonly grounded: boolean;
+  /** The supporting collider at the end of the last step, if any. */
+  readonly support: Body | null;
+  walk(axis: readonly [number, number], multiplier?: number): void;
+  jump(): boolean;
+}
+export interface KinematicBody<T extends Object3D = Object3D> extends Body<T> {
+  readonly type: 'kinematic';
+  moveTo(x: number, y: number, z: number): void;
+}
+export type KinematicOptions = BoxShape;
+export type BodyOptions =
+  | BoxBodyOptions
+  | RampBodyOptions
+  | (CharacterOptions & { type: 'character' })
+  | (KinematicOptions & { type: 'kinematic' });
 export interface Body<T extends Object3D = Object3D> {
   readonly id: number;
   readonly object: T;
-  readonly type: BoxBodyOptions['type'];
+  readonly type: BodyOptions['type'];
   readonly worldPosition: Vec;
   readonly velocity: Vec;
   /** Set horizontal velocity, retaining vertical velocity. */
@@ -113,6 +149,8 @@ export interface PhysicsRayOptions {
 }
 export interface GamePhysics {
   readonly bridge: Readonly<GameSnapshot['bridge']>;
+  character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
+  kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
   attach<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
   /** Nearest hit on the last completed step. Does not consume pending commands. */
   raycast(

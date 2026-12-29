@@ -167,3 +167,83 @@ test('pending images use factors, unsupported inputs are explicit', () => {
   mesh.geometry.deleteAttribute('uv');
   assert.throws(draw, /need UVs/);
 });
+
+test('environment image revisions, light edits, failed updates, pending input and release', () => {
+  const { scene, draw, backend } = fixture();
+  const images = [],
+    lights = [];
+  backend.environment_image = (w, h, bytes, srgb, flip) =>
+    images.push([w, h, bytes.slice(), srgb, flip]);
+  backend.environment_light = (intensity, yaw) => lights.push([intensity, yaw]);
+  const env = texture();
+  env.mapping = T.EquirectangularReflectionMapping;
+  scene.environment = env;
+  const first = draw();
+  assert.equal(first.environmentMap, 'equirectangular');
+  assert.equal(first.environmentBakes, 1);
+  assert.deepEqual(images[0], [2, 1, env.image.data, false, false]);
+  assert.deepEqual(lights, [[1, 0]]);
+  assert.equal(draw().textureBytes, 0);
+  scene.environmentIntensity = 0;
+  scene.environmentRotation.y = 0.7;
+  const changed = draw();
+  assert.equal(changed.environmentIntensity, 0);
+  assert.equal(changed.environmentBakes, 0);
+  assert.equal(changed.geometryUploads, 0);
+  assert.deepEqual(lights, [
+    [1, 0],
+    [0, 0.7],
+  ]);
+  assert.equal(images.length, 1);
+  const upload = backend.environment_image;
+  backend.environment_image = () => {
+    throw Error('failed bake');
+  };
+  env.image.data[0] = 27;
+  env.needsUpdate = true;
+  assert.throws(draw, /failed bake/);
+  backend.environment_image = upload;
+  const retry = draw();
+  assert.equal(retry.textureBytes, 8);
+  assert.equal(retry.geometryUploads, 0);
+  assert.equal(images[1][2][0], 27);
+  assert.deepEqual(lights.at(-1), [0, 0.7]);
+  env.flipY = true;
+  env.colorSpace = T.SRGBColorSpace;
+  assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(images.at(-1).slice(-2), [true, true]);
+  scene.environment = new T.Texture();
+  scene.environment.mapping = T.EquirectangularReflectionMapping;
+  assert.equal(draw().environmentMap, 'pending');
+  assert.deepEqual(images.at(-1).slice(0, 2), [0, 0]);
+  scene.environment.image = texture().image;
+  assert.equal(draw().environmentBakes, 1);
+  scene.environment = null;
+  assert.equal(draw().environmentMap, 'none');
+  assert.deepEqual(images.at(-1).slice(0, 2), [0, 0]);
+  draw();
+  assert.equal(images.length, 6);
+});
+
+test('unsupported scene environments, overlapping maps and invalid light settings are explicit', () => {
+  const { scene, draw, backend, material } = fixture();
+  const env = texture();
+  scene.environment = env;
+  assert.throws(draw, /live renderer/);
+  backend.environment_image = backend.environment_light = () => {};
+  assert.throws(draw, /equirectangular/);
+  env.mapping = T.EquirectangularReflectionMapping;
+  env.type = T.FloatType;
+  assert.throws(draw, /RGBA8/);
+  env.type = T.UnsignedByteType;
+  for (const value of [-1, NaN, Infinity, 1e100]) {
+    scene.environmentIntensity = value;
+    assert.throws(draw, /environmentIntensity/);
+  }
+  scene.environmentIntensity = 1;
+  scene.environmentRotation.x = 1;
+  assert.throws(draw, /environmentRotation/);
+  scene.environmentRotation.x = 0;
+  material.envMap = env;
+  assert.throws(draw, /per-material envMap/);
+});

@@ -34,7 +34,10 @@ export interface PanelTextStyle {
   italic?: boolean;
 }
 export interface PanelButtonStyle extends Omit<PanelTextStyle, 'align' | 'maxWidth'> {
-  label: string;
+  /** Keep this action down until the same pointer releases or is cancelled. */
+  hold?: boolean;
+  /** Omit to use custom artwork or an invisible hit region. */
+  label?: string;
   background?: number;
 }
 export interface PanelImage {

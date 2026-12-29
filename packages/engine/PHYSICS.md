@@ -1,4 +1,31 @@
-# 射线查询与斜坡
+# 胶囊角色、移动平台、射线与斜坡
+
+## 让角色随平台移动，再跳离平台
+
+在关卡构建回调中创建两个已经带有可见模型的 `THREE.Group`。下面的坐标假设关卡根节点没有变换。模型脚底应在 `pilot` 的局部 Y = −0.9。给平台和角色分别挂接物理，二者保持兄弟关系。
+
+```ts
+pilot.position.set(0, 0.9, 0);
+platform.position.set(0, -0.25, 0);
+level.add(pilot, platform);
+const hero = level.character(pilot, { speed: 5, jumpHeight: 1.2 });
+const lift = level.kinematic(platform, { size: [5, 0.5, 4] });
+
+level.onInput('jump', () => hero.jump());
+level.onTick(({ tick }) => {
+  lift.moveTo(Math.sin(tick / 60) * 3, -0.25, 0);
+  hero.walk(game.input.axis());
+});
+```
+
+- `height` 是含两端的全高，默认 1.8。半径 `radius` 默认 0.34，全高至少为直径。两者都是世界单位，视觉缩放不改碰撞体。角色可以原地转身，胶囊始终直立。
+- `walk([x,z], multiplier = 1)` 保留小于 1 的输入强度，长度超过 1 自动归一。速度单位为世界单位每秒，无输入时传 `[0,0]`。重力默认 −18。可按 `grounded` 和 `support === lift` 切换动画，两者反映最近完成的一步。角色悬空、同一步已申请跳跃或重力为零时 `jump()` 返回 false。
+- `moveTo` 在下一个物理步移动并运送站在上面的角色。`teleport` 重置位姿和速度，适合重置平台。角色离开支撑后不再随平台运动。退出关卡会移除这两个句柄，手动管理生命周期可用 `game.physics.character` 和 `game.physics.kinematic`。
+- 胶囊可以走四向坡道、绕墙角、跨过不高于身高 20% 的低台阶。高度、头顶空间与落脚点都影响通过结果。旋转平台、相互推挤、任意网格地形和载具动力学不在当前能力内。动态箱体仍走原有求解器。
+
+完整游戏见[天穹突袭](../../examples/skybreak/main.ts)，后端对照与取舍见[评估记录](../../docs/rapier-evaluation.zh-CN.md)。
+
+## 箱体与坡面
 
 Alpha-2 P0。平台游戏可以让角色沿坡面移动、跳起和落地。驾驶游戏可以从车轮向下探测路面，读取距离和法线。两种玩法使用同一套固定步物理，宿主无需分支。
 

@@ -258,22 +258,26 @@ export function installDocument(markup, fonts = [], search = '', trackStartup = 
   // The document adapter replaces the host event target. Route desktop
   // focus and pointer edges to the same target as keyboard input.
   root.__blur = () => root.dispatchEvent(new DOM.Event('blur'));
-  root.__pointerButton = (x, y, down) =>
+  const pointer = (type, x, y) =>
     root.dispatchEvent(
-      Object.assign(new DOM.Event(down ? 'pointerdown' : 'pointerup', { cancelable: true }), {
+      Object.assign(new DOM.Event(type, { cancelable: true }), {
         clientX: x,
         clientY: y,
-        button: 0,
+        button: type === 'pointermove' ? -1 : 0,
         pointerId: 1,
         pointerType: 'mouse',
       }),
     );
+  root.__pointerButton = (x, y, down) => pointer(down ? 'pointerdown' : 'pointerup', x, y);
+  root.__pointerCancel = (x, y) => pointer('pointercancel', x, y);
   const size = root.__resize;
   root.__resize = (w, h) => {
     size(w, h);
     root.dispatchEvent(new DOM.Event('resize'));
   };
-  root.__pointer = (x, y) =>
+  root.__pointer = (x, y) => {
     document.dispatchEvent(Object.assign(new DOM.Event('mousemove'), { clientX: x, clientY: y }));
+    pointer('pointermove', x, y);
+  };
   timers(root, trackStartup);
 }

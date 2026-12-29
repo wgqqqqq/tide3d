@@ -34,6 +34,10 @@ fn panel_mask(text: &str, size: u32, limit: u32, height: u32, pixels: &mut [u8])
     }
 }
 
+#[path = "game_sample.rs"]
+mod game_sample;
+use game_sample::GameSample;
+
 pub type Renderer = Option<NativeScene>;
 type Load = Box<dyn Fn(&str) -> Result<String, String>>;
 pub struct Session {
@@ -44,7 +48,7 @@ pub struct Session {
     width: u32,
     height: u32,
     game: bool,
-    sample: bool,
+    sample: Option<GameSample>,
     touches: Vec<(u64, Phase, f64, f64)>,
     blurred: bool,
     storage_dir: Option<PathBuf>,
@@ -92,6 +96,16 @@ impl Session {
             return Err("No JS scenes bundled".into());
         }
         let game = names.len() == 1 && manifest["game"].as_bool() == Some(true);
+        let sample = if game && manifest["sample"] == true {
+            files.clone().map(|dir| {
+                GameSample::new(
+                    dir,
+                    manifest["cases"][0]["sha256"].as_str().unwrap_or_default(),
+                )
+            })
+        } else {
+            None
+        };
         let storage_dir = files.as_ref().map(|dir| dir.join("tide-saves"));
         let replay = files.filter(|dir| !game && dir.join("replay.txt").is_file());
         let mut current = 0;
@@ -124,7 +138,7 @@ impl Session {
             width: 0,
             height: 0,
             game,
-            sample: game && manifest["sample"] == true,
+            sample,
             touches: Vec::new(),
             blurred: false,
             storage_dir,
@@ -188,7 +202,7 @@ impl Session {
                 self.storage_dir.clone(),
             )?;
             self.game |= self.names.len() == 1 && scene.is_game();
-            if self.sample {
+            if self.sample.is_some() {
                 scene.sample_frames();
             }
             *renderer = Some(scene);
@@ -203,12 +217,24 @@ impl Session {
         }
         for (id, phase, x, y) in self.touches.drain(..) {
             scene.touch(id, phase, x, y)?;
+            if let Some(sample) = &mut self.sample {
+                sample.delivered(id, phase);
+            }
         }
         if let Some((x, y)) = self.pointer.take() {
             scene.pointer_move(x, y)?;
         }
         scene.draw(frame, self.ms)?;
         Ok(())
+    }
+
+    pub fn presented(&mut self, width: u32, height: u32) {
+        if let Some(sample) = &mut self.sample
+            && let Err(error) = sample.presented(width, height)
+        {
+            eprintln!("Tide3D game sample disabled: {error}");
+            self.sample = None;
+        }
     }
 
     pub fn reset(&mut self) {
@@ -220,10 +246,22 @@ impl Session {
     pub fn resume(&mut self) {
         self.reset();
     }
+    pub fn blur(&mut self, renderer: Option<&Renderer>) -> AppResult {
+        if self.game {
+            if let Some(sample) = &mut self.sample {
+                sample.blur();
+            }
+            if let Some(scene) = renderer.and_then(Option::as_ref) {
+                scene.blur()?;
+            } else {
+                self.blurred = true;
+            }
+        }
+        Ok(())
+    }
     pub fn focus(&mut self, focused: bool) {
         if !focused && self.game {
             self.touches.clear();
-            self.blurred = true;
         }
         self.reset();
     }

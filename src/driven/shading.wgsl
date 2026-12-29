@@ -348,20 +348,26 @@ fn standard(s:Surface, n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f) -> 
     }
     if (lambert) { return color; }
     // Three's ambient and hemisphere lights supply diffuse irradiance only.
-    // NoToneMapping leaves the GGX highlights uncompressed.
-    if (host) { return color + ambient * diffuse / PI; }
-    // Approximate a broad sky reflection, blurring the horizon with roughness.
-    let ry = reflect(-v,n).y;
-    let blur = 0.08 + rough;
-    let sky = mix(0.20,1.45,smoothstep(-blur,blur,ry));
+    if (host) {
+        color += ambient * diffuse / PI;
+        if (view.environment.x == 0.) { return color; }
+    }
     let grazing = pow5(1.-clamp(dot(n,v),0.,1.));
     let specular = mix(f0,max(vec3f(1.-rough),f0),grazing);
-    color += lighting.ambient*((0.8+0.2*n.y)*diffuse + sky*specular);
+    if (!host) {
+        // Approximate a broad sky reflection, blurring the horizon with roughness.
+        let ry = reflect(-v,n).y;
+        let blur = 0.08 + rough;
+        let sky = mix(0.20,1.45,smoothstep(-blur,blur,ry));
+        color += lighting.ambient*((0.8+0.2*n.y)*diffuse + sky*specular);
+    }
     if (view.environment.x>0.) {
         let irradiance=textureSampleLevel(irradiance_map,base_sampler,rotate_probe(n),0.).rgb;
         let reflection=textureSampleLevel(reflection_map,base_sampler,rotate_probe(reflect(-v,n)),rough*view.environment.w).rgb;
         color+=view.environment.x*((1.-specular)*diffuse*irradiance+specular*reflection);
     }
+    // The host applies its own optional ACES transform after shading.
+    if (host) { return color; }
     if (view.settings.w>1.5) { return min(color,vec3f(65504.)); }
     // Soft highlight rolloff with a common RGB scale to preserve hue.
     let peak = max(color.x,max(color.y,color.z));

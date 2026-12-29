@@ -23,6 +23,8 @@ use std::{
     fmt,
 };
 
+#[cfg(feature = "character")]
+mod character;
 mod query;
 #[cfg(test)]
 mod tests;
@@ -51,6 +53,10 @@ pub enum Kind {
     RampNegX = 11,
     RampPosZ = 12,
     RampNegZ = 13,
+    /// Vertical capsule. X and Z are the diameter, Y is the full height.
+    Character = 14,
+    /// Translating solid box. Submit a target on each tick it should move.
+    Kinematic = 15,
 }
 
 impl Kind {
@@ -78,6 +84,8 @@ pub enum Command {
     },
     /// Set X and Z velocities in world units/s. Preserve vertical velocity.
     Move(Handle, f32, f32),
+    /// Set the world-space target for a kinematic box. Last target wins.
+    MoveTo(Handle, Vec3),
     /// Linear impulse on a unit-mass dynamic body.
     Impulse(Handle, Vec3),
     /// Snap the center and reset velocity. The jump itself does not sweep sensors.
@@ -138,6 +146,19 @@ struct Collider {
     size: Vec3,
 }
 
+#[derive(Default)]
+struct Motor {
+    velocity: Vec3,
+    support: Option<Handle>,
+}
+
+/// Ground contact from the last published tick. A missing support means airborne.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CharacterState {
+    pub handle: Handle,
+    pub support: Option<Handle>,
+}
+
 // Retain the last generation even when empty. The same record stages a small
 // copy of each touched body during validation, leaving the live ECS unchanged.
 struct Slot<T> {
@@ -148,6 +169,8 @@ struct Slot<T> {
 pub struct Simulation {
     world: World,
     physics: Physics,
+    #[cfg(feature = "character")]
+    solids: character::Solids,
     slots: BTreeMap<u32, Slot<Entity>>,
     inside: BTreeSet<(Handle, Handle)>,
     next_tick: u32,
@@ -159,6 +182,8 @@ impl Default for Simulation {
             world: World::new([f32::MIN; 2], [f32::MAX; 2]),
             // No implicit floor in the authoring API. Only attached solids block.
             physics: Physics::new().ground(f32::MIN).gravity(0.),
+            #[cfg(feature = "character")]
+            solids: character::Solids::default(),
             slots: BTreeMap::new(),
             inside: BTreeSet::new(),
             next_tick: 0,
@@ -174,11 +199,28 @@ impl Simulation {
             kind: collider.kind,
             position: self.world.position(entity).unwrap(),
             size: collider.size,
-            velocity: self
-                .world
-                .get::<RigidBody>(entity)
-                .map_or(Vec3::ZERO, RigidBody::velocity),
+            velocity: if collider.kind == Kind::Character {
+                self.world.get::<Motor>(entity).unwrap().velocity
+            } else {
+                self.world
+                    .get::<RigidBody>(entity)
+                    .map_or(Vec3::ZERO, RigidBody::velocity)
+            },
         }
+    }
+
+    /// Read the support of every live character, sorted by handle.
+    pub fn character_states(&self) -> Vec<CharacterState> {
+        let mut states: Vec<_> = self
+            .world
+            .query2::<Collider, Motor>()
+            .map(|(_, collider, motor)| CharacterState {
+                handle: collider.handle,
+                support: motor.support,
+            })
+            .collect();
+        states.sort_unstable_by_key(|s| s.handle);
+        states
     }
 
     /// Validate the full ordered batch before applying any changes. A rejected
@@ -198,6 +240,8 @@ impl Simulation {
             ));
         }
         let mut edits = BTreeMap::new();
+        let mut origins = BTreeMap::new();
+        let mut teleported = BTreeSet::new();
         let mut gravity = None;
         for &command in commands {
             let handle = match command {
@@ -214,6 +258,7 @@ impl Simulation {
                 }
                 Command::Attach { handle, .. }
                 | Command::Move(handle, ..)
+                | Command::MoveTo(handle, _)
                 | Command::Impulse(handle, _)
                 | Command::Teleport(handle, _)
                 | Command::Remove(handle) => handle,
@@ -248,6 +293,12 @@ impl Simulation {
                 if entry.live.is_some() || handle.generation != entry.generation + 1 {
                     return Err(stale());
                 }
+                if kind == Kind::Character && !cfg!(feature = "character") {
+                    return Err(invalid(
+                        "TIDE_CHARACTER_DISABLED",
+                        "enable the character feature",
+                    ));
+                }
                 entry.generation = handle.generation;
                 entry.live = Some(Body {
                     handle,
@@ -270,8 +321,20 @@ impl Simulation {
                     Command::Teleport(_, position) => {
                         body.position = position;
                         body.velocity = Vec3::ZERO;
+                        origins.remove(&handle);
+                        teleported.insert(handle);
                     }
-                    _ if body.kind != Kind::Dynamic => {
+                    Command::MoveTo(_, target) => {
+                        if body.kind != Kind::Kinematic {
+                            return Err(invalid(
+                                "TIDE_NOT_KINEMATIC",
+                                "moveTo requires a kinematic box",
+                            ));
+                        }
+                        origins.entry(handle).or_insert(body.position);
+                        body.position = target;
+                    }
+                    _ if !matches!(body.kind, Kind::Dynamic | Kind::Character) => {
                         return Err(invalid(
                             "TIDE_NOT_DYNAMIC",
                             "use teleport for static bodies, sensors and triggers",
@@ -283,6 +346,14 @@ impl Simulation {
                 }
             }
             let body = entry.live.as_ref().unwrap();
+            if body.kind == Kind::Character
+                && (body.size.x != body.size.z || body.size.y < body.size.x || body.size.x < 1e-3)
+            {
+                return Err(invalid(
+                    "TIDE_INVALID_VALUE",
+                    "use [diameter, full height, diameter] with height >= diameter >= 0.001",
+                ));
+            }
             // Leave headroom for intermediate differences and collision impulses.
             let valid = |v: Vec3| v.is_finite() && v.abs().max_element() <= 1e12;
             if !valid(body.position)
@@ -302,13 +373,14 @@ impl Simulation {
             self.physics = Physics::new().ground(f32::MIN).gravity(-y);
         }
         for (slot, edit) in edits {
-            self.commit(slot, edit);
+            let reset = edit.live.is_some_and(|b| teleported.contains(&b.handle));
+            self.commit(slot, edit, reset);
         }
         self.next_tick += 1;
-        Ok(self.advance(tick))
+        Ok(self.advance(tick, &origins))
     }
 
-    fn commit(&mut self, slot: u32, edit: Slot<Body>) {
+    fn commit(&mut self, slot: u32, edit: Slot<Body>, reset: bool) {
         let old = self.slots.entry(slot).or_insert(Slot {
             generation: 0,
             live: None,
@@ -335,7 +407,22 @@ impl Simulation {
             self.world.teleport(entity, body.position);
             let rigid = match body.kind {
                 Kind::Sensor | Kind::Trigger => return,
-                Kind::Static => RigidBody::fixed(body.size),
+                Kind::Static | Kind::Kinematic => RigidBody::fixed(body.size),
+                Kind::Character => {
+                    let support = self
+                        .world
+                        .get::<Motor>(entity)
+                        .and_then(|m| m.support)
+                        .filter(|_| !reset);
+                    self.world.insert(
+                        entity,
+                        Motor {
+                            velocity: body.velocity,
+                            support,
+                        },
+                    );
+                    return;
+                }
                 kind if kind.ramp().is_some() => RigidBody::ramp(body.size, kind.ramp().unwrap()),
                 Kind::Dynamic => {
                     let mut rigid = RigidBody::new(body.size);
@@ -348,12 +435,12 @@ impl Simulation {
         }
     }
 
-    fn advance(&mut self, tick: u32) -> Snapshot {
+    fn advance(&mut self, tick: u32, origins: &BTreeMap<Handle, Vec3>) -> Snapshot {
         let mut events = Vec::new();
         let mut starts = BTreeMap::new();
         if tick > 0 {
             for (entity, c) in self.world.query::<Collider>() {
-                if c.kind == Kind::Dynamic {
+                if matches!(c.kind, Kind::Dynamic | Kind::Character) {
                     starts.insert(c.handle, self.world.position(entity).unwrap());
                 }
             }
@@ -371,24 +458,42 @@ impl Simulation {
             .collect();
         bodies.sort_unstable_by_key(|b| b.handle);
         if tick > 0 {
+            for body in &mut bodies {
+                if let Some(start) = origins.get(&body.handle) {
+                    body.velocity = (body.position - *start) * crate::world::HZ;
+                }
+            }
+        }
+        #[cfg(feature = "character")]
+        self.advance_characters(tick, &mut bodies, &mut events);
+        if tick > 0 {
             let sensors: Vec<_> = bodies
                 .iter()
                 .filter(|b| matches!(b.kind, Kind::Sensor | Kind::Trigger))
                 .collect();
             let mut inside = BTreeSet::new();
-            for actor in bodies.iter().filter(|b| b.kind == Kind::Dynamic) {
+            for actor in bodies
+                .iter()
+                .filter(|b| matches!(b.kind, Kind::Dynamic | Kind::Character))
+            {
                 for sensor in &sensors {
                     let pair = (actor.handle, sensor.handle);
                     let half = (actor.size + sensor.size) * 0.5;
+                    let start = starts[&actor.handle] - sensor.position;
                     let end = actor.position - sensor.position;
                     let overlaps = end.abs().cmple(half).all();
+                    let previous = self.inside.contains(&pair);
+                    let crossed = overlaps || (!previous && intersects(start, end, half));
+                    #[cfg(feature = "character")]
+                    let (overlaps, crossed) = if crossed && actor.kind == Kind::Character {
+                        character::sensor_contact(actor, sensor, start, end)
+                    } else {
+                        (overlaps, crossed)
+                    };
                     if overlaps {
                         inside.insert(pair);
                     }
-                    let previous = self.inside.contains(&pair);
-                    let entered = !previous
-                        && (overlaps
-                            || intersects(starts[&actor.handle] - sensor.position, end, half));
+                    let entered = !previous && crossed;
                     if sensor.kind == Kind::Trigger {
                         if entered {
                             events.push(Event::TriggerEnter(pair.0, pair.1));

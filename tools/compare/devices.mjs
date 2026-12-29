@@ -173,7 +173,9 @@ function sample({ platform, id, kind }) {
   return { at, pid, rssKiB: number(rss, /^(\d+)$/) };
 }
 
-function readRemote({ platform, kind, id }, filename) {
+export function readAppFile({ platform, kind, id }, filename, pkg = 'dev.tide3d.compare') {
+  assert(['dev.tide3d.game', 'dev.tide3d.compare'].includes(pkg));
+  assert(/^[a-zA-Z0-9_-]+[.](?:json|rgba)$/.test(filename));
   if (platform === 'android') {
     const bytes = run('adb', '-s', id, 'exec-out', 'run-as', pkg, 'cat', 'files/' + filename);
     // Unlike shell, adb exec-out can return an error string on a successful exit.
@@ -237,7 +239,7 @@ async function collect(target, scene, options) {
   if (options.rotation !== undefined)
     assert(['0', '1', '2'].includes(options.rotation), 'Invalid replay rotation');
   const result = scene + '.json';
-  const read = () => readRemote(target, result);
+  const read = () => readAppFile(target, result);
   let bytes = read();
   const before = options.wait ? sample(target) : null;
   if (options.wait) {
@@ -259,7 +261,7 @@ async function collect(target, scene, options) {
     for (const mode of modes)
       for (const tick of [221, 90, 420]) {
         const name = scene + '-' + mode + '-' + tick + '.rgba';
-        frames[name] = readRemote(target, name);
+        frames[name] = readAppFile(target, name);
         assert.equal(frames[name]?.length, width * height * 4, 'Invalid capture ' + name);
       }
     assert(read()?.equals(bytes), 'Replay changed during export');

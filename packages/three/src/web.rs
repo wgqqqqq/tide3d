@@ -67,6 +67,11 @@ impl Simulation {
             .map_err(|e| error(e.to_string()))
     }
 
+    #[wasm_bindgen(js_name = characterStates)]
+    pub fn character_states(&self) -> Vec<f32> {
+        self.inner.character_states_packet()
+    }
+
     pub fn submit(&mut self, input: &[f32]) -> Result<Vec<f32>, JsValue> {
         self.inner.submit(input).map_err(|e| error(e.to_string()))
     }
@@ -178,6 +183,23 @@ impl Backend {
     ) -> Result<(), JsValue> {
         self.bridge
             .upload(id, vertices, indices, width, height, rgba, map_id)
+            .map_err(error)
+    }
+    pub fn environment_image(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        srgb: bool,
+        flip_y: bool,
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .environment_image(width, height, pixels, srgb, flip_y)
+            .map_err(error)
+    }
+    pub fn environment_light(&mut self, intensity: f32, rotation: f32) -> Result<(), JsValue> {
+        self.bridge
+            .environment_light(intensity, rotation)
             .map_err(error)
     }
     pub fn pbr_image(

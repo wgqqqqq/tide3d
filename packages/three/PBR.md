@@ -1,4 +1,4 @@
-# MeshStandardMaterial 的三张数据贴图
+# MeshStandardMaterial 的数据贴图与场景环境光
 
 Alpha-2 的实时场景渲染使用 three.js r188 对象与 Rust 的 wgpu 光照管线。用法见 [Forge Lab](../../examples/forge-lab/main.ts) 与[程序化纹理](../../examples/forge-lab/textures.ts)。同一套材质可表现设备上的压纹转子和驾驶游戏的金属部件。
 
@@ -22,7 +22,7 @@ material.normalScale.set(0.8, 0.8);
 | `roughnessMap`、`metalnessMap` | supported | 片元按线性 G、B 分别乘粗糙度和金属度。可分用两张，也可共用同一张。GGX 保留原来 0.08 的最小粗糙度 |
 | `normalMap`、`normalScale` | approximate | 逐像素解码 RGB 切线空间法线，支持独立 X、Y 强度和负值。用世界位置和 UV 导数构造切线框架，忽略顶点 tangent。退化 UV 保留几何法线，接缝与 r188 可能有差异 |
 | 数据来源 | supported | 普通线性 RGBA8 二维图像和 `Uint8Array` 的 `DataTexture`，颜色空间用默认 `NoColorSpace` 或 `LinearSRGBColorSpace`。几何需要 `uv`，每张图都可单独设置变换、翻转、重复、镜像重复或边缘钳制 |
-| 过滤与光照 | approximate | 数据贴图单级双线性采样。忽略自选过滤、mipmap 和各向异性。底色 `map` 仍按原有 sRGB 路径处理。环境反射、材质扩展、AO 与投影沿用旧路径 |
+| 过滤与光照 | approximate | 数据贴图单级双线性采样。忽略自选过滤、mipmap 和各向异性。底色 `map` 仍按原有 sRGB 路径处理。环境反射见下文，材质扩展、AO 与投影沿用旧路径 |
 | 非法组合 | unsupported | 非标准材质路径、对象空间法线、缺 UV、非 UV0、sRGB 数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
 | 移动端实际显示 | untested | 原生绑定与 Web 复用着色器，真机画面需要独立验证 |
 
@@ -30,13 +30,54 @@ material.normalScale.set(0.8, 0.8);
 
 修改像素后设 `texture.needsUpdate = true`。只改 `normalScale` 或数据图变换无需重新上传几何。图像尚未加载时使用标量或几何法线。检查 `renderer.info.tide` 的 `pendingSurfaceMaps`、`surfaceBatches`、`surfaceEdits`、`textureUploads` 和 `textureBytes`。最后一个持有该版本的批次释放后，桥接层移除图像句柄。不同相机间暂时隐藏的批次遵循原有保留策略。
 
+## 用全景图照亮场景
+
+Alpha-2 第七轮沿用 three.js r188 的 `Scene` 和 `DataTexture`。下例用地面、天空和一块暖色高光创建一张小型等距柱状环境图。把它赋给角色和关卡所在的场景即可。相机移动时，平滑金属会反映观察方向的变化，粗糙表面的高光更宽。
+
+```ts
+import * as T from '@tide3d/three';
+
+const scene = new T.Scene();
+const width = 64, height = 32;
+const rgba = new Uint8Array(width * height * 4);
+for (let y = 0; y < height; y++) {
+  for (let x = 0; x < width; x++) {
+    const sun = Math.abs(x - 48) <= 3 && Math.abs(y - 21) <= 2;
+    const color = sun ? [255, 221, 153] : y < 16 ? [22, 17, 14] : [68, 124, 203];
+    rgba.set([...color, 255], (y * width + x) * 4);
+  }
+}
+const panorama = new T.DataTexture(rgba, width, height);
+panorama.mapping = T.EquirectangularReflectionMapping;
+panorama.needsUpdate = true;
+scene.environment = panorama;
+scene.environmentIntensity = 0.45;
+scene.environmentRotation.y = Math.PI / 8;
+```
+
+| 能力 | 状态 | 实际行为 |
+| --- | --- | --- |
+| 全景图 | supported | 实时后端接收可读的 RGBA8 二维图像。默认 `DataTexture` 先放南极一行，最后放北极一行。北极在首行时设 `flipY = true`。默认颜色空间与 `LinearSRGBColorSpace` 按线性值读取，`SRGBColorSpace` 在预过滤前解码，忽略 Alpha |
+| 环境光照 | approximate | 使用 Rust [环境光](../../docs/modern.md)管线。漫反射按法线采样 8×8 的余弦加权立方体，反射按视角和法线采样 64×64 到 1×1 的七级 GGX 预过滤立方体。金属度控制漫反射和反射颜色，粗糙度选择层级，Fresnel 使用近似值。结果与原版 PMREM 可能不同 |
+| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 沿用粗糙度换算，Lambert 只取漫反射。Basic 和 Toon 保留原表现。环境图与场景中的灯光叠加，背景仍用纯色 |
+| 动态调整 | supported | `environmentIntensity` 默认为 1，须有限且非负。设为 0 暂停照明并保留预过滤结果。`environmentRotation.y` 按弧度绕竖轴旋转。恢复强度、转动相机或绕 Y 轴旋转都无需重新上传图像 |
+| 不支持的组合 | unsupported | 暂不支持浮点 HDR 输入、立方体、压缩图、视频、渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。场景环境图与材质 `envMap` 同时设置会报错。单独使用材质 `envMap` 仍只计入 `environmentApproximations` |
+
+每个渲染器保留一套活动环境图。首用时 Rust 同步预过滤，下一次实际绘制上传两个立方体。可以提前 `await renderer.compileAsync(scene, camera)` 完成预过滤。修改像素后设 `panorama.needsUpdate = true`。更换来源、图像、编码或行序也会重新预过滤。设 `scene.environment = null` 后再渲染会释放当前环境图。切换两个不同环境的场景会重复预过滤，连续渐变建议改强度。
+
+检查 `renderer.info.tide.environmentMap` 的 `none`、`pending` 或 `equirectangular` 以及 `environmentIntensity`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交新预过滤的次数。`textureBytes` 包含传给 Rust 的原图字节，GPU 立方体的字节另计。
+
 ## 复验
 
 按[宿主说明](../../tools/three/native/README.md)准备依赖，在仓库根目录执行。
 
 ```sh
 node --test tools/three/reference/pbr-maps.test.mjs
+cargo test --locked -p tide3d --lib environment::
 cargo test --locked -p tide3d --test three_pbr --test three_materials -- --ignored
+cargo build --locked -p tide3d-js --bin tide-js
+TIDE_JS_BIN="$PWD/target/debug/tide-js" node --test tools/three/reference/environment-native.test.mjs
+cargo check --locked -p tide3d-three --target wasm32-unknown-unknown
 node tools/three/build.mjs
 node tools/three/reference/forge-lab.mjs
 cargo tide play examples/forge-lab/main.ts --platform desktop
@@ -44,5 +85,7 @@ cargo tide play examples/forge-lab/main.ts --platform web
 ```
 
 JS 测试检查共享、换版、失败重试、释放及不支持行为。Rust 离屏测试在同一平面上对比贴图与标量，检查两个通道以及法线强度的正负与归零。旧材质测试另行核对裁剪、阴影和透明混合。
+
+环境光专项在原生 QuickJS 中运行四组离屏回放，每组 36 帧，读取 640×400 的第 5 和第 35 个 tick。关闭全部显式灯光，比较金属、非金属、不同粗糙度和带数据贴图的 GPU 蒙皮平面。检查相机与环境旋转改变反射、强度降低时高光变暗、Basic 颜色保持不变、强度归零或清空环境图后整张图恢复。每组只预过滤一次。这一测试只覆盖离屏绘制，Web 编译、交互窗口和手机显示分别验证。
 
 示例从左到右是纯标量、仅法线、法线加 G/B。按空格或点击右上角可暂停和恢复。Web 测试给示例追加观察和切图函数，通过浏览器触控暂停、空格恢复，在暂停时只撤掉第三个转子的一张图。对比剔除 HUD 的三块区域，任一 RGB 通道相差超过 2/255 即计为变化。每张图都应只影响第三块，恢复后计数归零。完整截图、原始与验证包标识和计数写入 `target/forge-lab-check/web`。验证结果不能推断移动端性能或与原版 three.js 的逐像素一致性。

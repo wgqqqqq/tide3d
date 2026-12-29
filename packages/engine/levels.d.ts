@@ -1,4 +1,6 @@
+import type { CharacterOptions, CharacterBody, KinematicOptions, KinematicBody } from './index.js';
 import type { DetailLevels } from './detail.js';
+import type { GamePanel, PanelBounds } from './ui.js';
 import type { Object3D, Group } from '@tide3d/three';
 import type { Game, Body, BodyOptions, GameAssets, GameInput } from './index.js';
 import type { Actor, ActorOptions } from './gameplay.js';
@@ -52,8 +54,16 @@ export interface Level {
   whenReady<T>(resource: T | PromiseLike<T>, mount: (value: T) => void): Promise<boolean>;
   /** Add a visual actor and remove its behaviour on exit. Keeps nested children in place. */
   actor<T extends Object3D>(object: T, options?: ActorOptions<T>): Actor<T>;
+  /** Own, unmount and dispose this panel on exit. The returned function releases it early. */
+  mount(panel: GamePanel, bounds?: PanelBounds): () => void;
+  /** Temporarily bind a WAV name for game.audio.play/playAt. Stops its voices on exit. */
+  sound(name: string, wav: Uint8Array | ArrayBuffer, options?: { volume?: number }): () => void;
   /** Listen for an input press until manually stopped or until this level exits. */
   onInput: GameInput['on'];
+  /** Listen for the last source to release or cancel an action until level exit. */
+  onRelease: GameInput['onRelease'];
+  character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
+  kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
   body<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
   onTick(callback: (step: { tick: number; delta: number }) => void): () => void;
   onLeave(cleanup: () => void): void;

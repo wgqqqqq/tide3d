@@ -16,8 +16,10 @@ import {
   MirroredRepeatWrapping,
   TangentSpaceNormalMap,
   LinearSRGBColorSpace,
+  SRGBColorSpace,
   NoColorSpace,
   UVMapping,
+  EquirectangularReflectionMapping,
   RGBAFormat,
   UnsignedByteType,
   Color,
@@ -677,11 +679,7 @@ function viewData(scene, camera, background, lights, shadows) {
   const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
-  if (
-    scene.environment ||
-    (scene.background && !scene.background.isColor) ||
-    (fog && !fog.isFog && !fog.isFogExp2)
-  )
+  if ((scene.background && !scene.background.isColor) || (fog && !fog.isFog && !fog.isFogExp2))
     fail('only solid backgrounds, Fog and FogExp2 are supported');
   if (fog?.isFogExp2 && (!Number.isFinite(fog.density) || fog.density < 0))
     fail('FogExp2 density must be finite and nonnegative');
@@ -775,8 +773,81 @@ export class SceneSync {
   #id = 0;
   #images = new Images();
   #surfaces = new SurfaceImages();
+  #environment;
   #frustum = new Frustum();
   #clip = new Matrix4();
+
+  // A renderer has one active probe, shared by all batches and cameras.
+  // Source edits rebake the cubes. Camera, intensity and yaw edits never do.
+  #syncEnvironment(backend, scene, counters) {
+    const map = scene.environment;
+    const srgb = map?.colorSpace === SRGBColorSpace;
+    if (map && (!backend.environment_image || !backend.environment_light))
+      fail('scene.environment requires the live renderer');
+    if (
+      map &&
+      (!map.isTexture ||
+        map.mapping !== EquirectangularReflectionMapping ||
+        map.type !== UnsignedByteType ||
+        map.format !== RGBAFormat ||
+        map.isCubeTexture ||
+        map.isCompressedTexture ||
+        map.isVideoTexture ||
+        map.isDataArrayTexture ||
+        map.isData3DTexture ||
+        map.isRenderTargetTexture ||
+        (!srgb && map.colorSpace !== NoColorSpace && map.colorSpace !== LinearSRGBColorSpace))
+    )
+      fail('scene.environment needs an equirectangular RGBA8 reflection texture');
+    const image = map?.image;
+    if (!image?.width || !image.height || (map.isDataTexture && !image.data)) {
+      if (map) counters.environmentMap = 'pending';
+      if (this.#environment) {
+        backend.environment_image(0, 0, noPixels, false, false);
+        counters.transferCalls++;
+        this.#environment = null;
+      }
+      return;
+    }
+    const intensity = scene.environmentIntensity ?? 1;
+    const rotation = scene.environmentRotation;
+    const yaw = rotation?.y ?? 0;
+    if (!Number.isFinite(intensity) || intensity < 0 || !Number.isFinite(Math.fround(intensity)))
+      fail('scene.environmentIntensity must be finite and nonnegative');
+    if (
+      (rotation && (rotation.x !== 0 || rotation.z !== 0)) ||
+      !Number.isFinite(yaw) ||
+      !Number.isFinite(Math.fround(yaw))
+    )
+      fail('scene.environmentRotation supports a finite Y rotation only');
+    const { source, flipY } = map;
+    let current = this.#environment;
+    if (
+      !current ||
+      current.source !== source ||
+      current.version !== source.version ||
+      current.image !== image ||
+      current.srgb !== srgb ||
+      current.flipY !== flipY
+    ) {
+      const [width, height, bytes] = pixels(map);
+      backend.environment_image(width, height, bytes, srgb, flipY);
+      current = this.#environment = { source, version: source.version, image, srgb, flipY };
+      counters.transferCalls++;
+      counters.textureUploads++;
+      counters.textureBytes += bytes.byteLength;
+      counters.environmentBakes++;
+    } else counters.textureReuses++;
+    if (current.intensity !== intensity || current.yaw !== yaw) {
+      backend.environment_light(intensity, yaw);
+      current.intensity = intensity;
+      current.yaw = yaw;
+      counters.transferCalls++;
+    }
+    counters.environmentMap = 'equirectangular';
+    counters.environmentIntensity = intensity;
+  }
+
   draw(
     backend,
     scene,
@@ -875,6 +946,9 @@ export class SceneSync {
       expandedSegments: 0,
       physicalApproximations: 0,
       environmentApproximations: 0,
+      environmentMap: 'none',
+      environmentIntensity: 0,
+      environmentBakes: 0,
       independentEmissiveMaps: 0,
       vertexAO: 0,
     };
@@ -886,6 +960,7 @@ export class SceneSync {
         objects.push(object);
     });
     const view = viewData(scene, camera, background, lights, shadows);
+    this.#syncEnvironment(backend, scene, counters);
     if (exposure !== null) view.push(-2, exposure);
     const frustum = this.#frustum;
     frustum.setFromProjectionMatrix(
@@ -1008,6 +1083,8 @@ export class SceneSync {
         fail('unsupported material or backend for standard surface maps');
       if (m.aoMap) counters.vertexAO++;
       if (m.isMeshPhysicalMaterial) counters.physicalApproximations++;
+      if (m.envMap && scene.environment)
+        fail('per-material envMap overrides of scene.environment are unsupported');
       if (m.envMap) counters.environmentApproximations++;
       const range = g.drawRange,
         start = range.start;

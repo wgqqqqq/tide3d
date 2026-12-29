@@ -109,6 +109,15 @@ test('browser host caches 48 kHz PCM, gates playback and places each source inde
     );
     assert.equal(pans[0].value, -1);
     assert.ok(Math.abs(pans[1].value - 1 / 3) < 1e-7);
+    const release = bank.mountSample('click', wav);
+    assert.ok(bank.play('click'));
+    assert.ok(bank.play('click'));
+    release();
+    release();
+    assert.ok(sources[2].stopped && sources[3].stopped);
+    assert.ok(!sources[0].stopped && !sources[1].stopped);
+    assert.ok(bank.play('click'));
+    assert.equal(sources[4].buffer, sources[0].buffer);
     bank.remove('click');
     assert.ok(!sources[0].stopped);
     sources[0].onended();
