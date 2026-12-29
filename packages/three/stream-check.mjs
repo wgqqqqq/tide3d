@@ -101,6 +101,7 @@ try {
       if (mode === 'identity') mesh.position.x = 0;
       if (mode === 'partial') flow.observe({ minX: -16, maxX: 16, minZ: -16, maxZ: 16 });
       if (mode === 'restored') flow.observe();
+      if (mode === 'moving') flow.step();
       if (mode === 'copied') {
         flow.unbind();
         flow.sync(mesh);
@@ -119,11 +120,14 @@ try {
         line.sync(carts, path);
       }
       if (mode === 'empty') carts.visible = false;
-      renderer.render(scene, camera);
+      if (mode === 'restored' || mode === 'moving' || mode === 'held')
+        renderer.renderRetained(scene, camera);
+      else renderer.render(scene, camera);
       const i = renderer.info.tide;
       return {
         mode,
         bytes: i.instanceBytes,
+        reused: i.retainedScene,
         bound: i.boundInstances,
         region: i.regionInstances,
         transfer: i.transferBytes,
@@ -147,6 +151,8 @@ try {
     'identity',
     'partial',
     'restored',
+    'moving',
+    'held',
     'copied',
     'path',
     'copied-path',
@@ -175,13 +181,21 @@ try {
     [4096, 4096, 4096, 4096, 256, 4096],
   );
   assert(stats.slice(0, 6).every((s) => s.pose === 0));
-  assert.equal(stats[6].pose, 4096 * 64);
-  assert.equal(stats[7].bytes, 3 * 68);
-  assert.equal(stats[7].bound, 3);
-  assert.equal(stats[7].region, 0);
-  assert.equal(stats[7].pose, 0);
-  assert.equal(stats[8].pose, 3 * 64);
-  for (const name of ['unchanged', 'identity', 'restored', 'copied'])
+  const byMode = Object.fromEntries(stats.map((s) => [s.mode, s]));
+  const { moving, held, path } = byMode;
+  assert(moving.reused && moving.bytes > 0 && moving.bytes < planarBytes);
+  assert.equal(moving.pose, 0);
+  assert(held.reused && held.bytes === 0);
+  assert.equal(byMode.copied.pose, 4096 * 64);
+  assert.equal(path.bytes, 3 * 68);
+  assert.equal(path.bound, 3);
+  assert.equal(path.region, 0);
+  assert.equal(path.pose, 0);
+  assert.equal(byMode['copied-path'].pose, 3 * 64);
+  assert(!shots.moving.equals(shots.restored));
+  assert(shots.moving.equals(shots.held));
+  assert(shots.moving.equals(shots.copied));
+  for (const name of ['unchanged', 'identity', 'restored'])
     assert(shots.planar.equals(shots[name]), 'flat PNG differs: ' + name);
   assert(!shots.planar.equals(shots.translated));
   assert(!shots.planar.equals(shots.partial));

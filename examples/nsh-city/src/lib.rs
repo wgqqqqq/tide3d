@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::time::Instant;
 use tide3d_js::nsh::GameView;
 
+#[path = "../../common/telemetry.rs"]
+mod telemetry;
+
 #[native_module("tide3d/city")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
@@ -70,17 +73,28 @@ fn panel() -> impl IntoElement {
         .unwrap_or(100);
     let copy = std::env::var_os("TIDE_CITY_COPY").is_some();
     let live = std::env::var_os("TIDE_CITY_LIVE").is_some();
+    let manual = std::env::var_os("TIDE_CITY_MANUAL").is_some();
     let serial = std::env::var_os("TIDE_CITY_SERIAL").is_some();
     let worker = std::env::var_os("TIDE_CITY_WORKER").is_some();
     let defaults = move || {
         json!({"closed":false,"zoom":false,"night":false,"paused":false,"reset":0,
-        "trial":replay,"count":count,"copy":copy,"serial":serial,"live":live,"shots":cfg!(target_os="ios")})
+        "trial":replay,"count":count,"copy":copy,"serial":serial,"live":live,"manual":manual,
+        "shots":cfg!(all(target_os="ios",target_abi="sim"))})
     };
     let input = signal(defaults());
     let report = signal(Value::Null);
     let site = element_ref();
     let receive = move |mut value: Value| {
         if replay || value["error"].is_string() {
+            if replay && value["capture"].is_string() {
+                // Sample the UI process between phases, outside the render callback.
+                // WKWebView content and GPU processes are not included.
+                let mut sample = telemetry::sample();
+                if let Some(map) = sample.as_object_mut() {
+                    map.remove("pid");
+                }
+                value["hostProcess"] = sample;
+            }
             value["hostMs"] = json!(start.elapsed().as_secs_f64() * 1000.);
             eprintln!("CITY {value}");
         }

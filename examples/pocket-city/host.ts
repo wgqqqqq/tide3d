@@ -104,6 +104,7 @@ export function connect(
               transferBytes: renderer.info.tide?.transferBytes,
               regionInstances: renderer.info.tide?.regionInstances,
               retainedScene: renderer.info.tide?.retainedScene,
+              retainedChecks: renderer.info.tide?.retainedChecks,
               calls: renderer.info.render.calls,
             }
           : {}),

@@ -100,3 +100,58 @@ unset CITY_RESULTS
 | `worker` | 使用独立 QuickJS Worker |
 
 `profile.meanMs` 的五个分项可相加，详细口径见 [NSH](../../docs/nsh.md)。WebView 的 `jsPhases` 在 JS 内分别计时推进及姿态写入。每阶段的 `workerCount` 和 `exportWorkerCount` 表示最后一个样本的调度上限，`workerLimit` 为进程允许的上限。`--against baseline --exact` 在任意视口像素不同时返回失败。结果见[第二十八轮报告](../../docs/alpha-2-resident.zh-CN.md)。
+
+## 第二十九轮的增量流对照
+
+使用上一节的准备命令重新构建 Web、macOS 和 iOS 模拟器。只要绑定的是受支持的大批量直立平面实例，位姿更新就自动尝试无损增量。固定布景可用 `renderer.renderRetained(scene, camera)`，SDK 检查常用变换、灯光、层级、材质与属性版本。自由编辑的场景仍可调用 `render`。见 [SDK 限制](../../packages/three/README.md)。
+
+```sh
+p=tools/three/reference/city
+node packages/three/stream-check.mjs
+node "$p/regions-parity.mjs"
+for n in 100000 10000; do
+  export CITY_RESULTS=target/city/delta/$n
+  modes=previous,full,manual
+  if [ "$n" = 100000 ]; then modes="$modes,driven,legacy"; fi
+  node "$p/compare.mjs" --count "$n" --ios "$SIM" --modes "$modes"
+  node "$p/compare.mjs" --count "$n" --modes "$modes"
+  node "$p/pixels.mjs" 513 --count "$n"
+  for mode in previous full manual; do
+    node "$p/pixels.mjs" 513 --count "$n" --against "$mode" --exact
+  done
+done
+unset CITY_RESULTS
+node "$p/check-delta.mjs" target/city/delta
+```
+
+无设备时可运行 `node tools/three/reference/city/check-delta.mjs`，检查仓库附带的两档原始结果。此命令只核对已有证据，不重新测量帧耗时。
+
+| 选项 | 其余条件相同时的变化 |
+| --- | --- |
+| `previous` | 使用上轮的手动场景版本、16 B 全量位姿及旧版分类。与其余对照共用本轮可执行文件和视图参数去重 |
+| `full` | 保留自动检查，关闭位姿增量。环境变量为 `TIDE_INSTANCE_STREAM=full` |
+| `manual` | 保留增量，显式传场景版本。环境变量为 `TIDE_CITY_MANUAL=1` |
+| `driven` 与 `legacy` | 都强制请求 GPU 剔除，后者用 `TIDE_VISIBILITY=legacy` 对照旧版分类与尾部处理 |
+
+`profile.streamByteStats` 统计整个采样窗口的 100 次绑定流写入量。`streamBytes` 仍为末次回调。位姿包之外的配置、材质、灯光等不计入，`copy` 路径请查看 `instanceBytes`。`viewBytesTotal` 为 100 次主视图 uniform 写入的总字节数。`planarClassified` 为最后一次回调使用平面专用剔除的数量。参见 [实验结果](../../docs/alpha-2-delta.zh-CN.md)。
+
+### iPhone 真机
+
+```sh
+rustup target add aarch64-apple-ios
+p=tools/three/reference/city
+bash "$p/apple.sh" ios-device
+node tools/compare/devices.mjs list
+```
+
+脚本输出独立的 iPhoneOS 开发包目录。使用覆盖 `dev.tide3d.pocketcity` 和目标设备的 iOS Development 描述文件与开发证书签名。将 `APP` 设为签名后的 .app 路径，`PHONE` 设为上述列表中的真机标识。连接并解锁已启用开发者模式的 iPhone。
+
+```sh
+codesign --verify --strict "$APP"
+xcrun devicectl device install app --device "$PHONE" "$APP"
+for n in 10000 100000; do
+  CITY_RESULTS=target/city/delta/$n node "$p/compare.mjs" --device "$PHONE" --count "$n" --modes previous,full,manual
+done
+```
+
+`--device` 通过 CoreDevice 核验物理设备，拒绝模拟器及不可用的手机。使用已安装的应用，在两个视图之间通过独立进程重放。报告写入 `ios-device/`。真机不插入模拟器截图等待。iOS 的 `hostProcess` 是阶段结束时的宿主进程快照，包含 RSS、峰值、物理占用和系统热状态。WebContent 与 GPU 子进程没有计入。不能按两组宿主 RSS 判断整体内存优势。队列完成回调不计作硬件 GPU 时间。设备断连或缺少日志会导致验收失败。

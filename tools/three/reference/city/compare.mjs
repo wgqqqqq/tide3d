@@ -1,23 +1,37 @@
 // Exercise two mutually exclusive views of one *installed* NSH application.
-// node tools/three/reference/city/compare.mjs [--ios SIMULATOR_UDID] [--count 10000|100000] [--variants | --modes dense,live,serial]
+// node tools/three/reference/city/compare.mjs [--ios SIMULATOR_UDID | --device PHONE_UDID] [--count 10000|100000] [--variants | --modes dense,live,serial]
+import { discover, select } from '../../../compare/devices.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { PassThrough } from 'node:stream';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
+const device = process.argv.includes('--device');
 const ios = process.argv.includes('--ios');
+assert(!(ios && device), 'Select either an iOS simulator or a physical phone');
+let phone;
+if (device) {
+  const id = process.argv[process.argv.indexOf('--device') + 1];
+  assert(id && !id.startsWith('-'), 'Pass the iPhone UDID from tools/compare/devices.mjs list');
+  phone = select(discover('ios', id).targets, id, true);
+}
 const sim = ios ? process.argv[process.argv.indexOf('--ios') + 1] : null;
 if (ios && !sim) throw Error('Pass the booted simulator UDID');
 const bid = 'dev.tide3d.pocketcity';
-const platform = ios ? 'ios-simulator' : 'macos';
+const platform = phone ? 'ios-device' : ios ? 'ios-simulator' : 'macos';
 const count = process.argv.includes('--count')
   ? Number(process.argv[process.argv.indexOf('--count') + 1])
   : 100;
 assert([100, 10000, 100000].includes(count));
 const scale = count > 100;
 const extra = [
+  'previous',
+  'full',
+  'manual',
+  'legacy',
   'baseline',
   'dense',
   'live',
@@ -69,25 +83,49 @@ async function measure(mode) {
     TIDE_CITY_SERIAL: mode === 'serial' ? '1' : null,
     TIDE_CITY_WORKER: mode === 'worker' ? '1' : null,
     TIDE_CITY_LIVE: ['baseline', 'live'].includes(mode) ? '1' : null,
-    TIDE_INSTANCE_STREAM: ['baseline', 'dense'].includes(mode) ? 'dense' : 'auto',
+    TIDE_CITY_MANUAL: ['previous', 'manual'].includes(mode) ? '1' : null,
+    TIDE_INSTANCE_STREAM: ['baseline', 'dense'].includes(mode)
+      ? 'dense'
+      : ['previous', 'full'].includes(mode)
+        ? 'full'
+        : 'auto',
+    TIDE_VISIBILITY: ['previous', 'legacy'].includes(mode) ? 'legacy' : 'auto',
     TIDE_WORLD_WORKERS:
       mode === 'baseline' ? '6' : mode.startsWith('fixed') ? mode.slice(5) : 'auto',
-    TIDE_RENDER_MODE: mode === 'direct' ? 'direct' : mode === 'driven' ? 'gpu' : 'auto',
+    TIDE_RENDER_MODE:
+      mode === 'direct' ? 'direct' : ['driven', 'legacy'].includes(mode) ? 'gpu' : 'auto',
   };
   for (const [name, value] of Object.entries(options)) {
-    const key = (ios ? 'SIMCTL_CHILD_' : '') + name;
+    const key = (phone ? 'DEVICECTL_CHILD_' : ios ? 'SIMCTL_CHILD_' : '') + name;
     if (value === null) delete env[key];
     else env[key] = value;
   }
-  const child = ios
+  const child = phone
     ? spawn(
         'xcrun',
-        ['simctl', 'launch', '--terminate-running-process', '--console-pty', sim, bid],
+        [
+          'devicectl',
+          'device',
+          'process',
+          'launch',
+          '--device',
+          phone.id,
+          '--terminate-existing',
+          '--console',
+          bid,
+        ],
         { env },
       )
-    : spawn(mac, [], { env });
+    : ios
+      ? spawn(
+          'xcrun',
+          ['simctl', 'launch', '--terminate-running-process', '--console-pty', sim, bid],
+          { env },
+        )
+      : spawn(mac, [], { env });
   const states = [];
   const report = { platform, mode, states };
+  if (phone) report.device = { kind: phone.kind, os: phone.os, model: phone.model };
   if (scale) report.stages = {};
   let profile,
     raw = '',
@@ -100,13 +138,22 @@ async function measure(mode) {
         run('terminate', sim, bid);
       } catch {}
     }
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null) child.kill(phone ? 'SIGINT' : 'SIGTERM');
   };
   const timer = setTimeout(stop, scale ? 120000 : 55000);
   try {
-    const output = ios ? child.stdout : child.stderr;
-    (ios ? child.stderr : child.stdout).on('data', (b) => (raw += b));
-    for await (const line of createInterface({ input: output, crlfDelay: Infinity })) {
+    // Apple launchers can forward console output on either stream. Split
+    // each independently before merging so fragmented JSON stays intact.
+    const lines = new PassThrough({ objectMode: true });
+    let sources = 2;
+    for (const input of [child.stdout, child.stderr]) {
+      createInterface({ input, crlfDelay: Infinity })
+        .on('line', (line) => lines.write(line))
+        .on('close', () => {
+          if (--sources === 0) lines.end();
+        });
+    }
+    for await (const line of lines) {
       raw += line + '\n';
       const m = line.match(/(PROFILE|CITY|STARTUP) (\{.*\})$/);
       if (!m) continue;
@@ -117,10 +164,19 @@ async function measure(mode) {
       }
       if (m[1] === 'PROFILE') {
         if (scale) {
-          const { cpuUs, completionUs, ...rest } = event;
+          const { cpuUs, completionUs, streamBytesPerFrame: sizes, ...rest } = event;
+          assert.equal(sizes.length, 100);
+          assert(sizes.every((n) => Number.isSafeInteger(n) && n >= 0));
+          assert.equal(sizes.at(-1), rest.streamBytes);
           assert.equal(cpuUs.length, 100);
           profile = {
             ...rest,
+            streamByteStats: {
+              ...summary(sizes),
+              total: sizes.reduce((a, b) => a + b),
+              mean: sizes.reduce((a, b) => a + b) / sizes.length,
+              zero: sizes.filter((n) => n === 0).length,
+            },
             stepMs: summary(cpuUs.map((a) => a[0] / 1000)),
             encodeMs: work(cpuUs.map((a) => a[1] / 1000)),
             completionSamples: completionUs.length,
@@ -140,7 +196,7 @@ async function measure(mode) {
       if (event.error) throw Error(event.error);
       report.firstReportMs ??= event.hostMs;
       if (!event.capture) continue;
-      const { capture, intervals, hostMs, workUs, ...state } = event;
+      const { capture, intervals, hostMs, hostProcess, workUs, manual, ...state } = event;
       assert.equal(capture, shots[states.length]);
       if (scale || capture === 'day') {
         assert(Array.isArray(intervals), 'Missing callback sample');
@@ -154,6 +210,7 @@ async function measure(mode) {
             exportWorkerCount,
             workerLimit,
             live,
+            retainedChecks,
             retainedScene,
             jsPhases,
             poseBytes,
@@ -175,9 +232,18 @@ async function measure(mode) {
             assert.equal(regionInstances, copy ? 0 : sim.submitted);
             if (serial) assert.equal(workerCount, 1);
             assert.equal(retainedScene, !copy && !live, 'unexpected static scene reuse');
+            if (retainedScene && !manual)
+              assert(retainedChecks > 0, 'automatic invalidation guard absent');
             const { planarInstances, denseInstances, streamBytes, planarDispatches } = profile;
             assert.equal(planarInstances + denseInstances, copy ? 0 : sim.submitted);
-            assert.equal(streamBytes, 16 * planarInstances + 68 * denseInstances);
+            const limit = 16 * planarInstances + 68 * denseInstances;
+            assert.equal(manual, Boolean(options.TIDE_CITY_MANUAL));
+            if (phone) assert(hostProcess?.rssKiB > 0, 'missing on-device telemetry');
+            if (options.TIDE_VISIBILITY === 'legacy') assert.equal(profile.planarClassified, 0);
+            if (planarInstances && options.TIDE_INSTANCE_STREAM === 'auto') {
+              assert(streamBytes > 0 && streamBytes <= limit);
+              assert(profile.streamByteStats.max <= limit && profile.streamByteStats.mean < limit);
+            } else assert.equal(profile.streamByteStats.total, 100 * limit);
             assert.equal(planarDispatches, Number(planarInstances > 0));
             assert(
               Math.abs(
@@ -189,6 +255,8 @@ async function measure(mode) {
           const workMs = native ? profile.encodeMs : work(workUs.map((t) => t / 1000));
           report.stages[capture] = {
             workMs,
+            hostProcess,
+            retainedChecks,
             exportWorkerCount,
             workerLimit,
             retainedScene,
@@ -211,6 +279,7 @@ async function measure(mode) {
             profile?.path ?? 'WebGL',
             workMs.mean.toFixed(3),
             'ms CPU / callback',
+            profile && !copy ? Math.round(profile.streamByteStats.mean) + ' bound B/update' : '',
           );
           states.push({ capture, ...sim });
           profile = undefined;
@@ -263,7 +332,7 @@ async function measure(mode) {
   } finally {
     clearTimeout(timer);
     stop();
-    writeFileSync(join(dir, mode + '.log'), raw);
+    writeFileSync(join(dir, mode + '.log'), phone ? raw.replaceAll(phone.id, '<device>') : raw);
   }
 }
 const gpu = await measure('gpu');

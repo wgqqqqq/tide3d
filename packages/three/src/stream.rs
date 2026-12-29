@@ -34,6 +34,7 @@ enum Mode {
     Auto,
     Dense,
     Planar,
+    Full,
 }
 impl Mode {
     fn from_host() -> Self {
@@ -41,6 +42,7 @@ impl Mode {
         match std::env::var("TIDE_INSTANCE_STREAM").as_deref() {
             Ok("dense") => return Self::Dense,
             Ok("planar") => return Self::Planar,
+            Ok("full") => return Self::Full,
             _ => (),
         }
         Self::Auto
@@ -86,6 +88,14 @@ impl Bridge {
         self.renderer.frame_graph().planar_dispatches
     }
 
+    pub fn view_bytes(&self) -> usize {
+        self.renderer.frame_graph().view_bytes
+    }
+
+    pub fn planar_classified(&self) -> usize {
+        self.renderer.frame_graph().planar_classified
+    }
+
     /// Dense sources transfer full transforms. Planar sources may instead
     /// upload compact poses and reconstruct transforms on the GPU.
     pub fn sync_source(
@@ -116,7 +126,15 @@ impl Bridge {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let extracted = std::time::Instant::now();
-        let stats = if planar {
+        let stats = if planar && streams.mode != Mode::Full {
+            self.renderer.sync_planar_delta_owned(
+                &self.device,
+                &self.queue,
+                id,
+                &mut streams.poses,
+                slot,
+            )?
+        } else if planar {
             self.renderer
                 .sync_planar(&self.device, &self.queue, id, &streams.poses, slot)?
         } else {
@@ -147,6 +165,8 @@ mod tests {
         let (_, identity) = layout(0, &Mat4::IDENTITY.to_cols_array()).unwrap();
         assert!(!Mode::Auto.candidate(4095, identity));
         assert!(Mode::Auto.candidate(4096, identity));
+        assert!(!Mode::Full.candidate(4095, identity));
+        assert!(Mode::Full.candidate(4096, identity));
         assert!(Mode::Planar.candidate(1, identity));
         assert!(!Mode::Dense.candidate(100_000, identity));
         assert!(!Mode::Planar.candidate(0, identity));

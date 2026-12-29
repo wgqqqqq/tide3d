@@ -85,6 +85,10 @@ export class TransformSync {
     });
   }
 
+  retainedTransforms(scene) {
+    return this.#roots.get(scene)?.retainedTransforms();
+  }
+
   nativeTree(scene) {
     return this.#roots.get(scene)?.nativeTree();
   }
@@ -385,7 +389,38 @@ class SceneOwner {
   }
 }
 
+// Reject manual updates and traversal overrides in auto-retained views.
+export function ordinaryTransform(node) {
+  return (
+    automatic(node) && node.updateMatrixWorld === ordinary && node.traverseVisible === traverse
+  );
+}
+
 class SceneTransforms {
+  retainedTransforms() {
+    const owner = this.#owner;
+    if (!owner?.nodes || owner.branches.length || owner.customTraversal) return null;
+    const exposed = owner.check.size;
+    // New exposure of Matrix4.elements invalidates the snapshot once; already
+    // exposed matrices are checked by value on the next and subsequent draws.
+    return {
+      owns(node) {
+        const token = node.__tideHandle;
+        return token?.owner === owner && !owner.check.has(token.slot);
+      },
+      valid() {
+        return (
+          owner.nodes &&
+          owner.check.size === exposed &&
+          !owner.dirty.size &&
+          Object3D.prototype.updateMatrixWorld === ordinary &&
+          Object3D.prototype.updateMatrix === compose &&
+          Object3D.prototype.traverseVisible === traverse
+        );
+      },
+    };
+  }
+
   #owner;
   #unsupported = false;
   #tree;

@@ -35,6 +35,8 @@ struct Breakdown {
     simulation_ms: f64,
     streams: tide3d_three::StreamProfile,
     planar_dispatches: u32,
+    planar_classified: usize,
+    view_bytes: usize,
 }
 struct Output {
     phases: Breakdown,
@@ -187,6 +189,8 @@ impl Session {
                 simulation_ms,
                 streams: state.bridge.take_stream_profile(),
                 planar_dispatches: state.bridge.planar_dispatches(),
+                planar_classified: state.bridge.planar_classified(),
+                view_bytes: state.bridge.view_bytes(),
             }
         };
         let event = self
@@ -343,6 +347,8 @@ impl ViewClock {
 struct Window {
     cpu: VecDeque<[u64; 2]>,
     timings: VecDeque<[f64; 5]>,
+    stream_bytes: VecDeque<usize>,
+    view_bytes: VecDeque<usize>,
     completions: VecDeque<Arc<AtomicU64>>,
     frames: usize,
 }
@@ -359,10 +365,14 @@ impl Window {
         if self.cpu.len() == 100 {
             self.cpu.pop_front();
             self.timings.pop_front();
+            self.stream_bytes.pop_front();
+            self.view_bytes.pop_front();
         }
         // These disjoint wall-clock spans sum to encoding time. They
         // include waits on other CPU threads. GPU completion is separate.
         let streams = phases.streams;
+        self.stream_bytes.push_back(streams.bytes);
+        self.view_bytes.push_back(phases.view_bytes);
         self.timings.push_back([
             phases.simulation_ms,
             streams.extract_ms,
@@ -399,7 +409,8 @@ impl Window {
                 json!({"cpuUs":self.cpu,"completionUs":done,
                 "meanMs":{"simulate":avg(0),"extract":avg(1),"streamUpload":avg(2),
                     "otherStep":avg(3),"outsideStep":avg(4)},
-                "planarDispatches":phases.planar_dispatches,
+                "planarDispatches":phases.planar_dispatches,"planarClassified":phases.planar_classified,
+                "streamBytesPerFrame":self.stream_bytes,"viewBytesTotal":self.view_bytes.iter().sum::<usize>(),
                 "planarInstances":streams.planar_instances,"denseInstances":streams.dense_instances,"streamBytes":streams.bytes,
                 "path":s.path,"draws":s.draws,"instances":s.instances,
                 "dispatches":s.dispatches,"instanceBytes":s.instance_bytes}),

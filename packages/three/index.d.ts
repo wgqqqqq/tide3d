@@ -199,6 +199,8 @@ export interface TideFrameInfo {
   readonly diagnostics?: { readonly skipped: number; readonly simplified: number };
   /** True when the previously submitted static scene was reused. */
   readonly retainedScene?: boolean;
+  /** Scene nodes validated for automatic reuse. Does not count instances. */
+  readonly retainedChecks?: number;
   readonly instanceBytes: number;
   readonly visibilityDispatches: number;
 }
@@ -292,8 +294,9 @@ export class TideRenderer {
   setClearColor(value: ColorRepresentation, alpha?: 1): void;
   getClearColor(target: Color): Color;
   render(scene: Object3D, camera: Camera): void;
-  /** Change revision after editing anything except the camera and already bound simulation streams. */
-  renderRetained(scene: Object3D, camera: Camera, revision: string | number): void;
+  /** Omit revision for automatic checks. If supplied, change it after editing
+   * anything except the camera and already bound simulation streams. */
+  renderRetained(scene: Object3D, camera: Camera, revision?: string | number): void;
   dispose(): void;
 }
 export { TideRenderer as WebGLRenderer };

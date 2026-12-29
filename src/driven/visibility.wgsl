@@ -95,15 +95,38 @@ fn grouped(@builtin(global_invocation_id) id:vec3u) {
     commands[id.x] = Command(row.indices,select(0u,1u,shown),0u,0,0u);
 }
 
+// Planar expansion guarantees these four lanes determine the full matrix.
+// Reconstruct from the final record so this also works after partial updates.
+// Do not read the upload buffer, which may contain only this frame's edits.
+fn upright_at(i:u32) -> mat4x4f {
+    let a = instances[i].data[0];
+    let b = instances[i].data[2];
+    return mat4x4f(vec4f(a,0.,b,0.), vec4f(0.,1.,0.,0.), vec4f(-b,0.,a,0.),
+                  vec4f(instances[i].data[12],0.,instances[i].data[14],1.));
+}
+
+@compute @workgroup_size(64)
+fn classify_planar(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_index) lane:u32,
+                   @builtin(workgroup_id) group:vec3u) {
+    classify_block(id,lane,group,true);
+}
+
 @compute @workgroup_size(64)
 fn classify(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_index) lane:u32,
             @builtin(workgroup_id) group:vec3u) {
+    classify_block(id,lane,group,false);
+}
+
+fn classify_block(id:vec3u,lane:u32,group:vec3u,planar:bool) {
     if (explicit_mask_clear) {
         if (lane < 4u) { atomicStore(&mask_bits[lane],0u); }
         workgroupBarrier();
     }
     if (id.x < batch.count) {
-        let level = detail(model_at(id.x),batch.center,batch.extent,batch.index_counts.y != 0u);
+        var model: mat4x4f;
+        if (planar) { model = upright_at(id.x); }
+        else { model = model_at(id.x); }
+        let level = detail(model,batch.center,batch.extent,batch.index_counts.y != 0u);
         if (level < 2u) {
             atomicOr(&mask_bits[level*2u+lane/32u],1u<<(lane%32u));
         }
@@ -146,6 +169,10 @@ fn finish_counts() {
 // reproduce the multi-dispatch output without touching the block buffer.
 @compute @workgroup_size(64)
 fn compact(@builtin(local_invocation_index) lane:u32) {
+    compact_block(lane);
+}
+
+fn compact_block(lane:u32) {
     let chunk = (batch.count+63u)/64u;
     let begin = lane*chunk;
     let end = min(begin+chunk,batch.count);
@@ -228,6 +255,10 @@ fn segment_offsets(@builtin(local_invocation_index) lane:u32) {
 @compute @workgroup_size(64)
 fn scatter(@builtin(global_invocation_id) id:vec3u, @builtin(local_invocation_index) lane:u32,
            @builtin(workgroup_id) group:vec3u) {
+    scatter_id(id,lane,group);
+}
+
+fn scatter_id(id:vec3u,lane:u32,group:vec3u) {
     let block = blocks[group.x];
     let word = lane / 32u;
     let bit = 1u << (lane%32u);

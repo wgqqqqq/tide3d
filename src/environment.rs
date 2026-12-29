@@ -162,7 +162,9 @@ impl Environment {
             return Err("expected a nonempty RGBA16F environment texture".into());
         }
         let pixels = rgba
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|p| {
                 Vec3::from_array(std::array::from_fn(|i| {
                     let j = i * 2;
@@ -528,7 +530,7 @@ fn half_float_panorama_preserves_bright_texels_and_rejects_invalid_extents() {
     let rgba = data.as_flattened();
     let probe = Environment::from_equirectangular_rgba16f(1, 1, rgba, true).unwrap();
     for levels in [&probe.data.specular, &probe.data.diffuse] {
-        for texel in levels.chunks_exact(4) {
+        for &texel in levels.as_chunks::<4>().0 {
             assert_eq!(texel, data.map(u16::from_le_bytes));
         }
     }

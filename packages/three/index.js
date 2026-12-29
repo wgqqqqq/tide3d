@@ -310,12 +310,12 @@ export class TideRenderer {
   render(scene, camera) {
     return this.#draw(scene, camera);
   }
-  // Explicit snapshot contract. Only the bound instance sources and camera
-  // can change without a new scene revision.
+  // Omit the revision to check render dependencies. A supplied revision
+  // explicitly takes responsibility for invalidating static scene data.
   renderRetained(scene, camera, revision) {
-    if (typeof revision !== 'string' && !Number.isSafeInteger(revision))
+    if (revision !== undefined && typeof revision !== 'string' && !Number.isSafeInteger(revision))
       throw TypeError('renderRetained needs a scene revision (string or integer)');
-    return this.#draw(scene, camera, revision);
+    return this.#draw(scene, camera, revision ?? null);
   }
   #draw(scene, camera, revision) {
     if (this.#disposed) throw new Error('Cannot render after dispose()');

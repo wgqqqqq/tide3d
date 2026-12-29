@@ -137,6 +137,10 @@ pub struct FrameGraph {
     /// Compact planar streams expanded before depth, visibility or raster.
     /// Counted separately from [Self::visibility_dispatches].
     pub planar_dispatches: u32,
+    /// Number of instances classified from four planar matrix lanes this frame.
+    pub planar_classified: usize,
+    /// Writes to the main camera and surface uniform. Light and shadow buffers are separate.
+    pub view_bytes: usize,
     /// Actual dispatches in the per-batch instance visibility stage.
     /// Reused visibility lists require no dispatches.
     pub instance_dispatches: u32,

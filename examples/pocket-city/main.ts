@@ -56,11 +56,11 @@ connect(renderer, (controls, steps, aspect) => {
     city.night(night);
     if (!zoom) overview(camera, count, aspect);
     else focus(aspect, true);
-    // The static scene only changes with the barrier and lighting. The
-    // renderer checks camera changes and advances bound streams itself.
-    if (renderer.isTideRenderer && !controls.copy && !controls.live)
+    // Manual revision and ordinary extraction are controls for the benchmark.
+    if (!renderer.isTideRenderer || controls.copy || controls.live) renderer.render(scene, camera);
+    else if (controls.manual)
       renderer.renderRetained(scene, camera, Number(closed) + 2 * Number(night));
-    else renderer.render(scene, camera);
+    else renderer.renderRetained(scene, camera);
     return { ...stats, ...regional.schedule(), repairs: 0, won: false };
   }
   const view = zoom ? local : undefined;

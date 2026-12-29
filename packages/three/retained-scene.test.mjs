@@ -123,3 +123,131 @@ for (const native of [true, false])
       assert.equal(draw(1), false);
     },
   );
+
+test('automatic retained views validate public three.js edits before submitting', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(60, 1, 0.1, 100);
+  const sync = new SceneSync(),
+    info = { render: { frame: 0 }, warnings: [] };
+  const sun = new T.DirectionalLight(),
+    parent = new T.Group();
+  const box = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 4);
+  const decor = new T.InstancedMesh(mesh.geometry, mesh.material, 7);
+  const source = (mesh[owner] = {
+    matrix: mesh.instanceMatrix,
+    array: mesh.instanceMatrix.array,
+    version: 0,
+    count: 4,
+    revision: 0,
+    world: {},
+  });
+  mesh.frustumCulled = false;
+  camera.position.z = 8;
+  parent.add(mesh, box);
+  scene.background = new T.Color(0x111111);
+  scene.fog = new T.Fog(0x002233, 1, 10);
+  scene.add(parent, decor, sun);
+  let uploads = 0,
+    calls = 0,
+    view,
+    palette;
+  const host = {
+    upload() {
+      uploads++;
+    },
+    remove() {},
+    sync: () => 68,
+    sync_regions() {
+      calls++;
+      return 64;
+    },
+    render(_width, _height, v, p) {
+      view = v;
+      palette = p;
+      return true;
+    },
+    instances: () => 12,
+    draws: () => 3,
+    dispatches: () => 0,
+    path: () => 'test',
+    adapter: () => 'test',
+  };
+  const draw = () => {
+    sync.draw(
+      host,
+      scene,
+      camera,
+      60,
+      48,
+      0,
+      info,
+      { enabled: false },
+      false,
+      null,
+      0,
+      'error',
+      null,
+      null,
+      null,
+    );
+    return info.tide.retainedScene;
+  };
+  assert.equal(draw(), false);
+  assert.equal(draw(), true);
+  assert.equal(info.tide.retainedChecks, 6);
+  const initial = uploads;
+  source.revision++;
+  assert.equal(draw(), true);
+  assert.equal(calls, 2);
+  assert.equal(info.tide.nodesVisited, 0);
+  assert.equal(uploads, initial);
+  function invalidate(fn) {
+    fn();
+    assert.equal(draw(), false, fn.toString());
+    assert.equal(draw(), true, fn.toString());
+  }
+  invalidate(() => parent.position.x++);
+  invalidate(() => (parent.rotation.y = 0.8));
+  invalidate(() => (parent.scale.x = 0.6));
+  invalidate(() => camera.position.y++);
+  invalidate(() => scene.background.setHex(0xffffff));
+  assert.equal(view[19], 0xffffff);
+  invalidate(() => (sun.intensity = 1.6));
+  assert.equal(view[23], Math.fround(1.6));
+  invalidate(() => (sun.target.position.z = 1));
+  invalidate(() => sun.color.setHex(0xff0000));
+  invalidate(() => (scene.fog.far = 90));
+  assert.equal(view[32], 90);
+  invalidate(() => (box.visible = false));
+  invalidate(() => (box.visible = true));
+  invalidate(() => box.layers.disableAll());
+  invalidate(() => box.layers.enable(0));
+  invalidate(() => mesh.material.color.setHex(0x0000ff));
+  assert.ok(
+    palette.some((v, i) => i % 8 === 0 && v === 0 && palette[i + 1] === 0 && palette[i + 2] === 1),
+  );
+  invalidate(() => (box.material.roughness = 0.6));
+  invalidate(() => box.material.emissive.setHex(0x88ff88));
+  invalidate(() => (box.geometry.attributes.position.needsUpdate = true));
+  invalidate(() => box.geometry.setDrawRange(0, 12));
+  invalidate(() => (decor.instanceMatrix.needsUpdate = true));
+  invalidate(() => decor.setColorAt(0, new T.Color(0x555555)));
+  invalidate(() => (decor.instanceColor.needsUpdate = true));
+  invalidate(() => (box.geometry = new T.BoxGeometry()));
+  invalidate(() => (box.material = new T.MeshBasicMaterial()));
+  invalidate(() => parent.remove(box));
+  invalidate(() => scene.add(box));
+  invalidate(() => scene.children.reverse());
+  invalidate(() => (decor.count = 5));
+  // A manual transform or an unsupported material bypasses automatic reuse.
+  box.matrixAutoUpdate = false;
+  assert.equal(draw(), false);
+  assert.equal(draw(), false);
+  invalidate(() => (box.matrixAutoUpdate = true));
+  box.material = new T.MeshPhongMaterial();
+  assert.equal(draw(), false);
+  assert.equal(draw(), false);
+  mesh.instanceMatrix.needsUpdate = true;
+  assert.throws(draw, /owns/);
+});

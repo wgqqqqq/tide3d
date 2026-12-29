@@ -57,12 +57,22 @@ pub(super) struct Compute {
     source_layout: gpu::BindGroupLayout,
     layout: gpu::BindGroupLayout,
     stages: [gpu::ComputePipeline; 5],
+    masked: bool,
     mask_tail: Option<gpu::ComputePipeline>,
+    planar: Option<gpu::ComputePipeline>,
     pub(super) hierarchical: bool,
 }
 
 impl Compute {
     pub(super) fn new(device: &gpu::Device, raster: &Raster) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let specialize = std::env::var("TIDE_VISIBILITY").as_deref() != Ok("legacy");
+        #[cfg(target_arch = "wasm32")]
+        let specialize = true;
+        Self::configured(device, raster, specialize)
+    }
+
+    fn configured(device: &gpu::Device, raster: &Raster, specialize: bool) -> Self {
         let source_layout = raster.source_layout.as_ref().unwrap().clone();
         let layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("LOD work buffers"),
@@ -96,30 +106,51 @@ impl Compute {
                 layout: Some(&pipeline_layout),
                 module: &raster.shader,
                 entry_point: Some(entry),
-                compilation_options: crate::mask_options(entry == "classify"),
+                compilation_options: crate::mask_options(matches!(
+                    entry,
+                    "classify" | "classify_planar"
+                )),
                 cache: None,
             })
         };
+        let fuse_tail = specialize && raster.masked;
         let stages = [
-            "compact",
+            if fuse_tail {
+                "compact_masked"
+            } else {
+                "compact"
+            },
             "classify",
             "offsets",
             "segment_offsets",
-            "scatter",
+            if fuse_tail {
+                "scatter_masked"
+            } else {
+                "scatter"
+            },
         ]
         .map(pipeline);
         Self {
             source_layout,
             layout,
             stages,
-            mask_tail: raster.masked.then(|| pipeline("mask_tail")),
+            masked: raster.masked,
+            mask_tail: (raster.masked && !specialize).then(|| pipeline("mask_tail")),
+            planar: specialize.then(|| pipeline("classify_planar")),
             // Opt in after profiling. On M4 the extra dispatch raised P95 in
             // most million-instance views even when it improved the median.
             hierarchical: false,
         }
     }
 
-    pub(super) fn encode(&self, pass: &mut gpu::ComputePass<'_>, lists: &Lists, count: u32) -> u32 {
+    pub(super) fn encode(
+        &self,
+        pass: &mut gpu::ComputePass<'_>,
+        lists: &Lists,
+        count: u32,
+        planar: bool,
+        graph: &mut super::FrameGraph,
+    ) {
         pass.set_bind_group(1, &lists.source_group, &[]);
         pass.set_bind_group(2, &lists.group, &[]);
         let groups = count.div_ceil(LANES);
@@ -134,7 +165,12 @@ impl Compute {
             dispatch(compact, 1);
         } else {
             let segments = segment_count(groups, self.hierarchical);
-            dispatch(classify, groups);
+            if let Some(plane) = self.planar.as_ref().filter(|_| planar) {
+                dispatch(plane, groups);
+                graph.planar_classified += count as usize;
+            } else {
+                dispatch(classify, groups);
+            }
             dispatch(offsets, segments);
             if segments > 1 {
                 dispatch(segment_offsets, 1);
@@ -144,7 +180,7 @@ impl Compute {
         if let Some(tail) = &self.mask_tail {
             dispatch(tail, groups);
         }
-        dispatches
+        graph.instance_dispatches += dispatches;
     }
 }
 
@@ -181,14 +217,20 @@ impl Lists {
         let ids = make(
             "visible instance IDs",
             capacity * 8,
-            Usage::VERTEX | Usage::STORAGE,
+            Usage::VERTEX
+                | Usage::STORAGE
+                | if cfg!(test) {
+                    Usage::COPY_SRC
+                } else {
+                    Usage::empty()
+                },
         );
         let args = make(
             "indexed draw commands",
             2 * COMMAND,
             Usage::STORAGE
                 | Usage::COPY_SRC
-                | if compute.mask_tail.is_none() {
+                | if !compute.masked {
                     Usage::INDIRECT
                 } else {
                     Usage::empty()
@@ -298,3 +340,6 @@ mod tests {
         assert!(!fits(&gpu::Limits::downlevel_webgl2_defaults(), 1));
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod mask_check;

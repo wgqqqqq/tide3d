@@ -18,7 +18,7 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 ## Measure simulation and rendering separately
 
-[RoadNetwork and NetworkFlow](packages/engine/NETWORK.md) handle junctions, closures and moving agents. With `new NetworkFlow(roads, { agents, regions }).bind(cars)`, Rust updates an instanced mesh without sending per-agent matrices through JavaScript. The simulation keeps running in regions outside the view. [Pocket City](examples/nsh-city/README.md) embeds the same traffic scenario in an NSH GPU view and a three.js WebView. See the [10k and 100k comparison](docs/alpha-2-resident.zh-CN.md) for CPU cost, instance traffic, rendering paths and callback rates.
+[RoadNetwork and NetworkFlow](packages/engine/NETWORK.md) handle junctions, closures and moving agents. With `new NetworkFlow(roads, { agents, regions }).bind(cars)`, Rust updates an instanced mesh without sending per-agent matrices through JavaScript. The simulation keeps running in regions outside the view. [Pocket City](examples/nsh-city/README.md) embeds the same traffic scenario in an NSH GPU view and a three.js WebView. See the [10k and 100k comparison](docs/alpha-2-delta.zh-CN.md) for CPU cost, instance traffic, rendering paths and callback rates.
 
 ## Race Solara GP or run Parcel Depot
 

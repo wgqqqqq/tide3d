@@ -125,6 +125,7 @@ pub(super) struct Raster {
     pub(super) source_layout: Option<gpu::BindGroupLayout>,
     pub(super) shader: gpu::ShaderModule,
     camera: gpu::Buffer,
+    previous_view: Option<Box<View>>,
     lighting: LightBuffer,
     texture_layout: gpu::BindGroupLayout,
     sampler: gpu::Sampler,
@@ -391,6 +392,7 @@ impl Raster {
             source_layout,
             shader,
             camera,
+            previous_view: None,
             lighting,
             texture_layout,
             sampler,
@@ -942,7 +944,7 @@ impl Raster {
         size: (u32, u32),
         (clip, eye): (Mat4, Vec3),
         lod: f32,
-    ) {
+    ) -> usize {
         if self.shadows_active() {
             self.prepare_shadow(device, queue);
         }
@@ -1014,7 +1016,27 @@ impl Raster {
                 },
             ],
         };
-        queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&camera));
+        // Compare the final uniform, including per-pass settings, fog and
+        // shadow projections. Each Raster owns its own persistent GPU buffer.
+        // A camera-only move leaves the much larger surface table intact.
+        let bytes = bytemuck::bytes_of(&camera);
+        let Some(previous) = self.previous_view.as_deref_mut() else {
+            queue.write_buffer(&self.camera, 0, bytes);
+            self.previous_view = Some(Box::new(camera));
+            return bytes.len();
+        };
+        let old = bytemuck::bytes_of_mut(previous);
+        const CAMERA: usize = std::mem::offset_of!(View, shadow_clip);
+        let len = if old[CAMERA..] != bytes[CAMERA..] {
+            bytes.len()
+        } else if old[..CAMERA] != bytes[..CAMERA] {
+            CAMERA
+        } else {
+            return 0;
+        };
+        queue.write_buffer(&self.camera, 0, &bytes[..len]);
+        old[..len].copy_from_slice(&bytes[..len]);
+        len
     }
 
     pub(super) fn state(&self, slot: u8) -> DrawState {

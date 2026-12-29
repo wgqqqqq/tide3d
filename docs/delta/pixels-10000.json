@@ -1,0 +1,34 @@
+[
+  {
+    "capture": "all",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0.5350738441811385,
+    "fractionOver16": 0.02074123336845983
+  },
+  {
+    "capture": "cull",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0.5583265864754414,
+    "fractionOver16": 0.01949413558828317
+  },
+  {
+    "capture": "window",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0.5486925017777435,
+    "fractionOver16": 0.019337244369050984
+  },
+  {
+    "capture": "open",
+    "width": 1179,
+    "height": 1584,
+    "top": 513,
+    "rgbMAE": 0.4190493070370085,
+    "fractionOver16": 0.011236731179479272
+  }
+]

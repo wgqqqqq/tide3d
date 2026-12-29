@@ -251,6 +251,35 @@ impl BatchRenderer {
         self.renderer.sync_planar(device, queue, id, poses, slot)
     }
 
+    /// Like [Self::sync_planar], but keep the previous result on the GPU and
+    /// send lossless changes where practical. The producer still supplies
+    /// the complete current view. Render and submit each encoded frame in order.
+    pub fn sync_planar_delta(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        poses: &[[f32; 4]],
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_planar_delta(device, queue, id, poses, slot)
+    }
+
+    /// Recycle pose storage across updates. On success the contents of
+    /// `poses` are unspecified. Refill the vector before its next use.
+    pub fn sync_planar_delta_owned(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        poses: &mut Vec<[f32; 4]>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_planar_delta_owned(device, queue, id, poses, slot)
+    }
+
     /// Optional diagnostic readback of two u32 indirect counts per active
     /// batch. Record immediately after render, before submitting the encoder.
     /// Returns false for a direct draw or an invalid destination.

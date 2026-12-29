@@ -4,12 +4,92 @@ use super::{DrivenRenderer, Instance, Key, OnceLock, STRIDE, SyncStats, Usage, c
 
 type Pose = [f32; 4];
 
+// Packed into the high bits of the existing count/slot uniform, see planar.wgsl.
+const FULL: u32 = 0;
+const AXIS: u32 = 1;
+const SPARSE: u32 = 2;
+const COLOR: u32 = 3;
+
+enum Update<'a> {
+    Full(&'a [Pose]),
+    Delta(&'a [Pose]),
+    Owned(&'a mut Vec<Pose>),
+}
+
+fn valid(raw: &[u32; 4]) -> bool {
+    raw.iter()
+        .fold(true, |ok, v| ok & (v & 0x7f80_0000 != 0x7f80_0000))
+}
+
+const INVALID: &str = "Non-finite planar pose";
+
+/// One packet, one queue write and one dispatch, regardless of edit count.
+/// Both the ordinary 16-byte stream and its updates share GPU storage.
+/// Sampling only decides whether to try the sparse pass, never what to skip.
+fn encode_edits(previous: &[Pose], next: &[Pose], packet: &mut Vec<u32>) -> Result<u32, String> {
+    let n = next.len();
+    debug_assert_eq!(n, previous.len());
+    let before = bytemuck::cast_slice::<Pose, [u32; 4]>(previous);
+    let after = bytemuck::cast_slice::<Pose, [u32; 4]>(next);
+    let likely_sparse = [0, n / 3, n / 2, n - 1]
+        .into_iter()
+        .filter(|&i| before[i] == after[i])
+        .count()
+        >= 3;
+    if likely_sparse {
+        packet.clear();
+        for (i, (old, new)) in before.iter().zip(after).enumerate() {
+            if old != new {
+                if !valid(new) {
+                    return Err(INVALID.into());
+                }
+                packet.push(i as u32);
+                packet.extend_from_slice(new);
+                if packet.len() > n {
+                    break;
+                }
+            }
+        }
+        if packet.len() <= n {
+            return Ok(SPARSE);
+        }
+    }
+    // Each token carries an X or Z bitwise edit. Direction changes, two
+    // changed axes and large XORs escape to a raw record at a word offset.
+    // Stop before a packet would match the cost of an ordinary pose upload.
+    packet.resize(n, 0);
+    for (i, (old, new)) in before.iter().zip(after).enumerate() {
+        if !valid(new) {
+            return Err(INVALID.into());
+        }
+        let x = old[0] ^ new[0];
+        let z = old[1] ^ new[1];
+        let direction = (old[2] ^ new[2]) | (old[3] ^ new[3]);
+        let token = if ((x == 0) | (z == 0)) & ((x | z) < (1 << 30)) & (direction == 0) {
+            x | z | (u32::from(z != 0) << 30)
+        } else {
+            if packet.len() + 4 >= 4 * n {
+                if !after[i + 1..].iter().all(valid) {
+                    return Err(INVALID.into());
+                }
+                return Ok(FULL);
+            }
+            let offset = packet.len() as u32;
+            packet.extend_from_slice(new);
+            offset | 0x8000_0000
+        };
+        packet[i] = token;
+    }
+    Ok(AXIS)
+}
+
 pub(super) struct Stream {
     poses: gpu::Buffer,
     config: gpu::Buffer,
     group: gpu::BindGroup,
     dirty: bool,
-    slot: u32,
+    params: [u32; 2],
+    packet: Vec<u32>,
     // Keep a compressed mirror for duplicate detection and opt-in CPU reads.
     records: Vec<Pose>,
     expanded: OnceLock<Vec<Instance>>,
@@ -52,11 +132,16 @@ impl Stream {
             config,
             group,
             dirty: false,
-            slot: 0,
+            params: [0; 2],
+            packet: Vec::new(),
             records: Vec::new(),
             expanded: OnceLock::new(),
             first: unpack([0.; 4], 0),
         }
+    }
+
+    fn slot(&self) -> u32 {
+        self.params[1] & 255
     }
 
     pub(super) fn len(&self) -> usize {
@@ -68,8 +153,12 @@ impl Stream {
     }
 
     pub(super) fn snapshot(&self) -> &[Instance] {
-        self.expanded
-            .get_or_init(|| self.records.iter().map(|p| unpack(*p, self.slot)).collect())
+        self.expanded.get_or_init(|| {
+            self.records
+                .iter()
+                .map(|p| unpack(*p, self.slot()))
+                .collect()
+        })
     }
 
     pub(super) fn pending(&self) -> bool {
@@ -93,6 +182,43 @@ impl DrivenRenderer {
         poses: &[Pose],
         slot: u32,
     ) -> Result<SyncStats, String> {
+        self.sync_planar_inner(device, queue, id, Update::Full(poses), slot)
+    }
+
+    pub(crate) fn sync_planar_delta(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        poses: &[Pose],
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.sync_planar_inner(device, queue, id, Update::Delta(poses), slot)
+    }
+
+    pub(crate) fn sync_planar_delta_owned(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        poses: &mut Vec<Pose>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        self.sync_planar_inner(device, queue, id, Update::Owned(poses), slot)
+    }
+
+    fn sync_planar_inner(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        update: Update<'_>,
+        slot: u32,
+    ) -> Result<SyncStats, String> {
+        let poses: &[Pose] = match &update {
+            Update::Full(p) | Update::Delta(p) => p,
+            Update::Owned(p) => p,
+        };
         if slot >= crate::lighting::MAX_MATERIALS as u32 {
             return Err("Invalid planar material slot".into());
         }
@@ -112,16 +238,32 @@ impl DrivenRenderer {
             .planar
             .as_ref()
             .is_none_or(|s| bytemuck::cast_slice::<Pose, u8>(&s.records) != bytes);
-        if moved
-            && poses
-                .iter()
-                .any(|p| !p.iter().fold(true, |ok, v| ok & v.is_finite()))
-        {
-            return Err("Non-finite planar pose".into());
-        }
-
-        let resized = poses.len() != batch.count();
-        let allocate = batch.needs_allocation(poses.len() as u64 * STRIDE, true);
+        let n = poses.len();
+        let resized = n != batch.count();
+        let allocate = batch.needs_allocation(n as u64 * STRIDE, true);
+        // Validate before changing any GPU state or taking ownership. Only
+        // scratch words can be changed on failure. Edits apply to the last
+        // expanded source, never to a still pending packet.
+        let mode = match batch.planar.as_deref_mut() {
+            Some(s) if !moved && (!s.dirty || s.params[1] >> 8 == COLOR) => COLOR,
+            Some(s)
+                if moved
+                    && !matches!(update, Update::Full(_))
+                    && !s.dirty
+                    && !allocate
+                    && !resized
+                    && s.slot() == slot
+                    && n <= (i32::MAX as usize) / 4 =>
+            {
+                encode_edits(&s.records, poses, &mut s.packet)?
+            }
+            _ => {
+                if moved && !bytemuck::cast_slice(poses).iter().all(valid) {
+                    return Err(INVALID.into());
+                }
+                FULL
+            }
+        };
         if allocate {
             batch.allocate(device, poses.len(), true);
             batch.planar = None;
@@ -152,31 +294,55 @@ impl DrivenRenderer {
             });
             Box::new(Stream::new(device, pipeline, &data.source))
         });
-        if stream.slot != slot || stream.len() != poses.len() {
-            queue.write_buffer(
-                &stream.config,
-                0,
-                bytemuck::cast_slice(&[poses.len() as u32, slot]),
-            );
-            stream.slot = slot;
+        let mut uploaded = 0;
+        if moved || stream.slot() != slot {
+            let reuse_full = !moved && stream.dirty && stream.params[1] >> 8 == FULL;
+            let mut count = poses.len();
+            let payload = match mode {
+                SPARSE => {
+                    count = stream.packet.len() / 5;
+                    bytemuck::cast_slice(&stream.packet)
+                }
+                AXIS => bytemuck::cast_slice(&stream.packet),
+                COLOR => &[][..],
+                _ if reuse_full => &[][..],
+                _ => bytes,
+            };
+            let params = [count as u32, slot | (mode << 8)];
+            if stream.params != params {
+                queue.write_buffer(&stream.config, 0, bytemuck::cast_slice(&params));
+                stream.params = params;
+            }
+            if !payload.is_empty() {
+                queue.write_buffer(&stream.poses, 0, payload);
+                uploaded = payload.len();
+            }
             stream.dirty = true;
         }
         if moved {
-            queue.write_buffer(&stream.poses, 0, bytes);
-            stream.records.clear();
-            stream.records.extend_from_slice(poses);
-            stream.dirty = true;
             batch.visible_for = None;
-            self.grouped.dirty |= resized || poses.len() == 1;
+            self.grouped.dirty |= resized || n == 1;
         }
         if stream.dirty {
             stream.first = unpack(poses[0], slot);
             stream.expanded.take();
         }
+        match update {
+            Update::Owned(staging) if moved => {
+                // Return the previous rows intact. Producers with stable
+                // counts can refill their existing disjoint slices in place.
+                std::mem::swap(staging, &mut stream.records);
+            }
+            Update::Full(rows) | Update::Delta(rows) if moved => {
+                stream.records.clear();
+                stream.records.extend_from_slice(rows);
+            }
+            _ => {}
+        }
         batch.previous.clear();
         Ok(SyncStats {
-            bytes: if moved { bytes.len() } else { 0 },
-            scanned: poses.len(),
+            bytes: uploaded,
+            scanned: n,
             sparse: 0,
         })
     }
@@ -194,11 +360,39 @@ impl DrivenRenderer {
             .filter(|s| s.dirty)
         {
             pass.set_bind_group(0, &stream.group, &[]);
-            pass.dispatch_workgroups((stream.len() as u32).div_ceil(64), 1, 1);
+            pass.dispatch_workgroups(stream.params[0].div_ceil(64), 1, 1);
             self.graph.planar_dispatches += 1;
             stream.dirty = false;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn packet_cost_and_finite_checks() {
+    let prev = [[1., 2., 0., 1.]; 100];
+    let mut next = prev;
+    let mut packed = Vec::new();
+    next[1][0] = -0.;
+    assert_eq!(encode_edits(&prev, &next, &mut packed), Ok(SPARSE));
+    assert_eq!(packed.len(), 5);
+    next[1][2] = f32::NEG_INFINITY;
+    assert!(encode_edits(&prev, &next, &mut packed).is_err());
+    next.fill([1., 3., 0., 1.]);
+    assert_eq!(encode_edits(&prev, &next, &mut packed), Ok(AXIS));
+    assert_eq!(packed.len(), 100);
+    assert!(
+        packed
+            .iter()
+            .all(|word| word == &(1 << 30 | 2f32.to_bits() ^ 3f32.to_bits()))
+    );
+    next[1][2] = f32::NAN;
+    assert!(encode_edits(&prev, &next, &mut packed).is_err());
+    next.fill([2., 3., 0., 1.]);
+    assert_eq!(encode_edits(&prev, &next, &mut packed), Ok(FULL));
+    // The last record still needs validation after the threshold fallback.
+    next[99][0] = f32::INFINITY;
+    assert!(encode_edits(&prev, &next, &mut packed).is_err());
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -223,7 +417,7 @@ fn exact_gpu_records() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut renderer = DrivenRenderer::new(&device);
     renderer.upload_key(&device, &queue, Key::External(1), &mesh, &mesh)?;
-    let poses: Vec<Pose> = (0..100_003)
+    let mut poses: Vec<Pose> = (0..100_003)
         .map(|i| {
             let [dx, dz] = [[0., -1.], [1., 0.], [0.6, -0.8], [-0.6, 0.8]][i % 4];
             [i as f32 * 0.25, -(i as f32), dx, dz]
@@ -245,25 +439,115 @@ fn exact_gpu_records() -> Result<(), Box<dyn std::error::Error>> {
         lists: None,
     });
     let readback = buffer(Usage::MAP_READ | Usage::COPY_DST);
+    let check = |renderer: &mut DrivenRenderer,
+                 poses: &[Pose],
+                 slot: u32|
+     -> Result<(), Box<dyn std::error::Error>> {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        renderer.expand_planar(&mut encoder);
+        encoder.copy_buffer_to_buffer(&source, 0, &readback, 0, source.size());
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        readback
+            .slice(..)
+            .map_async(gpu::MapMode::Read, move |s| tx.send(s).unwrap());
+        device.poll(gpu::PollType::wait_indefinitely())?;
+        rx.recv()??;
+        let data = readback.slice(..).get_mapped_range()?;
+        let instances = bytemuck::cast_slice::<u8, Instance>(&data);
+        assert_eq!(instances.len(), poses.len());
+        for (i, (&pose, row)) in poses.iter().zip(instances).enumerate() {
+            assert_eq!(
+                bytemuck::bytes_of(&unpack(pose, slot)),
+                bytemuck::bytes_of(row),
+                "GPU record {i}"
+            );
+        }
+        drop(data);
+        readback.unmap();
+        Ok(())
+    };
+    let n = poses.len();
     renderer.sync_planar(&device, &queue, 1, &poses, 173)?;
-    let mut encoder = device.create_command_encoder(&Default::default());
-    renderer.expand_planar(&mut encoder);
-    encoder.copy_buffer_to_buffer(&source, 0, &readback, 0, source.size());
-    queue.submit([encoder.finish()]);
-    let (tx, rx) = std::sync::mpsc::channel();
-    readback
-        .slice(..)
-        .map_async(gpu::MapMode::Read, move |s| tx.send(s).unwrap());
-    device.poll(gpu::PollType::wait_indefinitely())?;
-    rx.recv()??;
-    let data = readback.slice(..).get_mapped_range()?;
-    let instances = bytemuck::cast_slice::<u8, Instance>(&data);
-    assert_eq!(instances.len(), poses.len());
-    for (&pose, row) in poses.iter().zip(instances) {
-        assert_eq!(
-            bytemuck::bytes_of(&unpack(pose, 173)),
-            bytemuck::bytes_of(row)
-        );
+    check(&mut renderer, &poses, 173)?;
+    let edit = |r: &mut DrivenRenderer, poses: &[Pose], slot| {
+        r.sync_planar_delta(&device, &queue, 1, poses, slot)
+            .map(|s| s.bytes)
+    };
+
+    // The first eight records stay put. Alternate X/Z edits and exercise
+    // escapes for changing signs, turns, diagonal movement and negative zero.
+    for (i, pose) in poses.iter_mut().enumerate().skip(8) {
+        pose[i % 2] += 0.125;
     }
+    poses[1][0] = -0.25;
+    poses[2][2] = 0.5;
+    poses[3][0] += 1.;
+    poses[3][1] += 1.;
+    poses[4][2] = -0.0;
+    assert_eq!(edit(&mut renderer, &poses, 173)?, 4 * n + 4 * 16);
+    assert_eq!(edit(&mut renderer, &poses, 173)?, 0);
+    check(&mut renderer, &poses, 173)?;
+    assert_eq!(edit(&mut renderer, &poses, 7)?, 0);
+    check(&mut renderer, &poses, 7)?;
+
+    poses[n - 1] = [3., 4., -1., -0.];
+    assert_eq!(edit(&mut renderer, &poses, 7)?, 20);
+    check(&mut renderer, &poses, 7)?;
+    poses[0][0] = 28.;
+    assert_eq!(edit(&mut renderer, &poses, 7)?, 20);
+    // A second edit before expansion must also carry the first edit.
+    poses[1][1] = -11.;
+    assert_eq!(edit(&mut renderer, &poses, 7)?, 16 * n);
+    check(&mut renderer, &poses, 7)?;
+
+    for p in &mut poses {
+        p[0] += 1.;
+        p[1] += 1.;
+    }
+    assert_eq!(edit(&mut renderer, &poses, 7)?, 16 * n);
+    check(&mut renderer, &poses, 7)?;
+    poses[17][2] = 0.;
+    poses[17][3] = -1.;
+    assert_eq!(edit(&mut renderer, &poses, 7)?, 20);
+    assert_eq!(edit(&mut renderer, &poses, 8)?, 16 * n);
+    check(&mut renderer, &poses, 8)?;
+
+    let mut staging = poses.clone();
+    staging[n - 1][0] = f32::INFINITY;
+    assert!(
+        renderer
+            .sync_planar_delta_owned(&device, &queue, 1, &mut staging, 7)
+            .is_err()
+    );
+    assert_eq!(staging[n - 1][0], f32::INFINITY);
+    assert!(!renderer.batches[0].planar.as_ref().unwrap().dirty);
+    staging[n - 1][0] = 10.;
+    poses[n - 1] = staging[n - 1];
+    let allocation = staging.as_ptr();
+    assert_eq!(
+        renderer
+            .sync_planar_delta_owned(&device, &queue, 1, &mut staging, 8)?
+            .bytes,
+        20
+    );
+    assert_eq!(staging.len(), n);
+    assert_eq!(
+        renderer.batches[0]
+            .planar
+            .as_ref()
+            .unwrap()
+            .records
+            .as_ptr(),
+        allocation
+    );
+    check(&mut renderer, &poses, 8)?;
+    for pose in &mut poses {
+        pose[1] += 0.1;
+    }
+    staging.copy_from_slice(&poses);
+    renderer.sync_planar_delta_owned(&device, &queue, 1, &mut staging, 8)?;
+    assert_eq!(staging.as_ptr(), allocation);
+    check(&mut renderer, &poses, 8)?;
     Ok(())
 }

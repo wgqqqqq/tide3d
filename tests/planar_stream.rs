@@ -241,45 +241,55 @@ fn bench_planar_vs_dense() -> Result<()> {
     let (d, q) = (&rig.device, &rig.queue);
     let mut dense = rig.renderer()?;
     let mut planar = rig.renderer()?;
+    let mut delta = rig.renderer()?;
     for count in [10_000, 100_000] {
         let mut poses: Vec<_> = (0..count).map(|i| sample(i, count, 0.)).collect();
         let mut rows: Vec<Instance> = Vec::with_capacity(count);
+        let mut staging = Vec::with_capacity(count);
         for mode in [RenderMode::Direct, RenderMode::GpuDriven] {
             rig.app.set_render_mode(mode);
-            let mut samples = [[vec![], vec![]], [vec![], vec![]]];
+            let mut samples: [[Vec<f64>; 2]; 3] = Default::default();
             for i in 0usize..72 {
                 let offset = if i.is_multiple_of(2) { 0.01 } else { -0.01 };
                 for pose in &mut poses {
                     pose[0] += offset;
                 }
-                for index in [i % 2, 1 - i % 2] {
+                for index in [i % 3, (i + 1) % 3, (i + 2) % 3] {
                     if index == 0 {
                         rows.clear();
                         rows.extend(poses.iter().copied().map(|p| model(p, 0)));
+                    } else if index == 2 {
+                        staging.clear();
+                        staging.extend_from_slice(&poses);
                     }
                     let mut encoder = d.create_command_encoder(&Default::default());
                     let start = Instant::now();
                     let (r, stats) = if index == 0 {
                         let s = dense.sync_dense(d, q, 1, &mut rows)?;
                         (&mut dense, s)
-                    } else {
+                    } else if index == 1 {
                         let s = planar.sync_planar(d, q, 1, &poses, 0)?;
                         (&mut planar, s)
+                    } else {
+                        let s = delta.sync_planar_delta_owned(d, q, 1, &mut staging, 0)?;
+                        (&mut delta, s)
                     };
                     let sync_us = start.elapsed().as_secs_f64() * 1e6;
                     rig.draw(r, &mut encoder)?;
                     q.submit([encoder.finish()]);
                     d.poll(gpu::PollType::wait_indefinitely())?;
                     let total_us = start.elapsed().as_secs_f64() * 1e6;
-                    assert_eq!(stats.bytes, count * [68, 16][index]);
-                    assert_eq!(r.frame_graph().planar_dispatches, index as u32);
+                    assert_eq!(r.frame_graph().planar_dispatches, u32::from(index != 0));
                     if i >= 8 {
+                        assert_eq!(stats.bytes, count * [68, 16, 4][index]);
                         samples[index][0].push(sync_us);
                         samples[index][1].push(total_us);
                     }
                 }
             }
-            for (name, [mut sync, mut total]) in ["dense", "planar"].into_iter().zip(samples) {
+            for (name, [mut sync, mut total]) in
+                ["dense", "planar", "delta"].into_iter().zip(samples)
+            {
                 sync.sort_unstable_by(f64::total_cmp);
                 total.sort_unstable_by(f64::total_cmp);
                 eprintln!(
@@ -289,5 +299,95 @@ fn bench_planar_vs_dense() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires compute and indexed indirect draws"]
+fn planar_visibility_follows_the_final_transform() -> Result<()> {
+    // A partial update may overwrite the upload packet with only one axis
+    // per record. Classification must read the expanded GPU transform.
+    let mut rig = Rig::new()?;
+    rig.app.set_render_mode(RenderMode::GpuDriven);
+    let mut r = rig.renderer()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    let specialized = std::env::var("TIDE_VISIBILITY").as_deref() != Ok("legacy");
+    for n in [10_000, 100_000, 513, 512, 10_003] {
+        let mut poses: Vec<_> = (0..n).map(|i| sample(i, n, 0.)).collect();
+        let dispatches = if n <= 512 { 1 } else { 3 };
+        let classified = if specialized && n > 512 { n } else { 0 };
+        for (x, extra) in [(2., 0), (1.025, 1), (1.026, 0)] {
+            // Last slot exactly touches the right clip plane in step two.
+            poses[n - 1] = [x, 0.5, 0., -1.];
+            r.sync_planar_delta(d, q, 1, &poses, 0)?;
+            let visible = Some((n / 4 + extra) as u32);
+            let image = rig.check(&mut r, visible, 1, dispatches)?;
+            assert_eq!(r.frame_graph().planar_classified, classified);
+            assert!(image == rig.check(&mut r, visible, 0, 0)?);
+            assert_eq!(r.frame_graph().planar_classified, 0);
+        }
+        // A dense overwrite with a non-planar Y translation must discard
+        // the specialization even when the instance count stays fixed.
+        let mut dense: Vec<_> = poses.into_iter().map(|p| model(p, 0)).collect();
+        for i in &mut dense {
+            i.matrix[13] = 4.;
+        }
+        r.sync_dense(d, q, 1, &mut dense)?;
+        rig.check(&mut r, Some(0), 0, dispatches)?;
+        assert_eq!(r.frame_graph().planar_classified, 0);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn camera_uniform_tracks_pass_contents() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut r = rig.renderer()?;
+    let (d, q) = (&rig.device, &rig.queue);
+    let mut draw = |settings: &App, clip, eye| -> Result<usize> {
+        let mut encoder = d.create_command_encoder(&Default::default());
+        r.render(
+            Frame {
+                device: d,
+                queue: q,
+                target: &rig.view,
+                encoder: &mut encoder,
+                format: rig.target.format(),
+                size: (64, 64),
+            },
+            settings,
+            clip,
+            eye,
+        )?;
+        q.submit([encoder.finish()]);
+        Ok(r.frame_graph().view_bytes)
+    };
+    let normal = Mat4::IDENTITY;
+    let shifted = Mat4::from_translation(Vec3::new(0.1, 0., 0.));
+    let full = draw(&rig.app, normal, Vec3::Z)?;
+    assert_eq!(full, 1488);
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 0);
+    // Alternate passes on the same renderer. Only the first 96 bytes change.
+    assert_eq!(draw(&rig.app, shifted, Vec3::Z)?, 96);
+    assert_eq!(draw(&rig.app, shifted, Vec3::Y)?, 96);
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 96);
+    rig.app.fog = Some(tide3d::Fog::new(0x5093ac, 1., 10.));
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, full);
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 0);
+    rig.app.fog = None;
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, full);
+    // Plain lighting has its own uniform, projected shadows change the view.
+    rig.app.lighting.sun.intensity = 2.;
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 0);
+    rig.app.shadows = true;
+    rig.app.lighting.sun.direction = Vec3::X;
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, full);
+    rig.app.lighting.sun.direction = Vec3::Z;
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, full);
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 0);
+    rig.app.shadows = false;
+    assert_eq!(draw(&rig.app, normal, Vec3::Z)?, full);
+    d.poll(gpu::PollType::wait_indefinitely())?;
     Ok(())
 }

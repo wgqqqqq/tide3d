@@ -5,7 +5,7 @@ import { InstanceRuns } from './instances.js';
 import { panorama } from './probes.js';
 import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
-import { TransformSync } from './tree.js';
+import { TransformSync, ordinaryTransform } from './tree.js';
 import { expandPrimitive, quads } from './primitives.js';
 import { bakeShader, syncShade } from './shaders.js';
 import {
@@ -1126,6 +1126,295 @@ function viewData(scene, camera, background, lights, sun, caster) {
   return data;
 }
 
+// Most material edits bypass Material.version. Keep the fast path to
+// texture-free basic, Lambert and standard materials.
+function untextured(m) {
+  return !(
+    m.map ||
+    m.envMap ||
+    m.alphaMap ||
+    m.aoMap ||
+    m.displacementMap ||
+    m.emissiveMap ||
+    m.lightMap ||
+    m.normalMap ||
+    m.bumpMap ||
+    m.roughnessMap ||
+    m.metalnessMap ||
+    m.specularMap
+  );
+}
+const spatialInputs = [
+  'matrixAutoUpdate',
+  'matrixWorldAutoUpdate',
+  'matrixWorldNeedsUpdate',
+  'matrix',
+  'matrixWorld',
+  'pivot',
+  'updateMatrix',
+  'updateMatrixWorld',
+  'traverseVisible',
+];
+const lightInputs = [
+  'color',
+  'groundColor',
+  'intensity',
+  'angle',
+  'penumbra',
+  'distance',
+  'decay',
+  'target',
+  'castShadow',
+  'map',
+];
+const channels = ['position', 'normal', 'color', 'uv'];
+const rgb = ['r', 'g', 'b'];
+const xyz = ['x', 'y', 'z'];
+
+// Build flat checks only after a successful extraction. Check public values
+// without reading instance or vertex payloads. A direct field read is cheaper
+// in QuickJS than walking a list of property names for every mesh and attribute.
+function sceneGuard(scene, transforms, shadows) {
+  if (scene.parent || scene.environment || (scene.background && !scene.background.isColor))
+    return null;
+  const checks = [],
+    fields = [],
+    arrays = [],
+    resources = new Set(),
+    nodes = new Set(),
+    targets = [];
+  const watch = (o, keys) => {
+    if (o)
+      fields.push(
+        o,
+        keys,
+        keys.map((k) => o[k]),
+      );
+  };
+  const array = (a) => arrays.push(a, a.slice());
+  function transform(o) {
+    if (!ordinaryTransform(o)) return false;
+    if (transforms?.owns(o)) return true;
+    watch(o, spatialInputs);
+    watch(o.position, xyz);
+    watch(o.scale, xyz);
+    watch(o.quaternion, ['x', 'y', 'z', 'w']);
+    for (const m of [o.matrix, o.matrixWorld]) {
+      // Avoid triggering exposure of private QuickJS matrix storage.
+      const storage = m.__tideMatrixStorage ? '__tideMatrixStorage' : 'elements';
+      watch(m, [storage]);
+      array(m[storage]);
+    }
+    return true;
+  }
+  function attribute(a) {
+    if (!a || resources.has(a)) return true;
+    if (!a.isBufferAttribute || a.isInterleavedBufferAttribute) return false;
+    resources.add(a);
+    const { array, version, itemSize, count, normalized, usage } = a;
+    checks.push(
+      () =>
+        a.version === version &&
+        a.array === array &&
+        a.itemSize === itemSize &&
+        a.count === count &&
+        a.normalized === normalized &&
+        a.usage === usage,
+    );
+    return true;
+  }
+  function material(m) {
+    if (resources.has(m)) return true;
+    if (
+      !(m?.isMeshBasicMaterial || m?.isMeshLambertMaterial || m?.isMeshStandardMaterial) ||
+      m.isMeshPhysicalMaterial ||
+      !untextured(m)
+    )
+      return false;
+    resources.add(m);
+    const {
+      version,
+      visible,
+      color,
+      emissive,
+      emissiveIntensity,
+      opacity,
+      transparent,
+      alphaTest,
+      depthTest,
+      depthWrite,
+      depthFunc,
+      blending,
+      polygonOffset,
+      polygonOffsetFactor,
+      polygonOffsetUnits,
+      side,
+      vertexColors,
+      roughness,
+      metalness,
+      fog,
+      wireframe,
+      toneMapped,
+      onBeforeCompile,
+    } = m;
+    checks.push(
+      () =>
+        m.version === version &&
+        m.visible === visible &&
+        m.color === color &&
+        m.emissive === emissive &&
+        m.emissiveIntensity === emissiveIntensity &&
+        m.opacity === opacity &&
+        m.transparent === transparent &&
+        m.alphaTest === alphaTest &&
+        m.depthTest === depthTest &&
+        m.depthWrite === depthWrite &&
+        m.depthFunc === depthFunc &&
+        m.blending === blending &&
+        m.polygonOffset === polygonOffset &&
+        m.polygonOffsetFactor === polygonOffsetFactor &&
+        m.polygonOffsetUnits === polygonOffsetUnits &&
+        m.side === side &&
+        m.vertexColors === vertexColors &&
+        m.roughness === roughness &&
+        m.metalness === metalness &&
+        m.fog === fog &&
+        m.wireframe === wireframe &&
+        m.toneMapped === toneMapped &&
+        m.onBeforeCompile === onBeforeCompile &&
+        untextured(m),
+    );
+    watch(m.color, rgb);
+    watch(m.emissive, rgb);
+    return true;
+  }
+  function geometry(g) {
+    if (resources.has(g)) return true;
+    if (!g?.isBufferGeometry || !attribute(g.index)) return false;
+    resources.add(g);
+    const { index, attributes, drawRange } = g,
+      { position, normal, color, uv } = attributes,
+      { start, count } = drawRange;
+    checks.push(
+      () =>
+        g.index === index &&
+        g.attributes === attributes &&
+        g.drawRange === drawRange &&
+        attributes.position === position &&
+        attributes.normal === normal &&
+        attributes.color === color &&
+        attributes.uv === uv &&
+        drawRange.start === start &&
+        drawRange.count === count,
+    );
+    return channels.every((k) => attribute(g.attributes[k]));
+  }
+  function visit(o) {
+    if (nodes.has(o) || !transform(o)) return false;
+    nodes.add(o);
+    const { parent, children, visible, layers } = o,
+      mask = layers.mask;
+    checks.push(
+      () =>
+        o.parent === parent &&
+        o.children === children &&
+        o.visible === visible &&
+        o.layers === layers &&
+        layers.mask === mask,
+    );
+    array(children);
+    // The native owner still invalidates hidden descendants' transform edits.
+    // On the Web those transforms need explicit checks, even while hidden.
+    if (visible === false) return transforms?.owns(o) || children.every(visit);
+    if (o.isLight) {
+      if ((shadows && o.castShadow) || o.map) return false;
+      watch(o, lightInputs);
+      watch(o.color, rgb);
+      watch(o.groundColor, rgb);
+      if (o.target) targets.push(o.target);
+    } else if (o.isMesh) {
+      if (
+        o.isSkinnedMesh ||
+        o.isBatchedMesh ||
+        o.morphTargetInfluences ||
+        o[quads] ||
+        !material(o.material) ||
+        !geometry(o.geometry) ||
+        !attribute(o.instanceMatrix) ||
+        !attribute(o.instanceColor)
+      )
+        return false;
+      const {
+        material: m,
+        geometry: g,
+        frustumCulled,
+        castShadow,
+        receiveShadow,
+        count,
+        instanceMatrix,
+        instanceColor,
+        morphTexture,
+        morphTargetInfluences,
+        [regionOwner]: source,
+      } = o;
+      checks.push(
+        () =>
+          o.material === m &&
+          o.geometry === g &&
+          o.frustumCulled === frustumCulled &&
+          o.castShadow === castShadow &&
+          o.receiveShadow === receiveShadow &&
+          o.count === count &&
+          o.instanceMatrix === instanceMatrix &&
+          o.instanceColor === instanceColor &&
+          o.morphTexture === morphTexture &&
+          o.morphTargetInfluences === morphTargetInfluences &&
+          o[regionOwner] === source,
+      );
+      if (o.frustumCulled && !o.isInstancedMesh) {
+        const sphere =
+          o.boundingSphere === undefined ? o.geometry.boundingSphere : o.boundingSphere;
+        watch(o, ['boundingSphere']);
+        watch(o.geometry, ['boundingSphere']);
+        watch(sphere, ['center', 'radius']);
+        watch(sphere?.center, xyz);
+      }
+    } else if (o.isLine || o.isPoints || o.isSprite || o.isCamera || o.isLOD) return false;
+    return o.children.every(visit);
+  }
+  if (!visit(scene)) return null;
+  for (const target of targets) {
+    if (nodes.has(target)) continue;
+    if (target.parent || target.children.length || !transform(target)) return null;
+    watch(target, ['parent', 'children']);
+    array(target.children);
+  }
+  watch(scene, ['environment', 'background', 'fog']);
+  watch(scene.background, rgb);
+  watch(scene.fog, ['color', 'near', 'far', 'density']);
+  watch(scene.fog?.color, rgb);
+  return {
+    nodes: nodes.size,
+    valid() {
+      if (transforms && !transforms.valid()) return false;
+      for (let i = 0; i < checks.length; i++) if (!checks[i]()) return false;
+      for (let i = 0; i < fields.length; i += 3) {
+        const o = fields[i],
+          keys = fields[i + 1],
+          values = fields[i + 2];
+        for (let k = 0; k < keys.length; k++) if (o[keys[k]] !== values[k]) return false;
+      }
+      for (let i = 0; i < arrays.length; i += 2) {
+        const a = arrays[i],
+          values = arrays[i + 1];
+        if (a.length !== values.length) return false;
+        for (let k = 0; k < a.length; k++) if (a[k] !== values[k]) return false;
+      }
+      return true;
+    },
+  };
+}
+
 export class SceneSync {
   #visibility = new Visibility();
   #instances = new InstanceRuns();
@@ -1392,16 +1681,19 @@ export class SceneSync {
           shadows,
           shadowMap?.type,
           unsupportedPrimitives,
+          !!layer,
           camera.layers.mask,
           camera.coordinateSystem,
           ...camera.matrixWorld.elements,
           ...camera.projectionMatrix.elements,
+          ...camera.matrixWorldInverse.elements,
         ]
       : null;
     if (
       key &&
       last &&
       unchanged(last.key, key) &&
+      (!last.guard || last.guard.valid()) &&
       last.bindings.every(([mesh, source, n]) => mesh[regionOwner] === source && mesh.count === n)
     ) {
       return this.#replay(last, info, clock);
@@ -1972,6 +2264,7 @@ export class SceneSync {
       adapter: backend.adapter(),
       ...(diagnostic ? { diagnostics: diagnostic } : {}),
       retainedScene: false,
+      retainedChecks: 0,
     };
     // Exclude live deformation, unready assets and custom passes. A zero
     // count stream has no batch, so rebuilding on a count change is vital.
@@ -1996,6 +2289,15 @@ export class SceneSync {
         streams.length &&
         bindings.every(([o, , n]) => n === 0 || streams.some((b) => b.objects[0] === o))
       ) {
+        const guard =
+          revision === null
+            ? sceneGuard(
+                scene,
+                matrix.matrixNativeScan ? this.#tree.retainedTransforms(scene) : null,
+                shadows,
+              )
+            : null;
+        if (revision === null && !guard) return;
         const idle = { ...info.tide };
         for (const name in idle) if (typeof idle[name] === 'number') idle[name] = 0;
         for (const field of [
@@ -2010,10 +2312,12 @@ export class SceneSync {
           idle[field] = info.tide[field];
         }
         idle.retainedScene = true;
+        idle.retainedChecks = guard?.nodes ?? 0;
         idle.transferCalls = 1;
         idle.transferBytes = 4 * (view.length + (backend.render_materials ? 0 : palette.length));
         this.#snapshot = {
           key,
+          guard,
           backend,
           bindings,
           streams,

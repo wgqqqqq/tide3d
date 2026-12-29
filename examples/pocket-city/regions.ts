@@ -7,6 +7,7 @@ export type Workload = {
   copy?: boolean;
   serial?: boolean;
   live?: boolean;
+  manual?: boolean;
   submitAll?: boolean;
 };
 

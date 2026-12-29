@@ -1094,8 +1094,9 @@ impl DrivenRenderer {
         if sample_depth {
             self.raster.enable_depth_sampling();
         }
-        self.raster
-            .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
+        let view_bytes =
+            self.raster
+                .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
         self.raster
             .prepare_variants(device, driven && !self.grouped.active);
         let occlusion = sample_depth
@@ -1152,6 +1153,7 @@ impl DrivenRenderer {
                 .as_ref()
                 .map_or(post::Mode::Off, post::Chain::mode),
         );
+        self.graph.view_bytes = view_bytes;
         if let Some(surface) = &self.terrain {
             self.graph.terrain = surface.stats;
         }
@@ -1244,7 +1246,13 @@ impl DrivenRenderer {
                 self.graph.instance_allocations += 1;
                 lists
             });
-            self.graph.instance_dispatches += compute.encode(&mut pass, lists, count);
+            compute.encode(
+                &mut pass,
+                lists,
+                count,
+                batch.planar.is_some(),
+                &mut self.graph,
+            );
             batch.visible_for = view;
             self.classified += 1;
         }
