@@ -196,3 +196,33 @@ test('restart is also rejected during level cleanup and allowed once clear retur
   assert.equal(game.restart('new'), 'new');
   assert.equal(game.quests.get('gate'), 0);
 });
+
+test('restore cannot mix saved quests with a level captured before a transition', () => {
+  const storage = memory();
+  const game = create(storage);
+  let hp = 10;
+  game.levels.add('dock', (level) => {
+    level.persist('guard', { save: () => hp, restore: (value) => (hp = value) });
+    level.onLeave(() => {
+      assert.throws(() => game.loadOr('fresh'), /loadOr.*level transition/);
+      assert.throws(() => game.load(), /load.*level transition/);
+    });
+  });
+  game.levels.go('dock');
+  game.quests.advance('cells');
+  const checkpoint = game.save('saved');
+  hp = 2;
+  game.quests.advance('cells');
+  game.levels.add('hill', () => game.loadOr('fresh'));
+  game.levels.add('lake', () => game.load(checkpoint));
+  assert.throws(() => game.levels.go('hill'), /loadOr.*level transition/);
+  assert.throws(() => game.levels.go('lake'), /load.*level transition/);
+  assert.equal(game.quests.get('cells'), 2);
+  assert.equal(game.levels.current, 'dock');
+  game.levels.clear();
+  assert.equal(game.quests.get('cells'), 2);
+  assert.equal(game.loadOr('fresh'), 'saved');
+  game.levels.go('dock');
+  assert.equal(hp, 10);
+  assert.equal(game.quests.get('cells'), 1);
+});

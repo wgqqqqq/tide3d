@@ -261,7 +261,7 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 - 在关卡构造期间注册 `level.onReady(() => { ... })`，在该关下一次物理提交后查询地形、附近物品或建造区。回调只执行一次，初始场景可在 tick 0 读取。提前退出会自动注销。它不会等待后续异步加载。
 - `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键、空格、E 和 R，对应 `left/right/up/down/jump/interact/restart`。触摸按钮或自定义控制器用 `game.input.set(action, pressed)` 将按下或释放排到下一步。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
 - `new Game({scene, camera, touch: true})` 开启触控。左半屏按住后从落点拖动，偏移超过该轴长度的 4% 时触发方向键，可斜向移动。右半屏按下触发 `interact`，两指可以同时操作。松手、取消或失焦会释放相应控制。Web 只在显式启用时接管画布指针。原生窗口按实际屏幕比例扩展视野，保留原有取景。
-- 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`，持续状态由 `input.held` 查询。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
+- 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`。用 `input.pressed(action)` 查询这一步是否刚按下，同一步松开仍为真，在 `onTick` 和 `afterPhysics` 多次读取都有效。按住时从下一步起只剩 `input.held(action)` 为真。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
 - 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，触发区和拾取事件已处理。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
 - `body.move(x,z)` 设置持续水平速度，`applyImpulse(x,y,z)` 叠加速度，`teleport(x,y,z)` 以世界坐标瞬移并清零速度。默认竖直重力为 -18，平面玩法可传 `gravity: 0`。地板需显式挂接。
 - Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
@@ -285,7 +285,7 @@ game.onTick(() => {
 
 想把同一角色用在第三人称动作游戏里，可以用 [`game.loadScene(layout, files)`](SCENES.md) 载入摆放清单，用 [`level.thirdPerson(heroBody)`](THIRD-PERSON.md) 接管移动、朝向和跟随相机。在固定步调用 `rig.update()` 即可。用 [`model.animator(states)`](ANIMATION.md) 声明跑跳与受击的优先级，再用 [`level.combat(options)`](COMBAT.md) 处理护盾、蓄力和闪避。[完整关卡](../../examples/skybreak/main.ts)把四个接口接在一起。
 
-[完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板默认触发按下和松开两个边沿，`hold: true` 将按住状态保留到松手或取消。持续方向看 `held`，单次触发用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
+[完整试车场](../../examples/ramp-yard/main.ts)和[四向查询约定](PHYSICS.md)说明坡脚、支撑点和边界。手柄、触控与键盘测试可直接录制合并后的动作。键盘和触控方向同时按住时，最后一个来源松开才释放。面板默认触发按下和松开两个边沿，`hold: true` 将按住状态保留到松手或取消。持续方向看 `held`，在固定步内检查一次性动作用 `pressed`，需要监听按键事件用 `input.on`。回放记录 `{ tick, action, pressed }`，从第 1 步起按顺序提交，参见[七跳动作](../../examples/puddle-pilot/perfect.json)。
 
 ## 角色、任务和存档
 
@@ -315,14 +315,18 @@ game.input.on('interact', () => game.actors.interact(player));
 const initial = { checkpoint: 'dock', cells: 1 };
 let state = game.loadOr(initial);
 game.levels.go(state.checkpoint);
-game.input.on('save', () => game.save(state));
-game.input.on('restart', () => {
-  state = game.restart(initial);
-  game.levels.go(state.checkpoint);
+game.afterPhysics(() => {
+  if (game.input.pressed('restart')) {
+    state = game.restart(initial);
+    game.levels.go(state.checkpoint);
+  } else if (game.input.pressed('save')) {
+    game.save(state);
+  }
 });
 ```
 
-- `loadOr(initial)` 恢复任务和关卡快照，返回存档数据的深拷贝。没有存档或存档数据为 `null` 时返回初值的深拷贝。读档不会写入槽位。存档损坏时会抛错。
+- `loadOr(initial)` 恢复任务和关卡快照，返回存档数据的深拷贝。没有存档或存档数据为 `null` 时返回初值的深拷贝。读档不会写入槽位。损坏的 JSON 或存档外层格式会抛错。自定义字段和旧存档迁移由游戏负责。
+- 先读档，再切关。为避免把两个时间点的任务和角色混在一起，`load()`、`load(snapshot)` 和 `loadOr(initial)` 在 `levels.go()` 或 `levels.clear()` 执行期间会抛错。旧代码若在关卡构造或退出回调中读档，请移到进入关卡之前或清理返回之后。参见[中继站简版](../../examples/relay-station/simple.ts)。
 - `restart(initial)` 用初值覆盖当前槽位，清零所有已注册任务，丢弃全部关卡快照，返回初值的深拷贝。全局 `tick` 继续递增，当前关卡保持运行，显式调用 `levels.go` 才会重建。请先重开再切关。在 `levels.go()` 或 `levels.clear()` 执行期间调用 `restart` 会在写入前抛错。初值必须是 JSON 数据。校验或同步写入失败会抛错并保留原有任务和关卡状态。没有存储适配器时只重置内存中的进度。
 - `game.save(initial)` 和 `game.save(null)` 都会保存当前任务计数和关卡组件状态，参数只决定自定义数据。写入 `null` 后 `game.load()` 返回 `null`，槽位不存在时返回 `undefined`。删除槽位需由宿主或存储适配器另行处理。
 

@@ -745,15 +745,21 @@ export class Game {
   save(data) {
     return this.#progress.save(data);
   }
+  #beforeRestore(operation) {
+    // A transition owns a snapshot that could overwrite the incoming checkpoint.
+    if (this.levels[levelTransition])
+      throw Error('Call game.' + operation + '() outside a level transition');
+  }
   load(snapshot) {
+    this.#beforeRestore('load');
     return this.#progress.load(snapshot);
   }
   loadOr(initial) {
+    this.#beforeRestore('loadOr');
     return this.#progress.loadOr(initial);
   }
   restart(initial) {
-    // A pending transition could commit its old snapshots after the reset.
-    if (this.levels[levelTransition]) throw Error('Call game.restart() outside a level transition');
+    this.#beforeRestore('restart');
     return this.#progress.restart(initial);
   }
 

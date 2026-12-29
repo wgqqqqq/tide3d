@@ -345,8 +345,10 @@ export class Game {
     files?: Readonly<Record<string, Uint8Array | ArrayBuffer>>,
   ): Promise<SceneAsset>;
   save<T = null>(data?: T): SaveSnapshot<T>;
+  /** Select a checkpoint before entering a level. Throws during levels.go() or levels.clear(). */
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
-  /** Restore the slot. A missing slot or null data yields a deep copy of initial. */
+  /** Restore the slot. A missing slot or null data yields a deep copy of initial.
+   * Throws during levels.go() or levels.clear(). */
   loadOr<T>(initial: T): T;
   /** Overwrite the slot with zeroed quests and no level snapshots. Returns a deep copy
    * of initial without resetting the tick or rebuilding the current level.
