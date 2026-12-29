@@ -31,7 +31,7 @@ export interface PanelTextStyle {
   align?: 'left' | 'center' | 'right';
   /** Integer size of a dot in the built-in 5 by 7 font. */
   scale?: number;
-  /** Extra space between letters, in panel pixels. */
+  /** Bitmap letter spacing in panel pixels. Defaults to scale. */
   gap?: number;
   italic?: boolean;
 }

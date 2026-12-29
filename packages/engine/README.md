@@ -341,7 +341,8 @@ const unmount = game.ui.mount(panel, { x: 0.3, y: 0.8, width: 0.4, height: 0.16 
 
 用 `game.input.on('drop', callback)` 消费按键边沿。需要自定义手势时关闭 `panelInput`，用 `game.ui.hit(u, v)` 查询命中。离开关卡时调用 `unmount()` 和 `panel.dispose()`。面板由调用方持有，`game.ui.clear()` 移除全部挂载并清空标签。多个按钮重叠时，后挂载的面板及后登记的按钮优先。逻辑快照的 `ui` 字段仅包含 `label()`，可用任务计数和合成截图分别验证玩法和界面。
 
-- `panel.clear()` 清空像素和按钮热区并保留挂载。重画后重新登记按钮。`text` 的 y 从行顶算。`button` 可只登记热区，提供样式时必须有 `label`，可加 `background`、`color`、`scale`、`size`、`gap` 和 `italic`。文字自动居中并限制在按钮宽度内。
+- `panel.clear()` 清空像素和按钮热区并保留挂载。重画后重新登记按钮。`text` 的 y 从行顶算。`button` 的 `label` 可省略。自己画好图形后，用 `panel.button('jump', 0, 0, 90, 64)` 只登记热区，也可以单独传 `{ hold: true }`。`background` 填背景。传 `label` 时文字自动居中并限制在按钮宽度内。锚定面板从首次渲染布局后开始接收点击，可用 `game.ui.bounds(panel)` 判断。
+- 内置位图支持 `A–Z`、`0–9`、空格与 `/-:+.!?%`。小写先转大写，其他字形回退到 `?`。`scale` 默认 2，字间距 `gap` 默认等于 `scale`，单位为面板像素。含 n 个字符的直立单行文本宽度为 `n * 5 * scale + (n - 1) * gap`，高度为 `7 * scale`。
 - 设置 `size` 可以使用宿主字体。Web 通过 Canvas2D 排字，桌面 QuickJS 使用本地字体和 Rust 字形绘制。字形和宽度会随宿主变化，中文覆盖取决于已安装的字体。缺少绘字接口时使用内置 5 × 7 位图，未收录字符显示问号。只使用 `scale` 可保持像素风格。单行文字支持 `align` 和 `maxWidth`，字体模式按最大宽度压缩，位图模式按整字截短。
 - `panel.image(imageData, x, y)` 按原尺寸覆盖面板像素。可以传入 `getImageData()` 返回的 RGBA8 数据，用于小地图等动态内容。内容变化后再 `clear()` 并重绘，保持静态贴图可复用。
 - [云港空邮](../../examples/sky-post/README.md)演示三个面板共享一个 `Game`，从起飞到暂停、投递、结算和重开。

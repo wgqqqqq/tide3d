@@ -22,6 +22,17 @@
 - [空间查询](../packages/engine/PHYSICS.md)由 Rust 执行。绕 Y 轴旋转的盒体只用于查询，实体碰撞与触发区仍按轴对齐处理。[角色动画](../packages/engine/ANIMATION.md)支持一个基础循环和一个前台动作，混合留在 SDK。
 - [调色](../packages/engine/RENDERING.md)同时影响 HUD，粒子由 TS 更新并实例化绘制。[资源预算](../packages/engine/STREAMING.md)使用申报的字节权重，外部持有和正在使用的资源不会被强制回收。示例从 168516 降至 102980 字节，卸载后降至 0。打包时嵌入的 GLB 字节仍在，GPU 显存需单独测量。
 
+## 再用完整游戏盲测
+
+四个专项首次双端通过后，启动没有继承研发对话的独立创作者。单独提供 `@tide3d/engine` 和 `@tide3d/three` 的公开 Markdown 和类型声明，游戏目录初始为空。作者不看引擎实现或其他游戏源码，不联网，提交首稿前不编译、不运行。任务指定胜负、重开、多段挑战、跨端输入和可读状态。作者决定题材、造型、关卡、规则和解法。
+
+[《花铃蜂》](../examples/bellbee/README.md)是一个三关的原创解谜游戏。玩家在荷叶上移动，邻近花朵每次听到铃声都会翻转开合状态，要求在有限次数内全部开放。每关的铃声次数依次为 2、3、4，过关目标依次为 6、6、7 朵花。
+
+- 首稿 4 个 TS 文件合计 822 行，包含 130 行[入口和交互](../examples/bellbee/main.ts)、116 行[规则](../examples/bellbee/garden.ts)、150 行[界面](../examples/bellbee/hud.ts)与 426 行[美术和场景](../examples/bellbee/pond.ts)。首次严格类型检查通过，首次 Web 与 macOS 运行均通过全部 15 个检查点。接入修改 0 行 TS，首稿与发行源码逐文件相同。两端普通版脚本的 SHA-256 为 `e0c96fdb684661517037624f6436b0aa2ad6c95732761a77ba33352d5688f015`。
+- [双端驱动](../tools/three/reference/bellbee.mjs)通过按键与屏幕热区走完三池，在 15 个检查点比较关卡、胜负、位置、每朵花的开合、可命中目标、剩余次数和重试次数。首池故意原地敲两次，失败后撤销、重试。在空圈敲铃不消耗次数。随后过三关并重开。两端对应状态相同。普通 Web 版另用真实浏览器鼠标和键盘事件走作者提供的路线，核对结算及重开画面。
+- 游戏直接使用范围查询、实例粒子、环境布光、预制体、输入、HUD 和音效。自绘角色靠程序化动作，三池共用对象池。骨骼混合和 `AssetStream` 由对应专项验证。盲测覆盖了一种小型解谜玩法，不能据此推断大型游戏、其他品类或手机真机的表现。
+- 作者遇到的疑问集中在面板。已修正 [SDK 说明](../packages/engine/README.md)里要求按钮始终提供 label 的表述，补充可用字符、字距、命中与首次布局时机。作者为首帧提示额外写了一次格子邻接判断，物理世界在首个提交前还查不到。后续优先评估统一的首个可查询时机，避免游戏重复定义判定规则。
+
 ## 回归与复跑
 
 第九轮四个专项两端各通过 28 个检查点。《天穹突袭》两端各通过 21 个检查点，包括胜利、坠落和重开。Rust 相关库 202 项及三项渲染集成测试、SDK 200 项及宿主与参考工具 58 项通过，另通过 `cargo tide verify alpha-1`、无默认特性构建、Clippy 和格式检查。移动真机与性能对比单列。
@@ -31,6 +42,7 @@
 ```sh
 node tools/three/sdk-usage.mjs
 node tools/three/reference/labs.mjs all 10
+node tools/three/reference/bellbee.mjs all
 node tools/three/reference/labs.mjs all 9
 node tools/three/reference/skybreak.mjs all
 ```
