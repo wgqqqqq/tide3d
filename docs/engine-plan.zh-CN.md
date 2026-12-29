@@ -21,6 +21,19 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 [架构基线](architecture-rfc-v1.zh-CN.md#1-优先级与取舍)中的 P1 存量兼容与当前 P0 通用 API 分开排期。新游戏也会用到的接口和阻断玩法的通用缺口优先。特定网页、插件或浏览器行为按需放入可选宿主。沿用 `@tide3d/three` 和 `@tide3d/engine`，Rust 核心独立。保留现有 Agent 工具、GPU Driven、大世界和跨端构建能力。
 
+### Alpha-2 第十一轮 · 从通用系统到可保存的第三人称世界
+
+先做四个可独立复跑的小样例。用 `node tools/three/reference/labs.mjs all 11` 在 Web 与 macOS 验证通过后，冻结公开 Markdown 与类型，交给未参与研发的独立创作者从空目录完成一款第三人称生存建造游戏。用真实输入验证探索、资源采集、建造、威胁、生存与失败、存档恢复和重开，记录首稿和实际接入差距。保留前三轮相关回归，不以移动构建代替手机实测。
+
+| P0 | 任务拆分 | 本轮验证 |
+| --- | --- | --- |
+| 通用物理 2.0 | Rust 固定步、双向过滤、箱体材质与冲量、旋转障碍接触 | rigid-lab 检查不同材质与过滤对运动和接触的影响 |
+| 动画与角色 2.0 | 分层动作、动作事件、关节约束 | rigging-lab 在真实骨架上验证分层、打断和伸手动作 |
+| 现代渲染 | Bloom 多次绘制、天空与雾 | glow-lab 核对画面开关、合成和释放 |
+| 资源与世界 | 区域预取和限并发、释放与重进、建造定义、首次物理查询 | frontier-lab 验证预览、占地、消耗、碰撞、跨区域卸载和读档 |
+
+**新增的开发工作流**。参考 [Unity 预制体](https://docs.unity3d.com/6000.0/Documentation/Manual/Prefabs.html)的复用方式和 [Unreal World Partition](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine)按流送源距离进退的做法。Tide3D 先用普通 three.js 对象、少量 TS 定义和 Rust 物理把建造规则与分区生命周期组合起来。保留美术资产、游戏状态和可回收表现对象的独立归属。编辑器和完整大世界烘焙不在本轮范围。
+
 ### Alpha-2 第十轮 · 四项通用能力与跨品类整局实测
 
 沿用[通用能力清单](capabilities.zh-CN.md)。先在 Web 和 macOS 用小样例单独验收下表四项，再冻结公开文档与类型，让未参加实现的作者只读这些材料，从空目录完成一款原创游戏。记录首次编译和运行、为接入改动的代码、胜负结算、重开和两端画面。完整游戏暴露的问题回填清单。
