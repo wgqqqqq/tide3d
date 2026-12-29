@@ -13,10 +13,11 @@ import {
 import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 
-const root = resolve(process.env.SHOWCASE_OUT || 'target/showcases');
-const demos = ['neon-rain', 'apex-drive', 'verdant-reach'],
+const helios = process.argv[2] === 'helios';
+const root = resolve(process.env.SHOWCASE_OUT || (helios ? 'target/helios' : 'target/showcases'));
+const demos = helios ? ['helios-drift'] : ['neon-rain', 'apex-drive', 'verdant-reach'],
   hosts = ['three', 'web', 'macos'];
-const [which = 'all', where = 'all'] = process.argv.slice(2);
+const [which = 'all', where = 'all'] = process.argv.slice(helios ? 3 : 2);
 const width = 1280,
   height = 800;
 const html =
@@ -24,17 +25,21 @@ const html =
 const probe = {
   name: 'measure',
   setup(api) {
-    api.onLoad({ filter: /showcase[/\\]runtime\.ts$/ }, ({ path }) => {
+    api.onLoad({ filter: /(?:showcase|helios-drift)[/\\]runtime\.ts$/ }, ({ path }) => {
       const source = read(path, 'utf8');
       const marker = source.indexOf('  renderer.setAnimationLoop(');
       assert.ok(marker > 0);
       return {
         contents:
-          'import {measure} from "../../tools/three/reference/showcase-probe.mjs";\n' +
+          'import {measure} from "../../tools/three/reference/' +
+          (helios ? 'helios' : 'showcase') +
+          '-probe.mjs";\n' +
           source.slice(0, marker) +
-          '  measure({ renderer, scene, camera, mirror, keys, update, draw, setting });\n}',
+          (helios
+            ? '  measure({renderer,scene,camera,keys,update,draw,bloom});\n}'
+            : '  measure({ renderer, scene, camera, mirror, keys, update, draw, setting });\n}'),
         loader: 'ts',
-        resolveDir: resolve('examples/showcase'),
+        resolveDir: resolve(helios ? 'examples/helios-drift' : 'examples/showcase'),
       };
     });
   },
@@ -182,6 +187,14 @@ else if (which !== 'report') {
       assert.equal(times.length, 120);
       assert.ok(times.every((x) => Number.isFinite(x) && x > 0));
       assert.ok(run.states.drive);
+      if (helios) {
+        const { motion, vista, reset } = run.states;
+        assert.ok(motion.flight.collected >= 1);
+        assert.ok(vista.flight.collected >= 3 && vista.flight.retired > 0);
+        assert.equal(reset.flight.z, 0);
+        assert.equal(reset.flight.collected, vista.flight.collected);
+        assert.equal(vista.flight.live, vista.flight.loaded - vista.flight.retired);
+      }
       if (demo === 'verdant-reach') {
         assert.ok(run.states.stream.woodland.retired > 0);
         assert.equal(run.states.gate.woodland.aperture, 1);
@@ -252,7 +265,7 @@ async function report() {
       warmup: 30,
       intervals: 120,
       stepHz: 60,
-      shared: countLines('examples/showcase/runtime.ts'),
+      shared: helios ? { lines: 0, nonblank: 0 } : countLines('examples/showcase/runtime.ts'),
       demos: {},
     };
     for (const demo of demos) {
@@ -267,13 +280,9 @@ async function report() {
         const run = (data.hosts[host] = load(join(folder(demo, host), 'run.json')));
         const { states } = run;
         run.effects = {};
-        for (const effect of [
-          'nomirror',
-          'nohdr',
-          'noshadow',
-          ...(states.bare ? ['bare'] : []),
-          'restored',
-        ]) {
+        for (const effect of helios
+          ? ['nobloom', 'restored']
+          : ['nomirror', 'nohdr', 'noshadow', ...(states.bare ? ['bare'] : []), 'restored']) {
           run.effects[effect] = await diff(shot(host, 'hero'), shot(host, effect));
         }
         for (const [feature, difference] of Object.entries(run.effects)) {
@@ -282,12 +291,21 @@ async function report() {
           else assert.ok(difference.pixelsOver2 > 0, 'No pixel response to ' + feature);
         }
         run.views = {};
-        for (const tag of ['hero', 'motion', 'drive', ...(states.gate ? ['gate'] : [])]) {
+        for (const tag of [
+          'hero',
+          'motion',
+          'drive',
+          ...(helios ? ['vista', 'reset'] : []),
+          ...(states.gate ? ['gate'] : []),
+        ]) {
           assert.ok(
             states[tag].eye.every(
               (v, i) => Math.abs(v - data.hosts.three.states[tag].eye[i]) < 1e-5,
             ),
           );
+          if (helios)
+            for (const key of ['collected', 'live', 'loaded', 'retired'])
+              assert.equal(states[tag].flight[key], data.hosts.three.states[tag].flight[key]);
           const view = (run.views[tag] = {});
           if (host !== 'three') view.vsThree = await diff(shot(host, tag), shot('three', tag));
           if (host === 'macos') view.vsWeb = await diff(shot(host, tag), shot('web', tag));

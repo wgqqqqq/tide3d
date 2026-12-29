@@ -462,29 +462,40 @@
     <script type="module">
       const report = await (await fetch('./report.json')).json();
       const $ = (id) => document.getElementById(id);
-      const list = {
-        'neon-rain': [
-          '雨夜赛博都市',
-          'NEON RAIN',
-          '雨巷',
-          '沿车道前进，看招牌和车灯怎样映进湿沥青。重点对照远处光晕、车底暗部和路面的倒影。',
-          'WASD 移动，方向键左右转向，Shift 加速。',
-        ],
-        'apex-drive': [
-          '超跑展示与驾驶',
-          'APEX DRIVE',
-          '弧光试车道',
-          '先看引擎盖上的清漆高光，再切到跟车镜头。车身使用 HDR 环境反射，地面实时反射车身和灯带。',
-          'W 驶出，A / D 转向，空格刹车，C 换漆。',
-        ],
-        'verdant-reach': [
-          '森林遗迹开放世界',
-          'VERDANT REACH',
-          '翠境星门',
-          '沿石桥走到星门，观察左侧树冠的阴影和池中倒影。越过地块边界时，周围始终保留九块林地。',
-          'WASD 移动，方向键环视，Shift 加速。',
-        ],
-      };
+      const helios = !!report.demos['helios-drift'];
+      const list = helios
+        ? {
+            'helios-drift': [
+              '日冕航线',
+              'HELIOS DRIFT',
+              '日冕航线　/　程序化飞行世界',
+              '驾驶双喷口飞船穿过六个中继环。行星、云海、飞船和城市都由代码生成。切换机位，比较窗格的细线、飞船背光面和穿环时的辉光。',
+              'W / S 进退，A / D 横移，方向键转向与升降。Shift 加速，B 切换辉光，R 复位并保留进度。',
+            ],
+          }
+        : {
+            'neon-rain': [
+              '雨夜赛博都市',
+              'NEON RAIN',
+              '雨巷',
+              '沿车道前进，看招牌和车灯怎样映进湿沥青。重点对照远处光晕、车底暗部和路面的倒影。',
+              'WASD 移动，方向键左右转向，Shift 加速。',
+            ],
+            'apex-drive': [
+              '超跑展示与驾驶',
+              'APEX DRIVE',
+              '弧光试车道',
+              '先看引擎盖上的清漆高光，再切到跟车镜头。车身使用 HDR 环境反射，地面实时反射车身和灯带。',
+              'W 驶出，A / D 转向，空格刹车，C 换漆。',
+            ],
+            'verdant-reach': [
+              '森林遗迹开放世界',
+              'VERDANT REACH',
+              '翠境星门',
+              '沿石桥走到星门，观察左侧树冠的阴影和池中倒影。越过地块边界时，周围始终保留九块林地。',
+              'WASD 移动，方向键环视，Shift 加速。',
+            ],
+          };
       const labels = { three: 'three.js', web: 'Tide3D Web', macos: 'Tide3D macOS' };
       const locationOf = (demo, host, tag) => 'frames/' + demo + '/' + host + '/' + tag + '.png';
       let demo;
@@ -497,7 +508,9 @@
         $('title').textContent = en;
         $('tag').textContent = name;
         $('note').textContent = note;
-        $('keys').textContent = keys + 'R 复位。I / M / H 分别切换环境光、平面反射和阴影。';
+        $('keys').textContent = helios
+          ? keys
+          : keys + 'R 复位。I / M / H 分别切换环境光、平面反射和阴影。';
         $('tide').href = id + '/';
         $('ref').href = 'reference/' + id + '/';
         $('loc').textContent =
@@ -514,26 +527,68 @@
         $('effect').innerHTML =
           '<option value="">完整画面</option><option value="nohdr">关闭 HDR 环境光</option><option value="nomirror">关闭反射</option><option value="noshadow">关闭阴影</option>' +
           (id === 'apex-drive' ? '<option value="bare">关闭清漆</option>' : '');
+        if (helios) {
+          $('loc').textContent =
+            '含入口和着色器共 ' +
+            report.demos[id].lines +
+            ' 行，三端共用。切换渲染器只需构建时设置包别名。';
+          $('frame').innerHTML =
+            '<option value="hero">起飞前</option><option value="motion">首环后</option><option value="drive">穿越塔群</option><option value="vista">第三环</option><option value="reset">复位</option>';
+          $('effect').innerHTML =
+            '<option value="">完整画面</option><option value="nobloom">关闭辉光</option>';
+          $('pair').value = 'three macos';
+        }
         render();
       }
-      for (const [id, [title, en]] of Object.entries(list)) {
-        const b = document.createElement('button');
-        b.dataset.demo = id;
-        b.innerHTML =
-          '<img alt="" src="' +
-          locationOf(id, 'web', 'hero') +
-          '"><span><b>' +
-          title +
-          '</b><em>' +
-          en +
-          '</em></span>';
-        b.onclick = () => select(id);
-        tabs.append(b);
-      }
+      if (helios) {
+        document.title = '日冕航线 · Tide3D';
+        document.documentElement.style.setProperty('--signal', '#ffbd92');
+        document.documentElement.style.setProperty('--ink', '#11121f');
+        tabs.setAttribute('aria-label', '飞行机位');
+        for (const [tag, title, detail] of [
+          ['hero', '日落港', '起点'],
+          ['motion', '首环后', '前进 150 步'],
+          ['drive', '穿越塔群', '前进 210 步'],
+          ['vista', '第三环', '跨区 · 已收集 3 环'],
+        ]) {
+          const b = document.createElement('button');
+          b.dataset.frame = tag;
+          b.innerHTML =
+            '<img alt="" src="' +
+            locationOf('helios-drift', 'macos', tag) +
+            '"><span><b>' +
+            title +
+            '</b><em>' +
+            detail +
+            '</em></span>';
+          b.onclick = () => {
+            $('frame').value = tag;
+            $('frame').onchange();
+          };
+          tabs.append(b);
+        }
+      } else
+        for (const [id, [title, en]] of Object.entries(list)) {
+          const b = document.createElement('button');
+          b.dataset.demo = id;
+          b.innerHTML =
+            '<img alt="" src="' +
+            locationOf(id, 'web', 'hero') +
+            '"><span><b>' +
+            title +
+            '</b><em>' +
+            en +
+            '</em></span>';
+          b.onclick = () => select(id);
+          tabs.append(b);
+        }
       function render() {
         const scene = report.demos[demo],
           tag = $('frame').value,
           effect = $('effect').value;
+        if (helios)
+          for (const b of tabs.children)
+            b.setAttribute('aria-pressed', String(b.dataset.frame === tag));
         $('pair').hidden = !!effect;
         $('host').hidden = !effect;
         const [a, b] = effect ? [null, $('host').value] : $('pair').value.split(' ');
@@ -575,7 +630,7 @@
         render();
       };
       $('slider').oninput = () => $('view').style.setProperty('--x', $('slider').value + '%');
-      select('apex-drive');
+      select(helios ? 'helios-drift' : 'apex-drive');
     </script>
   </body>
 </html>
