@@ -498,7 +498,7 @@ test('save and restore explicit progress before attaching bodies, custom input q
   assert.deepEqual(restored.snapshot().quests, { deliver: 2 });
 });
 
-function interactiveHost(t, native) {
+function interactiveHost(t, native, extra = {}) {
   const windowEvents = new Map();
   const store = new Map();
   const host = { native, createSimulation: () => new Simulation() };
@@ -513,6 +513,7 @@ function interactiveHost(t, native) {
     },
     addEventListener: (type, fn) => windowEvents.set(type, fn),
     removeEventListener: (type) => windowEvents.delete(type),
+    ...extra,
   };
   for (const [key, value] of Object.entries(overrides)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -604,6 +605,37 @@ test('Web canvas gestures opt in, use canvas bounds and remove listeners on stop
   game.stop();
   assert.equal(listeners.size, 0);
   assert.equal(domElement.style.touchAction, 'pan-x');
+});
+
+test('Web auto-sizing fits the projection, correcting roundoff but flooring fractional pixels', async (t) => {
+  const canvas = { style: {} };
+  const { windowEvents } = interactiveHost(t, false, {
+    innerWidth: 1280,
+    document: { createElement: () => canvas, body: { appendChild() {} } },
+  });
+  const camera = new THREE.PerspectiveCamera(59, 1.6, 0.17, 640);
+  const game = setup({ camera }).game.start();
+  // The canvas is sized synchronously, before a GPU is needed.
+  await assert.rejects(game.renderer.ready, /requires WebGPU/);
+  const size = () => [canvas.width, canvas.height];
+  const resize = (w, h) => {
+    globalThis.innerWidth = w;
+    globalThis.innerHeight = h;
+    windowEvents.get('resize')();
+    return size();
+  };
+  assert.deepEqual(size(), [1280, 800]);
+  assert.deepEqual(resize(1278, 800), [1278, 798]);
+  assert.deepEqual(resize(1280, 798), [1276, 798]);
+  assert.deepEqual(resize(1, 1), [1, 1]);
+  assert.deepEqual(resize(0, 100), [0, 0]);
+  camera.fov = 50;
+  camera.updateProjectionMatrix();
+  assert.deepEqual(resize(1024, 500), [800, 500]);
+  camera.setViewOffset(1600, 1000, 0, 0, 800, 1000);
+  assert.deepEqual(resize(1280, 800), [640, 800]);
+  game.stop();
+  assert.equal(windowEvents.has('resize'), false);
 });
 
 test('native presentation fits portrait and wide surfaces without altering authored cameras', (t) => {

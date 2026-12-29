@@ -848,11 +848,13 @@ export class Game {
           this.renderer.setPixelRatio(globalThis.devicePixelRatio || 1);
           this.renderer.setSize(w, h);
         } else if (host?.native) this.renderer.setSize(w, h);
-        else
-          this.renderer.setSize(
-            Math.floor(Math.min(w, h * aspect)),
-            Math.floor(Math.min(h, w / aspect)),
-          );
+        else {
+          // Projection and aspect arithmetic can put an integral size a few ulps below it.
+          const minimum = w > 0 && h > 0 ? 1 : 0;
+          const fit = (limit, pixels) =>
+            Math.floor(Math.min(limit, Math.max(minimum, pixels * (1 + 4 * Number.EPSILON))));
+          this.renderer.setSize(fit(w, h * aspect), fit(h, w / aspect));
+        }
         this.renderer.domElement.style.margin = 'auto';
       };
       resize();
