@@ -28,6 +28,9 @@ pub struct Bridge {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: BatchRenderer,
+    #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+    layer: Option<targets::Layer>,
+    extra: (usize, usize),
     settings: App,
     scratch: Vec<Instance>,
     images: HashMap<u32, Weak<Texture>>,
@@ -50,6 +53,9 @@ impl Bridge {
             device: device.clone(),
             queue: queue.clone(),
             renderer: BatchRenderer::new(device),
+            #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+            layer: None,
+            extra: (0, 0),
             settings: App::new(),
             scratch: Vec::new(),
             images: HashMap::new(),
@@ -323,6 +329,27 @@ impl Bridge {
     }
 
     pub fn draw(&mut self, frame: Frame<'_>, view: &[f32], palette: &[f32]) -> Result<(), String> {
+        self.extra = (0, 0);
+        #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+        if let Some(layer) = self.layer.take() {
+            self.extra = (
+                layer.draws.len(),
+                layer.draws.iter().map(|d| d.n as usize).sum(),
+            );
+            return self.renderer.render_three_with_layer(
+                frame,
+                &mut self.settings,
+                view,
+                palette,
+                Some(&|pass, blended| {
+                    for d in &layer.draws {
+                        if d.blended == blended {
+                            d.encode(pass)
+                        }
+                    }
+                }),
+            );
+        }
         self.renderer
             .render_three(frame, &mut self.settings, view, palette)
     }
@@ -330,10 +357,10 @@ impl Bridge {
         format!("{:?}", self.renderer.frame_graph().path)
     }
     pub fn draws(&self) -> usize {
-        self.renderer.stats().draw_calls
+        self.renderer.stats().draw_calls + self.extra.0
     }
     pub fn instances(&self) -> usize {
-        self.renderer.stats().instances
+        self.renderer.stats().instances + self.extra.1
     }
     pub fn dispatches(&self) -> u32 {
         self.renderer.frame_graph().visibility_dispatches()

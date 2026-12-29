@@ -16,15 +16,28 @@ impl BatchRenderer {
         view: &[f32],
         palette: &[f32],
     ) -> AppResult {
+        self.render_three_with_layer(frame, settings, view, palette, None)
+    }
+
+    /// Inject host-defined mesh draws into the same projected color/depth pass.
+    pub fn render_three_with_layer(
+        &mut self,
+        frame: Frame<'_>,
+        settings: &mut App,
+        view: &[f32],
+        palette: &[f32],
+        layer: Option<&crate::driven::ColorLayer<'_>>,
+    ) -> AppResult {
         let host = decode(settings, view, palette)?;
         self.prepare(&frame, settings)?;
         self.poses.encode(frame.encoder);
         self.shades.encode(frame.encoder);
         self.renderer.set_host_view(host);
-        self.renderer.draw_projected(
+        self.renderer.draw_projected_with(
             frame,
             Mat4::from_cols_slice(view),
             Vec3::from_slice(&view[16..19]),
+            layer,
         );
         Ok(())
     }

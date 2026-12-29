@@ -62,6 +62,7 @@ export interface WebGLRendererParameters {
 }
 export interface TideFrameInfo {
   /** Lit camera attachment handle. Zero is the main view. */
+  readonly shaderPolicy?: 'strict' | 'legacy';
   readonly cameraTarget?: number;
   /** Screen-space meshes submitted separately from world extraction. */
   readonly overlayMeshes?: number;
@@ -216,7 +217,7 @@ export class TideRenderer {
   getContext(): Readonly<
     Pick<
       WebGL2RenderingContext,
-      'RENDERBUFFER' | 'SAMPLES' | 'SRGB8_ALPHA8' | 'RGBA8' | 'DEPTH_COMPONENT24'
+      'RENDERBUFFER' | 'SAMPLES' | 'SRGB8_ALPHA8' | 'RGBA8' | 'RGBA16F' | 'DEPTH_COMPONENT24'
     > & {
       getInternalformatParameter(target: number, format: number, pname: number): Int32Array;
     }
@@ -229,6 +230,8 @@ export class TideRenderer {
   ): void;
   /** Explicit opt-in for unsupported custom GLSL points and segments. Counts omissions in info.tide. */
   unsupportedPrimitives: 'error' | 'skip';
+  /** Strict GPU execution by default. Legacy enables approximate scene shader baking. */
+  shaderPolicy: 'strict' | 'legacy';
   /** Opaque color and depth are cleared together. Await ready first. */
   clear(color?: boolean, depth?: boolean, stencil?: boolean): void;
   getClearAlpha(): 1;

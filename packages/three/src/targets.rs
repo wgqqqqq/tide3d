@@ -1,6 +1,6 @@
 //! ShaderMaterial passes keep attachments on the same WebGPU device as the
 //! ordinary scene renderer. Texture handles, never pixel readbacks, connect passes.
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Mutex};
 use tide3d::{
     Frame,
     wgpu::{self as gpu, util::DeviceExt},
@@ -10,15 +10,20 @@ type Format = gpu::TextureFormat;
 type Result<T> = std::result::Result<T, String>;
 
 struct Program {
+    blended: bool,
     pipeline: gpu::RenderPipeline,
     layout: gpu::BindGroupLayout,
     textures: usize,
     format: Format,
     depth: bool,
+    samples: u32,
     stride: u64,
+    instance_stride: u64,
 }
 struct Image {
+    // Sampling always reads the resolved, single-sample view.
     view: gpu::TextureView,
+    msaa: Option<gpu::TextureView>,
     sampler: gpu::Sampler,
     depth: Option<gpu::TextureView>,
     format: Format,
@@ -28,6 +33,7 @@ struct Image {
 
 #[derive(Default)]
 pub struct Targets {
+    screen_depth: Mutex<Option<gpu::TextureView>>,
     programs: HashMap<u32, Program>,
     images: HashMap<u32, Image>,
     buffers: HashMap<u32, gpu::Buffer>,
@@ -112,12 +118,16 @@ impl Targets {
             height: h,
             depth_or_array_layers: 1,
         };
-        let make = |format, usage| {
+        let samples = if flags & 64 != 0 { 4 } else { 1 };
+        if samples != 1 && !target {
+            return Err("Multisampling requires a render target".into());
+        }
+        let make = |format, usage, sample_count| {
             device.create_texture(&gpu::TextureDescriptor {
                 label: Some("three texture"),
                 size,
                 mip_level_count: 1,
-                sample_count: 1,
+                sample_count,
                 dimension: gpu::TextureDimension::D2,
                 format,
                 usage,
@@ -133,6 +143,7 @@ impl Targets {
                 } else {
                     gpu::TextureUsages::COPY_DST
                 },
+            1,
         );
         if !target {
             if data.len() != w as usize * h as usize * 4 || flags & 2 != 0 {
@@ -149,8 +160,9 @@ impl Targets {
                 size,
             );
         }
-        let depth = (flags & 4 != 0)
-            .then(|| make(Format::Depth32Float, attachment).create_view(&Default::default()));
+        let scratch = |format| make(format, attachment, samples).create_view(&Default::default());
+        let msaa = (samples != 1).then(|| scratch(format));
+        let depth = (flags & 4 != 0).then(|| scratch(Format::Depth32Float));
         let mode = if flags & 8 != 0 {
             gpu::FilterMode::Nearest
         } else {
@@ -172,6 +184,7 @@ impl Targets {
             id,
             Image {
                 view: texture.create_view(&Default::default()),
+                msaa,
                 sampler,
                 depth,
                 format,
@@ -195,10 +208,18 @@ impl Targets {
         if count > 8 || widths.len() > 8 || widths.is_empty() {
             return Err("Shader attribute or texture count unsupported".into());
         }
-        let format = if target == 0 {
-            canvas
+        let image = if target == 0 {
+            None
         } else {
-            self.images.get(&target).ok_or("Missing attachment")?.format
+            Some(self.images.get(&target).ok_or("Missing attachment")?)
+        };
+        let format = image.map_or(canvas, |i| i.format);
+        // Mixed lit scenes use the driven raster pass's four-sample attachments.
+        let mixed = flags & 128 != 0;
+        let samples = if mixed || image.is_some_and(|i| i.msaa.is_some()) {
+            4
+        } else {
+            1
         };
         let shader = |src, kind| -> Result<_> {
             let code = glsl(src, kind)?;
@@ -246,26 +267,37 @@ impl Targets {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
+        // The low byte is the component count. Bit 8 puts a custom
+        // attribute in the instance stream, following the four matrix columns.
+        let mut instance =
+            gpu::vertex_attr_array![8=>Float32x4,9=>Float32x4,10=>Float32x4,11=>Float32x4].to_vec();
+        let mut instance_stride = 64;
         let mut attributes = Vec::new();
         let mut stride = 0;
         for (location, &width) in widths.iter().enumerate() {
             use gpu::VertexFormat::*;
-            let format = match width {
+            let format = match width & !0x100 {
                 1 => Float32,
                 2 => Float32x2,
                 3 => Float32x3,
                 4 => Float32x4,
                 _ => return Err("Invalid attribute width".into()),
             };
-            attributes.push(gpu::VertexAttribute {
-                offset: stride,
+            let (stream, offset) = if width & 0x100 != 0 {
+                (&mut instance, &mut instance_stride)
+            } else {
+                (&mut attributes, &mut stride)
+            };
+            stream.push(gpu::VertexAttribute {
+                offset: *offset,
                 format,
                 shader_location: location as u32,
             });
-            stride += format.size();
+            *offset += format.size();
         }
-        let instance =
-            gpu::vertex_attr_array![8=>Float32x4,9=>Float32x4,10=>Float32x4,11=>Float32x4];
+        if stride == 0 {
+            return Err("Shader requires vertex attributes".into());
+        }
         let buffers = [
             Some(gpu::VertexBufferLayout {
                 array_stride: stride,
@@ -273,12 +305,40 @@ impl Targets {
                 attributes: &attributes,
             }),
             Some(gpu::VertexBufferLayout {
-                array_stride: 64,
+                array_stride: instance_stride,
                 step_mode: gpu::VertexStepMode::Instance,
                 attributes: &instance,
             }),
         ];
-        let depth = flags & 4 != 0;
+        let depth = mixed || flags & 4 != 0;
+        // Match three.js normal and additive blending, including independent alpha.
+        let premultiplied = flags & 1024 != 0;
+        let blend = if flags & 256 != 0 {
+            let sum = gpu::BlendComponent {
+                src_factor: gpu::BlendFactor::One,
+                dst_factor: gpu::BlendFactor::One,
+                operation: gpu::BlendOperation::Add,
+            };
+            Some(gpu::BlendState {
+                color: gpu::BlendComponent {
+                    src_factor: if premultiplied {
+                        gpu::BlendFactor::One
+                    } else {
+                        gpu::BlendFactor::SrcAlpha
+                    },
+                    ..sum
+                },
+                alpha: sum,
+            })
+        } else if flags & 32 != 0 {
+            Some(if premultiplied {
+                gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
+            } else {
+                gpu::BlendState::ALPHA_BLENDING
+            })
+        } else {
+            None
+        };
         let pipeline = device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
             label: Some("three target pass"),
             layout: Some(&pipe_layout),
@@ -307,15 +367,22 @@ impl Targets {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: gpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
             fragment: Some(gpu::FragmentState {
                 module: &fragment,
                 entry_point: None,
                 compilation_options: Default::default(),
                 targets: &[Some(gpu::ColorTargetState {
                     format,
-                    blend: (flags & 32 != 0).then_some(gpu::BlendState::ALPHA_BLENDING),
-                    write_mask: gpu::ColorWrites::ALL,
+                    blend,
+                    write_mask: if flags & 512 == 0 {
+                        gpu::ColorWrites::ALL
+                    } else {
+                        gpu::ColorWrites::empty()
+                    },
                 })],
             }),
             multiview_mask: None,
@@ -324,12 +391,15 @@ impl Targets {
         self.programs.insert(
             id,
             Program {
+                blended: flags & (32 | 256) != 0,
                 pipeline,
                 layout,
                 textures: count as usize,
                 format,
                 depth,
+                samples,
                 stride,
+                instance_stride,
             },
         );
         Ok(())
@@ -416,29 +486,70 @@ impl Targets {
         )
     }
 
-    pub fn draw(
-        &self,
-        frame: Frame<'_>,
-        id: u32,
-        mut commands: &[u32],
-        data: &[f32],
-    ) -> Result<()> {
-        let depth = self.images.get(&id).and_then(|i| i.depth.as_ref());
+    pub fn draw(&self, frame: Frame<'_>, id: u32, commands: &[u32], data: &[f32]) -> Result<()> {
+        let image = self.images.get(&id);
+        let msaa = image.and_then(|i| i.msaa.as_ref());
+        let samples = if msaa.is_some() { 4 } else { 1 };
+        // Old frozen passes had no presentation depth flag. Preserve those layouts.
+        let screen_depth = if id == 0
+            && commands
+                .first()
+                .and_then(|key| self.programs.get(key))
+                .is_some_and(|p| p.depth)
+        {
+            let mut cache = self
+                .screen_depth
+                .lock()
+                .map_err(|_| "Screen depth unavailable")?;
+            let (width, height) = frame.size;
+            if cache
+                .as_ref()
+                .is_none_or(|v| v.texture().width() != width || v.texture().height() != height)
+            {
+                *cache = Some(
+                    frame
+                        .device
+                        .create_texture(&gpu::TextureDescriptor {
+                            label: Some("three canvas depth"),
+                            size: gpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: gpu::TextureDimension::D2,
+                            format: Format::Depth32Float,
+                            usage: gpu::TextureUsages::RENDER_ATTACHMENT,
+                            view_formats: &[],
+                        })
+                        .create_view(&Default::default()),
+                );
+            }
+            cache.clone()
+        } else {
+            None
+        };
+        let depth = screen_depth
+            .as_ref()
+            .or_else(|| image.and_then(|i| i.depth.as_ref()));
         let clear = data
             .first_chunk::<4>()
             .ok_or("Missing clear color")?
             .map(f64::from);
-        let uniform = frame
-            .device
-            .create_buffer_init(&gpu::util::BufferInitDescriptor {
-                label: Some("three pass uniforms"),
-                contents: bytemuck::cast_slice(data),
-                usage: gpu::BufferUsages::UNIFORM,
-            });
+        let layer = self.prepare(
+            frame.device,
+            id,
+            frame.format,
+            depth.is_some(),
+            samples,
+            commands,
+            data,
+        )?;
         let mut pass = frame.encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: frame.target,
-                resolve_target: None,
+                view: msaa.unwrap_or(frame.target),
+                resolve_target: msaa.map(|_| frame.target),
                 depth_slice: None,
                 ops: gpu::Operations {
                     load: gpu::LoadOp::Clear(gpu::Color {
@@ -447,7 +558,11 @@ impl Targets {
                         b: clear[2],
                         a: clear[3],
                     }),
-                    store: gpu::StoreOp::Store,
+                    store: if msaa.is_some() {
+                        gpu::StoreOp::Discard
+                    } else {
+                        gpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: depth.map(|view| gpu::RenderPassDepthStencilAttachment {
@@ -459,6 +574,57 @@ impl Targets {
                 stencil_ops: None,
             }),
             ..Default::default()
+        });
+        for draw in &layer.draws {
+            draw.encode(&mut pass);
+        }
+        Ok(())
+    }
+
+    // Prepare all bindings before the host opens the scene pass. Native
+    // presentation is deferred, so retain these exact buffer revisions.
+    #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+    pub fn stage_layer(
+        &self,
+        bridge: &mut super::Bridge,
+        canvas: Format,
+        id: u32,
+        commands: &[u32],
+        data: &[f32],
+    ) -> Result<()> {
+        let format = if id == 0 {
+            canvas
+        } else {
+            self.images
+                .get(&id)
+                .filter(|i| i.target)
+                .ok_or("Missing scene attachment")?
+                .format
+        };
+        bridge.layer = None;
+        bridge.layer = Some(self.prepare(&bridge.device, id, format, true, 4, commands, data)?);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare(
+        &self,
+        device: &gpu::Device,
+        id: u32,
+        format: Format,
+        depth: bool,
+        samples: u32,
+        mut commands: &[u32],
+        data: &[f32],
+    ) -> Result<Layer> {
+        if data.len() < 4 {
+            return Err("Missing pass header".into());
+        }
+        let mut draws = Vec::new();
+        let uniform = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+            label: Some("three pass uniforms"),
+            contents: bytemuck::cast_slice(data),
+            usage: gpu::BufferUsages::UNIFORM,
         });
         while !commands.is_empty() {
             let &[
@@ -477,8 +643,9 @@ impl Targets {
                 return Err("Truncated draw".into());
             };
             let p = self.programs.get(&program).ok_or("Missing shader")?;
-            if p.format != frame.format
-                || p.depth != depth.is_some()
+            if p.format != format
+                || p.samples != samples
+                || p.depth != depth
                 || rest.len() < p.textures
                 || !(offset as usize).is_multiple_of(64)
                 || size == 0
@@ -510,35 +677,69 @@ impl Targets {
                 });
             }
             commands = &rest[p.textures..];
-            let group = frame.device.create_bind_group(&gpu::BindGroupDescriptor {
+            let group = device.create_bind_group(&gpu::BindGroupDescriptor {
                 label: None,
                 layout: &p.layout,
                 entries: &entries,
             });
-            pass.set_pipeline(&p.pipeline);
-            pass.set_bind_group(0, &group, &[]);
             let attr = self.buffers.get(&vertex).ok_or("Missing vertex data")?;
             let matrices = self.buffers.get(&instance).ok_or("Missing instance data")?;
             let end = start.checked_add(count).ok_or("Invalid draw range")?;
-            if matrices.size() < u64::from(n) * 64 {
+            if matrices.size() < u64::from(n) * p.instance_stride {
                 return Err("Insufficient instances".into());
             }
-            pass.set_vertex_buffer(0, attr.slice(..));
-            pass.set_vertex_buffer(1, matrices.slice(..));
-            if index == 0 {
+
+            let indices = if index == 0 {
                 if attr.size() < u64::from(end) * p.stride {
                     return Err("Insufficient vertices".into());
                 }
-                pass.draw(start..end, 0..n);
+                None
             } else {
                 let ix = self.buffers.get(&index).ok_or("Missing index data")?;
                 if ix.size() < u64::from(end) * 4 {
                     return Err("Insufficient indices".into());
                 }
-                pass.set_index_buffer(ix.slice(..), gpu::IndexFormat::Uint32);
-                pass.draw_indexed(start..end, 0, 0..n);
-            }
+                Some(ix.clone())
+            };
+            draws.push(PreparedDraw {
+                pipeline: p.pipeline.clone(),
+                group,
+                vertex: attr.clone(),
+                instance: matrices.clone(),
+                indices,
+                range: start..end,
+                n,
+                blended: p.blended,
+            });
         }
-        Ok(())
+        Ok(Layer { draws })
+    }
+}
+
+pub(super) struct Layer {
+    pub(super) draws: Vec<PreparedDraw>,
+}
+pub(super) struct PreparedDraw {
+    pipeline: gpu::RenderPipeline,
+    group: gpu::BindGroup,
+    vertex: gpu::Buffer,
+    instance: gpu::Buffer,
+    indices: Option<gpu::Buffer>,
+    range: std::ops::Range<u32>,
+    pub(super) n: u32,
+    pub(super) blended: bool,
+}
+impl PreparedDraw {
+    pub(super) fn encode(&self, pass: &mut gpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_vertex_buffer(0, self.vertex.slice(..));
+        pass.set_vertex_buffer(1, self.instance.slice(..));
+        if let Some(index) = &self.indices {
+            pass.set_index_buffer(index.slice(..), gpu::IndexFormat::Uint32);
+            pass.draw_indexed(self.range.clone(), 0, 0..self.n);
+        } else {
+            pass.draw(self.range.clone(), 0..self.n);
+        }
     }
 }

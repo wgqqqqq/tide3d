@@ -129,6 +129,12 @@ function navigate(c, direction) {
 }
 
 export function installCity() {
+  // This old interaction benchmark patches generated WebGL chunks at
+  // startup, before the client is assigned. Explicitly label the approximation.
+  globalThis.__tideHost.shaderPolicy = 'legacy';
+  console.warn(
+    'Campus compatibility profile: approximate scene shaders, onBeforeCompile edits omitted.',
+  );
   const native = globalThis.__tideHost.native;
   const ui = native ? createCampusUI() : null;
   addEventListener('keydown', (e) => {

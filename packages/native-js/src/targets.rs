@@ -264,6 +264,32 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
     }
     let state = host.clone();
     api.set(
+        "target_layer",
+        Func::from(
+            move |ctx: Ctx, id: u32, commands: TypedArray<u32>, values: TypedArray<f32>| {
+                let mut host = state.borrow_mut();
+                if host.pending {
+                    return Err(Exception::throw_message(
+                        &ctx,
+                        "Shader layer after final presentation",
+                    ));
+                }
+                let Host { passes, bridge, .. } = &mut *host;
+                passes
+                    .targets
+                    .stage_layer(
+                        bridge,
+                        passes.format,
+                        id,
+                        commands.as_ref(),
+                        values.as_ref(),
+                    )
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "target_draw",
         Func::from(
             move |ctx: Ctx,

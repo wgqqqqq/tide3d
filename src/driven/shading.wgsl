@@ -452,6 +452,11 @@ fn studio(s:Surface) -> @location(0) vec4f {
         } else {
             amount=smoothstep(view.fog.w,view.fog_end.x,depth);
         }
+        // A floating-point scene attachment is linear. The fullscreen
+        // composition pass applies tone mapping and the display transfer later.
+        if (view.settings.w>1.5) {
+            return vec4f(mix(color,view.fog.xyz,amount),alpha);
+        }
         let display=mix(srgb(color),srgb(view.fog.xyz),amount);
         return vec4f(select(display,linear(display),view.settings.w>0.5),alpha);
     }

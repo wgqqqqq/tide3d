@@ -895,7 +895,9 @@ export class SceneSync {
     target = 0,
     unsupportedPrimitives = 'error',
     overlay = null,
+    layer = null,
   ) {
+    const custom = [];
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
@@ -1099,6 +1101,21 @@ export class SceneSync {
       if (Array.isArray(m)) fail('material groups are not supported');
 
       if (!m.visible) return;
+      if (layer && m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
+        fail(
+          m.type +
+            ' ' +
+            (m.name || '#' + m.id) +
+            ' on ' +
+            (object.name || '#' + object.id) +
+            ' (' +
+            (target ? 'target ' + target : 'canvas') +
+            '): onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
+        );
+      if (layer && m.isShaderMaterial) {
+        custom.push({ o: object, m });
+        return;
+      }
       if (m.isShaderMaterial) {
         baked = bakeShader(object, m, camera, pixels, backend);
         if (baked.reason) fail('unsupported material ' + m.type + ': ' + baked.reason);
@@ -1289,6 +1306,23 @@ export class SceneSync {
     // or a warmup backend forces a complete replacement on the next draw.
     this.#committed = null;
     const synced = clock();
+    const shaders = custom.length ? layer(custom) : null;
+    if (shaders) {
+      triangles += shaders.render.triangles;
+      for (const key of [
+        'passDraws',
+        'passBytes',
+        'passEdits',
+        'passExpandedBytes',
+        'transferCalls',
+        'geometryBytes',
+        'textureBytes',
+        'transferBytes',
+        'textureUploads',
+      ]) {
+        counters[key] = (counters[key] ?? 0) + (shaders.tide[key] ?? 0);
+      }
+    }
     const accepted = target
       ? backend.target_scene(target, Float32Array.from(view), Float32Array.from(palette))
       : previous
@@ -1315,8 +1349,8 @@ export class SceneSync {
       path: backend.path(),
       instances: backend.instances(),
       visibilityDispatches: backend.dispatches(),
-      instanceBytes: bytes,
-      geometryUploads: uploads,
+      instanceBytes: bytes + (shaders?.tide.instanceBytes ?? 0),
+      geometryUploads: uploads + (shaders?.tide.geometryUploads ?? 0),
       adapter: backend.adapter(),
       ...(diagnostic ? { diagnostics: diagnostic } : {}),
     };

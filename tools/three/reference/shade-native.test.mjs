@@ -10,6 +10,7 @@ import { bundleGame } from '../native/game-bundle.mjs';
 const source = `
 import * as T from 'three';
 const renderer=new T.WebGLRenderer();
+renderer.shaderPolicy='legacy'; // Exercise the opt-in compute/bake adapter.
 
 const camera = new T.PerspectiveCamera(50,1,0.01,10);
 camera.position.z=2;

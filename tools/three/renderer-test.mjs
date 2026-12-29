@@ -64,10 +64,10 @@ assert.equal(renderer.getPixelRatio(), 1.5);
 assert.deepEqual(renderer.getViewport(rect).toArray(), [0, 0, 101, 55]);
 assert.deepEqual(renderer.getCurrentViewport(rect).toArray(), [0, 0, 151, 82]);
 const caps = renderer.getContext();
-for (const format of [caps.DEPTH_COMPONENT24, caps.SRGB8_ALPHA8, caps.RGBA8])
+for (const format of [caps.DEPTH_COMPONENT24, caps.SRGB8_ALPHA8, caps.RGBA8, caps.RGBA16F])
   assert.deepEqual(
     caps.getInternalformatParameter(caps.RENDERBUFFER, format, caps.SAMPLES),
-    new Int32Array(),
+    new Int32Array(format === caps.DEPTH_COMPONENT24 ? [] : [4]),
   );
 assert.throws(() => caps.getInternalformatParameter(0, 0, 0), RangeError);
 assert.equal(renderer.getRenderTarget(), null);
@@ -190,10 +190,14 @@ assert.deepEqual(renderer.info.tide.diagnostics, { skipped: 1, simplified: 1 });
 assert.equal(box.material.map, map);
 assert.equal(color.getX(0), 1.25);
 renderer.diagnostics = false;
+assert.equal(renderer.shaderPolicy, 'strict');
+assert.throws(() => renderer.render(scene, camera), /target_layer/);
+renderer.shaderPolicy = 'legacy';
 renderer.render(scene, camera);
 assert.equal(renderer.info.tide.bakedShaders, 1);
 scene.children[1].material.fragmentShader = 'void main() { discard; }';
 assert.throws(() => renderer.render(scene, camera), /unsupported material/);
+renderer.shaderPolicy = 'strict';
 scene.clear();
 const sector = new T.BufferGeometry();
 sector.setAttribute(

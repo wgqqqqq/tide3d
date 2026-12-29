@@ -460,6 +460,11 @@ impl UploadPlan {
     }
 }
 
+/// Extra mesh draws inside the existing color pass. Called once after opaque
+/// draws and once after blended draws. The host supplies matching pipelines
+/// for the active target, 4x MSAA and Depth32Float. No attachment is copied.
+pub type ColorLayer<'a> = dyn Fn(&mut gpu::RenderPass<'_>, bool) + 'a;
+
 /// One renderer per device and view. Reuse it across frames.
 pub struct DrivenRenderer {
     batches: Vec<Batch>,
@@ -921,6 +926,16 @@ impl DrivenRenderer {
     }
 
     pub(crate) fn draw_projected(&mut self, frame: Frame<'_>, clip: crate::Mat4, eye: Vec3) {
+        self.draw_projected_with(frame, clip, eye, None)
+    }
+
+    pub(crate) fn draw_projected_with(
+        &mut self,
+        frame: Frame<'_>,
+        clip: crate::Mat4,
+        eye: Vec3,
+        layer: Option<&ColorLayer<'_>>,
+    ) {
         let Frame {
             device,
             queue,
@@ -1053,6 +1068,7 @@ impl DrivenRenderer {
                     driven,
                     levels,
                     clip,
+                    layer,
                 ),
                 Stage::Bloom => {
                     self.post.as_ref().unwrap().bloom(encoder);
@@ -1105,6 +1121,7 @@ impl DrivenRenderer {
         driven: bool,
         levels: usize,
         clip: crate::Mat4,
+        layer: Option<&ColorLayer<'_>>,
     ) {
         let grouped = self.grouped.current();
         // Grouped commands always draw zero or one instance, starting at
@@ -1114,18 +1131,23 @@ impl DrivenRenderer {
             .raster
             .begin(encoder, target, self.background, indexed_ids);
         let mut current = raster::DrawState::default();
-        let mut draw = |i, b: &Batch, a: &Allocation, state| {
-            if current != state {
+        let draw = |current: &mut raster::DrawState,
+                    pass: &mut gpu::RenderPass<'_>,
+                    i,
+                    b: &Batch,
+                    a: &Allocation,
+                    state| {
+            if *current != state {
                 pass.set_pipeline(self.raster.variant(state, indexed_ids));
-                current = state;
+                *current = state;
             }
             pass.set_bind_group(2, b.maps(), &[]);
             if indexed_ids {
                 let lists = a.lists.as_ref().unwrap();
                 pass.set_bind_group(1, &lists.source_group, &[]);
                 for (level, mesh) in b.meshes.iter().take(levels).enumerate() {
-                    mesh.bind(&mut pass);
-                    lists.draw(&mut pass, level as u64, mesh.count, b.previous.len() as u32);
+                    mesh.bind(pass);
+                    lists.draw(pass, level as u64, mesh.count, b.previous.len() as u32);
                 }
                 return;
             }
@@ -1133,13 +1155,13 @@ impl DrivenRenderer {
             if let Some(commands) = grouped {
                 if let Some(streams) = &self.clusters.streams {
                     pass.set_vertex_buffer(0, b.meshes[0].vertices.slice(..));
-                    streams.bind(&mut pass, i);
+                    streams.bind(pass, i);
                 } else {
-                    b.meshes[0].bind(&mut pass);
+                    b.meshes[0].bind(pass);
                 }
-                commands.draw(&mut pass, i);
+                commands.draw(pass, i);
             } else {
-                b.meshes[0].bind(&mut pass);
+                b.meshes[0].bind(pass);
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.previous.len() as u32);
             }
         };
@@ -1155,17 +1177,27 @@ impl DrivenRenderer {
                 let depth = clip.project_point3(point).z;
                 blended.push((depth, i, b, a, state));
             } else {
-                draw(i, b, a, state);
+                draw(&mut current, &mut pass, i, b, a, state);
             }
+        }
+        if let Some(extra) = layer {
+            extra(&mut pass, false);
+            // The custom material bound its own pipeline and camera group.
+            // Restore our cached state before the next standard draw.
+            pass.set_pipeline(self.raster.variant(current, indexed_ids));
+            pass.set_bind_group(0, &self.raster.view_group, &[]);
         }
         blended.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, i, b, a, state) in blended {
-            draw(i, b, a, state);
+            draw(&mut current, &mut pass, i, b, a, state);
         }
         #[cfg(feature = "models")]
         self.crowds.draw(&mut pass);
         if let Some(tiles) = &self.terrain {
             tiles.draw(&mut pass, &self.raster);
+        }
+        if let Some(extra) = layer {
+            extra(&mut pass, true);
         }
     }
 

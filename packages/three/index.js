@@ -25,15 +25,18 @@ const renderbufferQueries = Object.freeze({
   SAMPLES: 0x80a9,
   SRGB8_ALPHA8: 0x8c43,
   RGBA8: 0x8058,
+  RGBA16F: 0x881a,
   DEPTH_COMPONENT24: 0x81a6,
   getInternalformatParameter(target, format, pname) {
     if (
       target !== this.RENDERBUFFER ||
       pname !== this.SAMPLES ||
-      ![this.SRGB8_ALPHA8, this.RGBA8, this.DEPTH_COMPONENT24].includes(format)
+      ![this.SRGB8_ALPHA8, this.RGBA8, this.RGBA16F, this.DEPTH_COMPONENT24].includes(format)
     )
       throw new RangeError('Unsupported renderbuffer capability query');
-    return new Int32Array(0);
+    // The private Depth32Float attachment cannot be resolved to texture
+    // data as a sampled DEPTH_COMPONENT24 renderbuffer.
+    return new Int32Array(format === this.DEPTH_COMPONENT24 ? [] : [4]);
   },
 });
 
@@ -45,6 +48,7 @@ export class TideRenderer {
   // must still reject features that cannot be faithfully represented.
   diagnostics = false;
   unsupportedPrimitives = 'error';
+  shaderPolicy = globalThis.__tideHost?.shaderPolicy ?? 'strict';
   outputColorSpace = SRGBColorSpace;
   toneMapping = NoToneMapping;
   toneMappingExposure = 1;
@@ -271,6 +275,8 @@ export class TideRenderer {
         this.#exposure(),
         0,
         this.unsupportedPrimitives,
+        null,
+        this.shaderPolicy === 'legacy' ? null : () => null,
       );
     return materials;
   }
@@ -293,10 +299,13 @@ export class TideRenderer {
     const exposure = this.#exposure();
     const { render, autoReset } = this.info;
     const { frame, calls, triangles } = render;
-    const cameraPass = this.#target && requiresScenePass(scene);
+    if (this.shaderPolicy !== 'strict' && this.shaderPolicy !== 'legacy')
+      throw Error("shaderPolicy must be 'strict' or 'legacy'");
+    const pass = this.#target || (this.#multipass && readsTarget(scene));
+    const cameraPass = pass && requiresScenePass(scene);
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
-    if (!cameraPass && (this.#target || (this.#multipass && readsTarget(scene)))) {
+    if (!cameraPass && pass) {
       this.#passes ??= new TargetPasses(this.#backend);
       this.#passes.draw(this.#target, scene, camera, this.domElement, this.#clear, this.info);
     } else {
@@ -316,8 +325,27 @@ export class TideRenderer {
         target ? this.#passes.attachment(target) : 0,
         this.unsupportedPrimitives,
         target ? null : this.#overlay,
+        this.shaderPolicy === 'legacy' || this.diagnostics
+          ? null
+          : (objects) => {
+              if (!this.#backend.target_layer)
+                throw Error('ShaderMaterial requires an updated Tide3D backend with target_layer');
+              this.#passes ??= new TargetPasses(this.#backend);
+              const stats = { render: { frame: 0 } };
+              this.#passes.draw(
+                target,
+                scene,
+                camera,
+                this.domElement,
+                this.#clear,
+                stats,
+                objects,
+              );
+              return stats;
+            },
       );
     }
+    if (render.frame !== frame) this.info.tide.shaderPolicy = this.shaderPolicy;
     // Replay collects references here. Rust reads them only after the
     // queue has drained, outside of the CPU submission measurement.
     if (globalThis.__tideHost?.frameStats && render.frame !== frame) {

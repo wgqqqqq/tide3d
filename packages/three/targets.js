@@ -4,12 +4,16 @@
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
 import {
+  AdditiveBlending,
   BufferAttribute,
   RGBAFormat,
   Frustum,
   HalfFloatType,
+  Material,
   Matrix4,
   NearestFilter,
+  NoBlending,
+  NormalBlending,
   RepeatWrapping,
   SRGBColorSpace,
   UnsignedByteType,
@@ -27,13 +31,16 @@ export function validateTarget(t) {
       !t.isWebGL3DRenderTarget &&
       !t.isWebGLArrayRenderTarget &&
       t.textures.length === 1 &&
-      !t.samples &&
       !t.depthTexture &&
       !t.stencilBuffer &&
       t.texture.format === RGBAFormat &&
       [HalfFloatType, UnsignedByteType].includes(t.texture.type) &&
       !t.scissorTest,
-    'expected default render target or a single-sample 2D RGBA target',
+    'expected default render target or one 2D RGBA target without depthTexture, stencil or scissor',
+  );
+  requireValue(
+    t.samples === 0 || t.samples === 1 || t.samples === 4,
+    'expected samples = 0, 1 or 4',
   );
   requireValue(
     t.viewport.x === 0 &&
@@ -69,36 +76,82 @@ export function readsTarget(scene) {
   });
   return found;
 }
-function basic(m, instanced, screen) {
+function basic(m, instanced, screen, colored) {
   // The linear output of an sRGB UI texture must be encoded once when
   // composing directly to the display. Intermediate targets stay linear.
   const encode = screen && m.toneMapped === false && m.map?.colorSpace === SRGBColorSpace;
   return {
     uniforms: { tint: { value: m.color }, opacity: { value: m.opacity }, map: { value: m.map } },
     vertexShader:
-      'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*' +
+      (colored ? 'varying vec3 vInstance;' : '') +
+      'varying vec2 vUv; void main(){vUv=uv;' +
+      (colored ? 'vInstance=instanceColor;' : '') +
+      'gl_Position=projectionMatrix*modelViewMatrix*' +
       (instanced ? 'instanceMatrix*' : '') +
       'vec4(position,1.0);}',
     fragmentShader:
+      (colored ? 'varying vec3 vInstance;' : '') +
       'varying vec2 vUv;uniform vec3 tint;uniform float opacity;' +
       (m.map ? 'uniform sampler2D map;' : '') +
       'void main(){vec4 pixel=vec4(tint,opacity)' +
+      (colored ? '*vec4(vInstance,1.0)' : '') +
       (m.map ? '*texture2D(map,vUv)' : '') +
       (encode
         ? ';vec3 c=max(pixel.rgb,vec3(0.0));vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;' +
           'pixel.rgb=mix(c*12.92,high,step(vec3(0.0031308),c))'
         : '') +
+      (m.premultipliedAlpha ? ';pixel.rgb*=pixel.a' : '') +
       ';gl_FragColor=pixel;}',
   };
 }
 const widths = { float: 1, vec2: 2, vec3: 3, vec4: 4 };
 const swizzle = { float: '.x', vec2: '.xy', vec3: '.xyz', vec4: '' };
-const declaration = /\buniform\s+(\w+)\s+(\w+)\s*(?:\[\s*(\d+)\s*\])?\s*;/g;
-function translate(m) {
+const declaration =
+  /\buniform\s+(\w+)\s+((?:\w+\s*(?:\[\s*\d+\s*\])?\s*,\s*)*\w+\s*(?:\[\s*\d+\s*\])?)\s*;/g;
+// Resolve simple material guards before reflecting attributes and uniforms.
+// A declaration inside an inactive branch must never require a vertex buffer.
+// Leave source-defined macros and general expressions to Naga's preprocessor.
+function guardedInputs(source, defines, builtins) {
+  if (
+    !/^\s*#\s*ifn?def\b/m.test(source) ||
+    /^\s*#\s*(?:define|undef|if|elif|include)\b/m.test(source)
+  )
+    return source;
+  const stack = [];
+  let enabled = true;
+  const result = source.split('\n').map((line) => {
+    const guard = line.match(/^\s*#\s*(ifdef|ifndef)\s+(\w+)\s*$/);
+    if (guard) {
+      const name = guard[2];
+      const set =
+        builtins.includes(name) || (Object.hasOwn(defines, name) && defines[name] !== false);
+      stack.push({ parent: enabled, seenElse: false });
+      enabled = enabled && (guard[1] === 'ifdef' ? set : !set);
+    } else if (/^\s*#\s*else\s*$/.test(line)) {
+      const last = stack.at(-1);
+      requireValue(last && !last.seenElse, 'unexpected shader #else');
+      last.seenElse = true;
+      enabled = last.parent && !enabled;
+    } else if (/^\s*#\s*endif\s*$/.test(line)) {
+      requireValue(stack.length, 'unexpected shader #endif');
+      enabled = stack.pop().parent;
+    } else return enabled ? line : '';
+    return '';
+  });
+  requireValue(!stack.length, 'unclosed shader conditional');
+  return result.join('\n');
+}
+function translate(m, instanced, colored) {
   const clean = (s) =>
     s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').replace(/precision\s+\w+\s+float\s*;/g, '');
-  let vs = clean(m.vertexShader),
-    fs = clean(m.fragmentShader);
+  const defines = m.defines ?? {};
+  let vs = guardedInputs(clean(m.vertexShader), defines, [
+      instanced && 'USE_INSTANCING',
+      colored && 'USE_INSTANCING_COLOR',
+    ]),
+    fs = guardedInputs(clean(m.fragmentShader), defines, [
+      m.premultipliedAlpha && 'PREMULTIPLIED_ALPHA',
+    ]);
   const attrs = new Map([
       ['position', 3],
       ['normal', 3],
@@ -107,7 +160,22 @@ function translate(m) {
     varying = new Map(),
     uniforms = new Map(),
     samplers = [];
+  // WebGL uses lower-left fragment coordinates. WebGPU uses a top-left
+  // viewport. The camera block's spare word follows the active attachment.
+  vs = vs
+    .replace(/\bgl_InstanceID\b/g, 'gl_InstanceIndex')
+    .replace(/\bgl_VertexID\b/g, 'gl_VertexIndex');
+  fs = fs.replace(
+    /\bgl_FragCoord\b/g,
+    'vec4(gl_FragCoord.x,tideU[20].w-gl_FragCoord.y,gl_FragCoord.zw)',
+  );
   let header = '#version 450\n';
+  if (/\bdFdy\s*\(/.test(fs)) {
+    for (const type of ['float', 'vec2', 'vec3', 'vec4'])
+      header += type + ' tideDdy(' + type + ' v){return -dFdy(v);}\n';
+    fs = fs.replace(/\bdFdy\s*\(/g, 'tideDdy(');
+  }
+  if (colored) attrs.set('instanceColor', 3);
   for (const [k, v] of Object.entries(m.defines ?? {}))
     if (v !== false) header += '#define ' + k + ' ' + v + '\n';
   function vary(source, io) {
@@ -117,7 +185,7 @@ function translate(m) {
     });
   }
   vs = vary(vs, 'out').replace(/\battribute\s+(\w+)\s+(\w+)\s*;/g, (_, type, name) => {
-    requireValue(widths[type] && !attrs.has(name), 'unsupported attribute ' + name);
+    requireValue(Object.hasOwn(widths, type) && !attrs.has(name), 'unsupported attribute ' + name);
     attrs.set(name, widths[type]);
     return '';
   });
@@ -130,13 +198,30 @@ function translate(m) {
     'normalMatrix',
   ];
   let slots = 21;
-  const extract = (_, type, name, n) => {
-    if (type === 'sampler2D') {
-      if (!samplers.includes(name)) samplers.push(name);
-    } else if (!uniforms.has(name)) {
-      requireValue(widths[type] && (!n || Number(n) <= 256), 'unsupported uniform ' + name);
-      uniforms.set(name, { type, n: Number(n) || 1, slot: slots, array: !!n });
-      slots += Number(n) || 1;
+  const extract = (_, type, names) => {
+    for (const token of names.split(',')) {
+      const [, name, dim] = token.trim().match(/^(\w+)\s*(?:\[\s*(\d+)\s*\])?$/);
+      const n = dim ? Number(dim) : 1;
+      if (type === 'sampler2D') {
+        requireValue(!dim && !uniforms.has(name), 'unsupported sampler ' + name);
+        if (!samplers.includes(name)) samplers.push(name);
+      } else if (uniforms.has(name)) {
+        const other = uniforms.get(name);
+        requireValue(
+          other.type === type && other.n === n && other.array === !!dim,
+          'conflicting uniform ' + name,
+        );
+      } else {
+        requireValue(
+          (type === 'mat4' || Object.hasOwn(widths, type)) &&
+            !samplers.includes(name) &&
+            n >= 1 &&
+            n <= 256,
+          'unsupported uniform ' + name,
+        );
+        uniforms.set(name, { type, n, slot: slots, array: !!dim });
+        slots += n * (type === 'mat4' ? 4 : 1);
+      }
     }
     return '';
   };
@@ -152,16 +237,21 @@ function translate(m) {
     header += '#define ' + key + ' ' + (i === 4 ? 'mat3' : 'mat4') + '(' + parts.join(',') + ')\n';
   });
   header += '#define cameraPosition tideU[20].xyz\n';
+  if ([...uniforms.values()].some((u) => u.type === 'mat4'))
+    header += 'mat4 tideMat4(int i){return mat4(tideU[i],tideU[i+1],tideU[i+2],tideU[i+3]);}\n';
   for (const [key, { slot, type, array }] of uniforms) {
     if (array) {
       const sub = (source) =>
         source.replace(
           new RegExp('\\b' + key + '\\s*\\[([^\\]]+)\\]', 'g'),
-          'tideU[' + slot + '+($1)]' + swizzle[type],
+          type === 'mat4'
+            ? 'tideMat4(' + slot + '+4*int($1))'
+            : 'tideU[' + slot + '+($1)]' + swizzle[type],
         );
       vs = sub(vs);
       fs = sub(fs);
-    } else header += '#define ' + key + ' tideU[' + slot + ']' + swizzle[type] + '\n';
+    } else if (type === 'mat4') header += '#define ' + key + ' tideMat4(' + slot + ')\n';
+    else header += '#define ' + key + ' tideU[' + slot + ']' + swizzle[type] + '\n';
   }
   samplers.forEach((name, i) => {
     header +=
@@ -206,6 +296,8 @@ function translate(m) {
     .join('\n');
   const vertex =
     header +
+    (instanced && !m.defines?.USE_INSTANCING ? '#define USE_INSTANCING 1\n' : '') +
+    (colored && !m.defines?.USE_INSTANCING_COLOR ? '#define USE_INSTANCING_COLOR 1\n' : '') +
     attrDecl +
     '\n' +
     instances +
@@ -214,6 +306,9 @@ function translate(m) {
     '\nvoid main(){ tideMain(); gl_Position.z=(gl_Position.z+gl_Position.w)*0.5; }';
   const fragment =
     header +
+    (m.premultipliedAlpha && !m.defines?.PREMULTIPLIED_ALPHA
+      ? '#define PREMULTIPLIED_ALPHA 1\n'
+      : '') +
     'layout(location=0) out vec4 tideColor;\n' +
     fs.replace(/\bgl_FragColor\b/g, 'tideColor');
   return { attrs, uniforms, samplers, slots, vertex, fragment };
@@ -241,6 +336,7 @@ export class TargetPasses {
   #screen = {};
   #cache = new WeakMap();
   #dispose = new Set();
+  #mixed = false;
   #programs = new Map();
   #materialPrograms = new WeakMap();
   #frustum = new Frustum();
@@ -285,19 +381,29 @@ export class TargetPasses {
       return record.id;
     }
     const record = this.#record(target ?? t);
-    if (record.id && record.version === t.version && record.texture === t) return record.id;
-    const id = record.id ?? this.#id(record),
-      { width, height } = t.image;
+    const { width, height } = t.image;
     const flags =
       (target ? 1 : 0) |
       (t.type === HalfFloatType ? 2 : 0) |
       (target?.depthBuffer ? 4 : 0) |
       (t.magFilter === NearestFilter ? 8 : 0) |
       (t.wrapS === RepeatWrapping ? 16 : 0) |
-      (t.colorSpace === SRGBColorSpace ? 32 : 0);
+      (t.colorSpace === SRGBColorSpace ? 32 : 0) |
+      (target?.samples === 4 ? 64 : 0);
+    // Changing samples or depthBuffer need not bump the texture version.
+    if (
+      record.id &&
+      record.version === t.version &&
+      record.texture === t &&
+      record.flags === flags &&
+      record.width === width &&
+      record.height === height
+    )
+      return record.id;
+    const id = record.id ?? this.#id(record);
     const data = target ? empty : pixels(t);
     this.backend.target_image(id, width, height, flags, data);
-    Object.assign(record, { id, version: t.version, texture: t });
+    Object.assign(record, { id, version: t.version, texture: t, flags, width, height });
     this.counters.textureUploads += target ? 0 : 1;
     this.counters.textureBytes += data.byteLength;
     this.counters.transferCalls++;
@@ -317,7 +423,84 @@ export class TargetPasses {
       new Float32Array([color.r, color.g, color.b, 1]),
     );
   }
-  #mesh(mesh, p) {
+  #instances(mesh, p, count) {
+    const matrix = mesh.instanceMatrix;
+    const owner = mesh.isInstancedMesh ? mesh : mesh.geometry;
+    const cache = this.#record(owner);
+    const records = (cache.instances ??= new Map());
+    let stream = records.get(p.instanceKey);
+    if (!stream) {
+      stream = { id: this.#id(cache), refs: [], versions: [], divisors: [] };
+      records.set(p.instanceKey, stream);
+    }
+    requireValue(
+      Number.isInteger(count) &&
+        count > 0 &&
+        count <= 0xffffffff &&
+        (!matrix ||
+          (matrix.array instanceof Float32Array &&
+            matrix.itemSize === 16 &&
+            count <= matrix.count &&
+            matrix.meshPerAttribute === 1)),
+      'invalid instance matrix or count',
+    );
+    const attrs = p.instanceNames.map((name) =>
+      name === 'instanceColor' && mesh.instanceColor
+        ? mesh.instanceColor
+        : mesh.geometry.getAttribute(name),
+    );
+    let dirty =
+      stream.source !== matrix || stream.version !== matrix?.version || count > (stream.rows ?? 0);
+    for (let i = 0; i < attrs.length; i++) {
+      const a = attrs[i];
+      requireValue(
+        a?.isInstancedBufferAttribute &&
+          !a.isInterleavedBufferAttribute &&
+          a.itemSize === p.instanceWidths[i] &&
+          Number.isInteger(a.meshPerAttribute) &&
+          a.meshPerAttribute > 0 &&
+          Number.isInteger(a.count) &&
+          a.count >= Math.ceil(count / a.meshPerAttribute),
+        'invalid or short instance attribute ' + p.instanceNames[i],
+      );
+      if (
+        stream.refs[i] !== a ||
+        stream.versions[i] !== a.version ||
+        stream.divisors[i] !== a.meshPerAttribute
+      )
+        dirty = true;
+    }
+    if (dirty) {
+      let values = matrix?.array;
+      if (attrs.length || !matrix) {
+        const stride = p.instanceStride;
+        requireValue(count * stride <= 67108864, 'instance buffer exceeds 256 MiB');
+        values = new Float32Array(count * stride);
+        for (let row = 0; row < count; row++) {
+          const dst = row * stride;
+          if (matrix) {
+            for (let j = 0; j < 16; j++) values[dst + j] = matrix.array[row * 16 + j];
+          } else values.set(identity, dst);
+          let start = dst + 16;
+          for (const a of attrs) {
+            const source = Math.floor(row / a.meshPerAttribute);
+            for (let k = 0; k < a.itemSize; k++) values[start++] = a.getComponent(source, k);
+          }
+        }
+      }
+      this.backend.target_buffer(stream.id, bytes(values));
+      this.counters.instanceBytes += values.byteLength;
+      this.counters.transferCalls++;
+      stream.source = matrix;
+      stream.version = matrix?.version;
+      stream.rows = values.length / p.instanceStride;
+      stream.refs = attrs;
+      stream.versions = attrs.map((a) => a.version);
+      stream.divisors = attrs.map((a) => a.meshPerAttribute);
+    }
+    return stream.id;
+  }
+  #mesh(mesh, p, n) {
     const g = mesh.geometry,
       record = this.#record(g);
     const cache = (record[p.attrKey] ??= { id: this.#id(record) });
@@ -338,6 +521,8 @@ export class TargetPasses {
         this.backend.target_attributes && Number.isInteger(count) && count > 0 && count <= 1048576;
       for (let i = 0; i < attrs.length; i++) {
         const a = attrs[i];
+        if (i >= 3)
+          requireValue(a && a.count >= count, 'missing or short vertex attribute ' + p.names[i]);
         if (!a) continue;
         requireValue(
           !a.isInterleavedBufferAttribute && a.itemSize === p.widths[i],
@@ -388,28 +573,27 @@ export class TargetPasses {
       this.counters.geometryBytes += indices.byteLength;
       this.counters.transferCalls++;
     }
-    let instances = this.identity;
-    if (mesh.isInstancedMesh) {
-      const inst = this.#record(mesh),
-        a = mesh.instanceMatrix;
-      instances = inst.matrix ??= this.#id(inst);
-      if (inst.source !== a || inst.version !== a.version) {
-        this.backend.target_buffer(instances, bytes(a.array));
-        this.counters.instanceBytes += a.array.byteLength;
-        this.counters.transferCalls++;
-        inst.source = a;
-        inst.version = a.version;
-      }
-    }
+    const instances =
+      mesh.isInstancedMesh || g.isInstancedBufferGeometry
+        ? this.#instances(mesh, p, n)
+        : this.identity;
     return [cache.id, g.index ? record.ix : 0, instances];
   }
-  #program(m, shader, target, id) {
+  #program(m, shader, target, id, mesh) {
+    requireValue(
+      m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
+      'unsupported material blending ' + m.blending,
+    );
     const flags =
       m.side |
-      (target?.depthBuffer ? 4 : 0) |
-      (m.depthWrite ? 8 : 0) |
+      (!target || target.depthBuffer ? 4 : 0) |
+      (m.depthWrite && m.depthTest ? 8 : 0) |
       (m.depthTest ? 16 : 0) |
-      (m.transparent ? 32 : 0);
+      (m.transparent && m.blending === NormalBlending ? 32 : 0) |
+      (m.blending === AdditiveBlending ? 256 : 0) |
+      (m.colorWrite === false ? 512 : 0) |
+      (m.premultipliedAlpha ? 1024 : 0) |
+      (this.#mixed ? 128 : 0);
     // Avoid hashing long GLSL source on every draw. Material edits follow
     // three.js needsUpdate semantics. Rebind changed textures every pass.
     let programs = this.#materialPrograms.get(m);
@@ -417,7 +601,20 @@ export class TargetPasses {
       programs = new Map();
       this.#materialPrograms.set(m, programs);
     }
-    const variant = [flags, target?.texture.type, target?.texture.colorSpace].join('/');
+    const instanced = !!mesh.isInstancedMesh;
+    const colored = instanced && !!mesh.instanceColor;
+    const columns = Object.keys(mesh.geometry.attributes).filter(
+      (name) => mesh.geometry.attributes[name].isInstancedBufferAttribute,
+    );
+    if (colored) columns.push('instanceColor');
+    const instanceLayout = JSON.stringify([instanced, colored, columns.sort()]);
+    const variant = [
+      flags,
+      instanceLayout,
+      target?.texture.type,
+      target?.texture.colorSpace,
+      target?.samples,
+    ].join('/');
     const cached = programs.get(variant);
     const flipped = (k) => {
       const t = shader.uniforms[k]?.value;
@@ -443,16 +640,33 @@ export class TargetPasses {
     ]);
     let p = this.#programs.get(key);
     if (!p) {
-      p = translate(shader);
-      p.attrKey = JSON.stringify([...p.attrs]);
-      p.names = [...p.attrs.keys()];
-      p.widths = [...p.attrs.values()];
+      p = translate(shader, instanced, colored);
+      const vertices = [],
+        instances = [],
+        layout = [];
+      for (const [name, width] of p.attrs) {
+        const perInstance = columns.includes(name);
+        if (perInstance)
+          requireValue(
+            instanced || mesh.geometry.isInstancedBufferGeometry,
+            'instance attribute requires instancing: ' + name,
+          );
+        (perInstance ? instances : vertices).push([name, width]);
+        layout.push(width | (perInstance ? 0x100 : 0));
+      }
+      p.attrKey = JSON.stringify(vertices);
+      p.names = vertices.map(([name]) => name);
+      p.widths = vertices.map(([, width]) => width);
       p.stride = p.widths.reduce((n, w) => n + w, 0);
+      p.instanceKey = JSON.stringify(instances);
+      p.instanceNames = instances.map(([name]) => name);
+      p.instanceWidths = instances.map(([, width]) => width);
+      p.instanceStride = p.instanceWidths.reduce((n, w) => n + w, 16);
       p.id = ++this.#next;
       this.backend.target_program(
         p.vertex,
         p.fragment,
-        new Uint32Array([p.id, id, flags, p.samplers.length, ...p.attrs.values()]),
+        new Uint32Array([p.id, id, flags, p.samplers.length, ...layout]),
       );
       this.#programs.set(key, p);
       this.counters.transferCalls++;
@@ -467,7 +681,8 @@ export class TargetPasses {
     });
     return p;
   }
-  draw(target, scene, camera, canvas, clear, info) {
+  draw(target, scene, camera, canvas, clear, info, mixedObjects = null) {
+    this.#mixed = !!mixedObjects;
     const backend = this.backend;
     const c = (this.counters = {
       worldBatches: 0,
@@ -537,7 +752,7 @@ export class TargetPasses {
     });
     if (target) validateTarget(target);
     const id = target ? this.#image(target.texture, target) : 0;
-    const bg = scene.background ?? clear;
+    const bg = mixedObjects ? clear : (scene.background ?? clear);
     requireValue(bg?.isColor, 'expected solid clear color');
     // Pass buffers are consumed synchronously by both host backends.
     // Reuse a typed uniform arena, including zeroed alignment padding.
@@ -551,47 +766,53 @@ export class TargetPasses {
       objects = [];
     const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
     const start = clock();
-    Object.assign(c, this.#tree.update(backend, scene));
-    c.transferCalls += c.matrixCalls;
-    if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
-    c.matrixMs = start == null ? null : clock() - start;
-    const tree = c.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
-    const candidates = tree?.cull ? [] : null;
-    eye.setFromMatrixPosition(camera.matrixWorld);
-    this.#frustum.setFromProjectionMatrix(
-      this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    );
-    this.#tree.visit(scene, c, (o) => {
-      if (!o.layers.test(camera.layers)) return;
-      requireValue(!o.isLine && !o.isPoints && !o.isSprite, 'expected triangle meshes');
-      if (!o.isMesh || (o.isInstancedMesh && !o.count)) return;
-      const m = scene.overrideMaterial ?? o.material;
-      requireValue(
-        m && (m.isShaderMaterial || m.isMeshBasicMaterial),
-        'unsupported target material ' + m?.type,
+    if (mixedObjects) {
+      // Reuse the scene traversal and frustum test from the opaque pass.
+      for (const item of mixedObjects) objects.push(item);
+      eye.setFromMatrixPosition(camera.matrixWorld);
+    } else {
+      Object.assign(c, this.#tree.update(backend, scene));
+      c.transferCalls += c.matrixCalls;
+      if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+      c.matrixMs = start == null ? null : clock() - start;
+      const tree = c.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
+      const candidates = tree?.cull ? [] : null;
+      eye.setFromMatrixPosition(camera.matrixWorld);
+      this.#frustum.setFromProjectionMatrix(
+        this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       );
-      if (!m.visible) return;
-      if (candidates) candidates.push(o);
-      else if (o.frustumCulled && !this.#frustum.intersectsObject(o)) {
-        c.culled++;
-        return;
-      }
-      objects.push({ o, m });
-    });
-    if (candidates) {
-      const mask = this.#visibility.test(backend, candidates, this.#frustum, null, c, tree, id);
-      let kept = 0;
-      for (let i = 0; i < objects.length; i++) {
-        const o = candidates[i],
-          state = mask?.[i];
-        if (state === 2) {
-          c.nativeCulled++;
+      this.#tree.visit(scene, c, (o) => {
+        if (!o.layers.test(camera.layers)) return;
+        requireValue(!o.isLine && !o.isPoints && !o.isSprite, 'expected triangle meshes');
+        if (!o.isMesh || (o.isInstancedMesh && !o.count)) return;
+        const m = scene.overrideMaterial ?? o.material;
+        requireValue(
+          m && (m.isShaderMaterial || m.isMeshBasicMaterial),
+          'unsupported target material ' + m?.type,
+        );
+        if (!m.visible) return;
+        if (candidates) candidates.push(o);
+        else if (o.frustumCulled && !this.#frustum.intersectsObject(o)) {
           c.culled++;
-        } else if (!state && o.frustumCulled && !this.#frustum.intersectsObject(o)) {
-          c.culled++;
-        } else objects[kept++] = objects[i];
+          return;
+        }
+        objects.push({ o, m });
+      });
+      if (candidates) {
+        const mask = this.#visibility.test(backend, candidates, this.#frustum, null, c, tree, id);
+        let kept = 0;
+        for (let i = 0; i < objects.length; i++) {
+          const o = candidates[i],
+            state = mask?.[i];
+          if (state === 2) {
+            c.nativeCulled++;
+            c.culled++;
+          } else if (!state && o.frustumCulled && !this.#frustum.intersectsObject(o)) {
+            c.culled++;
+          } else objects[kept++] = objects[i];
+        }
+        objects.length = kept;
       }
-      objects.length = kept;
     }
     objects.sort(
       (a, b) =>
@@ -603,11 +824,12 @@ export class TargetPasses {
     // share a camera header and keep a draw table per target, including
     // the screen. Always capture user uniforms anew, even if version is
     // unchanged: arrays, colors and getter-backed values are live.
-    const stream = backend.target_draw_compact
-      ? target
-        ? this.#record(target)
-        : this.#screen
-      : null;
+    const stream =
+      !mixedObjects && backend.target_draw_compact
+        ? target
+          ? this.#record(target)
+          : this.#screen
+        : null;
     const previous = stream?.draws;
     const next = stream ? [] : null;
     let expanded = 4,
@@ -616,20 +838,63 @@ export class TargetPasses {
       data.set(camera.matrixWorldInverse.elements, 4);
       data.set(camera.projectionMatrix.elements, 20);
       eye.toArray(data, 36);
-      data[39] = 0;
+      data[39] = target?.height ?? canvas.height;
       used = 40;
     }
     let triangles = 0,
       calls = 0;
     for (const { o, m } of objects) {
+      requireValue(!m.isRawShaderMaterial, 'RawShaderMaterial is unsupported');
+      requireValue(
+        !o.isSkinnedMesh && !o.morphTargetInfluences?.length,
+        'shader skinning and morph targets are unsupported',
+      );
+      requireValue(
+        !m.onBeforeCompile || m.onBeforeCompile === Material.prototype.onBeforeCompile,
+        m.type +
+          ' ' +
+          (m.name || '#' + m.id) +
+          ' on ' +
+          (o.name || '#' + o.id) +
+          ' (target ' +
+          id +
+          '): onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
+      );
       const g = o.geometry,
-        n = o.isInstancedMesh ? o.count : 1,
         start = g.drawRange.start;
       const count = Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count - start);
       if (count <= 0) continue;
-      const shader = m.isShaderMaterial ? m : basic(m, o.isInstancedMesh, !target);
-      const p = this.#program(m, shader, target, id);
-      const handles = this.#mesh(o, p);
+      const shader = m.isShaderMaterial
+        ? m
+        : basic(m, o.isInstancedMesh, !target, !!o.instanceColor);
+      let p;
+      try {
+        p = this.#program(m, shader, target, id, o);
+      } catch (error) {
+        const location = target ? 'target ' + id : 'canvas';
+        throw Error(
+          m.type +
+            ' ' +
+            (m.name || '#' + m.id) +
+            ' on ' +
+            (o.name || '#' + o.id) +
+            ' (' +
+            location +
+            '): ' +
+            (error?.message ?? error),
+        );
+      }
+      let n = o.isInstancedMesh ? o.count : 1;
+      if (!o.isInstancedMesh && g.isInstancedBufferGeometry) {
+        n = g.instanceCount;
+        if (n === Infinity) {
+          const a = g.getAttribute(p.instanceNames[0]);
+          requireValue(a, 'set instanceCount for geometry without instance attributes');
+          n = a.count * a.meshPerAttribute;
+        }
+        if (!n) continue;
+      }
+      const handles = this.#mesh(o, p, n);
       const size = p.slots * 4;
       expanded = Math.ceil(expanded / 64) * 64 + size;
       commandWords += 9 + p.samplers.length;
@@ -655,16 +920,45 @@ export class TargetPasses {
         for (let i = 0; i < 9; i++)
           data[offset + 64 + i + Math.floor(i / 3)] = o.normalMatrix.elements[i];
         eye.toArray(data, offset + 80);
+        data[offset + 83] = target?.height ?? canvas.height;
       }
       if (p.uniforms.size) {
         const array = data.subarray(offset + (stream ? 41 : 0), end);
         const base = stream ? 21 : 0;
-        for (const [key, { slot, n, array: isArray }] of p.uniforms) {
+        for (const [key, { slot, n, type, array: isArray }] of p.uniforms) {
           const value = shader.uniforms[key]?.value;
+          const index = (slot - base) * 4;
+          if (type === 'mat4') {
+            if (ArrayBuffer.isView(value) || typeof value?.[0] === 'number') {
+              requireValue(value.length === n * 16, 'invalid mat4 uniform ' + key);
+              array.set(value, index);
+            } else {
+              for (let i = 0; i < n; i++) {
+                const v = isArray ? value?.[i] : value;
+                requireValue(v?.isMatrix4, 'invalid mat4 uniform ' + key);
+                array.set(v.elements, index + 16 * i);
+              }
+            }
+            continue;
+          }
+          // WebGL accepts both densely packed arrays and individual vectors.
+          // The uniform block pads each GLSL element to a vec4 boundary.
+          const width = widths[type];
+          const flat = ArrayBuffer.isView(value) || typeof value?.[0] === 'number';
+          if (flat) requireValue(value.length === n * width, 'invalid ' + type + ' uniform ' + key);
           for (let i = 0; i < n; i++) {
+            const dst = index + i * 4;
             const v = isArray ? value?.[i] : value;
-            if (v?.toArray) v.toArray(array, (slot - base + i) * 4);
-            else if (typeof v === 'number') array[(slot - base + i) * 4] = v;
+            if (flat) {
+              for (let j = 0; j < width; j++) array[dst + j] = value[i * width + j];
+            } else if (width === 1 && typeof v === 'number') array[dst] = v;
+            else if (
+              (width === 2 && v?.isVector2) ||
+              (width === 3 && (v?.isVector3 || v?.isColor)) ||
+              (width === 4 && (v?.isVector4 || v?.isQuaternion))
+            )
+              v.toArray(array, dst);
+            else requireValue(false, 'missing or invalid ' + type + ' uniform ' + key);
           }
         }
       }
@@ -700,7 +994,9 @@ export class TargetPasses {
     const words = Uint32Array.from(commands);
     const synced = clock();
     c.syncMs = start == null ? null : synced - sorted;
-    if (stream) {
+    if (mixedObjects) {
+      backend.target_layer(id, words, data.subarray(0, used));
+    } else if (stream) {
       // An exception or rejected submission invalidates the producer's
       // snapshot. The next pass resends every row.
       stream.draws = null;

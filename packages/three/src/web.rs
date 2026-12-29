@@ -152,6 +152,18 @@ impl Backend {
             )
             .map_err(error)
     }
+    pub fn target_layer(&mut self, id: u32, commands: &[u32], data: &[f32]) -> Result<(), JsValue> {
+        self.targets
+            .stage_layer(
+                &mut self.bridge,
+                self.surface.config.format,
+                id,
+                commands,
+                data,
+            )
+            .map_err(error)
+    }
+
     pub fn target_scene(
         &mut self,
         id: u32,
@@ -296,8 +308,11 @@ impl Backend {
         palette: &[f32],
     ) -> Result<bool, JsValue> {
         self.surface.resize(width, height);
-        self.surface
-            .draw(|frame| self.bridge.draw(frame, view, palette))
+        let result = self
+            .surface
+            .draw(|frame| self.bridge.draw(frame, view, palette));
+        self.bridge.layer = None;
+        result
     }
     /// Wait for queued work and callback delivery. This includes host latency.
     pub fn completion(&self) -> JsValue {

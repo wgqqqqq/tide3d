@@ -78,19 +78,18 @@ test('target pass retains resource and program handles, resizes and rejects feed
   passes.dispose();
 });
 test('unknown target features cannot silently change the render path', () => {
-  assert.throws(
-    () => validateTarget(new T.WebGLRenderTarget(16, 16, { samples: 4 })),
-    /single-sample/,
-  );
+  for (const samples of [0, 1, 4]) {
+    validateTarget(new T.WebGLRenderTarget(16, 16, { samples }));
+  }
+  for (const samples of [-1, 2, 8]) {
+    assert.throws(() => validateTarget(new T.WebGLRenderTarget(16, 16, { samples })), /samples/);
+  }
   assert.throws(
     () =>
       validateTarget(new T.WebGLRenderTarget(16, 16, { depthTexture: new T.DepthTexture(16, 16) })),
-    /single-sample/,
+    /depthTexture/,
   );
-  assert.throws(
-    () => validateTarget(new T.WebGLRenderTarget(16, 16, { count: 2 })),
-    /single-sample/,
-  );
+  assert.throws(() => validateTarget(new T.WebGLRenderTarget(16, 16, { count: 2 })), /one 2D RGBA/);
 });
 
 test('multipass uses retained visibility and resets reused uniform padding and counters', () => {
@@ -348,4 +347,89 @@ test('lit cameras use a scene pass and clear reuses the recorded attachment unti
   target.dispose();
   passes.dispose();
   assert.equal(drops.length, 2);
+});
+
+test('MSAA attachment, program and canvas depth track target properties and resize', () => {
+  const images = [],
+    programs = [],
+    released = [];
+  const passes = new TargetPasses({
+    adapter: () => 'mock',
+    target_draw: () => true,
+    target_buffer() {},
+    target_image: (id, width, height, flags) => images.push({ id, width, height, flags }),
+    target_program: (_, __, params) => programs.push([...params]),
+    target_release: (id) => released.push(id),
+  });
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(55, 1, 0.1, 10);
+  const t = new T.WebGLRenderTarget(48, 48, { type: T.HalfFloatType, samples: 4 });
+  camera.position.z = 3;
+  scene.add(new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial()));
+  const info = { render: { frame: 0 } };
+  const draw = (target) =>
+    passes.draw(target, scene, camera, { width: 64, height: 64 }, new T.Color(), info);
+  draw(t);
+  draw(t);
+  assert.equal(images.length, 1);
+  assert.equal(images[0].flags & 71, 71);
+  t.samples = 0;
+  draw(t);
+  assert.equal(images[1].flags & 71, 7);
+  assert.equal(programs.length, 2);
+  t.samples = 4;
+  draw(t);
+  assert.equal(images[2].flags & 71, 71);
+  assert.equal(programs.length, 2);
+  t.setSize(12, 20);
+  draw(t);
+  assert.ok(released.includes(images[0].id));
+  assert.equal(images[3].width, 12);
+  assert.equal(images[3].height, 20);
+  assert.equal(programs.length, 2);
+  t.depthBuffer = false;
+  draw(t);
+  assert.equal(images[4].flags & 71, 67);
+  assert.equal(programs[2][2] & 4, 0);
+  draw(null);
+  assert.equal(programs[3][1], 0);
+  assert.equal(programs[3][2] & 4, 4);
+  t.dispose();
+  passes.dispose();
+});
+
+test('target material blend and color write changes invalidate shader state', () => {
+  const flags = [];
+  const passes = new TargetPasses({
+    adapter: () => 'mock',
+    target_draw: () => true,
+    target_buffer() {},
+    target_program: (_, __, params) => flags.push(params[2]),
+    target_release() {},
+  });
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(60, 1, 0.1, 10);
+  const material = new T.MeshBasicMaterial({ transparent: true });
+  scene.add(new T.Mesh(new T.PlaneGeometry(), material));
+  camera.position.z = 3;
+  const run = () =>
+    passes.draw(null, scene, camera, { width: 32, height: 32 }, new T.Color(), {
+      render: { frame: 0 },
+    });
+  run();
+  material.blending = T.AdditiveBlending;
+  run();
+  material.premultipliedAlpha = true;
+  run();
+  material.colorWrite = false;
+  run();
+  material.blending = T.NoBlending;
+  run();
+  assert.deepEqual(
+    flags.map((f) => f & (32 | 256 | 512 | 1024)),
+    [32, 256, 256 | 1024, 256 | 1024 | 512, 1024 | 512],
+  );
+  material.blending = T.CustomBlending;
+  assert.throws(run, /unsupported material blending/);
+  passes.dispose();
 });
