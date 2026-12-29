@@ -72,6 +72,45 @@ function fixture() {
   return { mesh, material, scene, orm, images, batches, backend, draw };
 }
 
+test('Phong keeps its linear specular tint on resident geometry', () => {
+  const { mesh, batches, draw } = fixture();
+  const mat = (mesh.material = new T.MeshPhongMaterial({ specular: 0xffaa00, shininess: 5 }));
+  draw();
+  const uniforms = () => [...batches.values()][0].params;
+  assert.deepEqual(Array.from(uniforms().slice(56)), [1, Math.fround(mat.specular.g), 0, 6]);
+  mat.specular.set(0x220000);
+  mat.shininess = 10;
+  assert.equal(draw().geometryUploads, 0);
+  assert.equal(uniforms()[56], Math.fround(mat.specular.r));
+  assert.equal(uniforms()[59], 11);
+});
+
+test('fragment AO shares the ORM allocation without baking shadows into vertex tint', () => {
+  const { material, orm, images, backend, draw } = fixture();
+  let sample;
+  backend.pbr_ao = (id, rough, metal, normal, params, emission, ao) => {
+    assert.equal(rough, ao);
+    sample = params;
+  };
+  material.aoMap = orm;
+  material.aoMapIntensity = 0.6;
+  const info = draw();
+  assert.equal(info.fragmentAO, 1);
+  assert.equal(info.vertexAO, 0);
+  assert.equal(images.size, 2);
+  assert.equal(sample.length, 56);
+  assert.equal(sample[47], Math.fround(0.6));
+  material.aoMapIntensity = 0.2;
+  assert.equal(draw().textureUploads, 0);
+  assert.equal(sample[47], Math.fround(0.2));
+  orm.offset.x = 0.5;
+  draw();
+  assert.equal(sample[50], 0.5);
+  material.aoMapIntensity = 0;
+  assert.equal(draw().fragmentAO, 0);
+  assert.equal(images.size, 2);
+});
+
 test('linear source lifetime, independent material bindings, edits and final release', () => {
   const { scene, mesh, material, orm, draw, images, batches } = fixture();
   const copy = mesh.clone();
@@ -388,4 +427,39 @@ test('base DataTexture respects minification and invalidates its pyramid only on
   map.mipmaps[1].data = new Uint8Array(4);
   draw();
   assert.equal(uploads.length, 4);
+});
+
+test('trilinear emissive mip revisions stay separate from ORM and single-level views', () => {
+  const { material, orm, images, batches, backend, draw, scene } = fixture();
+  material.emissive.set(0xffffff);
+  const mask = (material.emissiveMap = orm.clone());
+  mask.magFilter = T.LinearFilter;
+  mask.minFilter = T.LinearMipmapLinearFilter;
+  mask.generateMipmaps = true;
+  mask.colorSpace = T.SRGBColorSpace;
+  const generations = [];
+  backend.pbr_mips = function (id, w, h, bytes, srgb) {
+    generations.push(srgb);
+    this.pbr_image(id, w, h, bytes);
+  };
+  const binding = () => [...batches.values()][0];
+  draw();
+  assert.notEqual(binding().emission, binding().rough);
+  const first = binding().emission;
+  assert.equal(draw().surfaceEdits, 0);
+  mask.colorSpace = T.LinearSRGBColorSpace;
+  draw();
+  assert.ok(!images.has(first));
+  assert.deepEqual(generations, [true, false]);
+  material.map = mask;
+  draw();
+  assert.equal(binding().params[46], 2);
+  assert.notEqual(binding().emission, 0);
+  material.map = null;
+  mask.minFilter = T.LinearFilter;
+  draw();
+  assert.equal(binding().emission, binding().rough);
+  scene.clear();
+  draw();
+  assert.equal(images.size, 0);
 });

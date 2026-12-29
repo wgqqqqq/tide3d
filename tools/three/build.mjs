@@ -61,6 +61,7 @@ for (const file of [
   'index.js',
   'index.d.ts',
   'scene.js',
+  'sky.js',
   'instances.js',
   'skin.js',
   'tree.js',

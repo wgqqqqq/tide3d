@@ -20,6 +20,7 @@ export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
 export * from './stream.js';
 export * from './effects.js';
 export * from './traffic.js';
+export * from './logistics.js';
 export * from './settlement.js';
 export * from './procedural.js';
 export { NavGrid } from './navigation.js';

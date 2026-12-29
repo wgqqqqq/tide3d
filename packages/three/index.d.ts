@@ -166,6 +166,7 @@ export interface TideFrameInfo {
   readonly expandedPoints: number;
   readonly expandedSegments: number;
   readonly independentEmissiveMaps: number;
+  readonly fragmentAO: number;
   readonly vertexAO: number;
   readonly diagnostics?: { readonly skipped: number; readonly simplified: number };
   readonly instanceBytes: number;
@@ -177,6 +178,8 @@ export class TideRenderer {
   /** @internal Screen-space root for GamePanel and HUD composition. */
   readonly overlayRoot: import('three/src/Three.Core.js').Scene;
   diagnostics: boolean;
+  /** Set false and clear() explicitly to composite screen passes sampling render targets. */
+  autoClear: boolean;
   readonly domElement: HTMLCanvasElement;
   readonly ready: Promise<void>;
   readonly info: {
@@ -199,7 +202,7 @@ export class TideRenderer {
     readonly tide: TideFrameInfo | null;
   };
   outputColorSpace: 'srgb';
-  toneMapping: 0 | 4;
+  toneMapping: 0 | 4 | 7;
   toneMappingExposure: number;
   /** PCF and PCFSoft currently share the engine 3×3 filter. */
   readonly shadowMap: { enabled: boolean; type: 1 | 2 };

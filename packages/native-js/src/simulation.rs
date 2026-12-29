@@ -9,6 +9,7 @@ pub fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 
 fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;
     instance.set("createTraffic", Func::from(traffic))?;
     instance.set("createCombat", Func::from(combat))?;
@@ -88,6 +89,37 @@ fn create<'js>(ctx: Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, scene.borrow().snapshot())),
     )?;
     Ok(instance)
+}
+
+fn logistics<'js>(
+    ctx: Ctx<'js>,
+    count: u32,
+    seed: u32,
+    config: String,
+    saved: String,
+) -> rquickjs::Result<Object<'js>> {
+    let batch = tide3d_three::logistics::LogisticsBatch::new(count, seed, &config, &saved)
+        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+    let batch = Rc::new(RefCell::new(batch));
+    let step = batch.clone();
+    let read = batch.clone();
+    let out = Object::new(ctx)?;
+    out.set(
+        "step",
+        Func::from(move |ctx: Ctx<'js>, closure: i32, priority: i32| {
+            let data = step
+                .borrow_mut()
+                .step(closure, priority)
+                .map_err(|e| Exception::throw_message(&ctx, &e))?;
+            TypedArray::new(ctx, data)
+        }),
+    )?;
+    out.set(
+        "observe",
+        Func::from(move |ctx: Ctx<'js>| TypedArray::new(ctx, read.borrow().observe())),
+    )?;
+    out.set("snapshot", Func::from(move || batch.borrow().snapshot()))?;
+    Ok(out)
 }
 
 fn settlement<'js>(

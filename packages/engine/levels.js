@@ -4,6 +4,7 @@ import { DetailLevels } from './detail.js';
 import { buildSite } from './building.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { Logistics } from './logistics.js';
 import { Settlement } from './settlement.js';
 import { WorldClock, Escort } from './world.js';
 import { addParty, addCampaign, addNPC } from './roleplay.js';
@@ -229,6 +230,18 @@ class Level {
       inside = false;
     });
     return zone;
+  }
+  logistics(id, options) {
+    this.#live();
+    const name = key(id, 'logistics ID');
+    const model = this.own(new Logistics(options));
+    this.persist('logistics:' + name, {
+      save: () => model.snapshot(),
+      restore: (data) => model.restore(data),
+    });
+    this.#observe('logistics', name, () => model.stats);
+    this.onTick(() => model.step());
+    return model;
   }
   settlement(id, options) {
     this.#live();

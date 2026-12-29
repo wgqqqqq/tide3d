@@ -90,7 +90,8 @@ export function readsTarget(scene) {
 function basic(m, instanced, screen, colored) {
   // The linear output of an sRGB UI texture must be encoded once when
   // composing directly to the display. Intermediate targets stay linear.
-  const encode = screen && m.toneMapped === false && m.map?.colorSpace === SRGBColorSpace;
+  const encode = screen && (m.map?.isRenderTargetTexture ||
+    (m.toneMapped === false && m.map?.colorSpace === SRGBColorSpace));
   return {
     uniforms: { tint: { value: m.color }, opacity: { value: m.opacity }, map: { value: m.map } },
     vertexShader:
@@ -242,7 +243,7 @@ export function packMips(t) {
   }
   return out;
 }
-function translate(m, instanced, colored) {
+function translate(m, instanced, colored, screen) {
   const clean = (s) =>
     s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').replace(/precision\s+\w+\s+float\s*;/g, '');
   const defines = m.defines ?? {};
@@ -253,6 +254,12 @@ function translate(m, instanced, colored) {
     fs = guardedInputs(clean(m.fragmentShader), defines, [
       m.premultipliedAlpha && 'PREMULTIPLIED_ALPHA',
     ]);
+  // three.js writes linear RGB to intermediate targets. Encode once on
+  // presentation, using the same piecewise transfer as MeshBasicMaterial.
+  fs = fs.replace(/^[ \t]*#include\s*<colorspace_fragment>/gm, screen
+    ? '{vec3 c=max(gl_FragColor.rgb,vec3(0.0));vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;' +
+      'gl_FragColor.rgb=mix(c*12.92,high,step(vec3(0.0031308),c));}'
+    : '');
   const attrs = new Map([
       ['position', 3],
       ['normal', 3],
@@ -459,6 +466,10 @@ export class TargetPasses {
   #uniforms = new Float32Array(1024);
   #next = 0;
   #screen = {};
+  #layers = null;
+  resetScreen() {
+    this.#layers = null;
+  }
   #cache = new WeakMap();
   #dispose = new Set();
   #mixed = false;
@@ -541,6 +552,7 @@ export class TargetPasses {
     return this.#image(target.texture, target);
   }
   clear(target, canvas, color) {
+    if (!target) this.resetScreen();
     const id = target ? this.attachment(target) : 0;
     return this.backend.target_draw(
       id,
@@ -786,7 +798,7 @@ export class TargetPasses {
     ]);
     let p = this.#programs.get(key);
     if (!p) {
-      p = translate(shader, instanced, colored);
+      p = translate(shader, instanced, colored, !target);
       const vertices = [],
         instances = [],
         layout = [];
@@ -827,7 +839,7 @@ export class TargetPasses {
     });
     return p;
   }
-  draw(target, scene, camera, canvas, clear, info, mixedObjects = null) {
+  draw(target, scene, camera, canvas, clear, info, mixedObjects = null, preserve = false) {
     this.#mixed = !!mixedObjects;
     const backend = this.backend;
     const c = (this.counters = {
@@ -890,6 +902,7 @@ export class TargetPasses {
       shaderUpdates: 0,
       customHooks: 0,
       independentEmissiveMaps: 0,
+      fragmentAO: 0,
       vertexAO: 0,
       instances: 0,
       visibilityDispatches: 0,
@@ -908,7 +921,19 @@ export class TargetPasses {
     data[1] = bg.g;
     data[2] = bg.b;
     data[3] = 1;
-    const commands = [],
+    // A native SurfaceTexture is presented once. For explicit autoClear=false
+    // replay prior canvas commands with frozen uniforms before the next layer.
+    // Offscreen draws keep their normal independent attachment lifetime.
+    const prior = preserve && this.#layers;
+    if (!target && !mixedObjects) this.resetScreen();
+    if (prior) {
+      requireValue(prior.width === canvas.width && prior.height === canvas.height,
+        'clear the screen after resizing');
+      requireValue(prior.count < 64, 'clear the screen before composing more than 64 layers');
+      data.set(prior.values);
+      used = prior.values.length;
+    }
+    const commands = prior ? Array.from(prior.words) : [],
       objects = [];
     const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
     const start = clock();
@@ -971,7 +996,7 @@ export class TargetPasses {
     // the screen. Always capture user uniforms anew, even if version is
     // unchanged: arrays, colors and getter-backed values are live.
     const stream =
-      !mixedObjects && backend.target_draw_compact
+      !preserve && !mixedObjects && backend.target_draw_compact
         ? target
           ? this.#record(target)
           : this.#screen
@@ -1163,8 +1188,14 @@ export class TargetPasses {
       stream.draws = null;
       if (!backend.target_draw_compact(id, calls, words, data.subarray(0, used))) return;
       stream.draws = next;
-    } else if (!backend.target_draw(id, canvas.width, canvas.height, words, data.subarray(0, used)))
-      return;
+    } else {
+      if (!backend.target_draw(id, canvas.width, canvas.height, words, data.subarray(0, used), !!prior))
+        return;
+      if (preserve) this.#layers = {
+        width: canvas.width, height: canvas.height, count: (prior?.count ?? 0) + 1,
+        words, values: data.slice(0, used),
+      };
+    }
     c.passDraws = calls;
     c.submitMs = start == null ? null : clock() - synced;
     c.materialSlots = this.#programs.size;

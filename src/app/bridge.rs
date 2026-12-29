@@ -18,6 +18,11 @@ pub struct BatchRenderer {
 }
 
 impl BatchRenderer {
+    /// Replace the single projected spotlight image for this view.
+    pub fn set_projector(&mut self, device: &wgpu::Device, view: wgpu::TextureView) {
+        self.renderer.set_projector(device, view);
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let mut renderer = DrivenRenderer::new(device);
         renderer.set_visibility_cache(true);
@@ -80,6 +85,27 @@ impl BatchRenderer {
         id: u32,
         maps: [Option<&wgpu::TextureView>; 4],
         params: &[f32; 48],
+    ) -> AppResult {
+        let mut extended = [0.; 60];
+        extended[..48].copy_from_slice(params);
+        extended[47] = 0.;
+        self.surface_maps_with_occlusion(
+            device,
+            id,
+            [maps[0], maps[1], maps[2], maps[3], None],
+            &extended,
+        )
+    }
+
+    /// Optional linear red-channel occlusion texture. Word 47 is the
+    /// indirect light occlusion strength, 48..56 the UV transform and the last
+    /// vector holds optional linear Phong specular RGB and one plus shininess.
+    pub fn surface_maps_with_occlusion(
+        &mut self,
+        device: &wgpu::Device,
+        id: u32,
+        maps: [Option<&wgpu::TextureView>; 5],
+        params: &[f32; 60],
     ) -> AppResult {
         if !params.iter().all(|x| x.is_finite()) {
             return Err("Non-finite surface parameters".into());

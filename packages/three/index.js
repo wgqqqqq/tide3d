@@ -7,6 +7,7 @@ import {
   SRGBColorSpace,
   NoToneMapping,
   ACESFilmicToneMapping,
+  NeutralToneMapping,
   PCFShadowMap,
   PCFSoftShadowMap,
 } from './three.core.js';
@@ -47,6 +48,7 @@ export class TideRenderer {
   // Explicit diagnostic pass for compatibility testing. Default rendering
   // must still reject features that cannot be faithfully represented.
   diagnostics = false;
+  autoClear = true;
   unsupportedPrimitives = 'error';
   shaderPolicy = globalThis.__tideHost?.shaderPolicy ?? 'strict';
   outputColorSpace = SRGBColorSpace;
@@ -114,6 +116,7 @@ export class TideRenderer {
   }
   #frame = (time) => {
     this.#request = null;
+    this.#passes?.resetScreen();
     this.#loop?.(time);
     this.#schedule();
   };
@@ -219,9 +222,13 @@ export class TideRenderer {
   #exposure() {
     if (
       this.outputColorSpace !== SRGBColorSpace ||
-      (this.toneMapping !== NoToneMapping && this.toneMapping !== ACESFilmicToneMapping)
+      (this.toneMapping !== NoToneMapping &&
+        this.toneMapping !== ACESFilmicToneMapping &&
+        this.toneMapping !== NeutralToneMapping)
     )
-      throw new Error('Tide3D requires sRGB and NoToneMapping or ACESFilmicToneMapping');
+      throw new Error(
+        'Tide3D requires sRGB and NoToneMapping, NeutralToneMapping or ACESFilmicToneMapping',
+      );
     if (this.shadowMap.enabled && ![PCFShadowMap, PCFSoftShadowMap].includes(this.shadowMap.type))
       throw new Error('Tide3D supports PCF shadows');
     if (this.toneMapping === NoToneMapping) return null;
@@ -229,7 +236,10 @@ export class TideRenderer {
       throw new RangeError('Exposure must be finite and nonnegative');
     // Match WebGLRenderer: intermediate camera targets carry scene light.
     // Applying ACES here would clip highlights before the bloom threshold.
-    return this.#target ? null : this.toneMappingExposure;
+    if (this.#target) return null;
+    return this.toneMapping === NeutralToneMapping
+      ? -1 - this.toneMappingExposure
+      : this.toneMappingExposure;
   }
   compile(scene, camera) {
     if (this.#disposed) throw new Error('Cannot compile after dispose()');
@@ -248,10 +258,13 @@ export class TideRenderer {
       this.#sync.draw(
         {
           upload: backend.upload.bind(backend),
+          projector_image: backend.projector_image?.bind(backend),
           environment_hdr: backend.environment_hdr?.bind(backend),
           environment_image: backend.environment_image?.bind(backend),
           environment_light: backend.environment_light?.bind(backend),
           pbr_image: backend.pbr_image?.bind(backend),
+          pbr_mips: backend.pbr_mips?.bind(backend),
+          pbr_ao: backend.pbr_ao?.bind(backend),
           pbr_maps: backend.pbr_maps?.bind(backend),
           pose: backend.pose?.bind(backend),
           shade: backend.shade?.bind(backend),
@@ -308,7 +321,16 @@ export class TideRenderer {
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {
       this.#passes ??= new TargetPasses(this.#backend);
-      this.#passes.draw(this.#target, scene, camera, this.domElement, this.#clear, this.info);
+      this.#passes.draw(
+        this.#target,
+        scene,
+        camera,
+        this.domElement,
+        this.#clear,
+        this.info,
+        null,
+        !this.autoClear && !this.#target && !scene.background,
+      );
     } else {
       const target = this.#target;
       if (target) this.#passes ??= new TargetPasses(this.#backend);

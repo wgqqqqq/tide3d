@@ -2,6 +2,7 @@
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
 import { mipFlags, packMips } from './targets.js';
 import { InstanceRuns } from './instances.js';
+import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
 import { expandPrimitive, quads } from './primitives.js';
@@ -19,6 +20,7 @@ import {
   TangentSpaceNormalMap,
   NearestFilter,
   LinearFilter,
+  LinearMipmapLinearFilter,
   LinearSRGBColorSpace,
   SRGBColorSpace,
   NoColorSpace,
@@ -198,6 +200,16 @@ function wrapMode(value) {
 
 // SurfaceMaps in driven/shading.wgsl. Preserve raw UV0 in the vertex stream
 // and apply each affine transform separately, before wrapping and image flip.
+function fragmentAO(m, backend) {
+  const map = activeAO(m);
+  return map &&
+    backend.pbr_ao &&
+    m.isMeshStandardMaterial &&
+    map.channel === 0 &&
+    !map.mipmaps?.length
+    ? map
+    : null;
+}
 function writeTransform(dst, offset, map) {
   if (map.matrixAutoUpdate) map.updateMatrix();
   const e = map.matrix.elements;
@@ -218,8 +230,21 @@ function writeTransform(dst, offset, map) {
 
 // Revisions are keyed by Source. The GPU can expose the same bytes through
 // linear and sRGB views, without uploading another copy for emissiveMap.
+function generatedEmission(map) {
+  return (
+    map.generateMipmaps &&
+    !map.mipmaps?.length &&
+    map.minFilter === LinearMipmapLinearFilter &&
+    map.magFilter === LinearFilter
+  );
+}
+
 class SurfaceImages {
   #records = new WeakMap();
+  // The same Source may feed a linear ORM texture and an sRGB emissive
+  // texture. They only share an allocation when the mip contents match.
+  #linearMips = new WeakMap();
+  #srgbMips = new WeakMap();
   #next = 0;
 
   release(backend, records, counters) {
@@ -235,8 +260,17 @@ class SurfaceImages {
     // Upload resets the Rust binding, even if validation below throws.
     if (replaced) batch.surfaceParams = null;
     const m = batch.material;
+    const ao = fragmentAO(m, backend);
     const maps = [m.roughnessMap, m.metalnessMap, m.normalMap, m.emissiveMap];
-    const params = new Float32Array(48);
+    if (ao) maps.push(ao);
+    const params = new Float32Array(m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
+    if (m.isMeshPhongMaterial) {
+      if (m.specularMap) fail('MeshPhongMaterial.specularMap is unsupported');
+      m.specular.toArray(params, 56);
+      // Reserve zero for the standard path, including older surface records.
+      params[59] = 1 + Math.max(m.shininess, 0);
+    }
+    if (ao) params[47] = m.aoMapIntensity;
     if (m.isMeshPhysicalMaterial && m.clearcoat > 0) {
       if (!Number.isFinite(m.clearcoat) || !Number.isFinite(m.clearcoatRoughness))
         fail('invalid clearcoat');
@@ -283,24 +317,32 @@ class SurfaceImages {
           records.push(null);
           continue;
         }
+        const generate = i === 3 && generatedEmission(map);
         if (i === 3) {
           params[44] = Number(map.magFilter === NearestFilter);
           params[45] = Number(map.colorSpace === SRGBColorSpace);
           if (map === m.map) {
             // Reuse the base sample (including the linear view for data textures).
-            params[46] = 1;
-            records.push(null);
-            continue;
+            params[46] = generate ? 2 : 1;
+            if (!generate) {
+              records.push(null);
+              continue;
+            }
           }
         }
-        writeTransform(params, 12 + i * 8, map);
+        writeTransform(params, i === 4 ? 48 : 12 + i * 8, map);
         const source = map.source ?? map;
-        let record = this.#records.get(source);
+        const srgb = map.colorSpace === SRGBColorSpace;
+        const cache = generate ? (srgb ? this.#srgbMips : this.#linearMips) : this.#records;
+        let record = cache.get(source);
         if (!record?.refs || record.version !== source.version || record.image !== map.image) {
           const [width, height, bytes] = pixels(map);
           record = { id: ++this.#next, refs: 0, version: source.version, image: map.image };
-          backend.pbr_image(record.id, width, height, bytes);
-          this.#records.set(source, record);
+          if (generate) {
+            if (!backend.pbr_mips) fail('emissiveMap generated mipmaps require pbr_mips');
+            backend.pbr_mips(record.id, width, height, bytes, srgb);
+          } else backend.pbr_image(record.id, width, height, bytes);
+          cache.set(source, record);
           counters.transferCalls++;
           counters.textureUploads++;
           counters.textureBytes += bytes.byteLength;
@@ -317,7 +359,8 @@ class SurfaceImages {
         return;
       }
       const [rough, metal, normal, emission] = records.map((r) => r?.id ?? 0);
-      backend.pbr_maps(batch.id, rough, metal, normal, params, emission);
+      if (ao) backend.pbr_ao(batch.id, rough, metal, normal, params, emission, records[4]?.id ?? 0);
+      else backend.pbr_maps(batch.id, rough, metal, normal, params, emission);
       counters.transferCalls++;
       counters.transferBytes += params.byteLength;
       counters.surfaceEdits++;
@@ -397,14 +440,15 @@ function geometry(backend, batch, mesh, material, start, count, images, counters
         (material.roughnessMap ||
           material.metalnessMap ||
           material.normalMap ||
-          material.emissiveMap)),
+          material.emissiveMap ||
+          fragmentAO(material, backend))),
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
   if (rgb && (rgb.itemSize !== 3 || rgb.count !== p.count))
     fail('expected RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
-  const ao = activeAO(material);
+  const ao = fragmentAO(material, backend) ? null : activeAO(material);
   const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
   if (ao?.matrixAutoUpdate) ao.updateMatrix();
   // Frequently rewritten triangle lists retain a stable vertex addressing
@@ -676,16 +720,17 @@ function strictMaterialIssue(m, scene, backend) {
     return 'per-material envMap is not sampled. Use scene.environment on a standard material.';
   const mask = m.emissiveMap;
   if (mask && m.emissiveIntensity && (m.emissive?.r || m.emissive?.g || m.emissive?.b)) {
+    const generate = generatedEmission(mask);
     if (
       mask.mipmaps?.length ||
-      (mask.minFilter !== NearestFilter && mask.minFilter !== LinearFilter)
+      (!generate && mask.minFilter !== NearestFilter && mask.minFilter !== LinearFilter)
     )
-      return 'emissiveMap does not support mipmaps. Set minFilter and magFilter to LinearFilter or NearestFilter.';
-    if (mask.magFilter !== mask.minFilter || mask.anisotropy > 1)
+      return 'emissiveMap supports only automatically generated mipmaps. Use LinearMipmapLinearFilter minFilter with LinearFilter magFilter or disable mip filtering.';
+    if ((!generate && mask.magFilter !== mask.minFilter) || mask.anisotropy > 1)
       return 'emissiveMap needs matching minFilter and magFilter and anisotropy = 1.';
   }
-  if (activeAO(m))
-    return "aoMap only supports vertex AO and can miss occlusion. Bake it or explicitly set shaderPolicy = 'legacy'.";
+  if (activeAO(m) && !fragmentAO(m, backend))
+    return "aoMap requires a standard material, UV0 and an occlusion-capable backend. Bake it or explicitly set shaderPolicy = 'legacy'.";
   if (!m.isMeshPhysicalMaterial) return;
   let unsupported;
   if (m.transmission) unsupported = 'transmission';
@@ -798,8 +843,11 @@ function viewData(scene, camera, background, lights, shadows) {
   const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
-  if ((scene.background && !scene.background.isColor) || (fog && !fog.isFog && !fog.isFogExp2))
-    fail('only solid backgrounds, Fog and FogExp2 are supported');
+  if (
+    (scene.background && !scene.background.isColor && !scene.background.isTexture) ||
+    (fog && !fog.isFog && !fog.isFogExp2)
+  )
+    fail('only solid or equirectangular backgrounds, Fog and FogExp2 are supported');
   if (fog?.isFogExp2 && (!Number.isFinite(fog.density) || fog.density < 0))
     fail('FogExp2 density must be finite and nonnegative');
   if (fog?.isFog && !(fog.far > 0)) fail('Fog far must be positive');
@@ -808,7 +856,7 @@ function viewData(scene, camera, background, lights, shadows) {
     eye.x,
     eye.y,
     eye.z,
-    scene.background?.getHex() ?? background,
+    scene.background?.getHex?.() ?? background,
     0,
     0,
     0,
@@ -842,12 +890,19 @@ function viewData(scene, camera, background, lights, shadows) {
     const pos = new Vector3().setFromMatrixPosition(light.matrixWorld);
     if (light.isAmbientLight) ambient.add(light.color.clone().multiplyScalar(intensity));
     else if (light.isDirectionalLight) {
-      if (sun) fail('use at most one directional light');
-      sun = true;
       if (light.target.parent === null && light.target.matrixWorldAutoUpdate)
         light.target.updateMatrixWorld();
       const d = pos.sub(new Vector3().setFromMatrixPosition(light.target.matrixWorld)).normalize();
       if (!d.lengthSq()) fail('directional light coincides with target');
+      if (sun) {
+        if (shadows && light.castShadow) fail('only the first directional light can cast shadows');
+        if (++localCount > 8)
+          fail('additional directional lights share the eight local light slots');
+        // -2 selects an unshadowed, distant constant source in the bridge.
+        data.push(color, intensity, d.x, d.y, d.z, -2);
+        continue;
+      }
+      sun = true;
       data.splice(22, 5, color, intensity, d.x, d.y, d.z);
       if (shadows && light.castShadow) {
         const shadow = light.shadow;
@@ -872,8 +927,6 @@ function viewData(scene, camera, background, lights, shadows) {
       data.splice(27, 3, color, light.groundColor.getHex(), intensity);
     } else if (light.isSpotLight) {
       const { distance, angle, penumbra, decay, target } = light;
-      if (light.map) fail('SpotLight.map projection is unsupported');
-      if (light.castShadow) fail('SpotLight.castShadow is unsupported');
       if (!(angle > 0 && angle <= Math.PI / 2)) fail('SpotLight.angle must be in (0, PI/2]');
       if (!(penumbra >= 0 && penumbra <= 1)) fail('SpotLight.penumbra must be in [0, 1]');
       if (![intensity, distance, decay].every((n) => Number.isFinite(n) && n >= 0))
@@ -883,10 +936,31 @@ function viewData(scene, camera, background, lights, shadows) {
       const aim = new Vector3().setFromMatrixPosition(target.matrixWorld);
       if (pos.equals(aim) || !Number.isFinite(pos.distanceToSquared(aim)))
         fail('SpotLight needs a finite position and distinct finite target');
+      const projected = light.map?.image?.width && light.map.image.height;
+      const casts = shadows && light.castShadow;
+      if (projected || casts) {
+        const shadow = light.shadow;
+        const { x, y } = shadow.mapSize;
+        if (x !== y || !Number.isSafeInteger(x) || x < 1)
+          fail('SpotLight.castShadow needs a positive square map');
+        shadow.updateMatrices(light);
+        const mode = projected ? (light.map.flipY ? 1 : 2) : 0;
+        const size = casts ? Math.min(x, 2048) : 0;
+        data.splice(
+          33,
+          20,
+          -(4096 * mode + size),
+          shadow.bias,
+          shadow.normalBias,
+          casts ? shadow.intensity : 0,
+          ...clipMatrix(shadow.camera),
+        );
+      }
       // Negative -(rgb+1) tags two six-word rows. Even white is exact in f32.
       data.push(-1 - color, intensity, pos.x, pos.y, pos.z, distance);
       data.push(aim.x, aim.y, aim.z, angle, penumbra, decay);
     } else if (light.isPointLight) {
+      if (light.distance < 0) fail('PointLight.distance must be nonnegative');
       if (light.decay !== 2) fail('only inverse-square point lights are supported');
       data.push(color, intensity, pos.x, pos.y, pos.z, light.distance);
     } else fail('unsupported light ' + light.type);
@@ -913,6 +987,49 @@ export class SceneSync {
   #images = new Images();
   #surfaces = new SurfaceImages();
   #environment;
+  #projector;
+  #syncProjector(backend, lights, shadows) {
+    const projected = lights.filter((l) => l.isSpotLight && (l.map || (shadows && l.castShadow)));
+    if (!projected.length) return;
+    if (
+      projected.length > 1 ||
+      (shadows && lights.some((l) => l.isDirectionalLight && l.castShadow))
+    )
+      fail('only one spotlight projection or directional shadow camera is supported');
+    const [light] = projected;
+    // Rust packs point lights first, then spots in stable order.
+    lights.splice(lights.indexOf(light), 1);
+    lights.unshift(light);
+    const map = light.map;
+    if (!map) return;
+    if (
+      !backend.projector_image ||
+      map.type !== UnsignedByteType ||
+      map.format !== RGBAFormat ||
+      map.mapping !== UVMapping ||
+      map.isRenderTargetTexture ||
+      map.isCubeTexture ||
+      map.isCompressedTexture ||
+      ![SRGBColorSpace, LinearSRGBColorSpace, NoColorSpace].includes(map.colorSpace)
+    )
+      fail('SpotLight.map requires an RGBA8 2D texture and projector backend');
+    if (!map.image?.width || !map.image?.height) return;
+    const last = this.#projector;
+    if (
+      last?.source === map.source &&
+      last.version === map.source.version &&
+      last.image === map.image &&
+      last.space === map.colorSpace
+    )
+      return;
+    backend.projector_image(...pixels(map), map.colorSpace === SRGBColorSpace);
+    this.#projector = {
+      source: map.source,
+      version: map.source.version,
+      image: map.image,
+      space: map.colorSpace,
+    };
+  }
   #frustum = new Frustum();
   #clip = new Matrix4();
 
@@ -1115,6 +1232,7 @@ export class SceneSync {
       environmentIntensity: 0,
       environmentBakes: 0,
       independentEmissiveMaps: 0,
+      fragmentAO: 0,
       vertexAO: 0,
     };
     for (const b of this.#batches.values()) b.objects.length = 0;
@@ -1124,21 +1242,29 @@ export class SceneSync {
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
         objects.push(object);
     });
+    this.#syncProjector(backend, lights, shadows);
     const view = viewData(scene, camera, background, lights, shadows);
     this.#syncEnvironment(backend, scene, counters);
-    if (exposure !== null) view.push(-2, exposure);
+    // Linear render targets must not receive the canvas sRGB conversion.
+    if (target) view.push(-4, 0);
+    else if (exposure !== null) {
+      if (exposure < 0) view.push(-3, -1 - exposure);
+      else view.push(-2, exposure);
+    }
     const frustum = this.#frustum;
     frustum.setFromProjectionMatrix(
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       camera.coordinateSystem,
     );
     const shadowVolume = lights
-      .find((l) => l.isDirectionalLight && shadows && l.castShadow)
+      .find((l) => (l.isDirectionalLight || l.isSpotLight) && shadows && l.castShadow)
       ?.shadow.getFrustum();
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
+    const sky = skyMesh(scene, camera, exposure);
+    if (sky) objects.push(sky);
     const worldCount = objects.length;
     if (overlay?.children.length) {
       overlay.updateMatrixWorld();
@@ -1149,8 +1275,8 @@ export class SceneSync {
     counters.overlayMeshes = objects.length - worldCount;
     objects.forEach((object, index) => {
       const screen = index >= worldCount;
-      const state = screen ? 1 : visible?.[index];
-      const override = screen ? null : scene.overrideMaterial;
+      const state = screen || sky === object ? 1 : visible?.[index];
+      const override = screen || sky === object ? null : scene.overrideMaterial;
       if (state === 2) {
         counters.nativeCulled++;
         counters.culled++;
@@ -1275,23 +1401,28 @@ export class SceneSync {
         counters.customHooks++;
       // Lambert uses the same per-fragment emission term as Standard.
       // Other surface maps still require the metallic-roughness pipeline.
-      const emissionCapable = m.isMeshStandardMaterial || m.isMeshLambertMaterial;
+      const emissionCapable =
+        m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial;
       if (m.emissiveMap && m.emissiveMap !== m.map) {
         if (!emissionCapable || !backend.pbr_maps || !backend.pbr_image)
           fail(
             describeMaterial(object, m, target) +
-              'independent emissiveMap requires MeshStandardMaterial or MeshLambertMaterial and a PBR-capable backend.',
+              'independent emissiveMap requires a standard, Lambert or Phong material and a PBR-capable backend.',
           );
         if (m.emissiveIntensity > 0) counters.independentEmissiveMaps++;
       }
+      const sampledAO = fragmentAO(m, backend);
       const pbr = !!(
+        sampledAO ||
         m.roughnessMap ||
         m.metalnessMap ||
         m.normalMap ||
         (m.isMeshPhysicalMaterial && m.clearcoat > 0 && backend.pbr_maps && backend.pbr_image)
       );
       const surface =
-        pbr || !!(m.emissiveMap && emissionCapable && backend.pbr_maps && backend.pbr_image);
+        pbr ||
+        (m.isMeshPhongMaterial && backend.pbr_maps && !!backend.pbr_image) ||
+        !!(m.emissiveMap && emissionCapable && backend.pbr_maps && backend.pbr_image);
       if (pbr && (!m.isMeshStandardMaterial || !backend.pbr_maps || !backend.pbr_image))
         fail('unsupported material or backend for standard surface maps');
       if (m.map?.mipmaps?.length) {
@@ -1318,7 +1449,8 @@ export class SceneSync {
               key +
               '.mipmaps unsupported. Use a single level or ShaderMaterial.',
           );
-      const ao = activeAO(m);
+      const ao = sampledAO ? null : activeAO(m);
+      if (sampledAO) counters.fragmentAO++;
       if (ao) counters.vertexAO++;
       if (m.isMeshPhysicalMaterial && m.clearcoat > 0) counters.physicalApproximations++;
       if (m.envMap && scene.environment)
@@ -1357,7 +1489,15 @@ export class SceneSync {
       if (entry?.pass !== pass) {
         counters.materialVariants++;
         const flags = shadowFlags | (colored ? 16 : 0);
-        const next = materialRow(m, perBatch, hdr, baked?.farDepth, flags, exposure, entry);
+        const next = materialRow(
+          m,
+          perBatch,
+          hdr,
+          baked?.farDepth || object === sky,
+          flags,
+          exposure,
+          entry,
+        );
         if (entry === next) counters.materialReused++;
         else keys.set(materialKey, next);
         entry = next;

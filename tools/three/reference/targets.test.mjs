@@ -490,3 +490,56 @@ test('fragment sampling, LOD diagnostics and cache follow the texture assigned t
   tex.anisotropy = 2;
   assert.throws(draw, /anisotropy 1/);
 });
+
+test('explicit screen layers preserve aligned uniforms, encode output and reset on clear', () => {
+  const submissions = [],
+    shaders = [];
+  const passes = new TargetPasses({
+    adapter: () => 'Test',
+    target_draw(id, w, h, commands, data, append) {
+      submissions.push({ id, commands, data: data.slice(), append });
+      return true;
+    },
+    target_draw_compact() {
+      assert.fail('layer composition must retain complete snapshots');
+    },
+    target_program(_, fs) {
+      shaders.push(fs);
+    },
+    target_buffer() {},
+    target_image() {},
+    target_release() {},
+  });
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 10);
+  camera.position.z = 3;
+  const mesh = new T.Mesh(
+    new T.PlaneGeometry(),
+    new T.ShaderMaterial({
+      vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'void main(){gl_FragColor=vec4(0.5);\n#include <colorspace_fragment>\n}',
+    }),
+  );
+  scene.add(mesh);
+  const info = { render: { frame: 0 } };
+  const canvas = { width: 64, height: 64 };
+  const clear = new T.Color();
+  const draw = () => passes.draw(null, scene, camera, canvas, clear, info, null, true);
+  draw();
+  mesh.position.x = 0.25;
+  draw();
+  const [a, b] = submissions;
+  assert.ok(!shaders[0].includes('#include'));
+  assert.match(shaders[0], /0\.0031308/);
+  assert.equal(a.append, false);
+  assert.equal(b.append, true);
+  assert.deepEqual(b.commands.slice(0, 9), a.commands);
+  assert.deepEqual(b.data.slice(0, a.data.length), a.data);
+  const offset = b.commands[9 + 7];
+  assert.equal(offset % 64, 0);
+  assert.equal(b.data[offset + 12], 0.25);
+  passes.clear(null, canvas, clear);
+  draw();
+  assert.equal(submissions.at(-1).append, false);
+  assert.equal(submissions.at(-1).commands.length, 9);
+});

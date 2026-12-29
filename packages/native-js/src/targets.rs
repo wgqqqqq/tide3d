@@ -67,6 +67,14 @@ impl Passes {
         }
         Ok(())
     }
+    fn subtract_presentation(&mut self) -> Result<(), String> {
+        if let Some((commands, _)) = &self.presentation {
+            let (draws, instances) = self.targets.count(commands)?;
+            self.draws -= draws;
+            self.instances -= instances;
+        }
+        Ok(())
+    }
     fn submit(&mut self, id: u32, commands: &[u32], data: &[f32]) -> Result<(), String> {
         let (draws, instances) = self.targets.count(commands)?;
         if id == 0 {
@@ -297,13 +305,32 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                   _w: u32,
                   _h: u32,
                   commands: TypedArray<u32>,
-                  data: TypedArray<f32>| {
+                  data: TypedArray<f32>,
+                  append: rquickjs::function::Opt<bool>| {
                 let mut host = state.borrow_mut();
-                if host.pending {
+                // A screen composition may extend the exact pending stream.
+                // Retain the prefix validation and reject unrelated replacements.
+                let extending = append.0 == Some(true)
+                    && id == 0
+                    && host
+                        .passes
+                        .presentation
+                        .as_ref()
+                        .is_some_and(|(old, values)| {
+                            let new_commands: &[u32] = commands.as_ref();
+                            let new_values: &[f32] = data.as_ref();
+                            new_commands.starts_with(old) && new_values.starts_with(values)
+                        });
+                if host.pending && !extending {
                     return Err(Exception::throw_message(
                         &ctx,
                         "Only one final presentation per native frame is supported",
                     ));
+                }
+                if extending && host.pending {
+                    host.passes
+                        .subtract_presentation()
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
                 }
                 host.passes
                     .submit(id, commands.as_ref(), data.as_ref())

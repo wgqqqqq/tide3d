@@ -235,7 +235,10 @@ for (const x of [0, 0.4]) {
   renderer.render(fixed, camera);
   const t = info.tide;
   payload.push(t.transferBytes);
-  assert.deepEqual([t.nodesVisited, t.transferCalls, t.geometryBytes, t.textureBytes], [2, 1, 0, 0]);
+  assert.deepEqual(
+    [t.nodesVisited, t.transferCalls, t.geometryBytes, t.textureBytes],
+    [2, 1, 0, 0],
+  );
 }
 assert.equal(payload[0], payload[1]);
 assert(payload[0] > 0);
@@ -276,7 +279,6 @@ spot.target.position.x = 4;
 relight();
 assert.equal(backend.view[62], 4);
 for (const [key, invalid, message] of [
-  ['castShadow', true, /SpotLight.castShadow/],
   ['map', new T.Texture(), /SpotLight.map/],
   ['angle', 0, /SpotLight.angle/],
   ['angle', Math.PI, /SpotLight.angle/],
@@ -291,6 +293,44 @@ for (const [key, invalid, message] of [
   assert.throws(relight, message);
   spot[key] = valid;
 }
+// A projected spot has its own perspective shadow camera. Its texture
+// persists while the light moves and is replaced only on image updates.
+renderer.toneMapping = T.NeutralToneMapping;
+spot.castShadow = true;
+relight();
+assert.equal(backend.view[33], 0);
+renderer.shadowMap.enabled = true;
+relight();
+assert.equal(backend.view[33], -512);
+assert.deepEqual(Array.from(backend.view.slice(-2)), [-3, 1.25]);
+let uploads = 0;
+backend.projector_image = (w, h, p, srgb) => {
+  assert.deepEqual([w, h, p.length, srgb], [1, 1, 4, true]);
+  uploads++;
+};
+spot.map = new T.DataTexture(new Uint8Array([0, 80, 120, 255]), 1, 1);
+spot.map.colorSpace = T.SRGBColorSpace;
+relight();
+assert.equal(backend.view[33], -8704);
+const beforeProjection = backend.view.slice(37, 53);
+spot.target.position.x -= 1;
+relight();
+assert.notDeepEqual(backend.view.slice(37, 53), beforeProjection);
+assert.equal(uploads, 1);
+spot.map.needsUpdate = true;
+relight();
+assert.equal(uploads, 2);
+const conflict = new T.SpotLight();
+conflict.castShadow = true;
+fixed.add(conflict);
+assert.throws(relight, /only one spotlight projection/);
+fixed.remove(conflict);
+spot.map = null;
+spot.castShadow = false;
+renderer.shadowMap.enabled = false;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+relight();
+assert.equal(backend.view[33], 0);
 for (let i = 0; i < 6; i++) fixed.add(new T.SpotLight());
 relight();
 assert.equal(backend.view.length, 56 + 7 * 12 + 6 + 2);

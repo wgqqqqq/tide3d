@@ -47,6 +47,7 @@ export type * from './regions.js';
 export * from './stream.js';
 export * from './effects.js';
 export * from './traffic.js';
+export * from './logistics.js';
 export * from './settlement.js';
 export * from './procedural.js';
 export type { GridObstacle } from './navigation.js';
@@ -287,6 +288,7 @@ export interface GameSnapshot {
   hud: Record<string, number>;
   ui: Record<string, string>;
   level?: string;
+  logistics?: Record<string, import('./logistics.js').LogisticsStats>;
   settlements?: Record<string, import('./settlement.js').SettlementStats>;
   clocks?: Record<string, import('./world.js').ClockSnapshot>;
   escorts?: Record<string, import('./world.js').EscortSnapshot>;

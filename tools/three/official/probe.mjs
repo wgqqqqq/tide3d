@@ -1,0 +1,177 @@
+// Injected from Playwright, outside the upstream module. No game code is rewritten.
+export function clock() {
+  const queue = new Map();
+  let n = 0,
+    t = 0,
+    seed = 314159,
+    started = false;
+  Math.random = () => {
+    if (!started && new Error().stack.split('\n')[2]?.includes('.html:')) {
+      seed = 314159;
+      started = true;
+    }
+    return (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  };
+  performance.now = () => t;
+  Date.now = () => Math.floor(t);
+  window.requestAnimationFrame = (fn) => {
+    queue.set(++n, fn);
+    return n;
+  };
+  window.cancelAnimationFrame = (id) => queue.delete(id);
+  window.pending = () => queue.size;
+  window.tick = 0;
+  window.advance = (step = true) => {
+    if (step) t = (++window.tick * 1000) / 60;
+    const todo = [...queue.values()];
+    queue.clear();
+    for (const fn of todo) fn(t);
+  };
+  const get = HTMLCanvasElement.prototype.getContext;
+  window.contexts = new Set();
+  HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+    window.contexts.add(kind);
+    return get.call(this, kind, ...args);
+  };
+}
+// QuickJS supplies its bundled core so the same observers install synchronously.
+export async function observe({ web, checkRay, core }) {
+  const T = core ?? (await import('three'));
+  let view,
+    scene,
+    camera,
+    passes = 0,
+    targets = 0,
+    weights = [];
+  function visit(r, s, c) {
+    if (!s.isScene) return;
+    view = r;
+    scene = s;
+    camera = c;
+    passes++;
+    if (r.getRenderTarget()) targets++;
+  }
+  const update = T.AnimationMixer.prototype.update;
+  T.AnimationMixer.prototype.update = function (...args) {
+    const value = update.apply(this, args);
+    weights = this._actions.map((a) => +a.getEffectiveWeight().toFixed(3));
+    return value;
+  };
+  if (web) {
+    const orig = T.TideRenderer.prototype.render;
+    T.TideRenderer.prototype.render = function (s, c) {
+      visit(this, s, c);
+      return orig.call(this, s, c);
+    };
+  } else {
+    const orig = T.Scene.prototype.onBeforeRender;
+    T.Scene.prototype.onBeforeRender = function (r, s, c, ...args) {
+      visit(r, this, c);
+      return orig.call(this, r, s, c, ...args);
+    };
+  }
+  // The glTF example enters its animation loop before the model load and
+  // compileAsync finish. Observe the scene once at time zero, then wait for
+  // the loader's own scene.add() and camera fit without advancing the clock.
+  window.modelReady = () => {
+    if (!scene) window.advance(false);
+    if (!scene?.environment || !scene.background?.isTexture) return false;
+    let loaded = false;
+    scene.traverseVisible((o) => {
+      if (o.isMesh && o.geometry.attributes.position.count > 0) loaded = true;
+    });
+    return loaded;
+  };
+  let pointer;
+  document.addEventListener('pointermove', (e) => {
+    pointer = [e.clientX, e.clientY];
+  });
+  window.sample = (count) => {
+    for (let i = 0; i < count; i++) {
+      passes = targets = 0;
+      window.advance();
+    }
+    if (!view || !passes) throw Error('No scene render');
+    const f = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      camera.coordinateSystem,
+    );
+    const items = [],
+      spots = [];
+    scene.traverseVisible((o) => {
+      if (o.isMesh) items.push(o);
+      if (o.isSpotLight) spots.push(o);
+    });
+    const m = items.find((o) => o.isInstancedMesh);
+    const {
+      instances,
+      culled,
+      gpuSkins,
+      physicalApproximations,
+      environmentApproximations,
+      environmentMap,
+    } = view.info.tide || {};
+    const rounded = (m) => m.elements.map((n) => +n.toFixed(5));
+    let pick, pickedColor;
+    if (pointer && checkRay) {
+      const ray = new T.Raycaster();
+      ray.setFromCamera(
+        new T.Vector2(
+          (pointer[0] * 2) / window.innerWidth - 1,
+          1 - (pointer[1] * 2) / window.innerHeight,
+        ),
+        camera,
+      );
+      const [hit] = ray.intersectObjects(items, false);
+      pick = hit ? (hit.instanceId ?? items.indexOf(hit.object)) : -1;
+      if (m?.instanceColor && hit?.instanceId != null) {
+        const color = new T.Color();
+        m.getColorAt(hit.instanceId, color);
+        pickedColor = color.getHex();
+      }
+    }
+    const bones = items.find((o) => o.isSkinnedMesh)?.skeleton.bones;
+    const joint = bones?.[Math.floor(bones.length / 2)]?.matrixWorld;
+    return {
+      tick: window.tick,
+      viewMatrix: rounded(camera.matrixWorldInverse),
+      projectionMatrix: rounded(camera.projectionMatrix),
+      height: view.domElement.height,
+      aspect: camera.aspect,
+      rotationX: items[0]?.rotation.x,
+      pick,
+      pointer,
+      pickedColor,
+      joint: joint && rounded(joint),
+      background: !!scene.background?.isTexture,
+      contexts: [...window.contexts],
+      camera: camera.position
+        .toArray()
+        .map((n) => n.toFixed(4))
+        .join(','),
+      width: view.domElement.width,
+      passes,
+      targets,
+      weights,
+      calls: view.info.render.calls,
+      triangles: view.info.render.triangles,
+      meshes: items.length,
+      mapCount: items.filter((o) => o.material.map?.image?.width > 0).length,
+      visible: items.filter((o) => f.intersectsObject(o)).length,
+      vertices: items.reduce((v, o) => v + o.geometry.attributes.position.count, 0),
+      skinned: items.filter((o) => o.isSkinnedMesh).length,
+      spots: spots.length,
+      spotX: spots[0]?.position.x,
+      colors: m?.instanceColor?.version ?? 0,
+      highlight: items.findIndex((o) => o.material.emissive?.getHex() === 0xff0000),
+      env: !!scene.environment,
+      instances,
+      culled,
+      gpuSkins,
+      physicalApproximations,
+      environmentApproximations,
+      environmentMap,
+      warnings: view.info.warnings?.slice(0, 4),
+    };
+  };
+}

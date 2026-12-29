@@ -6,7 +6,7 @@ const host = globalThis.__tideHost;
 
 // Replace only r188's Blob / object URL step. Its texture cache, glTF sampler,
 // color space, transform, material and skeleton code stay in charge.
-function embeddedResources(parser) {
+export function embeddedResources(parser) {
   const { buffers = [], images = [], bufferViews = [] } = parser.json;
   if ([...buffers, ...images].some(({ uri }) => uri != null && !/^data:/i.test(uri)))
     throw Error('TIDE_GLB_EXTERNAL: embed all resources in the GLB');

@@ -36,7 +36,7 @@ const material = new T.MeshStandardMaterial({ map });
 
 - 完整链路支持 RGBA8、UV0、线性或 sRGB、各轴独立 ClampToEdge 或 Repeat、各向异性 1。每级宽高除以二向下取整，最小为 1。各级独立提供紧密排列的 `Uint8Array`。编辑像素后设置 `needsUpdate`。
 - 选择带 Mipmap 的四种缩小过滤之一。片元 `texture2D` 或 `texture` 会根据屏幕足迹选级，顶点阶段默认取第零级。显式 `textureLod` 要求已启用且完整的手工级别。单级 RGBA8 数据图也能选择最近邻采样。
-- 普通贴图暂不自动生成完整多级链。点精灵、发光图、法线图、粗糙度图、金属度图和同时带上述表面图的底图不走这条多级路径。启用不支持的手工链会报错。底图按绘制批次绑定，跨批次共享手工链尚有重复上传成本。环境反射使用独立的过滤器。
+- 普通底图暂不自动生成完整多级链。点精灵、发光图、法线图、粗糙度图、金属度图和同时带上述表面图的底图不走这条多级路径。启用不支持的手工链会报错。底图按绘制批次绑定，跨批次共享手工链尚有重复上传成本。环境反射使用独立的过滤器。
 - 运行 `node tools/three/reference/sampling-check.mjs` 查看灰卡、显式和隐式级别、斜视棋盘读回结果。准备步骤见[暮色石廊](../../examples/dusk-gallery/README.md)。
 
 ## 支持范围
@@ -48,11 +48,12 @@ const material = new T.MeshStandardMaterial({ map });
 | `emissiveMap` | supported | Standard、Physical 与 Lambert 可单独使用 RGBA8 UV0 发光图，采样 RGB 乘 `emissive` 与 `emissiveIntensity`，不乘底色。支持 sRGB、线性和无颜色空间。纹理与底色相同时复用采样。支持独立变换和翻转，详见[夜港](../../examples/nightport/port.ts) |
 | `MeshPhysicalMaterial` 清漆 | approximate | 实时路径使用 `clearcoat` 和 `clearcoatRoughness` 两个标量。各量化为 8 位，叠加 GGX 高光和环境反射，使用底层法线。仅标量时无需 UV。标量有量化损失时，`renderer.info.warnings` 按材质记录一次 `CLEARCOAT_UNORM8`。默认严格路径拒绝生效的清漆贴图、透射、虹彩与未实现的非默认物理属性。见[车漆](../../examples/apex-drive/coupe.ts) |
 | 数据来源 | supported | 普通线性 RGBA8 二维图像和 `Uint8Array` 的 `DataTexture`，颜色空间用默认 `NoColorSpace` 或 `LinearSRGBColorSpace`。几何需要 `uv`，每张图都可单独设置变换、翻转、重复、镜像重复或边缘钳制 |
-| 过滤与光照 | approximate | 发光图只采样一级。严格模式要求生效的发光图使用相同的 `minFilter` 和 `magFilter`（`NearestFilter` 或 `LinearFilter`）、单级纹理和各向异性 1。粗糙度、金属度和法线仍为单级双线性。活动 `aoMap` 的顶点近似仅允许显式 `legacy` 模式 |
+| 过滤与光照 | approximate | 发光图支持自动生成多级纹理。将 `generateMipmaps` 设为 `true`，缩小用 `LinearMipmapLinearFilter`，放大用 `LinearFilter`。单级纹理使用相同的 `NearestFilter` 或 `LinearFilter`。两种模式都要求各向异性为 1。严格模式拒绝手工发光图多级链。粗糙度、金属度和法线仍为单级双线性 |
+| `aoMap` | approximate | Standard 和 Physical 对线性 RGBA8 UV0 纹理的 R 分量逐片元采样，`aoMapIntensity` 调节间接光遮蔽。暂不支持手工 AO 多级链。旧顶点近似仅允许显式 `legacy` 模式 |
 | 非法组合 | unsupported | 非标准材质路径、对象空间法线、缺 UV、非 UV0、sRGB 数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
 | 移动端实际显示 | untested | 原生绑定与 Web 复用着色器，真机画面需要独立验证 |
 
-本次范围是公开材质属性的实时渲染。资产导入器如何提供这些属性须单独核对。已有 Rust `StandardMaterial`、8 个浮点数的调色板行与 32 字节顶点步长保持不变。绑定在绘制批次上处理，同材质实例可合批，数据图材质对象之间分批。每个带图批次使用 192 字节参数。图像版本按 `Source` 共享，G/B 引用同一个 Texture 时只采样一次，线性数据和 sRGB 底色分别上传。
+本次范围是公开材质属性的实时渲染。资产导入器如何提供这些属性须单独核对。已有 Rust `StandardMaterial`、8 个浮点数的调色板行与 32 字节顶点步长保持不变。绑定在绘制批次上处理，同材质实例可合批，数据图材质对象之间分批。普通表面图传递 192 字节参数，带逐片元 AO 时传递 224 字节。相同多级生成方式的图像版本按 `Source` 共享，G/B 引用同一个 Texture 时只采样一次，线性数据和 sRGB 底色分别上传。
 
 修改像素后设 `texture.needsUpdate = true`。只改 `normalScale` 或数据图变换无需重新上传几何。图像尚未加载时使用标量或几何法线。检查 `renderer.info.tide` 的 `pendingSurfaceMaps`、`surfaceBatches`、`surfaceEdits`、`textureUploads` 和 `textureBytes`。最后一个持有该版本的批次释放后，桥接层移除图像句柄。不同相机间暂时隐藏的批次遵循原有保留策略。
 
@@ -86,7 +87,7 @@ scene.environmentRotation.y = Math.PI / 8;
 | 全景图 | supported | 实时后端接收可读的 RGBA8 二维图像。默认 `DataTexture` 先放南极一行，最后放北极一行。北极在首行时设 `flipY = true`。默认颜色空间与 `LinearSRGBColorSpace` 按线性值读取，`SRGBColorSpace` 在预过滤前解码，忽略 Alpha |
 | 线性 HDR 全景 | supported | `new T.DataTexture(halfs, width, height, T.RGBAFormat, T.HalfFloatType)`，其中 `halfs` 为 `Uint16Array` 的 IEEE 754 半精度位模式。设置等距柱状反射映射，颜色空间为线性或默认值。Rust 按采样覆盖范围读取不同分辨率的全景，保留超过 1 的辐亮度。见[示例](../../examples/showcase/runtime.ts) |
 | 环境光照 | approximate | 使用 Rust [环境光](../../docs/modern.md)管线。漫反射按法线采样 8×8 的余弦加权立方体，反射按视角和法线采样 64×64 到 1×1 的七级 GGX 预过滤立方体。金属度控制漫反射和反射颜色，粗糙度选择层级，Fresnel 使用近似值。结果与原版 PMREM 可能不同 |
-| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 沿用粗糙度换算，Lambert 只取漫反射。Basic 和 Toon 保留原表现。环境图与场景中的灯光叠加，背景仍用纯色 |
+| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 的直接光使用 Blinn–Phong 高光颜色和光泽度，暂不支持高光贴图，Lambert 只取漫反射。Basic 和 Toon 保留原表现。环境图与场景中的灯光叠加，背景仍用纯色 |
 | 动态调整 | supported | `environmentIntensity` 默认为 1，须有限且非负。设为 0 暂停照明并保留预过滤结果。`environmentRotation.y` 按弧度绕竖轴旋转。恢复强度、转动相机或绕 Y 轴旋转都无需重新上传图像 |
 | 不支持的组合 | unsupported | 暂不支持 Float32 全景、直接传入压缩的 .hdr 文件、立方体、压缩图、视频、渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。默认严格路径拒绝有效的逐材质 `envMap`，请使用 `scene.environment`。显式 `legacy` 路径保留 `environmentApproximations` 计数 |
 

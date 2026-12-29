@@ -51,11 +51,16 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
     // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
-    let (lights, exposure) = match lights {
-        [points @ .., -2., exposure] if points.len().is_multiple_of(6) && *exposure >= 0. => {
-            (points, Some(*exposure))
+    let (lights, exposure, neutral, linear_target) = match lights {
+        // A sampled camera pass stores linear radiance. The final canvas
+        // shader owns the display transfer, even for an ordinary RGBA8 target.
+        [points @ .., -4., 0.] if points.len().is_multiple_of(6) => (points, None, false, true),
+        [points @ .., mode, exposure]
+            if matches!(*mode, -2. | -3.) && points.len().is_multiple_of(6) && *exposure >= 0. =>
+        {
+            (points, Some(*exposure), *mode == -3., false)
         }
-        _ => (lights, None),
+        _ => (lights, None, false, false),
     };
     if !view.iter().chain(palette).all(|v| v.is_finite())
         || !lights.len().is_multiple_of(6)
@@ -84,6 +89,16 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                     .cone(angle, penumbra)
                     .decay(decay),
             )?;
+        } else if range == -2. {
+            // Keep the eight-slot light layout. Approximate secondary suns
+            // with an unattenuated source far beyond ordinary scene bounds.
+            let direction = Vec3::new(x, y, z)
+                .try_normalize()
+                .ok_or("Invalid additional directional light")?;
+            let mut light = PointLight::new(rgb as u32, intensity);
+            light.constant = true;
+            light.position = direction * 1e12;
+            app.add_light(light)?;
         } else {
             app.add_light(
                 PointLight::new(rgb as u32, intensity)
@@ -98,6 +113,8 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     let mut host = HostView {
         less_equal_depth: true,
         exposure,
+        neutral,
+        linear_target,
         ..Default::default()
     };
     // h[32] holds the linear far plane, zero for no fog or -1 for FogExp2.
@@ -111,8 +128,21 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     host.ground[..3].copy_from_slice(&radiance(h[28] as u32, h[29].max(0.))?);
     host.ortho[..3].copy_from_slice(&h[53..56]);
     host.sky[3] = 1.; // Host lighting and no implicit studio response.
-    if h[33] > 0. && h[23] > 0. && h[36] > 0. {
-        host.side = (h[33] as u32).clamp(1, 2048);
+    // A negative size reuses the shadow camera for the first spot.
+    // Bits 12..13 describe the optional projected image and its Y convention.
+    let mut side = h[33] as u32;
+    if h[33] < 0. {
+        let code = (-h[33]) as u32;
+        side = code % 4096;
+        let mode = code / 4096;
+        if h[33].fract() != 0. || app.lighting.spots.is_empty() || mode > 2 || side > 2048 {
+            return Err("Invalid spotlight projection".into());
+        }
+        host.projector = [(app.lighting.points.len() + 1) as f32, mode as f32, 0., 0.];
+        host.shadow = Mat4::from_cols_slice(&h[37..53]);
+    }
+    if side > 0 && (h[33] < 0. || h[23] > 0.) && h[36] > 0. {
+        host.side = side.min(2048);
         host.shadow = Mat4::from_cols_slice(&h[37..53]);
         host.ortho[3] = h[34]; // shadow bias
         host.ground[3] = h[35]; // normal bias
@@ -175,6 +205,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn secondary_sun_has_a_constant_unshadowed_direction() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        view.extend([0xffd5d5 as f32, 4.5, 0., 0., -1., -2., -2., 1.25]);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(host.exposure, Some(1.25));
+        let light = app.lighting.points[0];
+        assert!(light.constant);
+        assert_eq!(light.intensity, 4.5);
+        assert_eq!(light.color, 0xffd5d5);
+        assert!(light.position.z < -1e9);
+        view[60] = 0.;
+        assert!(decode(&mut app, &view, &[]).is_err());
+    }
+
+    #[test]
     fn spot_and_point_rows_preserve_exposure_and_reset() {
         let mut app = App::new();
         let mut view = vec![0.; 56];
@@ -218,6 +264,41 @@ mod tests {
         assert!(decode(&mut app, &view[..62], &[]).is_err());
         assert_eq!(decode(&mut app, &view[..56], &[]).unwrap().exposure, None);
         assert_eq!(app.lighting.local_count(), 0);
+    }
+
+    #[test]
+    fn linear_target_is_one_pass_only() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        view.extend([-4., 0.]);
+        let offscreen = decode(&mut app, &view, &[]).unwrap();
+        assert!(offscreen.linear_target && offscreen.exposure.is_none());
+        assert!(!decode(&mut app, &view[..56], &[]).unwrap().linear_target);
+    }
+    #[test]
+    fn projected_spot_follows_points_and_resets() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        view[33] = -5120.;
+        view[36] = 1.;
+        view[37..53].copy_from_slice(&Mat4::IDENTITY.to_cols_array());
+        assert!(decode(&mut app, &view, &[]).is_err());
+        view.extend([
+            -2., 1., 2., 2., 2., 15., 0., 0., 0., 0.5, 0.2, 2., 255., 1., 0., 0., 0., 15., -3.,
+            1.25,
+        ]);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(host.projector, [2., 1., 0., 0.]);
+        assert_eq!(host.shadow, Mat4::IDENTITY);
+        assert_eq!(host.side, 1024);
+        assert!(host.neutral);
+        assert_eq!(host.exposure, Some(1.25));
+        view[33] = -12288.;
+        assert!(decode(&mut app, &view, &[]).is_err());
+        view[33] = 0.;
+        let host = decode(&mut app, &view[..56], &[]).unwrap();
+        assert!(!host.neutral);
+        assert_eq!(host.projector, [0.; 4]);
     }
 
     #[test]

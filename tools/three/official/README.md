@@ -1,0 +1,45 @@
+# 官方示例三路对照
+
+[研发计划](../../../docs/engine-plan.zh-CN.md)的 A1 和 A2 使用同一份上游场景。B1 和 B2 的[双厂调度回放](../reference/dispatch/README.md)单独验收。两条路线可以独立执行。
+
+## 复跑
+
+按[宿主说明](../native/README.md#开始)准备依赖。使用本地 three.js r188 仓库，默认路径为 `../three.js`，可用 `THREE_DIR` 指定。读取 [9f7518675](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956) 的 git 对象，不覆盖工作树。需要 Playwright、支持 WebGPU 的 Chromium 和可见的 macOS 桌面。首次运行头盔示例需要 curl 下载 [DamagedHelmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DamagedHelmet)，校验 SHA-256 后缓存到输出目录的 assets 下。
+
+```sh
+node tools/three/build.mjs
+cargo build --release --locked -p tide3d-js --bin tide-view
+node tools/three/official/web.mjs
+node tools/three/official/native.mjs
+node tools/three/official/report.mjs
+open target/official/index.html
+```
+
+- Web 和原生脚本接受可选的完整示例名，如 `webgl_lights_spotlight webgl_rtt`。单跑浏览器一侧时指定 `OFFICIAL_HOST=three` 或 `OFFICIAL_HOST=web`。
+- `OFFICIAL_OUT` 可指定独立目录。只重跑一个示例会保留其他示例的旧记录。完整验收应在同一引擎版本下运行整组。脚本逐个保存失败信息，查看 `matrix.json` 里的 `rows[].results` 确认是否通过，不能只看进程状态。
+- `index.html` 内嵌图片，可离线查看。`matrix.json` 保留对照数据和能力索引。`three/`、`web/`、`macos/` 下是截图和原始记录。622 个条目按文件名前缀分组，32 个优先项，只有首批 8 个进入执行器。搜索结果包含静态依赖线索。
+
+## 对照范围
+
+同一模块摘要、固定随机序列和时钟。Web 仅替换 three 模块映射，额外注入测试观察器、资源路由和隐藏浮层的样式。原生提取原模块并打包，用 QuickJS、Metal 与资源解码适配层运行。Stats 和 GUI 使用宿主替代，动作测试调用已注册的回调。头盔的远程索引缩为一个固定模型。保留外部资源归属，运行脚本不把上游源码或资源提交到本仓库。
+
+截图采用 768 × 512，第 12 次动画回调。首先比较视图矩阵、投影矩阵、尺寸与时钟，再算 RGB 每通道平均绝对误差（0–255）。交互检查用第 14 帧，动作混合用第 104 帧。基准输出作为参照，实测画面有像素差异时保守标为近似。完整只代表对应检查项，未执行项单列。未测稳态 FPS、功耗或真机性能。
+
+## Alpha-2 第二十轮
+
+原版 WebGL 2、Tide3D WebGPU、QuickJS + Metal 各 8 例出图并通过规定交互。上游模块合计 1,543 行，业务改动 0 行，宿主和测试适配另计。下表为单台 Apple Silicon Mac 的观测值，跨平台误差用于定位问题。
+
+| 上游示例（省略 webgl_） | 检查 | Web MAE | Metal MAE |
+| --- | --- | ---: | ---: |
+| geometry_cube | 木纹、旋转与缩放窗口 | 0.1223 | 0.1223 |
+| instancing_raycast | 1,000 个实例，射线命中和颜色变化 | 0.2575 | 0.2575 |
+| interactive_cubes | 透视高亮，521 个可见、1,479 个剔除 | 0.9410 | 0.9410 |
+| interactive_cubes_ortho | 正交高亮，2,000 个可见 | 1.4971 | 1.4971 |
+| loader_gltf | 头盔、贴图、HDR 天空和轨道相机 | 6.3732 | 6.3763 |
+| animation_skinning_blending | 关节矩阵、行走到待机的混合权重 | 0.4736 | 0.4736 |
+| lights_spotlight | PLY、运动光源、纹理投影与阴影 | 0.1788 | 0.1796 |
+| rtt | 一次离屏，两次屏幕绘制，指针移动 | 0.2344 | 0.2344 |
+
+差异最大的是头盔。背景降采样至最多 1024 × 512，环境反射预过滤和高光仍有差异。当前只支持单个聚光投影或单个方向光阴影相机。RTT 的辅助方向光占用局部光槽，使用远处恒定光近似。屏幕叠加只验证了显式清屏后连续回采的组合。更完整的色彩与阴影覆盖参见 [PBR](../../../packages/three/PBR.md)。
+
+专项回归覆盖离屏纹理保持线性、屏幕只做一次颜色转换，及 Blinn–Phong 保留颜色。首轮离屏错误在同一构图下产生约 18.10 的均差，修复后降至 0.2344。测试保留首个发现问题的上游调用方式。

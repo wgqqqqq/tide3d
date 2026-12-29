@@ -48,7 +48,7 @@ The renderer accepts one ambient light, one sun and up to eight point lights and
 
 The outer half-angle is in radians, greater than zero and at most π/2. Penumbra is a fraction from zero (hard edge) to one (soft falloff from the axis). The inner angle is `angle * (1 - penumbra)`. Position and target are distinct world-space points. Distance and decay are finite and nonnegative.
 
-Use the same light from `@tide3d/three`. Add the target to the scene so it follows parent transforms. Moving the light or target updates the beam on the next render. Projected textures (`map`) and spotlight shadows (`castShadow`) raise explicit errors.
+Use the same light from `@tide3d/three`. Add the target to the scene so it follows parent transforms. Moving the light or target updates the beam on the next render. The three.js adapter allows one spotlight to project an RGBA8 texture using `map`, cast shadows using `castShadow`, or do both. This projection camera is shared with directional shadows. Only one camera can be active at a time. See the [adapter limits](../packages/three/README.md#runtime-behavior).
 
 ```ts
 const beam = new THREE.SpotLight(0xffcc88, 35, 0, 0.6, 0.25, 2);

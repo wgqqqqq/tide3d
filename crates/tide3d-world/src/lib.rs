@@ -18,6 +18,7 @@
 pub mod economy;
 mod ecs;
 mod jobs;
+pub mod logistics;
 mod partition;
 pub mod settlement;
 mod spatial;

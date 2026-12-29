@@ -4,6 +4,7 @@
 pub mod capture;
 pub mod combat;
 pub mod encounter;
+pub mod logistics;
 mod mips;
 pub mod navigation;
 pub mod packet;
@@ -197,6 +198,49 @@ impl Bridge {
         Ok(())
     }
 
+    pub fn projector_image(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        srgb: bool,
+    ) -> Result<(), String> {
+        use wgpu::util::DeviceExt;
+        if width == 0
+            || height == 0
+            || width.max(height) > self.device.limits().max_texture_dimension_2d
+            || u64::from(width) * u64::from(height) * 4 != pixels.len() as u64
+        {
+            return Err("Expected an RGBA8 spotlight map within device limits".into());
+        }
+        let image = self.device.create_texture_with_data(
+            &self.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Tide3D spotlight map"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: if srgb {
+                    wgpu::TextureFormat::Rgba8UnormSrgb
+                } else {
+                    wgpu::TextureFormat::Rgba8Unorm
+                },
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            pixels,
+        );
+        self.renderer
+            .set_projector(&self.device, image.create_view(&Default::default()));
+        Ok(())
+    }
+
     /// Upload an immutable RGBA8 revision, or release its handle with 0x0.
     pub fn pbr_image(
         &mut self,
@@ -204,6 +248,17 @@ impl Bridge {
         width: u32,
         height: u32,
         pixels: &[u8],
+    ) -> Result<(), String> {
+        self.pbr_texture(id, width, height, pixels, None)
+    }
+
+    pub fn pbr_texture(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        mip_srgb: Option<bool>,
     ) -> Result<(), String> {
         use wgpu::util::DeviceExt;
         if id == 0 {
@@ -221,6 +276,7 @@ impl Bridge {
         {
             return Err("Expected a fresh RGBA8 image within device limits".into());
         }
+        let levels = mip_srgb.map(|srgb| mips::generated(width, height, pixels, srgb));
         let image = self.device.create_texture_with_data(
             &self.queue,
             &wgpu::TextureDescriptor {
@@ -230,7 +286,11 @@ impl Bridge {
                     height,
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1,
+                mip_level_count: if levels.is_some() {
+                    1 + width.max(height).ilog2()
+                } else {
+                    1
+                },
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
@@ -238,7 +298,7 @@ impl Bridge {
                 view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            pixels,
+            levels.as_deref().unwrap_or(pixels),
         );
         self.surfaces
             .insert(id, image.create_view(&Default::default()));
@@ -254,9 +314,26 @@ impl Bridge {
         params: &[f32],
         emission: u32,
     ) -> Result<(), String> {
-        let params: &[f32; 48] = params
-            .try_into()
-            .map_err(|_| "Invalid surface map layout")?;
+        self.pbr_ao(id, rough, metal, normal, params, emission, 0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn pbr_ao(
+        &mut self,
+        id: u32,
+        rough: u32,
+        metal: u32,
+        normal: u32,
+        params: &[f32],
+        emission: u32,
+        ao: u32,
+    ) -> Result<(), String> {
+        if !matches!(params.len(), 48 | 56 | 60) || (ao != 0 && params.len() != 56) {
+            return Err("Invalid surface map layout".into());
+        }
+        let mut extended = [0.; 60];
+        extended[..params.len()].copy_from_slice(params);
+        let params = &extended;
         let view = |handle| {
             if handle == 0 {
                 Ok(None)
@@ -274,7 +351,7 @@ impl Bridge {
                 ..Default::default()
             })
         });
-        self.renderer.surface_maps_with_emission(
+        self.renderer.surface_maps_with_occlusion(
             &self.device,
             id,
             [
@@ -282,6 +359,7 @@ impl Bridge {
                 view(metal)?,
                 view(normal)?,
                 srgb.as_ref().or(emissive),
+                view(ao)?,
             ],
             params,
         )

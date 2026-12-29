@@ -99,10 +99,32 @@ async function run(name, source, adapted) {
     if (adapted) {
       assert(info.contexts.includes('webgpu'));
       assert(!info.contexts.some((s) => s.startsWith('webgl')));
-      assert.equal(
-        info.tide.instances,
-        name === 'geometry_cube' ? 1 : name === 'instancing_raycast' ? 1000 : 2000,
-      );
+      if (name.startsWith('interactive_cubes')) {
+        const control = await page.evaluate(async () => {
+          const T = await import('three');
+          const f = new T.Frustum().setFromProjectionMatrix(
+            new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+            camera.coordinateSystem,
+          );
+          const meshes = scene.children.filter((x) => x.isMesh);
+          return {
+            count: meshes.length,
+            visible: meshes.filter((x) => f.intersectsObject(x)).length,
+          };
+        });
+        console.log(
+          'FRUSTUM',
+          name,
+          control.count,
+          control.visible,
+          info.tide.instances,
+          info.tide.culled,
+        );
+        assert.equal(control.count, 2000);
+        assert.equal(info.tide.instances, control.visible);
+        assert.equal(info.tide.instances + info.tide.culled, 2000);
+        assert.equal(info.render.triangles, 12 * control.visible);
+      } else assert.equal(info.tide.instances, name === 'geometry_cube' ? 1 : 1000);
       assert(info.render.calls > 0 && info.render.calls <= 2);
       assert.equal(info.tide.geometryUploads, 0);
       if (name === 'instancing_raycast') assert.equal(info.tide.instanceBytes, 0);
@@ -229,11 +251,11 @@ async function stress() {
       group.add(mesh);
       const frame = () => {
         r.render(s, c);
-        return structuredClone(r.info);
+        return structuredClone({ render: r.info.render, tide: r.info.tide });
       };
       r.render(s, c);
       await r.ready;
-      const first = structuredClone(r.info);
+      const first = structuredClone({ render: r.info.render, tide: r.info.tide });
       c.position.x += 0.1;
       const moved = frame();
       mesh.setColorAt(0, new T.Color(0xff2200));
@@ -249,12 +271,12 @@ async function stress() {
       const restored = frame();
       group.remove(mesh);
       const empty = frame();
-      s.add(new T.Mesh(new T.BoxGeometry(), new T.ShaderMaterial()));
+      s.add(new T.Mesh(new T.BoxGeometry(), new T.RawShaderMaterial()));
       let unsupported = false;
       try {
         frame();
       } catch (e) {
-        unsupported = e.message.includes('ShaderMaterial');
+        unsupported = e.message.includes('RawShaderMaterial');
       }
       const size = r.getDrawingBufferSize(new T.Vector2()).toArray();
       r.dispose();

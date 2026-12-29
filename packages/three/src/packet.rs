@@ -156,7 +156,12 @@ fn decode(
     let view = reader.floats()?;
     let palette = reader.floats()?;
     let base_len = match view.as_slice() {
-        [data @ .., -2., exposure] if data.len() % 6 == 2 && *exposure >= 0. => data.len(),
+        [data @ .., -4., 0.] if data.len() % 6 == 2 => data.len(),
+        [data @ .., mode, exposure]
+            if matches!(*mode, -2. | -3.) && data.len() % 6 == 2 && *exposure >= 0. =>
+        {
+            data.len()
+        }
         _ => view.len(),
     };
     if !(56..=56 + MAX_POINT_LIGHTS * 12).contains(&base_len)

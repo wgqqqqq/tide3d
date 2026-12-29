@@ -258,6 +258,22 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "projector_image",
+        Func::from(
+            move |ctx: Ctx, width: u32, height: u32, pixels: TypedArray<u8>, srgb: bool| {
+                let bytes = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached spotlight map"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .projector_image(width, height, bytes, srgb)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "environment_hdr",
         Func::from(
             move |ctx: Ctx, width: u32, height: u32, pixels: TypedArray<u8>, flip_y: bool| {
@@ -295,6 +311,46 @@ fn bind(
                     .borrow_mut()
                     .bridge
                     .pbr_image(id, width, height, bytes)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "pbr_ao",
+        Func::from(
+            move |id: u32,
+                  rough: u32,
+                  metal: u32,
+                  normal: u32,
+                  params: TypedArray<f32>,
+                  emission: u32,
+                  ao: u32| {
+                state
+                    .borrow_mut()
+                    .bridge
+                    .pbr_ao(id, rough, metal, normal, params.as_ref(), emission, ao)
+                    .map_err(|e| Exception::throw_message(params.ctx(), &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "pbr_mips",
+        Func::from(
+            move |ctx: Ctx,
+                  id: u32,
+                  width: u32,
+                  height: u32,
+                  pixels: TypedArray<u8>,
+                  srgb: bool| {
+                let bytes = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached surface image"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .pbr_texture(id, width, height, bytes, Some(srgb))
                     .map_err(|e| Exception::throw_message(&ctx, &e))
             },
         ),

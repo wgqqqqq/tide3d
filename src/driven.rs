@@ -666,7 +666,7 @@ impl DrivenRenderer {
             .ok_or("Unknown texture batch")?;
         batch.surface = Some(
             self.raster
-                .map_group(device, base, [None; 4], None, Some(sampler)),
+                .map_group(device, base, [None; 5], None, Some(sampler)),
         );
         Ok(())
     }
@@ -675,8 +675,8 @@ impl DrivenRenderer {
         &mut self,
         device: &gpu::Device,
         id: u32,
-        maps: [Option<&gpu::TextureView>; 4],
-        params: &[f32; 48],
+        maps: [Option<&gpu::TextureView>; 5],
+        params: &[f32; 60],
     ) -> Result<(), String> {
         let batch = self
             .batches
@@ -875,6 +875,10 @@ impl DrivenRenderer {
             frame.format = post::HDR;
         }
         Ok(())
+    }
+
+    pub(crate) fn set_projector(&mut self, device: &gpu::Device, view: gpu::TextureView) {
+        self.raster.set_projector(device, view);
     }
 
     pub(crate) fn set_host_view(&mut self, host: HostView) {

@@ -21,6 +21,7 @@ struct View {
     sky: [f32; 4],
     ground: [f32; 4],
     ortho: [f32; 4],
+    projector: [f32; 4],
     receivers: [u32; 8],
     vertex_colors: [u32; 8],
     options: [[u32; 32]; 8],
@@ -32,10 +33,13 @@ struct View {
 pub(crate) struct HostView {
     pub less_equal_depth: bool,
     pub exposure: Option<f32>,
+    pub neutral: bool,
+    pub linear_target: bool,
     pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
     pub ground: [f32; 4],
     pub ortho: [f32; 4],
+    pub projector: [f32; 4],
     pub receivers: [u32; 8],
     pub vertex_colors: [u32; 8],
     pub options: [[u32; 32]; 8],
@@ -132,6 +136,7 @@ pub(super) struct Raster {
     shadow_clip: [Mat4; 3],
     cascades: u32,
     environment: crate::environment::Maps,
+    projected: gpu::TextureView,
     depth: gpu::TextureView,
     fog: [f32; 8],
     shadow: Option<Shadow>,
@@ -192,6 +197,7 @@ fn view_bind(
     lighting: &LightBuffer,
     depth: &gpu::TextureView,
     env: &crate::environment::Maps,
+    projected: &gpu::TextureView,
 ) -> gpu::BindGroup {
     device.create_bind_group(&gpu::BindGroupDescriptor {
         label: Some("view"),
@@ -216,6 +222,10 @@ fn view_bind(
             gpu::BindGroupEntry {
                 binding: 4,
                 resource: gpu::BindingResource::TextureView(&env.views[1]),
+            },
+            gpu::BindGroupEntry {
+                binding: 6,
+                resource: gpu::BindingResource::TextureView(projected),
             },
         ],
     })
@@ -250,6 +260,16 @@ impl Raster {
         if capable {
             stages |= gpu::ShaderStages::COMPUTE;
         }
+        let sampled = |binding| gpu::BindGroupLayoutEntry {
+            binding,
+            visibility: gpu::ShaderStages::FRAGMENT,
+            ty: gpu::BindingType::Texture {
+                sample_type: gpu::TextureSampleType::Float { filterable: true },
+                view_dimension: gpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
         let view_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("view and fragment lighting"),
             entries: &[
@@ -271,6 +291,7 @@ impl Raster {
                 },
                 cube(3),
                 cube(4),
+                sampled(6),
             ],
         });
         let source_layout = capable.then(|| {
@@ -283,16 +304,6 @@ impl Raster {
                 )],
             })
         });
-        let sampled = |binding| gpu::BindGroupLayoutEntry {
-            binding,
-            visibility: gpu::ShaderStages::FRAGMENT,
-            ty: gpu::BindingType::Texture {
-                sample_type: gpu::TextureSampleType::Float { filterable: true },
-                view_dimension: gpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
         let texture_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("sRGB base and linear surface maps"),
             entries: &[
@@ -301,6 +312,7 @@ impl Raster {
                 sampled(7),
                 sampled(8),
                 sampled(11),
+                sampled(13),
                 binding(
                     10,
                     gpu::ShaderStages::FRAGMENT,
@@ -337,6 +349,22 @@ impl Raster {
         });
         let depth = array(&shadow_map(device, 1, 1));
         let environment = crate::environment::Maps::new(device);
+        let projected = device
+            .create_texture(&gpu::TextureDescriptor {
+                label: Some("No spot projection"),
+                size: gpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: gpu::TextureDimension::D2,
+                format: gpu::TextureFormat::Rgba8Unorm,
+                usage: gpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
         let view_group = view_bind(
             device,
             &view_layout,
@@ -344,9 +372,11 @@ impl Raster {
             &lighting,
             &depth,
             &environment,
+            &projected,
         );
         Self {
             masked,
+            projected,
             view_group,
             view_layout,
             source_layout,
@@ -358,7 +388,7 @@ impl Raster {
             white: None,
             plain: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
                 label: Some("No surface maps"),
-                contents: &[0; 48 * 4],
+                contents: &[0; 60 * 4],
                 usage: Usage::UNIFORM,
             }),
             pipeline: None,
@@ -438,7 +468,7 @@ impl Raster {
                 chain.as_deref().unwrap_or(pixels),
             )
             .create_view(&Default::default());
-        let group = self.map_group(device, &view, [None; 4], None, None);
+        let group = self.map_group(device, &view, [None; 5], None, None);
         let base = BaseMap { view, group };
         if image.is_none() {
             self.white = Some(base.clone());
@@ -450,8 +480,8 @@ impl Raster {
         &self,
         device: &gpu::Device,
         base: &gpu::TextureView,
-        maps: [Option<&gpu::TextureView>; 4],
-        params: Option<&[f32; 48]>,
+        maps: [Option<&gpu::TextureView>; 5],
+        params: Option<&[f32; 60]>,
         sampler: Option<&gpu::Sampler>,
     ) -> gpu::BindGroup {
         let uniform = params.map(|values| {
@@ -493,6 +523,7 @@ impl Raster {
                 image(7, maps[1].unwrap_or(base)),
                 image(8, maps[2].unwrap_or(base)),
                 image(11, maps[3].unwrap_or(base)),
+                image(13, maps[4].unwrap_or(base)),
                 gpu::BindGroupEntry {
                     binding: 10,
                     resource: uniform.as_ref().unwrap_or(&self.plain).as_entire_binding(),
@@ -702,10 +733,19 @@ impl Raster {
         }
         Ok(())
     }
-    pub(super) fn set_host_view(&mut self, host: HostView) {
+    pub(super) fn set_projector(&mut self, device: &gpu::Device, image: gpu::TextureView) {
+        self.projected = image;
+        self.rebind(device);
+    }
+    pub(super) fn set_host_view(&mut self, mut host: HostView) {
+        if host.projector[0] > 0. {
+            self.shadow_clip[0] = host.shadow;
+        }
         if host.side > 0 && host.casters != [0; 8] && host.receivers != [0; 8] {
             self.shadow_clip[0] = host.shadow;
             self.cascades = 1;
+        } else {
+            host.sky[3] = host.sky[3].min(1.);
         }
         let [r, g, b, density] = host.fog_exp2;
         if density > 0. {
@@ -713,7 +753,7 @@ impl Raster {
         }
         // Reuse the spare two words after linear and exponential fog.
         if let Some(exposure) = host.exposure {
-            self.fog[6] = 1.;
+            self.fog[6] = if host.neutral { 2. } else { 1. };
             self.fog[7] = exposure;
         }
         self.host = host;
@@ -727,6 +767,7 @@ impl Raster {
             &self.lighting,
             &self.depth,
             &self.environment,
+            &self.projected,
         );
     }
     pub(super) fn shadows_active(&self) -> bool {
@@ -943,6 +984,7 @@ impl Raster {
             sky: self.host.sky,
             ground: self.host.ground,
             ortho: self.host.ortho,
+            projector: self.host.projector,
             receivers: self.host.receivers,
             vertex_colors: self.host.vertex_colors,
             options: self.host.options,
@@ -950,7 +992,7 @@ impl Raster {
                 size.0 as f32,
                 size.1 as f32,
                 lod,
-                if format == super::post::HDR {
+                if format == super::post::HDR || self.host.linear_target {
                     2.
                 } else if format.is_srgb() {
                     1.
@@ -1017,7 +1059,7 @@ impl Raster {
         let t = self.targets.as_ref().unwrap();
         let channel = |shift: u32| {
             let x = ((background >> shift) & 255) as f64 / 255.;
-            if !p.format.is_srgb() && p.format != super::post::HDR {
+            if !p.format.is_srgb() && p.format != super::post::HDR && !self.host.linear_target {
                 x
             } else if x <= 0.04045 {
                 x / 12.92

@@ -221,6 +221,7 @@ if (process.env.TIDE_PREFAB_GPU === '1')
     for (const name of [
       'gameplay.js',
       'levels.js',
+      'logistics.js',
       'settlement.js',
       'building.js',
       'third-person.js',

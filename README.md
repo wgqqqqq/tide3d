@@ -140,6 +140,8 @@ The [small game template](examples/starter.rs) uses `app.run_fixed` for input an
 
 ## Compare a scene to three.js
 
+The [official example runner](tools/three/official/README.md) compares eight unchanged r188 scene modules on stock WebGL 2, Tide3D WebGPU and macOS Metal. Generate an offline dashboard with screenshots and interaction checks. [Nightport Dispatch](examples/nightport-dispatch/README.md) uses the [logistics API](packages/engine/LOGISTICS.md) to let two factories compete for one ship. Its [paired replay](tools/three/reference/dispatch/README.md) checks worker reassignment, deliveries and saving mid-voyage.
+
 Run `cargo tide compare` with a [pinned three.js checkout and the Web tools](docs/compare.md). Scrub both implementations together, inspect the Rust and JavaScript, and paint individual instances with the mouse. Run `cargo tide bench examples` with Playwright and Chrome to populate the table and difference views. The runner isolates each engine in a fresh page. Open `target/compare-results/advanced.html` offline to slide between matching frames, inspect amplified differences and read both implementations.
 
 The [complex workload suite](docs/complex.md) replays Intel Sponza, 10,000 animated characters and a streaming forest road on four hosts. After preparing the assets, run `node tools/compare/complex.mjs "$UDID" "$serial"`. The [device collector](docs/devices.md) keeps simulator results separate from physical device measurements.

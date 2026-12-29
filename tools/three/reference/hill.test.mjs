@@ -130,7 +130,8 @@ test('lit camera targets preserve linear highlights, display restores ACES', asy
   renderer.render(scene, camera);
   assert.equal(intermediate.length, 2);
   for (const row of intermediate) {
-    assert.equal(row.view.length, frames[0].view.length - 2);
+    assert.deepEqual(row.view.slice(0, -2), frames[0].view.slice(0, -2).map(Math.fround));
+    assert.deepEqual(row.view.slice(-2), [-4, 0]);
     assert.equal(row.palette[7], 4);
     assert.equal(row.palette[4], frames[0].palette[4]);
   }

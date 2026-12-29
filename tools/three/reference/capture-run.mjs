@@ -114,9 +114,9 @@ export async function captureWeb(dir, bundle, reference, profile, html) {
   }
 }
 
-export async function frameDiff(page, a, b) {
+export async function frameDiff(page, a, b, width = 1280, height = 800) {
   return page.evaluate(
-    async (files) => {
+    async ({ files, width, height }) => {
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const pixels = await Promise.all(
@@ -124,7 +124,8 @@ export async function frameDiff(page, a, b) {
           const img = new Image();
           img.src = 'data:image/png;base64,' + data;
           await img.decode();
-          if (img.width !== 1280 || img.height !== 800) throw Error('Unexpected capture extent');
+          if (img.width !== width || img.height !== height)
+            throw Error('Unexpected capture extent');
           canvas.width = img.width;
           canvas.height = img.height;
           ctx.drawImage(img, 0, 0);
@@ -151,6 +152,6 @@ export async function frameDiff(page, a, b) {
         pctOver16: +((100 * large) / n).toFixed(3),
       };
     },
-    [a, b].map((p) => read(p).toString('base64')),
+    { width, height, files: [a, b].map((p) => read(p).toString('base64')) },
   );
 }

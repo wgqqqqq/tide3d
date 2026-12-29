@@ -30,6 +30,17 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createLogistics)]
+    pub fn create_logistics(
+        &self,
+        count: u32,
+        seed: u32,
+        config: &str,
+        saved: &str,
+    ) -> Result<super::logistics::LogisticsBatch, JsValue> {
+        super::logistics::LogisticsBatch::new(count, seed, config, saved).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createSettlement)]
     pub fn create_settlement(
         &self,
@@ -260,6 +271,17 @@ impl Backend {
             .environment_image(width, height, pixels, srgb, flip_y)
             .map_err(error)
     }
+    pub fn projector_image(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        srgb: bool,
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .projector_image(width, height, pixels, srgb)
+            .map_err(error)
+    }
     pub fn environment_hdr(
         &mut self,
         width: u32,
@@ -285,6 +307,33 @@ impl Backend {
     ) -> Result<(), JsValue> {
         self.bridge
             .pbr_image(id, width, height, pixels)
+            .map_err(error)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn pbr_ao(
+        &mut self,
+        id: u32,
+        rough: u32,
+        metal: u32,
+        normal: u32,
+        params: &[f32],
+        emission: u32,
+        ao: u32,
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .pbr_ao(id, rough, metal, normal, params, emission, ao)
+            .map_err(error)
+    }
+    pub fn pbr_mips(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        srgb: bool,
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .pbr_texture(id, width, height, pixels, Some(srgb))
             .map_err(error)
     }
     pub fn pbr_maps(
