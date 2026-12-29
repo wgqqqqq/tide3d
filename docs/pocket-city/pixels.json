@@ -1,0 +1,42 @@
+[
+  {
+    "capture": "day",
+    "width": 1179,
+    "height": 1608,
+    "top": 489,
+    "rgbMAE": 1.0365139597460815,
+    "fractionOver16": 0.03293593525164677
+  },
+  {
+    "capture": "detour",
+    "width": 1179,
+    "height": 1608,
+    "top": 489,
+    "rgbMAE": 0.5413173037835982,
+    "fractionOver16": 0.018883529764240712
+  },
+  {
+    "capture": "night",
+    "width": 1179,
+    "height": 1608,
+    "top": 489,
+    "rgbMAE": 0.35671743769138475,
+    "fractionOver16": 0.009742951907131012
+  },
+  {
+    "capture": "ready",
+    "width": 1179,
+    "height": 1608,
+    "top": 489,
+    "rgbMAE": 0.6093713296677483,
+    "fractionOver16": 0.0164197038556159
+  },
+  {
+    "capture": "open",
+    "width": 1179,
+    "height": 1608,
+    "top": 489,
+    "rgbMAE": 0.6091619229270667,
+    "fractionOver16": 0.016411264289240817
+  }
+]

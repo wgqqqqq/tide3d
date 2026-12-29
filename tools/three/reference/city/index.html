@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>掌上城市 · Tide3D</title>
+<style>
+  * {box-sizing:border-box}
+  :root {--ink:#113f42; --paper:#faf5e7; --coral:#ff8466; --mint:#9bdaba; --muted:#567475}
+  body {margin:auto; max-width:1270px; padding:clamp(12px,3vw,38px); background:var(--paper); color:var(--ink);
+    font:15px/1.5 'Avenir Next','PingFang SC','Microsoft Yahei',sans-serif; font-variant-numeric:tabular-nums}
+  header,.row,.tabs,button {display:flex; align-items:center}
+  header,.row {justify-content:space-between; gap:10px}
+  header {margin-bottom:18px}
+  h1 {display:flex; align-items:center; gap:10px; margin:0; font-size:clamp(22px,3.4vw,36px); font-weight:900; letter-spacing:.03em}
+  h1 svg {width:1.3em}
+  button {font:inherit; font-weight:700; justify-content:center; gap:6px; min-height:44px; border:0;
+    border-radius:12px; color:inherit; background:transparent; cursor:pointer; touch-action:manipulation}
+  button:focus-visible {outline:3px solid var(--coral); outline-offset:3px}
+  button:disabled {cursor:default; opacity:.55}
+  button:not(:disabled):active {transform:translateY(2px)}
+  .tabs {padding:3px; border-radius:14px; background:#113f4210}
+  .tabs button {font-size:14px; min-width:84px; padding:0 12px}
+  .tabs [aria-pressed=true] {background:var(--ink); color:var(--paper)}
+  main {display:grid; grid-template-columns:minmax(0,1fr) clamp(290px,27vw,344px);
+    padding:8px; color:var(--paper); background:var(--ink); border-radius:26px}
+  #stage {position:relative; min-height:clamp(482px,74svh,800px); border-radius:19px; overflow:hidden; background:#113639}
+  iframe,#loading {position:absolute; inset:0; width:100%; height:100%; border:0}
+  #loading:not([hidden]) {display:grid; place-items:center; padding:20px; text-align:center; background:#113639}
+  aside {display:flex; flex-direction:column; justify-content:space-between; gap:26px; padding:clamp(15px,2vw,28px) clamp(10px,1.6vw,22px) clamp(10px,1.6vw,22px) clamp(18px,2vw,30px)}
+  #status {color:var(--mint); font-weight:700}
+  #status::before {display:inline-block; content:''; width:8px; height:8px; background:currentColor; border-radius:50%; margin-right:7px}
+  #clock {font:600 16px ui-monospace,monospace}
+  h2 {font-size:24px; margin:0}
+  #progress {color:var(--mint)}
+  #progress strong {font-size:23px; color:var(--paper)}
+  p {margin:0}
+  #hint {font-size:14px; line-height:1.65}
+  .road {position:relative; margin:24px 13px 20px; height:4px;
+    background:repeating-linear-gradient(90deg,#ffffff45 0 7px,transparent 7px 13px)}
+  .road::before {display:block; content:''; height:100%; width:var(--progress); background:var(--mint)}
+  .road svg {position:absolute; left:var(--progress); top:50%; transform:translate(-50%,-50%); width:36px}
+  @media(prefers-reduced-motion:no-preference){.road svg{transition:left .25s}.road::before{transition:width .25s}}
+  .numbers {display:grid; grid-template-columns:repeat(3,1fr); border-block:1px solid #ffffff35; padding:15px 0; color:#d1e5dc; font-size:13px}
+  .numbers b {display:block; color:var(--paper); font-size:24px}
+  .numbers small {font-size:14px; font-weight:500}
+  #actions {display:grid; grid-template-columns:repeat(4,1fr); gap:9px}
+  #actions button {background:#ffffff16}
+  #actions button:not(:disabled):hover {background:#ffffff30}
+  #actions #closed {grid-column:1/-1; min-height:54px; font-size:18px; background:var(--coral); color:#142f31; box-shadow:inset 0 -3px #0002}
+  #actions #closed[aria-pressed=true] {background:var(--mint)}
+  #actions #closed:hover {filter:brightness(1.08)}
+  footer {font-size:13px; color:var(--muted); margin:12px 5px 0}
+  @media(max-width:740px) {
+    header {margin-bottom:10px}
+    h1 {gap:5px}
+    .tabs button {min-width:0; padding:0 10px; font-size:13px}
+    main {grid-template-columns:1fr; padding:6px; border-radius:22px}
+    #stage {min-height:clamp(245px,calc(100svh - 425px),620px); border-radius:17px}
+    aside {gap:13px; padding:12px 10px 10px}
+    .numbers {padding:8px 0}
+    .numbers b,h2,#progress strong {font-size:20px}
+    .road {margin-block:17px}
+    #actions #closed {min-height:46px}
+    footer {flex-wrap:wrap; gap:3px!important; font-size:12px}
+  }
+</style>
+<header>
+  <h1>
+    <svg aria-hidden="true" viewBox="0 0 50 46">
+      <path d="M0 12 25 0l25 12v22L25 46 0 34Z" fill="currentColor"/>
+      <path d="M8 30V19l8-4v17zm12 4V10l8-4v31zm12 0V17l9-4v17z" fill="var(--mint)"/>
+      <path d="M20 34V10l8-4v31z" fill="var(--coral)"/>
+    </svg>掌上城市
+  </h1>
+  <div class="tabs" role="group" aria-label="切换引擎会重开游戏">
+    <button id="three" aria-pressed="true">three.js</button><button id="web" aria-pressed="false">Tide3D</button>
+  </div>
+</header>
+<main>
+  <section id="stage" aria-label="实时城市场景">
+    <div id="loading" role="status">正在建造街区…</div>
+  </section>
+  <aside>
+    <div class="row"><span id="status">准备发车</span><time id="clock">00:00</time></div>
+    <div>
+      <div class="row"><h2>道路抢修</h2><span id="progress"><strong id="orders">0</strong> / 120 单</span></div>
+      <div class="road" style="--progress:0%" aria-hidden="true">
+        <svg viewBox="0 0 40 28">
+          <path d="M1 2h23v6h8l7 9v7H1z" fill="var(--coral)" stroke="var(--ink)" stroke-width="2"/>
+          <path d="M26 11h5l4 6h-9z" fill="var(--paper)"/>
+          <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3">
+            <circle cx="10" cy="23" r="4"/><circle cx="30" cy="23" r="4"/>
+          </g>
+        </svg>
+      </div>
+      <p id="hint" role="status">点击「封路」开始抢修。封路期间送达 120 单，再点击「通车」即可过关。</p>
+    </div>
+    <div class="numbers">
+      <div>累计送达<b id="delivered">0</b></div>
+      <div>正在等候<b id="waiting">0</b></div>
+      <div>可见车辆<b><span id="visible">0</span><small> / 100</small></b></div>
+    </div>
+    <div id="actions">
+      <button id="closed" aria-pressed="false">封路</button>
+      <button id="zoom">近景</button><button id="night">夜晚</button>
+      <button id="paused">暂停</button><button id="reset">重开</button>
+    </div>
+  </aside>
+</main>
+<footer class="row"><span id="engine">three.js · WebGL</span><span>切换引擎会重开游戏，Tide3D 需要 WebGPU。</span></footer>
+<script>
+  const $ = id => document.getElementById(id);
+  const labels = { closed:['封路','通车'],zoom:['近景','全城'],night:['夜晚','白天'],paused:['暂停','继续'] };
+  const defaults = { closed:false, night:false, zoom:false, paused:false, reset:0 };
+  let frame, timer, input, ready;
+  const initial = $('hint').textContent;
+  const set = (id,text) => {
+    if ($(id).textContent!==String(text)) $(id).textContent=text;
+  };
+  function render(city) {
+    for (const id of ['delivered','waiting','visible']) set(id,city[id]??0);
+    const seconds=Math.floor((city.tick??0)/60);
+    set('clock',[Math.floor(seconds/60),seconds%60].map(n=>String(n).padStart(2,'0')).join(':'));
+    const orders=city.repairs??0;
+    set('orders',orders);
+    document.querySelector('.road').style.setProperty('--progress',Math.min(1,orders/120)*100+'%');
+    set('status', !ready?'准备发车':city.paused?'已暂停':city.won?'任务完成':city.closed?'封路抢修中':'全线通车');
+    set('hint', city.won ? '道路恢复通行，抢修成功！点击「重开」再来一局。' :
+      !city.closed?initial:orders>=120?'抢修完毕！点击「通车」恢复交通。':
+      '车队正在绕行。封路期间还需送达 '+(120-orders)+' 单。');
+    for (const [key,pair] of Object.entries(labels)) {
+      input[key]=!!city[key];
+      set(key,pair[+input[key]]);
+    }
+    $('closed').setAttribute('aria-pressed',input.closed);
+    for (const b of $('actions').children) b.disabled=!ready || (b.id==='closed'&&!!city.won);
+  }
+  function load(mode) {
+    clearTimeout(timer);
+    frame?.remove();
+    ready=false;
+    input={...defaults};
+    render(input);
+    for(const key of ['three','web']) $(key).setAttribute('aria-pressed',mode===key);
+    set('engine',mode==='web'?'Tide3D · WebGPU':'three.js · WebGL');
+    $('loading').hidden=false;
+    if(mode==='web'&&!navigator.gpu){
+      set('loading','当前环境没有 WebGPU。请切回 three.js，或在支持 WebGPU 的浏览器中通过 HTTPS 打开。');
+      return;
+    }
+    set('loading','正在建造街区…');
+    frame=document.createElement('iframe');
+    frame.title='掌上城市';
+    frame.src='./'+mode+'/index.html';
+    $('stage').prepend(frame);
+    timer=setTimeout(()=>set('loading','城市尚未启动。请检查浏览器图形支持，或切换引擎试试。'),15000);
+  }
+  addEventListener('message', event=>{
+    if(event.origin!==location.origin||!frame||event.source!==frame.contentWindow||!event.data?.city)return;
+    clearTimeout(timer);
+    $('loading').hidden=true;
+    ready=true;
+    render(event.data.city);
+  });
+  for (const key of ['three','web']) $(key).onclick=()=>{
+    if($(key).getAttribute('aria-pressed')==='false'||!ready)load(key);
+  };
+  for (const b of $('actions').children) b.onclick=()=>{
+    if(!ready)return;
+    if(b.id==='reset')input={...defaults,reset:input.reset+1};
+    else input[b.id]=!input[b.id];
+    frame.contentWindow.__tideViewInput(JSON.stringify(input));
+  };
+  load('three');
+</script>
+</html>

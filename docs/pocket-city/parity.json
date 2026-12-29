@@ -1,0 +1,30 @@
+{
+  "quickJS": "Metal",
+  "agents": 100,
+  "ticks": 3600,
+  "closed": 76,
+  "closeAt": 120,
+  "reopenAt": 960,
+  "occupantsOnClose": 1,
+  "clearedAt": 154,
+  "completed": 100,
+  "peakWaiting": 25,
+  "maxPoseError": 7.105427357601002e-15,
+  "maxMatrixError": 0,
+  "stats": {
+    "tick": 3600,
+    "delivered": 675,
+    "waiting": 14,
+    "stranded": 0,
+    "rerouted": 1,
+    "occupants": 0,
+    "violations": 0,
+    "visible": 100
+  },
+  "windowSamples": 120,
+  "windowAgents": 8609,
+  "renderStride": 68,
+  "windowBytes": 592132,
+  "fullBytes": 822720,
+  "extraWindowBytesForInspection": 764312
+}

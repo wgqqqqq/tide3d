@@ -1,0 +1,151 @@
+{
+  "web": {
+    "version": "159.0.8154.113",
+    "size": [
+      800,
+      520
+    ],
+    "frames": 8,
+    "rows": [
+      {
+        "stage": "setup",
+        "full": 528256,
+        "channel": 528256,
+        "saved": 0,
+        "gpu": 433160,
+        "draws": 13
+      },
+      {
+        "stage": "idle",
+        "full": 384,
+        "channel": 384,
+        "saved": 0,
+        "gpu": 0,
+        "draws": 13
+      },
+      {
+        "stage": "motion",
+        "full": 20976,
+        "channel": 19776,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      },
+      {
+        "stage": "night",
+        "full": 628024,
+        "channel": 237832,
+        "saved": 390192,
+        "gpu": 433160,
+        "draws": 13
+      },
+      {
+        "stage": "night-motion",
+        "full": 20976,
+        "channel": 19776,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      },
+      {
+        "stage": "night-motion",
+        "full": 20976,
+        "channel": 19776,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      },
+      {
+        "stage": "day",
+        "full": 510088,
+        "channel": 119896,
+        "saved": 390192,
+        "gpu": 433160,
+        "draws": 13
+      },
+      {
+        "stage": "motion",
+        "full": 20976,
+        "channel": 19776,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      }
+    ]
+  },
+  "native": {
+    "backend": "Metal",
+    "adapter": "Apple M4",
+    "size": [
+      640,
+      400
+    ],
+    "frames": 36,
+    "rows": [
+      {
+        "stage": "setup",
+        "full": 528345,
+        "channel": 528345,
+        "saved": 0,
+        "gpu": 433160,
+        "draws": 13
+      },
+      {
+        "stage": "idle",
+        "full": 224,
+        "channel": 224,
+        "saved": 0,
+        "gpu": 0,
+        "draws": 13
+      },
+      {
+        "stage": "motion",
+        "full": 20816,
+        "channel": 19616,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      },
+      {
+        "stage": "night",
+        "full": 627968,
+        "channel": 237776,
+        "saved": 390192,
+        "gpu": 433160,
+        "draws": 13
+      },
+      {
+        "stage": "night-motion",
+        "full": 20816,
+        "channel": 19616,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      },
+      {
+        "stage": "night-motion",
+        "full": 20816,
+        "channel": 19616,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      },
+      {
+        "stage": "day",
+        "full": 510032,
+        "channel": 119840,
+        "saved": 390192,
+        "gpu": 433160,
+        "draws": 13
+      },
+      {
+        "stage": "motion",
+        "full": 20816,
+        "channel": 19616,
+        "saved": 1200,
+        "gpu": 20400,
+        "draws": 13
+      }
+    ]
+  }
+}

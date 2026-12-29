@@ -16,6 +16,10 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Measure simulation and rendering separately
+
+[RoadNetwork and NetworkFlow](packages/engine/NETWORK.md) handle junctions, closures and moving agents. The engine exports a compact visible instance buffer and keeps the rest of the world running. [Pocket City](examples/nsh-city/README.md) embeds the same traffic scenario in an NSH GPU view and a three.js WebView. The [comparison](docs/alpha-2-pocket-city.zh-CN.md) separates fixed-step CPU cost, instance traffic and the two hosts’ callback rates.
+
 ## Race Solara GP or run Parcel Depot
 
 [Solara GP](examples/solara) and [Parcel Depot](examples/warehouse) use the same [Rust movement system](packages/engine/FLOW.md). Press Enter to start. In the race, steer with A/D and press C to close or reopen a lane. In the depot, close a service aisle with Space, follow a robot with C and switch fleet size with B.

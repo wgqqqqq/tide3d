@@ -6,6 +6,8 @@ Lighthouse Island runs in a desktop window, on a browser canvas and on an iOS si
 
 [Skybreak](../examples/skybreak/README.md) exercises a Rust capsule controller, a moving support, multi-touch actions, scoped level resources and skinned PBR rendering. [Validation](alpha-2-skybreak.zh-CN.md) covers Web and macOS gameplay, both mobile builds and iOS simulator resume. A physical handset playthrough remains open.
 
+[Pocket City](alpha-2-pocket-city.zh-CN.md) tests fixed-step navigation, packed instance transforms, independent matrix and color updates, and direct drawing into an embedded NSH target. Engine capability and performance now take priority. The workload stays small enough to isolate regressions. See the [engineering plan](engine-plan.zh-CN.md) for the current priorities.
+
 ## Current architecture
 
 The [runtime](runtime.md) connects fixed-step games, world partitioning and resource budgets to the same application facade. The perspective graph schedules optional occlusion, visibility and [crowd animation](crowd.md). Static [meshlets](meshlets.md) have their own depth benchmark. See the [staged plan](engine-plan.zh-CN.md) for acceptance criteria and subsequent integration.

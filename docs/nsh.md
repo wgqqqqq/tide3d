@@ -40,3 +40,25 @@ Bind `yaw` or `paused` using `.prop(...)` or `.bind_animated_prop(...)`. The lat
 The first frame establishes a time origin. Subsequent frames accumulate the difference between successive `GpuFrame::time()` values. The first frame after resume or device recreation establishes a new origin so elapsed time during a pause or detachment does not advance the clip. If the host stops sending frames while a view remains mounted, set `paused` before hiding it to exclude that interval.
 
 A host that keeps the same `MeshView` can call `unmount()` to drop all device resources and `prepare()` to upload its current pose again. Calling `prepare()` repeatedly also replaces all old resources. Dropping the whole view releases the model too. Invalid geometry or sampling errors stop animation. The view exposes the message through `error()` and sends one NSH `error` event on the next drawable frame.
+
+
+## Embed a TypeScript game with QuickJS
+
+The optional `nsh` feature of `tide3d-js` provides [GameView](../packages/native-js/src/nsh.rs) for a trusted game bundle. It has no WebView dependency. See [the Apple host and comparison runner](../examples/nsh-city/README.md) for a complete example.
+
+```rust
+gpu_view()
+    .renderer(|| GameView::new(include_str!("game.js")))
+    .prop("input", move || controls.get())
+    .prop("paused", move || paused.get().into())
+    .on_native_event(move |event: &NativeEvent| {
+        if event.name.as_ref() == "state" {
+            status.set(event.data.clone());
+        }
+    })
+    .flex_1()
+```
+
+If you bind `input`, define `globalThis.__tideViewInput = raw => { controls = JSON.parse(raw) }` before the first frame. Treat input as a latest-value snapshot. Include a monotonically increasing sequence for actions such as restart. Call `globalThis.__tideViewPost?.(JSON.stringify(state))` from a frame to publish the latest state. Only the last event for a draw reaches the UI. Enable `.profile_once()` for the first 100 CPU timing samples after 20 warm-up frames. Capture the `profile`, `startup` and `error` events on the host.
+
+Each worker owns its JS context and returns the command encoder to NSH. The render thread waits for the worker and NSH submits the frame. `.with_timeout(duration)` limits that wait to 10 seconds by default. Cancellation interrupts JS cooperatively and cannot cancel a blocking native function. Apply `paused` when hiding a view to freeze the game clock, even if a property change requests a redraw. Recreating the device or remounting the view starts a fresh session.

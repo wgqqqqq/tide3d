@@ -1,0 +1,7 @@
+{
+  "name":"Pocket City",
+  "id":"dev.tide3d.pocketcity",
+  "appearance":"light",
+  "root":"App",
+  "rust":"."
+}
