@@ -7,7 +7,7 @@ import { launch } from '../../compare/browser.mjs';
 import { png } from '../../compare/frame-metrics.mjs';
 import { bundleGame } from '../native/game-bundle.mjs';
 
-const observer = `
+const observer = (gap) => `
 const native=globalThis.__tideHost.native;
 const held=new Set();
 function pressKey(code,down){
@@ -22,7 +22,7 @@ globalThis.readCheck=()=>{
  if(game.tick-last<4||!game.renderer?.info.tide||check>=stops.length)return null;
  const [capture, matches, next]=stops[check];
  const s=read();
- if(game.tick-last>480)throw Error('Timeout at '+capture+' '+JSON.stringify(s));
+ if(game.tick-last>${gap})throw Error('Timeout at '+capture+' '+JSON.stringify(s));
  if(!matches(s))return null;
  last=game.tick;
  if(native) next?.(); else globalThis.finishCheck=next;
@@ -33,7 +33,11 @@ if(native){
  globalThis.__step=ms=>{step(ms);globalThis.__tideReplayProbe=globalThis.readCheck()};
 }
 `;
-export async function checkGame(name, driver, tags, validate) {
+export async function checkGame(name, driver, tags, validate, limits = {}) {
+  // Opt in for long real-time rounds. Preserve the tighter budgets of small labs.
+  const { gapTicks = 480, waitMs = 20000, nativeMs = 90000 } = limits;
+  for (const limit of [gapTicks, waitMs, nativeMs])
+    assert.ok(Number.isSafeInteger(limit) && limit > 0);
   const mode = process.argv[2] ?? 'all';
   assert.ok(['all', 'macos', 'web'].includes(mode));
   const entry = 'examples/' + name + '/main.ts';
@@ -49,7 +53,7 @@ export async function checkGame(name, driver, tags, validate) {
           api.onLoad({ filter: /main\.ts$/ }, ({ path }) =>
             path === resolve(entry)
               ? {
-                  contents: readFileSync(path, 'utf8') + '\n' + driver + '\n' + observer,
+                  contents: readFileSync(path, 'utf8') + '\n' + driver + '\n' + observer(gapTicks),
                   loader: 'ts',
                 }
               : undefined,
@@ -91,7 +95,7 @@ export async function checkGame(name, driver, tags, validate) {
       report.web = [];
       for (;;) {
         const handle = await page.waitForFunction(() => globalThis.readCheck(), null, {
-          timeout: 20000,
+          timeout: waitMs,
         });
         const row = await handle.jsonValue();
         await handle.dispose();
@@ -114,7 +118,7 @@ export async function checkGame(name, driver, tags, validate) {
     execFileSync('target/release/tide-view', [file], {
       env: { ...process.env, TIDE_SAVE_DIR: join(run, 'saves'), TIDE_VIEW_RECORD: dir },
       stdio: 'inherit',
-      timeout: 90000,
+      timeout: nativeMs,
     });
     report.macos = tags.map((tag) => {
       const { state, size, backend, surface, draws, instances } = JSON.parse(

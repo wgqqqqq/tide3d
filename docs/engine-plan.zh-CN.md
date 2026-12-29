@@ -34,6 +34,10 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 **新增的开发工作流**。参考 [Unity 预制体](https://docs.unity3d.com/6000.0/Documentation/Manual/Prefabs.html)的复用方式和 [Unreal World Partition](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine)按流送源距离进退的做法。Tide3D 先用普通 three.js 对象、少量 TS 定义和 Rust 物理把建造规则与分区生命周期组合起来。保留美术资产、游戏状态和可回收表现对象的独立归属。编辑器和完整大世界烘焙不在本轮范围。
 
+[第十一轮实测](alpha-2-frontier.zh-CN.md)记录了每端 34 个专项检查点与[《林火守夜》](../examples/emberwatch/README.md)的 26 个整局检查点。独立创作的首稿保留原始 TS。SDK 已修复成功预览无法直接被观察的问题。固定步输入复跑单独对照最终游戏状态。
+
+下一批优先评估两种跨品类需求。用城防尖桩与房间门测试同一份可破坏物体定义如何关联生命、碰撞、寻路、表现和存档。用采集路线与巡逻路线测试搭建或拆除后能否自动更新可通行区域。先让两个小样例单独通过，继续保留游戏自己的攻击规则和胜负条件。
+
 ### Alpha-2 第十轮 · 四项通用能力与跨品类整局实测
 
 沿用[通用能力清单](capabilities.zh-CN.md)。先在 Web 和 macOS 用小样例单独验收下表四项，再冻结公开文档与类型，让未参加实现的作者只读这些材料，从空目录完成一款原创游戏。记录首次编译和运行、为接入改动的代码、胜负结算、重开和两端画面。完整游戏暴露的问题回填清单。

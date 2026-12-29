@@ -16,6 +16,10 @@ npm run play -- --platform desktop
 
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
+## Play Emberwatch
+
+Run `cargo tide play examples/emberwatch/main.ts --platform web` or switch to `macos`. Hold W and E to gather supplies. Select a hearth with 1 or a lantern with 2, then press F to build. Place a hearth and two lanterns before nightfall. Stay close and hold Space to defend the camp through six waves. See the [game guide](examples/emberwatch/README.md), [building API](packages/engine/BUILDING.md) and [dual-host checks](docs/alpha-2-frontier.zh-CN.md).
+
 ## Play Bellbee
 
 Run `cargo tide play examples/bellbee/main.ts --platform web` or use `macos`. Fly between lily pads with the arrows, then press Space to open nearby buds and close flowers that have already bloomed. Solve three ponds with a limited number of rings. Use Z to undo and R to retry. The [game](examples/bellbee/README.md) was written from public SDK guides and declarations. The [dual-host check](tools/three/reference/bellbee.mjs) exercises both winning and losing routes.
