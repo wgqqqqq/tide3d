@@ -21,6 +21,19 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 沿用 [RFC v1](architecture-rfc-v1.zh-CN.md)。P0 为同一份 TS 在 Web 与原生可玩。A 线优先解决新游戏也会遇到的能力缺口，存量游戏特有适配仍属 P1。保留 Rust 独立入口、GPU Driven、世界系统和既有移动回归。Web 与 macOS 不替代手机真机验收。
 
+### Alpha-2 第二十五轮 · 从落霞湾到自动化仓库
+
+根据与 Antigravity 的评审，保留《日落飞驰》六车两圈原版，先用真实的并道冲突检验通用移动，再看同一接口能否用于仓库。沿用 RFC v1，固定步、单一状态写入方和 Rust 独立入口。原有《夜港》Traffic API 及回归继续保留。暂缓专用比赛 API、整车刚体、开放世界扩建和性能极限搜索。
+
+| P0 | 工程拆分 | 验收 |
+| --- | --- | --- |
+| A 通用空间与路径 | 从 three.js 曲线按弧长采样，统一前向、横向、环线距离和邻近查询；按路径位置筛选邻居 | 斜坡、接缝、曲线与不同尺度的仓库通道，静态几何与移动对象共用坐标 |
+| B Rust 自主移动 | 定步跟随、让行、超越、动态限行与解除，稳定处理并发争抢；TS 负责手感、赛制与订单 | 原始、倒序及五个对手全部 120 种发车排列。记录持续近距离、次序改变、封道闯入及解除后进度，区分间距和实际几何相交 |
+| C 模拟与渲染协同 | Rust 持有移动状态，Web/Wasm 和原生 QuickJS 复用同一核心，批量更新并允许按需读取；实例共享几何 | 核实两端使用的实际路径、数据量和画面。先看 6 与 100 个主体，1000 只作可扩展性抽查，区分模拟与出图 |
+| D 程序化创作与游戏组件 | 可组合的轨迹、布景与跟随组件。落霞湾施工区和自动化仓库分别实现玩家干预及结果反馈 | 两题材不用修改 Rust，复用既有 Game 与 three.js 对象。原版 three.js 使用独立 JS 模拟和同场景美术 |
+
+先跑逻辑不变量，再跑 Chrome 的 WebGL 2、WebGPU 以及 macOS 的 WKWebView、QuickJS + Metal。比较玩法、图像、作者增量与粗略开销，分别记录宿主适配和已知限制。以 `cargo test -p tide3d-world`、`npm test --prefix packages/engine` 和 `node tools/three/reference/mobility/run.mjs` 为验收入口。若 JS 在目标规模足够且更易写，保留 JS 实现并重新评估下沉价值。
+
 ### Alpha-2 第二十四轮 · 自由美术与完整竞速游戏
 
 1. 先解决上轮三组都要手写按键所属步号、存档空值与重开行为不清晰的问题。提供只读的 `input.pressed(action)`、`game.loadOr(initial)` 和 `game.restart(initial)`。延续既有回调和存档格式，检查同一步多次读、补步、关卡、初值隔离和写入失败。用 `npm test --prefix packages/engine` 回归。
