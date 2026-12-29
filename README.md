@@ -20,6 +20,8 @@ Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile 
 
 Run `cargo tide play examples/emberwatch/main.ts --platform web` or switch to `macos`. Hold W and E to gather supplies. Select a hearth with 1 or a lantern with 2, then press F to build. Place a hearth and two lanterns before nightfall. Stay close and hold Space to defend the camp through six waves. See the [game guide](examples/emberwatch/README.md), [building API](packages/engine/BUILDING.md) and [dual-host checks](docs/alpha-2-frontier.zh-CN.md).
 
+Try [Twin Tide](examples/barrier-lab/README.md) to send a courier across two bridges. Both a GLB gate and a procedural gate use [one barrier binding](packages/engine/SCENES.md) to update collision and [grid navigation](packages/engine/NAVIGATION.md). Run `node tools/three/reference/labs.mjs all 12` for the two focused checks. The [game editing trial](docs/alpha-2-lifecycle.zh-CN.md) covers damaged structures, unloading, saves and repairs.
+
 ## Play Bellbee
 
 Run `cargo tide play examples/bellbee/main.ts --platform web` or use `macos`. Fly between lily pads with the arrows, then press Space to open nearby buds and close flowers that have already bloomed. Solve three ponds with a limited number of rings. Use Z to undo and R to retry. The [game](examples/bellbee/README.md) was written from public SDK guides and declarations. The [dual-host check](tools/three/reference/bellbee.mjs) exercises both winning and losing routes.
