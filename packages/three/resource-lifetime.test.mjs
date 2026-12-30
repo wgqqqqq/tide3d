@@ -632,6 +632,57 @@ test('opaque membership renews from a visible owner and observes direct edits', 
   assert.throws(draw, /triangle draw range/);
 });
 
+test('opaque winding skips only unchanged private stamps and never trusts exposed arrays', async () => {
+  const { MeshMembership } = await import('./scene-membership.js');
+  const links = new MeshMembership();
+  const mesh = new T.Mesh();
+  const { matrixWorld, material, geometry } = mesh;
+  const data = matrixWorld.elements;
+  let reads = 0;
+  let scale = 1;
+  Object.defineProperty(data, '0', {
+    get() {
+      reads++;
+      return scale;
+    },
+  });
+  matrixWorld.__tideMatrixStorage = data;
+  data.__tideMatrixStamp = 1;
+  const batch = { source: geometry, owners: new Map([[material, 1]]), objects: [{}] };
+  const batches = new Map([['key', batch]]);
+  const remember = () => links.remember(mesh, material, {}, 'key', 1, false, false);
+  const append = () => links.append(mesh, material, geometry, false, batches, 1);
+  remember();
+  assert.ok(append());
+  assert.equal(reads, 0);
+  data.__tideMatrixStamp++;
+  assert.ok(append());
+  assert.equal(reads, 1);
+  assert.ok(append());
+  assert.equal(reads, 1);
+  scale = -1;
+  data.__tideMatrixStamp++;
+  assert.equal(append(), false);
+  assert.equal(append(), false, 'a rejected winding must not become a hit');
+  data.__tideMatrixStamp = 0;
+  scale = 1;
+  assert.ok(append());
+  scale = -1;
+  assert.equal(append(), false);
+  data.__tideMatrixStamp = 4;
+  scale = 1;
+  assert.ok(append());
+  matrixWorld.__tideMatrixStorage = null;
+  scale = -1;
+  assert.equal(append(), false, 'public elements can change without a new stamp');
+  material.side = T.DoubleSide;
+  assert.equal(append(), false);
+  remember();
+  assert.ok(append());
+  material.side = T.FrontSide;
+  assert.equal(append(), false);
+});
+
 test('matrix stream patches only changed rows and renews the base after a failed sync', async () => {
   const { InstanceRuns } = await import('./instances.js');
   const encoder = new InstanceRuns();

@@ -22,6 +22,8 @@ export class Delivery {
   observe(tick: number, order: string, carrier: string, position: { x: number; z: number }): boolean;
   stock(site: string): number;
   arrival(order: string): number | undefined;
+  /** Throw on future receipts or missing samples for pending orders at this fixed step. */
+  assertAt(tick: number): void;
   /** Store alongside the movement checkpoint for the same tick. */
   snapshot(): string;
   restore(saved: string): void;

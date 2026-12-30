@@ -2,6 +2,16 @@
 const config = globalThis.__tideConfig;
 if (config) {
   globalThis.__tideAgent = true;
+  // An explicit, isolated slot for checkpoint transfer across fresh hosts.
+  // Leave real disk-backed probes and ordinary runs untouched.
+  if (config.saveSlot) {
+    const slots = new Map();
+    if (config.saveText != null) slots.set(config.saveSlot, config.saveText);
+    globalThis.__tideStorage = {
+      getItem: key => slots.get(key) ?? null,
+      setItem: (key, value) => slots.set(key, value),
+    };
+  }
   // Track only GLBs requested while constructing the entry. Do not block
   // on arbitrary level promises, which may depend on future game ticks.
   const host = globalThis.__tideHost;

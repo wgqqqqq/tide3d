@@ -168,9 +168,12 @@ impl Scanner {
             .map_err(|e| Exception::throw_message(&ctx, e))?;
         for &(i, pose) in &self.edits {
             self.previous[i] = pose;
+            self.stamps[i][0] = 0;
         }
+        // An ancestor edit leaves the descendant's local pose intact.
+        // Reconcile still checks exposed arrays and invalidated JS stamps.
         for &i in self.tree.changed() {
-            self.stamps[i] = [0; 2];
+            self.stamps[i][1] = 0;
             self.work.push(i);
         }
         let dense = schedule(&mut self.work, &mut self.marks, n);

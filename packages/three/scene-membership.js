@@ -18,7 +18,7 @@ export class MeshMembership {
       hasPose(object) ||
       link.cast !== (shadows && !!object.castShadow) ||
       link.receive !== (shadows && !!object.receiveShadow) ||
-      link.mirrored !== (material.side !== DoubleSide && reversesWinding(object.matrixWorld))
+      link.doubleSided !== (material.side === DoubleSide)
     ) return false;
     const b = batches.get(link.key);
     // The first visible member of every batch must take the full path:
@@ -27,6 +27,14 @@ export class MeshMembership {
     // batch shared by several independently tinted materials.
     if (!b?.objects.length || b.source !== geometry || b.owners.get(material) !== pass)
       return false;
+    // Only native private storage carries a unique, nonzero write serial.
+    // Web and public arrays always take the determinant path.
+    if (!link.doubleSided) {
+      const stamp = object.matrixWorld.__tideMatrixStorage?.__tideMatrixStamp;
+      if ((!stamp || link.stamp !== stamp) && link.mirrored !== reversesWinding(object.matrixWorld))
+        return false;
+      link.stamp = stamp;
+    }
     b.objects.push(object);
     return true;
   }
@@ -43,5 +51,7 @@ export class MeshMembership {
     link.cast = shadows && !!object.castShadow;
     link.receive = shadows && !!object.receiveShadow;
     link.mirrored = mirrored;
+    link.doubleSided = material.side === DoubleSide;
+    link.stamp = object.matrixWorld.__tideMatrixStorage?.__tideMatrixStamp;
   }
 }

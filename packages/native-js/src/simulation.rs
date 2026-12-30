@@ -266,6 +266,11 @@ fn network<'js>(
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
     )?;
+    let tier = network.clone();
+    obj.set(
+        "cruising",
+        Func::from(move || tier.borrow().cruising() as u32),
+    )?;
     let staged = network.clone();
     obj.set(
         "stageClosures",

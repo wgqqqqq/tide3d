@@ -1,0 +1,235 @@
+{
+  "engineId": "5c7cb063b92fcb306ecf0be68c7bd8502250b824d86a917e4a5235db7c368862",
+  "buildId": "4543b4af577063c78ac90353df564ea342cb693ede46b6c57a8fae7cc7f83184",
+  "cycles": 20,
+  "frames": 41,
+  "hosts": {
+    "macos": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "totals": {
+        "aborts": 2,
+        "late": 2,
+        "nodes": 0,
+        "peak": 2,
+        "releases": 65,
+        "running": 0,
+        "starts": 65
+      },
+      "full": {
+        "residency": {
+          "activeBatches": 3,
+          "baseImages": 0,
+          "batches": 3,
+          "geometryBytes": 1216,
+          "instanceBytes": 204,
+          "releasedBatches": 0,
+          "releasedGeometryBytes": 0,
+          "surfaceImages": 0
+        },
+        "view": {
+          "budgetBytes": 1216,
+          "bytes": 1216,
+          "cancelled": 2,
+          "cleanupErrors": 0,
+          "deferred": 2,
+          "failures": [],
+          "far": [
+            "3,0",
+            "5,0"
+          ],
+          "lastCleanupError": null,
+          "loaded": 3,
+          "near": [
+            "4,0"
+          ],
+          "peakBytes": 1216,
+          "queued": 0,
+          "reservedBytes": 0,
+          "residentBytes": 1216,
+          "retired": 0,
+          "running": 0,
+          "updates": 2
+        },
+        "x": 4
+      },
+      "reduced": {
+        "residency": {
+          "activeBatches": 1,
+          "baseImages": 0,
+          "batches": 1,
+          "geometryBytes": 912,
+          "instanceBytes": 68,
+          "releasedBatches": 2,
+          "releasedGeometryBytes": 304,
+          "surfaceImages": 0
+        },
+        "view": {
+          "budgetBytes": 912,
+          "bytes": 912,
+          "cancelled": 2,
+          "cleanupErrors": 0,
+          "deferred": 4,
+          "failures": [],
+          "far": [],
+          "lastCleanupError": null,
+          "loaded": 3,
+          "near": [
+            "4,0"
+          ],
+          "peakBytes": 1216,
+          "queued": 0,
+          "reservedBytes": 0,
+          "residentBytes": 912,
+          "retired": 2,
+          "running": 0,
+          "updates": 2
+        },
+        "x": 4
+      },
+      "closed": {
+        "budgetBytes": 1216,
+        "bytes": 0,
+        "cancelled": 2,
+        "cleanupErrors": 0,
+        "deferred": 0,
+        "failures": [],
+        "far": [],
+        "lastCleanupError": null,
+        "loaded": 63,
+        "near": [],
+        "peakBytes": 1216,
+        "queued": 0,
+        "reservedBytes": 0,
+        "residentBytes": 0,
+        "retired": 63,
+        "running": 0,
+        "updates": 22
+      },
+      "empty": {
+        "activeBatches": 0,
+        "baseImages": 0,
+        "batches": 0,
+        "geometryBytes": 0,
+        "instanceBytes": 0,
+        "releasedBatches": 63,
+        "releasedGeometryBytes": 25536,
+        "surfaceImages": 0
+      }
+    },
+    "web": {
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "totals": {
+        "starts": 65,
+        "aborts": 2,
+        "releases": 65,
+        "late": 2,
+        "peak": 2,
+        "running": 0,
+        "nodes": 0
+      },
+      "full": {
+        "x": 4,
+        "view": {
+          "near": [
+            "4,0"
+          ],
+          "far": [
+            "3,0",
+            "5,0"
+          ],
+          "updates": 2,
+          "loaded": 3,
+          "retired": 0,
+          "running": 0,
+          "queued": 0,
+          "deferred": 2,
+          "cancelled": 2,
+          "reservedBytes": 0,
+          "residentBytes": 1216,
+          "bytes": 1216,
+          "budgetBytes": 1216,
+          "peakBytes": 1216,
+          "failures": [],
+          "cleanupErrors": 0,
+          "lastCleanupError": null
+        },
+        "residency": {
+          "batches": 3,
+          "activeBatches": 3,
+          "geometryBytes": 1216,
+          "instanceBytes": 204,
+          "releasedBatches": 0,
+          "releasedGeometryBytes": 0,
+          "baseImages": 0,
+          "surfaceImages": 0
+        }
+      },
+      "reduced": {
+        "x": 4,
+        "view": {
+          "near": [
+            "4,0"
+          ],
+          "far": [],
+          "updates": 2,
+          "loaded": 3,
+          "retired": 2,
+          "running": 0,
+          "queued": 0,
+          "deferred": 4,
+          "cancelled": 2,
+          "reservedBytes": 0,
+          "residentBytes": 912,
+          "bytes": 912,
+          "budgetBytes": 912,
+          "peakBytes": 1216,
+          "failures": [],
+          "cleanupErrors": 0,
+          "lastCleanupError": null
+        },
+        "residency": {
+          "batches": 1,
+          "activeBatches": 1,
+          "geometryBytes": 912,
+          "instanceBytes": 68,
+          "releasedBatches": 2,
+          "releasedGeometryBytes": 304,
+          "baseImages": 0,
+          "surfaceImages": 0
+        }
+      },
+      "closed": {
+        "near": [],
+        "far": [],
+        "updates": 22,
+        "loaded": 63,
+        "retired": 63,
+        "running": 0,
+        "queued": 0,
+        "deferred": 0,
+        "cancelled": 2,
+        "reservedBytes": 0,
+        "residentBytes": 0,
+        "bytes": 0,
+        "budgetBytes": 1216,
+        "peakBytes": 1216,
+        "failures": [],
+        "cleanupErrors": 0,
+        "lastCleanupError": null
+      },
+      "empty": {
+        "batches": 0,
+        "activeBatches": 0,
+        "geometryBytes": 0,
+        "instanceBytes": 0,
+        "releasedBatches": 63,
+        "releasedGeometryBytes": 25536,
+        "baseImages": 0,
+        "surfaceImages": 0
+      }
+    }
+  }
+}

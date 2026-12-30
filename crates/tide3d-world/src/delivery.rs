@@ -262,6 +262,24 @@ impl Delivery {
         serde_json::to_string(&self.plan).expect("finite delivery plan")
     }
 
+    /// Check at a fixed-step checkpoint, after all carrier observations.
+    /// An in-flight order needs this tick's pose. Settled orders keep their
+    /// original receipt forever, so their last sample can precede this tick.
+    pub fn validate_at(&self, tick: u64) -> Result<(), String> {
+        if tick > MAX_SAFE || tick < self.tick {
+            return Err("Invalid or stale delivery checkpoint tick".into());
+        }
+        for (order, state) in self.plan.orders.iter().zip(&self.progress) {
+            if !state.arrived && state.last.map_or(0, |s| s.tick) != tick {
+                return Err(format!(
+                    "Missing delivery observation for {} at tick {tick}",
+                    order.id
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Store alongside the movement system's own checkpoint at the same tick.
     pub fn snapshot(&self) -> String {
         let records = self

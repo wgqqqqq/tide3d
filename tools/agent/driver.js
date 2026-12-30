@@ -11,7 +11,10 @@ if (globalThis.__tideConfig) {
 }
 
 function replay() {
-  const { ticks, events, frames, headless, paced, levelTicks } = globalThis.__tideConfig;
+  const { ticks, events, frames, headless, paced, levelTicks, stepsPerFrame = 1, saveSlot } = globalThis.__tideConfig;
+  // Sparse visual sampling still executes every fixed step and every input.
+  if (!Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1 || (paced && stepsPerFrame !== 1))
+    throw Error('Invalid replay stride');
   const inspect = levelTicks && new Set(levelTicks);
   const now = globalThis.__native?.clock ?? (() => performance.now());
   const game = globalThis.__tideGame;
@@ -57,9 +60,10 @@ function replay() {
     if (ticks) snapshots.push(game.snapshot());
     const { events, diagnostics } = snapshots.at(-1);
     profile.simulationBridge = snapshots.at(-1).bridge;
+    if (saveSlot) profile.saveText = globalThis.__tideStorage.getItem(saveSlot);
     globalThis.__tideReplayProbe = { snapshots, events, diagnostics, profile };
   }
-  while (current < ticks - profile.steppedFrames) step();
+  while (current < ticks - profile.steppedFrames * stepsPerFrame) step();
   if (headless) finish();
   else {
     const renderer = game.renderer ?? new WebGLRenderer();
@@ -92,7 +96,7 @@ function replay() {
     }
     let drawn = 0;
     function draw() {
-      if (current < ticks) step();
+      for (let i = 0; i < stepsPerFrame && current < ticks; i++) step();
       game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic, phases });
       const { render, tide } = renderer.info;
       if (inspect?.has(current) && paced && renderer.residency) {

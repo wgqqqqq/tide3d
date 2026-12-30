@@ -1,6 +1,6 @@
 //! Named networks persist authoritative motion only. Queues, reservations
 //! and route plans are derived, no runtime indices cross world lifetimes.
-use super::{NONE, Network, Pose, Queues, RATE, Stats};
+use super::{Network, Pose, Queues, RATE, Stats};
 use crate::PersistentId;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
@@ -274,13 +274,13 @@ impl Network {
         let queues = Queues::new(&agents, self.map.lanes.len(), self.gap)?;
         // No changes to the live world before all fallible validation passes.
         if !closed.is_empty() {
-            let detour = self.map.routes(&closed).into();
+            let detour = self.map.plan(&closed);
             self.cached = Some((Vec::new(), std::mem::replace(&mut self.next, detour)));
         }
-        self.connected = !self.next[..self.map.nodes.len()].contains(&NONE);
+        self.connected = self.next.connected(&self.map);
         stats.stranded = agents
             .iter()
-            .filter(|a| self.next[a.key(&self.map)] == NONE)
+            .filter(|a| self.next.stranded(&self.map, a))
             .count();
         self.closed = closed;
         self.queues = queues;

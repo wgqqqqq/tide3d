@@ -232,3 +232,31 @@ fn restore_rechecks_receipts_stocks_and_plan() {
         );
     }
 }
+
+#[test]
+fn checkpoint_requires_each_in_flight_load_and_rejects_future_receipts() {
+    let mut plan: Plan = serde_json::from_str(ROAD).unwrap();
+    plan.sites[0].stock = 2;
+    plan.orders.push(Order {
+        id: "second".into(),
+        carrier: "cart".into(),
+        from: "depot".into(),
+        to: "store".into(),
+        quantity: 1,
+    });
+    let config = serde_json::to_string(&plan).unwrap();
+    let mut manifest = Delivery::from_plan(plan).unwrap();
+    manifest.validate_at(0).unwrap();
+    assert!(manifest.validate_at(1).is_err());
+    manifest.observe(1, "second", "cart", 60., 0.).unwrap();
+    assert!(manifest.validate_at(0).is_err());
+    assert!(manifest.validate_at(1).is_err());
+    manifest.observe(1, "parcel", "van", 50., 0.).unwrap();
+    manifest.validate_at(1).unwrap();
+    let mut reload = Delivery::new(&config, &manifest.snapshot()).unwrap();
+    assert!(reload.validate_at(2).is_err());
+    reload.observe(2, "parcel", "van", 60., 0.).unwrap();
+    reload.validate_at(3).unwrap();
+    assert!(reload.validate_at(1).is_err());
+    assert!(reload.validate_at(u64::MAX).is_err());
+}

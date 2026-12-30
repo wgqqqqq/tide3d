@@ -44,6 +44,19 @@ pub(super) fn create<'js>(
             }),
         )?;
     }
+    let check = handle.clone();
+    out.set(
+        "assertAt",
+        Func::from(move |ctx: Ctx<'js>, tick: f64| {
+            let state = check.borrow();
+            let ledger = state
+                .as_ref()
+                .ok_or_else(|| Exception::throw_message(&ctx, "Delivery ledger disposed"))?;
+            ledger
+                .validate_at(tick)
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        }),
+    )?;
     let save = handle.clone();
     out.set(
         "snapshot",
@@ -79,11 +92,16 @@ fn fixed_step_delivery_survives_recreation_and_rejects_disposed_handles() {
             const rejected = fn => {try { fn(); return false; } catch (e) { return true; }};
             const invalid = [0,-1,0.5,NaN,Infinity,2**53].every(t=> rejected(()=>batch.observe(t,"p","c",10,0)));
             const pending = !batch.observe(1,"p","c",8,0) && batch.arrival("p")===0 && batch.stock("A")===3;
+            batch.assertAt(1);
+            const stale = rejected(()=>batch.assertAt(2));
             const copy = sim.createDelivery(config,batch.snapshot());
             batch.free(); batch.free();
             const disposed = rejected(()=>batch.stock("A")) && rejected(()=>batch.snapshot()) &&
               rejected(()=>batch.observe(2,"p","c",9,0));
-            invalid && pending && disposed && copy.observe(2,"p","c",9,0) &&
+            const accepted = copy.observe(2,"p","c",9,0);
+            copy.assertAt(3);
+            stale && invalid && pending && disposed && rejected(()=>batch.assertAt(1)) &&
+              accepted && rejected(()=>copy.assertAt(1)) &&
               !copy.observe(2,"p","c",9,0) && copy.stock("B")===5 && copy.arrival("p")===2
         "#).unwrap();
         assert!(ok);

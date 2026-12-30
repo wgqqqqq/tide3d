@@ -1,0 +1,34 @@
+{
+  "guard/macos-230.png": {
+    "before": "758dbd83c29dd637f7f9da1095c108cc0bc284ff86cdaa78d91dc7a1d40a1570",
+    "after": "758dbd83c29dd637f7f9da1095c108cc0bc284ff86cdaa78d91dc7a1d40a1570"
+  },
+  "guard/macos-540.png": {
+    "before": "0b7caa76ff83ab789c0da7841bd0aff9b7a1393ed9121b72eec9a8a6a165347e",
+    "after": "0b7caa76ff83ab789c0da7841bd0aff9b7a1393ed9121b72eec9a8a6a165347e"
+  },
+  "guard/web-230.png": {
+    "before": "10b738693426b8e970b1734d83f91a55fbfdf99970d126614f15fdc50fb5831e",
+    "after": "10b738693426b8e970b1734d83f91a55fbfdf99970d126614f15fdc50fb5831e"
+  },
+  "guard/web-540.png": {
+    "before": "9e2ce5d1e3f80bff0fcef930a4e910e253c7febaf8e5cea333ff3a7590eb92d9",
+    "after": "9e2ce5d1e3f80bff0fcef930a4e910e253c7febaf8e5cea333ff3a7590eb92d9"
+  },
+  "harbor/macos-1141.png": {
+    "before": "961326c1e8d03f3669f028955bbb679b6437eb8ad6d56cb71f3c9275544fd6bb",
+    "after": "961326c1e8d03f3669f028955bbb679b6437eb8ad6d56cb71f3c9275544fd6bb"
+  },
+  "harbor/macos-1800.png": {
+    "before": "0ba963e0f0f34d5236a999132428b41acc19f85b9d6d4fadd1f1a75b1fc4b240",
+    "after": "0ba963e0f0f34d5236a999132428b41acc19f85b9d6d4fadd1f1a75b1fc4b240"
+  },
+  "harbor/web-1141.png": {
+    "before": "e72a4c39aed6634064cfac111c0dbc17502697f5dc25fe1ff8b6dc77d19d573a",
+    "after": "e72a4c39aed6634064cfac111c0dbc17502697f5dc25fe1ff8b6dc77d19d573a"
+  },
+  "harbor/web-1800.png": {
+    "before": "0228d8404a80d21df613b7cab003feffbe2941369a8b466bfe8b43dfc3af546e",
+    "after": "0228d8404a80d21df613b7cab003feffbe2941369a8b466bfe8b43dfc3af546e"
+  }
+}

@@ -1,14 +1,19 @@
-//! Small undirected metric networks with one lane per direction.
+//! Undirected metric networks with one lane per direction.
 //! Positions are in the XZ plane, speeds in metres/second. No renderer required.
 use std::{borrow::Cow, sync::Arc};
 
 mod checkpoint;
+mod routes;
+use routes::Routes;
 pub(crate) mod regions;
 pub use regions::NetworkRegions;
 
+const CRUISE_TICKS: u8 = 8;
 const NONE: usize = usize::MAX;
 const RATE: f64 = crate::HZ as f64;
-const MAX_NODES: usize = 512;
+pub const MAX_NODES: usize = 8192;
+pub const MAX_EDGES: usize = 131_072;
+pub const DENSE_LIMIT: usize = 512;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Start {
@@ -51,7 +56,8 @@ struct RoadMap {
     lanes: Vec<Lane>,
     ids: Vec<usize>,
     // For equal integer lengths a shortest path is a minimum-hop path.
-    uniform: Option<Vec<Vec<usize>>>,
+    uniform: bool,
+    adjacency: Vec<Vec<usize>>,
 }
 #[derive(Clone, Copy)]
 struct Lane {
@@ -66,14 +72,20 @@ impl RoadMap {
         let n = nodes.len();
         if !(1..=MAX_NODES).contains(&n)
             || !nodes.iter().flatten().all(|x| x.abs() <= 1e6)
+            || edges.len() > MAX_EDGES
             || edges.len() > n * (n - 1) / 2
         {
             return Err("Invalid network extent or size");
         }
-        let mut ids = vec![NONE; n * n];
+        let mut ids = if n <= DENSE_LIMIT {
+            vec![NONE; n * n]
+        } else {
+            Vec::new()
+        };
+        let mut adjacency = vec![Vec::new(); n];
         let mut lanes = Vec::with_capacity(edges.len() * 2);
         for &[a, b] in edges {
-            if a >= n || b >= n || a == b || ids[a * n + b] != NONE {
+            if a >= n || b >= n || a == b {
                 return Err("Invalid or repeated network edge");
             }
             let dx = nodes[b][0] - nodes[a][0];
@@ -83,7 +95,10 @@ impl RoadMap {
                 return Err("Degenerate network edge");
             }
             for (from, to, sign) in [(a, b, 1.), (b, a, -1.)] {
-                ids[from * n + to] = lanes.len();
+                if !ids.is_empty() {
+                    ids[from * n + to] = lanes.len();
+                }
+                adjacency[from].push(lanes.len());
                 lanes.push(Lane {
                     from,
                     to,
@@ -92,23 +107,38 @@ impl RoadMap {
                 });
             }
         }
-        let uniform = lanes.first().and_then(|first| {
-            if first.len.fract() != 0. || lanes.iter().any(|e| e.len != first.len) {
-                return None;
+        for outgoing in &mut adjacency {
+            outgoing.sort_unstable_by_key(|&i| lanes[i].to);
+            if outgoing
+                .windows(2)
+                .any(|p| lanes[p[0]].to == lanes[p[1]].to)
+            {
+                return Err("Invalid or repeated network edge");
             }
-            let mut adjacency = vec![Vec::new(); n];
-            for (id, lane) in lanes.iter().enumerate() {
-                adjacency[lane.from].push(id);
-            }
-            Some(adjacency)
+        }
+        let uniform = lanes.first().is_some_and(|first| {
+            first.len.fract() == 0. && lanes.iter().all(|e| e.len == first.len)
         });
         Ok(Self {
             uniform,
+            adjacency,
             nodes: nodes.to_vec(),
             lanes,
             ids,
         })
     }
+    #[inline]
+    fn lane_id(&self, from: usize, to: usize) -> usize {
+        if !self.ids.is_empty() {
+            self.ids[from * self.nodes.len() + to]
+        } else {
+            let outgoing = &self.adjacency[from];
+            outgoing
+                .binary_search_by_key(&to, |&i| self.lanes[i].to)
+                .map_or(NONE, |pos| outgoing[pos])
+        }
+    }
+
     fn check(&self, closed: Option<usize>) -> Result<(), &'static str> {
         if closed.is_some_and(|id| id >= self.lanes.len() / 2) {
             Err("Unknown closed edge")
@@ -133,8 +163,8 @@ impl RoadMap {
     // Build only on topology changes. Strict improvement and ascending pivot
     // IDs keep equal-cost ties identical on native, Wasm and the JS reference.
     fn routes(&self, closed: &[usize]) -> Vec<usize> {
-        if let Some(adj) = &self.uniform {
-            return self.hop_routes(adj, closed);
+        if self.uniform {
+            return self.hop_routes(&self.adjacency, closed);
         }
         self.weighted_routes(closed)
     }
@@ -145,7 +175,7 @@ impl RoadMap {
     // Rank paths with one bit per vertex, most significant word first. Only
     // use this for integral lengths so reassociating sums cannot change ties.
     fn hop_routes(&self, adj: &[Vec<usize>], closed: &[usize]) -> Vec<usize> {
-        const WORDS: usize = MAX_NODES / 64;
+        const WORDS: usize = DENSE_LIMIT / 64;
         let n = adj.len();
         let mut next = vec![NONE; n * n];
         let mut rank = vec![[0u64; WORDS]; n];
@@ -245,10 +275,6 @@ impl Agent {
             self.home
         }
     }
-    fn key(&self, map: &RoadMap) -> usize {
-        let node = map.lanes[self.lane].to;
-        node * map.nodes.len() + self.target(node)
-    }
 }
 
 // No overtaking on one lane. Only the front can leave and all arrivals
@@ -329,12 +355,16 @@ pub struct Network {
     gap: f64,
     offset: f64,
     closed: Vec<usize>,
-    next: Arc<[usize]>,
+    next: Arc<Routes>,
     connected: bool,
     stats: Stats,
     moving: usize,
+    // Optional, purely derived hints. They never participate in snapshots.
+    interest: Option<[f64; 4]>,
+    cruise: Vec<u8>,
+    cruising: usize,
     // Keep the open plan plus the most recent closure, never one per edge.
-    cached: Option<(Vec<usize>, Arc<[usize]>)>,
+    cached: Option<(Vec<usize>, Arc<Routes>)>,
     queues: Queues,
     free: Vec<f64>,
     busy: Vec<bool>,
@@ -375,7 +405,7 @@ impl Network {
             {
                 return Err("Invalid network agent");
             }
-            let lane = map.ids[from * n + to];
+            let lane = map.lane_id(from, to);
             if lane == NONE || !(gap..=map.lanes[lane].len - gap).contains(&progress) {
                 return Err("Expected a lane and space before both junctions");
             }
@@ -393,7 +423,7 @@ impl Network {
             });
         }
         let queues = Queues::new(&agents, map.lanes.len(), gap)?;
-        let next = map.routes(&[]);
+        let next = map.plan(&[]);
         let mut world = Self {
             queues,
             identities: None,
@@ -401,20 +431,24 @@ impl Network {
             free: vec![0.; agents.len()],
             busy: vec![false; n],
             winner: vec![NONE; n],
-            map: Arc::new(map),
+
             agents,
             gap,
             offset,
             closed: Vec::new(),
-            connected: !next[..n].contains(&NONE),
-            next: next.into(),
+            connected: next.connected(&map),
+            next,
+            map: Arc::new(map),
             moving: 0,
+            interest: None,
+            cruise: Vec::new(),
+            cruising: 0,
             stats: Stats::default(),
         };
         world.stats.stranded = world
             .agents
             .iter()
-            .filter(|a| world.next[a.key(&world.map)] == NONE)
+            .filter(|a| world.next.stranded(&world.map, a))
             .count();
         Ok(world)
     }
@@ -435,23 +469,23 @@ impl Network {
                 .as_ref()
                 .is_some_and(|(key, _)| key == edges.as_ref())
         {
-            let table = self.map.routes(&edges).into();
+            let table = self.map.plan(&edges);
             self.cached = Some((edges.into_owned(), table));
         }
         Ok(())
     }
 
-    fn next_hops(&self, closed: &[usize]) -> Result<Cow<'_, [usize]>, &'static str> {
+    fn next_hops(&self, closed: &[usize]) -> Result<Arc<Routes>, &'static str> {
         let closed = self.map.closures(closed)?;
         if closed.as_ref() == self.closed {
-            return Ok(Cow::Borrowed(&self.next));
+            return Ok(self.next.clone());
         }
         if let Some((key, table)) = &self.cached
             && key == closed.as_ref()
         {
-            return Ok(Cow::Borrowed(table));
+            return Ok(table.clone());
         }
-        Ok(Cow::Owned(self.map.routes(&closed)))
+        Ok(self.map.plan(&closed))
     }
 
     /// One directed lane per (source, goal) pair, in row-major order.
@@ -464,8 +498,11 @@ impl Network {
     /// As [Self::next_lanes], with multiple undirected edges excluded.
     pub fn next_lanes_avoiding(&self, closed: &[usize]) -> Result<Vec<u32>, &'static str> {
         let n = self.map.nodes.len();
-        Ok(self
-            .next_hops(closed)?
+        let plan = self.next_hops(closed)?;
+        let Routes::Dense(table) = plan.as_ref() else {
+            return Err("Use path() above the all-pairs limit of 512 nodes");
+        };
+        Ok(table
             .iter()
             .enumerate()
             .map(|(i, &hop)| {
@@ -491,7 +528,7 @@ impl Network {
     /// Preview an end-to-end route regardless of which parts of the map are rendered.
     pub fn route_avoiding(
         &self,
-        mut from: usize,
+        from: usize,
         to: usize,
         closed: &[usize],
     ) -> Result<Vec<usize>, &'static str> {
@@ -499,19 +536,7 @@ impl Network {
         if from >= n || to >= n {
             return Err("Unknown network node");
         }
-        let next = self.next_hops(closed)?;
-        let mut out = vec![from];
-        while from != to {
-            from = next[from * n + to];
-            if from == NONE {
-                return Ok(Vec::new());
-            }
-            if out.len() >= n {
-                return Err("Invalid next-hop table");
-            }
-            out.push(from);
-        }
-        Ok(out)
+        self.next_hops(closed)?.path(&self.map, from, to)
     }
     /// Close the undirected edge by its insertion index, or reopen all.
     /// Existing reservations may clear. Every junction grants at most one
@@ -526,12 +551,35 @@ impl Network {
         self.step_with(closed, |_, _, _| {})
     }
 
-    // The final phase commits each agent once. Later grants only change queue
-    // links, so a consumer can project this pose immediately, without another
-    // traversal. A simulation-only step has an empty, monomorphized callback.
+    /// Step with a world-space interest rectangle [min_x, min_z, max_x, max_z].
+    /// This only affects the work schedule. Movement and grants remain exact.
+    pub fn step_in(&mut self, closed: &[usize], view: [f64; 4]) -> Result<Stats, &'static str> {
+        if !(view[0] <= view[2] && view[1] <= view[3]) {
+            return Err("Invalid network window");
+        }
+        self.step_by(closed, Some(view), |_, _, _| {})
+    }
+
+    /// Number of agents that used the free-cruise tier on the last step.
+    pub fn cruising(&self) -> usize {
+        self.cruising
+    }
+
     fn step_with(
         &mut self,
         closed: &[usize],
+        publish: impl FnMut(usize, &Agent, &Projection<'_>),
+    ) -> Result<Stats, &'static str> {
+        self.step_by(closed, None, publish)
+    }
+
+    // The final phase commits each agent once. Later grants only change queue
+    // links, so a consumer can project this pose immediately, without another
+    // traversal. A simulation-only step has an empty, monomorphized callback.
+    fn step_by(
+        &mut self,
+        closed: &[usize],
+        interest: Option<[f64; 4]>,
         mut publish: impl FnMut(usize, &Agent, &Projection<'_>),
     ) -> Result<Stats, &'static str> {
         let closed = self.map.closures(closed)?;
@@ -540,20 +588,15 @@ impl Network {
                 Some((key, table)) if key == closed.as_ref() => table,
                 previous => {
                     self.cached = previous;
-                    self.map.routes(&closed).into()
+                    self.map.plan(&closed)
                 }
             };
             if !closed.is_empty() {
-                for a in &self.agents {
-                    let k = a.key(&self.map);
-                    if self.next[k] != NONE && next[k] != NONE && self.next[k] != next[k] {
-                        self.stats.rerouted += 1;
-                    }
-                }
+                self.stats.rerouted += self.next.changes(&next, &self.map, &self.agents);
             }
             // The graph is undirected. Reachability from one node suffices
             // to skip per-agent stranded lookups while it stays connected.
-            self.connected = !next[..self.map.nodes.len()].contains(&NONE);
+            self.connected = next.connected(&self.map);
             let old = std::mem::replace(&mut self.next, next);
             let old_edges = std::mem::replace(&mut self.closed, closed.into_owned());
             if old_edges.is_empty() || self.closed.is_empty() {
@@ -561,11 +604,27 @@ impl Network {
             }
         }
         let map = &self.map;
-        let n = map.nodes.len();
         self.winner.fill(NONE);
+        self.cruising = 0;
+        if interest != self.interest {
+            self.interest = interest;
+            if interest.is_some() {
+                self.cruise.resize(self.agents.len(), 0);
+                self.cruise.fill(0);
+            }
+        }
         // Decide from one snapshot. Reserve enough exit space to clear the
         // junction before entering, even if the downstream queue is stopped.
         for (i, a) in self.agents.iter().enumerate() {
+            if let Some(view) = interest {
+                if self.cruise[i] == 0 && self.can_cruise(i, view) {
+                    self.cruise[i] = CRUISE_TICKS;
+                }
+                if self.cruise[i] > 0 {
+                    self.cruising += 1;
+                    continue;
+                }
+            }
             let e = map.lanes[a.lane];
             let ahead = self.queues.links[i].ahead;
             let mut d = a.distance;
@@ -576,11 +635,11 @@ impl Network {
             if a.p + d <= e.len - self.gap || self.busy[e.to] {
                 continue;
             }
-            let next = self.next[a.key(map)];
+            let next = self.next.hop(map, a);
             if next == NONE {
                 continue;
             }
-            let last = self.queues.tail[map.ids[e.to * n + next]];
+            let last = self.queues.tail[map.lane_id(e.to, next)];
             if last != NONE && self.agents[last].p < 2. * self.gap {
                 continue;
             }
@@ -612,10 +671,14 @@ impl Network {
         for (i, a) in self.agents.iter_mut().enumerate() {
             let e = map.lanes[a.lane];
             let mut d = self.free[i];
-            if self.winner[e.to] == i {
-                let next = self.next[a.key(map)];
+            if interest.is_some() && self.cruise[i] > 0 {
+                self.cruise[i] -= 1;
+                d = a.distance;
+                a.p += d;
+            } else if self.winner[e.to] == i {
+                let next = self.next.hop(map, a);
                 a.previous = a.lane;
-                a.lane = map.ids[e.to * n + next];
+                a.lane = map.lane_id(e.to, next);
                 self.queues.transfer(i, a.previous, a.lane);
                 a.p = a.p + d - e.len;
                 if self.closed.binary_search(&(a.lane / 2)).is_ok() {
@@ -642,13 +705,37 @@ impl Network {
                 a.age = 0;
             }
             if !self.connected {
-                self.stats.stranded += usize::from(self.next[a.key(map)] == NONE);
+                self.stats.stranded += usize::from(self.next.stranded(map, a));
             }
             self.stats.occupants += usize::from(self.closed.binary_search(&(a.lane / 2)).is_ok());
             publish(i, a, &projection);
         }
         Ok(self.stats)
     }
+    // No overtaking or mid-lane joins: new entrants are always behind us.
+    // Even a full stop by the leader cannot affect a free segment. Leave
+    // floating point slack for the repeated additions used by normal steps.
+    fn can_cruise(&self, i: usize, [x0, z0, x1, z1]: [f64; 4]) -> bool {
+        let a = &self.agents[i];
+        let e = self.map.lanes[a.lane];
+        let delta = a.distance * f64::from(CRUISE_TICKS) + e.len * 32. * f64::EPSILON;
+        let ahead = self.queues.links[i].ahead;
+        if a.p < self.gap
+            || a.p + delta >= e.len - self.gap
+            || (ahead != NONE && self.agents[ahead].p - a.p <= self.gap + delta)
+        {
+            return false;
+        }
+        let [x, z] = self.map.nodes[e.from];
+        let [dx, dz] = e.unit;
+        let x = x - dz * self.offset + dx * a.p;
+        let z = z + dx * self.offset + dz * a.p;
+        // Near a large origin, one projection ulp can exceed the distance
+        // travelled in a tick. Never cull a rounded, on-boundary position.
+        let delta = delta + (x.abs() + z.abs() + self.offset + e.len) * 8. * f64::EPSILON;
+        x + delta < x0 || x - delta > x1 || z + delta < z0 || z - delta > z1
+    }
+
     pub fn stats(&self) -> Stats {
         self.stats
     }
@@ -664,6 +751,21 @@ impl Network {
     pub fn poses(&self) -> impl Iterator<Item = Pose> + '_ {
         (0..self.agents.len()).map(|id| self.pose(id))
     }
+    /// Intersect the current state with a presentation window. The free
+    /// segment certificate is useful only for exactly the same bounds.
+    pub fn poses_in(&self, view: [f64; 4]) -> impl Iterator<Item = Pose> + '_ {
+        let skip = self.interest == Some(view);
+        let [x0, z0, x1, z1] = view;
+        (0..self.agents.len()).filter_map(move |i| {
+            if skip && self.cruise[i] > 0 {
+                return None;
+            }
+            let pose = self.pose(i);
+            let [x, z] = pose.position;
+            (x >= x0 && x <= x1 && z >= z0 && z <= z1).then_some(pose)
+        })
+    }
+
     #[inline]
     fn pose(&self, id: usize) -> Pose {
         Projection {
@@ -771,7 +873,7 @@ mod tests {
         }
         edges.reverse();
         let map = RoadMap::new(&nodes, &edges).unwrap();
-        assert!(map.uniform.is_some());
+        assert!(map.uniform);
         for closed in [&[][..], &[18], &[115], &[2, 44, 115]] {
             assert_eq!(map.routes(closed), map.weighted_routes(closed));
         }
@@ -781,7 +883,7 @@ mod tests {
             *x *= 0.5;
             *z *= 0.5;
         }
-        assert!(RoadMap::new(&nodes, &edges).unwrap().uniform.is_none());
+        assert!(!RoadMap::new(&nodes, &edges).unwrap().uniform);
     }
 
     #[test]
@@ -789,11 +891,11 @@ mod tests {
         let nodes = [[0., 0.], [20., 0.], [40., 0.]];
         let edges = [[0, 1], [1, 2]];
         let mut net = Network::new(&nodes, &edges, &[start(0, 1, 2)], 1., 4.).unwrap();
-        let original = net.next.as_ptr();
+        let original = Arc::as_ptr(&net.next);
         let initial = net.stats();
         let position = net.poses().next().unwrap().position;
         net.prepare_route(Some(1)).unwrap();
-        let detour = net.cached.as_ref().unwrap().1.as_ptr();
+        let detour = Arc::as_ptr(&net.cached.as_ref().unwrap().1);
         net.prepare_route(None).unwrap();
         net.prepare_route(Some(1)).unwrap();
         assert!(net.prepare_route(Some(2)).is_err());
@@ -807,16 +909,16 @@ mod tests {
         assert!(net.route(0, 2, Some(1)).unwrap().is_empty());
         assert_eq!(net.stats(), initial);
         assert_eq!(net.poses().next().unwrap().position, position);
-        assert_eq!(net.next.as_ptr(), original);
+        assert_eq!(Arc::as_ptr(&net.next), original);
         net.step(Some(1)).unwrap();
-        assert_eq!(net.next.as_ptr(), detour);
+        assert_eq!(Arc::as_ptr(&net.next), detour);
         let blocked = net.stats();
         net.prepare_route(Some(0)).unwrap();
         assert_eq!(net.stats(), blocked);
-        assert_eq!(net.next.as_ptr(), detour);
+        assert_eq!(Arc::as_ptr(&net.next), detour);
         assert_eq!(net.closed, [1]);
         net.step(None).unwrap();
-        assert_eq!(net.next.as_ptr(), original);
+        assert_eq!(Arc::as_ptr(&net.next), original);
         net.prepare_route(Some(0)).unwrap();
         assert_eq!(net.cached.as_ref().unwrap().0, [0]);
     }
@@ -826,21 +928,21 @@ mod tests {
         let nodes = [[0., 0.], [1., 0.], [2., 0.], [10., 0.]];
         let edges = [[0, 1], [1, 2], [2, 3]];
         let mut net = Network::new(&nodes, &edges, &[], 1., 4.).unwrap();
-        let open = net.next.as_ptr();
+        let open = Arc::as_ptr(&net.next);
         net.step(Some(0)).unwrap();
         assert_eq!(net.route(1, 3, Some(0)).unwrap(), [1, 2, 3]);
         net.step(Some(1)).unwrap();
-        let last_detour = net.next.as_ptr();
+        let last_detour = Arc::as_ptr(&net.next);
         assert_eq!(net.route(0, 3, None).unwrap(), [0, 1, 2, 3]);
         assert!(net.route(1, 3, Some(1)).unwrap().is_empty());
         net.step(None).unwrap();
-        assert_eq!(open, net.next.as_ptr());
+        assert_eq!(open, Arc::as_ptr(&net.next));
         net.step(Some(1)).unwrap();
-        assert_eq!(last_detour, net.next.as_ptr());
+        assert_eq!(last_detour, Arc::as_ptr(&net.next));
         net.step(Some(0)).unwrap();
         assert_eq!(net.route(1, 3, Some(0)).unwrap(), [1, 2, 3]);
         net.step(None).unwrap();
-        assert_eq!(open, net.next.as_ptr());
+        assert_eq!(open, Arc::as_ptr(&net.next));
     }
 
     #[test]
@@ -889,11 +991,11 @@ mod tests {
         let starts = [start(0, 1, 4), start(4, 3, 0)];
         let mut net = make(&starts);
         net.identify(&["a", "b"], None).unwrap();
-        let open = net.next.as_ptr();
+        let open = Arc::as_ptr(&net.next);
         assert_eq!(net.route_avoiding(0, 4, &[1, 2]).unwrap(), [0, 1, 5, 3, 4]);
         assert!(net.route_avoiding(4, 0, &[5, 1]).unwrap().is_empty());
         net.prepare_closures(&[5, 1]).unwrap();
-        let cached = net.cached.as_ref().unwrap().1.as_ptr();
+        let cached = Arc::as_ptr(&net.cached.as_ref().unwrap().1);
         for tick in 0..180 {
             let cuts = if tick % 2 == 0 {
                 &[1, 5][..]
@@ -905,7 +1007,7 @@ mod tests {
                 (stats.stranded, stats.violations, stats.delivered),
                 (2, 0, 0)
             );
-            assert_eq!(net.next.as_ptr(), cached);
+            assert_eq!(Arc::as_ptr(&net.next), cached);
         }
         assert_eq!(net.stats().waiting, 2);
         let save = net.snapshot().unwrap();
@@ -917,7 +1019,7 @@ mod tests {
         assert_eq!(restored.snapshot().unwrap(), save);
         for _ in 0..600 {
             let stats = net.step(None).unwrap();
-            assert_eq!(open, net.next.as_ptr());
+            assert_eq!(open, Arc::as_ptr(&net.next));
             assert_eq!(restored.step_closed(&[]).unwrap(), stats);
             assert_eq!(stats.violations, 0);
         }

@@ -7,7 +7,10 @@ import {
   updateInstances,
   unbindInstances,
 } from './instance-binding.js';
-const header = 7,
+const maxNodes = 8192,
+  maxEdges = 131072,
+  denseLimit = 512,
+  header = 7,
   stride = 11;
 const validNode = (id, n) => Number.isInteger(id) && id >= 0 && id < n;
 function checkEdge(id, n) {
@@ -120,7 +123,7 @@ export class RoadNetwork {
       !Number.isInteger(rows) ||
       columns < 1 ||
       rows < 1 ||
-      columns * rows > 512 ||
+      columns * rows > maxNodes ||
       !Number.isFinite(spacing) ||
       spacing <= 0
     )
@@ -137,8 +140,14 @@ export class RoadNetwork {
     return new RoadNetwork({ nodes, edges });
   }
   constructor({ nodes, edges }) {
-    if (!Array.isArray(nodes) || !nodes.length || nodes.length > 512 || !Array.isArray(edges))
-      throw RangeError('Expected 1–512 road nodes and a list of edges');
+    if (
+      !Array.isArray(nodes) ||
+      !nodes.length ||
+      nodes.length > maxNodes ||
+      !Array.isArray(edges) ||
+      edges.length > maxEdges
+    )
+      throw RangeError('Expected 1–8192 road nodes and at most 131072 edges');
     this.nodes = Object.freeze(
       Array.from(nodes, ({ x, z }) => {
         if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 1e6 || Math.abs(z) > 1e6)
@@ -174,6 +183,8 @@ export class RoadNetwork {
     return Array.from(this.#planner.route(from, to, code));
   }
   nextLanes(closed = -1) {
+    if (this.nodes.length > denseLimit)
+      throw RangeError('Use path() above the all-pairs limit of 512 nodes');
     const code = this.#routes(closed);
     return this.#planner.nextLanes(code);
   }
@@ -343,6 +354,9 @@ export class NetworkFlow {
   }
   observe(view) {
     return this.#read(0, -1, view);
+  }
+  get cruising() {
+    return this.#world?.cruising?.() ?? 0;
   }
   get workerCount() {
     return this.#world?.workers?.() ?? 1;

@@ -9,6 +9,7 @@ export interface RoadGraph {
   /** Pairs of node indices. Edges work in both directions. */
   readonly edges: readonly (readonly number[])[];
 }
+/** One connected or disconnected graph, up to 8192 nodes and 131072 undirected edges. */
 export class RoadNetwork {
   /** Centred XZ grid, row-major. Each node connects to +X then +Z. Default spacing 20. */
   static grid(columns: number, rows: number, spacing?: number): RoadNetwork;
@@ -18,7 +19,7 @@ export class RoadNetwork {
   /** Includes endpoints. An empty path means no connection. Pass one edge ID or a list, or -1 to reopen all. */
   path(from: number, to: number, closed?: number | readonly number[]): number[];
   /** First lane per source/goal pair, row-major. Edge i uses 2*i forward, 2*i+1 reverse.
-   * A missing route or identical endpoints use 0xffffffff. */
+   * A missing route or identical endpoints use 0xffffffff. Above 512 nodes, use path() instead. */
   nextLanes(closed?: number | readonly number[]): Uint32Array;
   /** Release cached preview routes. Calling path() again recreates them on demand. */
   dispose(): void;
@@ -92,6 +93,8 @@ export interface NetworkStats {
   readonly summaryBytes?: number;
 }
 export class NetworkFlow {
+  /** Agents that skipped a straight-line decision on the last fixed tick. Single graph with view. */
+  readonly cruising: number;
   constructor(road: RoadNetwork, options: NetworkFlowOptions, saved?: string);
   /** Persistent ID for a visible instance slot. Requires named agents. */
   keyAt(index: number): string;
@@ -113,7 +116,11 @@ export class NetworkFlow {
   /** Advance at 60 Hz. An edge list replaces all closures on a single network. Only visible poses are returned. */
   step(closed?: NetworkClosure | readonly number[], view?: NetworkView): NetworkStats;
   /** Run 1–120 fixed steps under the same closure, observing only the last one. */
-  advance(count: number, closed?: NetworkClosure | readonly number[], view?: NetworkView): NetworkStats;
+  advance(
+    count: number,
+    closed?: NetworkClosure | readonly number[],
+    view?: NetworkView,
+  ): NetworkStats;
   /** Change the view without advancing the simulation. */
   observe(view?: NetworkView): NetworkStats;
   /** Bind once for direct Rust rendering. Requires regions and an uncolored InstancedMesh

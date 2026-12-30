@@ -30,4 +30,5 @@ export { Atmosphere } from './atmosphere.js';
 
 export { streamCells } from './regions.js';
 export * from './partition.js';
+export * from './partition-stream.js';
 export { StaticCluster } from './hlod.js';

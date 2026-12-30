@@ -47,6 +47,12 @@ export class Delivery {
     return this.#live().arrival(id(order)) || undefined;
   }
 
+  assertAt(tick) {
+    if (!Number.isSafeInteger(tick) || tick < 0)
+      throw RangeError('Expected a non-negative fixed tick');
+    this.#live().assertAt(tick);
+  }
+
   snapshot() {
     return this.#live().snapshot();
   }

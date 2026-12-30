@@ -28,4 +28,6 @@ game.onTick(({ tick }) => {
 
 把 `loads.snapshot()` 返回的字符串与同一步的移动系统状态一起存储。可以调用 `loads.restore(saved)` 或 `new Delivery(plan, saved)`。站点、承运者和订单 ID 必须稳定，数组声明顺序可以改变。账本不会保存路径、车队或场景。重建视图时无需重建账本。关卡内用 `level.own(loads)` 管理本关生命周期，跨关持久账本由上层持有，最后调用 `dispose()`。
 
+用 [`level.world`](WORLD-SAVE.md) 把具名车队和账本放在同一个关卡存档时，在 `validate` 中调用 `loads.assertAt(flow.stats.tick)`。未签收的订单都须有当前固定步的位置，已签收的凭证可以早于当前步。零步仅接受尚未观察的初始账本。该检查不替代应用对路线、目标和承运实体的核对。纯 Rust 对应 `Delivery::validate_at`。
+
 这个接口适合短清单。它不自动调度车辆或发起下一轮订货。需要定时供需和市场结算时参阅 [Trade](TRADE.md)。要在画面中查看实际交付，参阅[风灯港](../../examples/lantern-harbor/README.md)。

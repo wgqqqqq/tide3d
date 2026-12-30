@@ -48,6 +48,47 @@ test('unknown lookups are inert and each scene registry has a bounded lifetime',
   assert.equal(second.get(node), 1);
 });
 
+test('inspection copies private matrices without exposing them and tracks later public edits', () => {
+  const identity = new SceneIdentity();
+  const scene = new Scene();
+  const node = new Group();
+  scene.add(node);
+  node.matrixAutoUpdate = false;
+  node.matrix.makeTranslation(2, 0, 0);
+  const matrix = node.matrix;
+  matrix.__tideMatrixStorage = matrix.elements;
+  let exposures = 0;
+  Object.defineProperty(matrix, 'elements', {
+    configurable: true,
+    get() {
+      exposures++;
+      const value = this.__tideMatrixStorage;
+      this.__tideMatrixStorage = null;
+      Object.defineProperty(this, 'elements', { value });
+      return value;
+    },
+  });
+  const sim = new Simulation();
+  try {
+    const first = identity.read(scene, 1, sim);
+    const id = identity.get(node);
+    assert.equal(first.position(id).x, 2);
+    assert.equal(identity.read(scene, 2, sim).sceneSync.upserts, 0);
+    matrix.__tideMatrixStorage[12] = 3;
+    const second = identity.read(scene, 3, sim);
+    assert.deepEqual(second.sceneSync.changes.updated, [id]);
+    assert.equal(second.position(id).x, 3);
+    assert.equal(first.position(id).x, 2);
+    assert.equal(exposures, 0);
+    matrix.elements[12] = 4;
+    assert.equal(exposures, 1);
+    assert.equal(identity.read(scene, 4, sim).position(id).x, 4);
+  } finally {
+    sim.free();
+    identity.dispose();
+  }
+});
+
 test('name, UUID, parent and stage do not control registry identity', () => {
   const scene = new Scene();
   const identity = new SceneIdentity();

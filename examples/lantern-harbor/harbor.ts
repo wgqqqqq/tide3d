@@ -1,7 +1,15 @@
 import * as T from '@tide3d/three';
 import { deck, halfLength, quayZ } from './promenade';
 import type { RoadGraph } from '@tide3d/engine/kits';
-import { StaticCluster, StaticScatter, WorldPartition, type Level } from '@tide3d/engine';
+import {
+  StaticCluster,
+  StaticScatter,
+  WorldPartition,
+  streamPartition,
+  type PartitionCell,
+  type PartitionStream,
+  type Level,
+} from '@tide3d/engine';
 
 const red = 0xe54c32,
   brass = 0xf6a638,
@@ -108,7 +116,7 @@ function sunset(root: T.Group) {
   return clock;
 }
 
-export function harbor(level: Level, roads: RoadGraph) {
+export function harbor(level: Level, roads: RoadGraph, stream = false) {
   const clock = sunset(level.root);
   const decor = level.own(new StaticScatter(level.root, { cellSize: 160 }));
   const light = new T.DirectionalLight(0xffae72, 3.1);
@@ -141,7 +149,7 @@ export function harbor(level: Level, roads: RoadGraph) {
       rock,
     );
   }
-  const districts = quays(level);
+  const districts = quays(level, stream);
   // The unlit stripes identify the destination even from the other quay.
   for (let i = 0; i < 5; i++)
     part(
@@ -308,79 +316,97 @@ export function harbor(level: Level, roads: RoadGraph) {
 
 // A cell owns private drawing data. The shared paint library and procedural
 // shape templates stay with the level, independent of residency.
-function quays(level: Level) {
+function quays(level: Level, stream: boolean) {
   const live = new Map<string, StaticCluster>();
-  const grid = level.own(
-    new WorldPartition({
-      origin: [-6, -10],
-      cellSize: 12,
-      near: 0,
-      far: 1,
-      items: [
-        { x: -10, z: -7.6 },
-        { x: -15, z: -9.8 },
-        { x: -0.6, z: -9.99 },
-        { x: 10.1, z: -9.6 },
-        { x: 15.5, z: -7.5 },
-      ],
-      mount(cell) {
-        const cluster = new StaticCluster(level.root, { minSize: 0.36 });
-        // Build the detailed foundation only for the near view.
-        const foundation =
-          cell.detail === 'near' ? cluster.own(new T.IcosahedronGeometry(1, 1)) : rock;
-        const walls = cell.detail === 'near' ? cluster.own(new T.BoxGeometry()) : cube;
-        try {
-          for (const { x, z } of cell.items) {
-            part(cluster, slate, x, -0.62, z, 4.65, 1.23, 3.6, foundation);
-            for (const sign of [-1, 1]) {
-              const a = x + sign * 1.28;
-              part(cluster, cream, a, 1, z, 2.39, 1.98, 2.2, walls);
-              for (const side of [-1, 1]) {
-                part(
-                  cluster,
-                  sign < 0 ? red : ink,
-                  a + side * 0.66,
-                  2.26,
-                  z,
-                  1.64,
-                  0.23,
-                  2.69,
-                  walls,
-                ).rotation.z = -0.53 * side;
-                part(cluster, glow, a + side * 0.66, 1.04, z + 1.105, 0.39, 0.56, 0.04, walls);
-              }
-              part(cluster, timber, a, 0.61, z + 1.12, 0.58, 1.27, 0.06, walls);
-              part(cluster, slate, a + 0.8, 2.69, z - 0.5, 0.32, 1, 0.37, walls);
-              for (let j = 0; j < 3; j++)
-                part(
-                  cluster,
-                  0x15495a,
-                  a + sign * 1.91,
-                  1.11 + j * 0.89,
-                  z - 1.45,
-                  0.96 - j * 0.28,
-                  2.26,
-                  0.96 - j * 0.28,
-                  cone,
-                );
-            }
+  type Cell = PartitionCell<{ x: number; z: number }>;
+  const manifest = {
+    origin: [-6, -10] as const,
+    cellSize: 12,
+    near: 0,
+    far: 1,
+    items: [
+      { x: -10, z: -7.6 },
+      { x: -15, z: -9.8 },
+      { x: -0.6, z: -9.99 },
+      { x: 10.1, z: -9.6 },
+      { x: 15.5, z: -7.5 },
+    ],
+  };
+  function prepare(cell: Cell) {
+    const cluster = new StaticCluster(level.root, { minSize: 0.36 });
+    // Build the detailed foundation only for the near view.
+    const foundation = cell.detail === 'near' ? cluster.own(new T.IcosahedronGeometry(1, 1)) : rock;
+    const walls = cell.detail === 'near' ? cluster.own(new T.BoxGeometry()) : cube;
+    try {
+      for (const { x, z } of cell.items) {
+        part(cluster, slate, x, -0.62, z, 4.65, 1.23, 3.6, foundation);
+        for (const sign of [-1, 1]) {
+          const a = x + sign * 1.28;
+          part(cluster, cream, a, 1, z, 2.39, 1.98, 2.2, walls);
+          for (const side of [-1, 1]) {
+            part(
+              cluster,
+              sign < 0 ? red : ink,
+              a + side * 0.66,
+              2.26,
+              z,
+              1.64,
+              0.23,
+              2.69,
+              walls,
+            ).rotation.z = -0.53 * side;
+            part(cluster, glow, a + side * 0.66, 1.04, z + 1.105, 0.39, 0.56, 0.04, walls);
           }
-          cluster.build(cell.detail);
-        } catch (error) {
-          cluster.dispose();
-          throw error;
+          part(cluster, timber, a, 0.61, z + 1.12, 0.58, 1.27, 0.06, walls);
+          part(cluster, slate, a + 0.8, 2.69, z - 0.5, 0.32, 1, 0.37, walls);
+          for (let j = 0; j < 3; j++)
+            part(
+              cluster,
+              0x15495a,
+              a + sign * 1.91,
+              1.11 + j * 0.89,
+              z - 1.45,
+              0.96 - j * 0.28,
+              2.26,
+              0.96 - j * 0.28,
+              cone,
+            );
         }
-        // New representations are staged before the previous tier is retired.
-        const id = cell.key + ':' + cell.detail;
-        live.set(id, cluster);
-        return {
-          dispose() {
-            live.delete(id);
-            cluster.dispose();
-          },
-        };
+      }
+      return cluster;
+    } catch (error) {
+      cluster.dispose();
+      throw error;
+    }
+  }
+  function attach(cell: Cell, cluster: StaticCluster) {
+    cluster.build(cell.detail);
+    // New representations are staged before the previous tier is retired.
+    const id = cell.key + ':' + cell.detail;
+    live.set(id, cluster);
+    return {
+      dispose() {
+        live.delete(id);
+        if (!stream) cluster.dispose();
       },
-    }),
+    };
+  }
+  const grid = level.own<PartitionStream | WorldPartition<Cell['items'][number]>>(
+    stream
+      ? streamPartition({
+          ...manifest,
+          concurrency: 2,
+          budgetBytes: 192 * 1024,
+          // Reservation estimates include staging. The stream owns prepared clusters.
+          bytes: (cell) => (cell.detail === 'near' ? 64 : 16) * 1024,
+          async load(cell, request) {
+            await Promise.resolve();
+            if (request.cancelled) throw Error('Cancelled');
+            return prepare(cell);
+          },
+          mount: attach,
+        })
+      : new WorldPartition({ ...manifest, mount: (cell) => attach(cell, prepare(cell)) }),
   );
   return {
     grid,

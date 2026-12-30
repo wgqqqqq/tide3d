@@ -1,5 +1,6 @@
 import { ObjectIds } from './identity.js';
 import { Resource, disposeAll } from './resource.js';
+import { mountWorld } from './level-world.js';
 import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
@@ -273,6 +274,10 @@ class Level {
       });
       return zone;
     });
+  }
+
+  world(id, options) {
+    return this.use(id, (scope) => mountWorld(scope, options));
   }
 
   // A factory gets its own teardown stack. Its return value stays a plain

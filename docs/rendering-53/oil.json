@@ -1,0 +1,2776 @@
+{
+  "engineId": "5c7cb063b92fcb306ecf0be68c7bd8502250b824d86a917e4a5235db7c368862",
+  "buildId": "5effa77879734c1e2f9aaca9ccccfacca808628a531ac0da8745469d26ef0e27",
+  "runs": {
+    "macos-direct": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 4.531,
+        "p95": 10.329
+      },
+      "completion": {
+        "p50": 7.583,
+        "p95": 15.394
+      },
+      "overBudget": 13,
+      "over25": 3,
+      "matrix": {
+        "p50": 0.067,
+        "p95": 0.406
+      },
+      "lastDraws": 53,
+      "lastTriangles": 14536,
+      "bytes": 24927,
+      "sha256": "40dea5b18d74f48370809a4efeddf8129d4e0805276dc7dcd300105006adc3df",
+      "states": [
+        {
+          "arrival": 4855,
+          "blocked": false,
+          "carrier": {
+            "from": 1,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.40000000000013,
+            "speed": 0.23,
+            "to": 0,
+            "trips": 1,
+            "x": -9.40000000000013,
+            "yaw": 1.5707963267948966,
+            "z": -0.615
+          },
+          "carrierVisible": false,
+          "closed": false,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 9450,
+          "repel": 11,
+          "rerouted": 0,
+          "result": "lit",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 32,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 30,
+            "running": 0,
+            "updates": 13
+          },
+          "strike": 9660,
+          "tick": 10800,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-direct": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.9,
+        "p95": 1.5
+      },
+      "completion": {
+        "p50": 3.3,
+        "p95": 5.9
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 53,
+      "lastTriangles": 14536,
+      "bytes": 24927,
+      "sha256": "40dea5b18d74f48370809a4efeddf8129d4e0805276dc7dcd300105006adc3df",
+      "states": [
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": false,
+          "tracking": false,
+          "hp": 3,
+          "repel": 11,
+          "strike": 9660,
+          "ignited": 9450,
+          "tick": 10800,
+          "result": "lit",
+          "arrival": 4855,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": -9.40000000000013,
+            "z": -0.615,
+            "yaw": 1.5707963267948966,
+            "speed": 0.23,
+            "from": 1,
+            "to": 0,
+            "goal": 0,
+            "progress": 5.40000000000013,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 0,
+          "cruising": 17,
+          "carrierVisible": false,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 13,
+            "loaded": 32,
+            "retired": 30,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-detour": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 4.308,
+        "p95": 8.79
+      },
+      "completion": {
+        "p50": 7.209,
+        "p95": 13.853
+      },
+      "overBudget": 10,
+      "over25": 2,
+      "matrix": {
+        "p50": 0.062,
+        "p95": 0.395
+      },
+      "lastDraws": 54,
+      "lastTriangles": 15434,
+      "bytes": 24894,
+      "sha256": "c2ed4e6c3df0c9170ceefa66c48bb69269b89ee5818de346097fcb47225acf96",
+      "states": [
+        {
+          "arrival": 8508,
+          "blocked": false,
+          "carrier": {
+            "from": 2,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": -0.599999999999989,
+            "speed": 0.23,
+            "to": 5,
+            "trips": 1,
+            "x": 4.766203049231525,
+            "yaw": 1.5269134086748612,
+            "z": -0.5411882551162984
+          },
+          "carrierVisible": true,
+          "closed": true,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 9450,
+          "repel": 11,
+          "rerouted": 2,
+          "result": "lit",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 32,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 30,
+            "running": 0,
+            "updates": 13
+          },
+          "strike": 9660,
+          "tick": 10800,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-detour": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.9,
+        "p95": 1.7
+      },
+      "completion": {
+        "p50": 3.3,
+        "p95": 8.5
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 54,
+      "lastTriangles": 15434,
+      "bytes": 24894,
+      "sha256": "c2ed4e6c3df0c9170ceefa66c48bb69269b89ee5818de346097fcb47225acf96",
+      "states": [
+        {
+          "x": 800,
+          "closed": true,
+          "blocked": false,
+          "tracking": false,
+          "hp": 3,
+          "repel": 11,
+          "strike": 9660,
+          "ignited": 9450,
+          "tick": 10800,
+          "result": "lit",
+          "arrival": 8508,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 4.766203049231525,
+            "z": -0.5411882551162984,
+            "yaw": 1.5269134086748612,
+            "speed": 0.23,
+            "from": 2,
+            "to": 5,
+            "goal": 0,
+            "progress": -0.599999999999989,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 13,
+            "loaded": 32,
+            "retired": 30,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-closed": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 4.173,
+        "p95": 9.01
+      },
+      "completion": {
+        "p50": 7.26,
+        "p95": 15.443
+      },
+      "overBudget": 13,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.046,
+        "p95": 0.366
+      },
+      "lastDraws": 51,
+      "lastTriangles": 15062,
+      "bytes": 24856,
+      "sha256": "6ecf16fab36f1cbfea399ae721f40da5b86d7b02cf7136479f6643a4df57edc8",
+      "states": [
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.7,
+            "speed": 0,
+            "to": 1,
+            "trips": 0,
+            "x": -6.3,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": false,
+          "closed": true,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 11,
+          "rerouted": 2,
+          "result": "dark",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 29,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 27,
+            "running": 0,
+            "updates": 13
+          },
+          "strike": 9660,
+          "tick": 10800,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-closed": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.7,
+        "p95": 1.3
+      },
+      "completion": {
+        "p50": 2.8,
+        "p95": 5.9
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 51,
+      "lastTriangles": 15062,
+      "bytes": 24856,
+      "sha256": "6ecf16fab36f1cbfea399ae721f40da5b86d7b02cf7136479f6643a4df57edc8",
+      "states": [
+        {
+          "x": 800,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 11,
+          "strike": 9660,
+          "ignited": 0,
+          "tick": 10800,
+          "result": "dark",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -6.3,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 5.7,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": false,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 13,
+            "loaded": 29,
+            "retired": 27,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-defeat": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 2.33,
+        "p95": 4.215
+      },
+      "completion": {
+        "p50": 4.871,
+        "p95": 7.822
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.029,
+        "p95": 0.076
+      },
+      "lastDraws": 52,
+      "lastTriangles": 15216,
+      "bytes": 24911,
+      "sha256": "6f437c43556719c8cbb91429c5e51a9717d75cdf913f6336cf5bde775916632f",
+      "states": [
+        {
+          "arrival": null,
+          "blocked": false,
+          "carrier": {
+            "from": 4,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": -0.6538333333332882,
+            "speed": 0.23,
+            "to": 5,
+            "trips": 0,
+            "x": -3.459501558875598,
+            "yaw": -0.01787363537236957,
+            "z": -6.211096910327319
+          },
+          "carrierVisible": true,
+          "closed": true,
+          "cruising": 21,
+          "hp": 0,
+          "ignited": 0,
+          "repel": 0,
+          "rerouted": 2,
+          "result": "lost",
+          "stock": 0,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 2,
+            "near": [
+              "-1,0"
+            ],
+            "peakBytes": 81920,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 0,
+            "running": 0,
+            "updates": 1
+          },
+          "strike": 0,
+          "tick": 2699,
+          "tracking": false,
+          "violations": 0,
+          "x": -800
+        }
+      ]
+    },
+    "web-defeat": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.3,
+        "p95": 1.1
+      },
+      "completion": {
+        "p50": 2.1,
+        "p95": 4.9
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 52,
+      "lastTriangles": 15216,
+      "bytes": 24911,
+      "sha256": "6f437c43556719c8cbb91429c5e51a9717d75cdf913f6336cf5bde775916632f",
+      "states": [
+        {
+          "x": -800,
+          "closed": true,
+          "blocked": false,
+          "tracking": false,
+          "hp": 0,
+          "repel": 0,
+          "strike": 0,
+          "ignited": 0,
+          "tick": 2699,
+          "result": "lost",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -3.4595015588755986,
+            "z": -6.211096910327319,
+            "yaw": -0.01787363537236957,
+            "speed": 0.23,
+            "from": 4,
+            "to": 5,
+            "goal": 3,
+            "progress": -0.6538333333332882,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 21,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "-1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 1,
+            "loaded": 2,
+            "retired": 0,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 81920,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-reopen": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 10800,
+      "stepsPerFrame": 1,
+      "cpu": {
+        "p50": 1.502,
+        "p95": 1.987
+      },
+      "completion": {
+        "p50": 3.08,
+        "p95": 5.507
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.036,
+        "p95": 0.06
+      },
+      "lastDraws": 54,
+      "lastTriangles": 15410,
+      "bytes": 24891,
+      "sha256": "c1f89414f8564e1ec5f4d7fe024d9b89ba809a92e27bf6d11e12762c6fae1e25",
+      "states": [
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 4.7666666666667155,
+            "speed": 0.23,
+            "to": 1,
+            "trips": 0,
+            "x": -7.2333333333332845,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": true,
+          "cruising": 41,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 0,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 2,
+            "near": [
+              "-1,0"
+            ],
+            "peakBytes": 81920,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 0,
+            "running": 0,
+            "updates": 1
+          },
+          "strike": 0,
+          "tick": 200,
+          "tracking": false,
+          "violations": 0,
+          "x": -800
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.7,
+            "speed": 0,
+            "to": 1,
+            "trips": 0,
+            "x": -6.3,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": true,
+          "cruising": 28,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 1,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 98304,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "-1,0",
+              "1,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 5,
+            "near": [
+              "0,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 98304,
+            "retired": 2,
+            "running": 0,
+            "updates": 2
+          },
+          "strike": 660,
+          "tick": 1400,
+          "tracking": false,
+          "violations": 0,
+          "x": 0
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.7,
+            "speed": 0,
+            "to": 1,
+            "trips": 0,
+            "x": -6.3,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": false,
+          "closed": true,
+          "cruising": 19,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 2,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 7,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 5,
+            "running": 0,
+            "updates": 3
+          },
+          "strike": 1560,
+          "tick": 2100,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.7,
+            "speed": 0,
+            "to": 1,
+            "trips": 0,
+            "x": -6.3,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": true,
+          "cruising": 18,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 3,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 98304,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "-1,0",
+              "1,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 12,
+            "near": [
+              "0,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 98304,
+            "retired": 9,
+            "running": 0,
+            "updates": 6
+          },
+          "strike": 2460,
+          "tick": 3000,
+          "tracking": false,
+          "violations": 0,
+          "x": 0
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.7,
+            "speed": 0,
+            "to": 1,
+            "trips": 0,
+            "x": -6.3,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": true,
+          "cruising": 20,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 4,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 14,
+            "near": [
+              "-1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 12,
+            "running": 0,
+            "updates": 7
+          },
+          "strike": 3360,
+          "tick": 4160,
+          "tracking": false,
+          "violations": 0,
+          "x": -800
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 1,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": -1.912833333333348,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 0,
+            "x": -5.765387092245389,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 21,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 5,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 14,
+            "near": [
+              "-1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 12,
+            "running": 0,
+            "updates": 7
+          },
+          "strike": 4260,
+          "tick": 4300,
+          "tracking": false,
+          "violations": 0,
+          "x": -800
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 1,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 3.453833333333262,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 0,
+            "x": -0.5461666666667382,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 18,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 6,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 19,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 17,
+            "running": 0,
+            "updates": 9
+          },
+          "strike": 5160,
+          "tick": 5700,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        },
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 2,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 4.270499999999925,
+            "speed": 0.23,
+            "to": 3,
+            "trips": 0,
+            "x": 8.270499999999924,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": false,
+          "closed": false,
+          "cruising": 18,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 9,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 24,
+            "near": [
+              "-1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 22,
+            "running": 0,
+            "updates": 11
+          },
+          "strike": 7860,
+          "tick": 8000,
+          "tracking": false,
+          "violations": 0,
+          "x": -800
+        },
+        {
+          "arrival": 8611,
+          "blocked": true,
+          "carrier": {
+            "from": 3,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 0.10383333333334308,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 1,
+            "x": 11.421484338768115,
+            "yaw": 0.16759258301319405,
+            "z": -0.04161790310811801
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 20,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 10,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 98304,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "-1,0",
+              "1,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 27,
+            "near": [
+              "0,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 98304,
+            "retired": 24,
+            "running": 0,
+            "updates": 12
+          },
+          "strike": 8760,
+          "tick": 9000,
+          "tracking": false,
+          "violations": 0,
+          "x": 0
+        },
+        {
+          "arrival": 8611,
+          "blocked": true,
+          "carrier": {
+            "from": 3,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 1.2538333333333485,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 1,
+            "x": 10.912359338768102,
+            "yaw": 1.2388251504940404,
+            "z": -0.4530787969526363
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 10,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 29,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 27,
+            "running": 0,
+            "updates": 13
+          },
+          "strike": 8760,
+          "tick": 9300,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        },
+        {
+          "arrival": 8611,
+          "blocked": true,
+          "carrier": {
+            "from": 3,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 4.703833333333293,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 1,
+            "x": 7.296166666666707,
+            "yaw": 1.5707963267948966,
+            "z": -0.615
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 9450,
+          "repel": 11,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 29,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 27,
+            "running": 0,
+            "updates": 13
+          },
+          "strike": 9660,
+          "tick": 10200,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        },
+        {
+          "arrival": 8611,
+          "blocked": true,
+          "carrier": {
+            "from": 2,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": -0.9961666666666537,
+            "speed": 0.23,
+            "to": 1,
+            "trips": 1,
+            "x": 4.793842581616464,
+            "yaw": 1.5707963267948966,
+            "z": -0.615
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 9450,
+          "repel": 11,
+          "rerouted": 2,
+          "result": "lit",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 29,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 27,
+            "running": 0,
+            "updates": 13
+          },
+          "strike": 9660,
+          "tick": 10800,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-reopen": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 10800,
+      "stepsPerFrame": 1,
+      "cpu": {
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "completion": {
+        "p50": 1.8,
+        "p95": 4.2
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 54,
+      "lastTriangles": 15410,
+      "bytes": 24891,
+      "sha256": "c1f89414f8564e1ec5f4d7fe024d9b89ba809a92e27bf6d11e12762c6fae1e25",
+      "states": [
+        {
+          "x": -800,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 0,
+          "strike": 0,
+          "ignited": 0,
+          "tick": 200,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -7.2333333333332845,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0.23,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 4.7666666666667155,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 41,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "-1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 1,
+            "loaded": 2,
+            "retired": 0,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 81920,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 0,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 1,
+          "strike": 660,
+          "ignited": 0,
+          "tick": 1400,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -6.3,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 5.7,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 28,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "0,0"
+            ],
+            "far": [
+              "-1,0",
+              "1,0"
+            ],
+            "updates": 2,
+            "loaded": 5,
+            "retired": 2,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 98304,
+            "bytes": 98304,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 800,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 2,
+          "strike": 1560,
+          "ignited": 0,
+          "tick": 2100,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -6.3,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 5.7,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 19,
+          "carrierVisible": false,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 3,
+            "loaded": 7,
+            "retired": 5,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 0,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 3,
+          "strike": 2460,
+          "ignited": 0,
+          "tick": 3000,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -6.3,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 5.7,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 18,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "0,0"
+            ],
+            "far": [
+              "-1,0",
+              "1,0"
+            ],
+            "updates": 6,
+            "loaded": 12,
+            "retired": 9,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 98304,
+            "bytes": 98304,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": -800,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 4,
+          "strike": 3360,
+          "ignited": 0,
+          "tick": 4160,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -6.3,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 5.7,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 20,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "-1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 7,
+            "loaded": 14,
+            "retired": 12,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": -800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 5,
+          "strike": 4260,
+          "ignited": 0,
+          "tick": 4300,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -5.765387092245389,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0.23,
+            "from": 1,
+            "to": 2,
+            "goal": 3,
+            "progress": -1.9128333333333478,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 21,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "-1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 7,
+            "loaded": 14,
+            "retired": 12,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 6,
+          "strike": 5160,
+          "ignited": 0,
+          "tick": 5700,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -0.5461666666667382,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0.23,
+            "from": 1,
+            "to": 2,
+            "goal": 3,
+            "progress": 3.453833333333262,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 18,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 9,
+            "loaded": 19,
+            "retired": 17,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": -800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 9,
+          "strike": 7860,
+          "ignited": 0,
+          "tick": 8000,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": 8.270499999999924,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0.23,
+            "from": 2,
+            "to": 3,
+            "goal": 3,
+            "progress": 4.270499999999925,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 18,
+          "carrierVisible": false,
+          "stream": {
+            "near": [
+              "-1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 11,
+            "loaded": 24,
+            "retired": 22,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 0,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 10,
+          "strike": 8760,
+          "ignited": 0,
+          "tick": 9000,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 11.421484338768115,
+            "z": -0.04161790310811801,
+            "yaw": 0.16759258301319405,
+            "speed": 0.23,
+            "from": 3,
+            "to": 2,
+            "goal": 0,
+            "progress": 0.10383333333334308,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 20,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "0,0"
+            ],
+            "far": [
+              "-1,0",
+              "1,0"
+            ],
+            "updates": 12,
+            "loaded": 27,
+            "retired": 24,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 98304,
+            "bytes": 98304,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 10,
+          "strike": 8760,
+          "ignited": 0,
+          "tick": 9300,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 10.912359338768102,
+            "z": -0.4530787969526363,
+            "yaw": 1.2388251504940404,
+            "speed": 0.23,
+            "from": 3,
+            "to": 2,
+            "goal": 0,
+            "progress": 1.2538333333333485,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 13,
+            "loaded": 29,
+            "retired": 27,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 11,
+          "strike": 9660,
+          "ignited": 9450,
+          "tick": 10200,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 7.296166666666707,
+            "z": -0.615,
+            "yaw": 1.5707963267948966,
+            "speed": 0.23,
+            "from": 3,
+            "to": 2,
+            "goal": 0,
+            "progress": 4.703833333333293,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 13,
+            "loaded": 29,
+            "retired": 27,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        },
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 11,
+          "strike": 9660,
+          "ignited": 9450,
+          "tick": 10800,
+          "result": "lit",
+          "arrival": 8611,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 4.793842581616464,
+            "z": -0.615,
+            "yaw": 1.5707963267948966,
+            "speed": 0.23,
+            "from": 2,
+            "to": 1,
+            "goal": 0,
+            "progress": -0.9961666666666535,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 13,
+            "loaded": 29,
+            "retired": 27,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-reopen-0-2100": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 2100,
+      "frames": 70,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.848,
+        "p95": 5.367
+      },
+      "completion": {
+        "p50": 5.496,
+        "p95": 9.876
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.034,
+        "p95": 0.381
+      },
+      "lastDraws": 52,
+      "lastTriangles": 15070,
+      "bytes": 24876,
+      "sha256": "8caf0fd65bdfcb7bf712596651af9227beadea586e103a454256ef26ded90298",
+      "states": [
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 0,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 5.7,
+            "speed": 0,
+            "to": 1,
+            "trips": 0,
+            "x": -6.3,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": false,
+          "closed": true,
+          "cruising": 19,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 2,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 3,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 7,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 5,
+            "running": 0,
+            "updates": 3
+          },
+          "strike": 1560,
+          "tick": 2100,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-reopen-2100-5700": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.8,
+        "p95": 1.6
+      },
+      "completion": {
+        "p50": 2.4,
+        "p95": 6.5
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 53,
+      "lastTriangles": 15008,
+      "bytes": 24948,
+      "sha256": "303bcb884b3f5e517b2840a386646c14c86a544b86c55b4a81db5a09123127a4",
+      "states": [
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 6,
+          "strike": 5160,
+          "ignited": 0,
+          "tick": 5700,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -0.5461666666667382,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0.23,
+            "from": 1,
+            "to": 2,
+            "goal": 3,
+            "progress": 3.453833333333262,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 18,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 7,
+            "loaded": 14,
+            "retired": 12,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-reopen-5700-9300": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.757,
+        "p95": 6.065
+      },
+      "completion": {
+        "p50": 5.365,
+        "p95": 8.944
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.052,
+        "p95": 0.418
+      },
+      "lastDraws": 53,
+      "lastTriangles": 15500,
+      "bytes": 24961,
+      "sha256": "bbd46efd71e9d2f54b8dd6ea92da083dc09b87e33e42e4edd0ace23284915af4",
+      "states": [
+        {
+          "arrival": 8611,
+          "blocked": true,
+          "carrier": {
+            "from": 3,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 1.2538333333333485,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 1,
+            "x": 10.912359338768102,
+            "yaw": 1.2388251504940404,
+            "z": -0.4530787969526363
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 10,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 12,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 10,
+            "running": 0,
+            "updates": 5
+          },
+          "strike": 8760,
+          "tick": 9300,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-reopen-9300-10800": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 1500,
+      "frames": 50,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.8,
+        "p95": 2.4
+      },
+      "completion": {
+        "p50": 2.5,
+        "p95": 6.4
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 54,
+      "lastTriangles": 15410,
+      "bytes": 24891,
+      "sha256": "c1f89414f8564e1ec5f4d7fe024d9b89ba809a92e27bf6d11e12762c6fae1e25",
+      "states": [
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 11,
+          "strike": 9660,
+          "ignited": 9450,
+          "tick": 10800,
+          "result": "lit",
+          "arrival": 8611,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 4.793842581616464,
+            "z": -0.615,
+            "yaw": 1.5707963267948966,
+            "speed": 0.23,
+            "from": 2,
+            "to": 1,
+            "goal": 0,
+            "progress": -0.9961666666666535,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 1,
+            "loaded": 2,
+            "retired": 0,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 81920,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "web-reopen-0-2100": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 2100,
+      "frames": 70,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.8,
+        "p95": 1.7
+      },
+      "completion": {
+        "p50": 2.7,
+        "p95": 4.8
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 52,
+      "lastTriangles": 15070,
+      "bytes": 24876,
+      "sha256": "8caf0fd65bdfcb7bf712596651af9227beadea586e103a454256ef26ded90298",
+      "states": [
+        {
+          "x": 800,
+          "closed": true,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 2,
+          "strike": 1560,
+          "ignited": 0,
+          "tick": 2100,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrier": {
+            "id": 0,
+            "x": -6.3,
+            "z": 0.615,
+            "yaw": -1.5707963267948966,
+            "speed": 0,
+            "from": 0,
+            "to": 1,
+            "goal": 3,
+            "progress": 5.7,
+            "trips": 0,
+            "key": "truck-0"
+          },
+          "stranded": 3,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 19,
+          "carrierVisible": false,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 3,
+            "loaded": 7,
+            "retired": 5,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-reopen-2100-5700": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.695,
+        "p95": 7.335
+      },
+      "completion": {
+        "p50": 5.416,
+        "p95": 9.801
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.038,
+        "p95": 0.487
+      },
+      "lastDraws": 53,
+      "lastTriangles": 15008,
+      "bytes": 24948,
+      "sha256": "303bcb884b3f5e517b2840a386646c14c86a544b86c55b4a81db5a09123127a4",
+      "states": [
+        {
+          "arrival": null,
+          "blocked": true,
+          "carrier": {
+            "from": 1,
+            "goal": 3,
+            "id": 0,
+            "key": "truck-0",
+            "progress": 3.453833333333262,
+            "speed": 0.23,
+            "to": 2,
+            "trips": 0,
+            "x": -0.5461666666667382,
+            "yaw": -1.5707963267948966,
+            "z": 0.615
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 18,
+          "hp": 3,
+          "ignited": 0,
+          "repel": 6,
+          "rerouted": 2,
+          "result": "guard",
+          "stock": 0,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 14,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 163840,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 12,
+            "running": 0,
+            "updates": 7
+          },
+          "strike": 5160,
+          "tick": 5700,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    },
+    "web-reopen-5700-9300": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.8,
+        "p95": 1.6
+      },
+      "completion": {
+        "p50": 2.6,
+        "p95": 5.2
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "lastDraws": 53,
+      "lastTriangles": 15500,
+      "bytes": 24961,
+      "sha256": "bbd46efd71e9d2f54b8dd6ea92da083dc09b87e33e42e4edd0ace23284915af4",
+      "states": [
+        {
+          "x": 800,
+          "closed": false,
+          "blocked": true,
+          "tracking": false,
+          "hp": 3,
+          "repel": 10,
+          "strike": 8760,
+          "ignited": 0,
+          "tick": 9300,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrier": {
+            "id": 0,
+            "x": 10.912359338768102,
+            "z": -0.4530787969526363,
+            "yaw": 1.2388251504940404,
+            "speed": 0.23,
+            "from": 3,
+            "to": 2,
+            "goal": 0,
+            "progress": 1.2538333333333485,
+            "trips": 1,
+            "key": "truck-0"
+          },
+          "stranded": 0,
+          "violations": 0,
+          "rerouted": 2,
+          "cruising": 17,
+          "carrierVisible": true,
+          "stream": {
+            "near": [
+              "1,0"
+            ],
+            "far": [
+              "0,0"
+            ],
+            "updates": 5,
+            "loaded": 12,
+            "retired": 10,
+            "running": 0,
+            "queued": 0,
+            "deferred": 0,
+            "cancelled": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "bytes": 81920,
+            "budgetBytes": 196608,
+            "peakBytes": 163840,
+            "failures": [],
+            "cleanupErrors": 0,
+            "lastCleanupError": null
+          }
+        }
+      ]
+    },
+    "macos-reopen-9300-10800": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 1500,
+      "frames": 50,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.651,
+        "p95": 4.428
+      },
+      "completion": {
+        "p50": 5.269,
+        "p95": 8.783
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": {
+        "p50": 0.045,
+        "p95": 0.08
+      },
+      "lastDraws": 54,
+      "lastTriangles": 15410,
+      "bytes": 24891,
+      "sha256": "c1f89414f8564e1ec5f4d7fe024d9b89ba809a92e27bf6d11e12762c6fae1e25",
+      "states": [
+        {
+          "arrival": 8611,
+          "blocked": true,
+          "carrier": {
+            "from": 2,
+            "goal": 0,
+            "id": 0,
+            "key": "truck-0",
+            "progress": -0.9961666666666537,
+            "speed": 0.23,
+            "to": 1,
+            "trips": 1,
+            "x": 4.793842581616464,
+            "yaw": 1.5707963267948966,
+            "z": -0.615
+          },
+          "carrierVisible": true,
+          "closed": false,
+          "cruising": 17,
+          "hp": 3,
+          "ignited": 9450,
+          "repel": 11,
+          "rerouted": 2,
+          "result": "lit",
+          "stock": 1,
+          "stranded": 0,
+          "stream": {
+            "budgetBytes": 196608,
+            "bytes": 81920,
+            "cancelled": 0,
+            "cleanupErrors": 0,
+            "deferred": 0,
+            "failures": [],
+            "far": [
+              "0,0"
+            ],
+            "lastCleanupError": null,
+            "loaded": 2,
+            "near": [
+              "1,0"
+            ],
+            "peakBytes": 81920,
+            "queued": 0,
+            "reservedBytes": 0,
+            "residentBytes": 81920,
+            "retired": 0,
+            "running": 0,
+            "updates": 1
+          },
+          "strike": 9660,
+          "tick": 10800,
+          "tracking": false,
+          "violations": 0,
+          "x": 800
+        }
+      ]
+    }
+  },
+  "crossHost": {
+    "direct": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "detour": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "closed": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "defeat": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "reopen": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-0-2100": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-5700-9300": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-2100-5700": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-9300-10800": {
+      "mae": 0.0000026,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    }
+  },
+  "restart": {
+    "macos": [
+      10800,
+      0,
+      59
+    ],
+    "web": [
+      10800,
+      0,
+      59
+    ]
+  },
+  "scope": "All 12 probes on uninterrupted reopen. Last probe only for other runs. Cluster details omitted."
+}

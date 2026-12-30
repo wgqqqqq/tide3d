@@ -1,5 +1,5 @@
 //! Native and Web bindings share this network packet format and validation.
-use tide3d::world::network::{Network, Pose, Start, Stats};
+use tide3d::world::network::{MAX_EDGES, MAX_NODES, Network, Pose, Start, Stats};
 mod regions;
 pub use regions::RegionBatch;
 #[cfg(target_arch = "wasm32")]
@@ -80,8 +80,8 @@ impl<'a> Layout<'a> {
         if !nt.is_empty()
             || !et.is_empty()
             || !at.is_empty()
-            || nodes.len() > 512
-            || edges.len() > 512 * 511 / 2
+            || nodes.len() > MAX_NODES
+            || edges.len() > MAX_EDGES
             || starts.len() > 100_000
         {
             return Err("Invalid network packet lengths");
@@ -231,11 +231,26 @@ impl NetworkBatch {
         bounds(view)?;
         let mut single = 0;
         let edges = selected(closed, &self.closures, &mut single)?;
+        let unbounded = view
+            == [
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::INFINITY,
+            ];
         for _ in 0..count {
-            self.world.step_closed(edges)?;
+            if unbounded {
+                self.world.step_closed(edges)?;
+            } else {
+                self.world.step_in(edges, view)?;
+            }
         }
         Ok(())
     }
+    pub fn cruising(&self) -> usize {
+        self.world.cruising()
+    }
+
     fn counters(&self) -> [f64; 7] {
         summary(self.world.stats())
     }
@@ -254,16 +269,12 @@ impl NetworkBatch {
         } else {
             self.run(count, closed, view)?;
         }
-        let [x0, z0, x1, z1] = view;
-        let poses = self.world.poses();
-        let mut bytes = Vec::with_capacity(56 + 68 * poses.size_hint().0);
+        let poses = self.world.poses_in(view);
+        // Reserve the previous visible population, not the entire world.
+        let mut bytes = Vec::with_capacity(56 + 68 * self.ids.len());
         bytes.extend_from_slice(bytemuck::bytes_of(&self.counters()));
         self.ids.clear();
         for a in poses {
-            let [x, z] = a.position;
-            if x < x0 || x > x1 || z < z0 || z > z1 {
-                continue;
-            }
             bytes.extend_from_slice(bytemuck::bytes_of(&model(a)));
             self.ids.push(a.id as f32);
         }
@@ -274,15 +285,11 @@ impl NetworkBatch {
     /// Global stats followed by 11 values per visible agent in ID order.
     pub fn read(&self, view: [f64; 4]) -> Result<Vec<f64>, &'static str> {
         bounds(view)?;
-        let [x0, z0, x1, z1] = view;
-        let poses = self.world.poses();
-        let mut out = Vec::with_capacity(7 + 11 * poses.size_hint().0);
+        let poses = self.world.poses_in(view);
+        let mut out = Vec::with_capacity(7 + 11 * self.ids.len());
         out.extend(self.counters());
         for a in poses {
-            let [x, z] = a.position;
-            if x >= x0 && x <= x1 && z >= z0 && z <= z1 {
-                out.extend(detail(a));
-            }
+            out.extend(detail(a));
         }
         Ok(out)
     }
@@ -303,6 +310,10 @@ impl NetworkBatch {
     #[wasm_bindgen(js_name = snapshot)]
     pub fn checkpoint(&self) -> Result<String, JsValue> {
         self.snapshot().map_err(tide3d::platform::browser::error)
+    }
+    #[wasm_bindgen(js_name = cruising)]
+    pub fn cruising_count(&self) -> usize {
+        self.cruising()
     }
     #[wasm_bindgen(js_name = stageClosures)]
     pub fn stage(&mut self, edges: &[u32]) -> Result<(), JsValue> {

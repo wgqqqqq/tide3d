@@ -70,7 +70,26 @@ export type Level<K extends SystemName = 'levels'> = LevelCore<K> & Pick<
   | ('models' extends K ? 'loadScene' : never)
 >;
 
+type WorldFactory = (saved?: string) => { snapshot(): string; dispose(): void };
+type WorldState<S, F extends Record<string, WorldFactory>> = {
+  readonly state: S;
+  readonly systems: { readonly [P in keyof F]: ReturnType<F[P]> };
+};
+
 interface LevelCore<K extends SystemName> {
+  /** A versioned checkpoint for this level. Each factory owns its restored
+   * state and returns a fresh instance, released automatically on exit.
+   * The initial JSON object's top-level keys and system names are fixed.
+   * Throw from validate to reject a save or staged level before commit. */
+  world<S extends object, F extends Record<string, WorldFactory>>(
+    id: string,
+    options: {
+      version: number;
+      state: S;
+      systems: F;
+      validate?(world: WorldState<S, F>): void | boolean;
+    },
+  ): WorldState<S, F>;
   /** Install synchronously and return the original model. IDs are local to this level. */
   use<T>(id: string, setup: (scope: ComponentScope<K>) => T extends PromiseLike<unknown> ? never : T): T;
   /** Detach now, including persistence and observers. False if already absent. */

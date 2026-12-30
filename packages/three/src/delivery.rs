@@ -38,6 +38,14 @@ impl DeliveryLedger {
         self.0.arrival(order).map(|tick| tick.unwrap_or(0) as f64)
     }
 
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = assertAt))]
+    pub fn validate_at(&self, tick: f64) -> Result<(), String> {
+        if tick.fract() != 0. || !(0.0..=9_007_199_254_740_991.).contains(&tick) {
+            return Err("Expected a safe nonnegative delivery tick".into());
+        }
+        self.0.validate_at(tick as u64)
+    }
+
     pub fn snapshot(&self) -> String {
         self.0.snapshot()
     }

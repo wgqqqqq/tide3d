@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { bundleGame } from './game-bundle.mjs';
 
 function entry(load = 'game.load()') {
   return `
@@ -130,4 +131,87 @@ test('headless requests without explicit opt-in have no storage or GPU', async (
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(await readFile(join(dir, 'result.json'), 'utf8'), 'false');
+});
+
+test('world checkpoint on disk resumes in transit and again after receipt like one continuous run', async (t) => {
+  // Run the public example verbatim. The test only exposes its read-only inspector.
+  const dir = await setup(t);
+  const docs = await readFile(
+    new URL('../../../packages/engine/WORLD-SAVE.md', import.meta.url),
+    'utf8',
+  );
+  const source = docs.split('```ts')[1].split('```')[0];
+  const file = join(dir, 'workshop.ts');
+  await writeFile(
+    file,
+    source +
+      `
+    Object.defineProperty(game.scene.userData, 'trial', {
+      get: () => game.snapshot().components.line
+    });
+  `,
+  );
+  const { bundle } = await bundleGame(file, {
+    before: [join(import.meta.dirname, 'save-probe.js')],
+  });
+  const host = resolve(process.env.CARGO_TARGET_DIR || 'target', 'release/tide-agent');
+  const launch = async (root, input) => {
+    await writeFile(join(root, 'bundle.js'), bundle);
+    const request = { headless: true, checkSave: true, input };
+    await writeFile(join(root, 'request.json'), JSON.stringify(request));
+    const probe = spawnSync(host, [root], {
+      encoding: 'utf8',
+      timeout: 30000,
+      env: { ...process.env, TIDE_SAVE_DIR: join(root, 'saves') },
+    });
+    assert.equal(probe.status, 0, probe.stderr);
+    const state = JSON.parse(await readFile(join(root, 'result.json'), 'utf8'));
+    const slot = 'slot-' + Buffer.from('workshop').toString('hex') + '.json';
+    const bytes = await readFile(join(root, 'saves', slot));
+    assert.equal(state.io[0].op, 'read');
+    assert.equal(state.io[0].tick, 0);
+    assert.equal(state.io.at(-1).op, 'write');
+    assert.equal(state.io.at(-1).tick, state.tick);
+    const { tick, arrival, bench } = state.final;
+    t.diagnostic(
+      JSON.stringify({
+        pid: probe.pid,
+        bytes: bytes.length,
+        start: state.initial.tick,
+        tick,
+        arrival,
+        bench,
+      }),
+    );
+    return { ...state, bytes };
+  };
+  const wait = (ticks) => ({ keys: '', ticks });
+  const save = { keys: 'K', ticks: 1 };
+  const blocked = [wait(319), save];
+  const opened = [{ keys: 'B', ticks: 1 }, wait(278), save];
+  const coast = [wait(499), save];
+  const a = await launch(dir, blocked);
+  assert.equal(a.io[0].hit, false);
+  assert.equal(a.final.tick, 320);
+  assert.equal(a.final.closed, true);
+  assert.equal(a.final.rack, 1);
+  assert.equal(a.final.bench, 0);
+  assert.equal(a.final.arrival, null);
+  const b = await launch(dir, opened);
+  assert.equal(b.io[0].hit, true);
+  assert.deepEqual(b.initial, a.final);
+  assert.equal(b.final.tick, 600);
+  assert.equal(b.final.closed, false);
+  assert.equal(b.final.bench, 2);
+  assert.ok(b.final.arrival > 320 && b.final.arrival <= 600);
+  const c = await launch(dir, coast);
+  assert.equal(c.io[0].hit, true);
+  assert.deepEqual(c.initial, b.final);
+  assert.equal(c.final.tick, 1100);
+  assert.equal(c.final.bench, 2);
+  assert.equal(c.final.arrival, b.final.arrival);
+  const control = await launch(await setup(t), [...blocked, ...opened, ...coast]);
+  assert.equal(control.io[0].hit, false);
+  assert.deepEqual(c.final, control.final);
+  assert.deepEqual(c.bytes, control.bytes);
 });

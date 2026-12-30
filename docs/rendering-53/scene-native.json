@@ -1,0 +1,180 @@
+{
+  "baseline": "f18c3fda21353ae4a564f8c780d6111f19f0ce4b",
+  "files": [
+    "packages/engine/identity.js",
+    "packages/three/scene-membership.js"
+  ],
+  "input": "21fe4ea035cd300199ad37d4bf8e3aaab7e0600f517a08e6af04396d5f765abe",
+  "A": "35377e9ca05712eefb57b2800e18d7f744c3ac74c8fc859a45e1178d58fa8b95",
+  "B": "0130732d7f5ba9bd15515e9ec6c1989db2ceaab213db4ee87f9ed5f2a5bcbaf1",
+  "runs": [
+    {
+      "label": "A",
+      "agent": "dfb271daabe272fddcb483c5a6ad71187c022e18edc2d2d4177250f7bfcc8c7d",
+      "frame": "1b137211d71fb7ac54809aeb4d131a8b5a4e12f50af2a1d94c1c638fbfd89cda",
+      "adapter": "Apple M4",
+      "completedFps": 58.9234,
+      "cpuMs": {
+        "mean": 9.2923,
+        "median": 8.8099,
+        "p95": 10.086,
+        "p99": 19.9961,
+        "max": 60.1284
+      },
+      "fullMs": {
+        "mean": 13.172,
+        "median": 12.3792,
+        "p95": 17.6965,
+        "p99": 25.2344,
+        "max": 107.2683
+      },
+      "matrixMs": {
+        "mean": 1.2753,
+        "median": 1.2207,
+        "p95": 1.3429,
+        "p99": 1.495,
+        "max": 24.2508
+      },
+      "callbackMs": {
+        "mean": 9.1123,
+        "median": 8.6502,
+        "p95": 9.8774,
+        "p99": 19.814,
+        "max": 51.8115
+      },
+      "last": {
+        "matrixNodes": 1457,
+        "matrixChecks": 35536,
+        "matrixScanned": 1457,
+        "matrixUpdates": 648,
+        "matrixEdits": 21
+      }
+    },
+    {
+      "label": "B",
+      "agent": "efc81ccb74568325aec8ce4e12ab29d5c8152fda8de12deab36788025b8799b1",
+      "frame": "1b137211d71fb7ac54809aeb4d131a8b5a4e12f50af2a1d94c1c638fbfd89cda",
+      "adapter": "Apple M4",
+      "completedFps": 59.2672,
+      "cpuMs": {
+        "mean": 8.9906,
+        "median": 8.4759,
+        "p95": 10.7075,
+        "p99": 19.528,
+        "max": 56.1996
+      },
+      "fullMs": {
+        "mean": 13.588,
+        "median": 12.7691,
+        "p95": 18.6024,
+        "p99": 24.7497,
+        "max": 66.5842
+      },
+      "matrixMs": {
+        "mean": 0.7171,
+        "median": 0.6624,
+        "p95": 0.785,
+        "p99": 1.1058,
+        "max": 21.579
+      },
+      "callbackMs": {
+        "mean": 8.8115,
+        "median": 8.3175,
+        "p95": 10.3497,
+        "p99": 19.3798,
+        "max": 47.9637
+      },
+      "last": {
+        "matrixNodes": 1457,
+        "matrixChecks": 14432,
+        "matrixScanned": 767,
+        "matrixUpdates": 648,
+        "matrixEdits": 21
+      }
+    },
+    {
+      "label": "B",
+      "agent": "efc81ccb74568325aec8ce4e12ab29d5c8152fda8de12deab36788025b8799b1",
+      "frame": "1b137211d71fb7ac54809aeb4d131a8b5a4e12f50af2a1d94c1c638fbfd89cda",
+      "adapter": "Apple M4",
+      "completedFps": 59.1988,
+      "cpuMs": {
+        "mean": 8.9581,
+        "median": 8.387,
+        "p95": 10.4555,
+        "p99": 19.0697,
+        "max": 54.2851
+      },
+      "fullMs": {
+        "mean": 13.0902,
+        "median": 12.3925,
+        "p95": 17.1553,
+        "p99": 24.6964,
+        "max": 61.0385
+      },
+      "matrixMs": {
+        "mean": 0.7319,
+        "median": 0.6796,
+        "p95": 0.7953,
+        "p99": 1.1335,
+        "max": 20.5335
+      },
+      "callbackMs": {
+        "mean": 8.7779,
+        "median": 8.2317,
+        "p95": 10.2943,
+        "p99": 18.8959,
+        "max": 46.1513
+      },
+      "last": {
+        "matrixNodes": 1457,
+        "matrixChecks": 14432,
+        "matrixScanned": 767,
+        "matrixUpdates": 648,
+        "matrixEdits": 21
+      }
+    },
+    {
+      "label": "A",
+      "agent": "dfb271daabe272fddcb483c5a6ad71187c022e18edc2d2d4177250f7bfcc8c7d",
+      "frame": "1b137211d71fb7ac54809aeb4d131a8b5a4e12f50af2a1d94c1c638fbfd89cda",
+      "adapter": "Apple M4",
+      "completedFps": 59.2581,
+      "cpuMs": {
+        "mean": 9.3022,
+        "median": 8.8363,
+        "p95": 9.8237,
+        "p99": 19.7963,
+        "max": 59.5497
+      },
+      "fullMs": {
+        "mean": 13.6126,
+        "median": 12.858,
+        "p95": 18.2887,
+        "p99": 24.1245,
+        "max": 67.9027
+      },
+      "matrixMs": {
+        "mean": 1.2621,
+        "median": 1.2059,
+        "p95": 1.3816,
+        "p99": 1.577,
+        "max": 24.3053
+      },
+      "callbackMs": {
+        "mean": 9.123,
+        "median": 8.6797,
+        "p95": 9.6204,
+        "p99": 19.6285,
+        "max": 50.9274
+      },
+      "last": {
+        "matrixNodes": 1457,
+        "matrixChecks": 35536,
+        "matrixScanned": 1457,
+        "matrixUpdates": 648,
+        "matrixEdits": 21
+      }
+    }
+  ]
+}

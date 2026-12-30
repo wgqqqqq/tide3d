@@ -216,6 +216,8 @@ level.onInput('assist', () => guard.behavior.assist(player));
 
 ### 其他关卡组件
 
+保存多个相互依赖的模拟器时，用 [`level.world`](WORLD-SAVE.md) 将具名系统和业务字段挂在同一个关卡组件上。构建和存档前可检查它们是否处于同一逻辑步。
+
 `level.persist('lever', { save: () => open, restore: value => { open = value } })` 可托管其他显式 JSON 状态。每个关卡内键唯一，保留 `npc:角色ID` 给 NPC。注册时同步恢复，切换时先暂存活动状态，目标构建成功后再提交。关卡就绪后只保存本轮已注册的键，未激活关卡保持原档。请在构造时声明 `whenReady`、`onReady` 等延迟挂载，挂载完成前或挂载失败时未注册的键仍然保留。`game.load` 选择下次构建使用的状态，当前关卡继续运行至切换。`level.whenReady(promise, mount)` 让晚到的可选资源仅挂到仍然有效的关卡，退出后返回 false，原共享下载仍可完成。
 
 `level.detail.add(mesh, coarseGeometry, { size: 2, below: 0.1 })` 让 `Game.render` 在物体的投影直径低于视口高度约 10% 时自动使用指定低模。`size` 是局部直径。成组预制体可以传入 `Map<原几何, 低模几何>`。默认阈值两侧有 8% 迟滞。`game.levels.detail?.snapshot()` 统计最近一次选档，包含屏幕外登记物体。只支持静态网格，几何由调用方持有，离开关卡恢复原几何。切档可触发上传。

@@ -65,7 +65,9 @@ export class SceneIdentity extends ObjectIds {
       const id = this.id(object);
       const parent = object === scene ? 0 : this.id(object.parent);
       const visible = Number(object.visible);
-      const local = object.matrix.elements;
+      // Inspection copies values. Keep native storage private until an
+      // application actually takes a mutable reference to elements.
+      const local = object.matrix.__tideMatrixStorage ?? object.matrix.elements;
       let row = this.#rows.get(id);
       if (
         !row ||

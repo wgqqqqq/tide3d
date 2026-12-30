@@ -37,7 +37,7 @@ test('routes follow undirected edges and remain independent of caller data', () 
   assert.deepEqual(road.path(0, 2), []);
   assert.throws(() => grid.path(-1, 0), /endpoint/);
   assert.throws(() => grid.path(1, 0, 4), /closed edge/);
-  assert.throws(() => RoadNetwork.grid(32, 32));
+  assert.throws(() => RoadNetwork.grid(129, 64));
   assert.throws(
     () =>
       new RoadNetwork({
@@ -455,7 +455,12 @@ test('persistent names reject malformed declarations and incompatible saves', ()
   for (const state of [null, '', '{}', save.slice(0, 20)]) {
     assert.throws(() => new NetworkFlow(road, { agents: [a] }, state));
   }
-  for (const options of [{ id: 'reused' }, { id: undefined }, { speed: 11 }, { from: 2, goal: 0 }]) {
+  for (const options of [
+    { id: 'reused' },
+    { id: undefined },
+    { speed: 11 },
+    { from: 2, goal: 0 },
+  ]) {
     assert.throws(() => new NetworkFlow(road, { agents: [{ ...a, ...options }] }, save));
   }
   const anonymous = new NetworkFlow(road, { agents: [b] });
@@ -570,10 +575,70 @@ test('stage a closure packet only when its contents change, including in-place e
     assert.deepEqual(staged, [[2, 3]]);
     cuts[0] = 0;
     assert.equal(flow.step(cuts).stranded, 0);
-    assert.deepEqual(staged, [[2, 3], [0, 3]]);
+    assert.deepEqual(staged, [
+      [2, 3],
+      [0, 3],
+    ]);
   } finally {
     globalThis.__tideHost = original;
     flow?.dispose();
     road.dispose();
+  }
+});
+
+test('sparse routing crosses a 1024-node graph, detours and rejects disconnected previews', () => {
+  const roads = RoadNetwork.grid(32, 32);
+  try {
+    const cuts = roads.edges.flatMap(([a, b], i) => (a % 32 === 15 && b === a + 1 ? [i] : []));
+    assert.equal(cuts.length, 32);
+    assert.equal(roads.path(0, 31).length, 32);
+    assert.equal(roads.path(0, 31, cuts.slice(0, -1)).length, 94);
+    assert.deepEqual(roads.path(0, 31, cuts), []);
+    assert.equal(roads.path(31, 0).length, 32);
+    assert.throws(() => roads.nextLanes(), /path\(\)/);
+  } finally {
+    roads.dispose();
+  }
+});
+
+test('bounded decisions preserve full state when changing views, closing, and restarting', () => {
+  const roads = RoadNetwork.grid(1024, 1, 40);
+  const away = { minX: 90000, minZ: -5, maxX: 90100, maxZ: 5 };
+  const near = { minX: -100, minZ: -5, maxX: 100, maxZ: 5 };
+  const agents = [
+    { id: 'a', from: 510, to: 511, goal: 514, speed: 14, progress: 8 },
+    { id: 'b', from: 510, to: 511, goal: 514, speed: 7, progress: 20 },
+  ];
+  const full = new NetworkFlow(roads, { agents });
+  let tiered = new NetworkFlow(roads, { agents, view: away });
+  try {
+    full.step();
+    tiered.step(-1, away);
+    assert.equal(tiered.cruising, 2);
+    assert.equal(full.cruising, 0);
+    assert.equal(tiered.stats.visible, 0);
+    assert.equal(tiered.observe(near).visible, 2);
+    assert.deepEqual(tiered.agents, full.agents);
+    for (let block = 0; block < 14; block++) {
+      const closed = block < 4 ? 511 : -1;
+      const view = block === 1 ? near : away;
+      full.advance(120, closed);
+      tiered.advance(120, closed, view);
+      assert.ok(tiered.snapshot() === full.snapshot());
+      if (block === 1) {
+        assert.equal(tiered.cruising, 0);
+        assert.equal(tiered.stats.stranded, 2);
+        const saved = tiered.snapshot();
+        tiered.dispose();
+        tiered = new NetworkFlow(roads, { agents: [...agents].reverse(), view }, saved);
+        assert.ok(tiered.snapshot() === saved);
+      }
+    }
+    assert.ok(tiered.stats.delivered > 0);
+    assert.equal(tiered.stats.violations, 0);
+  } finally {
+    tiered.dispose();
+    full.dispose();
+    roads.dispose();
   }
 });

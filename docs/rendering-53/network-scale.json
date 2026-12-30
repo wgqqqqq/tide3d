@@ -1,0 +1,129 @@
+{
+  "mode": "Node/Wasm full vs tiered, then WebGPU and Metal tiered with reversed restart and a final full view",
+  "hosts": {
+    "macos": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "submitted": 1000,
+      "draws": 1
+    },
+    "web": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "submitted": 1000,
+      "draws": 1
+    }
+  },
+  "engineId": "5c7cb063b92fcb306ecf0be68c7bd8502250b824d86a917e4a5235db7c368862",
+  "buildId": "a0de286937922a93834bfc74acbc1e1aeabec06fef2bd84a27ec685f96616ec2",
+  "wasmSha256": "26026215f6ae49cd1a78a1e41cf90f00d25e65b1b7141ff4db4ae5734530b925",
+  "units": 1000,
+  "checkpointBytesExact": true,
+  "nodes": 1024,
+  "edges": 1984,
+  "cuts": 32,
+  "frames": [
+    {
+      "tick": 90,
+      "delivered": 0,
+      "waiting": 0,
+      "stranded": 0,
+      "rerouted": 0,
+      "occupants": 0,
+      "violations": 0,
+      "visible": 60,
+      "cruising": 940,
+      "trackedCm": [
+        -7600,
+        -30865
+      ],
+      "bytes": 281616,
+      "sha256": "52f0e55899bc07aba3d0e735340a5dd5ea708e6c671fc9c372fd66582acee3ed"
+    },
+    {
+      "tick": 210,
+      "delivered": 0,
+      "waiting": 18,
+      "stranded": 0,
+      "rerouted": 848,
+      "occupants": 0,
+      "violations": 0,
+      "visible": 61,
+      "cruising": 437,
+      "trackedCm": [
+        -5230,
+        -30865
+      ],
+      "bytes": 281572,
+      "sha256": "912ed503fb8fd274c9f11082e2b021cbdb9dfc39dcf164b714668255b877d995"
+    },
+    {
+      "tick": 490,
+      "delivered": 0,
+      "waiting": 873,
+      "stranded": 873,
+      "rerouted": 848,
+      "occupants": 0,
+      "violations": 0,
+      "visible": 0,
+      "cruising": 36,
+      "trackedCm": [
+        -3800,
+        -30865
+      ],
+      "bytes": 267670,
+      "sha256": "3ae83ff8eb235d81354787463b19f3a72595345945f8bcd99bde03e187814508"
+    },
+    {
+      "tick": 610,
+      "delivered": 0,
+      "waiting": 873,
+      "stranded": 873,
+      "rerouted": 848,
+      "occupants": 0,
+      "violations": 0,
+      "visible": 0,
+      "cruising": 92,
+      "trackedCm": [
+        -3800,
+        -30865
+      ],
+      "bytes": 267640,
+      "sha256": "4632dd58905d978e3a643105c2a00ca735502fe07c78c881c0e9a119e36a6645"
+    },
+    {
+      "tick": 900,
+      "delivered": 0,
+      "waiting": 52,
+      "stranded": 0,
+      "rerouted": 848,
+      "occupants": 0,
+      "violations": 0,
+      "visible": 78,
+      "cruising": 489,
+      "trackedCm": [
+        -1800,
+        -30865
+      ],
+      "bytes": 280700,
+      "sha256": "2a00c61bb6e30c8cff5e0be212c7f5bccc22f964e24679fad23383b5bcf19dc2"
+    },
+    {
+      "tick": 1800,
+      "delivered": 127,
+      "waiting": 74,
+      "stranded": 0,
+      "rerouted": 848,
+      "occupants": 0,
+      "violations": 0,
+      "visible": 48,
+      "cruising": 441,
+      "trackedCm": [
+        15747,
+        -30865
+      ],
+      "bytes": 280365,
+      "sha256": "9a27baabfe465c519ed5642536083edc1f4e988071c116a3eb553d114a0ac428"
+    }
+  ]
+}

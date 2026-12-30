@@ -30,8 +30,8 @@ export class WorldPartition<T extends { readonly x: number; readonly z: number }
   constructor(options: PartitionOptions<T>);
   /** Same grid for simulated entities even when their cell has no resident assets. */
   cellAt(point: PartitionPoint): string;
-  /** Synchronous. The optional radii apply only to this update. */
-  update(point: PartitionPoint, radii?: PartitionRadii): void;
+  /** Returns true on a view change. The optional radii apply only to this update. */
+  update(point: PartitionPoint, radii?: PartitionRadii): boolean;
   readonly stats: {
     near: string[];
     far: string[];

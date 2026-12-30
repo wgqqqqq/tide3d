@@ -160,12 +160,14 @@ if (process.env.TIDE_SCATTER_GPU === '1')
           body: '<script type="importmap">{"imports":{"@tide3d/three":"/index.js"}}</script>',
         }),
       );
-      await page.route(host.url + 'scatter.js', (route) =>
-        route.fulfill({
-          path: fileURLToPath(new URL('./scatter.js', import.meta.url)),
-          contentType: 'text/javascript',
-        }),
-      );
+      for (const name of ['scatter.js', 'resource.js']) {
+        await page.route(host.url + name, (route) =>
+          route.fulfill({
+            path: fileURLToPath(new URL(name, import.meta.url)),
+            contentType: 'text/javascript',
+          }),
+        );
+      }
       await page.goto(host.url);
       const report = await page.evaluate(async () => {
         const T = await import('@tide3d/three');

@@ -1,6 +1,6 @@
 import * as T from '@tide3d/three';
 import { Game, GamePanel, levels, ui } from '@tide3d/engine';
-import { Delivery, NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
+import { streets, traffic, shipment, trucks } from './streets';
 import { traveller } from '../beacon-isles/art';
 import { harbor, van } from './harbor';
 import { promenade } from './promenade';
@@ -31,48 +31,10 @@ const game = new Game({
 const { input } = game;
 
 game.levels.add('lantern-harbor', (level) => {
-  const roads = level.own(
-    new RoadNetwork({
-      nodes: [
-        [-12, 0],
-        [-4, 0],
-        [4, 0],
-        [12, 0],
-        [-4, -7],
-        [4, -7],
-      ].map(([x, z]) => ({ x, z })),
-      edges: [
-        [0, 1],
-        [1, 2],
-        [2, 3],
-        [1, 4],
-        [4, 5],
-        [5, 2],
-      ],
-    }),
-  );
-  const trucks = ['truck-0', 'truck-1', 'truck-2'];
-  const flow = level.own(
-    new NetworkFlow(roads, {
-      gap: 2.3,
-      offset: 0.615,
-      agents: [
-        { id: trucks[0], from: 0, to: 1, goal: 3, speed: 2.4 },
-        { id: trucks[1], from: 3, to: 2, goal: 0, speed: 2.6 },
-        { id: trucks[2], from: 1, to: 2, goal: 3, speed: 3.2 },
-      ],
-    }),
-  );
+  const roads = level.own(streets());
+  const flow = level.own(traffic(roads));
   const crowd = promenade(level);
-  const delivery = level.own(
-    new Delivery({
-      sites: [
-        { id: 'west', ...roads.nodes[0], radius: 1.3, stock: 1 },
-        { id: 'east', ...roads.nodes[3], radius: 1.3 },
-      ],
-      orders: [{ id: 'oil', carrier: 'truck-0', from: 'west', to: 'east', quantity: 1 }],
-    }),
-  );
+  const delivery = level.own(shipment(roads));
   let receipts = 0;
   const sceneView = harbor(level, roads);
   const hero = traveller();

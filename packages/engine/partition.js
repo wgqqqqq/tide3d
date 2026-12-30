@@ -93,12 +93,13 @@ export class WorldPartition {
     const x = axis(px, this.#ox, this.#size, far),
       z = axis(pz, this.#oz, this.#size, far);
     const last = this.#last;
-    if (last && last.x === x && last.z === z && last.near === near && last.far === far) return;
+    if (last && last.x === x && last.z === z && last.near === near && last.far === far) return false;
     const view = [px, pz, near, far];
     const rows = this.#index.plan(new Float64Array(last ? view.concat(last.view) : view));
     this.#busy = true;
     try {
       this.#apply(rows, { x, z, near, far, view });
+      return true;
     } finally {
       this.#busy = false;
     }

@@ -39,18 +39,19 @@ function figure(parts: number[][]) {
   return geometry;
 }
 
-export function promenade(level: Level) {
-  const road = level.own(
-    new RoadNetwork({
-      nodes: [
-        { x: -halfLength, z: quayZ },
-        { x: halfLength, z: quayZ },
-      ],
-      edges: [[0, 1]],
-    }),
-  );
-  const flow = level.own(
-    new NetworkFlow(road, {
+export function footpath() {
+  return new RoadNetwork({
+    nodes: [
+      { x: -halfLength, z: quayZ },
+      { x: halfLength, z: quayZ },
+    ],
+    edges: [[0, 1]],
+  });
+}
+export function walkerFlow(road: RoadNetwork, saved?: string) {
+  return new NetworkFlow(
+    road,
+    {
       gap: 0.46,
       offset: 0.27,
       agents: ids.map((id, i) => ({
@@ -60,8 +61,11 @@ export function promenade(level: Level) {
         progress: 0.94 + (i >> 1) * 1.37 + (i % 2) * 0.46,
         speed: 0.88 + ((i * 7) % 11) * 0.04,
       })),
-    }),
+    },
+    saved,
   );
+}
+export function promenade(level: Level, flow = level.own(walkerFlow(level.own(footpath())))) {
   function batch(parts: number[][]) {
     const geometry = level.own(figure(parts));
     const material = level.own(new T.MeshStandardMaterial({ vertexColors: true }));
