@@ -509,12 +509,12 @@ export class EffectComposer {
       throw Error('BokehPass must immediately follow RenderPass');
     const prior = renderer.getRenderTarget();
     const target = this.#buffers[0];
-    const savedDepth = target.isLinearDepthPass;
+    const savedOutput = target.tideCameraOutput;
     const bokeh = passes[0] instanceof BokehPass;
     if (bokeh) passes[0].prepare(world, target);
     try {
       [this.readBuffer, this.writeBuffer] = this.#buffers;
-      target.isLinearDepthPass = bokeh;
+      target.tideCameraOutput = bokeh ? 'color-depth' : undefined;
       renderer.setRenderTarget(this.readBuffer);
       renderer.render(world.scene, world.camera);
       for (let i = 0; i < passes.length; i++) {
@@ -541,7 +541,7 @@ export class EffectComposer {
         if (dest) [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer];
       }
     } finally {
-      target.isLinearDepthPass = savedDepth;
+      target.tideCameraOutput = savedOutput;
       renderer.setRenderTarget(prior);
     }
   }

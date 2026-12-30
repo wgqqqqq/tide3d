@@ -23,6 +23,7 @@ import { installNativeGeometry, geometryStats } from './geometry.js';
 export { geometryStats };
 export { heightfieldGeometry, PointIndex2D } from './geometry.js';
 
+import { cameraLayout } from './target-validation.js';
 import { TargetPasses, validateTarget, readsTarget, requiresScenePass } from './targets.js';
 
 const pendingSimulation = Symbol.for('tide3d.pendingSimulation');
@@ -446,10 +447,7 @@ export class TideRenderer {
     const pass = this.#target || sample;
     const cameraPass =
       pass &&
-      (this.#target?.isLinearDepthPass ||
-        this.#target?.isSurfacePass ||
-        this.clippingPlanes?.length ||
-        requiresScenePass(scene));
+      (cameraLayout(this.#target) || this.clippingPlanes?.length || requiresScenePass(scene));
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {

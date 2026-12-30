@@ -31,7 +31,7 @@ impl Default for DynamicPoints {
 struct View {
     clip: [f32; 16],
     eye: [f32; 4],
-    // Physical width, height, LOD threshold and sRGB output flag.
+    // Physical width, height, LOD threshold and camera output mode.
     settings: [f32; 4],
     shadow_clip: [[f32; 16]; MAX_SHADOW_LAYERS],
     shadow_params: [[[f32; 4]; 2]; SHADOW_SLOTS],
@@ -55,6 +55,36 @@ struct View {
     atmosphere: [[f32; 4]; 7],
 }
 
+/// One output contract per camera draw. The bridge translates wire tags,
+/// while only the rasterizer chooses the format-dependent shader mode.
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
+pub(crate) enum CameraOutput {
+    #[default]
+    Display,
+    Linear,
+    ColorDepth,
+    NormalMaterial,
+    ReflectanceDepth,
+}
+
+impl CameraOutput {
+    pub(crate) fn writes_depth_alpha(self) -> bool {
+        matches!(self, Self::ColorDepth | Self::ReflectanceDepth)
+    }
+
+    fn shader_mode(self, format: gpu::TextureFormat) -> f32 {
+        match self {
+            Self::ReflectanceDepth => 5.,
+            Self::NormalMaterial => 4.,
+            Self::ColorDepth => 3.,
+            Self::Linear => 2.,
+            Self::Display if format == super::post::HDR => 2.,
+            Self::Display if format.is_srgb() => 1.,
+            Self::Display => 0.,
+        }
+    }
+}
+
 /// Host batches use one material per draw. Bitsets hold one flag per palette
 /// entry so sharing a material never forces two objects to share shadow flags.
 #[derive(Default)]
@@ -67,9 +97,7 @@ pub(crate) struct HostView {
     pub exposure: Option<f32>,
     /// 0 disabled, 1 ACES, 2 Neutral, 3 Linear, 4 Reinhard.
     pub tone_curve: u8,
-    pub linear_target: bool,
-    pub depth_alpha: bool,
-    pub surface_pass: bool,
+    pub output: CameraOutput,
     pub single_sample: bool,
     pub bottom_origin: bool,
     pub depth_only_layer: bool,
@@ -1635,19 +1663,7 @@ impl Raster {
                 size.0 as f32,
                 size.1 as f32,
                 lod,
-                if self.host.surface_pass && self.host.depth_alpha {
-                    5.
-                } else if self.host.surface_pass {
-                    4.
-                } else if self.host.depth_alpha {
-                    3.
-                } else if format == super::post::HDR || self.host.linear_target {
-                    2.
-                } else if format.is_srgb() {
-                    1.
-                } else {
-                    0.
-                },
+                self.host.output.shader_mode(format),
             ],
         };
         // Compare the final uniform, including per-pass settings, fog and
@@ -1775,7 +1791,7 @@ impl Raster {
         let t = self.targets.as_ref().unwrap();
         let channel = |shift: u32| {
             let x = ((background >> shift) & 255) as f64 / 255.;
-            if !p.format.is_srgb() && p.format != super::post::HDR && !self.host.linear_target {
+            if self.host.output.shader_mode(p.format) == 0. {
                 x
             } else if x <= 0.04045 {
                 x / 12.92
@@ -1788,7 +1804,7 @@ impl Raster {
             g: channel(8),
             b: channel(0),
             // The RGB24 bridge reserves one exact f32 value for a depth-only camera layer.
-            a: if self.host.depth_alpha {
+            a: if self.host.output.writes_depth_alpha() {
                 // No fragment in this sample. Treat it as beyond the far plane.
                 65504.
             } else if background == 0x0100_0000 {

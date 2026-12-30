@@ -35,6 +35,7 @@ interface Reflection extends NodeExpression {
   thickness: UniformNode<number>;
   blurQuality: 1 | 2 | 3;
   binaryRefine: boolean;
+  temporal: boolean;
   getTextureNode(): ReflectionTexture;
   getBlurredTextureNode(width?: NodeExpression): ReflectionTexture;
 }
@@ -86,9 +87,10 @@ export class RenderPipeline {
   renderer: TideRenderer;
   needsUpdate?: boolean;
   readonly info: {
-    readonly reflection: 'current-frame' | null;
+    readonly reflection: 'current-frame' | 'camera-reprojection' | null;
     readonly antialias: 'spatial-edge' | null;
   };
+  resetHistory(): void;
   render(): void;
   dispose(): void;
 }

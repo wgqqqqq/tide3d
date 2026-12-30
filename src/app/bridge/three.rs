@@ -2,7 +2,7 @@
 use super::{App, AppResult, BatchRenderer, Frame, Mat4, Vec3};
 use crate::{
     AmbientLight, Fog, PointLight, SpotLight, StandardMaterial, SunLight,
-    driven::HostView,
+    driven::{CameraOutput, HostView},
     lighting::{MAX_MATERIALS, radiance},
 };
 
@@ -281,7 +281,8 @@ fn view_projections(
                 || *slot < 0.
                 || *slot as usize >= materials
                 || !matches!(*flags, 1. | 2. | 3. | 4. | 5. | 6. | 7. | 8. | 9.)
-                || ((*flags as u32 & 1) != 0 && (host.single_sample || host.depth_alpha))
+                || ((*flags as u32 & 1) != 0
+                    && (host.single_sample || host.output.writes_depth_alpha()))
             {
                 return Err("Invalid material coverage".into());
             }
@@ -517,15 +518,16 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     // views remain valid, including those with two-word suffixes inside lights.
     // A linear target may carry a resolved view distance in its otherwise
     // unused alpha component for a downstream depth-aware color operation.
-    let surface_pass =
-        matches!(lights, [points @ .., -4., 2. | 3.] if points.len().is_multiple_of(6));
-    let depth_alpha =
-        matches!(lights, [points @ .., -4., 1. | 3.] if points.len().is_multiple_of(6));
-    let (lights, exposure, tone_curve, linear_target) = match lights {
-        // A sampled camera pass stores linear radiance. The final canvas
-        // shader owns the display transfer, even for an ordinary RGBA8 target.
-        [points @ .., -4., 0. | 1. | 2. | 3.] if points.len().is_multiple_of(6) => {
-            (points, None, 0, true)
+    let (lights, exposure, tone_curve, output) = match lights {
+        [points @ .., -4., layout] if points.len().is_multiple_of(6) => {
+            let output = match *layout {
+                0. => CameraOutput::Linear,
+                1. => CameraOutput::ColorDepth,
+                2. => CameraOutput::NormalMaterial,
+                3. => CameraOutput::ReflectanceDepth,
+                _ => return Err("Unknown camera output layout".into()),
+            };
+            (points, None, 0, output)
         }
         [points @ .., mode, exposure]
             if matches!(*mode, -2. | -3. | -6. | -7.)
@@ -538,9 +540,9 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                 -7. => 4,
                 _ => 1,
             };
-            (points, Some(*exposure), curve, false)
+            (points, Some(*exposure), curve, CameraOutput::Display)
         }
-        _ => (lights, None, 0, false),
+        _ => (lights, None, 0, CameraOutput::Display),
     };
     if !view.iter().chain(palette).all(|v| v.is_finite())
         || !lights.len().is_multiple_of(6)
@@ -614,9 +616,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         depth_only_layer: app.background == 0x0100_0000,
         exposure,
         tone_curve,
-        linear_target,
-        depth_alpha,
-        surface_pass,
+        output,
         single_sample: mode == SampleMode::Single,
         bottom_origin: mode == SampleMode::BottomOrigin,
         ..Default::default()
@@ -904,22 +904,26 @@ mod tests {
         let mut app = App::new();
         let mut view = vec![0.; 56];
         view.extend([-4., 0.]);
-        let offscreen = decode(&mut app, &view, &[]).unwrap();
-        assert!(offscreen.linear_target && offscreen.exposure.is_none());
-        assert!(!offscreen.depth_alpha);
-        view[57] = 1.;
-        let depth = decode(&mut app, &view, &[]).unwrap();
-        assert!(depth.linear_target && depth.depth_alpha);
-        assert!(!decode(&mut app, &view[..56], &[]).unwrap().depth_alpha);
-        for mode in [2., 3.] {
-            view[57] = mode;
-            let material = decode(&mut app, &view, &[]).unwrap();
-            assert!(material.surface_pass && material.linear_target);
-            assert_eq!(material.depth_alpha, mode == 3.);
+        for (tag, output, depth) in [
+            (0., CameraOutput::Linear, false),
+            (1., CameraOutput::ColorDepth, true),
+            (2., CameraOutput::NormalMaterial, false),
+            (3., CameraOutput::ReflectanceDepth, true),
+        ] {
+            view[57] = tag;
+            let target = decode(&mut app, &view, &[]).unwrap();
+            assert_eq!(target.output, output);
+            assert!(target.exposure.is_none());
+            assert_eq!(target.output.writes_depth_alpha(), depth);
+            assert_eq!(
+                decode(&mut app, &view[..56], &[]).unwrap().output,
+                CameraOutput::Display
+            );
         }
-        view[57] = 4.;
-        assert!(decode(&mut app, &view, &[]).is_err());
-        assert!(!decode(&mut app, &view[..56], &[]).unwrap().linear_target);
+        for invalid in [-1., 2.5, 4., f32::NAN] {
+            view[57] = invalid;
+            assert!(decode(&mut app, &view, &[]).is_err());
+        }
     }
     #[test]
     fn projected_spot_follows_points_and_resets() {

@@ -48,7 +48,7 @@ test('opaque linear camera pass chains two Gaussian directions and restores targ
   const [source, x, y] = draws;
   assert.equal(source.scene, scene);
   assert.equal(source.camera, camera);
-  assert.equal(source.target.isLinearDepthPass, true);
+  assert.equal(source.target.tideCameraOutput, 'color-depth');
   assert.equal(source.target.texture.type, T.HalfFloatType);
   assert.equal(x.material.uniforms.sourceMap.value, source.target.texture);
   assert.equal(y.material.uniforms.sourceMap.value, x.target.texture);
@@ -137,7 +137,7 @@ test('range and mix produce unique instance colors and palette slots, preserving
   };
   const sync = new SceneSync(),
     info = { render: { frame: 0 } };
-  const renderer = { getRenderTarget: () => ({ isLinearDepthPass: true }) };
+  const renderer = { getRenderTarget: () => ({ tideCameraOutput: 'color-depth' }) };
   const draw = () =>
     sync.draw(
       backend,
@@ -347,9 +347,8 @@ test('SSR owns distinct surface, reflectance-depth and beauty targets across out
   pipeline.render();
   assert.equal(current, saved);
   const [surface, depth, beauty, rays, quad] = draws;
-  assert.equal(surface.target.isSurfacePass, true);
-  assert.equal(depth.target.isLinearDepthPass, true);
-  assert.equal(depth.target.isReflectanceDepthPass, true);
+  assert.equal(surface.target.tideCameraOutput, 'normal-material');
+  assert.equal(depth.target.tideCameraOutput, 'reflectance-depth');
   assert.equal(new Set(draws.map((d) => d.target)).size, 5);
   assert.equal(quad.uniforms.depthMap.value, depth.target.texture);
   assert.equal(quad.uniforms.sceneMap.value, beauty.target.texture);
@@ -416,4 +415,122 @@ test('packed reflection inputs preserve channel ownership and reject silent subs
   );
   assert.throws(() => T.ssr(input, beauty.getTextureNode('depth'), normal, options), /oct-encoded/);
   assert.throws(() => T.gaussianBlur(depth), /scene color/);
+});
+
+test('history follows the pipeline and only commits after a successful presentation', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(50, 1.5, 0.1, 30);
+  const pass = T.pass(scene, camera),
+    mirror = T.ssr(pass);
+  mirror.temporal = true;
+  const previous = {},
+    frames = [];
+  let width = 180,
+    target = previous,
+    fail = false;
+  const renderer = {
+    getDrawingBufferSize: (v) => v.set(width, 120),
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => (target = t),
+    toneMapping: T.NoToneMapping,
+    render(s, c) {
+      c.updateMatrixWorld();
+      const u = s.children[0]?.material?.uniforms;
+      if (u?.historyValid)
+        frames.push({
+          now: u.sceneMap.value,
+          depth: u.depthMap.value,
+          old: u.previousColor.value,
+          oldDepth: u.previousDepth.value,
+          valid: u.historyValid.value,
+          clip: u.previousClipFromView.value.clone(),
+        });
+      if (!target && fail) throw Error('interrupted presentation');
+    },
+  };
+  const pipeline = new T.RenderPipeline(renderer, mirror);
+  const capture = (p = pipeline) => {
+    p.render();
+    assert.equal(target, previous);
+    return frames.at(-1);
+  };
+  const first = capture();
+  assert.equal(first.valid, 0);
+  assert.equal(pipeline.info.reflection, 'current-frame');
+  camera.position.x = 1;
+  const second = capture();
+  assert.equal(second.valid, 1);
+  assert.equal(pipeline.info.reflection, 'camera-reprojection');
+  assert.equal(second.old, first.now);
+  assert.equal(second.oldDepth, first.depth);
+  assert.notEqual(second.now, first.now);
+  assert.notEqual(second.depth, first.depth);
+  assert.deepEqual(
+    second.clip.elements,
+    camera.projectionMatrix.clone().multiply(camera.matrixWorld).elements,
+  );
+  assert.equal(capture().now, first.now);
+  const other = new T.RenderPipeline(renderer, mirror);
+  const independent = capture(other);
+  assert.equal(independent.valid, 0);
+  assert.notEqual(independent.now, first.now);
+  assert.notEqual(independent.now, second.now);
+  other.dispose();
+  assert.equal(capture().valid, 1);
+  fail = true;
+  assert.throws(() => pipeline.render(), /interrupted presentation/);
+  assert.equal(target, previous);
+  fail = false;
+  assert.equal(capture().valid, 0);
+  assert.equal(capture().valid, 1);
+  width = 0;
+  pipeline.render();
+  width = 180;
+  assert.equal(capture().valid, 0);
+  width = 321;
+  assert.equal(capture().valid, 0);
+  assert.equal(capture().valid, 1);
+  pipeline.resetHistory();
+  assert.equal(capture().valid, 0);
+  pipeline.outputNode = T.ssr(T.pass(new T.Scene(), camera));
+  pipeline.outputNode.temporal = true;
+  assert.equal(capture().valid, 0);
+  assert.equal(capture().valid, 1);
+  pipeline.outputNode = mirror;
+  assert.equal(capture().valid, 0);
+  mirror.intensity.value = 0;
+  assert.equal(capture().valid, 0);
+  mirror.intensity.value = 1;
+  assert.equal(capture().valid, 0);
+  const last = capture();
+  let disposed = 0;
+  for (const t of [last.now, last.depth, last.old, last.oldDepth])
+    t.renderTarget.addEventListener('dispose', () => disposed++);
+  pipeline.renderer = { ...renderer };
+  assert.equal(capture().valid, 0);
+  assert.equal(disposed, 4);
+  const active = capture();
+  for (const t of [active.now, active.depth, active.old, active.oldDepth])
+    t.renderTarget.addEventListener('dispose', () => disposed++);
+  pipeline.outputNode = pass;
+  pipeline.render();
+  assert.equal(disposed, 8);
+  pipeline.dispose();
+  pipeline.dispose();
+  assert.equal(disposed, 8);
+});
+
+test('camera data attachments require known layouts and linear half floats', async () => {
+  const { validateTarget, cameraLayout } = await import('./target-validation.js');
+  const ldr = new T.WebGLRenderTarget(8, 8);
+  const hdr = new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType });
+  assert.equal(cameraLayout(ldr), 0);
+  for (const [i, name] of ['color-depth', 'normal-material', 'reflectance-depth'].entries()) {
+    ldr.tideCameraOutput = hdr.tideCameraOutput = name;
+    assert.throws(() => validateTarget(ldr), /half-float/);
+    validateTarget(hdr);
+    assert.equal(cameraLayout(hdr), i + 1);
+  }
+  hdr.tideCameraOutput = 'missing';
+  assert.throws(() => validateTarget(hdr), /Unknown camera/);
 });

@@ -12,6 +12,7 @@ cargo build --release --locked -p tide3d-js --bins
 node tools/three/official/web.mjs
 node tools/three/official/native.mjs
 node tools/three/reference/node-surfaces.mjs
+node tools/three/reference/reflection-history.mjs
 OFFICIAL_NODES=target/node-surfaces node tools/three/official/report.mjs
 node tools/three/official/verify.mjs
 open target/official/index.html
@@ -27,6 +28,13 @@ open target/official/index.html
 
 截图采用 768 × 512，第 12 个固定步。按需绘制的玻璃示例在没有回调时由宿主重绘。首先比较视图矩阵、投影矩阵、尺寸与时钟，再算 RGB 每通道平均绝对误差（0–255）。交互检查用第 14 帧，动作混合用第 104 帧。基准输出作为参照，实测画面有像素差异时保守标为近似。完整只代表对应检查项，未执行项单列。未测稳态 FPS、功耗或真机性能。
 
+## Alpha-2 第四十四轮第一阶段
+
+[验收记录](../../../docs/alpha-2-rendering-44.zh-CN.md) · [64 项数据](../../../docs/rendering-44/official.json) · [反射专项](../../../docs/rendering-44/reflection-history.json)
+
+- 64 个场景均与 [R43](../../../docs/rendering-43/official.json) 对照。若保留了上一轮原始归档，先设置 `export OFFICIAL_PREVIOUS=/path/to/r43/official`，该目录应有 `three/`、`web/`、`macos/`。报告核对主图 SHA-256、镜头和时钟，并统计每个宿主相对上轮变化的像素。缺少图片时只对照各轮记录的 RGB MAE。
+- #61 的主图与移动镜头检查 `camera-reprojection`。该状态只说明历史纹理可读。另运行 `node tools/three/reference/reflection-history.mjs`，固定最后一帧，仅改变前一帧的相机、遮挡或发光颜色。查看 `target/reflection-history/report.json` 和 12 张独立截图。此专项使用 WebGPU 和原生 Metal 离屏，单独统计。
+
 ## Alpha-2 第四十三轮
 
 [验收记录](../../../docs/alpha-2-rendering-43.zh-CN.md)和[逐项数据](../../../docs/rendering-43/official.json)以 [R42](../../../docs/rendering-42/official.json) 的 48 项为历史基线。[第三批](assets.mjs) 16 个模块单列首次测量。看板可按高级 PBR、透明与折射、可编程材质、屏幕空间与后处理筛选，同一例可验证多项能力。切换主图、交互和效果开关时，三张截图及对应误差同步变化。`info.render.calls` 的计数范围可能仅含末次绘制，不能据此比较整帧成本。
@@ -34,7 +42,7 @@ open target/official/index.html
 - #49–54、#62–64 对照 glTF 薄膜、织物、拉丝、色散和透射。核对扩展、物体数、环境和镜头。#52 的 25 个透射批次同时检查八层预算。#50 与 #62 的上游布光和背景不同，需分别与各自的原版比较。
 - #55–59 对照接收阴影、角度裁切、直接输出、清漆和片元时间。#59 第 14 步记录时间到小数点后九位，避免不同 JS 运行时浮点尾数影响动作判定。#60 记录散景前后的 1,764 个球体和指针移动。
 - #61 检查相机移动、反射强度归零及当前帧路径。原版使用 Inspector 的公开示例参数，隐藏面板并在冻结场景时间下刷新效果。Tide3D 使用分次捕获和空间滤波，未执行历史重投影或完整 SMAA。
-- `results[].primaryPngHash` 是本次主图文件的 SHA-256，便于追踪基准漂移。画质判断仍使用解码后 RGB。若持有 R42 的原始截图和 JSON，在运行 report 和 verify 之前设置 `export OFFICIAL_PREVIOUS=/path/to/r42/official`。看板会校验场景、镜头与时间，同时列出每一宿主的像素变化数。`verify.mjs` 逐项切换图组，检查三张图尺寸、筛选计数、放大、分割和差异图。
+- `results[].primaryPngHash` 是本次主图文件的 SHA-256，便于追踪基准漂移。画质判断仍使用解码后 RGB。在 R43 版本中，若持有 R42 的原始截图和 JSON，可在运行 report 和 verify 之前设置 `export OFFICIAL_PREVIOUS=/path/to/r42/official`。看板会校验场景、镜头与时间，同时列出每一宿主的像素变化数。`verify.mjs` 逐项切换图组，检查三张图尺寸、筛选计数、放大、分割和差异图。
 
 ## Alpha-2 第四十二轮
 

@@ -25,7 +25,8 @@ class LinearDepth {
   }
 }
 import { NodeExpression } from './node-expressions.js';
-import { ReflectionTargets, reflectionGraph } from './screen-space.js';
+import { reflectionGraph } from './screen-space.js';
+import { ReflectionTargets } from './reflection-pass.js';
 
 class TextureSample extends NodeExpression {
   get rg() {
@@ -181,25 +182,48 @@ class BlurTargets {
 export class RenderPipeline {
   #buffers;
   #reflection;
+  #owner;
   #size = new Vector2();
   constructor(renderer, outputNode = null) {
     this.renderer = renderer;
     this.outputNode = outputNode;
     this.info = { reflection: null, antialias: null };
   }
+  resetHistory() {
+    this.#reflection?.history.reset();
+  }
   render() {
+    if (this.#owner !== this.renderer) {
+      this.dispose();
+      this.#owner = this.renderer;
+    }
+    try {
+      return this.#draw();
+    } catch (error) {
+      this.resetHistory();
+      throw error;
+    }
+  }
+  #draw() {
     const { renderer, outputNode: node } = this;
     this.info.reflection = null;
     this.info.antialias = null;
     const reflection = reflectionGraph(node);
     if (reflection) {
-      this.info.reflection = reflection.effect.intensity.value > 0 ? 'current-frame' : null;
-      this.info.antialias = reflection.aa ? 'spatial-edge' : null;
+      this.#buffers?.dispose();
+      this.#buffers = undefined;
       this.#reflection ??= new ReflectionTargets();
-      return this.#reflection.draw(renderer, reflection);
+      this.info.reflection = this.#reflection.draw(renderer, reflection);
+      this.info.antialias = reflection.aa ? 'spatial-edge' : null;
+      return;
     }
-    if (node instanceof PassColor || node instanceof ScenePass)
+    this.#reflection?.dispose();
+    this.#reflection = undefined;
+    if (node instanceof PassColor || node instanceof ScenePass) {
+      this.#buffers?.dispose();
+      this.#buffers = undefined;
       return renderer.render(node.scene, node.camera);
+    }
     if (!(node instanceof GaussianBlur))
       throw Error('Expected a scene color or Gaussian blur output');
     if (renderer.toneMapping !== NoToneMapping)
@@ -228,7 +252,7 @@ export class RenderPipeline {
     const b = this.#buffers;
     b.input.setSize(w, h);
     b.horizontal.setSize(w, h);
-    b.input.isLinearDepthPass = depth;
+    b.input.tideCameraOutput = depth ? 'color-depth' : undefined;
     // The opaque HDR pass stores view distance in A. Normalize once using
     // this camera, then preserve that distance through the horizontal pass.
     const scale = depth ? 1 / ((camera.far - camera.near) * (dir.high - dir.low)) : 0;
@@ -250,6 +274,8 @@ export class RenderPipeline {
     }
   }
   dispose() {
+    this.info.reflection = this.info.antialias = null;
+    this.#owner = undefined;
     this.#buffers?.dispose();
     this.#buffers = undefined;
     this.#reflection?.dispose();

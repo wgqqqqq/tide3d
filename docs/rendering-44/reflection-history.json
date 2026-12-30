@@ -1,0 +1,122 @@
+{
+  "width": 640,
+  "height": 400,
+  "backend": "Metal",
+  "web": "159.0.8154.113",
+  "results": {
+    "web": {
+      "reuse": {
+        "mae": 0.1349,
+        "changedPixels": 14762,
+        "pixelsOver2": 10847,
+        "pctOver16": 0
+      },
+      "pan": {
+        "mae": 0.1348,
+        "changedPixels": 14760,
+        "pixelsOver2": 10830,
+        "pctOver16": 0
+      },
+      "reset": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "occlusion": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "cut": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "alignment": {
+        "mae": 0.0001,
+        "changedPixels": 39,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "native": {
+      "reuse": {
+        "mae": 0.1349,
+        "changedPixels": 14762,
+        "pixelsOver2": 10847,
+        "pctOver16": 0
+      },
+      "pan": {
+        "mae": 0.1348,
+        "changedPixels": 14760,
+        "pixelsOver2": 10830,
+        "pctOver16": 0
+      },
+      "reset": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "occlusion": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "cut": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "alignment": {
+        "mae": 0.0001,
+        "changedPixels": 39,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    }
+  },
+  "crossHost": {
+    "control": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "reuse": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "pan": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "reset": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "occlusion": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "cut": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    }
+  }
+}

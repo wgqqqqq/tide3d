@@ -217,7 +217,7 @@ test('Bokeh uses linear depth for the matching camera and restores target flags'
     getRenderTarget: () => target,
     setRenderTarget: (t) => (target = t),
     render(s) {
-      events.push({ s, target, depth: target?.isLinearDepthPass });
+      events.push({ s, target, depth: target?.tideCameraOutput });
     },
   };
   const composer = new EffectComposer(renderer);
@@ -227,8 +227,8 @@ test('Bokeh uses linear depth for the matching camera and restores target flags'
   composer.addPass(new OutputPass());
   composer.render();
   assert.equal(events.length, 3);
-  assert.equal(events[0].depth, true);
-  assert.equal(events[0].target.isLinearDepthPass, undefined);
+  assert.equal(events[0].depth, 'color-depth');
+  assert.equal(events[0].target.tideCameraOutput, undefined);
   assert.equal(bokeh.uniforms.tColor.value, events[0].target.texture);
   assert.equal(target, previous);
   bokeh.uniforms.focus.value = -1;
@@ -245,7 +245,7 @@ test('Bokeh uses linear depth for the matching camera and restores target flags'
     throw Error('interrupted');
   };
   assert.throws(() => composer.render(), /interrupted/);
-  assert.equal(events[0].target.isLinearDepthPass, undefined);
+  assert.equal(events[0].target.tideCameraOutput, undefined);
   assert.equal(target, previous);
   composer.dispose();
   wrongOrder.dispose();

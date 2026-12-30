@@ -14,7 +14,27 @@ import {
 export const requireValue = (ok, message) => {
   if (!ok) throw Error('Tide3D render targets: ' + message);
 };
+// Sampled camera outputs have one layout. Keep the wire tags here in sync
+// with CameraOutput in the Rust view decoder. Plain RGBA is the default.
+export function cameraLayout(target) {
+  switch (target?.tideCameraOutput) {
+    case undefined:
+      return 0;
+    case 'color-depth':
+      return 1;
+    case 'normal-material':
+      return 2;
+    case 'reflectance-depth':
+      return 3;
+    default:
+      throw TypeError('Unknown camera output layout');
+  }
+}
 export function validateTarget(t) {
+  requireValue(
+    !cameraLayout(t) || t.texture?.type === HalfFloatType,
+    'camera data requires a half-float target',
+  );
   requireValue(
     t?.isWebGLRenderTarget &&
       !t.isWebGLCubeRenderTarget &&

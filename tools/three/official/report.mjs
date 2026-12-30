@@ -17,11 +17,15 @@ import {
 import { checkSpriteImage, effectFor, variationsFor } from './checks.mjs';
 // Only compare frozen scene bodies at the same resolution and revision.
 const baseline = JSON.parse(
-  read(new URL('../../../docs/rendering-42/official.json', import.meta.url)),
+  read(new URL('../../../docs/rendering-43/official.json', import.meta.url)),
 );
 assert.equal(baseline.revision, revision);
 assert.deepEqual(baseline.size, [768, 512]);
 const prior = new Map(baseline.rows.map((x) => [x.id, x]));
+// Keep the previous cohort intact while allowing new cases after it.
+assert.equal(prior.size, baseline.rows.length, 'Duplicate reference in baseline');
+for (const { rank, id } of baseline.rows)
+  assert.equal(cases[rank - 1], id, 'Official example changed rank or disappeared: ' + id);
 // Pixel coordinates of stable inspection windows on the 768x512 main image.
 const focuses = {
   webgl_loader_gltf_iridescence: { 薄膜: [270, 120, 498, 332] },
@@ -220,7 +224,7 @@ const hints = {
   webgl_shader: '固定时钟推进 time。原始全屏着色器与宿主的颜色空间转换分别执行。',
   webgl_postprocessing_dof: '1,764 个球体。41 点散景，FP16 深度与原版深度编码不同。',
   webgpu_postprocessing_ssr_mirror:
-    '当前帧深度追踪与粗糙度过滤，未实现历史重投影。空间边缘滤波近似 SMAA。对比反射强度归零。',
+    '在命中点重投影前一帧的场景颜色，按深度和色差排除失效历史。动态物体缺少独立运动矢量。空间边缘滤波近似 SMAA。',
   webgpu_loader_gltf_sheen: '与 #50 同模型，基准切换到原版 WebGPU。',
   webgpu_loader_gltf_iridescence: '与 #49 同模型，基准切换到原版 WebGPU。',
   webgpu_loader_gltf_anisotropy: '与 #51 同模型，基准切换到原版 WebGPU。',
@@ -304,7 +308,7 @@ for (const [section, names] of Object.entries(list))
       id,
       section,
       rank,
-      newEntry: !!thirdBatch[id],
+      newEntry: !!rank && !prior.has(id),
       batch: thirdBatch[id] ? 3 : secondBatch[id] ? 2 : rank ? 1 : undefined,
       areas: rank ? Object.keys(focusAreas).filter((k) => focusAreas[k].includes(rank)) : undefined,
       addedIn39: !!added[id],
@@ -437,12 +441,11 @@ try {
     }
     const [ref, web, metal] = results;
     const previous = prior.get(id);
-    assert.equal(!!previous, !row.newEntry, 'Missing or duplicate baseline for ' + id);
     if (previous)
       assert.equal(
         previous.sourceHash,
         pageSource(id, false).sourceHash,
-        'Scene has changed since R42: ' + id,
+        'Scene has changed since R43: ' + id,
       );
     // A fresh reference can move by a few pixels. Report same-host changes
     // separately so a delta vs stock cannot be mistaken for an engine change.
@@ -458,6 +461,13 @@ try {
         assert.ok(matched(x.evidence, old.evidence, sharedView), 'Archive camera mismatch: ' + id);
         const before = archived + '.png';
         const hash = sha(read(before));
+        // Do not silently mix an older replay with the reference statistics.
+        const expected = previous.results.find((y) => y.host === x.host);
+        assert.equal(
+          hash,
+          expected.primaryPngHash,
+          'Archive PNG does not match the baseline: ' + id + ' ' + x.host,
+        );
         x.replay = {
           primaryPngHash: hash,
           changedPixels:
@@ -508,7 +518,7 @@ try {
       if (
         x.interaction === 'pass' &&
         x.status === 'partial' &&
-        (row.newEntry || secondBatch[id] || added[id] || id.startsWith('webgpu_'))
+        (row.batch >= 2 || added[id] || id.startsWith('webgpu_'))
       )
         x.actionCaptured = existsSync(file(id, x.host) + '.action.png');
     if (web.status === 'partial' && metal.status === 'partial') {
@@ -616,7 +626,7 @@ const additions = hosts.slice(1).map((host, i) => {
     current: group.length ? +(group.reduce((a, b) => a + b, 0) / group.length).toFixed(4) : null,
   };
 });
-const data = { revision, baseline: '5c94aae', summary, additions, cases, rows };
+const data = { revision, baseline: '106420c', summary, additions, cases, rows };
 // Opt in explicitly. An old local fixture must not appear in a fresh run.
 const nodeRoot = process.env.OFFICIAL_NODES;
 if (nodeRoot) {

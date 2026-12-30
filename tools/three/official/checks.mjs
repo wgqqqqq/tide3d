@@ -104,7 +104,7 @@ export function checkMaterial(id, f) {
       'Incorrect refraction budget',
     );
   if (f.samples && id === 'webgpu_postprocessing_ssr_mirror') {
-    assert.equal(f.reflectionPath, 'current-frame');
+    assert.equal(f.reflectionPath, 'camera-reprojection');
     assert.equal(f.reflectionFilter, 'spatial-edge');
     assert.equal(f.targets, 3, 'Expected normal, reflectance and color cameras');
     assert.equal(f.filterTargets, 1, 'Missing offscreen reflection quad');

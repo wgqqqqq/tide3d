@@ -19,7 +19,7 @@ mod post;
 pub(crate) mod shade;
 pub use post::PostProcess;
 mod raster;
-pub(crate) use raster::HostView;
+pub(crate) use raster::{CameraOutput, HostView};
 mod terrain;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};

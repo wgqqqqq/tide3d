@@ -10,6 +10,7 @@ import {
   Matrix4,
   Vector4,
 } from './three.core.js';
+import { cameraLayout } from './target-validation.js';
 import { InstanceRuns, instanceSource } from './instances.js';
 import { TransformSync } from './tree.js';
 import { hasPose } from './skin.js';
@@ -406,17 +407,9 @@ export class SceneSync {
     const beforeOutput = view.length;
     // A WebGL screen layer is an RGBA8 canvas substitute. It uses the
     // canvas transfer, fog and blend space before the final layer resolve.
-    const depthAlpha = !!target && renderer?.getRenderTarget?.()?.isLinearDepthPass === true;
-    const surfacePass = !!target && renderer?.getRenderTarget?.()?.isSurfacePass === true;
-    if (target && !displayLayer)
-      view.push(
-        -4,
-        surfacePass
-          ? 2
-          : depthAlpha && renderer.getRenderTarget().isReflectanceDepthPass
-            ? 3
-            : +depthAlpha,
-      );
+    const outputTarget = target ? renderer?.getRenderTarget?.() : null;
+    const layout = cameraLayout(outputTarget);
+    if (target && !displayLayer) view.push(-4, layout);
     else if (exposure !== null) {
       if (exposure < 0) view.push(-3, -1 - exposure);
       else if (renderer?.toneMapping === LinearToneMapping) view.push(-6, exposure);
@@ -562,7 +555,7 @@ export class SceneSync {
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
       let m = override ?? object.material;
-      if (target && renderer?.getRenderTarget?.()?.opaqueOnly && m.transparent) return;
+      if (outputTarget?.opaqueOnly && m.transparent) return;
       let g = object.geometry,
         baked;
       if (
@@ -688,7 +681,7 @@ export class SceneSync {
         }
       }
       if (
-        (depthAlpha || surfacePass) &&
+        layout &&
         (m.transparent ||
           (m.alphaToCoverage && samples === 4) ||
           m.isShaderMaterial ||

@@ -16,6 +16,11 @@ for (const row of tested) {
     id,
   );
   assert.ok(row.tideDiff, id);
+  if (results[0].effect === 'ssr')
+    for (const x of results.slice(1)) {
+      assert.equal(x.evidence.reflectionPath, 'camera-reprojection');
+      assert.equal(x.action.reflectionPath, 'camera-reprojection');
+    }
   assert.ok(results[2].surface && results[2].offscreenFrames === 0, id);
   for (const [i, x] of results.entries()) {
     const label = id + ' ' + x.host;
@@ -34,7 +39,7 @@ for (const row of tested) {
         label,
       );
       assert.equal(x.visual === 'pass', x.diff.changedPixels === 0, label);
-      if (row.newEntry) assert.ok(x.actionCaptured && x.actionDiff, label);
+      if (row.batch >= 2) assert.ok(x.actionCaptured && x.actionDiff, label);
     }
     if (x.effect) assert.ok(x.effectDiff?.pixelsOver2 > 0, label);
     if (x.actionCaptured && i) assert.ok(x.actionDiff, label);
@@ -115,7 +120,7 @@ try {
   await pick(5);
   assert.equal(await p.locator('#body tr').count(), Object.keys(thirdBatch).length);
   await pick(6);
-  assert.equal(await p.locator('#body tr').count(), tested.length - Object.keys(thirdBatch).length);
+  assert.equal(await p.locator('#body tr').count(), tested.filter((r) => !r.newEntry).length);
   const areas = [...new Set(tested.flatMap((r) => r.areas))];
   assert.equal(areas.length, 4);
   for (const [i, area] of areas.entries()) {

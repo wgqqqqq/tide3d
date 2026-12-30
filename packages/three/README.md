@@ -327,6 +327,7 @@ mirror.maxDistance.value = 3; // view-space units, measured along the surface no
 mirror.thickness.value = 0.03;
 mirror.quality.value = 0.5;
 mirror.binaryRefine = true;
+mirror.temporal = true; // Optional. Call pipeline.resetHistory() after a camera cut.
 const pipeline = new RenderPipeline(renderer, mirror);
 renderer.setAnimationLoop(() => pipeline.render());
 // Stop the animation loop and call pipeline.dispose() on teardown.
@@ -334,7 +335,11 @@ renderer.setAnimationLoop(() => pipeline.render());
 
 This path targets opaque metallic surfaces on a centered perspective camera with `0 < near < far < 65504`. Supply environmental lighting for screen misses. Use `NoToneMapping` or `ACESFilmicToneMapping`. The renderer captures packed view normals and metalness/roughness, specular reflectance and view distance, and linear scene color. It traces up to 256 steps with optional five-step refinement. A separate resolve filters reflected radiance and coverage together with a roughness-dependent kernel. These four single-sample RGBA16F images cost 32 bytes per pixel before depth attachments. Changing `intensity.value` (0–1) changes the contribution. `blurQuality` (1, 2 or 3) adjusts the spatial sample count. Shader-only surfaces and transparent layers cannot supply the opaque depth buffers.
 
-The r188 mirror graph can also declare an octahedral normal and paired metalness/roughness prepass. This is a limited lowering of that graph. It renders separate targets and traces the **current frame**. Velocity and attachment format hints do not produce additional sampled textures. `pipeline.info.reflection` reports `'current-frame'` when enabled. There is no history reprojection, stochastic denoising or offscreen geometry. The `smaa` wrapper on the reflection graph uses a spatial edge approximation (`pipeline.info.antialias === 'spatial-edge'`). Direct output of arbitrary MRT attachments and unrelated postprocessing graphs is unsupported. See [BokehPass](../engine/RENDERING.md) for thin-lens depth of field.
+With `temporal` enabled, each pipeline retains one previous frame of linear scene color and reflectance with view distance. This adds two RGBA16F images (16 bytes per pixel, 6 MiB at 768 × 512), excluding depth attachments. The GPU projects each hit into the previous camera and checks depth and color before blending up to half of the previous scene sample. Each draw still traces the current frame. The history contains no resolved reflections.
+
+`pipeline.info.reflection` reports `'current-frame'` on the first draw and when temporal sampling is off, `'camera-reprojection'` when the shader receives history, and `null` when reflections are disabled. Individual samples can still be rejected. Switching the pass, scene, camera or renderer, resizing, disabling reflections or failing a draw invalidates history. Use `pipeline.resetHistory()` for a cut that reuses the same camera. Call `pipeline.dispose()` when finished.
+
+The supported r188 mirror graph with `reprojectedBeauty` selects camera reprojection automatically. The graph can declare octahedral normals and paired metalness/roughness. These use separate passes. Velocity and attachment hints do not create motion vectors. Independently moving or deforming objects may leave artifacts. There is no stochastic denoising or offscreen geometry. The `smaa` wrapper on the reflection graph uses a spatial edge approximation (`pipeline.info.antialias === 'spatial-edge'`). Direct output of arbitrary MRT attachments and unrelated postprocessing graphs remains unsupported. See [BokehPass](../engine/RENDERING.md) for thin-lens depth of field.
 
 ### Dynamic reflection probe
 

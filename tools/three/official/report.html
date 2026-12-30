@@ -398,7 +398,7 @@
   </style>
   <main>
     <header>
-      <b>Tide3D　/　官方示例对照</b><small>R43　·　THREE.JS　r188　·　9f7518675</small>
+      <b>Tide3D　/　官方示例对照</b><small>R44　·　THREE.JS　r188　·　9f7518675</small>
     </header>
     <h1>同一份示例，三种渲染路径</h1>
     <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
@@ -431,7 +431,7 @@
         16 表示至少一条颜色通道相差超过 16 的像素占比。绘制数读取各渲染器的
         info.render.calls，累计口径可能不同。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB
         通道变化超过 2 的像素占比。状态以主截图与交互记录为准。切换画面时 MAE
-        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R42
+        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R43
         增减值按同一上游模块的主图 MAE 比较，负值表示误差减小。采样数取 Tide3D 相机绘制记录。局部
         MAE 对应分割视图中可放大的固定区域，仅统计主画面。
       </div>
@@ -521,7 +521,7 @@
       worse = deltaRows
         .filter((r) => Math.max(...change(r)) > 0)
         .sort((a, b) => Math.max(...change(b)) - Math.max(...change(a))),
-      fresh = tested.filter((r) => r.newEntry),
+      fresh = tested.filter((r) => r.batch === 3),
       areas = [...new Set(tested.flatMap(r=>r.areas))],
       groups = [tested, better, worse, worst, rows, fresh, deltaRows, ...areas.map(area=>tested.filter(r=>r.areas.includes(area)))];
     $('trend').innerHTML = data.summary
@@ -530,9 +530,9 @@
         (x) =>
           '<span><b>' +
           (x.host === 'web' ? 'Web' : 'Metal') +
-          '</b>　前两批 ' +
+          '</b>　已测 ' +
           x.count +
-          ' 项 · R42 → R43　' +
+          ' 项 · R43 → R44　' +
           x.previous.toFixed(4) +
           ' → ' +
           x.current.toFixed(4) +
@@ -548,7 +548,7 @@
     const [webNew, nativeNew] = data.additions;
     if (webNew.count && nativeNew.count)
       $('trend').innerHTML +=
-        '<span><b>第三批</b>　首次测量 · Web ' +
+        '<span><b>新样例</b>　首次测量 · Web ' +
         webNew.count +
         ' 项 ' +
         webNew.current.toFixed(4) +
@@ -556,13 +556,13 @@
         nativeNew.count +
         ' 项 ' +
         nativeNew.current.toFixed(4) +
-        ' · 不计入前两批变化</span>';
+        ' · 不计入基线变化</span>';
     const delta = (x) =>
       !x?.baseline
         ? ''
         : '<span class="gain ' +
           (x.baseline.delta < 0 ? 'improved' : x.baseline.delta > 0 ? 'regressed' : '') +
-          '">R42 ' +
+          '">R43 ' +
           x.baseline.mae.toFixed(4) +
           '　变化 ' +
           (x.baseline.delta > 0 ? '+' : '') +
@@ -792,7 +792,7 @@
         '</code>' +
         controls +
         '</div><p>' +
-        (r.newEntry ? '第三批 · 首次测量　' : '') +
+        (r.newEntry ? '新样例 · 首次测量　' : '') +
         r.goal +
         ' ' +
         esc(r.hint) +
@@ -844,8 +844,8 @@
               '</b><span>' +
               (pic && !off && !extra
                 ? (x.evidence.samples ? x.evidence.samples + '× 采样 · ' : '') +
-                  (x.evidence.reflectionPath === 'current-frame'
-                    ? '当前帧反射 · 空间滤波'
+                  (x.evidence.reflectionPath === 'camera-reprojection'
+                    ? '相机重投影 · 空间滤波'
                     : x.evidence.transmissionLayers
                       ? x.evidence.transmissionBatches + ' 批 / ' + x.evidence.transmissionLayers + ' 层折射'
                       : 'calls ' + (action ? x.action : x.evidence).calls)
@@ -860,7 +860,7 @@
               measure +
               '</p>' +
               (mode === 'main' ? delta(x) : '') +
-              (mode === 'main' && x.replay ? '<p>同宿主对 R42　' + (x.replay.changedPixels ? x.replay.changedPixels + ' 像素变化' : '逐像素相同') + '</p>' : '') +
+              (mode === 'main' && x.replay ? '<p>同宿主对 R43　' + (x.replay.changedPixels ? x.replay.changedPixels + ' 像素变化' : '逐像素相同') + '</p>' : '') +
               (mode === 'main' && x.regions
                 ? '<p>局部 MAE　' +
                   Object.entries(x.regions)
