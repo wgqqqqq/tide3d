@@ -3,6 +3,7 @@ use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::{scene_state::SceneState, simulation::Simulation};
 
+mod delivery;
 mod regions;
 type Renderer = std::rc::Weak<RefCell<super::Host>>;
 
@@ -19,6 +20,7 @@ pub(super) fn bind_renderer<'js>(api: &Object<'js>, host: Renderer) -> rquickjs:
 
 fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createDelivery", Func::from(delivery::create))?;
     instance.set("createTrade", Func::from(trade))?;
     instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;

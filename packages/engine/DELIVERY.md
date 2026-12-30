@@ -1,0 +1,31 @@
+# 根据实际位置交付
+
+`Delivery` 记录单一货物的一批在途订单。创建时一次性从各起点预扣货物。每个固定步把移动系统给出的 XZ 坐标交给账本。首次采样到指定交接圆内（含边界）才会入库。未进入、重复上报和返程均不会再次入库。纯 Rust 游戏可直接使用 `tide3d_world::delivery::Delivery`。
+
+```ts
+import { Delivery } from '@tide3d/engine/kits';
+
+const loads = new Delivery({
+  sites: [
+    { id: 'store', x: 0, z: 0, radius: 2, stock: 4 },
+    { id: 'bench', x: 60, z: 0, radius: 2 },
+  ],
+  orders: [
+    { id: 'parts', from: 'store', to: 'bench', carrier: 'cart', quantity: 2 },
+  ],
+});
+game.onTick(({ tick }) => {
+  flow.step();
+  // 这里的单车路网返回完整模拟坐标。不要从裁剪后的画面取位置。
+  const cart = flow.agents[0];
+  if (loads.observe(tick, 'parts', 'cart', cart)) {
+    console.log(loads.arrival('parts'), loads.stock('bench'));
+  }
+});
+```
+
+传入和站点相同坐标系内的权威位置。应用维护承运者 ID 与移动实体的映射。每个承运者在同一批次内只接一个订单。一次上报核对订单、承运者和目的地。固定步从 1 开始，按时间顺序提交。同一步重复相同输入无副作用，冲突输入会报错。采样不做线段扫掠，交接区须足够大或让承运者停车。不同站点的交接圆不能接触或相交。
+
+把 `loads.snapshot()` 返回的字符串与同一步的移动系统状态一起存储。可以调用 `loads.restore(saved)` 或 `new Delivery(plan, saved)`。站点、承运者和订单 ID 必须稳定，数组声明顺序可以改变。账本不会保存路径、车队或场景。重建视图时无需重建账本。关卡内用 `level.own(loads)` 管理本关生命周期，跨关持久账本由上层持有，最后调用 `dispose()`。
+
+这个接口适合短清单。它不自动调度车辆或发起下一轮订货。需要定时供需和市场结算时参阅 [Trade](TRADE.md)。要在画面中查看实际交付，参阅[风灯港](../../examples/lantern-harbor/README.md)。

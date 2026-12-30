@@ -15,6 +15,7 @@
 //! assert!(world.position(buoy).is_none());
 //! ```
 #![forbid(unsafe_code)]
+pub mod delivery;
 pub mod economy;
 mod ecs;
 pub mod flow;

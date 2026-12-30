@@ -31,7 +31,7 @@ game.start();
 | --- | --- |
 | 时钟、输入、场景访问、存档和六个按需系统 | `@tide3d/engine`，从 `Game` 开始 |
 | 通用工具，如 `Inventory`、`Goals`、`addPickup`、`addNPC`、`NavGrid`、`GpuKernel` | `@tide3d/engine`，按名字导入 |
-| [建造](BUILDING.md)、[生产](SETTLEMENT.md)、[物流](LOGISTICS.md)、[商贸](TRADE.md) | `@tide3d/engine/kits`，如 `addBuildSite`、`addSettlement`、`addLogistics`、`addTrade` |
+| [建造](BUILDING.md)、[生产](SETTLEMENT.md)、[物流](LOGISTICS.md)、[商贸](TRADE.md)、[按位置交付](DELIVERY.md) | `@tide3d/engine/kits`，如 `addBuildSite`、`addSettlement`、`addLogistics`、`addTrade`、`Delivery` |
 | 角色和世界预设 | `@tide3d/engine/kits`，包括 `addRPG`、`addParty`、`Squad`、`huntQuest`、`addClock`、`addEscort`、[战斗](COMBAT.md)和[第三人称镜头](THIRD-PERSON.md) |
 | [路线](ROUTE.md)、[跟车和追拍](FLOW.md)、[路网](NETWORK.md)、[GPU 车道](GPU-NETWORK.md)与街区 | `@tide3d/engine/kits`，如 `Route`、`Flow`、`followRoute`、`RoadNetwork`、`NetworkFlow`、`GpuNetworkFlow`、`MirroredCircuit`、`District` |
 | [单独使用 GPU 计算](GPU-KERNEL.md)或[后处理管线](RENDERING.md) | `@tide3d/engine/compute` 或 `@tide3d/engine/composer` |

@@ -4,6 +4,7 @@ export type * from './building.js';
 export type * from './combat.js';
 export type * from './third-person.js';
 export * from './trade.js';
+export * from './delivery.js';
 export * from './logistics.js';
 export * from './settlement.js';
 export { WorldClock } from './world.js';

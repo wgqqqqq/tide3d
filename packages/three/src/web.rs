@@ -30,6 +30,15 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createDelivery)]
+    pub fn create_delivery(
+        &self,
+        config: &str,
+        saved: &str,
+    ) -> Result<super::delivery::DeliveryLedger, JsValue> {
+        super::delivery::DeliveryLedger::new(config, saved).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createTrade)]
     pub fn create_trade(
         &self,

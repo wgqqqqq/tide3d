@@ -1,6 +1,7 @@
 // Optional gameplay presets. Importing a kit never installs a Game system.
 export * from './components.js';
 export * from './trade.js';
+export * from './delivery.js';
 export * from './logistics.js';
 export * from './settlement.js';
 export { WorldClock } from './world.js';
