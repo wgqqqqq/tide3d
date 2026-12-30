@@ -54,7 +54,6 @@ pub(crate) struct Workload {
     pub groupable: bool,
     pub oversized: bool,
     extra_draws: usize,
-    has_output: bool,
 }
 
 impl Workload {
@@ -1085,7 +1084,6 @@ impl DrivenRenderer {
             );
             // Even a single compute instance lacks a CPU bounds transform.
             workload.groupable &= !has_output;
-            workload.has_output = has_output;
             workload
         })
     }
@@ -1120,18 +1118,8 @@ impl DrivenRenderer {
         self.raster.set_projector(device, view);
     }
 
-    pub(crate) fn set_host_view(&mut self, host: HostView) -> Result<(), String> {
+    pub(crate) fn set_host_view(&mut self, host: HostView) {
         self.raster.set_host_view(host);
-        if self.workload().has_output
-            && self
-                .batches
-                .iter()
-                .filter_map(|b| b.output)
-                .any(|o| self.raster.state(o.slot).blended())
-        {
-            return Err("GPU instance outputs require a non-blended material".into());
-        }
-        Ok(())
     }
 
     pub(crate) fn set_view(&mut self, frame: &Frame<'_>, app: &crate::App) -> Result<(), String> {
@@ -1230,7 +1218,9 @@ impl DrivenRenderer {
             self.grouped
                 .prepare(device, queue, &self.raster, &self.batches, workload);
         }
-        let sample_depth = self.grouped.active
+        // The Hi-Z resolve shader reads all four samples from its input.
+        let sample_depth = self.raster.samples() == SAMPLES
+            && self.grouped.active
             && self.grouped.occlusion
             && occlusion::supported(&device.limits(), size);
         if sample_depth {
@@ -1298,6 +1288,7 @@ impl DrivenRenderer {
                 .map_or(post::Mode::Off, post::Chain::mode),
         );
         self.graph.view_bytes = view_bytes;
+        self.graph.samples = self.raster.samples();
         if let Some(surface) = &self.terrain {
             self.graph.terrain = surface.stats;
         }
@@ -1473,12 +1464,16 @@ impl DrivenRenderer {
         for (i, (b, a)) in self.active().enumerate() {
             let state = self.raster.state(b.material_slot());
             if state.blended() {
-                let instance = b.first().unwrap();
-                let world = crate::Mat4::from_cols_array(&instance.matrix);
-                let point = world.transform_point3(Vec3::from_array(b.bounds.center));
-                let depth = clip.project_point3(point).z;
-                let [group, object, id] = self.raster.transparent_order(b.key);
-                blended.push(([group, object, -depth, id], i, b, a, state));
+                // GPU-only streams have no CPU transform. Use the geometry's
+                // center for their one object-level key, preserving instance
+                // order and explicit group/renderOrder without a readback.
+                let center = Vec3::from_array(b.bounds.center);
+                let point = b.first().map_or(center, |instance| {
+                    crate::Mat4::from_cols_array(&instance.matrix).transform_point3(center)
+                });
+                // WebGLRenderer sorts by clip-space Z before perspective divide.
+                let depth = (clip * point.extend(1.)).z;
+                blended.push((self.raster.transparent_order(b.key, depth), i, b, a, state));
             } else {
                 color(&mut current, &mut pass, i, b, a, state);
             }

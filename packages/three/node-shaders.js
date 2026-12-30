@@ -308,7 +308,7 @@ function compileMesh(m, lights) {
         lighting += 'nodeOutput.rgb+=directLight(n,v,' + pos + ',' + power + ',albedo,f0,gloss);\n';
     }
   }
-  const opacity = c.field(m, 'opacity');
+  const opacity = m.opacityNode ? c.code(m.opacityNode, 1) : c.field(m, 'opacity');
   const alphaTest = c.field(m, 'alphaTest');
   const body = c.statements;
   c.statements = '';

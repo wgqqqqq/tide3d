@@ -1,0 +1,219 @@
+// Exercise the same extraction code as both renderers. No GPU required.
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+const core = pathToFileURL(
+  resolve(process.env.THREE_DIR || '../three.js', 'build/three.core.js'),
+).href;
+registerHooks({
+  resolve(name, ctx, next) {
+    if (name === './three.core.js') return { shortCircuit: true, url: core };
+    if (name === './backend.js')
+      return {
+        shortCircuit: true,
+        url: new URL('../../tools/three/native/binding.js', import.meta.url).href,
+      };
+    return next(name, ctx);
+  },
+});
+const T = await import('./webgpu.js');
+const { SceneSync } = await import('./scene.js');
+const pixel = (...rgba) => new T.DataTexture(Uint8Array.from(rgba), 1, 1);
+
+function fixture(m) {
+  const scene = new T.Scene();
+  const mesh = new T.Mesh(new T.PlaneGeometry(), m);
+  mesh.receiveShadow = mesh.castShadow = true;
+  const sun = new T.DirectionalLight(0xffffff, 1);
+  sun.position.set(1, 0, 4);
+  sun.castShadow = true;
+  scene.add(mesh, sun);
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 3;
+  const sync = new SceneSync();
+  const info = { render: { frame: 0 } };
+  const frame = { maps: new Set(), base: [], custom: [] };
+  const backend = {
+    upload(id, data, indices, w, h, image) {
+      frame.base.push([...image]);
+    },
+    remove() {},
+    sync(id, slot, parent, matrices, colors) {
+      frame.colors = [...colors];
+      return 0;
+    },
+    render(w, h, view, palette) {
+      frame.palette = [...palette];
+      return true;
+    },
+    pbr_image(id, w) {
+      if (w) frame.maps.add(id);
+      else assert.ok(frame.maps.delete(id));
+    },
+    pbr_maps(id, rough, metal, normal, params) {
+      frame.binding = { rough, metal, normal, params };
+    },
+    environment_image() {},
+    environment_light() {},
+    draws: () => 1,
+    path: () => 'Direct',
+    instances: () => 1,
+    dispatches: () => 0,
+    adapter: () => 'mock',
+  };
+  const draw = (enabled = true) => {
+    sync.draw(
+      backend,
+      scene,
+      camera,
+      64,
+      64,
+      0,
+      info,
+      { enabled },
+      false,
+      null,
+      0,
+      'error',
+      null,
+      (custom) => {
+        frame.custom = custom;
+      },
+    );
+    return info.tide;
+  };
+  return { scene, mesh, draw, frame, sync };
+}
+
+test('TSL maps replace dormant inputs and retain shadow flags, tints and texture lifetimes', () => {
+  const map = pixel(11, 12, 13, 14);
+  const orm = pixel(1, 64, 192, 255);
+  const normal = pixel(128, 128, 255, 255);
+  const dormant = pixel(20, 21, 22, 23);
+  const tint = T.uniform(new T.Color(0.125, 0.25, 0.5));
+  const metal = T.uniform(0.25);
+  const scale = T.uniform(new T.Vector2(0.5, 0.25));
+  const m = new T.MeshStandardNodeMaterial({
+    color: 0xff0000,
+    map: dormant,
+    metalnessMap: dormant,
+    roughness: 0.875,
+    colorNode: T.texture(map).mul(tint),
+    normalNode: T.normalMap(T.texture(normal), scale),
+    metalnessNode: metal.mul(T.texture(orm).b),
+    roughnessNode: T.texture(orm, T.uv()).g.mul(0.5),
+    opacityNode: T.uniform(0.6),
+    alphaTest: 0.4,
+  });
+  const { draw, frame, sync } = fixture(m);
+  const first = draw();
+  assert.equal(first.nodeSurfaceMeshes, 1);
+  assert.equal(first.nodeShaderMeshes, 0);
+  assert.equal(frame.custom.length, 0);
+  assert.deepEqual(frame.palette.slice(0, 3), [0.125, 0.25, 0.5]);
+  assert.deepEqual(frame.colors, [1, 1, 1]);
+  assert.equal(frame.palette[3], 3 | 4 | 8 | (102 << 8) | (102 << 16));
+  assert.equal(frame.palette[4] % 2, 0.25);
+  assert.equal(frame.palette[5], 0.5);
+  assert.deepEqual(frame.base, [[11, 12, 13, 14]]);
+  assert.equal(frame.maps.size, 2);
+  assert.ok(frame.maps.has(frame.binding.rough));
+  assert.equal(frame.binding.rough, frame.binding.metal);
+  assert.ok(frame.maps.has(frame.binding.normal));
+  assert.deepEqual([...frame.binding.params.slice(0, 2)], [0.5, 0.25]);
+  tint.value.setRGB(0.5, 0.125, 0.25);
+  scale.value.x = 0.75;
+  metal.value = 0.875;
+  const next = draw();
+  assert.equal(next.textureUploads, 0);
+  assert.equal(next.geometryUploads, 0);
+  assert.equal(frame.palette[4] % 2, 0.875);
+  assert.deepEqual(frame.palette.slice(0, 3), [0.5, 0.125, 0.25]);
+  assert.equal(frame.binding.params[0], 0.75);
+  assert.equal(m.map, dormant);
+  assert.equal(m.metalnessMap, dormant);
+  assert.equal(m.color.getHex(), 0xff0000);
+  assert.equal(m.opacity, 1);
+  assert.equal(m.normalScale.x, 1);
+  m.colorNode = m.roughnessNode = m.normalNode = m.metalnessNode = m.opacityNode = null;
+  assert.equal(draw().nodeSurfaceMeshes, 0);
+  assert.deepEqual(frame.base.at(-1), [20, 21, 22, 23]);
+  assert.equal(frame.palette[5], 0.875);
+  assert.deepEqual(frame.colors, [1, 0, 0]);
+  assert.equal(frame.maps.size, 1);
+  m.dispose();
+  assert.equal(frame.maps.size, 0);
+  sync.dispose();
+});
+
+test('Phong reuses the lit pipeline across time, shadow variants and a shared graph', () => {
+  const phase = T.time.mul(0.5);
+  const m = new T.MeshPhongNodeMaterial({
+    colorNode: T.mix(T.color(0x000000), T.color(0xffffff), T.oscSine(phase)),
+    shininess: 22,
+  });
+  assert.equal(m.tideNodeSurface(0).color.r, 0);
+  assert.equal(m.tideNodeSurface(1).color.r, 1);
+  const { scene, mesh, draw, frame, sync } = fixture(m);
+  const second = mesh.clone();
+  second.castShadow = false;
+  scene.add(second, new T.HemisphereLight(), new T.SpotLight());
+  assert.equal(draw().nodeSurfaceMeshes, 2);
+  assert.equal(frame.palette[3] & 12, 12);
+  assert.equal(frame.palette[11] & 12, 8);
+  assert.equal(frame.binding.params[59], 23);
+  assert.equal(draw(false).materialSlots, 1);
+  assert.equal(frame.palette[3] & 12, 0);
+  m.shininess = 30;
+  draw();
+  assert.equal(frame.binding.params[59], 31);
+  sync.dispose();
+});
+
+test('fragment-only graphs keep direct lighting and reject lost shadows and IBL', () => {
+  const m = new T.MeshStandardNodeMaterial({ colorNode: T.sin(T.positionWorld) });
+  const { draw, frame, scene, mesh, sync } = fixture(m);
+  assert.throws(() => draw(), /cannot use shadows/);
+  assert.equal(draw(false).nodeShaderMeshes, 1);
+  assert.match(frame.custom[0].m.fragmentShader, /directLight/);
+  mesh.castShadow = mesh.receiveShadow = false;
+  const env = pixel(64, 64, 64, 255);
+  env.mapping = T.EquirectangularReflectionMapping;
+  scene.environment = env;
+  assert.throws(() => draw(), /cannot use environment lighting/);
+  m.colorNode = T.color(0x00ff00);
+  assert.equal(draw().nodeSurfaceMeshes, 1);
+  m.roughnessNode = T.texture(pixel(255, 0, 0, 255)).r;
+  assert.throws(() => draw(), /cannot use environment lighting/);
+  sync.dispose();
+});
+
+test('coverage keeps RGBA and alphaMap distinct, and rejects dropped alpha at a cutout edge', () => {
+  const rgba = pixel(120, 70, 33, 0);
+  const opacity = pixel(0, 210, 0, 255);
+  const m = new T.MeshStandardNodeMaterial({
+    colorNode: T.texture(rgba).mul(T.vec4(1, 1, 1, 0.5)),
+    opacityNode: T.texture(opacity).g.mul(0.75),
+  });
+  const view = m.tideNodeSurface(0);
+  assert.equal(view.map, rgba);
+  assert.equal(view.alphaMap, opacity);
+  assert.equal(view.opacity, 0.375);
+  assert.equal(m.tideNodeSurface(1).opacity, 0.375);
+  m.colorNode = T.texture(rgba).rgb;
+  assert.ok(m.tideNodeSurface(0));
+  m.alphaToCoverage = true;
+  assert.equal(m.tideNodeSurface(0), null);
+  m.alphaToCoverage = false;
+  m.alphaTest = 0.5;
+  assert.equal(m.tideNodeSurface(0), null);
+  m.colorNode = T.texture(rgba, T.uv());
+  assert.ok(m.tideNodeSurface(0));
+  rgba.offset.x = 0.125;
+  assert.equal(m.tideNodeSurface(0), null);
+  m.colorNode = T.texture(rgba);
+  assert.equal(m.tideNodeSurface(0).map, rgba);
+});

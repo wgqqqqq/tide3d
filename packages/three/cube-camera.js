@@ -3,6 +3,10 @@
 import {
   CubeCamera as CoreCamera,
   CubeTexture,
+  DataUtils,
+  HalfFloatType,
+  FrontSide,
+  BackSide,
   WebGLRenderTarget,
   Color,
   Matrix4,
@@ -21,15 +25,17 @@ export class WebGLCubeRenderTarget extends WebGLRenderTarget {
     if (
       !Number.isSafeInteger(size) ||
       size < 1 ||
-      this.texture.type !== UnsignedByteType ||
+      ![UnsignedByteType, HalfFloatType].includes(this.texture.type) ||
       this.texture.format !== RGBAFormat ||
       this.textures.length !== 1 ||
       this.depthTexture ||
       options.colorSpace
     )
-      throw Error('Dynamic probe capture requires a single linear RGBA8 cube');
+      throw Error('Probe capture requires a single linear RGBA8 or RGBA16F cube');
     this.isWebGLCubeRenderTarget = true;
+    const type = this.texture.type;
     this.texture = new CubeTexture();
+    this.texture.type = type;
     this.texture.isRenderTargetTexture = true;
     this.texture.isDynamicProbeTexture = true;
     this.texture.renderTarget = this;
@@ -127,6 +133,49 @@ function triangle(face, side, a, b, c, paint, near, far) {
   }
 }
 
+// The point and face normal are both in probe space. The inverse projection
+// uses the same depth and clipping convention as the cube rasterizer.
+function illuminate(face, x, y, z, paint) {
+  const { normal, point, delta, lighting, irradiance, contribution } = paint;
+  const u = ((2 * x + 1) / face.width - 1) * z;
+  const v = ((2 * y + 1) / face.width - 1) * z;
+  switch (face.axis) {
+    case 0:
+      point.set(z, -v, -u);
+      break;
+    case 1:
+      point.set(-z, -v, u);
+      break;
+    case 2:
+      point.set(u, z, v);
+      break;
+    case 3:
+      point.set(u, -z, -v);
+      break;
+    case 4:
+      point.set(u, -v, z);
+      break;
+    default:
+      point.set(-u, -v, -z);
+  }
+  irradiance.copy(lighting.ambient);
+  for (const l of lighting.direct) {
+    let gain = 1;
+    if (l.axis) delta.copy(l.axis);
+    else {
+      delta.subVectors(l.position, point);
+      const d = delta.length();
+      if (d <= 0 || (l.distance > 0 && d >= l.distance)) continue;
+      gain = 1 / Math.max(0.01, d ** l.decay);
+      if (l.distance > 0) gain *= (1 - (d / l.distance) ** 4) ** 2;
+      delta.multiplyScalar(1 / d);
+    }
+    const nl = Math.max(0, delta.dot(normal));
+    irradiance.add(contribution.copy(l.color).multiplyScalar(nl * gain));
+  }
+  paint.ink.multiply(irradiance);
+}
+
 function drawFace(face, side, a, b, c, paint, far) {
   const minX = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x)));
   const minY = Math.max(0, Math.ceil(Math.min(a.y, b.y, c.y)));
@@ -165,9 +214,16 @@ function drawFace(face, side, a, b, c, paint, far) {
         if (srgb) texel.convertSRGBToLinear();
         ink.multiply(texel);
       }
+      if (paint.lighting) illuminate(face, x, y, z, paint);
       face.depth[i] = z;
       ink.add(emission);
       if (fog?.isFogExp2) ink.lerp(fog.color, 1 - Math.exp(-((z * fog.density) ** 2)));
+      if (face.hdr) {
+        face.data[i * 4] = DataUtils.toHalfFloat(Math.min(ink.r, 65504));
+        face.data[i * 4 + 1] = DataUtils.toHalfFloat(Math.min(ink.g, 65504));
+        face.data[i * 4 + 2] = DataUtils.toHalfFloat(Math.min(ink.b, 65504));
+        continue;
+      }
       ink.multiplyScalar(255);
       face.data[i * 4] = ink.r;
       face.data[i * 4 + 1] = ink.g;
@@ -195,7 +251,8 @@ function capture(mesh, material, transform, faces, near, far, light, fog) {
     return vertices[i];
   };
   const base = material.color.clone();
-  if (!material.isMeshBasicMaterial) base.multiply(light);
+  const lighting = !material.isMeshBasicMaterial && light.direct.length ? light : null;
+  if (!material.isMeshBasicMaterial && !lighting) base.multiply(light.ambient);
   const ink = new Color(),
     texel = new Color();
   const uv = attributes.uv;
@@ -205,6 +262,12 @@ function capture(mesh, material, transform, faces, near, far, light, fog) {
   if (map && material.map.matrixAutoUpdate) material.map.updateMatrix();
   const paint = {
     map,
+    lighting,
+    normal: new Vector3(),
+    point: new Vector3(),
+    delta: new Vector3(),
+    irradiance: new Color(),
+    contribution: new Color(),
     base,
     ink,
     texel,
@@ -214,6 +277,7 @@ function capture(mesh, material, transform, faces, near, far, light, fog) {
     fog: material.fog ? fog : null,
     srgb: material.map?.colorSpace === SRGBColorSpace,
   };
+  const mirrored = transform.determinant() < 0;
   for (let i = drawRange.start; i + 2 < end; i += 3) {
     const j = index ? index.getX(i) : i,
       k = index ? index.getX(i + 1) : i + 1,
@@ -221,6 +285,12 @@ function capture(mesh, material, transform, faces, near, far, light, fog) {
     const A = vertex(j),
       B = vertex(k),
       C = vertex(l);
+    const n = paint.normal.crossVectors(a.subVectors(B, A), b.subVectors(C, A));
+    if (mirrored) n.negate();
+    const front = n.dot(A) < 0;
+    if (front ? material.side === BackSide : material.side === FrontSide) continue;
+    if (!front) n.negate();
+    n.normalize();
     for (let f = 0; f < 6; f++) {
       facePosition(A, f, a);
       facePosition(B, f, b);
@@ -249,26 +319,42 @@ export class CubeCamera extends CoreCamera {
     const { near, far } = this.children[0];
     if (!(near > 0 && far > near) || !Number.isSafeInteger(target.width) || target.width < 1)
       throw RangeError('Invalid probe dimensions or camera range');
-    const side = Math.min(32, target.width);
+    const hdr = target.texture.type === HalfFloatType;
+    const side = Math.min(hdr ? 256 : 64, target.width);
     const bg = new Color(0);
     if (scene.background?.isColor) bg.copy(scene.background);
     else renderer.getClearColor?.(bg);
-    const clear = Uint8ClampedArray.from([bg.r * 255, bg.g * 255, bg.b * 255, 255]);
-    const faces = Array.from({ length: 6 }, () => {
-      const data = new Uint8ClampedArray(side * side * 4);
+    const clear = hdr
+      ? [bg.r, bg.g, bg.b, 1].map(DataUtils.toHalfFloat)
+      : Uint8ClampedArray.from([bg.r * 255, bg.g * 255, bg.b * 255, 255]);
+    const faces = Array.from({ length: 6 }, (_, axis) => {
+      const Type = hdr ? Uint16Array : Uint8ClampedArray;
+      const data = new Type(side * side * 4);
       for (let i = 0; i < data.length; i += 4) data.set(clear, i);
       return {
+        axis,
+        hdr,
         width: side,
         height: side,
         data,
         depth: new Float32Array(side * side).fill(Infinity),
       };
     });
-    const ambient = new Color(0),
+    const lighting = { ambient: new Color(0), direct: [] },
       objects = [];
     scene.traverseVisible((o) => {
       if (!o.layers.test(this.layers)) return;
-      if (o.isAmbientLight) ambient.add(o.color.clone().multiplyScalar(o.intensity / Math.PI));
+      if (o.isLight) {
+        const color = o.color.clone().multiplyScalar(o.intensity / Math.PI);
+        if (o.isAmbientLight) lighting.ambient.add(color);
+        if (o.isPointLight || o.isDirectionalLight) {
+          const position = o.getWorldPosition(new Vector3()).applyMatrix4(view);
+          const axis = o.isDirectionalLight
+            ? position.sub(o.target.getWorldPosition(new Vector3()).applyMatrix4(view)).normalize()
+            : null;
+          lighting.direct.push({ color, position, axis, distance: o.distance, decay: o.decay });
+        }
+      }
       if (o.isMesh) objects.push(o);
     });
     for (const o of objects) {
@@ -286,9 +372,9 @@ export class CubeCamera extends CoreCamera {
         const instance = new Matrix4();
         for (let i = 0; i < o.count; i++) {
           instance.fromArray(o.instanceMatrix.array, i * 16);
-          capture(o, m, instance.premultiply(transform), faces, near, far, ambient, scene.fog);
+          capture(o, m, instance.premultiply(transform), faces, near, far, lighting, scene.fog);
         }
-      } else capture(o, m, transform, faces, near, far, ambient, scene.fog);
+      } else capture(o, m, transform, faces, near, far, lighting, scene.fog);
     }
     const cube = target.texture;
     if (

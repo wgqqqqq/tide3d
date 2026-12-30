@@ -46,24 +46,41 @@ test('composer preserves linear targets, reuses buffers, and restores canvas aft
   assert.equal(draws[0].s, scene);
   assert.deepEqual(
     draws.slice(0, -1).map((d) => d.target.width),
-    [79, 40, 40, 40, 20, 20, 10, 10, 5, 5, 3, 3],
+    [79, 40, 40, 40, 20, 20, 10, 10, 5, 5, 3, 3, 40],
   );
   assert(draws.slice(0, -1).every((d) => d.target.texture.type === T.HalfFloatType));
   assert.equal(draws.at(-1).target, null);
-  const uniforms = draws.at(-1).s.children[0].material.uniforms;
+  const resolve = draws.at(-1).s.children[0].material.uniforms;
+  assert.equal(draws[12].target, draws[2].target);
+  assert.equal(resolve.glow.value, draws[12].target.texture);
+  assert.equal(resolve.imageMap.value, draws[0].target.texture);
+  assert.equal(resolve.encodeOutput.value, 1);
+  const uniforms = draws.at(-2).s.children[0].material.uniforms;
   for (let i = 0; i < 5; i++) {
     assert.equal(uniforms['mip' + i].value, draws[3 + 2 * i].target.texture);
-    assert(Math.abs(uniforms['gain' + i].value - 1.8) < 1e-6);
+    assert(uniforms['gain' + i].value.toArray().every((v) => Math.abs(v - 1.8) < 1e-6));
+    for (const draw of draws.slice(2 + 2 * i, 4 + 2 * i))
+      assert.equal(draw.s.children[0].material.uniforms.radius.value, 6 + 4 * i);
   }
+  glow.bloomTintColors[1].set(0.25, 0.5, 1);
+  renderer.toneMapping = T.NeutralToneMapping;
+  renderer.toneMappingExposure = 0.75;
   w = h = 32;
   chain.setSize(w, h);
   chain.render();
   assert.equal(draws[11].target.height, 1);
+  assert.equal(resolve.displayExposure.value, -2.75);
+  assert.deepEqual(
+    uniforms.gain1.value.toArray().map((v) => +v.toFixed(3)),
+    [0.45, 0.9, 1.8],
+  );
+  assert.equal(uniforms.gain0.value.x, uniforms.gain0.value.z);
+  assert.equal(glow.resolution.x, 32);
   glow.enabled = false;
   chain.setSize(w, h);
   chain.render();
-  assert.equal(draws[0].target, draws[13].target);
-  assert.equal(draws.length, 28); // disabled bloom submits no passes
+  assert.equal(draws[0].target, draws[14].target);
+  assert.equal(draws.length, 30); // disabled bloom submits no passes
   const error = Error('invalid shader');
   renderer.render = () => {
     throw error;

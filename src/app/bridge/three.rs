@@ -7,6 +7,12 @@ use crate::{
 };
 
 impl BatchRenderer {
+    /// Sample count for a host shader layer sharing this camera's attachments.
+    pub fn three_view_samples(view: &[f32]) -> Result<u32, String> {
+        let (_, _, single) = view_trailers(view.get(56..).ok_or("Truncated view")?)?;
+        Ok(if single { 1 } else { crate::driven::SAMPLES })
+    }
+
     /// Check a frozen view with the live decoder before uploading any meshes.
     pub fn validate_three_view(view: &[f32], palette: &[f32]) -> AppResult {
         decode(&mut App::new(), view, palette).map(|_| ())
@@ -41,7 +47,7 @@ impl BatchRenderer {
             settings.set_render_mode(mode);
         }
         self.prepare(&frame, settings)?;
-        self.renderer.set_host_view(host)?;
+        self.renderer.set_host_view(host);
         self.poses.encode(frame.encoder);
         self.shades.encode(frame.encoder);
         self.renderer.draw_projected_with(
@@ -63,6 +69,8 @@ const PLANE_TAG: f32 = 16_777_222.;
 const DECAY_TAG: f32 = 16_777_224.;
 const HEMISPHERE_TAG: f32 = 16_777_226.;
 const DYNAMIC_POINT_TAG: f32 = 16_777_228.;
+const COVERAGE_TAG: f32 = 16_777_230.;
+const SORT_DEPTH_TAG: f32 = 16_777_232.;
 
 fn clip_plane(
     host: &mut HostView,
@@ -114,6 +122,38 @@ fn view_projections(
             }
             let [r, g, b] = radiance(*rgb as u32, *intensity)?;
             host.add_dynamic_point([*x, *y, *z, *range], [r, g, b, *decay])?;
+            rows = tail;
+            continue;
+        }
+        if let [SORT_DEPTH_TAG, batch, depth, 0., 0., 0., tail @ ..] = rows {
+            if batch.fract() != 0.
+                || !host.transparent_order.contains_key(&(*batch as u32))
+                || host
+                    .transparent_depth
+                    .insert(*batch as u32, *depth)
+                    .is_some()
+            {
+                return Err("Invalid or duplicate transparent sort depth".into());
+            }
+            rows = tail;
+            continue;
+        }
+        if let [COVERAGE_TAG, slot, flags, 0., 0., 0., tail @ ..] = rows {
+            if slot.fract() != 0.
+                || *slot < 0.
+                || *slot as usize >= materials
+                || !matches!(*flags, 1. | 2. | 3. | 6. | 7.)
+                || ((*flags as u32 & 1) != 0 && (host.single_sample || host.depth_alpha))
+            {
+                return Err("Invalid material coverage".into());
+            }
+            let i = *slot as usize;
+            let shift = (i % 8) * 4;
+            let word = &mut host.coverage[i / 8];
+            if *word & (15 << shift) != 0 {
+                return Err("Duplicate material coverage".into());
+            }
+            *word |= (*flags as u32) << shift;
             rows = tail;
             continue;
         }
@@ -273,12 +313,7 @@ fn view_projections(
     Ok(())
 }
 
-// clip[16], position[3], background, ambient[2], sun[5], hemisphere[3],
-// fog[3], shadow settings[4], light clip[16], orthographic view vector[3].
-// Point: color, intensity, position[3], range. Spot: -(color+1) in place of
-// color, followed by a second row of target[3], angle, penumbra and decay.
-fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
-    let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
+fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], bool), String> {
     // The camera/light packet (with or without exposure) has even length.
     // Transparent draws add four words each, then the negative row count.
     let (lights, order) = if !lights.len().is_multiple_of(2) {
@@ -290,6 +325,22 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     } else {
         (lights, &[][..])
     };
+    // Frozen views predating the optional sample trailer always used 4x.
+    // A light has six words. An output transform can add two more.
+    let (lights, single_sample) = match lights {
+        [records @ .., -5., 1.] if matches!(records.len() % 6, 0 | 2) => (records, true),
+        _ => (lights, false),
+    };
+    Ok((lights, order, single_sample))
+}
+
+// clip[16], position[3], background, ambient[2], sun[5], hemisphere[3],
+// fog[3], shadow settings[4], light clip[16], orthographic view vector[3].
+// Point: color, intensity, position[3], range. Spot: -(color+1) in place of
+// color, followed by a second row of target[3], angle, penumbra and decay.
+fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
+    let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
+    let (lights, order, single_sample) = view_trailers(lights)?;
     // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
     // A linear target may carry a resolved view distance in its otherwise
@@ -332,6 +383,8 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                 | DECAY_TAG
                 | HEMISPHERE_TAG
                 | DYNAMIC_POINT_TAG
+                | COVERAGE_TAG
+                | SORT_DEPTH_TAG
         ) {
             extra = &lights[lights.len() - (rows.len() + 1) * 6..];
             break;
@@ -376,6 +429,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         neutral,
         linear_target,
         depth_alpha,
+        single_sample,
         ..Default::default()
     };
     for &[batch, group, object, id] in order.as_chunks::<4>().0 {

@@ -365,6 +365,27 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "environment_cube",
+        Func::from(
+            move |ctx: Ctx,
+                  side: u32,
+                  pixels: TypedArray<u8>,
+                  hdr: bool,
+                  srgb: bool,
+                  sigma: f32| {
+                let bytes = pixels
+                    .as_bytes()
+                    .ok_or_else(|| Exception::throw_message(&ctx, "Detached cubemap faces"))?;
+                state
+                    .borrow_mut()
+                    .bridge
+                    .environment_cube(side, bytes, hdr, srgb, sigma)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "environment_hdr",
         Func::from(
             move |ctx: Ctx,

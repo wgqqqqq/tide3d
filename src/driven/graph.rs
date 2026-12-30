@@ -130,6 +130,8 @@ pub enum Stage {
 pub struct FrameGraph {
     stages: &'static [Stage],
     pub path: RenderPath,
+    /// Actual main color/depth sample count before resolve.
+    pub samples: u32,
     pub terrain: crate::TerrainStats,
     pub meshlet_parents: u32,
     pub meshlets: u32,

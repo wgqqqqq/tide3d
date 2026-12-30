@@ -130,6 +130,7 @@ export const min = (x, y) => call('min', x, y);
 export const step = (a, x) => call('step', a, x);
 export const smoothstep = (a, b, x) => call('smoothstep', a, b, x);
 export const mix = (a, b, x) => call('mix', a, b, x);
+export const normalMap = (input, scale = 1) => call('normalMap', input, scale);
 export const bumpMap = (height, strength = 1) => call('bumpMap', height, strength);
 export const hue = (x, angle = 1) => call('hue', x, angle);
 export const saturation = (x, amount = 1) => call('saturation', x, amount);

@@ -10,12 +10,45 @@ import {
   EquirectangularReflectionMapping,
   CubeReflectionMapping,
   CubeRefractionMapping,
-  Raycaster,
   Vector3,
-  Matrix4,
-  Color,
 } from './three.core.js';
+import { CubeCamera, WebGLCubeRenderTarget } from './cube-camera.js';
 const cache = new WeakMap();
+// Keep the exact linear source planes next to the display panorama. A
+// snapshot must not read later edits of the input faces.
+const cubeMaps = new WeakMap();
+export function probeCube(map) {
+  const source = cubeMaps.get(map);
+  if (source && source.version === map.source.version && source.image === map.image && !map.flipY)
+    return source;
+}
+function keepFaces(map, side, sources, flipX, flipY) {
+  const Type = map.type === HalfFloatType ? Uint16Array : Uint8Array;
+  const data = new Type(6 * side * side * 4);
+  for (let f = 0; f < 6; f++) {
+    const src = sources[flipX && f < 2 ? 1 - f : f];
+    let offset = f * side * side * 4;
+    if (!flipX && !flipY) {
+      data.set(src, offset);
+      continue;
+    }
+    for (let j = 0; j < side; j++) {
+      const row = (flipY ? side - 1 - j : j) * side;
+      for (let i = 0; i < side; i++) {
+        const base = (row + (flipX ? side - 1 - i : i)) * 4;
+        for (let c = 0; c < 4; c++) data[offset++] = src[base + c];
+      }
+    }
+  }
+  cubeMaps.set(map, {
+    side,
+    revision: Symbol(),
+    bytes: new Uint8Array(data.buffer),
+    sigma: 0,
+    version: map.source.version,
+    image: map.image,
+  });
+}
 function texture(data, width, height, type, space) {
   const map = new DataTexture(data, width, height, RGBAFormat, type);
   map.colorSpace = space;
@@ -111,6 +144,7 @@ export function panorama(cube) {
     }
   }
   const map = texture(data, w, h, cube.type, cube.colorSpace);
+  if (side <= 512) keepFaces(map, side, sources, !cube.isRenderTargetTexture, cube.flipY);
   cache.set(cube, {
     map,
     version: cube.version,
@@ -121,78 +155,30 @@ export function panorama(cube) {
   return map;
 }
 
-// A CPU approximation for static, untextured probe rooms. Do not flatten
-// animated scenes or pretend to capture arbitrary ShaderMaterial effects.
-function room(scene, near, far, origin, sigma) {
-  scene.updateMatrixWorld();
-  const lights = [],
-    objects = [];
-  scene.traverseVisible((o) => {
-    if (o.isPointLight)
-      lights.push({
-        pos: o.getWorldPosition(new Vector3()),
-        color: o.color,
-        intensity: o.intensity,
-        decay: o.decay,
-      });
-    else if (o.isMesh) {
-      if (!o.material.color || o.material.map || o.isSkinnedMesh)
-        throw Error('Static probe capture requires solid mesh colors');
-      objects.push(o);
-    }
+// Use the same depth-tested capture as a dynamic reflection. HDR panels
+// retain their full radiance until the GPU integrates their solid angle.
+function room(renderer, scene, near, far, origin, sigma) {
+  scene.traverseVisible((object) => {
+    if (
+      object.isMesh &&
+      (!object.material.color ||
+        object.material.isShaderMaterial ||
+        object.material.transparent ||
+        object.isSkinnedMesh)
+    )
+      throw Error('Static probe capture requires opaque, non-skinned meshes');
   });
-  const width = 64,
-    height = 32,
-    data = new Uint16Array(width * height * 4);
-  const ray = new Raycaster(origin, new Vector3(), near, far),
-    dir = ray.ray.direction;
-  const out = new Color(),
-    tmp = new Color(),
-    delta = new Vector3(),
-    n = new Vector3(),
-    instance = new Matrix4();
-  for (let j = 0; j < height; j++) {
-    const y = Math.tan(((j + 0.5) / height - 0.5) * Math.PI);
-    for (let i = 0; i < width; i++) {
-      const a = ((i + 0.5) / width - 0.5) * Math.PI * 2;
-      dir.set(Math.cos(a), y, Math.sin(a)).normalize();
-      const [hit] = ray.intersectObjects(objects, false);
-      out.set(0);
-      if (hit) {
-        const m = hit.object.material;
-        if (m.isMeshBasicMaterial) out.copy(m.color);
-        else {
-          const transform =
-            hit.instanceId == null
-              ? hit.object.matrixWorld
-              : (hit.object.getMatrixAt(hit.instanceId, instance),
-                instance.premultiply(hit.object.matrixWorld));
-          n.copy(hit.face.normal).transformDirection(transform);
-          if (n.dot(dir) > 0) n.negate();
-          for (const light of lights) {
-            delta.subVectors(light.pos, hit.point);
-            const d = delta.length();
-            out.add(
-              tmp
-                .copy(light.color)
-                .multiplyScalar(
-                  (light.intensity * Math.max(0, delta.normalize().dot(n))) /
-                    (Math.PI * Math.max(0.01, d ** light.decay)),
-                ),
-            );
-          }
-          out.multiply(m.color);
-          if (m.emissive) out.add(tmp.copy(m.emissive).multiplyScalar(m.emissiveIntensity));
-        }
-      } else if (scene.background?.isColor) out.copy(scene.background);
-      const offset = (j * width + i) * 4;
-      data[offset] = DataUtils.toHalfFloat(out.r);
-      data[offset + 1] = DataUtils.toHalfFloat(out.g);
-      data[offset + 2] = DataUtils.toHalfFloat(out.b);
-      data[offset + 3] = 0x3c00;
-    }
+  const target = new WebGLCubeRenderTarget(256, { type: HalfFloatType });
+  const camera = new CubeCamera(near, far, target);
+  camera.position.copy(origin);
+  try {
+    camera.update(renderer, scene);
+    const map = panorama(target.texture);
+    probeCube(map).sigma = sigma;
+    return map;
+  } finally {
+    target.dispose();
   }
-  return finishProbe(data, width, height, sigma);
 }
 function finishProbe(data, width, height, sigma) {
   if (sigma) {
@@ -268,9 +254,9 @@ export class PMREMGenerator {
       warnings.push({
         code: 'PROBE_ROOM',
         objectId: scene.id,
-        message: 'Static probe uses a low resolution diffuse and emissive approximation.',
+        message: 'Static HDR probe approximates direct diffuse and emissive light without shadows.',
       });
-    return result(room(scene, near, far, position, sigma));
+    return result(room(this.renderer, scene, near, far, position, sigma));
   }
   dispose() {}
 }

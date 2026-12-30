@@ -96,11 +96,13 @@ export function step(edge: NodeInput, value: NodeInput): NodeExpression;
 export function smoothstep(low: NodeInput, high: NodeInput, value: NodeInput): NodeExpression;
 export function oscSine(phase?: NodeInput): NodeExpression;
 export function range(min: NodeInput, max: NodeInput): NodeExpression;
+export function normalMap(input: NodeInput, scale?: NodeInput): NodeExpression;
 export function bumpMap(height: NodeInput, strength?: NodeInput): NodeExpression;
 export function hue(color: NodeInput, angle?: NodeInput): NodeExpression;
 export function saturation(color: NodeInput, amount?: NodeInput): NodeExpression;
 interface ColorSlots {
   colorNode: NodeExpression | null;
+  opacityNode: NodeExpression | null;
   outputNode: NodeExpression | null;
 }
 interface NormalSlots extends ColorSlots {

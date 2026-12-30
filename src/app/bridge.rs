@@ -240,7 +240,9 @@ impl BatchRenderer {
     /// Acquire once for multiple camera views of unchanged data. The buffer
     /// has STORAGE and VERTEX usage. Write exactly `count` consecutive 68-byte
     /// records (16 column-major world matrix floats followed by RGB8 and the
-    /// same opaque material slot byte). Capacity may exceed the active count.
+    /// same material slot byte). Capacity may exceed the active count.
+    /// Transparent three.js batches use one geometry-center sort key.
+    /// The producer is responsible for ordering instances within its draw.
     /// Empty the batch via [Self::sync] with an empty slice.
     ///
     /// The renderer invalidates visibility and discards any CPU or planar

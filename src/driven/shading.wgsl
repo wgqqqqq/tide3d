@@ -21,6 +21,7 @@ struct View {
     point_decay: array<vec4f,2>, // zero selects inverse square, otherwise exponent + 1
     dynamic_count: vec4u,
     dynamic_points: array<array<vec4f,2>,64>, // position/range, radiance/decay
+    coverage: array<vec4u,8>, // packed material flags, eight nibbles per word
 }
 struct PointSource {
     position_range: vec4f,
@@ -52,7 +53,7 @@ struct Illumination {
 @group(0) @binding(1) var<uniform> lighting: Illumination;
 @group(0) @binding(2) var sun_depth: texture_depth_2d_array;
 @group(0) @binding(10) var shadow_sampler: sampler_comparison;
-@group(0) @binding(3) var irradiance_map: texture_cube<f32>;
+@group(0) @binding(3) var source_cube: texture_cube<f32>;
 @group(0) @binding(4) var reflection_map: texture_cube<f32>;
 @group(0) @binding(6) var spot_map: texture_2d<f32>;
 @group(0) @binding(7) var transmission_source: texture_2d<f32>;
@@ -297,9 +298,15 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
         }
         if ((options & 0x80000000u) != 0u) { tint *= 4.; }
     }
-    let n = cofactor * normal * select(-1.,1.,dot(x,yz) >= 0.);
+    // MeshNormalMaterial uses primitive facing, including the winding
+    // reversal of mirrored meshes. Its cofactor already carries that sign.
+    let normal_debug = (material_view(slot) & 3u) == 1u;
+    var n = cofactor * normal * select(-1.,1.,normal_debug || dot(x,yz) >= 0.);
     var clip = view.clip * world;
-    if ((options & 0x02000000u) != 0u) { clip.z = clip.w; }
+    if ((options & 0x02000000u) != 0u) {
+        clip.z = clip.w;
+        if ((material_view(slot)&3u)>=2u) { n=normal; }
+    }
     return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint, vec3f(length(x),length(y),length(z)), ao_uv);
 }
 @vertex
@@ -478,7 +485,7 @@ fn reflected_energy(f0: vec3f, dfg: vec2f) -> vec3f {
     return (f0*dfg.x+dfg.y)/(1.-escape*average);
 }
 
-// Inverse of the roughness sequence used by environment::convolve.
+// Inverse of the roughness sequence used by environment::Filter::bake.
 fn probe_lod(rough:f32) -> f32 {
     let r = clamp(rough,0.,1.);
     return r*(2.-r)*view.environment.w;
@@ -587,13 +594,6 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
         // The normal debug shader outputs raw components without display encoding.
         return select(linear(image),image,view.settings.w>1.5);
     }
-    if (mode>=2u) {
-        let strength=f32((surface_flags>>16u)&255u)/255.;
-        let ratio=f32(surface_flags>>24u)/255.;
-        let ray=select(reflect(-v,n),refract(-v,n,ratio),mode==3u);
-        let env=textureSampleLevel(reflection_map,probe_sampler,rotate_probe(ray),0.).rgb;
-        return mix(base,base*env,strength);
-    }
     if (m.flags.x == 1u) { return base + m.emission; }
     if (m.flags.x == 2u) {
         let sky = linear(unpack4x8unorm(m.flags.y).bgr);
@@ -645,7 +645,7 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
     } else if (lambert) {
         color += base*(select(ambient,ambient/PI,host) + sun*max(0.,dot(n,lighting.direction.xyz))/PI);
         if(view.environment.x>0.){
-            color += base*view.environment.x*textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
+            color += base*view.environment.x*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         }
     } else {
         color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation);
@@ -719,7 +719,7 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
         // Our cosine-convolved cube already stores irradiance divided by PI.
         var fill = ambient/PI;
         if (view.environment.x>0.) {
-            fill += view.environment.x*textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
+            fill += view.environment.x*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         }
         let dielectric = reflected_energy(dielectric_f0,dfg);
         let specular = mix(dielectric,reflected_energy(base,dfg),m.metallic);
@@ -755,7 +755,7 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
         color += lighting.ambient*((0.8+0.2*n.y)*diffuse + sky*specular);
     }
     if (view.environment.x>0.) {
-        let irradiance=textureSampleLevel(irradiance_map,probe_sampler,rotate_probe(n),0.).rgb;
+        let irradiance=textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         let reflection=textureSampleLevel(reflection_map,probe_sampler,rotate_probe(reflect(-v,n)),probe_lod(rough)).rgb;
         color+=view.environment.x*((1.-specular)*diffuse*irradiance+specular*reflection);
         if(coat>0.){
@@ -811,21 +811,24 @@ fn aces_display(color: vec3f, exposure: f32) -> vec3f {
 }
 
 @fragment
-fn studio(s:Surface) -> @location(0) vec4f {
-    return shade_surface(s,false);
+fn studio(s:Surface, @builtin(front_facing) front:bool) -> @location(0) vec4f {
+    return shade_surface(s,false,front);
 }
 
 @fragment
-fn capture_opaque(s:Surface) -> @location(0) vec4f {
-    return shade_surface(s,true);
+fn capture_opaque(s:Surface, @builtin(front_facing) front:bool) -> @location(0) vec4f {
+    return shade_surface(s,true,front);
 }
 
-fn shade_surface(s:Surface,capture:bool) -> vec4f {
+fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     let delta = view.eye.xyz-s.world;
     let orthographic = dot(view.ortho.xyz,view.ortho.xyz)>0.;
     let v = normalize(select(delta,view.ortho.xyz,orthographic));
     let n0 = s.normal * inverseSqrt(max(1.e-24,dot(s.normal,s.normal)));
-    let geometry_normal = select(-n0,n0,dot(n0,v)>=0.);
+    // Smooth vertex normals can cross the horizon within a front-facing
+    // triangle. The normal debug material must not flip at that boundary.
+    let outward = select(dot(n0,v)>=0.,front,(material_view(s.material)&3u)==1u);
+    let geometry_normal = select(-n0,n0,outward);
     let n=mapped_normal(geometry_normal,s.world,s.uv,normal_map,normal_sampler,maps.normal,maps.controls.xy);
     // A clear finish has its own tangent frame, independent of base flakes.
     let coat_n=mapped_normal(geometry_normal,s.world,s.uv,coat_normal_map,coat_sampler,maps.coat_normal,maps.physical.xy);
@@ -843,12 +846,49 @@ fn shade_surface(s:Surface,capture:bool) -> vec4f {
         texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
     }
     let emissive_texel = surface_emission(s.uv,texel.rgb);
+    let flags = view.coverage[s.material/32u][(s.material/8u)%4u] >> ((s.material%8u)*4u);
+    let a2c = !capture && (flags & 1u) != 0u;
+    // TSL shapeCircle uses the screen-space footprint of the squared
+    // radius. Evaluate derivatives before any non-uniform discard.
+    let offset = s.uv * 2. - 1.;
+    let radius2 = dot(offset,offset);
+    let width = max(fwidth(radius2), 1.e-6);
+    if ((flags & 2u) != 0u) {
+        texel.a = select(select(0.,1.,radius2<=1.),
+            1.-smoothstep(1.-width,1.+width,radius2),a2c);
+        if ((flags & 4u) != 0u) { texel = vec4f(s.uv,0.,texel.a); }
+    }
+    // A Basic mirror samples ordinary image mips, independently of PBR
+    // roughness. Evaluate the footprint before any coverage rejection.
+    let surface_flags=material_view(s.material);
+    let mode=surface_flags&3u;
+    let ratio=f32(surface_flags>>24u)/255.;
+    let reflected=select(reflect(-v,n),refract(-v,n,ratio),mode==3u);
+    let ray=select(reflected,n0,(options&0x02000000u)!=0u);
+    // Compute the mip footprint on the cube face. A 3D texture gradient
+    // does not translate to gradientcube on all Metal backends.
+    let face_point=ray/max(max(abs(ray.x),abs(ray.y)),max(abs(ray.z),1.e-6));
+    let ray_dx=dpdx(face_point);
+    let ray_dy=dpdy(face_point);
     let mask = coverage(options,texel.a*alpha_sample(s.uv));
-    if (mask.x < mask.y || ((options&0x02000000u)==0u && clipped(s.world,material_view(s.material),false))) { discard; }
-    let alpha = select(1.,mask.x,(options & 32u) != 0u);
+    let delta_alpha = fwidth(mask.x);
+    var opacity = mask.x;
+    if (a2c && mask.y > 0.) {
+        opacity = smoothstep(mask.y,mask.y+max(1.e-6,delta_alpha),mask.x);
+        if (opacity <= 0.) { discard; }
+    } else if (mask.x < mask.y) { discard; }
+    if ((options&0x02000000u)==0u && clipped(s.world,material_view(s.material),false)) { discard; }
+    let alpha = select(1.,opacity,a2c || (options & 32u) != 0u);
     let base = linear(s.color)*s.tint*texel.rgb;
     var color: vec3f;
-    if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
+    if (mode>=2u) {
+        let strength=f32((surface_flags>>16u)&255u)/255.;
+        let footprint=max(dot(ray_dx,ray_dx),dot(ray_dy,ray_dy));
+        let side=f32(textureDimensions(source_cube).x);
+        let lod=0.5*log2(max(1.,0.25*side*side*footprint));
+        let env=textureSampleLevel(source_cube,probe_sampler,ray,lod).rgb;
+        color=lighting.materials[s.material].base*mix(base,base*env,strength);
+    } else if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
         color = standard(s,samples,n,coat_n,v,base,emissive_texel,half_width);

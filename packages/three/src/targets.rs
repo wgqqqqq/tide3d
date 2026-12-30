@@ -251,13 +251,19 @@ impl Targets {
             Some(self.images.get(&target).ok_or("Missing attachment")?)
         };
         let format = image.map_or(canvas, |i| i.format);
-        // Mixed lit scenes use the driven raster pass's four-sample attachments.
+        // Old mixed passes always used four samples. Bit 14 opts into
+        // sharing a single-sampled camera, independent of shader targets.
         let mixed = flags & 128 != 0;
-        let samples = if mixed || image.is_some_and(|i| i.msaa.is_some()) {
-            4
+        let msaa = if mixed {
+            flags & (1 << 14) == 0
         } else {
-            1
+            image.is_some_and(|i| i.msaa.is_some())
         };
+        let samples = if msaa { 4 } else { 1 };
+        let alpha_to_coverage = flags & (1 << 15) != 0;
+        if alpha_to_coverage && !msaa {
+            return Err("Alpha-to-coverage requires multisampling".into());
+        }
         let shader = |src, kind| -> Result<_> {
             let code = glsl(src, kind)?;
             Ok(device.create_shader_module(gpu::ShaderModuleDescriptor {
@@ -403,6 +409,7 @@ impl Targets {
             }),
             multisample: gpu::MultisampleState {
                 count: samples,
+                alpha_to_coverage_enabled: alpha_to_coverage,
                 ..Default::default()
             },
             fragment: Some(gpu::FragmentState {
@@ -636,7 +643,12 @@ impl Targets {
                 .format
         };
         bridge.layer = None;
-        bridge.layer = Some(self.prepare(&bridge.device, id, format, true, 4, commands, data)?);
+        let samples = commands
+            .first()
+            .and_then(|id| self.programs.get(id))
+            .map_or(1, |p| p.samples);
+        bridge.layer =
+            Some(self.prepare(&bridge.device, id, format, true, samples, commands, data)?);
         Ok(())
     }
 
@@ -746,11 +758,17 @@ impl Targets {
                 blended: p.blended,
             });
         }
-        Ok(Layer { draws })
+        Ok(Layer {
+            draws,
+            #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+            samples,
+        })
     }
 }
 
 pub(super) struct Layer {
+    #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+    pub(super) samples: u32,
     pub(super) draws: Vec<PreparedDraw>,
 }
 pub(super) struct PreparedDraw {

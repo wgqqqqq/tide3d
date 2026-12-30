@@ -128,6 +128,7 @@ const materialInputs = [
   'opacity',
   'transparent',
   'alphaTest',
+  'alphaToCoverage',
   'depthTest',
   'depthWrite',
   'depthFunc',
@@ -258,6 +259,7 @@ export function sceneGuard(scene, transforms, shadows) {
       opacity,
       transparent,
       alphaTest,
+      alphaToCoverage,
       depthTest,
       depthWrite,
       depthFunc,
@@ -284,6 +286,7 @@ export function sceneGuard(scene, transforms, shadows) {
         m.opacity === opacity &&
         m.transparent === transparent &&
         m.alphaTest === alphaTest &&
+        m.alphaToCoverage === alphaToCoverage &&
         m.depthTest === depthTest &&
         m.depthWrite === depthWrite &&
         m.depthFunc === depthFunc &&

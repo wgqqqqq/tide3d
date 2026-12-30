@@ -44,7 +44,7 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     targets = 0,
     weights = [],
     layers = [];
-  let composer;
+  let composer, cameraStats;
   let dispatches = 0;
   const Renderer = web ? T.TideRenderer : T.WebGPURenderer;
   if (Renderer?.prototype.compute) {
@@ -86,6 +86,38 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       return original.apply(this, args);
     };
   }
+  // Re-render the same pose. Use parameter changes rather than replacing
+  // the official scene or advancing animation to exercise the HDR chain.
+  window.bloomVariant = (variant) => {
+    if (effect !== 'strength' || !composer || window.tick !== 12)
+      throw Error('Expected the captured bloom scene');
+    const p = composer.passes[1],
+      tints = p.bloomTintColors;
+    const old = [p.threshold, p.radius, view.toneMapping, view.toneMappingExposure];
+    const saved = tints.map((t) => t.clone());
+    try {
+      if (variant === 'threshold') p.threshold = 0.25;
+      else if (variant === 'tint') {
+        p.radius = 0.8;
+        tints.forEach((t, i) => t.set(1 - i * 0.2, 0.25, 0.2 + i * 0.2));
+      } else if (variant === 'neutral') {
+        view.toneMapping = T.NeutralToneMapping;
+        view.toneMappingExposure = 0.8;
+      } else throw Error('Unknown Bloom variation');
+      composer.render(0);
+      return {
+        tick: window.tick,
+        threshold: p.threshold,
+        radius: p.radius,
+        tint: tints.map((t) => t.toArray()),
+        toneMapping: view.toneMapping,
+        exposure: view.toneMappingExposure,
+      };
+    } finally {
+      [p.threshold, p.radius, view.toneMapping, view.toneMappingExposure] = old;
+      tints.forEach((t, i) => t.copy(saved[i]));
+    }
+  };
   // Draw again at the current clock and pose. Do not advance the upstream
   // simulation, alter its input sequence or leave the material disabled.
   window.withoutEffect = () => {
@@ -140,8 +172,11 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   if (web) {
     const orig = T.TideRenderer.prototype.render;
     T.TideRenderer.prototype.render = function (s, c) {
+      const before = passes;
       visit(this, s, c);
-      return orig.call(this, s, c);
+      const result = orig.call(this, s, c);
+      if (passes !== before) cameraStats = this.info.tide;
+      return result;
     };
   } else {
     const orig = T.Scene.prototype.onBeforeRender;
@@ -230,6 +265,10 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     return {
       tick: window.tick,
       dispatches,
+      samples: cameraStats?.samples,
+      nodeSurfaceMeshes: cameraStats?.nodeSurfaceMeshes,
+      nodeShaderMeshes: cameraStats?.nodeShaderMeshes,
+      alphaToCoverage: cameraStats?.alphaToCoverage,
       dynamicPoints: view.info.tide?.dynamicPoints,
       particles: sprites.reduce((n, s) => n + (s.count ?? 1), 0),
       clipping: !!view.localClippingEnabled,

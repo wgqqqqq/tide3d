@@ -62,7 +62,7 @@ export function validateMesh(o, m, id) {
   );
 }
 
-export function programFlags(m, target, mixed) {
+export function programFlags(m, target, mixed, samples) {
   requireValue(
     m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
     'unsupported material blending ' + m.blending,
@@ -86,6 +86,8 @@ export function programFlags(m, target, mixed) {
   );
   return (
     ((comparison ^ LessEqualDepth) << 11) |
+    (mixed && samples === 1 ? 1 << 14 : 0) |
+    (m.alphaToCoverage && samples === 4 ? 1 << 15 : 0) |
     m.side |
     (!target || target.depthBuffer ? 4 : 0) |
     (m.depthWrite && m.depthTest ? 8 : 0) |

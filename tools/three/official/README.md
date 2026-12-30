@@ -8,10 +8,12 @@
 
 ```sh
 node tools/three/build.mjs
-cargo build --release --locked -p tide3d-js --bin tide-view
+cargo build --release --locked -p tide3d-js --bins
 node tools/three/official/web.mjs
 node tools/three/official/native.mjs
-node tools/three/official/report.mjs
+node tools/three/reference/node-surfaces.mjs
+OFFICIAL_NODES=target/node-surfaces node tools/three/official/report.mjs
+node tools/three/official/verify.mjs
 open target/official/index.html
 ```
 
@@ -21,9 +23,17 @@ open target/official/index.html
 
 ## 对照范围
 
-同一模块摘要、固定随机序列和时钟。Web 替换 three 模块映射，后处理导入指向 Tide3D 合成器，两个 WebGPU 示例使用 SDK 的 WebGPU 和 TSL 子集，额外注入测试观察器、资源路由和隐藏浮层的样式。原生提取原模块并打包，用 QuickJS、Metal 与资源解码适配层运行。Stats 和 GUI 使用宿主替代，动作测试调用已注册的回调。头盔的远程索引缩为一个固定模型。保留外部资源归属，运行脚本不把上游源码或资源提交到本仓库。
+同一模块摘要、固定随机序列和时钟。Web 替换 three 模块映射，后处理导入指向 Tide3D 合成器，WebGPU 示例使用 SDK 的 WebGPU 和 TSL 子集，额外注入测试观察器、资源路由和隐藏浮层的样式。原生提取原模块并打包，用 QuickJS、Metal 与资源解码适配层运行。Stats 和 GUI 使用宿主替代，动作测试调用已注册的回调。头盔的远程索引缩为一个固定模型。保留外部资源归属，运行脚本不把上游源码或资源提交到本仓库。
 
 截图采用 768 × 512，第 12 个固定步。按需绘制的玻璃示例在没有回调时由宿主重绘。首先比较视图矩阵、投影矩阵、尺寸与时钟，再算 RGB 每通道平均绝对误差（0–255）。交互检查用第 14 帧，动作混合用第 104 帧。基准输出作为参照，实测画面有像素差异时保守标为近似。完整只代表对应检查项，未执行项单列。未测稳态 FPS、功耗或真机性能。
+
+## Alpha-2 第四十轮
+
+[32 项三路结果](../../../docs/alpha-2-rendering-40.zh-CN.md)对照 [R39 冻结记录](../../../docs/visual/official.json)。主图对齐后，按同一版本、分辨率和源码摘要计算每条路径的误差变化。点击「误差减小」或「误差增大」筛选任一 Tide 路径满足条件的示例。展开「滑动对比与像素差异图」可以选任意两路，拖动分界线或将逐通道绝对差放大四倍。主图、交互后和关闭效果各自比较。
+
+- 默认打开 #11。脚本在同一帧另外设置阈值 0.25、五层颜色与半径、Neutral 和 0.8 曝光，逐次还原。`variants` 记录参数，`responses` 记录相对同路径主图的变化，`variantDiff` 记录同参数跨路径误差。相机绘制的实际采样数与覆盖计数可查 `evidence`。
+- 独立 TSL 专项使用 `node-surfaces.js`。设置 `OFFICIAL_NODES` 才会将 5 × 3 张截图嵌入看板，生成时核对脚本摘要和上游修订。原生使用 `tide-js` 离屏输出。该组单独列示，不影响 32 项官方示例的计数。
+- `verify.mjs` 用于完整批次，检查三路出图、原生窗口、指定交互、响应、对照和截图解码，并实际操作看板。只跑一部分时可跳过这一步，直接阅读报告。
 
 ## Alpha-2 第三十九轮
 

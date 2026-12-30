@@ -324,6 +324,18 @@ impl Backend {
             .projector_image(width, height, pixels, srgb)
             .map_err(error)
     }
+    pub fn environment_cube(
+        &mut self,
+        side: u32,
+        pixels: &[u8],
+        hdr: bool,
+        srgb: bool,
+        sigma: f32,
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .environment_cube(side, pixels, hdr, srgb, sigma)
+            .map_err(error)
+    }
     pub fn environment_hdr(
         &mut self,
         width: u32,

@@ -328,25 +328,122 @@
       max-height: 85vh;
       cursor: zoom-out;
     }
+    #trend {
+      display: flex;
+      gap: 8px 28px;
+      flex-wrap: wrap;
+      color: #405b68;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .improved {
+      color: #006a5c;
+    }
+    .regressed {
+      color: #a23d0c;
+    }
+    .metric,
+    .gain {
+      font-variant-numeric: tabular-nums;
+    }
+    .gain {
+      font-size: 13px;
+      display: block;
+    }
+    #nodes > summary {
+      padding: 16px 24px;
+      cursor: pointer;
+    }
+    #analysis {
+      padding: 0 24px 16px;
+    }
+    #analysis summary {
+      cursor: pointer;
+    }
+    .compare {
+      display: grid;
+      gap: 10px;
+      justify-items: center;
+      margin: 14px auto 0;
+      max-width: 768px;
+    }
+    #compareBar {
+      width: 100%;
+      accent-color: #006a5c;
+    }
+    .compare canvas {
+      width: 100%;
+      height: auto;
+      border-radius: 6px;
+      background: #102830;
+    }
+    #details .row > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .compare .row {
+      width: 100%;
+      justify-content: space-between;
+    }
+    @media (max-width: 700px) {
+      #analysis {
+        padding: 0 14px 12px;
+      }
+      .compare .row {
+        display: grid;
+        gap: 6px;
+      }
+    }
   </style>
   <main>
     <header>
-      <b>Tide3D　/　官方示例对照</b><small>R39　·　THREE.JS　r188　·　9f7518675</small>
+      <b>Tide3D　/　官方示例对照</b><small>R40　·　THREE.JS　r188　·　9f7518675</small>
     </header>
     <h1>同一份示例，三种渲染路径</h1>
     <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
+    <div id="trend"></div>
     <div class="panel" id="preview">
       <nav id="views"></nav>
       <article id="details"></article>
+      <details id="analysis">
+        <summary>滑动对比与像素差异图</summary>
+        <div class="compare">
+          <div class="row">
+            <select id="pair" aria-label="选择对比路径">
+              <option value="01">原版与 Tide3D Web</option>
+              <option value="02">原版与 Metal</option>
+              <option value="12">Tide3D Web 与 Metal</option>
+            </select>
+            <label><input type="checkbox" id="heat" /> 显示 RGB 绝对差 × 4</label>
+          </div>
+          <canvas width="768" height="512" id="wipe" aria-label="原图与对照图的分割视图"></canvas>
+          <input type="range" value="50" id="compareBar" aria-label="调整画面对照分界线" />
+          <small id="selection"></small>
+        </div>
+      </details>
       <div class="legend">
         WebGL 示例对照原版 WebGL 2，WebGPU 示例对照原版 WebGPU。主截图取第 12 帧，点击放大。RGB MAE
         为每通道绝对差均值（0–255），保留四位小数。Δ &gt; 16 表示至少一条颜色通道相差超过 16
         的像素占比。绘制数读取各渲染器的
         info.render.calls，累计口径可能不同。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB
         通道变化超过 2 的像素占比。状态以主截图与交互记录为准。切换画面时 MAE
-        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。
+        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R39
+        增减值按同一上游模块的主图 MAE 比较，负值表示误差减小。采样数取 Tide3D 相机绘制记录。
       </div>
     </div>
+    <details id="nodes" class="panel" hidden>
+      <summary>TSL 材质与阴影专项 · 五种状态（独立于官方示例）</summary>
+      <article>
+        <p>
+          Phong 材质上的纹理开孔会改变阴影轮廓。Standard
+          材质同时使用法线、粗糙度、金属度贴图和环境光。每次仅改一项。640 × 400，4× MSAA，Metal
+          离屏。
+        </p>
+        <nav id="nodeModes"></nav>
+        <div class="shots" id="nodeShots"></div>
+      </article>
+    </details>
     <h2>候选目录</h2>
     <nav id="sets"></nav>
     <div class="filters">
@@ -407,13 +504,96 @@
       $ = (id) => document.getElementById(id),
       tested = rows.filter((r) => r.results),
       priority = rows.filter((r) => r.rank),
-      added = tested.filter((r) => r.addedIn39),
       worst = [...tested].sort(
         (a, b) =>
           Math.max(...b.results.slice(1).map((x) => x.diff?.mae ?? Infinity)) -
           Math.max(...a.results.slice(1).map((x) => x.diff?.mae ?? Infinity)),
       ),
-      groups = [tested, added, rows, worst];
+      deltaRows = tested.filter((r) => r.results.slice(1).every((x) => x.baseline)),
+      change = (r) => r.results.slice(1).map((x) => x.baseline.delta),
+      better = deltaRows
+        .filter((r) => Math.min(...change(r)) < 0)
+        .sort((a, b) => Math.min(...change(a)) - Math.min(...change(b))),
+      worse = deltaRows
+        .filter((r) => Math.max(...change(r)) > 0)
+        .sort((a, b) => Math.max(...change(b)) - Math.max(...change(a))),
+      groups = [tested, better, worse, worst, rows];
+    $('trend').innerHTML = data.summary
+      .filter((x) => x.count)
+      .map(
+        (x) =>
+          '<span><b>' +
+          (x.host === 'web' ? 'Web' : 'Metal') +
+          '</b>　R39 → R40 平均 MAE　' +
+          x.previous.toFixed(4) +
+          ' → ' +
+          x.current.toFixed(4) +
+          '　' +
+          x.improved +
+          ' 降 / ' +
+          x.stable +
+          ' 平 / ' +
+          x.regressed +
+          ' 升</span>',
+      )
+      .join('');
+    const delta = (x) =>
+      !x?.baseline
+        ? ''
+        : '<span class="gain ' +
+          (x.baseline.delta < 0 ? 'improved' : x.baseline.delta > 0 ? 'regressed' : '') +
+          '">R39 ' +
+          x.baseline.mae.toFixed(4) +
+          '　变化 ' +
+          (x.baseline.delta > 0 ? '+' : '') +
+          x.baseline.delta.toFixed(4) +
+          '</span>';
+    let compareToken = 0;
+    async function drawComparison() {
+      const token = ++compareToken;
+      if (!$('analysis').open || $('analysis').hidden) return;
+      const [a, b] = [...$('pair').value].map(Number);
+      const figures = document.querySelectorAll('#details figure');
+      const images = [a, b].map((i) => figures[i].querySelector('img'));
+      const canvas = $('wipe'),
+        ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.clearRect(0, 0, 768, 512);
+      if (!images.every(Boolean)) {
+        $('selection').textContent = '缺少对应画面';
+        return;
+      }
+      try {
+        await Promise.all(images.map((img) => img.decode()));
+      } catch {
+        if (token === compareToken) $('selection').textContent = '对比图解码失败';
+        return;
+      }
+      if (token !== compareToken) return;
+      const [left, right] = images;
+      const heat = $('heat').checked;
+      $('compareBar').hidden = heat;
+      $('selection').textContent = heat
+        ? '每通道的差值放大四倍，黑色表示相同。'
+        : '左侧 ' + left.alt + '　/　右侧 ' + right.alt;
+      ctx.drawImage(left, 0, 0);
+      if (heat) {
+        const src = ctx.getImageData(0, 0, 768, 512);
+        ctx.drawImage(right, 0, 0);
+        const rhs = ctx.getImageData(0, 0, 768, 512).data;
+        for (let k = 0; k < src.data.length; k += 4)
+          for (let c = k; c < k + 3; c++) src.data[c] = Math.abs(src.data[c] - rhs[c]) * 4;
+        ctx.putImageData(src, 0, 0);
+      } else {
+        const x = Math.round((768 * Number($('compareBar').value)) / 100);
+        if (x < 768) ctx.drawImage(right, x, 0, 768 - x, 512, x, 0, 768 - x, 512);
+        if (x > 0 && x < 768) {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(x, 0, 1, 512);
+        }
+      }
+    }
+    for (const id of ['heat', 'pair', 'compareBar']) $(id).oninput = drawComparison;
+    $('analysis').ontoggle = drawComparison;
     const names = (r) => [
       'three.js · ' + (r.group === 'WebGPU' ? 'WebGPU' : 'WebGL 2'),
       'Tide3D · WebGPU',
@@ -433,6 +613,60 @@
       name +
       { pass: '完整', partial: '近似', blocked: '阻塞', unknown: '未验证' }[v] +
       '</span>';
+    document.querySelector('main').addEventListener('click', (e) => {
+      const img = e.target.closest('.shots img');
+      if (!img) return;
+      $('full').src = img.src;
+      $('full').alt = img.alt;
+      $('zoom').showModal();
+    });
+    if (data.nodeSurfaces) {
+      const n = data.nodeSurfaces;
+      $('nodes').hidden = false;
+      const modes = {
+        base: '完整光照',
+        cast: '关闭投影',
+        receive: '关闭受影',
+        environment: '关闭环境光',
+        uniform: '改变底色',
+      };
+      for (const [mode, label] of Object.entries(modes)) {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.onclick = () => {
+          for (const b of $('nodeModes').children) b.classList.toggle('active', b === button);
+          $('nodeShots').innerHTML = ['upstream', 'web', 'native']
+            .map((host, i) => {
+              const title = ['three.js · WebGPU', 'Tide3D · WebGPU', 'macOS · Metal 离屏'][i];
+              const comparison = i ? '对原版　' + metrics(n.comparisons[mode][host]) : '基准截图';
+              const change =
+                mode === 'base'
+                  ? ''
+                  : '<p>与完整光照相比，' +
+                    n.changes[host][mode].pixelsOver2 +
+                    ' 个像素变化超过 2</p>';
+              return (
+                '<figure><b>' +
+                title +
+                '</b><img alt="' +
+                title +
+                ' ' +
+                label +
+                '" src="' +
+                n.images[mode][i] +
+                '"><p>' +
+                comparison +
+                '</p>' +
+                change +
+                '</figure>'
+              );
+            })
+            .join('');
+        };
+        $('nodeModes').append(button);
+      }
+      $('nodeModes').firstChild.click();
+    }
     let size = 0;
     $('zoom').onclick = () => $('zoom').close();
     const reports = tested.flatMap((r) => r.results);
@@ -479,11 +713,21 @@
         .join('');
       const off = mode === 'off',
         action = mode === 'action';
-      const pair = off ? r.tideOffDiff : action ? r.tideActionDiff : r.tideDiff;
+      const extra = ['threshold', 'tint', 'neutral'].includes(mode);
+      const pair = extra
+        ? r.variantDiff?.[mode]
+        : off
+          ? r.tideOffDiff
+          : action
+            ? r.tideActionDiff
+            : r.tideDiff;
       const toggle = [
         ['main', '主画面', 'image'],
         ['off', '关闭效果', 'offImage'],
         ['action', '交互后', 'actionImage'],
+        ['threshold', '阈值 0.25', 'variantImages'],
+        ['tint', '五层染色', 'variantImages'],
+        ['neutral', 'Neutral · 0.8', 'variantImages'],
       ].filter(([, , field]) => e.every((x) => x[field]));
       const controls =
         toggle.length < 2
@@ -516,15 +760,29 @@
                 ' ' +
                 labels[i] +
                 '" src="' +
-                (off ? x.offImage : action ? x.actionImage : x.image) +
+                (extra
+                  ? x.variantImages[mode]
+                  : off
+                    ? x.offImage
+                    : action
+                      ? x.actionImage
+                      : x.image) +
                 '">'
               : '';
-            const response = x.effectDiff
-              ? '<p>开关差异　' +
-                ((100 * x.effectDiff.pixelsOver2) / (768 * 512)).toFixed(2) +
-                '% 像素改变</p>'
-              : '';
-            const diff = off ? x.offDiff : action ? x.actionDiff : x.diff;
+            const response = extra
+              ? '<p>对主图　' + metrics(x.responses[mode]) + '</p>'
+              : x.effectDiff
+                ? '<p>开关差异　' +
+                  ((100 * x.effectDiff.pixelsOver2) / (768 * 512)).toFixed(2) +
+                  '% 像素改变</p>'
+                : '';
+            const diff = extra
+              ? x.variantDiff?.[mode]
+              : off
+                ? x.offDiff
+                : action
+                  ? x.actionDiff
+                  : x.diff;
             const measure =
               x.visual === 'blocked'
                 ? esc(x.note)
@@ -537,7 +795,11 @@
               '<figure><figcaption><b>' +
               labels[i] +
               '</b><span>' +
-              (pic && !off ? (action ? x.action : x.evidence).calls + ' 次绘制' : '') +
+              (pic && !off && !extra
+                ? (x.evidence.samples ? x.evidence.samples + '× 采样 · ' : '') +
+                  (action ? x.action : x.evidence).calls +
+                  ' 次绘制'
+                : '') +
               '</span></figcaption>' +
               pic +
               '<div class="states">' +
@@ -547,6 +809,7 @@
               '</div><p>' +
               measure +
               '</p>' +
+              (mode === 'main' ? delta(x) : '') +
               response +
               '</figure>'
             );
@@ -566,15 +829,12 @@
           tideOffDiff: r.tideOffDiff,
           tideActionDiff: r.tideActionDiff,
         },
-        (k, v) => (['image', 'offImage', 'actionImage'].includes(k) ? undefined : v),
+        (k, v) =>
+          ['image', 'offImage', 'actionImage', 'variantImages'].includes(k) ? undefined : v,
         2,
       );
-      for (const img of $('details').querySelectorAll('img'))
-        img.onclick = () => {
-          $('full').src = img.src;
-          $('full').alt = img.alt;
-          $('zoom').showModal();
-        };
+      $('analysis').hidden = !pair;
+      drawComparison();
     }
     function show(v) {
       size = v;
@@ -587,14 +847,15 @@
         g = $('group').value;
       $('sets').innerHTML = [
         [0, '执行清单 ' + tested.length],
-        [1, 'R39 新增 ' + added.length],
+        [1, '误差减小 ' + better.length],
+        [2, '误差增大 ' + worse.length],
         [3, '画面差异从大到小'],
-        [2, '全部 ' + rows.length],
+        [4, '全部 ' + rows.length],
       ]
         .map(
           ([k, v]) =>
             '<button class="' +
-            ((s ? 2 : size) === k ? 'active' : '') +
+            ((s ? 4 : size) === k ? 'active' : '') +
             '" onclick="show(' +
             k +
             ')">' +
@@ -602,7 +863,7 @@
             '</button>',
         )
         .join('');
-      const pool = groups[s ? 2 : size].filter(
+      const pool = groups[s ? 4 : size].filter(
         (r) =>
           (g === '全部类型' || r.group === g) &&
           [r.id, r.label, r.section, r.hint, r.goal, r.rank ? '#' + r.rank : '', ...r.tags]
@@ -623,19 +884,19 @@
               r.id +
               '</code> ↗</a><small>' +
               r.section +
-              (r.rank
-                ? '　·　#' +
-                  r.rank +
-                  (r.addedIn39 ? ' R39 新增' : r.results ? ' 执行清单' : ' 优先池')
-                : '') +
+              (r.rank ? '　·　#' + r.rank + (r.results ? ' 执行清单' : ' 优先池') : '') +
               '</small></td><td>' +
               (r.tags.map((t) => '<span class="tag">' + t + '</span>').join('') || '—') +
               '</td><td>' +
               chip(r.results?.[1]?.status) +
-              (r.results ? '<small>对原版 ' + mae(r.results[1].diff) + '</small>' : '') +
+              (r.results
+                ? '<small>对原版 ' + mae(r.results[1].diff) + '</small>' + delta(r.results[1])
+                : '') +
               '</td><td>' +
               chip(r.results?.[2]?.status) +
-              (r.results ? '<small>对原版 ' + mae(r.results[2].diff) + '</small>' : '') +
+              (r.results
+                ? '<small>对原版 ' + mae(r.results[2].diff) + '</small>' + delta(r.results[2])
+                : '') +
               '</td><td class="metric">' +
               mae(r.tideDiff) +
               '</td><td>' +
@@ -650,7 +911,9 @@
     }
     $('q').oninput = render;
     $('group').onchange = render;
-    const chosen = tested.findIndex((r) => r.id === (location.hash.slice(1) || 'webgpu_tsl_earth'));
+    const chosen = tested.findIndex(
+      (r) => r.id === (location.hash.slice(1) || 'webgl_postprocessing_unreal_bloom'),
+    );
     detail(Math.max(0, chosen));
     render();
   </script>

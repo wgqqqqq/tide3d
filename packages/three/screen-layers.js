@@ -23,7 +23,9 @@ export class ScreenLayers {
   #depth;
   #display;
   #ground = new Color();
-  constructor(display = false) {
+  #samples;
+  constructor(display = false, samples = 4) {
+    this.#samples = samples;
     this.#display = display;
   }
   reset() {
@@ -57,7 +59,7 @@ export class ScreenLayers {
     this.#last = camera;
     const t = (this.targets[i] ??= new WebGLRenderTarget(w, h, {
       type: this.#display ? UnsignedByteType : HalfFloatType,
-      samples: 4,
+      samples: this.#samples,
     }));
     t.setSize(w, h);
     this.count++;

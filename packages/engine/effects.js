@@ -1,6 +1,7 @@
 import { displayTransform, bright, blur, composite } from './bloom-glsl.js';
 import {
   ACESFilmicToneMapping,
+  NeutralToneMapping,
   AdditiveBlending,
   Color,
   BackSide,
@@ -313,9 +314,14 @@ export class ParticleEmitter {
 }
 
 // Mirror aces_display in src/driven/shading.wgsl for post-processed frames.
-// A negative value bypasses the fit. Zero exposure must still map to black.
+// Keep the existing packed uniform across all display passes: -1 for
+// bypass, >=0 for ACES and -2-exposure for PBR Neutral.
 export const displayExposure = (renderer) =>
-  renderer.toneMapping === ACESFilmicToneMapping ? renderer.toneMappingExposure : -1;
+  renderer.toneMapping === ACESFilmicToneMapping
+    ? renderer.toneMappingExposure
+    : renderer.toneMapping === NeutralToneMapping
+      ? -2 - renderer.toneMappingExposure
+      : -1;
 // One camera target followed by a real full-screen shader. No per-frame
 // resource creation. The renderer translates sampling orientation for us.
 export class ColorGrade {
@@ -553,7 +559,8 @@ export class PlanarReflection {
     return this.#resolve.mesh.material.uniforms.strength.value;
   }
   set strength(value) {
-    if (!nonnegative(value) || value > 1) throw RangeError('Expected reflection strength in [0, 1]');
+    if (!nonnegative(value) || value > 1)
+      throw RangeError('Expected reflection strength in [0, 1]');
     this.#resolve.mesh.material.uniforms.strength.value = value;
   }
   get position() {

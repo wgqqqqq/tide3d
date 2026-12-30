@@ -130,27 +130,42 @@ fn hide(@builtin(global_invocation_id) id: vec3u) {
             assert_eq!(r.stats().instances, 0);
         }
     }
-    // Host blending needs CPU depth keys. Reject before rendering instead of
-    // manufacturing a sort position or reading a transform back from the GPU.
-    r.resident_output(d, q, 1, 1)?;
-    let mut encoder = d.create_command_encoder(&Default::default());
+
+    // Transparent streams have one object sort key. A producer-owned instance
+    // must blend like the identical CPU input, without acquiring a CPU shadow.
+    let mut row = model([0., 0.5, 0., -1.], 0);
+    row.matrix[0] = 8.;
+    row.matrix[5] = 8.;
+    reference.sync(d, q, 1, &[row])?;
+    let source = r.resident_output(d, q, 1, 1)?;
+    q.write_buffer(&source, 0, bytemuck::bytes_of(&row));
     let mut view = [0.; 56];
     view[..16].copy_from_slice(&Mat4::IDENTITY.to_cols_array());
     view[25] = 1.;
-    let result = r.render_three(
-        Frame {
-            device: d,
-            queue: q,
-            target: &rig.view,
-            encoder: &mut encoder,
-            format: rig.target.format(),
-            size: (64, 64),
-        },
-        &mut rig.app,
-        &view,
-        &[1., 1., 1., 32., 0., 1., 0., 0.],
-    );
-    assert!(result.unwrap_err().contains("non-blended"));
+    let blended = |renderer: &mut BatchRenderer, opacity: f32| -> Result<Vec<u8>> {
+        let mut encoder = d.create_command_encoder(&Default::default());
+        let mut settings = App::new();
+        settings.set_render_mode(RenderMode::GpuDriven);
+        renderer.render_three(
+            Frame {
+                device: d,
+                queue: q,
+                target: &rig.view,
+                encoder: &mut encoder,
+                format: rig.target.format(),
+                size: (64, 64),
+            },
+            &mut settings,
+            &view,
+            &[1., 1., 1., 32. + (255. - opacity) * 256., 0., 1., 0., 0.],
+        )?;
+        rig.read_frame(renderer, encoder, Some(1))
+    };
+    let half = blended(&mut r, 128.)?;
+    assert!(half.as_chunks::<4>().0.iter().any(|p| *p != half[..4]));
+    assert!(half == blended(&mut reference, 128.)?);
+    assert!(half != blended(&mut r, 255.)?);
+    assert!(r.resident_instances(1).is_none());
     r.remove(1);
     assert!(r.resident_output(d, q, 1, 1).is_err());
     Ok(())

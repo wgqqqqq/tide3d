@@ -70,6 +70,8 @@ function passCounters(backend) {
     nativeCulled: 0,
     nativeCullBytes: 0,
     canvasUploadBytes: 0,
+    nodeSurfaceMeshes: 0,
+    nodeShaderMeshes: 0,
     gpuShaderBatches: 0,
     gpuShaderUpdates: 0,
     packedBatches: 0,
@@ -121,7 +123,9 @@ export class TargetPasses {
   #resources;
   #frustum = new Frustum();
   #clip = new Matrix4();
-  constructor(backend) {
+  #samples;
+  constructor(backend, samples = 4) {
+    this.#samples = samples;
     this.backend = backend;
     requireValue(backend.target_draw, 'this host does not expose target passes');
     this.#resources = new TargetResources(backend);
@@ -150,6 +154,10 @@ export class TargetPasses {
   draw(target, scene, camera, canvas, clear, info, mixedObjects = null, preserve = false) {
     const backend = this.backend;
     const c = passCounters(backend);
+    // A standalone canvas transfer is a single-sampled fullscreen pass.
+    // Mixed shaders share the main camera's depth and color attachments.
+    c.samples = (target?.samples ?? (mixedObjects ? this.#samples : 0)) === 4 ? 4 : 1;
+    c.alphaToCoverage = 0;
     const attachment = target ? this.#resources.attachment(target, c) : null;
     const id = attachment?.id ?? 0;
     const bg = mixedObjects ? clear : (scene.background ?? clear);

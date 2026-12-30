@@ -47,6 +47,7 @@ function evaluate(node, id, index, channel, time) {
 export function instancePalette(object, m, entry, time, register) {
   if (
     m.outputNode ||
+    m.opacityNode ||
     m.normalNode ||
     m.roughnessNode ||
     (m.metalnessNode && !m.isMeshStandardMaterial)

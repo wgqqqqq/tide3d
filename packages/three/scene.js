@@ -1,6 +1,6 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
-import { BackSide, DoubleSide, FrontSide, Frustum, Matrix4 } from './three.core.js';
+import { BackSide, DoubleSide, FrontSide, Frustum, Matrix4, Vector4 } from './three.core.js';
 import { InstanceRuns, instanceSource } from './instances.js';
 import { TransformSync } from './tree.js';
 import { hasPose } from './skin.js';
@@ -13,6 +13,7 @@ import { intersects, sceneView } from './scene-lights.js';
 import {
   basicCube,
   clippingRow,
+  describeMaterial,
   materialView,
   activeAO,
   fragmentAO,
@@ -106,6 +107,7 @@ export class SceneSync {
   #resources = new SceneResources(this.#surfaces, () => this.invalidateSnapshot());
   #frustum = new Frustum();
   #clip = new Matrix4();
+  #sortCenter = new Vector4();
   #closed = false;
 
   dispose() {
@@ -156,6 +158,8 @@ export class SceneSync {
     renderer = null,
   ) {
     const custom = [];
+    // Older direct SceneSync clients do not supply a renderer and use the 4x packet.
+    const samples = (renderer?.currentSamples ?? 4) === 4 ? 4 : 1;
     const stamp = globalThis.performance?.now() ?? Date.now();
     this.#nodeEpoch ??= stamp;
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
@@ -194,6 +198,7 @@ export class SceneSync {
           height,
           background,
           exposure,
+          samples,
           shadows,
           shadowMap?.type,
           unsupportedPrimitives,
@@ -249,6 +254,8 @@ export class SceneSync {
       ...matrix,
       matrixMs,
       cameraTarget: target,
+      samples,
+      alphaToCoverage: 0,
       skippedShaderPrimitives: 0,
       materialVariants: 0,
       materialReused: 0,
@@ -304,6 +311,8 @@ export class SceneSync {
       textureBytes: 0,
       canvasUploadBytes: 0,
       textureReuses: 0,
+      nodeSurfaceMeshes: 0,
+      nodeShaderMeshes: 0,
       gpuShaderBatches: 0,
       gpuShaderUpdates: 0,
       bakedShaders: 0,
@@ -334,7 +343,7 @@ export class SceneSync {
     });
     const materialRows = [];
     clippingRow(renderer?.clippingPlanes, materialRows);
-    const { view, shadowVolume } = sceneView(
+    const { view, shadowVolume, cubeSky } = sceneView(
       this.#resources,
       backend,
       scene,
@@ -356,6 +365,8 @@ export class SceneSync {
       if (exposure < 0) view.push(-3, -1 - exposure);
       else view.push(-2, exposure);
     }
+    // The optional trailer follows the output transform and precedes draw order.
+    if (samples === 1) view.push(-5, 1);
     const frustum = this.#frustum;
     frustum.setFromProjectionMatrix(
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
@@ -365,7 +376,7 @@ export class SceneSync {
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
-    const sky = skyMesh(scene, camera, exposure, daylight);
+    const sky = skyMesh(scene, camera, exposure, daylight, cubeSky);
     if (sky) objects.push(sky);
     const worldCount = objects.length;
     if (overlay?.children.length) {
@@ -379,12 +390,16 @@ export class SceneSync {
     const register = (entry, m, local, extra) => {
       // Keep local plane coefficients out of the batch key so moving a
       // plane only updates the view, never geometry or instance data.
-      const style = extra ? entry.style + ':' + m.id : entry.style;
+      const coverage =
+        (m.alphaToCoverage && samples === 4 ? 1 : 0) |
+        (m[Symbol.for('tide3d.circleCoverage')] ?? 0);
+      const style = extra || coverage ? entry.style + ':' + m.id : entry.style;
       let slot = slots.get(style);
       if (slot === undefined) {
         slot = slots.size;
         if (slot >= 255) fail('at most 255 visible material variants per frame');
         slots.set(style, slot);
+        if (coverage) materialRows.push(16777230, slot, coverage, 0, 0, 0);
         if (extra)
           materialView(m, slot, local, materialRows, counters.environmentMap === 'pending');
         if (backend.render_materials) styles.push(entry.style);
@@ -406,6 +421,7 @@ export class SceneSync {
       }
       return slot;
     };
+    let nodeSurfaces;
     objects.forEach((object, index) => {
       const original = object;
       const screen = index >= worldCount;
@@ -507,13 +523,39 @@ export class SceneSync {
       if (!m.visible) return;
       if (original.isSprite) counters.sprites++;
       const strict = layer && !diagnostic;
+      let nodeTint = false;
       if (m.isNodeEffect && !m.isInstanceNodeMaterial && m.tideNodeShader) {
         if (!strict) fail('Node material graphs require the native shader path');
-        m = m.tideNodeShader(lights, (stamp - this.#nodeEpoch) / 1000);
+        const elapsed = (stamp - this.#nodeEpoch) / 1000;
+        nodeSurfaces ??= new Map();
+        if (!nodeSurfaces.has(m)) nodeSurfaces.set(m, m.tideNodeSurface(elapsed));
+        const surface = nodeSurfaces.get(m);
+        if (surface) {
+          counters.nodeSurfaceMeshes++;
+          nodeTint = !!m.colorNode;
+          m = surface;
+        } else {
+          const needsShadows =
+            shadows && (object.castShadow || (object.receiveShadow && !m.isMeshBasicMaterial));
+          const needsEnvironment = m.envMap || (m.isMeshStandardMaterial && scene.environment);
+          if (needsShadows || needsEnvironment)
+            fail(
+              describeMaterial(object, m, target) +
+                'This node graph cannot use ' +
+                (needsShadows ? 'shadows' : 'environment lighting') +
+                '. Use surface nodes with uniform factors and UV0 maps.',
+            );
+          counters.nodeShaderMeshes++;
+          m = m.tideNodeShader(lights, elapsed);
+        }
       }
       if (
         depthAlpha &&
-        (m.transparent || m.isShaderMaterial || m.depthWrite === false || m.depthTest === false)
+        (m.transparent ||
+          (m.alphaToCoverage && samples === 4) ||
+          m.isShaderMaterial ||
+          m.depthWrite === false ||
+          m.depthTest === false)
       )
         fail('Linear depth postprocessing requires opaque, depth-writing scene materials');
       this.#materials.validate(object, m, scene, backend, info, target, strict);
@@ -543,6 +585,7 @@ export class SceneSync {
         : (g.index?.count ?? g.attributes.position.count) - start;
       const count = Math.min(range.count, available);
       if (count <= 0) return;
+      if (m.alphaToCoverage && samples === 4) counters.alphaToCoverage++;
       if (
         !Number.isSafeInteger(start) ||
         start < 0 ||
@@ -563,6 +606,7 @@ export class SceneSync {
       const perBatch =
         object === sky ||
         m.isMeshNormalMaterial ||
+        nodeTint ||
         object.isInstancedMesh ||
         Math.max(m.color.r, m.color.g, m.color.b) > 1;
       // A shared material can occur in several shader variants within one
@@ -606,7 +650,7 @@ export class SceneSync {
       const batchKey =
         object.isInstancedMesh || hasPose(object) || baked || m.transparent
           ? 'o' + object.id
-          : extra || surface || m.emissiveMap || perBatch
+          : extra || surface || m.alphaToCoverage || m.emissiveMap || perBatch
             ? 'm' + m.id + ':' + shadowFlags + (mirrored ? ':mirror' : '')
             : entry.style;
       const key =
@@ -627,6 +671,24 @@ export class SceneSync {
           let group = original.parent;
           while (group && !group.isGroup) group = group.parent;
           view.push(b.id, order(group?.renderOrder ?? 0), order(original.renderOrder), original.id);
+          // Expansion clips a changing subset of a cloud or strip. Its
+          // camera-space AABB is not the source object's sorting center.
+          if (
+            original.isPoints ||
+            original.isLine ||
+            (original.isSprite && object[instanceSource])
+          ) {
+            const center = this.#sortCenter;
+            if (original.isSprite) center.setFromMatrixPosition(original.matrixWorld);
+            else {
+              const source = original.geometry;
+              if (source.boundingSphere === null) source.computeBoundingSphere();
+              center.copy(source.boundingSphere.center).applyMatrix4(original.matrixWorld);
+            }
+            // Use the same clip-Z row as native meshes, after WebGL depth conversion.
+            const z = center.x * view[2] + center.y * view[6] + center.z * view[10] + view[14];
+            materialRows.push(16777232, b.id, z, 0, 0, 0);
+          }
         }
         b.start = start;
         b.count = count;
@@ -724,6 +786,7 @@ export class SceneSync {
       triangles += shaders.render.triangles;
       for (const key of [
         'passDraws',
+        'alphaToCoverage',
         'passBytes',
         'passEdits',
         'passExpandedBytes',
@@ -780,7 +843,11 @@ export class SceneSync {
       !counters.bakedShaders &&
       objects.every(
         (o) =>
-          o.isMesh && !o.isSkinnedMesh && !o.morphTargetInfluences && !o.material?.isShaderMaterial,
+          o.isMesh &&
+          !o.isSkinnedMesh &&
+          !o.morphTargetInfluences &&
+          !o.material?.isShaderMaterial &&
+          !o.material?.isNodeMaterial,
       )
     ) {
       const bindings = objects
@@ -807,6 +874,8 @@ export class SceneSync {
         for (const name in idle) if (typeof idle[name] === 'number') idle[name] = 0;
         for (const field of [
           'materialSlots',
+          'samples',
+          'alphaToCoverage',
           'environmentIntensity',
           'physicalApproximations',
           'environmentApproximations',

@@ -184,6 +184,16 @@ async function run(browser, id, host) {
       if (errors.length) throw Error(errors[0]);
       await page.screenshot({ path: file + '.off.png' });
     }
+    if (report.effect === 'strength') {
+      report.variants = {};
+      for (const name of ['threshold', 'tint', 'neutral']) {
+        const params = await page.evaluate((v) => window.bloomVariant(v), name);
+        assert.equal(params.tick, frame.tick);
+        report.variants[name] = params;
+        if (errors.length) throw Error(errors[0]);
+        await page.screenshot({ path: file + '.' + name + '.png' });
+      }
+    }
     report.status = 'partial';
     report.api = 'pass';
     report.note = '主场景已绘制，画面待比对';

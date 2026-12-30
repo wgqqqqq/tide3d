@@ -98,7 +98,7 @@ const skyOffset = [0, 0.0003, 0.00075],
   limb = [0.561, 0.479, 0.3568],
   center = [0.6585, 0.7815, 0.9648];
 function bake(u) {
-  const width = 512,
+  const width = 1024,
     height = width / 2;
   const data = new Uint16Array(width * height * 4);
   const sun = u.sunPosition.clone().normalize();

@@ -90,7 +90,7 @@ if (renderer) {
 ```
 
 - 默认 `T.NoToneMapping`。直接绘制时，ACES 在线性颜色上执行，单个材质可用 `toneMapped: false` 跳过。普通相机渲染目标保留线性颜色，依赖超亮值时请选择半浮点目标。自定义离屏管线以前若依赖提前映射的图像，需要在最终输出时执行转换。
-- `Bloom` 先保留线性 HDR、提取亮部、模糊并相加，最后按曝光做一次 ACES 和 sRGB 输出。`toneMappingExposure` 可以为 0，改曝光不改变提取阈值。`ColorGrade` 在颜色调整后执行同一输出转换，写回离屏目标时保留线性结果。
+- `Bloom` 先保留线性 HDR、提取亮部、模糊并相加，最终输出可选 ACES、Neutral 或不做色调映射，再执行一次 sRGB 转换。`toneMappingExposure` 可以为 0，改曝光不改变提取阈值。`ColorGrade` 在颜色调整后执行同一输出转换，写回离屏目标时保留线性结果。
 - 全屏变换不会保留各个材质的 `toneMapped` 标记。`Bloom` 的游戏 HUD 最后叠加，`ColorGrade` 则会连同 HUD 一起处理。这是内部 HDR 运算，屏幕输出仍为 sRGB。未实现 HDR 显示器输出、自动曝光或任意 three.js 后处理链。
 - 在[灯影水门](../../examples/glow-lab/README.md)按 T 切换档位。[色块回归](../../tools/three/reference/hdr-output.mjs)用相同的发光材质对照 three.js r188 的 WebGLRenderer。
 
@@ -143,7 +143,9 @@ composer.addPass(new OutputPass());
 renderer.setAnimationLoop(() => composer.render());
 ```
 
-`strength` 控制强度，`radius` 在 0 到 1 之间混合各层权重，`threshold` 以线性亮度筛选光源。五层半浮点纹理从画布的一半依次缩小到 1/32，水平与垂直分开模糊。最终合成到不透明画布，使用 ACES 或关闭色调映射。设 `glow.enabled = false` 可以在相同曝光下对照效果。退出时停止循环并调用 `composer.dispose()`。
+`strength` 控制强度，`radius` 在 0 到 1 之间混合各层权重，`threshold` 以线性亮度筛选光源。五层半浮点纹理从画布的一半依次缩小到 1/32，水平与垂直分开模糊。五层分别按 r188 的有限高斯核取样，在半分辨率合成后上采样，叠加至线性场景。相邻的 `OutputPass` 可合并到最后一次绘制。设 `glow.enabled = false` 可以在相同曝光下对照效果。退出时停止循环并调用 `composer.dispose()`。
+
+可用 `glow.bloomTintColors[0].set(1, 0.7, 0.4)` 给最小范围的光晕加暖色，数组中的五个 `Vector3` 默认都是白色。`renderer.toneMapping` 可选 `T.ACESFilmicToneMapping`、`T.NeutralToneMapping` 或 `T.NoToneMapping`。曝光只在有色调映射时生效。合成器默认创建单采样离屏目标，画布的 `antialias` 不会改变离屏目标。需要 4× MSAA 时向合成器传入 `new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples: 4 })`。
 
 `RenderPass` 放在最前。显示到画布需要一个 `OutputPass`。在线性色彩阶段可插入和重排 `ShaderPass`、`UnrealBloomPass`，在输出变换之后可以做 FXAA。`ShaderPass` 接收含 `uniforms`、`fragmentShader` 和可选 `vertexShader` 的着色器定义或现有 `ShaderMaterial`，默认输入采样器名为 `tDiffuse`。
 

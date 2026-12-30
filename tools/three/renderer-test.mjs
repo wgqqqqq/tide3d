@@ -271,7 +271,7 @@ const relight = () => renderer.render(fixed, camera);
 relight();
 assert.deepEqual(
   Array.from(backend.view.slice(56)),
-  [-16777216, 3, 3, 7, 11, 19, -1, 1, 5, 0.75, 0.25, 1, 0xff0000, 2, 0, 0, 0, 18, -2, 1.25],
+  [-16777216, 3, 3, 7, 11, 19, -1, 1, 5, 0.75, 0.25, 1, 0xff0000, 2, 0, 0, 0, 18, -2, 1.25, -5, 1],
 );
 aim.position.x += 2;
 relight();
@@ -305,7 +305,8 @@ assert.equal(backend.view[33], 0);
 renderer.shadowMap.enabled = true;
 relight();
 assert.equal(backend.view[33], -512);
-assert.deepEqual(Array.from(backend.view.slice(-2)), [-3, 1.25]);
+assert.deepEqual(Array.from(backend.view.slice(-4)), [-3, 1.25, -5, 1]);
+assert.equal(info.tide.samples, 1);
 let uploads = 0,
   projectorDrops = 0;
 backend.projector_image = (w, h, p, srgb) => {
@@ -345,13 +346,13 @@ relight();
 assert.equal(backend.view[33], 0);
 for (let i = 0; i < 6; i++) fixed.add(new T.SpotLight());
 relight();
-assert.equal(backend.view.length, 56 + 7 * 12 + 6 + 2);
+assert.equal(backend.view.length, 56 + 7 * 12 + 6 + 2 + 2);
 assert.equal(projectorDrops, 1);
 fixed.add(new T.PointLight());
 assert.throws(relight, /at most 8/);
 spot.visible = false;
 relight();
-assert.equal(backend.view.length, 56 + 6 * 12 + 2 * 6 + 2);
+assert.equal(backend.view.length, 56 + 6 * 12 + 2 * 6 + 2 + 2);
 
 // Warmup and camera targets share one autonomous batch, even for unlit streaks.
 const streaks = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 2);

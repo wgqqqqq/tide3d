@@ -79,6 +79,8 @@ export function geometryStats(): {
 export interface WebGLRendererParameters {
   canvas?: HTMLCanvasElement;
   antialias?: boolean;
+  /** 4 enables MSAA. 1 forces a single sample. 0 follows antialias (default false). */
+  samples?: 0 | 1 | 4;
   alpha?: false;
   /** Accepted as a hint. Device selection is host controlled. */
   powerPreference?: 'high-performance' | 'low-power' | 'default';
@@ -87,6 +89,10 @@ export interface TideFrameInfo {
   /** Lit camera attachment handle. Zero is the main view. */
   readonly shaderPolicy?: 'strict' | 'legacy';
   readonly cameraTarget?: number;
+  /** Actual color attachment sample count, before any fullscreen display pass. */
+  readonly samples: 1 | 4;
+  /** Number of submitted objects using hardware alpha-to-coverage. */
+  readonly alphaToCoverage: number;
   /** Screen-space meshes submitted separately from world extraction. */
   readonly overlayMeshes?: number;
   /** Shader-driven points and lines omitted by the opt-in skip policy. */
@@ -158,6 +164,9 @@ export interface TideFrameInfo {
   readonly nativeCullBytes: number;
   readonly canvasUploadBytes: number;
   readonly matrixFallbacks: number;
+  /** Visible node graphs evaluated through the scene material or custom shader path. */
+  readonly nodeSurfaceMeshes: number;
+  readonly nodeShaderMeshes: number;
   readonly gpuShaderBatches: number;
   readonly gpuShaderUpdates: number;
   readonly packedBatches: number;
@@ -187,11 +196,17 @@ export interface TideFrameInfo {
   readonly physicalApproximations: number;
   /** Objects with a per-material envMap that cannot be sampled. */
   readonly environmentApproximations: number;
-  /** Scene lighting uses a prefiltered approximation of the source panorama. */
-  readonly environmentMap: 'none' | 'pending' | 'equirectangular' | 'equirectangular-hdr';
+  /** Probe source submitted for the current view. */
+  readonly environmentMap:
+    | 'none'
+    | 'pending'
+    | 'equirectangular'
+    | 'equirectangular-hdr'
+    | 'cube'
+    | 'cube-hdr';
   readonly environmentIntensity: number;
-  /** Number of scene environment probes filtered this pass. */
   readonly dynamicPoints: number;
+  /** Number of new environment source revisions submitted this pass. */
   readonly environmentBakes: number;
   readonly expandedPoints: number;
   /** Visible Sprite draws submitted by this scene pass. */
@@ -214,6 +229,8 @@ export class TideRenderer {
   setNodesHandler(handler: { readonly isWebGLNodesHandler: true }): void;
   constructor(parameters?: WebGLRendererParameters);
   readonly isTideRenderer: true;
+  readonly samples: 0 | 1 | 4;
+  readonly currentSamples: 0 | 1 | 4;
   /** @internal Screen-space root for GamePanel and HUD composition. */
   readonly overlayRoot: import('three/src/Three.Core.js').Scene;
   diagnostics: boolean;

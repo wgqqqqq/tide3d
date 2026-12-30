@@ -24,6 +24,7 @@ import {
 
 const cache = new WeakMap();
 const screens = new WeakMap();
+const cubeSkies = new WeakMap();
 let half;
 function fail(reason) {
   throw Error('TIDE_SKY_UNSUPPORTED: ' + reason);
@@ -181,7 +182,7 @@ function screen(scene, camera, map) {
   return mesh;
 }
 
-export function skyMesh(scene, camera, exposure, daylight) {
+export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
   const map = daylight ? daylight.tidePanorama() : panorama(scene.background);
   if (!map?.isTexture) return null;
   if (map.mapping === UVMapping) return screen(scene, camera, map);
@@ -222,6 +223,24 @@ export function skyMesh(scene, camera, exposure, daylight) {
     image.height < 1
   )
     fail('invalid panorama dimensions');
+  if (cubeSky && !daylight) {
+    // Reuse the resident, unfiltered source faces. Their sky direction
+    // is the local sphere normal, independent of the probe rotation.
+    let mesh = cubeSkies.get(scene);
+    if (!mesh) {
+      mesh = sphere();
+      mesh.material.map = null;
+      cubeSkies.set(scene, mesh);
+    }
+    mesh.material.envMap = scene.background;
+    mesh.material.color.setScalar(intensity);
+    mesh.material.toneMapped = map.colorSpace !== SRGBColorSpace;
+    mesh.position.setFromMatrixPosition(camera.matrixWorld);
+    mesh.rotation.copy(scene.backgroundRotation);
+    mesh.scale.setScalar(camera.far * 0.99);
+    mesh.updateMatrixWorld();
+    return mesh;
+  }
   let current = cache.get(scene);
   const version = map.source.version;
   if (

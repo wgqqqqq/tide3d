@@ -108,10 +108,18 @@ export class TideRenderer {
   #width;
   #height;
   #clear = new Color(0);
-  constructor({ canvas, antialias = true, alpha = false, context } = {}) {
+  #samples;
+  get samples() {
+    return this.#samples;
+  }
+  get currentSamples() {
+    return this.#target?.samples ?? this.#samples;
+  }
+  constructor({ canvas, antialias = false, samples = 0, alpha = false, context } = {}) {
     if (context || alpha)
       throw new Error('Tide3D requires an opaque canvas without an existing GL context');
-    if (!antialias) console.warn('Tide3D uses fixed 4x MSAA');
+    if (![0, 1, 4].includes(samples)) throw RangeError('Expected samples = 0, 1 or 4');
+    this.#samples = samples || (antialias ? 4 : 0);
     this.domElement = canvas ?? document.createElement('canvas');
     this.#width = this.domElement.width;
     this.#height = this.domElement.height;
@@ -237,7 +245,7 @@ export class TideRenderer {
   clearDepth() {
     if (!this.#manual || this.#target)
       throw Error('clearDepth() requires a manually cleared screen animation frame');
-    (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer)).clearDepth();
+    (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer, this.#samples)).clearDepth();
   }
   getContext() {
     return renderbufferQueries;
@@ -259,7 +267,7 @@ export class TideRenderer {
     if (!color && !depth && !stencil) return;
     if (!color || !depth) throw Error('Tide3D currently clears color and depth together');
     if (!this.#backend) throw Error('Await renderer.ready before clear()');
-    this.#passes ??= new TargetPasses(this.#backend);
+    this.#passes ??= new TargetPasses(this.#backend, this.#samples);
     if (this.#inFrame && !this.autoClear && !this.#target) {
       this.#manual = true;
       this.#layers?.reset();
@@ -337,6 +345,7 @@ export class TideRenderer {
           upload: backend.upload.bind(backend),
           mip_base: backend.mip_base?.bind(backend),
           projector_image: backend.projector_image?.bind(backend),
+          environment_cube: backend.environment_cube?.bind(backend),
           environment_hdr: backend.environment_hdr?.bind(backend),
           environment_image: backend.environment_image?.bind(backend),
           environment_light: backend.environment_light?.bind(backend),
@@ -430,7 +439,7 @@ export class TideRenderer {
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {
       this.#sync.invalidateSnapshot();
-      this.#passes ??= new TargetPasses(this.#backend);
+      this.#passes ??= new TargetPasses(this.#backend, this.#samples);
       this.#passes.draw(
         this.#target,
         scene,
@@ -443,7 +452,7 @@ export class TideRenderer {
       );
     } else {
       const target = layered
-        ? (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer)).next(
+        ? (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer, this.#samples)).next(
             this.domElement,
             camera,
             this.#scissorTest ? this.#scissor : null,
@@ -451,7 +460,7 @@ export class TideRenderer {
             scene.background,
           )
         : this.#target;
-      if (target) this.#passes ??= new TargetPasses(this.#backend);
+      if (target) this.#passes ??= new TargetPasses(this.#backend, this.#samples);
       this.#sync.draw(
         this.#backend,
         scene,
@@ -473,7 +482,7 @@ export class TideRenderer {
           : (objects) => {
               if (!this.#backend.target_layer)
                 throw Error('ShaderMaterial requires an updated Tide3D backend with target_layer');
-              this.#passes ??= new TargetPasses(this.#backend);
+              this.#passes ??= new TargetPasses(this.#backend, this.#samples);
               const stats = { render: { frame: 0 } };
               this.#passes.draw(
                 target,

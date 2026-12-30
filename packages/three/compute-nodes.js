@@ -2,14 +2,7 @@
 // a single GPU allocation. Queue uniforms by value, then dispatch in submission
 // order when the matching billboard stream is consumed. No CPU readback.
 import { NodeExpression, asNode, widthOf } from './node-expressions.js';
-import {
-  SpriteMaterial,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  DataTexture,
-  InstancedMesh,
-  LinearFilter,
-} from './three.core.js';
+import { SpriteMaterial, MeshBasicMaterial, PlaneGeometry, InstancedMesh } from './three.core.js';
 import { instanceSource } from './instances.js';
 
 export const instanceIndex = new NodeExpression('index');
@@ -234,7 +227,8 @@ function createGraph(material) {
  matrices[start+14u]=bitcast<u32>(origin.z);
  matrices[start+15u]=0x3f800000u;
  let c=clamp(v${arrays.indexOf(color.value)},vec3f(0.),vec3f(1.));
- matrices[start+16u]=(config.y<<24u)|pack4x8unorm(vec4f(pow(c,vec3f(1./2.2)),0.));
+ let srgb=select(1.055*pow(c,vec3f(1./2.4))-0.055,c*12.92,c<=vec3f(0.0031308));
+ matrices[start+16u]=(config.y<<24u)|pack4x8unorm(vec4f(srgb,0.));
  }`;
   // ctrl[0] is camera right.x. The affine padding at [3] carries the
   // dispatch count and is cleared as the columns are written.
@@ -300,29 +294,11 @@ function createGraph(material) {
   };
 }
 function billboard(graph) {
-  const n = 64,
-    data = new Uint8Array(n * n * 4);
-  for (let i = 0; i < n * n; i++) {
-    const u = ((i % n) + 0.5) / n,
-      v = (Math.floor(i / n) + 0.5) / n;
-    data.set(
-      [
-        graph.tint ? 255 * u : 255,
-        graph.tint ? 255 * v : 255,
-        graph.tint ? 0 : 255,
-        (u - 0.5) ** 2 + (v - 0.5) ** 2 <= 0.25 ? 255 : 0,
-      ],
-      4 * i,
-    );
-  }
-  const map = new DataTexture(data, n, n);
-  map.magFilter = map.minFilter = LinearFilter;
-  map.needsUpdate = true;
-  const mesh = new InstancedMesh(
-    new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({ map, alphaTest: 0.5 }),
-    graph.count,
-  );
+  // Evaluate shapeCircle and the optional UV tint directly at fragment
+  // coordinates. The coverage derivative depends on projected sprite size.
+  const material = new MeshBasicMaterial();
+  material[Symbol.for('tide3d.circleCoverage')] = graph.tint ? 6 : 2;
+  const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, graph.count);
   mesh.frustumCulled = false;
   const matrix = mesh.instanceMatrix;
   mesh[instanceSource] = {
@@ -349,6 +325,16 @@ export class SpriteNodeMaterial extends SpriteMaterial {
     }
     const graph = this.#graph;
     if (sprite.count !== graph.count) throw RangeError('Expected one sprite per storage element');
+    const material = this.#mesh.material;
+    material.visible = this.visible;
+    material.transparent = this.transparent;
+    material.alphaToCoverage = this.alphaToCoverage;
+    material.alphaTest = this.alphaTest;
+    material.blending = this.blending;
+    material.depthTest = this.depthTest;
+    material.depthWrite = this.depthWrite;
+    material.fog = this.fog;
+    material.toneMapped = this.toneMapped;
     graph.update(camera, this.scaleNode.value);
     this.#mesh[instanceSource].revision++;
     return this.#mesh;
@@ -357,7 +343,6 @@ export class SpriteNodeMaterial extends SpriteMaterial {
     this.#graph?.release();
     if (this.#mesh) {
       this.#mesh.geometry.dispose();
-      this.#mesh.material.map.dispose();
       this.#mesh.material.dispose();
       this.#mesh.dispose();
     }

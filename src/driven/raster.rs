@@ -48,6 +48,7 @@ struct View {
     hemisphere: [[f32; 4]; 3],
     point_decay: [[f32; 4]; 2],
     dynamic_points: DynamicPoints,
+    coverage: [u32; 32],
 }
 
 /// Host batches use one material per draw. Bitsets hold one flag per palette
@@ -56,11 +57,15 @@ struct View {
 pub(crate) struct HostView {
     // External batch id -> Group.renderOrder, object.renderOrder and object id.
     pub transparent_order: std::collections::HashMap<u32, [f32; 3]>,
+    pub transparent_depth: std::collections::HashMap<u32, f32>,
     pub less_equal_depth: bool,
     pub exposure: Option<f32>,
     pub neutral: bool,
     pub linear_target: bool,
     pub depth_alpha: bool,
+    pub single_sample: bool,
+    // Four bits per material: alpha-to-coverage, circle, UV tint.
+    pub coverage: [u32; 32],
     pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
     pub ground: [f32; 4],
@@ -135,10 +140,10 @@ impl HostView {
 /// Only fixed pipeline state participates in this key. Animating opacity
 /// and alphaTest or changing the texture never compiles a new pipeline.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct DrawState(u8);
+pub(super) struct DrawState(u16);
 impl DrawState {
     fn from_options(options: u32, less_equal_depth: bool) -> Self {
-        let mut state = ((options >> 5) & 7) as u8;
+        let mut state = ((options >> 5) & 7) as u16;
         if options & (1 << 26) != 0 && state & 1 != 0 {
             state |= 8; // additive
         }
@@ -191,14 +196,15 @@ enum Mode {
 
 struct Pipeline {
     format: gpu::TextureFormat,
+    samples: u32,
     direct: gpu::RenderPipeline,
     indirect: Option<gpu::RenderPipeline>,
     variants: std::collections::HashMap<(DrawState, bool), gpu::RenderPipeline>,
 }
 
-struct Targets {
+struct Targets<C = gpu::TextureView> {
     size: (u32, u32),
-    color: gpu::TextureView,
+    color: C,
     depth: gpu::TextureView,
 }
 
@@ -229,7 +235,7 @@ pub(super) struct Raster {
     white: Option<BaseMap>,
     plain: gpu::Buffer,
     pipeline: Option<Pipeline>,
-    targets: Option<Targets>,
+    targets: Option<Targets<Option<gpu::TextureView>>>,
     transmission: Option<Transmission>,
     capture_pipelines: std::collections::HashMap<(DrawState, bool), gpu::RenderPipeline>,
     sample_depth: bool,
@@ -866,7 +872,8 @@ impl Raster {
                 },
             }),
             multisample: gpu::MultisampleState {
-                count: if shadow || capture { 1 } else { SAMPLES },
+                count: if shadow || capture { 1 } else { self.samples() },
+                alpha_to_coverage_enabled: !shadow && !capture && state.0 & 256 != 0,
                 ..Default::default()
             },
             fragment: (format.is_some() || cutout).then_some(gpu::FragmentState {
@@ -884,6 +891,10 @@ impl Raster {
             multiview_mask: None,
             cache: None,
         })
+    }
+
+    pub(super) fn samples(&self) -> u32 {
+        if self.host.single_sample { 1 } else { SAMPLES }
     }
 
     // Once requested keep the depth attachment sampleable across mode changes.
@@ -1312,9 +1323,15 @@ impl Raster {
             self.depth = array(&shadow_map(device, 1, 1));
             self.rebind(device);
         }
-        if self.pipeline.as_ref().is_none_or(|p| p.format != format) {
+        let samples = self.samples();
+        if self
+            .pipeline
+            .as_ref()
+            .is_none_or(|p| p.format != format || p.samples != samples)
+        {
             self.pipeline = Some(Pipeline {
                 format,
+                samples,
                 variants: Default::default(),
                 direct: self.pipeline(device, Some(format), false),
                 indirect: self
@@ -1328,14 +1345,14 @@ impl Raster {
             let attachment = |format| {
                 device
                     .create_texture(&gpu::TextureDescriptor {
-                        label: Some("indexed MSAA"),
+                        label: Some("indexed color/depth attachment"),
                         size: gpu::Extent3d {
                             width: size.0,
                             height: size.1,
                             depth_or_array_layers: 1,
                         },
                         mip_level_count: 1,
-                        sample_count: SAMPLES,
+                        sample_count: samples,
                         dimension: gpu::TextureDimension::D2,
                         format,
                         usage: gpu::TextureUsages::RENDER_ATTACHMENT
@@ -1350,7 +1367,7 @@ impl Raster {
             };
             self.targets = Some(Targets {
                 size,
-                color: attachment(format),
+                color: (samples > 1).then(|| attachment(format)),
                 depth: attachment(DEPTH),
             });
         }
@@ -1374,6 +1391,7 @@ impl Raster {
             hemisphere: self.host.hemisphere,
             point_decay: self.host.point_decay,
             dynamic_points: self.host.dynamic_points,
+            coverage: self.host.coverage,
             settings: [
                 size.0 as f32,
                 size.1 as f32,
@@ -1412,29 +1430,39 @@ impl Raster {
         len
     }
 
-    pub(super) fn transparent_order(&self, key: super::Key) -> [f32; 3] {
+    pub(super) fn transparent_order(&self, key: super::Key, depth: f32) -> [f32; 4] {
         if let super::Key::External(id) = key
-            && let Some(order) = self.host.transparent_order.get(&id)
+            && let Some(&[group, object, object_id]) = self.host.transparent_order.get(&id)
         {
-            return *order;
+            let z = self
+                .host
+                .transparent_depth
+                .get(&id)
+                .copied()
+                .unwrap_or(depth);
+            return [group, object, -z, object_id];
         }
-        [0.; 3]
+        [0., 0., -depth, 0.]
     }
 
     pub(super) fn state(&self, slot: u8) -> DrawState {
         let i = usize::from(slot);
-        DrawState::from_options(
+        let mut state = DrawState::from_options(
             self.host.options[i / 32][i % 32],
             self.host.less_equal_depth,
-        )
+        );
+        if self.host.coverage[i / 8] & (1 << ((i % 8) * 4)) != 0 {
+            state.0 |= 256;
+        }
+        state
     }
 
     pub(super) fn prepare_variants(&mut self, device: &gpu::Device, indirect: bool) {
         if self.host.sky[3] == 0. {
             return;
         }
-        for &options in self.host.options.iter().flatten() {
-            let state = DrawState::from_options(options, self.host.less_equal_depth);
+        for slot in 0..=u8::MAX {
+            let state = self.state(slot);
             let key = (state, indirect);
             let p = self.pipeline.as_ref().unwrap();
             if state == DrawState::default() || p.variants.contains_key(&key) {
@@ -1501,12 +1529,16 @@ impl Raster {
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("Tide3D indexed scene"),
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: &t.color,
-                resolve_target: Some(target),
+                view: t.color.as_ref().unwrap_or(target),
+                resolve_target: t.color.as_ref().map(|_| target),
                 depth_slice: None,
                 ops: gpu::Operations {
                     load: gpu::LoadOp::Clear(clear),
-                    store: gpu::StoreOp::Discard,
+                    store: if t.color.is_some() {
+                        gpu::StoreOp::Discard
+                    } else {
+                        gpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {

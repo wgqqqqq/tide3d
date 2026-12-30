@@ -1,5 +1,5 @@
-//! Small reusable lighting probes. Bake during setup, then freely animate
-//! intensity and rotation without filtering or uploading any new images.
+//! Reusable linear lighting probes. Bake mips on first GPU use and reuse
+//! the result across changes of camera, intensity and rotation.
 use crate::{Texture, Vec3, wgpu as gpu};
 use gpu::util::{DeviceExt, TextureDataOrder};
 use std::{
@@ -8,9 +8,7 @@ use std::{
 };
 
 // Keep directionality at the rough end as well as detail on smooth coatings.
-const SIDE: u32 = 128;
-const LAST: u32 = SIDE.ilog2() - 2;
-const DIFFUSE: u32 = 8;
+const SIDE: u32 = 256;
 
 #[derive(Clone)]
 pub struct Environment {
@@ -20,14 +18,17 @@ pub struct Environment {
     pub rotation: f32,
     data: Arc<Probe>,
 }
+#[derive(Clone)]
 struct Probe {
-    diffuse: Vec<u16>,
-    specular: Vec<u16>,
+    side: u32,
+    pixels: Vec<u16>,
+    sigma: f32,
     transmission: Option<Transmission>,
 }
 
 // One linear north-first panorama, used only for smooth refraction.
 // A prefiltered cube alone blurs glass even for zero thickness.
+#[derive(Clone)]
 struct Transmission {
     width: u32,
     height: u32,
@@ -36,7 +37,7 @@ struct Transmission {
 
 impl Transmission {
     fn from_levels(levels: &[Panorama], north_first: bool) -> Option<Self> {
-        // Reuse the filtered levels already built for specular convolution.
+        // Reuse the source mip selected for probe conversion when possible.
         // Cap retained data at 4 MiB per active HDR source.
         let p = levels.iter().find(|p| p.w <= 1024 && p.h <= 512)?;
         // Even a single texel can contain radiance above one. Keep it
@@ -174,31 +175,20 @@ impl Environment {
             })
             .collect();
         let mut levels = vec![Panorama { w, h, pixels }];
-        while let Some(prev) = levels.last() {
-            if prev.w == 1 && prev.h == 1 {
-                break;
-            }
-            levels.push(prev.reduce());
+        while levels.last().is_some_and(|p| p.w > 2048 || p.h > 1024) {
+            levels.push(levels.last().unwrap().reduce());
         }
-        // A bright light smaller than the spacing of the GGX samples would
-        // flicker or disappear. Integrate each tap over its angular footprint.
-        let area = TAU * PI / (w * h) as f32;
-        let mut env = Self::filtered(|d, omega| {
+        let level = levels.last().unwrap();
+        let side = 1 << (w as u32 / 4).clamp(SIDE, 512).ilog2();
+        let mut env = Self::sampled(side, |d| {
             let u = d.z.atan2(d.x) / TAU + 0.5;
             let v = d.y.clamp(-1., 1.).acos() / PI;
-            let v = if north_first { v } else { 1. - v };
-            let latitude = (1. - d.y * d.y).max(0.).sqrt().max(1. / h as f32);
-            let lod =
-                (0.5 * (omega / (area * latitude)).max(1.).log2()).min((levels.len() - 1) as f32);
-            let i = lod as usize;
-            let a = levels[i].sample(u, v);
-            if lod.fract() == 0. {
-                a
-            } else {
-                a.lerp(levels[i + 1].sample(u, v), lod.fract())
-            }
+            level.sample(u, if north_first { v } else { 1. - v })
         });
         if transmission {
+            while levels.last().is_some_and(|p| p.w > 1024 || p.h > 512) {
+                levels.push(levels.last().unwrap().reduce());
+            }
             Arc::get_mut(&mut env.data).expect("new probe").transmission =
                 Transmission::from_levels(&levels, north_first);
         }
@@ -208,7 +198,7 @@ impl Environment {
     /// Sample a directional function returning linear radiance, including HDR.
     /// The closure runs during construction only.
     pub fn from_fn(radiance: impl Fn(Vec3) -> [f32; 3]) -> Self {
-        Self::filtered(|d, _| {
+        Self::sampled(SIDE, |d| {
             Vec3::from_array(radiance(d).map(|x| {
                 if x.is_finite() {
                     x.clamp(0., 65504.)
@@ -219,17 +209,87 @@ impl Environment {
         })
     }
 
-    fn filtered(sample: impl Fn(Vec3, f32) -> Vec3) -> Self {
+    fn sampled(side: u32, sample: impl Fn(Vec3) -> Vec3) -> Self {
+        let mut pixels = Vec::with_capacity(24 * (side as usize).pow(2));
+        let coord = |x: u32| (2. * x as f32 + 1.) / side as f32 - 1.;
+        for face in 0..6 {
+            for y in 0..side {
+                for x in 0..side {
+                    let color = sample(axis(face, coord(x), coord(y)));
+                    pixels.extend(
+                        color
+                            .extend(1.)
+                            .to_array()
+                            .map(|v| half::f16::from_f32(v.min(65504.)).to_bits()),
+                    );
+                }
+            }
+        }
+        Self::source(side, pixels)
+    }
+
+    fn source(side: u32, pixels: Vec<u16>) -> Self {
         Self {
             intensity: 1.,
             rotation: 0.,
             data: Arc::new(Probe {
-                diffuse: convolve(DIFFUSE, 0, true, &sample),
-                specular: convolve(SIDE, LAST, false, &sample),
+                side,
+                pixels,
+                sigma: 0.,
                 transmission: None,
             }),
         }
     }
+
+    /// Packed +X, -X, +Y, -Y, +Z, -Z faces in WebGPU sampling order.
+    /// Supply either 8-bit (optionally sRGB) or linear little-endian half floats.
+    pub fn from_cube(side: u32, rgba: &[u8], hdr: bool, srgb: bool) -> Result<Self, String> {
+        if side == 0
+            || side > 2048
+            || (hdr && srgb)
+            || rgba.len() != 6 * (side as usize).pow(2) * if hdr { 8 } else { 4 }
+        {
+            return Err("Expected six square linear RGBA16F or RGBA8 cube faces up to 2048".into());
+        }
+        let pixels = if hdr {
+            rgba.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&p| {
+                    let c = half::f16::from_le_bytes(p);
+                    if c.is_finite() && !c.is_sign_negative() {
+                        c.to_bits()
+                    } else {
+                        0
+                    }
+                })
+                .collect()
+        } else {
+            let lut: [u16; 256] = std::array::from_fn(|i| {
+                let v = i as f32 / 255.;
+                let c = if !srgb {
+                    v
+                } else if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                };
+                half::f16::from_f32(c).to_bits()
+            });
+            rgba.iter().map(|&c| lut[c as usize]).collect()
+        };
+        Ok(Self::source(side, pixels))
+    }
+
+    /// Apply an angular Gaussian before baking the source mip chain, in radians.
+    pub fn blur(mut self, sigma: f32) -> Result<Self, String> {
+        if !sigma.is_finite() || sigma < 0. {
+            return Err("Expected a finite nonnegative probe sigma".into());
+        }
+        Arc::make_mut(&mut self.data).sigma = sigma;
+        Ok(self)
+    }
+
     pub fn intensity(mut self, value: f32) -> Self {
         self.intensity = value;
         self
@@ -252,87 +312,11 @@ fn axis(face: u32, u: f32, v: f32) -> Vec3 {
     .normalize()
 }
 
-// Cosine-weighted diffuse and GGX-filtered reflected directions with V=N.
-// Use the same low-discrepancy sample set in each texel's tangent space.
-fn kernel(rough: f32, diffuse: bool) -> Vec<(Vec3, f32, f32)> {
-    let count = if diffuse { 256u32 } else { 64 };
-    let mut taps = Vec::new();
-    for i in 0..count {
-        let phi = TAU * (i as f32 / count as f32);
-        let xi = (i.reverse_bits() as f32) / 4294967296.;
-        let z = if diffuse {
-            (1. - xi).sqrt()
-        } else {
-            2. * (1. - xi) / (1. + (rough.powi(4) - 1.) * xi) - 1.
-        };
-        if z > 0. {
-            let r = (1. - z * z).max(0.).sqrt();
-            let a2 = rough.powi(4);
-            let pdf = if diffuse {
-                z / PI
-            } else if a2 == 0. {
-                1.
-            } else {
-                a2 / (4. * PI * (0.5 * (z + 1.) * (a2 - 1.) + 1.).powi(2))
-            };
-            taps.push((
-                Vec3::new(r * phi.cos(), r * phi.sin(), z),
-                if diffuse { 1. } else { z },
-                1. / (count as f32 * pdf),
-            ));
-        }
-    }
-    let weight = taps.iter().map(|(_, w, _)| w).sum::<f32>();
-    for (_, w, _) in &mut taps {
-        *w /= weight;
-    }
-    taps
-}
-fn convolve(side: u32, last: u32, diffuse: bool, sample: &impl Fn(Vec3, f32) -> Vec3) -> Vec<u16> {
-    let mut data = Vec::new();
-    let kernels: Vec<_> = (0..=last)
-        .map(|level| {
-            // Concentrate levels at low roughness, where the GGX lobe
-            // changes fastest. Inverted in shading.wgsl::probe_lod.
-            let roughness = 1. - (1. - level as f32 / LAST as f32).sqrt();
-            kernel(roughness, diffuse)
-        })
-        .collect();
-    for face in 0..6 {
-        for (level, taps) in kernels.iter().enumerate() {
-            let width = side >> level;
-            let coord = |x: u32| (2. * x as f32 + 1.) / width as f32 - 1.;
-            for y in 0..width {
-                for x in 0..width {
-                    let n = axis(face, coord(x), coord(y));
-                    let rgb = if !diffuse && level == 0 {
-                        sample(n, 0.)
-                    } else {
-                        let (t, b) = n.any_orthonormal_pair();
-                        taps.iter()
-                            .map(|(l, w, omega)| sample(t * l.x + b * l.y + n * l.z, *omega) * *w)
-                            .sum()
-                    };
-                    data.extend(
-                        rgb.extend(1.)
-                            .to_array()
-                            .map(|f| half::f16::from_f32(f.min(65504.)).to_bits()),
-                    );
-                }
-            }
-        }
-    }
-    data
-}
-
-fn cube(
-    device: &gpu::Device,
-    side: u32,
-    levels: u32,
-    source: Option<(&gpu::Queue, &[u16])>,
-) -> gpu::TextureView {
-    let descriptor = gpu::TextureDescriptor {
-        label: Some("environment cube"),
+// Level zero of the source is the unfiltered linear environment. Use
+// disjoint mip views for downsampling, never binding an output as input.
+fn cube(device: &gpu::Device, side: u32, levels: u32) -> gpu::Texture {
+    device.create_texture(&gpu::TextureDescriptor {
+        label: Some("Tide3D environment"),
         size: gpu::Extent3d {
             width: side,
             height: side,
@@ -342,23 +326,156 @@ fn cube(
         sample_count: 1,
         dimension: gpu::TextureDimension::D2,
         format: gpu::TextureFormat::Rgba16Float,
-        usage: gpu::TextureUsages::TEXTURE_BINDING,
+        usage: gpu::TextureUsages::TEXTURE_BINDING
+            | gpu::TextureUsages::STORAGE_BINDING
+            | gpu::TextureUsages::COPY_DST
+            | gpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-    };
-    let texture = if let Some((queue, data)) = source {
-        device.create_texture_with_data(
-            queue,
-            &descriptor,
-            TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(data),
-        )
-    } else {
-        device.create_texture(&descriptor)
-    };
+    })
+}
+
+fn read(texture: &gpu::Texture, mip: Option<u32>) -> gpu::TextureView {
     texture.create_view(&gpu::TextureViewDescriptor {
         dimension: Some(gpu::TextureViewDimension::Cube),
+        base_mip_level: mip.unwrap_or(0),
+        mip_level_count: mip.map(|_| 1),
+        usage: Some(gpu::TextureUsages::TEXTURE_BINDING),
         ..Default::default()
     })
+}
+
+struct Filter {
+    pipeline: gpu::ComputePipeline,
+    sampler: gpu::Sampler,
+}
+impl Filter {
+    fn new(device: &gpu::Device) -> Self {
+        let shader = device.create_shader_module(gpu::ShaderModuleDescriptor {
+            label: Some("Tide3D PMREM"),
+            source: gpu::ShaderSource::Wgsl(include_str!("environment.wgsl").into()),
+        });
+        let pipeline = device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
+            label: Some("Tide3D PMREM"),
+            layout: None,
+            module: &shader,
+            entry_point: Some("prefilter"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let sampler = device.create_sampler(&gpu::SamplerDescriptor {
+            mag_filter: gpu::FilterMode::Linear,
+            min_filter: gpu::FilterMode::Linear,
+            mipmap_filter: gpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        Self { pipeline, sampler }
+    }
+
+    fn bake(
+        &self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        probe: &Probe,
+        resident: Option<&gpu::TextureView>,
+        lighting: bool,
+    ) -> [gpu::TextureView; 2] {
+        let side = probe.side;
+        let source = resident
+            .map(|view| view.texture().clone())
+            .unwrap_or_else(|| {
+                let source = cube(device, side, side.ilog2() + 1);
+                queue.write_texture(
+                    source.as_image_copy(),
+                    bytemuck::cast_slice(&probe.pixels),
+                    gpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(side * 8),
+                        rows_per_image: Some(side),
+                    },
+                    source.size(),
+                );
+                source
+            });
+        let size = 1u32 << side.clamp(SIDE, 512).ilog2();
+        let last = size.ilog2() - 3;
+        let filtered = (lighting || probe.sigma > 0.).then(|| cube(device, size, last + 1));
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let layout = self.pipeline.get_bind_group_layout(0);
+        let mut run =
+            |input: &gpu::TextureView, dest: &gpu::Texture, mip: u32, rough: f32, sigma: f32| {
+                let output = dest.create_view(&gpu::TextureViewDescriptor {
+                    dimension: Some(gpu::TextureViewDimension::D2Array),
+                    base_mip_level: mip,
+                    mip_level_count: Some(1),
+                    usage: Some(gpu::TextureUsages::STORAGE_BINDING),
+                    ..Default::default()
+                });
+                let uniforms = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                    label: Some("PMREM kernel"),
+                    usage: gpu::BufferUsages::UNIFORM,
+                    contents: bytemuck::cast_slice(&[
+                        rough,
+                        sigma,
+                        (side as f32 / 16.).log2().max(0.),
+                        0.,
+                    ]),
+                });
+                let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+                    label: Some("PMREM level"),
+                    layout: &layout,
+                    entries: &[
+                        gpu::BindGroupEntry {
+                            binding: 0,
+                            resource: gpu::BindingResource::TextureView(input),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 1,
+                            resource: gpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 2,
+                            resource: gpu::BindingResource::TextureView(&output),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 3,
+                            resource: uniforms.as_entire_binding(),
+                        },
+                    ],
+                });
+                let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
+                    label: Some("PMREM filter"),
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &group, &[]);
+                let count = (dest.width() >> mip).div_ceil(8);
+                pass.dispatch_workgroups(count, count, 6);
+            };
+        if resident.is_none() {
+            if let Some(filtered) = filtered.as_ref().filter(|_| probe.sigma > 0.) {
+                let sigma = probe.sigma.min(PI) * std::f32::consts::FRAC_1_SQRT_2;
+                run(&read(&source, Some(0)), filtered, 0, 0., sigma);
+                run(&read(filtered, Some(0)), &source, 0, 0., sigma);
+            }
+            for i in 1..source.mip_level_count() {
+                run(&read(&source, Some(i - 1)), &source, i, 0., 0.);
+            }
+        }
+        let raw = read(&source, None);
+        if let Some(filtered) = filtered.as_ref() {
+            for i in 0..=last {
+                let rough = 1. - (1. - i as f32 / last as f32).sqrt();
+                run(&raw, filtered, i, rough, 0.);
+            }
+        }
+        queue.submit([encoder.finish()]);
+        // A Basic-only mirror needs no GGX allocation or convolution.
+        // If PBR is enabled later, reuse the existing raw source mips.
+        let radiance = filtered
+            .map(|t| read(&t, None))
+            .unwrap_or_else(|| raw.clone());
+        [raw, radiance]
+    }
 }
 
 fn transmission_view(
@@ -395,15 +512,17 @@ fn transmission_view(
 
 pub(crate) struct Maps {
     probe: Option<Arc<Probe>>,
+    filter: Option<Filter>,
     pub views: [gpu::TextureView; 2],
     pub transmission: gpu::TextureView,
     pub params: [f32; 4],
 }
 impl Maps {
     pub fn new(device: &gpu::Device) -> Self {
-        let empty = cube(device, 1, 1, None);
+        let empty = read(&cube(device, 1, 1), None);
         Self {
             probe: None,
+            filter: None,
             views: [empty.clone(), empty],
             transmission: transmission_view(device, None),
             params: [0.; 4],
@@ -419,28 +538,41 @@ impl Maps {
             if self.probe.is_none() {
                 return Ok(false);
             }
+            let filter = self.filter.take();
             *self = Self::new(device);
+            self.filter = filter;
             return Ok(true);
         };
         if !env.intensity.is_finite() || env.intensity < 0. || !env.rotation.is_finite() {
             return Err("expected nonnegative intensity and finite environment settings".into());
         }
         let (s, c) = env.rotation.sin_cos();
-        self.params = [env.intensity, s, c, LAST as f32];
-        if self
+        self.params = [
+            env.intensity,
+            s,
+            c,
+            (env.data.side.clamp(SIDE, 512).ilog2() - 3) as f32,
+        ];
+        let resident = self
             .probe
             .as_ref()
-            .is_some_and(|old| Arc::ptr_eq(old, &env.data))
-        {
+            .is_some_and(|old| Arc::ptr_eq(old, &env.data));
+        if resident && (env.intensity == 0. || self.views[0] != self.views[1]) {
             return Ok(false);
         }
-        self.views = [
-            cube(device, DIFFUSE, 1, Some((queue, &env.data.diffuse))),
-            cube(device, SIDE, LAST + 1, Some((queue, &env.data.specular))),
-        ];
-        self.transmission =
-            transmission_view(device, env.data.transmission.as_ref().map(|p| (queue, p)));
-        self.probe = Some(env.data.clone());
+        let filter = self.filter.get_or_insert_with(|| Filter::new(device));
+        self.views = filter.bake(
+            device,
+            queue,
+            &env.data,
+            resident.then_some(&self.views[0]),
+            env.intensity > 0.,
+        );
+        if !resident {
+            self.transmission =
+                transmission_view(device, env.data.transmission.as_ref().map(|p| (queue, p)));
+            self.probe = Some(env.data.clone());
+        }
         Ok(true)
     }
 }
@@ -458,8 +590,8 @@ fn panorama_row_order_and_transfer_function_apply_before_filtering() {
     .unwrap();
     let face = |env: &Environment, index: usize| {
         // First texel of the sharp mip in the +Y and -Y faces.
-        let offset = index * (env.data.specular.len() / 6);
-        env.data.specular[offset..offset + 3]
+        let offset = index * (env.data.pixels.len() / 6);
+        env.data.pixels[offset..offset + 3]
             .iter()
             .map(|&v| half::f16::from_bits(v).to_f32())
             .collect::<Vec<_>>()
@@ -472,20 +604,10 @@ fn panorama_row_order_and_transfer_function_apply_before_filtering() {
 }
 
 #[test]
-fn constant_light_survives_both_filters() {
+fn constant_directional_source_stays_linear() {
     let probe = Environment::from_fn(|_| [3., 0.125, 0.]);
-    assert_eq!(
-        probe.data.specular.len(),
-        6 * 4 * (0..=LAST).map(|i| (SIDE >> i).pow(2)).sum::<u32>() as usize
-    );
-    for p in probe
-        .data
-        .diffuse
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .chain(probe.data.specular.as_chunks::<4>().0)
-    {
+    assert_eq!(probe.data.pixels.len(), 6 * 4 * (SIDE * SIDE) as usize);
+    for p in probe.data.pixels.as_chunks::<4>().0 {
         assert_eq!(
             *p,
             [3., 0.125, 0., 1.].map(|x| half::f16::from_f32(x).to_bits())
@@ -536,11 +658,112 @@ fn half_float_panorama_preserves_bright_texels_and_rejects_invalid_extents() {
     let data = [4., 0.5, 2., 1.].map(|v| half::f16::from_f32(v).to_le_bytes());
     let rgba = data.as_flattened();
     let probe = Environment::from_equirectangular_rgba16f(1, 1, rgba, true).unwrap();
-    for levels in [&probe.data.specular, &probe.data.diffuse] {
-        for &texel in levels.as_chunks::<4>().0 {
-            assert_eq!(texel, data.map(u16::from_le_bytes));
-        }
+    for &texel in probe.data.pixels.as_chunks::<4>().0 {
+        assert_eq!(texel, data.map(u16::from_le_bytes));
     }
     assert!(Environment::from_equirectangular_rgba16f(1, 1, &rgba[..7], false).is_err());
     assert!(Environment::from_equirectangular_rgba16f(u32::MAX, u32::MAX, rgba, false).is_err());
+}
+
+#[test]
+fn packed_cube_validates_extents_and_decodes_once() {
+    let data = [128, 64, 255, 255].repeat(6);
+    let cube = Environment::from_cube(1, &data, false, true).unwrap();
+    assert!((half::f16::from_bits(cube.data.pixels[0]).to_f32() - 0.21586).abs() < 0.001);
+    assert!(Environment::from_cube(0, &[], false, false).is_err());
+    assert!(Environment::from_cube(1, &data[..20], false, false).is_err());
+    assert!(Environment::from_cube(1, &data, true, true).is_err());
+    assert!(cube.clone().blur(f32::NAN).is_err());
+    assert!(cube.blur(-0.1).is_err());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
+-> Result<(), Box<dyn std::error::Error>> {
+    let adapter =
+        pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+    // A small red emitter on the +Z axis, against a uniform HDR green sky.
+    let mut env =
+        Environment::from_fn(|d| [if d.z > 0.98 { 8. } else { 0. }, 2., 0.125]).intensity(0.);
+    let mut maps = Maps::new(&device);
+    assert!(maps.update(&device, &queue, Some(&env))?);
+    assert_eq!(maps.views[0], maps.views[1]); // Basic needs only the raw chain
+    let raw = maps.views[0].texture().clone();
+    env.intensity = 1.;
+    assert!(maps.update(&device, &queue, Some(&env))?);
+    assert_eq!(*maps.views[0].texture(), raw);
+    let pmrem = maps.views[1].texture().clone();
+    assert_ne!(pmrem, raw);
+    env.rotation = PI / 2.;
+    assert!(!maps.update(&device, &queue, Some(&env))?);
+    assert_eq!(pmrem, *maps.views[1].texture());
+    assert!((maps.params[1] - 1.).abs() < 1e-6);
+    let levels = pmrem.mip_level_count();
+    assert_eq!(levels, 6);
+    let staging = device.create_buffer(&gpu::BufferDescriptor {
+        label: None,
+        size: u64::from(levels * 2 * 256),
+        usage: gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    for level in 0..levels {
+        let center = pmrem.width() >> (level + 1);
+        encoder.copy_texture_to_buffer(
+            gpu::TexelCopyTextureInfo {
+                texture: &pmrem,
+                mip_level: level,
+                origin: gpu::Origin3d {
+                    x: center,
+                    y: center,
+                    z: 4,
+                },
+                aspect: gpu::TextureAspect::All,
+            },
+            gpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: gpu::TexelCopyBufferLayout {
+                    offset: u64::from(level * 512),
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(1),
+                },
+            },
+            gpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 2,
+            },
+        );
+    }
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    staging
+        .slice(..)
+        .map_async(gpu::MapMode::Read, move |r| tx.send(r).unwrap());
+    device.poll(gpu::PollType::wait_indefinitely())?;
+    rx.recv()??;
+    let data = staging.slice(..).get_mapped_range()?;
+    let channel = |offset| half::f16::from_le_bytes([data[offset], data[offset + 1]]).to_f32();
+    let mut peak = Vec::new();
+    for level in 0..levels as usize {
+        let offset = level * 512;
+        peak.push(channel(offset));
+        assert!(channel(offset + 256) < 0.005, "light leaked onto -Z");
+        for i in [offset, offset + 256] {
+            assert!((channel(i + 2) - 2.).abs() < 0.01 && (channel(i + 4) - 0.125).abs() < 0.002);
+        }
+    }
+    // Normalized cosine integral of a cap is 1 - cos(theta)^2.
+    assert_eq!(peak[0], 8.);
+    assert!((peak[5] - 8. * (1. - 0.98 * 0.98)).abs() < 0.04, "{peak:?}");
+    assert!(peak.windows(2).all(|p| p[1] <= p[0] + 0.01), "{peak:?}");
+    drop(data);
+    staging.unmap();
+    assert!(maps.update(&device, &queue, None)?);
+    assert!(maps.probe.is_none() && maps.views[0].texture().width() == 1);
+    assert!(!maps.update(&device, &queue, None)?);
+    Ok(())
 }

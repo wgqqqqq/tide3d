@@ -98,6 +98,8 @@ test('unsupported sky configurations fail explicitly', () => {
   scene.background = new T.CubeTexture();
   assert.equal(skyMesh(scene, camera, null), null, 'wait for the six faces');
   scene.background.mapping = T.CubeRefractionMapping;
+  assert.equal(skyMesh(scene, camera, null), null, 'a refraction cube also waits for its faces');
+  scene.background.mapping = T.UVMapping;
   assert.throws(() => skyMesh(scene, camera, null), /reflection cube/);
   scene.background = new T.Color('black');
   assert.equal(skyMesh(scene, camera, null), null);

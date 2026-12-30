@@ -105,15 +105,20 @@ scene.environmentRotation.y = Math.PI / 8;
 | 能力 | 状态 | 实际行为 |
 | --- | --- | --- |
 | 全景图 | supported | 实时后端接收可读的 RGBA8 二维图像。默认 `DataTexture` 先放南极一行，最后放北极一行。北极在首行时设 `flipY = true`。默认颜色空间与 `LinearSRGBColorSpace` 按线性值读取，`SRGBColorSpace` 在预过滤前解码，忽略 Alpha |
-| 线性 HDR 全景 | supported | `new T.DataTexture(halfs, width, height, T.RGBAFormat, T.HalfFloatType)`，其中 `halfs` 为 `Uint16Array` 的 IEEE 754 半精度位模式。设置等距柱状反射映射，颜色空间为线性或默认值。Rust 按采样覆盖范围读取不同分辨率的全景，保留超过 1 的辐亮度。见[示例](../../examples/showcase/runtime.ts) |
-| 环境光照 | approximate | 使用 Rust [环境光](../../docs/modern.md)管线。漫反射按法线采样 8×8 的余弦加权立方体，反射按视角和法线采样 128×128 到 4×4 的六级 GGX 预过滤立方体。金属度控制漫反射和反射颜色，粗糙度选择层级，Fresnel 使用近似值。结果与原版 PMREM 可能不同 |
-| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 的直接光使用 Blinn–Phong 高光颜色、光泽度和高光贴图，Lambert 只取漫反射。Basic 可使用同一个立方体探针的最清晰一级，支持 `CubeReflectionMapping` 和 `CubeRefractionMapping`，按 `MultiplyOperation` 混合，`reflectivity` 和 `refractionRatio` 各量化为 8 位。材质旋转须为零。Toon 使用两档光照。环境图与场景中的灯光叠加。可把同一张环境图赋给 `scene.background` 显示远景 |
+| 线性 HDR 全景 | supported | `new T.DataTexture(halfs, width, height, T.RGBAFormat, T.HalfFloatType)`，其中 `halfs` 为 `Uint16Array` 的 IEEE 754 半精度位模式。设置等距柱状反射映射，颜色空间为线性或默认值。Rust 将全景转换为线性立方图，保留超过 1 的辐亮度。见[示例](../../examples/showcase/runtime.ts) |
+| 环境光照 | approximate | [GPU 预过滤](../../src/environment.wgsl)采用 r188 的 PMREM 粗糙度映射。镜面层为 256×256 或 512×512，较窄的 GGX 反射瓣使用 256 个重要性采样，按各自的立体角读取源图多级纹理。最后三级按立体角积分 16×16 的源图六面，8×8 的末级也提供漫反射所用的余弦加权平均。清漆独立使用自己的法线和粗糙度 |
+| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 的直接光使用 Blinn–Phong 高光颜色、光泽度和高光贴图，Lambert 只取漫反射。Basic 按反射或折射方向的像素覆盖范围选择源图层级，支持 `CubeReflectionMapping` 和 `CubeRefractionMapping`，按 `MultiplyOperation` 混合，`reflectivity` 和 `refractionRatio` 各量化为 8 位。材质旋转须为零。Toon 使用两档光照。环境图与场景中的灯光叠加。可把同一张环境图赋给 `scene.background` 显示远景 |
 | 动态调整 | supported | `environmentIntensity` 默认为 1，须有限且非负。设为 0 暂停照明并保留预过滤结果。`environmentRotation.y` 按弧度绕竖轴旋转。恢复强度、转动相机或绕 Y 轴旋转都无需重新上传图像 |
-| 不支持的组合 | unsupported | 暂不支持 Float32 全景、直接传入压缩的 .hdr 文件、压缩图、视频、渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。严格路径拒绝同一视图内互相冲突的环境和强度。显式 `legacy` 路径保留 `environmentApproximations` 计数 |
+| 不支持的组合 | unsupported | 暂不支持 Float32 全景、直接传入压缩的 .hdr 文件、压缩图、视频、普通二维渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。严格路径拒绝同一视图内互相冲突的环境和强度。显式 `legacy` 路径保留 `environmentApproximations` 计数 |
 
-每个渲染器保留一套活动环境图。可用等大的六张 RGBA8 或线性 RGBA16F 反射立方体面，SDK 会先转换为全景图。标准和物理材质可共享同一张 `envMap` 与强度。请使用 `scene.environment`，或在没有场景环境时使用 `scene.background` 对应的原图或 `PMREMGenerator` 生成的探针。首用时 Rust 同步预过滤，下一次实际绘制上传两个立方体。可以提前 `await renderer.compileAsync(scene, camera)` 完成预过滤。修改像素后设 `panorama.needsUpdate = true`。更换来源、图像、编码或行序也会重新预过滤。作为背景显示的等距柱状图最多保留 2048×1024 像素。清除场景环境和材质的 `envMap` 后再渲染会释放当前探针。切换两个不同环境的场景会重复预过滤，连续渐变建议改强度。
+每个渲染器保留一套活动环境图。标准和物理材质可共享同一张 `envMap` 与强度。请使用 `scene.environment`，或在没有场景环境时使用 `scene.background` 对应的原图或 `PMREMGenerator` 生成的探针。
 
-检查 `renderer.info.tide.environmentMap` 的 `none`、`pending`、`equirectangular` 或 `equirectangular-hdr` 以及 `environmentIntensity`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交新预过滤的次数。`textureBytes` 包含传给 Rust 的原图字节，GPU 立方体的字节另计。
+- 六面等大且边长不超过 512 的 RGBA8 或线性 RGBA16F 立方图可按面直接上传。文件立方图转换水平轴，`CubeCamera` 按渲染目标的方向采样。共享同一立方图时，背景可直接采样源图，独立应用背景旋转与强度。超过上限或同时为玻璃保留线性 HDR 背景时，SDK 改用不超过 1024×512 的全景代理。独立全景背景的显示代理上限为 2048×1024。
+- `PMREMGenerator.fromScene(scene, sigma)` 在 CPU 上以六个 256×256 的线性 HDR 面捕获不透明网格，支持深度、裁切、实例、贴图、环境光、方向光、点光源距离衰减和自发光。按面法线近似漫反射，省略投影与镜面反射，报告 `PROBE_ROOM`。非零 `sigma` 以弧度指定球面高斯模糊，GPU 分两次滤波后生成源图各级。程序化 `Sky` 单独使用 1024×512 线性全景快照，云层与模糊仍为近似。
+- 动态 `CubeCamera.update(renderer, scene)` 可读取当前蒙皮姿态。RGBA8 每面上限 64×64，`new WebGLCubeRenderTarget(size, { type: HalfFloatType })` 每面上限 256×256。更新前隐藏镜面自身。透明物体、阴影和自定义着色器不进入动态捕获。
+- 首次绘制上传源图并在 GPU 上生成多级纹理。只供 Basic 使用的镜球无需 GGX 预过滤。后续打开环境光照会复用源图，完成所需的 GGX 过滤。修改像素后设 `texture.needsUpdate = true`。清除场景环境和材质的 `envMap` 后再渲染会释放探针。切换不同环境会重新上传，连续渐变建议改强度。
+
+通过 `renderer.info.tide.environmentMap` 区分 `none`、`pending`、`equirectangular`、`equirectangular-hdr`、`cube` 和 `cube-hdr`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交的探针源图版本数。`textureBytes` 包含传给 Rust 的图像字节，GPU 分配另计。两个 256 像素面宽的 RGBA16F 立方图含各自的多级纹理约占 8 MiB，512 像素时约占 32 MiB。
 
 ## 复验
 
@@ -121,7 +126,7 @@ scene.environmentRotation.y = Math.PI / 8;
 
 ```sh
 node --test tools/three/reference/pbr-maps.test.mjs
-cargo test --locked -p tide3d --lib environment::
+cargo test --locked -p tide3d --lib environment:: -- --include-ignored
 cargo test --locked -p tide3d-three --lib gpu_scene_filters -- --ignored
 cargo test --locked -p tide3d --test three_pbr --test three_materials -- --ignored
 cargo build --locked -p tide3d-js --bin tide-js
@@ -137,6 +142,8 @@ cargo tide play examples/forge-lab/main.ts --platform web
 
 JS 测试检查共享、换版、失败重试、释放及不支持行为。Rust 离屏测试在同一平面上对比贴图与标量，检查两个通道以及法线强度的正负与归零。过滤测试读取 sRGB 和线性缩小纹理、最近邻放大以及 Phong 高光的像素。旧材质测试另行核对裁剪、阴影和透明混合。
 
-环境光专项在原生 QuickJS 中运行四组离屏回放，每组 36 帧，读取 640×400 的第 5 和第 35 个 tick。关闭全部显式灯光，比较金属、非金属、不同粗糙度和带数据贴图的 GPU 蒙皮平面。检查相机与环境旋转改变反射、强度降低时高光变暗、Basic 颜色保持不变、强度归零或清空环境图后整张图恢复。每组只预过滤一次。这一测试只覆盖离屏绘制，Web 编译、交互窗口和手机显示分别验证。
+GPU 环境专项读取正负 Z 面各级中心像素，核对 HDR 常量、光源方向、粗糙度和球冠光源的解析余弦积分，并检查启用照明时的源图复用及释放。
+
+环境光专项在原生 QuickJS 中运行五组离屏回放，每组 36 帧，读取 640×400 的第 5 和第 35 个 tick。关闭全部显式灯光，比较金属、非金属、不同粗糙度和带数据贴图的 GPU 蒙皮平面。检查相机与环境旋转改变反射、强度降低时高光变暗、Basic 颜色保持不变、强度归零或清空环境图后整张图恢复。每组只预过滤一次。这一测试只覆盖离屏绘制，Web 编译、交互窗口和手机显示分别验证。
 
 示例从左到右是纯标量、仅法线、法线加 G/B。按空格或点击右上角可暂停和恢复。Web 测试给示例追加观察和切图函数，通过浏览器触控暂停、空格恢复，在暂停时只撤掉第三个转子的一张图。对比剔除 HUD 的三块区域，任一 RGB 通道相差超过 2/255 即计为变化。每张图都应只影响第三块，恢复后计数归零。完整截图、原始与验证包标识和计数写入 `target/forge-lab-check/web`。验证结果不能推断移动端性能或与原版 three.js 的逐像素一致性。

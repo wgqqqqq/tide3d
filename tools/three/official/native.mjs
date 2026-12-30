@@ -380,6 +380,18 @@ for (const [name, paths] of Object.entries(catalog)) {
       assert.equal(get('off').state.frame, frame.tick);
       write(join(output, id + '.off.png'), png(read(join(scratch, 'off.rgba')), 768, 512));
     }
+    if (report.effect === 'strength') {
+      report.variants = {};
+      for (const name of ['threshold', 'tint', 'neutral']) {
+        const { state } = get(name);
+        assert.equal(state.params.tick, frame.tick);
+        report.variants[name] = state.params;
+        write(
+          join(output, id + '.' + name + '.png'),
+          png(read(join(scratch, name + '.rgba')), 768, 512),
+        );
+      }
+    }
     const [actionWidth, actionHeight] = get(actionTag).size;
     write(
       join(output, id + '.action.png'),
@@ -390,7 +402,7 @@ for (const [name, paths] of Object.entries(catalog)) {
     report.api = name === 'rtt' ? 'partial' : 'pass';
     report.visual = 'unknown';
     report.note =
-      name === 'rtt' ? '三次渲染，辅助方向光以远处恒定光近似' : '已截取 Metal 第 12 帧，画面待比对';
+      name === 'rtt' ? '三次渲染，次方向光使用方向向量' : '已截取 Metal 第 12 帧，画面待比对';
     console.log(id, hero.draws, hero.instances, frame.meshes, report.interaction);
   } catch (e) {
     const details = String(e.message)

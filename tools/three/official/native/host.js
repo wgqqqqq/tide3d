@@ -1,5 +1,6 @@
 import {
   TideRenderer,
+  NeutralToneMapping,
   Raycaster,
   Frustum,
   Matrix4,
@@ -168,6 +169,7 @@ observe({
   core: {
     EffectComposer,
     TideRenderer,
+    NeutralToneMapping,
     Raycaster,
     Frustum,
     Matrix4,
@@ -177,6 +179,7 @@ observe({
     WebGPUCoordinateSystem,
   },
 });
+const variations = effect === 'strength' ? ['threshold', 'tint', 'neutral'] : [];
 let first = true,
   offCaptured = false;
 root.__step = () => {
@@ -190,6 +193,12 @@ root.__step = () => {
     offCaptured = true;
     root.withoutEffect();
     root.__tideReplayProbe = { capture: 'off', frame, done: false };
+    return;
+  }
+  if (frame === 12 && variations.length) {
+    const capture = variations.shift();
+    const params = root.bloomVariant(capture);
+    root.__tideReplayProbe = { capture, params, frame, done: false };
     return;
   }
   root.tick = ++frame;

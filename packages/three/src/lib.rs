@@ -229,6 +229,19 @@ impl Bridge {
         Ok(())
     }
 
+    pub fn environment_cube(
+        &mut self,
+        side: u32,
+        pixels: &[u8],
+        hdr: bool,
+        srgb: bool,
+        sigma: f32,
+    ) -> Result<(), String> {
+        self.settings.environment =
+            Some(Environment::from_cube(side, pixels, hdr, srgb)?.blur(sigma)?);
+        Ok(())
+    }
+
     pub fn environment_hdr(
         &mut self,
         width: u32,
@@ -591,6 +604,10 @@ impl Bridge {
         self.extra = (0, 0);
         #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
         if let Some(layer) = self.layer.take() {
+            if !layer.draws.is_empty() && layer.samples != BatchRenderer::three_view_samples(view)?
+            {
+                return Err("Shader layer and camera sample counts differ".into());
+            }
             self.extra = (
                 layer.draws.len(),
                 layer.draws.iter().map(|d| d.n as usize).sum(),

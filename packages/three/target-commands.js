@@ -143,7 +143,7 @@ export class TargetCommands {
       if (count <= 0) continue;
       const shader = m.isShaderMaterial
         ? m
-        : basic(m, o.isInstancedMesh, !target, !!o.instanceColor);
+        : basic(m, o.isInstancedMesh, !target, !!o.instanceColor, c.samples);
       let p;
       try {
         p = resources.program(m, shader, target, id, o, mixed, c);

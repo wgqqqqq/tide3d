@@ -335,7 +335,8 @@ export class TargetResources {
   }
 
   program(m, shader, target, id, mesh, mixed, counters) {
-    const flags = programFlags(m, target, mixed);
+    const flags = programFlags(m, target, mixed, counters.samples);
+    if (m.alphaToCoverage && counters.samples === 4) counters.alphaToCoverage++;
     // Avoid hashing long GLSL source on every draw. Material edits follow
     // three.js needsUpdate semantics. Rebind changed textures every pass.
     const programs = (this.#record(m).programs ??= new Map());

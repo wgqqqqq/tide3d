@@ -65,8 +65,16 @@ if (mode === 'physical') {
   });
   mask=pixel(255,255,255,255);
   tile(-1.2,paint);
+  // The in-frame transmission source is the opaque pass. Use a blue
+  // backplate for absorption, and a distinct blue emitter to check alpha
+  // independently over black where hiding a pane cannot expose blue.
+  const backplate = new T.Mesh(plane, new T.MeshBasicMaterial({color:0x0000ff}));
+  backplate.position.z = -2;
+  scene.add(backplate);
   tile(0,glass);
-  tile(1.2,new T.MeshPhysicalMaterial({transparent:true,alphaMap:mask,transmission:1,roughness:0}));
+  tile(1.2,new T.MeshPhysicalMaterial({
+    transparent:true,alphaMap:mask,transmission:1,roughness:0,emissive:0x0000ff
+  }));
 }
 let tick = 0;
 renderer.setAnimationLoop(() => {

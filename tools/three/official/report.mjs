@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual as same } from 'node:util';
 import { launch } from '../../compare/browser.mjs';
 import { frameDiff } from '../reference/capture-run.mjs';
-import { root, revision, cases, git, pageSource } from './assets.mjs';
+import { root, revision, cases, git, pageSource, sha } from './assets.mjs';
 import { checkSpriteImage, effectFor } from './checks.mjs';
+// Only compare frozen scene bodies at the same resolution and revision.
+const baseline = JSON.parse(read(new URL('../../../docs/visual/official.json', import.meta.url)));
+assert.equal(baseline.revision, revision);
+assert.deepEqual(baseline.size, [768, 512]);
+const prior = new Map(baseline.rows.map((x) => [x.id, x]));
+const hdrNames = ['threshold', 'tint', 'neutral'];
 const priority = [
   ['webgl_geometry_cube', '纹理立方体', '核对木纹方向、旋转和窗口缩放。'],
   ['webgl_instancing_raycast', '实例拾取', '同一指针应命中相同实例，只有目标颜色变化。'],
@@ -79,7 +85,7 @@ const added = {
   webgl_animation_skinning_ik: [
     '骨骼逆向运动学',
     '核对关节姿态、镜球、手柄与相机拖动。',
-    '原生打包时展开 Draco。动态镜球采用 32² × 6 CPU 探针，不含透明层、阴影和自定义 Shader。未拖动 IK 手柄。',
+    '原生打包时展开 Draco。动态镜球采用 64² × 6 CPU 探针，不含透明层、阴影和自定义 Shader。未拖动 IK 手柄。',
   ],
   webgl_animation_keyframes: [
     '东京关键帧',
@@ -99,7 +105,7 @@ const added = {
   webgl_instancing_dynamic: [
     '动态实例',
     '核对 10,000 个方块、首个实例的变换和贴图。',
-    '室内探针为近似。固定帧未覆盖 3 秒后的定时过渡。',
+    '室内探针使用线性 HDR 与 GGX 预滤波。固定帧未覆盖 3 秒后的定时过渡。',
   ],
   webgl_geometry_terrain_raycast: [
     '地形拾取',
@@ -114,12 +120,12 @@ const added = {
   webgpu_materials_basic: [
     '立方体反射',
     '核对立方体天空与 500 个反射球的方向。',
-    '立方体重采样为全景纹理，反射高频细节有损失。',
+    '天空和镜面直接采样同一立方体。核对镜面轮廓、远处高频细节与接缝。',
   ],
   webgpu_compute_particles: [
     'GPU 粒子',
     '核对 20 万个粒子、两次指针命中和两步重力更新。',
-    '同索引 vec3 存储节点合并为 GPU 调度。圆形覆盖使用阈值采样，缺少原版的多采样边缘。',
+    '同索引 vec3 存储节点合并为 GPU 调度。4× MSAA 下圆形边缘使用 Alpha 到覆盖，细看重叠处。',
   ],
   webgpu_skinning_instancing: [
     '实例蒙皮与景深',
@@ -129,7 +135,7 @@ const added = {
   webgpu_tsl_earth: [
     'TSL 地球',
     '比较昼夜边界、凹凸高光、云层和大气边缘。',
-    '节点材质支持直接光照子集，尚未接入通用间接光与阴影。',
+    '本例使用自定义逐片元表达式，仅验证直接光照。Standard 和 Phong 表面节点的阴影另做专项对照。',
   ],
   webgpu_performance_renderbundle: [
     '绘制指令组',
@@ -162,9 +168,11 @@ const hints = {
   webgl_animation_skinning_blending: '原生端通过命令触发混合。',
   webgl_lights_spotlight: '支持单张聚光投影纹理，本例只请求一盏聚光灯投影。',
   webgl_rtt: '一个离屏场景和两次屏幕绘制。次方向光按方向向量计算。',
-  webgl_materials_envmaps_hdr: '立方体转换为全景图后预滤波，细节受全景图分辨率限制。',
+  webgl_materials_envmaps_hdr:
+    '立方体直接取样。粗糙反射使用 GGX 预滤波，核对高亮边缘与粗糙度过渡。',
   webgl_materials_physical_clearcoat: '底层与清漆法线独立采样。两项清漆标量量化到 8 位。',
-  webgl_postprocessing_unreal_bloom: '使用 Tide3D 后处理模块组合多级 HDR 模糊和输出。',
+  webgl_postprocessing_unreal_bloom:
+    '五级 HDR 模糊。在同一帧分别切换亮度阈值、分层染色、Neutral 色调映射和关闭泛光。',
   webgl_materials_physical_transmission:
     '屏内取样当帧不透明颜色，屏外回退至环境。粗糙折射为近似，不含递归玻璃或透明层。',
   webgl_materials_normalmap: '后处理使用 Tide3D 模块。FXAA 为近似实现。',
@@ -251,6 +259,9 @@ function record(id, host) {
     lines,
     adapters,
     effect: raw.effect,
+    variants: raw.variants,
+    surface: raw.surface,
+    offscreenFrames: raw.offscreenFrames,
     note,
     status,
     api,
@@ -319,6 +330,35 @@ try {
       }
     }
     const [ref, web, metal] = results;
+    const previous = prior.get(id);
+    assert.equal(
+      previous.sourceHash,
+      pageSource(id, false).sourceHash,
+      'Scene has changed since R39: ' + id,
+    );
+    if (ref.variants && results.every((x) => x.status === 'partial' && x.variants)) {
+      row.variantDiff = {};
+      for (const name of hdrNames) {
+        for (const x of results) {
+          assert.deepEqual(
+            x.variants[name],
+            ref.variants[name],
+            id + ' ' + x.host + ' ' + name + ' parameters',
+          );
+          assert.equal(x.variants[name].tick, x.evidence.tick);
+          const path = file(id, x.host);
+          const response = await frameDiff(
+            page,
+            path + '.png',
+            path + '.' + name + '.png',
+            768,
+            512,
+          );
+          assert.ok(response.pixelsOver2 > 0, 'No visible response in ' + x.host + ' ' + name);
+          (x.responses ??= {})[name] = response;
+        }
+      }
+    }
     const actionKeys = [...sharedView, ...interactionKeys(id)];
     const diff = (a, b, suffix = '') =>
       frameDiff(
@@ -343,6 +383,8 @@ try {
     if (web.status === 'partial' && metal.status === 'partial') {
       if (matched(web.evidence, metal.evidence, sharedView)) {
         row.tideDiff = await diff(web, metal);
+        if (row.variantDiff)
+          for (const k of hdrNames) row.variantDiff[k] = await diff(web, metal, '.' + k);
         if (web.effectDiff && metal.effectDiff) row.tideOffDiff = await diff(web, metal, '.off');
       }
       if (
@@ -378,6 +420,14 @@ try {
         continue;
       }
       x.diff = await diff(ref, x);
+      if (row.variantDiff)
+        for (const k of hdrNames) (x.variantDiff ??= {})[k] = await diff(ref, x, '.' + k);
+      const before = previous.results.find((p) => p.host === x.host).diff;
+      x.baseline = {
+        mae: before.mae,
+        pctOver16: before.pctOver16,
+        delta: +(x.diff.mae - before.mae).toFixed(4),
+      };
       if (ref.effectDiff && x.effectDiff) x.offDiff = await diff(ref, x, '.off');
       // The displayed MAE is rounded. Do not promote a rounded zero
       // to pixel equality without identical capture bytes.
@@ -398,11 +448,40 @@ try {
 } finally {
   await browser.close();
 }
-const data = { revision, cases, rows };
+const comparable = rows.filter((r) => r.results?.slice(1).every((x) => x.baseline));
+const summary = hosts.slice(1).map((host, i) => {
+  const group = comparable.map((r) => r.results[i + 1]),
+    mean = (select) =>
+      group.length ? +(group.reduce((s, x) => s + select(x), 0) / group.length).toFixed(4) : null;
+  return {
+    host,
+    count: group.length,
+    previous: mean((x) => x.baseline.mae),
+    current: mean((x) => x.diff.mae),
+    improved: group.filter((x) => x.baseline.delta < 0).length,
+    regressed: group.filter((x) => x.baseline.delta > 0).length,
+    stable: group.filter((x) => x.baseline.delta === 0).length,
+  };
+});
+const data = { revision, baseline: 'c44b4a8', summary, cases, rows };
+// Opt in explicitly. An old local fixture must not appear in a fresh run.
+const nodeRoot = process.env.OFFICIAL_NODES;
+if (nodeRoot) {
+  const nodes = JSON.parse(read(nodeRoot + '/report.json'));
+  assert.equal(nodes.revision, revision);
+  assert.equal(nodes.source, sha(read(new URL('../reference/node-surfaces.js', import.meta.url))));
+  assert.equal(nodes.nativeCapture, 'offscreen');
+  data.nodeSurfaces = nodes;
+}
 mkdirSync(root, { recursive: true });
 write(root + '/matrix.json', JSON.stringify(data, null, 2) + '\n');
 for (const row of rows)
   for (const r of row.results ?? []) {
+    if (r.responses)
+      for (const name of hdrNames)
+        (r.variantImages ??= {})[name] =
+          'data:image/png;base64,' +
+          read(file(row.id, r.host) + '.' + name + '.png').toString('base64');
     if (r.actionCaptured)
       r.actionImage =
         'data:image/png;base64,' + read(file(row.id, r.host) + '.action.png').toString('base64');
@@ -412,6 +491,16 @@ for (const row of rows)
     if (r.evidence && ['partial', 'pass'].includes(r.api))
       r.image = 'data:image/png;base64,' + read(file(row.id, r.host) + '.png').toString('base64');
   }
+if (data.nodeSurfaces) {
+  const images = (data.nodeSurfaces.images = {});
+  for (const mode of ['base', 'cast', 'receive', 'environment', 'uniform']) {
+    images[mode] = ['upstream', 'web', 'native'].map(
+      (host) =>
+        'data:image/png;base64,' +
+        read(nodeRoot + '/' + host + '-' + mode + '.png').toString('base64'),
+    );
+  }
+}
 const template = read(new URL('report.html', import.meta.url), 'utf8');
 write(
   root + '/index.html',

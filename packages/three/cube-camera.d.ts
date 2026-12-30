@@ -4,10 +4,19 @@ import type {
   CubeTexture,
   WebGLRenderTarget,
   PerspectiveCamera,
+  HalfFloatType,
+  UnsignedByteType,
 } from 'three/src/Three.Core.js';
 import type { TideRenderer } from './index.js';
 export class WebGLCubeRenderTarget extends WebGLRenderTarget {
-  constructor(size?: number, options?: { depthBuffer?: boolean; samples?: 0 | 1 });
+  constructor(
+    size?: number,
+    options?: {
+      depthBuffer?: boolean;
+      samples?: 0 | 1;
+      type?: typeof HalfFloatType | typeof UnsignedByteType;
+    },
+  );
   readonly isWebGLCubeRenderTarget: true;
   get texture(): CubeTexture;
 }

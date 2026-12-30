@@ -969,3 +969,142 @@ test('a Basic mirror does not alter the PBR intensity or retain a previous cube 
   cube.dispose();
   assert.deepEqual(uploads, [4, 0, 4, 0]);
 });
+
+test('direct cube uploads preserve orientation, independent sky rotation and revision lifetime', () => {
+  const { scene, backend, draw } = fixture();
+  const faces = Array.from({ length: 6 }, (_, f) => {
+    const bytes = new Uint8Array(16);
+    for (let i = 0; i < 4; i++) bytes.set([10 * f + i, 0, 0, 255], i * 4);
+    return new T.DataTexture(bytes, 2, 2);
+  });
+  const cube = new T.CubeTexture(faces);
+  cube.colorSpace = T.SRGBColorSpace;
+  scene.background = scene.environment = cube;
+  const uploads = [],
+    releases = [],
+    gains = [];
+  backend.environment_cube = (side, bytes, hdr, srgb, sigma) => {
+    assert.deepEqual([side, bytes.length, hdr, srgb, sigma], [2, 96, false, true, 0]);
+    uploads.push([...bytes.filter((_, i) => i % 4 === 0)]);
+  };
+  backend.environment_image = (width) => releases.push(width);
+  backend.environment_light = (intensity, yaw) => gains.push([intensity, yaw]);
+  backend.physical_maps = () => {};
+  assert.equal(draw({}).environmentMap, 'cube');
+  // File cubes reflect X. The X faces swap, all faces mirror horizontally.
+  assert.deepEqual(
+    uploads[0],
+    [1, 0, 2, 3, 4, 5].flatMap((f) => [1, 0, 3, 2].map((k) => 10 * f + k)),
+  );
+  scene.backgroundRotation.y = 0.7;
+  scene.backgroundIntensity = 0.6;
+  assert.equal(draw({}).textureUploads, 0);
+  assert.deepEqual(gains, [[1, 0]]);
+  scene.environmentRotation.y = 0.4;
+  assert.equal(draw({}).environmentBakes, 0);
+  assert.deepEqual(gains.at(-1), [1, 0.4]);
+  cube.flipY = true;
+  draw({});
+  assert.deepEqual(uploads[1].slice(0, 4), [13, 12, 11, 10]);
+  faces[1].image.data[12] = 99;
+  faces[1].needsUpdate = true;
+  draw({});
+  assert.equal(uploads[2][0], 99);
+  assert.equal(uploads[0][2], 13);
+  cube.dispose();
+  assert.deepEqual(releases, [0]);
+  scene.background = scene.environment = null;
+  draw({});
+  assert.deepEqual(releases, [0]);
+});
+
+test('HDR room capture retains emissive highlights, depth and the angular blur request', async () => {
+  const { PMREMGenerator } = await import('../../../packages/three/probes.js');
+  const { scene, draw, backend } = fixture();
+  const renderer = { info: { warnings: [] } };
+  const generator = new PMREMGenerator(renderer);
+  const panel = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.MeshLambertMaterial({
+      color: 0,
+      emissive: 0xff0000,
+      emissiveIntensity: 12,
+    }),
+  );
+  panel.position.z = -2;
+  const occluded = panel.clone();
+  occluded.material = new T.MeshBasicMaterial({ color: 0x00ff00 });
+  occluded.position.z = -3;
+  const room = new T.Scene().add(panel, occluded);
+  const snapshot = generator.fromScene(room, 0.04);
+  assert.equal(renderer.info.warnings[0].code, 'PROBE_ROOM');
+  scene.environment = snapshot.texture;
+  panel.visible = false;
+  const values = [];
+  backend.physical_maps = backend.environment_image = backend.environment_light = () => {};
+  backend.environment_hdr = () => assert.fail('expected a native cube');
+  backend.environment_cube = (side, bytes, hdr, srgb, sigma) => {
+    assert.deepEqual([side, bytes.length, hdr, srgb], [256, 6 * 256 * 256 * 8, true, false]);
+    const pixels = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
+    const center = (side * side * 5 + (side + 1) * (side >> 1)) * 4;
+    values.push([
+      sigma,
+      ...Array.from(pixels.subarray(center, center + 3), T.DataUtils.fromHalfFloat),
+    ]);
+  };
+  assert.equal(draw().environmentMap, 'cube-hdr');
+  assert.deepEqual(values, [[0.04, 12, 0, 0]]);
+  const second = generator.fromScene(room);
+  scene.environment = second.texture;
+  assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(values[1], [0, 0, 1, 0]);
+  snapshot.dispose();
+  assert.equal(draw().environmentBakes, 0);
+  second.dispose();
+});
+
+test('a PMREM snapshot can share its original sky until the faces change', async () => {
+  const { PMREMGenerator } = await import('../../../packages/three/probes.js');
+  const { scene, material, backend, draw } = fixture();
+  const cube = new T.CubeTexture(
+    Array.from({ length: 6 }, () => new T.DataTexture(Uint8Array.of(44, 64, 12, 255), 1, 1)),
+  );
+  scene.background = cube;
+  const snapshot = new PMREMGenerator({}).fromCubemap(cube);
+  material.envMap = snapshot.texture;
+  backend.environment_cube = backend.environment_image = backend.environment_light = () => {};
+  backend.physical_maps = () => {};
+  cube.needsUpdate = true;
+  draw({});
+  assert.equal(draw({}).textureUploads, 0);
+  cube.images[0].image.data[0] = 120;
+  cube.images[0].needsUpdate = true;
+  const changed = draw({});
+  assert.equal(changed.environmentBakes, 0);
+  assert.equal(changed.textureUploads, 1);
+  snapshot.dispose();
+});
+
+test('a rotated HDR cube camera keeps point attenuation in local face coordinates', async () => {
+  const { CubeCamera, WebGLCubeRenderTarget } = await import(
+    '../../../packages/three/cube-camera.js'
+  );
+  const target = new WebGLCubeRenderTarget(32, { type: T.HalfFloatType });
+  const camera = new CubeCamera(0.1, 8, target);
+  const panel = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshLambertMaterial());
+  panel.position.z = -2;
+  const light = new T.PointLight(0xffffff, 16 * Math.PI, 4, 2);
+  const scene = new T.Scene().add(panel, light, camera);
+  const center = (face) => T.DataUtils.fromHalfFloat(target.texture.images[face].data[16 * 33 * 4]);
+  camera.update({}, scene);
+  const value = center(5);
+  assert.ok(Math.abs(value - 4 * (1 - 1 / 16) ** 2) < 0.02);
+  camera.rotation.y = Math.PI / 2;
+  camera.update({}, scene);
+  assert.equal(center(0), value);
+  assert.equal(center(5), 0);
+  light.distance = 1;
+  camera.update({}, scene);
+  assert.equal(center(0), 0);
+  target.dispose();
+});

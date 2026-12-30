@@ -127,6 +127,15 @@ impl Rig {
                 RenderPath::Direct
             }
         );
+        self.read_frame(r, encoder, visible)
+    }
+
+    fn read_frame(
+        &self,
+        r: &BatchRenderer,
+        mut encoder: gpu::CommandEncoder,
+        visible: Option<u32>,
+    ) -> Result<Vec<u8>> {
         let dst = self.device.create_buffer(&gpu::BufferDescriptor {
             label: None,
             size: 256 * 65,
@@ -156,11 +165,7 @@ impl Rig {
         if let Some(n) = visible {
             let counts = bytemuck::cast_slice::<u8, u32>(&data[..8]);
             assert_eq!(counts, [n, 0]);
-            eprintln!(
-                "n={} visible={} expand={expand} cull={cull}",
-                r.stats().instances,
-                counts[0]
-            );
+            eprintln!("n={} visible={}", r.stats().instances, counts[0]);
         }
         Ok(data[256..].to_vec())
     }
@@ -424,7 +429,8 @@ fn camera_uniform_tracks_pass_contents() -> Result<()> {
     let normal = Mat4::IDENTITY;
     let shifted = Mat4::from_translation(Vec3::new(0.1, 0., 0.));
     let full = draw(&rig.app, normal, Vec3::Z)?;
-    assert_eq!(full, 1488);
+    // Includes shadow layers, clipping, dynamic lights and packed coverage.
+    assert_eq!(full, 6224);
     assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 0);
     // Alternate passes on the same renderer. Only the first 96 bytes change.
     assert_eq!(draw(&rig.app, shifted, Vec3::Z)?, 96);

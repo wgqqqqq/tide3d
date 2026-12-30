@@ -3,6 +3,7 @@ import type {
   Scene,
   TideRenderer,
   Vector2,
+  Vector3,
   ShaderMaterial,
   WebGLRenderTarget,
 } from '@tide3d/three';
@@ -17,6 +18,8 @@ export class UnrealBloomPass {
   constructor(resolution?: Vector2, strength?: number, radius?: number, threshold?: number);
   enabled: boolean;
   threshold: number;
+  resolution: Vector2;
+  bloomTintColors: Vector3[];
   strength: number;
   radius: number;
   setSize(w: number, h: number): void;

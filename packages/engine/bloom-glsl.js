@@ -2,8 +2,17 @@
 export const displayTransform = `
 uniform float displayExposure;
 vec3 toDisplay(vec3 c){
-  c=max(c,vec3(0.0));
-  if(displayExposure>=0.0){
+  c=clamp(c,0.,65504.);
+  if(displayExposure<=-2.){
+    c*=(-2.-displayExposure);
+    float low=min(c.r,min(c.g,c.b));
+    c-=low<.08?low-6.25*low*low:.04;
+    float peak=max(c.r,max(c.g,c.b));
+    if(peak>=.76){
+      float value=1.-.0576/(peak-.52);
+      c=mix(vec3(value),c*(value/peak),1./(1.+.15*(peak-value)));
+    }
+  }else if(displayExposure>=0.0){
     mat3 toAP1=mat3(0.59719,0.07600,0.02840,
                     0.35458,0.90834,0.13383,
                     0.04823,0.01566,0.83777);

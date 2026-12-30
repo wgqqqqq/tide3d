@@ -4,7 +4,7 @@ import { SRGBColorSpace } from './three.core.js';
 import { shaderSampling } from './texture-sampling.js';
 import { requireValue } from './target-validation.js';
 
-export function basic(m, instanced, screen, colored) {
+export function basic(m, instanced, screen, colored, samples) {
   // The linear output of an sRGB UI texture must be encoded once when
   // composing directly to the display. Intermediate targets stay linear.
   const encode =
@@ -12,7 +12,12 @@ export function basic(m, instanced, screen, colored) {
     (m.map?.isRenderTargetTexture ||
       (m.toneMapped === false && m.map?.colorSpace === SRGBColorSpace));
   return {
-    uniforms: { tint: { value: m.color }, opacity: { value: m.opacity }, map: { value: m.map } },
+    uniforms: {
+      tint: { value: m.color },
+      opacity: { value: m.opacity },
+      map: { value: m.map },
+      cutoff: { value: m.alphaTest },
+    },
     vertexShader:
       (colored ? 'varying vec3 vInstance;' : '') +
       'varying vec2 vUv; void main(){vUv=uv;' +
@@ -24,9 +29,15 @@ export function basic(m, instanced, screen, colored) {
       (colored ? 'varying vec3 vInstance;' : '') +
       'varying vec2 vUv;uniform vec3 tint;uniform float opacity;' +
       (m.map ? 'uniform sampler2D map;' : '') +
+      (m.alphaTest > 0 ? 'uniform float cutoff;' : '') +
       'void main(){vec4 pixel=vec4(tint,opacity)' +
       (colored ? '*vec4(vInstance,1.0)' : '') +
       (m.map ? '*texture2D(map,vUv)' : '') +
+      (m.alphaTest > 0
+        ? m.alphaToCoverage && samples === 4
+          ? ';pixel.a=smoothstep(cutoff,cutoff+max(1e-6,fwidth(pixel.a)),pixel.a);if(pixel.a<=0.0) discard'
+          : ';if(pixel.a<cutoff) discard'
+        : '') +
       (encode
         ? ';vec3 c=max(pixel.rgb,vec3(0.0));vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;' +
           'pixel.rgb=mix(c*12.92,high,step(vec3(0.0031308),c))'

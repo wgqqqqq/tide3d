@@ -5,9 +5,10 @@ import {
   PlaneGeometry,
   WebGLRenderTarget,
   Vector2,
+  Vector3,
 } from '@tide3d/three';
 import { fullscreen, displayExposure } from './effects.js';
-import { blur, displayTransform } from './bloom-glsl.js';
+import { displayTransform } from './bloom-glsl.js';
 
 // Retain the linear scene through all five scales and transform to display once.
 // The lightweight engine Bloom option remains a separate single-scale filter.
@@ -15,16 +16,45 @@ const kernels = [6, 10, 14, 18, 22];
 const highlight = `
 uniform float threshold;
 void main(){
-  vec3 c=texture2D(imageMap,vUv).rgb;
+  vec3 c=clamp(texture2D(imageMap,vUv).rgb,0.,65504.);
   float y=dot(c,vec3(0.2126,0.7152,0.0722));
   gl_FragColor=vec4(c*smoothstep(threshold,threshold+0.01,y),1.0);
 }`;
+// r188 integrates a finite Gaussian, with no weight renormalization.
+// For even kernels the last offset has only one tap. Combining the
+// neighbours into a bilinear sample preserves the half-resolution footprint.
+const gaussian = `
+uniform vec2 axis;
+uniform float radius;
+void main(){
+  float sigma=radius/3.;
+  vec3 sum=texture2D(imageMap,vUv).rgb;
+  for(int i=1;i<22;i+=2){
+    float x=float(i);
+    if(x>=radius)break;
+    vec2 d=vec2(x,x+1.)/sigma;
+    vec2 weight=exp(-.5*d*d);
+    if(x+1.>=radius)weight.y=0.;
+    float pair=weight.x+weight.y;
+    vec2 offset=axis*(x+weight.y/pair);
+    sum+=(texture2D(imageMap,vUv+offset).rgb+texture2D(imageMap,vUv-offset).rgb)*pair;
+  }
+  gl_FragColor=vec4(min(sum*(0.39894/sigma),vec3(65504.)),1.);
+}`;
 const combine =
-  displayTransform +
-  kernels.map((_, i) => 'uniform sampler2D mip' + i + ';uniform float gain' + i + ';').join('\n') +
-  'uniform float encodeOutput;void main(){vec3 result=texture2D(imageMap,vUv).rgb;' +
+  kernels.map((_, i) => 'uniform sampler2D mip' + i + ';uniform vec3 gain' + i + ';').join('\n') +
+  'void main(){vec3 result=vec3(0.);' +
   kernels.map((_, i) => 'result+=gain' + i + '*texture2D(mip' + i + ',vUv).rgb;').join('\n') +
-  'gl_FragColor=vec4(encodeOutput>0.5?toDisplay(result):result,texture2D(imageMap,vUv).a);}';
+  'result=clamp(result,0.,65504.);gl_FragColor=vec4(result,max(result.r,max(result.g,result.b)));}';
+const resolve =
+  displayTransform +
+  `
+uniform float encodeOutput;
+uniform sampler2D glow;
+void main(){
+  vec4 c=clamp(texture2D(imageMap,vUv)+texture2D(glow,vUv),0.,65504.);
+  gl_FragColor=vec4(encodeOutput>0.5?toDisplay(c.rgb):c.rgb,c.a);
+}`;
 
 class BloomPyramid {
   display = { value: 0 };
@@ -51,23 +81,33 @@ class BloomPyramid {
 
     this.bright = target();
     this.extract = pass(this.bright, { threshold: this.threshold }, highlight);
-    const uniforms = { encodeOutput: this.display, displayExposure: this.exposure };
+    const uniforms = {};
     let input = this.bright;
     this.levels = kernels.map((radius, i) => {
       const h = target(),
         v = target(),
         dx = new Vector2(),
-        dy = new Vector2(),
-        sigma = { value: radius / 3 };
-      const horizontal = pass(input, { axis: { value: dx }, sigma }, blur);
-      const vertical = pass(h, { axis: { value: dy }, sigma }, blur);
-      const gain = { value: 0 };
+        dy = new Vector2();
+      const horizontal = pass(input, { axis: { value: dx }, radius: { value: radius } }, gaussian);
+      const vertical = pass(h, { axis: { value: dy }, radius: { value: radius } }, gaussian);
+      const gain = { value: new Vector3() };
       uniforms['mip' + i] = { value: v.texture };
       uniforms['gain' + i] = gain;
       input = v;
       return { h, v, horizontal, vertical, dx, dy, gain };
     });
-    this.resolve = pass(this.bright, uniforms, combine);
+    // The horizontal output is dead after its vertical pass. Reuse it
+    // for the half-size sum, then upsample once into the full-size scene.
+    this.mix = pass(this.bright, uniforms, combine);
+    this.resolve = pass(
+      this.bright,
+      {
+        encodeOutput: this.display,
+        displayExposure: this.exposure,
+        glow: { value: this.levels[0].h.texture },
+      },
+      resolve,
+    );
   }
   render(renderer, input, camera, glow, destination, display) {
     let { width: w, height: h } = input;
@@ -93,12 +133,16 @@ class BloomPyramid {
       l.dx.set(1 / w, 0);
       l.dy.set(0, 1 / h);
       // r188 defines bloom strength relative to a 3x composite gain.
-      l.gain.value = glow.enabled
-        ? 3 * glow.strength * ((1 - 0.2 * i) * (1 - glow.radius) + (0.2 + 0.2 * i) * glow.radius)
-        : 0;
+      const tint = glow.bloomTintColors[i];
+      if (!tint?.isVector3 || ![tint.x, tint.y, tint.z].every((x) => Number.isFinite(x) && x >= 0))
+        throw TypeError('Expected five finite, nonnegative Vector3 bloom tints');
+      const gain =
+        3 * glow.strength * ((1 - 0.2 * i) * (1 - glow.radius) + (0.2 + 0.2 * i) * glow.radius);
+      l.gain.value.copy(tint).multiplyScalar(gain);
       draw(l.h, l.horizontal);
       draw(l.v, l.vertical);
     }
+    draw(this.levels[0].h, this.mix);
     draw(destination, this.resolve);
   }
   dispose() {
@@ -121,7 +165,8 @@ export class RenderPass {
 export class UnrealBloomPass {
   enabled = true;
   constructor(resolution, strength = 1, radius = 0, threshold = 0) {
-    this.resolution = resolution?.clone();
+    this.resolution = resolution?.clone() ?? new Vector2(256, 256);
+    this.bloomTintColors = kernels.map(() => new Vector3(1, 1, 1));
     this.strength = strength;
     this.radius = radius;
     this.threshold = threshold;

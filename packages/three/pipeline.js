@@ -115,10 +115,10 @@ function fullscreen(geometry, target, fragmentShader) {
   return { material, scene };
 }
 class BlurTargets {
-  constructor(sigma) {
+  constructor(sigma, samples) {
     this.sigma = sigma;
     this.camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.input = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+    this.input = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples });
     this.horizontal = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
     this.geometry = new PlaneGeometry(2, 2);
     this.x = fullscreen(this.geometry, this.input, blurShader(sigma, false));
@@ -166,7 +166,7 @@ export class RenderPipeline {
     if (!w || !h) return;
     if (this.#buffers?.sigma !== sigma) {
       this.#buffers?.dispose();
-      this.#buffers = new BlurTargets(sigma);
+      this.#buffers = new BlurTargets(sigma, renderer.samples);
     }
     const b = this.#buffers;
     b.input.setSize(w, h);

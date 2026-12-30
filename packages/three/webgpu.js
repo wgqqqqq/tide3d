@@ -40,12 +40,14 @@ export {
   step,
   smoothstep,
   bumpMap,
+  normalMap,
   hue,
   saturation,
   range,
   oscSine,
 } from './node-expressions.js';
 import { NodeExpression } from './node-expressions.js';
+import { nodeSurface } from './node-surfaces.js';
 import { meshShader, quadShader } from './node-shaders.js';
 import { MeshStandardMaterial, MeshPhongMaterial } from './three.core.js';
 
@@ -58,7 +60,14 @@ export class WebGLNodesHandler {
 function instanceGraph(n) {
   return !!n && (n.op === 'range' || n.args.some(instanceGraph));
 }
-const slots = ['colorNode', 'normalNode', 'roughnessNode', 'metalnessNode', 'outputNode'];
+const slots = [
+  'colorNode',
+  'opacityNode',
+  'normalNode',
+  'roughnessNode',
+  'metalnessNode',
+  'outputNode',
+];
 function nodeMaterial(base) {
   class NodeMaterial extends base {
     isNodeMaterial = true;
@@ -73,6 +82,7 @@ function nodeMaterial(base) {
       const { colorNode, normalNode, roughnessNode, metalnessNode, outputNode } = this;
       return !!(
         outputNode ||
+        this.opacityNode ||
         normalNode ||
         roughnessNode ||
         metalnessNode ||
@@ -95,7 +105,11 @@ function nodeMaterial(base) {
       this.isInstanceNodeMaterial = Object.values(this.nodeFields).some(instanceGraph);
       this.nodeProgram.current?.material.dispose();
       this.nodeProgram.current = undefined;
+      this.nodeProgram.surface = undefined;
       this.needsUpdate = true;
+    }
+    tideNodeSurface(elapsed) {
+      return nodeSurface(this, elapsed);
     }
     tideNodeShader(lights, elapsed) {
       return meshShader(this.nodeProgram, this, lights, elapsed);
@@ -108,6 +122,7 @@ function nodeMaterial(base) {
     dispose() {
       this.nodeProgram.current?.material.dispose();
       this.nodeProgram.current = undefined;
+      this.nodeProgram.surface = undefined;
       super.dispose();
     }
   }

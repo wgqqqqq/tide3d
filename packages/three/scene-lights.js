@@ -15,7 +15,7 @@ import {
   Vector3,
   WebGLCoordinateSystem,
 } from './three.core.js';
-import { panorama } from './probes.js';
+import { panorama, probeCube } from './probes.js';
 import { pixels } from './scene-images.js';
 import { basicCube, sharedProbe } from './scene-materials.js';
 import { fail } from './scene-resources.js';
@@ -438,6 +438,7 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
   // glass and the sky share an HDR source, retain the probe's north-first
   // linear image for the opaque capture, independent of the display curve.
   const linearSky = transmitting && hdr && sourceMap === scene.background;
+  const cube = !linearSky && backend.environment_cube ? probeCube(map) : undefined;
   if (linearSky) view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, 0, 0, 0);
   let current = resources.light('environment');
   if (
@@ -446,12 +447,16 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     current.version !== source.version ||
     current.image !== image ||
     current.hdr !== hdr ||
+    current.cube !== cube ||
     (linearSky && !current.linearSky) ||
     current.srgb !== srgb ||
     current.flipY !== flipY
   ) {
     let bytes;
-    if (hdr) {
+    if (cube) {
+      bytes = cube.bytes;
+      backend.environment_cube(cube.side, bytes, hdr, srgb, cube.sigma);
+    } else if (hdr) {
       const { width, height, data } = image;
       if (
         !(data instanceof Uint16Array) ||
@@ -477,6 +482,7 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
       flipY,
       hdr,
       linearSky,
+      cube,
     };
     counters.transferCalls++;
     counters.textureUploads++;
@@ -490,8 +496,34 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     current.yaw = yaw;
     counters.transferCalls++;
   }
-  counters.environmentMap = hdr ? 'equirectangular-hdr' : 'equirectangular';
+  counters.environmentMap = cube
+    ? hdr
+      ? 'cube-hdr'
+      : 'cube'
+    : hdr
+      ? 'equirectangular-hdr'
+      : 'equirectangular';
   counters.environmentIntensity = intensity;
+  if (!cube || !scene.background?.isCubeTexture) return false;
+  if (sourceMap === scene.background) return true;
+  if (
+    scene.environment ||
+    cube.sigma ||
+    map.type !== scene.background.type ||
+    map.colorSpace !== scene.background.colorSpace
+  )
+    return false;
+  // fromCubemap() may be a detached snapshot of the background. Compare
+  // the packed planes once per revision, never aliasing edited source data.
+  const sky = probeCube(panorama(scene.background));
+  if (!sky || sky.side !== cube.side) return false;
+  if (current.sky !== sky.revision) {
+    current.sky = sky.revision;
+    const a = new Uint32Array(cube.bytes.buffer);
+    const b = new Uint32Array(sky.bytes.buffer);
+    current.sharedSky = sky === cube || a.every((word, i) => word === b[i]);
+  }
+  return current.sharedSky;
 }
 
 export function sceneView(
@@ -514,6 +546,6 @@ export function sceneView(
   if (!projector?.map?.image?.width || !projector.map.image.height)
     resources.clearLight('projector', counters);
   const result = viewData(scene, camera, background, lights, selection, fast);
-  syncEnvironment(resources, backend, scene, counters, objects, result.view);
+  result.cubeSky = syncEnvironment(resources, backend, scene, counters, objects, result.view);
   return result;
 }
