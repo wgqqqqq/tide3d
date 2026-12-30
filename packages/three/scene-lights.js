@@ -444,9 +444,16 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
   // The ordinary sky mesh caches a display-encoded RGBA8 proxy. When
   // glass and the sky share an HDR source, retain the probe's north-first
   // linear image for the opaque capture, independent of the display curve.
-  const linearSky = transmitting && hdr && sourceMap === scene.background;
+  // The GPU can filter the shared, resident linear panorama. Use the
+  // same filtered cube for the displayed background and all refraction inputs.
+  const blur =
+    sourceMap === scene.background && !sourceMap?.isCubeTexture
+      ? (scene.backgroundBlurriness ?? 0)
+      : 0;
+  const linearSky = transmitting && hdr && sourceMap === scene.background && !blur;
   const cube = !linearSky && backend.environment_cube ? probeCube(map) : undefined;
-  if (linearSky) view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, 0, 0, 0);
+  if (linearSky || blur > 0)
+    view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, blur, 0, 0);
   let current = resources.light('environment');
   if (
     !current ||

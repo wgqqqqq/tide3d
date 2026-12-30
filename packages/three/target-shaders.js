@@ -86,7 +86,9 @@ function guardedInputs(source, defines, builtins) {
 
 function translate(m, instanced, colored, screen) {
   const clean = (s) =>
-    s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').replace(/precision\s+\w+\s+float\s*;/g, '');
+    s
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
+      .replace(/precision\s+\w+\s+(?:float|int)\s*;/g, '');
   const defines = m.defines ?? {};
   let vs = guardedInputs(clean(m.vertexShader), defines, [
       instanced && 'USE_INSTANCING',
@@ -136,11 +138,23 @@ function translate(m, instanced, colored, screen) {
       return 'layout(location=' + varying.get(name) + ') ' + io + ' ' + type + ' ' + name + ';';
     });
   }
+  const raw = !!m.isRawShaderMaterial;
+  const declared = new Set();
   vs = vary(vs, 'out').replace(/\battribute\s+(\w+)\s+(\w+)\s*;/g, (_, type, name) => {
+    if (raw && attrs.has(name)) {
+      requireValue(
+        !declared.has(name) && attrs.get(name) === widths[type],
+        'RawShaderMaterial has duplicate or incompatible attribute ' + name,
+      );
+      declared.add(name);
+      return '';
+    }
     requireValue(Object.hasOwn(widths, type) && !attrs.has(name), 'unsupported attribute ' + name);
     attrs.set(name, widths[type]);
     return '';
   });
+  if (raw)
+    requireValue(declared.has('position'), 'RawShaderMaterial requires attribute vec3 position');
   fs = vary(fs, 'in');
   const matrices = [
     'modelMatrix',
@@ -154,6 +168,15 @@ function translate(m, instanced, colored, screen) {
     for (const token of names.split(',')) {
       const [, name, dim] = token.trim().match(/^(\w+)\s*(?:\[\s*(\d+)\s*\])?$/);
       const n = dim ? Number(dim) : 1;
+      if (raw && (matrices.includes(name) || name === 'cameraPosition')) {
+        const expected =
+          name === 'cameraPosition' ? 'vec3' : name === 'normalMatrix' ? 'mat3' : 'mat4';
+        requireValue(
+          type === expected && !dim,
+          'RawShaderMaterial requires uniform ' + expected + ' ' + name,
+        );
+        continue;
+      }
       if (type === 'sampler2D') {
         requireValue(!dim && !uniforms.has(name), 'unsupported sampler ' + name);
         if (!samplers.includes(name)) samplers.push(name);

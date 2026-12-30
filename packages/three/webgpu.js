@@ -18,6 +18,9 @@ export class DynamicLighting {
 }
 export {
   cameraPosition,
+  positionLocal,
+  mx_fractal_noise_float,
+  mx_fractal_noise_vec3,
   positionWorld,
   normalWorldGeometry,
   time,
@@ -70,6 +73,8 @@ function instanceGraph(n) {
   return !!n && (n.op === 'range' || n.args.some(instanceGraph));
 }
 const slots = [
+  'maskNode',
+  'maskShadowNode',
   'colorNode',
   'opacityNode',
   'normalNode',
@@ -90,6 +95,8 @@ function nodeMaterial(base) {
       if (this.isInstanceNodeMaterial) return false;
       const { colorNode, normalNode, roughnessNode, metalnessNode, outputNode } = this;
       return !!(
+        this.maskNode ||
+        this.maskShadowNode ||
         outputNode ||
         this.opacityNode ||
         normalNode ||
@@ -118,8 +125,8 @@ function nodeMaterial(base) {
       this.nodeProgram.fragment = undefined;
       this.needsUpdate = true;
     }
-    tideNodeSurface(elapsed) {
-      return nodeSurface(this, elapsed);
+    tideNodeSurface(elapsed, webGLDepth = false) {
+      return nodeSurface(this, elapsed, webGLDepth);
     }
     tideNodeShader(lights, elapsed) {
       return meshShader(this.nodeProgram, this, lights, elapsed);

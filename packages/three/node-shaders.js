@@ -1,7 +1,7 @@
 // Material expressions lower to the same GLSL ES path as authored ShaderMaterial.
 // The renderer retains the resulting shader, sampler and instance bindings.
 import { Color, ShaderMaterial, Vector3 } from './three.core.js';
-import { widthOf } from './node-expressions.js';
+import { widthOf, componentWrite } from './node-expressions.js';
 
 const type = (w) => (w === 1 ? 'float' : 'vec' + w);
 const expression = (code, w) => ({ code, w });
@@ -13,7 +13,8 @@ const vector = ({ code, w }, n) => {
   throw TypeError('Cannot use ' + type(w) + ' as ' + type(n));
 };
 
-const vary = 'varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal; varying vec3 vTint;';
+const vary =
+  'varying vec3 vLocal; varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormal; varying vec3 vTint;';
 const vertex =
   vary +
   `
@@ -31,7 +32,7 @@ void main(){
     vTint=vec3(1.0);
   #endif
   vUv=uv;
-  vWorld=(modelMatrix*p).xyz;
+  vLocal=position; vWorld=(modelMatrix*p).xyz;
   vNormal=transpose(mat3(viewMatrix))*normalMatrix*n;
   gl_Position=projectionMatrix*modelViewMatrix*p;
 }`;
@@ -98,6 +99,7 @@ class Compiler {
       return expression('nodeTime', 1);
     }
     if (op === 'cameraPosition') return expression('cameraPosition', 3);
+    if (op === 'positionLocal') return expression('vLocal', 3);
     if (op === 'positionWorld') return expression('vWorld', 3);
     if (op === 'normalWorldGeometry') return expression('worldNormal', 3);
     if (op === 'uv') return expression('vUv', 2);
@@ -117,6 +119,16 @@ class Compiler {
     const [a, b] = args;
     const c = args.map((x) => x.code);
     if (op === 'var') return a;
+    if (op.startsWith('set.')) {
+      const parts = componentWrite(op, a.w, b.w).map(([slot, lane]) =>
+        args[slot].w === 1 ? c[slot] : '(' + c[slot] + ').' + 'xyzw'[lane],
+      );
+      return expression(type(a.w) + '(' + parts.join(',') + ')', a.w);
+    }
+    if (op === 'lessThan' || op === 'greaterThan') {
+      if (a.w !== 1 || b.w !== 1) throw TypeError('Standalone node comparison expects scalars');
+      return expression('(' + a.code + (op === 'lessThan' ? '<' : '>') + b.code + '?1.0:0.0)', 1);
+    }
     if (op === 'vec2' || op === 'vec3' || op === 'vec4') {
       const w = Number(op[3]);
       if (!args.length) return expression(op + '(0.0)', w);
@@ -325,6 +337,7 @@ function compileMesh(m, lights) {
   }
   const opacity = m.opacityNode ? c.code(m.opacityNode, 1) : c.field(m, 'opacity');
   const alphaTest = c.field(m, 'alphaTest');
+  const mask = m.maskNode ? c.code(m.maskNode, 1) : null;
   const body = c.statements;
   c.statements = '';
   c.outputReady = true;
@@ -352,6 +365,7 @@ void main(){
   ${lighting}
   ${c.statements}
   gl_FragColor=${output};
+  ${mask ? 'if((' + mask + ')==0.0)discard;' : ''}
   if(gl_FragColor.a<${alphaTest})discard;
   #include <colorspace_fragment>
 }`,

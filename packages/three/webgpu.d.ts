@@ -40,6 +40,12 @@ export interface NodeExpression {
   readonly b: NodeExpression;
   readonly a: NodeExpression;
   readonly xy: NodeExpression;
+  readonly xz: NodeExpression;
+  readonly yz: NodeExpression;
+  readonly zw: NodeExpression;
+  readonly xxx: NodeExpression;
+  readonly yyy: NodeExpression;
+  readonly zzz: NodeExpression;
   readonly xyz: NodeExpression;
   readonly rgb: NodeExpression;
   readonly rgba: NodeExpression;
@@ -48,6 +54,7 @@ export interface NodeExpression {
   mul(value: NodeInput): NodeExpression;
   div(value: NodeInput): NodeExpression;
   mod(value: NodeInput): NodeExpression;
+  greaterThan(value: NodeInput): NodeExpression;
   lessThan(value: NodeInput): NodeExpression;
   distance(value: NodeInput): NodeExpression;
   dot(value: NodeInput): NodeExpression;
@@ -73,8 +80,30 @@ export interface NodeExpression {
   smoothstep(low: NodeInput, high: NodeInput): NodeExpression;
   remap(low: NodeInput, high: NodeInput, start?: NodeInput, end?: NodeInput): NodeExpression;
   remapClamp(low: NodeInput, high: NodeInput, start?: NodeInput, end?: NodeInput): NodeExpression;
-  toVar(): NodeExpression;
+  toVar(): LocalNode;
   toInspector(name: string): this;
+}
+interface WritableNode extends NodeExpression {
+  assign(value: NodeInput): NodeExpression;
+  addAssign(value: NodeInput): NodeExpression;
+  mulAssign(value: NodeInput): NodeExpression;
+}
+export interface LocalNode extends WritableNode {
+  readonly x: WritableNode;
+  readonly y: WritableNode;
+  readonly z: WritableNode;
+  readonly w: WritableNode;
+  readonly r: WritableNode;
+  readonly g: WritableNode;
+  readonly b: WritableNode;
+  readonly a: WritableNode;
+  readonly xy: WritableNode;
+  readonly xz: WritableNode;
+  readonly yz: WritableNode;
+  readonly zw: WritableNode;
+  readonly rgb: WritableNode;
+  readonly rgba: WritableNode;
+  readonly xyz: WritableNode;
 }
 export interface UniformNode<T> extends NodeExpression {
   value: T;
@@ -85,6 +114,21 @@ export function color(value?: ColorRepresentation): UniformNode<Color>;
 export function color(red: number, green: number, blue: number): UniformNode<Color>;
 export function texture(map: Texture, coord?: NodeInput): NodeExpression;
 export const cameraPosition: NodeExpression;
+export const positionLocal: NodeExpression;
+export function mx_fractal_noise_float(
+  position?: NodeInput,
+  octaves?: number,
+  lacunarity?: NodeInput,
+  diminish?: NodeInput,
+  amplitude?: NodeInput,
+): NodeExpression;
+export function mx_fractal_noise_vec3(
+  position?: NodeInput,
+  octaves?: number,
+  lacunarity?: NodeInput,
+  diminish?: NodeInput,
+  amplitude?: NodeInput,
+): NodeExpression;
 export const positionWorld: NodeExpression;
 export const normalWorldGeometry: NodeExpression;
 export const time: NodeExpression;
@@ -119,6 +163,8 @@ export function bumpMap(height: NodeInput, strength?: NodeInput): NodeExpression
 export function hue(color: NodeInput, angle?: NodeInput): NodeExpression;
 export function saturation(color: NodeInput, amount?: NodeInput): NodeExpression;
 interface ColorSlots {
+  maskNode: NodeExpression | null;
+  maskShadowNode: NodeExpression | null;
   colorNode: NodeExpression | null;
   opacityNode: NodeExpression | null;
   outputNode: NodeExpression | null;

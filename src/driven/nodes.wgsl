@@ -5,10 +5,64 @@ struct NodeSurface {
     base: vec4f,
     rough: f32,
     metal: f32,
+    visible: bool,
 }
 
-fn node_surface(info:u32, world:vec3f, normal:vec3f, uv:vec2f, base:vec4f, rough:f32, metal:f32, shadow:bool) -> NodeSurface {
-    var result = NodeSurface(base,rough,metal);
+// 3D MaterialX gradient noise. Lattice, gradient selection and scale follow
+// the r188 MaterialXNoise.js implementation (three.js, MIT, see
+// tools/compare/THREE-LICENSE.txt). Use one lattice key per corner and
+// three of its bytes for the independent RGB gradients.
+fn mx_rot(v:u32,n:u32)->u32 {
+    return (v<<n)|(v>>(32u-n));
+}
+
+fn mx_corner(cell:vec3i, delta:vec3f)->vec3f {
+    var a=0xdeadbf08u+u32(cell.x);
+    var b=0xdeadbf08u+u32(cell.y);
+    var c=0xdeadbf08u+u32(cell.z);
+    c=(c^b)-mx_rot(b,14u);
+    a=(a^c)-mx_rot(c,11u);
+    b=(b^a)-mx_rot(a,25u);
+    c=(c^b)-mx_rot(b,16u);
+    a=(a^c)-mx_rot(c,4u);
+    b=(b^a)-mx_rot(a,14u);
+    c=(c^b)-mx_rot(b,24u);
+    let h=vec3u(c,c>>8u,c>>16u)&vec3u(15u);
+    let u=select(delta.yyy,delta.xxx,h<vec3u(8u));
+    let q=select(delta.zzz,delta.xxx,(h==vec3u(12u))|(h==vec3u(14u)));
+    let v=select(q,delta.yyy,h<vec3u(4u));
+    return select(u,-u,(h&vec3u(1u))!=vec3u(0u))+
+           select(v,-v,(h&vec3u(2u))!=vec3u(0u));
+}
+
+fn mx_perlin(p:vec3f)->vec3f {
+    let origin=vec3i(floor(p));
+    let t=fract(p);
+    let blend=t*t*t*(t*(t*6.-15.)+10.);
+    var value=vec3f(0.);
+    for(var k=0u;k<8u;k++){
+        let offset=vec3i(i32(k&1u),i32((k>>1u)&1u),i32(k>>2u));
+        let w=select(1.-blend,blend,offset!=vec3i(0));
+        value+=w.x*w.y*w.z*mx_corner(origin+offset,t-vec3f(offset));
+    }
+    return .982*value;
+}
+
+fn mx_fractal(point:vec3f,settings:vec3f)->vec3f {
+    var p=point;
+    var gain=1.;
+    var sum=vec3f(0.);
+    let levels=min(8u,u32(settings.x));
+    for(var i=0u;i<levels;i++){
+        sum+=gain*mx_perlin(p);
+        p*=settings.y;
+        gain*=settings.z;
+    }
+    return sum;
+}
+
+fn node_surface(info:u32, object_pos:vec3f, world:vec3f, normal:vec3f, uv:vec2f, base:vec4f, rough:f32, metal:f32, shadow:bool) -> NodeSurface {
+    var result = NodeSurface(base,rough,metal,true);
     let st = data_uv(uv,maps.rough);
     let dx = dpdx(st);
     let dy = dpdy(st);
@@ -61,12 +115,24 @@ fn node_surface(info:u32, world:vec3f, normal:vec3f, uv:vec2f, base:vec4f, rough
             case 32u: { r=mix(a,b,c); }
             case 33u: { r=clamp(a,b,c); }
             case 34u: { r=smoothstep(a,b,c); }
+            case 35u: { r=vec4f(object_pos,1.); }
+            case 36u: { r=select(vec4f(0.),vec4f(1.),a<b); }
+            case 37u: { r=select(vec4f(0.),vec4f(1.),a>b); }
+            case 38u,39u: {
+                let value=mx_fractal(a.xyz,b.xyz);
+                r=select(vec4f(value,1.),vec4f(value.x),cmd.x==38u);
+            }
             case 40u: { result.base=vec4f(a.xyz,select(1.,a.w,cmd.z==4u)); }
             // r188 uses colorNode.a in the depth material. opacityNode
             // belongs to the camera pass only.
             case 41u: { if (!shadow) { result.base.a*=a.x; } }
             case 42u: { result.rough=saturate(a.x); }
             case 43u: { result.metal=saturate(a.x); }
+            case 44u: { result.visible=a.x!=0.; }
+            // A dedicated shadow mask replaces the visible mask only in depth.
+            case 45u: { if(shadow){result.visible=a.x!=0.;} }
+            // WebGLNodesHandler uses a separate WebGL depth material.
+            case 46u: { if(!shadow){result.visible=a.x!=0.;} }
             default: {}
         }
         regs[pc]=r;

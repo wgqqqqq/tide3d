@@ -18,6 +18,7 @@ import {
   effect,
   variations,
   assets,
+  waitForModel,
   onDemand,
   bloom,
   markup,
@@ -147,7 +148,11 @@ const intervals = new Map();
 let timer = 0;
 root.setInterval = (fn, dt, ...args) => {
   const delay = Math.max(1, Number(dt) || 1);
-  intervals.set(++timer, { next: clock + delay, delay, run: () => fn(...args) });
+  intervals.set(++timer, {
+    next: clock + delay,
+    delay,
+    run: () => fn(...args),
+  });
   return timer;
 };
 root.clearInterval = (id) => intervals.delete(id);
@@ -186,6 +191,9 @@ root.__step = () => {
   root.__tideReplayProbe = null;
   if (first) {
     first = false;
+    // Match the zero-time model readiness probe on Web. OrbitControls
+    // advances damping and auto-rotation even with a frozen clock.
+    if (waitForModel) root.modelReady();
     // A loader may submit the environment during native initialization.
     if (renderer?.info?.render.frame) return;
   }
@@ -225,6 +233,7 @@ root.__step = () => {
     renderer?.domElement.dispatchEvent(move('pointermove'));
     document.body.dispatchEvent(move('pointermove'));
     document.dispatchEvent(move('pointermove'));
+    if (action.mouse) document.dispatchEvent(move('mousemove'));
     if (markup) root.dispatchEvent(move('mousemove'));
   }
   if (action?.resize) root.__resize(...action.resize);

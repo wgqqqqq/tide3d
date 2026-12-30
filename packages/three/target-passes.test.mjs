@@ -191,3 +191,31 @@ test('a mixed shader layer counts transfers without repeating scene transforms',
   assert.equal(next.transferBytes, next.passBytes);
   passes.dispose();
 });
+
+test('raw ES attributes and built-in matrices map to a single set of host bindings', async () => {
+  const { translateProgram } = await import('./target-shaders.js');
+  const m = new T.RawShaderMaterial({
+    vertexShader: `
+      precision mediump int;
+      attribute vec3 position;
+      attribute vec4 color;
+      uniform mat4 projectionMatrix, modelViewMatrix;
+      varying vec4 v;
+      void main(){ v=color; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }
+    `,
+    fragmentShader: 'varying vec4 v;uniform float offset;void main(){gl_FragColor=v+offset;}',
+  });
+  const mesh = new T.Mesh(new T.BufferGeometry(), m);
+  const compile = () => translateProgram(m, mesh, [], true);
+  const p = compile();
+  assert.deepEqual(p.names, ['position', 'normal', 'uv', 'color']);
+  assert.deepEqual(p.widths, [3, 3, 2, 4]);
+  assert.deepEqual([...p.uniforms.keys()], ['offset']);
+  assert.doesNotMatch(p.vertex, /precision|attribute vec/);
+  assert.match(p.vertex, /layout\(location=3\) in vec4 color/);
+  const vertex = m.vertexShader;
+  m.vertexShader = vertex.replace('mat4', 'mat3');
+  assert.throws(compile, /uniform mat4 projectionMatrix/);
+  m.vertexShader = vertex.replace('attribute vec3 position;', '');
+  assert.throws(compile, /RawShaderMaterial requires attribute vec3 position/);
+});

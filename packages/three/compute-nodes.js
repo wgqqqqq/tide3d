@@ -119,7 +119,11 @@ function program(body, count) {
 }
 export function Fn(fn) {
   return (...args) => {
-    const body = record(() => fn(args));
+    let result;
+    const body = record(() => {
+      result = fn(args);
+    });
+    if (!body.length && result != null) return asNode(result);
     return { compute: (count) => program(body, count) };
   };
 }

@@ -9,8 +9,12 @@ use crate::{
 impl BatchRenderer {
     /// Sample count for a host shader layer sharing this camera's attachments.
     pub fn three_view_samples(view: &[f32]) -> Result<u32, String> {
-        let (_, _, single) = view_trailers(view.get(56..).ok_or("Truncated view")?)?;
-        Ok(if single { 1 } else { crate::driven::SAMPLES })
+        let (_, _, mode) = view_trailers(view.get(56..).ok_or("Truncated view")?)?;
+        Ok(if mode == SampleMode::Single {
+            1
+        } else {
+            crate::driven::SAMPLES
+        })
     }
 
     /// Check a frozen view with the live decoder before uploading any meshes.
@@ -41,7 +45,9 @@ impl BatchRenderer {
         palette: &[f32],
         layer: Option<&crate::driven::ColorLayer<'_>>,
     ) -> AppResult {
-        let host = decode(settings, view, palette)?;
+        let mut host = decode(settings, view, palette)?;
+        // Host shader draws supply their own projection and winding.
+        host.bottom_origin &= layer.is_none();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(mode) = self.three_mode {
             settings.set_render_mode(mode);
@@ -162,9 +168,9 @@ fn view_projections(
             *info |= ((host.node_program.len() as u32) << 16) | ((*count as u32) << 24);
             for (pc, &[op, a, b, c, d, padding]) in code.as_chunks::<6>().0.iter().enumerate() {
                 let arity = match op as u32 {
-                    0..=6 => 0,
-                    7 | 18..=29 | 40..=43 => 1,
-                    9..=17 | 30..=31 => 2,
+                    0..=6 | 35 => 0,
+                    7 | 18..=29 | 40..=46 => 1,
+                    9..=17 | 30..=31 | 36..=39 => 2,
                     8 | 32..=34 => 3,
                     _ => return Err("Unknown node instruction".into()),
                 };
@@ -172,7 +178,7 @@ fn view_projections(
                     0 => true,
                     7 => b.fract() == 0. && (0. ..=255.).contains(&b) && c == 0.,
                     40 => matches!(b, 1. | 3. | 4.) && c == 0.,
-                    41..=43 => b == 1. && c == 0.,
+                    41..=46 => b == 1. && c == 0.,
                     _ => [a, b, c][arity..].iter().all(|&x| x == 0.),
                 };
                 if op < 0.
@@ -185,6 +191,9 @@ fn view_projections(
                         .any(|&x| x.fract() != 0. || x < 0. || x >= pc as f32)
                 {
                     return Err("Invalid node instruction".into());
+                }
+                if matches!(op, 44. | 45.) {
+                    host.node_masks[i / 32] |= 1 << (i % 32);
                 }
                 if op == 0. {
                     host.node_program.push([0.; 4]);
@@ -203,7 +212,7 @@ fn view_projections(
             if slot.fract() != 0.
                 || *slot < 0.
                 || *slot as usize >= materials
-                || !matches!(*flags, 1. | 2. | 3. | 6. | 7. | 8. | 9.)
+                || !matches!(*flags, 1. | 2. | 3. | 4. | 5. | 6. | 7. | 8. | 9.)
                 || ((*flags as u32 & 1) != 0 && (host.single_sample || host.depth_alpha))
             {
                 return Err("Invalid material coverage".into());
@@ -321,11 +330,13 @@ fn view_projections(
             rows = tail;
             continue;
         }
-        if let [LINEAR_SKY_TAG, intensity, flip, 0., 0., 0., tail @ ..] = rows {
-            if *intensity < 0. || flip.abs() != 1. {
+        if let [LINEAR_SKY_TAG, intensity, flip, blur, 0., 0., tail @ ..] = rows {
+            if *intensity < 0. || flip.abs() != 1. || !(0. ..=1.).contains(blur) {
                 return Err("Invalid linear sky settings".into());
             }
-            host.projector[2] = *flip;
+            // +/-1 selects panorama row order. Values above 2 select a
+            // Gaussian-filtered cube, already oriented during probe upload.
+            host.projector[2] = if *blur > 0. { 2. + blur } else { *flip };
             host.projector[3] = *intensity;
             rows = tail;
             continue;
@@ -384,7 +395,14 @@ fn view_projections(
     Ok(())
 }
 
-fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], bool), String> {
+#[derive(PartialEq, Eq)]
+enum SampleMode {
+    Single,
+    Native,
+    BottomOrigin,
+}
+
+fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], SampleMode), String> {
     // The camera/light packet (with or without exposure) has even length.
     // Transparent draws add four words each, then the negative row count.
     let (lights, order) = if !lights.len().is_multiple_of(2) {
@@ -398,11 +416,16 @@ fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], bool), String> {
     };
     // Frozen views predating the optional sample trailer always used 4x.
     // A light has six words. An output transform can add two more.
-    let (lights, single_sample) = match lights {
-        [records @ .., -5., 1.] if matches!(records.len() % 6, 0 | 2) => (records, true),
-        _ => (lights, false),
+    let (lights, mode) = match lights {
+        [records @ .., -5., 1.] if matches!(records.len() % 6, 0 | 2) => {
+            (records, SampleMode::Single)
+        }
+        [records @ .., -5., 4.] if matches!(records.len() % 6, 0 | 2) => {
+            (records, SampleMode::BottomOrigin)
+        }
+        _ => (lights, SampleMode::Native),
     };
-    Ok((lights, order, single_sample))
+    Ok((lights, order, mode))
 }
 
 // clip[16], position[3], background, ambient[2], sun[5], hemisphere[3],
@@ -411,24 +434,30 @@ fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], bool), String> {
 // color, followed by a second row of target[3], angle, penumbra and decay.
 fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
     let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
-    let (lights, order, single_sample) = view_trailers(lights)?;
+    let (lights, order, mode) = view_trailers(lights)?;
     // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
     // A linear target may carry a resolved view distance in its otherwise
     // unused alpha component for a downstream depth-aware color operation.
     let depth_alpha = matches!(lights, [points @ .., -4., 1.] if points.len().is_multiple_of(6));
-    let (lights, exposure, neutral, linear_target) = match lights {
+    let (lights, exposure, tone_curve, linear_target) = match lights {
         // A sampled camera pass stores linear radiance. The final canvas
         // shader owns the display transfer, even for an ordinary RGBA8 target.
-        [points @ .., -4., 0. | 1.] if points.len().is_multiple_of(6) => {
-            (points, None, false, true)
-        }
+        [points @ .., -4., 0. | 1.] if points.len().is_multiple_of(6) => (points, None, 0, true),
         [points @ .., mode, exposure]
-            if matches!(*mode, -2. | -3.) && points.len().is_multiple_of(6) && *exposure >= 0. =>
+            if matches!(*mode, -2. | -3. | -6. | -7.)
+                && points.len().is_multiple_of(6)
+                && *exposure >= 0. =>
         {
-            (points, Some(*exposure), *mode == -3., false)
+            let curve = match *mode {
+                -3. => 2,
+                -6. => 3,
+                -7. => 4,
+                _ => 1,
+            };
+            (points, Some(*exposure), curve, false)
         }
-        _ => (lights, None, false, false),
+        _ => (lights, None, 0, false),
     };
     if !view.iter().chain(palette).all(|v| v.is_finite())
         || !lights.len().is_multiple_of(6)
@@ -500,10 +529,11 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         less_equal_depth: true,
         depth_only_layer: app.background == 0x0100_0000,
         exposure,
-        neutral,
+        tone_curve,
         linear_target,
         depth_alpha,
-        single_sample,
+        single_sample: mode == SampleMode::Single,
+        bottom_origin: mode == SampleMode::BottomOrigin,
         ..Default::default()
     };
     for &[batch, group, object, id] in order.as_chunks::<4>().0 {
@@ -569,7 +599,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         let flags = flags as u32;
         let switches = (metal * 0.5).floor();
         let metal = metal - switches * 2.;
-        if !(0.0..=2047.0).contains(&switches)
+        if !(0.0..=4095.0).contains(&switches)
             || switches as u32 & 1536 == 1536
             || (switches as u32 & 128 != 0 && exposure.is_none())
             || metal > 1.
@@ -581,7 +611,10 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         // The lighting model and vertex-color mask have separate storage.
         // Reuse those bits for BackSide and FrontSide. An unmarked Rust
         // draw retains two-sided rendering, including the shadow pass.
-        host.options[i / 32][i % 32] = (flags & !(2 | 16))
+        // Caster membership is already in host.casters. Reuse its bit
+        // for per-fragment face normals on flat-shaded triangles.
+        host.options[i / 32][i % 32] = (flags & !(2 | 4 | 16))
+            | ((options & 2048) >> 9)
             | ((options & 512) >> 8)
             | ((options & 1024) >> 6)
             | ((options & 127) << 24)
@@ -783,13 +816,13 @@ mod tests {
         assert_eq!(host.projector, [2., 1., 0., 0.]);
         assert_eq!(host.shadow, Mat4::IDENTITY);
         assert_eq!(host.side, 1024);
-        assert!(host.neutral);
+        assert_eq!(host.tone_curve, 2);
         assert_eq!(host.exposure, Some(1.25));
         view[33] = -12288.;
         assert!(decode(&mut app, &view, &[]).is_err());
         view[33] = 0.;
         let host = decode(&mut app, &view[..56], &[]).unwrap();
-        assert!(!host.neutral);
+        assert_eq!(host.tone_curve, 0);
         assert_eq!(host.projector, [0.; 4]);
     }
 
@@ -807,6 +840,13 @@ mod tests {
         assert_eq!(host.options[0][1] & 1, 1);
         assert_eq!(app.lighting.points.len(), 1);
         assert_eq!(decode(&mut app, &view[..62], &[]).unwrap().exposure, None);
+        for (tag, curve) in [(-2., 1), (-3., 2), (-6., 3), (-7., 4)] {
+            view[62] = tag;
+            let host = decode(&mut app, &view, &rows).unwrap();
+            assert_eq!(host.tone_curve, curve);
+            assert_eq!(host.exposure, Some(1.05));
+            assert_eq!(host.options[0][1] & 1, 1);
+        }
         for invalid in [-1., f32::INFINITY, f32::NAN] {
             view[63] = invalid;
             assert!(decode(&mut app, &view, &rows).is_err());

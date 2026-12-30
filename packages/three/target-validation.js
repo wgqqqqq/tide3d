@@ -44,7 +44,8 @@ export function validateTarget(t) {
 }
 
 export function validateMesh(o, m, id) {
-  requireValue(!m.isRawShaderMaterial, 'RawShaderMaterial is unsupported');
+  if (m.isRawShaderMaterial)
+    requireValue(!m.glslVersion, 'RawShaderMaterial requires GLSL ES 1.00 attributes and varyings');
   requireValue(
     !o.isSkinnedMesh && !o.morphTargetInfluences?.length,
     'shader skinning and morph targets are unsupported',

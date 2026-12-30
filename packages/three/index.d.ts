@@ -91,6 +91,7 @@ export interface TideFrameInfo {
   readonly cameraTarget?: number;
   /** Actual color attachment sample count, before any fullscreen display pass. */
   readonly samples: 1 | 4;
+  readonly sampleOrigin?: 'top-left' | 'bottom-left';
   /** Number of submitted objects using hardware alpha-to-coverage. */
   readonly alphaToCoverage: number;
   /** Screen-space meshes submitted separately from world extraction. */
@@ -195,6 +196,8 @@ export interface TideFrameInfo {
   /** Visible objects with custom material hooks not yet evaluated by this backend. */
   readonly customHooks: number;
   readonly physicalApproximations: number;
+  /** Submitted screen-space refraction batches, before GPU visibility. */
+  readonly transmissionBatches: number;
   /** Objects with a per-material envMap that cannot be sampled. */
   readonly environmentApproximations: number;
   /** Probe source submitted for the current view. */
@@ -271,7 +274,7 @@ export class TideRenderer {
     readonly tide: TideFrameInfo | null;
   };
   outputColorSpace: 'srgb';
-  toneMapping: 0 | 4 | 7;
+  toneMapping: 0 | 1 | 2 | 4 | 7;
   toneMappingExposure: number;
   /** Accepted for compatibility. Probe refraction does not allocate a screen texture. */
   transmissionResolutionScale: number;

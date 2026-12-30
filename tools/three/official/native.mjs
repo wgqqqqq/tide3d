@@ -8,6 +8,7 @@ import {
   pageSource,
   root,
   cases,
+  actionFor,
 } from './assets.mjs';
 import { expandDraco } from '../native/prepare-draco.mjs';
 import { bundleGame } from '../native/game-bundle.mjs';
@@ -22,7 +23,7 @@ const dir = dirname(fileURLToPath(import.meta.url)),
   output = join(root, 'macos');
 const git = (path) => upstream('examples/' + path);
 const prefix = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/';
-import { checkMaterial, effectFor, variationsFor } from './checks.mjs';
+import { checkPixels, checkMaterial, effectFor, variationsFor } from './checks.mjs';
 const faces = (dir, suffix) =>
   ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((k) => 'textures/cube/' + dir + '/' + k + '.' + suffix);
 const pisa = faces('pisaHDR', 'hdr');
@@ -78,6 +79,38 @@ const catalog = {
     (n) => 'textures/planets/earth_' + n + '_4096.jpg',
   ),
   webgpu_performance_renderbundle: [],
+  buffergeometry_indexed: [],
+  buffergeometry_lines_indexed: [],
+  buffergeometry_lines: [],
+  geometry_colors: [],
+  materials_envmaps: [
+    ...['posx', 'negx', 'posy', 'negy', 'posz', 'negz'].map(
+      (n) => 'textures/cube/Bridge2/' + n + '.jpg',
+    ),
+    'textures/2294472375_24a3b8ef46_o.jpg',
+  ],
+  materials_cubemap_refraction: [...faces('Park3Med', 'jpg'), 'models/ply/binary/Lucy100k.ply'],
+  lights_physical: [
+    'hardwood2_diffuse',
+    'hardwood2_bump',
+    'hardwood2_roughness',
+    'brick_diffuse',
+    'brick_bump',
+    'planets/earth_atmos_2048',
+    'planets/earth_specular_2048',
+  ].map((n) => 'textures/' + n + '.jpg'),
+  lights_spotlights: [],
+  tsl_shadowmap: [],
+  tsl_skinning: ['models/gltf/Michelle.glb'],
+  postprocessing: [],
+  postprocessing_afterimage: [],
+  postprocessing_sobel: [],
+  shaders_sky: [],
+  buffergeometry_rawshader: [],
+  loader_gltf_transmission: [
+    'textures/equirectangular/royal_esplanade_2k.hdr.jpg',
+    'models/gltf/IridescentDishWithOlives.glb',
+  ],
 };
 const exampleId = (k) => (k.startsWith('webgpu_') ? k : 'webgl_' + k);
 const names = process.argv.slice(2);
@@ -115,12 +148,13 @@ for (const [name, paths] of Object.entries(catalog)) {
     stage: 'bundle',
   };
   try {
-    const onDemand = name.endsWith('transmission'),
-      bloom = /unreal_bloom|normalmap/.test(name);
+    const onDemand = name === 'materials_physical_transmission',
+      bloom = /postprocessing|normalmap/.test(name);
     if (/skinning_ik|keyframes/.test(id)) report.adapters += '；打包时用 r188 Draco 解码器展开 GLB';
     if (bloom) report.adapters += '；Tide3D 后处理模块';
     if (id.startsWith('webgpu_')) report.adapters += '；WebGPU 子集与参数控件映射';
     const dom =
+      !!actionFor(id) ||
       /clearcoat|texture_filters|shadowmap_pointlight|webgpu_rtt|terrain_raycast|tsl_instancing|instancing_performance|performance_renderbundle|skinning_ik|drawrange/.test(
         name,
       );
@@ -141,7 +175,10 @@ for (const [name, paths] of Object.entries(catalog)) {
       Object.assign(report, { modelRevision, helmetHash });
       resources[prefix + 'model-index.json'] = Buffer.from(
         JSON.stringify([
-          { name: 'DamagedHelmet', variants: { 'glTF-Binary': 'DamagedHelmet.glb' } },
+          {
+            name: 'DamagedHelmet',
+            variants: { 'glTF-Binary': 'DamagedHelmet.glb' },
+          },
         ]),
       );
       resources[prefix + 'DamagedHelmet/glTF-Binary/DamagedHelmet.glb'] = glb;
@@ -189,6 +226,14 @@ for (const [name, paths] of Object.entries(catalog)) {
           [485, 185],
         ],
       };
+    if (actionFor(id)) {
+      actions[13] =
+        actionFor(id) === 'orbit'
+          ? { orbit: true }
+          : actionFor(id) === 'mouse'
+            ? { pointer: [485, 185], mouse: true }
+            : {};
+    }
     if (name === 'buffergeometry_drawrange') actions[13].element = 'container';
     if (name === 'animation_skinning_blending') {
       actions[13] = { command: 'from walk to idle' };
@@ -230,6 +275,8 @@ for (const [name, paths] of Object.entries(catalog)) {
             JSON.stringify(report.effect) +
             ',variations=' +
             JSON.stringify(variationsFor(id)) +
+            ',waitForModel=' +
+            (hdr || name === 'loader_gltf_transmission') +
             ',onDemand=' +
             onDemand +
             ',bloom=' +
@@ -273,11 +320,13 @@ for (const [name, paths] of Object.entries(catalog)) {
         api.onResolve(
           {
             filter:
-              /^three\/addons\/(controls\/(?:OrbitControls|TransformControls)|libs\/tween\.module|math\/ImprovedNoise|environments\/RoomEnvironment|animation\/CCDIKSolver|loaders\/(UltraHDRLoader|PLYLoader)|shaders\/(BleachBypassShader|ColorCorrectionShader))\.js$/,
+              /^three\/addons\/(controls\/(?:OrbitControls|TransformControls)|libs\/tween\.module|math\/ImprovedNoise|environments\/RoomEnvironment|animation\/CCDIKSolver|loaders\/(UltraHDRLoader|PLYLoader)|shaders\/(BleachBypassShader|ColorCorrectionShader|LuminosityShader|SobelOperatorShader|DotScreenShader|RGBShiftShader))\.js$/,
           },
           ({ path }) => ({ namespace: 'addon', path: 'jsm/' + path.slice(13) }),
         );
-        api.onLoad({ namespace: 'addon', filter: /.*/ }, ({ path }) => ({ contents: git(path) }));
+        api.onLoad({ namespace: 'addon', filter: /.*/ }, ({ path }) => ({
+          contents: git(path),
+        }));
       },
     };
     const { bundle, buildId } = await bundleGame(entry, {
@@ -343,6 +392,10 @@ for (const [name, paths] of Object.entries(catalog)) {
               action.rotationX !== frame.rotationX
             : action.camera !== frame.camera &&
               (!id.endsWith('spotlight') || action.spotX !== frame.spotX);
+    if (actionFor(id) === 'motion')
+      hit = !!frame.pose && JSON.stringify(action.pose) !== JSON.stringify(frame.pose);
+    if (actionFor(id) === 'pose')
+      hit = !!frame.joint && action.joint?.some((v, i) => v !== frame.joint[i]);
     if (id === 'webgpu_compute_particles')
       hit = action.pointer?.[0] === 485 && action.dispatches - frame.dispatches === 4;
     if (id === 'webgpu_lights_dynamic')
@@ -376,8 +429,9 @@ for (const [name, paths] of Object.entries(catalog)) {
       assert.equal(frame.instances, frame.visible);
       assert.equal(frame.instances + frame.culled, 2000);
     }
-    const image = png(read(join(scratch, 'hero.rgba')), 768, 512);
-    assert.ok(image.length > 5000, 'Suspected empty frame');
+    const rgba = read(join(scratch, 'hero.rgba'));
+    assert.ok(checkPixels(rgba), 'Suspected empty frame');
+    const image = png(rgba, 768, 512);
     if (report.effect) {
       assert.equal(get('off').state.frame, frame.tick);
       write(join(output, id + '.off.png'), png(read(join(scratch, 'off.rgba')), 768, 512));

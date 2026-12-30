@@ -3,6 +3,8 @@
 // separately from the renderer's illumination probe.
 import { panorama } from './probes.js';
 import {
+  LinearToneMapping,
+  ReinhardToneMapping,
   BackSide,
   DataTexture,
   DataUtils,
@@ -41,7 +43,7 @@ function code(x) {
   if (x >= 1) return 255;
   return Math.round(255 * (x < 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055));
 }
-function convert(map, exposure, intensity) {
+function convert(map, exposure, intensity, tone) {
   const { width: w, height: h, data } = map.image;
   const hdr = map.type === HalfFloatType,
     srgb = map.colorSpace === SRGBColorSpace;
@@ -74,8 +76,9 @@ function convert(map, exposure, intensity) {
   )
     fail('invalid RGBA panorama pixels');
   // sRGB backgrounds bypass the WebGL tone mapper. Intensity stays linear.
-  const aces = !srgb && exposure !== null;
-  const multiplier = intensity * (aces ? exposure / 0.6 : 1);
+  const mapped = !srgb && exposure !== null;
+  const aces = mapped && tone !== LinearToneMapping && tone !== ReinhardToneMapping;
+  const multiplier = intensity * (mapped ? exposure / (aces ? 0.6 : 1) : 1);
   let table = half;
   if (!hdr) {
     table = new Float32Array(256);
@@ -93,7 +96,11 @@ function convert(map, exposure, intensity) {
         g = table[source[i + 1]] * multiplier,
         b = table[source[i + 2]] * multiplier;
       if (!Number.isFinite(r + g + b)) fail('non-finite panorama radiance');
-      if (aces) {
+      if (mapped && tone === ReinhardToneMapping) {
+        r /= 1 + r;
+        g /= 1 + g;
+        b /= 1 + b;
+      } else if (aces) {
         const a = fit(0.59719 * r + 0.35458 * g + 0.04823 * b);
         const c = fit(0.076 * r + 0.90834 * g + 0.01566 * b);
         const d = fit(0.0284 * r + 0.13383 * g + 0.83777 * b);
@@ -183,21 +190,27 @@ function screen(scene, camera, map) {
   return mesh;
 }
 
-export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
+function proceduralDome(scene, camera, rotate) {
+  let mesh = atmospheres.get(scene);
+  if (!mesh) {
+    mesh = sphere();
+    mesh.material.map = null;
+    mesh.material.toneMapped = true;
+    atmospheres.set(scene, mesh);
+  }
+  mesh.position.setFromMatrixPosition(camera.matrixWorld);
+  if (rotate) mesh.rotation.copy(scene.backgroundRotation);
+  else mesh.rotation.set(0, 0, 0);
+  mesh.scale.setScalar(camera.far * 0.99);
+  mesh.updateMatrixWorld();
+  return mesh;
+}
+
+export function skyMesh(scene, camera, exposure, daylight, cubeSky = false, tone) {
   if (daylight) {
     if (!camera?.isPerspectiveCamera || !Number.isFinite(camera.far) || camera.far <= camera.near)
       fail('Sky requires a finite perspective camera');
-    let mesh = atmospheres.get(scene);
-    if (!mesh) {
-      mesh = sphere();
-      mesh.material.map = null;
-      mesh.material.toneMapped = true;
-      atmospheres.set(scene, mesh);
-    }
-    mesh.position.setFromMatrixPosition(camera.matrixWorld);
-    mesh.scale.setScalar(camera.far * 0.99);
-    mesh.updateMatrixWorld();
-    return mesh;
+    return proceduralDome(scene, camera, false);
   }
   const map = panorama(scene.background);
   if (map?.image?.atmosphere)
@@ -221,7 +234,11 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
     fail('expected an equirectangular RGBA8 or linear RGBA16F panorama');
   const intensity = scene.backgroundIntensity ?? 1;
   if (
-    scene.backgroundBlurriness ||
+    !Number.isFinite(scene.backgroundBlurriness ?? 0) ||
+    scene.backgroundBlurriness < 0 ||
+    scene.backgroundBlurriness > 1 ||
+    (scene.backgroundBlurriness > 0 &&
+      (scene.background !== scene.environment || scene.background.isCubeTexture)) ||
     !camera?.isPerspectiveCamera ||
     !Number.isFinite(camera.far) ||
     camera.far <= camera.near ||
@@ -230,7 +247,7 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
     (exposure !== null && (!Number.isFinite(exposure) || exposure < 0))
   )
     fail(
-      'use an unblurred perspective background with finite range, nonnegative intensity and ACES or no tone mapping',
+      'use a finite perspective background, nonnegative intensity and blurriness in [0, 1]. Blurring requires a panorama shared with scene.environment',
     );
   const image = map.image;
   if (!image?.width || !image.height || (map.isDataTexture && !image.data)) return null;
@@ -241,6 +258,11 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
     image.height < 1
   )
     fail('invalid panorama dimensions');
+  if (scene.backgroundBlurriness > 0) {
+    // The local sphere position rotates the lookup independently of the
+    // environment light. There is no CPU-converted panorama to reupload.
+    return proceduralDome(scene, camera, true);
+  }
   if (cubeSky && !daylight) {
     // Reuse the resident, unfiltered source faces. Their sky direction
     // is the local sphere normal, independent of the probe rotation.
@@ -270,9 +292,10 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
     current.space !== map.colorSpace ||
     current.intensity !== intensity ||
     current.exposure !== exposure ||
+    current.tone !== tone ||
     current.flip !== map.flipY
   ) {
-    const pixels = convert(map, exposure, intensity);
+    const pixels = convert(map, exposure, intensity, tone);
     const mesh = current?.mesh ?? sphere();
     const texture = mesh.material.map;
     texture.image = pixels;
@@ -287,6 +310,7 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
       space: map.colorSpace,
       intensity,
       exposure,
+      tone,
       flip: map.flipY,
     };
     cache.set(scene, current);

@@ -147,7 +147,7 @@ renderer.setAnimationLoop(() => composer.render());
 
 可用 `glow.bloomTintColors[0].set(1, 0.7, 0.4)` 给最小范围的光晕加暖色，数组中的五个 `Vector3` 默认都是白色。`renderer.toneMapping` 可选 `T.ACESFilmicToneMapping`、`T.NeutralToneMapping` 或 `T.NoToneMapping`。曝光只在有色调映射时生效。合成器默认创建单采样离屏目标，画布的 `antialias` 不会改变离屏目标。需要 4× MSAA 时向合成器传入 `new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples: 4 })`。
 
-`RenderPass` 放在最前。显示到画布需要一个 `OutputPass`。在线性色彩阶段可插入和重排 `ShaderPass`、`UnrealBloomPass`，在输出变换之后可以做 FXAA。`ShaderPass` 接收含 `uniforms`、`fragmentShader` 和可选 `vertexShader` 的着色器定义或现有 `ShaderMaterial`，默认输入采样器名为 `tDiffuse`。
+`RenderPass` 放在最前。显示到画布通常以 `OutputPass` 完成色调映射和编码。Sobel 等自行输出显示值的 `ShaderPass` 也可以作为最后一步，此时不会自动执行输出变换。在线性色彩阶段可插入和重排 `ShaderPass`、`UnrealBloomPass` 和 `AfterimagePass`，在输出变换之后可以做 FXAA。`ShaderPass` 接收含 `uniforms`、`fragmentShader` 和可选 `vertexShader` 的着色器定义或现有 `ShaderMaterial`，默认输入采样器名为 `tDiffuse`。
 
 ```ts
 import { ShaderPass, FXAAPass } from '@tide3d/engine/composer';
@@ -165,6 +165,17 @@ const grade = new ShaderPass({
 composer.insertPass(grade, 1);
 composer.addPass(new FXAAPass());
 ```
+
+时间残影保存在两张交替读写的半浮点纹理里。以下代码接在上面的 `RenderPass` 后，放在输出变换之前。
+
+```ts
+import { AfterimagePass } from '@tide3d/engine/composer';
+
+const trail = new AfterimagePass(0.96);
+composer.insertPass(trail, 1);
+```
+
+`trail.damp` 取值 0 到 1，按渲染帧衰减。禁用后保留历史帧，切换镜头时调用 `trail.reset()`。改变尺寸会丢弃历史。需要提前释放两张纹理时用 `trail.disposeHistory()`，下次绘制自动重建。退出时单独调用 `trail.dispose()`。
 
 `enabled = false` 会跳过该步骤。`removePass(pass)` 解除挂载，独立的 Pass 由作者 `dispose()`。合成器复用两张颜色附件，`renderToScreen = false` 时从 `composer.readBuffer.texture` 获取最后的结果。未指定尺寸时跟随画布，`setSize` 接收逻辑像素。绘制失败也会恢复调用前的渲染目标。
 

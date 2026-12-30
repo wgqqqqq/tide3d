@@ -398,7 +398,7 @@
   </style>
   <main>
     <header>
-      <b>Tide3D　/　官方示例对照</b><small>R41　·　THREE.JS　r188　·　9f7518675</small>
+      <b>Tide3D　/　官方示例对照</b><small>R42　·　THREE.JS　r188　·　9f7518675</small>
     </header>
     <h1>同一份示例，三种渲染路径</h1>
     <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
@@ -427,11 +427,11 @@
       </details>
       <div class="legend">
         WebGL 示例对照原版 WebGL 2，WebGPU 示例对照原版 WebGPU。主截图取第 12 帧，点击放大。RGB MAE
-        为每通道绝对差均值（0–255），保留四位小数。Δ &gt; 16 表示至少一条颜色通道相差超过 16
-        的像素占比。绘制数读取各渲染器的
+        为每通道绝对差均值（0–255），保留四位小数。画面完整要求主图解码后的 RGB 逐像素一致。Δ &gt;
+        16 表示至少一条颜色通道相差超过 16 的像素占比。绘制数读取各渲染器的
         info.render.calls，累计口径可能不同。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB
         通道变化超过 2 的像素占比。状态以主截图与交互记录为准。切换画面时 MAE
-        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R40
+        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R41
         增减值按同一上游模块的主图 MAE 比较，负值表示误差减小。采样数取 Tide3D 相机绘制记录。局部
         MAE 对应分割视图中可放大的固定区域，仅统计主画面。
       </div>
@@ -521,14 +521,17 @@
       worse = deltaRows
         .filter((r) => Math.max(...change(r)) > 0)
         .sort((a, b) => Math.max(...change(b)) - Math.max(...change(a))),
-      groups = [tested, better, worse, worst, rows];
+      fresh = tested.filter((r) => r.newEntry),
+      groups = [tested, better, worse, worst, rows, fresh, deltaRows];
     $('trend').innerHTML = data.summary
       .filter((x) => x.count)
       .map(
         (x) =>
           '<span><b>' +
           (x.host === 'web' ? 'Web' : 'Metal') +
-          '</b>　R40 → R41 平均 MAE　' +
+          '</b>　首批 ' +
+          x.count +
+          ' 项 · R41 → R42　' +
           x.previous.toFixed(4) +
           ' → ' +
           x.current.toFixed(4) +
@@ -541,12 +544,24 @@
           ' 升</span>',
       )
       .join('');
+    const [webNew, nativeNew] = data.additions;
+    if (webNew.count && nativeNew.count)
+      $('trend').innerHTML +=
+        '<span><b>第二批</b>　首次测量 · Web ' +
+        webNew.count +
+        ' 项 ' +
+        webNew.current.toFixed(4) +
+        '　/　Metal ' +
+        nativeNew.count +
+        ' 项 ' +
+        nativeNew.current.toFixed(4) +
+        ' · 不计入首批变化</span>';
     const delta = (x) =>
       !x?.baseline
         ? ''
         : '<span class="gain ' +
           (x.baseline.delta < 0 ? 'improved' : x.baseline.delta > 0 ? 'regressed' : '') +
-          '">R40 ' +
+          '">R41 ' +
           x.baseline.mae.toFixed(4) +
           '　变化 ' +
           (x.baseline.delta > 0 ? '+' : '') +
@@ -611,7 +626,13 @@
       'macOS · Metal',
     ];
     const mae = (diff) => (diff ? diff.mae.toFixed(4) : '—');
-    const metrics = (diff) => 'RGB MAE ' + mae(diff) + '　Δ &gt; 16　' + diff.pctOver16 + '%';
+    const metrics = (diff) =>
+      'RGB MAE ' +
+      mae(diff) +
+      '　Δ &gt; 16　' +
+      diff.pctOver16 +
+      '%' +
+      (diff.mae === 0 && diff.changedPixels ? '　有差异 ' + diff.changedPixels + ' px' : '');
     const esc = (s) =>
       String(s ?? '')
         .replaceAll('&', '&amp;')
@@ -745,6 +766,8 @@
         ['clear', '晴空', 'variantImages'],
         ['haze', '气溶胶', 'variantImages'],
         ['wind', '云层移动', 'variantImages'],
+        ['flat', '关闭凹凸', 'variantImages'],
+        ['brighter', '曝光 × 2', 'variantImages'],
         ['noao', '关闭 AO', 'variantImages'],
       ].filter(([value, , field]) =>
         e.every((x) => (field === 'variantImages' ? x[field]?.[value] : x[field])),
@@ -768,6 +791,7 @@
         '</code>' +
         controls +
         '</div><p>' +
+        (r.newEntry ? '第二批 · 首次测量　' : '') +
         r.goal +
         ' ' +
         esc(r.hint) +
@@ -887,6 +911,8 @@
         [2, '误差增大 ' + worse.length],
         [3, '画面差异从大到小'],
         [4, '全部 ' + rows.length],
+        [5, '第二批 ' + fresh.length],
+        [6, '可比基线 ' + deltaRows.length],
       ]
         .map(
           ([k, v]) =>
@@ -948,7 +974,7 @@
     $('q').oninput = render;
     $('group').onchange = render;
     const chosen = tested.findIndex(
-      (r) => r.id === (location.hash.slice(1) || 'webgl_animation_keyframes'),
+      (r) => r.id === (location.hash.slice(1) || 'webgl_shaders_sky'),
     );
     detail(Math.max(0, chosen));
     render();

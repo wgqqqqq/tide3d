@@ -481,8 +481,11 @@ impl Bridge {
         let emissive = view(emission)?;
         let srgb = emissive.filter(|_| params[45] != 0.).map(srgb_view);
         let first = view(rough)?;
+        let flags = params[3] as u32;
+        let metal_view = view(metal)?;
+        let metal_srgb = metal_view.filter(|_| flags & (1 << 17) != 0).map(srgb_view);
         let specular = first
-            .filter(|_| params[59] > 0. && params[2] < 0.)
+            .filter(|_| (params[59] > 0. && params[2] < 0.) || flags & (1 << 16) != 0)
             .map(srgb_view);
         // Factor type 5 is a color texture. Filter its texels in linear
         // space using an sRGB view, as for the base and emissive textures.
@@ -493,7 +496,7 @@ impl Bridge {
             id,
             [
                 specular.as_ref().or(first),
-                view(metal)?,
+                metal_srgb.as_ref().or(metal_view),
                 view(normal)?,
                 srgb.as_ref().or(emissive),
                 view(ao)?,

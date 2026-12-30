@@ -289,3 +289,55 @@ test('coverage keeps RGBA and alphaMap distinct, and rejects dropped alpha at a 
   m.colorNode = T.texture(rgba);
   assert.equal(m.tideNodeSurface(0).map, rgba);
 });
+
+test('local and world MaterialX inputs compile with shared uniforms and separate visibility masks', () => {
+  const gain = T.uniform(0.5);
+  const turbulence = T.Fn(([position]) => {
+    const p = position.toVar();
+    const old = p.y;
+    p.xz.addAssign(T.uv());
+    return T.mx_fractal_noise_vec3(p.mul(2), 3, 2, gain).zzz.mul(0.2).add(old);
+  });
+  const m = new T.MeshPhongNodeMaterial({
+    colorNode: turbulence(T.positionWorld),
+    maskNode: T.mx_fractal_noise_float(T.positionLocal.mul(0.1)).x.greaterThan(0),
+    maskShadowNode: T.positionLocal.x.lessThan(0.1),
+  });
+  const { draw, scene, frame, sync } = fixture(m);
+  scene.backgroundNode = T.color(0xff2233);
+  const codes = () =>
+    frame.view.slice(frame.view.indexOf(16777238) + 6).filter((_, i) => i % 6 === 0);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  for (const id of [2, 35, 36, 37, 38, 39, 40, 44, 45]) assert.ok(codes().includes(id), String(id));
+  const before = frame.view;
+  gain.value = 0.3;
+  draw();
+  assert.notDeepEqual(frame.view, before);
+  assert.equal(m.clone().maskNode, m.maskNode);
+  m.maskShadowNode = null;
+  const legacy = m.tideNodeSurface(0, true).tideProgram.filter((_, i) => i % 6 === 0);
+  assert.ok(legacy.includes(46) && !legacy.includes(44) && !legacy.includes(45));
+  draw();
+  assert.ok(codes().includes(44) && !codes().includes(46));
+  assert.throws(() => T.mx_fractal_noise_float(T.uv(), 9), /octaves/);
+  assert.throws(() => T.positionWorld.toVar().zzz.addAssign(1), /Repeated lanes/);
+  sync.dispose();
+});
+
+test('pure functions and local assignments lower to explicit standalone fragment code', () => {
+  const bands = T.Fn(([coord]) => {
+    const p = coord.toVar();
+    p.xz.addAssign(T.vec2(0.5, 0.125));
+    return p.zzz;
+  });
+  const material = new T.MeshBasicNodeMaterial({
+    colorNode: bands(T.positionLocal),
+    maskNode: T.positionLocal.x.greaterThan(-0.2),
+  });
+  const shader = material.tideNodeShader([], 0);
+  assert.match(shader.vertexShader, /vLocal=position/);
+  assert.match(shader.fragmentShader, /\.xz/);
+  assert.match(shader.fragmentShader, /==0.0\)discard/);
+  assert.match(shader.fragmentShader, /\.zzz/);
+  material.dispose();
+});

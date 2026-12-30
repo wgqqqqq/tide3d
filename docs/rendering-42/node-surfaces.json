@@ -1,0 +1,171 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "source": "c41e99200957da828f2f81d41721cb4f9ff69dda9844581ff3e3da917c8966fd",
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "tideDraws": {
+    "nodeProgramMeshes": 2,
+    "nodeShaderMeshes": 0,
+    "nodeSurfaceMeshes": 2
+  },
+  "browser": "159.0.8154.113",
+  "width": 640,
+  "height": 400,
+  "samples": 4,
+  "nativeCapture": "offscreen",
+  "changes": {
+    "upstream": {
+      "cast": {
+        "mae": 1.9263,
+        "pixelsOver2": 12512,
+        "pctOver16": 4.202
+      },
+      "receive": {
+        "mae": 1.9263,
+        "pixelsOver2": 12512,
+        "pctOver16": 4.202
+      },
+      "environment": {
+        "mae": 31.9538,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "uniform": {
+        "mae": 59.328,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      }
+    },
+    "web": {
+      "cast": {
+        "mae": 1.926,
+        "pixelsOver2": 12515,
+        "pctOver16": 4.202
+      },
+      "receive": {
+        "mae": 1.926,
+        "pixelsOver2": 12515,
+        "pctOver16": 4.202
+      },
+      "environment": {
+        "mae": 31.9526,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "uniform": {
+        "mae": 59.3554,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      }
+    },
+    "native": {
+      "cast": {
+        "mae": 1.926,
+        "pixelsOver2": 12515,
+        "pctOver16": 4.202
+      },
+      "receive": {
+        "mae": 1.926,
+        "pixelsOver2": 12515,
+        "pctOver16": 4.202
+      },
+      "environment": {
+        "mae": 31.9526,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "uniform": {
+        "mae": 59.3554,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      }
+    }
+  },
+  "comparisons": {
+    "base": {
+      "web": {
+        "mae": 0.0093,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0093,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "cast": {
+      "web": {
+        "mae": 0.0094,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0094,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "receive": {
+      "web": {
+        "mae": 0.0094,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0094,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "environment": {
+      "web": {
+        "mae": 0.0085,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0085,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "uniform": {
+      "web": {
+        "mae": 0.0362,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0362,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    }
+  }
+}

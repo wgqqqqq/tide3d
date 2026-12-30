@@ -20,6 +20,7 @@ export function requiresScenePass(scene) {
     if (
       o.isSprite ||
       m.isNodeEffect ||
+      m.wireframe ||
       m.envMap?.isCubeTexture ||
       m.clippingPlanes?.length ||
       o.isPoints ||

@@ -548,6 +548,99 @@ fn sky_probe(@builtin(global_invocation_id) id:vec3u) {
         pass.dispatch_workgroups(source.width().div_ceil(8), source.height().div_ceil(8), 6);
     }
 
+    fn level(
+        &self,
+        device: &gpu::Device,
+        encoder: &mut gpu::CommandEncoder,
+        input: &gpu::TextureView,
+        dest: &gpu::Texture,
+        mip: u32,
+        params: [f32; 4],
+    ) {
+        let layout = self.pipeline.get_bind_group_layout(0);
+        let output = dest.create_view(&gpu::TextureViewDescriptor {
+            dimension: Some(gpu::TextureViewDimension::D2Array),
+            base_mip_level: mip,
+            mip_level_count: Some(1),
+            usage: Some(gpu::TextureUsages::STORAGE_BINDING),
+            ..Default::default()
+        });
+        let uniforms = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+            label: Some("PMREM kernel"),
+            usage: gpu::BufferUsages::UNIFORM,
+            contents: bytemuck::cast_slice(&params),
+        });
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("PMREM level"),
+            layout: &layout,
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 0,
+                    resource: gpu::BindingResource::TextureView(input),
+                },
+                gpu::BindGroupEntry {
+                    binding: 1,
+                    resource: gpu::BindingResource::Sampler(&self.sampler),
+                },
+                gpu::BindGroupEntry {
+                    binding: 2,
+                    resource: gpu::BindingResource::TextureView(&output),
+                },
+                gpu::BindGroupEntry {
+                    binding: 3,
+                    resource: uniforms.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
+            label: Some("PMREM filter"),
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        let count = (dest.width() >> mip).div_ceil(8);
+        pass.dispatch_workgroups(count, count, 6);
+    }
+
+    // Angular Gaussian with the same radius curve and source footprint as
+    // three.js r188 BackgroundBlurGenerator. Keep GGX illumination independent.
+    fn background(
+        &self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        source: &gpu::TextureView,
+        amount: f32,
+    ) -> gpu::TextureView {
+        let t = amount * 9. - 1.;
+        let sigma = if t < 0. { t + 1. } else { t.exp2() } / 64.;
+        let size = 1u32 << (6. / sigma).log2().floor().clamp(4., 8.) as u32;
+        let input = (2 * size).min(256) as f32;
+        let spacing = 2. / input;
+        let texel = 2. / size as f32;
+        let width = (sigma * sigma - texel * texel / 3. - spacing * spacing / 6.)
+            .max(0.)
+            .sqrt()
+            .max(0.25 * texel);
+        let radius = if size > 16 {
+            (4. * width / spacing).ceil()
+        } else {
+            0.
+        };
+        let mip = (source.texture().width() as f32 / input).log2();
+        let result = cube(device, size, 1);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        self.level(
+            device,
+            &mut encoder,
+            source,
+            &result,
+            0,
+            [-0.5 / (width * width), radius, mip, spacing],
+        );
+        queue.submit([encoder.finish()]);
+        read(&result, None)
+    }
+
     fn bake(
         &self,
         device: &gpu::Device,
@@ -585,56 +678,16 @@ fn sky_probe(@builtin(global_invocation_id) id:vec3u) {
         {
             self.draw_sky(device, &mut encoder, &source, rows);
         }
-        let layout = self.pipeline.get_bind_group_layout(0);
         let mut run =
             |input: &gpu::TextureView, dest: &gpu::Texture, mip: u32, rough: f32, sigma: f32| {
-                let output = dest.create_view(&gpu::TextureViewDescriptor {
-                    dimension: Some(gpu::TextureViewDimension::D2Array),
-                    base_mip_level: mip,
-                    mip_level_count: Some(1),
-                    usage: Some(gpu::TextureUsages::STORAGE_BINDING),
-                    ..Default::default()
-                });
-                let uniforms = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
-                    label: Some("PMREM kernel"),
-                    usage: gpu::BufferUsages::UNIFORM,
-                    contents: bytemuck::cast_slice(&[
-                        rough,
-                        sigma,
-                        (side as f32 / 16.).log2().max(0.),
-                        0.,
-                    ]),
-                });
-                let group = device.create_bind_group(&gpu::BindGroupDescriptor {
-                    label: Some("PMREM level"),
-                    layout: &layout,
-                    entries: &[
-                        gpu::BindGroupEntry {
-                            binding: 0,
-                            resource: gpu::BindingResource::TextureView(input),
-                        },
-                        gpu::BindGroupEntry {
-                            binding: 1,
-                            resource: gpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        gpu::BindGroupEntry {
-                            binding: 2,
-                            resource: gpu::BindingResource::TextureView(&output),
-                        },
-                        gpu::BindGroupEntry {
-                            binding: 3,
-                            resource: uniforms.as_entire_binding(),
-                        },
-                    ],
-                });
-                let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
-                    label: Some("PMREM filter"),
-                    ..Default::default()
-                });
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &group, &[]);
-                let count = (dest.width() >> mip).div_ceil(8);
-                pass.dispatch_workgroups(count, count, 6);
+                self.level(
+                    device,
+                    &mut encoder,
+                    input,
+                    dest,
+                    mip,
+                    [rough, sigma, (side as f32 / 16.).log2().max(0.), 0.],
+                );
             };
         if resident.is_none() {
             if let Some(filtered) = filtered.as_ref().filter(|_| probe.sigma > 0.) {
@@ -699,6 +752,7 @@ pub(crate) struct Maps {
     probe: Option<Arc<Probe>>,
     filter: Option<Filter>,
     pub views: [gpu::TextureView; 2],
+    background: Option<(f32, gpu::TextureView)>,
     pub transmission: gpu::TextureView,
     pub params: [f32; 4],
 }
@@ -709,9 +763,40 @@ impl Maps {
             probe: None,
             filter: None,
             views: [empty.clone(), empty],
+            background: None,
             transmission: transmission_view(device, None),
             params: [0.; 4],
         }
+    }
+    // Equirectangular skies do not expose the raw cube as a Basic
+    // environment map. Reuse that binding, not an extra texture slot.
+    pub fn source(&self) -> &gpu::TextureView {
+        self.background
+            .as_ref()
+            .map_or(&self.views[0], |(_, view)| view)
+    }
+    pub fn set_background(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        amount: f32,
+    ) -> bool {
+        if amount <= 0. || self.probe.is_none() {
+            return self.background.take().is_some();
+        }
+        if self
+            .background
+            .as_ref()
+            .is_some_and(|(previous, _)| *previous == amount)
+        {
+            return false;
+        }
+        let filter = self.filter.as_ref().unwrap();
+        self.background = Some((
+            amount,
+            filter.background(device, queue, &self.views[0], amount),
+        ));
+        true
     }
     pub fn update(
         &mut self,
@@ -754,6 +839,7 @@ impl Maps {
             env.intensity > 0.,
         );
         if !resident {
+            self.background = None;
             self.transmission =
                 transmission_view(device, env.data.transmission.as_ref().map(|p| (queue, p)));
             self.probe = Some(env.data.clone());
@@ -890,16 +976,17 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
     assert_eq!(levels, 6);
     let staging = device.create_buffer(&gpu::BufferDescriptor {
         label: None,
-        size: u64::from(levels * 2 * 256),
+        size: u64::from((levels + 2) * 2 * 256),
         usage: gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    for level in 0..levels {
-        let center = pmrem.width() >> (level + 1);
+    // Cover both the narrow tangent-disk blur and wide full-sphere blur.
+    let mut capture = |texture: &gpu::Texture, level: u32, slot: u32| {
+        let center = texture.width() >> (level + 1);
         encoder.copy_texture_to_buffer(
             gpu::TexelCopyTextureInfo {
-                texture: &pmrem,
+                texture,
                 mip_level: level,
                 origin: gpu::Origin3d {
                     x: center,
@@ -911,7 +998,7 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
             gpu::TexelCopyBufferInfo {
                 buffer: &staging,
                 layout: gpu::TexelCopyBufferLayout {
-                    offset: u64::from(level * 512),
+                    offset: u64::from(slot * 512),
                     bytes_per_row: Some(256),
                     rows_per_image: Some(1),
                 },
@@ -922,7 +1009,21 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
                 depth_or_array_layers: 2,
             },
         );
+    };
+    for level in 0..levels {
+        capture(&pmrem, level, level);
     }
+    for (index, amount) in [0.35, 0.7].into_iter().enumerate() {
+        assert!(maps.set_background(&device, &queue, amount));
+        assert!(!maps.set_background(&device, &queue, amount));
+        assert_eq!(*maps.views[1].texture(), pmrem);
+        assert_eq!(*maps.views[0].texture(), raw);
+        let blurred = maps.source().texture();
+        assert_eq!(blurred.width(), [64, 16][index]);
+        capture(blurred, 0, levels + index as u32);
+    }
+    assert!(maps.set_background(&device, &queue, 0.));
+    assert_eq!(*maps.source().texture(), raw);
     queue.submit([encoder.finish()]);
     let (tx, rx) = std::sync::mpsc::channel();
     staging
@@ -945,6 +1046,12 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
     assert_eq!(peak[0], 8.);
     assert!((peak[5] - 8. * (1. - 0.98 * 0.98)).abs() < 0.04, "{peak:?}");
     assert!(peak.windows(2).all(|p| p[1] <= p[0] + 0.01), "{peak:?}");
+    let blur = levels as usize * 512;
+    assert!(channel(blur) > 7. && channel(blur + 256) < 0.001);
+    assert!(channel(blur + 512) < 1. && channel(blur + 512) > channel(blur + 768));
+    for offset in [blur, blur + 256, blur + 512, blur + 768] {
+        assert!((channel(offset + 2) - 2.).abs() < 0.01);
+    }
     drop(data);
     staging.unmap();
     assert!(maps.update(&device, &queue, None)?);

@@ -90,6 +90,28 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   // the official scene or advancing animation to exercise the HDR chain.
   window.renderVariant = (variant) => {
     if (window.tick !== 12) throw Error('Expected a fixed pose');
+    if (variant === 'flat' || variant === 'brighter') {
+      const old = new Map();
+      scene.traverseVisible((o) => {
+        const m = o.material;
+        if (m?.bumpMap && !old.has(m)) old.set(m, m.bumpScale);
+      });
+      if (!old.size) throw Error('Expected height maps');
+      const exposure = view.toneMappingExposure;
+      try {
+        if (variant === 'flat') for (const [m] of old) m.bumpScale = 0;
+        else view.toneMappingExposure = exposure * 2;
+        view.render(scene, camera);
+        return {
+          tick: window.tick,
+          bumpScale: [...old.keys()].map((m) => m.bumpScale),
+          exposure: view.toneMappingExposure,
+        };
+      } finally {
+        for (const [m, v] of old) m.bumpScale = v;
+        view.toneMappingExposure = exposure;
+      }
+    }
     if (variant === 'noao') {
       const old = new Map();
       scene.traverseVisible((o) => {
@@ -185,16 +207,35 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   // Draw again at the current clock and pose. Do not advance the upstream
   // simulation, alter its input sequence or leave the material disabled.
   window.withoutEffect = () => {
-    if (effect === 'gaussianBlur') {
+    if (effect === 'persistence' || effect === 'stylize') {
+      const affected = composer.passes.slice(1, -1);
+      const saved = affected.map((p) => p.enabled);
+      if (!affected.length) throw Error('Expected at least one color pass');
+      try {
+        for (const pass of affected) pass.enabled = false;
+        composer.render(0);
+      } finally {
+        affected.forEach((p, i) => (p.enabled = saved[i]));
+      }
+      return;
+    }
+    if (effect === 'gaussianBlur' || effect === 'sobel') {
       if (!targets || !view || !scene || !camera) throw Error('Missing offscreen scene pass');
       return view.render(scene, camera);
     }
     const old = new Map();
     const set = (obj, value) => {
-      obj[effect] = value;
+      obj[effect === 'lightShadows' ? 'castShadow' : effect] = value;
       if (obj.isMaterial) obj.needsUpdate = true;
     };
     const mute = (obj) => {
+      if (effect === 'lightShadows') {
+        if (obj?.castShadow && !old.has(obj)) {
+          old.set(obj, true);
+          set(obj, false);
+        }
+        return;
+      }
       if (obj?.[effect] && !old.has(obj)) {
         old.set(obj, obj[effect]);
         set(obj, obj[effect]?.isTexture ? null : typeof obj[effect] === 'boolean' ? false : 0);
@@ -205,7 +246,9 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       else if (bloom && effect === 'strength') mute(composer.passes[1]);
       else
         scene.traverseVisible((o) => {
-          if (effect === 'castShadow') {
+          if (effect === 'lightShadows') {
+            if (o.isLight) mute(o);
+          } else if (effect === 'castShadow') {
             if (o.isPointLight) mute(o);
           } else if (o.isMesh || o.isPoints) mute(o.material);
         });
@@ -296,6 +339,10 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
         if (o.isPoints) points.push(o);
         if (o.isPointLight) lights.push(o);
       });
+    let primary;
+    scene.traverseVisible((o) => {
+      if (!primary && (o.isMesh || o.isLine)) primary = o;
+    });
     const m = items.find((o) => o.isInstancedMesh);
     const {
       instances,
@@ -330,6 +377,8 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       tick: window.tick,
       dispatches,
       samples: cameraStats?.samples,
+      transmissionBatches: cameraStats?.transmissionBatches,
+      sampleOrigin: cameraStats?.sampleOrigin,
       nodeSurfaceMeshes: cameraStats?.nodeSurfaceMeshes,
       nodeProgramMeshes: cameraStats?.nodeProgramMeshes,
       environmentBakes: cameraStats?.environmentBakes,
@@ -381,6 +430,8 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
             (im) => (im?.image ?? im)?.width > 0,
           ).length
         : 0,
+      raw: items.filter((o) => o.material?.isRawShaderMaterial).length,
+      bumpMaps: items.filter((o) => o.material?.bumpMap?.image?.width).length,
       reflective: items.filter((o) => o.material?.envMap).length,
       animated: weights.some((x) => x > 0),
       viewMatrix: rounded(camera.matrixWorldInverse),
@@ -394,6 +445,8 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       ),
       height: view.domElement.height,
       aspect: camera.aspect,
+      pose: primary && rounded(primary.matrixWorld),
+      morph: primary?.morphTargetInfluences?.map((x) => +x.toFixed(6)),
       rotationX: items[0]?.rotation.x,
       pick,
       pointer,
@@ -417,6 +470,10 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       vertices: items.reduce((v, o) => v + o.geometry.attributes.position.count, 0),
       skinned: items.filter((o) => o.isSkinnedMesh).length,
       spots: spots.length,
+      spotState: spots.map((o) =>
+        [...o.position.toArray(), o.angle, o.penumbra].map((x) => +x.toFixed(4)),
+      ),
+      transmissive: items.filter((o) => o.material?.transmission > 0).length,
       spotX: spots[0]?.position.x,
       colors: m?.instanceColor?.version ?? 0,
       highlight: items.findIndex((o) => o.material.emissive?.getHex() === 0xff0000),

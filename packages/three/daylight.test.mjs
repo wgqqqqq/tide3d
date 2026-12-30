@@ -93,3 +93,26 @@ test('animated sky updates the camera without uploading pixels or changing a PMR
   assert.throws(() => sky.tideAtmosphere(), /finite sky parameters/);
   sky.dispose();
 });
+
+test('a live HDR CubeCamera can capture a sky alone, then return to ordinary geometry', async () => {
+  const { panorama } = await import('../../target/tide3d-three/probes.js');
+  const scene = new T.Scene(),
+    sky = new Sky();
+  scene.add(sky);
+  const target = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType });
+  const camera = new T.CubeCamera(0.1, 200, target);
+  const capture = () => {
+    camera.update({}, scene);
+    return panorama(target.texture);
+  };
+  const first = capture();
+  assert.equal(first.image.atmosphere.byteLength, 112);
+  assert.equal(capture(), first);
+  sky.material.uniforms.time.value = 2;
+  assert.notEqual(capture(), first);
+  scene.remove(sky);
+  assert.equal(capture().image.atmosphere, undefined);
+  assert.equal(target.texture.images.length, 6);
+  target.dispose();
+  sky.dispose();
+});

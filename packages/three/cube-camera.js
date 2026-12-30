@@ -3,6 +3,9 @@
 import {
   CubeCamera as CoreCamera,
   CubeTexture,
+  Texture,
+  LinearSRGBColorSpace,
+  EquirectangularReflectionMapping,
   DataUtils,
   HalfFloatType,
   FrontSide,
@@ -18,6 +21,20 @@ import {
   WebGLCoordinateSystem,
 } from './three.core.js';
 import { pixels } from './scene-images.js';
+
+// A procedural sky has no CPU face pixels. Keep a detached recipe until
+// the renderer needs the cube, exactly as for an explicit PMREM snapshot.
+const skyCaptures = new WeakMap();
+export const capturedSky = (cube) => skyCaptures.get(cube);
+export function skySnapshot(atmosphere, sigma = 0) {
+  const map = new Texture({ width: 256, height: 256, atmosphere, sigma });
+  map.mapping = EquirectangularReflectionMapping;
+  map.colorSpace = LinearSRGBColorSpace;
+  map.type = HalfFloatType;
+  map.userData.tideProbe = true;
+  map.needsUpdate = true;
+  return map;
+}
 
 export class WebGLCubeRenderTarget extends WebGLRenderTarget {
   constructor(size = 1, options = {}) {
@@ -41,6 +58,7 @@ export class WebGLCubeRenderTarget extends WebGLRenderTarget {
     this.texture.renderTarget = this;
   }
   dispose() {
+    skyCaptures.delete(this.texture);
     this.texture.dispose();
     super.dispose();
   }
@@ -321,6 +339,27 @@ export class CubeCamera extends CoreCamera {
       throw RangeError('Invalid probe dimensions or camera range');
     const hdr = target.texture.type === HalfFloatType;
     const side = Math.min(hdr ? 256 : 64, target.width);
+    if (hdr && side === 256) {
+      let sky,
+        other = false;
+      scene.traverseVisible((o) => {
+        if (!o.layers.test(this.layers) || !o.material?.visible) return;
+        if (o.isSky && o.tideAtmosphere && !sky) sky = o;
+        else if (o.isMesh && o.material.envMap !== target.texture) other = true;
+      });
+      const e = view.elements;
+      if (sky && !other && e[0] === 1 && e[5] === 1 && e[10] === 1) {
+        const params = sky.tideAtmosphere();
+        const previous = skyCaptures.get(target.texture);
+        if (previous && params.every((x, i) => x === previous.image.atmosphere[i])) return;
+        skyCaptures.set(target.texture, skySnapshot(params));
+        target.texture.images = [];
+        target.texture.needsUpdate = true;
+        target.texture.needsPMREMUpdate = true;
+        return;
+      }
+    }
+    skyCaptures.delete(target.texture);
     const bg = new Color(0);
     if (scene.background?.isColor) bg.copy(scene.background);
     else renderer.getClearColor?.(bg);

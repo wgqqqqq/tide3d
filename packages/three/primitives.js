@@ -9,6 +9,42 @@ import {
 } from './three.core.js';
 
 const cache = new WeakMap();
+const wireframes = new WeakMap();
+
+// WebGLRenderer emits three independent edges for every triangle, retaining
+// shared edges and multiplying the triangle draw range by two. Keep the
+// original attributes alive for indexed updates and material/pose sharing.
+export function wireframeGeometry(source) {
+  const { index, attributes, drawRange } = source;
+  const count = index?.count ?? attributes.position.count;
+  let wire = wireframes.get(source);
+  if (!wire) {
+    wire = { geometry: new BufferGeometry() };
+    wireframes.set(source, wire);
+  }
+  const geometry = wire.geometry;
+  geometry.attributes = attributes;
+  if (wire.index !== index || wire.version !== index?.version || wire.count !== count) {
+    const edges = new Uint32Array(6 * Math.floor(count / 3));
+    for (let i = 0, j = 0; i + 2 < count; i += 3) {
+      const a = index ? index.getX(i) : i;
+      const b = index ? index.getX(i + 1) : i + 1;
+      const c = index ? index.getX(i + 2) : i + 2;
+      edges[j++] = a;
+      edges[j++] = b;
+      edges[j++] = b;
+      edges[j++] = c;
+      edges[j++] = c;
+      edges[j++] = a;
+    }
+    geometry.setIndex(new BufferAttribute(edges, 1));
+    wire.index = index;
+    wire.version = index?.version;
+    wire.count = count;
+  }
+  geometry.setDrawRange(drawRange.start * 2, drawRange.count * 2);
+  return geometry;
+}
 const unlit = new WeakMap();
 
 // Keep a live view of the application's material. Tints, alpha and maps
@@ -98,8 +134,34 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   const modelView = new Matrix4().multiplyMatrices(camera.matrixWorldInverse, source.matrixWorld);
   const a = new Vector3(),
     b = new Vector3();
-  const read = (point, i) =>
-    point.fromBufferAttribute(p, geometry.index?.getX(i) ?? i).applyMatrix4(modelView);
+  // A Line or Points object does not have Mesh.getVertexPosition. Blend
+  // absolute or relative position morphs in local space before clipping.
+  const influences = source.morphTargetInfluences;
+  const morphs = geometry.morphAttributes.position;
+  const morph = morphs && influences ? new Vector3() : null;
+  let weight = 0;
+  if (morph) {
+    for (let j = 0; j < morphs.length; j++) {
+      if (
+        !Number.isFinite(influences[j]) ||
+        morphs[j].itemSize !== 3 ||
+        morphs[j].count !== p.count
+      )
+        throw Error('Tide3D: invalid position morph target');
+      weight += influences[j];
+    }
+  }
+  const read = (point, i) => {
+    const vertex = geometry.index?.getX(i) ?? i;
+    point.fromBufferAttribute(p, vertex);
+    if (morph) {
+      if (!geometry.morphTargetsRelative) point.multiplyScalar(1 - weight);
+      for (let j = 0; j < morphs.length; j++)
+        if (influences[j])
+          point.addScaledVector(morph.fromBufferAttribute(morphs[j], vertex), influences[j]);
+    }
+    return point.applyMatrix4(modelView);
+  };
   const ca = new Vector3(),
     cb = new Vector3();
   const readTint = (c, i) => c.fromBufferAttribute(tint, geometry.index?.getX(i) ?? i);
@@ -123,6 +185,7 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   if (
     points &&
     !tint &&
+    !morph &&
     !material.alphaMap &&
     backend?.preparePoints &&
     !geometry.index &&

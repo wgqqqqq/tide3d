@@ -69,6 +69,36 @@ function fixture() {
   return { canvas, camera, attachments, programs, packet: () => packet };
 }
 
+test('node material fog runs before tone mapping while WebGL built-ins keep display fog', async () => {
+  const { canvas, camera, packet } = fixture();
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+  await renderer.ready;
+  const scene = new T.Scene();
+  scene.fog = new T.Fog(0x777777, 1, 10);
+  const geometry = new T.BoxGeometry();
+  scene.add(
+    new T.Mesh(geometry, new T.MeshPhongNodeMaterial()),
+    new T.Mesh(geometry, new T.MeshPhongMaterial()),
+  );
+  renderer.toneMappingExposure = 0.75;
+  for (const [mode, tag] of [
+    [T.LinearToneMapping, -6],
+    [T.ReinhardToneMapping, -7],
+    [T.ACESFilmicToneMapping, -2],
+    [T.NeutralToneMapping, -3],
+  ]) {
+    renderer.toneMapping = mode;
+    renderer.render(scene, camera);
+    const { view } = packet();
+    assert.deepEqual(view.slice(-4), [tag, 0.75, -5, 4]);
+    assert.deepEqual(view.slice(-10, -4), [16777230, 0, 4, 0, 0, 0]);
+  }
+  scene.fog = null;
+  renderer.render(scene, camera);
+  assert.equal(packet().view.includes(16777230), false);
+  renderer.dispose();
+});
+
 test('canvas, explicit target and mixed shaders choose matching attachment counts', async () => {
   const { canvas, camera, attachments, packet, programs } = fixture();
   assert.throws(() => new T.WebGLRenderer({ canvas, samples: 2 }), RangeError);
@@ -288,4 +318,94 @@ test('subpixel points keep a one-pixel footprint after attenuation', async () =>
     assert.ok(Math.abs(width - 1) < 1e-6);
   }
   renderer.dispose();
+});
+
+test('bottom-left coverage applies only to the built-in WebGL 4x path', async () => {
+  const { canvas, camera, packet } = fixture();
+  const r = new T.WebGLRenderer({ canvas, antialias: true });
+  await r.ready;
+  const material = new T.MeshPhongMaterial({ flatShading: true });
+  const geometry = new T.PlaneGeometry();
+  const scene = new T.Scene().add(new T.Mesh(geometry, material));
+  r.render(scene, camera);
+  assert.equal(r.info.tide.sampleOrigin, 'bottom-left');
+  assert.deepEqual(packet().view.slice(-2), [-5, 4]);
+  assert.equal(packet().palette[4] & 4096, 4096);
+  material.flatShading = false;
+  r.render(scene, camera);
+  assert.equal(packet().palette[4] & 4096, 0);
+  r.render(scene, camera);
+  assert.equal(r.info.tide.geometryUploads, 0);
+  scene.add(new T.Mesh(geometry, new T.ShaderMaterial()));
+  r.render(scene, camera);
+  assert.equal(r.info.tide.sampleOrigin, 'top-left');
+  assert.ok(!packet().view.includes(-5));
+  r.dispose();
+});
+
+test('wireframe preserves shared indexed triangle edges and tracks ranges and index versions', async () => {
+  const { canvas, camera, packet } = fixture();
+  const uploads = [];
+  canvas.backend.upload = (_id, _vertices, indices) => uploads.push([...indices]);
+  const r = new T.WebGLRenderer({ canvas, antialias: true });
+  await r.ready;
+  const geometry = new T.PlaneGeometry();
+  geometry.setIndex([0, 1, 2, 2, 1, 3]);
+  const wire = new T.MeshBasicMaterial({ wireframe: true });
+  const scene = new T.Scene().add(new T.Mesh(geometry, wire));
+  r.render(scene, camera);
+  assert.equal(r.info.render.triangles, 0);
+  assert.equal(r.info.tide.expandedSegments, 6);
+  assert.deepEqual(packet().view.slice(56, 59), [16777230, 0, 8]);
+  assert.deepEqual(uploads.at(-1), [0, 1, 1, 2, 2, 0, 2, 1, 1, 3, 3, 2]);
+  r.render(scene, camera);
+  assert.equal(r.info.tide.geometryUploads, 0);
+  geometry.setDrawRange(3, 3);
+  r.render(scene, camera);
+  assert.deepEqual(uploads.at(-1), [2, 1, 1, 3, 3, 2]);
+  geometry.index.setX(4, 0);
+  geometry.index.needsUpdate = true;
+  r.render(scene, camera);
+  assert.deepEqual(uploads.at(-1), [2, 0, 0, 3, 3, 2]);
+  const target = new T.WebGLRenderTarget(8, 8);
+  r.setRenderTarget(target);
+  r.render(scene, camera);
+  assert.equal(r.info.tide.expandedSegments, 3);
+  assert.equal(r.info.render.triangles, 0);
+  assert.equal(r.info.tide.sampleOrigin, 'top-left');
+  r.setRenderTarget(null);
+  target.dispose();
+  wire.wireframe = false;
+  r.render(scene, camera);
+  assert.equal(r.info.render.triangles, 1);
+  assert.deepEqual([...geometry.index.array], [0, 1, 2, 2, 0, 3]);
+  r.dispose();
+});
+
+test('line and point morphs are blended before clipping without modifying source data', async () => {
+  const { canvas, camera } = fixture();
+  let vertices;
+  canvas.backend.upload = (_id, v) => {
+    vertices = [...v];
+  };
+  const r = new T.WebGLRenderer({ canvas });
+  await r.ready;
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute([-1, 0, 0, 1, 0, 0], 3));
+  geometry.morphAttributes.position = [new T.Float32BufferAttribute([1, 1, 0, 3, 1, 0], 3)];
+  for (const object of [
+    new T.Line(geometry, new T.LineBasicMaterial()),
+    new T.Points(geometry, new T.PointsMaterial()),
+  ]) {
+    const scene = new T.Scene().add(object);
+    object.morphTargetInfluences[0] = 0.5;
+    for (const relative of [false, true]) {
+      geometry.morphTargetsRelative = relative;
+      r.render(scene, camera);
+      const x = object.isLine ? vertices[0] : (vertices[0] + vertices[8]) * 0.5;
+      assert.ok(Math.abs(x - (relative ? -0.5 : 0)) < 0.00001);
+    }
+  }
+  assert.equal(geometry.attributes.position.getX(0), -1);
+  r.dispose();
 });

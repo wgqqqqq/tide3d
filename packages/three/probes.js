@@ -2,7 +2,6 @@
 // source revision boundary. Rust owns irradiance and reflection prefiltering.
 import {
   DataTexture,
-  Texture,
   HalfFloatType,
   LinearSRGBColorSpace,
   RGBAFormat,
@@ -12,7 +11,7 @@ import {
   CubeRefractionMapping,
   Vector3,
 } from './three.core.js';
-import { CubeCamera, WebGLCubeRenderTarget } from './cube-camera.js';
+import { CubeCamera, WebGLCubeRenderTarget, skySnapshot, capturedSky } from './cube-camera.js';
 const cache = new WeakMap();
 // Keep the exact linear source planes next to the display panorama. A
 // snapshot must not read later edits of the input faces.
@@ -86,6 +85,8 @@ export function panorama(cube) {
     ![HalfFloatType, UnsignedByteType].includes(cube.type)
   )
     throw Error('Expected an RGBA8 or half-float reflection cube');
+  const snapshot = capturedSky(cube);
+  if (snapshot) return snapshot;
   const faces = Array.from(cube.images, (f) => (f?.isDataTexture ? f.image : f));
   if (faces.length !== 6 || !faces.every((f) => f?.width && f.height)) return null;
   const old = cache.get(cube);
@@ -144,7 +145,8 @@ export function panorama(cube) {
     }
   }
   const map = texture(data, w, h, cube.type, cube.colorSpace);
-  if (side <= 512) keepFaces(map, side, sources, !cube.isRenderTargetTexture, cube.flipY);
+  if (side <= (hdr ? 512 : 1024))
+    keepFaces(map, side, sources, !cube.isRenderTargetTexture, cube.flipY);
   cache.set(cube, {
     map,
     version: cube.version,
@@ -214,17 +216,7 @@ export class PMREMGenerator {
     if (scene?.isSky && scene.tideAtmosphere) {
       // A detached GPU recipe, not a CPU colour buffer. Source metadata
       // follows Texture.clone() and never points back to a live Sky.
-      const map = new Texture({
-        width: 256,
-        height: 256,
-        atmosphere: scene.tideAtmosphere(),
-        sigma,
-      });
-      map.mapping = EquirectangularReflectionMapping;
-      map.colorSpace = LinearSRGBColorSpace;
-      map.type = HalfFloatType;
-      map.userData.tideProbe = true;
-      map.needsUpdate = true;
+      const map = skySnapshot(scene.tideAtmosphere(), sigma);
       return result(map);
     }
     const warnings = this.renderer.info.warnings;

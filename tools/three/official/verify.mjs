@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { launch } from '../../compare/browser.mjs';
 import { variationsFor } from './checks.mjs';
-import { root, cases } from './assets.mjs';
+import { root, cases, secondBatch } from './assets.mjs';
 const data = JSON.parse(readFileSync(root + '/matrix.json', 'utf8'));
 const tested = data.rows.filter((r) => r.results);
 assert.equal(tested.length, cases.length);
@@ -21,7 +21,16 @@ for (const row of tested) {
     const label = id + ' ' + x.host;
     assert.equal(x.interaction, 'pass', label);
     assert.ok(['partial', 'pass'].includes(x.status), label);
-    if (i) assert.ok(x.sameAction && x.baseline && x.diff, label);
+    if (i) {
+      assert.equal(!!x.baseline, !row.newEntry, label);
+      assert.ok(x.sameAction && x.diff, label);
+      assert.ok(
+        Number.isInteger(x.diff.changedPixels) && x.diff.changedPixels >= x.diff.pixelsOver2,
+        label,
+      );
+      assert.equal(x.visual === 'pass', x.diff.changedPixels === 0, label);
+      if (row.newEntry) assert.ok(x.actionCaptured && x.actionDiff, label);
+    }
     if (x.effect) assert.ok(x.effectDiff?.pixelsOver2 > 0, label);
     if (x.actionCaptured && i) assert.ok(x.actionDiff, label);
   }
@@ -38,7 +47,7 @@ for (const r of tested)
 const browser = await launch(),
   errors = [];
 try {
-  const p = await browser.newPage({ viewport: { width: 1480, height: 1020 } });
+  const p = await browser.newPage({ viewport: { width: 1480, height: 1180 } });
   p.on('pageerror', (e) => errors.push(String(e)));
   await p.goto(pathToFileURL(root + '/index.html').href);
   assert.equal(await p.locator('#views button').count(), tested.length);
@@ -46,7 +55,14 @@ try {
   for (let i = 0; i < tested.length; i++) {
     await p.locator('#views button').nth(i).click();
     const n = await p.locator('#details button').count();
-    if (variationsFor(tested[i].id).length) assert.equal(n, 2 + variationsFor(tested[i].id).length);
+    if (variationsFor(tested[i].id).length)
+      assert.equal(
+        n,
+        1 +
+          Number(tested[i].results.every((x) => x.actionCaptured)) +
+          Number(tested[i].results.every((x) => x.effectDiff)) +
+          variationsFor(tested[i].id).length,
+      );
     if (tested[i].focus)
       for (const result of tested[i].results.slice(1))
         assert.deepEqual(Object.keys(result.regions), Object.keys(tested[i].focus));
@@ -87,18 +103,31 @@ try {
   ]) {
     await pick(i);
     const expected = tested.filter((r) =>
-      r.results.slice(1).some((x) => x.baseline.delta * sign > 0),
+      r.results.slice(1).some((x) => x.baseline?.delta * sign > 0),
     ).length;
     assert.equal(await p.locator('#count').textContent(), expected + ' 项');
   }
+  await pick(5);
+  assert.equal(await p.locator('#body tr').count(), Object.keys(secondBatch).length);
+  await pick(6);
+  assert.equal(
+    await p.locator('#body tr').count(),
+    tested.length - Object.keys(secondBatch).length,
+  );
   await pick(4);
   assert.equal(await p.locator('#body tr').count(), data.rows.length);
   await pick(0);
+  await p
+    .locator('#views button')
+    .nth(tested.findIndex((x) => x.id === 'webgl_shaders_sky'))
+    .click();
+  await p.mouse.move(10, 10);
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await p.screenshot({ path: root + '/dashboard.png' });
   await p.locator('#views button').nth(sky).click();
   await p.locator('#details img').first().click();
   await p.locator('#zoom').click();
   await p.evaluate(() => window.scrollTo(0, 0));
-  await p.screenshot({ path: root + '/dashboard.png' });
   await p.locator('#analysis summary').click();
   await p.locator('#focus').selectOption({ index: 1 });
   await p.waitForFunction(() => document.getElementById('wipe').width === 205);

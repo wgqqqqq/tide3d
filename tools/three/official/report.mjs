@@ -3,18 +3,26 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual as same } from 'node:util';
 import { launch } from '../../compare/browser.mjs';
 import { frameDiff } from '../reference/capture-run.mjs';
-import { root, revision, cases, git, pageSource, sha } from './assets.mjs';
+import { root, revision, cases, secondBatch, actionFor, git, pageSource, sha } from './assets.mjs';
 import { checkSpriteImage, effectFor, variationsFor } from './checks.mjs';
 // Only compare frozen scene bodies at the same resolution and revision.
 const baseline = JSON.parse(
-  read(new URL('../../../docs/rendering-40/official.json', import.meta.url)),
+  read(new URL('../../../docs/rendering-41/official.json', import.meta.url)),
 );
 assert.equal(baseline.revision, revision);
 assert.deepEqual(baseline.size, [768, 512]);
 const prior = new Map(baseline.rows.map((x) => [x.id, x]));
 // Pixel coordinates of stable inspection windows on the 768x512 main image.
 const focuses = {
-  webgl_animation_keyframes: { 天空: [0, 0, 205, 100], 建筑: [260, 155, 480, 375] },
+  webgl_lights_physical: { 木地板: [180, 292, 614, 466] },
+  webgl_loader_gltf_transmission: { 玻璃器皿: [216, 146, 560, 381] },
+  webgl_tsl_shadowmap: { 投影: [284, 218, 510, 358] },
+  webgl_shaders_sky: { 镜面球: [300, 216, 468, 373] },
+  webgl_postprocessing_afterimage: { 轮廓: [262, 134, 508, 385] },
+  webgl_animation_keyframes: {
+    天空: [0, 0, 205, 100],
+    建筑: [260, 155, 480, 375],
+  },
   webgl_materials_physical_transmission: { 玻璃: [247, 119, 521, 393] },
   webgl_materials_physical_clearcoat: { 漆面: [152, 85, 609, 421] },
   webgl_buffergeometry_drawrange: { 线段: [280, 150, 488, 358] },
@@ -85,6 +93,7 @@ const priority = [
     'webgpu_tsl_earth',
     'webgpu_performance_renderbundle',
   ].map((x) => [x]),
+  ...Object.entries(secondBatch).map(([id, [label, goal]]) => [id, label, goal]),
 ];
 // Cases are a sparse subset of the fixed priority list, not its first N entries.
 const added = {
@@ -156,6 +165,7 @@ const added = {
 };
 const details = {
   ...added,
+  ...secondBatch,
   webgl_materials_normalmap: [
     '法线与后处理',
     '核对法线贴图开关前后的明暗变化，保留场景、漂白旁路、颜色校正、输出和 FXAA 五个环节。',
@@ -174,6 +184,24 @@ const details = {
   webgpu_lights_dynamic: ['动态灯光', '从两盏点光增加至 16 盏，检查灯数、位置与相机响应。'],
 };
 const hints = {
+  webgl_buffergeometry_indexed: '对照索引三角形和颜色插值，主图用 4× MSAA。',
+  webgl_buffergeometry_lines_indexed: '按索引组装线段，检查旋转后的交点。未覆盖宽线或虚线。',
+  webgl_buffergeometry_lines: '按位置形变权重更新折线，对照旋转后的形态。未测法线形变。',
+  webgl_geometry_colors: '对照平面着色、顶点色与叠加的线框。阴影来自原例的程序化纹理。',
+  webgl_materials_envmaps: '对照文件立方图与反射球。未遍历全部 GUI 选项。',
+  webgl_materials_cubemap_refraction:
+    '关闭效果时反射率归零，保留原背景。折射率与反射权重量化到 8 位。',
+  webgl_lights_spotlights: '三盏灯独立投影。保留辅助线，对照当前姿态，未覆盖完整补间周期。',
+  webgl_tsl_skinning: '核对蒙皮关节与颜色输出。仅覆盖本例使用的节点组合。',
+  webgl_shaders_sky: '对照相同太阳位置和云层。球体捕获只含天空，未覆盖混合几何环境。',
+  webgl_lights_physical: '动态点光源采用平方衰减。关闭投影时保留光源与半球光。',
+  webgl_postprocessing_afterimage: '关闭效果仅禁用残影，保留相同姿态与输出变换。',
+  webgl_postprocessing: '关闭网点和色差，保留输出变换。',
+  webgl_postprocessing_sobel: '关闭效果按原例直接绘制场景。',
+  webgl_loader_gltf_transmission:
+    '原生打包时展开 Draco。本例两批透射，按深度从远到近合成。注意玻璃轮廓与内部高光，未做逐像素深度剥离。',
+  webgl_tsl_shadowmap: 'WebGL 节点兼容路径，阴影不代表任意节点图。',
+  webgl_buffergeometry_rawshader: '顶点色、矩阵和时间的受限着色器路径，不覆盖任意 WebGL 状态。',
   ...Object.fromEntries(Object.entries(added).map(([id, v]) => [id, v[2]])),
   webgl_loader_gltf: '模型固定为 DamagedHelmet。留意天空和头盔金属高光。',
   webgl_animation_skinning_blending: '原生端通过命令触发混合。',
@@ -185,7 +213,7 @@ const hints = {
   webgl_postprocessing_unreal_bloom:
     '五级 HDR 模糊。在同一帧分别切换亮度阈值、分层染色、Neutral 色调映射和关闭泛光。',
   webgl_materials_physical_transmission:
-    'HDR Mip 折射与一次背面捕获。色散与厚度 5 的无色散图对照。未包含递归玻璃或透明层。',
+    'HDR Mip 折射与一次背面捕获。色散与厚度 5 的无色散图对照。本例单批透射，多批见 #48。',
   webgl_materials_normalmap: '后处理使用 Tide3D 模块。FXAA 为近似实现。',
   webgl_materials_texture_filters:
     '自动 Mip 生成和缩小过滤存在后端差异。画面对照仅覆盖本例的纹理、采样器与视角。',
@@ -230,6 +258,7 @@ for (const [section, names] of Object.entries(list))
       id,
       section,
       rank,
+      newEntry: !!secondBatch[id],
       addedIn39: !!added[id],
       group: id.startsWith('webgl_') ? 'WebGL' : id.startsWith('webgpu_') ? 'WebGPU' : '其他',
       label: details[id]?.[0] ?? priority[rank - 1]?.[1],
@@ -242,13 +271,19 @@ for (const [section, names] of Object.entries(list))
   }
 assert.equal(rows.length, 622);
 assert.equal(new Set(rows.map((x) => x.id)).size, 622);
-assert.equal(rows.filter((x) => x.rank).length, 32);
+assert.equal(rows.filter((x) => x.rank).length, cases.length);
 rows.sort((a, b) => (a.rank || 999) - (b.rank || 999));
 const file = (id, host) => root + '/' + host + '/' + id;
 function record(id, host) {
   const path = file(id, host);
   if (!existsSync(path + '.json'))
-    return { host, status: 'unknown', api: 'unknown', visual: 'unknown', interaction: 'unknown' };
+    return {
+      host,
+      status: 'unknown',
+      api: 'unknown',
+      visual: 'unknown',
+      interaction: 'unknown',
+    };
   const raw = JSON.parse(read(path + '.json'));
   const { sourceHash, lines } = pageSource(id, false);
   for (const [key, value] of Object.entries({
@@ -292,6 +327,13 @@ const matched = (a, b, keys) =>
     return same(a[k], b[k]);
   });
 function interactionKeys(id) {
+  if (actionFor(id) === 'motion')
+    return id === 'webgl_buffergeometry_lines' ? ['pose', 'morph'] : ['pose'];
+  if (actionFor(id) === 'pose') return ['joint', 'skinned'];
+  if (id === 'webgl_lights_physical') return ['casters', 'lightState'];
+  if (id === 'webgl_lights_spotlights') return ['spots', 'spotState'];
+  if (id === 'webgl_loader_gltf_transmission') return ['transmissive', 'meshes'];
+  if (actionFor(id)) return ['meshes', 'reflective'];
   if (id === 'webgl_geometry_terrain_raycast') return ['marker'];
   if (id === 'webgl_animation_skinning_ik') return ['joint', 'skinned'];
   if (id === 'webgl_animation_keyframes') return ['animated', 'mapCount'];
@@ -344,11 +386,13 @@ try {
     }
     const [ref, web, metal] = results;
     const previous = prior.get(id);
-    assert.equal(
-      previous.sourceHash,
-      pageSource(id, false).sourceHash,
-      'Scene has changed since R40: ' + id,
-    );
+    assert.equal(!!previous, !row.newEntry, 'Missing or duplicate baseline for ' + id);
+    if (previous)
+      assert.equal(
+        previous.sourceHash,
+        pageSource(id, false).sourceHash,
+        'Scene has changed since R41: ' + id,
+      );
     if (names.length && results.every((x) => x.status === 'partial' && x.variants)) {
       row.variantDiff = {};
       for (const name of names) {
@@ -390,7 +434,7 @@ try {
       if (
         x.interaction === 'pass' &&
         x.status === 'partial' &&
-        (added[id] || id.startsWith('webgpu_'))
+        (row.newEntry || added[id] || id.startsWith('webgpu_'))
       )
         x.actionCaptured = existsSync(file(id, x.host) + '.action.png');
     if (web.status === 'partial' && metal.status === 'partial') {
@@ -447,19 +491,18 @@ try {
       }
       if (row.variantDiff)
         for (const k of names) (x.variantDiff ??= {})[k] = await diff(ref, x, '.' + k);
-      const before = previous.results.find((p) => p.host === x.host).diff;
-      x.baseline = {
-        mae: before.mae,
-        pctOver16: before.pctOver16,
-        delta: +(x.diff.mae - before.mae).toFixed(4),
-      };
+      if (previous) {
+        const before = previous.results.find((p) => p.host === x.host).diff;
+        x.baseline = {
+          mae: before.mae,
+          pctOver16: before.pctOver16,
+          delta: +(x.diff.mae - before.mae).toFixed(4),
+        };
+      }
       if (ref.effectDiff && x.effectDiff) x.offDiff = await diff(ref, x, '.off');
-      // The displayed MAE is rounded. Do not promote a rounded zero
-      // to pixel equality without identical capture bytes.
-      x.visual =
-        x.diff.mae === 0 && read(file(id, 'three') + '.png').equals(read(file(id, x.host) + '.png'))
-          ? 'pass'
-          : 'partial';
+      // Compare decoded RGB before rounding. Chrome and native PNG encoders
+      // can produce distinct files for exactly the same pixels.
+      x.visual = x.diff.changedPixels === 0 ? 'pass' : 'partial';
       if (
         x.api === 'pass' &&
         x.visual === 'pass' &&
@@ -488,7 +531,18 @@ const summary = hosts.slice(1).map((host, i) => {
     stable: group.filter((x) => x.baseline.delta === 0).length,
   };
 });
-const data = { revision, baseline: 'e5f12ca', summary, cases, rows };
+const additions = hosts.slice(1).map((host, i) => {
+  const group = rows
+    .filter((r) => r.newEntry)
+    .map((r) => r.results?.[i + 1]?.diff?.mae)
+    .filter(Number.isFinite);
+  return {
+    host,
+    count: group.length,
+    current: group.length ? +(group.reduce((a, b) => a + b, 0) / group.length).toFixed(4) : null,
+  };
+});
+const data = { revision, baseline: 'ffdf1cc', summary, additions, cases, rows };
 // Opt in explicitly. An old local fixture must not appear in a fresh run.
 const nodeRoot = process.env.OFFICIAL_NODES;
 if (nodeRoot) {

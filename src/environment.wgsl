@@ -4,7 +4,7 @@
 @group(0) @binding(0) var source: texture_cube<f32>;
 @group(0) @binding(1) var filtering: sampler;
 @group(0) @binding(2) var output_map: texture_storage_2d_array<rgba16float,write>;
-@group(0) @binding(3) var<uniform> params: vec4f; // roughness, Gaussian sigma, integration LOD
+@group(0) @binding(3) var<uniform> params: vec4f; // PMREM: roughness, Gaussian sigma, integration LOD, 0. Background: falloff, radius, LOD, spacing.
 
 fn direction(face:u32, uv:vec2f) -> vec3f {
     switch face {
@@ -81,6 +81,47 @@ fn integrate(n:vec3f,alpha:f32) -> vec3f {
     return total.rgb/total.w;
 }
 
+// Angular Gaussian derived from three.js r188 BackgroundBlurGenerator.
+// A tangent disk works for narrow lobes. For a wide lobe integrate all
+// six faces of the coarse source mip instead, weighted by solid angle.
+fn sky_blur(n:vec3f)->vec3f {
+    let falloff=params.x;
+    let radius=i32(params.y);
+    let spacing=params.w;
+    var total=vec4f(0.);
+    if(radius>0){
+        let t=tangent(n);
+        let b=cross(n,t);
+        for(var i=-radius;i<=radius;i++){
+            let limit=i32(sqrt(f32(radius*radius-i*i)+.5));
+            let row=n+t*(spacing*f32(i));
+            for(var j=-limit;j<=limit;j++){
+                let d=row+b*(spacing*f32(j));
+                let m=max(abs(d.x),max(abs(d.y),abs(d.z)));
+                let lod=params.z-2.*log2(min(m,1.));
+                let r2=f32(i*i+j*j)*spacing*spacing;
+                let theta=atan(sqrt(r2));
+                let inv=inverseSqrt(1.+r2);
+                let weight=exp(falloff*theta*theta)*inv*inv*inv;
+                total+=vec4f(textureSampleLevel(source,filtering,d,lod).rgb,1.)*weight;
+            }
+        }
+    } else {
+        for(var face=0u;face<6u;face++){
+            for(var y=0u;y<32u;y++){
+                for(var x=0u;x<32u;x++){
+                    let d=direction(face,(vec2f(f32(x),f32(y))+.5)*spacing-1.);
+                    let inv=inverseSqrt(dot(d,d));
+                    let theta=acos(clamp(dot(n,d)*inv,-1.,1.));
+                    let weight=exp(falloff*theta*theta)*inv*inv*inv;
+                    total+=vec4f(textureSampleLevel(source,filtering,d,params.z).rgb,1.)*weight;
+                }
+            }
+        }
+    }
+    return total.rgb/total.w;
+}
+
 @compute @workgroup_size(8,8)
 fn prefilter(@builtin(global_invocation_id) id:vec3u) {
     let size=textureDimensions(output_map);
@@ -89,7 +130,8 @@ fn prefilter(@builtin(global_invocation_id) id:vec3u) {
     let n=normalize(direction(id.z,uv));
     let alpha=params.x*params.x;
     var c:vec3f;
-    if(params.y>0.) { c=gaussian(n,params.y); }
+    if(params.w>0.) { c=sky_blur(n); }
+    else if(params.y>0.) { c=gaussian(n,params.y); }
     else if(params.x==0.) { c=textureSampleLevel(source,filtering,n,0.).rgb; }
     else if(size.x<=32u) { c=integrate(n,alpha); }
     else { c=ggx(n,alpha); }

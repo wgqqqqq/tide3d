@@ -25,6 +25,12 @@ export interface StorageProgram {
   setName(name: string): this;
 }
 export function Fn<T extends NodeInput[]>(
+  fn: (args: T) => StorageElement,
+): (...args: T) => { compute(count: number): StorageProgram };
+export function Fn<T extends NodeInput[]>(
+  fn: (args: T) => NodeExpression,
+): (...args: T) => NodeExpression;
+export function Fn<T extends NodeInput[]>(
   fn: (args: T) => void,
 ): (...args: T) => { compute(count: number): StorageProgram };
 export function hash(x: NodeInput): NodeExpression;

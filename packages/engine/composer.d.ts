@@ -47,6 +47,13 @@ export class FXAAPass extends ShaderPass {
   constructor();
   setSize(w: number, h: number): void;
 }
+export class AfterimagePass extends ShaderPass {
+  constructor(damp?: number);
+  damp: number;
+  setSize(w: number, h: number): void;
+  reset(): void;
+  disposeHistory(): void;
+}
 export class OutputPass extends ShaderPass {
   constructor();
   enabled: boolean;

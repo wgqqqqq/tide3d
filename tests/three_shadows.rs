@@ -600,3 +600,102 @@ fn transmission_back_faces_are_sampled_once_and_released() -> Result<()> {
     assert_eq!(draw(0., 64)?, one);
     Ok(())
 }
+
+fn volume(ior: f32, absorption: [f32; 3]) -> [f32; 108] {
+    let mut params = [0.; 108];
+    params[94..100].copy_from_slice(&[1., ior, 1., 1., 1., 0.]);
+    params[100..103].copy_from_slice(&absorption);
+    params[103..105].copy_from_slice(&[1., 1.]);
+    params
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_refracts_another_object_and_respects_depth_and_order() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // Closest glass is uploaded first. With the default reverse painter's
+    // order the tinted sheet must be visible through the clear tilted pane.
+    rig.plane(1, 2., 1., [0.8, 0., 0.6])?;
+    rig.plane(2, 0.18, 0.5, [0., 0., 1.])?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    rig.plane(3, 0.1, 2., [0., 0., 1.])?;
+    rig.renderer
+        .physical_maps(&rig.device, 1, [None; 9], &volume(1.5, [1.; 3]))?;
+    rig.renderer
+        .physical_maps(&rig.device, 2, [None; 9], &volume(1., [0.01, 1., 1.]))?;
+    let palette = [
+        1., 1., 1., 0., 0., 1., 0., 0., 1., 1., 1., 3., 2048., 0., 0., 0., 1., 1., 1., 35., 2048.,
+        0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0.,
+    ];
+    for (height, samples, driven) in [(64, 4, false), (32, 1, true), (64, 4, true)] {
+        rig.app.set_render_mode(if driven {
+            tide3d::RenderMode::GpuDriven
+        } else {
+            tide3d::RenderMode::Direct
+        });
+        let mut view = camera();
+        view.extend([-5., samples as f32]);
+        for x in [-0.8, 0.6] {
+            rig.place(2, Mat4::from_translation(Vec3::X * x))?;
+            let row = rig.draw(&view, &palette, height)?;
+            let expected = 32. + (x + 0.357) * 16.;
+            let cyan: Vec<_> = row
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| (p[0] < 200 && p[1] > 245).then_some(i))
+                .collect();
+            assert!(
+                cyan.len() >= 3 && cyan.iter().all(|&i| (i as f32 + 0.5 - expected).abs() < 4.),
+                "height={height}, x={x}, cyan={cyan:?}"
+            );
+            // A closer opaque fragment must survive every layer's depth store.
+            assert_eq!(row[32], [255, 0, 0]);
+        }
+        // Force the near, depth-writing pane to draw first. The sheet behind
+        // it must not have been baked into the near pane's source in advance.
+        view.extend([1., 0., -1., 1., 2., 0., 0., 2., -2.]);
+        let row = rig.draw(&view, &palette, height)?;
+        assert!(row.iter().all(|p| p[0] > 240 || p[1] < 245));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_reuses_two_targets_for_four_layers_and_resets() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut palette = vec![1., 1., 1., 0., 0., 1., 0., 0.];
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    // Each sheet halves the incoming red channel in linear space. Five
+    // overlapping batches use four stages, with two in the most distant one.
+    for id in 1..=5 {
+        rig.plane(id, 2., id as f32 * 0.2, [0., 0., 1.])?;
+        palette.extend([1., 1., 1., 3., 2048., 0., 0., 0.]);
+        rig.renderer
+            .physical_maps(&rig.device, id, [None; 9], &volume(1., [0.5, 1., 1.]))?;
+    }
+    for (count, expected) in [
+        (5, 71u8),
+        (4, 71),
+        (3, 99),
+        (2, 137),
+        (1, 188),
+        (0, 255),
+        (3, 99),
+    ] {
+        for id in 1..=5 {
+            if id > count {
+                rig.renderer.sync(&rig.device, &rig.queue, id, &[])?;
+            } else {
+                rig.place(id, Mat4::IDENTITY)?;
+            }
+        }
+        let pixel = rig.draw(&camera(), &palette, 64)?[32];
+        assert!(
+            pixel[0].abs_diff(expected) <= 1,
+            "count={count}, pixel={pixel:?}"
+        );
+        assert_eq!(pixel[1..], [255, 255]);
+    }
+    Ok(())
+}

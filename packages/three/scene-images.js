@@ -237,7 +237,7 @@ export class SurfaceImages {
     const maps = [
       m.isMeshPhongMaterial ? m.specularMap : m.roughnessMap,
       m.metalnessMap,
-      m.normalMap,
+      m.normalMap ?? m.bumpMap,
       m.emissiveMap,
     ];
     const physical = extendedSurface(m);
@@ -320,6 +320,14 @@ export class SurfaceImages {
       // Two UNORM8 values share the spare surface control, exactly representable in f32.
       params[3] = byte(m.clearcoat) + 256 * byte(m.clearcoatRoughness);
     }
+    // Low sixteen bits hold clearcoat. Independent flags select the
+    // color views and the derivative height map in the normal slot.
+    if (m.roughnessMap?.colorSpace === SRGBColorSpace) params[3] += 65536;
+    if (m.metalnessMap?.colorSpace === SRGBColorSpace) params[3] += 131072;
+    if (!m.normalMap && m.bumpMap) {
+      params[3] += 262144;
+      params[0] = m.bumpScale;
+    }
     if (m.map) writeTransform(params, 4, m.map);
     if (m.normalMap) {
       if (m.normalMapType !== TangentSpaceNormalMap)
@@ -349,9 +357,7 @@ export class SurfaceImages {
           (map.colorSpace !== NoColorSpace &&
             map.colorSpace !== LinearSRGBColorSpace &&
             !(
-              (i === 3 ||
-                (i === 0 && m.isMeshPhongMaterial) ||
-                ((i === 6 || i === 7) && params[100 + i] === 5)) &&
+              (i === 3 || i === 0 || i === 1 || ((i === 6 || i === 7) && params[100 + i] === 5)) &&
               map.colorSpace === SRGBColorSpace
             ))
         )

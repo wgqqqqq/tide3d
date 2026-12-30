@@ -13,8 +13,15 @@ const hook = registerHooks({
       : next(name, context);
   },
 });
-const { EffectComposer, RenderPass, UnrealBloomPass, OutputPass, FXAAPass, ShaderPass } =
-  await import('./composer.js');
+const {
+  AfterimagePass,
+  EffectComposer,
+  RenderPass,
+  UnrealBloomPass,
+  OutputPass,
+  FXAAPass,
+  ShaderPass,
+} = await import('./composer.js');
 hook.deregister();
 
 test('composer preserves linear targets, reuses buffers, and restores canvas after errors', () => {
@@ -150,4 +157,50 @@ test('ordered color passes ping-pong, preserve owner target and encode only at O
   );
   composer.dispose();
   for (const pass of [a, b, out, aa]) pass.dispose();
+});
+
+test('temporal pass uses independent histories and invalidates on resize or reset', () => {
+  const pass = new AfterimagePass(0.8);
+  assert.equal(pass.uniforms.damp.value, 0.8);
+  assert.throws(() => {
+    pass.damp = 1.1;
+  }, RangeError);
+  const draws = [];
+  let target = null;
+  const renderer = {
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => {
+      target = t;
+    },
+    render(scene) {
+      const m = scene.children[0]?.material;
+      if (m !== pass.material) return;
+      draws.push([target, m.uniforms.tOld.value, m.uniforms.tNew.value]);
+    },
+  };
+  const chain = new EffectComposer(renderer, new T.WebGLRenderTarget(32, 24));
+  chain.addPass(new RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  chain.addPass(pass);
+  chain.addPass(new OutputPass());
+  for (let i = 0; i < 3; i++) chain.render();
+  assert.equal(draws[0][1], draws[0][2]);
+  assert.equal(draws[0][0], draws[2][0]);
+  for (const i of [1, 2]) {
+    assert.equal(draws[i][1], draws[i - 1][0].texture);
+    assert.notEqual(draws[i][1], draws[i][0].texture);
+    assert.notEqual(draws[i][2], draws[i][0].texture);
+  }
+  assert.equal(target, null);
+  chain.setSize(80, 60);
+  chain.render();
+  assert.equal(draws[3][0].width, 80);
+  assert.equal(draws[3][1], draws[3][2]);
+  pass.reset();
+  chain.render();
+  assert.equal(draws[4][1], draws[4][2]);
+  let released = 0;
+  for (const [t] of draws.slice(0, 2)) t.addEventListener('dispose', () => released++);
+  pass.dispose();
+  assert.equal(released, 2);
+  chain.dispose();
 });

@@ -1343,14 +1343,11 @@ impl DrivenRenderer {
                     self.terrain.as_ref(),
                     &mut self.graph,
                 ),
-                Stage::Color => self.color(
-                    encoder,
-                    self.post.as_ref().map_or(target, |p| &p.scene),
-                    driven,
-                    levels,
-                    clip,
-                    layer,
-                ),
+                Stage::Color => {
+                    let color = self.post.as_ref().map_or(target, |p| &p.scene);
+                    self.color(encoder, color, driven, levels, clip, layer);
+                    self.graph.post_draws += self.raster.finish_origin(encoder, color);
+                }
                 Stage::Bloom => {
                     self.post.as_ref().unwrap().bloom(encoder);
                     self.graph.post_draws += 3;
@@ -1439,36 +1436,38 @@ impl DrivenRenderer {
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.count() as u32);
             }
         };
+        // Reuse the command indices assigned by visibility; only reorder
+        // references, never instances within a stream or an InstancedMesh.
+        let order = |b: &Batch| {
+            // GPU-only streams have no CPU transform. Use one object-level
+            // key without a readback. Match three.js clip Z before division.
+            let center = Vec3::from_array(b.bounds.center);
+            let point = b.first().map_or(center, |instance| {
+                crate::Mat4::from_cols_array(&instance.matrix).transform_point3(center)
+            });
+            self.raster
+                .transparent_order(b.key, (clip * point.extend(1.)).z)
+        };
+        let mut glass = Vec::new();
         if let Some(mut capture) = self.raster.capture(encoder, self.background) {
-            // Reuse this frame's visibility commands without renumbering.
-            // Exclude other glass and blended overlays, including the HUD.
             for (i, (b, a)) in self.active().enumerate() {
                 let state = self.raster.state(b.material_slot());
-                if !b.transmission && !state.blended() {
+                if b.transmission {
+                    glass.push((order(b), i, b, a, state));
+                } else if !state.blended() {
                     capture.set_pipeline(self.raster.capture_variant(state, indexed_ids));
                     draw(&mut capture, i, b, a);
                 }
             }
         }
+        let compare = |a: &[f32; 4], b: &[f32; 4]| {
+            a[0].total_cmp(&b[0])
+                .then_with(|| a[1].total_cmp(&b[1]))
+                .then_with(|| a[2].total_cmp(&b[2]))
+                .then_with(|| a[3].total_cmp(&b[3]))
+        };
+        glass.sort_by(|a, b| compare(&a.0, &b.0));
         self.raster.filter_transmission(encoder, false);
-        if let Some(mut capture) = self.raster.capture_backs(encoder) {
-            // Back faces see only the opaque image. No recursive feedback.
-            for (i, (b, a)) in self.active().enumerate() {
-                if b.glass_faces != 0 {
-                    let state = self
-                        .raster
-                        .state(b.material_slot())
-                        .glass_face(b.glass_faces, true);
-                    capture.set_pipeline(self.raster.capture_variant(state, indexed_ids));
-                    draw(&mut capture, i, b, a);
-                }
-            }
-        }
-        self.raster.filter_transmission(encoder, true);
-        let mut pass = self
-            .raster
-            .begin(encoder, target, self.background, indexed_ids);
-        let mut current = raster::DrawState::default();
         let color = |current: &mut raster::DrawState,
                      pass: &mut gpu::RenderPass<'_>,
                      i,
@@ -1481,61 +1480,98 @@ impl DrivenRenderer {
             }
             draw(pass, i, b, a);
         };
-        // Keep the command index assigned by the visibility pass. Sort draws,
-        // never instances inside an InstancedMesh, for alpha compositing.
+        // Limit full-screen copies and mip generation regardless of scene
+        // size. The nearest three batches receive distinct inputs; all more
+        // distant glass shares one background, retaining depth writes.
+        const MAX_LAYERS: usize = 4;
         let mut blended = Vec::new();
-        for (i, (b, a)) in self.active().enumerate() {
-            let state = self.raster.state(b.material_slot());
-            if state.blended() {
-                // GPU-only streams have no CPU transform. Use the geometry's
-                // center for their one object-level key, preserving instance
-                // order and explicit group/renderOrder without a readback.
-                let center = Vec3::from_array(b.bounds.center);
-                let point = b.first().map_or(center, |instance| {
-                    crate::Mat4::from_cols_array(&instance.matrix).transform_point3(center)
-                });
-                // WebGLRenderer sorts by clip-space Z before perspective divide.
-                let depth = (clip * point.extend(1.)).z;
-                blended.push((self.raster.transparent_order(b.key, depth), i, b, a, state));
-            } else {
+        let mut start = 0;
+        let mut scratch = false;
+        for remaining in (0..glass.len().clamp(1, MAX_LAYERS)).rev() {
+            let end = glass.len() - remaining;
+            let stratum = &glass[start..end];
+            let capture_layer =
+                |encoder: &mut gpu::CommandEncoder, back: bool, scratch: &mut bool| {
+                    let mut capture = self.raster.capture_glass(encoder, *scratch);
+                    for &(_, i, b, a, state) in stratum {
+                        let face = if !back {
+                            state.glass_front(b.glass_faces)
+                        } else if b.glass_faces != 0 {
+                            state.glass_face(b.glass_faces, true)
+                        } else {
+                            continue;
+                        };
+                        capture.set_pipeline(self.raster.capture_variant(face, indexed_ids));
+                        draw(&mut capture, i, b, a);
+                    }
+                    drop(capture);
+                    *scratch = !*scratch;
+                    self.raster.filter_transmission(encoder, *scratch);
+                };
+            if stratum.iter().any(|(_, _, b, _, _)| b.glass_faces != 0) {
+                capture_layer(encoder, true, &mut scratch);
+            }
+            let step = raster::ColorStep {
+                first: start == 0,
+                last: remaining == 0,
+                scratch,
+            };
+            let mut pass = self
+                .raster
+                .begin(encoder, target, self.background, indexed_ids, step);
+            let mut current = raster::DrawState::default();
+            if step.first {
+                for (i, (b, a)) in self.active().enumerate() {
+                    if b.transmission {
+                        continue;
+                    }
+                    let state = self.raster.state(b.material_slot());
+                    if state.blended() {
+                        blended.push((order(b), i, b, a, state));
+                    } else {
+                        color(&mut current, &mut pass, i, b, a, state);
+                    }
+                }
+                if let Some(extra) = layer {
+                    extra(&mut pass, false);
+                    pass.set_pipeline(self.raster.variant(current, indexed_ids));
+                    pass.set_bind_group(0, self.raster.color_group(scratch), &[]);
+                }
+            }
+            for &(_, i, b, a, mut state) in stratum {
+                if b.glass_faces.unsigned_abs() == 2 {
+                    color(
+                        &mut current,
+                        &mut pass,
+                        i,
+                        b,
+                        a,
+                        state.glass_face(b.glass_faces, true),
+                    );
+                    state = state.glass_face(b.glass_faces, false);
+                }
                 color(&mut current, &mut pass, i, b, a, state);
             }
-        }
-        if let Some(extra) = layer {
-            extra(&mut pass, false);
-            // The custom material bound its own pipeline and camera group.
-            // Restore our cached state before the next standard draw.
-            pass.set_pipeline(self.raster.variant(current, indexed_ids));
-            pass.set_bind_group(0, self.raster.color_group(), &[]);
-        }
-        blended.sort_by(|a, b| {
-            a.0[0]
-                .total_cmp(&b.0[0])
-                .then_with(|| a.0[1].total_cmp(&b.0[1]))
-                .then_with(|| a.0[2].total_cmp(&b.0[2]))
-                .then_with(|| a.0[3].total_cmp(&b.0[3]))
-        });
-        for (_, i, b, a, mut state) in blended {
-            if b.glass_faces.unsigned_abs() == 2 {
-                color(
-                    &mut current,
-                    &mut pass,
-                    i,
-                    b,
-                    a,
-                    state.glass_face(b.glass_faces, true),
-                );
-                state = state.glass_face(b.glass_faces, false);
+            if !step.last {
+                // Preserve multisampled coverage and depth, but feed the
+                // next layer linear HDR radiance before any display transform.
+                drop(pass);
+                capture_layer(encoder, false, &mut scratch);
+                start = end;
+                continue;
             }
-            color(&mut current, &mut pass, i, b, a, state);
-        }
-        #[cfg(feature = "models")]
-        self.crowds.draw(&mut pass);
-        if let Some(tiles) = &self.terrain {
-            tiles.draw(&mut pass, &self.raster);
-        }
-        if let Some(extra) = layer {
-            extra(&mut pass, true);
+            blended.sort_by(|a, b| compare(&a.0, &b.0));
+            for &(_, i, b, a, state) in &blended {
+                color(&mut current, &mut pass, i, b, a, state);
+            }
+            #[cfg(feature = "models")]
+            self.crowds.draw(&mut pass);
+            if let Some(tiles) = &self.terrain {
+                tiles.draw(&mut pass, &self.raster);
+            }
+            if let Some(extra) = layer {
+                extra(&mut pass, true);
+            }
         }
     }
 

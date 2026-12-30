@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+// PNG byte length depends on compression. Flat-shaded motion can have a
+// full silhouette with very few bytes. Check the visible color range instead.
+export function checkPixels(rgba) {
+  const low = [255, 255, 255],
+    high = [0, 0, 0];
+  for (let i = 0; i < rgba.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      low[c] = Math.min(low[c], rgba[i + c]);
+      high[c] = Math.max(high[c], rgba[i + c]);
+    }
+  }
+  return high.some((v, i) => v - low[i] > 2);
+}
+
 export const variantCases = {
   webgl_postprocessing_unreal_bloom: ['threshold', 'tint', 'neutral'],
   webgl_materials_physical_transmission: ['rough', 'thick', 'dispersion'],
   webgl_animation_keyframes: ['clear', 'haze', 'wind', 'noao'],
+  webgl_lights_physical: ['flat', 'brighter'],
 };
 export const variationsFor = (id) => variantCases[id] ?? [];
 
@@ -50,6 +65,14 @@ export async function checkSpriteImage(page, file) {
 export const effectFor = (id) =>
   ({
     webgl_shadowmap_pointlight: 'castShadow',
+    webgl_lights_physical: 'castShadow',
+    webgl_lights_spotlights: 'lightShadows',
+    webgl_tsl_shadowmap: 'lightShadows',
+    webgl_postprocessing: 'stylize',
+    webgl_postprocessing_afterimage: 'persistence',
+    webgl_postprocessing_sobel: 'sobel',
+    webgl_loader_gltf_transmission: 'transmission',
+    webgl_materials_cubemap_refraction: 'reflectivity',
     webgl_clipping: 'localClippingEnabled',
     webgpu_skinning_instancing: 'gaussianBlur',
     webgl_materials_normalmap: 'normalMap',
@@ -61,6 +84,45 @@ export const effectFor = (id) =>
   })[id];
 // Never promote an unloaded sky, lone light or a fullscreen quad to a pass.
 export function checkMaterial(id, f) {
+  if (id === 'webgl_buffergeometry_indexed')
+    assert.ok(f.meshes === 1 && f.vertices === 121, 'Missing grid attributes');
+  if (id === 'webgl_buffergeometry_lines_indexed') assert.ok(f.lines > 0, 'No line segments');
+  if (id === 'webgl_buffergeometry_lines')
+    assert.ok(f.morph?.[0] > 0 && f.pose, 'Missing line morph');
+  if (id === 'webgl_geometry_colors')
+    assert.ok(f.meshes === 9 && f.mapCount === 3, 'Missing colors or contact maps');
+  if (id === 'webgl_materials_envmaps')
+    assert.ok(f.probeFaces === 6 && f.reflective === 1, 'Missing reflection');
+  if (id === 'webgl_materials_cubemap_refraction')
+    assert.ok(
+      f.probeFaces === 6 && f.reflective === 3 && f.vertices >= 150000,
+      'Missing refractors',
+    );
+  if (id === 'webgl_lights_physical')
+    assert.ok(
+      f.casters === 1 && f.mapCount === 5 && f.bumpMaps >= 2,
+      'Missing bulb or surface maps',
+    );
+  if (id === 'webgl_lights_spotlights') assert.equal(f.spots, 3, 'Expected three spotlights');
+  if (id === 'webgl_tsl_shadowmap')
+    assert.ok(f.spots && f.receivers && f.meshes === 6, 'Missing shadow scene');
+  if (id === 'webgl_tsl_skinning')
+    assert.ok(f.skinned && f.joint && f.animated, 'Missing animation');
+  if (id === 'webgl_buffergeometry_rawshader')
+    assert.ok(f.vertices === 600 && f.raw === 1, 'Missing custom vertices');
+  if (id === 'webgl_loader_gltf_transmission') {
+    assert.ok(f.transmissive >= 2 && f.env && f.background, 'Missing overlapping glass or HDR');
+    if (f.contexts.includes('webgpu') || f.contexts.includes('Metal'))
+      assert.ok(f.transmissionBatches >= 2, 'Missing second refraction batch');
+  }
+  if (id === 'webgl_postprocessing')
+    assert.ok(f.targets && f.meshes === 100, 'Missing screen effect scene');
+  if (id === 'webgl_postprocessing_afterimage')
+    assert.ok(f.targets && f.normals === 1, 'Missing temporal input');
+  if (id === 'webgl_postprocessing_sobel')
+    assert.ok(f.targets && f.vertices === 8481, 'Missing knot');
+  if (id === 'webgl_shaders_sky')
+    assert.ok(f.reflective === 1 && f.meshes === 2, 'Missing atmosphere or mirror');
   if (id === 'webgl_animation_skinning_ik')
     assert.ok(
       f.skinned >= 3 && f.joint && f.mapCount >= 30 && f.reflective,
@@ -139,7 +201,7 @@ export function checkMaterial(id, f) {
     );
   if (id.endsWith('unreal_bloom'))
     assert.ok(f.animated && f.targets > 0 && f.meshes >= 6, 'No animated world target');
-  if (id.endsWith('transmission'))
+  if (id === 'webgl_materials_physical_transmission')
     assert.ok(
       f.glass === 1 && f.background && f.reflective === 1,
       'Missing transmission mask or environment',

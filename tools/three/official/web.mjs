@@ -10,9 +10,10 @@ import {
   helmetHash,
   modelRevision,
   cases,
+  actionFor,
   pageSource,
 } from './assets.mjs';
-import { checkMaterial, effectFor, variationsFor } from './checks.mjs';
+import { checkPixels, checkMaterial, effectFor, variationsFor } from './checks.mjs';
 import { clock, observe } from './probe.mjs';
 
 const cache = new Map();
@@ -104,7 +105,7 @@ async function run(browser, id, host) {
     effect: effectFor(id),
     adapters: [
       web ? '替换 three 模块映射' : '原版页面',
-      ...(web && /unreal_bloom|normalmap/.test(id) ? ['映射 Tide3D 后处理模块'] : []),
+      ...(web && /postprocessing|normalmap/.test(id) ? ['映射 Tide3D 后处理模块'] : []),
       ...(web && id.startsWith('webgpu_') ? ['映射 WebGPU 子集与参数控件'] : []),
       ...(id.endsWith('loader_gltf') ? ['固定模型列表和 DamagedHelmet GLB'] : []),
     ].join(' · '),
@@ -118,23 +119,24 @@ async function run(browser, id, host) {
   };
   try {
     await page.addInitScript(clock);
+    await page.addInitScript('window.checkPixels = ' + checkPixels.toString());
     await page.goto(origin + path, { waitUntil: 'networkidle', timeout: 18000 });
     if (errors.length) throw Error(errors[0]);
     await page.evaluate(observe, {
       web,
       effect: report.effect,
-      bloom: /unreal_bloom|normalmap/.test(id),
-      onDemand: id.endsWith('transmission'),
+      bloom: /postprocessing|normalmap/.test(id),
+      onDemand: id === 'webgl_materials_physical_transmission',
       checkRay: /interactive_cubes|instancing_raycast/.test(id),
     });
-    if (id.endsWith('transmission'))
+    if (id === 'webgl_materials_physical_transmission')
       await page.waitForFunction(() => document.querySelector('canvas[width="768"]'), null, {
         polling: 50,
         timeout: 12000,
       });
     else
       await page.waitForFunction(() => window.pending() > 0, null, { polling: 50, timeout: 15000 });
-    if (id.endsWith('loader_gltf'))
+    if (id.endsWith('loader_gltf') || id === 'webgl_loader_gltf_transmission')
       await page.waitForFunction(() => window.modelReady(), null, { polling: 50, timeout: 16000 });
     const frame = await page.evaluate(() => window.sample(12));
     report.evidence = frame;
@@ -177,7 +179,17 @@ async function run(browser, id, host) {
         content: '#container {height:512px} #container canvas{display:block}',
       });
     const png = await page.screenshot({ path: file + '.png' });
-    assert.ok(png.length > 5000, 'Suspected empty frame');
+    const visible = await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      await img.decode();
+      const canvas = new OffscreenCanvas(img.width, img.height);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, img.width, img.height).data;
+      return checkPixels(pixels);
+    }, png.toString('base64'));
+    assert.ok(visible, 'Suspected empty frame');
     if (report.effect) {
       await page.evaluate(() => window.withoutEffect());
       await page.waitForTimeout(90);
@@ -211,12 +223,15 @@ async function run(browser, id, host) {
       if (id === 'webgpu_lights_dynamic') await page.evaluate(() => window.addPointLights(14));
       await page.mouse.move(384, 256);
       if (
+        actionFor(id) === 'orbit' ||
         /loader_gltf|spotlight|envmaps_hdr|clearcoat|transmission|unreal_bloom|normalmap|shadowmap_pointlight|lights_dynamic|instancing_performance|skinning_ik|keyframes|clipping|drawrange|tsl_instancing|tsl_earth|performance_renderbundle/.test(
           id,
         )
       ) {
         await page.mouse.down();
-        await page.mouse.move(440, 280, { steps: id.endsWith('transmission') ? 1 : 3 });
+        await page.mouse.move(440, 280, {
+          steps: id === 'webgl_materials_physical_transmission' ? 1 : 3,
+        });
         await page.mouse.up();
       }
       // These fixed coordinates hit different objects at tick 14 for the
@@ -258,7 +273,13 @@ async function run(browser, id, host) {
       );
       assert.notEqual(a.rotationX, frame.rotationX, 'Cube animation stopped');
     } else {
-      if (id === 'webgpu_compute_particles') {
+      if (actionFor(id) === 'motion') {
+        assert.ok(frame.pose);
+        assert.notDeepEqual(a.pose, frame.pose);
+      } else if (actionFor(id) === 'pose') {
+        assert.ok(frame.joint);
+        assert.notDeepEqual(a.joint, frame.joint);
+      } else if (id === 'webgpu_compute_particles') {
         assert.equal(a.pointer?.[0], 485);
         assert.equal(
           a.dispatches - frame.dispatches,
@@ -285,6 +306,7 @@ async function run(browser, id, host) {
     if (id === 'webgl_buffergeometry_drawrange') assert.notEqual(a.lines, frame.lines);
     if (id === 'webgl_animation_skinning_ik') assert.notDeepEqual(a.joint, frame.joint);
     if (
+      actionFor(id) ||
       id.startsWith('webgpu_') ||
       /instancing_performance|skinning_ik|keyframes|clipping|drawrange|instancing_dynamic|terrain_raycast|tsl_instancing/.test(
         id,
@@ -319,7 +341,22 @@ try {
       await run(browser, id, h);
     }
 } finally {
-  await browser.close();
+  // A Chrome updater can keep inherited stdio open long after the
+  // browser is disconnected. Do not wait indefinitely for those pipes.
+  let timer;
+  try {
+    await Promise.race([
+      browser.close(),
+      new Promise((resolve, reject) => {
+        timer = setTimeout(
+          () => (browser.isConnected() ? reject(Error('Browser shutdown timed out')) : resolve()),
+          8000,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Chrome's updater on macOS can inherit Playwright's output pipes after

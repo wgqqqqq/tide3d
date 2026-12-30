@@ -43,7 +43,9 @@ export function sharedProbe(m, scene, backend) {
   );
 }
 export function basicCube(m) {
-  return m.isMeshBasicMaterial && m.envMap?.isCubeTexture && m.reflectivity !== 0;
+  // Zero reflectivity mutes only this surface. A shared background
+  // must continue to use its original cube and mip chain.
+  return (m.isMeshBasicMaterial || m.isMeshPhongMaterial) && m.envMap?.isCubeTexture;
 }
 
 // Additional camera records are sent only for materials that need them.
@@ -72,7 +74,7 @@ export function materialView(m, slot, local, output, pendingProbe) {
       m.envMapRotation?.z ||
       ![m.reflectivity, m.refractionRatio].every((x) => x >= 0 && x <= 1))
   )
-    fail('Basic cube maps require multiply, zero material rotation and factors in [0,1]');
+    fail('Basic and Phong cube maps require multiply, zero material rotation and factors in [0,1]');
   output.push(
     16777220,
     slot,
@@ -175,7 +177,6 @@ export function materialRow(
   side = m.side,
 ) {
   if (
-    m.wireframe ||
     (m.envMap && m.reflectivity !== 0 && !m.isMeshStandardMaterial && !basicCube(m)) ||
     m.displacementMap
   )
@@ -209,6 +210,7 @@ export function materialRow(
     (m.map?.wrapT === ClampToEdgeWrapping ? 64 : 0) |
     (m.polygonOffset && (m.polygonOffsetFactor < 0 || m.polygonOffsetUnits < 0) ? 128 : 0) |
     (hdr ? 512 : 0) |
+    (m.flatShading && !m.wireframe ? 4096 : 0) |
     (side === BackSide ? 1024 : side === FrontSide ? 2048 : 0);
   let metal = (m.metalness ?? 0) + switches;
   if (exposure !== null && m.toneMapped === false) metal += 256;
@@ -252,8 +254,10 @@ export class SceneMaterials {
             'onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
         );
       if (m.isShaderMaterial) return;
-      if (m.isMeshNormalMaterial && (m.normalMap || m.bumpMap || m.flatShading))
-        fail('MeshNormalMaterial requires smooth geometry normals without normal or bump maps.');
+      if (m.isMeshNormalMaterial && (m.normalMap || m.bumpMap))
+        fail(
+          'MeshNormalMaterial supports flat or smooth geometry normals without normal or bump maps.',
+        );
       const issue = strictMaterialIssue(m, scene, backend);
       if (issue) fail(describeMaterial(object, m, target) + issue);
       if (
@@ -300,12 +304,12 @@ export class SceneMaterials {
       sampledAO ||
       m.roughnessMap ||
       m.metalnessMap ||
-      (!m.isMeshPhongMaterial && m.normalMap) ||
+      (!m.isMeshPhongMaterial && (m.normalMap || m.bumpMap)) ||
       (m.isMeshPhysicalMaterial && m.clearcoat > 0 && backend.pbr_maps && backend.pbr_image)
     );
     if (
       m.isMeshPhongMaterial &&
-      (m.specularMap || m.normalMap) &&
+      (m.specularMap || m.normalMap || m.bumpMap) &&
       (!backend.pbr_maps || !backend.pbr_image)
     )
       fail('Phong specular and normal maps require a surface-capable backend');
@@ -370,7 +374,7 @@ export class SceneMaterials {
         objectId: object.id,
         message:
           describeMaterial(object, m, target) +
-          'transmission samples opaque draws and one layer of double-sided glass back faces. Recursive refraction and transmissionResolutionScale are not supported.',
+          'screen-space transmission uses up to four depth-sorted layers. Distant batches share one input beyond this limit. Instances within a batch, other transparent objects and custom shaders do not refract one another.',
       });
     }
     if (m.envMap && scene.environment && !sharedProbe(m, scene, backend))

@@ -13,6 +13,38 @@ export const git = (file) =>
     ['-C', resolve(process.env.THREE_DIR || '../three.js'), 'show', revision + ':' + file],
     { maxBuffer: 64 << 20 },
   );
+// These are new measurements. Keep the historical 32 immutable for trends.
+export const secondBatch = {
+  webgl_buffergeometry_indexed: ['索引网格', '核对顶点颜色、双面和旋转后的索引三角形。', 'motion'],
+  webgl_buffergeometry_lines_indexed: [
+    '索引雪花',
+    '核对索引线段的顶点颜色与父节点旋转。',
+    'motion',
+  ],
+  webgl_buffergeometry_lines: ['线条形变', '核对曲线随时间旋转和形变权重变化。', 'motion'],
+  webgl_geometry_colors: ['顶点色与线框', '检查三个多面体、线框和接触阴影随指针移动。', 'mouse'],
+  webgl_materials_envmaps: ['环境映射', '核对镜面球的反射朝向和背景。', 'orbit'],
+  webgl_materials_cubemap_refraction: [
+    '立方体折射',
+    '检查三座雕像的折射率、反射权重和视差。',
+    'mouse',
+  ],
+  webgl_lights_physical: ['物理灯泡', '对照灯泡高度、光强衰减与反射。', 'orbit'],
+  webgl_lights_spotlights: ['动态聚光灯组', '核对三盏灯的锥角、颜色、辅助线与相机。', 'orbit'],
+  webgl_tsl_shadowmap: ['TSL 程序化阴影', '核对材质图案、投影和接收面。', 'orbit'],
+  webgl_tsl_skinning: ['TSL 骨骼动画', '检查模型、动画关节与线性色调映射。', 'pose'],
+  webgl_postprocessing: ['网点与色差', '检查旋转、网点屏幕坐标及 RGB 偏移。', 'motion'],
+  webgl_postprocessing_afterimage: ['时间残影', '检查旋转后的轮廓和衰减轨迹。', 'motion'],
+  webgl_postprocessing_sobel: ['Sobel 边缘', '检查灰度转换与卷积边缘。', 'orbit'],
+  webgl_shaders_sky: ['天空与镜面球', '检查太阳、云层与动态捕获的反射。', 'orbit'],
+  webgl_buffergeometry_rawshader: [
+    '原始着色器',
+    '核对归一化顶点色、自定义变换、透明度与时间参数。',
+    'motion',
+  ],
+  webgl_loader_gltf_transmission: ['多层玻璃器皿', '检查 GLB 多层透射、环境与光照。', 'orbit'],
+};
+export const actionFor = (id) => secondBatch[id]?.[2];
 export const cases = [
   'geometry_cube',
   'instancing_raycast',
@@ -49,6 +81,7 @@ export const cases = [
     'webgpu_skinning_instancing',
     'webgpu_tsl_earth',
     'webgpu_performance_renderbundle',
+    ...Object.keys(secondBatch),
   );
 export const modelRevision = JSON.parse(read('tools/khronos.json')).revision;
 export const helmetHash = 'a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8';
@@ -86,7 +119,8 @@ export function pageSource(id, web) {
     assert.notEqual(html, source);
     if (
       id.startsWith('webgpu_') ||
-      id === 'webgl_tsl_instancing' ||
+      id.startsWith('webgl_tsl_') ||
+      id === 'webgl_shaders_sky' ||
       id === 'webgl_animation_keyframes'
     ) {
       html = html.replace(/(<script type="importmap">)([\s\S]*?)(<\/script>)/, (_, a, s, b) => {
@@ -103,11 +137,12 @@ export function pageSource(id, web) {
         return a + JSON.stringify(map) + b;
       });
     }
-    if (/unreal_bloom|normalmap/.test(id)) {
+    if (/postprocessing|normalmap/.test(id)) {
       const redirects = Object.fromEntries(
         [
           'EffectComposer',
           'RenderPass',
+          'AfterimagePass',
           'ShaderPass',
           'FXAAPass',
           'UnrealBloomPass',

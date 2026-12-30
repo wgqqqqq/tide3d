@@ -106,7 +106,9 @@ export async function captureWeb(dir, bundle, reference, profile, html) {
     const session = await browser.newBrowserCDPSession();
     const { processInfo } = await session.send('SystemInfo.getProcessInfo');
     const renderer = processInfo.filter((p) => p.type === 'renderer').map((p) => p.id);
-    const rss = execFileSync('ps', ['-o', 'rss=', '-p', renderer.join(',')], { encoding: 'utf8' });
+    const rss = execFileSync('ps', ['-o', 'rss=', '-p', renderer.join(',')], {
+      encoding: 'utf8',
+    });
     const maxRendererRssMiB = Math.round(Math.max(...rss.trim().split(/\s+/).map(Number)) / 1024);
     return { backend, states, maxRendererRssMiB, browser: browser.version() };
   } finally {
@@ -143,6 +145,7 @@ export async function frameDiff(
         }),
       );
       let total = 0,
+        changedPixels = 0,
         different = 0,
         large = 0;
       for (let i = 0; i < pixels[0].length; i += 4) {
@@ -152,16 +155,23 @@ export async function frameDiff(
           total += v;
           max = Math.max(max, v);
         }
+        if (max > 0) changedPixels++;
         if (max > 2) different++;
         if (max > 16) large++;
       }
       const n = (right - x) * (bottom - y);
       return {
         mae: +(total / (n * 3)).toFixed(4),
+        changedPixels,
         pixelsOver2: different,
         pctOver16: +((100 * large) / n).toFixed(3),
       };
     },
-    { width, height, rect, files: [a, b].map((p) => read(p).toString('base64')) },
+    {
+      width,
+      height,
+      rect,
+      files: [a, b].map((p) => read(p).toString('base64')),
+    },
   );
 }

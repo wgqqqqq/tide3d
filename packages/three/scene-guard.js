@@ -142,6 +142,7 @@ const materialInputs = [
   'metalness',
   'fog',
   'wireframe',
+  'flatShading',
   'toneMapped',
   'onBeforeCompile',
   'map',
@@ -174,7 +175,12 @@ const meshInputs = [
 // without reading instance or vertex payloads. A direct field read is cheaper
 // in QuickJS than walking a list of property names for every mesh and attribute.
 export function sceneGuard(scene, transforms, shadows) {
-  if (scene.parent || scene.environment || (scene.background && !scene.background.isColor))
+  if (
+    scene.backgroundNode ||
+    scene.parent ||
+    scene.environment ||
+    (scene.background && !scene.background.isColor)
+  )
     return null;
   const checks = [],
     fields = [],
@@ -273,6 +279,7 @@ export function sceneGuard(scene, transforms, shadows) {
       metalness,
       fog,
       wireframe,
+      flatShading,
       toneMapped,
       onBeforeCompile,
     } = m;
@@ -300,6 +307,7 @@ export function sceneGuard(scene, transforms, shadows) {
         m.metalness === metalness &&
         m.fog === fog &&
         m.wireframe === wireframe &&
+        m.flatShading === flatShading &&
         m.toneMapped === toneMapped &&
         m.onBeforeCompile === onBeforeCompile &&
         untextured(m),

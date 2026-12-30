@@ -1,10 +1,11 @@
 // Fixed-width camera records for driven/nodes.wgsl. A distinct instruction
 // owns each result. Reusing a node, including toVar(), reuses its register.
 import { Color, SRGBColorSpace } from './three.core.js';
-import { widthOf } from './node-expressions.js';
+import { componentWrite, widthOf } from './node-expressions.js';
 
 const inputs = {
   uv: [1, 2],
+  positionLocal: [35, 3],
   positionWorld: [2, 3],
   normalWorldGeometry: [3, 3],
   cameraPosition: [4, 3],
@@ -32,9 +33,11 @@ const codes = {
   mix: 32,
   clamp: 33,
   smoothstep: 34,
+  lessThan: 36,
+  greaterThan: 37,
 };
 
-function compile(m, sample) {
+function compile(m, sample, webGLDepth) {
   const code = [],
     uniforms = [],
     nodes = new Map();
@@ -45,6 +48,7 @@ function compile(m, sample) {
     code.push(op, a, b, c, 0, 0);
     return { index, width };
   };
+  let requiresProgram = !!(m.maskNode || m.maskShadowNode);
   let alpha;
   const withAlpha = (rgb, a) => {
     if (!alpha) {
@@ -94,6 +98,36 @@ function compile(m, sample) {
       let mask = 0;
       for (let i = 0; i < 4; i++) mask |= lanes[i % lanes.length] << (2 * i);
       return emit(7, lanes.length, a.index, mask);
+    }
+    if (op === 'mxNoise' || op === 'mxNoise3') {
+      if ((a.width !== 2 && a.width !== 3) || b.width !== 1 || args[2].width !== 1)
+        throw TypeError(
+          'MaterialX noise expects a vec2 or vec3 and scalar lacunarity and diminish',
+        );
+      requiresProgram = true;
+      const octaves = emit(0, 1);
+      code[octaves.index * 6 + 1] = value;
+      const settings = emit(8, 3, octaves.index, b.index, args[2].index);
+      // MaterialX uses 3D noise. Explicitly extend 2D UVs with zero
+      // rather than reading the swizzle's unspecified third register lane.
+      let p = a;
+      if (a.width === 2)
+        p = emit(
+          8,
+          3,
+          emit(7, 1, a.index, 0).index,
+          emit(7, 1, a.index, 85).index,
+          emit(0, 1).index,
+        );
+      return emit(op === 'mxNoise' ? 38 : 39, op === 'mxNoise' ? 1 : 3, p.index, settings.index);
+    }
+    if (op.startsWith('set.')) {
+      const parts = componentWrite(op, a.width, b.width).map(([slot, lane]) =>
+        emit(7, 1, indices[slot], lane * 85),
+      );
+      if (a.width === 1) return parts[0];
+      const xyz = emit(8, Math.min(3, a.width), ...parts.slice(0, 3).map((p) => p.index));
+      return a.width === 4 ? withAlpha(xyz, parts[3]) : xyz;
     }
     if (op === 'vec4') {
       if (a.width === 3 && (args.length === 1 || (args.length === 2 && b.width === 1)))
@@ -147,6 +181,8 @@ function compile(m, sample) {
     ['opacityNode', 41],
     ['roughnessNode', 42],
     ['metalnessNode', 43],
+    ['maskNode', webGLDepth ? 46 : 44],
+    ['maskShadowNode', 45],
   ]) {
     if (!m[slot]) continue;
     const item = visit(m[slot]);
@@ -156,6 +192,7 @@ function compile(m, sample) {
   if (!code.length || code.length > 48 * 6) return null;
   const view = Object.create(m, { isNodeEffect: { value: false } });
   view.tideProgram = code;
+  view.requiresProgram = requiresProgram;
   if (m.colorNode) {
     view.color = new Color(1, 1, 1);
     view.map = base;
@@ -172,13 +209,18 @@ function compile(m, sample) {
     view.metalness = 1;
     view.metalnessMap = null;
   }
-  return { view, uniforms, nodes, map: m.map, rough: m.roughnessMap };
+  return { view, uniforms, nodes, webGLDepth, map: m.map, rough: m.roughnessMap };
 }
 
-export function programSurface(m, elapsed, sample) {
+export function programSurface(m, elapsed, sample, webGLDepth) {
   let cache = m.nodeProgram.fragment;
-  if (!cache || cache.map !== m.map || cache.rough !== m.roughnessMap) {
-    cache = m.nodeProgram.fragment = compile(m, sample);
+  if (
+    !cache ||
+    cache.webGLDepth !== webGLDepth ||
+    cache.map !== m.map ||
+    cache.rough !== m.roughnessMap
+  ) {
+    cache = m.nodeProgram.fragment = compile(m, sample, webGLDepth);
     if (!cache) return null;
   }
   const { view, uniforms, nodes } = cache;

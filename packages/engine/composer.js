@@ -196,9 +196,20 @@ export class ShaderPass {
       const m = mesh.material;
       m.defines = { ...shader.defines };
       if (shader.vertexShader) m.vertexShader = shader.vertexShader;
-      const src = shader.fragmentShader;
+      // ShaderPass provides the r188 luminance helper below. Strip the
+      // common include here, leaving unresolved symbols to the compiler.
+      const src = shader.fragmentShader.replace(/^[ \t]*#include\s+<common>\s*$/gm, '');
       const needsLuma = /\bluminance\s*\(/.test(src) && !/\bfloat\s+luminance\s*\(/.test(src);
+      const encode =
+        /\bsRGBTransferOETF\s*\(/.test(src) && !/\bvec4\s+sRGBTransferOETF\s*\(/.test(src);
       m.fragmentShader =
+        (encode
+          ? `vec4 sRGBTransferOETF(vec4 c) {
+          vec3 hi = 1.055 * pow(max(c.rgb,vec3(0.)),vec3(0.41666)) - 0.055;
+          return vec4(mix(hi,12.92*c.rgb,lessThanEqual(c.rgb,vec3(.0031308))),c.a);
+        }
+        `
+          : '') +
         (needsLuma ? 'float luminance(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}\n' : '') +
         src;
     }
@@ -252,6 +263,92 @@ uniform sampler2D tDiffuse;
 varying vec2 vUv;
 void main(){vec4 c=texture2D(tDiffuse,vUv);gl_FragColor=vec4(toDisplay(c.rgb),c.a);}`,
     });
+  }
+}
+
+// Keep the previous linear frame alive even when the composer reuses both
+// of its scratch targets. Never read a target while writing to it.
+export class AfterimagePass extends ShaderPass {
+  #history;
+  #write = 0;
+  #valid = false;
+  #owner;
+  #copy = new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    fragmentShader:
+      'uniform sampler2D tDiffuse; varying vec2 vUv;void main(){gl_FragColor=texture2D(tDiffuse,vUv);}',
+  });
+  constructor(damp = 0.96) {
+    super(
+      {
+        uniforms: { tOld: { value: null }, tNew: { value: null }, damp: { value: damp } },
+        fragmentShader: `uniform sampler2D tOld;
+        uniform sampler2D tNew;
+        uniform float damp;
+        varying vec2 vUv;
+        void main(){
+          vec4 previous=texture2D(tOld,vUv);
+          vec4 incoming=texture2D(tNew,vUv);
+          vec4 keep=max(sign(previous-vec4(0.1)),vec4(0.));
+          gl_FragColor=max(incoming,previous*keep*damp);
+        }`,
+      },
+      'tNew',
+    );
+    this.damp = damp;
+  }
+  get damp() {
+    return this.uniforms.damp.value;
+  }
+  set damp(value) {
+    if (!Number.isFinite(value) || value < 0 || value > 1)
+      throw RangeError('Expected afterimage damping in [0,1]');
+    this.uniforms.damp.value = value;
+  }
+  reset() {
+    this.#valid = false;
+  }
+  setSize(w, h) {
+    if (!this.#history || (this.#history[0].width === w && this.#history[0].height === h)) return;
+    this.reset();
+    for (const t of this.#history) t.setSize(w, h);
+  }
+  render(renderer, writeBuffer, readBuffer, camera) {
+    if (this.#owner && this.#owner !== renderer) this.disposeHistory();
+    this.#owner = renderer;
+    this.#history ??= Array.from(
+      { length: 2 },
+      () =>
+        new WebGLRenderTarget(readBuffer.width, readBuffer.height, {
+          type: HalfFloatType,
+          depthBuffer: false,
+        }),
+    );
+    this.setSize(readBuffer.width, readBuffer.height);
+    const next = this.#history[this.#write];
+    this.uniforms.tNew.value = readBuffer.texture;
+    // On the first frame max(current, damp * current) is current.
+    this.uniforms.tOld.value = this.#valid
+      ? this.#history[1 - this.#write].texture
+      : readBuffer.texture;
+    renderer.setRenderTarget(next);
+    renderer.render(this.scene, camera);
+    this.#copy.uniforms.tDiffuse.value = next.texture;
+    renderer.setRenderTarget(writeBuffer);
+    renderer.render(this.#copy.scene, camera);
+    this.#write = 1 - this.#write;
+    this.#valid = true;
+  }
+  disposeHistory() {
+    this.reset();
+    for (const t of this.#history ?? []) t.dispose();
+    this.#history = this.#owner = undefined;
+    this.uniforms.tOld.value = this.uniforms.tNew.value = this.#copy.uniforms.tDiffuse.value = null;
+  }
+  dispose() {
+    this.disposeHistory();
+    this.#copy.dispose();
+    super.dispose();
   }
 }
 
@@ -318,9 +415,9 @@ export class EffectComposer {
       !(world instanceof RenderPass) ||
       passes.some((p) => p instanceof RenderPass) ||
       outputs > 1 ||
-      (this.renderToScreen && !outputs)
+      (this.renderToScreen && !outputs && !(passes.at(-1) instanceof ShaderPass))
     )
-      throw Error('Expected one leading RenderPass and one OutputPass for display');
+      throw Error('Expected a leading RenderPass and a final display shader or OutputPass');
     if (
       outputs &&
       passes
@@ -343,7 +440,9 @@ export class EffectComposer {
         const fused = pass instanceof UnrealBloomPass && passes[i + 1] instanceof OutputPass;
         if (fused) i++;
         const dest = this.renderToScreen && i === passes.length - 1 ? null : this.writeBuffer;
-        if (pass instanceof UnrealBloomPass) {
+        if (pass instanceof AfterimagePass) {
+          pass.render(renderer, dest, this.readBuffer, this.#camera);
+        } else if (pass instanceof UnrealBloomPass) {
           if (!Number.isFinite(pass.radius) || pass.radius < 0 || pass.radius > 1)
             throw RangeError('Expected Bloom radius in [0,1]');
           if (![pass.threshold, pass.strength].every((v) => Number.isFinite(v) && v >= 0))

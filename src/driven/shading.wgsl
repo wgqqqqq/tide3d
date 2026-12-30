@@ -73,7 +73,7 @@ struct MapTransform {
     v: vec4f, // negative wrap flips the image vertically
 }
 struct SurfaceMaps {
-    controls: vec4f, // normalScale.xy, shared rough/metal sample, reserved
+    controls: vec4f, // normalScale.xy, shared rough/metal sample, coat and map flags
     base: MapTransform,
     rough: MapTransform,
     metal: MapTransform,
@@ -168,7 +168,7 @@ fn surface_factors(uv: vec2f, ao_uv: vec2f, n:vec3f) -> SurfaceSamples {
     let geometry = max(slope.x,max(slope.y,slope.z));
     let coat_bits = u32(maps.controls.w);
     var factors = SurfaceSamples(1.,1.,1.,1.,maps.physical.z,maps.volume.x,geometry,
-        f32(coat_bits & 255u)/255., f32(coat_bits >> 8u)/255.,maps.specular);
+        f32(coat_bits & 255u)/255., f32((coat_bits >> 8u)&255u)/255.,maps.specular);
     if (maps.rough.u.w != 0.) {
         let texel = textureSample(rough_map,rough_sampler,data_uv(uv,maps.rough));
         if (maps.phong.w > 0.) { factors.specular = texel.r; }
@@ -192,6 +192,30 @@ fn surface_factors(uv: vec2f, ao_uv: vec2f, n:vec3f) -> SurfaceSamples {
 // Cotangent frame from the transformed UVs, before image flip and wrapping.
 // WebGPU screen Y points down. Correct the screen winding without cancelling
 // mirrored UV islands. Keep the geometric normal on collapsed UV triangles.
+// Surface gradient from height differences in adjacent screen pixels.
+// Screen Y may point in either direction. The determinant restores the sign.
+fn height_normal(n:vec3f,world:vec3f,uv:vec2f,front:bool)->vec3f {
+    if (maps.normal.u.w==0.) {return n;}
+    let st=data_uv(uv,maps.normal);
+    let dx=dpdx(st);
+    // Match the r188 forward difference in WebGL's positive Y direction.
+    let sign_y=select(-1.,1.,bottom_origin);
+    let dy=dpdy(st)*sign_y;
+    let base=textureSampleGrad(normal_map,normal_sampler,st,dx,dy).r;
+    let hx=textureSampleGrad(normal_map,normal_sampler,st+dx,dx,dy).r-base;
+    let hy=textureSampleGrad(normal_map,normal_sampler,st+dy,dx,dy).r-base;
+    // Unit screen tangents keep bumpScale independent of view distance.
+    let tx=dpdx(world);
+    let ty=dpdy(world)*sign_y;
+    let qx=tx*inverseSqrt(max(1.e-24,dot(tx,tx)));
+    let qy=ty*inverseSqrt(max(1.e-24,dot(ty,ty)));
+    let px=cross(qy,n);
+    let py=cross(n,qx);
+    let det=dot(qx,px)*select(-1.,1.,front);
+    if(abs(det)<1.e-18){return n;}
+    return normalize(n-maps.controls.x*(hx*px+hy*py)/det);
+}
+
 fn mapped_normal(n:vec3f, world:vec3f, uv:vec2f, image:texture_2d<f32>, filtering:sampler, transform:MapTransform, strength:vec2f) -> vec3f {
     if (transform.u.w == 0.) { return n; }
     let st = transform_uv(uv,transform);
@@ -233,6 +257,7 @@ struct Surface {
     @location(5) tint: vec3f,
     @interpolate(flat) @location(6) scale: vec3f,
     @location(7) ao_uv: vec2f,
+    @location(8) object_pos: vec3f,
 }
 fn material_options(slot: u32) -> u32 {
     return view.options[slot / 4u][slot % 4u];
@@ -258,6 +283,9 @@ fn clipped(world:vec3f, info:u32, shadow:bool)->bool {
     }
     return intersection && count!=0u;
 }
+// Only the WebGL-compatible 4x color pipeline reverses the raster origin.
+// Frustum tests, shadow, Hi-Z and refraction projections retain their spaces.
+override bottom_origin: bool = false;
 fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let world = model * vec4f(v.position, 1.);
     let x = model[0].xyz;
@@ -306,13 +334,14 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     var n = cofactor * normal * select(-1.,1.,normal_debug || dot(x,yz) >= 0.);
     // r188 normal_vertex normalizes before interpolation. Otherwise a
     // nonuniform instance scale biases the result toward longer normals.
-    if (normal_debug) { n *= inverseSqrt(max(1.e-24,dot(n,n))); }
+    n *= inverseSqrt(max(1.e-24,dot(n,n)));
     var clip = view.clip * world;
+    if (bottom_origin) { clip.y = -clip.y; }
     if ((options & 0x02000000u) != 0u) {
         clip.z = clip.w;
         if ((material_view(slot)&3u)>=2u) { n=normal; }
     }
-    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint, vec3f(length(x),length(y),length(z)), ao_uv);
+    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint, vec3f(length(x),length(y),length(z)), ao_uv, v.position);
 }
 @vertex
 fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
@@ -333,20 +362,21 @@ struct ShadowSurface {
     @location(2) world: vec3f,
     @interpolate(flat) @location(3) surface_flags: u32,
     @location(4) normal: vec3f,
+    @location(5) object_pos: vec3f,
 }
 @vertex
 fn cast_cutout(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
                @location(4) z:vec4f, @location(5) t:vec4f, @location(6) color:u32) -> ShadowSurface {
     let s=project(v,mat4x4f(x,y,z,t),color);
-    return ShadowSurface(caster*vec4f(s.world,1.),s.uv,material_options(s.material),s.world,material_view(s.material),s.normal);
+    return ShadowSurface(caster*vec4f(s.world,1.),s.uv,material_options(s.material),s.world,material_view(s.material),s.normal,s.object_pos);
 }
 
 @fragment
 fn shadow_cutout(s:ShadowSurface) {
     let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),s.options));
-    let nodes = node_surface(s.surface_flags,s.world,normalize(s.normal),s.uv,texel,1.,1.,true);
+    let nodes = node_surface(s.surface_flags,s.object_pos,s.world,normalize(s.normal),s.uv,texel,1.,1.,true);
     let mask = coverage(s.options,nodes.base.a*alpha_sample(s.uv));
-    if (mask.x < mask.y || clipped(s.world,s.surface_flags,true)) { discard; }
+    if (!nodes.visible || mask.x < mask.y || clipped(s.world,s.surface_flags,true)) { discard; }
 }
 
 // Shadow coverage is independent of the eye frustum. Outside the map, keep
@@ -550,6 +580,31 @@ fn blinn_phong(n:vec3f,v:vec3f,l:vec3f,base:vec3f,strength:f32) -> vec3f {
     let f=mix(maps.phong.rgb,vec3f(1.),pow5(1.-clamp(dot(h,v),0.,1.)));
     let spec=strength*normalization*f*pow(clamp(dot(n,h),0.,1.),gloss);
     return (base+spec)*(max(dot(n,l),0.)/PI);
+}
+
+// Continue cubic samples across cube edges in the dominant face's
+// tangent coordinates (three.js r188 backgroundCube, MIT).
+fn sky_tap(axis:u32,side:f32,uv:vec2f)->vec3f {
+    let d=vec3f(uv*2.-1.,side);
+    let lookup=select(select(d,d.yzx,axis==1u),d.zxy,axis==0u);
+    return textureSampleLevel(source_cube,probe_sampler,lookup,0.).rgb;
+}
+fn sky_filtered(direction:vec3f)->vec3f {
+    let a=abs(direction);
+    let axis=select(select(1u,2u,a.z>a.y),0u,a.x>max(a.z,a.y));
+    let d=direction/a[axis];
+    let side=d[axis];
+    let size=f32(textureDimensions(source_cube).x);
+    let p=(select(select(d.xy,d.zx,axis==1u),d.yz,axis==0u)*.5+.5)*size-.5;
+    let t=fract(p);
+    let u=1.-t;
+    let w=(1.+t*(3.+t*(3.-2.*t)))/6.;
+    let center=floor(p)+.5;
+    let lo=(center-u*u*u/(6.*(1.-w)))/size;
+    let hi=(center+1.+t*t*t/(6.*w))/size;
+    let x=mix(sky_tap(axis,side,lo),sky_tap(axis,side,vec2f(hi.x,lo.y)),w.x);
+    let y=mix(sky_tap(axis,side,vec2f(lo.x,hi.y)),sky_tap(axis,side,hi),w.x);
+    return mix(x,y,w.y);
 }
 
 // Cubic B-spline reconstruction, paired into four bilinear lookups per
@@ -878,8 +933,18 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     // Smooth vertex normals can cross the horizon within a front-facing
     // triangle. The normal debug material must not flip at that boundary.
     let outward = select(dot(n0,v)>=0.,front,(material_view(s.material)&3u)==1u);
-    let geometry_normal = select(-n0,n0,outward);
-    let n=mapped_normal(geometry_normal,s.world,s.uv,normal_map,normal_sampler,maps.normal,maps.controls.xy);
+    let face = cross(dpdx(s.world), dpdy(s.world));
+    let face_normal = face * inverseSqrt(max(1.e-32,dot(face,face)));
+    // Derivatives reverse handedness for lower-left targets. In either
+    // convention flat normals, including back faces, point at the viewer.
+    let faceted = select(-face_normal, face_normal, dot(face_normal,v)>=0.);
+    let geometry_normal = select(select(-n0,n0,outward),faceted,(material_options(s.material)&4u)!=0u);
+    var n:vec3f;
+    if ((u32(maps.controls.w)&262144u)!=0u) {
+        n=height_normal(geometry_normal,s.world,s.uv,front);
+    } else {
+        n=mapped_normal(geometry_normal,s.world,s.uv,normal_map,normal_sampler,maps.normal,maps.controls.xy);
+    }
     // A clear finish has its own tangent frame, independent of base flakes.
     let coat_n=mapped_normal(geometry_normal,s.world,s.uv,coat_normal_map,coat_sampler,maps.coat_normal,maps.physical.xy);
     // Evaluate the sharp reflection footprint before alpha discard. The
@@ -896,7 +961,7 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
     }
     let emissive_texel = surface_emission(s.uv,texel.rgb);
-    let nodes = node_surface(material_view(s.material),s.world,n0,s.uv,texel,samples.roughness,samples.metalness,false);
+    let nodes = node_surface(material_view(s.material),s.object_pos,s.world,n0,s.uv,texel,samples.roughness,samples.metalness,false);
     texel = nodes.base;
     samples.roughness = nodes.rough;
     samples.metalness = nodes.metal;
@@ -927,6 +992,7 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     let ray_dy=dpdy(face_point);
     let mask = coverage(options,texel.a*alpha_sample(s.uv));
     let delta_alpha = fwidth(mask.x);
+    if (!nodes.visible) { discard; }
     var opacity = mask.x;
     if (a2c && mask.y > 0.) {
         opacity = smoothstep(mask.y,mask.y+max(1.e-6,delta_alpha),mask.x);
@@ -938,13 +1004,20 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     var color: vec3f;
     if (view.atmosphere.layer.y==1. && (options&0x02000002u)==0x02000002u) {
         color=sky_radiance(view.atmosphere,-v,sky_pixel);
+    } else if (view.projector.z>=2. && (options&0x02000002u)==0x02000002u) {
+        // Linear prefiltered sky. The sphere's own rotation is independent
+        // of the illumination probe, and both passes see the same radiance.
+        color=sky_filtered(s.object_pos)*view.projector.w;
     } else if (mode>=2u) {
         let strength=f32((surface_flags>>16u)&255u)/255.;
         let footprint=max(dot(ray_dx,ray_dx),dot(ray_dy,ray_dy));
         let side=f32(textureDimensions(source_cube).x);
         let lod=0.5*log2(max(1.,0.25*side*side*footprint));
         let env=textureSampleLevel(source_cube,probe_sampler,ray,lod).rgb;
-        color=lighting.materials[s.material].base*mix(base,base*env,strength);
+        // r188's MultiplyOperation modulates the lit Phong surface. Basic
+        // materials still take the unlit early return in standard().
+        let outgoing=standard(s,samples,n,coat_n,v,base,emissive_texel,half_width);
+        color=mix(outgoing,outgoing*env,strength);
     } else if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
@@ -954,7 +1027,7 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         // Far-depth, back-facing skies have UVs in image row order. The
         // optional linear panorama is always north-first. Reuse the sky
         // mesh's transform, independently of the environment's yaw.
-        if (view.projector.z!=0. && (options & 0x02000002u)==0x02000002u) {
+        if (abs(view.projector.z)==1. && (options & 0x02000002u)==0x02000002u) {
             let st=base_uv(s.uv);
             let edge=.5/f32(textureDimensions(transmission_source).y);
             let uv=vec2f(st.x,clamp(select(1.-st.y,st.y,view.projector.z>0.),edge,1.-edge));
@@ -962,27 +1035,38 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         }
         return vec4f(min(color, vec3f(65504.)),alpha);
     }
+    let depth=select(1./s.clip.w,dot(delta,v),orthographic);
+    var fog_amount=0.;
+    if (view.fog_end.y>0.) {
+        let distance_density=depth*view.fog_end.y;
+        fog_amount=1.-exp(-distance_density*distance_density);
+    } else if(view.fog_end.x>0.) {
+        fog_amount=smoothstep(view.fog.w,view.fog_end.x,depth);
+    }
+    // NodeMaterial.setupFog precedes its tone and output nodes. Built-in
+    // WebGL material chunks do the reverse, even in a mixed-material view.
+    let node_fog=(flags&6u)==4u;
+    if (node_fog) { color=mix(color,view.fog.xyz,fog_amount); }
     if (view.fog_end.z>0. && (options & 1u)==0u && (material_view(s.material)&3u)!=1u) {
-        if (view.fog_end.z>1.5) {
+        if (view.fog_end.z>3.5) {
+            let exposed = max(color*view.fog_end.w,vec3f(0.));
+            color = exposed/(1.+exposed);
+        } else if (view.fog_end.z>2.5) {
+            color = saturate(color*view.fog_end.w);
+        } else if (view.fog_end.z>1.5) {
             color = neutral_display(color, view.fog_end.w);
         } else {
             color = aces_display(color, view.fog_end.w);
         }
     }
-    let depth=select(1./s.clip.w,dot(delta,v),orthographic);
     // Only opaque RGBA16F depth passes reserve alpha for view-space depth.
     // Leave visibility, alpha test and the transmission capture unchanged.
     let output_alpha=select(alpha,clamp(depth,0.,65504.),view.settings.w>2.5);
-    let fog = (options & 0x01000000u) == 0u;
+    // r188's normal debug shader has neither a fog chunk nor a display
+    // transform, including when it feeds a linear postprocessing target.
+    let fog = !node_fog && mode != 1u && (options & 0x01000000u) == 0u;
     if (fog && view.sky.w>0. && (view.fog_end.y>0. || view.fog_end.x>0.)) {
-        // Three.js applies both fog modes after the output colour transform.
-        var amount: f32;
-        if (view.fog_end.y>0.) {
-            let distance_density=depth*view.fog_end.y;
-            amount=1.-exp(-distance_density*distance_density);
-        } else {
-            amount=smoothstep(view.fog.w,view.fog_end.x,depth);
-        }
+        let amount=fog_amount;
         // A floating-point scene attachment is linear. The fullscreen
         // composition pass applies tone mapping and the display transfer later.
         if (view.settings.w>1.5) {

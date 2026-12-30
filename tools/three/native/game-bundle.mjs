@@ -94,7 +94,7 @@ export async function bundleGame(
             api.onResolve(
               {
                 filter:
-                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|UnrealBloomPass|OutputPass|ShaderPass|FXAAPass)\.js$/,
+                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|AfterimagePass|UnrealBloomPass|OutputPass|ShaderPass|FXAAPass)\.js$/,
               },
               () => ({ path: resolve('packages/engine/composer.js') }),
             );

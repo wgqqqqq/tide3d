@@ -541,12 +541,12 @@ test('screen transmission retains the shared linear HDR sky once and reports lim
   assert.equal(draw().environmentApproximations, 0);
   paint.transmission = 1;
   assert.equal(draw().environmentBakes, 1);
-  assert.deepEqual(view.slice(-6), [16777218, 1, -1, 0, 0, 0]);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 1, -1, 0, 0, 0]);
   scene.backgroundIntensity = 2;
   paint.thickness = 2;
   paint.envMapIntensity = 0.5;
   assert.equal(draw().environmentBakes, 0);
-  assert.deepEqual(view.slice(-6), [16777218, 2, -1, 0, 0, 0]);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 2, -1, 0, 0, 0]);
   paint.transmission = 0;
   draw();
   assert.equal(view.length, 56);
@@ -555,10 +555,11 @@ test('screen transmission retains the shared linear HDR sky once and reports lim
   assert.deepEqual(requests, [false, true]);
   env.flipY = true;
   assert.equal(draw().environmentBakes, 1);
-  assert.deepEqual(view.slice(-6), [16777218, 2, 1, 0, 0, 0]);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 2, 1, 0, 0, 0]);
   scene.background = null;
   assert.equal(draw().environmentBakes, 0);
-  assert.equal(view.length, 56);
+  assert.equal(view.length, 61);
+  assert.equal(view.at(-1), -1);
   assert.deepEqual(
     info.warnings.map((w) => w.code),
     ['PHYSICAL_NORMAL_FILTER', 'TRANSMISSION_SCREEN_SPACE'],
@@ -878,7 +879,19 @@ test('Basic cubemaps switch reflection to refraction without uploading another p
   assert.equal(draw().environmentBakes, 0);
   assert.deepEqual(rows, [16777220, 0, 3, 0.75, 0.5, 0]);
   mesh.material.combine = T.AddOperation;
-  assert.throws(draw, /Basic cube maps require/);
+  assert.throws(draw, /cube maps require/);
+  mesh.material = new T.MeshPhongMaterial({
+    envMap: cube,
+    reflectivity: 0.75,
+    refractionRatio: 0.5,
+  });
+  assert.equal(draw().environmentBakes, 0);
+  assert.deepEqual(rows, [16777220, 0, 3, 0.75, 0.5, 0]);
+  mesh.material.reflectivity = 0;
+  assert.equal(draw().environmentBakes, 0);
+  assert.deepEqual(rows, [16777220, 0, 3, 0, 0.5, 0]);
+  mesh.material.combine = T.AddOperation;
+  assert.throws(draw, /cube maps require/);
 });
 
 test('physical color and factor masks route to free slots with independent transforms and release', () => {
@@ -1151,4 +1164,89 @@ test('double-sided transmission tracks winding, forced single pass and per-batch
       [2, 0],
     ],
   );
+});
+
+test('shared opaque physical meshes retain separate transmission order and live resources', () => {
+  const { mesh, scene, backend, draw, images } = fixture();
+  const material = (mesh.material = new T.MeshPhysicalMaterial({
+    transmission: 1,
+    transmissionMap: texture(),
+  }));
+  const other = new T.Mesh(mesh.geometry, material);
+  other.position.z = -1;
+  const group = new T.Group();
+  group.renderOrder = 3;
+  group.add(other);
+  scene.add(group);
+  let view;
+  backend.physical_maps = () => {};
+  backend.render = (_w, _h, packet) => {
+    view = Array.from(packet);
+    return true;
+  };
+  const glass = draw();
+  assert.equal(glass.transmissionBatches, 2);
+  assert.equal(images.size, 1);
+  assert.equal(view.at(-1), -2);
+  assert.notEqual(view.at(-9), view.at(-5));
+  assert.deepEqual(view.slice(-8, -5), [0, 0, mesh.id]);
+  assert.deepEqual(view.slice(-4, -1), [3, 0, other.id]);
+  other.renderOrder = -2;
+  assert.equal(draw().geometryUploads, 0);
+  assert.deepEqual(view.slice(-4, -1), [3, -2, other.id]);
+  other.visible = false;
+  assert.equal(draw().transmissionBatches, 1);
+  assert.equal(images.size, 1);
+  material.transmission = 0;
+  assert.equal(draw().transmissionBatches, 0);
+  assert.equal(images.size, 0);
+});
+
+test('shared blurred HDR sky uses the active probe in both the camera and transmission', () => {
+  const { scene, mesh, backend, draw } = fixture();
+  const hdr = new T.DataTexture(new Uint16Array(4), 1, 1, T.RGBAFormat, T.HalfFloatType);
+  hdr.mapping = T.EquirectangularReflectionMapping;
+  scene.environment = scene.background = hdr;
+  scene.backgroundBlurriness = 0.25;
+  scene.backgroundIntensity = 2;
+  mesh.material = new T.MeshPhysicalMaterial({ transmission: 1 });
+  const uploads = [];
+  let view;
+  backend.environment_hdr = (_w, _h, _pixels, _flip, copy) => uploads.push(copy);
+  backend.environment_image = backend.environment_light = backend.physical_maps = () => {};
+  backend.render = (_w, _h, packet) => {
+    view = Array.from(packet);
+    return true;
+  };
+  assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 2, -1, 0.25, 0, 0]);
+  scene.backgroundBlurriness = 0.5;
+  scene.backgroundRotation.y = 0.25;
+  assert.equal(draw().environmentBakes, 0);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 2, -1, 0.5, 0, 0]);
+  scene.backgroundBlurriness = 0;
+  assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(uploads, [false, true]);
+  scene.backgroundBlurriness = 1.1;
+  assert.throws(draw, /TIDE_SKY_UNSUPPORTED/);
+});
+
+test('ORM color views and derivative bump inputs update independently on the same mesh', () => {
+  const { material, orm, draw, batches } = fixture();
+  const record = () => [...batches.values()][0].params;
+  material.normalMap = null;
+  material.bumpMap = texture();
+  material.bumpScale = 0.2;
+  orm.colorSpace = T.SRGBColorSpace;
+  draw();
+  assert.equal(record()[3], 7 << 16);
+  assert.equal(record()[0], Math.fround(0.2));
+  material.bumpScale = -0.5;
+  assert.equal(draw().textureUploads, 0);
+  assert.equal(record()[0], -0.5);
+  material.normalMap = texture();
+  orm.colorSpace = T.NoColorSpace;
+  draw();
+  assert.equal(record()[3], 0);
+  assert.equal(record()[0], 1);
 });

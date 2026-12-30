@@ -367,6 +367,7 @@ export class TargetResources {
       return cached.p;
     const key = JSON.stringify([
       variant,
+      !!shader.isRawShaderMaterial,
       shader.defines,
       shader.vertexShader,
       shader.fragmentShader,

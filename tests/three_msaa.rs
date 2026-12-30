@@ -6,6 +6,7 @@ use tide3d::{App, BatchRenderer, Frame, Instance, Mat4, Mesh, Vertex, wgpu as gp
 
 const COVERAGE: f32 = 16_777_230.;
 const TRANSPARENT: u32 = 32;
+const NODE_FOG: u32 = 4;
 const LINE_LIST: u32 = 8;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -29,11 +30,21 @@ fn coverage_cannot_alias_depth_or_ordering_data() -> Result<()> {
     legacy.extend([-4., 0., 1., 2., 3., 4., -1.]);
     assert_eq!(BatchRenderer::three_view_samples(&legacy)?, 4);
     BatchRenderer::validate_three_view(&legacy, &[0.; 8])?;
+    let mut lower_left = camera(4, 1);
+    lower_left.extend([-4., 0., -5., 4., 1., 2., 3., 4., -1.]);
+    assert_eq!(BatchRenderer::three_view_samples(&lower_left)?, 4);
+    BatchRenderer::validate_three_view(&lower_left, &[0.; 8])?;
     let mut single = camera(4, 2);
     single.extend([-2., 0.7, -5., 1., 1., 2., 3., 4., -1.]);
     assert_eq!(BatchRenderer::three_view_samples(&single)?, 1);
     BatchRenderer::validate_three_view(&single, &[0.; 8])?;
-    for (samples, flags) in [(1, LINE_LIST), (4, LINE_LIST), (4, LINE_LIST | 1)] {
+    for (samples, flags) in [
+        (1, NODE_FOG),
+        (4, NODE_FOG | 1),
+        (1, LINE_LIST),
+        (4, LINE_LIST),
+        (4, LINE_LIST | 1),
+    ] {
         BatchRenderer::validate_three_view(&camera(samples, flags), &[0.; 8])?;
     }
     for flags in [LINE_LIST | 1, LINE_LIST | 2, LINE_LIST | 4, 16] {
@@ -45,7 +56,14 @@ fn coverage_cannot_alias_depth_or_ordering_data() -> Result<()> {
     duplicate.extend([COVERAGE, 0., 1., 0., 0., 0.]);
     let mut out_of_range = camera(4, 1);
     out_of_range[57] = 1.;
-    for invalid in [depth, duplicate, out_of_range, camera(4, 4), camera(1, 1)] {
+    for invalid in [
+        depth,
+        duplicate,
+        out_of_range,
+        camera(4, LINE_LIST | NODE_FOG),
+        camera(1, NODE_FOG | 1),
+        camera(1, 1),
+    ] {
         assert!(BatchRenderer::validate_three_view(&invalid, &[0.; 8]).is_err());
     }
     Ok(())
@@ -206,6 +224,46 @@ fn coverage_resolves_geometry_opacity_and_storage_sprites() -> Result<()> {
     renderer.sync(&device, &queue, 1, &[instance])?;
     assert_eq!(draw(&mut renderer, 1, 0, 0)?[0], 255);
 
+    // The WebGL origin changes the oriented sample pattern, never the
+    // displayed triangle, winding, or the depth and visibility spaces.
+    renderer.update_indices(&device, &queue, 1, &[0, 1, 2])?;
+    let mut lower = camera(4, 0);
+    lower[0] = 0.83;
+    lower[5] = 0.73;
+    lower.extend([-5., 4.]);
+    for mirrored in [false, true, false] {
+        let view = if mirrored { &lower[..] } else { &lower[..56] };
+        let image = read(&mut renderer, 4, view, 0, 2048.)?;
+        assert_eq!(renderer.frame_graph().post_draws, usize::from(mirrored));
+        assert_eq!(image[(46 * 64 + 12) * 4], 255);
+        assert_eq!(image[(17 * 64 + 48) * 4], 0);
+        assert!(partial(&image) > 24);
+    }
+    // Flat shading derives the face normal after vertex deformation.
+    // Use misleading vertex normals so the two paths must differ.
+    let mut flat = mesh.clone();
+    for v in &mut flat.vertices {
+        v.normal = [1., 0., 0.];
+    }
+    renderer.clear(&device);
+    renderer.upload(&device, &queue, 1, &flat)?;
+    renderer.sync(&device, &queue, 1, &[instance])?;
+    let mut normals = camera(4, 0);
+    normals[55] = 1.;
+    normals.extend([16_777_220., 0., 1., 0., 0., 0.]);
+    let smooth = read(&mut renderer, 4, &normals, 0, 2048.)?;
+    assert!(smooth[center] > 248 && smooth[center + 2] < 132);
+    // A normal visualization is not attenuated by the scene's fog.
+    let mut foggy = normals.clone();
+    foggy[32] = 0.25;
+    assert_eq!(smooth, read(&mut renderer, 4, &foggy, 0, 2048.)?);
+    for flip in [false, true] {
+        if flip {
+            normals.extend([-5., 4.]);
+        }
+        let face = read(&mut renderer, 4, &normals, 0, 2048. + 4096.)?;
+        assert!(face[center] < 132 && face[center + 2] > 248);
+    }
     // In a depth-cleared HUD, the resolve is rgb + (1 - a) * world.
     // Additive glow contributes light without obscuring the previous camera.
     let mut hud = camera(1, LINE_LIST);

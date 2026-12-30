@@ -39,7 +39,7 @@ export class SceneResources {
       if (surface) {
         this.#watch(b, m.roughnessMap, pass);
         this.#watch(b, m.metalnessMap, pass);
-        this.#watch(b, m.normalMap, pass);
+        this.#watch(b, m.normalMap ?? m.bumpMap, pass);
         if (m.isMeshPhongMaterial) this.#watch(b, m.specularMap, pass);
         this.#watch(b, m.emissiveMap, pass);
         if (m.clearcoat > 0) {

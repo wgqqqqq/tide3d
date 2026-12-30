@@ -23,6 +23,9 @@ export class NodeExpression {
   mod(x) {
     return call('mod', this, x);
   }
+  greaterThan(x) {
+    return call('greaterThan', this, x);
+  }
   lessThan(x) {
     return call('lessThan', this, x);
   }
@@ -99,22 +102,82 @@ export class NodeExpression {
     return call('remapClamp', this, a, b, c, d);
   }
   toVar() {
-    return call('var', this);
+    return new Local(this);
   }
   toInspector(name) {
     this.name = name;
     return this;
   }
 }
-for (const op of ['x', 'y', 'z', 'w', 'r', 'g', 'b', 'a', 'xy', 'xyz', 'rgb', 'rgba'])
+// Capture each version as an immutable expression. Earlier reads cannot
+// see subsequent writes or introduce cycles into the shader graph.
+class Local extends NodeExpression {
+  constructor(initial) {
+    super('var', [call('var', initial)]);
+  }
+  assign(value) {
+    this.args[0] = call('var', value);
+    return this;
+  }
+  addAssign(value) {
+    return this.assign(this.add(value));
+  }
+  mulAssign(value) {
+    return this.assign(this.mul(value));
+  }
+}
+for (const op of [
+  'x',
+  'y',
+  'z',
+  'w',
+  'r',
+  'g',
+  'b',
+  'a',
+  'xy',
+  'yz',
+  'xz',
+  'zw',
+  'zzz',
+  'xxx',
+  'yyy',
+  'xyz',
+  'rgb',
+  'rgba',
+])
   Object.defineProperty(NodeExpression.prototype, op, {
     configurable: true,
     get() {
-      return call(op, this);
+      const read = call(op, this);
+      if (this instanceof Local) {
+        const write = (v) => {
+          if (new Set(op).size !== op.length)
+            throw TypeError('Repeated lanes in swizzle assignment');
+          return this.assign(call('set.' + op, this, v));
+        };
+        read.assign = write;
+        read.addAssign = (v) => write(read.add(v));
+        read.mulAssign = (v) => write(read.mul(v));
+      }
+      return read;
     },
   });
 
+// Map component writes to the prior value or the corresponding RHS lane.
+// The material bytecode and the standalone GLSL path share this operation.
+export function componentWrite(op, width, rhs) {
+  const slots = [...op.slice(4)].map((x) => Math.max('xyzw'.indexOf(x), 'rgba'.indexOf(x)));
+  if (slots.some((i) => i >= width) || (rhs !== 1 && slots.length !== rhs))
+    throw TypeError('Invalid swizzle assignment ' + op.slice(4));
+  return Array.from({ length: width }, (_, i) => {
+    const j = slots.indexOf(i);
+    return j < 0 ? [0, i] : [1, rhs === 1 ? 0 : j];
+  });
+}
+
 export function asNode(x) {
+  if (x instanceof Local) return x.args[0];
   return x instanceof NodeExpression ? x : uniform(x);
 }
 function call(op, ...args) {
@@ -139,6 +202,7 @@ export function texture(map, coord) {
 }
 export const time = new NodeExpression('time');
 export const cameraPosition = new NodeExpression('cameraPosition');
+export const positionLocal = new NodeExpression('positionLocal');
 export const positionWorld = new NodeExpression('positionWorld');
 export const normalWorldGeometry = new NodeExpression('normalWorldGeometry');
 export const output = new NodeExpression('output');
@@ -171,6 +235,16 @@ export const bumpMap = (height, strength = 1) => call('bumpMap', height, strengt
 export const hue = (x, angle = 1) => call('hue', x, angle);
 export const saturation = (x, amount = 1) => call('saturation', x, amount);
 export const oscSine = (x = time) => call('oscSine', x);
+function noise(op, p = uv(), octaves = 3, lacunarity = 2, diminish = 0.5, amplitude = 1) {
+  if (!Number.isInteger(octaves) || octaves < 1 || octaves > 8)
+    throw RangeError('MaterialX noise supports 1 to 8 constant octaves');
+  const value = call(op, p, lacunarity, diminish);
+  value.value = octaves;
+  return amplitude === 1 ? value : value.mul(amplitude);
+}
+export const mx_fractal_noise_float = (...args) => noise('mxNoise', ...args);
+export const mx_fractal_noise_vec3 = (...args) => noise('mxNoise3', ...args);
+
 let rangeId = 0;
 export function range(a, b) {
   const node = call('range', a, b);

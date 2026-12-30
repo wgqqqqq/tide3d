@@ -79,6 +79,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
         (material.roughnessMap ||
           material.metalnessMap ||
           material.normalMap ||
+          material.bumpMap ||
           material.specularMap ||
           material.emissiveMap ||
           material.alphaMap ||

@@ -9,6 +9,8 @@ import {
   Scene,
   SRGBColorSpace,
   NoToneMapping,
+  LinearToneMapping,
+  ReinhardToneMapping,
   ACESFilmicToneMapping,
   NeutralToneMapping,
   PCFShadowMap,
@@ -293,11 +295,13 @@ export class TideRenderer {
     if (
       this.outputColorSpace !== SRGBColorSpace ||
       (this.toneMapping !== NoToneMapping &&
+        this.toneMapping !== LinearToneMapping &&
+        this.toneMapping !== ReinhardToneMapping &&
         this.toneMapping !== ACESFilmicToneMapping &&
         this.toneMapping !== NeutralToneMapping)
     )
       throw new Error(
-        'Tide3D requires sRGB and NoToneMapping, NeutralToneMapping or ACESFilmicToneMapping',
+        'Tide3D requires sRGB and NoToneMapping, LinearToneMapping, ReinhardToneMapping, NeutralToneMapping or ACESFilmicToneMapping',
       );
     if (this.shadowMap.enabled && ![PCFShadowMap, PCFSoftShadowMap].includes(this.shadowMap.type))
       throw new Error('Tide3D supports PCF shadows');
