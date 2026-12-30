@@ -78,7 +78,7 @@ function view() {
     );
     return info.tide.retainedScene;
   }
-  return { batches, images, draw, sync, env, spots, info };
+  return { backend, batches, images, draw, sync, env, spots, info };
 }
 
 test('shared resources retire in each renderer, stale disposals cannot reach a new upload', () => {
@@ -172,6 +172,150 @@ test('environment and projector images release even without a later draw', () =>
   assert.deepEqual(renderer.env, [1, 0]);
   assert.deepEqual(renderer.spots, [1, 0]);
   renderer.sync.dispose();
+});
+
+function probeView() {
+  const renderer = view();
+  const { backend } = renderer;
+  const handles = new Set();
+  const lights = [];
+  let next = 0;
+  let active = 0;
+  backend.environment_retain = () => {
+    active = ++next;
+    handles.add(active);
+    return active;
+  };
+  backend.environment_bind = (id) => {
+    if (id && !handles.has(id)) return false;
+    active = id;
+    return true;
+  };
+  backend.environment_release = (id) => {
+    handles.delete(id);
+    if (active === id) active = 0;
+  };
+  backend.environment_light = (intensity, rotation) => lights.push([active, intensity, rotation]);
+  const scene = new T.Scene().add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial()));
+  function draw(texture) {
+    scene.environment = texture;
+    renderer.draw(scene);
+    return renderer.info.tide;
+  }
+  return { ...renderer, draw, handles, lights, scene, active: () => active };
+}
+
+function probe() {
+  const texture = pixels();
+  texture.mapping = T.EquirectangularReflectionMapping;
+  return texture;
+}
+
+test('probe reentry rebinds view settings and isolates absent, pending and disposed sources', () => {
+  const renderer = probeView();
+  const { draw, handles, active, lights, scene } = renderer;
+  const a = probe(),
+    b = probe(),
+    pending = probe();
+  pending.image = null;
+  assert.equal(draw(a).environmentBakes, 1);
+  assert.equal(draw(null).environmentMap, 'none');
+  assert.equal(active(), 0);
+  const restored = draw(a);
+  assert.equal(restored.environmentCacheHits, 1);
+  assert.equal(restored.environmentBakes + restored.textureBytes, 0);
+  assert.equal(draw(a).environmentCacheHits, 0);
+  assert.equal(draw(pending).environmentMap, 'pending');
+  assert.equal(active(), 0);
+  scene.environmentIntensity = 0;
+  scene.environmentRotation.y = 0.8;
+  draw(b);
+  assert.equal(draw(a).environmentCacheHits, 1);
+  assert.deepEqual(lights, [
+    [1, 1, 0],
+    [1, 1, 0],
+    [2, 0, 0.8],
+    [1, 0, 0.8],
+  ]);
+  const late = b._listeners.dispose.slice();
+  b.dispose();
+  assert.equal(active(), 1);
+  assert.deepEqual([...handles], [1]);
+  assert.equal(draw(b).environmentBakes, 1);
+  late.forEach((fn) => fn());
+  assert.equal(active(), 3);
+  b.dispose();
+  assert.equal(active(), 0);
+  renderer.sync.dispose();
+  assert.equal(handles.size, 0);
+  assert.equal(a._listeners.dispose.length + b._listeners.dispose.length, 0);
+});
+
+test('a cached linear HDR sky can relight a view without its backdrop', () => {
+  const { backend, draw, scene, sync } = probeView();
+  const uploads = [];
+  backend.environment_hdr = (w, h, bytes, flipY, linearSky) => {
+    uploads.push([w, h, bytes.byteLength, flipY, linearSky]);
+  };
+  const hdr = new T.DataTexture(new Uint16Array(8), 2, 1, T.RGBAFormat, T.HalfFloatType);
+  hdr.mapping = T.EquirectangularReflectionMapping;
+  scene.background = hdr;
+  assert.equal(draw(hdr).environmentMap, 'equirectangular-hdr');
+  scene.background = null;
+  draw(null);
+  assert.equal(draw(hdr).environmentCacheHits, 1);
+  assert.equal(draw(hdr).textureBytes, 0);
+  assert.deepEqual(uploads, [[2, 1, 16, false, true]]);
+  sync.dispose();
+});
+
+test('probe revisions commit after success and expire independently of renderer eviction', () => {
+  const renderer = probeView();
+  const { backend, draw, handles, active } = renderer;
+  const a = probe(),
+    b = probe();
+  draw(a);
+  draw(b);
+  a.needsUpdate = true;
+  const upload = backend.environment_image;
+  backend.environment_image = () => {
+    throw Error('failed environment upload');
+  };
+  assert.throws(() => draw(a), /failed environment upload/);
+  assert.equal(active(), 2);
+  backend.environment_image = upload;
+  assert.equal(draw(a).environmentBakes, 1);
+  assert.deepEqual([...handles], [2, 3]);
+  a.image = pixels().image;
+  assert.equal(draw(a).environmentBakes, 1);
+  assert.deepEqual([...handles], [2, 4]);
+  handles.delete(2); // GPU budget evicted the inactive probe.
+  assert.equal(draw(b).environmentBakes, 1);
+  assert.equal(active(), 5);
+  a.needsPMREMUpdate = true;
+  assert.equal(draw(a).environmentBakes, 1);
+  assert.deepEqual([...handles], [5, 6]);
+  a.flipY = true;
+  assert.equal(draw(a).environmentBakes, 1);
+  a.dispose();
+  assert.deepEqual([...handles], [5]);
+  renderer.sync.dispose();
+});
+
+test('probe history bounds retained subscriptions and keeps recently rebound probes', () => {
+  const { draw, handles, sync } = probeView();
+  const [a, b, c, d] = Array.from({ length: 4 }, probe);
+  for (const texture of [a, b, c, a, d]) draw(texture);
+  assert.deepEqual([...handles], [1, 3, 4]);
+  assert.equal(b._listeners.dispose.length, 0);
+  assert.equal(draw(a).environmentCacheHits, 1);
+  assert.equal(draw(b).environmentBakes, 1);
+  assert.equal(c._listeners.dispose.length, 0);
+  draw(null);
+  sync.dispose();
+  sync.dispose();
+  assert.equal(handles.size, 0);
+  for (const texture of [a, b, c, d]) assert.equal(texture._listeners.dispose.length, 0);
 });
 
 test('target programs retire with their last material and all handles close exactly once', () => {

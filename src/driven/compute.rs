@@ -53,13 +53,32 @@ struct BatchInfo {
     padding: [u32; 2],
 }
 
+// A direct or grouped view can use this renderer without ever dispatching
+// per-batch visibility. Short streams need only the compact kernel.
+struct Kernel {
+    entry: &'static str,
+    pipeline: Option<gpu::ComputePipeline>,
+}
+
+impl Kernel {
+    fn new(entry: &'static str) -> Self {
+        Self {
+            entry,
+            pipeline: None,
+        }
+    }
+}
+
 pub(super) struct Compute {
     source_layout: gpu::BindGroupLayout,
     layout: gpu::BindGroupLayout,
-    stages: [gpu::ComputePipeline; 5],
+    shader: gpu::ShaderModule,
+    pipeline_layout: gpu::PipelineLayout,
+    pub(super) pipeline_count: usize,
+    stages: [Kernel; 5],
     masked: bool,
-    mask_tail: Option<gpu::ComputePipeline>,
-    planar: Option<gpu::ComputePipeline>,
+    mask_tail: Option<Kernel>,
+    planar: Option<Kernel>,
     pub(super) hierarchical: bool,
 }
 
@@ -100,19 +119,6 @@ impl Compute {
             ],
             ..Default::default()
         });
-        let pipeline = |entry| {
-            device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                module: &raster.shader,
-                entry_point: Some(entry),
-                compilation_options: crate::mask_options(matches!(
-                    entry,
-                    "classify" | "classify_planar"
-                )),
-                cache: None,
-            })
-        };
         let fuse_tail = specialize && raster.masked;
         let stages = [
             if fuse_tail {
@@ -129,14 +135,17 @@ impl Compute {
                 "scatter"
             },
         ]
-        .map(pipeline);
+        .map(Kernel::new);
         Self {
             source_layout,
             layout,
+            shader: raster.shader.clone(),
+            pipeline_layout,
+            pipeline_count: 0,
             stages,
             masked: raster.masked,
-            mask_tail: (raster.masked && !specialize).then(|| pipeline("mask_tail")),
-            planar: specialize.then(|| pipeline("classify_planar")),
+            mask_tail: (raster.masked && !specialize).then(|| Kernel::new("mask_tail")),
+            planar: specialize.then(|| Kernel::new("classify_planar")),
             // Opt in after profiling. On M4 the extra dispatch raised P95 in
             // most million-instance views even when it improved the median.
             hierarchical: false,
@@ -144,7 +153,8 @@ impl Compute {
     }
 
     pub(super) fn encode(
-        &self,
+        &mut self,
+        device: &gpu::Device,
         pass: &mut gpu::ComputePass<'_>,
         lists: &Lists,
         count: u32,
@@ -154,9 +164,25 @@ impl Compute {
         pass.set_bind_group(1, &lists.source_group, &[]);
         pass.set_bind_group(2, &lists.group, &[]);
         let groups = count.div_ceil(LANES);
-        let [compact, classify, offsets, segment_offsets, scatter] = &self.stages;
+        let [compact, classify, offsets, segment_offsets, scatter] = &mut self.stages;
         let mut dispatches = 0;
-        let mut dispatch = |pipeline: &gpu::ComputePipeline, n| {
+        let mut dispatch = |kernel: &mut Kernel, n| {
+            let pipeline = kernel.pipeline.get_or_insert_with(|| {
+                let entry = kernel.entry;
+                self.pipeline_count += 1;
+                graph.instance_pipeline_creations += 1;
+                device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&self.pipeline_layout),
+                    module: &self.shader,
+                    entry_point: Some(entry),
+                    compilation_options: crate::mask_options(matches!(
+                        entry,
+                        "classify" | "classify_planar"
+                    )),
+                    cache: None,
+                })
+            });
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups(n, 1, 1);
             dispatches += 1;
@@ -165,7 +191,7 @@ impl Compute {
             dispatch(compact, 1);
         } else {
             let segments = segment_count(groups, self.hierarchical);
-            if let Some(plane) = self.planar.as_ref().filter(|_| planar) {
+            if let Some(plane) = self.planar.as_mut().filter(|_| planar) {
                 dispatch(plane, groups);
                 graph.planar_classified += count as usize;
             } else {
@@ -177,7 +203,7 @@ impl Compute {
             }
             dispatch(scatter, groups);
         }
-        if let Some(tail) = &self.mask_tail {
+        if let Some(tail) = &mut self.mask_tail {
             dispatch(tail, groups);
         }
         graph.instance_dispatches += dispatches;

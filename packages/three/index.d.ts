@@ -217,6 +217,8 @@ export interface TideFrameInfo {
   readonly dynamicPoints: number;
   /** Number of new environment source revisions submitted this pass. */
   readonly environmentBakes: number;
+  /** Inactive environment revisions successfully restored this pass. */
+  readonly environmentCacheHits: number;
   readonly expandedPoints: number;
   /** Visible Sprite draws submitted by this scene pass. */
   readonly sprites: number;

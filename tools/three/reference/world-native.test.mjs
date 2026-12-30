@@ -101,7 +101,18 @@ test('native scene updates, per-instance tints and textured point quads match th
     for (const suffix of ['-5', '']) {
       const [x, y] = await Promise.all(modes.map((k) => readFile(join(out, k + suffix + '.rgba'))));
       assert.ok(x.equals(y), 'native and reference pixels differ at ' + (suffix || 'last tick'));
-      assert.ok(new Set(x).size > 4);
+      // Four distinct channel values can encode all four final colors.
+      // Test the actual tile tint and texture after the UV shift instead.
+      const pixels = new Uint8Array(x);
+      const has = (rgb) => {
+        for (let i = 0; i < pixels.length; i += 4)
+          if (rgb.every((v, j) => Math.abs(pixels[i + j] - v) <= 1)) return true;
+        return false;
+      };
+      assert.ok(has([0, 136, 255]), 'blue tiles');
+      assert.ok(has([0, 255, 152]), 'textured points');
+      if (suffix) assert.ok(has([255, 137, 0]), 'first texel before the UV shift');
+      else assert.ok(has([0, 255, 0]), 'updated per-instance tint');
     }
   } finally {
     await rm(root, { recursive: true, force: true });

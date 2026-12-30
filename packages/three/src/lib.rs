@@ -41,6 +41,10 @@ pub struct Bridge {
     layer: Option<targets::Layer>,
     extra: (usize, usize),
     settings: App,
+    // Only the selected view and renderer keep probe data alive. Generation
+    // numbers never repeat, even when a host clears and reuses this Bridge.
+    environments: HashMap<u32, tide3d::WeakEnvironment>,
+    next_environment: u32,
     scratch: Vec<Instance>,
     streams: stream::Streams,
     // Render World batches own the pixels. These two indexes only resolve
@@ -70,6 +74,8 @@ impl Bridge {
             layer: None,
             extra: (0, 0),
             settings: App::new(),
+            environments: HashMap::new(),
+            next_environment: 0,
             scratch: Vec::new(),
             streams: stream::Streams::new(),
             images: HashMap::new(),
@@ -201,7 +207,66 @@ impl Bridge {
             .bind_sampled_base(&self.device, id, &view, &sampler)
     }
 
+    pub fn environment_stats(&self) -> tide3d::EnvironmentCacheStats {
+        self.renderer.environment_stats()
+    }
+
+    /// Publish a handle only after the source has been successfully decoded.
+    pub fn environment_retain(&mut self) -> Result<u32, String> {
+        let env = self
+            .settings
+            .environment
+            .as_ref()
+            .ok_or("Missing environment image")?;
+        self.environments
+            .retain(|_, probe| probe.upgrade().is_some());
+        if let Some((&id, _)) = self
+            .environments
+            .iter()
+            .find(|(_, probe)| probe.matches(env))
+        {
+            return Ok(id);
+        }
+        let id = self
+            .next_environment
+            .checked_add(1)
+            .ok_or("Environment handle overflow")?;
+        self.next_environment = id;
+        self.environments.insert(id, env.downgrade());
+        Ok(id)
+    }
+
+    /// Select an uploaded probe for the next view. Zero means no probe.
+    /// A miss leaves the previous settings intact until upload succeeds.
+    pub fn environment_bind(&mut self, id: u32) -> bool {
+        if id == 0 {
+            self.settings.environment = None;
+        } else if let Some(env) = self.environments.get(&id).and_then(|probe| probe.upgrade()) {
+            self.settings.environment = Some(env);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub fn environment_release(&mut self, id: u32) {
+        if let Some(probe) = self.environments.remove(&id)
+            && let Some(env) = probe.upgrade()
+        {
+            if self
+                .settings
+                .environment
+                .as_ref()
+                .is_some_and(|active| probe.matches(active))
+            {
+                self.settings.environment = None;
+            }
+            self.renderer.release_environment(&self.device, &env);
+        }
+    }
+
     pub fn clear_environment(&mut self) {
+        self.environments.clear();
         self.settings.environment = None;
         self.renderer.clear_environment(&self.device);
     }
@@ -550,6 +615,7 @@ impl Bridge {
         }
         self.extra = (0, 0);
         self.settings = App::new();
+        self.environments.clear();
         self.scratch = Vec::new();
         self.streams = stream::Streams::new();
         self.images = HashMap::new();
@@ -647,6 +713,9 @@ impl Bridge {
         }
         self.renderer
             .render_three(frame, &mut self.settings, view, palette)
+    }
+    pub fn frame_graph(&self) -> tide3d::driven::FrameGraph {
+        self.renderer.frame_graph()
     }
     pub fn path(&self) -> String {
         format!("{:?}", self.renderer.frame_graph().path)

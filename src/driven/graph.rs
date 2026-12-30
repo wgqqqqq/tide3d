@@ -132,6 +132,17 @@ pub struct FrameGraph {
     pub path: RenderPath,
     /// Actual main color/depth sample count before resolve.
     pub samples: u32,
+    /// Color, refraction capture and shadow pipelines created by this draw.
+    /// Counts wgpu requests, independent of any backend compiler cache.
+    pub raster_pipeline_creations: usize,
+    /// Resident entries in the shared raster cache after this draw (at most 128).
+    pub raster_pipeline_count: usize,
+    /// New per-batch instance visibility pipelines on this draw.
+    pub instance_pipeline_creations: usize,
+    /// Retained per-batch instance visibility pipelines (at most six).
+    pub instance_pipeline_count: usize,
+    /// The draw allocated a new set of refraction attachments.
+    pub transmission_allocated: bool,
     pub terrain: crate::TerrainStats,
     pub meshlet_parents: u32,
     pub meshlets: u32,

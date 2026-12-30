@@ -92,6 +92,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         json!({"adapter":info.name,"backend":format!("{:?}", info.backend),"debug":cfg!(debug_assertions)})
     );
     io::stdout().flush()?;
+    // Opt in for lifecycle tests. Never serialize or inspect the JS heap inside
+    // the timed loop. Standard throughput and energy runs skip all diagnostics.
+    let profile = env::var_os("TIDE_FRAME_DIAGNOSTICS").is_some();
     let mut tick = 0u64;
     for line in io::stdin().lock().lines() {
         let [frames, drain, hz, limit] = command(&line?)?;
@@ -101,6 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut begin = Vec::with_capacity(frames as usize);
         let mut submit = Vec::with_capacity(frames as usize);
         let mut groups = Vec::new();
+        let mut diagnostics = Vec::with_capacity(if profile { frames as usize } else { 0 });
         let mut draws = 0;
         let start = Instant::now();
         let mut next = Duration::ZERO;
@@ -145,14 +149,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pending.drained();
                 groups.push(start.elapsed().as_secs_f64() * 1000.);
             }
+            if profile {
+                let (step_ms, graph) = scene.draw_profile();
+                diagnostics.push((step_ms, graph, scene.environment_stats(), stats));
+            }
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         if tick == u64::from(frames) {
             fs::write(capture, readback(&device, &queue, &target, &|| {})?)?;
         }
+        let trace: Vec<_> = diagnostics.into_iter().map(|(step_ms, graph, env, stats)| {
+            json!({
+                "stepMs": step_ms, "instances": stats.instances, "draws": stats.draws,
+                "instanceBytes": stats.instance_bytes, "uploads": stats.uploads,
+                "path": stats.path, "newTransmission": graph.transmission_allocated,
+                "newCompute": graph.instance_pipeline_creations, "compute": graph.instance_pipeline_count,
+                "newPipelines": graph.raster_pipeline_creations, "pipelines": graph.raster_pipeline_count,
+                "envWrites": env.uploads, "envBytes": env.upload_bytes, "envFilters": env.prefilters,
+                "envHits": env.hits, "envEvictions": env.evictions, "envEntries": env.entries,
+                "envResidentBytes": env.resident_bytes,
+            })
+        }).collect();
+        let probe = if profile { Some(scene.probe()?) } else { None };
         println!(
             "{}",
             json!({
+                "trace": trace, "probe": probe,
                 "ms":ms, "starts":begin, "submit":submit, "groups":groups, "draws":draws,
                 "maxInFlight":limit, "peakTracked":peak_tracked, "throttleMs":throttle,
             })

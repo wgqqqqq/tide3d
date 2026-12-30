@@ -301,6 +301,18 @@ impl Backend {
             .mip_base(id, width, height, flags, bytes)
             .map_err(error)
     }
+    pub fn environment_retain(&mut self) -> Result<u32, JsValue> {
+        self.bridge.environment_retain().map_err(error)
+    }
+
+    pub fn environment_bind(&mut self, id: u32) -> bool {
+        self.bridge.environment_bind(id)
+    }
+
+    pub fn environment_release(&mut self, id: u32) {
+        self.bridge.environment_release(id);
+    }
+
     pub fn environment_image(
         &mut self,
         width: u32,

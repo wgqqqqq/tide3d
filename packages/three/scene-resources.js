@@ -90,6 +90,25 @@ export class SceneResources {
 
   // Environment and projector bind groups live outside the mesh batches.
   #lights = new Map();
+  // The Rust renderer owns residency and may evict at any time. Keep at
+  // most three revision records and their disposal subscriptions here.
+  #probes = new Map();
+
+  recallEnvironment(matches, counters) {
+    for (const binding of this.#probes.values()) {
+      const { backend, state } = binding;
+      if (!matches(state)) continue;
+      counters.transferCalls++;
+      if (backend.environment_bind(state.handle)) {
+        // Intensity and rotation are view state, never part of a cache hit.
+        state.intensity = state.yaw = undefined;
+        counters.environmentCacheHits++;
+        return state;
+      }
+      // A byte-budget eviction or an unrendered warmup expired this handle.
+      this.remove(binding, counters);
+    }
+  }
 
   light(kind) {
     return this.#lights.get(kind)?.state;
@@ -97,7 +116,42 @@ export class SceneResources {
 
   clearLight(kind, counters) {
     const binding = this.#lights.get(kind);
-    if (binding) this.remove(binding, counters);
+    if (!binding) return;
+    if (binding.state.handle) {
+      binding.backend.environment_bind(0);
+      this.#lights.delete(kind);
+      counters.transferCalls++;
+    } else this.remove(binding, counters);
+  }
+
+  trackEnvironment(texture, backend, state, counters) {
+    const kind = 'environment';
+    if (!state.handle) return this.trackLight(kind, texture, backend, state);
+    let binding = this.#probes.get(state.handle);
+    if (binding && this.#lights.get(kind) === binding && binding.texture === texture) return;
+    if (binding) {
+      this.#probes.delete(state.handle);
+      if (binding.texture !== texture) {
+        this.unwatch(binding);
+        binding.texture = texture;
+      }
+    } else {
+      binding = { kind, texture, backend, state, owners: new Map() };
+    }
+    this.#lights.set(kind, binding);
+    this.#watch(binding, texture, 0);
+    for (const old of this.#probes.values()) {
+      const previous = old.state;
+      if (
+        (previous.source === state.source &&
+          (previous.version !== state.version || previous.image !== state.image)) ||
+        (old.texture === texture &&
+          (previous.source !== state.source || previous.pmremVersion !== state.pmremVersion))
+      )
+        this.remove(old, counters);
+    }
+    this.#probes.set(state.handle, binding);
+    if (this.#probes.size > 3) this.remove(this.#probes.values().next().value, counters);
   }
 
   trackLight(kind, texture, backend, state) {
@@ -113,6 +167,16 @@ export class SceneResources {
   }
 
   remove(batch, counters) {
+    if (batch.kind && batch.state.handle) {
+      const { handle } = batch.state;
+      if (this.#probes.get(handle) !== batch) return;
+      this.#probes.delete(handle);
+      if (this.#lights.get(batch.kind) === batch) this.#lights.delete(batch.kind);
+      this.unwatch(batch);
+      batch.backend.environment_release(handle);
+      counters.transferCalls++;
+      return;
+    }
     if (batch.kind) {
       if (this.#lights.get(batch.kind) !== batch) return;
       this.#lights.delete(batch.kind);
@@ -155,6 +219,7 @@ export class SceneResources {
   dispose() {
     for (const batch of this.batches.values()) this.#retire.add(batch);
     for (const light of this.#lights.values()) this.#retire.add(light);
+    for (const probe of this.#probes.values()) this.#retire.add(probe);
     this.flush();
   }
 }

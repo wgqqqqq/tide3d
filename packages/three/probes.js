@@ -92,6 +92,7 @@ export function panorama(cube) {
   const old = cache.get(cube);
   if (
     old?.version === cube.version &&
+    old.pmremVersion === cube.pmremVersion &&
     old.flipY === cube.flipY &&
     old.map.type === cube.type &&
     old.map.colorSpace === cube.colorSpace &&
@@ -150,6 +151,7 @@ export function panorama(cube) {
   cache.set(cube, {
     map,
     version: cube.version,
+    pmremVersion: cube.pmremVersion,
     flipY: cube.flipY,
     faces,
     versions: cube.images.map((f) => f.version),

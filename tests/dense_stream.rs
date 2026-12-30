@@ -147,6 +147,7 @@ fn dense_updates_match_direct_and_rebuild_visible_ids() -> Result<(), Box<dyn Er
 
     // Moving agents cross the clip volume while the batch changes length.
     let mut data = Vec::new();
+    let mut kernels = 0;
     for (count, inside) in [
         (10_000, 2_500),
         (100_000, 25_000),
@@ -169,6 +170,10 @@ fn dense_updates_match_direct_and_rebuild_visible_ids() -> Result<(), Box<dyn Er
         assert_eq!(old, data.as_ptr());
         assert_eq!(renderer.stats().instances, count);
         let direct = draw(&mut renderer, RenderMode::Direct, None, 0)?;
+        let graph = renderer.frame_graph();
+        assert_eq!(graph.raster_pipeline_creations, usize::from(kernels == 0));
+        assert_eq!(graph.instance_pipeline_count, kernels);
+        assert_eq!(graph.instance_pipeline_creations, 0);
         // Force GPU for a small cropped window that Auto would draw directly.
         let (mode, dirty) = if count == 100 {
             (RenderMode::GpuDriven, 1) // fused compaction
@@ -176,6 +181,14 @@ fn dense_updates_match_direct_and_rebuild_visible_ids() -> Result<(), Box<dyn Er
             (RenderMode::Auto, 3) // classify, prefix sums, scatter
         };
         let driven = draw(&mut renderer, mode, Some(inside as u32), dirty)?;
+        let graph = renderer.frame_graph();
+        assert_eq!(graph.raster_pipeline_creations, usize::from(kernels == 0));
+        assert_eq!(graph.raster_pipeline_count, 2);
+        // Only the initial large stream and first short one need new kernels.
+        let required = kernels.max(if dirty == 1 { 4 } else { 3 });
+        assert_eq!(graph.instance_pipeline_creations, required - kernels);
+        assert_eq!(graph.instance_pipeline_count, required);
+        kernels = required;
         assert!(driven == direct);
         assert_eq!(
             driven.as_chunks::<4>().0.iter().any(|p| *p != driven[..4]),
@@ -183,6 +196,8 @@ fn dense_updates_match_direct_and_rebuild_visible_ids() -> Result<(), Box<dyn Er
         );
         let cached = draw(&mut renderer, RenderMode::GpuDriven, Some(inside as u32), 0)?;
         assert!(cached == direct);
+        assert_eq!(renderer.frame_graph().instance_pipeline_creations, 0);
+        assert_eq!(renderer.frame_graph().raster_pipeline_creations, 0);
 
         // Alternate full simulation output and sparse edits on the same mesh.
         // The last row of the current window is outside. Move just that row

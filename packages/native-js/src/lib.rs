@@ -64,6 +64,7 @@ struct Host {
 enum Release {
     Batch(u32),
     Environment,
+    Probe(u32),
     Projector,
     Renderer,
 }
@@ -83,6 +84,7 @@ impl Host {
         match resource {
             Release::Batch(id) => self.bridge.remove(id),
             Release::Environment => self.bridge.clear_environment(),
+            Release::Probe(id) => self.bridge.environment_release(id),
             Release::Projector => self.bridge.clear_projector(),
             Release::Renderer => {
                 self.bridge.clear();
@@ -320,6 +322,27 @@ fn bind(
                     .map_err(|e| Exception::throw_message(&ctx, &e))
             },
         ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "environment_retain",
+        Func::from(move |ctx: Ctx| {
+            state
+                .borrow_mut()
+                .bridge
+                .environment_retain()
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        }),
+    )?;
+    let state = host.clone();
+    api.set(
+        "environment_bind",
+        Func::from(move |id: u32| state.borrow_mut().bridge.environment_bind(id)),
+    )?;
+    let state = host.clone();
+    api.set(
+        "environment_release",
+        Func::from(move |id: u32| state.borrow_mut().retire(Release::Probe(id))),
     )?;
     let state = host.clone();
     api.set(
@@ -909,6 +932,12 @@ impl NativeScene {
             })
     }
 
+    /// Last QuickJS step (including synchronous bridge work) and primary
+    /// scene draw. Offscreen passes have independent renderers.
+    pub fn draw_profile(&self) -> (f64, tide3d::driven::FrameGraph) {
+        (self.step_ms, self.host.borrow().bridge.frame_graph())
+    }
+
     /// Time 120 live draw callbacks after a 30-frame warmup. These intervals
     /// include host pacing. They are neither GPU timings nor presentation fences.
     pub fn sample_frames(&mut self) {
@@ -980,6 +1009,11 @@ impl NativeScene {
     pub fn pointer_move(&self, x: f64, y: f64) -> Result<(), String> {
         self.call("__pointer", (x, y))
     }
+    /// Probe work and residency of the current scene renderer.
+    pub fn environment_stats(&self) -> tide3d::EnvironmentCacheStats {
+        self.host.borrow().bridge.environment_stats()
+    }
+
     /// The host owns the target and presentation. Call once per frame, then submit.
     pub fn draw(&mut self, frame: Frame<'_>, time_ms: f64) -> Result<Stats, String> {
         self.host.borrow_mut().passes.set_format(frame.format)?;

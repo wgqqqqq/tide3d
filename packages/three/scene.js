@@ -331,6 +331,7 @@ export class SceneSync {
       environmentMap: 'none',
       environmentIntensity: 0,
       environmentBakes: 0,
+      environmentCacheHits: 0,
       independentEmissiveMaps: 0,
       fragmentAO: 0,
       vertexAO: 0,

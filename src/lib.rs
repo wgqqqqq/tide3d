@@ -31,7 +31,7 @@ pub use terrain::{Terrain, TerrainStats};
 pub mod driven;
 mod environment;
 pub use driven::{PostProcess, SyncStats};
-pub use environment::{Atmosphere, Environment};
+pub use environment::{Atmosphere, Environment, EnvironmentCacheStats, WeakEnvironment};
 pub mod instance_kernel;
 pub mod lighting;
 pub use lighting::{

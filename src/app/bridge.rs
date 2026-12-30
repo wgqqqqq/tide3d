@@ -486,6 +486,16 @@ impl BatchRenderer {
         self.renderer.clear_projector(device);
     }
 
+    /// Cumulative probe work and current residency for this renderer.
+    pub fn environment_stats(&self) -> crate::EnvironmentCacheStats {
+        self.renderer.environment_stats()
+    }
+
+    /// Evict one probe revision. Its next use will upload it anew.
+    pub fn release_environment(&mut self, device: &wgpu::Device, env: &crate::Environment) {
+        self.renderer.release_environment(device, env);
+    }
+
     pub fn clear_environment(&mut self, device: &wgpu::Device) {
         self.renderer.clear_environment(device);
     }

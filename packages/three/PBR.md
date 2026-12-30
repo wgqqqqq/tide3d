@@ -194,9 +194,13 @@ scene.environmentRotation.y = Math.PI / 8;
 - `PMREMGenerator.fromScene(sky)` 保存 28 个浮点参数。首次用作环境光时，GPU 以相同的大气函数生成六个 256×256 HDR 面并预过滤。修改可见天空的参数不会改变已捕获的光照。更新光照时重新捕获并释放旧探针。此路径要求直接传入 `Sky`，不能从快照读取全景像素。
 - `PMREMGenerator.fromScene(scene, sigma)` 在 CPU 上以六个 256×256 的线性 HDR 面捕获不透明网格，支持深度、裁切、实例、贴图、环境光、方向光、点光源距离衰减和自发光。按面法线近似漫反射，省略投影与镜面反射，报告 `PROBE_ROOM`。非零 `sigma` 以弧度指定球面高斯模糊，GPU 分两次滤波后生成源图各级。程序化 `Sky` 单独使用 1024×512 线性全景快照，云层与模糊仍为近似。
 - 动态 `CubeCamera.update(renderer, scene)` 可读取当前蒙皮姿态。RGBA8 每面上限 64×64，`new WebGLCubeRenderTarget(size, { type: HalfFloatType })` 每面上限 256×256。更新前隐藏镜面自身。当半浮点目标按 256 像素捕获，每面只有一个程序化 `Sky` 且立方相机没有旋转时，保留大气参数快照并在 GPU 上生成环境。参数不变时复用，不提供 CPU 六面像素。透明物体、阴影和自定义着色器不进入动态捕获。
-- 首次绘制上传源图并在 GPU 上生成多级纹理。只供 Basic 使用的镜球无需 GGX 预过滤。后续打开环境光照会复用源图，完成所需的 GGX 过滤。修改像素后设 `texture.needsUpdate = true`。清除场景环境和材质的 `envMap` 后再渲染会释放探针。切换不同环境会重新上传，连续渐变建议改强度。
+- 首次绘制上传源图并在 GPU 上生成多级纹理。只供 Basic 使用的镜球无需 GGX 预过滤。后续打开环境光照会复用源图，完成所需的 GGX 过滤。修改像素后设 `texture.needsUpdate = true`。
+- 切到没有环境图或环境图尚未就绪的视图时，渲染器绑定空纹理并关闭环境光照。重返同一图像版本时，复用驻留的立方图、预过滤结果与可选的透射全景，重新应用当前视图的强度与旋转。调用 `texture.dispose()` 可释放活动或暂时未绑定的探针，调用 `renderer.dispose()` 会清空该渲染器的缓存。
+- 每个渲染器最多保留 3 个探针，含当前探针。GPU 纹素预算为 48 MiB，计入各级立方图、模糊背景和透射全景。优先淘汰最久未用的探针。单个超预算探针仅在使用期间保留，解绑即淘汰。预算不含 CPU 副本、驱动分配和已提交但尚未执行完毕的绘制。
 
-通过 `renderer.info.tide.environmentMap` 区分 `none`、`pending`、`equirectangular`、`equirectangular-hdr`、`cube` 和 `cube-hdr`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交的探针源图版本数。`textureBytes` 包含传给 Rust 的图像字节，GPU 分配另计。两个 256 像素面宽的 RGBA16F 立方图含各自的多级纹理约占 8 MiB，512 像素时约占 32 MiB。
+通过 `renderer.info.tide.environmentMap` 区分 `none`、`pending`、`equirectangular`、`equirectangular-hdr`、`sky-hdr`、`cube` 和 `cube-hdr`。`environmentBakes` 统计本次提交的探针源图版本数。`environmentCacheHits` 统计本次成功重新绑定的探针数，连续使用同一探针时为 0。`textureBytes` 包含传给 Rust 的图像字节，GPU 分配另计。两个 256 像素面宽的 RGBA16F 立方图含各自的多级纹理约占 8 MiB，512 像素时约占 32 MiB。
+
+Rust 可用 `BatchRenderer::environment_stats()` 查看累计纹理写入、写入字节、GGX 预过滤、重绑命中和预算淘汰次数，以及当前驻留量。原始立方图和可选的透射全景各计一次写入，GPU 生成的大气和多级纹理不计上传。用 `cargo test --locked -p tide3d-three --test environment -- --ignored` 对照 HDR、空环境、重返与显式释放后的离屏像素及计数。
 
 ### 清晰的共享 HDR 背景
 

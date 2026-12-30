@@ -464,18 +464,21 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
       panoramaSky ? 2 : +pmrem,
       0,
     );
+  const sigma = cube?.sigma ?? image.sigma;
+  const matches = (entry) =>
+    entry?.source === source &&
+    entry.version === source.version &&
+    entry.pmremVersion === sourceMap.pmremVersion &&
+    entry.image === image &&
+    entry.hdr === hdr &&
+    entry.cube === cube &&
+    entry.sigma === sigma &&
+    (!linearSky || entry.linearSky) &&
+    entry.srgb === srgb &&
+    entry.flipY === flipY;
   let current = resources.light('environment');
-  if (
-    !current ||
-    current.source !== source ||
-    current.version !== source.version ||
-    current.image !== image ||
-    current.hdr !== hdr ||
-    current.cube !== cube ||
-    (linearSky && !current.linearSky) ||
-    current.srgb !== srgb ||
-    current.flipY !== flipY
-  ) {
+  if (!matches(current)) current = resources.recallEnvironment(matches, counters);
+  if (!current) {
     let bytes;
     if (atmosphere) {
       bytes = atmosphere;
@@ -504,19 +507,25 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     current = {
       source,
       version: source.version,
+      pmremVersion: sourceMap.pmremVersion,
       image,
       srgb,
       flipY,
       hdr,
       linearSky,
       cube,
+      sigma,
     };
     counters.transferCalls++;
     counters.textureUploads++;
     counters.textureBytes += bytes.byteLength;
     counters.environmentBakes++;
+    if (backend.environment_retain) {
+      current.handle = backend.environment_retain();
+      counters.transferCalls++;
+    }
   } else counters.textureReuses++;
-  resources.trackLight('environment', sourceMap, backend, current);
+  resources.trackEnvironment(sourceMap, backend, current, counters);
   if (current.intensity !== intensity || current.yaw !== yaw) {
     backend.environment_light(intensity, yaw);
     current.intensity = intensity;

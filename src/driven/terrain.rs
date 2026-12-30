@@ -310,7 +310,12 @@ impl Surface {
         encoder.copy_buffer_to_buffer(&self.select.as_ref().unwrap().command, 0, dst, 0, 32);
         true
     }
-    pub fn draw(&self, pass: &mut gpu::RenderPass<'_>, raster: &Raster) {
+    pub fn draw(
+        &self,
+        pass: &mut gpu::RenderPass<'_>,
+        raster: &Raster,
+        pipelines: &mut super::raster::Pipelines,
+    ) {
         if self.records.is_empty() {
             return;
         }
@@ -324,7 +329,7 @@ impl Surface {
             pass.set_index_buffer(s.visible.slice(..), gpu::IndexFormat::Uint32);
             pass.draw_indexed_indirect(&s.command, 0);
         } else {
-            pass.set_pipeline(raster.direct());
+            pass.set_pipeline(pipelines.color(raster, Default::default(), false));
             self.draw_resident(pass);
         }
     }

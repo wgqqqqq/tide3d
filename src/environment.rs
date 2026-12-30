@@ -184,7 +184,30 @@ impl Panorama {
         Self { w, h, pixels }
     }
 }
+/// Non-owning reference to a probe revision. A host can keep a small key
+/// for reacquiring an environment without extending its cache lifetime.
+pub struct WeakEnvironment(std::sync::Weak<Probe>);
+
+impl WeakEnvironment {
+    /// Return the same immutable probe with default view parameters.
+    pub fn upgrade(&self) -> Option<Environment> {
+        Some(Environment {
+            data: self.0.upgrade()?,
+            intensity: 1.,
+            rotation: 0.,
+        })
+    }
+
+    pub fn matches(&self, env: &Environment) -> bool {
+        std::sync::Weak::ptr_eq(&self.0, &Arc::downgrade(&env.data))
+    }
+}
+
 impl Environment {
+    pub fn downgrade(&self) -> WeakEnvironment {
+        WeakEnvironment(Arc::downgrade(&self.data))
+    }
+
     /// Bake a 256² linear HDR cube and filter it on the first GPU submission.
     pub fn from_atmosphere(sky: Atmosphere) -> Result<Self, String> {
         Self::from_sky_rows(sky.pack()?)
@@ -744,73 +767,204 @@ fn transmission_view(
     texture.create_view(&Default::default())
 }
 
-pub(crate) struct Maps {
-    probe: Option<Arc<Probe>>,
-    filter: Option<Filter>,
-    pub views: [gpu::TextureView; 2],
+// Include the active probe in both limits. A single larger probe can be
+// drawn, but cannot be kept after it is unbound. No per-scene allocations.
+const CACHE_ENTRIES: usize = 3;
+const CACHE_BYTES: u64 = 48 << 20;
+
+/// Per-renderer counters since reset. Bytes are logical RGBA16F texels,
+/// excluding empty bindings, CPU copies, driver padding and in-flight draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EnvironmentCacheStats {
+    /// Texture writes, one each for a source cube and an optional HDR panorama.
+    pub uploads: u64,
+    pub upload_bytes: u64,
+    /// GGX chains generated, including deferred upgrades of raw-only probes.
+    pub prefilters: u64,
+    /// Inactive probes rebound without uploading their source again.
+    pub hits: u64,
+    pub evictions: u64,
+    pub resident_bytes: u64,
+    pub entries: u64,
+    pub budget_bytes: u64,
+}
+
+struct Views {
+    cube: [gpu::TextureView; 2],
     background: Option<(f32, gpu::TextureView)>,
-    pub transmission: gpu::TextureView,
+    transmission: gpu::TextureView,
+}
+
+struct Resident {
+    probe: Arc<Probe>,
+    views: Views,
+}
+
+impl Resident {
+    fn bytes(&self) -> u64 {
+        let [raw, filtered] = &self.views.cube;
+        let cube_bytes = |view: &gpu::TextureView| {
+            let tex = view.texture();
+            (0..tex.mip_level_count())
+                .map(|i| 6 * u64::from(tex.width() >> i).pow(2) * 8)
+                .sum::<u64>()
+        };
+        let mut bytes = cube_bytes(raw);
+        if filtered != raw {
+            bytes += cube_bytes(filtered);
+        }
+        if let Some((_, view)) = &self.views.background {
+            bytes += cube_bytes(view);
+        }
+        if let Some(sky) = &self.probe.transmission {
+            bytes += u64::from(sky.width) * u64::from(sky.height) * 8;
+        }
+        bytes
+    }
+}
+
+pub(crate) struct Maps {
+    // Oldest first. When bound the final entry is pinned to this view.
+    resident: Vec<Resident>,
+    bound: bool,
+    empty: Views,
+    filter: Option<Filter>,
+    stats: EnvironmentCacheStats,
     pub params: [f32; 4],
 }
+
 impl Maps {
     pub fn new(device: &gpu::Device) -> Self {
         let empty = read(&cube(device, 1, 1), None);
         Self {
-            probe: None,
+            resident: Vec::new(),
+            bound: false,
+            empty: Views {
+                cube: [empty.clone(), empty],
+                background: None,
+                transmission: transmission_view(device, None),
+            },
             filter: None,
-            views: [empty.clone(), empty],
-            background: None,
-            transmission: transmission_view(device, None),
+            stats: EnvironmentCacheStats {
+                budget_bytes: CACHE_BYTES,
+                ..Default::default()
+            },
             params: [0.; 4],
         }
     }
-    // Equirectangular skies do not expose the raw cube as a Basic
-    // environment map. Reuse that binding, not an extra texture slot.
-    pub fn source(&self) -> &gpu::TextureView {
-        self.background
-            .as_ref()
-            .map_or(&self.views[0], |(_, view)| view)
+
+    pub fn stats(&self) -> EnvironmentCacheStats {
+        self.stats
     }
-    // A prefiltered background still needs radiance mips when the scene
-    // has disabled indirect lighting. Reuse the resident source and keep
-    // the illumination intensity unchanged.
-    pub fn ensure_radiance(&mut self, device: &gpu::Device, queue: &gpu::Queue) -> bool {
-        let Some(probe) = &self.probe else {
+
+    fn trim(&mut self) {
+        let mut bytes = self.resident.iter().map(Resident::bytes).sum::<u64>();
+        while self.resident.len() > usize::from(self.bound)
+            && (bytes > self.stats.budget_bytes || self.resident.len() > CACHE_ENTRIES)
+        {
+            bytes -= self.resident.remove(0).bytes();
+            self.stats.evictions += 1;
+        }
+        self.stats.entries = self.resident.len() as u64;
+        self.stats.resident_bytes = bytes;
+    }
+
+    /// Explicit disposal never affects another view's currently bound probe.
+    pub fn release(&mut self, env: &Environment) -> bool {
+        let Some(i) = self
+            .resident
+            .iter()
+            .position(|r| Arc::ptr_eq(&r.probe, &env.data))
+        else {
             return false;
         };
-        if self.views[0] != self.views[1] {
+        let rebind = self.bound && i + 1 == self.resident.len();
+        if rebind {
+            self.bound = false;
+            self.params = [0.; 4];
+        }
+        self.resident.remove(i);
+        self.trim();
+        rebind
+    }
+
+    fn views(&self) -> &Views {
+        if self.bound {
+            &self.resident.last().unwrap().views
+        } else {
+            &self.empty
+        }
+    }
+
+    pub fn transmission(&self) -> &gpu::TextureView {
+        &self.views().transmission
+    }
+
+    pub fn radiance(&self) -> &gpu::TextureView {
+        &self.views().cube[1]
+    }
+
+    // The equirectangular backdrop can share the raw cube binding.
+    pub fn source(&self) -> &gpu::TextureView {
+        let views = self.views();
+        views
+            .background
+            .as_ref()
+            .map_or(&views.cube[0], |(_, view)| view)
+    }
+
+    // A PMREM backdrop also needs radiance with indirect lighting disabled.
+    pub fn ensure_radiance(&mut self, device: &gpu::Device, queue: &gpu::Queue) -> bool {
+        if !self.bound {
             return false;
         }
-        self.views =
+        let entry = self.resident.last_mut().unwrap();
+        let cube = &mut entry.views.cube;
+        if cube[0] != cube[1] {
+            return false;
+        }
+        *cube =
             self.filter
                 .as_ref()
                 .unwrap()
-                .bake(device, queue, probe, Some(&self.views[0]), true);
+                .bake(device, queue, &entry.probe, Some(&cube[0]), true);
+        self.stats.prefilters += 1;
+        self.trim();
         true
     }
+
     pub fn set_background(
         &mut self,
         device: &gpu::Device,
         queue: &gpu::Queue,
         amount: f32,
     ) -> bool {
-        if amount <= 0. || self.probe.is_none() {
-            return self.background.take().is_some();
-        }
-        if self
-            .background
-            .as_ref()
-            .is_some_and(|(previous, _)| *previous == amount)
-        {
+        if !self.bound {
             return false;
         }
-        let filter = self.filter.as_ref().unwrap();
-        self.background = Some((
-            amount,
-            filter.background(device, queue, &self.views[0], amount),
-        ));
+        let views = &mut self.resident.last_mut().unwrap().views;
+        if amount <= 0. {
+            if views.background.take().is_none() {
+                return false;
+            }
+        } else {
+            if views
+                .background
+                .as_ref()
+                .is_some_and(|(previous, _)| *previous == amount)
+            {
+                return false;
+            }
+            let filter = self.filter.as_ref().unwrap();
+            views.background = Some((
+                amount,
+                filter.background(device, queue, &views.cube[0], amount),
+            ));
+        }
+        self.trim();
         true
     }
+
     pub fn update(
         &mut self,
         device: &gpu::Device,
@@ -818,12 +972,12 @@ impl Maps {
         env: Option<&Environment>,
     ) -> Result<bool, String> {
         let Some(env) = env else {
-            if self.probe.is_none() {
+            if !self.bound {
                 return Ok(false);
             }
-            let filter = self.filter.take();
-            *self = Self::new(device);
-            self.filter = filter;
+            self.bound = false;
+            self.params = [0.; 4];
+            self.trim();
             return Ok(true);
         };
         if !env.intensity.is_finite() || env.intensity < 0. || !env.rotation.is_finite() {
@@ -836,26 +990,42 @@ impl Maps {
             c,
             (env.data.side.clamp(SIDE, 512).ilog2() - 3) as f32,
         ];
-        let resident = self
-            .probe
-            .as_ref()
-            .is_some_and(|old| Arc::ptr_eq(old, &env.data));
-        if resident && (env.intensity == 0. || self.views[0] != self.views[1]) {
-            return Ok(false);
+        let matches = |entry: &Resident| Arc::ptr_eq(&entry.probe, &env.data);
+        if self.bound && self.resident.last().is_some_and(matches) {
+            return Ok(env.intensity > 0. && self.ensure_radiance(device, queue));
         }
-        let filter = self.filter.get_or_insert_with(|| Filter::new(device));
-        self.views = filter.bake(
-            device,
-            queue,
-            &env.data,
-            resident.then_some(&self.views[0]),
-            env.intensity > 0.,
-        );
-        if !resident {
-            self.background = None;
-            self.transmission =
-                transmission_view(device, env.data.transmission.as_ref().map(|p| (queue, p)));
-            self.probe = Some(env.data.clone());
+        if let Some(i) = self.resident.iter().position(matches) {
+            let entry = self.resident.remove(i);
+            self.resident.push(entry);
+            self.stats.hits += 1;
+        } else {
+            let probe = &env.data;
+            let filter = self.filter.get_or_insert_with(|| Filter::new(device));
+            let cube = filter.bake(device, queue, probe, None, env.intensity > 0.);
+            self.stats.prefilters += u64::from(cube[0] != cube[1]);
+            if probe.atmosphere.is_none() {
+                self.stats.uploads += 1;
+                self.stats.upload_bytes += probe.pixels.len() as u64 * 2;
+            }
+            let transmission = if let Some(sky) = &probe.transmission {
+                self.stats.uploads += 1;
+                self.stats.upload_bytes += sky.rgba.len() as u64 * 2;
+                transmission_view(device, Some((queue, sky)))
+            } else {
+                self.empty.transmission.clone()
+            };
+            self.resident.push(Resident {
+                probe: probe.clone(),
+                views: Views {
+                    cube,
+                    background: None,
+                    transmission,
+                },
+            });
+        }
+        self.bound = true;
+        if env.intensity == 0. || !self.ensure_radiance(device, queue) {
+            self.trim();
         }
         Ok(true)
     }
@@ -964,6 +1134,51 @@ fn packed_cube_validates_extents_and_decodes_once() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn gpu_probe_cache_enforces_recency_and_byte_limits() -> Result<(), Box<dyn std::error::Error>> {
+    let adapter =
+        pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+    let mut maps = Maps::new(&device);
+    let [a, b, c, d] = [1, 2, 3, 4].map(|n| {
+        Environment::from_cube(1, &[n; 24], false, false)
+            .unwrap()
+            .intensity(0.)
+    });
+    for probe in [&a, &b, &c, &a, &d] {
+        assert!(maps.update(&device, &queue, Some(probe))?);
+    }
+    let stats = maps.stats();
+    assert_eq!((stats.hits, stats.evictions, stats.entries), (1, 1, 3));
+    assert_eq!(stats.resident_bytes, 3 * 6 * 8);
+    assert_eq!((stats.uploads, stats.prefilters), (4, 0));
+    assert!(maps.update(&device, &queue, Some(&b))?);
+    assert_eq!(
+        maps.stats().uploads,
+        5,
+        "least recently used probe must be gone"
+    );
+    maps.stats.budget_bytes = 2 * 6 * 8;
+    assert!(maps.update(&device, &queue, None)?);
+    assert_eq!(maps.stats().entries, 2);
+    assert_eq!(maps.stats().resident_bytes, 2 * 6 * 8);
+    assert!(maps.update(&device, &queue, Some(&d))?);
+    assert_eq!(maps.stats().hits, 2);
+
+    // A raw-only probe becomes larger than the budget on its first PBR
+    // draw. Keep it pinned until the view changes, then drop it.
+    assert!(maps.update(&device, &queue, Some(&d.clone().intensity(1.)))?);
+    assert_eq!(maps.stats().entries, 1);
+    assert_eq!((maps.stats().uploads, maps.stats().prefilters), (5, 1));
+    assert!(maps.stats().resident_bytes > maps.stats().budget_bytes);
+    assert!(maps.update(&device, &queue, None)?);
+    assert_eq!((maps.stats().entries, maps.stats().resident_bytes), (0, 0));
+    assert_eq!(maps.stats().evictions, 5);
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
 -> Result<(), Box<dyn std::error::Error>> {
     let adapter =
@@ -974,16 +1189,16 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
         Environment::from_fn(|d| [if d.z > 0.98 { 8. } else { 0. }, 2., 0.125]).intensity(0.);
     let mut maps = Maps::new(&device);
     assert!(maps.update(&device, &queue, Some(&env))?);
-    assert_eq!(maps.views[0], maps.views[1]); // Basic needs only the raw chain
-    let raw = maps.views[0].texture().clone();
+    assert_eq!(maps.views().cube[0], maps.views().cube[1]); // Basic needs only the raw chain
+    let raw = maps.views().cube[0].texture().clone();
     env.intensity = 1.;
     assert!(maps.update(&device, &queue, Some(&env))?);
-    assert_eq!(*maps.views[0].texture(), raw);
-    let pmrem = maps.views[1].texture().clone();
+    assert_eq!(*maps.views().cube[0].texture(), raw);
+    let pmrem = maps.views().cube[1].texture().clone();
     assert_ne!(pmrem, raw);
     env.rotation = PI / 2.;
     assert!(!maps.update(&device, &queue, Some(&env))?);
-    assert_eq!(pmrem, *maps.views[1].texture());
+    assert_eq!(pmrem, *maps.views().cube[1].texture());
     assert!((maps.params[1] - 1.).abs() < 1e-6);
     let levels = pmrem.mip_level_count();
     assert_eq!(levels, 6);
@@ -1029,8 +1244,8 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
     for (index, amount) in [0.35, 0.7].into_iter().enumerate() {
         assert!(maps.set_background(&device, &queue, amount));
         assert!(!maps.set_background(&device, &queue, amount));
-        assert_eq!(*maps.views[1].texture(), pmrem);
-        assert_eq!(*maps.views[0].texture(), raw);
+        assert_eq!(*maps.views().cube[1].texture(), pmrem);
+        assert_eq!(*maps.views().cube[0].texture(), raw);
         let blurred = maps.source().texture();
         assert_eq!(blurred.width(), [64, 16][index]);
         capture(blurred, 0, levels + index as u32);
@@ -1068,7 +1283,7 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
     drop(data);
     staging.unmap();
     assert!(maps.update(&device, &queue, None)?);
-    assert!(maps.probe.is_none() && maps.views[0].texture().width() == 1);
+    assert!(!maps.bound && maps.views().cube[0].texture().width() == 1);
     assert!(!maps.update(&device, &queue, None)?);
     Ok(())
 }

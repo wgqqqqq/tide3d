@@ -552,6 +552,7 @@ pub struct DrivenRenderer {
     planar_pipeline: Option<gpu::ComputePipeline>,
     flow_pipeline: Option<gpu::ComputePipeline>,
     raster: Raster,
+    pipelines: raster::Pipelines,
     enabled: bool,
     lod_pixels: f32,
     background: u32,
@@ -584,6 +585,7 @@ impl DrivenRenderer {
             planar_pipeline: None,
             flow_pipeline: None,
             raster,
+            pipelines: raster::Pipelines::new(device),
             enabled: !masked,
             lod_pixels: 28.,
             background: 0x10223b,
@@ -807,6 +809,16 @@ impl DrivenRenderer {
 
     pub(crate) fn clear_projector(&mut self, device: &gpu::Device) {
         self.raster.clear_projector(device);
+    }
+
+    /// Cumulative probe work and current residency for this renderer.
+    pub fn environment_stats(&self) -> crate::EnvironmentCacheStats {
+        self.raster.environment_stats()
+    }
+
+    /// Evict one probe revision. Its next use will upload it anew.
+    pub fn release_environment(&mut self, device: &gpu::Device, env: &crate::Environment) {
+        self.raster.release_environment(device, env);
     }
 
     pub(crate) fn clear_environment(&mut self, device: &gpu::Device) {
@@ -1057,7 +1069,11 @@ impl DrivenRenderer {
     }
 
     fn active(&self) -> impl Iterator<Item = (&Batch, &Allocation)> {
-        self.batches
+        Self::active_batches(&self.batches)
+    }
+
+    fn active_batches(batches: &[Batch]) -> impl Iterator<Item = (&Batch, &Allocation)> {
+        batches
             .iter()
             .filter(|b| b.count() > 0)
             .map(|b| (b, b.data.as_ref().unwrap()))
@@ -1237,10 +1253,7 @@ impl DrivenRenderer {
         let view_bytes =
             self.raster
                 .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
-        self.raster
-            .prepare_variants(device, driven && !self.grouped.active);
-        self.raster
-            .prepare_transparency(device, &self.batches, driven && !self.grouped.active);
+        self.raster.prepare_transparency(device, &self.batches);
         let occlusion = sample_depth
             && self
                 .grouped
@@ -1297,6 +1310,7 @@ impl DrivenRenderer {
         );
         self.graph.view_bytes = view_bytes;
         self.graph.samples = self.raster.samples();
+        self.graph.transmission_allocated = self.raster.transmission_allocated();
         if let Some(surface) = &self.terrain {
             self.graph.terrain = surface.stats;
         }
@@ -1338,16 +1352,13 @@ impl DrivenRenderer {
                 }
                 Stage::Terrain => self.terrain.as_ref().unwrap().encode(encoder, &self.raster),
                 Stage::Shadows => self.raster.shadows(
+                    &mut self.pipelines,
                     encoder,
                     &self.batches,
                     self.terrain.as_ref(),
                     &mut self.graph,
                 ),
-                Stage::Color => {
-                    let color = self.post.as_ref().map_or(target, |p| &p.scene);
-                    self.color(encoder, color, driven, levels, clip, layer);
-                    self.graph.post_draws += self.raster.finish_origin(encoder, color);
-                }
+                Stage::Color => self.color(encoder, target, driven, levels, clip, layer),
                 Stage::Bloom => {
                     self.post.as_ref().unwrap().bloom(encoder);
                     self.graph.post_draws += 3;
@@ -1358,6 +1369,10 @@ impl DrivenRenderer {
                 }
             }
         }
+        self.pipelines.report(&mut self.graph);
+        if let Some(compute) = &self.compute {
+            self.graph.instance_pipeline_count = compute.pipeline_count;
+        }
     }
 
     fn classify(
@@ -1367,7 +1382,7 @@ impl DrivenRenderer {
         encoder: &mut gpu::CommandEncoder,
         view: Option<CullView>,
     ) {
-        let compute = self.compute.as_ref().unwrap();
+        let compute = self.compute.as_mut().unwrap();
         let mut pass = encoder.begin_compute_pass(&gpu::ComputePassDescriptor {
             label: Some("Tide3D visibility and LOD"),
             timestamp_writes: None,
@@ -1387,6 +1402,7 @@ impl DrivenRenderer {
                 lists
             });
             compute.encode(
+                device,
                 &mut pass,
                 lists,
                 count,
@@ -1399,7 +1415,7 @@ impl DrivenRenderer {
     }
 
     fn color(
-        &self,
+        &mut self,
         encoder: &mut gpu::CommandEncoder,
         target: &gpu::TextureView,
         driven: bool,
@@ -1407,6 +1423,7 @@ impl DrivenRenderer {
         clip: crate::Mat4,
         layer: Option<&ColorLayer<'_>>,
     ) {
+        let target = self.post.as_ref().map_or(target, |p| &p.scene);
         let grouped = self.grouped.current();
         // Grouped commands always draw zero or one instance, starting at
         // zero. Reuse the direct attribute layout for these indirect calls.
@@ -1454,12 +1471,12 @@ impl DrivenRenderer {
         let mut glass = Vec::new();
         let captured_color = self.raster.captures_color();
         if let Some(mut capture) = self.raster.capture(encoder, target, self.background) {
-            for (i, (b, a)) in self.active().enumerate() {
+            for (i, (b, a)) in Self::active_batches(&self.batches).enumerate() {
                 let state = self.raster.state(b.material_slot());
                 if b.transmission {
                     glass.push((order(b), i, b, a, state));
                 } else if !state.blended() {
-                    capture.set_pipeline(self.raster.capture_variant(state, indexed_ids));
+                    capture.set_pipeline(self.pipelines.capture(&self.raster, state, indexed_ids));
                     draw(&mut capture, i, b, a);
                 }
             }
@@ -1473,15 +1490,16 @@ impl DrivenRenderer {
         };
         glass.sort_by(|a, b| compare(&a.0, &b.0));
         self.raster.filter_transmission(encoder, false);
-        let color = |current: &mut raster::DrawState,
+        let color = |pipelines: &mut raster::Pipelines,
+                     current: &mut Option<raster::DrawState>,
                      pass: &mut gpu::RenderPass<'_>,
                      i,
                      b: &Batch,
                      a: &Allocation,
                      state| {
-            if *current != state {
-                pass.set_pipeline(self.raster.variant(state, indexed_ids));
-                *current = state;
+            if *current != Some(state) {
+                pass.set_pipeline(pipelines.color(&self.raster, state, indexed_ids));
+                *current = Some(state);
             }
             draw(pass, i, b, a);
         };
@@ -1497,38 +1515,38 @@ impl DrivenRenderer {
         for remaining in (0..glass.len().clamp(1, MAX_LAYERS)).rev() {
             let end = glass.len() - remaining;
             let stratum = &glass[start..end];
-            let capture_layer =
-                |encoder: &mut gpu::CommandEncoder, back: bool, scratch: &mut bool| {
-                    let mut capture = self.raster.capture_glass(encoder, *scratch);
-                    for &(_, i, b, a, state) in stratum {
-                        let face = if !back {
-                            state.front(b.glass_faces)
-                        } else if b.glass_faces != 0 {
-                            state.face(b.glass_faces, true)
-                        } else {
-                            continue;
-                        };
-                        capture.set_pipeline(self.raster.capture_variant(face, indexed_ids));
-                        draw(&mut capture, i, b, a);
-                    }
-                    drop(capture);
-                    *scratch = !*scratch;
-                    self.raster.filter_transmission(encoder, *scratch);
-                };
+            let capture_layer = |pipelines: &mut raster::Pipelines,
+                                 encoder: &mut gpu::CommandEncoder,
+                                 back: bool,
+                                 scratch: &mut bool| {
+                let mut capture = self.raster.capture_glass(encoder, *scratch);
+                for &(_, i, b, a, state) in stratum {
+                    let face = if !back {
+                        state.front(b.glass_faces)
+                    } else if b.glass_faces != 0 {
+                        state.face(b.glass_faces, true)
+                    } else {
+                        continue;
+                    };
+                    capture.set_pipeline(pipelines.capture(&self.raster, face, indexed_ids));
+                    draw(&mut capture, i, b, a);
+                }
+                drop(capture);
+                *scratch = !*scratch;
+                self.raster.filter_transmission(encoder, *scratch);
+            };
             if stratum.iter().any(|(_, _, b, _, _)| b.glass_faces != 0) {
-                capture_layer(encoder, true, &mut scratch);
+                capture_layer(&mut self.pipelines, encoder, true, &mut scratch);
             }
             let step = raster::ColorStep {
                 first: start == 0,
                 last: remaining == 0,
                 scratch,
             };
-            let mut pass = self
-                .raster
-                .begin(encoder, target, self.background, indexed_ids, step);
-            let mut current = raster::DrawState::default();
+            let mut pass = self.raster.begin(encoder, target, self.background, step);
+            let mut current = None;
             if step.first {
-                for (i, (b, a)) in self.active().enumerate() {
+                for (i, (b, a)) in Self::active_batches(&self.batches).enumerate() {
                     if b.transmission {
                         continue;
                     }
@@ -1536,13 +1554,13 @@ impl DrivenRenderer {
                     if state.blended() {
                         blended.push((order(b), i, b, a, state));
                     } else if !captured_color {
-                        color(&mut current, &mut pass, i, b, a, state);
+                        color(&mut self.pipelines, &mut current, &mut pass, i, b, a, state);
                     }
                 }
                 blended.sort_by(|a, b| compare(&a.0, &b.0));
                 if let Some(extra) = layer {
                     extra(&mut pass, false);
-                    pass.set_pipeline(self.raster.variant(current, indexed_ids));
+                    current = None;
                     pass.set_bind_group(0, self.raster.color_group(scratch), &[]);
                 }
             }
@@ -1565,26 +1583,27 @@ impl DrivenRenderer {
                 };
                 let &(_, i, b, a, state) = entry;
                 for face in self.raster.color_faces(b, state) {
-                    color(&mut current, &mut pass, i, b, a, face);
+                    color(&mut self.pipelines, &mut current, &mut pass, i, b, a, face);
                 }
             }
             if !step.last {
                 // Preserve multisampled coverage and depth, but feed the
                 // next layer linear HDR radiance before any display transform.
                 drop(pass);
-                capture_layer(encoder, false, &mut scratch);
+                capture_layer(&mut self.pipelines, encoder, false, &mut scratch);
                 start = end;
                 continue;
             }
             #[cfg(feature = "models")]
             self.crowds.draw(&mut pass);
             if let Some(tiles) = &self.terrain {
-                tiles.draw(&mut pass, &self.raster);
+                tiles.draw(&mut pass, &self.raster, &mut self.pipelines);
             }
             if let Some(extra) = layer {
                 extra(&mut pass, true);
             }
         }
+        self.graph.post_draws += self.raster.finish_origin(encoder, target);
     }
 
     /// Optional diagnostic copy immediately after a nonzero-sized GPU draw.

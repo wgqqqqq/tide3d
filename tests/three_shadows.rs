@@ -193,6 +193,9 @@ fn two_point_shadows_straddle_cube_edges_and_release() -> Result<()> {
     assert!(blue_only[16][2] < 4 && blue_only[48][2] > 150 && blue_only[48][0] == 0);
     assert!(draw(&[], &[])?.iter().all(|rgb| *rgb == [0; 3]));
     assert_eq!(draw(&[red, blue], &[1, 2])?, both);
+    // Both layer count and map size changed, and the prior attachments
+    // were released. The caster and receiver pipelines still match.
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
     Ok(())
 }
 
@@ -600,12 +603,14 @@ fn indirect_light_pipeline_survives_direct_source_changes() -> Result<()> {
     let mut ambient = camera();
     ambient[20..22].copy_from_slice(&[16777215., 0.5]);
     let baseline = rig.draw(&ambient, &palette, 64)?;
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_count, 1);
     assert!(baseline[32][0] > 20);
     // A zero-intensity local light forces the general shader. Preserve
     // indirect energy before and after direct sources come and go.
     let mut regular = ambient.clone();
     regular.extend([65280., 0., 0., 0., 2., 0.]);
     assert_eq!(rig.draw(&regular, &palette, 64)?, baseline);
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 1);
     regular[57] = 3.;
     let lit = rig.draw(&regular, &palette, 64)?;
     assert!(lit[32][1] > baseline[32][1] + 20);
@@ -618,6 +623,8 @@ fn indirect_light_pipeline_survives_direct_source_changes() -> Result<()> {
     sun[22..27].copy_from_slice(&[16711680., 1., 0., 0., 1.]);
     assert!(rig.draw(&sun, &palette, 64)?[32][0] > baseline[32][0] + 20);
     assert_eq!(rig.draw(&ambient, &palette, 64)?, baseline);
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_count, 2);
     Ok(())
 }
 
@@ -935,6 +942,33 @@ fn transmission_reuses_two_resolves_for_eight_layers_and_resets() -> Result<()> 
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn transmission_reentry_reuses_storage_without_reusing_pixels() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    rig.plane(1, 2., 0.2, [0., 0., 1.])?;
+    rig.renderer
+        .physical_maps(&rig.device, 1, [None; 9], &volume(1., [0.5, 1., 1.]))?;
+    let mut palette = [
+        1., 1., 1., 0., 0., 1., 0., 0., 1., 1., 1., 3., 2048., 0., 0., 0.,
+    ];
+    let first = rig.draw(&camera(), &palette, 64)?[32];
+    assert!(rig.renderer.frame_graph().transmission_allocated);
+    assert!(first[0].abs_diff(188) <= 1);
+    rig.renderer.sync(&rig.device, &rig.queue, 1, &[])?;
+    assert_eq!(rig.draw(&camera(), &palette, 64)?[32], [255; 3]);
+    assert!(!rig.renderer.frame_graph().transmission_allocated);
+    palette[1] = 0.;
+    rig.place(1, Mat4::IDENTITY)?;
+    let returned = rig.draw(&camera(), &palette, 64)?[32];
+    assert_eq!(returned, [first[0], 0, 255]);
+    assert!(!rig.renderer.frame_graph().transmission_allocated);
+    rig.draw(&camera(), &palette, 96)?;
+    assert!(rig.renderer.frame_graph().transmission_allocated);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn transmission_shared_shading_matches_independent_capture_and_preserves_depth() -> Result<()> {
     let mut rig = Rig::new()?;
     // Leave a strip of clear color. The two opaque surfaces straddle the
@@ -988,16 +1022,22 @@ fn transmission_resolution_and_origin_follow_the_active_camera() -> Result<()> {
     let palette = [
         1., 1., 1., 3., 0., 0., 0., 0., 1., 1., 1., 0., 0., 1., 0., 0.,
     ];
-    for samples in [4., 1., 4.] {
+    for (samples, revisit) in [(4., false), (1., false), (4., true)] {
         let mut view = camera();
         view.extend([-5., samples]);
         let full = rig.draw(&view, &palette, 64)?;
+        let created = rig.renderer.frame_graph().raster_pipeline_creations;
+        assert_eq!(created, if revisit { 0 } else { 2 }); // pane and MRT
         assert!(full[32][0] > 240, "{samples}x {:?}", full[32]);
         let mut reduced = camera();
         reduced.extend([16777234., 0.125, 0., 0., 0., 0., -5., samples]);
         let small = rig.draw(&reduced, &palette, 64)?;
         assert!(small[32][0] < 180, "{samples}x {:?}", small[32]);
+        if revisit {
+            assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
+        }
         assert_eq!(rig.draw(&view, &palette, 64)?, full);
+        assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
     }
     Ok(())
 }
@@ -1146,6 +1186,7 @@ fn node_output_only_can_move_between_plain_draws_and_retire() -> Result<()> {
     ];
     let plain = rig.draw(&camera(), &palette, 64)?;
     assert_eq!([plain[16], plain[48]], [[255, 0, 0], [0, 0, 255]]);
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 1);
     for (slot, active, other) in [(0., 16, 48), (1., 48, 16)] {
         // Identical draw state. Only one slot runs an output program,
         // with no pre-light instructions or geometry upload.
@@ -1153,11 +1194,23 @@ fn node_output_only_can_move_between_plain_draws_and_retire() -> Result<()> {
         view.extend([16_777_238., slot, 0., 2., 0., 0.]);
         view.extend([0., 0., 1., 0., 1., 0.]); // green
         view.extend([49., 0., 3., 0., 0., 0.]); // outputNode
+        if slot == 0. {
+            // A valid program in the palette need not have an active draw.
+            rig.renderer.sync(&rig.device, &rig.queue, 0, &[])?;
+            let inactive = rig.draw(&view, &palette, 64)?;
+            assert_eq!(inactive[other], plain[other]);
+            assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
+            rig.place(0, Mat4::from_translation(-Vec3::X))?;
+        }
         let row = rig.draw(&view, &palette, 64)?;
+        let graph = rig.renderer.frame_graph();
+        assert_eq!(graph.raster_pipeline_creations, usize::from(slot == 0.));
+        assert_eq!(graph.raster_pipeline_count, 2);
         assert_eq!(row[active], [0, 255, 0]);
         assert_eq!(row[other], plain[other]);
     }
     assert_eq!(rig.draw(&camera(), &palette, 64)?, plain);
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
     Ok(())
 }
 
