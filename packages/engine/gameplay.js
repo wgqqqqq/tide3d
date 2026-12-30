@@ -1,4 +1,5 @@
 import { Vector3 } from '@tide3d/three';
+import { Resource, disposeAll, syncAsset } from './resource.js';
 
 // Paths use parent-local coordinates. A patrol drives a visual actor, never
 // a physics body. Interaction distance is measured in world coordinates.
@@ -96,73 +97,65 @@ export class Actors {
 // Only the factory knows which of those resources this template owns.
 function staticPrefab(key, template, dispose) {
   if (!template?.isObject3D) throw TypeError('Expected a synchronous Object3D prefab ' + key);
-  template.traverse((node) => {
-    if (node.isSkinnedMesh || node.isBone)
-      throw TypeError('Expected a static prefab without a skeleton ' + key);
-  });
-  let active = 0;
-  let retired = false;
-  function finish() {
-    if (!retired || active || !template) return;
-    const object = template;
-    const cleanup = dispose;
-    // A stale handle must not retain the graph, even if cleanup throws.
-    template = dispose = null;
-    cleanup?.(object);
+  const resource = new Resource(template, dispose);
+  try {
+    template.traverse((node) => {
+      if (node.isSkinnedMesh || node.isBone)
+        throw TypeError('Expected a static prefab without a skeleton ' + key);
+    });
+  } catch (error) {
+    disposeAll([resource], 'Invalid prefab cleanup failed', error);
   }
-  const handle = {
+  const handle = Object.freeze({
     get active() {
-      return active;
+      return resource.active;
     },
     get retired() {
-      return retired;
+      return resource.retired;
     },
     get released() {
-      return template === null;
+      return resource.released;
     },
     spawn(level) {
-      if (retired) throw Error('Cannot spawn retired prefab ' + key);
-      const object = template.clone();
+      if (resource.retired) throw Error('Cannot spawn retired prefab ' + key);
+      const pin = resource.acquire();
+      let object;
       let live = true;
       const leave = () => {
         if (!live) return;
         live = false;
         try {
-          object.removeFromParent();
+          object?.removeFromParent();
         } finally {
-          active--;
-          finish();
+          pin.dispose();
         }
       };
-      active++;
       try {
+        object = pin.value.clone();
         level.onLeave(leave);
         level.add(object);
       } catch (error) {
-        leave();
-        throw error;
+        disposeAll([{ dispose: leave }], 'Prefab rollback failed', error);
       }
       return object;
     },
-  };
-  return {
-    handle,
-    retire() {
-      retired = true;
-      finish();
-    },
-  };
+  });
+  return { handle, dispose: () => resource.dispose() };
 }
 
-// One cache per game. The loader may create a resource immediately or return
-// a Promise. Share pending work and evict a failed load so it can be retried.
+// GameAssets.load memoizes borrowed values. Managed resources use prefab or
+// AssetStream. Clearing the cache invalidates pending factories and promises.
 export class GameAssets {
   #entries = new Map();
   #prefabs = new Map();
   #building = new Set();
-  // Factories can load dependencies, but cannot claim their own key twice.
-  #create(key, factory) {
+  #closed = false;
+  #open(key) {
+    if (this.#closed) throw Error('Asset cache closed');
+    if (typeof key !== 'string' || !key.trim()) throw TypeError('Expected an asset key');
     if (this.#building.has(key)) throw Error('Circular asset dependency ' + key);
+  }
+  #create(key, factory) {
     this.#building.add(key);
     try {
       return factory();
@@ -171,56 +164,79 @@ export class GameAssets {
     }
   }
   load(key, loader) {
+    this.#open(key);
     if (this.#prefabs.has(key)) throw Error('Asset key already used by a prefab ' + key);
-    if (this.#entries.has(key)) return this.#entries.get(key);
-    if (typeof key !== 'string' || !key || typeof loader !== 'function')
-      throw new TypeError('Expected key and loader');
-    const result = this.#create(key, loader);
-    this.#entries.set(key, result);
-    if (typeof result?.then === 'function') {
-      Promise.resolve(result).catch(() => {
-        if (this.#entries.get(key) === result) this.#entries.delete(key);
-      });
+    const current = this.#entries.get(key);
+    if (current) return current.value;
+    if (typeof loader !== 'function') throw TypeError('Expected an asset loader');
+    const entry = {};
+    this.#entries.set(key, entry);
+    const valid = () => {
+      if (this.#entries.get(key) !== entry) throw Error('Asset request retired: ' + key);
+    };
+    try {
+      const result = this.#create(key, loader);
+      if (typeof result?.then === 'function') {
+        entry.value = Promise.resolve(result).then((value) => {
+          valid();
+          return value;
+        });
+        entry.value.catch(() => {
+          if (this.#entries.get(key) === entry) this.#entries.delete(key);
+        });
+      } else {
+        valid();
+        entry.value = result;
+      }
+      return entry.value;
+    } catch (error) {
+      this.#entries.delete(key);
+      throw error;
     }
-    return result;
   }
-  // Clones share underlying Three geometry, materials and textures.
+  // Unmanaged Three clones borrow geometry, materials and textures.
   spawn(key, create) {
-    const template = this.load(key, create);
+    const template = this.load(key, () => {
+      const value = syncAsset(create());
+      if (!value?.isObject3D) throw TypeError('Expected an Object3D prefab');
+      return value;
+    });
     if (!template?.isObject3D) throw new TypeError('Expected an Object3D prefab');
     return template.clone();
   }
   prefab(key, create, { dispose } = {}) {
+    this.#open(key);
     if (this.#entries.has(key)) throw Error('Prefab key already used by an asset ' + key);
     const current = this.#prefabs.get(key);
     if (current) return current.handle;
-    if (typeof key !== 'string' || !key.trim() || typeof create !== 'function')
-      throw TypeError('Expected a prefab key and factory');
+    if (typeof create !== 'function') throw TypeError('Expected a prefab factory');
     if (dispose !== undefined && typeof dispose !== 'function')
       throw TypeError('Expected a prefab cleanup function');
-    const prefab = this.#create(key, () => staticPrefab(key, create(), dispose));
-    this.#prefabs.set(key, prefab);
+    const index = this.#prefabs;
+    const prefab = this.#create(key, () => staticPrefab(key, syncAsset(create()), dispose));
+    if (index !== this.#prefabs) {
+      prefab.dispose();
+      throw Error('Prefab request retired: ' + key);
+    }
+    index.set(key, prefab);
     return prefab.handle;
   }
   release(key) {
     const prefab = this.#prefabs.get(key);
     if (!prefab) return this.#entries.delete(key);
     this.#prefabs.delete(key);
-    prefab.retire();
+    prefab.dispose();
     return true;
   }
   clear() {
     this.#entries.clear();
-    const prefabs = [...this.#prefabs.values()];
-    this.#prefabs.clear();
-    const errors = [];
-    for (const prefab of prefabs) {
-      try {
-        prefab.retire();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    if (errors.length) throw new AggregateError(errors, 'Prefab cleanup failed');
+    const prefabs = this.#prefabs;
+    this.#prefabs = new Map();
+    disposeAll(prefabs.values(), 'Prefab cleanup failed');
+  }
+  dispose() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.clear();
   }
 }

@@ -144,7 +144,7 @@ export class Escort {
       this.#live = false;
       this.#nav.stop();
     });
-    level.persist('escort:' + id, {
+    level.persist({
       save: () => this.snapshot(),
       restore: (state) => {
         try {

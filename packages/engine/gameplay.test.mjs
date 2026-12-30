@@ -132,3 +132,63 @@ test('bare and stationary actors reserve their objects without scheduling moveme
   assert.equal(actors.interact(player), false);
   actors.add(station).remove();
 });
+
+test('old lookups cannot revive after replacement or disposal, even with the same source promise', async () => {
+  const assets = new GameAssets();
+  let finish;
+  const source = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const stale = assets.load('room', () => source);
+  const refused = assert.rejects(stale, /retired/);
+  assert.equal(assets.release('room'), true);
+  const fresh = assets.load('room', () => source);
+  assert.notEqual(stale, fresh);
+  finish(42);
+  await refused;
+  assert.equal(await fresh, 42);
+  const last = assets.load('light', async () => 12);
+  assets.dispose();
+  assets.dispose();
+  await assert.rejects(last, /retired/);
+  assert.throws(() => assets.load('other', () => 1), /closed/);
+  assert.throws(() => assets.prefab('pine', () => new THREE.Group()), /closed/);
+});
+
+test('nested clear cancels the creating factory and releases only owned resources', () => {
+  const assets = new GameAssets();
+  let drops = 0;
+  const model = new THREE.Group();
+  const options = { dispose: () => drops++ };
+  assert.throws(
+    () =>
+      assets.prefab(
+        'a',
+        () => {
+          assets.clear();
+          return model;
+        },
+        options,
+      ),
+    /retired/,
+  );
+  assert.equal(drops, 1);
+  const other = new THREE.Group();
+  assets.prefab('a', () => other, options);
+  assert.throws(() => assets.prefab('b', () => other, options), /already has an owner/);
+  assets.load('share', () => other);
+  assets.clear();
+  assert.equal(drops, 2);
+});
+
+test('rejected async prefab factories never enter the cache', () => {
+  const assets = new GameAssets();
+  const invalid = async () => {
+    throw Error('bad prefab');
+  };
+  assert.throws(() => assets.prefab('a', invalid), /synchronous asset/);
+  assert.throws(() => assets.spawn('b', invalid), /synchronous asset/);
+  assert.equal(assets.prefab('a', () => new THREE.Group()).active, 0);
+  assert.ok(assets.spawn('b', () => new THREE.Group()).isGroup);
+  assets.dispose();
+});

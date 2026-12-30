@@ -50,7 +50,7 @@ export class ThirdPersonController {
   readonly moving: boolean;
   readonly sprinting: boolean;
   readonly occluded: boolean;
-  /** Call from a single fixed-tick callback. No listeners are installed automatically. */
+  /** Submit steering on tick. The camera follows the committed pose after physics. */
   update(input?: ThirdPersonInput): this;
   /** Restore the original heading and height, ignoring this tick's drag. */
   recenter(): this;

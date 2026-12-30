@@ -54,7 +54,7 @@ game.levels.add('port', (level) => {
       sources++;
       return kit;
     },
-    { bytes: kit.byteLength },
+    { bytes: kit.byteLength, borrowed: true },
   );
   function dock(key: string, node: string) {
     return stream.define(

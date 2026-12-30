@@ -86,11 +86,13 @@ game.levels.add('dock', (level) => {
     const target = gaps[mode];
     width += T.MathUtils.clamp(target - width, -0.08, 0.08);
     leaves.forEach((gate, i) => gate.moveTo(0, 1, (i ? 1 : -1) * (1.2 + width / 2)));
-    // Both probes read the previous completed physics step. Wait for the gate to settle.
-    age = Math.abs(width - target) < 0.001 ? age + 1 : 0;
+    rig.update({ axis: [0, 0] });
+  });
+  level.afterPhysics(() => {
+    // Probe the new gate and read the camera after its follow callback.
+    age = Math.abs(width - gaps[mode]) < 0.001 ? age + 1 : 0;
     const ray = game.physics.raycast(origin, forward, query);
     const hit = game.physics.sweepSphere(origin, radius, forward, query);
-    rig.update({ axis: [0, 0] });
     const arm = 5 - camera.position.x;
     if (!cameraMode) {
       camera.position.set(-5.4, 12.8, 16.4);

@@ -18,17 +18,14 @@ hooks.deregister();
 
 function fixture(t) {
   const ticks = new Set();
-  const game = {
-    scene: new T.Scene(),
-    onTick(fn) {
-      ticks.add(fn);
-      return () => ticks.delete(fn);
-    },
-  };
-  const models = new Models(game);
+  const game = { scene: new T.Scene() };
+  const models = new Models((sample) => {
+    ticks.add(sample);
+    return () => ticks.delete(sample);
+  });
   const advance = (n = 1, delta = 1 / 60) => {
     for (let i = 0; i < n; i++) {
-      for (const fn of [...ticks]) if (ticks.has(fn)) fn({ delta });
+      for (const fn of [...ticks]) if (ticks.has(fn)) fn(delta);
     }
   };
   const scene = new T.Group();
@@ -772,4 +769,130 @@ test('an action starting after an IK solve records the original bind pose', asyn
   model.stop();
   assert.equal(root.quaternion.angleTo(new T.Quaternion()), 0);
   model.dispose();
+});
+
+test('explicit loader clock rejects double stepping and fences retired subscriptions', async (t) => {
+  const { scene, bytes } = fixture(t);
+  const manual = await new Models().load(bytes);
+  manual.play('run').update(0.25);
+  assert.equal(scene.position.x, 1.5);
+  manual.dispose();
+  const subscriptions = [];
+  const model = await new Models((sample) => {
+    subscriptions.push(sample);
+    return () => {};
+  }).load(bytes);
+  model.play('run');
+  assert.throws(() => model.update(0.1), /already supplied/);
+  model.stop().play('idle');
+  subscriptions[0](0.5);
+  assert.equal(scene.position.x, 0);
+  subscriptions[1](0.5);
+  assert.equal(scene.position.x, -3);
+  model.dispose();
+  subscriptions[1](0.5);
+  assert.equal(scene.position.x, 0);
+});
+
+test('a broken subscription and geometry disposer cannot strand a clone or other resources', async (t) => {
+  const { scene, imported, bytes } = fixture(t);
+  let sample;
+  const model = await new Models((tick) => {
+    sample = tick;
+    return () => {
+      throw Error('Broken subscription');
+    };
+  }).load(bytes);
+  const copy = model.clone();
+  const parent = new T.Group();
+  parent.add(scene, copy.scene);
+  const released = [];
+  imported.geometry.addEventListener('dispose', () => {
+    released.push('geometry');
+    throw Error('Broken geometry listener');
+  });
+  imported.material.addEventListener('dispose', () => released.push('material'));
+  model.play('run');
+  sample(0.5);
+  assert.throws(() => model.dispose(), AggregateError);
+  sample(0.5);
+  assert.equal(scene.position.x, 0);
+  assert.equal(scene.parent, null);
+  assert.deepEqual(released, []);
+  assert.throws(() => copy.dispose(), AggregateError);
+  copy.dispose();
+  model.dispose();
+  assert.equal(parent.children.length, 0);
+  assert.deepEqual(released, ['geometry', 'material']);
+});
+
+test('dispose revokes the clock and releases the root even when restoring its position throws', async (t) => {
+  const { models, bytes, ticks, scene, advance } = fixture(t);
+  const model = await models.load(bytes);
+  model.play('run');
+  advance(1, 0.5);
+  const [stale] = ticks;
+  Object.defineProperty(scene.position, 'x', { writable: false });
+  assert.throws(() => model.dispose(), AggregateError);
+  assert.equal(ticks.size, 0);
+  Object.defineProperty(scene.position, 'x', { writable: true });
+  const next = await models.load(bytes);
+  next.play('idle');
+  advance(1, 0.25);
+  assert.equal(scene.position.x, -1.5);
+  stale(0.5);
+  model.stop();
+  assert.equal(scene.position.x, -1.5);
+  next.dispose();
+});
+
+test('imported resources cannot be taken by a level while the model or a clone is live', async (t) => {
+  const { models, bytes, game, scene, imported } = fixture(t);
+  const skin = new T.SkinnedMesh();
+  const joint = new T.Bone();
+  scene.add(skin, joint);
+  skin.bind(new T.Skeleton([joint]));
+  const map = new T.Texture();
+  imported.material.map = map;
+  const shared = [imported.geometry, imported.material, map];
+  const disposed = [];
+  shared.forEach((item, i) => item.addEventListener('dispose', () => disposed.push(i)));
+  const model = await models.load(bytes);
+  const clone = model.clone();
+  const levels = new Levels(game);
+  levels.add('workshop', (level) => {
+    for (const item of shared) assert.throws(() => level.own(item), /already has an owner/);
+    const rig = clone.scene.getObjectByProperty('isSkinnedMesh', true).skeleton;
+    assert.throws(() => level.own(rig), /already has an owner/);
+  });
+  levels.go('workshop');
+  levels.clear();
+  model.dispose();
+  assert.deepEqual(disposed, []);
+  levels.go('workshop');
+  levels.clear();
+  assert.deepEqual(disposed, []);
+  clone.dispose();
+  assert.deepEqual(disposed, [0, 1, 2]);
+});
+
+test('a late texture conflict does not release the other owner or claim earlier model resources', async (t) => {
+  const { models, bytes, game, imported } = fixture(t);
+  const levels = new Levels(game);
+  const texture = new T.Texture();
+  imported.material.map = texture;
+  let released = 0;
+  texture.addEventListener('dispose', () => released++);
+  imported.geometry.addEventListener('dispose', () => released++);
+  let room;
+  levels.add('workshop', (level) => {
+    room = level;
+    level.own(texture);
+  });
+  levels.go('workshop');
+  await assert.rejects(models.load(bytes), /already has an owner/);
+  assert.equal(released, 0);
+  room.own(imported.geometry);
+  levels.clear();
+  assert.equal(released, 2);
 });

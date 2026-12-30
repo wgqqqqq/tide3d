@@ -138,7 +138,8 @@ test('invalid JSON and failed writes leave counters, storage and live level capt
   }
   const write = storage.setItem;
   storage.setItem = () => {
-    assert.deepEqual(game.progress.snapshot(), { cells: 1, gate: 1 });
+    // Only a state accepted by the live source may reach storage.
+    assert.deepEqual(game.progress.snapshot(), { cells: 0, gate: 0 });
     throw Error('quota');
   };
   assert.throws(() => game.restart('new'), /quota/);
@@ -231,4 +232,22 @@ test('restore cannot mix saved quests with a level captured before a transition'
   game.levels.go('dock');
   assert.equal(hp, 10);
   assert.equal(game.progress.get('cells'), 1);
+});
+
+test('a component cannot replace the level or recursively capture while it is saving', () => {
+  const game = create(memory());
+  let callback;
+  game.levels.add('old', (level) => {
+    level.persist('model', { save: () => callback(), restore() {} });
+  });
+  game.levels.add('new', () => game.save('during build'));
+  game.levels.go('old');
+  callback = () => game.levels.clear();
+  assert.throws(() => game.save(), /Nested checkpoint/);
+  assert.equal(game.levels.current, 'old');
+  callback = () => game.save();
+  assert.throws(() => game.save(), /Nested checkpoint/);
+  callback = () => 42;
+  assert.throws(() => game.levels.go('new'), /save.*level transition/);
+  assert.equal(game.save().levels.old.model, 42);
 });

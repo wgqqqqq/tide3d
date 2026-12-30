@@ -8,7 +8,7 @@
 
 [通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
 
-[第 34 轮迁移说明](../../docs/alpha-2-gameplay-boundaries.zh-CN.md) · [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
+[组件组合与卸载](COMPONENTS.md) · [第 35 轮迁移说明](../../docs/alpha-2-composition.zh-CN.md) · [第 34 轮迁移说明](../../docs/alpha-2-gameplay-boundaries.zh-CN.md) · [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
 
 `Game` 直接使用 `@tide3d/three` 创建的场景、相机和物体。在 Tide3D 的 QuickJS 或 Web 宿主中运行同一份 TypeScript。物理世界由 Rust 持有。标准 three.js 场景仍可自行使用渲染器，采用 `Game` 时只启动一个循环。
 
@@ -46,6 +46,19 @@ game.start();
 ## 同一份 TS 在四个宿主上玩
 
 [珊瑚中继站](../../examples/reef-relay/README.md)展示如何把中文按钮、带贴图的骨骼模型、盒碰撞和进度存档接到同一关卡。面板使用独立的 `renderer.overlayRoot`，不会改变 `scene.children`。`renderer.info.tide.overlayMeshes` 只统计本次提取的屏幕网格。普通 three.js 渲染器沿用兼容路径。
+
+把可独立卸载的行为放进 [`level.use(id, setup)`](COMPONENTS.md)。回调返回自己的对象，订阅、物理体、资源和存档随组件一起退出。
+
+```ts
+const panel = level.use('panel', scope => {
+  const node = new THREE.Group();
+  scope.add(node);
+  scope.onTick(({ delta }) => { node.rotation.y += delta; });
+  return node;
+});
+panel.position.y = 2;
+level.remove('panel');
+```
 
 给关卡提供观察数据时调用 `level.inspect('sonar', () => ({ stage }))`。回调须同步返回 JSON 值，按需采集，结果可从 `game.snapshot().components?.sonar` 和 `cargo tide inspect scene` 读取。返回值是取消函数。离开关卡自动清理。持久化仍用 `level.persist` 或 `game.save`。
 
@@ -281,7 +294,7 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 - `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键、空格、E 和 R，对应 `left/right/up/down/jump/interact/restart`。触摸按钮或自定义控制器用 `game.input.set(action, pressed)` 将按下或释放排到下一步。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
 - `new Game({scene, camera, touch: true})` 开启触控。左半屏按住后从落点拖动，偏移超过该轴长度的 4% 时触发方向键，可斜向移动。右半屏按下触发 `interact`，两指可以同时操作。松手、取消或失焦会释放相应控制。Web 只在显式启用时接管画布指针。原生窗口按实际屏幕比例扩展视野，保留原有取景。
 - 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`。用 `input.pressed(action)` 查询这一步是否刚按下，同一步松开仍为真，在 `onTick` 和 `afterPhysics` 多次读取都有效。按住时从下一步起只剩 `input.held(action)` 为真。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
-- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，传感器回调已处理。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
+- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，传感器回调和模型动画采样已完成。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
 - `body.move(x,z)` 设置持续水平速度，`applyImpulse(x,y,z)` 叠加速度，`teleport(x,y,z)` 以世界坐标瞬移并清零速度。默认竖直重力为 -18，平面玩法可传 `gravity: 0`。地板需显式挂接。
 - Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
 - `sensor` 仅报告进入和离开。一次性拾取用 `addPickup(level, mesh, { onCollect(item, actor) { … } })`。首次进入会先撤销挂接并隐藏网格，再通知游戏。同一步有多人进入时只消费一次。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。
@@ -326,6 +339,7 @@ game.input.on('interact', () => game.actors.interact(player));
 ```
 
 - 巡逻点使用父节点局部坐标，交互按世界距离选择范围内最近的可见角色。`game.assets.load(key, loader)` 复用加载结果，`spawn(key, create)` 克隆模板并共享几何和材质。
+- 存读档和重开使用同步接口。禁止在切关、其他存档操作或自定义存档回调中再次调用。恢复和重开先验证 JSON，再应用进度，重开最后写入存储。遇到失败时使用之前的快照恢复进度，并保留关卡存档。自定义 `restore` 必须接受自己的 `snapshot`，自定义存储须保证写失败时旧值不变。
 - `const save = game.save({ checkpoint: 'dock' })` 保存任务计数和自定义 JSON。新游戏先声明相同任务，再用 `game.load(save)` 恢复计数并取回数据，可在挂接物理和启动前执行。`Game` 默认使用宿主提供的同步存储，也可传 `storage` 和 `saveKey` 指定存储与槽位。`game.load()` 读取该槽位，无存储时由调用方保管存档。关卡与物体由游戏代码重建。
 - `game.worldPosition(object, target?)` 返回 Three 的 `Vector3`。多个挂点用 `game.worldPositions([hand, item])` 共享一次[场景查询](../../docs/scene-state.md)。只在显式查询或 `snapshot()` 时遍历场景并向 Rust 提交变更。首次全量，后续仅发送有变化的局部矩阵、父 ID、可见性及删除行。Rust 回传全部节点的世界矩阵和层级可见性。查询镜像独立于物理步和渲染桥。
 

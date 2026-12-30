@@ -19,6 +19,9 @@ export class ThirdPersonController {
   #moving = false;
   #sprinting = false;
   #occluded = false;
+  #detach;
+  #pending = false;
+  #lock;
 
   constructor(
     game,
@@ -37,7 +40,7 @@ export class ThirdPersonController {
       clearance = 0.2,
     } = {},
   ) {
-    if (body?.type !== 'character' || game?.physics?.byObject.get(body.object)?.body !== body)
+    if (body?.type !== 'character' || game?.physics?.get(body.object) !== body)
       throw TypeError('Expected a live character from this game');
     if (
       ![yaw, distance, height, aimHeight, lookAhead, sprintMultiplier, clearance].every(
@@ -88,6 +91,15 @@ export class ThirdPersonController {
     previous.placedPosition = camera.position.clone();
     previous.placedQuaternion = camera.quaternion.clone();
     previews.set(camera, previous);
+    // Only the input phase queues movement. Presentation uses the pose
+    // published by the current step, including support/platform motion.
+    this.#detach = game.afterPhysics(() => {
+      if (!this.#pending) return;
+      const target = this.#lock;
+      this.#pending = false;
+      this.#lock = undefined;
+      if (this.#enabled && game.physics.get(body.object) === body) this.#present(target);
+    });
   }
 
   get yaw() {
@@ -112,14 +124,18 @@ export class ThirdPersonController {
     this.#live();
     if (typeof value !== 'boolean') throw TypeError('Expected a boolean enabled flag');
     if (this.#enabled === value) return;
-    if (!value) this.#body.walk([0, 0]);
+    if (!value) {
+      this.#body.walk([0, 0]);
+      this.#pending = false;
+      this.#lock = undefined;
+    }
     this.#moving = this.#sprinting = false;
     this.#enabled = value;
   }
 
   #live() {
     if (!this.#game) throw Error('ThirdPersonController has been disposed');
-    if (this.#game.physics.byObject.get(this.#body.object)?.body !== this.#body)
+    if (this.#game.physics.get(this.#body.object) !== this.#body)
       throw Error('TIDE_STALE_HANDLE: released character');
   }
 
@@ -129,7 +145,7 @@ export class ThirdPersonController {
     this.#yaw = this.#options.yaw;
     this.#height = this.#options.height;
     this.#lookTick = this.#game.tick;
-    this.#follow(this.#body.worldPosition);
+    this.#queueView();
     return this;
   }
 
@@ -178,6 +194,7 @@ export class ThirdPersonController {
       [vx, vz] = filtered;
       // User code may have switched levels or paused during the callback.
       if (!this.#enabled) return this;
+      this.#live();
     }
     const moving = Math.hypot(vx, vz) > 1e-10;
     this.#body.walk(moving ? [vx, vz] : [0, 0], sprint ? sprintMultiplier : 1);
@@ -199,9 +216,27 @@ export class ThirdPersonController {
     this.#lookTick = tick;
     this.#yaw = yaw;
     this.#height = height;
-    this.#follow(position, lockOn && facing ? this.#target : undefined);
+    this.#queueView(lockOn && facing ? lockOn : undefined);
     previews.delete(this.#game.camera);
     return this;
+  }
+
+  #queueView(target) {
+    const { tick, physics } = this.#game;
+    if (tick > 0 && physics.tick < tick) {
+      this.#pending = true;
+      this.#lock = target;
+    } else {
+      this.#pending = false;
+      this.#lock = undefined;
+      this.#present(target);
+    }
+  }
+
+  #present(target) {
+    // A lock-on Object3D can itself have moved in this step.
+    const aim = target?.isObject3D ? target.getWorldPosition(this.#target) : target;
+    this.#follow(this.#body.worldPosition, aim);
   }
 
   #follow([x, y, z], target, probe = true) {
@@ -235,6 +270,9 @@ export class ThirdPersonController {
 
   dispose() {
     if (!this.#game) return;
+    this.#detach();
+    this.#detach = this.#lock = undefined;
+    this.#pending = false;
     const { camera, physics } = this.#game;
     const preview = previews.get(camera);
     if (preview?.owner === this) {
@@ -248,7 +286,7 @@ export class ThirdPersonController {
       }
       previews.delete(camera);
     }
-    if (this.#moving && physics.byObject.get(this.#body.object)?.body === this.#body)
+    if (this.#moving && physics.get(this.#body.object) === this.#body)
       this.#body.walk([0, 0]);
     this.#enabled = this.#moving = this.#sprinting = false;
     this.#game = this.#body = undefined;

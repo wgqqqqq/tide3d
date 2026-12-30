@@ -18,6 +18,7 @@ const loader = registerHooks({
     };
   },
 });
+const { PhysicsBridge } = await import('./physics.js');
 const { Game, Goals } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
@@ -294,7 +295,7 @@ test('level-owned capsule ascends a ramp, respects scaled input and releases old
   assert.notEqual(hero.support, retired[1]);
   game.levels.clear();
   game.step();
-  assert.equal(game.physics.byObject.size, 0);
+  assert.equal(game.physics.size, 0);
   game.stop();
 });
 
@@ -526,4 +527,23 @@ test('the floor coefficient limits slide without reversing it', () => {
   for (let i = 0; i < 21; i++) game.step();
   assert.ok(Math.abs(body.velocity[0]) < 1e-5);
   assert.ok(Math.abs(body.worldPosition[0] - 0.475) < 1e-4);
+});
+
+test('the physics scheduler needs no Game, renderer, camera, scene or animation clock', () => {
+  const simulation = new Simulation();
+  const physics = new PhysicsBridge({
+    gravity: 0, hz: 60, tick: () => physics.api.tick + 1, id: () => 1,
+    diagnose: () => assert.fail('unexpected ownership diagnostic'),
+  });
+  const node = new THREE.Object3D();
+  const body = physics.api.attach(node, { type: 'dynamic', size: [1, 1, 1] });
+  for (let i = 0; i < 3; i++) {
+    body.move(60, 0);
+    physics.submit(simulation, i);
+    assert.equal(physics.api.tick, i);
+    assert.equal(node.position.x, i);
+  }
+  body.destroy();
+  physics.submit(simulation, 3);
+  assert.equal(physics.api.size, 0);
 });

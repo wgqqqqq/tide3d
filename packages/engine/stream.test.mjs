@@ -178,3 +178,114 @@ test('disposer errors do not strand dependencies or other idle assets', async ()
   assert.throws(() => c.dispose(), /eviction/);
   assert.equal(c.stats.ready, 0);
 });
+
+test('a retired lease cannot read a replacement, and only the last user can trigger eviction', async () => {
+  const stream = new AssetStream({ budgetBytes: 0 });
+  let disposed = 0;
+  const ref = stream.define('mesh', () => ({ dispose: () => disposed++ }), { bytes: 1 });
+  const first = await ref.acquire();
+  const peer = await ref.acquire();
+  assert.equal(first.value, peer.value);
+  first.dispose();
+  assert.throws(() => first.value, /lease released/);
+  assert.equal(disposed, 0);
+  peer.dispose();
+  assert.equal(disposed, 1);
+  const next = await ref.acquire();
+  first.dispose();
+  assert.throws(() => first.value, /lease released/);
+  assert.equal(disposed, 1);
+  next.dispose();
+  assert.equal(disposed, 2);
+});
+
+test('a borrowed alias pins its dependency and rejects a second owner of the same object', async () => {
+  const stream = new AssetStream({ budgetBytes: 0 });
+  let drops = 0;
+  const value = { dispose: () => drops++ };
+  const source = stream.define('source', () => value, { bytes: 2 });
+  const borrowed = stream.define('alias', (x) => x, { needs: [source], borrowed: true, bytes: 1 });
+  const duplicate = stream.define('other', () => value, { bytes: 1 });
+  assert.throws(
+    () => stream.define('bad', () => value, { borrowed: true, dispose() {} }),
+    /borrowing/,
+  );
+  const lease = await borrowed.acquire();
+  assert.equal(lease.value, value);
+  await assert.rejects(duplicate.acquire(), /already has an owner/);
+  assert.equal(stream.stats.pinned, 2);
+  assert.equal(drops, 0);
+  lease.dispose();
+  assert.equal(drops, 1);
+  assert.equal(stream.stats.bytes, 0);
+});
+
+test('clearing a slot from inside spawn rolls back the new instance and its lease', async () => {
+  const stream = new AssetStream({ budgetBytes: 0 });
+  const slot = stream.slot(level());
+  const releases = [];
+  const scene = stream.define(
+    'door',
+    () => ({
+      spawn() {
+        slot.clear();
+        return {
+          dispose() {
+            releases.push('instance');
+          },
+        };
+      },
+      dispose() {
+        releases.push('asset');
+      },
+    }),
+    { bytes: 5 },
+  );
+  assert.equal(await slot.show(scene), undefined);
+  assert.equal(slot.key, undefined);
+  assert.equal(slot.current, undefined);
+  assert.deepEqual(releases, ['instance', 'asset']);
+  assert.equal(stream.stats.ready, 0);
+});
+
+test('one region owner unloads all cells even if a previous scene failed to retire', async () => {
+  const stream = new AssetStream({ budgetBytes: 0 });
+  let owned = 0;
+  const region = stream.regions(
+    {
+      own(value) {
+        owned++;
+        return value;
+      },
+    },
+    { radius: 2 },
+  );
+  const freed = [];
+  for (const key of ['a', 'b']) {
+    const ref = stream.define(
+      key,
+      () => ({
+        spawn() {
+          return {
+            dispose() {
+              if (key === 'a') throw Error('broken scene');
+            },
+          };
+        },
+        dispose() {
+          freed.push(key);
+        },
+      }),
+      { bytes: 3 },
+    );
+    region.add(ref, [0, 0]);
+  }
+  assert.equal(owned, 1);
+  region.update([0, 0]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(stream.stats.pinned, 2);
+  assert.throws(() => region.dispose(), AggregateError);
+  region.dispose();
+  assert.deepEqual(freed, ['a', 'b']);
+  assert.equal(stream.stats.bytes, 0);
+});

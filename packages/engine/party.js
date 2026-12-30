@@ -64,7 +64,7 @@ export class Party {
     level.onLeave(() => {
       this.#active = false;
     });
-    level.persist('party:' + id, {
+    level.persist({
       save: () => this.snapshot(),
       restore: (state) => {
         try {

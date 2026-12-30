@@ -1,4 +1,5 @@
 import { regions } from './regions.js';
+import { Resource, disposeAll } from './resource.js';
 
 function size(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes < 0)
@@ -6,16 +7,8 @@ function size(bytes) {
   return bytes;
 }
 
-function cleanup(leases) {
-  const errors = [];
-  for (const lease of leases) {
-    try {
-      lease.dispose();
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-  if (errors.length) throw new AggregateError(errors, 'Asset cleanup failed');
+function drop(value) {
+  return value?.dispose?.();
 }
 
 // Definitions form a DAG: a loader may name only handles already in this stream.
@@ -46,7 +39,7 @@ export class AssetStream {
     for (const entry of this.#entries.values()) {
       if (entry.ready) {
         ready++;
-        if (entry.refs) pinned++;
+        if (entry.ready.resource.active || entry.waiters) pinned++;
       } else if (entry.pending) loading++;
     }
     return {
@@ -59,22 +52,33 @@ export class AssetStream {
     };
   }
 
-  define(key, load, { bytes = 0, needs = [], dispose = (value) => value?.dispose?.() } = {}) {
+  define(key, load, { bytes = 0, needs = [], dispose, borrowed = false } = {}) {
     if (this.#closed) throw Error('Asset stream is closed');
     if (typeof key !== 'string' || !key || this.#entries.has(key))
       throw Error('Invalid or duplicate asset: ' + key);
-    if (typeof load !== 'function' || typeof dispose !== 'function')
-      throw TypeError('Expected asset loader and disposer');
+    if (
+      typeof load !== 'function' ||
+      typeof borrowed !== 'boolean' ||
+      (dispose !== undefined && (borrowed || typeof dispose !== 'function'))
+    )
+      throw TypeError('Expected a loader and either borrowing or an owned disposer');
     const dependencies = Array.from(needs);
     if (!dependencies.every((ref) => ref && this.#entries.get(ref.key)?.handle === ref)) {
       throw Error('Unknown asset dependency for ' + key);
     }
     const handle = Object.freeze({
       key,
-      acquire: () => this.#acquire(entry),
+      acquire: (scope) => this.#acquire(entry, scope),
       preload: async () => (await this.#acquire(entry)).dispose(),
     });
-    const entry = { handle, bytes: size(bytes), load, dependencies, dispose, refs: 0 };
+    const entry = {
+      handle,
+      bytes: size(bytes),
+      load,
+      dependencies,
+      dispose: borrowed ? undefined : (dispose ?? drop),
+      waiters: 0,
+    };
     this.#entries.set(key, entry);
     return handle;
   }
@@ -88,36 +92,39 @@ export class AssetStream {
       if (failed) throw failed.reason;
       if (this.#closed) throw Error('Asset stream is closed');
       const value = await entry.load(...leases.map((lease) => lease.value));
-      entry.ready = { value, leases };
+      entry.ready = { resource: new Resource(value, entry.dispose), leases };
       this.#bytes += entry.bytes;
     } catch (error) {
-      cleanup(leases);
-      throw error;
+      disposeAll(leases, 'Asset load and dependency cleanup failed', error);
     } finally {
       entry.pending = undefined;
     }
   }
 
-  async #acquire(entry) {
+  // Waiters protect a just-loaded result until each request has either
+  // acquired its own lease or observed shutdown. Stale leases lose read access.
+  async #acquire(entry, scope) {
     if (this.#closed) throw Error('Asset stream is closed');
-    entry.refs++;
+    entry.waiters++;
     this.#idle.delete(entry);
-    let held = true;
-    const dispose = () => {
-      if (!held) return;
-      held = false;
-      if (--entry.refs === 0 && entry.ready) {
+    try {
+      if (!entry.ready) await (entry.pending ??= this.#load(entry));
+    } finally {
+      entry.waiters--;
+    }
+    const idle = () => {
+      if (!entry.waiters) {
         this.#idle.add(entry);
         this.#trim();
       }
     };
+    const lease = entry.ready.resource.acquire(idle);
     try {
-      if (!entry.ready) await (entry.pending ??= this.#load(entry));
       if (this.#closed) throw Error('Asset stream is closed');
-      return { value: entry.ready.value, dispose };
+      if (scope !== undefined) scope.own(lease);
+      return lease;
     } catch (error) {
-      dispose();
-      throw error;
+      disposeAll([lease], 'Lease rejected and cleanup failed', error);
     }
   }
 
@@ -129,17 +136,12 @@ export class AssetStream {
       while (this.#idle.size && (this.#closed || this.#bytes > this.#budget)) {
         const entry = this.#idle.values().next().value;
         this.#idle.delete(entry);
-        const { value, leases } = entry.ready;
+        const { resource, leases } = entry.ready;
         entry.ready = undefined;
         this.#bytes -= entry.bytes;
         this.#evictions++;
         try {
-          entry.dispose(value);
-        } catch (err) {
-          errors.push(err);
-        }
-        try {
-          cleanup(leases);
+          disposeAll([resource, ...leases], 'Asset cleanup failed');
         } catch (err) {
           errors.push(err);
         }
@@ -153,17 +155,25 @@ export class AssetStream {
   regions(level, options) {
     if (this.#closed) throw Error('Asset stream is closed');
     return level.own(
-      regions(this, level, options, (ref) => ref && this.#entries.get(ref.key)?.handle === ref),
+      regions(
+        () => this.#slot(level),
+        options,
+        (ref) => !this.#closed && ref && this.#entries.get(ref.key)?.handle === ref,
+      ),
     );
   }
 
   slot(level) {
+    return level.own(this.#slot(level));
+  }
+
+  #slot(level) {
     if (this.#closed) throw Error('Asset stream is closed');
     let generation = 0,
       closed = false,
       current;
     const release = (old) => {
-      if (old) cleanup([old.instance, old.lease]);
+      if (old) disposeAll([old.instance, old.lease], 'Scene slot cleanup failed');
     };
     const slot = {
       get current() {
@@ -180,19 +190,29 @@ export class AssetStream {
         let lease;
         try {
           lease = await ref.acquire();
-          if (request !== generation || this.#closed) return;
-          // Mount before releasing the previous scene, so a bad layout cannot blank the screen.
-          const instance = lease.value.spawn(level);
-          const old = current;
-          current = { instance, lease, key: ref.key };
-          lease = undefined;
-          release(old);
-          return instance;
         } catch (error) {
           if (request === generation && !this.#closed) throw error;
-        } finally {
-          lease?.dispose();
+          return;
         }
+        if (request !== generation || this.#closed) return lease.dispose();
+        // Mount before releasing the previous scene. A callback during spawn
+        // may have cleared this slot or moved the level to another generation.
+        let instance;
+        try {
+          instance = lease.value.spawn(level, () => {
+            // Manual instance retirement must also relinquish its slot.
+            if (current?.lease !== lease) return;
+            current = undefined;
+            lease.dispose();
+          });
+        } catch (error) {
+          disposeAll([lease], 'Scene mount and release failed', error);
+        }
+        if (request !== generation || this.#closed) return release({ instance, lease });
+        const old = current;
+        current = { instance, lease, key: ref.key };
+        release(old);
+        if (current?.instance === instance) return instance;
       },
       clear() {
         generation++;
@@ -205,7 +225,7 @@ export class AssetStream {
         slot.clear();
       },
     };
-    return level.own(slot);
+    return slot;
   }
 
   dispose() {

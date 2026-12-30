@@ -10,12 +10,12 @@ const positive = (n) => Number.isFinite(n) && n > 0;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export function addNPC(level, id, object, options) {
-  return new NPC(level, id, object, options);
+  return level.use('npc:' + id, (scope) => new NPC(scope, id, object, options));
 }
 
 // Patrol and custom behaviours share one level-owned navigator. A controller
 // has no knowledge of a particular interaction, reward or combat model.
-export class NPC {
+class NPC {
   #grid;
   #origin;
   #scale;
@@ -126,9 +126,9 @@ export class NPC {
         if (task[key] !== undefined && typeof task[key] !== 'function')
           invalid('invalid behavior hook ' + key);
     }
-    level.inspect('npc:' + id, () => this.snapshot());
+    level.inspect(() => this.snapshot());
     if (persist)
-      level.persist('npc:' + id, {
+      level.persist({
         save: () => this.#save(),
         restore: (data) => {
           try {

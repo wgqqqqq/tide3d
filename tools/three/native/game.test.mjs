@@ -86,6 +86,10 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
   assert.deepEqual(compute, ['gpu-kernel.js', 'instance-binding.js']);
   assert.deepEqual(await measure('GpuKernel', '/compute'), compute);
 
+  const animation = await measure('AnimationPlayer');
+  assert.ok(animation.includes('animation.js'));
+  assert.deepEqual(animation.filter((id) => !['animation.js', 'position-owner.js', 'resource.js'].includes(id)), []);
+
   const game = await measure('Game');
   assert.ok(game.length > 0);
   assert.deepEqual(

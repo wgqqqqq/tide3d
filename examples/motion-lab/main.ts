@@ -119,7 +119,7 @@ game.levels.add('relay', (level) => {
       };
     };
     let last = '';
-    level.onTick(() => {
+    level.afterPhysics(() => {
       beacon.scale.setScalar(Math.max(1, beacon.scale.x - 0.045));
       const caption = (motion.base + ' ' + motion.state).toUpperCase();
       const meter = Math.round(100 * motion.progress);

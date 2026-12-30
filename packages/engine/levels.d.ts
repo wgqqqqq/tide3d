@@ -34,7 +34,33 @@ export interface ZoneOptions {
   onEnter?: () => void;
   onExit?: () => void;
 }
+/** Resources and callbacks registered here retire together. The level root
+ * is borrowed. Use add() for objects that should retire with the component. */
+export interface ComponentScope {
+  readonly id: string;
+  readonly root: Group;
+  add(node: Object3D): void;
+  register: Level['register'];
+  actor: Level['actor'];
+  body: Level['body'];
+  onTick: Level['onTick'];
+  afterPhysics: Level['afterPhysics'];
+  onReady: Level['onReady'];
+  onInput: Level['onInput'];
+  onRelease: Level['onRelease'];
+  onLeave: Level['onLeave'];
+  own: Level['own'];
+  inspect(read: () => unknown): () => void;
+  persist<T>(hooks: { save(): T; restore(data: T): void }): void;
+  /** Release this instance only, even if another component reuses the ID. */
+  dispose(): void;
+}
+
 export interface Level {
+  /** Install synchronously and return the original model. IDs are local to this level. */
+  use<T>(id: string, setup: (scope: ComponentScope) => T extends PromiseLike<unknown> ? never : T): T;
+  /** Detach now, including persistence and observers. False if already absent. */
+  remove(id: string): boolean;
   readonly name: string;
   readonly root: Group;
   /** Once, after the next committed physics batch including tick 0. Cancelled on leave. */
@@ -76,9 +102,10 @@ export interface Level {
   barrier(object: Object3D, options: BarrierOptions): Barrier;
   body<T extends Object3D>(object: T, options: BodyOptions): Body<T>;
   onTick(callback: (step: { tick: number; delta: number }) => void): () => void;
-  /** After each fixed tick's physics and events. Cancelled on level exit or failed build. */
+  /** After each fixed tick's physics, events and animation. Cancelled on level exit or failed build. */
   afterPhysics: Game['afterPhysics'];
-  onLeave(cleanup: () => void): void;
+  /** Synchronous only. A returned promise is reported in the cleanup AggregateError. */
+  onLeave<T>(cleanup: () => T extends PromiseLike<unknown> ? never : T): void;
   own<T extends { dispose(): void }>(resource: T): T;
 }
 

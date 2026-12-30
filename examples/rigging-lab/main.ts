@@ -96,7 +96,7 @@ game.levels.add('dynamo', (level) => {
           .angleTo(reference.bone(bone).quaternion.clone().normalize()),
       );
     let last = '';
-    level.onTick(({ tick }) => {
+    level.afterPhysics(({ tick }) => {
       pilot.bone(shoulder).getWorldPosition(origin);
       goal.copy(origin);
       goal.x -= far ? 0.83 : 0.31;

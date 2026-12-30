@@ -2,12 +2,14 @@ import type { Level } from './levels.js';
 import type { SceneAsset, SceneInstance } from './scene-asset.js';
 
 export interface AssetLease<T> {
+  /** Reading the value after disposal throws. */
   readonly value: T;
   dispose(): void;
 }
 export interface AssetRef<T> {
   readonly key: string;
-  acquire(): Promise<AssetLease<T>>;
+  /** A level or component can own the lease. Late results cannot enter a retired scope. */
+  acquire(scope?: Pick<Level, 'own'>): Promise<AssetLease<T>>;
   /** Warm the cache without reserving memory after loading. */
   preload(): Promise<void>;
 }
@@ -36,7 +38,10 @@ export class AssetStream {
   define<T, const D extends readonly AssetRef<unknown>[] = []>(
     key: string,
     loader: (...dependencies: Values<D>) => T | Promise<T>,
-    options?: { bytes?: number; needs?: D; dispose?: (value: T) => void },
+    options?: { bytes?: number; needs?: D } & (
+      | { borrowed?: false; dispose?: (value: T) => void }
+      | { borrowed: true; dispose?: never }
+    ),
   ): AssetRef<T>;
   regions(
     level: Level,

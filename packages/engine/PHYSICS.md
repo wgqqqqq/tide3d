@@ -43,8 +43,11 @@ level.afterPhysics(() => {
 `game.input.pressed(action)` 表示本固定步内动作至少一次从松开变为按下。`onTick` 和 `afterPhysics` 都能重复读取。即使同一步内已松开，`pressed` 仍为 `true`，此时 `held` 为 `false`。零步帧保留待处理输入，持续按住时后续补步不会重复触发。
 
 1. 输入和 `onTick` 读取上一步位姿，提交本步移动。Rust 完成碰撞后，SDK 更新 `body.worldPosition`、速度、接地状态和 Three 对象，执行待处理的 `level.onReady`，再分发碰撞和传感器事件。
-2. `game.afterPhysics` 和 `level.afterPhysics` 按订阅顺序同步执行，收到同一步的 `{ tick, delta }`。可在这里查询距离、调用 `game.actors.interact(player)` 或保存交互结果。存档仍由游戏显式选择数据。此时提交的移动或瞬移会在下一步生效。
-3. 每个固定步执行一次，`delta` 为 1/60 秒。初始化的 tick 0、零步帧和绘制都不会触发。固定步回调内可调用 `game.advance(0, events)` 将输入排到下一步或指定的未来 tick，返回 0，不推进时钟。回调内调用 `game.step()` 或传入正秒数的 `game.advance()` 会抛错。
+2. `game.models` 驱动的自动动画在事件之后采样。动画改变父节点时，SDK 将子刚体重新映射到原来的世界坐标。用物理控制角色根节点，把骨骼动画放在视觉子树。两个系统同时绑定同一个节点的位置会抛出 `TIDE_POSITION_OWNER`。
+3. `game.afterPhysics` 和 `level.afterPhysics` 按订阅顺序同步执行，收到同一步的 `{ tick, delta }`。可在这里查询距离、调用 `game.actors.interact(player)` 或保存交互结果。存档仍由游戏显式选择数据。此时提交的移动或瞬移会在下一步生效。
+4. 每个固定步执行一次，`delta` 为 1/60 秒。初始化的 tick 0、零步帧和绘制都不会触发。固定步回调内可调用 `game.advance(0, events)` 将输入排到下一步或指定的未来 tick，返回 0，不推进时钟。回调内调用 `game.step()` 或传入正秒数的 `game.advance()` 会抛错。
+
+`game.physics.get(node)` 获取当前句柄，未附加时返回 `undefined`。`size` 是已绑定的数量。`game.physics.tick` 表示最近完成的模拟步，启动前是 −1。`bridge` 返回计数副本。句柄销毁后立即失效，尚未提交的刚体会连同初始命令一起取消，不占用 Rust 代次。只有调度器可以提交命令和回写位姿。
 
 两种订阅都返回取消函数。取消立即生效，关卡订阅在退出或构建失败时自动取消。每步在消费输入后、执行 `onTick` 前确定本步订阅。在 `onTick`、物理事件或 `afterPhysics` 中新增的订阅从下一步开始，切关时也遵循此规则。需要跨关卡观察时使用 `game.afterPhysics`。
 

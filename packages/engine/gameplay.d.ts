@@ -31,6 +31,7 @@ export interface Prefab<T extends Object3D = Object3D> {
 }
 
 export class GameAssets {
+  /** Borrowed value. Removing its key cancels any outstanding lookup. */
   load<T>(key: string, loader: () => T): T;
   spawn<T extends Object3D>(key: string, create: () => T): T;
   /**
@@ -45,4 +46,6 @@ export class GameAssets {
   /** Evict immediately. Prefab cleanup waits for the last owning level to exit. */
   release(key: string): boolean;
   clear(): void;
+  /** Permanently close this cache, including outstanding lookups. */
+  dispose(): void;
 }

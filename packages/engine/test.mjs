@@ -224,7 +224,8 @@ test('world translation survives parent motion, illegal writes and slot reuse', 
   next.move(60, 0);
   game.step();
   assert.equal(next.worldPosition[0], 12);
-  assert.equal(actor(game.snapshot()).body.generation, 3);
+  // Unpublished attachments consume no Rust generation.
+  assert.equal(actor(game.snapshot()).body.generation, 2);
   assert.equal(actor(original).body.generation, 1);
 });
 
@@ -715,7 +716,7 @@ test('level transitions retire bodies, hooks and only explicitly owned resources
   assert.equal(ticks, 2);
   assert.equal(exits, 1);
   assert.equal(scene.children.length, 1);
-  assert.equal(game.physics.byObject.size, 1);
+  assert.equal(game.physics.size, 1);
   assert.equal(
     game.assets.load('floor', () => null),
     shared,
@@ -799,4 +800,60 @@ test('key aliases and panel buttons share game actions and detach on stop', (t) 
   assert.equal(game.input.held('map'), false);
   game.stop();
   assert.equal(windowEvents.has('pointerdown'), false);
+});
+
+test('only the scheduler publishes physics poses and identities', () => {
+  const { game, player, body } = setup();
+  const other = setup().game;
+  assert.equal(game.physics.tick, -1);
+  assert.equal(game.physics.get(player), body);
+  assert.equal(game.physics.submit, undefined);
+  assert.equal(game.physics.byObject, undefined);
+  assert.throws(() => { game.tick = 90; }, TypeError);
+  assert.throws(() => { game.physics = other.physics; }, TypeError);
+  assert.throws(() => other.physics.attach(player, { type: 'dynamic' }), /TIDE_POSITION_OWNER/);
+  game.start();
+  const report = game.physics.bridge;
+  report.calls = 0;
+  assert.equal(game.snapshot().bridge.calls, 1);
+  assert.equal(game.physics.tick, 0);
+  body.destroy();
+  assert.equal(game.physics.get(player), undefined);
+  const replacement = other.physics.attach(player, { type: 'dynamic' });
+  assert.throws(() => body.destroy(), /TIDE_STALE_HANDLE/);
+  assert.equal(other.physics.get(player), replacement);
+});
+
+test('unpublished bodies cancel all commands without reading an invalid scene transform', () => {
+  const { game, player, body } = setup();
+  player.scale.setScalar(0);
+  body.applyImpulse(1, 2, 3);
+  body.destroy();
+  assert.throws(() => body.destroy(), /TIDE_STALE_HANDLE/);
+  player.scale.setScalar(1);
+  const live = game.physics.attach(player, { type: 'dynamic' });
+  live.move(6, 0);
+  game.start();
+  assert.equal(actor(game.snapshot()).body.generation, 1);
+  game.step();
+  assert.deepEqual(live.velocity, [6, 0, 0]);
+  assert.equal(game.physics.size, 1);
+});
+
+test('same callback identity cannot revive a cancelled fixed-step subscription', () => {
+  const { game } = setup();
+  const seen = [];
+  const collect = ({tick}) => seen.push(tick);
+  const release = game.afterPhysics(collect);
+  game.afterPhysics(collect);
+  game.onTick(({tick}) => {
+    if (tick === 1) {
+      release();
+      game.afterPhysics(collect);
+    }
+  });
+  game.start();
+  game.step();
+  game.step();
+  assert.deepEqual(seen, [1, 2, 2]);
 });

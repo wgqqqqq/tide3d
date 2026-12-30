@@ -78,6 +78,7 @@ function overlap(a, b) {
 // its own level scope so teardown removes IDs, tags and bodies together.
 export function buildSite(
   level,
+  owner,
   scopeFor,
   id,
   {
@@ -354,8 +355,8 @@ export function buildSite(
   };
   const initial = active;
   active = false;
-  if (persist) level.persist('build:' + id, { save: snapshot, restore });
-  level.own(site);
+  owner.own(site);
+  if (persist) owner.persist({ save: snapshot, restore });
   setActive(initial);
   return site;
 }

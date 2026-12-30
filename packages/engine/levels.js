@@ -1,3 +1,4 @@
+import { Resource } from './resource.js';
 import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
@@ -10,16 +11,23 @@ export const levelTransition = Symbol('levelTransition');
 // Scene assets and building scopes can retire clones, tags and bodies together.
 export const sceneScope = Symbol('sceneScope');
 
+function own(scope, resource) {
+  if (typeof resource?.dispose !== 'function') throw TypeError('Expected a disposable resource');
+  const owner = new Resource(resource, (value) => value.dispose());
+  scope.onLeave(() => owner.dispose());
+  return resource;
+}
+
 function forget(cleanups, callback) {
   const i = cleanups?.indexOf(callback) ?? -1;
   if (i !== -1) cleanups.splice(i, 1);
 }
 
-function unwind(cleanups) {
+function unwind(cleanups, owner) {
   const errors = [];
   for (const cleanup of cleanups.reverse()) {
     try {
-      cleanup();
+      synchronous(cleanup(), 'cleanup', owner);
     } catch (error) {
       errors.push(error);
     }
@@ -35,7 +43,8 @@ function key(value, kind) {
 
 function synchronous(value, action, id) {
   if (typeof value?.then !== 'function') return value;
-  value.catch?.(() => {});
+  // Observe rejected promises and thenables even when we reject their use.
+  Promise.resolve(value).catch(() => {});
   throw TypeError('Expected synchronous ' + action + ' for "' + id + '"');
 }
 
@@ -105,8 +114,9 @@ class Level {
   #tags = new Map();
   #saved;
   #writers = new Map();
+  #writerVersion = 0;
   #observations = new Map();
-  #zones = new Map();
+  #components = new Map();
   // Level-local readbacks are separate from checkpoints. Custom data lives
   // under components so it cannot overwrite core fields such as tick or seed.
   inspect(id, read) {
@@ -139,7 +149,9 @@ class Level {
   assets = new GameAssets();
   root = new Group();
   constructor(game, name, saved = {}) {
-    this.#saved = saved;
+    // The installed row is owned by Progress. A local detach must not mutate
+    // a previously accepted checkpoint (or the row of a failed transition).
+    this.#saved = { ...saved };
     this.#game = game;
     this.name = name;
     this.root.name = name;
@@ -147,7 +159,7 @@ class Level {
     // resource disposer must not prevent detaching the scene.
     this.onLeave(() => this.root.clear());
     this.onLeave(() => this.root.removeFromParent());
-    this.onLeave(() => this.assets.clear());
+    this.onLeave(() => this.assets.dispose());
     this.detail = this.own(new DetailLevels());
   }
   [levelHost](...ids) {
@@ -204,7 +216,6 @@ class Level {
   zone(id, object, { center, radius, exitRadius = radius, enabled = () => true, onEnter, onExit }) {
     this.#live();
     key(id, 'zone ID');
-    if (this.#zones.has(id)) throw Error('Duplicate zone ID ' + id);
     if (
       !object?.isObject3D ||
       !Array.isArray(center) ||
@@ -225,21 +236,112 @@ class Level {
         return inside;
       },
     };
-    this.#zones.set(id, zone);
-    this[inspectGroup]('zones', id, () => zone.inside);
-    this.onTick(() => {
-      if (!enabled()) return;
-      const p = object.position;
-      const next = (p.x - x) ** 2 + (p.z - z) ** 2 <= (inside ? exitRadius : radius) ** 2;
-      if (next === inside) return;
-      inside = next;
-      if (inside) onEnter?.();
-      else onExit?.();
+    return this.use('zone:' + id, (scope) => {
+      scope[inspectGroup]('zones', id, () => zone.inside);
+      scope.onTick(() => {
+        if (!enabled()) return;
+        const p = object.position;
+        const next = (p.x - x) ** 2 + (p.z - z) ** 2 <= (inside ? exitRadius : radius) ** 2;
+        if (next === inside) return;
+        inside = next;
+        if (inside) onEnter?.();
+        else onExit?.();
+      });
+      scope.onLeave(() => {
+        inside = false;
+      });
+      return zone;
     });
-    this.onLeave(() => {
-      inside = false;
-    });
-    return zone;
+  }
+
+  // A factory gets its own teardown stack. Its return value stays a plain
+  // object, never a proxy. Only explicitly owned resources get disposed.
+  use(id, setup) {
+    this.#live();
+    // Unnamed, non-persistent adapters use a private symbol.
+    if (typeof id !== 'symbol') key(id, 'component ID');
+    if (this.#components.has(id)) throw Error('Duplicate component ID ' + id);
+    if (typeof setup !== 'function') throw TypeError('Expected a component factory');
+    const scope = this[sceneScope](id);
+    this.#components.set(id, scope);
+    let mounted = false;
+    scope.onLeave(() => this.#components.delete(id));
+    const listen = (start) => {
+      scope.live();
+      const stop = start();
+      scope.onLeave(stop);
+      return () => {
+        scope.forget(stop);
+        stop();
+      };
+    };
+    const step = (phase, callback) => {
+      if (typeof callback !== 'function') throw TypeError('Expected a step callback');
+      return listen(() => this.#game[phase]((time) => callback(time)));
+    };
+    const observe = (group, name, read) => listen(() => this[inspectGroup](group, name, read));
+    const context = {
+      id,
+      root: this.root,
+      dispose: scope.dispose,
+      onLeave: scope.onLeave,
+      own: (value) => {
+        scope.live();
+        return own(scope, value);
+      },
+      add: scope.add,
+      register: scope.register,
+      body: scope.body,
+      actor: (node, options) => {
+        scope.live();
+        return this.#actor(node, options, scope);
+      },
+      onTick: (callback) => step('onTick', callback),
+      afterPhysics: (callback) => step('afterPhysics', callback),
+      onReady: (callback) => listen(() => this.onReady(callback)),
+      onInput: (action, callback) => listen(() => this.#input('on', action, callback)),
+      onRelease: (action, callback) => listen(() => this.#input('onRelease', action, callback)),
+      [inspectGroup]: observe,
+      inspect: (read) => observe('components', id, read),
+      persist: (hooks) => {
+        scope.live();
+        this.persist(id, hooks);
+        try {
+          scope.onLeave(() => {
+            this.#writers.delete(id);
+            this.#writerVersion++;
+            // Explicit removal retires the row even if another mount is
+            // pending. Failed setup can be retried with the original save.
+            if (mounted && this.#saved) delete this.#saved[id];
+          });
+        } catch (error) {
+          // restore() may itself remove the component or change levels.
+          if (this.#writers.get(id) === hooks) this.#writers.delete(id);
+          throw error;
+        }
+      },
+    };
+    try {
+      const result = synchronous(setup(context), 'component setup', id);
+      scope.live();
+      mounted = true;
+      return result;
+    } catch (error) {
+      try {
+        scope.dispose();
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'Component setup and cleanup failed: ' + id);
+      }
+      throw error;
+    }
+  }
+
+  remove(id) {
+    this.#live();
+    const scope = this.#components.get(key(id, 'component ID'));
+    if (!scope) return false;
+    scope.dispose();
+    return true;
   }
   // Never hand a component a reference into the last committed checkpoint.
   persist(id, hooks) {
@@ -250,6 +352,7 @@ class Level {
     if (typeof hooks?.save !== 'function' || typeof hooks.restore !== 'function')
       throw TypeError('Expected save and restore callbacks for "' + id + '"');
     this.#writers.set(id, hooks);
+    this.#writerVersion++;
     try {
       if (Object.hasOwn(this.#saved, id)) {
         synchronous(hooks.restore(copyState(this.#saved[id])), 'restoration', id);
@@ -265,8 +368,12 @@ class Level {
     const snapshot = new Map(
       this.#pending.size || this.#ready.size ? Object.entries(this.#saved) : [],
     );
+    // A hook may unload itself and mount a new writer with the same key.
+    // A live Map iterator could otherwise visit that key indefinitely.
+    const version = this.#writerVersion;
     for (const [id, hooks] of this.#writers) {
       snapshot.set(id, synchronous(hooks.save(), 'save', id));
+      if (version !== this.#writerVersion) throw Error('Checkpoint bindings changed during save');
     }
     if (snapshot.size) return copyState(Object.fromEntries(snapshot));
   }
@@ -285,6 +392,9 @@ class Level {
     return awaitMount(resource, this.#pending, token, true);
   }
   actor(object, options) {
+    return this.#actor(object, options, this);
+  }
+  #actor(object, options, owner) {
     this.#live();
     if (!object?.isObject3D || object === this.root || object.isScene)
       throw TypeError('Expected an actor Object3D');
@@ -294,8 +404,8 @@ class Level {
       if (!current) throw Error('Actor already belongs to a different scene or level');
     }
     const actor = this.#game.actors.add(object, options);
-    this.onLeave(() => actor.remove());
-    if (!object.parent) this.root.add(object);
+    owner.onLeave(() => actor.remove());
+    if (!object.parent) owner.add(object);
     return actor;
   }
   mount(panel, bounds) {
@@ -324,12 +434,15 @@ class Level {
     return this.#listen('onRelease', action, callback);
   }
   #listen(method, action, callback) {
+    const stop = this.#input(method, action, callback);
+    this.onLeave(stop);
+    return stop;
+  }
+  #input(method, action, callback) {
     this.#live();
     if (typeof callback !== 'function') throw TypeError('Expected an input callback');
     // Keep subscriptions distinct even when two levels use the same function.
-    const stop = this.#game.input[method](action, (event) => callback(event));
-    this.onLeave(stop);
-    return stop;
+    return this.#game.input[method](action, (event) => callback(event));
   }
   onLeave(cleanup) {
     this.#live();
@@ -338,9 +451,8 @@ class Level {
   }
   // Explicit ownership prevents disposal of shared materials used by another level.
   own(resource) {
-    if (typeof resource?.dispose !== 'function') throw TypeError('Expected a disposable resource');
-    this.onLeave(() => resource.dispose());
-    return resource;
+    this.#live();
+    return own(this, resource);
   }
   onTick(callback) {
     this.#live();
@@ -389,7 +501,7 @@ class Level {
     let body,
       disposed = false;
     function detach() {
-      if (body && physics.byObject.get(object)?.body === body) body.destroy();
+      if (body && physics.get(object) === body) body.destroy();
       body = undefined;
     }
     function setEnabled(value) {
@@ -439,22 +551,31 @@ class Level {
     const physics = this.#game.physics;
     const body = physics.attach(object, options);
     owner.onLeave(() => {
-      if (physics.byObject.get(object)?.body === body) body.destroy();
+      if (physics.get(object) === body) body.destroy();
     });
     return body;
   }
-  [sceneScope]() {
+  [sceneScope](name = this.name) {
     this.#live();
     let cleanups = [];
+    const live = () => {
+      if (!cleanups) throw Error('Inactive scope');
+      this.#live();
+    };
     const scope = {
+      live,
       onLeave(callback) {
-        if (!cleanups) throw Error('Inactive scene');
+        live();
+        if (typeof callback !== 'function') throw TypeError('Expected a cleanup function');
         cleanups.push(callback);
       },
       forget(callback) {
         forget(cleanups, callback);
       },
       add: (node) => {
+        live();
+        if (!node?.isObject3D || node === this.root || node.parent || this.#scopes.has(node))
+          throw TypeError('Expected a detached, unowned Object3D');
         scope.onLeave(() => {
           this.#scopes.delete(node);
           node.removeFromParent();
@@ -462,11 +583,13 @@ class Level {
         this.#scopes.set(node, scope);
         this.add(node);
       },
-      register: (id, node, tags) => {
+      register: (id, node, tags = []) => {
+        live();
         this.register(id, node, tags);
+        const ownedTags = tags.slice();
         scope.onLeave(() => {
           this.#objects.delete(id);
-          for (const tag of tags) {
+          for (const tag of ownedTags) {
             const members = this.#tags.get(tag);
             const count = members.get(node);
             if (count > 1) members.set(node, count - 1);
@@ -474,15 +597,19 @@ class Level {
             if (!members.size) this.#tags.delete(tag);
           }
         });
+        return node;
       },
-      body: (object, options) => this.#attach(object, options, scope),
+      body: (object, options) => {
+        live();
+        return this.#attach(object, options, scope);
+      },
       dispose: () => {
         if (!cleanups) return;
         const list = cleanups;
         cleanups = null;
         // Repeated load/unload must not accumulate stale closures.
         forget(this.#cleanups, scope.dispose);
-        const errors = unwind(list);
+        const errors = unwind(list, String(name));
         if (errors.length) throw new AggregateError(errors, 'Scene cleanup failed');
       },
     };
@@ -495,12 +622,12 @@ class Level {
     this.#cleanups = null;
     this.#pending.clear();
     this.#ready.clear();
-    const errors = unwind(list);
+    const errors = unwind(list, this.name);
     this.#objects.clear();
     this.#tags.clear();
     this.#writers.clear();
     this.#observations.clear();
-    this.#zones.clear();
+    this.#components.clear();
     this.#saved = undefined;
     if (errors.length) throw new AggregateError(errors, 'Level cleanup failed');
   }

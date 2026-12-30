@@ -140,3 +140,39 @@ test('game-wide progress can be an unrelated synchronous model', () => {
   assert.equal(game.load(saved), 'notes');
   assert.equal(selected, 'blue');
 });
+
+test('a rejected progress replacement cannot poison storage or the active checkpoint', () => {
+  const storage = memory();
+  let value = { count: 4 };
+  const progress = {
+    initial: () => ({ count: -1 }),
+    snapshot: () => value,
+    restore(next) {
+      value.count = next.count;
+      if (value.count < 0) throw Error('negative count');
+    },
+  };
+  const slot = new Progress({ storage, progress, saveKey: 'slot' });
+  const saved = slot.save('before');
+  assert.throws(() => slot.restart('after'), /negative count/);
+  assert.deepEqual(JSON.parse(storage.getItem('slot')), saved);
+  assert.deepEqual(value, saved.progress);
+  assert.throws(() => slot.load({ ...saved, progress: { count: -2 } }), /negative count/);
+  assert.deepEqual(value, saved.progress);
+  assert.equal(slot.load(), 'before');
+});
+
+test('checkpoint operations have one synchronous writer, including storage callbacks', () => {
+  const storage = memory();
+  const slot = new Progress({ storage });
+  const write = storage.setItem;
+  storage.setItem = () => slot.load();
+  assert.throws(() => slot.save(1), /Nested checkpoint/);
+  storage.setItem = async () => { throw Error('unsupported store'); };
+  assert.throws(() => slot.save(2), /synchronous/);
+  storage.setItem = write;
+  assert.equal(slot.save(3).data, 3);
+  assert.equal(slot.load(), 3);
+  const progress = { initial: () => 0, snapshot: async () => 1, restore() {} };
+  assert.throws(() => new Progress({ progress }).save(4), /synchronous/);
+});

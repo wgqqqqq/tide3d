@@ -418,7 +418,9 @@ test('addRPG owns ticks, pause, departure, re-entry and explicit save restoratio
   let hero;
   game.levels.add('dock', (level) => {
     hero = addRPG(level, 'hero', campaignOptions(), { enabled: () => playing });
-    assert.throws(() => addRPG(level, 'hero', campaignOptions()), /Duplicate persistent ID/);
+    const before = hero.snapshot();
+    assert.throws(() => addRPG(level, 'hero', campaignOptions()), /Duplicate component ID rpg:hero/);
+    assert.deepEqual(hero.snapshot(), before);
   });
   game.levels.add('inn', () => {});
   game.levels.go('dock');

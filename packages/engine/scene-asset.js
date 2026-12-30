@@ -1,6 +1,7 @@
 import { sceneScope } from './levels.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
+import { Resource, disposeAll } from './resource.js';
 
 function check(ok, path, message) {
   if (!ok) throw new TypeError('TIDE_SCENE_ASSET ' + path + ' ' + message);
@@ -93,19 +94,25 @@ export async function loadScene(models, layout, files = {}) {
   const nodes = readNodes(layout, files);
   const loaded = new Map(),
     cache = new GameAssets();
-  let active = 0,
-    retired = false;
-  function release() {
-    cache.clear();
+  // A decoder may deduplicate files. Each distinct imported model has one
+  // owner; disposing the layout drops all its pins even on partial failure.
+  const imports = new Map();
+  const asset = new Resource(nodes, () => {
+    const all = [cache, ...imports.values()];
     nodes.length = 0;
-    for (const model of loaded.values()) model.dispose();
+    imports.clear();
     loaded.clear();
-  }
+    disposeAll(all, 'Scene resource cleanup failed');
+  });
   try {
     for (const row of nodes) {
       if (row.asset === undefined) continue;
       const key = JSON.stringify([row.asset, row.node]);
-      if (!loaded.has(row.asset)) loaded.set(row.asset, await models.load(files[row.asset]));
+      if (!loaded.has(row.asset)) {
+        const model = await models.load(files[row.asset]);
+        if (!imports.has(model)) imports.set(model, new Resource(model, (m) => m.dispose()));
+        loaded.set(row.asset, model);
+      }
       row.prefab = cache.prefab(key, () => {
         const root = loaded.get(row.asset).scene;
         const matches = row.node ? root.getObjectsByProperty('name', row.node) : [root];
@@ -118,37 +125,32 @@ export async function loadScene(models, layout, files = {}) {
       });
     }
   } catch (error) {
-    release();
-    throw error;
+    disposeAll([asset], 'Scene loading and cleanup failed', error);
   }
   return Object.freeze({
     get active() {
-      return active;
+      return asset.active;
     },
     get assetCount() {
       return loaded.size;
     },
     get retired() {
-      return retired;
+      return asset.retired;
     },
     dispose() {
-      if (retired) return;
-      retired = true;
-      if (!active) release();
+      asset.dispose();
     },
-    spawn(level) {
-      check(!retired, 'layout', 'cannot spawn a disposed scene');
+    spawn(level, onDispose) {
+      check(!asset.retired, 'layout', 'cannot spawn a disposed scene');
       for (const row of nodes) check(!level.find(row.id), row.id, 'already registered');
       const scope = level[sceneScope]();
-      active++;
-      scope.onLeave(() => {
-        if (--active === 0 && retired) release();
-      });
+      const lease = asset.acquire();
       try {
-        return mount(scope, nodes);
+        if (onDispose) scope.onLeave(onDispose);
+        scope.onLeave(lease.dispose);
+        return mount(scope, lease.value);
       } catch (error) {
-        scope.dispose();
-        throw error;
+        disposeAll([scope, lease], 'Scene mount and cleanup failed', error);
       }
     },
   });

@@ -1,0 +1,133 @@
+{
+  "milestone": "Alpha-2 / 35",
+  "base": "c6d8764",
+  "host": {
+    "web": "Chrome 159.0.8154.113 / WebGPU",
+    "macos": "QuickJS / Metal / Apple M4"
+  },
+  "checks": {
+    "rustLib": 305,
+    "strictJS": 401,
+    "strictTypeScriptEntries": 42,
+    "packagedRuntimeAndDeclarationFiles": 99,
+    "standaloneAnimationModules": [
+      "animation.js",
+      "position-owner.js",
+      "resource.js"
+    ],
+    "alpha1": true,
+    "prefabWgpu": true,
+    "fmt": true,
+    "clippy": true
+  },
+  "window": {
+    "skybreak": {
+      "checkpointsPerHost": 21,
+      "playable": "7c670200d81c6f3d491eb759162c171133c3165c88ef374b46174c8831ca8dfa",
+      "verification": "5800a6cdc0a8e349eb3653cf49eb06354885cd67d885175fbcaa0a237f0ebc8e",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "equalFields": [
+        "hp",
+        "hits",
+        "kills",
+        "loot",
+        "shield",
+        "outcome",
+        "boss",
+        "bossShield"
+      ]
+    },
+    "beacon-isles": {
+      "checkpointsPerHost": 70,
+      "playable": "471e5574f9bf3afa1bdc5a4e421518ede98d96223db839fb2d32826d665ad061",
+      "verification": "947a6e8bd3e32fece3413fc15bde813c7ceb03b4311b5d59ae1b6df13a0b74fa",
+      "comparison": "gameplay projection and save restoration",
+      "route": "rescue",
+      "visitsPerHost": 4
+    },
+    "motion-lab": {
+      "checkpointsPerHost": 10,
+      "playable": "6900819b365728110c0f49cd6e1ef787b4e41100fd227ed4db29ac1b8c0cd2d2",
+      "verification": "f53d6e47cb3eb7b84a4a21fce2f48b02f8f143b375a0f8313120d949ba946c0b",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "rigging-lab": {
+      "checkpointsPerHost": 8,
+      "playable": "772638cd66a806e4d1cf08dc1c417e79773c8f7d66792223ba10e63bff7ed8e5",
+      "verification": "da4443e62100e98479107ad2315d3726c922e562cc431f5c8289faad11505390",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "scene-lab": {
+      "checkpointsPerHost": 6,
+      "playable": "c8f6be5378d384c9f268d3dcdc1dabdcb5658c91d12f9bffd43d648593f190b5",
+      "verification": "f932d37dd3fa4e582a8bdee74def98bd68080e3542fdbc0302cdf8d241b556bc",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "stream-lab": {
+      "checkpointsPerHost": 7,
+      "playable": "a7195d7b7440583914ecaf6790df2f88fe5def47c0f8563b0178a6d41240e690",
+      "verification": "a31e27a0677a9e5ad06393c68d836fdb31594c715d6e43ae359c10e6bf0d7262",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "frontier-lab": {
+      "checkpointsPerHost": 12,
+      "playable": "4d1a40a296417e8101976b36a3c641d57ed03ad89e96156701b99f0313b0a595",
+      "verification": "5faabd8aaa714c884fec3131a600aaaa98f7ad41c3011451578dd69c0db0b9ab",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "clearance-lab": {
+      "checkpointsPerHost": 8,
+      "playable": "fec907f2d1403bf3b7b5c834a4ab4c46bef715f16f21332fa6fa40ce8e2dd0e1",
+      "verification": "5a3c9737a8a8de6ca18e55e3f8c7389063f981b5441ee809430afffd13f170ae",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "rigid-lab": {
+      "checkpointsPerHost": 9,
+      "playable": "be78ccfb3bf3affe913cc8d37b4dacb2f5754be8063d1698aeec2cb3e35f9ef9",
+      "verification": "7f6e4ca675e3268876646baa897254850f990a33889b4a1ee6d0ed75da6c812f",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "barrier-lab": {
+      "checkpointsPerHost": 11,
+      "playable": "3bf2aab4376a2872015defc27f5f8a22dec1b8b5af6e10b1a6949941768b8aae",
+      "verification": "3ca0acff18c534c9e51cc73bc76304fd09c16659107a1a5e4c50b6c78e7cc8ea",
+      "comparison": "ordered checkpoints and per-host assertions"
+    },
+    "nightport-storm": {
+      "checkpointsPerHost": 11,
+      "verification": "3458435deb180cb40304841e61bb19d9338cfe34acd0b213b504e4f5e40af96d",
+      "comparison": "same simulation states including a process restart",
+      "mode": "hire",
+      "outputAtClear": 19
+    },
+    "outpost": {
+      "checkpointsPerHost": 11,
+      "verification": "4469443a7a3ec6b6e0c1ebf455a37e4f6f3dd6248728ee3543903c02562e670c",
+      "comparison": "same simulation states including a process restart",
+      "mode": "hire",
+      "outputAtClear": 28
+    }
+  },
+  "offscreen": {
+    "relay-battery": {
+      "steps": 11,
+      "verification": "353a50456fbc037348d2a55aeede4368036fa3ff469c3a8ddbc9c5419b043d94",
+      "matchingRegionChecks": 2
+    }
+  },
+  "headless": {
+    "emberwatch": {
+      "cycles": 100,
+      "verification": "3a5549cda88c7fa1010e3eaad651a3d0a376b349c0df790f21ee8bcf51456835",
+      "cycle100": {
+        "buildings": 0,
+        "hp": null,
+        "orphans": 0,
+        "pass": 100,
+        "records": 0,
+        "wood": 4
+      }
+    }
+  },
+  "windowCheckpointsPerHost": 184
+}

@@ -79,6 +79,7 @@ game.levels.go('yard');
 - `at` 是相对关卡根的坐标。`rotation` 是 XYZ 弧度，`scale` 的三个分量必须为正数。模型变换由外层组控制。`body.size` 单独声明轴对齐的世界尺寸，旋转或缩放外观不会改变碰撞盒。`body.type` 可以是 `static` 或 `kinematic`。静态坡面另设 `collider: 'ramp'` 和 `uphill: '-z'` 等[方向](PHYSICS.md)。
 - `stage.get(id)` 取节点，`stage.body(id)` 取物理句柄，`stage.size(id)` 复制尺寸。`stage.kinematic(id)` 校验平台类型。`level.find(id)` 和 `level.query(tag)` 也可查询。清单错误会带上 `TIDE_SCENE_ASSET` 和节点或字段位置。模型解析异常沿用加载器错误。
 - 每次 `loadScene` 对每个引用的文件键只解码一次。多次 `spawn` 共享几何、材质和纹理。局部改色前复制材质并单独管理副本。在同一关卡多次摆放需避免 ID 重名。关卡退出时实例和碰撞体自动移除，旧句柄失效。
+- 布局持有解码得到的模型。多个文件名返回同一模型对象时只释放一次。中途失败会回收本次已认领的模型，即使某个清理回调抛错也会继续清理其他模型。需要多个关卡复用时，共享同一份 `SceneAsset`，或通过 [AssetStream](STREAMING.md) 管理其租约。
 - `asset.active` 是活跃实例数，`asset.assetCount` 是已加载的文件数。重开时直接复用 `asset`。不再需要此布局时调用 `asset.dispose()`，会立即禁止新实例，等最后一个实例离场才释放共享资源。当 `level.whenReady` 跳过已离场的关卡时，`game.loadScene` 创建的共享资源仍由发起加载的代码管理。
 
 ## 让闸门同时控制通行和碰撞

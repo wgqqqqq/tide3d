@@ -54,11 +54,10 @@ export interface NPCOptions<B extends NPCBehavior | undefined = NPCBehavior | un
   onEvent?: (event: NPCEvent) => void;
 }
 
-export class NPC<
+export interface NPC<
   T extends Object3D = Object3D,
   B extends NPCBehavior | undefined = NPCBehavior | undefined,
 > {
-  private constructor();
   readonly id: string;
   readonly object: T;
   readonly name: string;

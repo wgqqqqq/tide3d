@@ -140,10 +140,18 @@ test('invalid factories do not poison the cache and keys cannot silently change 
   assert.throws(() => assets.prefab('dock', () => assets.load('dock', prop)), /Circular.*dock/);
   assert.throws(() => assets.load('dock', () => assets.prefab('dock', prop)), /Circular.*dock/);
   assert.throws(() => assets.prefab('dock', () => 42), /Object3D/);
+  const invalid = new T.Group().add(new T.SkinnedMesh());
+  let released;
   assert.throws(
-    () => assets.prefab('dock', () => new T.Group().add(new T.SkinnedMesh())),
+    () =>
+      assets.prefab('dock', () => invalid, {
+        dispose(node) {
+          released = node;
+        },
+      }),
     /skeleton/,
   );
+  assert.equal(released, invalid);
   assert.throws(() => assets.prefab('dock', prop, { dispose: 1 }), /cleanup/);
   assert.throws(() => assets.prefab('  ', prop), /key/);
   assets.prefab('dock', prop);
@@ -220,6 +228,7 @@ if (process.env.TIDE_PREFAB_GPU === '1')
     }
     for (const name of [
       'gameplay.js',
+      'resource.js',
       'levels.js',
       'progress.js',
       'scatter.js',
@@ -326,3 +335,29 @@ if (process.env.TIDE_PREFAB_GPU === '1')
       await browser.close();
     }
   });
+
+test('a late loader cannot populate a departed level or replace a fresh cache', async () => {
+  const levels = new Levels({ scene: new T.Scene() });
+  let stale, old, finish;
+  levels.add('old', (l) => {
+    old = l.assets;
+    stale = old.load(
+      'cove',
+      () =>
+        new Promise((done) => {
+          finish = done;
+        }),
+    );
+  });
+  levels.add('new', (l) => {
+    assert.equal(
+      l.assets.load('cove', () => 4),
+      4,
+    );
+  });
+  levels.go('old');
+  levels.go('new');
+  finish(8);
+  await assert.rejects(stale, /retired/);
+  assert.throws(() => old.load('cove', () => 6), /closed/);
+});

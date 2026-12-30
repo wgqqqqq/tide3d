@@ -1,8 +1,9 @@
+import { Resource, disposeAll, syncAsset } from './resource.js';
+
 // A region owns one scene slot. Prioritize active cells over speculative work.
 // Old decodes may settle, but a cleared slot cannot spawn the old scene.
 export function regions(
-  bank,
-  level,
+  createSlot,
   { radius, retain = radius, preload = retain, concurrency = 2 },
   valid,
 ) {
@@ -68,7 +69,7 @@ export function regions(
         !center.every(Number.isFinite)
       )
         throw TypeError('Expected a unique local scene and an XZ center');
-      cells.set(ref.key, { ref, center: [...center], slot: bank.slot(level), want: 'outside' });
+      cells.set(ref.key, { ref, center: [...center], slot: createSlot(), want: 'outside' });
       return api;
     },
     update(source) {
@@ -76,17 +77,23 @@ export function regions(
       const [x, z] = source?.isVector3 ? [source.x, source.z] : source;
       if (!Number.isFinite(x) || !Number.isFinite(z))
         throw TypeError('Expected an XZ streaming source');
+      const retire = [];
       for (const c of cells.values()) {
         const d = (c.distance = Math.hypot(c.center[0] - x, c.center[1] - z));
         const active = d <= radius || (c.slot.current && d <= retain);
         c.want = active ? 'active' : d <= preload ? 'warm' : 'outside';
-        if (!active && (c.slot.current || c.job === 'active')) c.slot.clear();
+        if (!active && (c.slot.current || c.job === 'active'))
+          retire.push({ dispose: c.slot.clear });
         if (c.want === 'outside') {
           c.warmed = false;
           c.error = undefined;
         }
       }
-      schedule();
+      try {
+        disposeAll(retire, 'Region retirement failed');
+      } finally {
+        schedule();
+      }
     },
     retry(key) {
       const cell = cells.get(key);
@@ -111,8 +118,9 @@ export function regions(
       if (closed) return;
       closed = true;
       queue = [];
-      for (const c of cells.values()) c.slot.dispose();
+      const slots = Array.from(cells.values(), (c) => c.slot);
       cells.clear();
+      disposeAll(slots, 'Region disposal failed');
     },
   };
   return api;
@@ -138,17 +146,9 @@ export function streamCells(size, radius, create, release, seed = 0) {
     lastX,
     lastZ;
   const stats = { live: 0, loaded: 0, retired: 0 };
-  const discard = (cells) => {
-    const errors = [];
-    for (const value of cells) {
-      try {
-        release(value);
-      } catch (e) {
-        errors.push(e);
-      }
-      stats.retired++;
-    }
-    if (errors.length) throw new AggregateError(errors, 'Generated cell disposal failed');
+  const retire = (cell) => {
+    stats.retired++;
+    return release(cell);
   };
   return {
     get stats() {
@@ -179,18 +179,13 @@ export function streamCells(size, radius, create, release, seed = 0) {
               }
               let k = Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca77) ^ seed;
               k = Math.imul(k ^ (k >>> 16), 0x7feb352d);
-              const value = create(i, j, (k ^ (k >>> 15)) >>> 0);
-              created.push(value);
-              next.set(key, value);
+              const cell = new Resource(syncAsset(create(i, j, (k ^ (k >>> 15)) >>> 0)), retire);
+              created.push(cell);
+              next.set(key, cell);
               stats.loaded++;
             }
         } catch (e) {
-          try {
-            discard(created);
-          } catch (cleanup) {
-            throw new AggregateError([e, cleanup], 'Cell creation and rollback failed');
-          }
-          throw e;
+          disposeAll(created, 'Cell creation and rollback failed', e);
         }
         const old = live;
         live = next;
@@ -198,7 +193,7 @@ export function streamCells(size, radius, create, release, seed = 0) {
         lastZ = cz;
         stats.live = live.size;
         for (const key of next.keys()) old.delete(key);
-        discard(old.values());
+        disposeAll(old.values(), 'Generated cell disposal failed');
       } finally {
         busy = false;
       }
@@ -209,7 +204,7 @@ export function streamCells(size, radius, create, release, seed = 0) {
       closed = true;
       stats.live = 0;
       try {
-        discard(live.values());
+        disposeAll(live.values(), 'Generated cell disposal failed');
       } finally {
         live.clear();
       }

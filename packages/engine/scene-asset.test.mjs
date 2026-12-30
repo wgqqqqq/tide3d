@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { AssetStream } from './stream.js';
 const core = new URL('../../target/tide3d-three/three.core.js', import.meta.url).href;
 const hooks = registerHooks({
   resolve(name, c, next) {
@@ -136,7 +137,7 @@ test('platform and ramp handles roll back on a failed level build', async () => 
   const { models } = testKit();
   const byObject = new Map();
   const physics = {
-    byObject,
+    get: (object) => byObject.get(object)?.body,
     attach(object, options) {
       const body = {
         object,
@@ -265,7 +266,7 @@ test('an async scene failure midway through binding rolls back only its own node
   const byObject = new Map();
   let fail = true;
   const physics = {
-    byObject,
+    get: (object) => byObject.get(object)?.body,
     attach(object) {
       if (fail && object.name === 'b') throw Error('body failed');
       const body = {
@@ -338,4 +339,152 @@ test('competing loadScene calls keep the first successful mount, independent of 
   assert.deepEqual(stats(), [2, 1]);
   levels.clear();
   assert.deepEqual(stats(), [2, 2]);
+});
+
+test('scene retirement deduplicates imported objects and continues after a failed disposer', async () => {
+  const drops = [];
+  const model = (id) => ({
+    scene: new T.Group(),
+    dispose() {
+      drops.push(id);
+      if (id === 'shared') throw Error('driver');
+    },
+  });
+  const shared = model('shared');
+  const models = { load: (file) => (file === 'shared' ? shared : model(file)) };
+  const files = { a: 'shared', alias: 'shared', b: 'other' };
+  const asset = await loadScene(
+    models,
+    {
+      version: 1,
+      nodes: Object.keys(files).map((id) => ({ id, asset: id })),
+    },
+    files,
+  );
+  const levels = new Levels({ scene: new T.Scene() });
+  levels.add('stage', (level) => {
+    asset.spawn(level);
+  });
+  levels.go('stage');
+  asset.dispose();
+  assert.equal(asset.active, 1);
+  assert.deepEqual(drops, []);
+  assert.throws(() => levels.clear(), AggregateError);
+  assert.equal(asset.active, 0);
+  assert.equal(asset.assetCount, 0);
+  asset.dispose();
+  assert.deepEqual(drops, ['shared', 'other']);
+});
+
+test('a level owns the lease while another caller can keep the shared value alive', async () => {
+  const { levels } = testKit();
+  const stream = new AssetStream({ budgetBytes: 0 });
+  let room,
+    drops = 0;
+  levels.add('yard', (level) => {
+    room = level;
+  });
+  levels.go('yard');
+  const ref = stream.define(
+    'mesh',
+    () => ({
+      dispose() {
+        drops++;
+      },
+    }),
+    { bytes: 1 },
+  );
+  const managed = await ref.acquire(room);
+  const peer = await ref.acquire();
+  assert.equal(managed.value, peer.value);
+  assert.throws(() => room.own(peer.value), /already has an owner/);
+  levels.clear();
+  assert.throws(() => managed.value, /released/);
+  assert.equal(drops, 0);
+  peer.dispose();
+  assert.equal(drops, 1);
+  stream.dispose();
+});
+
+test('a late lease cannot attach to a closed level', async () => {
+  const { levels } = testKit();
+  const stream = new AssetStream({ budgetBytes: 0 });
+  let room,
+    resume,
+    drops = 0;
+  const barrier = new Promise((done) => {
+    resume = done;
+  });
+  levels.add('yard', (level) => {
+    room = level;
+  });
+  levels.go('yard');
+  const ref = stream.define('mesh', () => barrier, { bytes: 1 });
+  const pending = ref.acquire(room);
+  levels.clear();
+  resume({
+    dispose() {
+      drops++;
+    },
+  });
+  await assert.rejects(pending, /Inactive level/);
+  assert.equal(stream.stats.pinned, 0);
+  assert.equal(drops, 1);
+  stream.dispose();
+});
+
+test('disposing a mounted scene directly vacates the slot and releases its lease', async () => {
+  const { levels, models, nodes, files, stats } = testKit();
+  const stream = new AssetStream({ budgetBytes: 0 });
+  const ref = stream.define('yard', () => loadScene(models, { version: 1, nodes }, files), {
+    bytes: 4,
+  });
+  let slot;
+  levels
+    .add('yard', (level) => {
+      slot = stream.slot(level);
+    })
+    .go('yard');
+  const stage = await slot.show(ref);
+  assert.equal(stream.stats.pinned, 1);
+  stage.dispose();
+  assert.equal(slot.current, undefined);
+  assert.equal(slot.key, undefined);
+  assert.equal(stream.stats.pinned, 0);
+  assert.deepEqual(stats(), [1, 1]);
+  const next = await slot.show(ref);
+  stage.dispose();
+  assert.equal(slot.current, next);
+  levels.clear();
+  assert.deepEqual(stats(), [2, 2]);
+  stream.dispose();
+});
+
+test('async teardown is reported immediately and cannot race a new owner', async () => {
+  const { levels } = testKit();
+  let reject, room;
+  const pending = new Promise((_, fail) => {
+    reject = fail;
+  });
+  const value = { dispose: () => pending };
+  levels
+    .add('initial', (level) => {
+      level.own(value);
+    })
+    .go('initial');
+  assert.throws(
+    () => levels.clear(),
+    (e) => e instanceof AggregateError && /synchronous resource disposal/.test(e.errors[0].message),
+  );
+  levels
+    .add('next', (level) => {
+      room = level;
+    })
+    .go('next');
+  assert.throws(() => room.own(value), /already has an owner/);
+  reject(Error('late failure'));
+  await new Promise((resolve) => setImmediate(resolve));
+  value.dispose = () => {};
+  room.own(value);
+  levels.clear();
 });

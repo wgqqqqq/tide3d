@@ -33,9 +33,10 @@ export type {
 } from './third-person.js';
 export type { SceneAsset, SceneNode, SceneInstance, SceneLayout } from './scene-asset.js';
 import type { SceneAsset, SceneLayout } from './scene-asset.js';
-export type { Level, Barrier, BarrierOptions } from './levels.js';
+export type { Level, Barrier, BarrierOptions, ComponentScope } from './levels.js';
 export type { Actor, ActorOptions, Prefab } from './gameplay.js';
 export type { SoundOptions, SoundLayer, AudioPoint, PlaybackOptions } from './audio.js';
+export { AnimationPlayer } from './animation.js';
 export { Goals } from './goals.js';
 export type { SaveSnapshot, StorageAdapter, ProgressSource };
 import { Levels } from './levels.js';
@@ -242,6 +243,10 @@ export interface PhysicsRayOptions extends PhysicsQueryOptions {
   maxDistance?: number;
 }
 export interface GamePhysics {
+  /** Most recent completed Rust step. -1 until the initial submission. */
+  readonly tick: number;
+  readonly size: number;
+  get<T extends Object3D>(object: T): Body<T> | undefined;
   readonly bridge: Readonly<GameSnapshot['bridge']>;
   character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
   kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
@@ -356,6 +361,7 @@ export class Game {
     layout: SceneLayout | { version: number; nodes: readonly { id: string }[] },
     files?: Readonly<Record<string, Uint8Array | ArrayBuffer>>,
   ): Promise<SceneAsset>;
+  /** Synchronous. Cannot nest checkpoint operations or save during a level transition. */
   save<T = null>(data?: T): SaveSnapshot<T>;
   /** Select a checkpoint before entering a level. Throws during levels.go() or levels.clear(). */
   load<T = unknown>(snapshot?: SaveSnapshot<T>): T | undefined;
@@ -374,7 +380,7 @@ export class Game {
   worldPositions(objects: readonly Object3D[]): Vector3[];
   /** After input, before physics. Read the previous pose and submit this tick's motion. */
   onTick(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
-  /** Once per fixed tick after pose updates and physics events, starting at tick 1.
+  /** Once per fixed tick after physics events and automatic animation sampling, starting at tick 1.
    * Read the resolved pose for interactions and saves. Motion commands apply next tick. */
   afterPhysics(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
   start(): this;
@@ -410,8 +416,7 @@ export type {
 } from './squad.js';
 
 export type { ZoneOptions } from './levels.js';
-export { Party } from './party.js';
-export type { PartyOptions, PartyMember, PartySnapshot } from './party.js';
+export type { Party, PartyOptions, PartyMember, PartySnapshot } from './party.js';
 
 export { RPG } from './rpg.js';
 export type {
@@ -427,9 +432,9 @@ export type {
 export { StaticScatter } from './scatter.js';
 export type { ScatterOptions, ScatterSnapshot } from './scatter.js';
 
-export { WorldClock, Escort } from './world.js';
+export { WorldClock } from './world.js';
 export { Atmosphere } from './atmosphere.js';
-export type { ClockOptions, ClockSnapshot, EscortOptions, EscortSnapshot } from './world.js';
+export type { Escort, ClockOptions, ClockSnapshot, EscortOptions, EscortSnapshot } from './world.js';
 export type { AtmosphereOptions, AtmosphereSnapshot } from './atmosphere.js';
 
 export { streamCells } from './regions.js';

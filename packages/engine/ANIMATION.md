@@ -2,6 +2,28 @@
 
 Alpha-2 P0。角色跑动时可以出招，动作结束后根据最新输入回到跑步、跳跃或待机。[《天穹突袭》](../../examples/skybreak/main.ts)用同一套接口控制开火、受击和闪避。机关也能用循环状态表示待机，用单次动作表示开合，在指定位置播放卡扣声。
 
+## 单独播放
+
+已有 `Object3D` 和 `AnimationClip[]` 时，直接创建播放器。传入经过的秒数，调用方可以选择固定步、离线采样或自己的循环。无需 `Game`、物理、GLB 解码器或渲染器。
+
+```ts
+import { AnimationPlayer } from '@tide3d/engine';
+import { AnimationClip, Group, NumberKeyframeTrack } from '@tide3d/three';
+
+const gate = new Group();
+const lift = new AnimationClip('Lift', 1, [
+  new NumberKeyframeTrack('.position[y]', [0, 1], [0, 2]),
+]);
+const player = new AnimationPlayer(gate, [lift]);
+player.play('Lift').update(0.25);
+console.log(gate.position.y); // 0.5
+player.dispose(); // 恢复初始姿态，节点和资源仍归调用方
+```
+
+`player` 和下文的 `model` 共用播放、混合、标记、骨骼挂点和 IK 接口。`stop()` 可以重新播放，`dispose()` 结束播放器的生命周期。每个根节点同时只允许一个活跃播放器。
+
+需要解析 GLB 时，宿主需提供 `parseGLB`。用 `await new Models().load(bytes)` 得到手动推进的模型。自定义时钟可以传入 `new Models(sample => clock.subscribe(sample))`，订阅函数返回取消订阅的函数，每次调用 `sample(delta)` 传入秒数。使用 `game.models` 时已有引擎时钟，重复调用 `model.update(delta)` 会抛错。
+
 ## 在关卡里使用
 
 假设 `game` 已创建，`suit` 来自 [aviator.glb](../../examples/skybreak/aviator.glb)，`attack` 和 `dodge` 已绑定输入。示例在关卡中提供了一个位于地面上方 0.9 的角色，地面、相机和照明由场景提供。
@@ -126,10 +148,10 @@ level.onInput('jump', () => {
 ```ts
 import { Vector3 } from '@tide3d/three';
 
-// 在 pilot.animator(...) 之后注册。lever 是世界中的可交互物件。
+// lever 是世界中的可交互物件。
 const goal = new Vector3();
 const elbow = new Vector3();
-level.onTick(() => {
+level.afterPhysics(() => {
   lever.getWorldPosition(goal);
   pilot.bone('Skeleton_arm_joint_R').getWorldPosition(elbow);
   elbow.y -= 0.75;
@@ -156,20 +178,26 @@ game.scene.add(first.scene, second.scene);
 
 `markers` 把名字映射到 0 至 1 的片段位置。每次固定步更新骨骼后，按时间顺序发送越过的标记。同位置按表的枚举顺序发送。`onMarker({ state, marker, progress })` 里的 `progress` 是标记位置，`anim.progress` 是实际采样位置。标记 0 在第一次推进时发出，循环边界先发送上一圈的 1，再发送新一圈的 0。单次动作的末尾标记先于回到基础循环。
 
-同一层只有当前状态派发标记。回调中切换当前状态、替换播放器或离开关卡，均会取消旧动作尚未派发的标记。淡出中的动作继续参与混合。命中、无敌帧、位移和冷却由玩法与物理决定，建议用标记同步声音、闪光等表现。动画使用 `game.onTick`，按注册顺序执行。若本步已更新过动画，新动作从下一步开始推进。勿额外更新混合器。
+同一层只有当前状态派发标记。回调中切换当前状态、替换播放器或离开关卡，均会取消旧动作尚未派发的标记。淡出中的动作继续参与混合。命中、无敌帧、位移和冷却由玩法与物理决定，建议用标记同步声音、闪光等表现。
+
+自动播放时，`onTick` 收集输入和动作意图，物理提交和接触事件完成后才推进动画，最后执行 `afterPhysics`。在 `afterPhysics` 里做 IK、读关节位置或更新相机，即使先注册回调再创建模型也能看到当步姿态。创建或切换动作会立即采样起始姿态。进入 `onTick` 前已订阅的播放器每步推进一次，在 `onTick` 或物理回调中新建的订阅从下一步开始推进。停止播放或释放后，旧时钟回调不会再写入节点。
 
 ## 重开与资源归属
 
 每个模型同时只有一个播放器。`model.play(name)` 接管循环播放，`model.stop()` 停止当前播放，重新创建动画机也会注销旧动画机。旧关卡稍后执行的 `dispose()` 不会停止新播放。跨关卡复用时，把模型加载放在关卡外，用 `level.whenReady` 避免在已退出或构建失败的关卡中挂载，交给 `level.own` 的是动画机。最终不用模型时调用 `model.dispose()` 释放导入资源。
 
-角色物理挂在父节点，动画控制子树和骨骼。沿用 [three.js r188 的 AnimationAction](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationAction.js) 和 [AnimationMixer](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationMixer.js)。同一模型的状态共用一个混合器。创建动画机时按遮罩覆盖范围把基础轨道分组，淡入时只衰减命中轨道的权重。状态选择和标记在 JS SDK 中实现，无需平台分支。
+模型负责导入的几何、材质、纹理和骨架。不要把这些对象再次交给 `level.own()`，重复认领会立即抛错。克隆体持有共享资源直到最后一个实例销毁。若自定义属性在还原姿态时抛错，停止操作仍撤销订阅、释放位置并丢弃旧混合器。销毁时会继续尝试其余清理，最后以 `AggregateError` 汇报失败。
+
+角色物理挂在父节点，动画控制子树和骨骼。位置轨道（包括 `.position[x]` 和命名子节点）与刚体不能同时写同一个节点的局部位置。后注册的一方会抛出 `TIDE_POSITION_OWNER`，先前的绑定继续生效。仅旋转的动作可以与位置绑定共存。动画机预先保留整张状态表内的目标，普通 `play()` 会在淡出结束时释放不再使用的位置。切换骨架或重命名轨道目标前先 `stop()`。
+
+沿用 [three.js r188 的 AnimationAction](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationAction.js) 和 [AnimationMixer](https://github.com/mrdoob/three.js/blob/9f75186752b0f456519e854f49f326e368bfa956/src/animation/AnimationMixer.js)。同一模型的状态共用一个混合器。创建动画机时按遮罩覆盖范围把基础轨道分组，淡入时只衰减命中轨道的权重。状态选择和标记在 JS SDK 中实现，无需平台分支。
 
 ## 复验
 
 在仓库根目录执行。Node 测试依赖已构建的 `target/tide3d-three`，使用真实混合器、测试片段和受控时间，检查动作姿态、优先级、标记顺序、重复进入 100 次和订阅清理。渲染和实际输入由游戏宿主另验。
 
 ```sh
-node --test packages/engine/models.test.mjs
+node --test packages/engine/animation.test.mjs packages/engine/animation-physics.test.mjs packages/engine/models.test.mjs
 node tools/three/sdk-usage.mjs motion-lab rigging-lab
 node tools/three/reference/motion-lab.mjs all
 node tools/three/reference/rigging-lab.mjs all

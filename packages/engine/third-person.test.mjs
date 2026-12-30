@@ -52,7 +52,7 @@ test('free look steers the capsule and recenters before a fixed step', () => {
   assert.equal(game.advance(2 / 60), 2);
   close(rig.yaw, -Math.PI / 2);
   assert.equal(rig.height, 5);
-  close(camera.position.x, -5.15 + 0.1);
+  close(camera.position.x, -5.15 + body.worldPosition[0]);
   close(camera.position.y, 6);
   close(body.worldPosition[0], 0.2);
   close(direction(hero).x, 1);
@@ -308,4 +308,44 @@ test('a retired loading view never rewinds another level’s explicit camera pla
   camera.position.set(7, 8, 9);
   rig.dispose();
   assert.deepEqual(camera.position.toArray(), [7, 8, 9]);
+});
+
+test('camera uses the completed tick for both its carrier and moving target', () => {
+  const { game, hero, body, rig, camera } = setup({ occlusion: false });
+  const target = new T.Group();
+  target.position.set(0, 2, -7);
+  game.scene.add(target);
+  const anchor = game.physics.attach(target, { type: 'kinematic', size: [1, 1, 1] });
+  const looks = [];
+  game.onTick(({ tick }) => {
+    assert.equal(game.physics.tick, tick - 1);
+    rig.update({ axis: [0, -1], lockOn: target });
+    anchor.moveTo(tick, 2, -7);
+  });
+  game.afterPhysics(({ tick }) => {
+    assert.equal(game.physics.tick, tick);
+    assert.equal(game.physics.get(hero), body);
+    close(camera.position.z, body.worldPosition[2] + Math.cos(rig.yaw) * 5.15);
+    close(direction(camera).distanceTo(target.position.clone().sub(camera.position).normalize()), 0);
+    looks.push(camera.position.z);
+  });
+  game.start();
+  game.advance(3 / 60);
+  assert.equal(looks.length, 3);
+  assert.ok(looks[0] > looks[1] && looks[1] > looks[2]);
+});
+
+test('a removed or replaced carrier cannot apply a queued camera write', () => {
+  const { game, hero, rig, camera, body } = setup();
+  game.start();
+  const previous = camera.position.clone();
+  game.onTick(() => {
+    rig.update({ axis: [0, 1] });
+    body.destroy();
+    hero.position.z = 8;
+    game.physics.character(hero);
+  });
+  game.step();
+  assert.ok(camera.position.equals(previous));
+  rig.dispose();
 });

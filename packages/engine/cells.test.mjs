@@ -72,3 +72,34 @@ test('release errors do not skip other cells or repeat successful releases', () 
   assert.equal(count, 9);
   assert.equal(cells.stats.live, 0);
 });
+
+test('generated cells cannot release another live cell on a duplicate creation', () => {
+  const shared = {};
+  const drops = [];
+  const cells = streamCells(
+    1,
+    0,
+    () => shared,
+    (cell) => drops.push(cell),
+  );
+  cells.update(0, 0);
+  assert.throws(() => cells.update(1, 0), /already has an owner/);
+  assert.deepEqual(cells.stats, { live: 1, loaded: 1, retired: 0 });
+  assert.deepEqual(drops, []);
+  cells.dispose();
+  assert.deepEqual(drops, [shared]);
+});
+
+test('a rejected async cell factory cannot put a promise in the live set', () => {
+  const cells = streamCells(
+    1,
+    0,
+    async () => {
+      throw Error('bad cell');
+    },
+    () => assert.fail('No cell to release'),
+  );
+  assert.throws(() => cells.update(0, 0), /synchronous asset/);
+  assert.deepEqual(cells.stats, { live: 0, loaded: 0, retired: 0 });
+  cells.dispose();
+});
