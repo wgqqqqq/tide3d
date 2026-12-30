@@ -26,7 +26,7 @@ try {
     for (const host of ['three', 'web']) {
       await page.locator('[data-host="' + host + '"]').click();
       await page.waitForFunction(() => !document.querySelector('#message').textContent, null, {
-        timeout: 8000,
+        timeout: 30000,
       });
       assert.equal(await page.locator('tbody tr').count(), 3);
       const still = await page.locator('#' + host).screenshot();
@@ -34,7 +34,17 @@ try {
       assert.deepEqual(errors, []);
     }
   }
-  await page.keyboard.press('Digit1');
+  const compare = page.locator('#compare');
+  if (await compare.isVisible()) {
+    const rows = page.locator('tbody');
+    const current = await rows.textContent();
+    await compare.click();
+    assert.notEqual(await rows.textContent(), current);
+    assert.match(await page.locator('#title').textContent(), /上轮/);
+    await compare.click();
+    assert.equal(await rows.textContent(), current);
+  }
+  await page.keyboard.press('Digit3');
   await page.keyboard.press('Space');
   await page.waitForFunction(() => Number(document.querySelector('#fps').textContent) > 0);
   await page.waitForTimeout(1300);

@@ -1,4 +1,5 @@
-import { readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { summarize } from './stats.mjs';
@@ -11,7 +12,15 @@ const three = resolve(process.env.THREE_DIR || '../three.js', 'build');
 const src = resolve('tools/compare/lumen');
 const metrics = summarize(JSON.parse(read(join(root, 'results.json'))));
 write(join(dest, 'summary.json'), JSON.stringify(metrics, null, 2));
-let js = 'const report=' + JSON.stringify(metrics) + ';\n';
+const previous = join(root, 'baseline.json');
+const baseline = existsSync(previous) ? JSON.parse(read(previous)) : null;
+if (baseline) {
+  for (const k of ['width', 'height', 'frames', 'warm', 'stills', 'revision', 'adapter']) {
+    assert.deepEqual(baseline.meta[k], metrics.meta[k], 'Incompatible baseline field ' + k);
+  }
+  assert.equal(baseline.rows.length, metrics.rows.length);
+}
+let js = 'const report=' + JSON.stringify({ ...metrics, baseline }) + ';\n';
 js += 'const bytes="' + read(join(sdk, 'backend_bg.wasm')).toString('base64') + '";\n';
 for (const mode of ['web', 'three']) {
   const tide = mode === 'web';

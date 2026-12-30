@@ -41,5 +41,18 @@ test('nearest-rank percentiles and weighted energy per frame', () => {
   assert.equal(rows[1].paced, 2);
   assert.equal(rows[1].jank, 2);
   assert.equal(rows[2].p99, 20);
+  const bounded = { meta: { frames: 3, maxInFlight: 2 }, runs, quality };
+  assert.throws(() => summarize(bounded));
+  for (const { paced } of runs)
+    Object.assign(paced, {
+      maxInFlight: 2,
+      peakTracked: 2,
+      throttleMs: [0, 0, 6],
+      submit: [1, 2, 3],
+      groups: [paced.ms],
+    });
+  assert.equal(summarize(bounded).rows[0].throttleP99, 6);
+  runs[0].paced.peakTracked = 3;
+  assert.throws(() => summarize(bounded));
   assert.throws(() => summarize({ meta: { frames: 3 }, runs: runs.slice(1), quality }));
 });

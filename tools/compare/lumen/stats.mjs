@@ -13,6 +13,16 @@ export function summarize({ meta, runs, quality }) {
       assert.deepEqual(trials.map((r) => r.round).sort(), [0, 1]);
       for (const { paced } of trials) {
         assert.equal(paced.starts.length, meta.frames);
+        if (meta.maxInFlight) {
+          assert.equal(paced.maxInFlight, meta.maxInFlight);
+          assert(paced.peakTracked > 0 && paced.peakTracked <= meta.maxInFlight);
+          assert.equal(paced.submit.length, meta.frames);
+          assert.equal(paced.throttleMs.length, meta.frames);
+          assert(paced.throttleMs.every((n) => n >= 0));
+          assert.equal(paced.groups.length, 1);
+          assert(paced.groups[0] <= paced.ms);
+          assert(paced.groups[0] >= paced.starts.at(-1) + paced.submit.at(-1) - 0.01);
+        }
         assert(paced.energy.seconds > 0 && paced.energy['GPU Energy [nJ]'] > 0);
       }
       const serial = trials.find((r) => r.serial).serial;
@@ -41,6 +51,23 @@ export function summarize({ meta, runs, quality }) {
         mj: round((energy * 1000) / (trials.length * meta.frames)),
         idle: round(avg(idle)),
         finalDrainMs: trials.map((r) => round(r.paced.ms - r.paced.starts.at(-1))),
+        ...(meta.maxInFlight
+          ? {
+              peakTracked: trials.map((r) => r.paced.peakTracked),
+              throttleP99: round(
+                percentile(
+                  trials.flatMap((r) => r.paced.throttleMs),
+                  0.99,
+                ),
+              ),
+              submitMedian: round(
+                percentile(
+                  trials.flatMap((r) => r.paced.submit),
+                  0.5,
+                ),
+              ),
+            }
+          : {}),
         systemCpuBusy: trials.map((r) => round(r.paced.cpuBusy)),
         idleSamples: idle.map(round),
         samples: gpuW.map(round),

@@ -15,6 +15,8 @@ const cases = [
   'no-film',
   'no-environment',
   'unlit',
+  'no-background',
+  'background-only',
   'control-again',
 ];
 const warm = 10,
@@ -30,13 +32,15 @@ const source = `
   let tick=0;
   const originals=new Map();
   const flat=new MeshBasicMaterial({color:0x81bada});
-  let lighting;
+  let lighting,background;
   const adapter={
    getDrawingBufferSize:v=>renderer.getDrawingBufferSize(v),
    render(scene,camera){
      if(tick%${warm + count}===0){
        const mode=modes[Math.floor(tick/${warm + count})];
        lighting??=scene.environment;
+       background??=scene.background;
+       scene.background=mode==='no-background'?null:background;
        scene.environment=mode==='no-environment'?null:lighting;
        for(const obj of scene.children){
          if(!obj.isMesh)continue;
@@ -45,7 +49,7 @@ const source = `
          if(mode==='no-film')mat.iridescence=0;
          if(mode==='no-transmission')mat.transmission=0;
          if(mode==='no-dispersion')mat.dispersion=0;
-         obj.visible=!(obj.isInstancedMesh?mode==='no-beads':mode==='no-knot');
+         obj.visible=mode!=='background-only'&&!(obj.isInstancedMesh?mode==='no-beads':mode==='no-knot');
          obj.material=mode==='unlit'?flat:mat;
        }
      }
@@ -58,7 +62,7 @@ writeFileSync(entry, source);
 const { bundle } = await bundleGame(entry);
 const file = join(root, 'probe-bundle.js');
 writeFileSync(file, bundle);
-const probe = child(resolve('target/release/examples/offscreen-throughput'), [
+const probe = child(resolve(process.argv[3] || 'target/release/examples/offscreen-throughput'), [
   file,
   '1920',
   '1080',

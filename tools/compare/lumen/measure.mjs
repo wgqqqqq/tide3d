@@ -11,7 +11,8 @@ import { frameDiff } from '../../three/reference/capture-run.mjs';
 const out = resolve(process.argv[2] || 'target/lumen-perf');
 const width = 1920,
   height = 1080,
-  frames = 480;
+  frames = 480,
+  maxInFlight = 2;
 const hosts = ['three', 'web', 'native'];
 mkdirSync(out, { recursive: true });
 function cpu() {
@@ -42,6 +43,7 @@ const meta = {
   width,
   height,
   frames,
+  maxInFlight,
   warm,
   stills,
   adapter: cpus()[0].model,
@@ -78,13 +80,15 @@ async function measure(browser, round, chapter, host) {
   });
   try {
     const timestamp = new Date().toISOString();
-    // Browser rAF or native 60 Hz deadlines. Only the final frame blocks on a fence.
+    // Browser rAF or native 60 Hz deadlines. Apply the same queue bound on all hosts.
     // Use a full eight-second cycle in both paths to align the scripted clock.
     const before = await sample(() => sleep(2000));
-    const paced = await sample(() => job.run([frames, frames, 60]));
+    const paced = await sample(() => job.run([frames, frames, 60, maxInFlight]));
     const after = await sample(() => sleep(2000));
     const serial = round === 0 ? await job.run([frames, 1, 0]) : null;
     assert.equal(paced.starts.length, frames);
+    assert.equal(paced.maxInFlight, maxInFlight);
+    assert.equal(paced.peakTracked, maxInFlight);
     if (serial) assert.equal(serial.groups.length, frames);
     const row = { timestamp, round, chapter, host, info: job.info, before, paced, after, serial };
     data.runs.push(row);

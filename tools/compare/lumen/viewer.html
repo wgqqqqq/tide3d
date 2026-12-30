@@ -447,6 +447,24 @@
         font-size: 17px;
       }
     }
+    #compare {
+      font:
+        12px/1.6 'PingFang SC',
+        sans-serif;
+      padding: 5px 12px;
+      color: var(--accent);
+      border: 1px solid currentColor;
+      border-radius: 4px;
+    }
+    #compare[aria-pressed='true'] {
+      background: var(--accent);
+      color: var(--bg);
+    }
+    #revision {
+      color: var(--accent);
+      letter-spacing: 0.03em;
+      margin-top: 12px;
+    }
     .pair {
       display: block;
       font: 11px/1.5 var(--mono);
@@ -498,6 +516,7 @@
     <div class="row">
       <h2 id="title"></h2>
       <small id="info"></small>
+      <button id="compare" aria-pressed="false" hidden>显示上轮实测</button>
     </div>
     <div class="scroll">
       <table>
@@ -519,6 +538,7 @@
     <p class="foot">
       上方显示本机浏览器最近两秒的绘制回调。表中为固定的离屏实测，功耗包含其他进程的 GPU 活动。
     </p>
+    <p class="foot" id="revision"></p>
     <details>
       <summary>测试条件、两轮功耗与空闲基线</summary>
       <div id="methods"></div>
@@ -527,7 +547,8 @@
         百分位完成耗时。各宿主同步机制不同，结果不能直接换算成上屏帧率。
       </p>
       <p>
-        60 Hz 档每轮播放 480 帧，最后等待 GPU 完成。网页使用浏览器动画回调，原生按 60 Hz
+        60 Hz 档每轮播放 480 帧，本轮最多保留两帧待确认提交，末帧等待 GPU
+        完成。上轮只在末帧等待，系统负载也有差异。网页使用浏览器动画回调，原生按 60 Hz
         定时。长间隔为两轮合计 958 个相邻起点中超过 25 ms 的次数。GPU 功耗为本机 IOReport GPU Energy
         差分，未扣除空闲基线。表中小字按采集顺序列出两次读数，单位
         W。若两轮排序发生变化，不据此判断能效胜负。每帧能耗按总毫焦除以帧数计算，不代表整机或应用独占能耗。

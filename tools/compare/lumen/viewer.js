@@ -1,5 +1,12 @@
 const $ = (key) => document.getElementById(key);
-const { meta, rows } = report;
+let previous = false;
+$('compare').hidden = !report.baseline;
+$('compare').onclick = () => {
+  previous = !previous;
+  $('compare').textContent = previous ? '返回本轮实测' : '显示上轮实测';
+  $('compare').setAttribute('aria-pressed', previous);
+  records(chapter);
+};
 const names = ['Umbra', 'Slipstream', 'Nacre'];
 const accents = ['#ffaf70', '#77f2fd', '#ffa0ca'];
 const hosts = {
@@ -86,7 +93,13 @@ function change(index) {
   document.documentElement.style.setProperty('--accent', accents[index]);
   document.querySelector('h1').textContent = names[index];
   tabs.forEach((b, i) => b.setAttribute('aria-pressed', i === index));
-  $('title').textContent = tabs[index].lastChild.textContent + ' · 三路离屏实测';
+  records(index);
+  reset();
+}
+function records(index) {
+  const { meta, rows } = previous ? report.baseline : report;
+  $('title').textContent =
+    tabs[index].lastChild.textContent + (previous ? ' · 上轮实测' : ' · 本轮实测');
   $('info').textContent = meta.adapter + '  /  1080p  /  GPU 能耗采样 2 × 480 帧';
   const current = rows.filter((r) => r.chapter === index);
   const metric = (r, k) =>
@@ -119,10 +132,28 @@ function change(index) {
         r.idle.toFixed(2) +
         ' W　末帧开始至整批完成 ' +
         r.finalDrainMs.map((v) => v.toFixed(1)).join(' / ') +
-        ' ms　同期全机 CPU 忙碌率 ' + r.systemCpuBusy.map(v=>Math.round(v*100)+'%').join(' / '),
+        ' ms　同期全机 CPU 忙碌率 ' +
+        r.systemCpuBusy.map((v) => Math.round(v * 100) + '%').join(' / '),
     )
     .join('<br>');
-  reset();
+  const lines = [
+    meta.tide.slice(0, 7) +
+      ' · ' +
+      (meta.maxInFlight ? '最多 ' + meta.maxInFlight + ' 帧在途' : '末帧统一等待'),
+  ];
+  if (report.baseline) {
+    const native = ({ rows }) => rows.find((r) => r.chapter === index && r.host === 'native');
+    const a = native(report.baseline),
+      b = native(report);
+    const pair = (key, places = 1) => a[key].toFixed(places) + ' → ' + b[key].toFixed(places);
+    lines.push(
+      'Metal 上轮 → 本轮',
+      '串行 ' + pair('serial') + ' FPS',
+      '60 Hz 档 ' + pair('paced') + ' FPS',
+      '每帧 ' + pair('mj') + ' mJ',
+    );
+  }
+  $('revision').textContent = lines.join('　 /　');
 }
 function tick(now) {
   if (draw && (playing || dirty) && !document.hidden) {
