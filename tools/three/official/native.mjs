@@ -50,21 +50,33 @@ const catalog = {
   ],
   postprocessing_unreal_bloom: ['models/gltf/PrimaryIonDrive.glb'],
   materials_physical_transmission: ['textures/equirectangular/royal_esplanade_2k.hdr.jpg'],
+  materials_normalmap: [
+    'Map-COL.jpg',
+    'Map-SPEC.jpg',
+    'Infinite-Level_02_Tangent_SmoothUV.jpg',
+    'LeePerrySmith.glb',
+  ].map((file) => 'models/gltf/LeePerrySmith/' + file),
+  materials_texture_filters: ['textures/758px-Canestra_di_frutta_(Caravaggio).jpg'],
+  shadowmap_pointlight: [],
+  sprites: [0, 1, 2].map((i) => 'textures/sprite' + i + '.png'),
+  points_sprites: [1, 2, 3, 4, 5].map((i) => 'textures/sprites/snowflake' + i + '.png'),
+  webgpu_rtt: ['textures/uv_grid_opengl.jpg'],
+  webgpu_lights_dynamic: [],
 };
+const exampleId = (k) => (k.startsWith('webgpu_') ? k : 'webgl_' + k);
 const names = process.argv.slice(2);
-assert.deepEqual(
-  Object.keys(catalog).map((k) => 'webgl_' + k),
-  cases,
-);
-for (const n of names) assert.ok(n in catalog || cases.includes(n), 'Unknown example ' + n);
+assert.deepEqual(Object.keys(catalog).map(exampleId), cases);
+for (const n of names)
+  assert.ok(Object.hasOwn(catalog, n) || cases.includes(n), 'Unknown example ' + n);
 mkdirSync(output, { recursive: true });
 for (const [name, paths] of Object.entries(catalog)) {
-  const id = 'webgl_' + name;
+  const id = exampleId(name);
   if (names.length && !names.includes(name) && !names.includes(id)) continue;
   const scratch = join(root, 'native-work', id);
   rmSync(scratch, { recursive: true, force: true });
   mkdirSync(scratch, { recursive: true });
   rmSync(join(output, id + '.off.png'), { force: true });
+  rmSync(join(output, id + '.action.png'), { force: true });
   rmSync(join(output, id + '.png'), { force: true });
   const { html, sourceHash, lines } = pageSource(id, false);
   const source = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
@@ -88,8 +100,11 @@ for (const [name, paths] of Object.entries(catalog)) {
   };
   try {
     const onDemand = name.endsWith('transmission'),
-      bloom = name.endsWith('unreal_bloom');
-    if (bloom) report.adapters += '；Tide3D Bloom 后处理模块';
+      bloom = /unreal_bloom|normalmap/.test(name);
+    if (bloom) report.adapters += '；Tide3D 后处理模块';
+    if (id.startsWith('webgpu_')) report.adapters += '；WebGPU 子集与参数控件映射';
+    const dom = /clearcoat|texture_filters|shadowmap_pointlight|webgpu_rtt/.test(name);
+    if (dom) report.adapters += '；Canvas2D 与 DOM 事件宿主';
     const resources = Object.fromEntries(paths.map((p) => [p, git(p)]));
     const hdr = name === 'loader_gltf';
     if (hdr) {
@@ -116,12 +131,15 @@ for (const [name, paths] of Object.entries(catalog)) {
       13: { pointer: [384, 256] },
       14: { capture: 'input', done: true },
     };
-    if (name.startsWith('interactive') || name === 'rtt') actions[13].pointer = [485, 185];
+    if (name.startsWith('interactive') || /rtt|sprites|texture_filters/.test(name))
+      actions[13].pointer = [485, 185];
     if (name === 'interactive_cubes') actions[13].pointer = [515, 290];
     if (name === 'geometry_cube') actions[13] = { resize: [640, 400] };
     if (
       hdr ||
       name === 'lights_spotlight' ||
+      name === 'shadowmap_pointlight' ||
+      name === 'webgpu_lights_dynamic' ||
       onDemand ||
       bloom ||
       pisa.every((p) => paths.includes(p))
@@ -142,6 +160,9 @@ for (const [name, paths] of Object.entries(catalog)) {
         }));
         api.onLoad({ namespace: 'inputs', filter: /.*/ }, () => ({
           contents:
+            (bloom
+              ? 'export { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";'
+              : 'export const EffectComposer = undefined;') +
             entries.map((_, i) => 'import a' + i + ' from "binary:' + i + '";').join('\n') +
             'export const effect=' +
             JSON.stringify(report.effect) +
@@ -158,7 +179,7 @@ for (const [name, paths] of Object.entries(catalog)) {
             ',actions=' +
             JSON.stringify(actions) +
             ',markup=' +
-            JSON.stringify(hdr || onDemand || name.endsWith('clearcoat') ? html : '') +
+            JSON.stringify(hdr || onDemand || dom ? html : '') +
             ';',
         }));
         api.onResolve({ filter: /^binary:/ }, ({ path }) => ({
@@ -170,13 +191,19 @@ for (const [name, paths] of Object.entries(catalog)) {
           loader: 'binary',
         }));
         api.onResolve(
-          { filter: /^three\/addons\/libs\/(stats\.module|lil-gui\.module\.min)\.js$/ },
+          {
+            filter:
+              /^three\/addons\/(?:libs\/(?:stats\.module|lil-gui\.module\.min)|inspector\/Inspector)\.js$/,
+          },
           () => ({ path: join(dir, 'native/panel.js') }),
         );
+        api.onResolve({ filter: /^three\/addons\/lighting\/DynamicLighting\.js$/ }, () => ({
+          path: join(dir, '../../../packages/three/webgpu.js'),
+        }));
         api.onResolve(
           {
             filter:
-              /^three\/addons\/(controls\/OrbitControls|loaders\/(UltraHDRLoader|PLYLoader))\.js$/,
+              /^three\/addons\/(controls\/OrbitControls|loaders\/(UltraHDRLoader|PLYLoader)|shaders\/(BleachBypassShader|ColorCorrectionShader))\.js$/,
           },
           ({ path }) => ({ namespace: 'addon', path: 'jsm/' + path.slice(13) }),
         );
@@ -208,7 +235,8 @@ for (const [name, paths] of Object.entries(catalog)) {
     assert.equal(hero.backend, 'Metal');
     assert.ok(hero.surface);
     assert.deepEqual(hero.size, [768, 512]);
-    const action = get(name === 'animation_skinning_blending' ? 'blend' : 'input').state.evidence;
+    const actionTag = name === 'animation_skinning_blending' ? 'blend' : 'input';
+    const action = get(actionTag).state.evidence;
     const { evidence: frame, requests, errors, ...extra } = hero.state;
     assert.deepEqual(frame.contexts, [hero.backend]);
     assert.equal(frame.tick, 12);
@@ -226,7 +254,7 @@ for (const [name, paths] of Object.entries(catalog)) {
       errors,
       ...extra,
     });
-    const hit = id.includes('interactive_cubes')
+    let hit = id.includes('interactive_cubes')
       ? action.highlight !== frame.highlight &&
         action.highlight >= 0 &&
         action.pick === action.highlight
@@ -245,13 +273,17 @@ for (const [name, paths] of Object.entries(catalog)) {
               action.rotationX !== frame.rotationX
             : action.camera !== frame.camera &&
               (!id.endsWith('spotlight') || action.spotX !== frame.spotX);
+    if (id === 'webgl_sprites') hit = action.spriteAngle !== frame.spriteAngle;
+    if (id === 'webgpu_rtt')
+      hit = action.rotationX > frame.rotationX && action.pointer?.[0] === 485;
+    if (/pointlight|lights_dynamic/.test(id)) hit &&= action.lightX !== frame.lightX;
     report.interaction = hit ? 'pass' : 'unknown';
     checkMaterial(id, frame);
     if (hdr) assert.ok(frame.meshes && frame.env && frame.background, 'GLB or environment missing');
     if (id.endsWith('blending')) assert.ok(frame.skinned > 0, 'No skinned mesh');
     if (id.endsWith('spotlight'))
       assert.ok(frame.vertices > 1000 && frame.spots > 0, 'No loaded model or spotlight');
-    if (id.endsWith('rtt'))
+    if (id === 'webgl_rtt')
       assert.ok(
         frame.targets > 0 && frame.passes === 3,
         'Expected offscreen and two screen passes',
@@ -267,6 +299,11 @@ for (const [name, paths] of Object.entries(catalog)) {
       assert.equal(get('off').state.frame, frame.tick);
       write(join(output, id + '.off.png'), png(read(join(scratch, 'off.rgba')), 768, 512));
     }
+    const [actionWidth, actionHeight] = get(actionTag).size;
+    write(
+      join(output, id + '.action.png'),
+      png(read(join(scratch, actionTag + '.rgba')), actionWidth, actionHeight),
+    );
     write(join(output, id + '.png'), image);
     report.status = 'partial';
     report.api = name === 'rtt' ? 'partial' : 'pass';

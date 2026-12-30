@@ -80,14 +80,7 @@ try {
   // Additional native adapter per version. These JS files are already
   // formatted, and shared by both versions, except for the two version-specific entry files.
   const port = {};
-  for (const file of [
-    'adapter.js',
-    'canvas-host.js',
-    'background.js',
-    'sprites.js',
-    'v2-host.js',
-    'v2-port.js',
-  ])
+  for (const file of ['adapter.js', 'canvas-host.js', 'first-frame.js', 'v2-host.js', 'v2-port.js'])
     port[file] = lines(read(join(import.meta.dirname, file), 'utf8'));
   measurement.three.nativePort = {
     files: port,

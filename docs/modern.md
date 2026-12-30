@@ -24,7 +24,7 @@ By default the graph ends at `Stage::Color`. Setting `PostProcess::aces()` selec
 
 ### Lighting
 
-`Environment::from_equirectangular(&texture)?` accepts an sRGB RGBA8 panorama, north at the top. `Environment::from_fn` takes linear radiance, including values above 1. Both synchronously bake six 8² diffuse faces and six 64² specular faces down to 1². CPU convolution uses cosine-weighted diffuse samples and GGX importance sampling for rough reflection levels. Bake on setup or a worker, then clone the shared probe. A view uploads both cubes the first time the probe changes. Adjust `intensity` and Y-axis `rotation` in radians in place.
+`Environment::from_equirectangular(&texture)?` accepts an sRGB RGBA8 panorama, north at the top. `Environment::from_fn` takes linear radiance, including values above 1. Both synchronously bake six 8² diffuse faces and six 128² specular faces with six levels down to 4². More levels are allocated at low roughness to preserve smooth highlights. CPU convolution uses cosine-weighted diffuse samples and GGX importance sampling for rough reflection levels. Bake on setup or a worker, then clone the shared probe. A view uploads both cubes the first time the probe changes. Adjust `intensity` and Y-axis `rotation` in radians in place.
 
 Standard materials sample the filtered sky and reflection vectors with a Fresnel approximation. The ambient light remains additive. The probe does not draw a background. Unlit and hemisphere materials retain their own responses. Skinned groups share the final exposure and bloom with the rest of the scene, but still use a separate lighting shader. The demo gives Scout a simple ground contact disk.
 

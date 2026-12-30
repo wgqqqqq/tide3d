@@ -428,6 +428,17 @@ mod desktop {
                 Some(size) => attrs.with_inner_size(size),
                 None => attrs,
             };
+            // A surface replay must present a real drawable. An occluded macOS
+            // window can stall acquisition indefinitely. Float only explicitly
+            // requested recording windows, leaving interactive apps unchanged.
+            let attrs = if env::var("TIDE_VIEW_FLOAT_REPLAY").as_deref() == Ok("1")
+                && env::var("TIDE_VIEW_SURFACE_REPLAY").as_deref() == Ok("1")
+                && env::var_os("TIDE_VIEW_RECORD").is_some()
+            {
+                attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop)
+            } else {
+                attrs
+            };
             let open =
                 || -> Result<View> { View::open(Arc::new(event_loop.create_window(attrs)?)) };
             match open() {

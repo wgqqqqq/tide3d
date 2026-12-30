@@ -224,9 +224,22 @@ class Context extends Path2D {
     this.rectangle('stroke', ...a);
   }
   text(op, str, x = 0, y = 0, maxWidth) {
-    const size = Number(this.font.match(/([\d.]+)px/)?.[1]) || 10;
+    const px = this.font.match(/([\d.]+)px/i);
+    const size = Number(px?.[1]) || 10;
+    const prefix = px ? this.font.slice(0, px.index) : '';
+    const token = prefix.match(/\b(bold|bolder|[1-9]\d{2}|1000)\b/i)?.[1];
+    const weight = token ? Number(token) || 700 : 400;
+    const family = px
+      ? this.font
+          .slice(px.index + px[0].length)
+          .replace(/^\s*\/\s*\S+/, '')
+          .split(',')[0]
+          .trim()
+          .replace(/^['"]|['"]$/g, '')
+          .toLowerCase()
+      : '';
     return this.draw(op, {
-      text: [String(str), x, y, size, this.textAlign, this.textBaseline, maxWidth],
+      text: [String(str), x, y, size, this.textAlign, this.textBaseline, maxWidth, family, weight],
     });
   }
   fillText(...a) {

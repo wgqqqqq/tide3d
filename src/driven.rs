@@ -225,6 +225,7 @@ struct Batch {
     key: Key,
     texture: raster::BaseMap,
     surface: Option<gpu::BindGroup>,
+    transmission: bool,
     image: Option<Arc<crate::Texture>>,
     scratch: Vec<usize>,
     meshes: Vec<GeometryBuffers>,
@@ -693,6 +694,15 @@ impl DrivenRenderer {
         self.background = hex & 0xffffff;
     }
 
+    // The camera bridge also carries a depth-cleared transparent layer.
+    pub(crate) fn set_camera_background(&mut self, color: u32) {
+        self.background = if color == 0x0100_0000 {
+            color
+        } else {
+            color & 0x00ff_ffff
+        };
+    }
+
     /// Upload both detail meshes. UVs sample the full mesh’s base color map.
     /// The instance supplies the transform and sRGB color. Replacing
     /// a key resets that geometry's instance list. Validation is transactional.
@@ -823,6 +833,7 @@ impl DrivenRenderer {
             .iter_mut()
             .find(|b| b.key == Key::External(id))
             .ok_or("Unknown texture batch")?;
+        batch.transmission = false;
         batch.surface = Some(
             self.raster
                 .map_group(device, base, [None; 9], None, Some(sampler)),
@@ -842,11 +853,14 @@ impl DrivenRenderer {
             .iter_mut()
             .find(|b| b.key == Key::External(id))
             .ok_or("Unknown surface batch")?;
-        batch.surface =
-            Some(
-                self.raster
-                    .map_group(device, &batch.texture.view, maps, Some(params), None),
-            );
+        batch.transmission = params[94] > 0.;
+        batch.surface = Some(self.raster.map_group(
+            device,
+            &batch.texture.view,
+            maps,
+            Some(params),
+            batch.texture.sampler.as_ref(),
+        ));
         Ok(())
     }
 
@@ -880,6 +894,19 @@ impl DrivenRenderer {
         high: &Mesh,
         low: &Mesh,
     ) -> Result<(), String> {
+        self.upload_key_with_base(device, queue, key, high, low, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn upload_key_with_base(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        key: Key,
+        high: &Mesh,
+        low: &Mesh,
+        base: Option<(gpu::TextureView, gpu::Sampler)>,
+    ) -> Result<(), String> {
         let bounds = Bounds::from_pair([high, low], device.limits().max_buffer_size)?;
         let image = high.material.texture.clone();
         let shared = image.as_ref().and_then(|image| {
@@ -890,7 +917,16 @@ impl DrivenRenderer {
                         .is_some_and(|other| Arc::ptr_eq(image, other))
             })
         });
-        let texture = if let Some(shared) = shared {
+        let texture = if let Some((view, sampler)) = base {
+            let group = self
+                .raster
+                .map_group(device, &view, [None; 9], None, Some(&sampler));
+            raster::BaseMap {
+                view,
+                group,
+                sampler: Some(sampler),
+            }
+        } else if let Some(shared) = shared {
             shared.texture.clone()
         } else {
             self.raster
@@ -907,6 +943,7 @@ impl DrivenRenderer {
             key,
             texture,
             surface: None,
+            transmission: false,
             image,
             scratch: Vec::new(),
             meshes,
@@ -1204,6 +1241,8 @@ impl DrivenRenderer {
                 .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
         self.raster
             .prepare_variants(device, driven && !self.grouped.active);
+        self.raster
+            .prepare_transmission(device, &self.batches, driven && !self.grouped.active);
         let occlusion = sample_depth
             && self
                 .grouped
@@ -1376,20 +1415,7 @@ impl DrivenRenderer {
         // Grouped commands always draw zero or one instance, starting at
         // zero. Reuse the direct attribute layout for these indirect calls.
         let indexed_ids = driven && grouped.is_none();
-        let mut pass = self
-            .raster
-            .begin(encoder, target, self.background, indexed_ids);
-        let mut current = raster::DrawState::default();
-        let draw = |current: &mut raster::DrawState,
-                    pass: &mut gpu::RenderPass<'_>,
-                    i,
-                    b: &Batch,
-                    a: &Allocation,
-                    state| {
-            if *current != state {
-                pass.set_pipeline(self.raster.variant(state, indexed_ids));
-                *current = state;
-            }
+        let draw = |pass: &mut gpu::RenderPass<'_>, i, b: &Batch, a: &Allocation| {
             pass.set_bind_group(2, b.maps(), &[]);
             if indexed_ids {
                 let lists = a.lists.as_ref().unwrap();
@@ -1414,6 +1440,33 @@ impl DrivenRenderer {
                 pass.draw_indexed(0..b.meshes[0].count, 0, 0..b.count() as u32);
             }
         };
+        if let Some(mut capture) = self.raster.capture(encoder, self.background) {
+            // Reuse this frame's visibility commands without renumbering.
+            // Exclude other glass and blended overlays, including the HUD.
+            for (i, (b, a)) in self.active().enumerate() {
+                let state = self.raster.state(b.material_slot());
+                if !b.transmission && !state.blended() {
+                    capture.set_pipeline(self.raster.capture_variant(state, indexed_ids));
+                    draw(&mut capture, i, b, a);
+                }
+            }
+        }
+        let mut pass = self
+            .raster
+            .begin(encoder, target, self.background, indexed_ids);
+        let mut current = raster::DrawState::default();
+        let color = |current: &mut raster::DrawState,
+                     pass: &mut gpu::RenderPass<'_>,
+                     i,
+                     b: &Batch,
+                     a: &Allocation,
+                     state| {
+            if *current != state {
+                pass.set_pipeline(self.raster.variant(state, indexed_ids));
+                *current = state;
+            }
+            draw(pass, i, b, a);
+        };
         // Keep the command index assigned by the visibility pass. Sort draws,
         // never instances inside an InstancedMesh, for alpha compositing.
         let mut blended = Vec::new();
@@ -1424,9 +1477,10 @@ impl DrivenRenderer {
                 let world = crate::Mat4::from_cols_array(&instance.matrix);
                 let point = world.transform_point3(Vec3::from_array(b.bounds.center));
                 let depth = clip.project_point3(point).z;
-                blended.push((depth, i, b, a, state));
+                let [group, object, id] = self.raster.transparent_order(b.key);
+                blended.push(([group, object, -depth, id], i, b, a, state));
             } else {
-                draw(&mut current, &mut pass, i, b, a, state);
+                color(&mut current, &mut pass, i, b, a, state);
             }
         }
         if let Some(extra) = layer {
@@ -1434,11 +1488,17 @@ impl DrivenRenderer {
             // The custom material bound its own pipeline and camera group.
             // Restore our cached state before the next standard draw.
             pass.set_pipeline(self.raster.variant(current, indexed_ids));
-            pass.set_bind_group(0, &self.raster.view_group, &[]);
+            pass.set_bind_group(0, self.raster.color_group(), &[]);
         }
-        blended.sort_by(|a, b| b.0.total_cmp(&a.0));
+        blended.sort_by(|a, b| {
+            a.0[0]
+                .total_cmp(&b.0[0])
+                .then_with(|| a.0[1].total_cmp(&b.0[1]))
+                .then_with(|| a.0[2].total_cmp(&b.0[2]))
+                .then_with(|| a.0[3].total_cmp(&b.0[3]))
+        });
         for (_, i, b, a, state) in blended {
-            draw(&mut current, &mut pass, i, b, a, state);
+            color(&mut current, &mut pass, i, b, a, state);
         }
         #[cfg(feature = "models")]
         self.crowds.draw(&mut pass);

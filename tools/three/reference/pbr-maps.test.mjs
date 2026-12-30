@@ -85,6 +85,142 @@ test('Phong keeps its linear specular tint on resident geometry', () => {
   assert.equal(uniforms()[59], 11);
 });
 
+test('Phong combines a color specular mask with tangent normals and an independent alpha mask', () => {
+  const { mesh, backend, images, draw, scene } = fixture();
+  const m = (mesh.material = new T.MeshPhongMaterial({
+    normalMap: texture(),
+    specularMap: texture(),
+    alphaMap: new T.CanvasTexture(texture().image),
+    shininess: 35,
+    alphaTest: 0.5,
+    side: T.BackSide,
+  }));
+  m.specularMap.colorSpace = T.SRGBColorSpace;
+  m.alphaMap.magFilter = T.NearestFilter;
+  m.alphaMap.wrapT = T.RepeatWrapping;
+  m.alphaMap.repeat.y = 4.5;
+  const calls = [],
+    mip = [];
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  backend.pbr_mips = (id, w, h, data, srgb) => {
+    mip.push(srgb);
+    backend.pbr_image(id, w, h, data);
+  };
+  backend.render = (_w, _h, _view, palette) => {
+    if (scene.children.length) assert.equal(palette[4], 1024);
+    return true;
+  };
+  assert.equal(draw().textureUploads, 3);
+  const [{ handles, params }] = calls;
+  assert.deepEqual(mip, [false]);
+  assert.ok(handles[0] && handles[2] && handles[8]);
+  assert.equal(params[2], -1);
+  assert.equal(params[59], 36);
+  assert.equal(params[87], 1 | 4); // Clamp S and nearest mag, linear min.
+  assert.equal(params[89], 4.5);
+  assert.equal(params[91], -2);
+  m.normalScale.setScalar(2);
+  assert.equal(draw().textureUploads, 0);
+  assert.deepEqual([...calls.at(-1).params.slice(0, 2)], [2, 2]);
+  m.normalMap = null;
+  assert.equal(draw().geometryUploads, 0);
+  assert.ok(!images.has(handles[2]));
+  m.specularMap.dispose();
+  assert.equal(images.size, 0);
+  assert.equal(draw().textureUploads, 2);
+  scene.clear();
+  draw();
+  assert.equal(images.size, 0);
+});
+
+test('a source shared by floor samplers retains both revisions across draws and resampling', () => {
+  const { mesh, backend, draw, scene } = fixture();
+  const floor = new T.CanvasTexture(texture().image);
+  floor.wrapS = floor.wrapT = T.RepeatWrapping;
+  floor.repeat.set(1000, 1000);
+  floor.colorSpace = T.SRGBColorSpace;
+  const sharp = floor.clone();
+  sharp.magFilter = sharp.minFilter = T.NearestFilter;
+  sharp.generateMipmaps = false;
+  mesh.material = new T.MeshBasicMaterial({ map: floor });
+  scene.add(new T.Mesh(mesh.geometry, new T.MeshBasicMaterial({ map: sharp })));
+  scene.add(new T.Mesh(new T.PlaneGeometry(), new T.MeshStandardMaterial({ map: floor })));
+  const uploads = [];
+  backend.mip_base = () => assert.fail('generated mipmaps need only a shared base upload');
+  backend.pbr_mips = () => assert.fail('no auxiliary maps');
+  backend.upload = (id, vertices, indices, width, height, data, key, flags) =>
+    uploads.push({ width, height, key, flags, bytes: data.byteLength });
+  assert.equal(draw().textureBytes, 16);
+  const [a, b, c] = uploads;
+  assert.equal(a.flags, 4096 | 16 | 1024 | 32);
+  assert.equal(b.flags, 2048 | 8 | 16 | 32 | 256 | 1024);
+  assert.notEqual(a.key, b.key);
+  assert.equal(c.key, a.key);
+  assert.equal(c.bytes, 0);
+  assert.equal(draw().textureUploads, 0);
+  floor.needsUpdate = true;
+  assert.equal(draw().textureUploads, 2);
+  assert.equal(draw().textureUploads, 0);
+  sharp.magFilter = sharp.minFilter = T.LinearFilter;
+  assert.equal(draw().textureUploads, 1);
+  assert.equal(uploads.at(-1).flags, 2048 | 16 | 32 | 1024);
+  assert.equal(draw().textureUploads, 0);
+});
+
+test('mip contents follow color space while each surface retains its own filters and derivatives', () => {
+  const { mesh, backend, images, draw, scene, info } = fixture();
+  const data = new T.Texture(texture().image);
+  const coat = data.clone(),
+    emission = data.clone();
+  coat.anisotropy = 16;
+  coat.wrapS = T.MirroredRepeatWrapping;
+  emission.colorSpace = T.SRGBColorSpace;
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    normalMap: data,
+    roughnessMap: data,
+    metalnessMap: data,
+    aoMap: data,
+    clearcoat: 1,
+    clearcoatNormalMap: coat,
+    emissiveMap: emission,
+    emissive: 0xffffff,
+  }));
+  const calls = [],
+    mip = [];
+  backend.pbr_ao = () => {};
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  backend.pbr_mips = (id, w, h, data, srgb) => {
+    mip.push(srgb);
+    backend.pbr_image(id, w, h, data);
+  };
+  assert.equal(draw().textureUploads, 2);
+  assert.deepEqual(mip, [false, true]);
+  const [{ handles, params }] = calls;
+  for (const i of [1, 2, 4, 5]) assert.equal(handles[i], handles[0]);
+  assert.notEqual(handles[3], handles[0]);
+  assert.equal(params[2], 1);
+  assert.equal(params[31], 1);
+  assert.equal(params[63], (15 << 5) | 3);
+  assert.equal(info.warnings?.length ?? 0, 0);
+  m.clearcoatNormalScale.y = -2;
+  data.minFilter = T.NearestMipmapNearestFilter;
+  data.anisotropy = 4;
+  assert.equal(draw().textureUploads, 0);
+  assert.deepEqual(
+    info.warnings.map((w) => w.code),
+    ['PHYSICAL_NORMAL_FILTER'],
+  );
+  assert.equal(calls.at(-1).params[31], 1 | 8 | 16);
+  assert.equal(calls.at(-1).params[93], -2);
+  assert.equal(draw().surfaceEdits, 0);
+  data.needsUpdate = true;
+  assert.equal(draw().textureUploads, 2);
+  assert.equal(images.size, 2);
+  scene.clear();
+  draw();
+  assert.equal(images.size, 0);
+});
+
 test('fragment AO shares the ORM allocation without baking shadows into vertex tint', () => {
   const { material, orm, images, backend, draw } = fixture();
   let sample;
@@ -314,12 +450,17 @@ test('HDR views preserve the exact byte offset and reuse the probe across light 
   assert.throws(draw, /RGBA16F environment pixels/);
 });
 
-test('first glass draw upgrades an existing HDR probe exactly once and reports limitations', () => {
+test('screen transmission retains the shared linear HDR sky once and reports limitations', () => {
   const { scene, backend, mesh, draw, info } = fixture();
   const env = new T.DataTexture(new Uint16Array(4), 1, 1, T.RGBAFormat, T.HalfFloatType);
   env.mapping = T.EquirectangularReflectionMapping;
   scene.background = env;
   const requests = [];
+  let view;
+  backend.render = (_w, _h, packet) => {
+    view = Array.from(packet);
+    return true;
+  };
   backend.physical_maps = backend.environment_image = backend.environment_light = () => {};
   backend.environment_hdr = (_w, _h, _data, _flip, transmission) => requests.push(transmission);
   const paint = (mesh.material = new T.MeshPhysicalMaterial({ envMap: env, normalMap: texture() }));
@@ -328,17 +469,27 @@ test('first glass draw upgrades an existing HDR probe exactly once and reports l
   assert.equal(draw().environmentApproximations, 0);
   paint.transmission = 1;
   assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(view.slice(-6), [16777218, 1, -1, 0, 0, 0]);
+  scene.backgroundIntensity = 2;
   paint.thickness = 2;
   paint.envMapIntensity = 0.5;
   assert.equal(draw().environmentBakes, 0);
+  assert.deepEqual(view.slice(-6), [16777218, 2, -1, 0, 0, 0]);
   paint.transmission = 0;
   draw();
+  assert.equal(view.length, 56);
   paint.transmission = 1;
   draw();
   assert.deepEqual(requests, [false, true]);
+  env.flipY = true;
+  assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(view.slice(-6), [16777218, 2, 1, 0, 0, 0]);
+  scene.background = null;
+  assert.equal(draw().environmentBakes, 0);
+  assert.equal(view.length, 56);
   assert.deepEqual(
     info.warnings.map((w) => w.code),
-    ['PHYSICAL_NORMAL_FILTER', 'TRANSMISSION_ENVIRONMENT'],
+    ['PHYSICAL_NORMAL_FILTER', 'TRANSMISSION_SCREEN_SPACE'],
   );
   paint.transmission = NaN;
   assert.throws(draw, /transmission/);
@@ -386,7 +537,7 @@ test('coat and substrate normals use independent UVs, scales and revisions', () 
   assert.throws(draw, /UV0/);
 });
 
-test('glass maps share allocations, keep the green alpha transform, require a probe and release', () => {
+test('glass maps work without a probe, share allocations, keep the green alpha transform and release', () => {
   const { mesh, scene, backend, images, draw } = fixture();
   const calls = [];
   backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
@@ -406,7 +557,9 @@ test('glass maps share allocations, keep the green alpha transform, require a pr
     thicknessMap: map,
     alphaMap: alpha,
   }));
-  assert.throws(draw, /transmission requires an environment/);
+  assert.equal(draw().environmentBakes, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(images.size, 2);
   scene.environment = texture();
   scene.environment.mapping = T.EquirectangularReflectionMapping;
   assert.equal(draw().physicalApproximations, 1);

@@ -7,6 +7,11 @@ use crate::{
 };
 
 impl BatchRenderer {
+    /// Check a frozen view with the live decoder before uploading any meshes.
+    pub fn validate_three_view(view: &[f32], palette: &[f32]) -> AppResult {
+        decode(&mut App::new(), view, palette).map(|_| ())
+    }
+
     /// Render a frame from packages/three/scene.js. The caller owns the scene
     /// graph and supplies a dedicated App as reusable settings storage.
     /// Native diagnostics may set TIDE_RENDER_MODE=direct|gpu|auto before
@@ -49,12 +54,92 @@ impl BatchRenderer {
     }
 }
 
+// Above the RGB24 range and exactly representable in f32. A shadow
+// record always starts on a six-word boundary after all local lights.
+const SHADOW_TAG: f32 = 16_777_216.;
+const LINEAR_SKY_TAG: f32 = 16_777_218.;
+
+fn view_projections(app: &App, host: &mut HostView, mut rows: &[f32]) -> Result<(), String> {
+    while !rows.is_empty() {
+        if let [LINEAR_SKY_TAG, intensity, flip, 0., 0., 0.] = rows {
+            if *intensity < 0. || flip.abs() != 1. {
+                return Err("Invalid linear sky settings".into());
+            }
+            host.projector[2] = *flip;
+            host.projector[3] = *intensity;
+            return Ok(());
+        }
+        let [
+            SHADOW_TAG,
+            slot,
+            faces,
+            side,
+            bias,
+            normal,
+            intensity,
+            radius,
+            rest @ ..,
+        ] = rows
+        else {
+            return Err("Invalid shadow record".into());
+        };
+        if slot.fract() != 0. || !(0. ..=app.lighting.local_count() as f32).contains(slot) {
+            return Err("Invalid shadow light slot".into());
+        }
+        let slot = *slot as usize;
+        let params = [*bias, *normal, *intensity, *radius];
+        let point = slot
+            .checked_sub(1)
+            .and_then(|i| app.lighting.points.get(i))
+            .filter(|p| !p.constant);
+        if let Some(light) = point {
+            let [near, far, 0., 0., tail @ ..] = rest else {
+                return Err("Truncated point shadow".into());
+            };
+            if *faces != 6. || *near <= 0. || near >= far {
+                return Err("Invalid point shadow faces or near/far".into());
+            }
+            // Camera order matches cube_face() in shading.wgsl. Use an
+            // independent 90-degree projection per axis, never a radial
+            // depth comparison against perspective shadow maps.
+            let projection = Mat4::perspective_rh(std::f32::consts::FRAC_PI_2, 1., *near, *far);
+            let clips = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z].map(|axis| {
+                let up = if axis.y == 0. { Vec3::Y } else { Vec3::Z };
+                projection * Mat4::look_to_rh(light.position, axis, up)
+            });
+            host.add_shadow(slot, *side, params, &clips)?;
+            rows = tail;
+        } else {
+            if *faces != 1. {
+                return Err("Expected one directional or spot shadow face".into());
+            }
+            let (matrix, tail) = rest
+                .split_at_checked(16)
+                .ok_or("Truncated light projection")?;
+            host.add_shadow(slot, *side, params, &[Mat4::from_cols_slice(matrix)])?;
+            rows = tail;
+        }
+    }
+    Ok(())
+}
+
 // clip[16], position[3], background, ambient[2], sun[5], hemisphere[3],
 // fog[3], shadow settings[4], light clip[16], orthographic view vector[3].
 // Point: color, intensity, position[3], range. Spot: -(color+1) in place of
 // color, followed by a second row of target[3], angle, penumbra and decay.
 fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
     let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
+    // The camera/light packet (with or without exposure) has even length.
+    // Transparent draws add four words each, then the negative row count.
+    let (lights, order) = if !lights.len().is_multiple_of(2) {
+        let (&tag, data) = lights.split_last().unwrap();
+        if tag.fract() != 0. || tag >= 0. || -tag > (data.len() / 4) as f32 {
+            return Err("Invalid transparent draw count".into());
+        }
+        data.split_at(data.len() - (-tag as usize) * 4)
+    } else {
+        (lights, &[][..])
+    };
     // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
     let (lights, exposure, neutral, linear_target) = match lights {
@@ -81,7 +166,12 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     app.lighting.points.clear();
     app.lighting.spots.clear();
     let mut rows = lights.as_chunks::<6>().0.iter();
+    let mut extra = &[][..];
     while let Some(&[rgb, intensity, x, y, z, range]) = rows.next() {
+        if matches!(rgb, SHADOW_TAG | LINEAR_SKY_TAG) {
+            extra = &lights[lights.len() - (rows.len() + 1) * 6..];
+            break;
+        }
         if rgb.fract() != 0. || !(-16_777_216. ..=16_777_215.).contains(&rgb) {
             return Err("Invalid local light color or tag".into());
         }
@@ -123,6 +213,19 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         linear_target,
         ..Default::default()
     };
+    for &[batch, group, object, id] in order.as_chunks::<4>().0 {
+        if !(1. ..=16_777_216.).contains(&batch)
+            || batch.fract() != 0.
+            || id < 0.
+            || id.fract() != 0.
+            || host
+                .transparent_order
+                .insert(batch as u32, [group, object, id])
+                .is_some()
+        {
+            return Err("Invalid or duplicate transparent batch".into());
+        }
+    }
     // h[32] holds the linear far plane, zero for no fog or -1 for FogExp2.
     if h[32] == -1. && h[31] >= 0. {
         host.fog_exp2[..3].copy_from_slice(&radiance(h[30] as u32, 1.)?);
@@ -147,13 +250,19 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         host.projector = [(app.lighting.points.len() + 1) as f32, mode as f32, 0., 0.];
         host.shadow = Mat4::from_cols_slice(&h[37..53]);
     }
-    if side > 0 && (h[33] < 0. || h[23] > 0.) && h[36] > 0. {
-        host.side = side.min(2048);
-        host.shadow = Mat4::from_cols_slice(&h[37..53]);
-        host.ortho[3] = h[34]; // shadow bias
-        host.ground[3] = h[35]; // normal bias
-        host.sky[3] += h[36].min(1.);
+    if h[33].fract() != 0. || side > 2048 {
+        return Err("Expected square shadow map up to 2048 pixels per side".into());
     }
+    if side > 0 && (h[33] < 0. || h[23] > 0.) && h[36] > 0. {
+        host.shadow = Mat4::from_cols_slice(&h[37..53]);
+        host.add_shadow(
+            host.projector[0] as usize,
+            side as f32,
+            [h[34], h[35], h[36], 1.],
+            &[host.shadow],
+        )?;
+    }
+    view_projections(app, &mut host, extra)?;
     app.materials.clear();
     for (i, &[r, g, b, flags, metal, rough, emission, intensity]) in
         palette.as_chunks::<8>().0.iter().enumerate()
@@ -167,7 +276,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         let flags = flags as u32;
         let switches = (metal * 0.5).floor();
         let metal = metal - switches * 2.;
-        if !(0.0..=511.0).contains(&switches)
+        if !(0.0..=1023.0).contains(&switches)
             || (switches as u32 & 128 != 0 && exposure.is_none())
             || metal > 1.
         {
@@ -175,7 +284,12 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         }
         // +256 opts out of active tone mapping. +512 restores vertex gain.
         let options = switches as u32;
-        host.options[i / 32][i % 32] = flags | ((options & 127) << 24) | ((options & 256) << 23);
+        // Lighting is already decoded into the palette. Reuse its second
+        // bit for BackSide culling independently of the tone mapping option.
+        host.options[i / 32][i % 32] = (flags & !2)
+            | ((options & 512) >> 8)
+            | ((options & 127) << 24)
+            | ((options & 256) << 23);
         if exposure.is_some() {
             // The decoded StandardMaterial already carries the lighting model.
             // Reuse its redundant low bit in GPU options as a per-material opt-out.
@@ -209,6 +323,75 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transparent_order_follows_exposure_and_resets_without_changing_lights() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        view.extend([255., 2., 1., 2., 3., 7., -2., 1.05]);
+        view.extend([1., 4., -2., 5., 10., 0., 100., 8., -2.]);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(host.transparent_order[&1], [4., -2., 5.]);
+        assert_eq!(host.transparent_order[&10], [0., 100., 8.]);
+        assert_eq!(host.exposure, Some(1.05));
+        assert_eq!(app.lighting.points.len(), 1);
+        let reset = decode(&mut app, &view[..64], &[]).unwrap();
+        assert!(reset.transparent_order.is_empty());
+        view[68] = 1.;
+        assert!(decode(&mut app, &view, &[]).is_err());
+        for invalid in [0., -1.5, -9., f32::NEG_INFINITY, f32::NAN] {
+            *view.last_mut().unwrap() = invalid;
+            assert!(decode(&mut app, &view, &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn mixed_shadows_preserve_slots_and_reject_malformed_or_excess_layers() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        view[23] = 2.;
+        view[33] = 512.;
+        view[36] = 1.;
+        view[37..53].copy_from_slice(&Mat4::IDENTITY.to_cols_array());
+        // Place the spot before the point in the input. In the light
+        // uniform the point is always packed first.
+        view.extend([-2., 1., 2., 2., 2., 15., 0., 0., 0., 0.5, 0.2, 2.]);
+        view.extend([255., 1., 1., 2., 3., 10.]);
+        view.extend([SHADOW_TAG, 2., 1., 256., 0., 0., 0.75, 3.]);
+        view.extend(Mat4::IDENTITY.to_cols_array());
+        let point = [
+            SHADOW_TAG, 1., 6., 128., -0.01, 0., 1., 2., 0.5, 10., 0., 0.,
+        ];
+        let start = view.len();
+        view.extend(point);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(host.layers.len(), 8);
+        assert_eq!(host.side, 512);
+        assert_eq!(host.shadow_params[1][0], [3., 128., -0.01, 0.]);
+        assert_eq!(host.shadow_params[2][1], [0.75, 3., 1., 0.]);
+        for (i, axis) in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z]
+            .iter()
+            .enumerate()
+        {
+            let q = host.layers[i + 2]
+                .0
+                .project_point3(Vec3::new(1., 2., 3.) + *axis);
+            assert!(q.x.abs() < 1e-6 && q.y.abs() < 1e-6 && (0. ..1.).contains(&q.z));
+        }
+        for (offset, invalid) in [(1, 3.), (1, 1.5), (2, 1.), (3, 4096.), (8, 10.)] {
+            view[start + offset] = invalid;
+            assert!(decode(&mut app, &view, &[]).is_err());
+            view[start + offset] = point[offset];
+        }
+        assert!(decode(&mut app, &view[..start + 6], &[]).is_err());
+        view.extend(point);
+        assert!(
+            decode(&mut app, &view, &[])
+                .err()
+                .unwrap()
+                .contains("12 shadow layers")
+        );
+    }
 
     #[test]
     fn secondary_sun_has_a_constant_unshadowed_direction() {
@@ -332,7 +515,7 @@ mod tests {
         let mut app = App::new();
         let mut view = [0.; 62];
         view[22..30].copy_from_slice(&[0xffffff as f32, 3., 0., 1., 0., 0xff0000 as f32, 255., 2.]);
-        view[33..37].copy_from_slice(&[4096., -0.001, 0.01, 0.6]);
+        view[33..37].copy_from_slice(&[2048., -0.001, 0.01, 0.6]);
         view[37..53].copy_from_slice(&Mat4::IDENTITY.to_cols_array());
         view[56..].copy_from_slice(&[255., 2., 1., 2., 3., 7.]);
         let mut rows = [1., 0., 0., 3., 0.45, 0.3, 0., 0.].repeat(MAX_MATERIALS);

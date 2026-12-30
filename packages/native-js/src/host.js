@@ -231,8 +231,8 @@
         target_release(id) {
           if (connected === lease) __native.target_release(id);
         },
-        uploadImage: (id, vertices, indices, w, h, source, mapId) =>
-          source.upload(id, vertices, indices, w, h, mapId),
+        uploadImage: (id, vertices, indices, w, h, source, ...sampling) =>
+          source.upload(id, vertices, indices, w, h, ...sampling),
         adapter: () => __native.adapterName,
         free() {
           if (connected !== lease) return;

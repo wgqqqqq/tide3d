@@ -8,6 +8,7 @@ import {
   LinearMipmapLinearFilter,
   NearestMipmapLinearFilter,
   ClampToEdgeWrapping,
+  MirroredRepeatWrapping,
   LinearSRGBColorSpace,
   NoColorSpace,
   RepeatWrapping,
@@ -15,10 +16,65 @@ import {
   UnsignedByteType,
 } from './three.core.js';
 
-// A manual DataTexture chain includes level zero. Keep the ordinary default
-// Texture path separate; no implicit CPU generation or per-frame repacking.
+// A manual DataTexture chain includes level zero.
 const usesLevels = (t) =>
   !!t?.mipmaps?.length && t.minFilter !== NearestFilter && t.minFilter !== LinearFilter;
+
+export function generatedMips(t) {
+  return (
+    t.generateMipmaps &&
+    !t.mipmaps?.length &&
+    [
+      NearestMipmapNearestFilter,
+      LinearMipmapNearestFilter,
+      NearestMipmapLinearFilter,
+      LinearMipmapLinearFilter,
+    ].includes(t.minFilter)
+  );
+}
+
+// Shared by scene color maps and the per-slot surface samplers. The
+// magnification and minification decisions are independent in three.js.
+export function filterBits(t) {
+  const { magFilter: mag, minFilter: min } = t;
+  const aniso =
+    mag === LinearFilter && min === LinearMipmapLinearFilter && generatedMips(t)
+      ? Math.min(16, Math.max(1, Math.floor(t.anisotropy)))
+      : 1;
+  return (
+    Number(mag === NearestFilter) |
+    ([NearestFilter, NearestMipmapNearestFilter, NearestMipmapLinearFilter].includes(min) ? 2 : 0) |
+    ([NearestMipmapNearestFilter, LinearMipmapNearestFilter].includes(min) ? 4 : 0) |
+    ((aniso - 1) << 3)
+  );
+}
+
+// Ordinary images stay on the shared upload path, including the native
+// canvas and decoder shortcuts. Only level zero crosses the language boundary.
+export const automatic = 4096;
+export function sceneMipFlags(t, backend, batch) {
+  if (!t) return 0;
+  if (t.mipmaps?.length || !backend.pbr_mips || !backend.mip_base)
+    return mipFlags(t, !!backend.mip_base && !batch.surface && !batch.material.isPointsMaterial);
+  if (
+    !t.image?.width ||
+    !t.image.height ||
+    t.type !== UnsignedByteType ||
+    t.format !== RGBAFormat ||
+    t.isRenderTargetTexture
+  )
+    return 0;
+  const bits = filterBits(t);
+  return (
+    (generatedMips(t) ? automatic : 2048) |
+    (bits & 1 ? 8 : 0) |
+    ((bits & 6) << 7) |
+    ((bits >> 3) << 15) |
+    (t.wrapS === RepeatWrapping ? 16 : t.wrapS === MirroredRepeatWrapping ? 8192 : 0) |
+    (t.wrapT === RepeatWrapping ? 1024 : t.wrapT === MirroredRepeatWrapping ? 16384 : 0) |
+    (t.colorSpace === SRGBColorSpace ? 32 : 0)
+  );
+}
 // Keep unsupported single-level sources on their existing upload path.
 // A single-level DataTexture still needs the requested nearest/linear filter.
 export function mipFlags(t, single = false) {

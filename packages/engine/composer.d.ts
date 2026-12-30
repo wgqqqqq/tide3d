@@ -1,4 +1,11 @@
-import type { Camera, Scene, TideRenderer, Vector2 } from '@tide3d/three';
+import type {
+  Camera,
+  Scene,
+  TideRenderer,
+  Vector2,
+  ShaderMaterial,
+  WebGLRenderTarget,
+} from '@tide3d/three';
 export class RenderPass {
   constructor(scene: Scene, camera: Camera);
   scene: Scene;
@@ -15,13 +22,40 @@ export class UnrealBloomPass {
   setSize(w: number, h: number): void;
   dispose(): void;
 }
-export class OutputPass {
+export class ShaderPass {
+  constructor(
+    shader:
+      | ShaderMaterial
+      | {
+          uniforms: ShaderMaterial['uniforms'];
+          vertexShader?: string;
+          fragmentShader: string;
+          defines?: Record<string, unknown>;
+        },
+    textureID?: string,
+  );
+  enabled: boolean;
+  textureID: string;
+  material: ShaderMaterial;
+  uniforms: ShaderMaterial['uniforms'];
+  dispose(): void;
+}
+export class FXAAPass extends ShaderPass {
+  constructor();
+  setSize(w: number, h: number): void;
+}
+export class OutputPass extends ShaderPass {
+  constructor();
   enabled: boolean;
   dispose(): void;
 }
-type Pass = RenderPass | UnrealBloomPass | OutputPass;
+type Pass = RenderPass | UnrealBloomPass | ShaderPass;
 export class EffectComposer {
-  constructor(renderer: TideRenderer);
+  constructor(renderer: TideRenderer, target?: WebGLRenderTarget);
+  readonly readBuffer: WebGLRenderTarget;
+  readonly writeBuffer: WebGLRenderTarget;
+  insertPass(pass: Pass, index: number): void;
+  removePass(pass: Pass): void;
   renderToScreen: boolean;
   passes: Pass[];
   addPass(pass: Pass): void;

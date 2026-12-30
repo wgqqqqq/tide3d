@@ -134,7 +134,9 @@ const check = (rows, part, save) => {
   return checks;
 };
 async function run(mode, suite) {
-  const author = ['adapter', 'three', 'canvas', 'port'].includes(mode) ? 'three' : 'tide';
+  const author = ['adapter', 'three', 'canvas', 'port', 'port-web'].includes(mode)
+    ? 'three'
+    : 'tide';
   const parts =
     suite === 'initial' ? ['first', 'finish', 'clean'] : ['first', 'upgrade', 'resume', 'clean2'];
   const folder = join(out, suite, mode);
@@ -163,7 +165,10 @@ async function run(mode, suite) {
       const checks = check(states, part, save);
       const view = Object.values(states);
       checks.renderer = view.every(
-        (x) => x.backend === ({ three: 'r188 WebGPU', 'tide-web': 'Tide WebGPU' }[mode] ?? 'Metal'),
+        (x) =>
+          x.backend ===
+          ({ three: 'r188 WebGPU', 'tide-web': 'Tide WebGPU', 'port-web': 'Tide WebGPU' }[mode] ??
+            'Metal'),
       );
       checks.extent = view.every((x) => x.width === 1280 && x.height === 800);
       result.parts.push({
@@ -216,11 +221,13 @@ async function direct(version) {
   console.log(note);
   writeFileSync(join(folder, 'status.json'), JSON.stringify(note, null, 2));
 }
-const [arg = 'all', list = 'three,tide-web,tide-mac,port'] = process.argv.slice(2);
+const [arg = 'all', list = 'three,tide-web,tide-mac,port,port-web'] = process.argv.slice(2);
 assert.ok(['initial', 'change', 'all'].includes(arg));
 const modes = list.split(',');
 for (const mode of modes)
-  assert.ok(['three', 'adapter', 'canvas', 'port', 'tide-web', 'tide-mac'].includes(mode));
+  assert.ok(
+    ['three', 'adapter', 'canvas', 'port', 'port-web', 'tide-web', 'tide-mac'].includes(mode),
+  );
 for (const suite of arg === 'all' ? ['initial', 'change'] : [arg]) {
   const version = suite === 'initial' ? 'v1' : 'v2';
   for (const author of ['three', 'tide']) types(entry(author, version), author === 'three');

@@ -13,7 +13,7 @@ import { activeAO, fragmentAO, materialRow, SceneMaterials } from './scene-mater
 import { fail, none, unchanged, SceneResources } from './scene-resources.js';
 import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
-import { expandPrimitive, quads } from './primitives.js';
+import { expandPrimitive, quads, spriteMesh } from './primitives.js';
 
 export class SceneSync {
   #visibility = new Visibility();
@@ -123,6 +123,8 @@ export class SceneSync {
     overlay = null,
     layer = null,
     revision = undefined,
+    pixelRatio = 1,
+    displayLayer = false,
   ) {
     const custom = [];
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
@@ -274,6 +276,7 @@ export class SceneSync {
       shaderUpdates: 0,
       customHooks: 0,
       expandedPoints: 0,
+      sprites: 0,
       expandedSegments: 0,
       physicalApproximations: 0,
       environmentApproximations: 0,
@@ -291,11 +294,12 @@ export class SceneSync {
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
         objects.push(object);
     });
-    const { view, caster } = sceneView(
+    const { view, shadowVolume } = sceneView(
       this.#resources, backend, scene, camera, background, lights, shadows, objects, fast, counters,
     );
-    // Linear render targets must not receive the canvas sRGB conversion.
-    if (target) view.push(-4, 0);
+    // A WebGL screen layer is an RGBA8 canvas substitute. It uses the
+    // canvas transfer, fog and blend space before the final layer resolve.
+    if (target && !displayLayer) view.push(-4, 0);
     else if (exposure !== null) {
       if (exposure < 0) view.push(-3, -1 - exposure);
       else view.push(-2, exposure);
@@ -305,7 +309,6 @@ export class SceneSync {
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       camera.coordinateSystem,
     );
-    const shadowVolume = caster?.shadow.getFrustum();
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     // Separate overlay extraction, shared surface submission. Never insert
@@ -320,6 +323,7 @@ export class SceneSync {
       });
     }
     counters.overlayMeshes = objects.length - worldCount;
+    const startOrder = view.length;
     objects.forEach((object, index) => {
       const original = object;
       const screen = index >= worldCount;
@@ -330,7 +334,10 @@ export class SceneSync {
         counters.culled++;
         return;
       }
-      if (!diagnostic && (object.isPoints || object.isLineSegments)) {
+      if (!diagnostic && object.isSprite) {
+        object = spriteMesh(object, camera);
+        if (!object) return;
+      } else if (!diagnostic && (object.isPoints || object.isLineSegments)) {
         if (unsupportedPrimitives === 'skip' && object.material?.isShaderMaterial) {
           counters.skippedShaderPrimitives++;
           return;
@@ -342,6 +349,7 @@ export class SceneSync {
           height,
           counters,
           override ? null : backend,
+          pixelRatio,
         );
         if (!object) return;
       }
@@ -410,6 +418,7 @@ export class SceneSync {
       if (Array.isArray(m)) fail('material groups are not supported');
 
       if (!m.visible) return;
+      if (original.isSprite) counters.sprites++;
       const strict = layer && !diagnostic;
       this.#materials.validate(object, m, scene, backend, info, target, strict);
       if (strict && m.isShaderMaterial) {
@@ -449,7 +458,7 @@ export class SceneSync {
       const rgb = m.vertexColors && g.attributes.color;
       const colored = !!rgb || !!ao;
       const hdr = rgb && !diagnostic && rgb.array instanceof Float32Array;
-      const perBatch = object.isInstancedMesh || Math.max(m.color.r, m.color.g, m.color.b) > 1;
+      const perBatch = object === sky || object.isInstancedMesh || Math.max(m.color.r, m.color.g, m.color.b) > 1;
       // A shared material can occur in several shader variants within one
       // pass. Group by all per-mesh flags without retaining stale uniforms.
       const variant = (shadowFlags >> 2) | (colored ? 4 : 0) | (hdr ? 8 : 0) | (perBatch ? 16 : 0);
@@ -499,9 +508,9 @@ export class SceneSync {
       // Distinct material state can share geometry across changing frame
       // parameters. Do not invalidate the vertex buffers for a light fade.
       const batchKey =
-        object.isInstancedMesh || hasPose(object) || baked
+        object.isInstancedMesh || hasPose(object) || baked || m.transparent
           ? 'o' + object.id
-          : surface || m.transparent || m.emissiveMap || perBatch
+          : surface || m.emissiveMap || perBatch
             ? 'm' + m.id + ':' + shadowFlags
             : entry.style;
       const key =
@@ -516,6 +525,13 @@ export class SceneSync {
         batchKey;
       const b = this.#resources.batch(key, backend, original, override, m, surface, pass);
       if (!b.objects.length) {
+        if (m.transparent) {
+          // Transparent siblings can share material and geometry but need
+          // separate depth keys. The nearest Group supplies groupOrder.
+          let group = original.parent;
+          while (group && !group.isGroup) group = group.parent;
+          view.push(b.id, group?.renderOrder ?? 0, original.renderOrder, original.id);
+        }
         b.start = start;
         b.count = count;
         b.material = m;
@@ -531,6 +547,9 @@ export class SceneSync {
       }
       b.objects.push(object);
     });
+    // The camera, lights and exposure occupy an even number of words.
+    // A negative row count distinguishes the optional draw-order suffix.
+    if (view.length > startOrder) view.push((startOrder - view.length) / 4);
     const walked = clock();
     // Batch ordinary mesh updates once per render. Never submit a stale
     // Rust world for a manually controlled subtree.

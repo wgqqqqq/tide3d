@@ -283,9 +283,10 @@ impl Backend {
         height: u32,
         rgba: Vec<u8>,
         map_id: u32,
+        flags: u32,
     ) -> Result<(), JsValue> {
         self.bridge
-            .upload(id, vertices, indices, width, height, rgba, map_id)
+            .upload_sampled(id, vertices, indices, width, height, rgba, map_id, flags)
             .map_err(error)
     }
     pub fn mip_base(

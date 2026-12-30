@@ -4,7 +4,7 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { launch } from '../../compare/browser.mjs';
 import { frameDiff } from '../reference/capture-run.mjs';
 import { root, revision, cases, git, pageSource } from './assets.mjs';
-import { effectFor } from './checks.mjs';
+import { checkSpriteImage, effectFor } from './checks.mjs';
 const priority = [
   ['webgl_geometry_cube', '纹理立方体', '核对木纹方向、旋转和窗口缩放。'],
   ['webgl_instancing_raycast', '实例拾取', '同一指针应命中相同实例，只有目标颜色变化。'],
@@ -27,7 +27,7 @@ const priority = [
   ],
   [
     'webgl_rtt',
-    '离屏渲染',
+    'WebGL 离屏渲染',
     '核对离屏纹理的方向、颜色、时间变化和切回屏幕后再采样。HTML 内嵌 Shader 需单独记录。',
   ],
   ['webgl_materials_envmaps_hdr', 'HDR 环境反射', '对照环面亮斑和背景方向。关闭反射时应保留天空。'],
@@ -44,7 +44,7 @@ const priority = [
   [
     'webgl_materials_physical_transmission',
     '玻璃透射与折射',
-    '核对透射对环境方向、粗糙度和遮罩的响应。关闭透射时保留遮罩。',
+    '核对折射方向、粗糙度和遮罩。关闭透射时保留遮罩，动态标记另由 GPU 专测验证。',
   ],
   ...[
     'webgl_instancing_performance',
@@ -69,6 +69,47 @@ const priority = [
     'webgpu_performance_renderbundle',
   ].map((x) => [x]),
 ];
+// Cases are a sparse subset of the fixed priority list, not its first N entries.
+const details = {
+  webgl_materials_normalmap: [
+    '法线与后处理',
+    '核对法线贴图开关前后的明暗变化，保留场景、漂白旁路、颜色校正、输出和 FXAA 五个环节。',
+  ],
+  webgl_materials_texture_filters: [
+    '纹理过滤',
+    '核对左右两次裁剪绘制、近处纹理和远处地板的 Mip 过滤。',
+  ],
+  webgl_shadowmap_pointlight: [
+    '双点光阴影',
+    '核对两盏移动点光、镂空球和三件受影物体，关闭两盏灯的阴影观察遮挡响应。',
+  ],
+  webgl_sprites: ['精灵与 HUD', '核对场景中的 200 个精灵、正交叠加的 5 个精灵以及旋转响应。'],
+  webgl_points_sprites: ['点精灵', '核对五层共 50,000 个点、雪花纹理和指针移动后的镜头变化。'],
+  webgpu_rtt: ['WebGPU 离屏渲染', '核对旋转立方体的离屏纹理、全屏四边形和指针驱动的饱和度与色相。'],
+  webgpu_lights_dynamic: ['动态灯光', '核对两盏点光、104 个网格、光源移动和相机拖动。'],
+};
+const hints = {
+  webgl_loader_gltf: '模型固定为 DamagedHelmet。留意天空和头盔金属高光。',
+  webgl_animation_skinning_blending: '原生端通过命令触发混合。',
+  webgl_lights_spotlight: '支持单张聚光投影纹理，本例只请求一盏聚光灯投影。',
+  webgl_rtt: '一个离屏场景和两次屏幕绘制。辅助方向光使用远处恒定光近似。',
+  webgl_materials_envmaps_hdr: '立方体转换为全景图后预滤波，细节受全景图分辨率限制。',
+  webgl_materials_physical_clearcoat: '底层与清漆法线独立采样。两项清漆标量量化到 8 位。',
+  webgl_postprocessing_unreal_bloom: '使用 Tide3D 后处理模块组合多级 HDR 模糊和输出。',
+  webgl_materials_physical_transmission:
+    '屏内取样当帧不透明颜色，屏外回退至环境。粗糙折射为近似，不含递归玻璃或透明层。',
+  webgl_materials_normalmap: '后处理使用 Tide3D 模块。FXAA 为近似实现。',
+  webgl_materials_texture_filters:
+    '自动 Mip 生成和缩小过滤存在后端差异。画面对照仅覆盖本例的纹理、采样器与视角。',
+  webgl_shadowmap_pointlight:
+    '两盏点光共用 12 层预算，每盏六面，PCF 为近似。换序、熄灭、接缝和回收另做 GPU 专测。',
+  webgl_sprites: '按对象排序并合成透明层。对照覆盖本例的中心、缩放和材质组合。',
+  webgl_points_sprites: '点精灵通过面向相机的四边形绘制，边缘覆盖和加色混合可能有差异。',
+  webgpu_rtt: '支持本例用到的纹理、uniform、饱和度和色相等 TSL 子集。Inspector 为参数代理。',
+  webgpu_lights_dynamic:
+    '动态本地光源合计上限 8 盏。Inspector 为参数代理，本例只验证两盏移动点光，未测编译次数。',
+};
+const approximate = new Set(['webgl_rtt', ...Object.keys(details)]);
 const select = priority.map((x) => x[0]);
 const checks = {
   TSL: /['"]three\/tsl['"]/,
@@ -87,7 +128,10 @@ const checks = {
 
 const hosts = ['three', 'web', 'macos'];
 const rows = [];
-assert.deepEqual(select.slice(0, cases.length), cases);
+assert.deepEqual(
+  select.filter((id) => cases.includes(id)),
+  cases,
+);
 const list = JSON.parse(git('examples/files.json'));
 for (const [section, names] of Object.entries(list))
   for (const id of names) {
@@ -99,8 +143,9 @@ for (const [section, names] of Object.entries(list))
       section,
       rank,
       group: id.startsWith('webgl_') ? 'WebGL' : id.startsWith('webgpu_') ? 'WebGPU' : '其他',
-      label: priority[rank - 1]?.[1],
-      goal: priority[rank - 1]?.[2],
+      label: details[id]?.[0] ?? priority[rank - 1]?.[1],
+      goal: details[id]?.[1] ?? priority[rank - 1]?.[2],
+      hint: hints[id],
       tags: Object.entries(checks)
         .filter(([, re]) => re.test(html))
         .map(([k]) => k),
@@ -146,21 +191,41 @@ function record(id, host) {
   };
 }
 const sharedView = ['camera', 'viewMatrix', 'projectionMatrix', 'width', 'height', 'tick'];
-const matched = (a, b, keys) => keys.every((k) => a?.[k] != null && same(a[k], b?.[k]));
+// QuickJS can serialize a running sum such as 14 × 0.01 as 0.14 while
+// Chrome writes 0.13999999999999999. Keep all discrete fields exact.
+const matched = (a, b, keys) =>
+  keys.every((k) => {
+    if (a?.[k] == null || b?.[k] == null) return false;
+    if (k === 'rotationX' || k === 'spriteAngle') return Math.abs(a[k] - b[k]) <= 1e-12;
+    return same(a[k], b[k]);
+  });
 function interactionKeys(id) {
   if (id.endsWith('raycast')) return ['pick', 'pickedColor'];
   if (id.includes('interactive_cubes')) return ['pick', 'highlight'];
   if (id.endsWith('blending')) return ['weights', 'joint'];
-  if (id.endsWith('rtt')) return ['passes', 'targets'];
+  if (id === 'webgl_rtt') return ['passes', 'targets'];
+  if (id === 'webgpu_rtt') return ['rotationX', 'pointer', 'targets'];
+  if (id === 'webgl_shadowmap_pointlight' || id === 'webgpu_lights_dynamic')
+    return ['pointLights', 'lightX'];
+  if (id === 'webgl_sprites') return ['sprites', 'spriteAngle'];
+  if (id === 'webgl_points_sprites') return ['points', 'pointMaps'];
+  if (id === 'webgl_materials_texture_filters') return ['passes', 'mapCount'];
   return [];
 }
 const browser = await launch();
 try {
   const page = await browser.newPage();
-  for (const row of rows.slice(0, cases.length)) {
+  for (const row of rows.filter((r) => cases.includes(r.id))) {
     const { id } = row;
     const results = (row.results = hosts.map((h) => record(id, h)));
     for (const x of results) {
+      if (x.status === 'partial' && id === 'webgl_sprites') {
+        x.spritePixels = await checkSpriteImage(page, file(id, x.host) + '.png');
+        if (!x.spritePixels.pass) {
+          x.status = x.visual = 'blocked';
+          x.note = '场景精灵或正交 HUD 的可见像素不足';
+        }
+      }
       if (x.status !== 'partial' || !effectFor(id)) continue;
       assert.equal(x.effect, effectFor(id), 'Missing effect test, rerun ' + id + ' on ' + x.host);
       const path = file(id, x.host);
@@ -170,30 +235,59 @@ try {
         x.note = '关闭效果后没有可测的像素响应';
       }
     }
-    const ref = results[0];
+    const [ref, web, metal] = results;
+    const actionKeys = [...sharedView, ...interactionKeys(id)];
+    const diff = (a, b, suffix = '') =>
+      frameDiff(
+        page,
+        file(id, a.host) + suffix + '.png',
+        file(id, b.host) + suffix + '.png',
+        768,
+        512,
+      );
+    for (const x of results.slice(1)) {
+      if (x.api === 'pass' && (approximate.has(id) || x.effect)) x.api = 'partial';
+    }
+    // Only pair screenshots from successful captures with matching camera and clock.
+    // Keep Web/Metal evidence even if the upstream implementation is unavailable.
+    for (const x of results)
+      if (x.interaction === 'pass' && x.status === 'partial' && id.startsWith('webgpu_'))
+        x.actionCaptured = existsSync(file(id, x.host) + '.action.png');
+    if (web.status === 'partial' && metal.status === 'partial') {
+      if (matched(web.evidence, metal.evidence, sharedView)) {
+        row.tideDiff = await diff(web, metal);
+        if (web.effectDiff && metal.effectDiff) row.tideOffDiff = await diff(web, metal, '.off');
+      }
+      if (
+        web.actionCaptured &&
+        metal.actionCaptured &&
+        matched(web.action, metal.action, actionKeys)
+      )
+        row.tideActionDiff = await diff(web, metal, '.action');
+    }
     if (ref.api !== 'pass' || ref.status === 'blocked') continue;
     ref.visual = 'pass';
     ref.status = ref.interaction === 'pass' ? 'pass' : 'partial';
     for (const x of results.slice(1)) {
       if (x.status !== 'partial') continue;
-      if (id.endsWith('rtt') || x.effect) x.api = 'partial';
       const frame = matched(ref.evidence, x.evidence, sharedView);
-      x.sameAction = matched(ref.action, x.action, [...sharedView, ...interactionKeys(id)]);
+      x.sameAction = matched(ref.action, x.action, actionKeys);
+      if (x.sameAction && ref.actionCaptured && x.actionCaptured)
+        x.actionDiff = await diff(ref, x, '.action');
       if (x.interaction === 'pass' && (!x.sameAction || ref.interaction !== 'pass'))
         x.interaction = 'partial';
       if (!frame) {
         x.note = '未对齐镜头、分辨率或时钟，跳过像素比较';
         continue;
       }
-      x.diff = await frameDiff(
-        page,
-        file(id, 'three') + '.png',
-        file(id, x.host) + '.png',
-        768,
-        512,
-      );
-      // Exact equality is sufficient only for this captured frame.
-      x.visual = x.diff.mae === 0 ? 'pass' : 'partial';
+      x.diff = await diff(ref, x);
+      if (ref.effectDiff && x.effectDiff) x.offDiff = await diff(ref, x, '.off');
+      // The displayed MAE is rounded. Do not promote a rounded zero
+      // to pixel equality without identical capture bytes.
+      x.visual =
+        x.diff.mae === 0 && read(file(id, 'three') + '.png').equals(read(file(id, x.host) + '.png'))
+          ? 'pass'
+          : 'partial';
       if (
         x.api === 'pass' &&
         x.visual === 'pass' &&
@@ -207,11 +301,14 @@ try {
 } finally {
   await browser.close();
 }
-const data = { revision, rows };
+const data = { revision, cases, rows };
 mkdirSync(root, { recursive: true });
 write(root + '/matrix.json', JSON.stringify(data, null, 2) + '\n');
 for (const row of rows)
   for (const r of row.results ?? []) {
+    if (r.actionCaptured)
+      r.actionImage =
+        'data:image/png;base64,' + read(file(row.id, r.host) + '.action.png').toString('base64');
     if (r.effectDiff)
       r.offImage =
         'data:image/png;base64,' + read(file(row.id, r.host) + '.off.png').toString('base64');

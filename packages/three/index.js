@@ -4,6 +4,7 @@ export * from './three.core.js';
 export { PMREMGenerator } from './probes.js';
 import {
   Color,
+  Vector4,
   Scene,
   SRGBColorSpace,
   NoToneMapping,
@@ -13,6 +14,7 @@ import {
   PCFSoftShadowMap,
 } from './three.core.js';
 import init, { connect } from './backend.js';
+import { ScreenLayers } from './screen-layers.js';
 import { SceneSync } from './scene.js';
 import { installNativeGeometry, geometryStats } from './geometry.js';
 export { geometryStats };
@@ -95,6 +97,11 @@ export class TideRenderer {
   #loop = null;
   #request = null;
   #ratio = 1;
+  #inFrame = false;
+  #manual = false;
+  #layers;
+  #scissor;
+  #scissorTest = false;
   #width;
   #height;
   #clear = new Color(0);
@@ -132,7 +139,18 @@ export class TideRenderer {
   #frame = (time) => {
     this.#request = null;
     this.#passes?.resetScreen();
-    this.#loop?.(time);
+    this.#inFrame = true;
+    try {
+      this.#loop?.(time);
+      if (this.#manual && !this.#disposed) {
+        if (this.#layers?.count)
+          this.#layers.resolve(this.#passes, this.domElement, this.#clear, this.info);
+        else this.#passes.clear(null, this.domElement, this.#clear);
+      }
+    } finally {
+      this.#inFrame = this.#manual = false;
+      this.#layers?.reset();
+    }
     this.#schedule();
   };
   setAnimationLoop(callback) {
@@ -198,6 +216,26 @@ export class TideRenderer {
     if (x !== 0 || y !== 0 || width !== this.#width || height !== this.#height)
       throw new RangeError('Tide3D supports only the full canvas viewport');
   }
+  setScissor(x, y, w, h) {
+    if (x?.isVector4) ({ x, y, z: w, w: h } = x);
+    if (![x, y, w, h].every(Number.isFinite) || w < 0 || h < 0)
+      throw RangeError('Invalid scissor rectangle');
+    (this.#scissor ??= new Vector4()).set(x, y, w, h);
+  }
+  getScissor(out) {
+    return this.#scissor ? out.copy(this.#scissor) : out.set(0, 0, this.#width, this.#height);
+  }
+  setScissorTest(enable) {
+    this.#scissorTest = !!enable;
+  }
+  getScissorTest() {
+    return this.#scissorTest;
+  }
+  clearDepth() {
+    if (!this.#manual || this.#target)
+      throw Error('clearDepth() requires a manually cleared screen animation frame');
+    (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer)).clearDepth();
+  }
   getContext() {
     return renderbufferQueries;
   }
@@ -219,6 +257,12 @@ export class TideRenderer {
     if (!color || !depth) throw Error('Tide3D currently clears color and depth together');
     if (!this.#backend) throw Error('Await renderer.ready before clear()');
     this.#passes ??= new TargetPasses(this.#backend);
+    if (this.#inFrame && !this.autoClear && !this.#target) {
+      this.#manual = true;
+      this.#layers?.reset();
+      this.#passes.resetScreen();
+      return;
+    }
     this.#passes.clear(this.#target, this.domElement, this.#clear);
   }
   getClearAlpha() {
@@ -322,6 +366,8 @@ export class TideRenderer {
         this.unsupportedPrimitives,
         null,
         this.shaderPolicy === 'legacy' ? null : () => null,
+        undefined,
+        this.#ratio,
       );
     return materials;
   }
@@ -356,7 +402,18 @@ export class TideRenderer {
     const { frame, calls, triangles } = render;
     if (this.shaderPolicy !== 'strict' && this.shaderPolicy !== 'legacy')
       throw Error("shaderPolicy must be 'strict' or 'legacy'");
-    const pass = this.#target || (this.#multipass && readsTarget(scene));
+    const sample = this.#multipass && !this.#target && readsTarget(scene);
+    if (sample && this.#manual) {
+      if (this.#layers?.count)
+        throw Error('Use an explicit render target before a fullscreen pass');
+      this.#manual = false; // Existing shader-only layers retain their own draw table.
+    }
+    if (this.#scissorTest && (this.#target || !this.#manual))
+      throw Error('Scissor requires a manually cleared screen animation frame');
+    const linear =
+      this.isWebGPURenderer && !this.#target && !sample && !this.#manual && exposure === null;
+    const layered = !this.#target && (this.#manual || linear);
+    const pass = this.#target || sample;
     const cameraPass = pass && requiresScenePass(scene);
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
@@ -374,7 +431,15 @@ export class TideRenderer {
         !this.autoClear && !this.#target && !scene.background,
       );
     } else {
-      const target = this.#target;
+      const target = layered
+        ? (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer)).next(
+            this.domElement,
+            camera,
+            this.#scissorTest ? this.#scissor : null,
+            this.#ratio,
+            scene.background,
+          )
+        : this.#target;
       if (target) this.#passes ??= new TargetPasses(this.#backend);
       this.#sync.draw(
         this.#backend,
@@ -382,7 +447,9 @@ export class TideRenderer {
         camera,
         target?.width ?? this.domElement.width,
         target?.height ?? this.domElement.height,
-        this.#clear.getHex(),
+        // One reserved bit above RGB24 requests transparent black for
+        // a depth-cleared layer. Ordinary canvas backgrounds remain opaque.
+        layered && this.#layers.count > 1 && !scene.background ? 0x1000000 : this.#clear.getHex(),
         this.info,
         this.shadowMap,
         this.diagnostics,
@@ -409,7 +476,16 @@ export class TideRenderer {
               return stats;
             },
         revision,
+        this.#target ? 1 : this.#ratio,
+        layered && !this.isWebGPURenderer,
       );
+    }
+    if (linear) {
+      try {
+        this.#layers.resolve(this.#passes, this.domElement, this.#clear, this.info);
+      } finally {
+        this.#layers.reset();
+      }
     }
     // Visible producers have already consumed their tickets in the draw pass.
     submitPending(scene, this.#backend, render.frame !== frame ? this.info.tide : undefined);
@@ -433,6 +509,8 @@ export class TideRenderer {
     this.#sync?.dispose();
     this.#sync = null;
     this.#overlay = null;
+    this.#layers?.dispose();
+    this.#layers = null;
     this.#passes?.dispose();
     this.#passes = null;
     this.#target = null;

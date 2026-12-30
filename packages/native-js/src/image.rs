@@ -2,7 +2,10 @@
 //! first upload, and keep only the compressed source for subsequent readers.
 use super::Host;
 use base64::prelude::*;
-use rquickjs::{Ctx, Exception, Object, Result, TypedArray, function::Func};
+use rquickjs::{
+    Ctx, Exception, Object, Result, TypedArray,
+    function::{Flat, Func, Opt},
+};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
@@ -151,7 +154,7 @@ pub(super) fn bind<'js>(api: &Object<'js>, host: Weak<RefCell<Host>>) -> Result<
                           indices: TypedArray<u32>,
                           w: u32,
                           h: u32,
-                          map_id: u32| {
+                          Flat((map_id, flags)): Flat<(u32, Opt<u32>)>| {
                         let fail = |s: &str| Exception::throw_message(&ctx, s);
                         if (w, h) != (width, height)
                             || vertices.as_raw().is_none()
@@ -164,7 +167,16 @@ pub(super) fn bind<'js>(api: &Object<'js>, host: Weak<RefCell<Host>>) -> Result<
                         let ix: &[u32] = indices.as_ref();
                         let mut host = host.borrow_mut();
                         host.bridge
-                            .upload(id, vertices.as_ref(), ix.to_vec(), w, h, rgba, map_id)
+                            .upload_sampled(
+                                id,
+                                vertices.as_ref(),
+                                ix.to_vec(),
+                                w,
+                                h,
+                                rgba,
+                                map_id,
+                                flags.0.unwrap_or_default(),
+                            )
                             .map_err(|e| fail(&e))?;
                         host.uploads += 1;
                         Ok::<_, rquickjs::Error>(())

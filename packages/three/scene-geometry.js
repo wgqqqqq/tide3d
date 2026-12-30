@@ -2,7 +2,7 @@
 import { BufferAttribute, DynamicDrawUsage, Vector2 } from './three.core.js';
 import { instanceSource, submitInstances } from './instances.js';
 import { quads } from './primitives.js';
-import { mipFlags } from './texture-sampling.js';
+import { sceneMipFlags } from './texture-sampling.js';
 import { pixels, readAO } from './scene-images.js';
 import { activeAO, describeMaterial, fragmentAO, white } from './scene-materials.js';
 import { fail, none, unchanged } from './scene-resources.js';
@@ -77,6 +77,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
         (material.roughnessMap ||
           material.metalnessMap ||
           material.normalMap ||
+          material.specularMap ||
           material.emissiveMap ||
           material.alphaMap ||
           (material.clearcoat > 0 && material.clearcoatNormalMap) ||
@@ -120,9 +121,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     map?.version,
     map?.source,
     map?.source?.version,
-    map
-      ? mipFlags(map, !!backend.mip_base && !batch.surface && !batch.material.isPointsMaterial)
-      : 0,
+    sceneMipFlags(map, backend, batch),
     map?.image,
     map?.image?.width,
     map?.image?.height,

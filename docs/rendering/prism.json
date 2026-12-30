@@ -1,0 +1,1652 @@
+{
+  "cost": {
+    "prettier": "3.5.3",
+    "width": 100,
+    "three": {
+      "v1": {
+        "loc": 683,
+        "raw": 537,
+        "files": {
+          "main.ts": {
+            "raw": 537,
+            "loc": 683,
+            "sha256": "310a00f6ec3d9e15be75103e5d574cc5c500afcabdf447a05cc3a8075ee1a682"
+          }
+        }
+      },
+      "v2": {
+        "loc": 754,
+        "raw": 579,
+        "files": {
+          "main.ts": {
+            "raw": 579,
+            "loc": 754,
+            "sha256": "f297e4fac2da3f196f60800bcbfb1d69b5cddb96ef50fb40d7c0a186a72db079"
+          }
+        }
+      },
+      "change": {
+        "added": 88,
+        "removed": 16,
+        "files": 1
+      },
+      "rawChange": {
+        "added": 58,
+        "removed": 15,
+        "files": 1
+      },
+      "nativePort": {
+        "files": {
+          "adapter.js": 3,
+          "canvas-host.js": 55,
+          "first-frame.js": 14,
+          "v2-host.js": 2,
+          "v2-port.js": 4
+        },
+        "nonblankJS": 78
+      }
+    },
+    "tide": {
+      "v1": {
+        "loc": 581,
+        "raw": 448,
+        "files": {
+          "main.ts": {
+            "raw": 448,
+            "loc": 581,
+            "sha256": "cfac9622e4134a4f9ad2013303604041490712153bfbc29805e39623040a5593"
+          }
+        }
+      },
+      "v2": {
+        "loc": 619,
+        "raw": 474,
+        "files": {
+          "main.ts": {
+            "raw": 474,
+            "loc": 619,
+            "sha256": "1aa653b04344aa46a731c5fd7fecb7b1322e74a2740e70ab0be5c8f9e7485935"
+          }
+        }
+      },
+      "change": {
+        "added": 55,
+        "removed": 16,
+        "files": 1
+      },
+      "rawChange": {
+        "added": 41,
+        "removed": 14,
+        "files": 1
+      }
+    }
+  },
+  "regions": {
+    "upper": {
+      "rect": [
+        0,
+        0,
+        1280,
+        70
+      ],
+      "port-web": 0.004,
+      "port": 5.0338
+    },
+    "field": {
+      "rect": [
+        0,
+        70,
+        1280,
+        725
+      ],
+      "port-web": 0.1931,
+      "port": 1.2974
+    },
+    "keys": {
+      "rect": [
+        0,
+        725,
+        1280,
+        800
+      ],
+      "port-web": 0.0035,
+      "port": 2.7491
+    },
+    "win": {
+      "rect": [
+        350,
+        330,
+        930,
+        530
+      ],
+      "port-web": 0.0885,
+      "port": 5.2693
+    }
+  },
+  "comparison": {
+    "three": {
+      "web": "three",
+      "other": "port",
+      "builds": {
+        "v1": {
+          "three": "47758d9d29362cc214dcec0be0617edeaee22be1ab0716d0bbfdd3c7a5fd76ad",
+          "port": "a888156b96b5a3cf8f1abeef12f2528fb5844f172c700c1e810acd45b87e27fa"
+        },
+        "v2": {
+          "three": "9b8a7531c9d9b1dc4b7f1c2e30d321326c8bfd2cb3a39899f2f114b11905a73a",
+          "port": "7d40696ad4d1d69994c6d5b52eb49623d133f4dd742d29c8b4672f6945e07475"
+        }
+      },
+      "differences": [],
+      "mean": 1.7604,
+      "worst": {
+        "suite": "change",
+        "part": "upgrade",
+        "tag": "both",
+        "mae": 2.0632,
+        "differentPixels": 390602,
+        "maxChannelError": 243,
+        "pixelsOver2": 89494,
+        "pctOver16": 3.18
+      },
+      "frames": [
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "hero",
+          "mae": 1.7412,
+          "differentPixels": 390841,
+          "maxChannelError": 243,
+          "pixelsOver2": 84140,
+          "pctOver16": 2.798
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "wall",
+          "mae": 1.7292,
+          "differentPixels": 392195,
+          "maxChannelError": 243,
+          "pixelsOver2": 83452,
+          "pctOver16": 2.759
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "slide",
+          "mae": 1.7214,
+          "differentPixels": 390625,
+          "maxChannelError": 243,
+          "pixelsOver2": 83716,
+          "pctOver16": 2.77
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "west",
+          "mae": 1.8273,
+          "differentPixels": 399042,
+          "maxChannelError": 245,
+          "pixelsOver2": 84317,
+          "pctOver16": 2.888
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "lit",
+          "mae": 1.7254,
+          "differentPixels": 379257,
+          "maxChannelError": 243,
+          "pixelsOver2": 85113,
+          "pctOver16": 2.864
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 1.7254,
+          "differentPixels": 378814,
+          "maxChannelError": 243,
+          "pixelsOver2": 85081,
+          "pctOver16": 2.864
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "save",
+          "mae": 1.6581,
+          "differentPixels": 378573,
+          "maxChannelError": 243,
+          "pixelsOver2": 84463,
+          "pctOver16": 2.81
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reload",
+          "mae": 1.6955,
+          "differentPixels": 379142,
+          "maxChannelError": 243,
+          "pixelsOver2": 85102,
+          "pctOver16": 2.866
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "both",
+          "mae": 1.8027,
+          "differentPixels": 390329,
+          "maxChannelError": 243,
+          "pixelsOver2": 89780,
+          "pctOver16": 3.009
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "won",
+          "mae": 1.9352,
+          "differentPixels": 423190,
+          "maxChannelError": 244,
+          "pixelsOver2": 82970,
+          "pctOver16": 2.864
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reset",
+          "mae": 1.6794,
+          "differentPixels": 389831,
+          "maxChannelError": 243,
+          "pixelsOver2": 83617,
+          "pctOver16": 2.794
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "timeout",
+          "mae": 1.543,
+          "differentPixels": 344211,
+          "maxChannelError": 244,
+          "pixelsOver2": 66048,
+          "pctOver16": 2.301
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "again",
+          "mae": 1.6783,
+          "differentPixels": 390030,
+          "maxChannelError": 243,
+          "pixelsOver2": 83651,
+          "pctOver16": 2.796
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "hero",
+          "mae": 1.7451,
+          "differentPixels": 390818,
+          "maxChannelError": 243,
+          "pixelsOver2": 84231,
+          "pctOver16": 2.85
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "boundary",
+          "mae": 1.7059,
+          "differentPixels": 389677,
+          "maxChannelError": 243,
+          "pixelsOver2": 82500,
+          "pctOver16": 2.744
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "hero",
+          "mae": 1.741,
+          "differentPixels": 390851,
+          "maxChannelError": 243,
+          "pixelsOver2": 84140,
+          "pctOver16": 2.798
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "wall",
+          "mae": 1.7291,
+          "differentPixels": 392204,
+          "maxChannelError": 243,
+          "pixelsOver2": 83452,
+          "pctOver16": 2.759
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "slide",
+          "mae": 1.7212,
+          "differentPixels": 390634,
+          "maxChannelError": 243,
+          "pixelsOver2": 83716,
+          "pctOver16": 2.77
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "west",
+          "mae": 1.8272,
+          "differentPixels": 399047,
+          "maxChannelError": 245,
+          "pixelsOver2": 84314,
+          "pctOver16": 2.888
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "lit",
+          "mae": 1.7252,
+          "differentPixels": 379260,
+          "maxChannelError": 243,
+          "pixelsOver2": 85113,
+          "pctOver16": 2.864
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 1.7252,
+          "differentPixels": 378814,
+          "maxChannelError": 243,
+          "pixelsOver2": 85081,
+          "pctOver16": 2.864
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "save",
+          "mae": 1.658,
+          "differentPixels": 378575,
+          "maxChannelError": 243,
+          "pixelsOver2": 84463,
+          "pctOver16": 2.81
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "reload",
+          "mae": 1.6955,
+          "differentPixels": 381163,
+          "maxChannelError": 243,
+          "pixelsOver2": 85097,
+          "pctOver16": 2.87
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "both",
+          "mae": 2.0632,
+          "differentPixels": 390602,
+          "maxChannelError": 243,
+          "pixelsOver2": 89494,
+          "pctOver16": 3.18
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "locked",
+          "mae": 2.0627,
+          "differentPixels": 390930,
+          "maxChannelError": 243,
+          "pixelsOver2": 89539,
+          "pctOver16": 3.202
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "south",
+          "mae": 2.003,
+          "differentPixels": 388323,
+          "maxChannelError": 243,
+          "pixelsOver2": 88706,
+          "pctOver16": 3.134
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "active",
+          "mae": 1.8738,
+          "differentPixels": 402102,
+          "maxChannelError": 243,
+          "pixelsOver2": 90427,
+          "pctOver16": 3.108
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "saved2",
+          "mae": 1.7858,
+          "differentPixels": 400451,
+          "maxChannelError": 243,
+          "pixelsOver2": 89293,
+          "pctOver16": 3
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reload",
+          "mae": 1.8107,
+          "differentPixels": 400893,
+          "maxChannelError": 243,
+          "pixelsOver2": 89565,
+          "pctOver16": 3.032
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "won",
+          "mae": 1.9369,
+          "differentPixels": 432607,
+          "maxChannelError": 244,
+          "pixelsOver2": 83613,
+          "pctOver16": 2.864
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reset",
+          "mae": 1.6798,
+          "differentPixels": 390106,
+          "maxChannelError": 243,
+          "pixelsOver2": 83602,
+          "pctOver16": 2.8
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "timeout",
+          "mae": 1.5403,
+          "differentPixels": 346027,
+          "maxChannelError": 244,
+          "pixelsOver2": 65865,
+          "pctOver16": 2.291
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "again",
+          "mae": 1.6741,
+          "differentPixels": 390326,
+          "maxChannelError": 243,
+          "pixelsOver2": 83336,
+          "pctOver16": 2.787
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "hero",
+          "mae": 1.7437,
+          "differentPixels": 390258,
+          "maxChannelError": 243,
+          "pixelsOver2": 84141,
+          "pctOver16": 2.804
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "boundary",
+          "mae": 1.7049,
+          "differentPixels": 388512,
+          "maxChannelError": 243,
+          "pixelsOver2": 82477,
+          "pctOver16": 2.701
+        }
+      ],
+      "exactDecodedRgbPairs": 0,
+      "maxChannelError": 245,
+      "meanAbsoluteRgb": 1.7604122395833333
+    },
+    "upstreamWeb": {
+      "web": "three",
+      "other": "port-web",
+      "builds": {
+        "v1": {
+          "three": "47758d9d29362cc214dcec0be0617edeaee22be1ab0716d0bbfdd3c7a5fd76ad",
+          "port-web": "b87cae116209ceed56a3f651e54bd95354106aecfbcee84fac6172908ea8b365"
+        },
+        "v2": {
+          "three": "9b8a7531c9d9b1dc4b7f1c2e30d321326c8bfd2cb3a39899f2f114b11905a73a",
+          "port-web": "dd347b7d9ab55d41f6583a146919f436a64e4d278edf313d814e16498738955f"
+        }
+      },
+      "differences": [],
+      "mean": 0.1587,
+      "worst": {
+        "suite": "change",
+        "part": "resume",
+        "tag": "reload",
+        "mae": 0.1864,
+        "differentPixels": 206324,
+        "maxChannelError": 181,
+        "pixelsOver2": 18276,
+        "pctOver16": 0.172
+      },
+      "frames": [
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "hero",
+          "mae": 0.1535,
+          "differentPixels": 191234,
+          "maxChannelError": 170,
+          "pixelsOver2": 14910,
+          "pctOver16": 0.131
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "wall",
+          "mae": 0.1524,
+          "differentPixels": 193580,
+          "maxChannelError": 169,
+          "pixelsOver2": 14722,
+          "pctOver16": 0.125
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "slide",
+          "mae": 0.1569,
+          "differentPixels": 190648,
+          "maxChannelError": 171,
+          "pixelsOver2": 14842,
+          "pctOver16": 0.135
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "west",
+          "mae": 0.1552,
+          "differentPixels": 198772,
+          "maxChannelError": 182,
+          "pixelsOver2": 14325,
+          "pctOver16": 0.131
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "lit",
+          "mae": 0.1622,
+          "differentPixels": 180949,
+          "maxChannelError": 182,
+          "pixelsOver2": 16164,
+          "pctOver16": 0.154
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 0.163,
+          "differentPixels": 180492,
+          "maxChannelError": 182,
+          "pixelsOver2": 16166,
+          "pctOver16": 0.157
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "save",
+          "mae": 0.1634,
+          "differentPixels": 182234,
+          "maxChannelError": 185,
+          "pixelsOver2": 16160,
+          "pctOver16": 0.156
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reload",
+          "mae": 0.1674,
+          "differentPixels": 182596,
+          "maxChannelError": 181,
+          "pixelsOver2": 16305,
+          "pctOver16": 0.166
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "both",
+          "mae": 0.1716,
+          "differentPixels": 196769,
+          "maxChannelError": 189,
+          "pixelsOver2": 17563,
+          "pctOver16": 0.14
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "won",
+          "mae": 0.1701,
+          "differentPixels": 248024,
+          "maxChannelError": 167,
+          "pixelsOver2": 13540,
+          "pctOver16": 0.122
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reset",
+          "mae": 0.1526,
+          "differentPixels": 191354,
+          "maxChannelError": 168,
+          "pixelsOver2": 14886,
+          "pctOver16": 0.126
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "timeout",
+          "mae": 0.0904,
+          "differentPixels": 172902,
+          "maxChannelError": 149,
+          "pixelsOver2": 4654,
+          "pctOver16": 0.036
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "again",
+          "mae": 0.1528,
+          "differentPixels": 190573,
+          "maxChannelError": 171,
+          "pixelsOver2": 14922,
+          "pctOver16": 0.13
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "hero",
+          "mae": 0.157,
+          "differentPixels": 192123,
+          "maxChannelError": 171,
+          "pixelsOver2": 14972,
+          "pctOver16": 0.135
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "boundary",
+          "mae": 0.1518,
+          "differentPixels": 191389,
+          "maxChannelError": 171,
+          "pixelsOver2": 14676,
+          "pctOver16": 0.129
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "hero",
+          "mae": 0.1536,
+          "differentPixels": 191563,
+          "maxChannelError": 170,
+          "pixelsOver2": 14910,
+          "pctOver16": 0.131
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "wall",
+          "mae": 0.1526,
+          "differentPixels": 193902,
+          "maxChannelError": 169,
+          "pixelsOver2": 14722,
+          "pctOver16": 0.125
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "slide",
+          "mae": 0.157,
+          "differentPixels": 190962,
+          "maxChannelError": 171,
+          "pixelsOver2": 14842,
+          "pctOver16": 0.135
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "west",
+          "mae": 0.1553,
+          "differentPixels": 199105,
+          "maxChannelError": 182,
+          "pixelsOver2": 14325,
+          "pctOver16": 0.131
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "lit",
+          "mae": 0.1623,
+          "differentPixels": 181241,
+          "maxChannelError": 182,
+          "pixelsOver2": 16164,
+          "pctOver16": 0.154
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 0.1631,
+          "differentPixels": 180778,
+          "maxChannelError": 182,
+          "pixelsOver2": 16166,
+          "pctOver16": 0.157
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "save",
+          "mae": 0.1635,
+          "differentPixels": 182527,
+          "maxChannelError": 185,
+          "pixelsOver2": 16160,
+          "pctOver16": 0.156
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "reload",
+          "mae": 0.1707,
+          "differentPixels": 184761,
+          "maxChannelError": 181,
+          "pixelsOver2": 16803,
+          "pctOver16": 0.17
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "both",
+          "mae": 0.173,
+          "differentPixels": 195455,
+          "maxChannelError": 189,
+          "pixelsOver2": 17496,
+          "pctOver16": 0.158
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "locked",
+          "mae": 0.1722,
+          "differentPixels": 193859,
+          "maxChannelError": 190,
+          "pixelsOver2": 17118,
+          "pctOver16": 0.158
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "south",
+          "mae": 0.1761,
+          "differentPixels": 192493,
+          "maxChannelError": 212,
+          "pixelsOver2": 17247,
+          "pctOver16": 0.164
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "active",
+          "mae": 0.183,
+          "differentPixels": 206736,
+          "maxChannelError": 209,
+          "pixelsOver2": 18073,
+          "pctOver16": 0.151
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "saved2",
+          "mae": 0.1818,
+          "differentPixels": 204739,
+          "maxChannelError": 209,
+          "pixelsOver2": 18034,
+          "pctOver16": 0.151
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reload",
+          "mae": 0.1864,
+          "differentPixels": 206324,
+          "maxChannelError": 181,
+          "pixelsOver2": 18276,
+          "pctOver16": 0.172
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "won",
+          "mae": 0.1766,
+          "differentPixels": 258484,
+          "maxChannelError": 141,
+          "pixelsOver2": 14061,
+          "pctOver16": 0.129
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reset",
+          "mae": 0.1554,
+          "differentPixels": 192453,
+          "maxChannelError": 170,
+          "pixelsOver2": 15222,
+          "pctOver16": 0.132
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "timeout",
+          "mae": 0.089,
+          "differentPixels": 177092,
+          "maxChannelError": 133,
+          "pixelsOver2": 4555,
+          "pctOver16": 0.025
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "again",
+          "mae": 0.1522,
+          "differentPixels": 193444,
+          "maxChannelError": 141,
+          "pixelsOver2": 15068,
+          "pctOver16": 0.121
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "hero",
+          "mae": 0.1581,
+          "differentPixels": 191938,
+          "maxChannelError": 171,
+          "pixelsOver2": 15248,
+          "pctOver16": 0.137
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "boundary",
+          "mae": 0.1542,
+          "differentPixels": 191014,
+          "maxChannelError": 171,
+          "pixelsOver2": 15162,
+          "pctOver16": 0.133
+        }
+      ],
+      "exactDecodedRgbPairs": 0,
+      "maxChannelError": 212,
+      "meanAbsoluteRgb": 0.15874965587797618
+    },
+    "port-web": {
+      "web": "port-web",
+      "other": "port",
+      "builds": {
+        "v1": {
+          "port-web": "b87cae116209ceed56a3f651e54bd95354106aecfbcee84fac6172908ea8b365",
+          "port": "a888156b96b5a3cf8f1abeef12f2528fb5844f172c700c1e810acd45b87e27fa"
+        },
+        "v2": {
+          "port-web": "dd347b7d9ab55d41f6583a146919f436a64e4d278edf313d814e16498738955f",
+          "port": "7d40696ad4d1d69994c6d5b52eb49623d133f4dd742d29c8b4672f6945e07475"
+        }
+      },
+      "differences": [],
+      "mean": 1.6301,
+      "worst": {
+        "suite": "change",
+        "part": "upgrade",
+        "tag": "both",
+        "mae": 1.9197,
+        "differentPixels": 260192,
+        "maxChannelError": 243,
+        "pixelsOver2": 72915,
+        "pctOver16": 3.018
+      },
+      "frames": [
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "hero",
+          "mae": 1.6093,
+          "differentPixels": 251411,
+          "maxChannelError": 243,
+          "pixelsOver2": 69630,
+          "pctOver16": 2.658
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "wall",
+          "mae": 1.5986,
+          "differentPixels": 250799,
+          "maxChannelError": 243,
+          "pixelsOver2": 69154,
+          "pctOver16": 2.624
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "slide",
+          "mae": 1.5851,
+          "differentPixels": 250780,
+          "maxChannelError": 243,
+          "pixelsOver2": 69253,
+          "pctOver16": 2.625
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "west",
+          "mae": 1.6938,
+          "differentPixels": 252121,
+          "maxChannelError": 245,
+          "pixelsOver2": 70413,
+          "pctOver16": 2.75
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "lit",
+          "mae": 1.5867,
+          "differentPixels": 254036,
+          "maxChannelError": 243,
+          "pixelsOver2": 69471,
+          "pctOver16": 2.712
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 1.5859,
+          "differentPixels": 254082,
+          "maxChannelError": 243,
+          "pixelsOver2": 69420,
+          "pctOver16": 2.708
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "save",
+          "mae": 1.5191,
+          "differentPixels": 253225,
+          "maxChannelError": 243,
+          "pixelsOver2": 68883,
+          "pctOver16": 2.657
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reload",
+          "mae": 1.5514,
+          "differentPixels": 253535,
+          "maxChannelError": 243,
+          "pixelsOver2": 69245,
+          "pctOver16": 2.7
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "both",
+          "mae": 1.6613,
+          "differentPixels": 261414,
+          "maxChannelError": 243,
+          "pixelsOver2": 73100,
+          "pctOver16": 2.861
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "won",
+          "mae": 1.8315,
+          "differentPixels": 337756,
+          "maxChannelError": 244,
+          "pixelsOver2": 70226,
+          "pctOver16": 2.729
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reset",
+          "mae": 1.548,
+          "differentPixels": 250804,
+          "maxChannelError": 243,
+          "pixelsOver2": 69102,
+          "pctOver16": 2.612
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "timeout",
+          "mae": 1.5152,
+          "differentPixels": 341377,
+          "maxChannelError": 244,
+          "pixelsOver2": 61440,
+          "pctOver16": 2.263
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "again",
+          "mae": 1.5461,
+          "differentPixels": 251229,
+          "maxChannelError": 243,
+          "pixelsOver2": 69087,
+          "pctOver16": 2.609
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "hero",
+          "mae": 1.6096,
+          "differentPixels": 251432,
+          "maxChannelError": 243,
+          "pixelsOver2": 69652,
+          "pctOver16": 2.658
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "boundary",
+          "mae": 1.5747,
+          "differentPixels": 249613,
+          "maxChannelError": 243,
+          "pixelsOver2": 68190,
+          "pctOver16": 2.558
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "hero",
+          "mae": 1.6093,
+          "differentPixels": 251411,
+          "maxChannelError": 243,
+          "pixelsOver2": 69630,
+          "pctOver16": 2.658
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "wall",
+          "mae": 1.5986,
+          "differentPixels": 250799,
+          "maxChannelError": 243,
+          "pixelsOver2": 69154,
+          "pctOver16": 2.624
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "slide",
+          "mae": 1.5851,
+          "differentPixels": 250780,
+          "maxChannelError": 243,
+          "pixelsOver2": 69253,
+          "pctOver16": 2.625
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "west",
+          "mae": 1.6938,
+          "differentPixels": 252121,
+          "maxChannelError": 245,
+          "pixelsOver2": 70413,
+          "pctOver16": 2.75
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "lit",
+          "mae": 1.5867,
+          "differentPixels": 254036,
+          "maxChannelError": 243,
+          "pixelsOver2": 69471,
+          "pctOver16": 2.712
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 1.5859,
+          "differentPixels": 254082,
+          "maxChannelError": 243,
+          "pixelsOver2": 69420,
+          "pctOver16": 2.708
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "save",
+          "mae": 1.5191,
+          "differentPixels": 253225,
+          "maxChannelError": 243,
+          "pixelsOver2": 68883,
+          "pctOver16": 2.657
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "reload",
+          "mae": 1.5478,
+          "differentPixels": 251727,
+          "maxChannelError": 243,
+          "pixelsOver2": 68744,
+          "pctOver16": 2.7
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "both",
+          "mae": 1.9197,
+          "differentPixels": 260192,
+          "maxChannelError": 243,
+          "pixelsOver2": 72915,
+          "pctOver16": 3.018
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "locked",
+          "mae": 1.9187,
+          "differentPixels": 261556,
+          "maxChannelError": 243,
+          "pixelsOver2": 73186,
+          "pctOver16": 3.038
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "south",
+          "mae": 1.8555,
+          "differentPixels": 260050,
+          "maxChannelError": 243,
+          "pixelsOver2": 72273,
+          "pctOver16": 2.964
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "active",
+          "mae": 1.7203,
+          "differentPixels": 261757,
+          "maxChannelError": 243,
+          "pixelsOver2": 73117,
+          "pctOver16": 2.936
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "saved2",
+          "mae": 1.6324,
+          "differentPixels": 260679,
+          "maxChannelError": 243,
+          "pixelsOver2": 71982,
+          "pctOver16": 2.827
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reload",
+          "mae": 1.6535,
+          "differentPixels": 261292,
+          "maxChannelError": 243,
+          "pixelsOver2": 72095,
+          "pctOver16": 2.844
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "won",
+          "mae": 1.8278,
+          "differentPixels": 338449,
+          "maxChannelError": 244,
+          "pixelsOver2": 70432,
+          "pctOver16": 2.722
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reset",
+          "mae": 1.5456,
+          "differentPixels": 249893,
+          "maxChannelError": 243,
+          "pixelsOver2": 68774,
+          "pctOver16": 2.612
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "timeout",
+          "mae": 1.515,
+          "differentPixels": 340924,
+          "maxChannelError": 244,
+          "pixelsOver2": 61372,
+          "pctOver16": 2.264
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "again",
+          "mae": 1.5437,
+          "differentPixels": 249716,
+          "maxChannelError": 243,
+          "pixelsOver2": 68705,
+          "pctOver16": 2.61
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "hero",
+          "mae": 1.6071,
+          "differentPixels": 250149,
+          "maxChannelError": 243,
+          "pixelsOver2": 69287,
+          "pctOver16": 2.658
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "boundary",
+          "mae": 1.571,
+          "differentPixels": 247859,
+          "maxChannelError": 243,
+          "pixelsOver2": 67685,
+          "pctOver16": 2.558
+        }
+      ],
+      "exactDecodedRgbPairs": 0,
+      "maxChannelError": 245,
+      "meanAbsoluteRgb": 1.6300819661458332
+    },
+    "tide-web": {
+      "web": "tide-web",
+      "other": "tide-mac",
+      "builds": {
+        "v1": {
+          "tide-web": "843d2956653524184d66525e72e1ebae5a2a35335d2221384bf11304e45acf4c",
+          "tide-mac": "843d2956653524184d66525e72e1ebae5a2a35335d2221384bf11304e45acf4c"
+        },
+        "v2": {
+          "tide-web": "a9beba85c0f9577f07a0d5545c675a12cfa674de4b882272d310b149d93c8cfe",
+          "tide-mac": "a9beba85c0f9577f07a0d5545c675a12cfa674de4b882272d310b149d93c8cfe"
+        }
+      },
+      "differences": [],
+      "mean": 0,
+      "worst": {
+        "suite": "change",
+        "part": "upgrade",
+        "tag": "active",
+        "mae": 0,
+        "differentPixels": 15,
+        "maxChannelError": 1,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "frames": [
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "hero",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "wall",
+          "mae": 0,
+          "differentPixels": 2,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "slide",
+          "mae": 0,
+          "differentPixels": 10,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "west",
+          "mae": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "lit",
+          "mae": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 0,
+          "differentPixels": 3,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "save",
+          "mae": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reload",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "both",
+          "mae": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "won",
+          "mae": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reset",
+          "mae": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "timeout",
+          "mae": 0,
+          "differentPixels": 2,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "again",
+          "mae": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "hero",
+          "mae": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "boundary",
+          "mae": 0,
+          "differentPixels": 1,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "hero",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "wall",
+          "mae": 0,
+          "differentPixels": 2,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "slide",
+          "mae": 0,
+          "differentPixels": 10,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "west",
+          "mae": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "lit",
+          "mae": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 0,
+          "differentPixels": 3,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "save",
+          "mae": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "reload",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "both",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "locked",
+          "mae": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "south",
+          "mae": 0,
+          "differentPixels": 9,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "active",
+          "mae": 0,
+          "differentPixels": 15,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "saved2",
+          "mae": 0,
+          "differentPixels": 12,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reload",
+          "mae": 0,
+          "differentPixels": 13,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "won",
+          "mae": 0,
+          "differentPixels": 5,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reset",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "timeout",
+          "mae": 0,
+          "differentPixels": 2,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "again",
+          "mae": 0,
+          "differentPixels": 7,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "hero",
+          "mae": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "boundary",
+          "mae": 0,
+          "differentPixels": 1,
+          "maxChannelError": 1,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        }
+      ],
+      "exactDecodedRgbPairs": 0,
+      "maxChannelError": 1,
+      "meanAbsoluteRgb": 1.9624255952380953e-06
+    }
+  }
+}

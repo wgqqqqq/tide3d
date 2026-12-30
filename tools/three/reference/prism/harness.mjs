@@ -51,7 +51,7 @@ const upstream = (name) =>
 // independent experiment: name it explicitly and count it separately.
 export async function build(entry, mode, commands, smoke = false) {
   const pure = mode === 'three';
-  const adapter = mode === 'adapter';
+  const adapter = mode === 'adapter' || mode === 'port-web';
   const file = resolve(entry);
   const launchCode = [
     'import * as app from ' + JSON.stringify(file) + ';',

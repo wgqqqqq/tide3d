@@ -10,6 +10,14 @@
       "types": "./index.d.ts",
       "import": "./index.js"
     },
+    "./webgpu": {
+      "types": "./webgpu.d.ts",
+      "import": "./webgpu.js"
+    },
+    "./tsl": {
+      "types": "./webgpu.d.ts",
+      "import": "./webgpu.js"
+    },
     "./backend_bg.wasm": "./backend_bg.wasm"
   },
   "files": [
@@ -32,6 +40,9 @@
     "primitives.js",
     "shaders.js",
     "targets.js",
+    "screen-layers.js",
+    "webgpu.js",
+    "webgpu.d.ts",
     "texture-sampling.js",
     "target-shaders.js",
     "target-validation.js",

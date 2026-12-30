@@ -1,15 +1,15 @@
 // Resolve the effective material inputs every draw. Many edits bypass Material.version.
 import {
   Material,
+  BackSide,
   LessEqualDepth,
   AdditiveBlending,
   ClampToEdgeWrapping,
   NearestFilter,
   LinearFilter,
-  LinearMipmapLinearFilter,
   Color,
 } from './three.core.js';
-import { mipFlags } from './texture-sampling.js';
+import { filterBits, generatedMips, mipFlags } from './texture-sampling.js';
 import { fail } from './scene-resources.js';
 
 export const activeAO = (m) => (m.aoMapIntensity === 0 ? null : m.aoMap);
@@ -22,15 +22,6 @@ export function fragmentAO(m, backend) {
     !map.mipmaps?.length
     ? map
     : null;
-}
-
-export function generatedMips(map) {
-  return (
-    map.generateMipmaps &&
-    !map.mipmaps?.length &&
-    map.minFilter === LinearMipmapLinearFilter &&
-    map.magFilter === LinearFilter
-  );
 }
 
 export const byte = (x) => Math.round(Math.max(0, Math.min(x, 1)) * 255);
@@ -49,15 +40,15 @@ export function sharedProbe(m, scene, backend) {
 }
 export function extendedSurface(m) {
   return (
-    m.isMeshPhysicalMaterial &&
-    !!(
-      m.transmission !== 0 ||
-      m.alphaMap ||
-      (m.clearcoat > 0 && m.clearcoatNormalMap) ||
-      m.ior !== 1.5 ||
-      m.specularIntensity !== 1 ||
-      !m.specularColor.equals(white)
-    )
+    !!m.alphaMap ||
+    (m.isMeshPhysicalMaterial &&
+      !!(
+        m.transmission !== 0 ||
+        (m.clearcoat > 0 && m.clearcoatNormalMap) ||
+        m.ior !== 1.5 ||
+        m.specularIntensity !== 1 ||
+        !m.specularColor.equals(white)
+      ))
   );
 }
 
@@ -80,7 +71,10 @@ function strictMaterialIssue(m, scene, backend) {
       (!generate && mask.minFilter !== NearestFilter && mask.minFilter !== LinearFilter)
     )
       return 'emissiveMap supports only automatically generated mipmaps. Use LinearMipmapLinearFilter minFilter with LinearFilter magFilter or disable mip filtering.';
-    if ((!generate && mask.magFilter !== mask.minFilter) || mask.anisotropy > 1)
+    if (
+      !backend.pbr_mips &&
+      ((!generate && mask.magFilter !== mask.minFilter) || mask.anisotropy > 1)
+    )
       return 'emissiveMap needs matching minFilter and magFilter and anisotropy = 1.';
   }
   if (activeAO(m) && !fragmentAO(m, backend))
@@ -125,7 +119,6 @@ export function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, 
   if (
     m.wireframe ||
     (m.envMap && m.reflectivity !== 0 && !m.isMeshStandardMaterial) ||
-    (m.alphaMap && !m.isMeshPhysicalMaterial) ||
     m.displacementMap
   )
     fail('unsupported material flags or maps on ' + m.type);
@@ -157,7 +150,8 @@ export function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, 
     (m.map?.wrapS === ClampToEdgeWrapping ? 32 : 0) |
     (m.map?.wrapT === ClampToEdgeWrapping ? 64 : 0) |
     (m.polygonOffset && (m.polygonOffsetFactor < 0 || m.polygonOffsetUnits < 0) ? 128 : 0) |
-    (hdr ? 512 : 0);
+    (hdr ? 512 : 0) |
+    (m.side === BackSide ? 1024 : 0);
   let metal = (m.metalness ?? 0) + switches;
   if (exposure !== null && m.toneMapped === false) metal += 256;
   const e = m.emissive;
@@ -187,8 +181,12 @@ export class SceneMaterials {
   #warnedNormalFilter = new WeakSet();
 
   validate(object, m, scene, backend, info, target, strict) {
-    if (m.transmission > 0 && !scene.environment && !sharedProbe(m, scene, backend))
-      fail(describeMaterial(object, m, target) + 'transmission requires an environment probe');
+    if (m.isNodeEffect)
+      fail(describeMaterial(object, m, target) + 'colorNode expressions require a QuadMesh.');
+    if (m.transmission > 0 && !backend.physical_maps)
+      fail(
+        describeMaterial(object, m, target) + 'transmission requires a physical surface backend',
+      );
     if (strict) {
       if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
         fail(
@@ -223,8 +221,7 @@ export class SceneMaterials {
   surface(object, m, scene, backend, info, target, counters) {
     if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
       counters.customHooks++;
-    // Lambert uses the same per-fragment emission term as Standard.
-    // Other surface maps still require the metallic-roughness pipeline.
+    // Lambert and Phong use the same per-fragment emission term as Standard.
     const emissionCapable =
       m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial;
     if (m.emissiveMap && m.emissiveMap !== m.map) {
@@ -236,15 +233,24 @@ export class SceneMaterials {
       if (m.emissiveIntensity > 0) counters.independentEmissiveMaps++;
     }
     const sampledAO = fragmentAO(m, backend);
+    const extended = extendedSurface(m);
+    if (extended && !backend.physical_maps)
+      fail('physical or alpha maps require an updated renderer');
     const pbr = !!(
-      extendedSurface(m) ||
       sampledAO ||
       m.roughnessMap ||
       m.metalnessMap ||
-      m.normalMap ||
+      (!m.isMeshPhongMaterial && m.normalMap) ||
       (m.isMeshPhysicalMaterial && m.clearcoat > 0 && backend.pbr_maps && backend.pbr_image)
     );
+    if (
+      m.isMeshPhongMaterial &&
+      (m.specularMap || m.normalMap) &&
+      (!backend.pbr_maps || !backend.pbr_image)
+    )
+      fail('Phong specular and normal maps require a surface-capable backend');
     const surface =
+      extended ||
       pbr ||
       (m.isMeshPhongMaterial && backend.pbr_maps && !!backend.pbr_image) ||
       !!(m.emissiveMap && emissionCapable && backend.pbr_maps && backend.pbr_image);
@@ -263,7 +269,7 @@ export class SceneMaterials {
             'map.mipmaps needs a mesh with only a base texture and an updated renderer. Remove auxiliary maps or use ShaderMaterial.',
         );
     }
-    for (const key of ['roughnessMap', 'metalnessMap', 'normalMap'])
+    for (const key of ['roughnessMap', 'metalnessMap', 'normalMap', 'specularMap'])
       if (
         m[key]?.mipmaps?.length &&
         m[key].minFilter !== NearestFilter &&
@@ -279,7 +285,9 @@ export class SceneMaterials {
     if (ao) counters.vertexAO++;
     const anisotropicNormal =
       m.isMeshPhysicalMaterial &&
-      (m.normalMap?.anisotropy > 1 || (m.clearcoat > 0 && m.clearcoatNormalMap?.anisotropy > 1));
+      [m.normalMap, m.clearcoat > 0 && m.clearcoatNormalMap].some(
+        (map) => map?.anisotropy > 1 && (!backend.pbr_mips || filterBits(map) >> 3 === 0),
+      );
     if (m.isMeshPhysicalMaterial && (m.clearcoat > 0 || m.transmission > 0 || anisotropicNormal))
       counters.physicalApproximations++;
     if (anisotropicNormal && !this.#warnedNormalFilter.has(m)) {
@@ -296,12 +304,12 @@ export class SceneMaterials {
     if (m.transmission > 0 && !this.#warnedTransmission.has(m)) {
       this.#warnedTransmission.add(m);
       (info.warnings ??= []).push({
-        code: 'TRANSMISSION_ENVIRONMENT',
+        code: 'TRANSMISSION_SCREEN_SPACE',
         materialId: m.id,
         objectId: object.id,
         message:
           describeMaterial(object, m, target) +
-          'transmission samples the distant environment. Local meshes, recursive refraction and transmissionResolutionScale are not sampled.',
+          'transmission samples opaque scene color. Recursive refraction and transmissionResolutionScale are not supported.',
       });
     }
     if (m.envMap && scene.environment && !sharedProbe(m, scene, backend))

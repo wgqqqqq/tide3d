@@ -3,13 +3,43 @@
 use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
 use serde_json::Value;
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     rc::{Rc, Weak},
 };
 use tiny_skia::*;
 use ttf_parser::{Face, OutlineBuilder};
 
-type Fonts = Rc<RefCell<Vec<Vec<u8>>>>;
+#[derive(Default)]
+struct FontStore {
+    bundled: Vec<Vec<u8>>,
+    fallback: Option<Vec<u8>>,
+    arial: [OnceCell<Option<Vec<u8>>>; 2],
+}
+type Fonts = Rc<RefCell<FontStore>>;
+
+impl FontStore {
+    // System glyphs are opt-in via panelFont(). Never interpret a CSS
+    // family as a path. Legacy panel packets keep the same fallback.
+    fn latin(&self, t: &Value) -> Option<Face<'_>> {
+        if !cfg!(target_os = "macos")
+            || self.fallback.is_none()
+            || !matches!(t[7].as_str(), Some("arial" | "sans-serif"))
+        {
+            return None;
+        }
+        let bold = number(&t[8]) > 500.;
+        let bytes = self.arial[usize::from(bold)].get_or_init(|| {
+            let path = if bold {
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+            } else {
+                "/System/Library/Fonts/Supplemental/Arial.ttf"
+            };
+            std::fs::read(path).ok()
+        });
+        Face::parse(bytes.as_ref()?, 0).ok()
+    }
+}
+
 fn number(v: &Value) -> f32 {
     v.as_f64().unwrap_or(0.) as f32
 }
@@ -153,15 +183,46 @@ impl OutlineBuilder for Glyph<'_> {
 fn text(fonts: &Fonts, t: &Value) -> (f32, Option<Path>) {
     let bytes = fonts.borrow();
     let faces: Vec<_> = bytes
+        .bundled
         .iter()
         .filter_map(|b| Face::parse(b, 0).ok())
         .collect();
+    let fallback = bytes
+        .fallback
+        .as_deref()
+        .and_then(|b| Face::parse(b, 0).ok());
+    let latin = bytes.latin(t);
+    let kerning = latin.as_ref().and_then(|face| {
+        face.tables()
+            .kern?
+            .subtables
+            .into_iter()
+            .find(|table| table.horizontal && !table.variable && !table.has_cross_stream)
+    });
     let size = number(&t[3]);
     let mut p = PathBuilder::new();
     let mut width = 0.;
+    let mut previous = None;
     for ch in t[0].as_str().unwrap_or("").chars() {
-        if let Some((face, id)) = faces.iter().find_map(|f| f.glyph_index(ch).map(|i| (f, i))) {
+        // Keep the registered fonts first and the existing CJK face for
+        // non-Latin characters. Never kern across a font boundary.
+        let local = latin
+            .as_ref()
+            .filter(|_| matches!(ch as u32, 0..=0x24f | 0x1e00..=0x1eff | 0x2000..=0x206f));
+        let glyph = faces
+            .iter()
+            .chain(local)
+            .chain(fallback.as_ref())
+            .find_map(|f| f.glyph_index(ch).map(|i| (f, i)));
+        if let Some((face, id)) = glyph {
             let scale = size / f32::from(face.units_per_em());
+            let left = previous.take();
+            if local.is_some_and(|f| std::ptr::eq(f, face)) {
+                if let (Some(left), Some(table)) = (left, &kerning) {
+                    width += f32::from(table.glyphs_kerning(left, id).unwrap_or(0)) * scale;
+                }
+                previous = Some(id);
+            }
             face.outline_glyph(
                 id,
                 &mut Glyph {
@@ -172,6 +233,7 @@ fn text(fonts: &Fonts, t: &Value) -> (f32, Option<Path>) {
             );
             width += face.glyph_hor_advance(id).unwrap_or(0) as f32 * scale;
         } else {
+            previous = None;
             width += if ch.is_ascii() { 0.55 * size } else { size };
         }
     }
@@ -566,13 +628,13 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
                     if Face::parse(&bytes, 0).is_err() {
                         return false;
                     }
-                    fallback.borrow_mut().push(bytes);
+                    fallback.borrow_mut().fallback = Some(bytes);
                     true
                 });
                 loaded.set(Some(found));
                 found
             });
-            available || !fallback.borrow().is_empty()
+            available || !fallback.borrow().bundled.is_empty()
         }),
     )?;
     let db = fonts.clone();
@@ -584,8 +646,8 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
                 return false;
             }
             let mut faces = db.borrow_mut();
-            if !faces.iter().any(|face| face == bytes) {
-                faces.insert(0, bytes.to_vec());
+            if !faces.bundled.iter().any(|face| face == bytes) {
+                faces.bundled.insert(0, bytes.to_vec());
             }
             true
         }),
@@ -603,6 +665,34 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
 mod tests {
     use super::*;
     use rquickjs::{CatchResultExt, Context, Runtime};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn canvas_arial_weight_kerning_and_cjk_fallback() {
+        let rt = Runtime::new().unwrap();
+        let js = Context::full(&rt).unwrap();
+        js.with(|ctx| {
+            bind(&ctx.globals()).unwrap();
+            ctx.eval::<(), _>(
+                r#"
+                if (!panelFont()) throw Error('Missing system fallback');
+                const s = canvas(128, 64);
+                const measure = (str, family, weight) => s.draw(JSON.stringify({
+                    op: "measure", text: [str, 0, 0, 26, 'left', 'middle', null, family, weight]
+                }));
+                const regular = measure('Vision', 'arial', 400);
+                const bold = measure('Vision', 'arial', 700);
+                if (!(bold > regular && regular > 0)) throw Error('Weight ignored');
+                if (measure('Vision', 'sans-serif', 900) !== bold) throw Error('Bold mapping');
+                if (measure('AV', 'arial', 400) >= measure('A', 'arial', 400) +
+                    measure('V', 'arial', 400)) throw Error('Missing kerning');
+                if (measure('汉字') !== measure('汉字', 'arial', 700)) throw Error('CJK changed');
+                "#,
+            )
+            .catch(&ctx)
+            .unwrap();
+        });
+    }
 
     #[test]
     fn upload_pixels_match_the_straight_alpha_readback() {

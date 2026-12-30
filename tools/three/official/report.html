@@ -332,15 +332,17 @@
   <main>
     <header><b>Tide3D　/　官方示例对照</b><small>THREE.JS　r188　·　9f7518675</small></header>
     <h1>同一份示例，三种渲染路径</h1>
-    <p>实测 12 个示例 · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
+    <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
     <div class="panel" id="preview">
       <nav id="views"></nav>
       <article id="details"></article>
       <div class="legend">
-        以原版 WebGL 2 作为对照。截图取第 12 帧，点击放大。MAE 为每通道绝对差均值（0–255），Δ &gt;
-        16 表示至少一条颜色通道相差超过 16 的像素占比。绘制数来自最后一次
-        render，不含之前的离屏遍数。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB 通道变化超过
-        2 的像素占比。状态和 MAE 以开启时为准。固定步回放不衡量 FPS。
+        WebGL 示例对照原版 WebGL 2，WebGPU 示例对照原版 WebGPU。主截图取第 12 帧，点击放大。RGB MAE
+        为每通道绝对差均值（0–255），保留四位小数。Δ &gt; 16 表示至少一条颜色通道相差超过 16
+        的像素占比。绘制数读取各渲染器的
+        info.render.calls，累计口径可能不同。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB
+        通道变化超过 2 的像素占比。状态以主截图与交互记录为准。切换画面时 MAE
+        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。
       </div>
     </div>
     <h2>候选目录</h2>
@@ -366,6 +368,7 @@
             <th>源码线索</th>
             <th>Tide3D Web</th>
             <th>macOS</th>
+            <th>Web ↔ Metal<br />RGB MAE</th>
             <th>对照</th>
           </tr>
         </thead>
@@ -376,8 +379,7 @@
       <details open>
         <summary>如何读这份看板</summary>
         <p>
-          622 个候选按文件名前缀分为 WebGL 286、WebGPU 258、其他 78。优先池 32 个，其中已实测 12
-          个。搜索会在全目录查找。源码线索来自 HTML
+          <span id="inventory"></span>搜索会在全目录查找。源码线索来自 HTML
           文本检索，仅供选择测试。点击示例名可查看对应版本的上游源码。
         </p>
         <p>
@@ -386,7 +388,8 @@
         </p>
         <p>
           示例模块按摘要核对。Web 换用 Tide3D 的模块映射。原生端用
-          QuickJS、打包的资源和输入适配，保留主场景与着色器，替代了 GUI 和 Stats。头盔固定为 Khronos
+          QuickJS、打包的资源和输入适配，保留主场景模块，替代了 GUI 和 Stats。WebGPU 示例使用有限的
+          TSL 和 Inspector 适配。头盔固定为 Khronos
           DamagedHelmet。详情里可查看各宿主的适配方式与原始测量。
         </p>
       </details>
@@ -400,35 +403,16 @@
     const data = /*INVENTORY*/ null,
       rows = data.rows,
       $ = (id) => document.getElementById(id),
-      labels = [
-        '立方体',
-        '实例拾取',
-        '透视拾取',
-        '正交拾取',
-        'glTF',
-        '动画混合',
-        '聚光阴影',
-        '离屏渲染',
-        'HDR',
-        '清漆',
-        '泛光',
-        '折射',
-      ];
-    const names = ['three.js · WebGL 2', 'Tide3D · WebGPU', 'macOS · Metal'];
-    const hints = [
-      '',
-      '',
-      '',
-      '',
-      '天空纹理上限为 1024 × 512，留意背景细节与头盔金属高光。',
-      '对比蒙皮姿态和投影边缘。原生端通过命令触发混合。',
-      '单张方形投影与一台聚光阴影相机。注意雕像明暗交界、地面纹理和阴影。',
-      '辅助方向光使用远处的恒定光近似，核对 Phong 高光颜色和离屏采样方向。',
-      '立方体转换为全景图后预滤波，细节受全景图分辨率限制。',
-      '清漆法线独立采样，暂用各向同性过滤。',
-      '五层 HDR 模糊叠加，使用 Tide3D 的后处理适配。',
-      'Tide3D 折射环境贴图，无法显示前方或背后的其他动态物体。',
+      tested = rows.filter((r) => r.results),
+      priority = rows.filter((r) => r.rank),
+      groups = [tested, priority, rows];
+    const names = (r) => [
+      'three.js · ' + (r.group === 'WebGPU' ? 'WebGPU' : 'WebGL 2'),
+      'Tide3D · WebGPU',
+      'macOS · Metal',
     ];
+    const mae = (diff) => (diff ? diff.mae.toFixed(4) : '—');
+    const metrics = (diff) => 'RGB MAE ' + mae(diff) + '　Δ &gt; 16　' + diff.pctOver16 + '%';
     const esc = (s) =>
       String(s ?? '')
         .replaceAll('&', '&amp;')
@@ -441,53 +425,79 @@
       name +
       { pass: '完整', partial: '近似', blocked: '阻塞', unknown: '未验证' }[v] +
       '</span>';
-    let size = 12;
+    let size = 0;
     $('zoom').onclick = () => $('zoom').close();
-    const reports = rows.flatMap((r) => r.results || []);
+    const reports = tested.flatMap((r) => r.results);
+    $('tested').textContent = '执行清单 ' + tested.length + ' 个示例';
     $('summary').textContent =
       '已出图 ' +
       reports.filter((r) => r.image).length +
-      ' / 36　交互通过 ' +
+      ' / ' +
+      reports.length +
+      '　交互通过 ' +
       reports.filter((r) => r.interaction === 'pass').length +
-      ' / 36';
-    function detail(index, off = false) {
-      const r = rows[index],
+      ' / ' +
+      reports.length;
+    $('inventory').textContent =
+      rows.length +
+      ' 个候选按文件名前缀分为 ' +
+      ['WebGL', 'WebGPU', '其他']
+        .map((name) => name + ' ' + rows.filter((r) => r.group === name).length)
+        .join('、') +
+      '。优先池 ' +
+      priority.length +
+      ' 个，本轮列入执行清单 ' +
+      tested.length +
+      ' 个。';
+    function detail(index, mode = 'main') {
+      const r = tested[index],
         e = r.results,
+        labels = names(r),
         info = e.find((x) => x.sourceHash);
-      $('views').innerHTML = labels
+      $('views').innerHTML = tested
         .map(
-          (v, i) =>
+          (item, i) =>
             '<button class="' +
             (i === index ? 'active' : '') +
             '" onclick="detail(' +
             i +
-            ')">' +
-            v +
+            ')">#' +
+            item.rank +
+            ' ' +
+            esc(item.label) +
             '</button>',
         )
         .join('');
-      const toggle = e.every((x) => x.offImage)
-        ? '<button id="toggle" aria-pressed="' +
-          off +
-          '" onclick="detail(' +
-          index +
-          ',' +
-          !off +
-          ')">' +
-          (off ? '当前已关 · 恢复效果' : '当前已开 · 关闭效果') +
-          '</button>'
-        : '';
+      const off = mode === 'off',
+        action = mode === 'action';
+      const pair = off ? r.tideOffDiff : action ? r.tideActionDiff : r.tideDiff;
+      const toggle = [
+        ['main', '主画面', 'image'],
+        ['off', '关闭效果', 'offImage'],
+        ['action', '交互后', 'actionImage'],
+      ].filter(([, , field]) => e.every((x) => x[field]));
+      const controls =
+        toggle.length < 2
+          ? ''
+          : '<div>' +
+            toggle
+              .map(
+                ([value, label]) =>
+                  `<button class="${mode === value ? 'active' : ''}" onclick="detail(${index},'${value}')">${label}</button>`,
+              )
+              .join(' ') +
+            '</div>';
       $('details').innerHTML =
         '<div class="row"><h2>' +
         r.label +
         '</h2><code>' +
         r.id +
         '</code>' +
-        toggle +
+        controls +
         '</div><p>' +
         r.goal +
         ' ' +
-        hints[index] +
+        esc(r.hint) +
         '</p><div class="shots">' +
         e
           .map((x, i) => {
@@ -495,9 +505,9 @@
               ? '<img alt="' +
                 r.label +
                 ' ' +
-                names[i] +
+                labels[i] +
                 '" src="' +
-                (off ? x.offImage : x.image) +
+                (off ? x.offImage : action ? x.actionImage : x.image) +
                 '">'
               : '';
             const response = x.effectDiff
@@ -505,21 +515,20 @@
                 ((100 * x.effectDiff.pixelsOver2) / (768 * 512)).toFixed(2) +
                 '% 像素改变</p>'
               : '';
-            const metrics =
+            const diff = off ? x.offDiff : action ? x.actionDiff : x.diff;
+            const measure =
               x.visual === 'blocked'
                 ? esc(x.note)
-                : off
-                  ? '已关闭 ' + esc(x.effect)
-                  : x.diff
-                    ? 'MAE ' + x.diff.mae + '　Δ &gt; 16　' + x.diff.pctOver16 + '%'
-                    : i === 0 && pic
-                      ? '基准截图'
-                      : esc(x.note);
+                : diff
+                  ? '对原版　' + metrics(diff)
+                  : i === 0 && pic
+                    ? '基准截图'
+                    : esc(x.note || '缺少可比记录');
             return (
               '<figure><figcaption><b>' +
-              names[i] +
+              labels[i] +
               '</b><span>' +
-              (pic && !off ? x.evidence.calls + ' 次绘制' : '') +
+              (pic && !off ? (action ? x.action : x.evidence).calls + ' 次绘制' : '') +
               '</span></figcaption>' +
               pic +
               '<div class="states">' +
@@ -527,21 +536,28 @@
               chip(x.visual, '画面 ') +
               chip(x.interaction, '交互 ') +
               '</div><p>' +
-              metrics +
+              measure +
               '</p>' +
               response +
               '</figure>'
             );
           })
           .join('') +
-        '</div><details><summary>' +
+        '</div><p class="metric">Tide3D Web ↔ Metal　' +
+        (pair ? metrics(pair) : '缺少可比画面') +
+        '</p><details><summary>' +
         (info ? info.lines + ' 行上游模块 · 核验过的模块改动 0 行 · ' : '') +
         '宿主适配与交互记录</summary>' +
-        e.map((x, i) => '<p><b>' + names[i] + '</b>　' + esc(x.adapters) + '</p>').join('') +
+        e.map((x, i) => '<p><b>' + labels[i] + '</b>　' + esc(x.adapters) + '</p>').join('') +
         '<pre id="raw"></pre></details>';
       $('raw').textContent = JSON.stringify(
-        e,
-        (k, v) => (k === 'image' || k === 'offImage' ? undefined : v),
+        {
+          results: e,
+          tideDiff: r.tideDiff,
+          tideOffDiff: r.tideOffDiff,
+          tideActionDiff: r.tideActionDiff,
+        },
+        (k, v) => (['image', 'offImage', 'actionImage'].includes(k) ? undefined : v),
         2,
       );
       for (const img of $('details').querySelectorAll('img'))
@@ -561,14 +577,14 @@
       const s = $('q').value.trim().toLowerCase(),
         g = $('group').value;
       $('sets').innerHTML = [
-        [12, '实测 12'],
-        [32, '优先池 32'],
-        [622, '全部 622'],
+        [0, '执行清单 ' + tested.length],
+        [1, '优先池 ' + priority.length],
+        [2, '全部 ' + rows.length],
       ]
         .map(
           ([k, v]) =>
             '<button class="' +
-            ((s ? 622 : size) === k ? 'active' : '') +
+            ((s ? 2 : size) === k ? 'active' : '') +
             '" onclick="show(' +
             k +
             ')">' +
@@ -576,13 +592,14 @@
             '</button>',
         )
         .join('');
-      const pool = rows
-        .slice(0, s ? 622 : size)
-        .filter(
-          (r) =>
-            (g === '全部类型' || r.group === g) &&
-            [r.id, r.label, r.section, ...r.tags].join(' ').toLowerCase().includes(s),
-        );
+      const pool = groups[s ? 2 : size].filter(
+        (r) =>
+          (g === '全部类型' || r.group === g) &&
+          [r.id, r.label, r.section, r.rank ? '#' + r.rank : '', ...r.tags]
+            .join(' ')
+            .toLowerCase()
+            .includes(s),
+      );
       $('count').textContent = pool.length + ' 项';
       $('body').innerHTML =
         pool
@@ -596,26 +613,30 @@
               r.id +
               '</code> ↗</a><small>' +
               r.section +
-              (r.rank ? '　·　' + (r.rank <= 12 ? '实测' : '优先池') : '') +
+              (r.rank ? '　·　#' + r.rank + (r.results ? ' 执行清单' : ' 优先池') : '') +
               '</small></td><td>' +
               (r.tags.map((t) => '<span class="tag">' + t + '</span>').join('') || '—') +
               '</td><td>' +
               chip(r.results?.[1]?.status) +
+              (r.results ? '<small>对原版 ' + mae(r.results[1].diff) + '</small>' : '') +
               '</td><td>' +
               chip(r.results?.[2]?.status) +
+              (r.results ? '<small>对原版 ' + mae(r.results[2].diff) + '</small>' : '') +
+              '</td><td class="metric">' +
+              mae(r.tideDiff) +
               '</td><td>' +
-              (r.rank && r.rank <= 12
+              (r.results
                 ? '<button onclick="detail(' +
-                  (r.rank - 1) +
+                  tested.indexOf(r) +
                   ");document.getElementById('preview').scrollIntoView()\">查看</button>"
                 : '—') +
               '</td></tr>',
           )
-          .join('') || '<tr><td colspan="5">没有匹配项。请更换关键词或类型。</td></tr>';
+          .join('') || '<tr><td colspan="6">没有匹配项。请更换关键词或类型。</td></tr>';
     }
     $('q').oninput = render;
     $('group').onchange = render;
-    detail(9);
+    detail(0);
     render();
   </script>
 </html>

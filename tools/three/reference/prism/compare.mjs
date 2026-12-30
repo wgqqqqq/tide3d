@@ -54,8 +54,10 @@ const browser = await launch();
 const result = {};
 try {
   const page = await browser.newPage();
-  for (const [web, mac] of [
+  for (const [web, mac, key = web] of [
     ['three', 'port'],
+    ['three', 'port-web', 'upstreamWeb'],
+    ['port-web', 'port'],
     ['tide-web', 'tide-mac'],
   ]) {
     const frames = [];
@@ -84,10 +86,10 @@ try {
         assert(
           Object.values(left.checks).every(Boolean) && Object.values(right.checks).every(Boolean),
         );
-        assert.equal(right.offscreenFramesDuringRun, 0);
+        if (mac !== 'port-web') assert.equal(right.offscreenFramesDuringRun, 0);
         assert.equal(left.version, right.version);
-        const ids = { web: left.playable, metal: right.playable };
-        if (web === 'tide-web') assert.equal(ids.web, ids.metal);
+        const ids = { [web]: left.playable, [mac]: right.playable };
+        if (web === 'tide-web') assert.equal(left.playable, right.playable);
         assert.deepEqual(builds[left.version] ?? ids, ids);
         builds[left.version] = ids;
         const { part } = left;
@@ -113,8 +115,9 @@ try {
       }
     }
     const mean = total / (samples * frames.length);
-    result[web] = {
-      mac,
+    result[key] = {
+      web,
+      other: mac,
       builds,
       differences,
       mean: +mean.toFixed(4),
@@ -136,6 +139,11 @@ try {
       worst,
     );
   }
+  const template = read(new URL('gallery.html', import.meta.url), 'utf8');
+  write(
+    join(root, 'index.html'),
+    template.replace('/*RESULT*/ null', () => JSON.stringify(result).replaceAll('<', '\\u003c')),
+  );
   write(join(root, 'comparison.json'), JSON.stringify(result, null, 2) + '\n');
 } finally {
   await browser.close();

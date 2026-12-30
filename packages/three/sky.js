@@ -13,14 +13,17 @@ import {
   Mesh,
   MeshBasicMaterial,
   NoColorSpace,
+  PlaneGeometry,
   RepeatWrapping,
   RGBAFormat,
   SphereGeometry,
   SRGBColorSpace,
   UnsignedByteType,
+  UVMapping,
 } from './three.core.js';
 
 const cache = new WeakMap();
+const screens = new WeakMap();
 let half;
 function fail(reason) {
   throw Error('TIDE_SKY_UNSUPPORTED: ' + reason);
@@ -44,7 +47,9 @@ function convert(map, exposure, intensity) {
     half = new Float32Array(65536);
     for (let i = 0; i < half.length; i++) half[i] = DataUtils.fromHalfFloat(i);
   }
-  const scale = Math.min(1, 1024 / Math.max(w, 2 * h));
+  // Keep a 2K panorama at its source resolution. Picking every second texel
+  // shifted high-contrast edges by half a texel and aliased small highlights.
+  const scale = Math.min(1, 2048 / Math.max(w, 2 * h));
   const width = Math.max(1, Math.round(w * scale)),
     height = Math.max(1, Math.round(h * scale));
   const out = new Uint8Array(width * height * 4);
@@ -126,9 +131,55 @@ function sphere() {
   return mesh;
 }
 
+// UV backgrounds use the source texture directly, including its sampler,
+// affine UV transform, flipY and revisions. Only update the draw transform
+// when the camera changes. Nothing is added to either public scene graph.
+function screen(scene, camera, map) {
+  const intensity = scene.backgroundIntensity ?? 1;
+  if (
+    !(camera?.isPerspectiveCamera || camera?.isOrthographicCamera) ||
+    map.type !== UnsignedByteType ||
+    map.format !== RGBAFormat ||
+    map.channel !== 0 ||
+    map.isCompressedTexture ||
+    map.isVideoTexture ||
+    map.isRenderTargetTexture ||
+    map.isDataArrayTexture ||
+    map.isData3DTexture ||
+    ![NoColorSpace, LinearSRGBColorSpace, SRGBColorSpace].includes(map.colorSpace) ||
+    !Number.isFinite(intensity) ||
+    intensity < 0
+  )
+    fail('expected a UV0 RGBA8 background, nonnegative intensity and a perspective or orthographic camera');
+  if (!map.image?.width || !map.image.height || (map.isDataTexture && !map.image.data)) return null;
+  let mesh = screens.get(scene);
+  if (!mesh) {
+    mesh = new Mesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({
+      depthWrite: false,
+      fog: false,
+    }));
+    mesh.frustumCulled = false;
+    screens.set(scene, mesh);
+  }
+  mesh.material.map = map;
+  mesh.material.color.setScalar(intensity);
+  mesh.material.toneMapped = map.colorSpace !== SRGBColorSpace;
+
+  // Invert the projected XY rectangle at a finite view depth, including
+  // asymmetric frusta, zoom and view offsets. The sky shader writes z=w.
+  const p = camera.projectionMatrix.elements;
+  const z = -Math.min(camera.far, Math.max(camera.near, 1));
+  const w = z * p[11] + p[15];
+  mesh.matrix.makeScale(w / p[0], w / p[5], 1);
+  mesh.matrix.setPosition(-(z * p[8] + p[12]) / p[0], -(z * p[9] + p[13]) / p[5], z);
+  mesh.matrixWorld.copy(camera.matrixWorldInverse).invert().multiply(mesh.matrix);
+  return mesh;
+}
+
 export function skyMesh(scene, camera, exposure) {
   const map = panorama(scene.background);
   if (!map?.isTexture) return null;
+  if (map.mapping === UVMapping) return screen(scene, camera, map);
   const hdr = map.type === HalfFloatType;
   if (
     map.mapping !== EquirectangularReflectionMapping ||

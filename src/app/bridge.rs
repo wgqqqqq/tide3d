@@ -52,8 +52,21 @@ impl BatchRenderer {
         id: u32,
         mesh: &Mesh,
     ) -> AppResult {
+        self.upload_with_base(device, queue, id, mesh, None)
+    }
+
+    /// Optionally provide the sampled base image for a new mesh texture.
+    /// Batches referring to that same Arc retain its sampler and mip levels.
+    pub fn upload_with_base(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        mesh: &Mesh,
+        base: Option<(wgpu::TextureView, wgpu::Sampler)>,
+    ) -> AppResult {
         self.renderer
-            .upload_key(device, queue, Key::External(id), mesh, mesh)?;
+            .upload_key_with_base(device, queue, Key::External(id), mesh, mesh, base)?;
         self.poses.remove(id);
         self.shades.remove(id);
         Ok(())
@@ -461,7 +474,7 @@ impl BatchRenderer {
     }
 
     fn prepare(&mut self, frame: &Frame<'_>, settings: &App) -> AppResult {
-        self.renderer.set_background(settings.background);
+        self.renderer.set_camera_background(settings.background);
         self.renderer.set_view(frame, settings)?;
         self.renderer
             .set_lighting(frame.queue, &settings.lighting, &settings.materials)?;

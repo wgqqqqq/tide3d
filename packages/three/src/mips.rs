@@ -1,9 +1,10 @@
-//! Complete, manually supplied RGBA8 mip pyramids. Both the ordinary
+//! Complete, generated or manually supplied RGBA8 mip pyramids. Both the ordinary
 //! scene and custom shader paths use the same byte order and sampler flags.
 use tide3d::wgpu::{self as gpu, util::DeviceExt};
 
 pub const MANUAL: u32 = 128;
 pub const SINGLE: u32 = 2048;
+const AUTOMATIC: u32 = 4096;
 
 fn byte_count(width: u32, height: u32) -> Option<usize> {
     if width == 0 || height == 0 {
@@ -82,14 +83,17 @@ pub fn uploaded(
     bytes: &[u8],
 ) -> Result<(gpu::TextureView, gpu::Sampler), String> {
     let single = flags & SINGLE != 0;
-    let expected = if single {
+    let generate = flags & AUTOMATIC != 0;
+    let expected = if single || generate {
         (width as usize)
             .checked_mul(height as usize)
             .and_then(|n| n.checked_mul(4))
     } else {
         byte_count(width, height)
     };
-    if single == (flags & MANUAL != 0)
+    let anisotropy_clamp = 1 + ((flags >> 15) & 15) as u16;
+    if (flags & (MANUAL | SINGLE | AUTOMATIC)).count_ones() != 1
+        || (anisotropy_clamp > 1 && flags & (8 | 256 | 512) != 0)
         || width == 0
         || height == 0
         || flags & (1 | 2 | 4 | 64) != 0
@@ -103,6 +107,7 @@ pub fn uploaded(
     } else {
         gpu::TextureFormat::Rgba8Unorm
     };
+    let chain = generate.then(|| generated(width, height, bytes, flags & 32 != 0));
     let texture = device.create_texture_with_data(
         queue,
         &gpu::TextureDescriptor {
@@ -124,7 +129,7 @@ pub fn uploaded(
             view_formats: &[],
         },
         gpu::util::TextureDataOrder::LayerMajor,
-        bytes,
+        chain.as_deref().unwrap_or(bytes),
     );
     let filter = |bit| {
         if flags & bit != 0 {
@@ -133,8 +138,10 @@ pub fn uploaded(
             gpu::FilterMode::Linear
         }
     };
-    let address = |bit| {
-        if flags & bit != 0 {
+    let address = |bit, mirror| {
+        if flags & mirror != 0 {
+            gpu::AddressMode::MirrorRepeat
+        } else if flags & bit != 0 {
             gpu::AddressMode::Repeat
         } else {
             gpu::AddressMode::ClampToEdge
@@ -148,8 +155,9 @@ pub fn uploaded(
         } else {
             gpu::MipmapFilterMode::Linear
         },
-        address_mode_u: address(16u32),
-        address_mode_v: address(1024u32),
+        address_mode_u: address(16u32, 8192u32),
+        address_mode_v: address(1024u32, 16384u32),
+        anisotropy_clamp,
         ..Default::default()
     });
     Ok((texture.create_view(&Default::default()), sampler))
@@ -177,5 +185,130 @@ mod tests {
         assert_eq!(byte_count(1, 1), Some(4));
         assert_eq!(byte_count(0, 4), None);
         assert_eq!(byte_count(u32::MAX, u32::MAX), None);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    #[ignore = "requires a wgpu adapter"]
+    fn gpu_scene_filters_preserve_color_data_and_phong_masks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use tide3d::{Frame, Mat4};
+        let adapter =
+            pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+        let mut bridge = crate::Bridge::new(&device, &queue);
+        let target = device.create_texture(&gpu::TextureDescriptor {
+            label: Some("Three sampling reference strip"),
+            size: gpu::Extent3d {
+                width: 64,
+                height: 8,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: gpu::TextureDimension::D2,
+            format: crate::capture::FORMAT,
+            usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let vertices = [[-1., -1.], [1., -1.], [-1., 1.], [1., 1.]]
+            .map(|[x, y]| [x, y, 0.5, 0., 0., 1., (x + 1.) * 0.5, (y + 1.) * 0.5]);
+        let matrix = Mat4::IDENTITY.to_cols_array();
+        let mut view = [0.; 56];
+        view[..16].copy_from_slice(&matrix);
+        view[18] = 2.;
+        view[22..27].copy_from_slice(&[16777215., std::f32::consts::PI, 0., 0., 1.]);
+        view[55] = 1.;
+        let draw = |bridge: &mut crate::Bridge,
+                    material: [f32; 8]|
+         -> Result<[u8; 4], Box<dyn std::error::Error>> {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            bridge.draw(
+                Frame {
+                    device: &device,
+                    queue: &queue,
+                    encoder: &mut encoder,
+                    target: &target.create_view(&Default::default()),
+                    format: target.format(),
+                    size: (64, 8),
+                },
+                &view,
+                &material,
+            )?;
+            queue.submit([encoder.finish()]);
+            let pixels = crate::capture::readback(&device, &queue, &target, &|| {})?;
+            Ok([8, 9, 54, 55].map(|x| pixels[4 * (64 * 4 + x)]))
+        };
+        // Repeat a two-texel pattern 96 times over 64 pixels. A base-level
+        // nearest sample aliases every other pixel. The 1x1 mip is constant.
+        let checker = [64, 64, 64, 255, 255, 255, 255, 255];
+        let basic = [1., 1., 1., 0., 0., 1., 0., 0.];
+        let mut params = [0.; 48];
+        params[4..12].copy_from_slice(&[96., 0., 0., 2., 0., 1., 0., 1.]);
+        for (key, flags, expected) in [
+            (1, AUTOMATIC | 16 | 32, [192; 4]),
+            (2, AUTOMATIC | 16, [208; 4]),
+            (3, SINGLE | 16 | 32 | 256 | 8, [255, 64, 255, 64]),
+        ] {
+            bridge.upload_sampled(
+                1,
+                vertices.as_flattened(),
+                vec![0, 1, 2, 2, 1, 3],
+                2,
+                1,
+                checker.into(),
+                key,
+                flags,
+            )?;
+            // Reacquire on different geometry, retire the original draw,
+            // then bind a surface. Neither transition may lose the sampler.
+            bridge.upload(
+                2,
+                vertices.as_flattened(),
+                vec![0, 1, 2, 2, 1, 3],
+                0,
+                0,
+                vec![],
+                key,
+            )?;
+            bridge.remove(1);
+            bridge.sync(2, 0, &[], &matrix, &[])?;
+            bridge.pbr_maps(2, 0, 0, 0, &params, 0)?;
+            let actual = draw(&mut bridge, basic)?;
+            assert!(
+                actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2),
+                "flags {flags}: {actual:?}"
+            );
+            bridge.remove(2);
+            assert!(bridge.images.is_empty());
+        }
+
+        // An sRGB Phong mask controls only the direct highlight through R.
+        // Its mip at high repeat must be darker than linear averaging of 0/128.
+        bridge.upload(
+            1,
+            vertices.as_flattened(),
+            vec![0, 1, 2, 2, 1, 3],
+            0,
+            0,
+            vec![],
+            0,
+        )?;
+        bridge.sync(1, 0, &[], &matrix, &[])?;
+        bridge.pbr_texture(1, 2, 1, &[0, 255, 255, 255, 128, 255, 255, 255], Some(true))?;
+        let mut phong = [0.; 60];
+        phong[2] = -1.;
+        phong[12..20].copy_from_slice(&[1., 0., 0., 1., 0., 1., 0., 1.]);
+        phong[56..60].copy_from_slice(&[1., 1., 1., 7.]);
+        bridge.pbr_maps(1, 1, 0, 0, &phong, 0)?;
+        let black = [0., 0., 0., 3., 0., 1., 0., 0.];
+        let sharp = draw(&mut bridge, black)?;
+        assert!(sharp[0] <= 2 && sharp[3].abs_diff(128) <= 2, "{sharp:?}");
+        phong[12] = 96.;
+        phong[15] = 2.;
+        bridge.pbr_maps(1, 1, 0, 0, &phong, 0)?;
+        let blurred = draw(&mut bridge, black)?;
+        assert!(blurred.iter().all(|p| p.abs_diff(92) <= 2), "{blurred:?}");
+        Ok(())
     }
 }

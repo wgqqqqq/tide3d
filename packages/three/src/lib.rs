@@ -93,6 +93,23 @@ impl Bridge {
         rgba: Vec<u8>,
         map_id: u32,
     ) -> Result<(), String> {
+        self.upload_sampled(id, vertices, indices, width, height, rgba, map_id, 0)
+    }
+
+    /// A sampled base revision owns its sampler and mip chain. A subsequent
+    /// reference uses the same immutable allocation, including for PBR draws.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upload_sampled(
+        &mut self,
+        id: u32,
+        vertices: &[f32],
+        indices: Vec<u32>,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        map_id: u32,
+        flags: u32,
+    ) -> Result<(), String> {
         let (rows, rest) = vertices.as_chunks::<8>();
         if !rest.is_empty() {
             return Err(String::from("Invalid vertex stride"));
@@ -141,7 +158,21 @@ impl Bridge {
                 ..Default::default()
             },
         };
-        self.renderer.upload(&self.device, &self.queue, id, &mesh)?;
+        let sampled = if flags != 0 && width != 0 {
+            let texture = mesh.material.texture.as_ref().expect("validated image");
+            Some(mips::uploaded(
+                &self.device,
+                &self.queue,
+                width,
+                height,
+                flags,
+                &texture.rgba,
+            )?)
+        } else {
+            None
+        };
+        self.renderer
+            .upload_with_base(&self.device, &self.queue, id, &mesh, sampled)?;
         // A rejected mesh must not publish a texture or invalidate the
         // previous binding. Commit only after the renderer has switched.
         self.unlink_image(id);
@@ -416,18 +447,23 @@ impl Bridge {
                     .ok_or("Unknown surface image")
             }
         };
-        let emissive = view(emission)?;
-        let srgb = emissive.filter(|_| params[45] != 0.).map(|linear| {
+        let srgb_view = |linear: &wgpu::TextureView| {
             linear.texture().create_view(&wgpu::TextureViewDescriptor {
                 format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
                 ..Default::default()
             })
-        });
+        };
+        let emissive = view(emission)?;
+        let srgb = emissive.filter(|_| params[45] != 0.).map(srgb_view);
+        let first = view(rough)?;
+        let specular = first
+            .filter(|_| params[59] > 0. && params[2] < 0.)
+            .map(srgb_view);
         self.renderer.physical_maps(
             &self.device,
             id,
             [
-                view(rough)?,
+                specular.as_ref().or(first),
                 view(metal)?,
                 view(normal)?,
                 srgb.as_ref().or(emissive),

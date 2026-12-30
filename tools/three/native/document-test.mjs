@@ -128,6 +128,16 @@ assert.deepEqual(draws[0], { style: '#0f0', matrix: [1, 0, 0, 1, 2, 3, 1, 4, 2, 
 assert.equal(draws[1].id, 42);
 assert.equal(draws[2].style, '#000');
 assert.equal(draws[2].d.match(/A/g).length, 2);
+ctx.font = 'italic bold 22px/1.4 "Arial", sans-serif';
+ctx.fillText('AV', 4, 8);
+ctx.measureText('AV');
+for (const draw of draws.slice(3, 5)) {
+  assert.equal(draw.text[3], 22);
+  assert.deepEqual(draw.text.slice(7), ['arial', 700]);
+}
+ctx.font = '400 14px Arial';
+ctx.strokeText('AV', 4, 8);
+assert.deepEqual(draws[5].text.slice(7), ['arial', 400]);
 // Native uploads must observe application writes to a retrieved snapshot.
 // Drawing again invalidates that snapshot. Zero is also a valid surface ID.
 const source = root.__tideHost.canvasSource;
@@ -171,8 +181,11 @@ assert(nativeImage);
 image.width = 2;
 assert.equal(host.imageSource(image), null);
 image.width = 1;
-host.connect().uploadImage(7, [], [], 1, 1, nativeImage, 99);
-assert.deepEqual(uploads, [[7, [], [], 1, 1, 99]]);
+// The GPU lease supplies the direct image binding. A headless host omits it.
+root.__native.render = () => true;
+root.__native.renderer_available = () => true;
+host.connect().uploadImage(7, [], [], 1, 1, nativeImage, 99, 3);
+assert.deepEqual(uploads, [[7, [], [], 1, 1, 99, 3]]);
 assert.equal(reads, 0);
 image.data[1] = 5;
 assert.equal(image.data[1], 5);

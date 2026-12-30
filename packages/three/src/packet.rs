@@ -4,11 +4,7 @@
 
 use super::Bridge;
 use std::collections::HashSet;
-use tide3d::{
-    Frame,
-    lighting::{MAX_MATERIALS, MAX_POINT_LIGHTS},
-    wgpu,
-};
+use tide3d::{BatchRenderer, Frame, wgpu};
 
 #[cfg(any(target_arch = "wasm32", feature = "pass-packet"))]
 #[path = "frozen_passes.rs"]
@@ -155,32 +151,12 @@ fn decode(
     let count = reader.u32()?;
     let view = reader.floats()?;
     let palette = reader.floats()?;
-    let base_len = match view.as_slice() {
-        [data @ .., -4., 0.] if data.len() % 6 == 2 => data.len(),
-        [data @ .., mode, exposure]
-            if matches!(*mode, -2. | -3.) && data.len() % 6 == 2 && *exposure >= 0. =>
-        {
-            data.len()
-        }
-        _ => view.len(),
-    };
-    if !(56..=56 + MAX_POINT_LIGHTS * 12).contains(&base_len)
-        || !(base_len - 56).is_multiple_of(6)
-        || !palette.len().is_multiple_of(8)
-        || palette.len() > MAX_MATERIALS * 8
-    {
-        return Err("Invalid TIDEGPU1 view or material layout".into());
+    if !view.len().is_multiple_of(2) && -view.last().unwrap() > count as f32 {
+        return Err("Invalid TIDEGPU1 transparent draw count".into());
     }
-    // Point lights take one row, spotlights take two. Enforce the shared
-    // budget before uploading any geometry from the capture.
-    let mut lights = view[56..base_len].as_chunks::<6>().0.iter();
-    let mut count_lights = 0;
-    while let Some(row) = lights.next() {
-        count_lights += 1;
-        if count_lights > MAX_POINT_LIGHTS || (row[0] < 0. && lights.next().is_none()) {
-            return Err("Invalid TIDEGPU1 local light layout".into());
-        }
-    }
+    // Frozen captures use the same light rows, shadow cameras and optional
+    // output and transparency trailers as the two live hosts.
+    BatchRenderer::validate_three_view(&view, &palette)?;
     let mut ids = HashSet::new();
     let mut images = HashSet::new();
     for _ in 0..count {
@@ -244,6 +220,7 @@ fn decode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tide3d::lighting::MAX_POINT_LIGHTS;
 
     fn words(bytes: &mut Vec<u8>, data: &[u32]) {
         bytes.extend(data.iter().flat_map(|x| x.to_le_bytes()));
@@ -291,6 +268,11 @@ mod tests {
         assert!(decode(&view_with(&spots), |_| Ok(())).is_ok());
         assert!(decode(&view_with(&spots[..6]), |_| Ok(())).is_err());
         assert!(decode(&view_with(&[0.; 6 * (MAX_POINT_LIGHTS + 1)]), |_| Ok(())).is_err());
+        let mut shadowed = vec![255., 2., 1., 1., 1., 0.];
+        shadowed.extend([16_777_216., 1., 6., 128., 0., 0., 1., 1., 0.5, 10., 0., 0.]);
+        assert!(decode(&view_with(&shadowed), |_| Ok(())).is_ok());
+        shadowed[8] = 1.;
+        assert!(decode(&view_with(&shadowed), |_| Ok(())).is_err());
     }
 
     #[test]

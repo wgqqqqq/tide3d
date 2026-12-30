@@ -305,7 +305,8 @@ renderer.shadowMap.enabled = true;
 relight();
 assert.equal(backend.view[33], -512);
 assert.deepEqual(Array.from(backend.view.slice(-2)), [-3, 1.25]);
-let uploads = 0, projectorDrops = 0;
+let uploads = 0,
+  projectorDrops = 0;
 backend.projector_image = (w, h, p, srgb) => {
   if (!w) {
     assert.deepEqual([w, h, p.length, srgb], [0, 0, 0, false]);
@@ -330,7 +331,10 @@ assert.equal(uploads, 2);
 const conflict = new T.SpotLight();
 conflict.castShadow = true;
 fixed.add(conflict);
-assert.throws(relight, /only one spotlight projection/);
+relight();
+assert.equal(backend.view[33], -8704);
+conflict.map = spot.map;
+assert.throws(relight, /only one SpotLight.map/);
 fixed.remove(conflict);
 spot.map = null;
 spot.castShadow = false;

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>折光工坊 · 渲染对照</title>
+<style>
+*{box-sizing:border-box}body{background:#091320;color:#f1f5fa;margin:0 auto;max-width:2020px;padding:2.4vw 3.6vw;font:15px/1.6 system-ui,sans-serif}
+header,nav,figcaption,.title,.controls,.sub{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.title,figcaption,.sub{justify-content:space-between}
+header{padding-bottom:16px;border-bottom:1px solid #2d4054}header b{font-size:13px;letter-spacing:.16em}header i{display:inline-block;width:10px;height:13px;transform:skewX(-25deg);background:#58dfd2;margin-right:19px;box-shadow:6px 0 #ffba77}
+h1{font-size:clamp(30px,3vw,52px);margin:18px 0 0;letter-spacing:-.02em}h2{font-size:20px;margin:22px 0 3px}
+a{color:#7ce4dd;text-underline-offset:4px}p,footer{color:#b0c0d2;margin:5px 0 15px}
+select,button{font:inherit;border:1px solid #405265;border-radius:7px;background:#152436;color:#edf7ff;padding:7px 14px;cursor:pointer}
+button:hover,button:focus,select:focus{border-color:#61e4dc}button[aria-pressed="true"]{background:#96e9de;color:#062529;border-color:transparent}
+.controls{padding:12px 0;justify-content:space-between;gap:12px}#grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.15vw}
+figure{margin:0}figcaption{font-size:14px;padding:10px 0;font-weight:600}
+figcaption span,.meta{font:13px/1.5 ui-monospace,monospace;color:#8be0db}img{width:100%;aspect-ratio:1.6;display:block;border:1px solid #334a61;border-radius:7px}
+#game{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.15vw;width:calc((100% - 0.575vw)*2/3)}.sub{border-top:1px solid #2d4054;margin-top:23px;padding-top:8px}
+footer{margin-top:22px;font-size:13px;max-width:960px}
+@media(max-width:900px){#grid,#game{grid-template-columns:1fr;width:100%}body{padding:18px}select{max-width:72vw}nav,.controls{gap:6px}figcaption{margin-top:8px}}
+</style>
+<header><b><i></i>Tide3D　/　渲染对照</b><nav><!--OFFICIAL--><a href="comparison.json">查看原始数据 ↗</a></nav></header>
+<main>
+<div class="title"><h1>折光工坊</h1><span class="meta" id="counter"></span></div>
+<p>同一份 three.js 游戏源码，固定输入与模拟步。点击截图可看 1280 × 800 原图。</p>
+<div class="controls">
+<nav><button id="prev" aria-label="上一个检查点">←</button><select aria-label="检查点"></select><button id="next" aria-label="下一个检查点">→</button></nav>
+<nav id="picks"><button data-tag="both">双站点亮</button><button data-tag="won">胜利</button><button data-tag="timeout">超时</button></nav>
+</div>
+<div id="grid"></div>
+<div class="sub"><h2>独立 Tide3D 作者版</h2><span class="meta" id="pair"></span></div>
+<p>另一位作者独立设计的美术与场景，只比较同一作者的两端画面。</p>
+<div id="game"></div>
+</main>
+<footer>RGB MAE 是所有像素各颜色通道的平均绝对误差，取值 0–255。上排两项误差分别相对原版。原版使用浏览器 WebGPU，右图使用 Tide3D 模块、原生 Canvas 与存储适配，在 QuickJS 和 Metal 窗口录制。数字保留四位小数，显示零时仍可能有极少数像素不同。</footer>
+<script>
+const data=/*RESULT*/ null;
+const frames=data.three.frames, picker=document.querySelector('select');
+const names={hero:'起点',wall:'撞墙',slide:'贴墙滑行',west:'到达西站',lit:'西站点亮',duplicate:'重复操作',save:'保存',reload:'读档',both:'双站点亮',won:'胜利',reset:'重开',timeout:'超时',again:'再次重开',boundary:'边界',locked:'闸门锁定',south:'前往校准台',active:'校准完成',saved2:'校准后存档'};
+const part={first:'出发',finish:'通关',clean:'新局',upgrade:'升级',resume:'续玩',clean2:'新局'};
+frames.forEach((f,i)=>picker.add(new Option((f.suite==='initial'?'初稿':'变更')+' · '+part[f.part]+' / '+names[f.tag],i)));
+const byId=id=>document.getElementById(id);
+function show(n){
+ const i=(n+frames.length)%frames.length, f=frames[i];
+ picker.selectedIndex=i;
+ const mae=key=>data[key].frames[i].mae.toFixed(4);
+ byId('counter').textContent='检查点 '+(i+1)+' / '+frames.length+'　·　Tide Web ↔ Metal　'+mae('port-web');
+ byId('pair').textContent='Web ↔ Metal　'+mae('tide-web');
+ function frame(mode,title,metric){
+  const fig=document.createElement('figure');
+  const url=[f.suite,mode,f.part,f.tag+'.png'].join('/');
+  fig.innerHTML='<figcaption>'+title+'<span>'+metric+'</span></figcaption><a href="'+url+'" target="_blank" rel="noopener"><img src="'+url+'" alt="'+title+' · '+names[f.tag]+'"></a>';
+  return fig;
+ }
+ byId('grid').replaceChildren(frame('three','three.js r188','WebGPU'),frame('port-web','Tide3D Web','MAE '+mae('upstreamWeb')),frame('port','Tide3D macOS','MAE '+mae('three')));
+ byId('game').replaceChildren(frame('tide-web','Tide3D Web','WebGPU'),frame('tide-mac','Tide3D macOS','QuickJS + Metal'));
+ document.querySelectorAll('[data-tag]').forEach(b=>b.setAttribute('aria-pressed',f.tag===b.dataset.tag));
+}
+for(const b of document.querySelectorAll('[data-tag]'))b.onclick=()=>show(frames.findIndex(f=>f.tag===b.dataset.tag&&f.suite===frames[picker.selectedIndex].suite));
+picker.onchange=()=>show(picker.selectedIndex);
+byId('prev').onclick=()=>show(picker.selectedIndex-1);
+byId('next').onclick=()=>show(picker.selectedIndex+1);
+window.onkeydown=e=>{if(e.target!==picker&&['ArrowLeft','ArrowRight'].includes(e.key))show(picker.selectedIndex+(e.key==='ArrowLeft'?-1:1));};
+show(frames.findIndex(f=>f.suite==='change'&&f.tag==='both'));
+</script>
+</html>

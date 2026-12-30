@@ -1,5 +1,3 @@
-// QuickJS has no navigator.gpu. Use this separately labelled renderer
-// substitution only for the original author's native portability trial.
-export * from '@tide3d/three';
-export { TideRenderer as WebGPURenderer } from '@tide3d/three';
-globalThis.localStorage = globalThis.__tideStorage;
+// Swap just the renderer module. QuickJS also supplies its own persistent storage.
+export * from '@tide3d/three/webgpu';
+if (globalThis.__tideHost?.native) globalThis.localStorage = globalThis.__tideStorage;

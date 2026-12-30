@@ -14,8 +14,8 @@ import {
   UnsignedByteType,
   Vector2,
 } from './three.core.js';
-import { mipFlags, packMips } from './texture-sampling.js';
-import { byte, extendedSurface, fragmentAO, generatedMips } from './scene-materials.js';
+import { filterBits, generatedMips, packMips, sceneMipFlags } from './texture-sampling.js';
+import { byte, extendedSurface, fragmentAO } from './scene-materials.js';
 import { fail, noPixels, unchanged } from './scene-resources.js';
 
 export function pixels(map) {
@@ -80,7 +80,7 @@ export class Images {
     )
       fail('only ordinary 2D color maps on UV0 are supported');
     const source = map?.source ?? map;
-    const record = source && this.#records.get(source);
+    const record = source && this.#records.get(source)?.get(sceneMipFlags(map, backend, batch));
     if (map && (!record?.refs || record.version !== source.version || record.image !== map.image)) {
       // First or changed image. Reuse the regular texture lifecycle.
       const { data, indices } = packed.take();
@@ -102,11 +102,8 @@ export class Images {
   }
   upload(backend, batch, data, indices, map, counters) {
     let record, decoded, surface, image;
-    const flags = mipFlags(
-      map,
-      !!backend.mip_base && !batch.surface && !batch.material.isPointsMaterial,
-    );
-    if (flags) {
+    const flags = sceneMipFlags(map, backend, batch);
+    if (flags && (flags & 128 || !backend.pbr_mips)) {
       const levels = flags & 128 ? packMips(map) : pixels(map)[2];
       backend.upload(batch.id, data, indices, 0, 0, noPixels, 0);
       uploaded(batch, null);
@@ -119,7 +116,7 @@ export class Images {
     }
     if (map?.image?.width && map.image.height) {
       const source = map.source ?? map;
-      record = this.#records.get(source);
+      record = this.#records.get(source)?.get(flags);
       if (
         !record ||
         !record.refs ||
@@ -148,6 +145,7 @@ export class Images {
         map.image.height,
         image,
         record.id,
+        flags,
       );
     } else if (surface != null) {
       backend.uploadCanvas(
@@ -158,10 +156,23 @@ export class Images {
         map.image.height,
         surface,
         record.id,
+        flags,
       );
     } else
-      backend.upload(batch.id, data, indices, ...(decoded ?? [0, 0, noPixels]), record?.id ?? 0);
-    if (record && !record.refs) this.#records.set(map.source ?? map, record);
+      backend.upload(
+        batch.id,
+        data,
+        indices,
+        ...(decoded ?? [0, 0, noPixels]),
+        record?.id ?? 0,
+        flags,
+      );
+    if (record && !record.refs) {
+      const source = map.source ?? map;
+      let variants = this.#records.get(source);
+      if (!variants) this.#records.set(source, (variants = new Map()));
+      variants.set(flags, record);
+    }
     uploaded(batch, record);
   }
 }
@@ -175,7 +186,7 @@ function wrapMode(value) {
 
 // SurfaceMaps in driven/shading.wgsl. Preserve raw UV0 in the vertex stream
 // and apply each affine transform separately, before wrapping and image flip.
-function writeTransform(dst, offset, map) {
+function writeTransform(dst, offset, map, filtering = false) {
   if (map.matrixAutoUpdate) map.updateMatrix();
   const e = map.matrix.elements;
   dst.set(
@@ -183,7 +194,7 @@ function writeTransform(dst, offset, map) {
       e[0],
       e[3],
       e[6],
-      wrapMode(map.wrapS),
+      wrapMode(map.wrapS) + (filtering ? filterBits(map) * 4 : 0),
       e[1],
       e[4],
       e[7],
@@ -221,7 +232,14 @@ export class SurfaceImages {
     if (replaced) batch.surfaceParams = null;
     const m = batch.material;
     const ao = fragmentAO(m, backend);
-    const maps = [m.roughnessMap, m.metalnessMap, m.normalMap, m.emissiveMap];
+    // Phong and metallic/roughness are mutually exclusive. Use the first
+    // surface slot for the Phong specular mask without another GPU binding.
+    const maps = [
+      m.isMeshPhongMaterial ? m.specularMap : m.roughnessMap,
+      m.metalnessMap,
+      m.normalMap,
+      m.emissiveMap,
+    ];
     const physical = extendedSurface(m);
     if (ao || physical) maps.push(ao);
     const params = new Float32Array(physical ? 108 : m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
@@ -235,10 +253,12 @@ export class SurfaceImages {
         m.alphaMap,
       );
       if (maps[5]) m.clearcoatNormalScale.toArray(params, 92);
-      params[94] = m.transmission;
-      params[95] = m.ior;
-      m.specularColor.toArray(params, 96);
-      params[99] = m.specularIntensity;
+      if (m.isMeshPhysicalMaterial) {
+        params[94] = m.transmission;
+        params[95] = m.ior;
+        m.specularColor.toArray(params, 96);
+        params[99] = m.specularIntensity;
+      }
       if (transmitting) {
         if (!(m.thickness >= 0 && m.attenuationDistance > 0) || m.dispersion)
           fail(
@@ -250,6 +270,7 @@ export class SurfaceImages {
       }
       params[105] = Number(m.alphaMap?.magFilter === NearestFilter);
       if (
+        m.isMeshPhysicalMaterial &&
         !(
           m.transmission >= 0 &&
           m.transmission <= 1 &&
@@ -263,7 +284,7 @@ export class SurfaceImages {
         );
     }
     if (m.isMeshPhongMaterial) {
-      if (m.specularMap) fail('MeshPhongMaterial.specularMap is unsupported');
+      if (m.specularMap?.colorSpace === SRGBColorSpace) params[2] = -1;
       m.specular.toArray(params, 56);
       // Reserve zero for the standard path, including older surface records.
       params[59] = 1 + Math.max(m.shininess, 0);
@@ -303,7 +324,7 @@ export class SurfaceImages {
           map.isRenderTargetTexture ||
           (map.colorSpace !== NoColorSpace &&
             map.colorSpace !== LinearSRGBColorSpace &&
-            !(i === 3 && map.colorSpace === SRGBColorSpace))
+            !((i === 3 || (i === 0 && m.isMeshPhongMaterial)) && map.colorSpace === SRGBColorSpace))
         )
           fail(
             i === 3
@@ -317,22 +338,26 @@ export class SurfaceImages {
         }
         if (i >= 5 && map.mipmaps?.length)
           fail('manual physical texture mip levels are unsupported');
-        const generate =
-          (i === 3 || ((i === 5 || i === 2) && m.isMeshPhysicalMaterial && backend.pbr_mips)) &&
-          generatedMips(map);
+        const generate = (i === 3 || !!backend.pbr_mips) && generatedMips(map);
         if (i === 3) {
           params[44] = Number(map.magFilter === NearestFilter);
           params[45] = Number(map.colorSpace === SRGBColorSpace);
           if (map === m.map) {
             // Reuse the base sample (including the linear view for data textures).
-            params[46] = generate ? 2 : 1;
-            if (!generate) {
+            const reuse = !generate || !!backend.mip_base;
+            params[46] = reuse ? 1 : 2;
+            if (reuse) {
               records.push(null);
               continue;
             }
           }
         }
-        writeTransform(params, i >= 5 ? 60 + (i - 5) * 8 : i === 4 ? 48 : 12 + i * 8, map);
+        writeTransform(
+          params,
+          i >= 5 ? 60 + (i - 5) * 8 : i === 4 ? 48 : 12 + i * 8,
+          map,
+          !!backend.pbr_mips,
+        );
         const source = map.source ?? map;
         const srgb = map.colorSpace === SRGBColorSpace;
         const cache = generate ? (srgb ? this.#srgbMips : this.#linearMips) : this.#records;

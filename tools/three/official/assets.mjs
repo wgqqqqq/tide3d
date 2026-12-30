@@ -26,7 +26,14 @@ export const cases = [
   'materials_physical_clearcoat',
   'postprocessing_unreal_bloom',
   'materials_physical_transmission',
-].map((x) => 'webgl_' + x);
+  'materials_normalmap',
+  'materials_texture_filters',
+  'shadowmap_pointlight',
+  'sprites',
+  'points_sprites',
+]
+  .map((x) => 'webgl_' + x)
+  .concat('webgpu_rtt', 'webgpu_lights_dynamic');
 export const modelRevision = JSON.parse(read('tools/khronos.json')).revision;
 export const helmetHash = 'a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8';
 export function helmet() {
@@ -56,15 +63,33 @@ export function pageSource(id, web) {
   assert.ok(cases.includes(id));
   const source = git('examples/' + id + '.html').toString();
   const moduleBody = (html) => html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-  let html = web ? source.replace('"../build/three.module.js"', '"../sdk/index.js"') : source;
+  let html = web
+    ? source.replace(/"\.\.\/build\/three\.(?:module|webgpu)\.js"/g, '"../sdk/index.js"')
+    : source;
   if (web) {
     assert.notEqual(html, source);
-    if (id.endsWith('unreal_bloom')) {
+    if (id.startsWith('webgpu_')) {
+      html = html.replace(/(<script type="importmap">)([\s\S]*?)(<\/script>)/, (_, a, s, b) => {
+        const map = JSON.parse(s);
+        Object.assign(map.imports, {
+          'three/webgpu': '../sdk/webgpu.js',
+          'three/tsl': '../sdk/webgpu.js',
+          'three/addons/inspector/Inspector.js': './official-panel.js',
+          'three/addons/lighting/DynamicLighting.js': '../sdk/webgpu.js',
+        });
+        return a + JSON.stringify(map) + b;
+      });
+    }
+    if (/unreal_bloom|normalmap/.test(id)) {
       const redirects = Object.fromEntries(
-        ['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass'].map((pass) => [
-          'three/addons/postprocessing/' + pass + '.js',
-          '../engine/composer.js',
-        ]),
+        [
+          'EffectComposer',
+          'RenderPass',
+          'ShaderPass',
+          'FXAAPass',
+          'UnrealBloomPass',
+          'OutputPass',
+        ].map((pass) => ['three/addons/postprocessing/' + pass + '.js', '../engine/composer.js']),
       );
       redirects['@tide3d/three'] = '../sdk/index.js';
       html = html.replace(/(<script type="importmap">)([\s\S]*?)(<\/script>)/, (_, a, s, b) => {

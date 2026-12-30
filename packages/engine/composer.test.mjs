@@ -13,7 +13,8 @@ const hook = registerHooks({
       : next(name, context);
   },
 });
-const { EffectComposer, RenderPass, UnrealBloomPass, OutputPass } = await import('./composer.js');
+const { EffectComposer, RenderPass, UnrealBloomPass, OutputPass, FXAAPass, ShaderPass } =
+  await import('./composer.js');
 hook.deregister();
 
 test('composer preserves linear targets, reuses buffers, and restores canvas after errors', () => {
@@ -30,7 +31,7 @@ test('composer preserves linear targets, reuses buffers, and restores canvas aft
       target = t;
     },
     render(s, c) {
-      assert.equal(c, camera);
+      if (s === scene) assert.equal(c, camera);
       draws.push({ target, s });
     },
   };
@@ -55,12 +56,14 @@ test('composer preserves linear targets, reuses buffers, and restores canvas aft
     assert(Math.abs(uniforms['gain' + i].value - 1.8) < 1e-6);
   }
   w = h = 32;
+  chain.setSize(w, h);
+  chain.render();
+  assert.equal(draws[11].target.height, 1);
   glow.enabled = false;
   chain.setSize(w, h);
   chain.render();
   assert.equal(draws[0].target, draws[13].target);
-  assert.equal(draws[11].target.height, 1);
-  assert.equal(uniforms.gain2.value, 0);
+  assert.equal(draws.length, 28); // disabled bloom submits no passes
   const error = Error('invalid shader');
   renderer.render = () => {
     throw error;
@@ -69,4 +72,65 @@ test('composer preserves linear targets, reuses buffers, and restores canvas aft
   assert.equal(target, null);
   chain.dispose();
   chain.dispose();
+});
+
+test('ordered color passes ping-pong, preserve owner target and encode only at OutputPass', () => {
+  const prior = new T.WebGLRenderTarget(1, 1);
+  let target = prior;
+  const draws = [];
+  const renderer = {
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => {
+      target = t;
+    },
+    render(s) {
+      const mat = s.children[0]?.material;
+      draws.push([target, mat?.uniforms.tDiffuse.value, mat]);
+    },
+  };
+  const composer = new EffectComposer(
+    renderer,
+    new T.WebGLRenderTarget(48, 28, { type: T.HalfFloatType, depthTexture: new T.DepthTexture() }),
+  );
+  const copy = {
+    uniforms: { tDiffuse: { value: null }, tint: { value: new T.Color() } },
+    fragmentShader:
+      'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){gl_FragColor=texture2D(tDiffuse,vUv);}',
+  };
+  const a = new ShaderPass(copy),
+    b = new ShaderPass(copy),
+    out = new OutputPass(),
+    aa = new FXAAPass();
+  assert.notEqual(a.uniforms.tint.value, b.uniforms.tint.value);
+  composer.addPass(new RenderPass(new T.Scene(), new T.PerspectiveCamera()));
+  composer.addPass(b);
+  composer.insertPass(a, 1);
+  composer.addPass(out);
+  composer.addPass(aa);
+  composer.render();
+  assert.deepEqual(
+    draws.map((x) => x[2]),
+    [undefined, a.material, b.material, out.material, aa.material],
+  );
+  assert.equal(target, prior);
+  assert.equal(draws.at(-1)[0], null);
+  for (let i = 1; i < 5; i++) {
+    assert.equal(draws[i][1], draws[i - 1][0].texture);
+    assert.notEqual(draws[i][0], draws[i - 1][0]);
+  }
+  assert.equal(draws[0][0], draws[2][0]);
+  composer.setSize(100, 50);
+  assert.deepEqual(aa.uniforms.resolution.value.toArray(), [0.01, 0.02]);
+  composer.removePass(out);
+  composer.renderToScreen = false;
+  draws.length = 0;
+  composer.render();
+  assert.equal(composer.readBuffer, draws.at(-1)[0]);
+  assert.equal(target, prior);
+  assert.throws(
+    () => new ShaderPass({ ...copy, uniforms: { ...copy.uniforms, tDepth: { value: null } } }),
+    /depth/,
+  );
+  composer.dispose();
+  for (const pass of [a, b, out, aa]) pass.dispose();
 });

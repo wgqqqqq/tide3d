@@ -87,7 +87,10 @@ test('shadow ownership, visibility, camera layers and disabled shadows are evalu
   fill.castShadow = true;
   assert.equal(draw().view[33], 512);
   sun.castShadow = true;
-  assert.throws(draw, /only one directional light.*Fill.*Sun/i);
+  const both = draw().view;
+  assert.equal(both[33], 512);
+  assert.deepEqual(both.slice(-24, -16), [16777216, 1, 1, 1024, -0.001, 0.05, 0.75, 1]);
+  assert.deepEqual(both.slice(-16), original.slice(37, 53));
   shadowMap.enabled = false;
   assert.deepEqual(draw().view, fallback);
   shadowMap.enabled = true;
@@ -103,15 +106,20 @@ test('shadow ownership, visibility, camera layers and disabled shadows are evalu
   assert.throws(draw, /positive square shadow map/);
 });
 
-test('directional shadows share the single camera with spotlight maps and shadows', () => {
+test('directional shadows coexist with independent spotlight maps and shadows', () => {
   const { scene, sun, shadowMap, draw } = fixture();
   const spot = new T.SpotLight();
   scene.add(spot);
   spot.castShadow = true;
-  assert.throws(draw, /only one spotlight projection/);
+  const both = draw().view;
+  assert.equal(both[33], 1024);
+  assert.deepEqual(both.slice(-24, -20), [16777216, 2, 1, 512]);
   spot.castShadow = false;
   spot.map = new T.DataTexture(new Uint8Array(4), 1, 1);
-  assert.throws(draw, /only one spotlight projection/);
+  const mapped = draw().view;
+  assert.equal(mapped[33], -8192);
+  assert.deepEqual(mapped.slice(-24, -20), [16777216, 0, 1, 1024]);
+  assert.deepEqual(mapped.slice(-16), both.slice(37, 53));
   shadowMap.enabled = false;
   assert.equal(draw().view[33], -8192, 'a projected map remains active without shadows');
   spot.map = null;
@@ -149,4 +157,55 @@ test('only the active shadow camera retains offscreen casters', () => {
   assert.equal(draw().palette.length, 0);
   sun.castShadow = true;
   assert.equal(draw().palette.length, 8);
+});
+
+test('mixed shadow slots follow packed lights and independently retain offscreen casters', () => {
+  const { scene, sun, draw } = fixture();
+  const spot = new T.SpotLight();
+  const point = new T.PointLight(0xff0000, 4, 8);
+  point.position.set(-15, 1, 0);
+  point.shadow.mapSize.setScalar(128);
+  point.shadow.radius = 10;
+  point.shadow.bias = -0.005;
+  point.castShadow = spot.castShadow = true;
+  scene.add(spot, point);
+  const box = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  box.position.copy(point.position);
+  box.castShadow = true;
+  scene.add(box);
+  const { view, palette } = draw();
+  assert.equal(palette.length, 8);
+  assert.equal(view[33], 1024);
+  assert.deepEqual(view.slice(-36, -32), [16777216, 3, 1, 512]);
+  assert.deepEqual(view.slice(-12), [16777216, 2, 6, 128, -0.005, 0, 1, 10, 0.5, 8, 0, 0]);
+  scene.add(spot);
+  assert.deepEqual(draw().view.slice(-24, -20), [16777216, 3, 1, 512]);
+  point.position.x = 0;
+  assert.equal(draw().palette.length, 0);
+  point.position.x = -15;
+  point.intensity = 0;
+  assert.equal(draw().palette.length, 0);
+  point.intensity = 4;
+  sun.castShadow = spot.castShadow = false;
+  assert.equal(draw().palette.length, 8);
+  point.shadow.camera.near = 8;
+  assert.throws(draw, /near < far/);
+});
+
+test('multiple point lights reserve six faces each and release them when disabled', () => {
+  const { scene, sun, draw } = fixture();
+  const a = new T.PointLight(),
+    b = new T.PointLight();
+  a.castShadow = b.castShadow = true;
+  scene.add(a, b);
+  assert.throws(draw, /at most 12 shadow layers.*13.*6/);
+  sun.castShadow = false;
+  assert.equal(draw().view.length, 56 + 3 * 6 + 2 * 12);
+  b.shadow.intensity = 0;
+  assert.equal(draw().view.length, 56 + 3 * 6 + 12);
+  a.shadow.mapSize.setScalar(4096);
+  assert.throws(draw, /2048/);
+  a.shadow.mapSize.setScalar(128);
+  scene.remove(a, b);
+  assert.equal(draw().view.length, 56 + 6);
 });

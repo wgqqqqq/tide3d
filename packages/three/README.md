@@ -53,6 +53,20 @@ export default {
 };
 ```
 
+For the [WebGPU examples](../../tools/three/official/README.md), import `WebGPURenderer` from `@tide3d/three/webgpu`. The narrow `@tide3d/three/tsl` entry supports 2D textures, numeric and Vector2 uniforms, channel selection, `oneMinus`, hue and saturation. Use a direct texture on a mesh or render the color expression on a `QuadMesh`. Dispose the quad, source target and material separately. The inspector label records a name only. Graphs outside this subset and the upstream inspector UI are unsupported.
+
+```js
+import { MeshBasicNodeMaterial, QuadMesh } from '@tide3d/three/webgpu';
+import { texture, saturation, uniform } from '@tide3d/three/tsl';
+
+const amount = uniform(0.75);
+const color = new MeshBasicNodeMaterial();
+color.colorNode = saturation(texture(target.texture).rgb, amount);
+const quad = new QuadMesh(color);
+renderer.setRenderTarget(null);
+quad.render(renderer);
+```
+
 For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/index.d.ts"] }` under `compilerOptions` in the app's `tsconfig.json`. This exposes the supported renderer methods and `renderer.info.tide`. Use bundler module resolution. Avoid mixing multiple core copies in the same graph.
 
 ## Runtime behavior
@@ -60,12 +74,39 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 - `setAnimationLoop` waits for Wasm and WebGPU. A direct single-pass `render` before initialization queues the latest view. Start target chains after `renderer.ready` or via `setAnimationLoop`. Await `renderer.ready` to catch startup errors or to submit a single frame explicitly. Call `dispose()` when done.
 - Supports perspective and orthographic cameras, nested groups, visible layers, indexed and non-indexed triangle `BufferGeometry`, `Mesh` and `InstancedMesh`. After editing a buffer, set `attribute.needsUpdate = true`. This also applies to `instanceMatrix` and `instanceColor`. Camera changes leave resident instances intact.
 - Compatible opaque meshes sharing geometry, map and shading factors batch automatically. Color stays per instance. Use `renderer.info.render.calls` for draws and `renderer.info.tide` for the path, submitted instances, geometry uploads, GPU instance-buffer bytes and visibility dispatches. The byte counter excludes WebAssembly copies, textures and uniforms. Counts are per submitted frame before visibility filtering.
-- Use solid backgrounds, linear `Fog`, exponential squared `FogExp2`, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong uses Blinn–Phong direct lighting with linear specular color and shininess. Specular textures remain unsupported. A scene can use up to 255 concurrent material variants.
+- Use solid backgrounds, linear `Fog`, exponential squared `FogExp2`, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong uses Blinn–Phong direct lighting with linear specular color and shininess. Use the red channel of a linear or sRGB `specularMap` to scale Phong highlights and a tangent-space `normalMap` to perturb the surface. A scene can use up to 255 concurrent material variants.
 - Set `scene.background` to an equirectangular RGBA8 or linear RGBA16F panorama for an unblurred perspective sky with a finite camera range. Use ACES or no tone mapping for this path. The cached display image fits within 1024 × 512. It is separate from the linear lighting probe in `scene.environment`.
 - Combine ambient light, an upward hemisphere light and one primary `DirectionalLight` with up to eight local lights. Inverse-square `PointLight`, [`SpotLight`](../../docs/lighting.md#lights) and additional directional lights share these eight slots. Extra directional lights use distant, constant-intensity sources. See [directional lights and shadows](#directional-lights-and-shadows) for selection and limits.
 - Standard materials support linear RGBA8 UV0 roughness (G) and metalness (B) textures, plus tangent-space normal maps with a derivative-based tangent frame. Set `scene.environment` to an RGBA8 equirectangular reflection map or a linear RGBA16F equirectangular DataTexture for approximate diffuse and specular lighting. Adjust `scene.environmentIntensity` and `scene.environmentRotation.y` without uploading new pixels. See [surface maps and environment lighting](PBR.md) for limits and tests.
 - Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. On WebGPU and native wgpu, standard four-weight skins with normalized weights and normals keep their rest pose resident. Only changed joint matrices cross the bridge on subsequent poses. Morph targets, custom deformation, packed normal/tint combinations and unsupported streams retain the CPU path. Dynamic indexed triangle lists with stable attributes can update indices independently. Observe `gpuSkins`, `poseUpdates`, `poseBytes`, `indexUpdates`, `indexBytes` and `geometryBytes` in `renderer.info.tide`. Geometry bytes include index updates, but exclude joint palettes. Physically based lighting is approximate.
 - The browser adapter requires WebGPU. Opaque canvas, 4× MSAA for lit scenes, single-sample direct shader passes, sRGB output and optional ACES filmic or Neutral tone mapping. No raw GL API, general GLSL pipeline, material arrays, line strips, or per-material reflections in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+
+### Background images, sprites and transparent draws
+
+Assign an RGBA8 UV0 texture to `scene.background` to fill the camera view. Both orthographic and perspective cameras support this path. The renderer uses the original texture's UV transform, `flipY`, color space and `scene.backgroundIntensity`. A `CanvasTexture` needs a Canvas 2D host. Mark `texture.needsUpdate = true` after painting new pixels. A camera move reuses the texture.
+
+```js
+const material = new THREE.SpriteMaterial({
+  map: glowTexture,
+  color: 0xffb060,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  opacity: 0.6,
+});
+const marker = new THREE.Sprite(material);
+marker.center.set(0.5, 0);
+marker.scale.set(2, 2, 1);
+marker.material.rotation = Math.PI / 8;
+scene.add(marker);
+```
+
+- A `Sprite` follows its parent's world position and scale, always facing the camera. Set `SpriteMaterial.rotation` in radians around `sprite.center`. With `sizeAttenuation = false`, perspective size stays constant with distance. Sprites do not cast shadows. The scene pass reports them in `renderer.info.tide.sprites`.
+- Standard transparent draws sort by the nearest group's `renderOrder`, the object's `renderOrder`, back-to-front depth and object ID. Each transparent object has its own draw, even with shared geometry and material. An `InstancedMesh` keeps its original internal instance order. Use `depthWrite: false` for overlapping glows and `depthTest: false` for foreground labels that should ignore scene depth. Normal and additive blending use map alpha and opacity. Opacity and `alphaTest` each have 8-bit precision.
+- Uniform-color `Points` support a texture, size in pixels, perspective attenuation, fog and additive blending. `Points` and `LineSegments` expand to camera-facing quads on the CPU. Edge coverage and the hardware point size range can differ from WebGL. See `expandedPoints` and `expandedSegments` in `renderer.info.tide`.
+
+To overlay a HUD on the world, set `renderer.autoClear = false`. In the callback passed to `renderer.setAnimationLoop`, call `renderer.clear()`, render the world, call `renderer.clearDepth()`, then render the HUD with an orthographic camera and no background. The canvas accepts up to eight such camera layers in one callback. Overlapping layers need a depth clear or a new background. WebGL-compatible layers blend display-encoded colors. WebGPU layers blend in linear HDR before output encoding.
+
+Run `node --test packages/three/sprites.test.mjs` from the repository root to check projection, draw packets and texture reuse. The [official runner](../../tools/three/official/README.md) compares `webgl_sprites` and `webgl_points_sprites` on the original renderer, Tide3D WebGPU and macOS Metal.
 
 ### Resource lifetime
 
@@ -75,7 +116,7 @@ Call `renderer.dispose()` to detach this renderer's listeners and release its ba
 
 ### Directional lights and shadows
 
-Enable shadows and mark one directional light with `castShadow`. It becomes the primary light even when a fill light comes first. Add the light's target to the scene if it should follow a parent transform.
+Enable shadows and mark each casting light with `castShadow`. An active directional caster becomes the primary light even when a fill light comes first. Add the light's target to the scene if it should follow a parent transform.
 
 ```ts
 renderer.shadowMap.enabled = true;
@@ -89,11 +130,13 @@ mesh.castShadow = true;
 floor.receiveShadow = true;
 ```
 
-Each render considers only visible lights on the camera's layers. To swap roles, set `sun.castShadow = false` and `fill.castShadow = true` before the next render. With shadows disabled or no directional caster, the first visible directional light in traversal order is primary.
+Each render considers visible lights on the camera's layers. With multiple casting directional lights, the lowest object ID among active casters selects the primary light. Without an active directional caster, the first visible directional light in traversal order is primary. Moving, hiding, disabling or reordering lights takes effect on the next render.
 
-One camera handles either directional shadows or a single spotlight's 2D RGBA8 `map`, shadows or both. A spotlight map still uses this camera with `renderer.shadowMap.enabled = false`. Competing camera requests or more than eight local lights throw. Use positive square shadow maps. The renderer caps the side at 2048 pixels and uses a fixed 3×3 filter.
+Directional and spot shadows use one depth layer each. Point lights use six 90° faces each. For example, two casting point lights fill the 12-layer budget. Lights with zero intensity or zero shadow intensity use no layers. A view can also project one spotlight's RGBA8 `map` with or without shadows. Requests exceeding the light, layer or projected image limits throw. Each shadow map must be square with a side of 1–2048 pixels. A point light uses its nonzero `distance` as the far plane, otherwise `shadow.camera.far`.
 
-Run `node --test packages/three/directional-light.test.mjs` from the repository root with the sibling three.js checkout to verify view data and shadow culling without a GPU.
+Layers share a depth array sized to the largest active map and use individual viewports. The array costs four bytes per texel per layer, up to 192 MiB at 12 × 2048². The renderer drops the attachments when the last caster or receiver leaves. Filtering approximates PCF with five rotated samples, reselecting the cube face for each point-light sample. Set each light's `shadow.bias`, `normalBias`, `radius` and `intensity` independently.
+
+Run `node --test packages/three/directional-light.test.mjs` to verify view data and culling with the sibling three.js checkout. Run `cargo test --locked -p tide3d --test three_shadows -- --ignored` on a GPU for per-channel point-light shadows across face boundaries, a moving marker behind glass, and a small HDR sky with independent background gain.
 
 ### Reuse draw lists with moving instances
 
@@ -113,12 +156,11 @@ For an application that already tracks changes, `renderer.renderRetained(scene, 
 
 ### Exposure and warmup
 
-- Set `renderer.toneMapping = THREE.ACESFilmicToneMapping` and `renderer.toneMappingExposure = 1.05` for a filmic transform before fog. Use `THREE.NeutralToneMapping` for the neutral curve. For direct rendering, `material.toneMapped = false` skips this step. Offscreen camera targets keep linear light for later processing. With [Bloom or ColorGrade](../engine/RENDERING.md), ACES applies to the composite on output. A per-material opt-out cannot bypass this final full-screen operation. Defaults are `NoToneMapping` and exposure 1. PCF and PCFSoft select the same fixed 3×3 filter.
+- Set `renderer.toneMapping = THREE.ACESFilmicToneMapping` and `renderer.toneMappingExposure = 1.05` for a filmic transform before fog. Use `THREE.NeutralToneMapping` for the neutral curve. For direct rendering, `material.toneMapped = false` skips this step. Offscreen camera targets keep linear light for later processing. With [Bloom or ColorGrade](../engine/RENDERING.md), ACES applies to the composite on output. A per-material opt-out cannot bypass this final full-screen operation. Defaults are `NoToneMapping` and exposure 1. PCF and PCFSoft select the same five-sample shadow filter.
 - `compileAsync(scene, camera)` waits for device initialization and warms visible geometry and textures without presentation. `compile(scene, camera)` returns the visible material set and warms resources when the device is ready. Both methods leave actual pipeline specialization until first use. `forceContextLoss()` permanently disposes the renderer.
-- Uniform-color `Points` and `LineSegments` are approximated with camera-facing quads on the CPU. The renderer reports `expandedPoints` and `expandedSegments` in `info.tide`. Wide lines and particle edges can differ from WebGL.
 - A six-face `CubeTexture` (RGBA8 or linear RGBA16F) can light the scene and its background. Tide3D caches a panorama up to 1024 × 512, then Rust prefilters the shared probe. Set `needsUpdate` after editing pixels. `PMREMGenerator.fromCubemap` and `fromEquirectangular` supply textures for this pipeline. `fromScene` approximates a static, solid-color probe room at 64 × 32 and reports `PROBE_ROOM`. It does not capture arbitrary shaders or dynamic scenes.
-- `MeshPhysicalMaterial` supports a separate GGX clearcoat lobe with independent `clearcoatNormalMap` and `clearcoatNormalScale`. Clearcoat amount and roughness are scalar. Physical normal maps can generate trilinear mips. Anisotropic requests use an isotropic approximation.
-- For glass, set `scene.environment` and use `new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0 })`. The [PBR path](PBR.md) refracts the distant environment and applies attenuation through the volume. It cannot show nearby geometry through the glass or refract a second surface. `transmissionResolutionScale` has no effect. Strict mode rejects dispersion, sheen, iridescence and multiple lighting probes in a view.
+- `MeshPhysicalMaterial` supports a separate GGX clearcoat lobe with independent `clearcoatNormalMap` and `clearcoatNormalScale`. Clearcoat amount and roughness are scalar. Each RGBA8 UV0 surface map and base texture can generate mipmaps with any of the four mip filters. Magnification uses its own nearest or linear filter. Trilinear minification plus linear magnification supports anisotropy up to 16. Other combinations use isotropic sampling.
+- For glass, use `new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0 })`. When glass is active, the [PBR path](PBR.md) captures the current camera's opaque standard draws into a single-sample HDR texture before the display transform. It samples the projected exit point and falls back to the environment outside the screen. When the probe and background share an HDR texture, the capture samples a linear copy up to 1024×512 with the background's rotation and intensity. The first glass draw can refresh the probe once to retain that copy. Later glass toggles reuse it until the source changes. Other panorama backgrounds use their display proxy. Rough glass uses a small spatial filter. Other glass, transparent layers and custom shader draws are excluded from the source. `transmissionResolutionScale` has no effect. Strict mode rejects dispersion, sheen, iridescence and multiple lighting probes in a view.
 
 Run `node --test tools/three/reference/hill.test.mjs` from the repository root for the SDK regression tests.
 
@@ -177,13 +219,13 @@ Use `vertexColors: true` on meshes with RGB attributes. Mark the attribute with 
 
 | Feature | Behavior |
 | --- | --- |
-| Alpha | Alpha cutout, including the shadow pass. Conventional and additive blending. Sort transparent batches by the first instance, without per-instance sorting. Opacity and threshold use 8 bits. |
+| Alpha | Alpha cutout, including the shadow pass. An independent `alphaMap` scales opacity by its green channel. Conventional and additive blending. Sort transparent batches by the first instance, without per-instance sorting. Opacity and threshold use 8 bits. |
 | Occlusion | Standard and Physical sample the red channel of a linear RGBA8 UV0 `aoMap` per fragment. `aoMapIntensity` affects indirect lighting. Manual AO mip chains are unsupported. The old vertex approximation requires explicit `legacy` mode. |
-| Emission | Standard, Physical and Lambert accept an independent RGBA8 UV0 `emissiveMap` or share the base sample. Use matching nearest or linear filters for a single level. For generated mipmaps set `generateMipmaps = true`, `minFilter = LinearMipmapLinearFilter` and `magFilter = LinearFilter`. Both modes require anisotropy 1. Manual emission mip chains are unsupported. Use `SRGBColorSpace` for sRGB input. [Nightport](../../examples/nightport/README.md) uses a separate linear window mask. |
+| Emission | Standard, Physical, Lambert and Phong accept an independent RGBA8 UV0 `emissiveMap` or share the base sample. For generated mipmaps set `generateMipmaps = true` and choose a mip filter. Manual emission mip chains are unsupported. Use `SRGBColorSpace` for sRGB input. [Nightport](../../examples/nightport/README.md) uses a separate linear window mask. |
 | ShaderMaterial | The default `renderer.shaderPolicy = 'strict'` compiles supported GLSL to native vertex and fragment stages. A visible unsupported `onBeforeCompile` hook throws instead of running the unmodified program. Raw shaders, skinning or morphs on custom materials, and arbitrary WebGL chunks are not supported. |
 | Legacy adapter | Set `renderer.shaderPolicy = 'legacy'` before the first render only when accepting approximations. The old scene evaluator bakes into vertex colors or uses compute for eligible inputs. It omits compile hooks. Inspect `info.tide.shaderPolicy`, `customHooks`, `gpuShaderUpdates` and `bakedShaders`. Direct offscreen shader passes still use GLSL. |
-| Depth | `ShaderMaterial` accepts all eight three.js depth comparisons on canvas and render targets. Standard draws use `LessEqualDepth`. Strict mode rejects a different effective comparison on a standard draw. Geometry is two-sided and negative depth bias is approximate. |
-| Metrics | `info.tide` includes culled objects, avoided vertex packing, texture bytes and reuses, baked shader objects, fragment and vertex AO, skipped legacy hooks and independent emission. Inspect `renderer.info.warnings` for `CLEARCOAT_UNORM8`, `PHYSICAL_NORMAL_FILTER` and `TRANSMISSION_ENVIRONMENT`. Each warning is emitted once per affected material. `physicalApproximations` counts affected objects per frame. |
+| Depth | `ShaderMaterial` accepts all eight three.js depth comparisons on canvas and render targets. Standard draws use `LessEqualDepth`. Strict mode rejects a different effective comparison on a standard draw. `BackSide` culls front faces. Other standard draws are two-sided. Negative depth bias is approximate. |
+| Metrics | `info.tide` includes culled objects, avoided vertex packing, texture bytes and reuses, baked shader objects, fragment and vertex AO, skipped legacy hooks and independent emission. Inspect `renderer.info.warnings` for `CLEARCOAT_UNORM8`, `PHYSICAL_NORMAL_FILTER` and `TRANSMISSION_SCREEN_SPACE`. Each warning is emitted once per affected material. `physicalApproximations` counts affected objects per frame. |
 
 Run `node tools/three/renderer-test.mjs` and `node tools/three/shaders-test.mjs` to verify these paths.
 

@@ -17,7 +17,7 @@ import { clock, observe } from './probe.mjs';
 
 const cache = new Map();
 function local(path) {
-  if (!/^\/(build|examples|sdk)\/[a-zA-Z0-9_.\/-]+$/.test(path) || path.includes('..'))
+  if (!/^\/(build|examples|sdk)\/[a-zA-Z0-9_().\/-]+$/.test(path) || path.includes('..'))
     throw Error('Unrecognized path: ' + path);
   if (!cache.has(path))
     cache.set(
@@ -78,6 +78,8 @@ async function run(browser, id, host) {
         /^\/engine\/(composer|effects|bloom-glsl)\.js$/.test(u.pathname)
       )
         body = read('packages' + u.pathname);
+      else if (u.origin === origin && u.pathname === '/examples/official-panel.js')
+        body = read('tools/three/official/native/panel.js');
       else if (u.origin === origin) body = local(u.pathname);
       else throw Error('External resource not pinned: ' + url);
       requests.add(u.pathname);
@@ -101,7 +103,8 @@ async function run(browser, id, host) {
     effect: effectFor(id),
     adapters: [
       web ? '替换 three 模块映射' : '原版页面',
-      ...(web && id.endsWith('unreal_bloom') ? ['映射 Tide3D 后处理模块'] : []),
+      ...(web && /unreal_bloom|normalmap/.test(id) ? ['映射 Tide3D 后处理模块'] : []),
+      ...(web && id.startsWith('webgpu_') ? ['映射 WebGPU 子集与参数控件'] : []),
       ...(id.endsWith('loader_gltf') ? ['固定模型列表和 DamagedHelmet GLB'] : []),
     ].join(' · '),
     ...(id.endsWith('loader_gltf') ? { modelRevision, helmetHash } : {}),
@@ -119,7 +122,7 @@ async function run(browser, id, host) {
     await page.evaluate(observe, {
       web,
       effect: report.effect,
-      bloom: id.endsWith('unreal_bloom'),
+      bloom: /unreal_bloom|normalmap/.test(id),
       onDemand: id.endsWith('transmission'),
       checkRay: /interactive_cubes|instancing_raycast/.test(id),
     });
@@ -138,7 +141,7 @@ async function run(browser, id, host) {
     if (errors.length) throw Error(errors[0]);
     assert.equal(frame.tick, 12);
     assert.deepEqual([frame.width, frame.height], report.size);
-    assert.ok(frame.contexts.includes(web ? 'webgpu' : 'webgl2'));
+    assert.ok(frame.contexts.includes(web || id.startsWith('webgpu_') ? 'webgpu' : 'webgl2'));
     if (web) assert.ok(!frame.contexts.includes('webgl2'));
     if (id.endsWith('loader_gltf'))
       assert.ok(
@@ -150,7 +153,7 @@ async function run(browser, id, host) {
     if (id.endsWith('blending')) assert.ok(frame.skinned > 0, 'No skinned mesh');
     if (id.endsWith('spotlight'))
       assert.ok(frame.vertices > 1000 && frame.spots > 0, 'No loaded model or spotlight');
-    if (id.endsWith('rtt'))
+    if (id === 'webgl_rtt')
       assert.ok(
         frame.targets > 0 && frame.passes === 3,
         'Expected offscreen and two screen passes',
@@ -164,7 +167,7 @@ async function run(browser, id, host) {
     }
     await page.addStyleTag({
       content:
-        'body > :not(canvas):not(:has(canvas)) {visibility:hidden!important} body canvas {visibility:hidden!important} body canvas[width="768"][height="512"] {visibility:visible!important} .lil-gui, #info {display:none!important}',
+        'body > :not(canvas):not(:has(canvas)) {visibility:hidden!important} body canvas {visibility:hidden!important} body canvas[width="768"][height="512"] {visibility:visible!important} body > :not(:has(canvas[width=\"768\"][height=\"512\"])):not(canvas),.lil-gui, #info {display:none!important}',
     });
     const png = await page.screenshot({ path: file + '.png' });
     assert.ok(png.length > 5000, 'Suspected empty frame');
@@ -189,7 +192,11 @@ async function run(browser, id, host) {
       report.action = await page.evaluate(() => window.sample(92));
     } else if (!id.endsWith('geometry_cube')) {
       await page.mouse.move(384, 256);
-      if (/loader_gltf|spotlight|envmaps_hdr|clearcoat|transmission|unreal_bloom/.test(id)) {
+      if (
+        /loader_gltf|spotlight|envmaps_hdr|clearcoat|transmission|unreal_bloom|normalmap|shadowmap_pointlight|lights_dynamic/.test(
+          id,
+        )
+      ) {
         await page.mouse.down();
         await page.mouse.move(440, 280, { steps: id.endsWith('transmission') ? 1 : 3 });
         await page.mouse.up();
@@ -233,8 +240,16 @@ async function run(browser, id, host) {
       );
       assert.notEqual(a.rotationX, frame.rotationX, 'Cube animation stopped');
     } else {
-      assert.notEqual(a.camera, frame.camera, 'Camera did not react to pointer');
+      if (id === 'webgl_sprites') assert.notEqual(a.spriteAngle, frame.spriteAngle);
+      else if (id === 'webgpu_rtt')
+        assert.ok(a.rotationX > frame.rotationX && a.pointer?.[0] === 485);
+      else assert.notEqual(a.camera, frame.camera, 'Camera did not react to pointer');
       if (id.endsWith('spotlight')) assert.notEqual(a.spotX, frame.spotX, 'Spotlight did not move');
+    }
+    if (/pointlight|lights_dynamic/.test(id)) assert.notEqual(a.lightX, frame.lightX);
+    if (id.startsWith('webgpu_')) {
+      await page.waitForTimeout(80);
+      await page.screenshot({ path: file + '.action.png' });
     }
     report.interaction = 'pass';
   } catch (e) {

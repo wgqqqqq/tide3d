@@ -42,7 +42,8 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     camera,
     passes = 0,
     targets = 0,
-    weights = [];
+    weights = [],
+    layers = [];
   let composer;
   if (bloom) {
     const { EffectComposer } =
@@ -62,16 +63,18 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       if (obj.isMaterial) obj.needsUpdate = true;
     };
     const mute = (obj) => {
-      if (obj?.[effect] > 0 && !old.has(obj)) {
+      if (obj?.[effect] && !old.has(obj)) {
         old.set(obj, obj[effect]);
-        set(obj, 0);
+        set(obj, obj[effect]?.isTexture ? null : typeof obj[effect] === 'boolean' ? false : 0);
       }
     };
     try {
-      if (bloom) mute(composer.passes[1]);
+      if (bloom && effect === 'strength') mute(composer.passes[1]);
       else
         scene.traverseVisible((o) => {
-          if (o.isMesh) mute(o.material);
+          if (effect === 'castShadow') {
+            if (o.isPointLight) mute(o);
+          } else if (o.isMesh || o.isPoints) mute(o.material);
         });
       if (!old.size) throw Error('No active ' + effect);
       if (bloom) composer.render(0);
@@ -81,9 +84,10 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     }
   };
   function visit(r, s, c) {
-    if (!s.isScene) return;
+    if (!s.isScene || s.isQuadMesh) return;
     // Postprocessing passes render fullscreen quads. Keep the world camera.
     if (bloom && s.children?.[0]?.material?.isShaderMaterial) return;
+    layers.push(s);
     view = r;
     scene = s;
     camera = c;
@@ -105,7 +109,7 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   } else {
     const orig = T.Scene.prototype.onBeforeRender;
     T.Scene.prototype.onBeforeRender = function (r, s, c, ...args) {
-      visit(r, this, c);
+      if (s?.isScene) visit(r, s, c);
       return orig.call(this, r, s, c, ...args);
     };
   }
@@ -132,6 +136,7 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   window.sample = (count) => {
     for (let i = 0; i < count; i++) {
       passes = targets = 0;
+      layers = [];
       window.advance();
       if (onDemand && !passes) window.redraw();
     }
@@ -146,6 +151,15 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       if (o.isMesh) items.push(o);
       if (o.isSpotLight) spots.push(o);
     });
+    const sprites = [],
+      points = [],
+      lights = [];
+    for (const layer of layers)
+      layer.traverseVisible((o) => {
+        if (o.isSprite) sprites.push(o);
+        if (o.isPoints) points.push(o);
+        if (o.isPointLight) lights.push(o);
+      });
     const m = items.find((o) => o.isInstancedMesh);
     const {
       instances,
@@ -178,6 +192,15 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     const joint = bones?.[Math.floor(bones.length / 2)]?.matrixWorld;
     return {
       tick: window.tick,
+      sprites: sprites.length,
+      spriteMaps: sprites.filter((o) => o.material.map?.image?.width).length,
+      spriteAngle: sprites[1]?.material.rotation,
+      points: points.reduce((n, o) => n + o.geometry.attributes.position.count, 0),
+      pointMaps: points.filter((o) => o.material.map?.image?.width).length,
+      pointLights: lights.length,
+      lightX: lights[0] && +lights[0].position.x.toFixed(4),
+      casters: lights.filter((o) => o.castShadow).length,
+      receivers: items.filter((o) => o.receiveShadow).length,
       physical: items.filter((o) => o.material?.isMeshPhysicalMaterial).length,
       clearcoatNormals: items.filter((o) => o.material?.clearcoatNormalMap?.image?.width).length,
       baseNormals: items.filter((o) => o.material?.normalMap?.image?.width).length,
@@ -191,7 +214,14 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       reflective: items.filter((o) => o.material?.envMap).length,
       animated: weights.some((x) => x > 0),
       viewMatrix: rounded(camera.matrixWorldInverse),
-      projectionMatrix: rounded(camera.projectionMatrix),
+      // Normalize WebGPU z = [0,1] back to the Three WebGL clip convention.
+      projectionMatrix: rounded(
+        camera.coordinateSystem === T.WebGPUCoordinateSystem
+          ? new T.Matrix4()
+              .set(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, -1, 0, 0, 0, 1)
+              .multiply(camera.projectionMatrix)
+          : camera.projectionMatrix,
+      ),
       height: view.domElement.height,
       aspect: camera.aspect,
       rotationX: items[0]?.rotation.x,

@@ -9,6 +9,59 @@ import {
 } from './three.core.js';
 
 const cache = new WeakMap();
+const unlit = new WeakMap();
+
+// Keep a live view of the application's material. Tints, alpha and maps
+// can all change without incrementing Material.version.
+function basic(material) {
+  let proxy = unlit.get(material);
+  if (!proxy) {
+    proxy = Object.assign(Object.create(material), { isMeshBasicMaterial: true });
+    unlit.set(material, proxy);
+  }
+  return proxy;
+}
+
+// The shared Sprite geometry already contains a centered quad and UVs.
+// As in r188's sprite vertex shader, the world columns give the size,
+// while only the camera and material.rotation determine the facing.
+export function spriteMesh(source, camera) {
+  const { material, center } = source;
+  if (!material?.isSpriteMaterial || material.isNodeMaterial || source.count !== 1)
+    throw new Error('Tide3D: expected one Sprite with SpriteMaterial');
+  if (!material.visible) return null;
+  let mesh = cache.get(source);
+  if (!mesh) {
+    mesh = { isMesh: true, id: source.id, matrixWorld: new Matrix4() };
+    cache.set(source, mesh);
+  }
+  mesh.geometry = source.geometry;
+  mesh.material = basic(material);
+  mesh.frustumCulled = source.frustumCulled;
+  const world = source.matrixWorld.__tideMatrixStorage ?? source.matrixWorld.elements;
+  const v = camera.matrixWorldInverse.elements;
+  const x = world[12],
+    y = world[13],
+    z = world[14];
+  const factor =
+    !material.sizeAttenuation && camera.isPerspectiveCamera
+      ? -(v[2] * x + v[6] * y + v[10] * z + v[14])
+      : 1;
+  const sx = factor * Math.hypot(world[0], world[1], world[2]);
+  const sy = factor * Math.hypot(world[4], world[5], world[6]);
+  const c = Math.cos(material.rotation),
+    s = Math.sin(material.rotation);
+  const dst = mesh.matrixWorld.elements;
+  // The inverse camera's orthonormal rows are its world right/up axes.
+  for (let i = 0; i < 3; ++i) {
+    const k = i * 4;
+    dst[i] = sx * (v[k] * c + v[k + 1] * s);
+    dst[i + 4] = sy * (v[k + 1] * c - v[k] * s);
+    dst[i + 8] = v[k + 2];
+    dst[i + 12] = world[i + 12] + (0.5 - center.x) * dst[i] + (0.5 - center.y) * dst[i + 4];
+  }
+  return mesh;
+}
 
 export const quads = Symbol('native point quads');
 
@@ -19,12 +72,12 @@ function asMesh(source, camera, material) {
     cache.set(source, mesh);
   }
   mesh.matrixWorld = camera.matrixWorld;
-  mesh.material = Object.assign(Object.create(material), { isMeshBasicMaterial: true });
+  mesh.material = basic(material);
   mesh[quads] = null;
   return mesh;
 }
 
-export function expandPrimitive(source, camera, width, height, counters, backend) {
+export function expandPrimitive(source, camera, width, height, counters, backend, pixelRatio = 1) {
   const { material, geometry } = source;
   const points = source.isPoints;
   if (!material.visible || !width || !height) return null;
@@ -49,8 +102,12 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   const perspective = camera.isPerspectiveCamera;
   const fy = camera.projectionMatrix.elements[5];
   const map = material.map;
+  // WebGL scales point size by pixel ratio and uses the logical viewport
+  // height for attenuation. The two factors cancel for attenuated points.
+  const size = material.size * (perspective && material.sizeAttenuation ? 1 : pixelRatio);
   if (
     points &&
+    !material.alphaMap &&
     backend?.preparePoints &&
     !geometry.index &&
     p.itemSize === 3 &&
@@ -78,7 +135,7 @@ export function expandPrimitive(source, camera, width, height, counters, backend
       camera.far,
       fy,
       height,
-      material.size,
+      size,
       +!!perspective,
       +!!material.sizeAttenuation,
       +!!map?.flipY,
@@ -102,8 +159,7 @@ export function expandPrimitive(source, camera, width, height, counters, backend
     read(a, i);
     if (points) {
       if (-a.z < camera.near || -a.z > camera.far) continue;
-      const radius =
-        material.size * (perspective && material.sizeAttenuation ? 0.5 / fy : units(a));
+      const radius = size * (perspective && material.sizeAttenuation ? 0.5 / fy : units(a));
       corner(a, -radius, -radius);
       corner(a, radius, -radius);
       corner(a, radius, radius);

@@ -32,39 +32,66 @@ function clipMatrix(camera) {
   return clip;
 }
 
-// Select from this camera's visible lights before assigning the single sun
-// slot. Keep traversal order for all fills and never reorder the public tree.
+// A point light consumes six layers. The primary camera in the fixed header
+// also carries the optional projected texture (one RGBA8 image per view).
 function selectLights(lights, shadows) {
-  let sun, projector;
-  let localCount = 0;
+  let sun, projector, spot;
+  const casts = (light) =>
+    shadows && light.castShadow && light.intensity > 0 && light.shadow?.intensity !== 0;
+  let localCount = 0,
+    layers = 0,
+    pointCount = 0;
   for (const light of lights) {
-    const casts = shadows && light.castShadow;
+    const active = casts(light);
     if (light.isDirectionalLight) {
       if (sun) localCount++;
-      if (!sun || casts) sun = light;
-      if (!casts) continue;
+      if (!sun || (active && (!casts(sun) || light.id < sun.id))) sun = light;
     } else if (light.isSpotLight) {
       localCount++;
-      if (!casts && !light.map) continue;
-    } else {
-      if (light.isPointLight) localCount++;
-      continue;
-    }
-    if (projector) {
-      const reason =
-        projector.isDirectionalLight && light.isDirectionalLight
-          ? 'only one directional light can cast shadows with castShadow enabled'
-          : 'only one spotlight projection or directional shadow camera is supported';
-      const label = (l) => l.name || '#' + l.id;
-      fail(`${reason} (conflict between ${label(projector)} and ${label(light)})`);
-    }
-    projector = light;
+      if (light.map) {
+        if (projector) fail('only one SpotLight.map texture is supported per view');
+        projector = light;
+      }
+      if (active && (!spot || light.id < spot.id)) spot = light;
+    } else if (light.isPointLight) {
+      localCount++;
+      pointCount++;
+    } else continue;
+    if (active) layers += light.isPointLight ? 6 : 1;
   }
   if (localCount > 8)
     fail(
       `use at most 8 PointLight, SpotLight and additional directional lights combined (got ${localCount})`,
     );
-  return { sun, projector, caster: shadows && projector?.castShadow ? projector : null };
+  if (layers > 12)
+    fail(`at most 12 shadow layers per view (got ${layers}, PointLight uses 6 layers)`);
+  projector ??= sun && casts(sun) ? sun : spot;
+  // Rust packs points and secondary directional lights before all spots.
+  const firstSpot = pointCount + lights.filter((l) => l.isDirectionalLight && l !== sun).length + 1;
+  return { sun, projector, casts, firstSpot };
+}
+
+// Use an enclosing box for all six cube faces, including the corners.
+// Multi-light views conservatively retain geometry visible to any caster.
+function pointVolume(p, far) {
+  return new Frustum().setFromProjectionMatrix(
+    new Matrix4().makeOrthographic(
+      p.x - far,
+      p.x + far,
+      p.y + far,
+      p.y - far,
+      -p.z - far,
+      -p.z + far,
+    ),
+  );
+}
+function shadowVolume(volumes, fast) {
+  if (volumes.length < 2) return volumes[0];
+  return {
+    intersectsObject(object) {
+      return volumes.some((volume) => intersects(volume, object, fast));
+    },
+  };
 }
 
 // Engine-only reads must not expose a mutable Matrix4 array to application
@@ -90,7 +117,8 @@ export function intersects(frustum, object, fast) {
     matrixWorld: new Matrix4().fromArray(data),
   });
 }
-function viewData(scene, camera, background, lights, sun, caster, fast) {
+function viewData(scene, camera, background, lights, selection, fast) {
+  const { sun, projector, casts } = selection;
   const clip = clipMatrix(camera);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
@@ -98,7 +126,7 @@ function viewData(scene, camera, background, lights, sun, caster, fast) {
     (scene.background && !scene.background.isColor && !scene.background.isTexture) ||
     (fog && !fog.isFog && !fog.isFogExp2)
   )
-    fail('only solid or equirectangular backgrounds, Fog and FogExp2 are supported');
+    fail('only solid, UV or equirectangular backgrounds, Fog and FogExp2 are supported');
   if (fog?.isFogExp2 && (!Number.isFinite(fog.density) || fog.density < 0))
     fail('FogExp2 density must be finite and nonnegative');
   if (fog?.isFog && !(fog.far > 0)) fail('Fog far must be positive');
@@ -129,6 +157,70 @@ function viewData(scene, camera, background, lights, sun, caster, fast) {
   const ortho = new Vector3();
   if (camera.isOrthographicCamera) ortho.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
   data.push(ortho.x, ortho.y, ortho.z);
+  // Extended shadow rows follow all light records, before any output
+  // transform trailer. The tag is one above the largest RGB24 value.
+  const additional = [],
+    volumes = [];
+  let pointSlot = 1,
+    spotSlot = selection.firstSpot;
+  function projection(light, slot, pos) {
+    const active = casts(light);
+    const map = light.isSpotLight && light.map;
+    const projected = map?.image?.width && map.image.height;
+    if (!active && !projected) return;
+    const shadow = light.shadow;
+    const { x, y } = shadow.mapSize;
+    if (x !== y || !Number.isSafeInteger(x) || x < 1 || x > 2048)
+      fail('expected a positive square shadow map up to 2048 pixels per side');
+    const { bias, normalBias, intensity, radius, camera } = shadow;
+    if (
+      ![bias, normalBias, intensity, radius].every(Number.isFinite) ||
+      intensity < 0 ||
+      intensity > 1 ||
+      radius < 0
+    )
+      fail('expected finite shadow bias, normalBias, radius >= 0 and intensity in [0, 1]');
+    const fields = [
+      16777216,
+      slot,
+      light.isPointLight ? 6 : 1,
+      x,
+      bias,
+      normalBias,
+      intensity,
+      radius,
+    ];
+    if (light.isPointLight) {
+      const near = camera.near,
+        far = light.distance || camera.far;
+      if (!(near > 0 && far > near && Number.isFinite(far)))
+        fail('PointLight shadow requires 0 < near < far (distance when nonzero)');
+      additional.push(...fields, near, far, 0, 0);
+      volumes.push(pointVolume(pos, far));
+      return;
+    }
+    camera.updateProjectionMatrix();
+    shadow.updateMatrices(light);
+    const matrix = clipMatrix(camera);
+    if (active) volumes.push(shadow.getFrustum());
+    // Default-radius primary projections keep the compact header. A map
+    // can be sampled even while this light's shadow is disabled.
+    const primary = light === projector && radius === 1;
+    if (projected || primary) {
+      const mode = projected ? (map.flipY ? 1 : 2) : 0;
+      const size = primary && active ? x : 0;
+      data.splice(
+        33,
+        20,
+        light.isSpotLight ? -(4096 * mode + size) : size,
+        bias,
+        normalBias,
+        size ? intensity : 0,
+        ...matrix,
+      );
+    }
+    if (active && !primary) additional.push(...fields, ...matrix);
+  }
   const ambient = new Color(0);
   let hemi = false;
   for (const light of lights) {
@@ -142,27 +234,12 @@ function viewData(scene, camera, background, lights, sun, caster, fast) {
       const d = pos.sub(lightPosition(light.target, fast)).normalize();
       if (!d.lengthSq()) fail('directional light coincides with target');
       if (light !== sun) {
-        // -2 selects an unshadowed, distant constant source in the bridge.
+        // -2 selects a distant, constant source in the bridge.
+        projection(light, pointSlot++);
         data.push(color, intensity, d.x, d.y, d.z, -2);
-        continue;
-      }
-      data.splice(22, 5, color, intensity, d.x, d.y, d.z);
-      if (light === caster) {
-        const shadow = light.shadow;
-        const { x, y } = shadow.mapSize;
-        if (x !== y || !Number.isSafeInteger(x) || x < 1)
-          fail('expected a positive square shadow map');
-        shadow.camera.updateProjectionMatrix();
-        shadow.updateMatrices(light);
-        data.splice(
-          33,
-          20,
-          x,
-          shadow.bias,
-          shadow.normalBias,
-          shadow.intensity,
-          ...clipMatrix(shadow.camera),
-        );
+      } else {
+        projection(light, 0);
+        data.splice(22, 5, color, intensity, d.x, d.y, d.z);
       }
     } else if (light.isHemisphereLight) {
       if (hemi || pos.y <= 0 || pos.x !== 0 || pos.z !== 0) fail('use one +Y hemisphere light');
@@ -179,32 +256,14 @@ function viewData(scene, camera, background, lights, sun, caster, fast) {
       const aim = lightPosition(target, fast);
       if (pos.equals(aim) || !Number.isFinite(pos.distanceToSquared(aim)))
         fail('SpotLight needs a finite position and distinct finite target');
-      const projected = light.map?.image?.width && light.map.image.height;
-      const casts = light === caster;
-      if (projected || casts) {
-        const shadow = light.shadow;
-        const { x, y } = shadow.mapSize;
-        if (x !== y || !Number.isSafeInteger(x) || x < 1)
-          fail('SpotLight.castShadow needs a positive square map');
-        shadow.updateMatrices(light);
-        const mode = projected ? (light.map.flipY ? 1 : 2) : 0;
-        const size = casts ? Math.min(x, 2048) : 0;
-        data.splice(
-          33,
-          20,
-          -(4096 * mode + size),
-          shadow.bias,
-          shadow.normalBias,
-          casts ? shadow.intensity : 0,
-          ...clipMatrix(shadow.camera),
-        );
-      }
+      projection(light, spotSlot++);
       // Negative -(rgb+1) tags two six-word rows. Even white is exact in f32.
       data.push(-1 - color, intensity, pos.x, pos.y, pos.z, distance);
       data.push(aim.x, aim.y, aim.z, angle, penumbra, decay);
     } else if (light.isPointLight) {
       if (light.distance < 0) fail('PointLight.distance must be nonnegative');
       if (light.decay !== 2) fail('only inverse-square point lights are supported');
+      projection(light, pointSlot++, pos);
       data.push(color, intensity, pos.x, pos.y, pos.z, light.distance);
     } else fail('unsupported light ' + light.type);
   }
@@ -213,7 +272,8 @@ function viewData(scene, camera, background, lights, sun, caster, fast) {
     data[20] = ambient.multiplyScalar(1 / strength).getHex();
     data[21] = strength;
   }
-  return data;
+  data.push(...additional);
+  return { view: data, shadowVolume: shadowVolume(volumes, fast) };
 }
 
 function syncProjector(resources, backend, lights, light, counters) {
@@ -260,7 +320,7 @@ function syncProjector(resources, backend, lights, light, counters) {
 
 // A renderer has one active probe, shared by all batches and cameras.
 // Source edits rebake the cubes. Camera, intensity and yaw edits never do.
-function syncEnvironment(resources, backend, scene, counters, objects) {
+function syncEnvironment(resources, backend, scene, counters, objects, view) {
   let sourceMap = scene.environment;
   let intensity = scene.environmentIntensity ?? 1;
   let explicit = false,
@@ -294,10 +354,7 @@ function syncEnvironment(resources, backend, scene, counters, objects) {
     fail('cannot mix different environment intensities or probes in a view');
   const map = panorama(sourceMap);
   const hdr = map?.type === HalfFloatType;
-  if (
-    hdr &&
-    (!map.isDataTexture || map.colorSpace === SRGBColorSpace || !backend.environment_hdr)
-  )
+  if (hdr && (!map.isDataTexture || map.colorSpace === SRGBColorSpace || !backend.environment_hdr))
     fail('expected a linear RGBA16F DataTexture and HDR environment support');
   const srgb = map?.colorSpace === SRGBColorSpace;
   if (map && (!backend.environment_image || !backend.environment_light))
@@ -334,6 +391,11 @@ function syncEnvironment(resources, backend, scene, counters, objects) {
   )
     fail('scene.environmentRotation supports a finite Y rotation only');
   const { source, flipY } = map;
+  // The ordinary sky mesh caches a display-encoded RGBA8 proxy. When
+  // glass and the sky share an HDR source, retain the probe's north-first
+  // linear image for the opaque capture, independent of the display curve.
+  const linearSky = transmitting && hdr && sourceMap === scene.background;
+  if (linearSky) view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, 0, 0, 0);
   let current = resources.light('environment');
   if (
     !current ||
@@ -341,7 +403,7 @@ function syncEnvironment(resources, backend, scene, counters, objects) {
     current.version !== source.version ||
     current.image !== image ||
     current.hdr !== hdr ||
-    (hdr && transmitting && !current.transmitting) ||
+    (linearSky && !current.linearSky) ||
     current.srgb !== srgb ||
     current.flipY !== flipY
   ) {
@@ -358,7 +420,7 @@ function syncEnvironment(resources, backend, scene, counters, objects) {
       )
         fail('expected RGBA16F environment pixels');
       bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-      backend.environment_hdr(width, height, bytes, flipY, transmitting);
+      backend.environment_hdr(width, height, bytes, flipY, linearSky);
     } else {
       const pixels8 = pixels(map);
       bytes = pixels8[2];
@@ -371,7 +433,7 @@ function syncEnvironment(resources, backend, scene, counters, objects) {
       srgb,
       flipY,
       hdr,
-      transmitting,
+      linearSky,
     };
     counters.transferCalls++;
     counters.textureUploads++;
@@ -389,12 +451,24 @@ function syncEnvironment(resources, backend, scene, counters, objects) {
   counters.environmentIntensity = intensity;
 }
 
-export function sceneView(resources, backend, scene, camera, background, lights, shadows, objects, fast, counters) {
-  const { sun, projector, caster } = selectLights(lights, shadows);
+export function sceneView(
+  resources,
+  backend,
+  scene,
+  camera,
+  background,
+  lights,
+  shadows,
+  objects,
+  fast,
+  counters,
+) {
+  const selection = selectLights(lights, shadows);
+  const { projector } = selection;
   if (projector?.isSpotLight) syncProjector(resources, backend, lights, projector, counters);
   if (!projector?.map?.image?.width || !projector.map.image.height)
     resources.clearLight('projector', counters);
-  const view = viewData(scene, camera, background, lights, sun, caster, fast);
-  syncEnvironment(resources, backend, scene, counters, objects);
-  return { view, caster };
+  const result = viewData(scene, camera, background, lights, selection, fast);
+  syncEnvironment(resources, backend, scene, counters, objects, result.view);
+  return result;
 }

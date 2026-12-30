@@ -29,7 +29,7 @@ mod visibility;
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
     Value,
-    function::{Func, Opt},
+    function::{Flat, Func, Opt},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tide3d::{Frame, wgpu};
@@ -247,7 +247,7 @@ fn bind(
                   w: u32,
                   h: u32,
                   surface: usize,
-                  map_id: u32| {
+                  Flat((map_id, flags)): Flat<(u32, Opt<u32>)>| {
                 let ctx = vertices.ctx();
                 let fail = |s: &str| Exception::throw_message(ctx, s);
                 if vertices.as_raw().is_none() || indices.as_raw().is_none() {
@@ -259,7 +259,16 @@ fn bind(
                 let ix: &[u32] = indices.as_ref();
                 let mut host = state.borrow_mut();
                 host.bridge
-                    .upload(id, vertices.as_ref(), ix.to_vec(), w, h, rgba, map_id)
+                    .upload_sampled(
+                        id,
+                        vertices.as_ref(),
+                        ix.to_vec(),
+                        w,
+                        h,
+                        rgba,
+                        map_id,
+                        flags.0.unwrap_or_default(),
+                    )
                     .map_err(|e| fail(&e))?;
                 host.uploads += 1;
                 Ok::<_, rquickjs::Error>(())
@@ -505,12 +514,12 @@ fn bind(
                   w: u32,
                   h: u32,
                   image: TypedArray<u8>,
-                  map_id: Opt<u32>| {
+                  Flat((map_id, flags)): Flat<(Opt<u32>, Opt<u32>)>| {
                 let mut host = state.borrow_mut();
                 let ix: &[u32] = indices.as_ref();
                 let rgba: &[u8] = image.as_ref();
                 host.bridge
-                    .upload(
+                    .upload_sampled(
                         id,
                         vertices.as_ref(),
                         ix.to_vec(),
@@ -518,6 +527,7 @@ fn bind(
                         h,
                         rgba.to_vec(),
                         map_id.0.unwrap_or_default(),
+                        flags.0.unwrap_or_default(),
                     )
                     .map_err(|e| Exception::throw_message(vertices.as_value().ctx(), &e))?;
                 host.uploads += 1;

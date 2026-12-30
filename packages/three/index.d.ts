@@ -192,6 +192,8 @@ export interface TideFrameInfo {
   /** Number of scene environment probes filtered this pass. */
   readonly environmentBakes: number;
   readonly expandedPoints: number;
+  /** Visible Sprite draws submitted by this scene pass. */
+  readonly sprites: number;
   readonly expandedSegments: number;
   readonly independentEmissiveMaps: number;
   readonly fragmentAO: number;
@@ -227,7 +229,7 @@ export class TideRenderer {
           readonly materialId?: never;
         }
       | {
-          readonly code: 'CLEARCOAT_UNORM8' | 'TRANSMISSION_ENVIRONMENT' | 'PHYSICAL_NORMAL_FILTER';
+          readonly code: 'CLEARCOAT_UNORM8' | 'TRANSMISSION_SCREEN_SPACE' | 'PHYSICAL_NORMAL_FILTER';
           readonly materialId: number;
           readonly objectId: number;
           readonly message: string;
@@ -272,6 +274,13 @@ export class TideRenderer {
   /** Only the full logical canvas is supported. */
   setViewport(viewport: Vector4): void;
   setViewport(x: number, y: number, width: number, height: number): void;
+  /** Split views and depth-cleared overlays inside an autoClear=false animation loop. */
+  setScissor(rect: Vector4): void;
+  setScissor(x: number,y: number,width: number,height: number): void;
+  getScissor(out: Vector4): Vector4;
+  setScissorTest(enabled: boolean): void;
+  getScissorTest(): boolean;
+  clearDepth(): void;
   setPixelRatio(value: number): void;
   getPixelRatio(): number;
   /** Only renderbuffer sample queries are available. There is no underlying GL context. */

@@ -1,0 +1,1307 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "size": [
+    768,
+    512
+  ],
+  "regions": {
+    "webgl_materials_physical_transmission": {
+      "rect": [
+        247,
+        119,
+        521,
+        393
+      ],
+      "web": 2.5307,
+      "macos": 2.545
+    },
+    "webgl_materials_physical_clearcoat": {
+      "rect": [
+        152,
+        85,
+        609,
+        421
+      ],
+      "web": 2.063,
+      "macos": 2.0634
+    },
+    "webgl_materials_texture_filters": {
+      "rect": [
+        0,
+        352,
+        768,
+        402
+      ],
+      "web": 0.1351,
+      "macos": 0.0463
+    },
+    "webgl_shadowmap_pointlight": {
+      "rect": [
+        190,
+        134,
+        579,
+        354
+      ],
+      "web": 0.2946,
+      "macos": 0.2946
+    }
+  },
+  "rows": [
+    {
+      "rank": 1,
+      "id": "webgl_geometry_cube",
+      "goal": "核对木纹方向、旋转和窗口缩放。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0024,
+            "pixelsOver2": 61,
+            "pctOver16": 0.002
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0024,
+            "pixelsOver2": 61,
+            "pctOver16": 0.002
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 52,
+      "sourceHash": "22beb8e4fc189e649cc7fd9e84e8b71ed35ad85859cfba99c0811867fcc4b742",
+      "changedLines": 0
+    },
+    {
+      "rank": 2,
+      "id": "webgl_instancing_raycast",
+      "goal": "同一指针应命中相同实例，只有目标颜色变化。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2575,
+            "pixelsOver2": 5551,
+            "pctOver16": 0.562
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2575,
+            "pixelsOver2": 5551,
+            "pctOver16": 0.562
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 134,
+      "sourceHash": "54b91333db3da2c53a8e34a29d24febb7058249a16c97c728b9f9fc8f41316c3",
+      "changedLines": 0
+    },
+    {
+      "rank": 3,
+      "id": "webgl_interactive_cubes",
+      "goal": "核对相机视锥、悬停实例和高亮状态。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.941,
+            "pixelsOver2": 12104,
+            "pctOver16": 2.688
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.941,
+            "pixelsOver2": 12104,
+            "pctOver16": 2.688
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 132,
+      "sourceHash": "69bee4f741eeb050c2a16a46c13754786358814e5ecb06845a91b9cdf3a6ce1a",
+      "changedLines": 0
+    },
+    {
+      "rank": 4,
+      "id": "webgl_interactive_cubes_ortho",
+      "goal": "同一场景改正交投影，核对坐标、远近裁剪和命中。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4971,
+            "pixelsOver2": 22418,
+            "pctOver16": 4.892
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4971,
+            "pixelsOver2": 22418,
+            "pctOver16": 4.892
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 140,
+      "sourceHash": "f65518ff74e76c5c531e7447d797bd54da7ab542f3fa19456ef0fac8f069a9f1",
+      "changedLines": 0
+    },
+    {
+      "rank": 5,
+      "id": "webgl_loader_gltf",
+      "goal": "用可复现的模型清单固定外部输入。要看到头盔、贴图与受光。仅有 HDR 背景不算通过。",
+      "hint": "模型固定为 DamagedHelmet。留意天空和头盔金属高光。",
+      "tideDiff": {
+        "mae": 0.0791,
+        "pixelsOver2": 944,
+        "pctOver16": 0.011
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.9794,
+            "pixelsOver2": 92284,
+            "pctOver16": 2.884
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.9967,
+            "pixelsOver2": 93231,
+            "pctOver16": 2.893
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 195,
+      "sourceHash": "4ffd14b9ec6267f802694a7b38b4bb4333d8c4d83fef593312ee95b746c3bc5a",
+      "changedLines": 0
+    },
+    {
+      "rank": 6,
+      "id": "webgl_animation_skinning_blending",
+      "goal": "比较切换动作前后的权重、骨骼姿态和肢体轮廓。",
+      "hint": "原生端通过命令触发混合。",
+      "tideDiff": {
+        "mae": 0.0004,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1399,
+            "pixelsOver2": 3251,
+            "pctOver16": 0.302
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1399,
+            "pixelsOver2": 3249,
+            "pctOver16": 0.302
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 473,
+      "sourceHash": "739791482e45c79a3c0236cc15588c9ec2fc93ca801fd30977974ca583cf9725",
+      "changedLines": 0
+    },
+    {
+      "rank": 7,
+      "id": "webgl_lights_spotlight",
+      "goal": "把 PLY 文件加载和聚光阴影分开判定。局部检查投影、阴影方向和移动轨迹。",
+      "hint": "支持单张聚光投影纹理，本例只请求一盏聚光灯投影。",
+      "tideDiff": {
+        "mae": 0.0011,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1582,
+            "pixelsOver2": 5184,
+            "pctOver16": 0.287
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1591,
+            "pixelsOver2": 5184,
+            "pctOver16": 0.287
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 233,
+      "sourceHash": "53c9479a0cca34cba5e22d3fb1347c2b7e862292bf709876957c135724f0233a",
+      "changedLines": 0
+    },
+    {
+      "rank": 8,
+      "id": "webgl_rtt",
+      "goal": "核对离屏纹理的方向、颜色、时间变化和切回屏幕后再采样。HTML 内嵌 Shader 需单独记录。",
+      "hint": "一个离屏场景和两次屏幕绘制。辅助方向光使用远处恒定光近似。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2344,
+            "pixelsOver2": 7063,
+            "pctOver16": 0.682
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2344,
+            "pixelsOver2": 7063,
+            "pctOver16": 0.682
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 184,
+      "sourceHash": "a1abf723003fc8d1a39f04903f02a4781a5e6ecbe7bdf560c8b37ee4f0d3858f",
+      "changedLines": 0
+    },
+    {
+      "rank": 9,
+      "id": "webgl_materials_envmaps_hdr",
+      "goal": "对照环面亮斑和背景方向。关闭反射时应保留天空。",
+      "hint": "立方体转换为全景图后预滤波，细节受全景图分辨率限制。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "envMapIntensity",
+          "effectDiff": {
+            "mae": 37.7436,
+            "pixelsOver2": 114516,
+            "pctOver16": 29.123
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.6923,
+            "pixelsOver2": 72420,
+            "pctOver16": 2.499
+          },
+          "sameAction": true,
+          "effect": "envMapIntensity",
+          "effectDiff": {
+            "mae": 37.8084,
+            "pixelsOver2": 115106,
+            "pctOver16": 29.257
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.6923,
+            "pixelsOver2": 72420,
+            "pctOver16": 2.499
+          },
+          "sameAction": true,
+          "effect": "envMapIntensity",
+          "effectDiff": {
+            "mae": 37.8084,
+            "pixelsOver2": 115106,
+            "pctOver16": 29.257
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 186,
+      "sourceHash": "ef233a58c6b24f7f6ae5101eab7527359abd1c86b02abfdb3f90cd9643eb760c",
+      "changedLines": 0
+    },
+    {
+      "rank": 10,
+      "id": "webgl_materials_physical_clearcoat",
+      "goal": "观察四个球体的反光和表面细节。关闭清漆后应保留底层法线。",
+      "hint": "底层与清漆法线独立采样。两项清漆标量量化到 8 位。",
+      "tideDiff": {
+        "mae": 0.0734,
+        "pixelsOver2": 8164,
+        "pctOver16": 0.089
+      },
+      "tideOffDiff": {
+        "mae": 0.0737,
+        "pixelsOver2": 8548,
+        "pctOver16": 0.127
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "clearcoat",
+          "effectDiff": {
+            "mae": 2.194,
+            "pixelsOver2": 66375,
+            "pctOver16": 6.181
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 2.1675,
+            "pixelsOver2": 119306,
+            "pctOver16": 3.249
+          },
+          "sameAction": true,
+          "effect": "clearcoat",
+          "effectDiff": {
+            "mae": 2.184,
+            "pixelsOver2": 65239,
+            "pctOver16": 6.184
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 2.1677,
+            "pixelsOver2": 119315,
+            "pctOver16": 3.246
+          },
+          "sameAction": true,
+          "effect": "clearcoat",
+          "effectDiff": {
+            "mae": 2.183,
+            "pixelsOver2": 65222,
+            "pctOver16": 6.178
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 222,
+      "sourceHash": "06fe3c5a9a763570e573b0999af47cba0b1291c7a00de7cfb7b3225c78772bf6",
+      "changedLines": 0
+    },
+    {
+      "rank": 11,
+      "id": "webgl_postprocessing_unreal_bloom",
+      "goal": "对照发光轮廓向暗部扩散的范围。关闭泛光时保留曝光和色调映射。",
+      "hint": "使用 Tide3D 后处理模块组合多级 HDR 模糊和输出。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "strength",
+          "effectDiff": {
+            "mae": 52.9698,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.214
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.9794,
+            "pixelsOver2": 46483,
+            "pctOver16": 1.178
+          },
+          "sameAction": true,
+          "effect": "strength",
+          "effectDiff": {
+            "mae": 52.6799,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.416
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.9794,
+            "pixelsOver2": 46483,
+            "pctOver16": 1.178
+          },
+          "sameAction": true,
+          "effect": "strength",
+          "effectDiff": {
+            "mae": 52.6799,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.416
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 151,
+      "sourceHash": "64d4963fb1135ef97a2dfe70292c598f86ed675e3b414bac6fbffb5bca7b3550",
+      "changedLines": 0
+    },
+    {
+      "rank": 12,
+      "id": "webgl_materials_physical_transmission",
+      "goal": "核对折射方向、粗糙度和遮罩。关闭透射时保留遮罩，动态标记另由 GPU 专测验证。",
+      "hint": "屏内取样当帧不透明颜色，屏外回退至环境。粗糙折射为近似，不含递归玻璃或透明层。",
+      "tideDiff": {
+        "mae": 0.0747,
+        "pixelsOver2": 861,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0.0773,
+        "pixelsOver2": 861,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "transmission",
+          "effectDiff": {
+            "mae": 3.7959,
+            "pixelsOver2": 27847,
+            "pctOver16": 7.029
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4758,
+            "pixelsOver2": 71019,
+            "pctOver16": 1.427
+          },
+          "sameAction": true,
+          "effect": "transmission",
+          "effectDiff": {
+            "mae": 3.3196,
+            "pixelsOver2": 24518,
+            "pctOver16": 6.165
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4997,
+            "pixelsOver2": 72953,
+            "pctOver16": 1.422
+          },
+          "sameAction": true,
+          "effect": "transmission",
+          "effectDiff": {
+            "mae": 3.3198,
+            "pixelsOver2": 24518,
+            "pctOver16": 6.164
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 237,
+      "sourceHash": "494f3562007e6da414a3a5683ba2f901d285838c186cfeb7288dd801d9142e6b",
+      "changedLines": 0
+    },
+    {
+      "rank": 13,
+      "id": "webgl_instancing_performance"
+    },
+    {
+      "rank": 14,
+      "id": "webgl_animation_skinning_ik"
+    },
+    {
+      "rank": 15,
+      "id": "webgl_animation_keyframes"
+    },
+    {
+      "rank": 16,
+      "id": "webgl_materials_normalmap",
+      "goal": "核对法线贴图开关前后的明暗变化，保留场景、漂白旁路、颜色校正、输出和 FXAA 五个环节。",
+      "hint": "后处理使用 Tide3D 模块。FXAA 为近似实现。",
+      "tideDiff": {
+        "mae": 0.0511,
+        "pixelsOver2": 13,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0.0406,
+        "pixelsOver2": 13,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "normalMap",
+          "effectDiff": {
+            "mae": 0.3275,
+            "pixelsOver2": 16353,
+            "pctOver16": 0.002
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1443,
+            "pixelsOver2": 5018,
+            "pctOver16": 0.078
+          },
+          "sameAction": true,
+          "effect": "normalMap",
+          "effectDiff": {
+            "mae": 0.3273,
+            "pixelsOver2": 16124,
+            "pctOver16": 0.002
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1193,
+            "pixelsOver2": 4955,
+            "pctOver16": 0.078
+          },
+          "sameAction": true,
+          "effect": "normalMap",
+          "effectDiff": {
+            "mae": 0.3277,
+            "pixelsOver2": 16197,
+            "pctOver16": 0.002
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 172,
+      "sourceHash": "5d8f60caec18ee59f03b595c6905c5a8a224522f37fa26f95a5611b9437680f4",
+      "changedLines": 0
+    },
+    {
+      "rank": 17,
+      "id": "webgl_materials_texture_filters",
+      "goal": "核对左右两次裁剪绘制、近处纹理和远处地板的 Mip 过滤。",
+      "hint": "自动 Mip 生成和缩小过滤存在后端差异。画面对照仅覆盖本例的纹理、采样器与视角。",
+      "tideDiff": {
+        "mae": 0.0796,
+        "pixelsOver2": 1,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0836,
+            "pixelsOver2": 35,
+            "pctOver16": 0.008
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0285,
+            "pixelsOver2": 44,
+            "pctOver16": 0.008
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 173,
+      "sourceHash": "761da5a03bc502d2737ac6081406a8694e6bd8df9fedd14a02d8744b8176ea14",
+      "changedLines": 0
+    },
+    {
+      "rank": 18,
+      "id": "webgl_shadowmap_pointlight",
+      "goal": "核对两盏移动点光、镂空球和三件受影物体，关闭两盏灯的阴影观察遮挡响应。",
+      "hint": "两盏点光共用 12 层预算，每盏六面，PCF 为近似。换序、熄灭、接缝和回收另做 GPU 专测。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "castShadow",
+          "effectDiff": {
+            "mae": 6.1755,
+            "pixelsOver2": 170073,
+            "pctOver16": 22.47
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4803,
+            "pixelsOver2": 39211,
+            "pctOver16": 0.7
+          },
+          "sameAction": true,
+          "effect": "castShadow",
+          "effectDiff": {
+            "mae": 6.1708,
+            "pixelsOver2": 170019,
+            "pctOver16": 22.444
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4803,
+            "pixelsOver2": 39211,
+            "pctOver16": 0.7
+          },
+          "sameAction": true,
+          "effect": "castShadow",
+          "effectDiff": {
+            "mae": 6.1708,
+            "pixelsOver2": 170019,
+            "pctOver16": 22.444
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 151,
+      "sourceHash": "31eba24e5b1cad0713afeab9d51c538188760b4b6dfc2f7e5d60a117bf6d45ff",
+      "changedLines": 0
+    },
+    {
+      "rank": 19,
+      "id": "webgl_sprites",
+      "goal": "核对场景中的 200 个精灵、正交叠加的 5 个精灵以及旋转响应。",
+      "hint": "按对象排序并合成透明层。对照覆盖本例的中心、缩放和材质组合。",
+      "tideDiff": {
+        "mae": 0.0423,
+        "pixelsOver2": 2629,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "spritePixels": {
+            "world": [
+              9355,
+              8365,
+              9122,
+              10617
+            ],
+            "hud": [
+              8021,
+              8021,
+              8021,
+              8021,
+              8024
+            ],
+            "pass": true
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0704,
+            "pixelsOver2": 3756,
+            "pctOver16": 0
+          },
+          "sameAction": true,
+          "spritePixels": {
+            "world": [
+              9341,
+              8351,
+              9077,
+              10590
+            ],
+            "hud": [
+              8021,
+              8021,
+              8021,
+              8021,
+              8024
+            ],
+            "pass": true
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0312,
+            "pixelsOver2": 1025,
+            "pctOver16": 0
+          },
+          "sameAction": true,
+          "spritePixels": {
+            "world": [
+              9360,
+              8365,
+              9109,
+              10619
+            ],
+            "hud": [
+              8021,
+              8021,
+              8021,
+              8021,
+              8024
+            ],
+            "pass": true
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 209,
+      "sourceHash": "e532443ad7acaa4ecba94e9536874d2c29187e39f636f43ac957034fe80820af",
+      "changedLines": 0
+    },
+    {
+      "rank": 20,
+      "id": "webgl_clipping"
+    },
+    {
+      "rank": 21,
+      "id": "webgl_buffergeometry_drawrange"
+    },
+    {
+      "rank": 22,
+      "id": "webgl_instancing_dynamic"
+    },
+    {
+      "rank": 23,
+      "id": "webgl_points_sprites",
+      "goal": "核对五层共 50,000 个点、雪花纹理和指针移动后的镜头变化。",
+      "hint": "点精灵通过面向相机的四边形绘制，边缘覆盖和加色混合可能有差异。",
+      "tideDiff": {
+        "mae": 0.0001,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "map",
+          "effectDiff": {
+            "mae": 50.5314,
+            "pixelsOver2": 222863,
+            "pctOver16": 55.049
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4482,
+            "pixelsOver2": 83502,
+            "pctOver16": 0.77
+          },
+          "sameAction": true,
+          "effect": "map",
+          "effectDiff": {
+            "mae": 50.8135,
+            "pixelsOver2": 262950,
+            "pctOver16": 60.391
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4482,
+            "pixelsOver2": 83504,
+            "pctOver16": 0.77
+          },
+          "sameAction": true,
+          "effect": "map",
+          "effectDiff": {
+            "mae": 50.8136,
+            "pixelsOver2": 262950,
+            "pctOver16": 60.391
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 186,
+      "sourceHash": "3e28371564fba9f2fd65234a6a5ff00b57032e1737b56ad763adebc6b654ca7b",
+      "changedLines": 0
+    },
+    {
+      "rank": 24,
+      "id": "webgl_geometry_terrain_raycast"
+    },
+    {
+      "rank": 25,
+      "id": "webgl_tsl_instancing"
+    },
+    {
+      "rank": 26,
+      "id": "webgpu_materials_basic"
+    },
+    {
+      "rank": 27,
+      "id": "webgpu_rtt",
+      "goal": "核对旋转立方体的离屏纹理、全屏四边形和指针驱动的饱和度与色相。",
+      "hint": "支持本例用到的纹理、uniform、饱和度和色相等 TSL 子集。Inspector 为参数代理。",
+      "tideDiff": {
+        "mae": 0.0002,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0.0002,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4331,
+            "pixelsOver2": 9009,
+            "pctOver16": 1.327
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.4427,
+            "pixelsOver2": 8740,
+            "pctOver16": 1.215
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4331,
+            "pixelsOver2": 9010,
+            "pctOver16": 1.327
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.4427,
+            "pixelsOver2": 8737,
+            "pctOver16": 1.216
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 98,
+      "sourceHash": "cb0e8ec189873fea8ce0662b2ec6989b97f5710a8c7cb3a257fad5ae18d4b233",
+      "changedLines": 0
+    },
+    {
+      "rank": 28,
+      "id": "webgpu_lights_dynamic",
+      "goal": "核对两盏点光、104 个网格、光源移动和相机拖动。",
+      "hint": "动态本地光源合计上限 8 盏。Inspector 为参数代理，本例只验证两盏移动点光，未测编译次数。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.8646,
+            "pixelsOver2": 22499,
+            "pctOver16": 0.681
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.8717,
+            "pixelsOver2": 21263,
+            "pctOver16": 0.682
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.8646,
+            "pixelsOver2": 22499,
+            "pctOver16": 0.681
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.8717,
+            "pixelsOver2": 21263,
+            "pctOver16": 0.682
+          },
+          "surface": true,
+          "offscreenFrames": 0
+        }
+      ],
+      "lines": 291,
+      "sourceHash": "1dffbb60c99714fc8b62c38d63a34ef54d7b29b1a08c5d350063ce5c3d6becc5",
+      "changedLines": 0
+    },
+    {
+      "rank": 29,
+      "id": "webgpu_compute_particles"
+    },
+    {
+      "rank": 30,
+      "id": "webgpu_skinning_instancing"
+    },
+    {
+      "rank": 31,
+      "id": "webgpu_tsl_earth"
+    },
+    {
+      "rank": 32,
+      "id": "webgpu_performance_renderbundle"
+    }
+  ]
+}

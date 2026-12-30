@@ -88,10 +88,13 @@ export async function bundleGame(
             if (entry) return { path: resolve('packages/engine', entry.import) };
           });
           if (!reference) {
+            api.onResolve({ filter: /^(?:three|@tide3d\/three)\/(?:webgpu|tsl)$/ }, () => ({
+              path: resolve('packages/three/webgpu.js'),
+            }));
             api.onResolve(
               {
                 filter:
-                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|UnrealBloomPass|OutputPass)\.js$/,
+                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|UnrealBloomPass|OutputPass|ShaderPass|FXAAPass)\.js$/,
               },
               () => ({ path: resolve('packages/engine/composer.js') }),
             );

@@ -5,6 +5,12 @@ export default class Stats {
   begin() {}
   end() {}
 }
+// No inspector UI in the neutral, capture-only host.
+export class Inspector {
+  createParameters() {
+    return new GUI();
+  }
+}
 export const controls = new Map();
 export class GUI {
   addFolder() {

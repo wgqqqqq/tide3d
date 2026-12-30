@@ -128,7 +128,7 @@ renderer.setAnimationLoop(() => floor.render(renderer, scene, camera));
 
 每帧镜像相机按水平面裁剪，主相机与镜像相机分别渲染到线性半精度目标。额外绘制全分辨率深度遮挡遮罩，最后用五次采样柔化倒影，在颜色合成后执行输出变换。相机低于镜面或没有有效反射视域时走普通渲染。仅支持单个水平矩形、透视相机、原始材质和默认画布输出。遮罩临时替换可见网格的材质，按写深度的实体遮挡，未实现透明多层、镂空贴图或材质分组的精确遮挡。该通道需要重复遍历和绘制场景。车辆曲面高光仍来自 [PBR 环境反射](../three/PBR.md)。
 
-## three.js 泛光组合
+## three.js 多 Pass 后处理
 
 在自行管理渲染循环的场景里，沿用 three.js 的三个步骤。Tide3D 游戏打包器也识别对应的 `three/addons/postprocessing/` 导入，TS 可以直接从下列入口取得类型。
 
@@ -145,4 +145,25 @@ renderer.setAnimationLoop(() => composer.render());
 
 `strength` 控制强度，`radius` 在 0 到 1 之间混合各层权重，`threshold` 以线性亮度筛选光源。五层半浮点纹理从画布的一半依次缩小到 1/32，水平与垂直分开模糊。最终合成到不透明画布，使用 ACES 或关闭色调映射。设 `glow.enabled = false` 可以在相同曝光下对照效果。退出时停止循环并调用 `composer.dispose()`。
 
-目前仅接受这一种顺序。自定义目标、覆盖材质或其他后处理步骤会抛出异常。使用 Game 和 HUD 的项目仍可选上面的单尺度 `Bloom`。两种方式的半径和强度不能直接换算。参见[官方示例对照](../../tools/three/official/README.md)。
+`RenderPass` 放在最前。显示到画布需要一个 `OutputPass`。在线性色彩阶段可插入和重排 `ShaderPass`、`UnrealBloomPass`，在输出变换之后可以做 FXAA。`ShaderPass` 接收含 `uniforms`、`fragmentShader` 和可选 `vertexShader` 的着色器定义或现有 `ShaderMaterial`，默认输入采样器名为 `tDiffuse`。
+
+```ts
+import { ShaderPass, FXAAPass } from '@tide3d/engine/composer';
+
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, gain: { value: 1.1 } },
+  fragmentShader: `varying vec2 vUv;
+    uniform sampler2D tDiffuse;
+    uniform float gain;
+    void main() {
+      vec4 p = texture2D(tDiffuse, vUv);
+      gl_FragColor = vec4(p.rgb * gain, p.a);
+    }`,
+});
+composer.insertPass(grade, 1);
+composer.addPass(new FXAAPass());
+```
+
+`enabled = false` 会跳过该步骤。`removePass(pass)` 解除挂载，独立的 Pass 由作者 `dispose()`。合成器复用两张颜色附件，`renderToScreen = false` 时从 `composer.readBuffer.texture` 获取最后的结果。未指定尺寸时跟随画布，`setSize` 接收逻辑像素。绘制失败也会恢复调用前的渲染目标。
+
+当前只支持单一场景和颜色链。自定义单色目标交给合成器管理。参数含 `depthTexture` 时只使用尺寸、类型和采样数创建内部颜色附件，不输出或采样深度。FXAA 用短距离方向采样近似，尚未实现遮罩、覆盖材质和任意外部 Pass。使用 Game 和 HUD 的项目仍可选上面的单尺度 `Bloom`。两种方式的半径和强度不能直接换算。参见[官方示例对照](../../tools/three/official/README.md)。

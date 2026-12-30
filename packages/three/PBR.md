@@ -19,6 +19,10 @@ material.normalScale.set(0.8, 0.8);
 
 已有的 `AmbientLight` 和 `HemisphereLight` 会同时照亮非金属和金属，不用增加假光源。漫反射按法线区分天光与地面光，镜面反射方向由观察方向和法线共同确定。粗糙表面会模糊地平线。标准材质在 Rust 和 GPU 路径使用构建时生成的 16 × 16 GGX 积分表。环境图与上述光源叠加，先检查是否把同一照明计入两次。该近似不提供附近物体的实时反射。
 
+## 自动多级纹理
+
+普通 RGBA8 底图和各张表面贴图可分别设置 `minFilter`、`magFilter` 和各轴环绕方式。启用 `generateMipmaps` 并选择四种 Mipmap 缩小过滤之一时，Rust 从第零级生成完整链。sRGB 颜色在线性空间求平均，数据图保留线性通道。三线性缩小配合线性放大时，`anisotropy` 可设为 1 至 16。其余过滤组合采用各向同性采样。只需一级时，缩小与放大可以独立选 `NearestFilter` 或 `LinearFilter`。
+
 ## 手动多级纹理
 
 `DataTexture.mipmaps` 从第 0 级到 1×1，以下代码传入程序生成的两级完整纹理。普通网格可直接赋给 `MeshBasicMaterial.map` 或只使用一张底图的 `MeshStandardMaterial.map`。
@@ -36,22 +40,24 @@ const material = new T.MeshStandardMaterial({ map });
 
 - 完整链路支持 RGBA8、UV0、线性或 sRGB、各轴独立 ClampToEdge 或 Repeat、各向异性 1。每级宽高除以二向下取整，最小为 1。各级独立提供紧密排列的 `Uint8Array`。编辑像素后设置 `needsUpdate`。
 - 选择带 Mipmap 的四种缩小过滤之一。片元 `texture2D` 或 `texture` 会根据屏幕足迹选级，顶点阶段默认取第零级。显式 `textureLod` 要求已启用且完整的手工级别。单级 RGBA8 数据图也能选择最近邻采样。
-- 普通底图暂不自动生成完整多级链。点精灵、发光图、法线图、粗糙度图、金属度图和同时带上述表面图的底图不走这条多级路径。启用不支持的手工链会报错。底图按绘制批次绑定，跨批次共享手工链尚有重复上传成本。环境反射使用独立的过滤器。
+- 手工链限于普通网格的独立底图及着色器输入，点精灵、表面贴图和同时使用表面贴图的底图请使用自动生成。启用不支持的手工链会报错。底图按绘制批次绑定，跨批次共享手工链尚有重复上传成本。环境反射使用独立的过滤器。
 - 运行 `node tools/three/reference/sampling-check.mjs` 查看灰卡、显式和隐式级别、斜视棋盘读回结果。准备步骤见[暮色石廊](../../examples/dusk-gallery/README.md)。
 
 ## 支持范围
 
 | 能力 | 状态 | 实际行为 |
 | --- | --- | --- |
-| `roughnessMap`、`metalnessMap` | supported | 片元按线性 G、B 分别乘粗糙度和金属度。可分用两张，也可共用同一张。GGX 保留原来 0.08 的最小粗糙度 |
+| `roughnessMap`、`metalnessMap` | supported | 片元按线性 G、B 分别乘粗糙度和金属度。可分用两张，也可共用同一张。GGX 粗糙度下限为 0.045，并根据几何法线的屏幕导数增大粗糙度 |
 | `normalMap`、`normalScale` | approximate | 逐像素解码 RGB 切线空间法线，支持独立 X、Y 强度和负值。用世界位置和 UV 导数构造切线框架，忽略顶点 tangent。退化 UV 保留几何法线，接缝与 r188 可能有差异 |
-| `emissiveMap` | supported | Standard、Physical 与 Lambert 可单独使用 RGBA8 UV0 发光图，采样 RGB 乘 `emissive` 与 `emissiveIntensity`，不乘底色。支持 sRGB、线性和无颜色空间。纹理与底色相同时复用采样。支持独立变换和翻转，详见[夜港](../../examples/nightport/port.ts) |
+| Phong 高光 | supported | `MeshPhongMaterial` 可用 `specularMap` 的 R 分量调节直接光高光，支持线性或 sRGB 输入，并可叠加切线空间法线 |
+| `alphaMap` | supported | 使用线性 G 通道乘底图透明度和材质不透明度，支持独立变换及 `alphaTest` 裁剪 |
+| `emissiveMap` | supported | Standard、Physical、Lambert 与 Phong 可单独使用 RGBA8 UV0 发光图，采样 RGB 乘 `emissive` 与 `emissiveIntensity`，不乘底色。支持 sRGB、线性和无颜色空间。纹理与底色相同时复用采样。支持独立变换和翻转，详见[夜港](../../examples/nightport/port.ts) |
 | `MeshPhysicalMaterial` 清漆 | approximate | 实时路径使用 `clearcoat` 和 `clearcoatRoughness` 两个标量。各量化为 8 位，叠加 GGX 高光和环境反射。清漆默认使用几何法线，可用 `clearcoatNormalMap` 和 `clearcoatNormalScale` 单独指定切线空间法线与强度，支持负值。仅标量时无需 UV。量化损失会在 `renderer.info.warnings` 按材质记录一次 `CLEARCOAT_UNORM8`。严格路径拒绝生效的 `clearcoatMap` 和 `clearcoatRoughnessMap`。见[车漆](../../examples/apex-drive/coupe.ts) |
-| `MeshPhysicalMaterial` 透射 | approximate | 设置 `scene.environment` 后可用 `new T.MeshPhysicalMaterial({transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0})`。折射方向及出射点由法线、折射率、模型缩放和厚度决定。支持 `transmissionMap` R、`thicknessMap` G、`alphaMap` G，`attenuationColor` 和 `attenuationDistance` 控制体吸收。介质高光支持 `specularIntensity` 和 `specularColor`。透射只取远处环境，无法透视近处网格或递归折射，`transmissionResolutionScale` 暂无效果。每个材质记录一次 `TRANSMISSION_ENVIRONMENT`，无环境图或启用色散时报错 |
+| `MeshPhysicalMaterial` 透射 | approximate | 无需环境图即可使用 `new T.MeshPhysicalMaterial({transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0})`。折射方向及出射点由法线、折射率、模型缩放和厚度决定。支持 `transmissionMap` R、`thicknessMap` G、`alphaMap` G，`attenuationColor` 和 `attenuationDistance` 控制体吸收。介质高光支持 `specularIntensity` 和 `specularColor`。按出射点投影采样当前相机的不透明场景，使用单采样 HDR 颜色，粗糙度用九点滤波近似。屏幕外回退到环境反射图。透射源不含其他玻璃、透明物体、自定义 ShaderMaterial 或 HUD。暂不支持递归折射和 `transmissionResolutionScale`。每个材质记录一次 `TRANSMISSION_SCREEN_SPACE`，启用色散时报错 |
 | 数据来源 | supported | 普通线性 RGBA8 二维图像和 `Uint8Array` 的 `DataTexture`，颜色空间用默认 `NoColorSpace` 或 `LinearSRGBColorSpace`。几何需要 `uv`，每张图都可单独设置变换、翻转、重复、镜像重复或边缘钳制 |
-| 过滤与光照 | approximate | 发光图支持自动生成多级纹理。将 `generateMipmaps` 设为 `true`，缩小用 `LinearMipmapLinearFilter`，放大用 `LinearFilter`。单级纹理使用相同的 `NearestFilter` 或 `LinearFilter`。两种模式都要求各向异性为 1。严格模式拒绝手工发光图多级链。物理材质的底层法线和清漆法线也支持自动生成三线性多级纹理，各向异性请求按各向同性采样并记录 `PHYSICAL_NORMAL_FILTER`。标准材质的法线、粗糙度和金属度仍为单级双线性 |
+| 表面过滤 | approximate | 底图、法线、清漆法线、发光、遮蔽、透射等贴图各有独立采样器。物理材质的法线图请求各向异性且过滤组合不支持时，记录 `PHYSICAL_NORMAL_FILTER` |
 | `aoMap` | approximate | Standard 和 Physical 对线性 RGBA8 UV0 纹理的 R 分量逐片元采样，`aoMapIntensity` 调节间接光遮蔽。暂不支持手工 AO 多级链。旧顶点近似仅允许显式 `legacy` 模式 |
-| 非法组合 | unsupported | 非标准材质路径、对象空间法线、缺 UV、非 UV0、sRGB 数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
+| 非法组合 | unsupported | 对象空间法线、缺 UV、非 UV0、标为 sRGB 的法线、粗糙度等线性数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
 | 移动端实际显示 | untested | 原生绑定与 Web 复用着色器，真机画面需要独立验证 |
 
 本次范围是公开材质属性的实时渲染。资产导入器如何提供这些属性须单独核对。已有 Rust `StandardMaterial`、8 个浮点数的调色板行与 32 字节顶点步长保持不变。绑定在绘制批次上处理，同材质实例可合批，数据图材质对象之间分批。普通表面图传递 192 字节参数，带逐片元 AO 时传递 224 字节。使用独立清漆法线、透射等扩展物理属性时，变更批次传递 432 字节参数和 36 字节图像句柄。相同多级生成方式的图像版本按 `Source` 共享，G/B 引用同一个 Texture 时只采样一次，线性数据和 sRGB 底色分别上传。
@@ -87,12 +93,12 @@ scene.environmentRotation.y = Math.PI / 8;
 | --- | --- | --- |
 | 全景图 | supported | 实时后端接收可读的 RGBA8 二维图像。默认 `DataTexture` 先放南极一行，最后放北极一行。北极在首行时设 `flipY = true`。默认颜色空间与 `LinearSRGBColorSpace` 按线性值读取，`SRGBColorSpace` 在预过滤前解码，忽略 Alpha |
 | 线性 HDR 全景 | supported | `new T.DataTexture(halfs, width, height, T.RGBAFormat, T.HalfFloatType)`，其中 `halfs` 为 `Uint16Array` 的 IEEE 754 半精度位模式。设置等距柱状反射映射，颜色空间为线性或默认值。Rust 按采样覆盖范围读取不同分辨率的全景，保留超过 1 的辐亮度。见[示例](../../examples/showcase/runtime.ts) |
-| 环境光照 | approximate | 使用 Rust [环境光](../../docs/modern.md)管线。漫反射按法线采样 8×8 的余弦加权立方体，反射按视角和法线采样 64×64 到 1×1 的七级 GGX 预过滤立方体。金属度控制漫反射和反射颜色，粗糙度选择层级，Fresnel 使用近似值。结果与原版 PMREM 可能不同 |
-| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 的直接光使用 Blinn–Phong 高光颜色和光泽度，暂不支持高光贴图，Lambert 只取漫反射。Basic 和 Toon 保留原表现。环境图与场景中的灯光叠加。可把同一张环境图赋给 `scene.background` 显示远景 |
+| 环境光照 | approximate | 使用 Rust [环境光](../../docs/modern.md)管线。漫反射按法线采样 8×8 的余弦加权立方体，反射按视角和法线采样 128×128 到 4×4 的六级 GGX 预过滤立方体。金属度控制漫反射和反射颜色，粗糙度选择层级，Fresnel 使用近似值。结果与原版 PMREM 可能不同 |
+| 材质与角色 | approximate | 静态、实例和蒙皮网格共用光照。标准材质及受支持的物理材质使用法线和 G/B 贴图，Phong 的直接光使用 Blinn–Phong 高光颜色、光泽度和高光贴图，Lambert 只取漫反射。Basic 和 Toon 保留原表现。环境图与场景中的灯光叠加。可把同一张环境图赋给 `scene.background` 显示远景 |
 | 动态调整 | supported | `environmentIntensity` 默认为 1，须有限且非负。设为 0 暂停照明并保留预过滤结果。`environmentRotation.y` 按弧度绕竖轴旋转。恢复强度、转动相机或绕 Y 轴旋转都无需重新上传图像 |
 | 不支持的组合 | unsupported | 暂不支持 Float32 全景、直接传入压缩的 .hdr 文件、压缩图、视频、渲染目标、绕 X/Z 轴旋转或固定视图包 `TIDEGPU1`。严格路径拒绝同一视图内互相冲突的环境和强度。显式 `legacy` 路径保留 `environmentApproximations` 计数 |
 
-每个渲染器保留一套活动环境图。可用等大的六张 RGBA8 或线性 RGBA16F 反射立方体面，SDK 会先转换为全景图。标准和物理材质可共享同一张 `envMap` 与强度。请使用 `scene.environment`，或在没有场景环境时使用 `scene.background` 对应的原图或 `PMREMGenerator` 生成的探针。首用时 Rust 同步预过滤，下一次实际绘制上传两个立方体。可以提前 `await renderer.compileAsync(scene, camera)` 完成预过滤。修改像素后设 `panorama.needsUpdate = true`。更换来源、图像、编码或行序也会重新预过滤。首次使用透射材质时，HDR 探针会额外保留一张最多 1024×512 的线性图供平滑玻璃采样，CPU 和 GPU 各最多 4 MiB。普通 RGBA8 或低分辨率图直接使用 GGX 预过滤立方体。清除场景环境和材质的 `envMap` 后再渲染会释放当前探针。切换两个不同环境的场景会重复预过滤，连续渐变建议改强度。
+每个渲染器保留一套活动环境图。可用等大的六张 RGBA8 或线性 RGBA16F 反射立方体面，SDK 会先转换为全景图。标准和物理材质可共享同一张 `envMap` 与强度。请使用 `scene.environment`，或在没有场景环境时使用 `scene.background` 对应的原图或 `PMREMGenerator` 生成的探针。首用时 Rust 同步预过滤，下一次实际绘制上传两个立方体。可以提前 `await renderer.compileAsync(scene, camera)` 完成预过滤。修改像素后设 `panorama.needsUpdate = true`。更换来源、图像、编码或行序也会重新预过滤。作为背景显示的等距柱状图最多保留 2048×1024 像素。清除场景环境和材质的 `envMap` 后再渲染会释放当前探针。切换两个不同环境的场景会重复预过滤，连续渐变建议改强度。
 
 检查 `renderer.info.tide.environmentMap` 的 `none`、`pending`、`equirectangular` 或 `equirectangular-hdr` 以及 `environmentIntensity`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交新预过滤的次数。`textureBytes` 包含传给 Rust 的原图字节，GPU 立方体的字节另计。
 
@@ -103,6 +109,7 @@ scene.environmentRotation.y = Math.PI / 8;
 ```sh
 node --test tools/three/reference/pbr-maps.test.mjs
 cargo test --locked -p tide3d --lib environment::
+cargo test --locked -p tide3d-three --lib gpu_scene_filters -- --ignored
 cargo test --locked -p tide3d --test three_pbr --test three_materials -- --ignored
 cargo build --locked -p tide3d-js --bin tide-js
 TIDE_JS_BIN="$PWD/target/debug/tide-js" node --test tools/three/reference/environment-native.test.mjs
@@ -113,7 +120,7 @@ cargo tide play examples/forge-lab/main.ts --platform desktop
 cargo tide play examples/forge-lab/main.ts --platform web
 ```
 
-JS 测试检查共享、换版、失败重试、释放及不支持行为。Rust 离屏测试在同一平面上对比贴图与标量，检查两个通道以及法线强度的正负与归零。旧材质测试另行核对裁剪、阴影和透明混合。
+JS 测试检查共享、换版、失败重试、释放及不支持行为。Rust 离屏测试在同一平面上对比贴图与标量，检查两个通道以及法线强度的正负与归零。过滤测试读取 sRGB 和线性缩小纹理、最近邻放大以及 Phong 高光的像素。旧材质测试另行核对裁剪、阴影和透明混合。
 
 环境光专项在原生 QuickJS 中运行四组离屏回放，每组 36 帧，读取 640×400 的第 5 和第 35 个 tick。关闭全部显式灯光，比较金属、非金属、不同粗糙度和带数据贴图的 GPU 蒙皮平面。检查相机与环境旋转改变反射、强度降低时高光变暗、Basic 颜色保持不变、强度归零或清空环境图后整张图恢复。每组只预过滤一次。这一测试只覆盖离屏绘制，Web 编译、交互窗口和手机显示分别验证。
 

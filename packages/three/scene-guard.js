@@ -341,6 +341,7 @@ export function sceneGuard(scene, transforms, shadows) {
   function visit(o) {
     if (nodes.has(o) || !transform(o)) return false;
     nodes.add(o);
+    if (o.isGroup || o.isMesh) watch(o, ['renderOrder']);
     const { parent, children, visible, layers } = o,
       mask = layers.mask;
     if (events && transforms.owns(o)) {

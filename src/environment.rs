@@ -7,8 +7,9 @@ use std::{
     sync::Arc,
 };
 
-const SIDE: u32 = 64;
-const LAST: u32 = SIDE.ilog2();
+// Keep directionality at the rough end as well as detail on smooth coatings.
+const SIDE: u32 = 128;
+const LAST: u32 = SIDE.ilog2() - 2;
 const DIFFUSE: u32 = 8;
 
 #[derive(Clone)]
@@ -26,7 +27,7 @@ struct Probe {
 }
 
 // One linear north-first panorama, used only for smooth refraction.
-// A prefiltered 64px cube alone blurs glass even for zero thickness.
+// A prefiltered cube alone blurs glass even for zero thickness.
 struct Transmission {
     width: u32,
     height: u32,
@@ -38,9 +39,8 @@ impl Transmission {
         // Reuse the filtered levels already built for specular convolution.
         // Cap retained data at 4 MiB per active HDR source.
         let p = levels.iter().find(|p| p.w <= 1024 && p.h <= 512)?;
-        if p.w <= SIDE as usize * 2 {
-            return None;
-        }
+        // Even a single texel can contain radiance above one. Keep it
+        // linear when the same source is a transmissive scene's backdrop.
         let mut rgba = Vec::with_capacity(p.w * p.h * 4);
         for j in 0..p.h {
             let y = if north_first { j } else { p.h - 1 - j };
@@ -291,7 +291,12 @@ fn kernel(rough: f32, diffuse: bool) -> Vec<(Vec3, f32, f32)> {
 fn convolve(side: u32, last: u32, diffuse: bool, sample: &impl Fn(Vec3, f32) -> Vec3) -> Vec<u16> {
     let mut data = Vec::new();
     let kernels: Vec<_> = (0..=last)
-        .map(|level| kernel(level as f32 / LAST as f32, diffuse))
+        .map(|level| {
+            // Concentrate levels at low roughness, where the GGX lobe
+            // changes fastest. Inverted in shading.wgsl::probe_lod.
+            let roughness = 1. - (1. - level as f32 / LAST as f32).sqrt();
+            kernel(roughness, diffuse)
+        })
         .collect();
     for face in 0..6 {
         for (level, taps) in kernels.iter().enumerate() {
@@ -521,7 +526,9 @@ fn transmission_level_preserves_hdr_and_maps_south_first_rows_to_north_first() {
         h: 32,
         pixels: vec![north; 64 * 32],
     };
-    assert!(Transmission::from_levels(&[low], true).is_none());
+    let source = Transmission::from_levels(&[low], true).unwrap();
+    assert_eq!((source.width, source.height), (64, 32));
+    assert_eq!(source.rgba[..4], pixel(north));
 }
 
 #[test]

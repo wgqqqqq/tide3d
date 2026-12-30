@@ -1,6 +1,11 @@
-// Three-compatible entry for a world -> Bloom -> output chain. Unsupported
-// pass order must be visible to authors instead of silently losing a pass.
-import { HalfFloatType, PlaneGeometry, WebGLRenderTarget, Vector2 } from '@tide3d/three';
+import {
+  HalfFloatType,
+  UniformsUtils,
+  OrthographicCamera,
+  PlaneGeometry,
+  WebGLRenderTarget,
+  Vector2,
+} from '@tide3d/three';
 import { fullscreen, displayExposure } from './effects.js';
 import { blur, displayTransform } from './bloom-glsl.js';
 
@@ -17,12 +22,12 @@ void main(){
 const combine =
   displayTransform +
   kernels.map((_, i) => 'uniform sampler2D mip' + i + ';uniform float gain' + i + ';').join('\n') +
-  'void main(){vec3 result=texture2D(imageMap,vUv).rgb;' +
+  'uniform float encodeOutput;void main(){vec3 result=texture2D(imageMap,vUv).rgb;' +
   kernels.map((_, i) => 'result+=gain' + i + '*texture2D(mip' + i + ',vUv).rgb;').join('\n') +
-  'gl_FragColor=vec4(toDisplay(result),1.0);}';
+  'gl_FragColor=vec4(encodeOutput>0.5?toDisplay(result):result,texture2D(imageMap,vUv).a);}';
 
 class BloomPyramid {
-  size = new Vector2();
+  display = { value: 0 };
   geometry = new PlaneGeometry(2, 2);
   targets = [];
   passes = [];
@@ -43,10 +48,10 @@ class BloomPyramid {
       this.passes.push(p);
       return p.scene;
     };
-    this.world = target(true);
+
     this.bright = target();
-    this.extract = pass(this.world, { threshold: this.threshold }, highlight);
-    const uniforms = { displayExposure: this.exposure };
+    this.extract = pass(this.bright, { threshold: this.threshold }, highlight);
+    const uniforms = { encodeOutput: this.display, displayExposure: this.exposure };
     let input = this.bright;
     this.levels = kernels.map((radius, i) => {
       const h = target(),
@@ -62,44 +67,39 @@ class BloomPyramid {
       input = v;
       return { h, v, horizontal, vertical, dx, dy, gain };
     });
-    this.resolve = pass(this.world, uniforms, combine);
+    this.resolve = pass(this.bright, uniforms, combine);
   }
-  render(renderer, scene, camera, glow) {
-    if (renderer.getRenderTarget()) throw Error('Bloom requires canvas output');
-    renderer.getDrawingBufferSize(this.size);
-    let { x: w, y: h } = this.size;
-    if (!w || !h) return;
-    this.world.setSize(w, h);
+  render(renderer, input, camera, glow, destination, display) {
+    let { width: w, height: h } = input;
+    for (const scene of [this.extract, this.resolve])
+      scene.children[0].material.uniforms.imageMap.value = input.texture;
+    this.display.value = display ? 1 : 0;
     this.exposure.value = displayExposure(renderer);
     this.threshold.value = glow.threshold;
     const draw = (target, s) => {
       renderer.setRenderTarget(target);
       renderer.render(s, camera);
     };
-    try {
-      draw(this.world, scene);
-      for (const [i, l] of this.levels.entries()) {
-        w = Math.ceil(w / 2);
-        h = Math.ceil(h / 2);
-        if (i === 0) {
-          this.bright.setSize(w, h);
-          draw(this.bright, this.extract);
-        }
-        l.h.setSize(w, h);
-        l.v.setSize(w, h);
-        l.dx.set(1 / w, 0);
-        l.dy.set(0, 1 / h);
-        // r188 defines bloom strength relative to a 3x composite gain.
-        l.gain.value = glow.enabled
-          ? 3 * glow.strength * ((1 - 0.2 * i) * (1 - glow.radius) + (0.2 + 0.2 * i) * glow.radius)
-          : 0;
-        draw(l.h, l.horizontal);
-        draw(l.v, l.vertical);
+
+    for (const [i, l] of this.levels.entries()) {
+      w = Math.ceil(w / 2);
+      h = Math.ceil(h / 2);
+      if (i === 0) {
+        this.bright.setSize(w, h);
+        draw(this.bright, this.extract);
       }
-    } finally {
-      renderer.setRenderTarget(null);
+      l.h.setSize(w, h);
+      l.v.setSize(w, h);
+      l.dx.set(1 / w, 0);
+      l.dy.set(0, 1 / h);
+      // r188 defines bloom strength relative to a 3x composite gain.
+      l.gain.value = glow.enabled
+        ? 3 * glow.strength * ((1 - 0.2 * i) * (1 - glow.radius) + (0.2 + 0.2 * i) * glow.radius)
+        : 0;
+      draw(l.h, l.horizontal);
+      draw(l.v, l.vertical);
     }
-    renderer.render(this.resolve, camera);
+    draw(destination, this.resolve);
   }
   dispose() {
     for (const t of this.targets) t.dispose();
@@ -131,49 +131,196 @@ export class UnrealBloomPass {
   }
   dispose() {}
 }
-export class OutputPass {
+
+export class ShaderPass {
   enabled = true;
-  dispose() {}
+  constructor(shader, textureID = 'tDiffuse') {
+    if (!shader?.uniforms?.[textureID] || shader.uniforms.tDepth)
+      throw Error('Expected a color ShaderPass with an input sampler and no depth input');
+    this.textureID = textureID;
+    this.uniforms = shader.isShaderMaterial
+      ? shader.uniforms
+      : UniformsUtils.clone(shader.uniforms);
+    const { mesh, scene } = fullscreen(new PlaneGeometry(2, 2), this.uniforms, '');
+    this.scene = scene;
+    this.mesh = mesh;
+    if (shader.isShaderMaterial) {
+      mesh.material.dispose();
+      mesh.material = shader;
+    } else {
+      const m = mesh.material;
+      m.defines = { ...shader.defines };
+      if (shader.vertexShader) m.vertexShader = shader.vertexShader;
+      const src = shader.fragmentShader;
+      const needsLuma = /\bluminance\s*\(/.test(src) && !/\bfloat\s+luminance\s*\(/.test(src);
+      m.fragmentShader =
+        (needsLuma ? 'float luminance(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}\n' : '') +
+        src;
+    }
+    this.material = mesh.material;
+  }
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+  }
 }
+
+// Directional edge resolve in display space with a short tap pattern.
+// Preserve alpha across transparent overlays.
+export class FXAAPass extends ShaderPass {
+  constructor() {
+    super({
+      uniforms: { tDiffuse: { value: null }, resolution: { value: new Vector2() } },
+      fragmentShader: `
+varying vec2 vUv;
+uniform sampler2D tDiffuse;
+uniform vec2 resolution;
+float lumaAt(vec2 p){return dot(texture2D(tDiffuse,p).rgb,vec3(0.299,0.587,0.114));}
+void main(){
+  vec4 c=texture2D(tDiffuse,vUv);
+  float nw=lumaAt(vUv-resolution), se=lumaAt(vUv+resolution);
+  float ne=lumaAt(vUv+vec2(resolution.x,-resolution.y));
+  float sw=lumaAt(vUv+vec2(-resolution.x,resolution.y));
+  float lo=min(min(nw,ne),min(sw,se)),hi=max(max(nw,ne),max(sw,se));
+  vec2 d=vec2(sw+se-nw-ne,nw+sw-ne-se);
+  float bias=max((nw+ne+sw+se)*0.03125,0.0078125);
+  d=clamp(d/(min(abs(d.x),abs(d.y))+bias),vec2(-8.),vec2(8.))*resolution;
+  vec3 a=(texture2D(tDiffuse,vUv+d/6.).rgb+texture2D(tDiffuse,vUv-d/6.).rgb)*0.5;
+  vec3 b=0.5*a+0.25*(texture2D(tDiffuse,vUv+0.5*d).rgb+texture2D(tDiffuse,vUv-0.5*d).rgb);
+  float y=dot(b,vec3(0.299,0.587,0.114));
+  gl_FragColor=vec4(hi-lo<max(0.03125,hi*0.125)?c.rgb:(y<lo||y>hi?a:b),c.a);
+}`,
+    });
+  }
+  setSize(w, h) {
+    this.uniforms.resolution.value.set(1 / w, 1 / h);
+  }
+}
+export class OutputPass extends ShaderPass {
+  constructor() {
+    super({
+      uniforms: { tDiffuse: { value: null }, displayExposure: { value: -1 } },
+      fragmentShader:
+        displayTransform +
+        `
+uniform sampler2D tDiffuse;
+varying vec2 vUv;
+void main(){vec4 c=texture2D(tDiffuse,vUv);gl_FragColor=vec4(toDisplay(c.rgb),c.a);}`,
+    });
+  }
+}
+
 export class EffectComposer {
   passes = [];
   renderToScreen = true;
   #bloom;
+  #dims = new Vector2();
+  #auto;
+  #size = new Vector2();
+  #camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  #buffers;
   constructor(renderer, target) {
-    if (target) throw Error('Custom composer buffers are unsupported');
     this.renderer = renderer;
+    this.#auto = !target;
+    if (
+      target &&
+      (!target.isWebGLRenderTarget || target.textures.length !== 1 || target.stencilBuffer)
+    )
+      throw Error('Expected one RGBA composer target');
+    const buffer = () =>
+      new WebGLRenderTarget(target?.width ?? 1, target?.height ?? 1, {
+        type: target?.texture.type ?? HalfFloatType,
+        samples: target?.samples ?? 0,
+      });
+    // The renderer owns transient depth. Only color is accessible to subsequent passes.
+    this.#buffers = [target && !target.depthTexture ? target : buffer(), buffer()];
+    this.readBuffer = this.#buffers[0];
+    this.writeBuffer = this.#buffers[1];
+    if (target) this.#dims.set(target.width, target.height);
   }
   addPass(pass) {
+    this.insertPass(pass, this.passes.length);
+  }
+  insertPass(pass, index) {
     if (
-      !(pass instanceof RenderPass || pass instanceof UnrealBloomPass || pass instanceof OutputPass)
+      !(pass instanceof RenderPass || pass instanceof UnrealBloomPass || pass instanceof ShaderPass)
     )
       throw Error('Unsupported composer pass');
-    this.passes.push(pass);
+    this.passes.splice(index, 0, pass);
+    if (this.#dims.x) pass.setSize?.(this.#dims.x, this.#dims.y);
+  }
+  removePass(pass) {
+    const i = this.passes.indexOf(pass);
+    if (i >= 0) this.passes.splice(i, 1);
   }
   setSize(w, h) {
+    if (![w, h].every((v) => Number.isFinite(v) && v > 0))
+      throw RangeError('Expected positive composer dimensions');
+    this.#auto = false;
+    const ratio = this.renderer.getPixelRatio?.() ?? 1;
+    this.#resize(Math.max(1, Math.floor(w * ratio)), Math.max(1, Math.floor(h * ratio)));
+  }
+  #resize(w, h) {
+    this.#dims.set(w, h);
+    for (const target of this.#buffers) target.setSize(w, h);
     for (const p of this.passes) p.setSize?.(w, h);
   }
   render() {
-    const [world, glow, output] = this.passes;
+    const renderer = this.renderer;
+    const [world, ...passes] = this.passes.filter((p) => p.enabled);
+    const outputs = passes.filter((p) => p instanceof OutputPass).length;
     if (
-      !this.renderToScreen ||
-      this.passes.length !== 3 ||
       !(world instanceof RenderPass) ||
-      !(glow instanceof UnrealBloomPass) ||
-      !(output instanceof OutputPass) ||
-      !world.enabled ||
-      !output.enabled
+      passes.some((p) => p instanceof RenderPass) ||
+      outputs > 1 ||
+      (this.renderToScreen && !outputs)
     )
-      throw Error('Expected RenderPass, UnrealBloomPass and OutputPass on canvas');
-    if (!Number.isFinite(glow.radius) || glow.radius < 0 || glow.radius > 1)
-      throw RangeError('Expected Bloom radius in [0,1]');
-    if (![glow.threshold, glow.strength].every((v) => Number.isFinite(v) && v >= 0))
-      throw RangeError('Expected finite nonnegative Bloom strength and threshold');
-    this.#bloom ??= new BloomPyramid();
-    this.#bloom.render(this.renderer, world.scene, world.camera, glow);
+      throw Error('Expected one leading RenderPass and one OutputPass for display');
+    if (
+      outputs &&
+      passes
+        .slice(passes.findIndex((p) => p instanceof OutputPass) + 1)
+        .some((p) => p instanceof UnrealBloomPass)
+    )
+      throw Error('Bloom requires linear color before OutputPass');
+    if (this.#auto) {
+      const { x, y } = renderer.getDrawingBufferSize(this.#size);
+      if (!x || !y) return;
+      if (x !== this.#dims.x || y !== this.#dims.y) this.#resize(x, y);
+    }
+    const prior = renderer.getRenderTarget();
+    try {
+      [this.readBuffer, this.writeBuffer] = this.#buffers;
+      renderer.setRenderTarget(this.readBuffer);
+      renderer.render(world.scene, world.camera);
+      for (let i = 0; i < passes.length; i++) {
+        const pass = passes[i];
+        const fused = pass instanceof UnrealBloomPass && passes[i + 1] instanceof OutputPass;
+        if (fused) i++;
+        const dest = this.renderToScreen && i === passes.length - 1 ? null : this.writeBuffer;
+        if (pass instanceof UnrealBloomPass) {
+          if (!Number.isFinite(pass.radius) || pass.radius < 0 || pass.radius > 1)
+            throw RangeError('Expected Bloom radius in [0,1]');
+          if (![pass.threshold, pass.strength].every((v) => Number.isFinite(v) && v >= 0))
+            throw RangeError('Expected finite nonnegative Bloom strength and threshold');
+          this.#bloom ??= new BloomPyramid();
+          this.#bloom.render(renderer, this.readBuffer, world.camera, pass, dest, fused);
+        } else {
+          if (pass instanceof OutputPass)
+            pass.uniforms.displayExposure.value = displayExposure(renderer);
+          pass.uniforms[pass.textureID].value = this.readBuffer.texture;
+          renderer.setRenderTarget(dest);
+          renderer.render(pass.scene, this.#camera);
+        }
+        if (dest) [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer];
+      }
+    } finally {
+      renderer.setRenderTarget(prior);
+    }
   }
   dispose() {
     this.#bloom?.dispose();
     this.#bloom = undefined;
+    for (const t of this.#buffers) t.dispose();
   }
 }

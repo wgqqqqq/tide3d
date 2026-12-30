@@ -1,10 +1,28 @@
-import { TideRenderer, Raycaster, Frustum, Matrix4, AnimationMixer, Vector2, Color } from 'three';
+import {
+  TideRenderer,
+  Raycaster,
+  Frustum,
+  Matrix4,
+  AnimationMixer,
+  Vector2,
+  Color,
+  WebGPUCoordinateSystem,
+} from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { embeddedResources } from '../../native/model-loader.js';
 import { observe } from '../probe.mjs';
 import { controls } from './panel.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { effect, assets, onDemand, bloom, markup, files, actions, checkRay } from 'official:inputs';
+import {
+  EffectComposer,
+  effect,
+  assets,
+  onDemand,
+  bloom,
+  markup,
+  files,
+  actions,
+  checkRay,
+} from 'official:inputs';
 import { installDocument } from '../../native/document.js';
 
 const root = globalThis;
@@ -131,6 +149,7 @@ observe({
     AnimationMixer,
     Vector2,
     Color,
+    WebGPUCoordinateSystem,
   },
 });
 let first = true,
@@ -154,14 +173,19 @@ root.__step = () => {
   if (action?.pointer) {
     const [clientX, clientY] = action.pointer;
     root.__pointer(clientX, clientY);
-    document.dispatchEvent({
-      type: 'pointermove',
-      clientX,
-      clientY,
-      pointerId: 1,
-      pointerType: 'mouse',
-      preventDefault() {},
-    });
+    const move = (type) =>
+      Object.assign(markup ? new Event(type) : { type, preventDefault() {} }, {
+        clientX,
+        clientY,
+        offsetX: clientX,
+        offsetY: clientY,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+      });
+    document.body.dispatchEvent(move('pointermove'));
+    document.dispatchEvent(move('pointermove'));
+    if (markup) root.dispatchEvent(move('mousemove'));
   }
   if (action?.resize) root.__resize(...action.resize);
   if (action?.orbit) {
