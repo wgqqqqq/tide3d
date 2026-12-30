@@ -85,8 +85,34 @@ export function measure(profile, ticks) {
       : [],
   );
   const elapsed = starts.at(-1) - starts[0] + full.at(-1);
+  const phases = profile.renderPhases;
+  let breakdown;
+  if (phases) {
+    assert.equal(phases.length, ticks);
+    const series = (key) => stats(phases.map((row) => row[key] ?? null));
+    breakdown = {
+      materialMs: series('materialMs'),
+      overlayMs: series('overlayMs'),
+      renderMs: series('renderMs'),
+      collectMs: series('collectMs'),
+      viewMs: series('viewMs'),
+      classifyMs: series('classifyMs'),
+      backendMs: series('backendMs'),
+      nodesVisited: series('nodesVisited'),
+      // renderMs contains matrix, batch, sync and the backend call.
+      // Subtract related intervals on the SAME frame, before computing quantiles.
+      otherCallbackMs: callbackMs
+        ? stats(phases.map((r, i) =>
+            callbackMs[i] - stepMs[i] - r.materialMs - r.overlayMs - r.renderMs))
+        : null,
+    };
+  }
   return {
     frames,
+    ...(breakdown && { breakdown }),
+    // A paced replay requests exactly one tick per draw, with no catch-up.
+    // This is schedule lag, not dropped steps in the interactive scheduler.
+    replayLagMs: round(Math.max(0, elapsed - (1000 * ticks) / hz)),
     steppedFrames,
     backend: profile.backend,
     adapter: profile.adapter,
@@ -140,7 +166,10 @@ export function compareCheckpoints(actual, expected) {
   return drift;
 }
 
-export async function replay({ entry, input, ticks, out, stillTick, levelTicks, verify }) {
+export async function replay({
+  entry, input, ticks, out, stillTick, levelTicks, verify,
+  renderPhases = process.env.TIDE_RENDER_PHASES === '1',
+}) {
   assert(Number.isInteger(stillTick) && stillTick > 0 && stillTick < ticks);
   const rev = revision();
   await mkdir(out, { recursive: true });
@@ -191,6 +220,7 @@ export async function replay({ entry, input, ticks, out, stillTick, levelTicks, 
       events,
       frames: ticks,
       paced: true,
+      renderPhases,
       levelTicks,
     });
     const end = run.snapshots.at(-1);

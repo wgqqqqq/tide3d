@@ -260,6 +260,7 @@ export class SceneSync {
       alphaToCoverage: 0,
       skippedShaderPrimitives: 0,
       materialVariants: 0,
+      sharedMaterialChecks: 0,
       materialReused: 0,
       materialEdits: 0,
       materialBytes: 0,
@@ -350,6 +351,7 @@ export class SceneSync {
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
         objects.push(object);
     });
+    const collected = info?.measurePhases ? clock() : null;
     const materialRows = [];
     clippingRow(renderer?.clippingPlanes, materialRows);
     let { view, shadowVolume, cubeSky } = sceneView(
@@ -398,6 +400,7 @@ export class SceneSync {
     );
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
+    const tested = info?.measurePhases ? clock() : null;
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
     const solid = direct && (scene.backgroundNode?.value ?? scene.background);
@@ -485,6 +488,9 @@ export class SceneSync {
       }
       return slot;
     };
+    // Lifetime is exactly one draw. Material.version misses direct edits
+    // and texture changes. Never carry these results across cameras/passes.
+    const surfaces = new Map();
     let nodeSurfaces, groups;
     objects.forEach((object, index) => {
       const original = object;
@@ -666,7 +672,9 @@ export class SceneSync {
       )
         fail('Linear depth postprocessing requires opaque, depth-writing scene materials');
       if (direct) counters.nodeProgramMeshes++;
-      this.#materials.validate(object, m, scene, backend, info, target, strict);
+      let surface = surfaces.get(m);
+      if (surface === undefined)
+        this.#materials.validate(object, m, scene, backend, info, target, strict);
       const local =
         renderer?.localClippingEnabled && m.clippingPlanes?.length ? m.clippingPlanes : null;
       const extra = !!(local || basicCube(m) || m.isMeshNormalMaterial);
@@ -684,7 +692,10 @@ export class SceneSync {
         if (!baked.shade) counters.bakedShaders++;
         if (baked.updated) counters.shaderUpdates++;
       }
-      const surface = this.#materials.surface(object, m, scene, backend, info, target, counters);
+      if (surface === undefined) {
+        surface = this.#materials.surface(object, m, scene, backend, info, target, counters);
+        if (!baked && this.#materials.shareable(m)) surfaces.set(m, surface);
+      } else counters.sharedMaterialChecks++;
       const ao = fragmentAO(m, backend) ? null : activeAO(m);
       if (m.wireframe) {
         if (m.isShaderMaterial || m.transmission > 0 || m.isNodeMaterial)
@@ -903,6 +914,12 @@ export class SceneSync {
     if (materialRows.length)
       view = view.slice(0, beforeOutput).concat(materialRows, view.slice(beforeOutput));
     const walked = clock();
+    // Diagnostic subintervals partition batchMs; never add them to it.
+    if (collected != null) {
+      counters.collectMs = collected - start - matrixMs;
+      counters.viewMs = tested - collected;
+      counters.classifyMs = walked - tested;
+    }
     // Batch ordinary mesh updates once per render. Never submit a stale
     // Rust world for a manually controlled subtree.
     const runs = tree?.syncInstances && matrix.matrixFallbacks === 0 ? this.#instances : null;

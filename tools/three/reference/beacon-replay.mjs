@@ -50,14 +50,47 @@ function verify(final, checkpoints) {
   };
 }
 
+// Select one immutable input per invocation so a long regression can be
+// rerun without replacing the original patrol evidence.
+const routes = {
+  guard: ['guard-replay', 540, 230, stages.map(([tick]) => tick)],
+  main: ['replay', 1320, 283, [103, 283, 683, 810, 903, 1140, 1320]],
+  rpg: ['rpg-replay', 2750, 810, [230, 500, 730, 810, 1530, 1810, 2320, 2580, 2750]],
+  rescue: ['rescue-replay', 2750, 810, [230, 500, 730, 810, 1530, 1810, 2070, 2580, 2750]],
+};
+const route = process.argv[3] ?? 'guard';
+assert(Object.hasOwn(routes, route), 'Expected guard, main, rpg or rescue');
+const [file, ticks, stillTick, levelTicks] = routes[route];
+
+function verifyTravel(final, checkpoints) {
+  const player = final.scene.find((item) => item.gameIds?.includes('player')).worldPosition;
+  assert(Math.abs(player[0]) < 1e-6 && player[1] === 0 && Math.abs(player[2] + 14.24) < 1e-4);
+  const { gate, beacon, wind, shells } = final.progress;
+  assert.deepEqual([gate, beacon, wind, shells], [1, 1, 2, route === 'main' ? 3 : 0]);
+  const result = { route, gate, beacon, wind, shells, player: player.map((v) => +v.toFixed(4) || 0) };
+  if (route === 'main') return result;
+  const { parties, campaigns } = checkpoints.find((p) => p.tick === 810).state;
+  const [tank, healer] = parties.west.allies;
+  assert.deepEqual([tank.target, healer.target, tank.threat, healer.healing], ['violet', 'violet', 24, 2]);
+  assert.equal(campaigns.keeper.cooldowns.wave, 75);
+  const { level, xp, coins, gear, quests } = final.campaigns.keeper;
+  const hunt = route === 'rpg';
+  assert.deepEqual([level, xp, coins], [3, 300, hunt ? 25 : 22]);
+  assert(gear.includes(hunt ? 'plume' : 'bell'));
+  assert.deepEqual(Object.values(quests), [1, 1, 1, 1, 1, 1]);
+  const allies = final.parties.west.allies;
+  assert.deepEqual([allies[0].hp, allies[1].hp, allies[1].healing], [19, 17, 12]);
+  return { ...result, level, xp, coins, gear, quests };
+}
+
 const out = process.argv[2] || 'target/beacon-replay';
 const summary = await replay({
   entry: 'examples/beacon-isles/main.ts',
-  input: 'examples/beacon-isles/guard-replay.json',
-  ticks: 540,
-  stillTick: 230,
-  levelTicks: stages.map(([tick]) => tick),
-  verify,
+  input: 'examples/beacon-isles/' + file + '.json',
+  ticks,
+  stillTick,
+  levelTicks,
+  verify: route === 'guard' ? verify : verifyTravel,
   out,
 });
 console.log(JSON.stringify({ out, ...summary }));

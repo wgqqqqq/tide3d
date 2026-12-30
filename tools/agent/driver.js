@@ -62,14 +62,19 @@ function replay() {
   while (current < ticks - profile.steppedFrames) step();
   if (headless) finish();
   else {
-    const renderer = new WebGLRenderer();
+    const renderer = game.renderer ?? new WebGLRenderer();
+    const phases = paced && globalThis.__tideConfig.renderPhases ? { now } : undefined;
+    if (phases) {
+      renderer.info.measurePhases = true;
+      profile.renderPhases = [];
+    }
     renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true;
-    document.body.appendChild(renderer.domElement);
+    if (!renderer.domElement.parentNode) document.body.appendChild(renderer.domElement);
     let drawn = 0;
     function draw() {
       if (current < ticks) step();
-      game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic });
+      game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic, phases });
       const { render, tide } = renderer.info;
       if (render.frame !== ++drawn) throw Error('Renderer did not accept the frame');
       if (paced) {
@@ -79,6 +84,14 @@ function replay() {
         profile.triangles.push(render.triangles);
         profile.syncMs.push(tide.syncMs ?? null);
         profile.batchMs.push(tide.batchMs ?? null);
+        if (phases) {
+          const { materialMs, overlayMs, renderMs } = phases;
+          const { collectMs, viewMs, classifyMs, nodesVisited } = tide;
+          profile.renderPhases.push({
+            materialMs, overlayMs, renderMs, collectMs, viewMs, classifyMs, nodesVisited,
+            backendMs: tide.submitMs,
+          });
+        }
       }
       profile.lastFrame = { draws: render.calls, triangles: render.triangles, ...tide };
       profile.firstFrame ??= profile.lastFrame;

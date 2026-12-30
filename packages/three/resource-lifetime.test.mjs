@@ -558,3 +558,31 @@ test('repeated dynamic light changes preserve one shared factor image and releas
   assert.equal(renderer.images.size + renderer.batches.size, 0);
   renderer.sync.dispose();
 });
+
+test('shared material checks expire with the draw and preserve per-object diagnostics', () => {
+  const { draw, info, sync } = view();
+  const scene = new T.Scene();
+  const g = new T.BoxGeometry();
+  const m = new T.MeshStandardMaterial();
+  const a = new T.Mesh(g, m);
+  const b = new T.Mesh(g, m);
+  scene.add(a, b);
+  draw(scene);
+  assert.equal(info.tide.sharedMaterialChecks, 1);
+  const version = m.version;
+  m.onBeforeCompile = () => {};
+  draw(scene);
+  assert.equal(info.tide.customHooks, 2);
+  assert.equal(info.tide.sharedMaterialChecks, 0);
+  delete m.onBeforeCompile;
+  m.aoMap = pixels();
+  assert.equal(m.version, version);
+  draw(scene);
+  assert.equal(info.tide.sharedMaterialChecks, 0);
+  assert.equal(info.tide.vertexAO + info.tide.fragmentAO, 2);
+  m.aoMap = null;
+  b.material = m.clone();
+  draw(scene);
+  assert.equal(info.tide.sharedMaterialChecks, 0);
+  sync.dispose();
+});

@@ -30,6 +30,8 @@ function present(game) {
 // Teardown order is independent of declaration order. Level scopes leave first.
 const order = ['levels', 'models', 'physics', 'ui', 'hud', 'audio'];
 
+const rangeProperties = ['roughness', 'metalness', 'opacity'];
+
 export class Game {
   diagnostics = [];
   events = [];
@@ -352,62 +354,76 @@ export class Game {
   }
 
   #materials() {
-    const entries = new Map(),
-      invalid = [];
+    const entries = new Map(), invalid = [];
+    // Re-read even hidden objects and unversioned property edits. Keep the
+    // scalar path allocation-free per mesh, and preserve first-seen ID order.
+    const check = (material, object) => {
+      if (entries.has(material)) return;
+      const id = this.id(material);
+      entries.set(material, id);
+      for (let i = 0; i < rangeProperties.length; i++) {
+        const property = rangeProperties[i];
+        const value = material[property];
+        if (value === undefined || (Number.isFinite(value) && value >= 0 && value <= 1)) continue;
+        const safe = Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 1;
+        this.diagnose(
+          'MAT_RANGE',
+          this.id(object),
+          {
+            property,
+            value: Number.isFinite(value) ? value : String(value),
+            min: 0,
+            max: 1,
+            preview: safe,
+          },
+          'Set ' + property + ' to a finite number in [0, 1].',
+          id,
+        );
+        invalid.push({ material, property, value, safe });
+      }
+    };
     this.scene.traverse((object) => {
       this.id(object);
-      if (!object.material) return;
-      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        if (entries.has(material)) continue;
-        const id = this.id(material);
-        entries.set(material, id);
-        for (const property of ['roughness', 'metalness', 'opacity']) {
-          const value = material[property];
-          if (value === undefined || (Number.isFinite(value) && value >= 0 && value <= 1)) continue;
-          const safe = Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 1;
-          this.diagnose(
-            'MAT_RANGE',
-            this.id(object),
-            {
-              property,
-              value: Number.isFinite(value) ? value : String(value),
-              min: 0,
-              max: 1,
-              preview: safe,
-            },
-            'Set ' + property + ' to a finite number in [0, 1].',
-            id,
-          );
-          invalid.push({ material, property, value, safe });
-        }
-      }
+      const m = object.material;
+      if (!m) return;
+      if (!Array.isArray(m)) check(m, object);
+      else for (let i = 0; i < m.length; i++) check(m[i], object);
     });
     return { entries, invalid };
   }
 
-  render(renderer = this.renderer, { diagnostic = false } = {}) {
+  render(renderer = this.renderer, { diagnostic = false, phases } = {}) {
     this.#live();
     if (!renderer) throw new Error('Headless games need an explicit renderer for screenshots');
     this.#systems.physics?.sync();
     const detail = this.#systems.levels?.api.detail;
     if (detail?.size) detail.update(this.camera);
+    const before = phases?.now();
     const { invalid } = this.#materials();
+    const checked = phases?.now();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
     // A pass may reserve a final overlay scene. ColorGrade deliberately
     // captures UI with the world, while Bloom resolves it after the blur.
     const pass = renderer === this.renderer && this.postProcess?.enabled ? this.postProcess : null;
     const uiRoot = pass ? (pass.overlayRoot ?? this.scene) : (renderer.overlayRoot ?? this.scene);
     const overlay = this.#systems.hud?.overlay(uiRoot, this.camera);
-    let detachUI;
+    let detachUI, attached, drawn;
     try {
       for (const entry of invalid) entry.material[entry.property] = entry.safe;
       detachUI = this.#systems.ui?.overlay(uiRoot, this.camera);
+      attached = phases?.now();
       if (pass) pass.render(renderer, this.scene, this.camera);
       else renderer.render(this.scene, this.camera);
     } finally {
+      drawn = phases?.now();
       detachUI?.();
       overlay?.removeFromParent();
       for (const entry of invalid) entry.material[entry.property] = entry.value;
+      if (phases) {
+        phases.materialMs = checked - before;
+        phases.overlayMs = attached - checked + (phases.now() - drawn);
+        phases.renderMs = drawn - attached;
+      }
     }
   }
 

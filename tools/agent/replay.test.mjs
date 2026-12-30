@@ -81,3 +81,17 @@ test('allow decimal rounding while preserving integers, keys and state transitio
   ])
     assert.throws(() => compareCheckpoints([{ ...expected, ...patch }], [expected]));
 });
+
+test('measure one simulation step per serial frame and compute paired callback remainders', () => {
+  const data = sample();
+  data.callbackMs = [16, 3, 3, 5];
+  data.renderPhases = [12, 0, 1, 1].map((renderMs) => ({
+    renderMs, materialMs: 0.5, overlayMs: 0.25,
+  }));
+  const report = measure(data, 4);
+  assert.equal(report.replayLagMs, 38.3333);
+  assert.equal(report.breakdown.otherCallbackMs.median, 0.25);
+  assert.equal(report.breakdown.classifyMs, null);
+  data.renderPhases.pop();
+  assert.throws(() => measure(data, 4));
+});

@@ -857,3 +857,33 @@ test('same callback identity cannot revive a cancelled fixed-step subscription',
   game.step();
   assert.deepEqual(seen, [1, 2, 2]);
 });
+
+test('render checks shared, hidden and replaced materials without relying on version', () => {
+  const { game, scene, player } = setup();
+  const shared = player.material;
+  const other = new THREE.MeshStandardMaterial();
+  const hidden = new THREE.Mesh(player.geometry, [shared, other, shared]);
+  hidden.visible = false;
+  scene.add(hidden);
+  const draws = [];
+  const renderer = { render() { draws.push(other.opacity); } };
+  game.start();
+  const hiddenId = game.id(hidden);
+  const revision = other.version;
+  other.opacity = -1;
+  assert.equal(other.version, revision);
+  assert.throws(() => game.render(renderer), /MAT_RANGE/);
+  assert.equal(game.diagnostics.at(-1).objectId, hiddenId);
+  assert.equal(game.diagnostics.at(-1).materialId, game.id(other));
+  game.render(renderer, { diagnostic: true });
+  assert.equal(other.opacity, -1);
+  scene.remove(hidden);
+  game.render(renderer);
+  hidden.material = new THREE.MeshStandardMaterial({ metalness: 2 });
+  player.add(hidden);
+  assert.throws(() => game.render(renderer), /MAT_RANGE/);
+  assert.equal(game.diagnostics.at(-1).objectId, hiddenId);
+  assert.equal(game.diagnostics.at(-1).materialId, game.id(hidden.material));
+  assert.deepEqual(draws, [0, -1]);
+  game.dispose();
+});

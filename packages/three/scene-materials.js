@@ -242,6 +242,20 @@ export class SceneMaterials {
   #warnedTransmission = new WeakSet();
   #warnedNormalFilter = new WeakSet();
 
+  // These cases have object-specific diagnostics, counters or shader
+  // transforms. Only skip repeated pure checks for the other built-ins.
+  shareable(m) {
+    return !(
+      m.isShaderMaterial ||
+      m.isNodeMaterial ||
+      m.isMeshPhysicalMaterial ||
+      m.emissiveMap ||
+      m.aoMap ||
+      m.envMap ||
+      (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
+    );
+  }
+
   validate(object, m, scene, backend, info, target, strict) {
     if (m.isNodeEffect)
       fail(describeMaterial(object, m, target) + 'colorNode expressions require a QuadMesh.');
