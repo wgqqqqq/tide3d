@@ -29,3 +29,5 @@ export { StaticScatter } from './scatter.js';
 export { Atmosphere } from './atmosphere.js';
 
 export { streamCells } from './regions.js';
+export * from './partition.js';
+export { StaticCluster } from './hlod.js';

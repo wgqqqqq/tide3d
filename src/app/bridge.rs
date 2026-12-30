@@ -521,6 +521,12 @@ impl BatchRenderer {
         self.renderer.clear_environment(device);
     }
 
+    /// Inspect the current host draw table, including hidden allocations.
+    /// O(batches) only when requested. Clear starts a new reporting epoch.
+    pub fn residency(&self) -> crate::driven::BatchResidency {
+        self.renderer.external_residency()
+    }
+
     pub fn remove(&mut self, id: u32) {
         self.poses.remove(id);
         self.shades.remove(id);

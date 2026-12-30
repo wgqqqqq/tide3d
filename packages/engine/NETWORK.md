@@ -36,7 +36,32 @@ game.onTick(({ tick }) => {
 - `grid(列数, 行数, 间距)` 以原点居中，间距默认 20 米。节点下标先沿 +X 再沿 +Z 递增，每个节点依次添加通向 +X、+Z 邻居的边。
 - 自定义图使用 `new RoadNetwork({ nodes: [{ x: 0, z: 0 }, { x: 16, z: 8 }], edges: [[0, 1]] })`。节点和边都从 0 编号。允许孤立节点，不允许自环、重边或长度小于 0.000001 米的边。
 - `roads.path(from, to, closed?)` 按直线边长返回最短路径，包含首尾节点，无路返回 `[]`。例中 `roads.path(3, 5)` 为 `[3, 4, 5]`。第一次调用时才创建预览规划器。同一路网复用开放和最近一次封路的路径表，交替查询这两种状态不会重建。调用 `roads.dispose()` 可释放预览缓存，之后仍可用 `path()` 按需重建。预览和释放均不影响已创建的车队或实际路况。车队自动选路，无需逐车查询。
-- `closed` 是本步要双向封闭的**边下标**，每步传入同一下标即可保持封闭，省略或传 `-1` 即开放所有路段。已有通行权的车允许驶出，新车禁止驶入。每次只支持封闭一条边。
+- `closed` 是本步要双向封闭的**边下标或下标数组**。每步传入完整集合，省略、传 `-1` 或 `[]` 即开放所有路段。已有通行权的车允许驶出，新车禁止驶入。
+
+## 跨区连续运行与同时封路
+
+将相邻地块的道路连成一张图，由世界持有路网和车队。视图只负责选择要显示的实例。卸载西区网格后，无需将移动对象移入新模拟器。以下路网有两条平行通道，封一条时会绕行，同时封闭时两侧断开。
+
+```ts
+const network = RoadNetwork.grid(5, 2);
+const fleet = new NetworkFlow(network, {
+  agents: [{ id: 'bot-1', from: 0, to: 1, goal: 4, speed: 12 }],
+});
+const cuts = network.edges.flatMap(([a, b], i) =>
+  a % 5 === 1 && b % 5 === 2 ? [i] : [],
+);
+const east = { minX: 20, maxX: 50, minZ: -15, maxZ: 15 };
+
+network.path(0, 4, cuts); // []
+fleet.advance(120, cuts, east);
+fleet.stats.stranded;     // 1
+fleet.get('bot-1')?.x;    // -24，处于西侧且未进入观察窗口
+fleet.step([], east);     // 重开，两侧重新连通
+```
+
+- 单张图的 `path`、`nextLanes`、`step` 和 `advance` 接受相同的封闭集合。重复项和顺序不影响结果。SDK 对比集合内容，数组原地修改也能生效。多边表只在变更时通过一份 `Uint32Array` 交给宿主。固定步原子替换整组路况，复用当前和最近一次绕行的路径表，观察窗口不触发重建。
+- 已驶入路段或取得路权的对象可能仍占用封闭路段，见 `occupants`。无可达后续路径的对象计入 `stranded`，到达安全距离后等待，开放时继续。具名路网快照记录当前封闭集合，恢复后仍须在下一步传入希望保持的路况。
+- 纯 Rust 用 [Network::step_closed](../../crates/tide3d-world/src/network.rs)、`route_avoiding`、`next_lanes_avoiding` 和 `prepare_closures`。当前权威拓扑常驻内存，卸载场景不会卸载道路。独立 `regions` 副本不互通，副本与 `GpuNetworkFlow` 仍只支持单边封闭。
 
 ## 点选、跨视图追踪和存档
 

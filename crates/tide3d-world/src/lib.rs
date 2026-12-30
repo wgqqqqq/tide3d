@@ -34,7 +34,7 @@ pub mod workforce;
 pub use ecs::Component;
 pub use identity::{MAX_OBJECT_ID, ObjectId, PersistentId};
 pub use jobs::{Jobs, Schedule, Tick};
-pub use partition::{Cell, WorldPartition};
+pub use partition::{Cell, CellDetail, CellView, PartitionIndex, WorldPartition};
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub use tide3d_core::Vec3;
 

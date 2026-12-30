@@ -129,6 +129,7 @@ export class SceneSync {
       this.#resources.abort();
       throw error;
     } finally {
+      this.#instances.reset();
       this.#resources.drawing = false;
       if (previous && previous !== this.#snapshot?.guard) previous.release();
       this.#resources.flush();

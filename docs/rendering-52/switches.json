@@ -1,0 +1,240 @@
+{
+  "buildId": "918dba9ea149626125997de4a66f891c55e1a474aeb36caf41d323c81eaa23c7",
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "cycles": 20,
+  "ticks": 160,
+  "hosts": {
+    "web": {
+      "backend": "WebGPU",
+      "rounding": {
+        "count": 0,
+        "max": 0,
+        "path": null
+      },
+      "phases": {
+        "west": {
+          "batches": [
+            48,
+            49
+          ],
+          "geometryBytes": [
+            96016,
+            96928
+          ],
+          "instanceBytes": [
+            45424,
+            45832
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            50,
+            51
+          ]
+        },
+        "east": {
+          "batches": [
+            49,
+            49
+          ],
+          "geometryBytes": [
+            96928,
+            96928
+          ],
+          "instanceBytes": [
+            45696,
+            45832
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            51,
+            51
+          ]
+        },
+        "panorama": {
+          "batches": [
+            37,
+            37
+          ],
+          "geometryBytes": [
+            77120,
+            77120
+          ],
+          "instanceBytes": [
+            48756,
+            48892
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            39,
+            39
+          ]
+        },
+        "returnEast": {
+          "batches": [
+            49,
+            49
+          ],
+          "geometryBytes": [
+            96928,
+            96928
+          ],
+          "instanceBytes": [
+            45832,
+            45968
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            51,
+            51
+          ]
+        }
+      },
+      "releasedBatches": 961,
+      "releasedGeometryBytes": 1498184
+    },
+    "macos": {
+      "backend": "Metal",
+      "rounding": {
+        "count": 0,
+        "max": 0,
+        "path": null
+      },
+      "phases": {
+        "west": {
+          "batches": [
+            48,
+            49
+          ],
+          "geometryBytes": [
+            96016,
+            96928
+          ],
+          "instanceBytes": [
+            45424,
+            45832
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            50,
+            51
+          ]
+        },
+        "east": {
+          "batches": [
+            49,
+            49
+          ],
+          "geometryBytes": [
+            96928,
+            96928
+          ],
+          "instanceBytes": [
+            45696,
+            45832
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            51,
+            51
+          ]
+        },
+        "panorama": {
+          "batches": [
+            37,
+            37
+          ],
+          "geometryBytes": [
+            77120,
+            77120
+          ],
+          "instanceBytes": [
+            48756,
+            48892
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            39,
+            39
+          ]
+        },
+        "returnEast": {
+          "batches": [
+            49,
+            49
+          ],
+          "geometryBytes": [
+            96928,
+            96928
+          ],
+          "instanceBytes": [
+            45832,
+            45968
+          ],
+          "baseImages": [
+            2,
+            2
+          ],
+          "surfaceImages": [
+            0,
+            0
+          ],
+          "draws": [
+            51,
+            51
+          ]
+        }
+      },
+      "releasedBatches": 961,
+      "releasedGeometryBytes": 1498184
+    }
+  }
+}

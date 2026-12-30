@@ -751,6 +751,11 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "residency",
+        Func::from(move || state.borrow().bridge.residency().to_vec()),
+    )?;
+    let state = host.clone();
+    api.set(
         "remove",
         Func::from(move |id: u32| state.borrow_mut().retire(Release::Batch(id))),
     )?;

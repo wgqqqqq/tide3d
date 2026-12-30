@@ -488,3 +488,63 @@ test('compile exits warm mode after backend failure and does not report successf
   draw(root);
   renderer.dispose();
 });
+
+test('explicit unload drops hidden and active cell handles without evicting shared images', async () => {
+  const { draw, renderer, backend, active, batches, surfaces, calls } = await fixture();
+  assert.equal(renderer.residency(), null);
+  const map = image(), roughnessMap = image();
+  const material = new T.MeshStandardMaterial({ map, roughnessMap });
+  const root = scene(material);
+  const [permanent] = root.children;
+  draw(root);
+  const [handle] = active.keys();
+  let releases = 0;
+  const remove = backend.remove;
+  backend.remove = (id) => {
+    remove(id);
+    releases++;
+  };
+  backend.residency = () => Float64Array.of(
+    batches.size, active.size, batches.size * 152, batches.size * 68,
+    releases, releases * 152, new Set(batches.values()).size, surfaces.size,
+  );
+  for (let i = 1; i <= 20; i++) {
+    // The same geometry can be observed by multiple objects in one cell.
+    const shape = new T.PlaneGeometry();
+    const group = new T.Group().add(new T.Mesh(shape, material), new T.Mesh(shape, material));
+    root.add(group);
+    const frame = draw(root);
+    assert.equal(frame.geometryUploads, 1);
+    assert.equal(frame.textureBytes, 0);
+    assert.equal(active.size, 2);
+    root.remove(group);
+    shape.dispose();
+    shape.dispose();
+    assert.deepEqual(renderer.residency(), {
+      batches: 1,
+      activeBatches: 1,
+      geometryBytes: 152,
+      instanceBytes: 68,
+      releasedBatches: i,
+      releasedGeometryBytes: 152 * i,
+      baseImages: 1,
+      surfaceImages: 1,
+    });
+    assert.equal(draw(root).geometryUploads, 0);
+    assert.deepEqual([...active.keys()], [handle]);
+    assert.equal(shape._listeners.dispose.length, 0);
+  }
+  assert.equal(calls.filter((op) => op === 'acquire').length, 1);
+  permanent.geometry.dispose();
+  assert.equal(renderer.residency().baseImages + renderer.residency().surfaceImages, 0);
+  const other = scene(new T.MeshBasicMaterial());
+  draw(other);
+  draw(new T.Scene());
+  assert.equal(renderer.residency().batches, 1);
+  assert.equal(renderer.residency().activeBatches, 0);
+  other.children[0].geometry.dispose();
+  assert.equal(renderer.residency().geometryBytes, 0);
+  for (const asset of [map, roughnessMap, material]) assert.equal(asset._listeners.dispose.length, 0);
+  renderer.dispose();
+  assert.equal(renderer.residency(), null);
+});

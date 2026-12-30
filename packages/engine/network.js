@@ -13,6 +13,45 @@ const validNode = (id, n) => Number.isInteger(id) && id >= 0 && id < n;
 function checkEdge(id, n) {
   if (id !== -1 && !validNode(id, n)) throw RangeError('Invalid closed edge');
 }
+// Each native graph keeps one staged multi-edge packet. Reuse it across
+// views and ticks, even if the caller reconstructs or reorders the list.
+const staged = -2;
+class Closures {
+  #packet;
+  #last;
+  encode(world, edges, count) {
+    if (!Array.isArray(edges)) {
+      checkEdge(edges, count);
+      return edges;
+    }
+    if (edges.length === 0) return -1;
+    const previous = this.#last;
+    let same = previous?.length === edges.length;
+    for (let i = 0; i < edges.length; i++) {
+      if (!validNode(edges[i], count)) throw RangeError('Invalid closed edge');
+      if (same && previous[i] !== edges[i]) same = false;
+    }
+    if (edges.length === 1) return edges[0];
+    if (same) return staged;
+    const packet = Uint32Array.from(new Set(edges)).sort();
+    if (packet.length === 1) return packet[0];
+    if (
+      this.#packet?.length !== packet.length ||
+      packet.some((edge, i) => this.#packet[i] !== edge)
+    ) {
+      if (!world.stageClosures)
+        throw Error('TIDE_MISSING_NETWORK_CLOSURES: rebuild the Tide3D host');
+      world.stageClosures(packet);
+      this.#packet = packet;
+    }
+    this.#last = edges.slice();
+    return staged;
+  }
+  key(code) {
+    return code === staged ? this.#packet : code;
+  }
+}
+
 function create(road, { offset = 1.35, gap = 4, agents, regions, parallel = true }) {
   if (!(road instanceof RoadNetwork)) throw TypeError('Expected RoadNetwork');
   if (!Array.isArray(agents) || !Number.isFinite(offset) || !Number.isFinite(gap))
@@ -74,6 +113,7 @@ function create(road, { offset = 1.35, gap = 4, agents, regions, parallel = true
 export class RoadNetwork {
   #planner;
   #prepared = -1;
+  #closures = new Closures();
   static grid(columns, rows, spacing = 20) {
     if (
       !Number.isInteger(columns) ||
@@ -130,24 +170,28 @@ export class RoadNetwork {
   path(from, to, closed = -1) {
     if (!validNode(from, this.nodes.length) || !validNode(to, this.nodes.length))
       throw RangeError('Invalid route endpoint');
-    return Array.from(this.#routes(closed).route(from, to, closed));
+    const code = this.#routes(closed);
+    return Array.from(this.#planner.route(from, to, code));
   }
   nextLanes(closed = -1) {
-    return this.#routes(closed).nextLanes(closed);
+    const code = this.#routes(closed);
+    return this.#planner.nextLanes(code);
   }
   #routes(closed) {
-    checkEdge(closed, this.edges.length);
     const planner = (this.#planner ??= create(this, { agents: [] }));
+    const code = this.#closures.encode(planner, closed, this.edges.length);
+    const key = this.#closures.key(code);
     // The open table is permanent. Reading it should not evict a detour.
-    if (closed !== -1 && this.#prepared !== closed) {
-      planner.prepareRoute?.(closed);
-      this.#prepared = closed;
+    if (code !== -1 && this.#prepared !== key) {
+      planner.prepareRoute?.(code);
+      this.#prepared = key;
     }
-    return planner;
+    return code;
   }
   dispose() {
     this.#planner?.free?.();
     this.#planner = undefined;
+    this.#closures = new Closures();
     this.#prepared = -1;
   }
 }
@@ -173,6 +217,7 @@ function pose(p, i, keys) {
 export class NetworkFlow {
   #world;
   #edgeCount;
+  #closures = new Closures();
   #regions;
   #capacity;
   #bound;
@@ -212,7 +257,6 @@ export class NetworkFlow {
   }
   #read(count, closure, view) {
     if (!this.#world) throw Error('NetworkFlow disposed');
-    const { region, edge: closed } = closureTarget(closure, this.#regions, this.#edgeCount);
     let x0 = -Infinity,
       z0 = -Infinity,
       x1 = Infinity,
@@ -227,6 +271,8 @@ export class NetworkFlow {
       z1 = maxZ;
     }
     if (this.#regions) {
+      if (Array.isArray(closure)) throw RangeError('Multiple closures require a single network');
+      const { region, edge: closed } = closureTarget(closure, this.#regions, this.#edgeCount);
       if (region && !this.#world.advanceRegionsIn)
         throw Error('TIDE_MISSING_REGION_TARGET: rebuild the Tide3D host');
       const packet = region
@@ -241,6 +287,7 @@ export class NetworkFlow {
       if (this.#bound) updateInstances(this.#bound, stats.visible);
       return stats;
     }
+    const closed = this.#closures.encode(this.#world, closure, this.#edgeCount);
     if (this.#world.advancePacked) {
       const packet = this.#world.advancePacked(count, closed, x0, z0, x1, z1);
       const { buffer, byteOffset, byteLength } = packet;
@@ -414,6 +461,7 @@ export class NetworkFlow {
     this.#world?.free?.();
     this.#world =
       this.#regions =
+      this.#closures =
       this.#matrices =
       this.#ids =
       this.#keys =

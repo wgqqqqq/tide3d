@@ -1,0 +1,210 @@
+[
+  {
+    "scene": "guard",
+    "tick": 230,
+    "web": {
+      "r51": "10b738693426b8e970b1734d83f91a55fbfdf99970d126614f15fdc50fb5831e",
+      "r52": "10b738693426b8e970b1734d83f91a55fbfdf99970d126614f15fdc50fb5831e",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "758dbd83c29dd637f7f9da1095c108cc0bc284ff86cdaa78d91dc7a1d40a1570",
+      "r52": "758dbd83c29dd637f7f9da1095c108cc0bc284ff86cdaa78d91dc7a1d40a1570",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 1.11786068,
+      "changed": 3364,
+      "peak": 239,
+      "over16": 2996
+    },
+    "middleRows160to319": {
+      "mae": 0.00000651,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "guard",
+    "tick": 540,
+    "web": {
+      "r51": "9e2ce5d1e3f80bff0fcef930a4e910e253c7febaf8e5cea333ff3a7590eb92d9",
+      "r52": "9e2ce5d1e3f80bff0fcef930a4e910e253c7febaf8e5cea333ff3a7590eb92d9",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "0b7caa76ff83ab789c0da7841bd0aff9b7a1393ed9121b72eec9a8a6a165347e",
+      "r52": "0b7caa76ff83ab789c0da7841bd0aff9b7a1393ed9121b72eec9a8a6a165347e",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 1.70484635,
+      "changed": 5248,
+      "peak": 239,
+      "over16": 4703
+    },
+    "middleRows160to319": {
+      "mae": 0.00000651,
+      "changed": 2,
+      "peak": 1,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "main",
+    "tick": 283,
+    "web": {
+      "r51": "15bbeefd33fca39eb046f170904e9f7f345bca70692f2e85e614a14b4f44cb1c",
+      "r52": "15bbeefd33fca39eb046f170904e9f7f345bca70692f2e85e614a14b4f44cb1c",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "cf6d18eb320979ee88b10f21bf74714a6155d18d6daebe1c9b9c3a1c87185a9b",
+      "r52": "cf6d18eb320979ee88b10f21bf74714a6155d18d6daebe1c9b9c3a1c87185a9b",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 0.70869271,
+      "changed": 2459,
+      "peak": 239,
+      "over16": 2172
+    },
+    "middleRows160to319": {
+      "mae": 0.00001302,
+      "changed": 4,
+      "peak": 1,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "main",
+    "tick": 1320,
+    "web": {
+      "r51": "db8c59894c73d3bb049df09258d3a576f99199e28199f6a08dc1c23a5414480a",
+      "r52": "db8c59894c73d3bb049df09258d3a576f99199e28199f6a08dc1c23a5414480a",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "r52": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 0.66318099,
+      "changed": 2388,
+      "peak": 239,
+      "over16": 2135
+    },
+    "middleRows160to319": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "rpg",
+    "tick": 810,
+    "web": {
+      "r51": "2d3352651df06d0f314ff1de7dc0236521b561247b3b2e7e193b6aef572e3ba4",
+      "r52": "2d3352651df06d0f314ff1de7dc0236521b561247b3b2e7e193b6aef572e3ba4",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "a28b7f514a37f92439830cdc610f2349564ada25c541e9f67ba19d15ac4ad824",
+      "r52": "a28b7f514a37f92439830cdc610f2349564ada25c541e9f67ba19d15ac4ad824",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 1.77398047,
+      "changed": 5629,
+      "peak": 239,
+      "over16": 5074
+    },
+    "middleRows160to319": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "rpg",
+    "tick": 2750,
+    "web": {
+      "r51": "f46474f6881193994456d16f06a37b1c08568cef75fc9bd19015ba279e63d7fd",
+      "r52": "f46474f6881193994456d16f06a37b1c08568cef75fc9bd19015ba279e63d7fd",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "36902e9c0aad897f8314fffb4cc0be0a783af4d354fa61bc310e838ce740b958",
+      "r52": "36902e9c0aad897f8314fffb4cc0be0a783af4d354fa61bc310e838ce740b958",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 0.85980599,
+      "changed": 3044,
+      "peak": 239,
+      "over16": 2749
+    },
+    "middleRows160to319": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "rescue",
+    "tick": 810,
+    "web": {
+      "r51": "2d3352651df06d0f314ff1de7dc0236521b561247b3b2e7e193b6aef572e3ba4",
+      "r52": "2d3352651df06d0f314ff1de7dc0236521b561247b3b2e7e193b6aef572e3ba4",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "a28b7f514a37f92439830cdc610f2349564ada25c541e9f67ba19d15ac4ad824",
+      "r52": "a28b7f514a37f92439830cdc610f2349564ada25c541e9f67ba19d15ac4ad824",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 1.77398047,
+      "changed": 5629,
+      "peak": 239,
+      "over16": 5074
+    },
+    "middleRows160to319": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  },
+  {
+    "scene": "rescue",
+    "tick": 2750,
+    "web": {
+      "r51": "d2ae1a7629d933c3d704191474b3e2c63b3d35bfcf4f180aa9386a31a06e63d3",
+      "r52": "d2ae1a7629d933c3d704191474b3e2c63b3d35bfcf4f180aa9386a31a06e63d3",
+      "sameBytes": true
+    },
+    "macos": {
+      "r51": "4fb44f63c02a715d795a33a04c178b57077f10a9584eaf0a0d461d314ecaa3d0",
+      "r52": "4fb44f63c02a715d795a33a04c178b57077f10a9584eaf0a0d461d314ecaa3d0",
+      "sameBytes": true
+    },
+    "crossHost": {
+      "mae": 0.85848698,
+      "changed": 3015,
+      "peak": 239,
+      "over16": 2715
+    },
+    "middleRows160to319": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  }
+]

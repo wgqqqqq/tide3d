@@ -255,6 +255,31 @@ export class TideRenderer {
   getContext() {
     return renderbufferQueries;
   }
+  // Opt-in only. Reading live host buffers requires no GPU readback and
+  // includes dormant scene batches that a draw counter cannot observe.
+  residency() {
+    if (!this.#backend?.residency) return null;
+    const [
+      batches,
+      activeBatches,
+      geometryBytes,
+      instanceBytes,
+      releasedBatches,
+      releasedGeometryBytes,
+      baseImages,
+      surfaceImages,
+    ] = this.#backend.residency();
+    return {
+      batches,
+      activeBatches,
+      geometryBytes,
+      instanceBytes,
+      releasedBatches,
+      releasedGeometryBytes,
+      baseImages,
+      surfaceImages,
+    };
+  }
   getRenderTarget() {
     return this.#target;
   }

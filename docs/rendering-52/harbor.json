@@ -1,0 +1,424 @@
+{
+  "version": 1,
+  "rev": "9696aae61f39a38bdd3564ccb334475744690156",
+  "entry": "examples/lantern-harbor/main.ts",
+  "input": "examples/lantern-harbor/replay.json",
+  "buildId": "918dba9ea149626125997de4a66f891c55e1a474aeb36caf41d323c81eaa23c7",
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "seed": 42,
+  "ticks": 1800,
+  "stillTick": 1141,
+  "tickHz": 60,
+  "maxInFlight": 1,
+  "longThresholdMs": 25,
+  "resolution": [
+    640,
+    400
+  ],
+  "shadows": true,
+  "layers": "3d+hud",
+  "system": {
+    "arch": "arm64",
+    "release": "27.2.0",
+    "cpu": "Apple M4"
+  },
+  "inputEvents": 54,
+  "inputHash": "5e15686158b2a28b9658a53023d2f570ea4b984be1600888eaf9ebae05c0e436",
+  "logic": {
+    "runId": "run-3b29aba19b01fcb2c6ee2c7eca55964ee67e2d9426d1bb527e1ac052dbe260b8",
+    "logicMs": 151.37627600000067,
+    "frames": 0
+  },
+  "hosts": {
+    "web": {
+      "frames": 1800,
+      "pipelines": {
+        "prewarm": {
+          "rasterPipelineCreations": 3,
+          "rasterPipelineCount": 3,
+          "elapsedMs": 56.09999990463257
+        },
+        "firstCreations": 1,
+        "laterCreations": 0,
+        "lastCount": 4
+      },
+      "membershipHits": {
+        "mean": 37.7833,
+        "median": 40,
+        "p95": 42,
+        "p99": 42,
+        "max": 42
+      },
+      "membershipChecks": {
+        "mean": 92.9094,
+        "median": 91,
+        "p95": 100,
+        "p99": 100,
+        "max": 103
+      },
+      "worldBytes": {
+        "mean": 0,
+        "median": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "worldPatchRows": {
+        "mean": 0,
+        "median": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "replayLagMs": 2.1,
+      "steppedFrames": 1800,
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "three": "188",
+      "gameSetupMs": 15.600000381469727,
+      "deviceSetupMs": null,
+      "firstMs": 32.6,
+      "elapsedMs": 30002.1,
+      "completedFps": 59.9958,
+      "draws": {
+        "mean": 47.7661,
+        "median": 48,
+        "p95": 52,
+        "p99": 54,
+        "max": 54
+      },
+      "triangles": {
+        "mean": 15703.71,
+        "median": 15638,
+        "p95": 15830,
+        "p99": 20212,
+        "max": 20212
+      },
+      "logicMs": {
+        "mean": 0.1528,
+        "median": 0.1,
+        "p95": 0.3,
+        "p99": 0.4,
+        "max": 2.8
+      },
+      "matrixMs": {
+        "mean": 0.0338,
+        "median": 0,
+        "p95": 0.1,
+        "p99": 0.2,
+        "max": 0.4
+      },
+      "batchMs": {
+        "mean": 0.2749,
+        "median": 0.3,
+        "p95": 0.5,
+        "p99": 0.6,
+        "max": 0.9
+      },
+      "syncMs": {
+        "mean": 0.2056,
+        "median": 0.2,
+        "p95": 0.4,
+        "p99": 0.5,
+        "max": 1.6
+      },
+      "callbackMs": null,
+      "submitMs": null,
+      "cpuMs": {
+        "mean": 1.1862,
+        "median": 1.2,
+        "p95": 2.1,
+        "p99": 2.4,
+        "max": 20.6
+      },
+      "waitMs": {
+        "mean": 4.2049,
+        "median": 4.1,
+        "p95": 6.6,
+        "p99": 8.6,
+        "max": 13.3
+      },
+      "fullMs": {
+        "mean": 5.3911,
+        "median": 5.2,
+        "p95": 8.4,
+        "p99": 10.1,
+        "max": 32.6
+      },
+      "intervalMs": {
+        "mean": 16.6749,
+        "median": 16.7,
+        "p95": 17.5,
+        "p99": 17.7,
+        "max": 33.2
+      },
+      "afterCompletionMs": {
+        "mean": 11.283,
+        "median": 11.5,
+        "p95": 13.8,
+        "p99": 14.4,
+        "max": 15.7
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 1,
+      "longIntervals": 1,
+      "longAfterOverBudget": 1,
+      "longest": [
+        {
+          "tick": 1,
+          "intervalMs": 33.2,
+          "logicMs": 1.6,
+          "cpuMs": 20.6,
+          "submitMs": null,
+          "waitMs": 12,
+          "fullMs": 32.6,
+          "afterCompletionMs": 0.6
+        }
+      ],
+      "rounding": {
+        "count": 0,
+        "max": 0,
+        "path": null
+      },
+      "gameplayMatched": true,
+      "change": {
+        "mae": 62.1884987,
+        "changed": 233134,
+        "peak": 253,
+        "over16": 226718
+      }
+    },
+    "macos": {
+      "frames": 1800,
+      "pipelines": {
+        "prewarm": {
+          "elapsedMs": 20.950624999999988,
+          "rasterPipelineCount": 3,
+          "rasterPipelineCreations": 3
+        },
+        "firstCreations": 1,
+        "laterCreations": 0,
+        "lastCount": 4
+      },
+      "membershipHits": {
+        "mean": 37.7833,
+        "median": 40,
+        "p95": 42,
+        "p99": 42,
+        "max": 42
+      },
+      "membershipChecks": {
+        "mean": 92.9094,
+        "median": 91,
+        "p95": 100,
+        "p99": 100,
+        "max": 103
+      },
+      "worldBytes": {
+        "mean": 162.7067,
+        "median": 48,
+        "p95": 400,
+        "p99": 400,
+        "max": 800
+      },
+      "worldPatchRows": {
+        "mean": 5.5722,
+        "median": 1,
+        "p95": 15,
+        "p99": 15,
+        "max": 15
+      },
+      "replayLagMs": 0,
+      "steppedFrames": 1800,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 29.398834,
+      "deviceSetupMs": 14.87525,
+      "firstMs": 22.7687,
+      "elapsedMs": 29993.9654,
+      "completedFps": 60.0121,
+      "draws": {
+        "mean": 47.7661,
+        "median": 48,
+        "p95": 52,
+        "p99": 54,
+        "max": 54
+      },
+      "triangles": {
+        "mean": 15703.71,
+        "median": 15638,
+        "p95": 15830,
+        "p99": 20212,
+        "max": 20212
+      },
+      "logicMs": {
+        "mean": 0.3635,
+        "median": 0.33,
+        "p95": 0.5014,
+        "p99": 1.474,
+        "max": 10.3406
+      },
+      "matrixMs": {
+        "mean": 0.2692,
+        "median": 0.2758,
+        "p95": 0.3965,
+        "p99": 0.4897,
+        "max": 1.5649
+      },
+      "batchMs": {
+        "mean": 1.5678,
+        "median": 1.6447,
+        "p95": 2.108,
+        "p99": 2.3022,
+        "max": 2.858
+      },
+      "syncMs": {
+        "mean": 1.1706,
+        "median": 1.1684,
+        "p95": 1.7655,
+        "p99": 1.9578,
+        "max": 2.4568
+      },
+      "callbackMs": {
+        "mean": 4.0921,
+        "median": 4.1458,
+        "p95": 5.5048,
+        "p99": 6.2282,
+        "max": 14.8268
+      },
+      "submitMs": {
+        "mean": 0.0343,
+        "median": 0.0316,
+        "p95": 0.0565,
+        "p99": 0.0859,
+        "max": 0.6066
+      },
+      "cpuMs": {
+        "mean": 4.3287,
+        "median": 4.3695,
+        "p95": 5.8225,
+        "p99": 6.6322,
+        "max": 15.016
+      },
+      "waitMs": {
+        "mean": 3.0423,
+        "median": 2.627,
+        "p95": 5.671,
+        "p99": 8.7113,
+        "max": 11.6242
+      },
+      "fullMs": {
+        "mean": 7.371,
+        "median": 7.2038,
+        "p95": 10.1131,
+        "p99": 12.6435,
+        "max": 22.7687
+      },
+      "intervalMs": {
+        "mean": 16.6681,
+        "median": 16.6567,
+        "p95": 19.8661,
+        "p99": 21.0188,
+        "max": 22.7697
+      },
+      "afterCompletionMs": {
+        "mean": 9.2975,
+        "median": 9.3679,
+        "p95": 13.8348,
+        "p99": 15.3607,
+        "max": 17.7346
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 2,
+      "longIntervals": 0,
+      "longAfterOverBudget": 0,
+      "longest": [],
+      "rounding": {
+        "count": 0,
+        "max": 0,
+        "path": null
+      },
+      "gameplayMatched": true,
+      "change": {
+        "mae": 62.1884974,
+        "changed": 233134,
+        "peak": 253,
+        "over16": 226718
+      }
+    }
+  },
+  "gameplay": {
+    "arrival": 816,
+    "rerouted": 3,
+    "receipts": 1,
+    "checkpoints": 28,
+    "selected": 1,
+    "tracking": {
+      "moving": 100,
+      "interval": [
+        1141,
+        1205
+      ],
+      "tracked": "walker-27",
+      "views": [
+        {
+          "tick": 1100,
+          "slot": 23,
+          "submitted": 44,
+          "xzCm": [
+            341,
+            239
+          ]
+        },
+        {
+          "tick": 1141,
+          "slot": 26,
+          "submitted": 100,
+          "xzCm": [
+            403,
+            239
+          ]
+        },
+        {
+          "tick": 1205,
+          "slot": 26,
+          "submitted": 100,
+          "xzCm": [
+            502,
+            239
+          ]
+        },
+        {
+          "tick": 1235,
+          "slot": 23,
+          "submitted": 45,
+          "xzCm": [
+            548,
+            239
+          ]
+        }
+      ]
+    },
+    "districtChanges": 8
+  },
+  "crossHost": {
+    "1141": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "1800": {
+      "mae": 0.00000391,
+      "changed": 3,
+      "peak": 1,
+      "over16": 0
+    }
+  },
+  "ok": true
+}

@@ -1,0 +1,1861 @@
+{
+  "buildId": "918dba9ea149626125997de4a66f891c55e1a474aeb36caf41d323c81eaa23c7",
+  "hosts": {
+    "web": [
+      {
+        "tick": 1,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 2,
+        "releasedGeometryBytes": 2200,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 3,
+        "batches": 50,
+        "activeBatches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 17,
+        "batches": 50,
+        "activeBatches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 18,
+        "batches": 50,
+        "activeBatches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 23,
+        "batches": 50,
+        "activeBatches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 24,
+        "batches": 49,
+        "activeBatches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 44,
+        "batches": 49,
+        "activeBatches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 52,
+        "batches": 49,
+        "activeBatches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 100,
+        "batches": 49,
+        "activeBatches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 174,
+        "batches": 49,
+        "activeBatches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 232,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 253,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 302,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 445,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 562,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 610,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 651,
+        "batches": 44,
+        "activeBatches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 768,
+        "batches": 50,
+        "activeBatches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 54,
+        "releasedGeometryBytes": 87144,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 815,
+        "batches": 50,
+        "activeBatches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 54,
+        "releasedGeometryBytes": 87144,
+        "baseImages": 2,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 816,
+        "batches": 52,
+        "activeBatches": 52,
+        "geometryBytes": 100792,
+        "instanceBytes": 46036,
+        "releasedBatches": 54,
+        "releasedGeometryBytes": 87144,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1010,
+        "batches": 45,
+        "activeBatches": 45,
+        "geometryBytes": 93480,
+        "instanceBytes": 48824,
+        "releasedBatches": 71,
+        "releasedGeometryBytes": 112440,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1100,
+        "batches": 46,
+        "activeBatches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 71,
+        "releasedGeometryBytes": 112440,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1141,
+        "batches": 40,
+        "activeBatches": 40,
+        "geometryBytes": 80984,
+        "instanceBytes": 48960,
+        "releasedBatches": 79,
+        "releasedGeometryBytes": 128600,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1205,
+        "batches": 40,
+        "activeBatches": 40,
+        "geometryBytes": 80984,
+        "instanceBytes": 48960,
+        "releasedBatches": 79,
+        "releasedGeometryBytes": 128600,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1235,
+        "batches": 46,
+        "activeBatches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 81,
+        "releasedGeometryBytes": 131560,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1432,
+        "batches": 45,
+        "activeBatches": 45,
+        "geometryBytes": 93480,
+        "instanceBytes": 48824,
+        "releasedBatches": 82,
+        "releasedGeometryBytes": 132264,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1530,
+        "batches": 46,
+        "activeBatches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 82,
+        "releasedGeometryBytes": 132264,
+        "baseImages": 3,
+        "surfaceImages": 0
+      },
+      {
+        "tick": 1800,
+        "batches": 46,
+        "activeBatches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 82,
+        "releasedGeometryBytes": 132264,
+        "baseImages": 3,
+        "surfaceImages": 0
+      }
+    ],
+    "macos": [
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 2,
+        "releasedGeometryBytes": 2200,
+        "surfaceImages": 0,
+        "tick": 1
+      },
+      {
+        "activeBatches": 50,
+        "baseImages": 2,
+        "batches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "surfaceImages": 0,
+        "tick": 3
+      },
+      {
+        "activeBatches": 50,
+        "baseImages": 2,
+        "batches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "surfaceImages": 0,
+        "tick": 17
+      },
+      {
+        "activeBatches": 50,
+        "baseImages": 2,
+        "batches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "surfaceImages": 0,
+        "tick": 18
+      },
+      {
+        "activeBatches": 50,
+        "baseImages": 2,
+        "batches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 12,
+        "releasedGeometryBytes": 20184,
+        "surfaceImages": 0,
+        "tick": 23
+      },
+      {
+        "activeBatches": 49,
+        "baseImages": 2,
+        "batches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "surfaceImages": 0,
+        "tick": 24
+      },
+      {
+        "activeBatches": 49,
+        "baseImages": 2,
+        "batches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "surfaceImages": 0,
+        "tick": 44
+      },
+      {
+        "activeBatches": 49,
+        "baseImages": 2,
+        "batches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "surfaceImages": 0,
+        "tick": 52
+      },
+      {
+        "activeBatches": 49,
+        "baseImages": 2,
+        "batches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "surfaceImages": 0,
+        "tick": 100
+      },
+      {
+        "activeBatches": 49,
+        "baseImages": 2,
+        "batches": 49,
+        "geometryBytes": 96928,
+        "instanceBytes": 45832,
+        "releasedBatches": 28,
+        "releasedGeometryBytes": 44568,
+        "surfaceImages": 0,
+        "tick": 174
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 232
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 253
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 302
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 445
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 562
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 610
+      },
+      {
+        "activeBatches": 44,
+        "baseImages": 2,
+        "batches": 44,
+        "geometryBytes": 91024,
+        "instanceBytes": 48756,
+        "releasedBatches": 44,
+        "releasedGeometryBytes": 69160,
+        "surfaceImages": 0,
+        "tick": 651
+      },
+      {
+        "activeBatches": 50,
+        "baseImages": 2,
+        "batches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 54,
+        "releasedGeometryBytes": 87144,
+        "surfaceImages": 0,
+        "tick": 768
+      },
+      {
+        "activeBatches": 50,
+        "baseImages": 2,
+        "batches": 50,
+        "geometryBytes": 97632,
+        "instanceBytes": 45900,
+        "releasedBatches": 54,
+        "releasedGeometryBytes": 87144,
+        "surfaceImages": 0,
+        "tick": 815
+      },
+      {
+        "activeBatches": 52,
+        "baseImages": 3,
+        "batches": 52,
+        "geometryBytes": 100792,
+        "instanceBytes": 46036,
+        "releasedBatches": 54,
+        "releasedGeometryBytes": 87144,
+        "surfaceImages": 0,
+        "tick": 816
+      },
+      {
+        "activeBatches": 45,
+        "baseImages": 3,
+        "batches": 45,
+        "geometryBytes": 93480,
+        "instanceBytes": 48824,
+        "releasedBatches": 71,
+        "releasedGeometryBytes": 112440,
+        "surfaceImages": 0,
+        "tick": 1010
+      },
+      {
+        "activeBatches": 46,
+        "baseImages": 3,
+        "batches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 71,
+        "releasedGeometryBytes": 112440,
+        "surfaceImages": 0,
+        "tick": 1100
+      },
+      {
+        "activeBatches": 40,
+        "baseImages": 3,
+        "batches": 40,
+        "geometryBytes": 80984,
+        "instanceBytes": 48960,
+        "releasedBatches": 79,
+        "releasedGeometryBytes": 128600,
+        "surfaceImages": 0,
+        "tick": 1141
+      },
+      {
+        "activeBatches": 40,
+        "baseImages": 3,
+        "batches": 40,
+        "geometryBytes": 80984,
+        "instanceBytes": 48960,
+        "releasedBatches": 79,
+        "releasedGeometryBytes": 128600,
+        "surfaceImages": 0,
+        "tick": 1205
+      },
+      {
+        "activeBatches": 46,
+        "baseImages": 3,
+        "batches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 81,
+        "releasedGeometryBytes": 131560,
+        "surfaceImages": 0,
+        "tick": 1235
+      },
+      {
+        "activeBatches": 45,
+        "baseImages": 3,
+        "batches": 45,
+        "geometryBytes": 93480,
+        "instanceBytes": 48824,
+        "releasedBatches": 82,
+        "releasedGeometryBytes": 132264,
+        "surfaceImages": 0,
+        "tick": 1432
+      },
+      {
+        "activeBatches": 46,
+        "baseImages": 3,
+        "batches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 82,
+        "releasedGeometryBytes": 132264,
+        "surfaceImages": 0,
+        "tick": 1530
+      },
+      {
+        "activeBatches": 46,
+        "baseImages": 3,
+        "batches": 46,
+        "geometryBytes": 94184,
+        "instanceBytes": 48892,
+        "releasedBatches": 82,
+        "releasedGeometryBytes": 132264,
+        "surfaceImages": 0,
+        "tick": 1800
+      }
+    ]
+  },
+  "samples": [
+    {
+      "tick": 1,
+      "selected": "truck-2",
+      "xzCm": [
+        -796,
+        62
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 3,
+      "retired": 0,
+      "updates": 1,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 3,
+      "selected": "truck-0",
+      "xzCm": [
+        -788,
+        62
+      ],
+      "near": [
+        "-1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 5,
+      "retired": 3,
+      "updates": 2,
+      "clusters": [
+        {
+          "id": "-1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        },
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 17,
+      "selected": "truck-0",
+      "xzCm": [
+        -732,
+        62
+      ],
+      "near": [
+        "-1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 5,
+      "retired": 3,
+      "updates": 2,
+      "clusters": [
+        {
+          "id": "-1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        },
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 18,
+      "selected": "truck-0",
+      "xzCm": [
+        -728,
+        62
+      ],
+      "near": [
+        "-1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 5,
+      "retired": 3,
+      "updates": 2,
+      "clusters": [
+        {
+          "id": "-1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        },
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 23,
+      "selected": "truck-0",
+      "xzCm": [
+        -708,
+        62
+      ],
+      "near": [
+        "-1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 5,
+      "retired": 3,
+      "updates": 2,
+      "clusters": [
+        {
+          "id": "-1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        },
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 24,
+      "selected": "truck-0",
+      "xzCm": [
+        -704,
+        62
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 6,
+      "retired": 4,
+      "updates": 3,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": false,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 44,
+      "selected": "truck-0",
+      "xzCm": [
+        -621,
+        61
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 6,
+      "retired": 4,
+      "updates": 3,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": false,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 52,
+      "selected": "truck-0",
+      "xzCm": [
+        -576,
+        60
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 6,
+      "retired": 4,
+      "updates": 3,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 100,
+      "selected": "truck-0",
+      "xzCm": [
+        -398,
+        2
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 6,
+      "retired": 4,
+      "updates": 3,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 174,
+      "selected": "truck-0",
+      "xzCm": [
+        -338,
+        -296
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 6,
+      "retired": 4,
+      "updates": 3,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 232,
+      "selected": "truck-0",
+      "xzCm": [
+        -341,
+        -544
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 253,
+      "selected": "truck-0",
+      "xzCm": [
+        -346,
+        -610
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 302,
+      "selected": "truck-1",
+      "xzCm": [
+        -298,
+        -645
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 445,
+      "selected": "truck-0",
+      "xzCm": [
+        290,
+        -644
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 562,
+      "selected": "truck-0",
+      "xzCm": [
+        339,
+        -352
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 610,
+      "selected": "truck-0",
+      "xzCm": [
+        343,
+        -136
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 651,
+      "selected": "truck-1",
+      "xzCm": [
+        400,
+        4
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 9,
+      "retired": 6,
+      "updates": 4,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 768,
+      "selected": "truck-0",
+      "xzCm": [
+        872,
+        62
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 11,
+      "retired": 9,
+      "updates": 5,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 815,
+      "selected": "truck-0",
+      "xzCm": [
+        1079,
+        49
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 11,
+      "retired": 9,
+      "updates": 5,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 816,
+      "selected": "truck-0",
+      "xzCm": [
+        1082,
+        48
+      ],
+      "near": [
+        "1,0"
+      ],
+      "far": [
+        "0,0"
+      ],
+      "loaded": 11,
+      "retired": 9,
+      "updates": 5,
+      "clusters": [
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:near",
+          "detail": "near",
+          "parts": 42,
+          "triangles": 880,
+          "sourceTriangles": 880,
+          "drawables": 16
+        }
+      ],
+      "carrierCell": "1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1010,
+      "selected": "truck-1",
+      "xzCm": [
+        630,
+        -61
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 14,
+      "retired": 11,
+      "updates": 6,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1100,
+      "selected": "walker-27",
+      "xzCm": [
+        426,
+        -61
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 14,
+      "retired": 11,
+      "updates": 6,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1141,
+      "selected": "walker-27",
+      "xzCm": [
+        292,
+        -61
+      ],
+      "near": [],
+      "far": [
+        "-1,0",
+        "0,0",
+        "1,0"
+      ],
+      "loaded": 15,
+      "retired": 12,
+      "updates": 7,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1205,
+      "selected": "walker-27",
+      "xzCm": [
+        14,
+        -61
+      ],
+      "near": [],
+      "far": [
+        "-1,0",
+        "0,0",
+        "1,0"
+      ],
+      "loaded": 15,
+      "retired": 12,
+      "updates": 7,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:far",
+          "detail": "far",
+          "parts": 21,
+          "triangles": 252,
+          "sourceTriangles": 380,
+          "drawables": 1
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1235,
+      "selected": "walker-27",
+      "xzCm": [
+        -106,
+        -61
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 16,
+      "retired": 13,
+      "updates": 8,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1432,
+      "selected": "truck-1",
+      "xzCm": [
+        -894,
+        -61
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 16,
+      "retired": 13,
+      "updates": 8,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1530,
+      "selected": "truck-1",
+      "xzCm": [
+        -1118,
+        33
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 16,
+      "retired": 13,
+      "updates": 8,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        }
+      ],
+      "carrierCell": "-1,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    },
+    {
+      "tick": 1800,
+      "selected": "truck-1",
+      "xzCm": [
+        -34,
+        62
+      ],
+      "near": [
+        "0,0"
+      ],
+      "far": [
+        "-1,0",
+        "1,0"
+      ],
+      "loaded": 16,
+      "retired": 13,
+      "updates": 8,
+      "clusters": [
+        {
+          "id": "-1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "1,0:far",
+          "detail": "far",
+          "parts": 42,
+          "triangles": 504,
+          "sourceTriangles": 760,
+          "drawables": 1
+        },
+        {
+          "id": "0,0:near",
+          "detail": "near",
+          "parts": 21,
+          "triangles": 440,
+          "sourceTriangles": 440,
+          "drawables": 8
+        }
+      ],
+      "carrierCell": "0,0",
+      "carrierVisible": true,
+      "blocked": false,
+      "stranded": 0
+    }
+  ]
+}

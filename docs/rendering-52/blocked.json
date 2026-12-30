@@ -1,0 +1,372 @@
+{
+  "buildId": "918dba9ea149626125997de4a66f891c55e1a474aeb36caf41d323c81eaa23c7",
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "ticks": 1800,
+  "seed": 42,
+  "closed": {
+    "inputHash": "7aab03933f854537b9594775c2ffee58ec54f33486575436216e382f60a5ed42",
+    "samples": [
+      {
+        "tick": 3,
+        "xzCm": [
+          -788,
+          62
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 18,
+        "xzCm": [
+          -728,
+          62
+        ],
+        "stranded": 2,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 24,
+        "xzCm": [
+          -704,
+          62
+        ],
+        "stranded": 2,
+        "visible": false,
+        "receipts": 0
+      },
+      {
+        "tick": 44,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": false,
+        "receipts": 0
+      },
+      {
+        "tick": 100,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": false,
+        "receipts": 0
+      },
+      {
+        "tick": 300,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 599,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 600,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 610,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 815,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 816,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 1068,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 1069,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 1141,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 1800,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      }
+    ],
+    "hosts": {
+      "web": {
+        "backend": "WebGPU",
+        "frames": 1,
+        "rounding": {
+          "count": 0,
+          "max": 0,
+          "path": null
+        }
+      },
+      "macos": {
+        "backend": "Metal",
+        "frames": 1,
+        "rounding": {
+          "count": 0,
+          "max": 0,
+          "path": null
+        }
+      }
+    }
+  },
+  "reopen": {
+    "inputHash": "285db97384fdcd910cfe8aed700f46db7eb3d55522cad09b6974e9ea72adf119",
+    "samples": [
+      {
+        "tick": 3,
+        "xzCm": [
+          -788,
+          62
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 18,
+        "xzCm": [
+          -728,
+          62
+        ],
+        "stranded": 2,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 24,
+        "xzCm": [
+          -704,
+          62
+        ],
+        "stranded": 2,
+        "visible": false,
+        "receipts": 0
+      },
+      {
+        "tick": 44,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": false,
+        "receipts": 0
+      },
+      {
+        "tick": 100,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": false,
+        "receipts": 0
+      },
+      {
+        "tick": 300,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 599,
+        "xzCm": [
+          -630,
+          62
+        ],
+        "stranded": 3,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 600,
+        "xzCm": [
+          -624,
+          61
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 610,
+        "xzCm": [
+          -570,
+          62
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 815,
+        "xzCm": [
+          170,
+          62
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 816,
+        "xzCm": [
+          170,
+          62
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 1068,
+        "xzCm": [
+          1077,
+          50
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 0
+      },
+      {
+        "tick": 1069,
+        "xzCm": [
+          1080,
+          49
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 1
+      },
+      {
+        "tick": 1141,
+        "xzCm": [
+          1069,
+          -52
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 1
+      },
+      {
+        "tick": 1800,
+        "xzCm": [
+          -814,
+          62
+        ],
+        "stranded": 0,
+        "visible": true,
+        "receipts": 1
+      }
+    ],
+    "hosts": {
+      "web": {
+        "backend": "WebGPU",
+        "frames": 1800,
+        "rounding": {
+          "count": 0,
+          "max": 0,
+          "path": null
+        },
+        "fullMs": {
+          "mean": 5.7934,
+          "median": 5.6,
+          "p95": 8.8,
+          "p99": 10.7,
+          "max": 26.4
+        },
+        "completedFps": 59.9946
+      },
+      "macos": {
+        "backend": "Metal",
+        "frames": 1800,
+        "rounding": {
+          "count": 0,
+          "max": 0,
+          "path": null
+        },
+        "fullMs": {
+          "mean": 7.38,
+          "median": 7.1603,
+          "p95": 10.3696,
+          "p99": 13.4284,
+          "max": 27.9871
+        },
+        "completedFps": 59.9519
+      }
+    }
+  }
+}

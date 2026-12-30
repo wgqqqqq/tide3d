@@ -75,13 +75,22 @@ impl Graph {
     }
 }
 
+// Keep the scalar encoding of open and single-edge worlds. A multi-edge
+// checkpoint must already be sorted and unique, like the runtime key.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Closures {
+    One(Option<usize>),
+    Many(Vec<usize>),
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
     version: u8,
     graph: Graph,
     tick: u64,
-    closed: Option<usize>,
+    closed: Closures,
     rerouted: u64,
     agents: Vec<Motion>,
 }
@@ -170,7 +179,11 @@ impl Network {
             version: VERSION,
             graph: Graph::of(self),
             tick: self.stats.tick,
-            closed: self.closed,
+            closed: match self.closed.as_slice() {
+                [] => Closures::One(None),
+                [id] => Closures::One(Some(*id)),
+                _ => Closures::Many(self.closed.clone()),
+            },
             rerouted: self.stats.rerouted,
             agents,
         })
@@ -178,6 +191,13 @@ impl Network {
     }
 
     fn restore_named(&mut self, ids: &Identities, saved: Checkpoint) -> Result<(), &'static str> {
+        let closed = match saved.closed {
+            Closures::One(edge) => edge.into_iter().collect(),
+            Closures::Many(edges) if edges.len() > 1 && edges.windows(2).all(|w| w[0] < w[1]) => {
+                edges
+            }
+            _ => return Err("Invalid saved network closures"),
+        };
         if saved.version != VERSION
             || saved.graph != Graph::of(self)
             || saved.agents.len() != self.agents.len()
@@ -185,11 +205,11 @@ impl Network {
             || saved.tick > MAX_SAFE
             || saved.rerouted > MAX_SAFE
             || saved.rerouted > saved.tick.saturating_mul(self.agents.len() as u64)
-            || (saved.tick == 0 && saved.closed.is_some())
+            || (saved.tick == 0 && !closed.is_empty())
         {
             return Err("Incompatible network checkpoint");
         }
-        self.map.check(saved.closed)?;
+        self.map.check(closed.last().copied())?;
         let mut agents = self.agents.clone();
         let mut busy = vec![false; self.map.nodes.len()];
         let mut stats = Stats {
@@ -248,21 +268,21 @@ impl Network {
                 .filter(|n| *n <= MAX_SAFE)
                 .ok_or("Invalid saved trip total")?;
             stats.waiting += usize::from(a.age > 0);
-            stats.occupants += usize::from(Some(a.lane / 2) == saved.closed);
+            stats.occupants += usize::from(closed.binary_search(&(a.lane / 2)).is_ok());
             moving += usize::from(saved.tick > 0 && a.speed > 1e-7);
         }
         let queues = Queues::new(&agents, self.map.lanes.len(), self.gap)?;
         // No changes to the live world before all fallible validation passes.
-        if let Some(edge) = saved.closed {
-            let detour = self.map.routes(Some(edge)).into();
-            self.cached = Some((None, std::mem::replace(&mut self.next, detour)));
+        if !closed.is_empty() {
+            let detour = self.map.routes(&closed).into();
+            self.cached = Some((Vec::new(), std::mem::replace(&mut self.next, detour)));
         }
         self.connected = !self.next[..self.map.nodes.len()].contains(&NONE);
         stats.stranded = agents
             .iter()
             .filter(|a| self.next[a.key(&self.map)] == NONE)
             .count();
-        self.closed = saved.closed;
+        self.closed = closed;
         self.queues = queues;
         self.agents = agents;
         self.busy = busy;

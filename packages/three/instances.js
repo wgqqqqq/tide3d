@@ -87,6 +87,12 @@ export class InstanceRuns {
 
   begin(patches = false) {
     this.#patches = patches;
+    this.reset();
+  }
+
+  // Pending rows reference entire draw batches, including their scene
+  // objects. Retain only typed scratch storage between submissions.
+  reset() {
     this.#pending.length = 0;
     this.#used = 0;
   }

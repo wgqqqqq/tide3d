@@ -1,0 +1,72 @@
+{
+  "mode": "Node/Wasm to headless QuickJS (reversed declarations) to Node/Wasm",
+  "closures": {
+    "edges": [
+      8,
+      25,
+      42,
+      59,
+      76,
+      93,
+      110,
+      127,
+      140
+    ],
+    "firstTick": 301,
+    "lastTick": 700
+  },
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "buildId": "98aa8fcce24f9d1b48ec4b3ae244ce4cc5e69eeaa591925cf9a11c85b21f53e8",
+  "wasmSha256": "fc0efe7cefc487d40d1f9518fceacf4f9c453e255f29cb4991da730ffd4193f7",
+  "units": 100,
+  "offscreen": 100,
+  "maxPoseDelta": 7.105427357601002e-15,
+  "checkpointBytesExact": true,
+  "checkpoints": [
+    {
+      "start": 0,
+      "stats": {
+        "tick": 420,
+        "delivered": 51,
+        "waiting": 39,
+        "stranded": 29,
+        "rerouted": 0,
+        "occupants": 3,
+        "violations": 0,
+        "visible": 100
+      },
+      "bytes": 25073,
+      "sha256": "1c0e0b37d9fcfd4aab5d8c49ceabf866f70b7d51234be9a081218d6d6af7a1fb"
+    },
+    {
+      "start": 420,
+      "stats": {
+        "delivered": 133,
+        "occupants": 0,
+        "rerouted": 0,
+        "stranded": 0,
+        "tick": 820,
+        "violations": 0,
+        "visible": 100,
+        "waiting": 22
+      },
+      "bytes": 25317,
+      "sha256": "4676c2c2c2d001050e330f507c2eaf002b2a4e0676efd51a822d3eaa5a7dd816"
+    },
+    {
+      "start": 820,
+      "stats": {
+        "tick": 1200,
+        "delivered": 230,
+        "waiting": 11,
+        "stranded": 0,
+        "rerouted": 0,
+        "occupants": 0,
+        "violations": 0,
+        "visible": 100
+      },
+      "bytes": 25488,
+      "sha256": "0587bfdadaf5664164408b7b1c7dde86c287be84c5a68c73ece13d37d54b7bc6"
+    }
+  ]
+}

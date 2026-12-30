@@ -30,6 +30,20 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createPartition)]
+    pub fn create_partition(
+        &self,
+        config: &[f64],
+        points: &[f64],
+    ) -> Result<super::partition::PartitionBatch, JsValue> {
+        super::partition::PartitionBatch::new(config, points).map_err(error)
+    }
+
+    #[wasm_bindgen(js_name = createProxy)]
+    pub fn create_proxy(&self, rows: &[f32], size: f32) -> Result<Vec<f32>, JsValue> {
+        tide3d::geometry::cluster_proxy(rows, size).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createDelivery)]
     pub fn create_delivery(
         &self,
@@ -453,6 +467,9 @@ impl Backend {
     }
     pub fn update_indices(&mut self, id: u32, indices: &[u32]) -> Result<(), JsValue> {
         self.bridge.update_indices(id, indices).map_err(error)
+    }
+    pub fn residency(&self) -> Vec<f64> {
+        self.bridge.residency().to_vec()
     }
     pub fn remove(&mut self, id: u32) {
         self.bridge.remove(id);

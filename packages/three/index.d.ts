@@ -122,6 +122,22 @@ export interface CompileOptions {
   /** Warm dormant Object3D subtrees and out-of-frustum meshes. Keep light and material visibility. */
   includeInvisible?: boolean;
 }
+/** Live host draw buffers and registered image handles, including inactive geometry. */
+export interface TideResidency {
+  readonly batches: number;
+  /** Resident draws with nonempty instance streams, before GPU culling. */
+  readonly activeBatches: number;
+  /** Vertex and index buffer capacities across every LOD. */
+  readonly geometryBytes: number;
+  /** Source instance buffer capacities. Excludes visibility and producer scratch. */
+  readonly instanceBytes: number;
+  /** Explicitly removed draws and geometry bytes since renderer initialization or clear. */
+  readonly releasedBatches: number;
+  readonly releasedGeometryBytes: number;
+  /** Number of registered base and auxiliary image handles. */
+  readonly baseImages: number;
+  readonly surfaceImages: number;
+}
 export interface TideFrameInfo {
   /** Main WebGPU view only. Native hosts sample this after submission. */
   readonly rasterPipelineCreations?: number;
@@ -383,6 +399,8 @@ export class TideRenderer {
       getInternalformatParameter(target: number, format: number, pname: number): Int32Array;
     }
   >;
+  /** On-demand diagnostic, null without a live supporting renderer. */
+  residency(): TideResidency | null;
   getRenderTarget(): WebGLRenderTarget | null;
   setRenderTarget(
     target: WebGLRenderTarget | null,

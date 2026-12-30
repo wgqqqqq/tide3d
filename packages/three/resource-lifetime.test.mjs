@@ -685,5 +685,8 @@ test('matrix stream patches only changed rows and renews the base after a failed
   assert.equal(encode(false)[2], 2);
   objects[0].matrixWorld.__tideMatrixStorage.__tideMatrixStamp++;
   assert.throws(() => encode(true, true), /upload failed/);
+  encoder.reset();
+  // Nothing queued before an exception may submit after the owning cell retires.
+  assert.equal(encoder.flush({ syncInstances: assert.fail }, null, stats), 0);
   assert.equal(encode()[2], 2);
 });

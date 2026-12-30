@@ -15,11 +15,11 @@ export class RoadNetwork {
   constructor(graph: RoadGraph);
   readonly nodes: readonly RoadNode[];
   readonly edges: readonly (readonly [number, number])[];
-  /** Includes endpoints. An empty path means no connection. Pass the closed edge index, or -1. */
-  path(from: number, to: number, closed?: number): number[];
+  /** Includes endpoints. An empty path means no connection. Pass one edge ID or a list, or -1 to reopen all. */
+  path(from: number, to: number, closed?: number | readonly number[]): number[];
   /** First lane per source/goal pair, row-major. Edge i uses 2*i forward, 2*i+1 reverse.
    * A missing route or identical endpoints use 0xffffffff. */
-  nextLanes(closed?: number): Uint32Array;
+  nextLanes(closed?: number | readonly number[]): Uint32Array;
   /** Release cached preview routes. Calling path() again recreates them on demand. */
   dispose(): void;
 }
@@ -110,10 +110,10 @@ export class NetworkFlow {
   idAt(index: number): number;
   /** Sorted by stable agent ID. Slots may change when the window moves. */
   readonly agents: readonly NetworkAgent[];
-  /** Advance the entire world at 60 Hz. Only positions inside the inclusive view are returned. */
-  step(closed?: NetworkClosure, view?: NetworkView): NetworkStats;
+  /** Advance at 60 Hz. An edge list replaces all closures on a single network. Only visible poses are returned. */
+  step(closed?: NetworkClosure | readonly number[], view?: NetworkView): NetworkStats;
   /** Run 1–120 fixed steps under the same closure, observing only the last one. */
-  advance(count: number, closed?: NetworkClosure, view?: NetworkView): NetworkStats;
+  advance(count: number, closed?: NetworkClosure | readonly number[], view?: NetworkView): NetworkStats;
   /** Change the view without advancing the simulation. */
   observe(view?: NetworkView): NetworkStats;
   /** Bind once for direct Rust rendering. Requires regions and an uncolored InstancedMesh

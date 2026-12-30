@@ -128,6 +128,10 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
     assert.deepEqual(systems.filter((name) => selected.includes(name + '.js')), [key]);
     assert.ok(selected.includes('game.js'));
   }
+  // The view index and static proxies can each ship without simulation kits,
+  // the other component, Game, or a loader.
+  assert.deepEqual(await measure('WorldPartition'), ['partition.js', 'resource.js']);
+  assert.deepEqual(await measure('StaticCluster'), ['hlod.js', 'resource.js', 'scatter.js']);
   assert.deepEqual(await measure('Goals'), ['goals.js']);
   assert.deepEqual(await measure('Inventory'), ['inventory.js']);
   assert.deepEqual(await measure('addPickup'), ['pickup.js']);

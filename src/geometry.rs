@@ -1,11 +1,13 @@
 //! Bulk resource preparation for packed xyz geometry, including terrain tiles.
 //! The caller chooses a worker budget. No GPU, JS, or scene state is needed.
 use crate::world::Jobs;
+mod cluster;
 mod heightfield;
 mod point_index;
 mod primitives;
 mod road;
 mod transform;
+pub use cluster::cluster_proxy;
 pub use heightfield::Heightfield;
 pub use point_index::PointIndex2D;
 pub use primitives::PrimitiveMesh;

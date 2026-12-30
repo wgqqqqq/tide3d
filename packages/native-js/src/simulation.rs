@@ -4,6 +4,7 @@ use std::{cell::RefCell, rc::Rc};
 use tide3d::{scene_state::SceneState, simulation::Simulation};
 
 mod delivery;
+mod partition;
 mod regions;
 type Renderer = std::rc::Weak<RefCell<super::Host>>;
 
@@ -20,6 +21,7 @@ pub(super) fn bind_renderer<'js>(api: &Object<'js>, host: Renderer) -> rquickjs:
 
 fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createPartition", Func::from(partition::create))?;
     instance.set("createDelivery", Func::from(delivery::create))?;
     instance.set("createTrade", Func::from(trade))?;
     instance.set("createLogistics", Func::from(logistics))?;
@@ -35,6 +37,18 @@ fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
         ),
     )?;
     instance.set("createTraffic", Func::from(traffic))?;
+    instance.set(
+        "createProxy",
+        Func::from(move |rows: TypedArray<'js, f32>, size: f32| {
+            let ctx = rows.ctx().clone();
+            if rows.as_raw().is_none() {
+                return Err(Exception::throw_message(&ctx, "Detached static cluster"));
+            }
+            let mesh = tide3d::geometry::cluster_proxy(rows.as_ref(), size)
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, mesh)
+        }),
+    )?;
     instance.set("createCombat", Func::from(combat))?;
     instance.set("createEncounter", Func::from(encounter))?;
     instance.set("createSquad", Func::from(squad))?;
@@ -249,6 +263,19 @@ fn network<'js>(
         Func::from(move |ctx: Ctx<'js>| {
             save.borrow()
                 .snapshot()
+                .map_err(|e| Exception::throw_message(&ctx, e))
+        }),
+    )?;
+    let staged = network.clone();
+    obj.set(
+        "stageClosures",
+        Func::from(move |ctx: Ctx<'js>, edges: TypedArray<'js, u32>| {
+            if edges.as_raw().is_none() {
+                return Err(Exception::throw_message(&ctx, "Detached closure packet"));
+            }
+            staged
+                .borrow_mut()
+                .stage_closures(edges.as_ref())
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
     )?;

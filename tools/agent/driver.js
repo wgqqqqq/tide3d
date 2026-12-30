@@ -95,6 +95,10 @@ function replay() {
       if (current < ticks) step();
       game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic, phases });
       const { render, tide } = renderer.info;
+      if (inspect?.has(current) && paced && renderer.residency) {
+        const residency = renderer.residency();
+        if (residency) (profile.residency ??= []).push({ tick: current, ...residency });
+      }
       if (render.frame !== ++drawn) throw Error('Renderer did not accept the frame');
       if (paced) {
         if (game.tick !== drawn) throw Error('Expected one simulation step per drawn frame');

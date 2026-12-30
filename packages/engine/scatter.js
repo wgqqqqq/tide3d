@@ -1,4 +1,5 @@
 import { InstancedMesh, Material, Mesh, NormalBlending } from '@tide3d/three';
+import { disposeAll } from './resource.js';
 
 // Opt in only disposable, static decorations. Preserve objects with their own
 // render hooks, identity, hierarchy, deformations or order-dependent shading.
@@ -34,7 +35,7 @@ function eligible(mesh) {
   );
 }
 
-function opaqueMaterial(m) {
+export function opaqueMaterial(m) {
   return (
     (m?.isMeshBasicMaterial ||
       m?.isMeshStandardMaterial ||
@@ -156,13 +157,21 @@ export class StaticScatter {
 
   dispose() {
     this.#pending = null;
+    const release = [];
     for (const batch of this.#batches) {
-      batch.removeFromParent();
-      batch.dispose();
+      release.push({ dispose: () => batch.removeFromParent() }, batch);
     }
-    for (const mesh of this.#singles) if (mesh.parent === this.#root) mesh.removeFromParent();
+    const root = this.#root;
+    for (const mesh of this.#singles) {
+      release.push({
+        dispose() {
+          if (mesh.parent === root) mesh.removeFromParent();
+        },
+      });
+    }
     this.#batches.length = this.#singles.length = 0;
     this.#cells = this.#instances = 0;
     this.#root = null;
+    disposeAll(release, 'StaticScatter release failed');
   }
 }

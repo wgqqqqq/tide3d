@@ -48,6 +48,21 @@ pub struct DrawStats {
     pub draw_calls: usize,
 }
 
+/// Renderer-owned source buffers for host draws. Includes inactive batches.
+/// Values reflect live wgpu handles, excluding driver pools, frame targets,
+/// texture storage, producer and visibility scratch, and in-flight commands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BatchResidency {
+    pub batches: usize,
+    pub active_batches: usize,
+    pub geometry_bytes: u64,
+    pub instance_bytes: u64,
+    /// Explicitly removed batches since the last clear. Replacement uploads
+    /// retain a draw handle, so do not count as releases.
+    pub released_batches: u64,
+    pub released_geometry_bytes: u64,
+}
+
 // Recompute only on a batch layout or geometry change. Camera, transform
 // and material edits leave the draw budget and storage requirements intact.
 #[derive(Clone, Copy, Default)]
@@ -292,6 +307,13 @@ impl SyncStats {
 }
 
 impl Batch {
+    fn geometry_bytes(&self) -> u64 {
+        self.meshes
+            .iter()
+            .map(|mesh| mesh.vertices.size() + mesh.indices.size())
+            .sum()
+    }
+
     fn count(&self) -> usize {
         if let Some(output) = self.output {
             return output.count;
@@ -568,6 +590,8 @@ pub type ColorLayer<'a> = dyn Fn(&mut gpu::RenderPass<'_>, bool) + 'a;
 /// One renderer per device and view. Reuse it across frames.
 pub struct DrivenRenderer {
     batches: Vec<Batch>,
+    released_batches: u64,
+    released_geometry_bytes: u64,
     workload: OnceLock<Workload>,
     group_limit: usize,
     compute: Option<Compute>,
@@ -597,6 +621,8 @@ impl DrivenRenderer {
         let compute = capable.then(|| Compute::new(device, &raster));
         Self {
             batches: Vec::new(),
+            released_batches: 0,
+            released_geometry_bytes: 0,
             workload: OnceLock::new(),
             group_limit: if capable && !masked {
                 grouped::capacity(&device.limits())
@@ -821,6 +847,8 @@ impl DrivenRenderer {
 
     pub(crate) fn clear_external(&mut self, device: &gpu::Device) {
         self.batches = Vec::new();
+        self.released_batches = 0;
+        self.released_geometry_bytes = 0;
         self.workload.take();
         self.grouped = grouped::Grouped::default();
         self.post = None;
@@ -846,9 +874,32 @@ impl DrivenRenderer {
         self.raster.clear_environment(device);
     }
 
+    pub(crate) fn external_residency(&self) -> BatchResidency {
+        // Query actual source allocations on demand, not an upload estimate.
+        // No per-draw accounting, readback or device synchronization.
+        let mut totals = BatchResidency {
+            released_batches: self.released_batches,
+            released_geometry_bytes: self.released_geometry_bytes,
+            ..Default::default()
+        };
+        for batch in &self.batches {
+            if matches!(batch.key, Key::External(_)) {
+                totals.batches += 1;
+                totals.active_batches += usize::from(batch.count() != 0);
+                totals.geometry_bytes += batch.geometry_bytes();
+                if let Some(allocation) = &batch.data {
+                    totals.instance_bytes += allocation.source.size();
+                }
+            }
+        }
+        totals
+    }
+
     pub(crate) fn remove_external(&mut self, id: u32) {
         if let Some(i) = self.batches.iter().position(|b| b.key == Key::External(id)) {
-            self.batches.remove(i);
+            let batch = self.batches.remove(i);
+            self.released_batches += 1;
+            self.released_geometry_bytes += batch.geometry_bytes();
             self.workload.take();
             self.grouped.dirty = true;
         }

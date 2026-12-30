@@ -116,9 +116,23 @@ impl RoadMap {
             Ok(())
         }
     }
+    // The canonical key is independent of the order of simultaneous changes.
+    // An already sorted slice (including the common empty case) never allocates.
+    fn closures<'a>(&self, edges: &'a [usize]) -> Result<Cow<'a, [usize]>, &'static str> {
+        if edges.iter().any(|&id| id >= self.lanes.len() / 2) {
+            return Err("Unknown closed edge");
+        }
+        if edges.windows(2).all(|w| w[0] < w[1]) {
+            return Ok(Cow::Borrowed(edges));
+        }
+        let mut sorted = edges.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        Ok(Cow::Owned(sorted))
+    }
     // Build only on topology changes. Strict improvement and ascending pivot
     // IDs keep equal-cost ties identical on native, Wasm and the JS reference.
-    fn routes(&self, closed: Option<usize>) -> Vec<usize> {
+    fn routes(&self, closed: &[usize]) -> Vec<usize> {
         if let Some(adj) = &self.uniform {
             return self.hop_routes(adj, closed);
         }
@@ -130,7 +144,7 @@ impl RoadMap {
     // intermediate vertex is smaller: the smaller pivot was admitted first.
     // Rank paths with one bit per vertex, most significant word first. Only
     // use this for integral lengths so reassociating sums cannot change ties.
-    fn hop_routes(&self, adj: &[Vec<usize>], closed: Option<usize>) -> Vec<usize> {
+    fn hop_routes(&self, adj: &[Vec<usize>], closed: &[usize]) -> Vec<usize> {
         const WORDS: usize = MAX_NODES / 64;
         let n = adj.len();
         let mut next = vec![NONE; n * n];
@@ -158,7 +172,7 @@ impl RoadMap {
                 }
                 let d = depth[i] + 1;
                 for &id in &adj[i] {
-                    if Some(id / 2) == closed {
+                    if closed.binary_search(&(id / 2)).is_ok() {
                         continue;
                     }
                     let j = self.lanes[id].to;
@@ -175,7 +189,7 @@ impl RoadMap {
         next
     }
 
-    fn weighted_routes(&self, closed: Option<usize>) -> Vec<usize> {
+    fn weighted_routes(&self, closed: &[usize]) -> Vec<usize> {
         let n = self.nodes.len();
         let mut cost = vec![f64::INFINITY; n * n];
         let mut next = vec![NONE; n * n];
@@ -184,7 +198,7 @@ impl RoadMap {
             next[i * n + i] = i;
         }
         for (id, e) in self.lanes.iter().enumerate() {
-            if Some(id / 2) != closed {
+            if closed.binary_search(&(id / 2)).is_err() {
                 cost[e.from * n + e.to] = e.len;
                 next[e.from * n + e.to] = e.to;
             }
@@ -314,13 +328,13 @@ pub struct Network {
     identities: Option<Arc<checkpoint::Identities>>,
     gap: f64,
     offset: f64,
-    closed: Option<usize>,
+    closed: Vec<usize>,
     next: Arc<[usize]>,
     connected: bool,
     stats: Stats,
     moving: usize,
     // Keep the open plan plus the most recent closure, never one per edge.
-    cached: Option<(Option<usize>, Arc<[usize]>)>,
+    cached: Option<(Vec<usize>, Arc<[usize]>)>,
     queues: Queues,
     free: Vec<f64>,
     busy: Vec<bool>,
@@ -379,7 +393,7 @@ impl Network {
             });
         }
         let queues = Queues::new(&agents, map.lanes.len(), gap)?;
-        let next = map.routes(None);
+        let next = map.routes(&[]);
         let mut world = Self {
             queues,
             identities: None,
@@ -391,7 +405,7 @@ impl Network {
             agents,
             gap,
             offset,
-            closed: None,
+            closed: Vec::new(),
             connected: !next[..n].contains(&NONE),
             next: next.into(),
             moving: 0,
@@ -408,33 +422,47 @@ impl Network {
     /// closure reserves this slot for reopening, so leave it untouched.
     /// This never changes traffic, time, or the currently active routes.
     pub fn prepare_route(&mut self, closed: Option<usize>) -> Result<(), &'static str> {
-        self.map.check(closed)?;
-        if self.closed.is_none()
-            && closed.is_some()
-            && !self.cached.as_ref().is_some_and(|(key, _)| *key == closed)
+        self.prepare_closures(closed.as_slice())
+    }
+
+    /// Warm a complete detour plan without imposing the restrictions yet.
+    pub fn prepare_closures(&mut self, edges: &[usize]) -> Result<(), &'static str> {
+        let edges = self.map.closures(edges)?;
+        if self.closed.is_empty()
+            && !edges.is_empty()
+            && !self
+                .cached
+                .as_ref()
+                .is_some_and(|(key, _)| key == edges.as_ref())
         {
-            self.cached = Some((closed, self.map.routes(closed).into()));
+            let table = self.map.routes(&edges).into();
+            self.cached = Some((edges.into_owned(), table));
         }
         Ok(())
     }
 
-    fn next_hops(&self, closed: Option<usize>) -> Result<Cow<'_, [usize]>, &'static str> {
-        self.map.check(closed)?;
-        if closed == self.closed {
+    fn next_hops(&self, closed: &[usize]) -> Result<Cow<'_, [usize]>, &'static str> {
+        let closed = self.map.closures(closed)?;
+        if closed.as_ref() == self.closed {
             return Ok(Cow::Borrowed(&self.next));
         }
         if let Some((key, table)) = &self.cached
-            && *key == closed
+            && key == closed.as_ref()
         {
             return Ok(Cow::Borrowed(table));
         }
-        Ok(Cow::Owned(self.map.routes(closed)))
+        Ok(Cow::Owned(self.map.routes(&closed)))
     }
 
     /// One directed lane per (source, goal) pair, in row-major order.
     /// Each edge has forward and reverse IDs 2*i and 2*i+1. A diagonal
     /// or unreachable pair has no outgoing lane and uses u32::MAX.
     pub fn next_lanes(&self, closed: Option<usize>) -> Result<Vec<u32>, &'static str> {
+        self.next_lanes_avoiding(closed.as_slice())
+    }
+
+    /// As [Self::next_lanes], with multiple undirected edges excluded.
+    pub fn next_lanes_avoiding(&self, closed: &[usize]) -> Result<Vec<u32>, &'static str> {
         let n = self.map.nodes.len();
         Ok(self
             .next_hops(closed)?
@@ -453,9 +481,19 @@ impl Network {
     /// Compute a path without altering the active closure or agent state.
     pub fn route(
         &self,
-        mut from: usize,
+        from: usize,
         to: usize,
         closed: Option<usize>,
+    ) -> Result<Vec<usize>, &'static str> {
+        self.route_avoiding(from, to, closed.as_slice())
+    }
+
+    /// Preview an end-to-end route regardless of which parts of the map are rendered.
+    pub fn route_avoiding(
+        &self,
+        mut from: usize,
+        to: usize,
+        closed: &[usize],
     ) -> Result<Vec<usize>, &'static str> {
         let n = self.map.nodes.len();
         if from >= n || to >= n {
@@ -479,6 +517,12 @@ impl Network {
     /// Existing reservations may clear. Every junction grants at most one
     /// entering vehicle, favouring the longest wait then the lowest ID.
     pub fn step(&mut self, closed: Option<usize>) -> Result<Stats, &'static str> {
+        self.step_closed(closed.as_slice())
+    }
+
+    /// Replace the full closure set atomically at a fixed-step boundary.
+    /// Existing reservations may clear. An empty slice reopens every edge.
+    pub fn step_closed(&mut self, closed: &[usize]) -> Result<Stats, &'static str> {
         self.step_with(closed, |_, _, _| {})
     }
 
@@ -487,19 +531,19 @@ impl Network {
     // traversal. A simulation-only step has an empty, monomorphized callback.
     fn step_with(
         &mut self,
-        closed: Option<usize>,
+        closed: &[usize],
         mut publish: impl FnMut(usize, &Agent, &Projection<'_>),
     ) -> Result<Stats, &'static str> {
-        if closed != self.closed {
-            self.map.check(closed)?;
+        let closed = self.map.closures(closed)?;
+        if closed.as_ref() != self.closed {
             let next = match self.cached.take() {
-                Some((key, table)) if key == closed => table,
+                Some((key, table)) if key == closed.as_ref() => table,
                 previous => {
                     self.cached = previous;
-                    self.map.routes(closed).into()
+                    self.map.routes(&closed).into()
                 }
             };
-            if closed.is_some() {
+            if !closed.is_empty() {
                 for a in &self.agents {
                     let k = a.key(&self.map);
                     if self.next[k] != NONE && next[k] != NONE && self.next[k] != next[k] {
@@ -511,10 +555,10 @@ impl Network {
             // to skip per-agent stranded lookups while it stays connected.
             self.connected = !next[..self.map.nodes.len()].contains(&NONE);
             let old = std::mem::replace(&mut self.next, next);
-            if self.closed.is_none() || closed.is_none() {
-                self.cached = Some((self.closed, old));
+            let old_edges = std::mem::replace(&mut self.closed, closed.into_owned());
+            if old_edges.is_empty() || self.closed.is_empty() {
+                self.cached = Some((old_edges, old));
             }
-            self.closed = closed;
         }
         let map = &self.map;
         let n = map.nodes.len();
@@ -574,7 +618,7 @@ impl Network {
                 a.lane = map.ids[e.to * n + next];
                 self.queues.transfer(i, a.previous, a.lane);
                 a.p = a.p + d - e.len;
-                if Some(a.lane / 2) == closed {
+                if self.closed.binary_search(&(a.lane / 2)).is_ok() {
                     self.stats.violations += 1;
                 }
                 if e.to == a.goal {
@@ -600,7 +644,7 @@ impl Network {
             if !self.connected {
                 self.stats.stranded += usize::from(self.next[a.key(map)] == NONE);
             }
-            self.stats.occupants += usize::from(Some(a.lane / 2) == closed);
+            self.stats.occupants += usize::from(self.closed.binary_search(&(a.lane / 2)).is_ok());
             publish(i, a, &projection);
         }
         Ok(self.stats)
@@ -728,7 +772,7 @@ mod tests {
         edges.reverse();
         let map = RoadMap::new(&nodes, &edges).unwrap();
         assert!(map.uniform.is_some());
-        for closed in [None, Some(18), Some(115)] {
+        for closed in [&[][..], &[18], &[115], &[2, 44, 115]] {
             assert_eq!(map.routes(closed), map.weighted_routes(closed));
         }
         // Equal non-integral costs stay on the weighted path. Different
@@ -770,11 +814,11 @@ mod tests {
         net.prepare_route(Some(0)).unwrap();
         assert_eq!(net.stats(), blocked);
         assert_eq!(net.next.as_ptr(), detour);
-        assert_eq!(net.closed, Some(1));
+        assert_eq!(net.closed, [1]);
         net.step(None).unwrap();
         assert_eq!(net.next.as_ptr(), original);
         net.prepare_route(Some(0)).unwrap();
-        assert_eq!(net.cached.as_ref().unwrap().0, Some(0));
+        assert_eq!(net.cached.as_ref().unwrap().0, [0]);
     }
 
     #[test]
@@ -828,6 +872,57 @@ mod tests {
         let s = net.stats();
         assert!(net.step(Some(5)).is_err());
         assert_eq!(s, net.stats());
+    }
+
+    #[test]
+    fn simultaneous_cuts_across_districts_wait_restore_and_resume_without_replanning() {
+        let nodes = [
+            [-40., 0.],
+            [-20., 0.],
+            [0., 0.],
+            [20., 0.],
+            [40., 0.],
+            [0., 20.],
+        ];
+        let edges = [[0, 1], [1, 2], [2, 3], [3, 4], [1, 5], [5, 3]];
+        let make = |starts: &[Start]| Network::new(&nodes, &edges, starts, 1., 4.).unwrap();
+        let starts = [start(0, 1, 4), start(4, 3, 0)];
+        let mut net = make(&starts);
+        net.identify(&["a", "b"], None).unwrap();
+        let open = net.next.as_ptr();
+        assert_eq!(net.route_avoiding(0, 4, &[1, 2]).unwrap(), [0, 1, 5, 3, 4]);
+        assert!(net.route_avoiding(4, 0, &[5, 1]).unwrap().is_empty());
+        net.prepare_closures(&[5, 1]).unwrap();
+        let cached = net.cached.as_ref().unwrap().1.as_ptr();
+        for tick in 0..180 {
+            let cuts = if tick % 2 == 0 {
+                &[1, 5][..]
+            } else {
+                &[5, 1, 1]
+            };
+            let stats = net.step_closed(cuts).unwrap();
+            assert_eq!(
+                (stats.stranded, stats.violations, stats.delivered),
+                (2, 0, 0)
+            );
+            assert_eq!(net.next.as_ptr(), cached);
+        }
+        assert_eq!(net.stats().waiting, 2);
+        let save = net.snapshot().unwrap();
+        assert!(net.step_closed(&[1, 6]).is_err());
+        assert_eq!(net.snapshot().unwrap(), save);
+        let mut restored = make(&[starts[1], starts[0]]);
+        restored.identify(&["b", "a"], Some(&save)).unwrap();
+        assert_eq!(restored.stats(), net.stats());
+        assert_eq!(restored.snapshot().unwrap(), save);
+        for _ in 0..600 {
+            let stats = net.step(None).unwrap();
+            assert_eq!(open, net.next.as_ptr());
+            assert_eq!(restored.step_closed(&[]).unwrap(), stats);
+            assert_eq!(stats.violations, 0);
+        }
+        assert!(net.poses().all(|agent| agent.trips > 0));
+        assert_eq!(net.snapshot(), restored.snapshot());
     }
 
     #[test]

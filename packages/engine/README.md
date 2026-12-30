@@ -548,6 +548,8 @@ run.ready()
 
 ### 代码生成的地块
 
+手头已有静态物件的位置清单时，用 [WorldPartition](WORLD-PARTITION.md) 按 XZ 自动分格。每格可以使用 [StaticCluster](HLOD.md) 在近景细节和远景代理间切换。移动实体由模拟器单独推进。
+
 [日冕航线](../../examples/helios-drift/README.md)按相机附近的地块生成塔群。`streamCells` 接收格宽、半径、创建回调、释放回调和可选的世界种子。下面的 `makeSector` 由作者提供，返回带有独立几何的 `InstancedMesh`。
 
 ```ts

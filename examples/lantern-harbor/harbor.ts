@@ -1,7 +1,7 @@
 import * as T from '@tide3d/three';
 import { deck, halfLength, quayZ } from './promenade';
 import type { RoadGraph } from '@tide3d/engine/kits';
-import { StaticScatter, type Level } from '@tide3d/engine';
+import { StaticCluster, StaticScatter, WorldPartition, type Level } from '@tide3d/engine';
 
 const red = 0xe54c32,
   brass = 0xf6a638,
@@ -17,7 +17,7 @@ const cone = new T.CylinderGeometry(0.02, 1, 1, 8);
 const paints = new Map<number, T.Material>();
 
 function part(
-  parent: T.Object3D | StaticScatter,
+  parent: T.Object3D | StaticScatter | StaticCluster,
   color: number,
   x: number,
   y: number,
@@ -141,40 +141,7 @@ export function harbor(level: Level, roads: RoadGraph) {
       rock,
     );
   }
-  for (const [x, z] of [
-    [-10, -7],
-    [-15, -10],
-    [8, -13],
-    [13, -7],
-    [18, -23],
-    [-24, -18],
-  ]) {
-    part(decor, slate, x, -0.62, z, 5, 1.23, 4, rock);
-    for (const sign of [-1, 1]) {
-      const a = x + sign * 1.45;
-      part(decor, cream, a, 1, z, 2.6, 1.98, 2.2);
-      for (const side of [-1, 1]) {
-        part(decor, sign < 0 ? red : ink, a + side * 0.72, 2.26, z, 1.79, 0.23, 2.69).rotation.z =
-          -0.53 * side;
-        part(decor, glow, a + side * 0.66, 1.04, z + 1.105, 0.39, 0.56, 0.04);
-      }
-      part(decor, timber, a, 0.61, z + 1.12, 0.58, 1.27, 0.06);
-      part(decor, slate, a + 0.8, 2.69, z - 0.5, 0.32, 1, 0.37);
-      const tree = a + sign * 2.35;
-      for (let j = 0; j < 3; j++)
-        part(
-          decor,
-          0x15495a,
-          tree,
-          1.11 + j * 0.89,
-          z + 0.32,
-          1 - j * 0.14,
-          2.26,
-          1 - j * 0.14,
-          cone,
-        );
-    }
-  }
+  const districts = quays(level);
   // The unlit stripes identify the destination even from the other quay.
   for (let i = 0; i < 5; i++)
     part(
@@ -322,12 +289,107 @@ export function harbor(level: Level, roads: RoadGraph) {
   decor.build();
   const stop = new T.MeshBasicMaterial({ color: 0xff3c22 });
   const proceed = new T.MeshBasicMaterial({ color: 0x79ffcb });
-  return (seconds: number, closed: boolean, lit: boolean) => {
+  const north = new T.Group();
+  for (const side of [-1, 1]) {
+    part(north, red, 3 * side, 0.44, -7, 0.17, 1.12, 2.5);
+    part(north, cream, 3 * side, 0.52, -7, 0.2, 0.22, 2.5);
+  }
+  level.add(north);
+  function animate(seconds: number, closed: boolean, lit: boolean, blocked: boolean) {
+    north.visible = blocked;
     halo.visible = lit;
     lantern.material = paints.get(lit ? glow : slate)!;
     clock.value = seconds;
     stripes.visible = closed;
     for (const signal of signals) signal.material = closed ? stop : proceed;
+  }
+  return { ...districts, animate };
+}
+
+// A cell owns private drawing data. The shared paint library and procedural
+// shape templates stay with the level, independent of residency.
+function quays(level: Level) {
+  const live = new Map<string, StaticCluster>();
+  const grid = level.own(
+    new WorldPartition({
+      origin: [-6, -10],
+      cellSize: 12,
+      near: 0,
+      far: 1,
+      items: [
+        { x: -10, z: -7.6 },
+        { x: -15, z: -9.8 },
+        { x: -0.6, z: -9.99 },
+        { x: 10.1, z: -9.6 },
+        { x: 15.5, z: -7.5 },
+      ],
+      mount(cell) {
+        const cluster = new StaticCluster(level.root, { minSize: 0.36 });
+        // Build the detailed foundation only for the near view.
+        const foundation =
+          cell.detail === 'near' ? cluster.own(new T.IcosahedronGeometry(1, 1)) : rock;
+        const walls = cell.detail === 'near' ? cluster.own(new T.BoxGeometry()) : cube;
+        try {
+          for (const { x, z } of cell.items) {
+            part(cluster, slate, x, -0.62, z, 4.65, 1.23, 3.6, foundation);
+            for (const sign of [-1, 1]) {
+              const a = x + sign * 1.28;
+              part(cluster, cream, a, 1, z, 2.39, 1.98, 2.2, walls);
+              for (const side of [-1, 1]) {
+                part(
+                  cluster,
+                  sign < 0 ? red : ink,
+                  a + side * 0.66,
+                  2.26,
+                  z,
+                  1.64,
+                  0.23,
+                  2.69,
+                  walls,
+                ).rotation.z = -0.53 * side;
+                part(cluster, glow, a + side * 0.66, 1.04, z + 1.105, 0.39, 0.56, 0.04, walls);
+              }
+              part(cluster, timber, a, 0.61, z + 1.12, 0.58, 1.27, 0.06, walls);
+              part(cluster, slate, a + 0.8, 2.69, z - 0.5, 0.32, 1, 0.37, walls);
+              for (let j = 0; j < 3; j++)
+                part(
+                  cluster,
+                  0x15495a,
+                  a + sign * 1.91,
+                  1.11 + j * 0.89,
+                  z - 1.45,
+                  0.96 - j * 0.28,
+                  2.26,
+                  0.96 - j * 0.28,
+                  cone,
+                );
+            }
+          }
+          cluster.build(cell.detail);
+        } catch (error) {
+          cluster.dispose();
+          throw error;
+        }
+        // New representations are staged before the previous tier is retired.
+        const id = cell.key + ':' + cell.detail;
+        live.set(id, cluster);
+        return {
+          dispose() {
+            live.delete(id);
+            cluster.dispose();
+          },
+        };
+      },
+    }),
+  );
+  return {
+    grid,
+    resident(key: string) {
+      return live.has(key + ':near') || live.has(key + ':far');
+    },
+    inspect() {
+      return { ...grid.stats, clusters: [...live].map(([id, c]) => ({ id, ...c.snapshot() })) };
+    },
   };
 }
 

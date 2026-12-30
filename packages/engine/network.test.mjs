@@ -464,3 +464,116 @@ test('persistent names reject malformed declarations and incompatible saves', ()
   anonymous.dispose();
   road.dispose();
 });
+
+test('one connected graph crosses three windows and restores a simultaneous cut while hidden', () => {
+  const road = RoadNetwork.grid(5, 2);
+  // Top row 0..4 and bottom row 5..9. Both horizontal links between
+  // columns 1 and 2 must be closed before the east side is unreachable.
+  const top = road.edges.findIndex(([a, b]) => a === 1 && b === 2);
+  const bottom = road.edges.findIndex(([a, b]) => a === 6 && b === 7);
+  const cuts = [bottom, top];
+  assert.deepEqual(road.path(0, 4, cuts), []);
+  assert.equal(road.nextLanes(cuts)[4], 0xffffffff);
+  assert.deepEqual(road.path(4, 0, [top, bottom, top]), []);
+  assert.deepEqual(road.path(0, 4, []), [0, 1, 2, 3, 4]);
+  assert(road.path(0, 4, top).includes(6));
+  assert.deepEqual(road.path(0, 1, [0, 1]), []);
+  assert.deepEqual(road.path(0, 1, cuts), [0, 1]);
+  assert.throws(() => road.nextLanes([top, 1e12]), /closed edge/);
+  road.dispose();
+  assert.deepEqual(road.path(0, 4, cuts), []);
+
+  const agents = [
+    { id: 'north', from: 0, to: 1, goal: 4, speed: 12 },
+    { id: 'south', from: 9, to: 8, goal: 5, speed: 12 },
+  ];
+  const west = { minX: -50, maxX: -20, minZ: -15, maxZ: 15 };
+  const centre = { minX: -10, maxX: 10, minZ: -15, maxZ: 15 };
+  const east = { minX: 20, maxX: 50, minZ: -15, maxZ: 15 };
+  const flow = new NetworkFlow(road, { agents, view: west });
+  const id = flow.keyAt(0);
+  assert.equal(id, 'north');
+  assert.equal(flow.advance(120, cuts, centre).visible, 0);
+  assert.deepEqual([flow.stats.stranded, flow.stats.waiting, flow.stats.violations], [2, 2, 0]);
+  const state = flow.snapshot();
+  for (const invalid of [[top, -1], [-2], [1.2], [NaN], [undefined], [road.edges.length]]) {
+    assert.throws(() => flow.step(invalid), /closed edge/);
+    assert.equal(flow.snapshot(), state);
+  }
+  const reversed = [...agents].reverse();
+  const restored = new NetworkFlow(road, { agents: reversed, view: centre }, state);
+  assert.equal(restored.snapshot(), state);
+  const stopped = restored.get(id).x;
+  flow.step(cuts);
+  restored.step([top, bottom, top], east);
+  assert.equal(restored.get(id).x, stopped);
+  assert.equal(flow.snapshot(), restored.snapshot());
+  cuts.length = 0;
+  flow.advance(120, cuts, centre);
+  restored.advance(120, -1, west);
+  assert(flow.agents.some((a) => a.key === id));
+  assert.equal(restored.stats.visible, 0);
+  assert.equal(restored.get(id).x, flow.get(id).x);
+  for (let i = 0; i < 2; i++) {
+    flow.advance(120, [], east);
+    restored.advance(120);
+  }
+  assert.equal(flow.keyAt(0), id);
+  assert.equal(flow.get(id).trips, 1);
+  assert.equal(flow.stats.violations, 0);
+  assert.equal(restored.snapshot(), flow.snapshot());
+  flow.dispose();
+  restored.dispose();
+
+  const regional = new NetworkFlow(road, {
+    agents: [{ from: 0, to: 1, goal: 4, speed: 12 }],
+    regions: [{ x: 0, z: 0 }],
+  });
+  assert.throws(() => regional.step([top, bottom]), /single network/);
+  assert.equal(regional.stats.tick, 0);
+  regional.dispose();
+  road.dispose();
+});
+
+test('stage a closure packet only when its contents change, including in-place edits', () => {
+  const original = globalThis.__tideHost;
+  const staged = [];
+  globalThis.__tideHost = {
+    createSimulation() {
+      const simulation = new Simulation();
+      return {
+        free: () => simulation.free(),
+        createNetwork(...args) {
+          const world = simulation.createNetwork(...args);
+          return {
+            advancePacked: world.advancePacked.bind(world),
+            stageClosures(edges) {
+              staged.push([...edges]);
+              world.stageClosures(edges);
+            },
+            free: world.free.bind(world),
+          };
+        },
+      };
+    },
+  };
+  const road = RoadNetwork.grid(2, 2);
+  let flow;
+  try {
+    flow = new NetworkFlow(road, { agents: [{ from: 0, to: 1, goal: 3, speed: 12 }] });
+    const cuts = [2, 3];
+    assert.equal(flow.step(cuts).stranded, 1);
+    assert.equal(flow.step([3, 2, 3]).stranded, 1);
+    assert.equal(flow.observe().stranded, 1);
+    assert.equal(flow.step([]).stranded, 0);
+    assert.equal(flow.step(cuts).stranded, 1);
+    assert.deepEqual(staged, [[2, 3]]);
+    cuts[0] = 0;
+    assert.equal(flow.step(cuts).stranded, 0);
+    assert.deepEqual(staged, [[2, 3], [0, 3]]);
+  } finally {
+    globalThis.__tideHost = original;
+    flow?.dispose();
+    road.dispose();
+  }
+});

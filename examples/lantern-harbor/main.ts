@@ -21,6 +21,10 @@ const game = new Game({
     KeyE: 'scan',
     KeyP: 'people',
     KeyV: 'wide',
+    KeyJ: 'west',
+    KeyL: 'east',
+    KeyF: 'follow',
+    KeyX: 'north',
     Space: 'bridge',
   },
 });
@@ -70,7 +74,7 @@ game.levels.add('lantern-harbor', (level) => {
     }),
   );
   let receipts = 0;
-  const animate = harbor(level, roads);
+  const sceneView = harbor(level, roads);
   const hero = traveller();
   hero.node.position.set(-2, 0, 4.7);
   level.add(level.register('keeper', hero.node));
@@ -84,6 +88,9 @@ game.levels.add('lantern-harbor', (level) => {
   let selected = '',
     wide = false,
     closed = false,
+    blocked = false,
+    lookout: number | undefined,
+    following = false,
     facing = 0,
     stride = 0,
     focus = -1;
@@ -92,7 +99,10 @@ game.levels.add('lantern-harbor', (level) => {
     camera.updateMatrixWorld();
     for (const truck of fleet) truck.updateWorldMatrix(true, true);
     ray.setFromCamera(ndc, camera);
-    const first = ray.intersectObjects(fleet, true)[0];
+    const first = ray.intersectObjects(
+      fleet.filter((truck) => truck.visible),
+      true,
+    )[0];
     const walker = carsOnly ? undefined : crowd.hit(ray);
     if (walker && (!first || walker.distance < first.distance)) return walker.id;
     return first ? trucks[fleet.findIndex((g) => first.object.parent === g)] : undefined;
@@ -149,10 +159,12 @@ game.levels.add('lantern-harbor', (level) => {
     const { x, z } = hero.node.position;
     const target = targetPose();
     const walking = trackingWalker();
-    const aim = walking && target ? target.x : (x + (target?.x ?? 0)) * 0.5;
-    focus += 0.054 * (aim - focus);
-    const zoom = walking ? 0 : Math.max(0, Math.abs(focus - x) - 4.9);
+    const aim = (walking || following) && target ? target.x : (x + (target?.x ?? 0)) * 0.5;
+    focus = lookout ?? focus + 0.054 * (aim - focus);
+    const zoom =
+      walking || following || lookout !== undefined ? 0 : Math.max(0, Math.abs(focus - x) - 4.9);
     const center = wide ? 0 : focus;
+    sceneView.grid.update([center, 0], wide ? { near: -1, far: 2 } : undefined);
     camera.position.set(
       center + (wide || walking ? 0 : 0.12 * x),
       wide ? 36 : 5.5 + zoom * 0.35,
@@ -162,23 +174,27 @@ game.levels.add('lantern-harbor', (level) => {
     marker.scale.setScalar(wide ? 2 : 1);
     for (const agent of flow.agents) {
       const truck = fleet[trucks.indexOf(agent.key!)];
+      truck.visible = sceneView.resident(sceneView.grid.cellAt(agent));
       truck.position.set(agent.x, 0, agent.z);
       truck.rotation.y = agent.yaw;
     }
-    marker.visible = !!target;
+    marker.visible =
+      !!target &&
+      (walking ? crowd.submitted(selected) : sceneView.resident(sceneView.grid.cellAt(target)));
     if (target)
       marker.position.set(
         target.x,
         (wide ? 2 : walking ? 1.13 : 1.69) + Math.sin(game.tick * 0.076) * 0.1,
         target.z,
       );
-    animate(game.tick / 60, closed, receipts > 0);
-    const key = [closed, selected, target?.goal, receipts, wide].join();
+    sceneView.animate(game.tick / 60, closed, receipts > 0, blocked);
+    const key = [closed, blocked, selected, target?.goal, receipts, wide, marker.visible].join();
     if (key === last) return;
     last = key;
     meter.clear().rect(0, 0, 198, 50, ink).rect(0, 0, 4, 50, gold);
     meter.text(
-      (receipts ? 'LANTERN LIT' : 'OIL IN TRANSIT') + (closed ? '  /  DETOUR' : '  /  CLEAR'),
+      (receipts ? 'LANTERN LIT' : 'OIL IN TRANSIT') +
+        (blocked && closed ? '  /  BLOCKED' : blocked || closed ? '  /  DETOUR' : '  /  CLEAR'),
       13,
       9,
       { scale: 1, color: gold },
@@ -193,7 +209,7 @@ game.levels.add('lantern-harbor', (level) => {
     const number = walking
       ? 'P' + (crowd.ids.indexOf(selected) + 1)
       : '0' + (trucks.indexOf(selected) + 1);
-    meter.text(target ? number + '  ' + goal : 'SELECT', 14, 25, {
+    meter.text(target ? number + '  ' + (marker.visible ? goal : 'OFFSITE') : 'SELECT', 14, 25, {
       scale: 2,
       color: white,
     });
@@ -252,9 +268,26 @@ game.levels.add('lantern-harbor', (level) => {
       ]),
     };
   });
+  level.inspect('districts', () => {
+    const carrier = flow.get(trucks[0])!;
+    return {
+      ...sceneView.inspect(),
+      carrierCell: sceneView.grid.cellAt(carrier),
+      carrierVisible: fleet[0].visible,
+      blocked,
+      stranded: flow.stats.stranded,
+    };
+  });
   level.inspect('promenade', crowd.inspect);
   level.onTick(({ delta }) => {
     if (input.pressed('bridge')) closed = !closed;
+    if (input.pressed('north')) blocked = !blocked;
+    if (input.pressed('west')) lookout = roads.nodes[0].x;
+    if (input.pressed('east')) lookout = roads.nodes[3].x;
+    if (input.pressed('follow')) {
+      following = lookout !== undefined || !following;
+      lookout = undefined;
+    }
     if (input.pressed('scan')) selected = scan();
     if (input.pressed('wide')) wide = !wide;
     if (input.pressed('next')) selected = trucks[(trucks.indexOf(selected) + 1) % trucks.length];
@@ -274,8 +307,8 @@ game.levels.add('lantern-harbor', (level) => {
     }
     hero.unit.position.y = distance > 0 ? 0.082 * Math.abs(Math.sin(stride)) : 0;
     p.set(x, 0, z);
-    flow.step(closed ? 1 : -1);
-    crowd.step(focus, Math.max(14, camera.aspect * 9), wide);
+    flow.step(blocked ? (closed ? [1, 4] : 4) : closed ? 1 : -1);
+    crowd.step(lookout ?? focus, Math.max(14, camera.aspect * 9), wide);
     if (delivery.observe(flow.stats.tick, 'oil', 'truck-0', flow.get('truck-0')!)) receipts++;
     present();
   });

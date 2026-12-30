@@ -113,6 +113,7 @@ export function promenade(level: Level) {
     ids,
     flow,
     hit,
+    submitted: (key: string) => slots.includes(key),
     step(center: number, span: number, wide: boolean) {
       const view = wide
         ? undefined

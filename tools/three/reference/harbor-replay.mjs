@@ -1,7 +1,7 @@
 // The game contains no replay-specific code. Keep the same entry and bundle
 // for the unrendered control, full WebGPU run and native Metal run.
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { load } from '../../agent/archive.mjs';
 import { run } from '../../agent/host.mjs';
@@ -13,6 +13,10 @@ const levelTicks = [
   3,
   17,
   18,
+  23,
+  24,
+  44,
+  52,
   100,
   174,
   232,
@@ -89,6 +93,44 @@ function verifyTracking(checkpoints) {
   };
 }
 
+function verifyDistricts(checkpoints) {
+  const samples = checkpoints.map(({ tick, state }) => {
+    const { districts: d, harbor: h } = state.components;
+    const { near, far, clusters } = d;
+    assert.equal(new Set([...near, ...far]).size, clusters.length);
+    assert.equal(d.loaded - d.retired, clusters.length);
+    for (const c of clusters) {
+      if (c.detail === 'far') {
+        assert.equal(c.drawables, 1);
+        assert(c.triangles < c.sourceTriangles);
+      } else assert.equal(c.triangles, c.sourceTriangles);
+    }
+    assert.equal(d.carrierVisible, [...near, ...far].includes(d.carrierCell));
+    return { tick, selected: h.tracked, xzCm: h.vehicles[0].slice(4), ...d };
+  });
+  const byTick = Object.fromEntries(samples.map((s) => [s.tick, s]));
+  for (const t of [3, 23, 24, 44, 52, 445, 816]) assert.equal(byTick[t].selected, 'truck-0');
+  assert.deepEqual(byTick[3].near, ['-1,0']);
+  assert.deepEqual(byTick[24].near, ['1,0']);
+  for (const t of [24, 44]) {
+    assert.equal(byTick[t].carrierCell, '-1,0');
+    assert.equal(byTick[t].carrierVisible, false);
+  }
+  assert.notDeepEqual(byTick[24].xzCm, byTick[44].xzCm);
+  assert(byTick[52].carrierVisible);
+  assert.deepEqual(
+    [3, 52, 816].map((t) => byTick[t].carrierCell),
+    ['-1,0', '0,0', '1,0'],
+  );
+  assert.deepEqual(byTick[445].near, ['0,0']);
+  assert(!byTick[816].far.includes('-1,0'));
+  assert.deepEqual(byTick[816].near, ['1,0']);
+  assert.deepEqual(byTick[1141].near, []);
+  assert.equal(byTick[1141].far.length, 3);
+  assert.deepEqual(byTick[1235].near, ['0,0']);
+  return samples;
+}
+
 function verify(final, checkpoints) {
   assert.deepEqual(final.diagnostics, []);
   const history = Object.fromEntries(
@@ -102,7 +144,7 @@ function verify(final, checkpoints) {
   // Raycast through the centre-most vehicle, cycle and follow the new ID.
   assert.deepEqual(
     [1, 3, 302, 651, 1010, 1432].map((t) => history[t].selected),
-    [2, 0, 1, 2, 0, 1],
+    [2, 0, 1, 1, 1, 1],
   );
   assert.deepEqual(
     [17, 18, 610, 1432, 1530].map((t) => history[t].closed),
@@ -130,10 +172,11 @@ function verify(final, checkpoints) {
     checkpoints: levelTicks.length,
     selected: history[ticks].selected,
     tracking: verifyTracking(checkpoints),
+    districtChanges: verifyDistricts(checkpoints).at(-1).updates,
   };
 }
 
-const out = process.argv[2] || 'target/r51/harbor';
+const out = process.argv[2] || 'target/r52/harbor';
 const summary = await replay({
   entry: 'examples/lantern-harbor/main.ts',
   input: 'examples/lantern-harbor/replay.json',
@@ -143,6 +186,25 @@ const summary = await replay({
   verify,
   out,
 });
+
+const districts = { buildId: summary.buildId, hosts: {} };
+for (const host of ['web', 'macos']) {
+  const { checkpoints, residency } = JSON.parse(await readFile(join(out, host + '.json'), 'utf8'));
+  const samples = verifyDistricts(checkpoints);
+  assert.deepEqual(
+    residency.map((v) => v.tick),
+    levelTicks,
+  );
+  const at = (tick) => residency.find((r) => r.tick === tick);
+  assert(at(23).geometryBytes > 0 && at(23).instanceBytes > 0);
+  assert(at(24).releasedGeometryBytes > at(23).releasedGeometryBytes);
+  assert(at(1141).releasedBatches > at(1100).releasedBatches);
+  assert(at(1235).releasedBatches > at(1205).releasedBatches);
+  if (!districts.samples) districts.samples = samples;
+  else assert.deepEqual(districts.samples, samples);
+  districts.hosts[host] = residency;
+}
+await writeFile(join(out, 'districts.json'), JSON.stringify(districts, null, 2) + '\n');
 
 // Remove only closure inputs. A timer keyed to the replay would fail here.
 const { bundle, record } = await load(process.cwd(), summary.logic.runId);

@@ -1,0 +1,25 @@
+{
+  "mode": "Static manifest, Node/Wasm and headless QuickJS",
+  "buildId": "32c58ec35f14dcc30d0cbd2bada5488b12cc390669492187df4c8015a481c89c",
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "wasmSha256": "fc0efe7cefc487d40d1f9518fceacf4f9c453e255f29cb4991da730ffd4193f7",
+  "roundTrips": 20,
+  "nearCells": 9,
+  "farCells": 16,
+  "wasm": {
+    "items": 10000,
+    "updates": 4860,
+    "plans": 81,
+    "visits": 905,
+    "releases": 905,
+    "final": 0
+  },
+  "macos": {
+    "final": 0,
+    "items": 10000,
+    "plans": 81,
+    "releases": 905,
+    "updates": 4860,
+    "visits": 905
+  }
+}

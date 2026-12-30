@@ -8,6 +8,10 @@ use wasm_bindgen::prelude::*;
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct NetworkBatch {
     world: Network,
+    // Host input staging. Replacing this packet never changes the simulated
+    // state until the next advance, and observing the world never applies it.
+    closures: Vec<usize>,
+    edge_count: usize,
     // Reuse the ID list while streaming the matrix block into the return packet.
     ids: Vec<f32>,
 }
@@ -26,6 +30,23 @@ fn closure(value: f64) -> Result<Option<usize>, &'static str> {
     } else {
         index(value).map(Some)
     }
+}
+
+// -1 opens all edges, -2 selects the last staged set. Keep the scalar
+// single-edge path allocation-free for all hosts and population sizes.
+fn selected<'a>(
+    value: f64,
+    staged: &'a [usize],
+    single: &'a mut usize,
+) -> Result<&'a [usize], &'static str> {
+    if value == -2. && !staged.is_empty() {
+        return Ok(staged);
+    }
+    if let Some(edge) = closure(value)? {
+        *single = edge;
+        return Ok(std::slice::from_ref(single));
+    }
+    Ok(&[])
 }
 
 fn bounds([x0, z0, x1, z1]: [f64; 4]) -> Result<(), &'static str> {
@@ -139,6 +160,8 @@ impl NetworkBatch {
         } = Layout::parse(config, nodes, edges, starts)?;
         Ok(Self {
             world: Network::new(nodes, &edges, &starts, offset, gap)?,
+            closures: Vec::new(),
+            edge_count: edges.len(),
             ids: Vec::new(),
         })
     }
@@ -155,16 +178,34 @@ impl NetworkBatch {
     pub fn snapshot(&self) -> Result<String, &'static str> {
         self.world.snapshot()
     }
+    pub fn stage_closures(&mut self, edges: &[u32]) -> Result<(), &'static str> {
+        if edges.len() < 2
+            || edges.len() > self.edge_count
+            || edges.iter().any(|&e| e as usize >= self.edge_count)
+            || edges.windows(2).any(|w| w[0] >= w[1])
+        {
+            return Err("Expected sorted, unique closed edges");
+        }
+        self.closures.clear();
+        self.closures.extend(edges.iter().map(|&e| e as usize));
+        Ok(())
+    }
     pub fn prepare_route(&mut self, closed: f64) -> Result<(), &'static str> {
-        self.world.prepare_route(closure(closed)?)
+        self.world
+            .prepare_closures(selected(closed, &self.closures, &mut 0)?)
     }
     pub fn next_lanes(&self, closed: f64) -> Result<Vec<u32>, &'static str> {
-        self.world.next_lanes(closure(closed)?)
+        self.world
+            .next_lanes_avoiding(selected(closed, &self.closures, &mut 0)?)
     }
     pub fn path(&self, from: f64, to: f64, closed: f64) -> Result<Vec<f64>, &'static str> {
         Ok(self
             .world
-            .route(index(from)?, index(to)?, closure(closed)?)?
+            .route_avoiding(
+                index(from)?,
+                index(to)?,
+                selected(closed, &self.closures, &mut 0)?,
+            )?
             .into_iter()
             .map(|id| id as f64)
             .collect())
@@ -188,9 +229,10 @@ impl NetworkBatch {
             return Err("Expected 1 to 120 steps");
         }
         bounds(view)?;
-        let edge = closure(closed)?;
+        let mut single = 0;
+        let edges = selected(closed, &self.closures, &mut single)?;
         for _ in 0..count {
-            self.world.step(edge)?;
+            self.world.step_closed(edges)?;
         }
         Ok(())
     }
@@ -262,6 +304,11 @@ impl NetworkBatch {
     pub fn checkpoint(&self) -> Result<String, JsValue> {
         self.snapshot().map_err(tide3d::platform::browser::error)
     }
+    #[wasm_bindgen(js_name = stageClosures)]
+    pub fn stage(&mut self, edges: &[u32]) -> Result<(), JsValue> {
+        self.stage_closures(edges)
+            .map_err(tide3d::platform::browser::error)
+    }
     #[wasm_bindgen(js_name = prepareRoute)]
     pub fn prepare(&mut self, closed: f64) -> Result<(), JsValue> {
         self.prepare_route(closed)
@@ -322,6 +369,30 @@ impl NetworkBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_edges_are_atomic_and_observing_does_not_apply_them() {
+        let mut batch = NetworkBatch::new(
+            &[1., 4.],
+            &[0., 0., 20., 0., 40., 0., 60., 0.],
+            &[0., 1., 1., 2., 2., 3.],
+            &[0., 1., 8., 12., 3.],
+        )
+        .unwrap();
+        let view = [-1., -2., 61., 2.];
+        assert!(batch.packed(1., -2., view).is_err());
+        batch.stage_closures(&[1, 2]).unwrap();
+        assert!(batch.stage_closures(&[0, 3]).is_err());
+        assert!(batch.stage_closures(&[2, 1]).is_err());
+        assert_eq!(batch.path(0., 1., -2.).unwrap(), [0., 1.]);
+        assert!(batch.path(0., 3., -2.).unwrap().is_empty());
+        batch.packed(0., -2., view).unwrap();
+        assert_eq!(batch.world.stats().stranded, 0);
+        batch.packed(60., -2., view).unwrap();
+        assert_eq!(batch.world.stats().stranded, 1);
+        batch.packed(1., -1., view).unwrap();
+        assert_eq!(batch.world.stats().stranded, 0);
+    }
 
     #[test]
     fn packed_view_preserves_counters_ids_and_model_axes() {

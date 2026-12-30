@@ -271,6 +271,27 @@ Switching scenes can retain uploaded static geometry and base maps for up to 120
 
 Call `renderer.dispose()` to detach this renderer's listeners and release its batches and target passes. Other Web renderers can keep using the same JS objects. A QuickJS scene owns one live GPU view. A replacement renderer can connect after the last submitted frame has been encoded. The host keeps reusable device pipelines. wgpu manages in-flight work, so disposal gives no guarantee of an immediate drop in reported VRAM.
 
+#### Inspect a streamed scene
+
+Call `renderer.residency()` at a checkpoint after rendering. The query visits the Rust draw table once with no GPU readback. It returns `null` before connection, after disposal or on a host without the query. Native hosts defer retirement of draws already submitted until the encoder finishes. To observe the change in the next sample, detach the group and dispose only its exclusively owned resources **before** rendering.
+
+```ts
+scene.remove(cell);
+geometry.dispose();  // unique to this cell
+// The shared material and texture remain owned by the world.
+renderer.render(scene, camera);
+console.log(renderer.residency());
+```
+
+| Field | Meaning |
+| --- | --- |
+| `batches`, `activeBatches` | All resident draws, and the subset with nonempty instance streams before GPU culling |
+| `geometryBytes`, `instanceBytes` | Actual wgpu vertex and index buffer capacities across LODs, and source instance buffer capacities |
+| `releasedBatches`, `releasedGeometryBytes` | Draw handles explicitly retired since renderer initialization or host teardown, and their geometry capacities. Replacing data under the same handle does not increment these totals |
+| `baseImages`, `surfaceImages` | Registered image handles for shared base maps and auxiliary surface maps |
+
+Compare identical views after repeated load and unload cycles. An empty instance stream can still own source buffers. These counters cover scene batches, excluding host or driver pools, pending commands, visibility scratch, offscreen passes and texture bytes. Rust callers can inspect the same draw counts and buffer sizes with `BatchRenderer::residency()`.
+
 ### Directional lights and shadows
 
 Enable shadows and mark each casting light with `castShadow`. An active directional caster becomes the primary light even when a fill light comes first. Add the light's target to the scene if it should follow a parent transform.

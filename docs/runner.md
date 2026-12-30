@@ -83,9 +83,14 @@ node tools/three/reference/beacon-replay.mjs target/beacon-main main
 node tools/three/reference/beacon-replay.mjs target/beacon-hunt rpg
 node tools/three/reference/beacon-replay.mjs target/beacon-rescue rescue
 TIDE_PREWARM=1 node tools/three/reference/harbor-replay.mjs target/harbor
+node tools/three/reference/harbor-closure.mjs target/harbor
+node tools/three/reference/harbor-streaming.mjs target/harbor
+node tools/three/reference/harbor-detail.mjs target/harbor
+node tools/three/reference/residency-cycle.mjs target/residency.json
+node tools/three/reference/partition-scale.mjs target/partition-check
 node tools/three/reference/harbor-pipelines.mjs target/harbor
 node tools/three/reference/harbor-pointer.mjs target/harbor
-node tools/three/reference/network-restore.mjs target/network-restore
+node tools/three/reference/network-restore.mjs target/network-restore --multi
 ```
 
 The [replay helper](../tools/agent/replay.mjs) accepts another entry, input, tick count, capture tick and verification function. Games using `levels` can request additional `levelTicks` inspections. Each rendered step checks the tick and renderer frame number and records draw calls and triangles. Both hosts complete every submission before starting the next frame. Web uses browser animation callbacks. Metal uses 60 Hz deadlines on a monotonic clock and resets the deadline after more than half a period of lateness. Both run one simulation step per frame, even when late.
@@ -96,6 +101,8 @@ The [replay helper](../tools/agent/replay.mjs) accepts another entry, input, tic
 - The four 640 × 400 PNGs include 3D and HUD. Readback follows the last completion. Tick 230 comes from a separate, continuously rendered prefix so the measured run never pauses for a screenshot. RGB differences compare the two times within each host and both hosts at matching ticks.
 
 The [harbor control](../tools/three/reference/harbor-replay.mjs) also removes the bridge inputs and checks arrival in both simulations. `replayLagMs` reports elapsed time in excess of the requested tick count at 60 Hz. It does not count lost simulation steps.
+
+Use the same archive directory for the harbor scripts. The closure run tests a blocked delivery with a final draw, then renders every step with one road reopened. The streaming run changes perspective 80 times in 160 steps and checks repeated views against real renderer allocations. Paced runs sample `profile.residency` only at explicit level checkpoints on supported renderers. These counts cover source buffers and image handles. Driver allocation pools, frame targets and device memory usage require separate measurements.
 
 Set `TIDE_PREWARM=1` to run `renderer.compileAsync(scene, camera, { includeInvisible: true })` before the first simulation step of a paced replay. The duration is reported separately from the loop. The [pipeline comparison](../tools/three/reference/harbor-pipelines.mjs) needs that completed replay and its local archive. It runs the same bundle with fresh renderers on both hosts, checks all draw and triangle counts, gameplay checkpoints and the final PNG hash, and reports creation ticks. OS and driver caches may persist.
 

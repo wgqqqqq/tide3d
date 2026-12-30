@@ -1,0 +1,109 @@
+{
+  "buildId": "918dba9ea149626125997de4a66f891c55e1a474aeb36caf41d323c81eaa23c7",
+  "controlBuildId": "dbfdfd2030d2b48dd9174e823371e521c8c5b1018d778a0fffdd5b04701445d5",
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "tick": 2,
+  "seed": 42,
+  "hosts": {
+    "web": {
+      "near": {
+        "parts": 105,
+        "drawables": 40,
+        "cellTriangles": 2200,
+        "draws": 74,
+        "triangles": 21070,
+        "residency": {
+          "tick": 2,
+          "batches": 72,
+          "activeBatches": 72,
+          "geometryBytes": 137904,
+          "instanceBytes": 48076,
+          "releasedBatches": 0,
+          "releasedGeometryBytes": 0,
+          "baseImages": 2,
+          "surfaceImages": 0
+        }
+      },
+      "far": {
+        "parts": 105,
+        "drawables": 3,
+        "cellTriangles": 1260,
+        "draws": 39,
+        "triangles": 20130,
+        "residency": {
+          "tick": 2,
+          "batches": 37,
+          "activeBatches": 37,
+          "geometryBytes": 77120,
+          "instanceBytes": 48076,
+          "releasedBatches": 0,
+          "releasedGeometryBytes": 0,
+          "baseImages": 2,
+          "surfaceImages": 0
+        }
+      },
+      "difference": {
+        "mae": 0.4930013,
+        "changed": 9311,
+        "peak": 226,
+        "over16": 3766
+      }
+    },
+    "macos": {
+      "near": {
+        "parts": 105,
+        "drawables": 40,
+        "cellTriangles": 2200,
+        "draws": 74,
+        "triangles": 21070,
+        "residency": {
+          "activeBatches": 72,
+          "baseImages": 2,
+          "batches": 72,
+          "geometryBytes": 137904,
+          "instanceBytes": 48076,
+          "releasedBatches": 0,
+          "releasedGeometryBytes": 0,
+          "surfaceImages": 0,
+          "tick": 2
+        }
+      },
+      "far": {
+        "parts": 105,
+        "drawables": 3,
+        "cellTriangles": 1260,
+        "draws": 39,
+        "triangles": 20130,
+        "residency": {
+          "activeBatches": 37,
+          "baseImages": 2,
+          "batches": 37,
+          "geometryBytes": 77120,
+          "instanceBytes": 48076,
+          "releasedBatches": 0,
+          "releasedGeometryBytes": 0,
+          "surfaceImages": 0,
+          "tick": 2
+        }
+      },
+      "difference": {
+        "mae": 0.4930013,
+        "changed": 9311,
+        "peak": 226,
+        "over16": 3766
+      }
+    }
+  },
+  "near": {
+    "mae": 0.0000026,
+    "changed": 2,
+    "peak": 1,
+    "over16": 0
+  },
+  "far": {
+    "mae": 0,
+    "changed": 0,
+    "peak": 0,
+    "over16": 0
+  }
+}

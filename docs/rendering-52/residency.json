@@ -1,0 +1,101 @@
+{
+  "engineId": "ae8b833bd54ec02d6f936c5d38e2c61b85f9830e11d011fac68deb0ff4df1cf8",
+  "buildId": "dd643926574b008ce2df05d2a86cf96ec75de4a887f8d84eca2a0dad6da9408c",
+  "cycles": 20,
+  "frames": 41,
+  "hosts": {
+    "macos": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "baseline": {
+        "activeBatches": 1,
+        "baseImages": 1,
+        "batches": 1,
+        "geometryBytes": 152,
+        "instanceBytes": 68,
+        "releasedBatches": 0,
+        "releasedGeometryBytes": 0,
+        "surfaceImages": 1
+      },
+      "loaded": {
+        "activeBatches": 3,
+        "baseImages": 2,
+        "batches": 3,
+        "geometryBytes": 1216,
+        "instanceBytes": 272,
+        "releasedBatches": 0,
+        "releasedGeometryBytes": 0,
+        "surfaceImages": 2
+      },
+      "unloaded": {
+        "activeBatches": 1,
+        "baseImages": 1,
+        "batches": 1,
+        "geometryBytes": 152,
+        "instanceBytes": 68,
+        "releasedBatches": 40,
+        "releasedGeometryBytes": 21280,
+        "surfaceImages": 1
+      },
+      "empty": {
+        "activeBatches": 0,
+        "baseImages": 0,
+        "batches": 0,
+        "geometryBytes": 0,
+        "instanceBytes": 0,
+        "releasedBatches": 41,
+        "releasedGeometryBytes": 21432,
+        "surfaceImages": 0
+      },
+      "completedDraws": 81,
+      "unloadsBeforeDraw": 20
+    },
+    "web": {
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "baseline": {
+        "batches": 1,
+        "activeBatches": 1,
+        "geometryBytes": 152,
+        "instanceBytes": 68,
+        "releasedBatches": 0,
+        "releasedGeometryBytes": 0,
+        "baseImages": 1,
+        "surfaceImages": 1
+      },
+      "loaded": {
+        "batches": 3,
+        "activeBatches": 3,
+        "geometryBytes": 1216,
+        "instanceBytes": 272,
+        "releasedBatches": 0,
+        "releasedGeometryBytes": 0,
+        "baseImages": 2,
+        "surfaceImages": 2
+      },
+      "unloaded": {
+        "batches": 1,
+        "activeBatches": 1,
+        "geometryBytes": 152,
+        "instanceBytes": 68,
+        "releasedBatches": 40,
+        "releasedGeometryBytes": 21280,
+        "baseImages": 1,
+        "surfaceImages": 1
+      },
+      "empty": {
+        "batches": 0,
+        "activeBatches": 0,
+        "geometryBytes": 0,
+        "instanceBytes": 0,
+        "releasedBatches": 41,
+        "releasedGeometryBytes": 21432,
+        "baseImages": 0,
+        "surfaceImages": 0
+      },
+      "completedDraws": 81,
+      "unloadsBeforeDraw": 20
+    }
+  }
+}

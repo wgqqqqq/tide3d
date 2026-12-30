@@ -292,7 +292,7 @@ impl NetworkRegions {
                 r.world.step(edge)?;
             }
             let [x, z] = r.origin;
-            r.world.step_with(edge, |i, a, projection| {
+            r.world.step_with(edge.as_slice(), |i, a, projection| {
                 let p = projection.pose(i, a);
                 rows[i] = [
                     (p.position[0] + x) as f32,
@@ -517,9 +517,9 @@ mod tests {
                     .unwrap(),
                 expected
             );
-            assert_eq!(original.regions[region].world.closed, edge);
-            assert_eq!(swapped.regions[1 - region].world.closed, edge);
-            assert_eq!(swapped.regions[region].world.closed, None);
+            assert_eq!(original.regions[region].world.closed, edge.as_slice());
+            assert_eq!(swapped.regions[1 - region].world.closed, edge.as_slice());
+            assert!(swapped.regions[region].world.closed.is_empty());
             for (pose, row) in original.poses(ALL).zip(rows.iter().rev()) {
                 assert_eq!(row[..2], pose.position.map(|n| n as f32));
                 assert_eq!(row[2..], pose.forward.map(|n| n as f32));
@@ -767,6 +767,6 @@ mod tests {
             NetworkRegions::new(&ROAD, &EDGES, &[], 1., 4., &[[0., 0.], [0., 0.]]).unwrap();
         assert!(empty.is_empty());
         empty.step(Some(1)).unwrap();
-        assert_eq!(empty.regions[1].world.closed, None);
+        assert!(empty.regions[1].world.closed.is_empty());
     }
 }

@@ -11,6 +11,7 @@ mod mips;
 pub mod navigation;
 pub mod network;
 pub mod packet;
+pub mod partition;
 pub mod settlement;
 pub mod squad;
 mod stream;
@@ -624,6 +625,22 @@ impl Bridge {
         self.surfaces = HashMap::new();
     }
 
+    /// Fixed-width diagnostic packet shared by Web and QuickJS. The final
+    /// two fields count registered image handles, not texture allocations.
+    pub fn residency(&self) -> [f64; 8] {
+        let r = self.renderer.residency();
+        [
+            r.batches as f64,
+            r.active_batches as f64,
+            r.geometry_bytes as f64,
+            r.instance_bytes as f64,
+            r.released_batches as f64,
+            r.released_geometry_bytes as f64,
+            self.images.len() as f64,
+            self.surfaces.len() as f64,
+        ]
+    }
+
     pub fn remove(&mut self, id: u32) {
         self.streams.remove(id);
         self.renderer.remove(id);
@@ -994,10 +1011,48 @@ fn gpu_bridge_retires_exact_revisions_and_pass_resources() {
             assert_eq!(bridge.images.len(), 1);
             bridge.pbr_texture(i, 1, 1, &[255; 4], None).unwrap();
             assert!(bridge.pbr_texture(i, 1, 1, &[255; 4], None).is_err());
+            let bytes = (size_of_val(&verts) + 3 * size_of::<u32>()) as f64;
+            let previous = f64::from((i - 1) * 2);
+            assert_eq!(
+                bridge.residency(),
+                [2., 0., 2. * bytes, 0., previous, previous * bytes, 1., 1.]
+            );
+            let parent = Mat4::IDENTITY.to_cols_array();
+            bridge.sync(2, 0, &[], &parent, &[]).unwrap();
+            assert_eq!(&bridge.residency()[..4], &[2., 1., 2. * bytes, 68.]);
+            // Empty draws can still own their geometry and instance capacity.
+            bridge.sync(2, 0, &[], &[], &[]).unwrap();
+            assert_eq!(&bridge.residency()[..4], &[2., 0., 2. * bytes, 68.]);
             bridge.pbr_texture(i, 0, 0, &[], None).unwrap();
             bridge.remove(1);
+            assert_eq!(
+                bridge.residency(),
+                [
+                    1.,
+                    0.,
+                    bytes,
+                    68.,
+                    previous + 1.,
+                    (previous + 1.) * bytes,
+                    1.,
+                    0.,
+                ]
+            );
             bridge.remove(2);
             bridge.remove(2);
+            assert_eq!(
+                bridge.residency(),
+                [
+                    0.,
+                    0.,
+                    0.,
+                    0.,
+                    previous + 2.,
+                    (previous + 2.) * bytes,
+                    0.,
+                    0.
+                ]
+            );
             assert!(
                 bridge.images.is_empty()
                     && bridge.batch_images.is_empty()
@@ -1008,6 +1063,7 @@ fn gpu_bridge_retires_exact_revisions_and_pass_resources() {
         upload(&mut bridge, 1, 100).unwrap();
         bridge.pbr_texture(1, 1, 1, &[255; 4], None).unwrap();
         bridge.clear();
+        assert_eq!(bridge.residency(), [0.; 8]);
         assert!(
             bridge.images.is_empty()
                 && bridge.batch_images.is_empty()

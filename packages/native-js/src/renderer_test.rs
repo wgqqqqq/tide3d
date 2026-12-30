@@ -48,7 +48,12 @@ fn renderer_retirement_waits_for_the_enqueued_view() {
         view[25] = 1;
         a.sync(1, 0, [], view.subarray(0, 16), new Float32Array());
         a.render(64, 64, view, [1, 1, 1, 0, 0, 1, 0, 0]);
-        a.remove(1); a.free(); a.free();
+        a.remove(1);
+        const resident = a.residency();
+        if (resident[0] !== 1 || resident[1] !== 1 || !resident[2] ||
+            resident[3] !== 68 || resident[4] !== 0 || resident[6] !== 1)
+          throw Error('Premature release while pending');
+        a.free(); a.free();
     "#)
     .unwrap();
     assert!(run("__tideHost.connect()").is_err());
@@ -87,7 +92,8 @@ fn renderer_retirement_waits_for_the_enqueued_view() {
     queue.submit([encoder.finish()]);
     assert_eq!(scene.host.borrow().epoch, 1);
     assert!(reference_image().is_err());
-    run("const b = __tideHost.connect()").unwrap();
+    run("const b = __tideHost.connect(); if (b.residency().some(Boolean)) throw Error('stale draw')")
+        .unwrap();
     upload();
     run("a.remove(1); a.free()").unwrap();
     reference_image().unwrap();
