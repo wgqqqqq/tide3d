@@ -14,6 +14,8 @@ pub struct NetworkBatch {
     edge_count: usize,
     // Reuse the ID list while streaming the matrix block into the return packet.
     ids: Vec<f32>,
+    // A bound view is projected once per observation, shared by all draws.
+    rows: Vec<[f32; 4]>,
 }
 
 fn index(value: f64) -> Result<usize, &'static str> {
@@ -122,11 +124,17 @@ fn summary(s: Stats) -> [f64; 7] {
         s.violations as f64,
     ]
 }
-fn model(a: Pose) -> [f32; 16] {
+fn planar(a: Pose) -> [f32; 4] {
     let [x, z] = a.position;
-    let [dx, dz] = a.forward.map(|d| d as f32);
+    let [dx, dz] = a.forward;
+    [x as f32, z as f32, dx as f32, dz as f32]
+}
+fn model(a: Pose) -> [f32; 16] {
+    transform(planar(a))
+}
+fn transform([x, z, dx, dz]: [f32; 4]) -> [f32; 16] {
     [
-        -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x as f32, 0., z as f32, 1.,
+        -dz, 0., dx, 0., 0., 1., 0., 0., -dx, 0., -dz, 0., x, 0., z, 1.,
     ]
 }
 fn detail(a: Pose) -> [f64; 11] {
@@ -163,6 +171,7 @@ impl NetworkBatch {
             closures: Vec::new(),
             edge_count: edges.len(),
             ids: Vec::new(),
+            rows: Vec::new(),
         })
     }
     pub fn identify(&mut self, keys: &[String], saved: &str) -> Result<(), &'static str> {
@@ -245,6 +254,7 @@ impl NetworkBatch {
                 self.world.step_in(edges, view)?;
             }
         }
+        self.rows.clear();
         Ok(())
     }
     pub fn cruising(&self) -> usize {
@@ -253,6 +263,45 @@ impl NetworkBatch {
 
     fn counters(&self) -> [f64; 7] {
         summary(self.world.stats())
+    }
+
+    /// Retain the last draw in Rust. Decision bounds and presentation bounds
+    /// are independent, and both must be valid before changing the world.
+    pub fn update_bound(
+        &mut self,
+        count: f64,
+        closed: f64,
+        windows: &[f64],
+    ) -> Result<Vec<f64>, &'static str> {
+        let (&[interest, draw], []) = windows.as_chunks::<4>() else {
+            return Err("Expected two network windows");
+        };
+        bounds(interest)?;
+        bounds(draw)?;
+        if count != 0. {
+            self.run(count, closed, interest)?;
+        }
+        self.rows.clear();
+        self.ids.clear();
+        for pose in self.world.poses_in(draw) {
+            self.rows.push(planar(pose));
+            self.ids.push(pose.id as f32);
+        }
+        let mut packet = Vec::with_capacity(9);
+        packet.extend(self.counters());
+        packet.extend([self.rows.len() as f64, self.world.moving() as f64]);
+        Ok(packet)
+    }
+
+    pub fn visible_id(&self, slot: u32) -> Result<u32, &'static str> {
+        if slot as usize >= self.rows.len() {
+            return Err("Invalid visible slot");
+        }
+        Ok(self.ids[slot as usize] as u32)
+    }
+
+    pub fn matrices(&self) -> Vec<f32> {
+        self.rows.iter().copied().flat_map(transform).collect()
     }
 
     /// Render packet with 7 f64 counters, a contiguous block of column-major
@@ -269,6 +318,7 @@ impl NetworkBatch {
         } else {
             self.run(count, closed, view)?;
         }
+        self.rows.clear();
         let poses = self.world.poses_in(view);
         // Reserve the previous visible population, not the entire world.
         let mut bytes = Vec::with_capacity(56 + 68 * self.ids.len());
@@ -295,9 +345,54 @@ impl NetworkBatch {
     }
 }
 
+impl crate::InstanceSource for NetworkBatch {
+    fn visible_count(&self) -> usize {
+        self.rows.len()
+    }
+    fn write_planar(&self, output: &mut Vec<[f32; 4]>) -> bool {
+        output.clear();
+        output.extend_from_slice(&self.rows);
+        true
+    }
+    fn write_dense(
+        &self,
+        output: &mut Vec<tide3d::Instance>,
+        color: [u8; 4],
+        root: Option<tide3d::Mat4>,
+    ) -> Result<(), String> {
+        output.clear();
+        output.extend(self.rows.iter().map(|&row| {
+            let local = transform(row);
+            let matrix = root.map_or(local, |m| {
+                (m * tide3d::Mat4::from_cols_array(&local)).to_cols_array()
+            });
+            tide3d::Instance { matrix, color }
+        }));
+        Ok(())
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl NetworkBatch {
+    #[wasm_bindgen(js_name = advanceBound)]
+    pub fn step_bound(
+        &mut self,
+        count: f64,
+        closed: f64,
+        windows: &[f64],
+    ) -> Result<Vec<f64>, JsValue> {
+        self.update_bound(count, closed, windows)
+            .map_err(tide3d::platform::browser::error)
+    }
+    #[wasm_bindgen(js_name = visibleId)]
+    pub fn id_at(&self, slot: u32) -> Result<u32, JsValue> {
+        self.visible_id(slot)
+            .map_err(tide3d::platform::browser::error)
+    }
+    pub fn transforms(&self) -> Vec<f32> {
+        self.matrices()
+    }
     #[wasm_bindgen(js_name = identify)]
     pub fn assign_keys(&mut self, keys: Vec<String>, saved: &str) -> Result<(), JsValue> {
         self.identify(&keys, saved)
@@ -380,6 +475,80 @@ impl NetworkBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::InstanceSource;
+
+    #[test]
+    fn bound_network_draws_share_the_committed_selection_across_views_and_uploads() {
+        let make = || {
+            NetworkBatch::new(
+                &[1., 4.],
+                &[0., 0., 40., 0., 40., 40.],
+                &[0., 1., 1., 2.],
+                &[0., 1., 20., 12., 2., 2., 1., 12., 8., 0.],
+            )
+            .unwrap()
+        };
+        let (mut source, mut explicit) = (make(), make());
+        let all = [-100., -100., 100., 100.];
+        let away = [100.; 4];
+        let east = [30., 5., 42., 40.];
+        let mut planar = Vec::new();
+        let mut dense = Vec::new();
+        for (steps, draw) in [(1., all), (0., east), (0., away), (99., all)] {
+            let summary = source
+                .update_bound(steps, -1., &[away, draw].concat())
+                .unwrap();
+            let expected = explicit.packed(steps, -1., draw).unwrap();
+            let n = (expected.len() - 56) / 68;
+            assert_eq!(
+                &expected[..56],
+                bytemuck::cast_slice::<f64, u8>(&summary[..7])
+            );
+            assert_eq!(summary[7], n as f64);
+            assert_eq!(source.visible_count(), n);
+            assert_eq!(source.read(all), explicit.read(all));
+            if steps == 1. {
+                assert_eq!(source.cruising(), 2);
+                assert_eq!(n, 2);
+            }
+            if draw == east {
+                assert_eq!(n, 1);
+                assert_eq!(source.visible_id(0), Ok(1));
+            }
+            assert!(source.visible_id(n as u32).is_err());
+            assert!(source.write_planar(&mut planar));
+            let matrices = source.matrices();
+            assert_eq!(
+                bytemuck::cast_slice::<f32, u8>(&matrices),
+                &expected[56..56 + 64 * n]
+            );
+            assert_eq!(
+                planar
+                    .iter()
+                    .copied()
+                    .flat_map(transform)
+                    .collect::<Vec<_>>(),
+                matrices
+            );
+            let mut parent = tide3d::Mat4::IDENTITY;
+            parent.w_axis.y = 2.;
+            source
+                .write_dense(&mut dense, [255; 4], Some(parent))
+                .unwrap();
+            assert!(dense.iter().all(|i| i.matrix[13] == 2.));
+            source.write_dense(&mut dense, [0; 4], None).unwrap();
+            assert_eq!(
+                dense.iter().flat_map(|i| i.matrix).collect::<Vec<_>>(),
+                matrices
+            );
+            let before = source.read(all).unwrap();
+            for bad in [&[0.; 7][..], &[0.; 9], &[0., 0., 1., 1., 2., 0., 0., 1.]] {
+                assert!(source.update_bound(1., -1., bad).is_err());
+            }
+            assert_eq!(source.read(all).unwrap(), before);
+            assert_eq!(source.matrices(), matrices);
+        }
+    }
 
     #[test]
     fn staged_edges_are_atomic_and_observing_does_not_apply_them() {

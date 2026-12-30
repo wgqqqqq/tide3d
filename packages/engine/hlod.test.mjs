@@ -229,9 +229,57 @@ test('one failing removed listener does not strand a near batch, singleton or pr
   cluster.add(new T.Mesh(g, m), new T.Mesh(g, m), single).build();
   const [batch] = root.children;
   const cleanup = [observe(batch), observe(g)];
-  batch.addEventListener('removed', () => { throw Error('synthetic listener failure'); });
+  batch.addEventListener('removed', () => {
+    throw Error('synthetic listener failure');
+  });
   assert.throws(() => cluster.dispose(), AggregateError);
   cluster.dispose();
-  assert.deepEqual(cleanup.map((n) => n()), [1, 1]);
+  assert.deepEqual(
+    cleanup.map((n) => n()),
+    [1, 1],
+  );
+  assert.equal(root.children.length, 0);
+});
+
+test('Rust scatter snapshots compatible tints, keeps unrelated draw states and owns its palette', () => {
+  const root = new T.Group();
+  const geometry = new T.BoxGeometry();
+  const red = new T.MeshStandardMaterial({ color: 0xf54c19 });
+  const blue = new T.MeshStandardMaterial({ color: 0x1234ab });
+  const original = observe(red);
+  const a = new T.Mesh(geometry, red);
+  const b = new T.Mesh(geometry, blue);
+  b.position.set(1, 3, 4);
+  b.rotation.set(0.34, -0.65, 1.2);
+  b.scale.set(2, 3, 1);
+  const unmatched = [
+    new T.Mesh(geometry, new T.MeshStandardMaterial({ roughness: 0.1 })),
+    new T.Mesh(geometry, new T.MeshBasicMaterial()),
+    new T.Mesh(geometry, blue),
+    new T.Mesh(geometry, red),
+    new T.Mesh(geometry, new T.MeshStandardMaterial({ emissive: 0x00ff00 })),
+    new T.Mesh(geometry, new T.MeshStandardMaterial({ color: new T.Color(0.2, 0.4, 0.8) })),
+  ];
+  unmatched[2].position.x = 100;
+  unmatched[3].castShadow = true;
+  const cluster = new StaticCluster(root, { bakeColors: true }).add(a, b, ...unmatched).build();
+  const [batch, ...singles] = root.children;
+  assert.deepEqual(singles, unmatched);
+  assert.equal(batch.count, 2);
+  const released = observe(batch.material);
+  assert.equal(batch.material.color.getHex(), 0xffffff);
+  const tint = new T.Color(),
+    matrix = new T.Matrix4();
+  for (const [index, mesh] of [a, b].entries()) {
+    batch.getColorAt(index, tint);
+    batch.getMatrixAt(index, matrix);
+    mesh.updateMatrix();
+    assert.deepEqual(tint.toArray(), mesh.material.color.toArray().map(Math.fround));
+    assert.deepEqual(matrix.elements, mesh.matrix.elements.map(Math.fround));
+  }
+  cluster.dispose();
+  cluster.dispose();
+  assert.equal(released(), 1);
+  assert.equal(original(), 0);
   assert.equal(root.children.length, 0);
 });

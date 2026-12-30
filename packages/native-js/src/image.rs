@@ -1,5 +1,6 @@
 //! Native application images. Decode at load time, move the pixels into the
 //! first upload, and keep only the compressed source for subsequent readers.
+mod background;
 use super::Host;
 use base64::prelude::*;
 use rquickjs::{
@@ -13,9 +14,16 @@ use std::{
 };
 
 pub(super) fn webp(bytes: &[u8]) -> std::result::Result<(u32, u32, Vec<u8>), String> {
+    decode_webp(bytes, false)
+}
+
+fn decode_webp(bytes: &[u8], streaming: bool) -> std::result::Result<(u32, u32, Vec<u8>), String> {
     let fail = |err| format!("WebP decode failed: {err}");
     let mut reader = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(fail)?;
     let (w, h) = reader.dimensions();
+    if streaming && (reader.is_animated() || w > 4096 || h > 4096) {
+        return Err("Expected a static WebP up to 4096 x 4096".into());
+    }
     let count = w
         .checked_mul(h)
         .filter(|&n| n <= 16_777_216)
@@ -78,6 +86,7 @@ impl Prepared {
 }
 
 pub(super) fn bind<'js>(api: &Object<'js>, host: Weak<RefCell<Host>>) -> Result<()> {
+    background::bind(api)?;
     let stats = Rc::<RefCell<Stats>>::default();
     let report = stats.clone();
     api.set(

@@ -1,0 +1,330 @@
+{
+  "engineId": "3d6ca1f06c0ceffb3649c9b7289c30b81c8fa8d52b28aeb124a4a3bada1848a2",
+  "buildId": "6c14d0ac6fe92e5f02fc0c175a5aa57cacb1f55a497b90873bd5648ad87f32f6",
+  "wasmSha256": "c19ceb7c84b97ea88b441a16a571956b6faecbbd6be0aa5ec22bdd39c0c67a07",
+  "workload": {
+    "nodes": 1024,
+    "edges": 1984,
+    "agents": 1000,
+    "near": {
+      "minX": -65,
+      "maxX": 65,
+      "minZ": -65,
+      "maxZ": 65
+    },
+    "draw": "all",
+    "ticks": 360,
+    "restart": 180,
+    "closures": [
+      [
+        61,
+        120,
+        31
+      ],
+      [
+        121,
+        240,
+        32
+      ]
+    ]
+  },
+  "measurement": {
+    "resolution": [
+      640,
+      400
+    ],
+    "cadence": "One 60 Hz step per frame, paced offscreen Metal or headless browser RAF",
+    "sample": "Includes first frame, closure changes and checkpoint at tick 180. Queue completion includes CPU.",
+    "bytes": "Per-frame arrays. Simulation windows are 64 bytes in both modes. Renderer transfer excludes simulation and GPU uploads.",
+    "submitted": "Instanced box count before rasterization. No individual pixel visibility measurement."
+  },
+  "runs": {
+    "macos-sync": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "frames": 360,
+      "start": 0,
+      "path": "Direct",
+      "drawsPerFrame": 1,
+      "submittedPerFrame": 1000,
+      "boundInstancesPerFrame": 0,
+      "summaryBytesPerFrame": 72,
+      "poseBytesPerFrame": 64000,
+      "rendererTransferBytes": {
+        "p50": 64296,
+        "p95": 64296
+      },
+      "totalRendererTransferBytes": 23147504,
+      "totalGPUInstanceBytes": 23805916,
+      "cpuMs": {
+        "p50": 0.53,
+        "p95": 1.173
+      },
+      "completionMs": {
+        "p50": 1.305,
+        "p95": 3.686
+      },
+      "intervalMs": {
+        "p50": 16.663,
+        "p95": 18.886
+      },
+      "frameSha256": "5205cb1b96413aa82ed70d6ab337477e12b7d01a4ea38508df5f82f171d0b66e"
+    },
+    "macos-bind": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "frames": 360,
+      "start": 0,
+      "path": "Direct",
+      "drawsPerFrame": 1,
+      "submittedPerFrame": 1000,
+      "boundInstancesPerFrame": 1000,
+      "summaryBytesPerFrame": 72,
+      "poseBytesPerFrame": 0,
+      "rendererTransferBytes": {
+        "p50": 296,
+        "p95": 296
+      },
+      "totalRendererTransferBytes": 107504,
+      "totalGPUInstanceBytes": 2230584,
+      "cpuMs": {
+        "p50": 0.561,
+        "p95": 1.191
+      },
+      "completionMs": {
+        "p50": 1.468,
+        "p95": 4.748
+      },
+      "intervalMs": {
+        "p50": 16.653,
+        "p95": 19.093
+      },
+      "frameSha256": "5205cb1b96413aa82ed70d6ab337477e12b7d01a4ea38508df5f82f171d0b66e"
+    },
+    "web-sync": {
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "frames": 360,
+      "start": 0,
+      "path": "Direct",
+      "drawsPerFrame": 1,
+      "submittedPerFrame": 1000,
+      "boundInstancesPerFrame": 0,
+      "summaryBytesPerFrame": 72,
+      "poseBytesPerFrame": 64000,
+      "rendererTransferBytes": {
+        "p50": 64328,
+        "p95": 64328
+      },
+      "totalRendererTransferBytes": 23158992,
+      "totalGPUInstanceBytes": 23805916,
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.5
+      },
+      "completionMs": {
+        "p50": 1.5,
+        "p95": 4.5
+      },
+      "intervalMs": {
+        "p50": 16.7,
+        "p95": 17.5
+      },
+      "frameSha256": "0c80b0fcd92bc115771f361a196f5e7f0a9d15a5852e11c6196430252156668e"
+    },
+    "web-bind": {
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "frames": 360,
+      "start": 0,
+      "path": "Direct",
+      "drawsPerFrame": 1,
+      "submittedPerFrame": 1000,
+      "boundInstancesPerFrame": 1000,
+      "summaryBytesPerFrame": 72,
+      "poseBytesPerFrame": 0,
+      "rendererTransferBytes": {
+        "p50": 328,
+        "p95": 328
+      },
+      "totalRendererTransferBytes": 118992,
+      "totalGPUInstanceBytes": 2230584,
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.5
+      },
+      "completionMs": {
+        "p50": 1.2,
+        "p95": 2.2
+      },
+      "intervalMs": {
+        "p50": 16.7,
+        "p95": 17.7
+      },
+      "frameSha256": "0c80b0fcd92bc115771f361a196f5e7f0a9d15a5852e11c6196430252156668e"
+    },
+    "macos-resume": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "frames": 180,
+      "start": 180,
+      "path": "Direct",
+      "drawsPerFrame": 1,
+      "submittedPerFrame": 1000,
+      "boundInstancesPerFrame": 1000,
+      "summaryBytesPerFrame": 72,
+      "poseBytesPerFrame": 0,
+      "rendererTransferBytes": {
+        "p50": 296,
+        "p95": 296
+      },
+      "totalRendererTransferBytes": 54224,
+      "totalGPUInstanceBytes": 1088856,
+      "cpuMs": {
+        "p50": 0.426,
+        "p95": 0.881
+      },
+      "completionMs": {
+        "p50": 1.106,
+        "p95": 2.829
+      },
+      "intervalMs": {
+        "p50": 16.408,
+        "p95": 24.384
+      },
+      "frameSha256": "5205cb1b96413aa82ed70d6ab337477e12b7d01a4ea38508df5f82f171d0b66e"
+    },
+    "web-resume": {
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "frames": 180,
+      "start": 180,
+      "path": "Direct",
+      "drawsPerFrame": 1,
+      "submittedPerFrame": 1000,
+      "boundInstancesPerFrame": 1000,
+      "summaryBytesPerFrame": 72,
+      "poseBytesPerFrame": 0,
+      "rendererTransferBytes": {
+        "p50": 328,
+        "p95": 328
+      },
+      "totalRendererTransferBytes": 59952,
+      "totalGPUInstanceBytes": 1088856,
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.5
+      },
+      "completionMs": {
+        "p50": 1.2,
+        "p95": 2.3
+      },
+      "intervalMs": {
+        "p50": 16.7,
+        "p95": 18
+      },
+      "frameSha256": "0c80b0fcd92bc115771f361a196f5e7f0a9d15a5852e11c6196430252156668e"
+    }
+  },
+  "differences": {
+    "macos-bind": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "macos-resume": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "web-bind": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "web-resume": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "crossHost": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  },
+  "checkpoint": "5e1bf70e6ef232148a2d47ecc4adb074072b271423b7aca678aa011de44f9c49",
+  "final": "36281d53b7209e66bb11dee45f0e0289b0f3343d5262fd586107426a18263f44",
+  "traffic": [
+    {
+      "cruising": 683,
+      "delivered": 0,
+      "moving": 1000,
+      "occupants": 0,
+      "rerouted": 0,
+      "stranded": 0,
+      "tick": 60,
+      "waiting": 0
+    },
+    {
+      "cruising": 50,
+      "delivered": 0,
+      "moving": 938,
+      "occupants": 30,
+      "rerouted": 848,
+      "stranded": 0,
+      "tick": 120,
+      "waiting": 62
+    },
+    {
+      "cruising": 229,
+      "delivered": 0,
+      "moving": 562,
+      "occupants": 1,
+      "rerouted": 848,
+      "stranded": 875,
+      "tick": 180,
+      "waiting": 438
+    },
+    {
+      "cruising": 26,
+      "delivered": 0,
+      "moving": 125,
+      "occupants": 0,
+      "rerouted": 848,
+      "stranded": 875,
+      "tick": 240,
+      "waiting": 875
+    },
+    {
+      "cruising": 857,
+      "delivered": 0,
+      "moving": 996,
+      "occupants": 0,
+      "rerouted": 848,
+      "stranded": 0,
+      "tick": 300,
+      "waiting": 4
+    },
+    {
+      "cruising": 555,
+      "delivered": 0,
+      "moving": 991,
+      "occupants": 0,
+      "rerouted": 848,
+      "stranded": 0,
+      "tick": 360,
+      "waiting": 9
+    }
+  ],
+  "trafficSha256": "4bf6351b29aa17d726478ab86dd06587da04e65633faabd9f2282143cbcbda7f",
+  "recomputedCruisingFrames": 6
+}

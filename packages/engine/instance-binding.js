@@ -2,8 +2,8 @@
 // so regional bindings can still be used with immediate predecessor hosts.
 export const instanceSource = Symbol.for('tide3d.network.regions');
 
-// New producers own their submission and cache policy. The two older Rust
-// producers borrow a view via renderer-provided Web/native adapters.
+// Rust simulations borrow a view via renderer-provided Web/native adapters.
+// Other producers can own their submission and cache policy.
 function submitFlow(backend, batch, slot, counters, matrix, adapters) {
   return adapters.flow(this, backend, batch, slot, counters, matrix);
 }
@@ -12,10 +12,15 @@ function submitRegions(backend, batch, slot, counters, matrix, adapters) {
   return adapters.regions(this, backend, batch, slot, counters, matrix);
 }
 
+function submitNetwork(backend, batch, slot, counters, matrix, adapters) {
+  return adapters.network(this, backend, batch, slot, counters, matrix);
+}
+
 function submission(world, kind) {
   if (typeof world?.submit === 'function') return world.submit.bind(world);
   if (kind === 'flow') return submitFlow;
   if (kind === 'regions') return submitRegions;
+  if (kind === 'network') return submitNetwork;
   throw TypeError('Expected an instance source with a submit method');
 }
 

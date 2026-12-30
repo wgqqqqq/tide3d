@@ -8,7 +8,7 @@ const requireNative = createRequire(import.meta.url);
 const engine = requireNative('../../../packages/engine/package.json');
 
 // The TypeScript starter derives its Uint8Array modules from this same list.
-export const binaryExtensions = ['.glb', '.bin', '.ttf', '.otf', '.wav'];
+export const binaryExtensions = ['.glb', '.bin', '.ttf', '.otf', '.wav', '.png', '.jpg', '.jpeg', '.webp'];
 
 export async function bundleGame(
   entry,

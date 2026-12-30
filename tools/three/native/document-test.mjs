@@ -211,6 +211,11 @@ const id = root.setTimeout(() => (fired = true), 0);
 root.clearTimeout(id);
 await Promise.resolve();
 assert.equal(fired, false);
+// The optional document clock can have work even with no RAF callbacks.
+root.setTimeout(() => (fired = true), 5);
+assert.equal(root.__framePending, true);
+root.__step(86);
+assert.equal(fired, true);
 root.localStorage.setItem('x', 7);
 assert.equal(root.localStorage.getItem('x'), '7');
 console.log('Native document probe passed');

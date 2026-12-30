@@ -85,11 +85,11 @@ export interface NetworkStats {
   readonly occupants: number;
   readonly violations: number;
   readonly visible: number;
-  /** Regional flows only. Moving agents across all regions, including those outside the view. */
+  /** On retained views, moving agents across the whole network, including those outside the view. */
   readonly moving?: number;
-  /** Regional flow readbacks since the last update, in bytes. Zero for bind() without inspection. */
+  /** Retained view readbacks since the last update, in bytes. Zero for bind() without inspection. */
   readonly poseBytes?: number;
-  /** Regional summary packet bytes per observation, excluding scalar arguments. */
+  /** Retained summary bytes per observation. Excludes input windows and scalar arguments. */
   readonly summaryBytes?: number;
 }
 export class NetworkFlow {
@@ -113,19 +113,26 @@ export class NetworkFlow {
   idAt(index: number): number;
   /** Sorted by stable agent ID. Slots may change when the window moves. */
   readonly agents: readonly NetworkAgent[];
-  /** Advance at 60 Hz. An edge list replaces all closures on a single network. Only visible poses are returned. */
-  step(closed?: NetworkClosure | readonly number[], view?: NetworkView): NetworkStats;
+  /** Advance at 60 Hz. An edge list replaces all closures on a single network.
+   * The decision window also limits drawing unless drawView is specified.
+   * Single graph only for separate windows. Use null to draw all agents. */
+  step(
+    closed?: NetworkClosure | readonly number[],
+    view?: NetworkView,
+    drawView?: NetworkView | null,
+  ): NetworkStats;
   /** Run 1–120 fixed steps under the same closure, observing only the last one. */
   advance(
     count: number,
     closed?: NetworkClosure | readonly number[],
     view?: NetworkView,
+    drawView?: NetworkView | null,
   ): NetworkStats;
   /** Change the view without advancing the simulation. */
   observe(view?: NetworkView): NetworkStats;
-  /** Bind once for direct Rust rendering. Requires regions and an uncolored InstancedMesh
-   * with room for all agents. Read poses through agents, not the JS instance buffer. */
-  bind(mesh: InstancedMesh): this;
+  /** Bind one or more uncolored meshes to the same Rust view. Each requires room
+   * for all agents. Read poses through get() or agents. JS matrices stay unchanged. */
+  bind(mesh: InstancedMesh, ...others: InstancedMesh[]): this;
   /** Release the binding and zero the mesh count. Use sync() to populate the JS instance buffer. */
   unbind(): void;
   /** Set mesh.count and copy transforms at y=0 with local -Z forward. */

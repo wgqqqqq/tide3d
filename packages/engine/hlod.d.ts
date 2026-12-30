@@ -5,7 +5,7 @@ import type { Mesh, Object3D } from '@tide3d/three';
 export class StaticCluster {
   /** Drop far parts whose second-largest dimension is below minSize.
    * Always keep at least the dominant part. */
-  constructor(parent: Object3D, options?: { minSize?: number });
+  constructor(parent: Object3D, options?: { minSize?: number; bakeColors?: boolean });
   /** Only transfer resources not shared with another cell. */
   own<T extends { dispose(): void }>(resource: T): T;
   add(...meshes: Mesh[]): this;

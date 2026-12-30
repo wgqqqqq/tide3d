@@ -128,7 +128,7 @@
     return id;
   };
   root.cancelAnimationFrame = (key) => callbacks.delete(key);
-  root.__step = (ms) => {
+  const step = (ms) => {
     time = ms;
     for (const key of [...callbacks.keys()]) {
       const fn = callbacks.get(key);
@@ -136,6 +136,12 @@
       fn?.(ms);
     }
   };
+  root.__step = step;
+  // Read after draining microtasks. A custom step (e.g. the document host
+  // running timers) may have work outside our RAF queue. Keep it running.
+  Object.defineProperty(root, '__framePending', {
+    get: () => callbacks.size !== 0 || root.__step !== step,
+  });
   root.__resize = (w, h) => {
     root.innerWidth = w;
     root.innerHeight = h;
@@ -204,6 +210,22 @@
     },
     loadImage,
     imageSource,
+    decodeTexture(bytes, cancelled) {
+      const token = __native.startTextureDecode(bytes);
+      return new Promise((resolve, reject) => {
+        const poll = () => {
+          try {
+            const result = __native.pollTextureDecode(token, cancelled(), !__native.render);
+            if (result) resolve(result);
+            else root.requestAnimationFrame(poll);
+          } catch (error) {
+            reject(error);
+          }
+        };
+        if (__native.render) root.requestAnimationFrame(poll);
+        else Promise.resolve().then(poll);
+      });
+    },
     decodeGLBImage: (bytes, mime, remaining) => __native.decodeGLBImage(bytes, mime, remaining),
     registerFont: (bytes) => __native.addFont(bytes),
     decodeSample: (bytes) => __native.decodeSample(bytes),

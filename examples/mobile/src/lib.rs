@@ -37,6 +37,8 @@ mod emulator;
 #[path = "../../common/game.rs"]
 #[allow(dead_code)] // The desktop and browser also use the replay API.
 mod game;
+#[cfg(all(test, not(any(target_os = "ios", target_os = "android"))))]
+mod game_sample;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod host;
 #[cfg(any(target_os = "ios", target_os = "android"))]

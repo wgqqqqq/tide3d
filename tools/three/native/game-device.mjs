@@ -22,6 +22,12 @@ export function validateSession(snapshot, digest, since) {
     assert(Number.isSafeInteger(snapshot[k]) && snapshot[k] > 0, k);
   for (const k of ['blurCount', 'peakTouches'])
     assert(Number.isSafeInteger(snapshot[k]) && snapshot[k] >= 0, k);
+  // Older schema-1 checkpoints predate on-demand redraw.
+  if ('idlePresents' in snapshot || 'animationRequests' in snapshot) {
+    for (const k of ['idlePresents', 'animationRequests'])
+      assert(Number.isSafeInteger(snapshot[k]) && snapshot[k] >= 0, k);
+    assert.equal(snapshot.idlePresents + snapshot.animationRequests, snapshot.presentCalls);
+  }
   const { firstPresentMs, firstTouchPresentMs, peakTouches, elapsedMs } = snapshot;
   assert(
     Number.isFinite(firstPresentMs) &&

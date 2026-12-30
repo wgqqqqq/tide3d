@@ -26,7 +26,19 @@ fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
     instance.set("createTrade", Func::from(trade))?;
     instance.set("createLogistics", Func::from(logistics))?;
     instance.set("createSettlement", Func::from(settlement))?;
-    instance.set("createNetwork", Func::from(network))?;
+    let renderer = host.clone();
+    instance.set(
+        "createNetwork",
+        Func::from(
+            move |ctx: Ctx<'js>,
+                  config: TypedArray<'js, f64>,
+                  nodes: TypedArray<'js, f64>,
+                  edges: TypedArray<'js, f64>,
+                  agents: TypedArray<'js, f64>| {
+                network(ctx, config, nodes, edges, agents, renderer.clone())
+            },
+        ),
+    )?;
     regions::bind(&instance, host.clone())?;
     instance.set(
         "createFlow",
@@ -37,6 +49,18 @@ fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
         ),
     )?;
     instance.set("createTraffic", Func::from(traffic))?;
+    instance.set(
+        "compileScatter",
+        Func::from(move |rows: TypedArray<'js, f64>| {
+            let ctx = rows.ctx().clone();
+            if rows.as_raw().is_none() {
+                return Err(Exception::throw_message(&ctx, "Detached scatter input"));
+            }
+            let output = tide3d::geometry::compile_scatter(rows.as_ref())
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, output)
+        }),
+    )?;
     instance.set(
         "createProxy",
         Func::from(move |rows: TypedArray<'js, f32>, size: f32| {
@@ -215,12 +239,17 @@ fn settlement<'js>(
     Ok(out)
 }
 
+fn network_disposed(ctx: &Ctx<'_>) -> rquickjs::Error {
+    Exception::throw_message(ctx, "Network disposed")
+}
+
 fn network<'js>(
     ctx: Ctx<'js>,
     config: TypedArray<'js, f64>,
     nodes: TypedArray<'js, f64>,
     edges: TypedArray<'js, f64>,
     agents: TypedArray<'js, f64>,
+    host: Renderer,
 ) -> rquickjs::Result<Object<'js>> {
     if [&config, &nodes, &edges, &agents]
         .iter()
@@ -235,17 +264,64 @@ fn network<'js>(
         agents.as_ref(),
     )
     .map_err(|e| Exception::throw_message(&ctx, e))?;
-    let network = Rc::new(RefCell::new(batch));
+    let network = Rc::new(RefCell::new(Some(batch)));
     let step = network.clone();
     let route = network.clone();
     let planner = network.clone();
     let obj = Object::new(ctx)?;
+    attach_source(&obj, "syncNetwork", network.clone(), host)?;
+    let bound = network.clone();
+    obj.set(
+        "advanceBound",
+        Func::from(
+            move |ctx: Ctx<'js>, count: f64, closed: f64, windows: TypedArray<'js, f64>| {
+                if windows.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached network windows"));
+                }
+                let packet = crate::phases::simulation(|| {
+                    bound
+                        .borrow_mut()
+                        .as_mut()
+                        .ok_or("Network disposed")?
+                        .update_bound(count, closed, windows.as_ref())
+                })
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, packet)
+            },
+        ),
+    )?;
+    let selected = network.clone();
+    obj.set(
+        "visibleId",
+        Func::from(move |ctx: Ctx<'js>, slot: u32| {
+            selected
+                .borrow()
+                .as_ref()
+                .ok_or_else(|| network_disposed(&ctx))?
+                .visible_id(slot)
+                .map_err(|e| Exception::throw_message(&ctx, e))
+        }),
+    )?;
+    let transforms = network.clone();
+    obj.set(
+        "transforms",
+        Func::from(move |ctx: Ctx<'js>| {
+            let data = transforms
+                .borrow()
+                .as_ref()
+                .ok_or_else(|| network_disposed(&ctx))?
+                .matrices();
+            TypedArray::new(ctx, data)
+        }),
+    )?;
     let assign = network.clone();
     obj.set(
         "identify",
         Func::from(move |ctx: Ctx<'js>, keys: Vec<String>, saved: String| {
             assign
                 .borrow_mut()
+                .as_mut()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .identify(&keys, &saved)
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
@@ -254,7 +330,14 @@ fn network<'js>(
     obj.set(
         "lookup",
         Func::from(move |ctx: Ctx<'js>, key: String| {
-            TypedArray::new(ctx, lookup.borrow().lookup(&key))
+            TypedArray::new(
+                ctx.clone(),
+                lookup
+                    .borrow()
+                    .as_ref()
+                    .ok_or_else(|| network_disposed(&ctx))?
+                    .lookup(&key),
+            )
         }),
     )?;
     let save = network.clone();
@@ -262,6 +345,8 @@ fn network<'js>(
         "snapshot",
         Func::from(move |ctx: Ctx<'js>| {
             save.borrow()
+                .as_ref()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .snapshot()
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
@@ -269,7 +354,14 @@ fn network<'js>(
     let tier = network.clone();
     obj.set(
         "cruising",
-        Func::from(move || tier.borrow().cruising() as u32),
+        Func::from(move |ctx: Ctx<'js>| {
+            Ok::<_, rquickjs::Error>(
+                tier.borrow()
+                    .as_ref()
+                    .ok_or_else(|| network_disposed(&ctx))?
+                    .cruising() as u32,
+            )
+        }),
     )?;
     let staged = network.clone();
     obj.set(
@@ -280,6 +372,8 @@ fn network<'js>(
             }
             staged
                 .borrow_mut()
+                .as_mut()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .stage_closures(edges.as_ref())
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
@@ -289,6 +383,8 @@ fn network<'js>(
         Func::from(move |ctx: Ctx<'js>, closed: f64| {
             planner
                 .borrow_mut()
+                .as_mut()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .prepare_route(closed)
                 .map_err(|e| Exception::throw_message(&ctx, e))
         }),
@@ -299,6 +395,8 @@ fn network<'js>(
         Func::from(move |ctx: Ctx<'js>, closed: f64| {
             let packet = lanes
                 .borrow()
+                .as_ref()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .next_lanes(closed)
                 .map_err(|e| Exception::throw_message(&ctx, e))?;
             TypedArray::new(ctx, packet)
@@ -309,6 +407,8 @@ fn network<'js>(
         Func::from(move |ctx: Ctx<'js>, from: f64, to: f64, closed: f64| {
             let packet = route
                 .borrow()
+                .as_ref()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .path(from, to, closed)
                 .map_err(|e| Exception::throw_message(&ctx, e))?;
             TypedArray::new(ctx, packet)
@@ -320,6 +420,8 @@ fn network<'js>(
             move |ctx: Ctx<'js>, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
                 let packet = step
                     .borrow_mut()
+                    .as_mut()
+                    .ok_or_else(|| network_disposed(&ctx))?
                     .advance(closed, [x0, z0, x1, z1])
                     .map_err(|e| Exception::throw_message(&ctx, e))?;
                 TypedArray::new(ctx, packet)
@@ -333,6 +435,8 @@ fn network<'js>(
             move |ctx: Ctx<'js>, count: f64, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
                 let packet = packed
                     .borrow_mut()
+                    .as_mut()
+                    .ok_or_else(|| network_disposed(&ctx))?
                     .packed(count, closed, [x0, z0, x1, z1])
                     .map_err(|e| Exception::throw_message(&ctx, e))?;
                 TypedArray::new(ctx, packet)
@@ -346,6 +450,8 @@ fn network<'js>(
             move |ctx: Ctx<'js>, count: f64, closed: f64, x0: f64, z0: f64, x1: f64, z1: f64| {
                 let packet = advance
                     .borrow_mut()
+                    .as_mut()
+                    .ok_or_else(|| network_disposed(&ctx))?
                     .advance_many(count, closed, [x0, z0, x1, z1])
                     .map_err(|e| Exception::throw_message(&ctx, e))?;
                 TypedArray::new(ctx, packet)
@@ -357,6 +463,8 @@ fn network<'js>(
         Func::from(move |ctx: Ctx<'js>, x0: f64, z0: f64, x1: f64, z1: f64| {
             let packet = network
                 .borrow()
+                .as_ref()
+                .ok_or_else(|| network_disposed(&ctx))?
                 .read([x0, z0, x1, z1])
                 .map_err(|e| Exception::throw_message(&ctx, e))?;
             TypedArray::new(ctx, packet)
@@ -986,6 +1094,45 @@ fn network_routes_and_local_observation_in_quickjs() {
               blocked.length===0 && local.length===7 && local[3]===1 &&
               full instanceof Float64Array && full.length===18 && full[0]===1 &&
               full[8]===10.2 && full[9]===1 && full[10]===1 && full[11]===0
+        "#,
+            )
+            .unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn bound_network_views_and_disposal_in_quickjs() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+            const numbers = a => new Float64Array(a);
+            const world = createSimulation().createNetwork(
+              numbers([1,4]), numbers([0,0,40,0,80,0]), numbers([0,1,1,2]),
+              numbers([0,1,20,12,2, 2,1,20,12,0])
+            );
+            world.identify(['a','b'],'');
+            const view = numbers([100,100,101,101,40,-5,80,5]);
+            const summary = world.advanceBound(1,-1,view);
+            const same = world.visibleId(0)===1 && world.cruising()===2 &&
+              world.transforms()[12]===Math.fround(world.lookup('b')[1]);
+            function fails(fn, pattern) {
+              try { fn() } catch(e) { return pattern.test(e.message) }
+              return false;
+            }
+            const draw = () => world.syncNetwork(1,0,new Float32Array(16));
+            const missing = fails(draw, /Missing instance renderer/);
+            world.free();
+            world.free();
+            same && missing && summary.byteLength===72 && summary[0]===1 &&
+              summary[7]===1 && summary[8]===2 &&
+              [draw, world.snapshot, world.transforms, () => world.lookup('a'),
+               () => world.advanceBound(1,-1,view), () => world.visibleId(0)]
+                .every(fn => fails(fn,/disposed/))
         "#,
             )
             .unwrap();

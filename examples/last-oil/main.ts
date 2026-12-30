@@ -5,12 +5,15 @@ import { harbor, van } from '../lantern-harbor/harbor';
 import { footpath, promenade, walkerFlow } from '../lantern-harbor/promenade';
 import { shipment, streets, traffic, trucks } from '../lantern-harbor/streets';
 
+import { market, workers, district } from './district';
+import { bind, bakeColors } from './render';
+
 const camera = new T.PerspectiveCamera(45, 1.6, 0.1, 240);
 const game = new Game({
   scene: new T.Scene(),
   camera,
   systems: [levels, ui],
-  saveKey: 'last-oil.v1',
+  saveKey: 'last-oil.v2',
   keys: {
     KeyA: 'left',
     KeyD: 'right',
@@ -29,12 +32,13 @@ const attacks = [-8, 0, 8, 0, -8, 0, 8, 0, -8, 0, 8];
 
 game.levels.add('watch', (level) => {
   const roads = level.own(streets()),
-    path = level.own(footpath());
+    path = level.own(footpath()),
+    aisles = level.own(market());
   const {
     state: s,
-    systems: { cars, cargo, people },
+    systems: { cars, cargo, people, porters },
   } = level.world('shift', {
-    version: 1,
+    version: 2,
     state: {
       x: -800,
       closed: false,
@@ -46,6 +50,7 @@ game.levels.add('watch', (level) => {
       ignited: 0,
     },
     systems: {
+      porters: (saved) => workers(aisles, saved),
       cars: (saved) => traffic(roads, saved, 0.23),
       people: (saved) => walkerFlow(path, saved),
       cargo: (saved) => shipment(roads, saved),
@@ -56,6 +61,7 @@ game.levels.add('watch', (level) => {
       const arrival = systems.cargo.arrival('oil');
       return (
         systems.people.stats.tick === tick &&
+        systems.porters.stats.tick === tick &&
         tick <= deadline &&
         [state.closed, state.blocked, state.tracking].every((v) => typeof v === 'boolean') &&
         [state.x, state.hp, state.repel, state.strike, state.ignited].every(Number.isSafeInteger) &&
@@ -74,7 +80,8 @@ game.levels.add('watch', (level) => {
   const focus = () => (s.tracking ? cars.get(trucks[0])!.x : s.x / 100);
   const initial = focus();
   people.observe({ minX: initial - 14, maxX: initial + 14, minZ: 1, maxZ: 3 });
-  const view = harbor(level, roads, true),
+  const view = harbor(level, roads, true, bakeColors),
+    depots = district(level, porters, bind),
     crowd = promenade(level, people);
   const hero = traveller();
   const fleet = [0xee5c34, 0x13bca5, 0xffb01f].map((c, i) => level.register(trucks[i], van(c)));
@@ -185,6 +192,7 @@ game.levels.add('watch', (level) => {
     rerouted: cars.stats.rerouted,
     cruising: people.cruising,
     carrierVisible: fleet[0].visible,
+    market: depots.inspect(),
     stream: view.inspect(),
   }));
   level.onTick(() => {
@@ -200,6 +208,7 @@ game.levels.add('watch', (level) => {
       const dx = input.axis()[0];
       s.x = T.MathUtils.clamp(s.x + Math.round(dx * 5), -1050, 1050);
       const { tick } = cars.step(s.blocked ? (s.closed ? [1, 4] : 4) : s.closed ? 1 : -1);
+      depots.step(focus());
       crowd.step(focus(), 14, false);
       cargo.observe(tick, 'oil', trucks[0], cars.get(trucks[0])!);
       const x = danger(tick);

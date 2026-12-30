@@ -513,7 +513,8 @@ export class SceneSync {
       !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
 
     let nodeSurfaces, groups;
-    objects.forEach((object, index) => {
+    for (let index = 0; index < objects.length; index++) {
+      let object = objects[index];
       const original = object;
       const screen = index >= worldCount;
       const state = screen || sky === object ? 1 : visible?.[index];
@@ -521,18 +522,18 @@ export class SceneSync {
       if (state === 2) {
         counters.nativeCulled++;
         counters.culled++;
-        return;
+        continue;
       }
       if (!diagnostic && object.isSprite) {
         const instanced = object.material?.[Symbol.for('tide3d.spriteInstances')];
         object = instanced
           ? instanced.call(object.material, object, camera)
           : spriteMesh(object, camera);
-        if (!object) return;
+        if (!object) continue;
       } else if (!diagnostic && (object.isPoints || object.isLine)) {
         if (unsupportedPrimitives === 'skip' && object.material?.isShaderMaterial) {
           counters.skippedShaderPrimitives++;
-          return;
+          continue;
         }
         object = expandPrimitive(
           object,
@@ -543,19 +544,19 @@ export class SceneSync {
           override ? null : backend,
           pixelRatio,
         );
-        if (!object) return;
+        if (!object) continue;
       }
       if (!object.isMesh) {
         if (diagnostic) {
           diagnostic.skipped++;
-          return;
+          continue;
         }
         fail('unsupported drawable ' + object.type);
       }
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
       let m = override ?? object.material;
-      if (outputTarget?.opaqueOnly && m.transparent) return;
+      if (outputTarget?.opaqueOnly && m.transparent) continue;
       let g = object.geometry,
         baked;
       if (
@@ -565,8 +566,8 @@ export class SceneSync {
           m?.isInstanceNodeMaterial)
       )
         fail('Bound instances require a standard material and ownership of the instance count');
-      if (object.isInstancedMesh && object.count === 0) return;
-      if (!g.attributes.position && !object[quads]) return;
+      if (object.isInstancedMesh && object.count === 0) continue;
+      if (!g.attributes.position && !object[quads]) continue;
       // Coarse CPU rejection precedes costly material work and uploads.
       // Preserve off-camera shadow casters and deformed meshes. Instanced
       // draws are handled by the GPU visibility path.
@@ -580,7 +581,7 @@ export class SceneSync {
         !(object.castShadow && shadowVolume?.intersectsObject(object))
       ) {
         counters.culled++;
-        return;
+        continue;
       }
       if (diagnostic) {
         if (
@@ -594,7 +595,7 @@ export class SceneSync {
           m.depthWrite === false
         ) {
           diagnostic.skipped++;
-          return;
+          continue;
         }
         // Position, instance transforms, normals and vertex tints still come
         // from the app. Ignore all maps and shader hooks in this pass.
@@ -613,14 +614,14 @@ export class SceneSync {
       }
       if (Array.isArray(m)) fail('material groups are not supported');
 
-      if (!m.visible) return;
-      const member = incremental && !screen && original === object && object !== sky;
+      if (!m.visible) continue;
+      const member = incremental && !screen && original === object && object !== sky && !object.isInstancedMesh;
       if (member) {
         counters.membershipChecks++;
         if (this.#members.append(object, m, g, shadows, this.#resources.batches, pass)) {
           counters.membershipHits++;
           counters.sharedMaterialChecks++;
-          return;
+          continue;
         }
       }
       if (original.isSprite) counters.sprites++;
@@ -713,7 +714,7 @@ export class SceneSync {
         if (local || renderer?.clippingPlanes?.length)
           fail('Custom ShaderMaterial clipping requires explicit shader code');
         custom.push({ o: object, m });
-        return;
+        continue;
       }
       if (m.isShaderMaterial) {
         baked = bakeShader(object, m, camera, pixels, backend);
@@ -739,7 +740,7 @@ export class SceneSync {
         ? object[quads].count * 6
         : (g.index?.count ?? g.attributes.position.count) - start;
       const count = Math.min(range.count, available);
-      if (count <= 0) return;
+      if (count <= 0) continue;
       if (m.wireframe)
         counters.expandedSegments += (count / 2) * (object.isInstancedMesh ? object.count : 1);
       if (m.alphaToCoverage && samples === 4) counters.alphaToCoverage++;
@@ -898,7 +899,7 @@ export class SceneSync {
         if (hasPose(object)) b.poseSide = side;
         else outputTarget[observeDraw](object, g, side);
       }
-    });
+    }
     if (counters.transmissionBatches) {
       counters.transmissionLayers = Math.min(8, counters.transmissionBatches);
       if (

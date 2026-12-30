@@ -29,6 +29,14 @@ test('interactive launch, touch delivery and resume are separate observations', 
     { multiTouchDelivered: true, presentedAfterBlur: true },
   );
 });
+test('each present either requested an animation frame or left the host idle', () => {
+  const check = (fields) => validateSession({ ...session, ...fields }, 'abc', session.launchUnixMs);
+  check({ idlePresents: 1, animationRequests: 150 });
+  check({ idlePresents: 151, animationRequests: 0 });
+  assert.throws(() => check({ idlePresents: 1 }));
+  assert.throws(() => check({ idlePresents: -1, animationRequests: 152 }));
+  assert.throws(() => check({ idlePresents: 1, animationRequests: 151 }));
+});
 test('reject stale launches, wrong game and inconsistent touch or memory evidence', () => {
   assert.throws(() => validateSession(session, 'xyz', session.launchUnixMs));
   assert.throws(() => validateSession(session, 'abc', session.launchUnixMs + 1));

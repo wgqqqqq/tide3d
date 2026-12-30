@@ -962,6 +962,17 @@ impl NativeScene {
         self.game
     }
 
+    /// After draw and its microtasks, does JS need another animation frame?
+    /// An idle host must still redraw on input, resize and resume.
+    pub fn frame_pending(&self) -> Result<bool, String> {
+        self.context.with(|ctx| {
+            ctx.globals()
+                .get("__framePending")
+                .catch(&ctx)
+                .map_err(|e| e.to_string())
+        })
+    }
+
     /// Games may opt into using Escape for their own pause and navigation.
     pub fn handles_escape(&self) -> bool {
         self.game
@@ -1118,6 +1129,60 @@ mod renderer_test;
 mod tests {
     use super::*;
     use image_webp::{ColorType, WebPEncoder};
+
+    #[test]
+    fn native_host_frame_demand_includes_microtasks_and_input() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let rejected = track_rejections(&runtime);
+        let turn = |script: &str| {
+            context.with(|ctx| ctx.eval::<(), _>(script).unwrap());
+            drain_jobs(&runtime, &rejected).unwrap();
+            context.with(|ctx| ctx.globals().get::<_, bool>("__framePending").unwrap())
+        };
+        assert!(!turn(include_str!("host.js")));
+        assert!(!turn(
+            "cancelAnimationFrame(requestAnimationFrame(() => {}))"
+        ));
+        assert!(turn(
+            "let n = 0; function loop() { if (++n < 120) requestAnimationFrame(loop); }
+             __tideHost.touch = () => Promise.resolve().then(() => requestAnimationFrame(loop));
+             __touch(1, 'start', .2, .3)"
+        ));
+        for _ in 1..120 {
+            assert!(turn("__step(n)"));
+        }
+        assert!(!turn("__step(n)"));
+        assert_eq!(context.with(|ctx| ctx.eval::<i32, _>("n").unwrap()), 120);
+        assert!(turn(
+            "requestAnimationFrame(() => Promise.resolve().then(() => requestAnimationFrame(loop)));
+             __step(120)"
+        ));
+        assert!(!turn("__step(121)"));
+        assert!(turn(
+            "addEventListener('resize', () => requestAnimationFrame(loop));
+             __resize(800, 600)"
+        ));
+        assert!(!turn("__step(122)"));
+
+        // The decoder polls via RAF on a live host, including otherwise
+        // static scenes. Emulate one pending poll and one completion.
+        assert!(turn(
+            "let polls = 0, image;
+             globalThis.__native = {
+               render: true,
+               startTextureDecode: () => 9,
+               pollTextureDecode: (token, cancelled, wait) => {
+                 if (token !== 9 || cancelled || wait) throw Error('invalid poll');
+                 return ++polls === 2 ? 'ready' : null;
+               }
+             };
+             __tideHost.decodeTexture([], () => false).then(result => { image = result; })"
+        ));
+        assert!(turn("__step(123)"));
+        assert!(!turn("__step(124)"));
+        assert!(context.with(|ctx| ctx.eval::<bool, _>("image === 'ready'").unwrap()));
+    }
 
     #[test]
     fn native_host_dispatches_key_edges_blur_and_distinct_touches() {

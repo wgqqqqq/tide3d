@@ -12,6 +12,7 @@ use tide3d::{
 };
 use winit::{
     application::ApplicationHandler,
+    dpi::PhysicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, EventLoop},
     window::{Window, WindowId},
@@ -141,14 +142,14 @@ impl View {
         })
     }
 
-    fn draw(&mut self, window: &Window, session: &mut Session) -> Result<Draw> {
+    fn draw(
+        &mut self,
+        window: &Window,
+        size: PhysicalSize<u32>,
+        session: &mut Session,
+    ) -> Result<Draw> {
         if self.lost.load(Ordering::Acquire) {
             return Ok(Draw::Lost);
-        }
-        let size = window.inner_size();
-        if size.width == 0 || size.height == 0 {
-            self.configured = false;
-            return Ok(Draw::Wait);
         }
         if !self.configured || (size.width, size.height) != (self.config.width, self.config.height)
         {
@@ -164,8 +165,13 @@ impl View {
                 t.stage();
             }
         })? {
-            // Keep only the offscreen renderer resident between benchmark passes.
-            return Ok(Draw::Measuring);
+            // A ticketed JS probe has already written its last result. Only
+            // a multi-pass comparison needs to wake again without a present.
+            return Ok(if cfg!(feature = "compare") {
+                Draw::Measuring
+            } else {
+                Draw::Wait
+            });
         }
         let image = match self.surface.get_current_texture() {
             Image::Success(image) => image,
@@ -211,8 +217,6 @@ impl View {
             t.stage();
         }
         self.queue.present(image);
-        #[cfg(all(feature = "js", not(feature = "compare")))]
-        session.presented(size.width, size.height);
         if !self.presented {
             self.presented = true;
             eprintln!("Tide3D presented {}x{}", size.width, size.height);
@@ -264,8 +268,12 @@ impl App {
                 window.request_redraw();
             }
         };
+        if !self.focused || self.occluded {
+            return Ok(());
+        }
+        // Use one physical size for the session, swapchain and final frame.
         let size = window.inner_size();
-        if !self.focused || self.occluded || size.width == 0 || size.height == 0 {
+        if size.width == 0 || size.height == 0 {
             return Ok(());
         }
         if self.view.is_none() {
@@ -274,9 +282,11 @@ impl App {
         let view = self.view.as_mut().expect("active view");
         self.session.resize(size.width, size.height);
         let animate = self.session.advance(self.start.elapsed().as_secs_f64());
-        match view.draw(window, &mut self.session)? {
+        match view.draw(window, size, &mut self.session)? {
             Draw::Presented => {
                 self.failures = 0;
+                #[cfg(all(feature = "js", not(feature = "compare")))]
+                let animate = animate && self.session.presented(&view.renderer)?;
                 if animate {
                     next_frame();
                 }

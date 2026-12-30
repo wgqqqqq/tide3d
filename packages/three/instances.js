@@ -55,6 +55,7 @@ function borrowedView(web, native, regional) {
 
 const adapters = Object.freeze({
   flow: borrowedView('sync_flow', 'syncFlow', false),
+  network: borrowedView('sync_network', 'syncNetwork', false),
   regions: borrowedView('sync_regions', 'syncRegions', true),
 });
 

@@ -124,12 +124,18 @@ function replay() {
           const { collectMs, viewMs, classifyMs, nodesVisited } = tide;
           profile.renderPhases.push({
             materialMs, overlayMs, renderMs, collectMs, viewMs, classifyMs, nodesVisited,
-            backendMs: tide.submitMs,
+            backendMs: tide.submitMs, transferBytes: tide.transferBytes, instanceBytes: tide.instanceBytes,
           });
         }
       }
       profile.lastFrame = { draws: render.calls, triangles: render.triangles, ...tide };
       profile.firstFrame ??= profile.lastFrame;
+      if (tide.boundInstances) {
+        const range = (profile.boundInstances ??= { frames: 0, min: Infinity, max: 0 });
+        range.frames++;
+        range.min = Math.min(range.min, tide.boundInstances);
+        range.max = Math.max(range.max, tide.boundInstances);
+      }
       if (tide.matrixMs != null) profile.matrixMs.push(tide.matrixMs);
     }
     if (globalThis.__tideHost.native) {

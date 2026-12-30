@@ -2,6 +2,7 @@
 import { BufferAttribute, DynamicDrawUsage, Vector2 } from './three.core.js';
 import { instanceSource, submitInstances, groupedSource } from './instances.js';
 import { quads } from './primitives.js';
+import { sameMatrix } from './scene-guard.js';
 import { sceneMipFlags } from './texture-sampling.js';
 import { visitFactors } from './physical-factors.js';
 import { pixels, readAO } from './scene-images.js';
@@ -154,7 +155,13 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     p.count <= 1048576 &&
     !!n &&
     !hasPose(mesh);
-  const stamp = [
+  // Solid draws have no texture transforms, shader revisions or pose inputs.
+  // A distinct short record forces a miss when switching to/from the full layout.
+  const solid = !mapped && !ao && !secondaryAO && !tangent && !rgb && !batch.surface &&
+    !batch.shade && !dynamic && !hasPose(mesh);
+  const stamp = solid ? [
+    p, version(p), n, version(n), uv, version(uv), ix, version(ix), start, count, batch.hdr,
+  ] : [
     p,
     version(p),
     n,
@@ -415,8 +422,11 @@ export function sync(backend, batch, slot, counters) {
     }
     // The renderer owns the last accepted world matrices and packed tints.
     // Reuse a channel only for the same layout, slot and parent transform.
-    const layout = [mesh, slot, count, m, m.array, c, c?.array, ...matrix];
-    const previous = unchanged(batch.state?.layout, layout) ? batch.state : null;
+    const cached = batch.state?.layout;
+    const previous =
+      cached && cached[0] === mesh && cached[1] === slot && cached[2] === count &&
+      cached[3] === m && cached[4] === m.array && cached[5] === c && cached[6] === c?.array &&
+      sameMatrix(cached, 7, matrix) ? batch.state : null;
     const moved = !previous || previous.matrixVersion !== m.version;
     const tinted = !previous || previous.colorVersion !== c?.version;
     if (!moved && !tinted) return 0;
@@ -429,6 +439,7 @@ export function sync(backend, batch, slot, counters) {
     const bytes = partial
       ? backend.sync_channel(batch.id, parent, transforms, colors)
       : backend.sync(batch.id, slot, parent, transforms, colors);
+    const layout = previous ? cached : [mesh, slot, count, m, m.array, c, c?.array, ...matrix];
     batch.state = { layout, matrixVersion: m.version, colorVersion: c?.version };
     return bytes;
   }

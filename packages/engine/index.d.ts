@@ -35,6 +35,7 @@ export type * from './regions.js';
 export { Inventory } from './inventory.js';
 export type { InventorySnapshot, ResourceAmounts } from './inventory.js';
 export * from './stream.js';
+export * from './texture-loader.js';
 export * from './effects.js';
 export * from './gpu-flow.js';
 export * from './gpu-kernel.js';

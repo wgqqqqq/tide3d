@@ -16,6 +16,7 @@ pub struct GameSample {
     started: Instant,
     launch: u128,
     frames: u64,
+    idle_presents: u64,
     fingers: HashSet<u64>,
     peak: usize,
     first_frame: Option<f64>,
@@ -35,6 +36,7 @@ impl GameSample {
                 .unwrap_or_default()
                 .as_millis(),
             frames: 0,
+            idle_presents: 0,
             fingers: HashSet::new(),
             peak: 0,
             first_frame: None,
@@ -63,8 +65,16 @@ impl GameSample {
             TouchPhase::Move => {}
         }
     }
-    pub fn presented(&mut self, width: u32, height: u32) -> io::Result<()> {
+    pub fn presented(&mut self, width: u32, height: u32, animate: bool) -> io::Result<()> {
         self.frames += 1;
+        if !animate {
+            self.idle_presents += 1;
+            // A static scene may never reach the regular sample boundary.
+            if self.idle_presents == 1 {
+                self.pending = true;
+                eprintln!("Tide3D JS idle after {} presents", self.frames);
+            }
+        }
         if !std::mem::take(&mut self.pending)
             && !matches!(self.frames, 1 | 151)
             && !self.frames.is_multiple_of(600)
@@ -79,6 +89,7 @@ impl GameSample {
         let output = serde_json::json!({
             "schema":1, "gameSha256": self.sha, "launchUnixMs":self.launch,
             "width":width, "height":height, "presentCalls": self.frames,
+            "idlePresents": self.idle_presents, "animationRequests": self.frames - self.idle_presents,
             "elapsedMs":elapsed, "firstPresentMs":self.first_frame,
             "firstTouchPresentMs":self.first_touch,"peakTouches":self.peak,
             "blurCount": self.interruptions, "process":telemetry::sample()
@@ -87,5 +98,43 @@ impl GameSample {
         let tmp = self.directory.join("game-session.tmp");
         fs::write(&tmp, output.to_string())?;
         fs::rename(tmp, self.directory.join("game-session.json"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checkpoints_count_frame_demand_across_idle_input_and_blur() {
+        let dir = std::env::temp_dir().join(format!("tide3d-idle-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut sample = GameSample::new(dir.clone(), "test");
+        let checkpoint = || {
+            let bytes = fs::read(dir.join("game-session.json")).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        };
+        for _ in 0..120 {
+            sample.presented(800, 600, true).unwrap();
+        }
+        sample.presented(800, 600, false).unwrap();
+        let idle = checkpoint();
+        assert_eq!(idle["presentCalls"], 121);
+        assert_eq!(idle["animationRequests"], 120);
+        assert_eq!(idle["idlePresents"], 1);
+
+        sample.delivered(1, TouchPhase::Start);
+        sample.presented(800, 600, true).unwrap();
+        assert_eq!(checkpoint()["peakTouches"], 1);
+        sample.blur();
+        sample.presented(600, 800, false).unwrap();
+        let resumed = checkpoint();
+        assert_eq!(resumed["presentCalls"], 123);
+        assert_eq!(resumed["animationRequests"], 121);
+        assert_eq!(resumed["idlePresents"], 2);
+        assert_eq!(resumed["blurCount"], 1);
+        assert_eq!(resumed["width"], 600);
+        fs::remove_file(dir.join("game-session.json")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

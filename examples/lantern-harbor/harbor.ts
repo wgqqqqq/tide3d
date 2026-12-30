@@ -116,9 +116,9 @@ function sunset(root: T.Group) {
   return clock;
 }
 
-export function harbor(level: Level, roads: RoadGraph, stream = false) {
+export function harbor(level: Level, roads: RoadGraph, stream = false, bakeColors = false) {
   const clock = sunset(level.root);
-  const decor = level.own(new StaticScatter(level.root, { cellSize: 160 }));
+  const decor = level.own(new StaticScatter(level.root, { cellSize: 160, bakeColors }));
   const light = new T.DirectionalLight(0xffae72, 3.1);
   light.position.set(-14, 14, -7);
   light.castShadow = true;
@@ -149,7 +149,7 @@ export function harbor(level: Level, roads: RoadGraph, stream = false) {
       rock,
     );
   }
-  const districts = quays(level, stream);
+  const districts = quays(level, stream, bakeColors);
   // The unlit stripes identify the destination even from the other quay.
   for (let i = 0; i < 5; i++)
     part(
@@ -316,7 +316,7 @@ export function harbor(level: Level, roads: RoadGraph, stream = false) {
 
 // A cell owns private drawing data. The shared paint library and procedural
 // shape templates stay with the level, independent of residency.
-function quays(level: Level, stream: boolean) {
+function quays(level: Level, stream: boolean, bakeColors: boolean) {
   const live = new Map<string, StaticCluster>();
   type Cell = PartitionCell<{ x: number; z: number }>;
   const manifest = {
@@ -333,7 +333,7 @@ function quays(level: Level, stream: boolean) {
     ],
   };
   function prepare(cell: Cell) {
-    const cluster = new StaticCluster(level.root, { minSize: 0.36 });
+    const cluster = new StaticCluster(level.root, { minSize: 0.36, bakeColors });
     // Build the detailed foundation only for the near view.
     const foundation = cell.detail === 'near' ? cluster.own(new T.IcosahedronGeometry(1, 1)) : rock;
     const walls = cell.detail === 'near' ? cluster.own(new T.BoxGeometry()) : cube;

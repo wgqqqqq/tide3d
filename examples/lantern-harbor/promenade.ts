@@ -14,7 +14,7 @@ const coats = new Map(
 );
 
 // Bake local offsets once. Each visible walker shares the same two draws.
-function figure(parts: number[][]) {
+export function figure(parts: number[][]) {
   const positions: number[] = [],
     normals: number[] = [],
     rgb: number[] = [];

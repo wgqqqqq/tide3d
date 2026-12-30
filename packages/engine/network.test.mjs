@@ -299,6 +299,111 @@ test('packed snapshots defer full precision readback and match the older SDK pac
   }
 });
 
+test('one connected network retains 1000 draws, with independent decision and draw windows', () => {
+  const roads = RoadNetwork.grid(32, 32, 40);
+  const agents = roads.edges.slice(0, 1000).map(([from, to], i) => ({
+    id: 'unit-' + i,
+    from,
+    to,
+    speed: 12,
+  }));
+  const far = { minX: 5000, minZ: 5000, maxX: 5010, maxZ: 5010 };
+  const near = { minX: -100, minZ: -100, maxX: 100, maxZ: 100 };
+  const body = mesh(1000),
+    lights = mesh(1000),
+    copy = mesh(1000);
+  const initial = body.instanceMatrix.array.slice();
+  const full = new NetworkFlow(roads, { agents });
+  const original = globalThis.__tideHost;
+  const packets = [];
+  let flow;
+  try {
+    globalThis.__tideHost = {
+      createSimulation() {
+        const host = new Simulation();
+        return {
+          free: () => host.free(),
+          createNetwork(...args) {
+            const world = host.createNetwork(...args);
+            for (const method of ['advancePacked', 'advanceBound', 'lookup', 'observe', 'transforms']) {
+              const run = world[method].bind(world);
+              world[method] = (...values) => {
+                const packet = run(...values);
+                packets.push([method, packet.byteLength]);
+                return packet;
+              };
+            }
+            return world;
+          },
+        };
+      },
+    };
+    flow = new NetworkFlow(roads, { agents, view: far });
+    globalThis.__tideHost = original;
+    assert.throws(() => flow.bind(body, mesh(999)), /capacity/);
+    assert.equal(body.count, 1000);
+    assert.equal(body.frustumCulled, true);
+    flow.bind(body, lights);
+    assert.deepEqual([body.count, lights.count], [0, 0]);
+    assert.deepEqual(packets.splice(0), [['advancePacked', 56], ['advanceBound', 72]]);
+    for (const closed of [[8, 9], [9, 8], []]) {
+      full.advance(8, closed);
+      const stats = flow.advance(8, closed, near, null);
+      assert.equal(flow.snapshot(), full.snapshot());
+      assert.equal(stats.visible, 1000);
+      assert.equal(body.count, lights.count);
+      assert.equal(body.count, 1000);
+      assert.ok(flow.cruising > 0 && flow.cruising < 1000);
+      assert.equal(flow.keyAt(71), 'unit-71');
+      assert.equal(stats.poseBytes, 0);
+      assert.equal(stats.summaryBytes, 72);
+      assert.deepEqual(packets.splice(0), [['advanceBound', 72]]);
+    }
+    assert.deepEqual(body.instanceMatrix.array, initial);
+    assert.deepEqual(lights.instanceMatrix.array, initial);
+    assert.throws(() => flow.sync(copy), /unbind/);
+    assert.throws(() => flow.step(-1, near, { ...far, minX: NaN }), /view/);
+    assert.equal(flow.stats.tick, 24);
+    full.step(-1, near);
+    const stats = flow.step(-1, far, near);
+    assert.ok(stats.visible > 0 && stats.visible < 1000);
+    assert.equal(body.count, full.stats.visible);
+    assert.equal(lights.count, body.count);
+    assert.equal(flow.keyAt(0), full.keyAt(0));
+    assert.equal(flow.get('unit-0').x, full.get('unit-0').x);
+    assert.equal(stats.poseBytes, 88);
+    near.minX = 100;
+    assert.deepEqual(flow.agents, full.agents);
+    assert.equal(flow.agents, flow.agents);
+    assert.deepEqual(packets.splice(0), [
+      ['advanceBound', 72],
+      ['lookup', 88],
+      ['observe', 56 + 88 * body.count],
+    ]);
+    flow.unbind();
+    assert.deepEqual([body.count, lights.count], [0, 0]);
+    flow.sync(body, lights);
+    full.sync(copy);
+    assert.deepEqual(body.instanceMatrix.array, copy.instanceMatrix.array);
+    assert.deepEqual(lights.instanceMatrix.array, copy.instanceMatrix.array);
+    assert.deepEqual(packets.splice(0), [['transforms', 64 * body.count]]);
+    assert.equal(flow.step(-1, far, null).visible, 1000);
+    assert.equal(flow.sync(body), 1000);
+    assert.equal(flow.stats.poseBytes, 64000);
+    assert.equal(flow.step(-1, far).visible, 0);
+    assert.equal(flow.stats.summaryBytes, undefined);
+    flow.bind(body, lights).observe();
+    assert.deepEqual([body.count, lights.count], [1000, 1000]);
+    flow.dispose();
+    assert.deepEqual([body.count, lights.count], [0, 0]);
+  } finally {
+    globalThis.__tideHost = original;
+    flow?.dispose();
+    full.dispose();
+    roads.dispose();
+  }
+});
+
 test('regional rendering transfers only a summary until the caller explicitly reads poses', () => {
   const road = RoadNetwork.grid(2, 2);
   const options = {

@@ -68,6 +68,8 @@ node --test packages/engine/partition.test.mjs packages/engine/hlod.test.mjs
 
 `streamPartition` 使用同一套 Rust 空间索引。适合准备下一格时仍需继续运行模拟、限制同时加载数，或在有限预算内优先显示最近物件的场景。把资源读取和解码放进 `load`，返回的结果先由流持有。只有当前视图仍需要它时才执行同步 `mount`。移动相机后继续调用 `update` 即可。
 
+本地 PNG、JPEG 或 WebP 可直接写成 `load: (cell, request) => loadTexture(cell.items[0].image, request)`，见[后台解码纹理](STREAMING.md#后台解码纹理)。
+
 下面是一段可用于关卡的装配函数，`read` 由项目提供。它返回每次请求独占的几何体。每份几何描述当前格子的完整布局，坐标已经相对关卡原点。
 
 ```ts

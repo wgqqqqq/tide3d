@@ -46,7 +46,7 @@ pub struct StreamProfile {
     pub transform_batches: usize,
     pub transform_skips: usize,
     /// Instance payload writes and main buffer allocations from ordinary
-    /// matrix/channel sync and transform programs. Excludes uniforms.
+    /// matrix/channel sync, bound sources and transform programs. Excludes uniforms.
     pub instance_writes: usize,
     pub instance_allocations: usize,
     pub bytes: usize,
@@ -78,6 +78,11 @@ enum Mode {
     Delta,
     Motion,
 }
+// Above 32 KiB of dense matrices, compact any eligible planar source.
+// Reserve adaptive sampling for large streams where it can amortize trials.
+const PLANAR_MIN: usize = 512;
+const ADAPTIVE_MIN: usize = 4096;
+
 impl Mode {
     fn from_host() -> Self {
         #[cfg(not(target_arch = "wasm32"))]
@@ -96,7 +101,12 @@ impl Mode {
     fn candidate(self, count: usize, root: Option<Mat4>) -> bool {
         root.is_none()
             && count > 0
-            && (self == Self::Planar || (self != Self::Dense && count >= 4096))
+            && match self {
+                Self::Planar => true,
+                Self::Dense => false,
+                Self::Auto => count >= PLANAR_MIN,
+                _ => count >= ADAPTIVE_MIN,
+            }
     }
 }
 
@@ -341,12 +351,13 @@ impl Bridge {
         let extracted = std::time::Instant::now();
         #[cfg(not(target_arch = "wasm32"))]
         let mut policy =
-            (planar && matches!(streams.mode, Mode::Auto | Mode::Previous)).then(|| {
-                streams
-                    .policies
-                    .entry(id)
-                    .or_insert_with(|| adaptive::Policy::new(streams.mode == Mode::Previous))
-            });
+            (planar && n >= ADAPTIVE_MIN && matches!(streams.mode, Mode::Auto | Mode::Previous))
+                .then(|| {
+                    streams
+                        .policies
+                        .entry(id)
+                        .or_insert_with(|| adaptive::Policy::new(streams.mode == Mode::Previous))
+                });
         #[cfg(not(target_arch = "wasm32"))]
         let (mode, probing) = policy
             .as_mut()
@@ -384,6 +395,7 @@ impl Bridge {
             source.recycle_planar(&mut streams.poses);
         }
         let profile = &mut streams.profile;
+        profile.record_writes(&stats);
         #[cfg(not(target_arch = "wasm32"))]
         {
             profile.extract_ms += extracted.duration_since(start).as_secs_f64() * 1000.;
@@ -421,7 +433,9 @@ mod tests {
     #[test]
     fn planar_choice_requires_identity_and_respects_threshold_and_overrides() {
         let (_, identity) = layout(0, &Mat4::IDENTITY.to_cols_array()).unwrap();
-        assert!(!Mode::Auto.candidate(4095, identity));
+        assert!(!Mode::Auto.candidate(511, identity));
+        assert!(Mode::Auto.candidate(512, identity));
+        assert!(Mode::Auto.candidate(4095, identity));
         assert!(Mode::Auto.candidate(4096, identity));
         assert!(!Mode::Full.candidate(4095, identity));
         assert!(Mode::Full.candidate(4096, identity));

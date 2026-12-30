@@ -9,7 +9,7 @@ import { launch } from '../../compare/browser.mjs';
 import { difference, summary } from '../../compare/frame-metrics.mjs';
 import { pixels } from '../../agent/pixels.mjs';
 
-const out = process.argv[2] || 'target/r53/oil';
+const out = process.argv[2] || 'target/r54/oil';
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build('examples/last-oil/main.ts');
 const report = { engineId: engineId(), buildId, runs: {}, crossHost: {} };
@@ -62,20 +62,32 @@ async function play(host, route, from = 0, end = 10800, saveText) {
     levelTicks,
     frames: ticks / stepsPerFrame,
     stepsPerFrame,
-    saveSlot: 'last-oil.v1',
+    saveSlot: 'last-oil.v2',
     saveText,
   });
   assert.deepEqual(diagnostics, []);
   assert.equal(p.backend, host === 'macos' ? 'Metal' : 'WebGPU');
   assert.equal(p.cpuMs.samples.length, ticks / stepsPerFrame);
   assert.ok(p.lastFrame.draws && p.lastFrame.triangles);
+  assert.deepEqual(p.boundInstances, { frames: p.frames, min: 1000, max: 1000 });
   const states = p.checkpoints.map(({ state }) => state.components.watch);
   const last = states.at(-1);
   assert.equal(last.tick, route === 'defeat' ? 2699 : end);
   assert.ok(last.stream.loaded > 0);
+  assert.equal(last.market.floor, 1);
+  assert.ok(last.market.tracked.trips > 0);
   for (const w of states) {
     assert.equal(w.carrier.key, 'truck-0');
     assert.equal(w.violations, 0);
+    assert.equal(w.market.tick, w.tick);
+    assert.equal(w.market.visible, 1000);
+    assert.equal(w.market.violations, 0);
+    // After defeat the clock stops. Subsequent explicit inspections of the
+    // same tick then accumulate their own single-actor readback costs.
+    if (w.result !== 'lost') assert.equal(w.market.poseBytes, 0);
+    assert.equal(w.market.tracked.key, 'porter-23');
+    assert.equal(w.market.summaryBytes, 72);
+    assert.deepEqual(w.market.failures, []);
     assert.equal(w.stock, Number(!!w.arrival));
     assert.ok(!w.ignited || (w.ignited >= w.arrival && w.stock));
     assert.ok(w.stream.peakBytes <= w.stream.budgetBytes);
@@ -93,8 +105,8 @@ async function play(host, route, from = 0, end = 10800, saveText) {
     assert.equal(last.hp, route === 'defeat' ? 0 : 3);
   }
   const save = JSON.parse(p.saveText).levels.watch.shift;
-  assert.equal(save.version, 1);
-  assert.deepEqual(Object.keys(save.systems).sort(), ['cargo', 'cars', 'people']);
+  assert.equal(save.version, 2);
+  assert.deepEqual(Object.keys(save.systems).sort(), ['cargo', 'cars', 'people', 'porters']);
   assert.equal(save.state.ignited, last.ignited);
   const file = join(out, name + '.save');
   await writeFile(file, p.saveText);
@@ -112,6 +124,7 @@ async function play(host, route, from = 0, end = 10800, saveText) {
     overBudget: p.queueMs.samples.filter((ms) => ms > 1000 / 60).length,
     over25: p.queueMs.samples.filter((ms) => ms > 25).length,
     matrix: p.matrixMs ? summary(p.matrixMs.samples) : null,
+    boundInstances: p.boundInstances,
     lastDraws: p.lastFrame.draws,
     lastTriangles: p.lastFrame.triangles,
     bytes: Buffer.byteLength(p.saveText),
@@ -162,6 +175,19 @@ for (const start of [0, 1]) {
       'result',
     ])
       assert.equal(replay.last[field], expected[field], field);
+    // Save identity, directed lane, longitudinal progress and trips are exact.
+    // Host JSON transports may differ in the last bit of derived coordinates.
+    const { x, z, ...tracked } = replay.last.market.tracked;
+    const { x: ex, z: ez, ...reference } = expected.market.tracked;
+    assert.deepEqual(tracked, reference);
+    for (const [a, b] of [
+      [x, ex],
+      [z, ez],
+    ]) {
+      const delta = Math.abs(a - b);
+      assert.ok(delta <= 4 * Number.EPSILON * Math.max(1, Math.abs(b)));
+      report.maxPositionDelta = Math.max(report.maxPositionDelta ?? 0, delta);
+    }
     previous = replay;
     from = end;
   }
@@ -178,7 +204,7 @@ for (const host of hosts) {
     ticks: 61,
     frames: 61,
     levelTicks: [1, 2, 61],
-    saveSlot: 'last-oil.v1',
+    saveSlot: 'last-oil.v2',
     saveText: full.text,
     events: [
       { tick: 2, action: 'restart', pressed: true },
@@ -190,6 +216,10 @@ for (const host of hosts) {
   const [won, reset, next] = result.profile.checkpoints.map((c) => c.state.components.watch);
   assert.equal(won.result, 'lit');
   assert.equal(reset.tick, 0);
+  assert.equal(reset.market.tick, 0);
+  assert.equal(reset.market.tracked.trips, 0);
+  assert.equal(next.market.tick, next.tick);
+  assert.deepEqual(result.profile.boundInstances, { frames: 61, min: 1000, max: 1000 });
   assert.deepEqual(
     [next.tick, next.stock, next.arrival, next.closed, next.blocked, next.ignited],
     [59, 0, null, false, false, 0],

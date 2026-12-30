@@ -26,8 +26,14 @@ for file in "$CC_aarch64_linux_android" "$tools/aapt2" "$tools/apksigner" "$tool
     [ -f "$file" ] || { echo "Missing $file" >&2; exit 1; }
 done
 cargo_bin=${CARGO:-cargo}
-if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
-    cargo_bin=$(rustup which cargo)
+if command -v rustup >/dev/null && active_cargo=$(rustup which cargo); then
+    cargo_bin=${CARGO:-$active_cargo}
+    # Direct Cargo can run the rustup proxy inside a dependency whose
+    # rust-toolchain.toml selects nightly (e.g. simd_cesu8). Keep one compiler.
+    if [ "$cargo_bin" = "$active_cargo" ] && [ -z "${RUSTC:-}" ]; then
+        RUSTC=$(rustup which rustc)
+        export RUSTC
+    fi
 fi
 out=$PWD/target/mobile
 target=aarch64-linux-android

@@ -7,7 +7,11 @@ export const noPixels = new Uint8Array(0);
 export const fail = (message) => {
   throw new Error('Tide3D: ' + message);
 };
-export const unchanged = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
+export function unchanged(a, b) {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 // Budget only inactive handles. Count the packed mesh, base RGBA8 pixels
 // and source instance records, not driver allocations or JS object graphs.

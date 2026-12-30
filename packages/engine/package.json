@@ -99,6 +99,8 @@
     "regions.d.ts",
     "stream.js",
     "stream.d.ts",
+    "texture-loader.js",
+    "texture-loader.d.ts",
     "STREAMING.md",
     "shipping.js",
     "delivery.js",

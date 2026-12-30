@@ -38,6 +38,7 @@ pub fn simulate_with_storage(
             bind(&api, Default::default())?;
             // Model loading and UI setup can gate gameplay even in a logic run.
             super::canvas::bind(&api)?;
+            super::image::bind(&api, Default::default())?;
             super::audio::silent(&api)?;
             api.set("decodeGLBImage", Func::from(super::decode_embedded_image))?;
             ctx.globals().set("__native", api)?;

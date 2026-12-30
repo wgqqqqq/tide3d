@@ -1,4 +1,13 @@
-import { InstancedMesh, Material, Mesh, NormalBlending } from '@tide3d/three';
+import {
+  Color,
+  InstancedBufferAttribute,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  InstancedMesh,
+  Material,
+  Mesh,
+  NormalBlending,
+} from '@tide3d/three';
 import { disposeAll } from './resource.js';
 
 // Opt in only disposable, static decorations. Preserve objects with their own
@@ -54,21 +63,90 @@ export function opaqueMaterial(m) {
   );
 }
 
-function instance(parts) {
-  const first = parts[0];
-  const batch = new InstancedMesh(first.geometry, first.material, parts.length);
+function createBatch(first, material, count) {
+  const batch = new InstancedMesh(first.geometry, material, count);
   batch.layers.mask = first.layers.mask;
   batch.castShadow = first.castShadow;
   batch.receiveShadow = first.receiveShadow;
   batch.frustumCulled = first.frustumCulled;
   batch.renderOrder = first.renderOrder;
+  return batch;
+}
+
+function instance(parts) {
+  const batch = createBatch(parts[0], parts[0].material, parts.length);
   parts.forEach((part, i) => batch.setMatrixAt(i, part.matrix));
   batch.instanceMatrix.needsUpdate = true;
   batch.computeBoundingSphere();
   return batch;
 }
 
+// Bake only immutable, opaque, untextured solids. Include every scalar render
+// state (including properties omitted from three's JSON). Non-black emission,
+// HDR and exact linear tints stay on their original material path.
+function solid(m) {
+  const proto = Object.getPrototypeOf(m);
+  if (
+    (proto !== MeshStandardMaterial.prototype && proto !== MeshBasicMaterial.prototype) ||
+    m.vertexColors ||
+    m.wireframe ||
+    m.alphaTest ||
+    m.clippingPlanes ||
+    m.tideProgram ||
+    m.customProgramCacheKey !== Material.prototype.customProgramCacheKey ||
+    (m.emissive && !m.emissive.equals(new Color(0))) ||
+    !m.color.equals(new Color(m.color.getHex())) ||
+    Object.keys(m.userData).length
+  )
+    return null;
+  const state = { type: m.type };
+  for (const key of Object.keys(m)) {
+    if (key === 'uuid' || key === 'name' || key === 'version' || key === 'color') continue;
+    const value = m[key];
+    if (value?.isTexture || typeof value === 'function') return null;
+    if (value !== null && typeof value !== 'object') state[key] = value;
+  }
+  return JSON.stringify(state);
+}
+
+function compile(rows, meshes, styles, batches, singles, paints) {
+  const host = globalThis.__tideHost?.createSimulation?.();
+  if (!host) throw Error('StaticScatter bakeColors requires a Tide3D host');
+  const palette = new Map();
+  let runs;
+  try {
+    runs = host.compileScatter(rows);
+  } finally {
+    host?.free?.();
+  }
+  for (let i = 0; i < runs.length; ) {
+    const first = meshes[runs[i++]],
+      count = runs[i++];
+    if (count === 1) {
+      singles.add(first);
+      continue;
+    }
+    const style = styles.get(first.material);
+    let material = palette.get(style);
+    if (!material) {
+      material = first.material.clone();
+      palette.set(style, material);
+      paints.push(material);
+      material.color.setRGB(1, 1, 1);
+    }
+    const batch = createBatch(first, material, count);
+    batches.push(batch);
+    batch.instanceMatrix.array.set(runs.subarray(i, i + 16 * count));
+    i += 16 * count;
+    batch.instanceColor = new InstancedBufferAttribute(runs.slice(i, i + 3 * count), 3);
+    i += 3 * count;
+    batch.computeBoundingSphere();
+  }
+}
+
 export class StaticScatter {
+  #bakeColors;
+  #paints = [];
   #root;
   #cellSize;
   #pending = new Set();
@@ -77,12 +155,13 @@ export class StaticScatter {
   #cells = 0;
   #instances = 0;
 
-  constructor(root, { cellSize = 16 } = {}) {
+  constructor(root, { cellSize = 16, bakeColors = false } = {}) {
     if (!root?.isObject3D) throw TypeError('Expected a scatter parent');
     if (!Number.isFinite(cellSize) || cellSize <= 0)
       throw RangeError('Expected a positive cell size');
     this.#root = root;
     this.#cellSize = cellSize;
+    this.#bakeColors = bakeColors;
   }
 
   #check(mesh) {
@@ -104,31 +183,61 @@ export class StaticScatter {
       cells = new Set();
     // Keep fallback objects in authoring order, including the singleton cells.
     const singles = new Set();
+    const rows = this.#bakeColors ? new Float64Array(this.#pending.size * 14) : null;
+    const solids = [],
+      styles = new Map(),
+      keys = new Map();
     for (const mesh of this.#pending) {
       this.#check(mesh);
       if (!eligible(mesh)) {
         singles.add(mesh);
         continue;
       }
-      mesh.updateMatrix();
-      if (!mesh.matrix.elements.every(Number.isFinite))
-        throw RangeError('Invalid scatter transform');
       const { x, z } = mesh.position;
       const cell = Math.round(x / this.#cellSize) + ',' + Math.round(z / this.#cellSize);
       cells.add(cell);
-      const key = [
+      const flags = [
         cell,
         mesh.geometry.id,
-        mesh.material.id,
         mesh.layers.mask,
         mesh.castShadow,
         mesh.receiveShadow,
         mesh.frustumCulled,
         mesh.renderOrder,
       ].join(':');
+      const m = mesh.material;
+      if (rows && !mesh.pivot) {
+        if (!styles.has(m)) styles.set(m, solid(m));
+        const style = styles.get(m);
+        if (style !== null) {
+          const group = flags + ':' + style;
+          if (!keys.has(group)) keys.set(group, keys.size);
+          const i = solids.length * 14;
+          rows[i] = keys.get(group);
+          mesh.position.toArray(rows, i + 1);
+          mesh.quaternion.toArray(rows, i + 4);
+          mesh.scale.toArray(rows, i + 8);
+          m.color.toArray(rows, i + 11);
+          solids.push(mesh);
+          continue;
+        }
+      }
+      mesh.updateMatrix();
+      if (!mesh.matrix.elements.every(Number.isFinite))
+        throw RangeError('Invalid scatter transform');
+      const key = flags + ':' + m.id;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(mesh);
     }
+    if (solids.length)
+      compile(
+        rows.subarray(0, solids.length * 14),
+        solids,
+        styles,
+        this.#batches,
+        singles,
+        this.#paints,
+      );
     for (const parts of groups.values()) {
       if (parts.length === 1) singles.add(parts[0]);
       else this.#batches.push(instance(parts));
@@ -161,6 +270,8 @@ export class StaticScatter {
     for (const batch of this.#batches) {
       release.push({ dispose: () => batch.removeFromParent() }, batch);
     }
+    release.push(...this.#paints);
+    this.#paints.length = 0;
     const root = this.#root;
     for (const mesh of this.#singles) {
       release.push({

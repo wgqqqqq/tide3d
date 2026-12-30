@@ -1,0 +1,371 @@
+{
+  "engineId": "3d6ca1f06c0ceffb3649c9b7289c30b81c8fa8d52b28aeb124a4a3bada1848a2",
+  "ticks": 600,
+  "paced": false,
+  "modes": [
+    "sync",
+    "bind",
+    "compiled"
+  ],
+  "results": {
+    "macos-sync": {
+      "buildId": "5435c251ef42cdd66d4b5b9b1b11db007b6ce69b2eac300bdc436837cb5c88bf",
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "frames": 600,
+      "cpuMs": {
+        "p50": 1.401,
+        "p95": 1.723
+      },
+      "fullMs": {
+        "p50": 3.023,
+        "p95": 4.123
+      },
+      "lastDraws": 55,
+      "lastTriangles": 51416,
+      "bytes": {},
+      "market": {
+        "cruising": 804,
+        "delivered": 205,
+        "failures": [],
+        "floor": 1,
+        "moving": 984,
+        "occupants": 0,
+        "poseBytes": 64000,
+        "rerouted": 0,
+        "stranded": 0,
+        "summaryBytes": 72,
+        "tick": 600,
+        "tracked": {
+          "from": 1,
+          "goal": 0,
+          "id": 23,
+          "key": "porter-23",
+          "progress": 32.400000000000965,
+          "speed": 1.056,
+          "to": 0,
+          "trips": 0,
+          "x": -8.400000000000965,
+          "yaw": 1.5707963267948966,
+          "z": -12.2
+        },
+        "violations": 0,
+        "visible": 1000,
+        "waiting": 40
+      },
+      "last": {
+        "transferBytes": 128505,
+        "instanceBytes": 75820,
+        "geometryUploads": 1,
+        "instances": 1560
+      }
+    },
+    "web-sync": {
+      "buildId": "5435c251ef42cdd66d4b5b9b1b11db007b6ce69b2eac300bdc436837cb5c88bf",
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "frames": 600,
+      "cpuMs": {
+        "p50": 0.5,
+        "p95": 1.1
+      },
+      "fullMs": {
+        "p50": 3,
+        "p95": 5.1
+      },
+      "lastDraws": 55,
+      "lastTriangles": 51416,
+      "bytes": {},
+      "market": {
+        "tick": 600,
+        "delivered": 205,
+        "waiting": 40,
+        "stranded": 0,
+        "rerouted": 0,
+        "occupants": 0,
+        "violations": 0,
+        "visible": 1000,
+        "moving": 984,
+        "poseBytes": 64000,
+        "summaryBytes": 72,
+        "cruising": 804,
+        "tracked": {
+          "id": 23,
+          "x": -8.400000000000965,
+          "z": -12.2,
+          "yaw": 1.5707963267948966,
+          "speed": 1.056,
+          "from": 1,
+          "to": 0,
+          "goal": 0,
+          "progress": 32.400000000000965,
+          "trips": 0,
+          "key": "porter-23"
+        },
+        "floor": 1,
+        "failures": []
+      },
+      "last": {
+        "transferBytes": 131344,
+        "instanceBytes": 75820,
+        "geometryUploads": 1,
+        "instances": 1560
+      }
+    },
+    "macos-bind": {
+      "buildId": "fc9ff4e464ec8d280243ded659d8bf7c5dab0328c37fdd6e6c1ff38befccc822",
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "frames": 600,
+      "cpuMs": {
+        "p50": 1.415,
+        "p95": 2.488
+      },
+      "fullMs": {
+        "p50": 3.035,
+        "p95": 4.964
+      },
+      "lastDraws": 55,
+      "lastTriangles": 51416,
+      "bytes": {},
+      "market": {
+        "cruising": 804,
+        "delivered": 205,
+        "failures": [],
+        "floor": 1,
+        "moving": 984,
+        "occupants": 0,
+        "poseBytes": 0,
+        "rerouted": 0,
+        "stranded": 0,
+        "summaryBytes": 72,
+        "tick": 600,
+        "tracked": {
+          "from": 1,
+          "goal": 0,
+          "id": 23,
+          "key": "porter-23",
+          "progress": 32.400000000000965,
+          "speed": 1.056,
+          "to": 0,
+          "trips": 0,
+          "x": -8.400000000000965,
+          "yaw": 1.5707963267948966,
+          "z": -12.2
+        },
+        "violations": 0,
+        "visible": 1000,
+        "waiting": 40
+      },
+      "last": {
+        "transferBytes": 64505,
+        "instanceBytes": 12044,
+        "geometryUploads": 1,
+        "instances": 1560
+      }
+    },
+    "web-bind": {
+      "buildId": "fc9ff4e464ec8d280243ded659d8bf7c5dab0328c37fdd6e6c1ff38befccc822",
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "frames": 600,
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.6
+      },
+      "fullMs": {
+        "p50": 2.3,
+        "p95": 3.5
+      },
+      "lastDraws": 55,
+      "lastTriangles": 51416,
+      "bytes": {},
+      "market": {
+        "tick": 600,
+        "delivered": 205,
+        "waiting": 40,
+        "stranded": 0,
+        "rerouted": 0,
+        "occupants": 0,
+        "violations": 0,
+        "visible": 1000,
+        "moving": 984,
+        "poseBytes": 0,
+        "summaryBytes": 72,
+        "cruising": 804,
+        "tracked": {
+          "id": 23,
+          "x": -8.400000000000965,
+          "z": -12.2,
+          "yaw": 1.5707963267948966,
+          "speed": 1.056,
+          "from": 1,
+          "to": 0,
+          "goal": 0,
+          "progress": 32.400000000000965,
+          "trips": 0,
+          "key": "porter-23"
+        },
+        "floor": 1,
+        "failures": []
+      },
+      "last": {
+        "transferBytes": 67344,
+        "instanceBytes": 12044,
+        "geometryUploads": 1,
+        "instances": 1560
+      }
+    },
+    "macos-compiled": {
+      "buildId": "4d77a441c1026d503cd8d47a0ec2cdc3eb8434913ecbe967f47a294040e4d9ba",
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "frames": 600,
+      "cpuMs": {
+        "p50": 1.227,
+        "p95": 1.612
+      },
+      "fullMs": {
+        "p50": 2.75,
+        "p95": 4.475
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51448,
+      "bytes": {},
+      "market": {
+        "cruising": 804,
+        "delivered": 205,
+        "failures": [],
+        "floor": 1,
+        "moving": 984,
+        "occupants": 0,
+        "poseBytes": 0,
+        "rerouted": 0,
+        "stranded": 0,
+        "summaryBytes": 72,
+        "tick": 600,
+        "tracked": {
+          "from": 1,
+          "goal": 0,
+          "id": 23,
+          "key": "porter-23",
+          "progress": 32.400000000000965,
+          "speed": 1.056,
+          "to": 0,
+          "trips": 0,
+          "x": -8.400000000000965,
+          "yaw": 1.5707963267948966,
+          "z": -12.2
+        },
+        "violations": 0,
+        "visible": 1000,
+        "waiting": 40
+      },
+      "last": {
+        "transferBytes": 64504,
+        "instanceBytes": 12044,
+        "geometryUploads": 1,
+        "instances": 1561
+      }
+    },
+    "web-compiled": {
+      "buildId": "4d77a441c1026d503cd8d47a0ec2cdc3eb8434913ecbe967f47a294040e4d9ba",
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "frames": 600,
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "fullMs": {
+        "p50": 2.1,
+        "p95": 3.9
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51448,
+      "bytes": {},
+      "market": {
+        "tick": 600,
+        "delivered": 205,
+        "waiting": 40,
+        "stranded": 0,
+        "rerouted": 0,
+        "occupants": 0,
+        "violations": 0,
+        "visible": 1000,
+        "moving": 984,
+        "poseBytes": 0,
+        "summaryBytes": 72,
+        "cruising": 804,
+        "tracked": {
+          "id": 23,
+          "x": -8.400000000000965,
+          "z": -12.2,
+          "yaw": 1.5707963267948966,
+          "speed": 1.056,
+          "from": 1,
+          "to": 0,
+          "goal": 0,
+          "progress": 32.400000000000965,
+          "trips": 0,
+          "key": "porter-23"
+        },
+        "floor": 1,
+        "failures": []
+      },
+      "last": {
+        "transferBytes": 66960,
+        "instanceBytes": 12044,
+        "geometryUploads": 1,
+        "instances": 1561
+      }
+    }
+  },
+  "images": {
+    "macos-sync": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "web-sync": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "macos-bind": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "web-bind": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "macos-compiled": {
+      "mae": 0.01533854,
+      "changed": 129,
+      "peak": 83,
+      "over16": 128
+    },
+    "web-compiled": {
+      "mae": 0.01533854,
+      "changed": 129,
+      "peak": 83,
+      "over16": 128
+    },
+    "crossHost": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    }
+  }
+}

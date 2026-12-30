@@ -26,7 +26,7 @@ impl Default for Transform {
 }
 
 impl Transform {
-    fn local(self) -> Matrix {
+    pub(crate) fn local(self) -> Matrix {
         let [x, y, z, w] = self.quaternion;
         let [sx, sy, sz] = self.scale;
         let [tx, ty, tz] = self.translation;

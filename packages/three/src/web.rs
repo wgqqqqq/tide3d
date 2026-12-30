@@ -39,6 +39,11 @@ impl Simulation {
         super::partition::PartitionBatch::new(config, points).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = compileScatter)]
+    pub fn compile_scatter(&self, rows: &[f64]) -> Result<Vec<f32>, JsValue> {
+        tide3d::geometry::compile_scatter(rows).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createProxy)]
     pub fn create_proxy(&self, rows: &[f32], size: f32) -> Result<Vec<f32>, JsValue> {
         tide3d::geometry::cluster_proxy(rows, size).map_err(error)
@@ -566,6 +571,18 @@ impl Backend {
     ) -> Result<usize, JsValue> {
         self.bridge
             .sync_source(id, slot, parent, flow)
+            .map_err(error)
+    }
+
+    pub fn sync_network(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f32],
+        network: &super::network::NetworkBatch,
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .sync_source(id, slot, parent, network)
             .map_err(error)
     }
 

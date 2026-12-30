@@ -228,13 +228,21 @@ impl Session {
         Ok(())
     }
 
-    pub fn presented(&mut self, width: u32, height: u32) {
+    pub fn presented(&mut self, renderer: &Renderer) -> Result<bool, String> {
+        let animate = renderer
+            .as_ref()
+            .expect("presented JS scene")
+            .frame_pending()?;
+        if !animate {
+            self.reset();
+        }
         if let Some(sample) = &mut self.sample
-            && let Err(error) = sample.presented(width, height)
+            && let Err(error) = sample.presented(self.width, self.height, animate)
         {
             eprintln!("Tide3D game sample disabled: {error}");
             self.sample = None;
         }
+        Ok(animate)
     }
 
     pub fn reset(&mut self) {

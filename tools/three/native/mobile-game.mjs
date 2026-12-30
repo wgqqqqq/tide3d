@@ -170,7 +170,9 @@ if (device) {
     if (
       frame &&
       text.includes('Tide3D JS live game') &&
-      (env.TIDE_GAME_SAMPLE !== '1' || text.includes('Tide3D sample '))
+      (env.TIDE_GAME_SAMPLE !== '1' ||
+        text.includes('Tide3D sample ') ||
+        text.includes('Tide3D JS idle after '))
     ) {
       console.log('Interactive game on', device, frame[1], 'log', log);
       break;

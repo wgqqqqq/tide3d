@@ -238,6 +238,7 @@ export class NetworkFlow {
   #ids;
   #keys;
   #bounds = new Float64Array(4);
+  #windows = new Float64Array(8);
   #matrices = new Float32Array(0);
   #current;
   constructor(road, options, saved) {
@@ -246,9 +247,7 @@ export class NetworkFlow {
     this.#edgeCount = road.edges.length;
 
     try {
-      if (this.#regions) {
-        this.#capacity = options.agents.length * options.regions.length;
-      }
+      this.#capacity = options.agents.length * (options.regions?.length ?? 1);
       // Immutable names cross once. Draw packets keep compact scalar slots.
       if (options.agents.some((a) => a.id !== undefined)) {
         if (this.#regions) throw TypeError('Named agents require a single network');
@@ -266,7 +265,7 @@ export class NetworkFlow {
       throw e;
     }
   }
-  #read(count, closure, view) {
+  #read(count, closure, view, drawView) {
     if (!this.#world) throw Error('NetworkFlow disposed');
     let x0 = -Infinity,
       z0 = -Infinity,
@@ -282,6 +281,7 @@ export class NetworkFlow {
       z1 = maxZ;
     }
     if (this.#regions) {
+      if (drawView !== undefined) throw RangeError('Separate views require a single network');
       if (Array.isArray(closure)) throw RangeError('Multiple closures require a single network');
       const { region, edge: closed } = closureTarget(closure, this.#regions, this.#edgeCount);
       if (region && !this.#world.advanceRegionsIn)
@@ -289,16 +289,30 @@ export class NetworkFlow {
       const packet = region
         ? this.#world.advanceRegionsIn(count, region, closed, x0, z0, x1, z1)
         : this.#world.advanceRegions(count, closed, x0, z0, x1, z1);
-      if (packet.length !== 9) throw Error('Invalid regional network summary');
-      this.#current = this.#agents = undefined;
-      const stats = this.#summary(packet, packet[7]);
-      stats.moving = packet[8];
-      stats.poseBytes = 0;
-      stats.summaryBytes = packet.byteLength;
-      if (this.#bound) updateInstances(this.#bound, stats.visible);
-      return stats;
+      return this.#retained(packet);
     }
     const closed = this.#closures.encode(this.#world, closure, this.#edgeCount);
+    if (this.#bound || drawView !== undefined) {
+      const windows = this.#windows;
+      windows[0] = x0;
+      windows[1] = z0;
+      windows[2] = x1;
+      windows[3] = z1;
+      if (drawView === undefined) windows.copyWithin(4, 0, 4);
+      else if (drawView === null) {
+        windows[4] = windows[5] = -Infinity;
+        windows[6] = windows[7] = Infinity;
+      } else {
+        const { minX, minZ, maxX, maxZ } = drawView;
+        if (![minX, minZ, maxX, maxZ].every(Number.isFinite) || minX > maxX || minZ > maxZ)
+          throw RangeError('Invalid network draw view');
+        windows[4] = minX;
+        windows[5] = minZ;
+        windows[6] = maxX;
+        windows[7] = maxZ;
+      }
+      return this.#project(count, closed);
+    }
     if (this.#world.advancePacked) {
       const packet = this.#world.advancePacked(count, closed, x0, z0, x1, z1);
       const { buffer, byteOffset, byteLength } = packet;
@@ -331,6 +345,25 @@ export class NetworkFlow {
     this.#agents = this.#current = this.#ids = undefined;
     return this.#summary(data, (data.length - header) / stride);
   }
+  #project(count, closed) {
+    if (!this.#world.advanceBound)
+      throw Error('TIDE_MISSING_NETWORK_BIND: rebuild the Tide3D host');
+    const packet = this.#world.advanceBound(count, closed, this.#windows);
+    for (let i = 0; i < 4; i++) this.#bounds[i] = this.#windows[i + 4];
+    return this.#retained(packet);
+  }
+  #retained(packet) {
+    if (packet.length !== 9) throw Error('Invalid network summary');
+    this.#current = this.#ids = this.#data = this.#agents = undefined;
+    const stats = this.#summary(packet, packet[7]);
+    stats.moving = packet[8];
+    stats.poseBytes = 0;
+    stats.summaryBytes = packet.byteLength;
+    if (this.#bound) {
+      for (const mesh of this.#bound) updateInstances(mesh, stats.visible);
+    }
+    return stats;
+  }
   #summary(data, visible) {
     const [tick, delivered, waiting, stranded, rerouted, occupants, violations] = data;
     return (this.#stats = {
@@ -344,13 +377,13 @@ export class NetworkFlow {
       visible,
     });
   }
-  step(closed = -1, view) {
-    return this.#read(1, closed, view);
+  step(closed = -1, view, drawView) {
+    return this.#read(1, closed, view, drawView);
   }
-  advance(count, closed = -1, view) {
+  advance(count, closed = -1, view, drawView) {
     if (!Number.isInteger(count) || count < 1 || count > 120)
       throw RangeError('Expected 1–120 network steps');
-    return this.#read(count, closed, view);
+    return this.#read(count, closed, view, drawView);
   }
   observe(view) {
     return this.#read(0, -1, view);
@@ -374,6 +407,7 @@ export class NetworkFlow {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!validNode(index, this.#stats.visible)) throw RangeError('Invalid visible slot');
     if (this.#regions) return this.agents[index].id;
+    if (!this.#ids && !this.#data) return this.#world.visibleId(index);
     return this.#ids ? this.#ids[index] : this.#data[header + stride * index];
   }
   #named() {
@@ -388,6 +422,7 @@ export class NetworkFlow {
     this.#named();
     if (typeof key !== 'string') throw TypeError('Expected a network agent ID');
     const p = this.#world.lookup(key);
+    if (this.#stats.poseBytes !== undefined) this.#stats.poseBytes += p.byteLength;
     if (!p.length) return undefined;
     if (p.length !== stride || this.#keys[p[0]] !== key)
       throw Error('Network agent identity mismatch');
@@ -404,7 +439,7 @@ export class NetworkFlow {
         p = this.#regions
           ? this.#world.observe()
           : (this.#data ?? this.#world.observe(...this.#bounds));
-      if (this.#regions) this.#stats.poseBytes += p.byteLength;
+      if (this.#stats.poseBytes !== undefined) this.#stats.poseBytes += p.byteLength;
       if (p.length !== header + stride * this.#stats.visible || p[0] !== this.#stats.tick)
         throw Error('Network snapshot out of sync');
       for (let i = header; i < p.length; i += stride) out.push(pose(p, i, this.#keys));
@@ -414,15 +449,36 @@ export class NetworkFlow {
   }
   // One writer per mesh. The JS instance buffer remains untouched until
   // unbind() followed by an explicit sync(). Rendering borrows the Rust world.
-  bind(mesh) {
+  bind(...meshes) {
     if (!this.#world) throw Error('NetworkFlow disposed');
-    if (!this.#regions) throw Error('NetworkFlow.bind requires regions');
     if (this.#bound) throw Error('NetworkFlow already bound');
-    this.#bound = bindInstances(this.#world, 'regions', mesh, this.#capacity, this.#stats.visible);
+    if (!meshes.length) throw TypeError('Expected an InstancedMesh');
+    const kind = this.#regions ? 'regions' : 'network';
+    const counts = meshes.map((mesh) => mesh?.count);
+    let attached = 0;
+    try {
+      for (const mesh of meshes) {
+        bindInstances(this.#world, kind, mesh, this.#capacity, this.#stats.visible);
+        attached++;
+      }
+      if (!this.#regions && this.#stats.poseBytes === undefined) {
+        // Convert the current packed view without stepping or changing the selection.
+        this.#windows.set(this.#bounds);
+        this.#windows.set(this.#bounds, 4);
+        this.#project(0, -1);
+      }
+      this.#bound = meshes;
+    } catch (error) {
+      for (let i = 0; i < attached; i++) {
+        unbindInstances(meshes[i]);
+        meshes[i].count = counts[i];
+      }
+      throw error;
+    }
     return this;
   }
   unbind() {
-    unbindInstances(this.#bound);
+    if (this.#bound) for (const mesh of this.#bound) unbindInstances(mesh);
     this.#bound = undefined;
   }
   sync(...meshes) {
@@ -436,9 +492,9 @@ export class NetworkFlow {
       meshes.some((mesh) => !mesh?.isInstancedMesh || mesh.instanceMatrix.count < n)
     )
       throw RangeError('Expected an InstancedMesh large enough for this view');
-    if (this.#regions && !this.#current) {
+    if (this.#stats.poseBytes !== undefined && !this.#current) {
       const matrices = this.#world.transforms();
-      if (matrices.length !== n * 16) throw Error('Invalid regional transform packet');
+      if (matrices.length !== n * 16) throw Error('Invalid network transform packet');
       this.#stats.poseBytes += matrices.byteLength;
       this.#current = matrices;
     }

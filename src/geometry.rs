@@ -6,12 +6,14 @@ mod heightfield;
 mod point_index;
 mod primitives;
 mod road;
+mod scatter;
 mod transform;
 pub use cluster::cluster_proxy;
 pub use heightfield::Heightfield;
 pub use point_index::PointIndex2D;
 pub use primitives::PrimitiveMesh;
 pub use road::RoadProfile;
+pub use scatter::compile_scatter;
 pub use transform::AttributeTransform;
 
 /// Triangle topology. Non-indexed positions form consecutive triples.

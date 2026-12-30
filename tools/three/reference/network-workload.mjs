@@ -1,6 +1,6 @@
 import { NetworkFlow, RoadNetwork } from '../../../packages/engine/network.js';
 
-export function simulate(tiered, project) {
+export function workload() {
   const roads = RoadNetwork.grid(32, 32);
   const cuts = roads.edges.flatMap(([a, b], i) => (a % 32 === 15 && b === a + 1 ? [i] : []));
   const agents = Array.from({ length: 1000 }, (_, i) => {
@@ -17,6 +17,11 @@ export function simulate(tiered, project) {
   });
   const near = { minX: -65, maxX: 65, minZ: -65, maxZ: 65 };
   const away = { minX: 800, maxX: 900, minZ: 800, maxZ: 900 };
+  return { roads, agents, near, away, cuts };
+}
+
+export function simulate(tiered, project) {
+  const { roads, agents, near, away, cuts } = workload();
   const frames = [];
   let flow = new NetworkFlow(roads, { agents, view: tiered ? near : undefined });
   try {

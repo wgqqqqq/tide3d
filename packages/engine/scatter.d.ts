@@ -1,6 +1,8 @@
 import type { Mesh, Object3D } from '@tide3d/three';
 
 export interface ScatterOptions {
+  /** Compile static transforms in Rust and snapshot compatible solid RGB8 material tints. Requires a Tide3D host. */
+  bakeColors?: boolean;
   /** Width of each XZ cell in parent coordinates, centred on multiples of this size. Default 16. */
   cellSize?: number;
 }

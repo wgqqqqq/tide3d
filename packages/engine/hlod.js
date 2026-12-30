@@ -98,7 +98,9 @@ export class StaticCluster {
   #scatter;
   #size;
   #stats;
-  constructor(parent, { minSize = 0 } = {}) {
+  #bakeColors;
+  constructor(parent, { minSize = 0, bakeColors = false } = {}) {
+    this.#bakeColors = bakeColors;
     if (!parent?.isObject3D || !Number.isFinite(minSize) || minSize < 0)
       throw TypeError('Expected a cluster parent and finite non-negative minSize');
     this.#parent = parent;
@@ -131,7 +133,7 @@ export class StaticCluster {
       }
       let drawables, output;
       if (detail === 'near') {
-        this.#scatter = new StaticScatter(this.#parent);
+        this.#scatter = new StaticScatter(this.#parent, { bakeColors: this.#bakeColors });
         for (const part of parts) this.#scatter.add(part);
         this.#scatter.build();
         drawables = this.#scatter.snapshot().drawables;
