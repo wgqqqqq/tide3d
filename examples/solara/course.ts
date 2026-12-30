@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Route } from '@tide3d/engine';
+import { Route } from '@tide3d/engine/kits';
 import { type V, mod, clamp, full, PI } from './kit';
 // The circuit is parameterised in metres. Road, steering and opponents use the same arc-length table.
 const knots: V[] = [

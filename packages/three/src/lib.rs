@@ -43,7 +43,10 @@ pub struct Bridge {
     settings: App,
     scratch: Vec<Instance>,
     streams: stream::Streams,
+    // Render World batches own the pixels. These two indexes only resolve
+    // immutable revisions and let us unlink a retiring draw in O(1).
     images: HashMap<u32, Weak<Texture>>,
+    batch_images: HashMap<u32, u32>,
     // Linear images never alias sRGB views. A shared ORM texture needs one upload.
     surfaces: HashMap<u32, wgpu::TextureView>,
 }
@@ -70,6 +73,7 @@ impl Bridge {
             scratch: Vec::new(),
             streams: stream::Streams::new(),
             images: HashMap::new(),
+            batch_images: HashMap::new(),
             surfaces: HashMap::new(),
         }
     }
@@ -112,18 +116,14 @@ impl Bridge {
             {
                 return Err(String::from("Expected tightly packed RGBA8 pixels"));
             }
-            let image = Arc::new(Texture {
+            if map_id != 0 && self.images.contains_key(&map_id) {
+                return Err("Texture handle already in use".into());
+            }
+            Some(Arc::new(Texture {
                 width,
                 height,
                 rgba,
-            });
-            if map_id != 0 {
-                if self.images.len() >= 512 && self.images.len().is_multiple_of(64) {
-                    self.images.retain(|_, image| image.strong_count() > 0);
-                }
-                self.images.insert(map_id, Arc::downgrade(&image));
-            }
-            Some(image)
+            }))
         };
         let mesh = Mesh {
             vertices: rows
@@ -142,6 +142,16 @@ impl Bridge {
             },
         };
         self.renderer.upload(&self.device, &self.queue, id, &mesh)?;
+        // A rejected mesh must not publish a texture or invalidate the
+        // previous binding. Commit only after the renderer has switched.
+        self.unlink_image(id);
+        if map_id != 0 {
+            if width != 0 {
+                let image = mesh.material.texture.as_ref().expect("validated image");
+                self.images.insert(map_id, Arc::downgrade(image));
+            }
+            self.batch_images.insert(id, map_id);
+        }
         self.streams.remove(id);
         Ok(())
     }
@@ -471,12 +481,25 @@ impl Bridge {
         self.scratch = Vec::new();
         self.streams = stream::Streams::new();
         self.images = HashMap::new();
+        self.batch_images = HashMap::new();
         self.surfaces = HashMap::new();
     }
 
     pub fn remove(&mut self, id: u32) {
         self.streams.remove(id);
-        self.renderer.remove(id)
+        self.renderer.remove(id);
+        self.unlink_image(id);
+    }
+
+    fn unlink_image(&mut self, batch: u32) {
+        if let Some(id) = self.batch_images.remove(&batch)
+            && self
+                .images
+                .get(&id)
+                .is_some_and(|image| image.strong_count() == 0)
+        {
+            self.images.remove(&id);
+        }
     }
 
     /// An empty parent means the matrix stream is already in world space.
@@ -732,4 +755,69 @@ mod tests {
         assert!(pack_instances(&mut out, 0, &identity[..15], &identity, &[]).is_err());
         assert!(pack_instances(&mut out, 0, &identity, &identity, &[1.; 4]).is_err());
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn gpu_bridge_retires_exact_revisions_and_pass_resources() {
+    let adapter =
+        pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: tide3d::driven::optional_features(&adapter),
+        ..Default::default()
+    }))
+    .unwrap();
+    let mut bridge = Bridge::new(&device, &queue);
+    let verts = [
+        0., 0., 0., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0., 1., 1., 0., 0., 1., 0., 0., 0., 1., 0.,
+        1.,
+    ];
+    let upload =
+        |b: &mut Bridge, draw, key| b.upload(draw, &verts, vec![0, 1, 2], 1, 1, vec![255; 4], key);
+    let share =
+        |b: &mut Bridge, draw, key| b.upload(draw, &verts, vec![0, 1, 2], 0, 0, vec![], key);
+    for epoch in 0..3 {
+        for i in 1..=32 {
+            let key = 2 * i;
+            upload(&mut bridge, 1, key).unwrap();
+            share(&mut bridge, 2, key).unwrap();
+            assert!(upload(&mut bridge, 1, key).is_err());
+            assert!(
+                bridge
+                    .upload(1, &verts, vec![0, 1, 99], 1, 1, vec![255; 4], key + 1)
+                    .is_err()
+            );
+            assert_eq!(bridge.images.len(), 1);
+            assert_eq!(bridge.images[&key].strong_count(), 2);
+            upload(&mut bridge, 1, key + 1).unwrap();
+            assert_eq!(bridge.images.len(), 2);
+            share(&mut bridge, 2, key + 1).unwrap();
+            assert!(share(&mut bridge, 3, key).is_err());
+            assert_eq!(bridge.images.len(), 1);
+            bridge.pbr_texture(i, 1, 1, &[255; 4], None).unwrap();
+            assert!(bridge.pbr_texture(i, 1, 1, &[255; 4], None).is_err());
+            bridge.pbr_texture(i, 0, 0, &[], None).unwrap();
+            bridge.remove(1);
+            bridge.remove(2);
+            bridge.remove(2);
+            assert!(
+                bridge.images.is_empty()
+                    && bridge.batch_images.is_empty()
+                    && bridge.surfaces.is_empty()
+            );
+            assert!(share(&mut bridge, 1, key + 1).is_err());
+        }
+        upload(&mut bridge, 1, 100).unwrap();
+        bridge.pbr_texture(1, 1, 1, &[255; 4], None).unwrap();
+        bridge.clear();
+        assert!(
+            bridge.images.is_empty()
+                && bridge.batch_images.is_empty()
+                && bridge.surfaces.is_empty()
+        );
+        assert!(share(&mut bridge, 2, 100).is_err(), "stale epoch {epoch}");
+    }
+    #[cfg(feature = "live-targets")]
+    targets::check_retirement(&device, &queue);
 }

@@ -1,4 +1,5 @@
-import { addSettlement, streamCells } from '@tide3d/engine';
+import { streamCells } from '@tide3d/engine';
+import { addSettlement } from '@tide3d/engine/kits';
 import * as T from '@tide3d/three';
 import { setup, shift, population } from '../industry/shift';
 import { amber, aqua, box, harbor, ink, ochre, quay, white } from '../nightport/port';

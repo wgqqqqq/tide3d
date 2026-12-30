@@ -1,4 +1,5 @@
-import { GamePanel, type Level, type Combat, type CombatEnemy } from '@tide3d/engine';
+import { GamePanel, type Level } from '@tide3d/engine';
+import type { Combat, CombatEnemy } from '@tide3d/engine/kits';
 const ink = 0x0c203a,
   teal = 0x63f7e9,
   gold = 0xffc254,

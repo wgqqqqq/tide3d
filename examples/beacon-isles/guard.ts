@@ -1,12 +1,6 @@
 import type { Object3D } from '@tide3d/three';
-import {
-  addNPC,
-  huntQuest,
-  type HuntEvent,
-  type Level,
-  type NavGrid,
-  type NPCEvent,
-} from '@tide3d/engine';
+import { addNPC, type Level, type NavGrid, type NPCEvent } from '@tide3d/engine';
+import { huntQuest, type HuntEvent } from '@tide3d/engine/kits';
 import { origin } from './world';
 
 export function portGuard(

@@ -4,7 +4,7 @@ import {
   NetworkFlow,
   type RoadNetwork,
   type NetworkAgentOptions,
-} from '@tide3d/engine';
+} from '@tide3d/engine/kits';
 
 export type Scale = 100 | 10000 | 100000;
 export type Workload = {

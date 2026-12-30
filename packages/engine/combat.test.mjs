@@ -19,7 +19,8 @@ const hook = registerHooks({
     return { url, shortCircuit: true };
   },
 });
-const { addCombat, Game, levels: levelsSystem } = await import('./index.js');
+const { Game, levels: levelsSystem } = await import('./index.js');
+const { addCombat } = await import('./kits.js');
 hook.deregister();
 
 const enemy = { hp: 2, range: 2, damage: 2, windupTicks: 2, cooldownTicks: 1 };

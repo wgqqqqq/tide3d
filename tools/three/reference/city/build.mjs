@@ -25,7 +25,7 @@ const reference = {
       const contents = read(path, 'utf8')
         .replaceAll("'@tide3d/three'", "'three'")
         .replaceAll(
-          "'@tide3d/engine'",
+          "'@tide3d/engine/kits'",
           JSON.stringify(path.endsWith('/city.ts') ? palette : join(here, 'network.js')),
         );
       return { contents, loader: 'ts', resolveDir: dirname(path) };

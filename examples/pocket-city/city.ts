@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { District } from '@tide3d/engine';
+import { District } from '@tide3d/engine/kits';
 
 const tau = Math.PI * 2;
 const ink = 0x203a59,

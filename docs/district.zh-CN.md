@@ -8,7 +8,7 @@
 
 ```ts
 import * as T from '@tide3d/three';
-import { District } from '@tide3d/engine';
+import { District } from '@tide3d/engine/kits';
 
 const block = new T.BoxGeometry();
 const town = new District(42);

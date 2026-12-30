@@ -107,7 +107,7 @@ function trafficEntry(name, regions) {
     lanes,
     `
 import * as T from '@tide3d/three';
-import { RoadNetwork, NetworkFlow, GpuNetworkFlow } from '@tide3d/engine';
+import { RoadNetwork, NetworkFlow, GpuNetworkFlow } from '@tide3d/engine/kits';
 const schedule=${JSON.stringify(schedule)};
 const options=${JSON.stringify({ ...options, regions })};
 const renderer=new T.WebGLRenderer();

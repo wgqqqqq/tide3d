@@ -1,4 +1,5 @@
-import { GamePanel, type Game, type Level, type RPG } from '@tide3d/engine';
+import { GamePanel, type Game, type Level } from '@tide3d/engine';
+import type { RPG } from '@tide3d/engine/kits';
 const ink = 0x102d42,
   cream = 0xfff8db,
   mint = 0x83ead0,

@@ -1,0 +1,99 @@
+import {
+  AdditiveBlending,
+  RGBAFormat,
+  HalfFloatType,
+  LessEqualDepth,
+  NeverDepth,
+  NotEqualDepth,
+  Material,
+  NoBlending,
+  NormalBlending,
+  UnsignedByteType,
+} from './three.core.js';
+
+export const requireValue = (ok, message) => {
+  if (!ok) throw Error('Tide3D render targets: ' + message);
+};
+export function validateTarget(t) {
+  requireValue(
+    t?.isWebGLRenderTarget &&
+      !t.isWebGLCubeRenderTarget &&
+      !t.isWebGL3DRenderTarget &&
+      !t.isWebGLArrayRenderTarget &&
+      t.textures.length === 1 &&
+      !t.depthTexture &&
+      !t.stencilBuffer &&
+      t.texture.format === RGBAFormat &&
+      [HalfFloatType, UnsignedByteType].includes(t.texture.type) &&
+      !t.scissorTest,
+    'expected default render target or one 2D RGBA target without depthTexture, stencil or scissor',
+  );
+  requireValue(
+    t.samples === 0 || t.samples === 1 || t.samples === 4,
+    'expected samples = 0, 1 or 4',
+  );
+  requireValue(
+    t.viewport.x === 0 &&
+      t.viewport.y === 0 &&
+      t.viewport.z === t.width &&
+      t.viewport.w === t.height &&
+      t.width > 0 &&
+      t.height > 0,
+    'only full, non-empty targets are supported',
+  );
+}
+
+export function validateMesh(o, m, id) {
+  requireValue(!m.isRawShaderMaterial, 'RawShaderMaterial is unsupported');
+  requireValue(
+    !o.isSkinnedMesh && !o.morphTargetInfluences?.length,
+    'shader skinning and morph targets are unsupported',
+  );
+  requireValue(
+    !m.onBeforeCompile || m.onBeforeCompile === Material.prototype.onBeforeCompile,
+    m.type +
+      ' ' +
+      (m.name || '#' + m.id) +
+      ' on ' +
+      (o.name || '#' + o.id) +
+      ' (target ' +
+      id +
+      '): onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
+  );
+}
+
+export function programFlags(m, target, mixed) {
+  requireValue(
+    m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
+    'unsupported material blending ' + m.blending,
+  );
+  if (m.isMeshBasicMaterial) {
+    requireValue(
+      !m.envMap || m.reflectivity === 0,
+      'per-material envMap is not sampled. Use scene.environment on a standard material.',
+    );
+    requireValue(
+      !m.aoMap || m.aoMapIntensity === 0,
+      'aoMap is not sampled on a basic target. Bake AO into the color map.',
+    );
+  }
+  // Bits 11–13 encode the three.js comparison. Zero retains LessEqual
+  // for older command streams. Include the comparison in both cache keys.
+  const comparison = m.depthTest ? m.depthFunc : LessEqualDepth;
+  requireValue(
+    Number.isInteger(comparison) && comparison >= NeverDepth && comparison <= NotEqualDepth,
+    'invalid depthFunc ' + comparison + ' (use a three.js depth constant)',
+  );
+  return (
+    ((comparison ^ LessEqualDepth) << 11) |
+    m.side |
+    (!target || target.depthBuffer ? 4 : 0) |
+    (m.depthWrite && m.depthTest ? 8 : 0) |
+    (m.depthTest ? 16 : 0) |
+    (m.transparent && m.blending === NormalBlending ? 32 : 0) |
+    (m.blending === AdditiveBlending ? 256 : 0) |
+    (m.colorWrite === false ? 512 : 0) |
+    (m.premultipliedAlpha ? 1024 : 0) |
+    (mixed ? 128 : 0)
+  );
+}

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Flow, Route } from '@tide3d/engine';
+import { Flow, Route } from '@tide3d/engine/kits';
 
 // The long front straight holds two transverse transfer bridges and one service bay.
 const corners = [

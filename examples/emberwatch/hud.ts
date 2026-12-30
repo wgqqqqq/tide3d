@@ -1,4 +1,5 @@
-import { GamePanel, type Building, type Level, type Placement } from '@tide3d/engine'
+import { GamePanel, type Level } from '@tide3d/engine'
+import type { Building, Placement } from '@tide3d/engine/kits'
 
 type Point={x:number,z:number}
 type Display={

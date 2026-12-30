@@ -1,6 +1,7 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addTrade, Game, levels, models, type Level, type GameModel } from '@tide3d/engine';
+import { Game, levels, models, type Level, type GameModel } from '@tide3d/engine';
+import { addTrade } from '@tide3d/engine/kits';
 import suit from '../skybreak/aviator.glb';
 import { archipelago } from './islands';
 

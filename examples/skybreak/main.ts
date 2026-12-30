@@ -1,6 +1,7 @@
 /// <reference path="./assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addCombat, addThirdPerson, Game, levels, physics, models, audio, ui, GamePanel, type GameModel, type SceneAsset, type Level } from '@tide3d/engine';
+import { Game, levels, physics, models, audio, ui, GamePanel, type GameModel, type SceneAsset, type Level } from '@tide3d/engine';
+import { addCombat, addThirdPerson } from '@tide3d/engine/kits';
 import { daylight, course } from './world';
 import { hud } from './hud';
 import { effects } from './effects';

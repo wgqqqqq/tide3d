@@ -1,0 +1,381 @@
+// Pack changed vertex data and update instance streams independently.
+import { BufferAttribute, DynamicDrawUsage, Vector2 } from './three.core.js';
+import { instanceSource, submitInstances } from './instances.js';
+import { quads } from './primitives.js';
+import { mipFlags } from './texture-sampling.js';
+import { pixels, readAO } from './scene-images.js';
+import { activeAO, describeMaterial, fragmentAO, white } from './scene-materials.js';
+import { fail, none, unchanged } from './scene-resources.js';
+import { bakeShader, syncShade } from './shaders.js';
+import { appendPose, hasPose, posedGeometry, restPose, skinStream, syncPose } from './skin.js';
+
+const version = (a) => a?.data?.version ?? a?.version;
+
+function channel(v, max) {
+  if (!Number.isFinite(v)) fail('vertex colors must be finite');
+  return Math.round(Math.max(0, Math.min(1, v)) * max);
+}
+
+// Sectors can share one giant position stream but reference just a few
+// triangles. Compact sparse index sets before interleaving attributes.
+function remap(ix, start, count, size, compact = true) {
+  const indices = new Uint32Array(count);
+  const sparse = compact && count < size;
+  const local = sparse ? new Map() : null;
+  const vertices = sparse ? [] : null;
+  for (let k = 0; k < count; k++) {
+    const i = ix ? ix.getX(start + k) : start + k;
+    if (!Number.isInteger(i) || i < 0 || i >= size) fail('invalid vertex index');
+    if (!local) indices[k] = i;
+    else {
+      let mapped = local.get(i);
+      if (mapped === undefined) {
+        mapped = vertices.length;
+        vertices.push(i);
+        local.set(i, mapped);
+      }
+      indices[k] = mapped;
+    }
+  }
+  return { indices, vertices };
+}
+
+function plain(a) {
+  return (
+    !a.normalized &&
+    !a.isInterleavedBufferAttribute &&
+    a.getX === BufferAttribute.prototype.getX &&
+    a.getY === BufferAttribute.prototype.getY &&
+    a.getZ === BufferAttribute.prototype.getZ &&
+    a.array.length === a.itemSize * a.count
+  );
+}
+
+function indexRange(ix, start, count, size) {
+  if (
+    (ix.array instanceof Uint32Array ||
+      ix.array instanceof Uint16Array ||
+      ix.array instanceof Uint8Array) &&
+    plain(ix) &&
+    !ix.normalized &&
+    ix.itemSize === 1 &&
+    !ix.isInterleavedBufferAttribute
+  ) {
+    const a = ix.array.subarray(start, start + count);
+    return a instanceof Uint32Array ? a : new Uint32Array(a);
+  }
+  return remap(ix, start, count, size, false).indices;
+}
+
+export function geometry(backend, batch, mesh, material, start, count, images, counters) {
+  let g = batch.source;
+  if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
+  const map = material.map,
+    mapped =
+      map ||
+      (batch.surface &&
+        (material.roughnessMap ||
+          material.metalnessMap ||
+          material.normalMap ||
+          material.emissiveMap ||
+          material.alphaMap ||
+          (material.clearcoat > 0 && material.clearcoatNormalMap) ||
+          (material.transmission > 0 &&
+            (material.transmissionMap || (material.thickness > 0 && material.thicknessMap))) ||
+          fragmentAO(material, backend))),
+    ix = g.index;
+  let { position: p, normal: n, uv } = g.attributes;
+  const rgb = material.vertexColors ? g.attributes.color : undefined;
+  if (rgb && (![3, 4].includes(rgb.itemSize) || rgb.count !== p.count))
+    fail('expected RGB vertex colors matching position count');
+  if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
+  const ao = fragmentAO(material, backend) ? null : activeAO(material);
+  const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
+  if (ao?.matrixAutoUpdate) ao.updateMatrix();
+  // Frequently rewritten triangle lists retain a stable vertex addressing
+  // scheme. Sparse static ranges still benefit from compact vertex remapping.
+  const dynamic =
+    ix?.usage === DynamicDrawUsage &&
+    backend.update_indices &&
+    p.count <= 1048576 &&
+    !!n &&
+    !hasPose(mesh);
+  const stamp = [
+    p,
+    version(p),
+    n,
+    version(n),
+    uv,
+    version(uv),
+    !!mapped,
+    rgb,
+    version(rgb),
+    batch.hdr,
+    batch.shade?.stamp,
+    ix,
+    dynamic ? 'dynamic' : version(ix),
+    dynamic ? 0 : start,
+    dynamic ? 0 : count,
+    map,
+    map?.version,
+    map?.source,
+    map?.source?.version,
+    map
+      ? mipFlags(map, !!backend.mip_base && !batch.surface && !batch.material.isPointsMaterial)
+      : 0,
+    map?.image,
+    map?.image?.width,
+    map?.image?.height,
+    batch.surface ? false : map?.flipY,
+    ...(batch.surface ? [] : map?.matrix.elements || []),
+    ao,
+    ao?.version,
+    ao?.source?.version,
+    ao?.image,
+    aoUV,
+    version(aoUV),
+    ao ? material.aoMapIntensity : 0,
+    ao?.flipY,
+    ...(ao?.matrix.elements || []),
+  ];
+  const gpuSkin = skinStream(mesh, backend, material, stamp, version);
+  if (!gpuSkin && hasPose(mesh)) appendPose(mesh, stamp, version);
+  if (unchanged(batch.geometry, stamp)) {
+    syncShade(backend, batch, counters);
+    if (gpuSkin) syncPose(mesh, batch, backend, counters);
+    if (
+      dynamic &&
+      (batch.indexVersion !== version(ix) ||
+        batch.indexStart !== start ||
+        batch.triangles !== count / 3)
+    ) {
+      const indices = indexRange(ix, start, count, p.count);
+      backend.update_indices(batch.id, indices);
+      batch.indexVersion = version(ix);
+      batch.indexStart = start;
+      batch.triangles = count / 3;
+      counters.indexUpdates++;
+      counters.indexBytes += indices.byteLength;
+      counters.geometryBytes += indices.byteLength;
+      counters.transferCalls++;
+    }
+    return false;
+  }
+  if (
+    p.itemSize !== 3 ||
+    (n && (n.itemSize !== 3 || n.count !== p.count)) ||
+    (uv && (uv.itemSize !== 2 || uv.count !== p.count)) ||
+    (ao && (!aoUV || aoUV.itemSize !== 2 || aoUV.count !== p.count))
+  )
+    fail('invalid position, normal or UV attribute');
+  // glTF COLOR_0 may be RGBA even when every alpha is 1. Validate on
+  // attribute edits and use the stride-aware JS packer for four components.
+  if (rgb?.itemSize === 4)
+    for (let i = 0; i < rgb.count; i++) {
+      if (rgb.getW(i) !== 1) fail('non-opaque RGBA vertex alpha is unsupported');
+    }
+  if (mapped && !uv) fail('mapped materials need UVs');
+  if (
+    map &&
+    (map.isCubeTexture || map.isCompressedTexture || map.isVideoTexture || map.channel !== 0)
+  )
+    fail('only ordinary 2D color maps on UV0 are supported');
+  if (!gpuSkin && hasPose(mesh)) {
+    g = posedGeometry(mesh, batch);
+    p = g.attributes.position;
+    n = g.attributes.normal;
+  }
+  // Keep special attribute getters, texture transforms and animated streams
+  // on the general path. The native adapter returns owned packed arrays.
+  if (
+    backend.packVertices &&
+    rgb?.itemSize !== 4 &&
+    !batch.shade &&
+    !mapped &&
+    !ao &&
+    !hasPose(mesh) &&
+    (n || material.isMeshBasicMaterial) &&
+    ix &&
+    ix.itemSize === 1 &&
+    plain(ix) &&
+    (ix.array instanceof Uint32Array ||
+      ix.array instanceof Uint16Array ||
+      ix.array instanceof Uint8Array) &&
+    p.count >= 128 &&
+    p.count <= 1048576 &&
+    count <= 6291456 &&
+    [p, n, rgb, uv].every((a) => !a || (plain(a) && a.array instanceof Float32Array))
+  ) {
+    const packed = backend.packVertices(
+      p.array,
+      n?.array ?? none,
+      rgb?.array ?? none,
+      uv?.array ?? none,
+      indexRange(ix, start, count, p.count),
+      !dynamic && count < p.count,
+      !!batch.hdr,
+    );
+    const actual = packed.data.length / 8;
+    counters.verticesSaved += p.count - actual;
+    counters.packedVertices += actual;
+    counters.packedBatches++;
+    images.upload(backend, batch, packed.data, packed.indices, map, counters);
+    batch.state = null;
+    batch.palette = null;
+    batch.geometry = stamp;
+    batch.indexVersion = version(ix);
+    batch.indexStart = start;
+    batch.triangles = count / 3;
+    return true;
+  }
+  const { indices, vertices } = remap(ix, start, count, p.count, !dynamic);
+  let normals = n;
+  if (!n && !material.isMeshBasicMaterial) {
+    const copy = g.clone();
+    copy.computeVertexNormals();
+    normals = copy.attributes.normal;
+  }
+  const size = vertices?.length ?? p.count;
+  counters.verticesSaved += p.count - size;
+  const data = new Float32Array(size * 8),
+    coord = new Vector2();
+  const sample = ao && readAO(ao, aoUV, material.aoMapIntensity);
+  for (let k = 0; k < size; k++) {
+    const i = vertices ? vertices[k] : k;
+    const o = k * 8;
+    data[o] = p.getX(i);
+    data[o + 1] = p.getY(i);
+    data[o + 2] = p.getZ(i);
+    if (normals) {
+      data[o + 3] = normals.getX(i);
+      data[o + 4] = normals.getY(i);
+      data[o + 5] = normals.getZ(i);
+    }
+    if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
+    if (batch.shade) continue;
+    if (rgb || sample) {
+      const gain = (sample ? sample(i) : 1) * (batch.hdr ? 0.25 : 1);
+      const max = mapped ? 255 : 65535;
+      const r = channel((rgb ? rgb.getX(i) : 1) * gain, max);
+      const green = channel((rgb ? rgb.getY(i) : 1) * gain, max);
+      const b = channel((rgb ? rgb.getZ(i) : 1) * gain, max);
+      if (!mapped) {
+        data[o + 6] = r | ((b & 255) << 16);
+        data[o + 7] = green | ((b >> 8) << 16);
+        continue;
+      }
+      // Keep the 32-byte stride. Signed hemisphere and XY reconstruct
+      // a unit normal, leaving one exact 24-bit lane for linear RGB8.
+      const x = data[o + 3],
+        y = data[o + 4],
+        z = data[o + 5],
+        length = Math.hypot(x, y, z);
+      data[o + 3] = x / length + (z < 0 ? -4 : 4);
+      data[o + 4] = y / length;
+      data[o + 5] = r | (green << 8) | (b << 16);
+    }
+    if (uv) {
+      coord.fromBufferAttribute(uv, i);
+      if (map && !batch.surface) coord.applyMatrix3(map.matrix);
+      data[o + 6] = coord.x;
+      data[o + 7] = !batch.surface && map?.flipY ? 1 - coord.y : coord.y;
+    }
+  }
+  try {
+    images.upload(backend, batch, data, indices, map, counters);
+  } catch (e) {
+    batch.geometry = null;
+    if (map?.mipmaps?.length) fail(describeMaterial(mesh, material, 0) + 'map: ' + e.message);
+    throw e;
+  }
+  if (syncShade(backend, batch, counters, data, vertices) === false) {
+    // Backend storage limits can be smaller than the source geometry. Reuse
+    // the original interpreter if the compute path cannot bind this mesh.
+    const cpu = bakeShader(mesh, batch.shade.material, batch.shade.camera, pixels);
+    if (cpu.reason) fail(cpu.reason);
+    counters.bakedShaders++;
+    if (cpu.updated) counters.shaderUpdates++;
+    batch.shade = null;
+    batch.geometry = null;
+    batch.source = cpu.geometry;
+    return geometry(backend, batch, mesh, material, start, count, images, counters);
+  }
+  batch.state = null;
+  if (gpuSkin) syncPose(mesh, batch, backend, counters, restPose(mesh, data, vertices));
+  else batch.palette = null;
+  batch.geometry = stamp;
+  batch.indexVersion = version(ix);
+  batch.indexStart = start;
+  batch.triangles = count / 3;
+  return true;
+}
+
+export function sync(backend, batch, slot, counters) {
+  const mesh = batch.objects[0];
+  if (mesh.isInstancedMesh) {
+    const { count, instanceMatrix: m, instanceColor: c, matrixWorld: world } = mesh;
+    if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
+      fail('InstancedMesh.count exceeds buffer capacity');
+    const matrix = world.__tideMatrixStorage ?? world.elements;
+    const source = mesh[instanceSource];
+    if (source) {
+      if (
+        c ||
+        mesh.morphTexture ||
+        source.matrix !== m ||
+        source.version !== m.version ||
+        source.array !== m.array ||
+        source.count !== count ||
+        mesh.frustumCulled
+      )
+        fail('The bound instance source owns the instance attributes, count and culling');
+      return submitInstances(source, backend, batch, slot, counters, matrix);
+    }
+    // The renderer owns the last accepted world matrices and packed tints.
+    // Reuse a channel only for the same layout, slot and parent transform.
+    const layout = [mesh, slot, count, m, m.array, c, c?.array, ...matrix];
+    const previous = unchanged(batch.state?.layout, layout) ? batch.state : null;
+    const moved = !previous || previous.matrixVersion !== m.version;
+    const tinted = !previous || previous.colorVersion !== c?.version;
+    if (!moved && !tinted) return 0;
+    const partial = count > 0 && c && moved !== tinted && backend.sync_channel;
+    const transforms = !partial || moved ? m.array.subarray(0, count * 16) : none;
+    const colors = c && (!partial || tinted) ? c.array.subarray(0, count * 3) : none;
+    const parent = partial ? (moved ? Float32Array.from(matrix) : none) : matrix;
+    counters.transferCalls++;
+    counters.transferBytes += 4 * (parent.length + transforms.length + colors.length);
+    const bytes = partial
+      ? backend.sync_channel(batch.id, parent, transforms, colors)
+      : backend.sync(batch.id, slot, parent, transforms, colors);
+    batch.state = { layout, matrixVersion: m.version, colorVersion: c?.version };
+    return bytes;
+  }
+  const length = batch.objects.length * 16;
+  let changed = batch.state !== slot || batch.matrices?.length !== length;
+  if (batch.matrices?.length !== length) batch.matrices = new Float32Array(length);
+  if (batch.colors?.length !== batch.objects.length * 3)
+    batch.colors = new Float32Array(batch.objects.length * 3);
+  let j = 0,
+    k = 0;
+  for (const object of batch.objects) {
+    const color = batch.white ? white : (batch.override ?? object.material).color;
+    for (const component of [color.r, color.g, color.b]) {
+      const value = Math.fround(component);
+      if (batch.colors[k] !== value) changed = true;
+      batch.colors[k++] = value;
+    }
+    const elements = object.matrixWorld.__tideMatrixStorage ?? object.matrixWorld.elements;
+    for (let i = 0; i < 16; i++) {
+      const v = Math.fround(elements[i]);
+      if (batch.matrices[j] !== v) changed = true;
+      batch.matrices[j++] = v;
+    }
+  }
+  if (!changed) return 0;
+  batch.state = null;
+  counters.transferCalls++;
+  counters.transferBytes += batch.matrices.byteLength + batch.colors.byteLength;
+  const bytes = backend.sync(batch.id, slot, none, batch.matrices, batch.colors);
+  batch.state = slot;
+  return bytes;
+}

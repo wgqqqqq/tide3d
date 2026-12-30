@@ -37,21 +37,9 @@ try {
     ]);
     for (const file of engine === 'three'
       ? [entry, 'three.core.js']
-      : [
-          entry,
-          'three.core.js',
-          'backend.js',
-          'backend_bg.wasm',
-          'skin.js',
-          'tree.js',
-          'instances.js',
-          'visibility.js',
-          'geometry.js',
-          'primitives.js',
-          'scene.js',
-          'shaders.js',
-          'targets.js',
-        ])
+      : JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).files.filter(
+          (file) => file.endsWith('.js') || file.endsWith('.wasm'),
+        ))
       files.set('/' + file, await readFile(join(dir, file)));
     const page = await browser.newPage();
     const errors = [];

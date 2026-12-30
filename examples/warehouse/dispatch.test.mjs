@@ -15,7 +15,7 @@ const hook = registerHooks({
         format: 'module-typescript',
       };
     const files = {
-      '@tide3d/engine': '../../packages/engine/index.js',
+      '@tide3d/engine/kits': '../../packages/engine/kits.js',
       '@tide3d/three': '../../target/tide3d-three/index.js',
     };
     return next(files[name] ? new URL(files[name], import.meta.url).href : name, context);

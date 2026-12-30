@@ -1,5 +1,5 @@
-import { addRPG, addBuildSite } from '@tide3d/engine';
-import type { GroundPoint, Level, Placement } from '@tide3d/engine';
+import type { GroundPoint, Level } from '@tide3d/engine';
+import { addRPG, addBuildSite, type Placement } from '@tide3d/engine/kits';
 import type { Object3D } from '@tide3d/three';
 
 type Repair = 'idle' | 'reserved' | 'complete';

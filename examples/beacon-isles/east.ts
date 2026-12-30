@@ -1,5 +1,5 @@
-import { addParty, addEscort } from '@tide3d/engine';
-import type { Game, Level, NavGrid, RPG, WorldClock } from '@tide3d/engine';
+import type { Game, Level, NavGrid } from '@tide3d/engine';
+import { addParty, addEscort, type RPG, type WorldClock } from '@tide3d/engine/kits';
 import type { Object3D } from '@tide3d/three';
 import { traveller } from './art';
 import { birds } from './roost';

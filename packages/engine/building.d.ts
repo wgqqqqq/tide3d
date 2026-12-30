@@ -1,8 +1,8 @@
 import type { Inventory, InventorySnapshot, ResourceAmounts } from './inventory.js';
-import type { Object3D, Vector3 } from '@tide3d/three';
+import type { Object3D } from '@tide3d/three';
+import type { GroundPoint } from './regions.js';
 import type { NavGrid } from './navigation.js';
 export type BuildingState = Readonly<Record<string, number | boolean | string>>;
-export type GroundPoint = Vector3 | readonly [number, number];
 export interface BuildingPiece {
   /** Borrowed static model, with its origin at ground center. */
   model: Object3D;

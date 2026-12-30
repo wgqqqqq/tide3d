@@ -54,7 +54,7 @@ export async function build(name, pure, probe = false) {
         if (pure)
           code = code
             .replaceAll("'@tide3d/three'", "'three'")
-            .replaceAll("'@tide3d/engine'", JSON.stringify(join(here, 'reference.js')));
+            .replaceAll(/'@tide3d\/engine(?:\/kits)?'/g, JSON.stringify(join(here, 'reference.js')));
         if (probe && path === entry)
           code +=
             '\n;import { replay } from ' +

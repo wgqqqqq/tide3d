@@ -1,3 +1,4 @@
+import { engineTypes } from '../../engine-types.mjs';
 import { createRequire } from 'node:module';
 import { resolve, join, dirname } from 'node:path';
 import {
@@ -25,8 +26,7 @@ export function strict(entry) {
     skipLibCheck: true,
     paths: {
       '@tide3d/three': [sdk + '/index.d.ts'],
-      '@tide3d/engine': [resolve('packages/engine/index.d.ts')],
-      '@tide3d/engine/compute': [resolve('packages/engine/gpu-kernel.d.ts')],
+      ...engineTypes,
       three: [sdk + '/node_modules/@types/three/index.d.ts'],
     },
   });

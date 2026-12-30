@@ -1,0 +1,260 @@
+// Encode live uniforms on every pass. Only the ordered, integer draw rows
+// are persistent. Both hosts consume the typed arrays synchronously.
+import { Vector3 } from './three.core.js';
+import { basic, widths } from './target-shaders.js';
+import { requireValue, validateMesh } from './target-validation.js';
+import { instanceSource } from './instances.js';
+
+function writeUniforms(p, shader, array, base) {
+  for (const [key, { slot, n, type, array: isArray }] of p.uniforms) {
+    const value = shader.uniforms[key]?.value;
+    const index = (slot - base) * 4;
+    if (type === 'mat4') {
+      if (ArrayBuffer.isView(value) || typeof value?.[0] === 'number') {
+        requireValue(value.length === n * 16, 'invalid mat4 uniform ' + key);
+        array.set(value, index);
+      } else {
+        for (let i = 0; i < n; i++) {
+          const v = isArray ? value?.[i] : value;
+          requireValue(v?.isMatrix4, 'invalid mat4 uniform ' + key);
+          array.set(v.elements, index + 16 * i);
+        }
+      }
+      continue;
+    }
+    // WebGL accepts both densely packed arrays and individual vectors.
+    // The uniform block pads each GLSL element to a vec4 boundary.
+    const width = widths[type];
+    const flat = ArrayBuffer.isView(value) || typeof value?.[0] === 'number';
+    if (flat) requireValue(value.length === n * width, 'invalid ' + type + ' uniform ' + key);
+    for (let i = 0; i < n; i++) {
+      const dst = index + i * 4;
+      const v = isArray ? value?.[i] : value;
+      if (flat) {
+        for (let j = 0; j < width; j++) array[dst + j] = value[i * width + j];
+      } else if (width === 1 && typeof v === 'number') array[dst] = v;
+      else if (
+        (width === 2 && v?.isVector2) ||
+        (width === 3 && (v?.isVector3 || v?.isColor)) ||
+        (width === 4 && (v?.isVector4 || v?.isQuaternion))
+      )
+        v.toArray(array, dst);
+      else requireValue(false, 'missing or invalid ' + type + ' uniform ' + key);
+    }
+  }
+}
+
+export class TargetCommands {
+  #eye = new Vector3();
+  #uniforms = new Float32Array(1024);
+  #layers = null;
+  #draws = new WeakMap();
+
+  resetScreen() {
+    this.#layers = null;
+  }
+
+  submit(pass, objects, counters, clock, sorted) {
+    const { backend, canvas, attachment, mixed, preserve } = pass;
+    const id = attachment?.id ?? 0;
+    const { words, values, prior, stream, next, calls, triangles } = this.#encode(
+      pass,
+      objects,
+      counters,
+    );
+    const synced = clock();
+    counters.syncMs = sorted == null ? null : synced - sorted;
+    if (mixed) {
+      backend.target_layer(id, words, values);
+    } else if (stream) {
+      // An exception or rejected submission invalidates the producer's
+      // snapshot. The next pass resends every row.
+      this.#draws.delete(stream);
+      if (!backend.target_draw_compact(id, calls, words, values)) return;
+      this.#draws.set(stream, next);
+    } else {
+      if (!backend.target_draw(id, canvas.width, canvas.height, words, values, !!prior)) return;
+      if (preserve)
+        this.#layers = {
+          width: canvas.width,
+          height: canvas.height,
+          count: (prior?.count ?? 0) + 1,
+          words,
+          values: values.slice(),
+        };
+    }
+    counters.passDraws = calls;
+    counters.submitMs = synced == null ? null : clock() - synced;
+    counters.passBytes = words.byteLength + values.byteLength;
+    return { calls, triangles };
+  }
+
+  #encode(pass, objects, c) {
+    const { backend, resources, camera, canvas, bg, target, attachment, mixed, preserve } = pass;
+    const id = attachment?.id ?? 0;
+    const eye = this.#eye.setFromMatrixPosition(camera.matrixWorld);
+    // Pass buffers are consumed synchronously by both host backends.
+    // Reuse a typed uniform arena, including zeroed alignment padding.
+    let data = this.#uniforms,
+      used = 4;
+    data[0] = bg.r;
+    data[1] = bg.g;
+    data[2] = bg.b;
+    data[3] = 1;
+    // A native SurfaceTexture is presented once. For explicit autoClear=false
+    // replay prior canvas commands with frozen uniforms before the next layer.
+    // Offscreen draws keep their normal independent attachment lifetime.
+    const prior = preserve && this.#layers;
+    if (!target && !mixed) this.resetScreen();
+    if (prior) {
+      requireValue(
+        prior.width === canvas.width && prior.height === canvas.height,
+        'clear the screen after resizing',
+      );
+      requireValue(prior.count < 64, 'clear the screen before composing more than 64 layers');
+      data.set(prior.values);
+      used = prior.values.length;
+    }
+    const commands = prior ? Array.from(prior.words) : [];
+    // The fallback still sends the original aligned stream. Native passes
+    // share a camera header and keep a draw table per target, including
+    // the screen. Always capture user uniforms anew, even if version is
+    // unchanged: arrays, colors and getter-backed values are live.
+    // A resized target gets a new attachment record, hence a new table.
+    const stream = !preserve && !mixed && backend.target_draw_compact ? (attachment ?? this) : null;
+    const previous = stream && this.#draws.get(stream);
+    const next = stream ? [] : null;
+    let expanded = 4,
+      commandWords = 0;
+    if (stream) {
+      data.set(camera.matrixWorldInverse.elements, 4);
+      data.set(camera.projectionMatrix.elements, 20);
+      eye.toArray(data, 36);
+      data[39] = target?.height ?? canvas.height;
+      used = 40;
+    }
+    let triangles = 0,
+      calls = 0;
+    for (const { o, m } of objects) {
+      validateMesh(o, m, id);
+      const g = o.geometry,
+        start = g.drawRange.start;
+      const count = Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count - start);
+      if (count <= 0) continue;
+      const shader = m.isShaderMaterial
+        ? m
+        : basic(m, o.isInstancedMesh, !target, !!o.instanceColor);
+      let p;
+      try {
+        p = resources.program(m, shader, target, id, o, mixed, c);
+      } catch (error) {
+        const location = target ? 'target ' + id : 'canvas';
+        throw Error(
+          m.type +
+            ' ' +
+            (m.name || '#' + m.id) +
+            ' on ' +
+            (o.name || '#' + o.id) +
+            ' (' +
+            location +
+            '): ' +
+            (error?.message ?? error),
+        );
+      }
+      requireValue(!o[instanceSource], 'Bound instances require the standard material path');
+      let n = o.isInstancedMesh ? o.count : 1;
+      if (!o.isInstancedMesh && g.isInstancedBufferGeometry) {
+        n = g.instanceCount;
+        if (n === Infinity) {
+          const a = g.getAttribute(p.instanceNames[0]);
+          requireValue(a, 'set instanceCount for geometry without instance attributes');
+          n = a.count * a.meshPerAttribute;
+        }
+        if (!n) continue;
+      }
+      const handles = resources.mesh(o, p, n, c);
+      const size = p.slots * 4;
+      expanded = Math.ceil(expanded / 64) * 64 + size;
+      commandWords += 9 + p.samplers.length;
+      const offset = stream ? used : Math.ceil(used / 64) * 64;
+      const end = offset + size - (stream ? 43 : 0);
+      if (end > data.length) {
+        const grown = new Float32Array(Math.max(end, data.length * 2));
+        grown.set(data.subarray(0, used));
+        this.#uniforms = data = grown;
+      }
+      data.fill(0, stream ? offset + 41 : used, end);
+      used = end;
+      o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
+      o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
+      data.set(o.matrixWorld.elements, offset);
+      if (stream) {
+        data.set(o.modelViewMatrix.elements, offset + 16);
+        data.set(o.normalMatrix.elements, offset + 32);
+      } else {
+        data.set(camera.matrixWorldInverse.elements, offset + 16);
+        data.set(camera.projectionMatrix.elements, offset + 32);
+        data.set(o.modelViewMatrix.elements, offset + 48);
+        for (let i = 0; i < 9; i++)
+          data[offset + 64 + i + Math.floor(i / 3)] = o.normalMatrix.elements[i];
+        eye.toArray(data, offset + 80);
+        data[offset + 83] = target?.height ?? canvas.height;
+      }
+      if (p.uniforms.size)
+        writeUniforms(p, shader, data.subarray(offset + (stream ? 41 : 0), end), stream ? 21 : 0);
+      const old = previous?.[calls];
+      let dirty =
+        !old ||
+        old[0] !== p.id ||
+        old[1] !== handles[0] ||
+        old[2] !== handles[1] ||
+        old[3] !== handles[2] ||
+        old[4] !== start ||
+        old[5] !== count ||
+        old[6] !== n;
+      const keys = [];
+      for (const key of p.samplers) {
+        const texture = shader.uniforms[key]?.value;
+        requireValue(!target || texture !== target.texture, 'Render target feedback loop');
+        let handle;
+        try {
+          handle = resources.sample(texture, c);
+        } catch (e) {
+          throw Error(
+            m.type +
+              ' ' +
+              (m.name || '#' + m.id) +
+              ' on ' +
+              (o.name || '#' + o.id) +
+              ' uniform ' +
+              key +
+              ': ' +
+              e.message,
+          );
+        }
+        if (!dirty && old[9 + keys.length] !== handle) dirty = true;
+        keys.push(handle);
+      }
+      if (!stream) commands.push(p.id, ...handles, start, count, n, offset, size, ...keys);
+      else if (dirty) {
+        const row = [p.id, ...handles, start, count, n, size - 84, keys.length, ...keys];
+        commands.push(calls, ...row);
+        next.push(row);
+        c.passEdits++;
+      } else next.push(old);
+      c.instances += n;
+      triangles += (count * n) / 3;
+      calls++;
+    }
+    c.passExpandedBytes = 4 * (commandWords + expanded);
+    return {
+      words: Uint32Array.from(commands),
+      values: data.subarray(0, used),
+      prior,
+      stream,
+      next,
+      calls,
+      triangles,
+    };
+  }
+}

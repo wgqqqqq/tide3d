@@ -7,7 +7,7 @@ Alpha-2 的 `addThirdPerson` 把拖动视角、转身、移动和镜头避障交
 创建 `Game` 时传入 `touch: true, look: true, keys: { ShiftLeft: 'sprint' }`。下面的代码放在关卡构建函数内。把模型挂在直立的 `hero` 下，模型正面朝局部 +Z。默认方向键移动，空格跳跃，E 回正。触屏可用面板的按住按钮绑定 `sprint`。
 
 ```ts
-import { addThirdPerson } from '@tide3d/engine';
+import { addThirdPerson } from '@tide3d/engine/kits';
 
 hero.position.set(0, 0.9, 6);
 level.add(hero);

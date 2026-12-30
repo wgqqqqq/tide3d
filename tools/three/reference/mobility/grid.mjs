@@ -9,10 +9,8 @@ import { Flow } from '../../../../packages/engine/flow.js';
 const file = (path) => new URL('../../../../' + path, import.meta.url);
 const hook = registerHooks({
   resolve(name, context, next) {
-    if (name === '@tide3d/three' || name === '@tide3d/engine') {
-      const dir = name === '@tide3d/three' ? 'target/tide3d-three' : 'packages/engine';
-      return next(file(dir + '/index.js').href, context);
-    }
+    if (name === '@tide3d/three') return next(file('target/tide3d-three/index.js').href, context);
+    if (name === '@tide3d/engine/kits') return next(file('packages/engine/kits.js').href, context);
     if (name.startsWith('./') && context.parentURL?.includes('/examples/solara/'))
       name = new URL(name + '.ts', context.parentURL).href;
     if (name.endsWith('.ts') && name.includes('/examples/solara/'))

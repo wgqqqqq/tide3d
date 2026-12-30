@@ -7,6 +7,10 @@
   "main": "./index.js",
   "types": "./index.d.ts",
   "exports": {
+    "./kits": {
+      "types": "./kits.d.ts",
+      "import": "./kits.js"
+    },
     "./compute": {
       "types": "./gpu-kernel.d.ts",
       "import": "./gpu-kernel.js"
@@ -22,6 +26,8 @@
   },
   "files": [
     "index.js",
+    "kits.js",
+    "kits.d.ts",
     "game.js",
     "systems.js",
     "scheduler.js",

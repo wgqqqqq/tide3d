@@ -1,5 +1,5 @@
-import { addRPG, addParty } from '@tide3d/engine';
-import type { Level, NavGrid, SquadHit, SquadSnapshot } from '@tide3d/engine';
+import type { Level, NavGrid } from '@tide3d/engine';
+import { addRPG, addParty, type SquadHit, type SquadSnapshot } from '@tide3d/engine/kits';
 import type { Object3D } from '@tide3d/three';
 import { origin } from './world';
 

@@ -2,6 +2,15 @@
 import { Game, levels, physics, ui, type GameOptions } from '@tide3d/engine';
 import { Group, Scene, PerspectiveCamera } from '@tide3d/three';
 
+// Presets live behind the public kits entry. They inherit their host's systems.
+import { addSettlement, addThirdPerson, type SettlementStats } from '@tide3d/engine/kits';
+// @ts-expect-error No forwarding of optional gameplay through the core.
+import { addTrade } from '@tide3d/engine';
+// @ts-expect-error No forwarding of optional types either.
+import type { RPGOptions } from '@tide3d/engine';
+// @ts-expect-error Systems must come from the core.
+import { physics as kitPhysics } from '@tide3d/engine/kits';
+
 const options: GameOptions = { scene: new Scene(), camera: new PerspectiveCamera() };
 const core = new Game(options);
 core.onTick(() => {});
@@ -38,3 +47,10 @@ const show = (uiGame: Game<'ui'>) => uiGame.ui.remove('hint');
 show(game);
 // @ts-expect-error Adding UI and physics must not silently grant models.
 game.loadScene;
+
+world.levels.add('harbor', level => {
+  addSettlement(level, 'pier', { population: 12 });
+  // @ts-expect-error A kit does not install the physics system.
+  addThirdPerson(level, game.physics.character(node));
+});
+const stats: SettlementStats | undefined = world.snapshot().settlements?.pier;

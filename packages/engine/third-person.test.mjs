@@ -17,7 +17,8 @@ const hooks = registerHooks({
     };
   },
 });
-const { addThirdPerson, Game, levels: levelsSystem, physics: physicsSystem } = await import('./index.js');
+const { Game, levels: levelsSystem, physics: physicsSystem } = await import('./index.js');
+const { addThirdPerson } = await import('./kits.js');
 const { ThirdPersonController } = await import('./third-person.js');
 hooks.deregister();
 globalThis.__tideAgent = true;

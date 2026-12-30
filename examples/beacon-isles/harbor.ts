@@ -1,7 +1,8 @@
 import type { PortGuard } from './guard';
 // Decorations react to NPC events. Only the controller moves the character.
 import * as T from '@tide3d/three';
-import type { Level, HuntEvent, NPCEvent } from '@tide3d/engine';
+import type { Level, NPCEvent } from '@tide3d/engine';
+import type { HuntEvent } from '@tide3d/engine/kits';
 
 const cream = 0xfff8d0,
   navy = 0x1e2b4f,

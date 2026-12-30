@@ -23,3 +23,6 @@ wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4.80"
 web-sys = { version = "0.3.107", features = ["HtmlCanvasElement"] }
 naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+pollster = "0.4"

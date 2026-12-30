@@ -4,6 +4,8 @@ import * as T from 'three';
 import { Ball, Cuboid } from '@dimforge/rapier3d-compat';
 import { bright, blur, composite } from '../../../../packages/engine/bloom-glsl.js';
 export { Traffic as MirroredCircuit } from '../vanilla-traffic.js';
+// The independent host always implements these systems. Accept the game's selectors.
+export const levels = 'levels', physics = 'physics';
 const rot = { x: 0, y: 0, z: 0, w: 1 },
   zero = { x: 0, y: 0, z: 0 };
 class Channel {

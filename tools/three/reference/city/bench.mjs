@@ -139,7 +139,7 @@ async function native(runs, transport) {
       entry,
       `
       import * as T from '@tide3d/three';
-      import { NetworkFlow, RoadNetwork } from '@tide3d/engine';
+      import { NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
       globalThis.__tideReplayProbe = (${measure.toString()})(
         T, { NetworkFlow, RoadNetwork }, globalThis.__native.clock, ${runs}, ${JSON.stringify(transport)}
       );

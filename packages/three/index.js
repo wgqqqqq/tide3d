@@ -284,6 +284,7 @@ export class TideRenderer {
       this.#sync.draw(
         {
           upload: backend.upload.bind(backend),
+          mip_base: backend.mip_base?.bind(backend),
           projector_image: backend.projector_image?.bind(backend),
           environment_hdr: backend.environment_hdr?.bind(backend),
           environment_image: backend.environment_image?.bind(backend),

@@ -3,7 +3,8 @@
 `addLogistics` 托管一条共享原料、工人、余额和运力的生产网络。把它放在常驻关卡，卸载展示区域时生产继续。
 
 ```ts
-import { addLogistics, type Level } from '@tide3d/engine';
+import type { Level } from '@tide3d/engine';
+import { addLogistics } from '@tide3d/engine/kits';
 
 export function industry(level: Level) {
   const line = addLogistics(level, 'power-grid', {

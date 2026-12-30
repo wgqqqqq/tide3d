@@ -9,8 +9,8 @@ const sdk = new URL('../../target/tide3d-three/', import.meta.url);
 initSync({ module: readFileSync(new URL('backend_bg.wasm', sdk)) });
 const hook = registerHooks({
   resolve(name, context, next) {
-    if (name === '@tide3d/engine')
-      return { url: new URL('../../packages/engine/index.js', import.meta.url).href, shortCircuit: true };
+    if (name === '@tide3d/engine/kits')
+      return { url: new URL('../../packages/engine/kits.js', import.meta.url).href, shortCircuit: true };
     return name === '@tide3d/three'
       ? { url: new URL('index.js', sdk).href, shortCircuit: true }
       : next(name, context);

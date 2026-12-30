@@ -1,6 +1,7 @@
-import type { GroundPoint } from './building.js';
+import type { Vector3 } from '@tide3d/three';
 import type { AssetRef } from './stream.js';
 import type { SceneAsset, SceneInstance } from './scene-asset.js';
+export type GroundPoint = Vector3 | readonly [number, number];
 export interface RegionOptions {
   /** Mount within this XZ distance. */
   radius: number;

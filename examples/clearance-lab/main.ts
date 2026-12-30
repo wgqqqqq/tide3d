@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three';
-import { addThirdPerson, Game, levels, physics, ui, GamePanel } from '@tide3d/engine';
+import { Game, levels, physics, ui, GamePanel } from '@tide3d/engine';
+import { addThirdPerson } from '@tide3d/engine/kits';
 import { dock } from './dock';
 
 const scene = new T.Scene();

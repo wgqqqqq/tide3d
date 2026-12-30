@@ -4,7 +4,7 @@
 
 ```ts
 import * as THREE from '@tide3d/three';
-import { RoadNetwork, GpuNetworkFlow } from '@tide3d/engine';
+import { RoadNetwork, GpuNetworkFlow } from '@tide3d/engine/kits';
 
 const track = RoadNetwork.grid(3, 1, 20);
 const agents = [

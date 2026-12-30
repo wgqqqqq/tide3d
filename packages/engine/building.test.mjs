@@ -18,7 +18,8 @@ const hook = registerHooks({
       : next(name, ctx);
   },
 });
-const { addBuildSite, Game, levels: levelsSystem, physics: physicsSystem, models: modelsSystem, AssetStream, NavGrid } = await import('./index.js');
+const { Game, levels: levelsSystem, physics: physicsSystem, models: modelsSystem, AssetStream, NavGrid } = await import('./index.js');
+const { addBuildSite } = await import('./kits.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };

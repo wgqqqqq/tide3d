@@ -1,6 +1,7 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addBuildSite, Game, levels, physics, models, ui, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
+import { Game, levels, physics, models, ui, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
+import { addBuildSite } from '@tide3d/engine/kits';
 import kit from '../skybreak/kit.glb';
 import { lodge, shore } from './island';
 

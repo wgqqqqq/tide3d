@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import type { NetworkFlow } from '@tide3d/engine';
+import type { NetworkFlow } from '@tide3d/engine/kits';
 
 export function fleet(scene: T.Scene, count: number) {
   function batch(w: number, h: number, d: number, y: number, z: number, color: number) {

@@ -305,8 +305,13 @@ renderer.shadowMap.enabled = true;
 relight();
 assert.equal(backend.view[33], -512);
 assert.deepEqual(Array.from(backend.view.slice(-2)), [-3, 1.25]);
-let uploads = 0;
+let uploads = 0, projectorDrops = 0;
 backend.projector_image = (w, h, p, srgb) => {
+  if (!w) {
+    assert.deepEqual([w, h, p.length, srgb], [0, 0, 0, false]);
+    projectorDrops++;
+    return;
+  }
   assert.deepEqual([w, h, p.length, srgb], [1, 1, 4, true]);
   uploads++;
 };
@@ -336,6 +341,7 @@ assert.equal(backend.view[33], 0);
 for (let i = 0; i < 6; i++) fixed.add(new T.SpotLight());
 relight();
 assert.equal(backend.view.length, 56 + 7 * 12 + 6 + 2);
+assert.equal(projectorDrops, 1);
 fixed.add(new T.PointLight());
 assert.throws(relight, /at most 8/);
 spot.visible = false;
@@ -380,12 +386,17 @@ const beforeWarmup = counts();
 flow.step(3);
 assert.ok(renderer.compile(streams, camera).has(streaks.material));
 const batch = backend.uploads.at(-1).id;
-assert.deepEqual(calls, [['sync', batch], ['seek', batch, 3]]);
+// Geometry prewarming never consumes a simulation revision. The first real
+// view submits the latest tick directly, even after multiple compile calls.
+assert.deepEqual(calls, []);
 flow.step();
 assert.ok((await renderer.compileAsync(streams, camera)).has(streaks.material));
-assert.deepEqual(calls.slice(2), [['seek', batch, 4]]);
+assert.deepEqual(calls, []);
 assert.deepEqual(counts(), beforeWarmup);
 renderer.setRenderTarget(new T.WebGLRenderTarget(32, 32));
+renderer.render(streams, camera);
+assert.deepEqual(calls, [['sync', batch], ['seek', batch, 4], ['target']]);
+assert.equal(info.tide.instanceBytes, 48);
 flow.restart();
 renderer.render(streams, camera);
 assert.deepEqual(calls.slice(3), [['seek', batch, 0], ['target']]);

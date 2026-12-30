@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three';
-import { Game, levels, physics, MirroredCircuit, streamCells, type Body } from '@tide3d/engine';
+import { Game, levels, physics, streamCells, type Body } from '@tide3d/engine';
+import { MirroredCircuit } from '@tide3d/engine/kits';
 import { amber, box, harbor, ochre, quay, windows } from './port';
 import { boom, skiff, waypoint } from './skiff';
 import { HarborPass, harborSky } from './tide';

@@ -1,4 +1,4 @@
-import { Flow } from '@tide3d/engine';
+import { Flow } from '@tide3d/engine/kits';
 import { abs, clamp, min, max, mix } from './kit';
 import { finish, length, curvature, grid, gap, lapAt, pads, lineup, zone, closeTick, openTick } from './course';
 export type Mode = 'grid' | 'lights' | 'race' | 'finish';

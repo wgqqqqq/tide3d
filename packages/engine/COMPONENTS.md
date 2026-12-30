@@ -53,7 +53,7 @@ game.levels.go('gallery');
 
 ## 内置组件的 ID
 
-具名装配函数也使用这套生命周期。例如 `addClock(level, 'day')` 可以用 `level.remove('clock:day')` 卸载。内置观测项仍按类别分组，时钟数据位于 `game.snapshot().clocks?.day`。
+`addNPC` 和 `level.zone` 由核心提供。下表其余装配函数从 `@tide3d/engine/kits` 导入，共用这套生命周期。例如 `addClock(level, 'day')` 可以用 `level.remove('clock:day')` 卸载。内置观测项仍按类别分组，时钟数据位于 `game.snapshot().clocks?.day`。
 
 | 装配函数 | 组件 ID |
 | --- | --- |

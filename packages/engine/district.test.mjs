@@ -13,7 +13,7 @@ const hook = registerHooks({
     return next(name, context);
   },
 });
-const { District } = await import('./index.js');
+const { District } = await import('./kits.js');
 hook.deregister();
 
 test('seeded variation and centered rectangular plots reserve the specified streets', () => {

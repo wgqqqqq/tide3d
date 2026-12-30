@@ -788,3 +788,18 @@ fn three_depth_state() {
     assert_eq!(depth_state(16 | (3 << 11)), (false, C::Never));
     assert_eq!(depth_state(16 | ((7 ^ 3) << 11)), (false, C::NotEqual));
 }
+
+#[cfg(all(test, feature = "live-targets", not(target_arch = "wasm32")))]
+pub(super) fn check_retirement(device: &gpu::Device, queue: &gpu::Queue) {
+    let mut targets = Targets::default();
+    for i in 1..=32 {
+        targets.image(device, queue, [i, 4, 4, 1], &[]).unwrap();
+        targets.image(device, queue, [i, 8, 8, 1], &[]).unwrap();
+        targets.buffer(device, i + 100, &[0; 16]).unwrap();
+        assert_eq!((targets.images.len(), targets.buffers.len()), (1, 1));
+        for id in [i, i + 100, i] {
+            targets.release(id);
+        }
+        assert!(targets.images.is_empty() && targets.buffers.is_empty());
+    }
+}

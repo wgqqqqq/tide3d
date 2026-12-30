@@ -4,7 +4,7 @@
 
 ```ts
 import * as T from '@tide3d/three';
-import { Route } from '@tide3d/engine';
+import { Route } from '@tide3d/engine/kits';
 
 const path = new T.CatmullRomCurve3([
   new T.Vector3(0, 0, 0), new T.Vector3(0, 2, -8),

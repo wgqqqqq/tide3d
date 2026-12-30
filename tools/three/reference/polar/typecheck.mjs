@@ -1,4 +1,5 @@
 // Same strict options and public declarations as the isolated author check.
+import { engineTypes } from '../../engine-types.mjs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { main } from './harness.mjs';
@@ -17,7 +18,7 @@ for (const version of ['v1', 'v2'])
       skipLibCheck: true,
       paths: {
         '@tide3d/three': [sdk + '/index.d.ts'],
-        '@tide3d/engine': [resolve('packages/engine/index.d.ts')],
+        ...engineTypes,
         three: [sdk + '/node_modules/@types/three/index.d.ts'],
       },
     });

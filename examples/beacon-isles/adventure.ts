@@ -1,5 +1,6 @@
 import type { PortGuard } from './guard';
-import { addClock, GamePanel, type Game, type Level, type NavGrid } from '@tide3d/engine';
+import { GamePanel, type Game, type Level, type NavGrid } from '@tide3d/engine';
+import { addClock } from '@tide3d/engine/kits';
 import type { Object3D } from '@tide3d/three';
 import { campaign, expedition } from './campaign';
 import { eastIsland } from './east';

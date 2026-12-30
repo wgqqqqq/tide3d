@@ -54,23 +54,10 @@ execFileSync(
 );
 await copyFile(join(upstream, 'build/three.core.js'), join(out, 'three.core.js'));
 await copyFile(join(upstream, 'LICENSE'), join(out, 'THREE-LICENSE.txt'));
-for (const file of [
-  'package.json',
-  'README.md',
-  'PBR.md',
-  'index.js',
-  'index.d.ts',
-  'scene.js',
-  'sky.js',
-  'probes.js',
-  'instances.js',
-  'skin.js',
-  'tree.js',
-  'visibility.js',
-  'geometry.js',
-  'primitives.js',
-  'shaders.js',
-  'targets.js',
-])
-  await copyFile(join(pkg, file), join(out, file));
+// The published manifest is also the browser module allowlist. Generated
+// bindings and the pinned core above come from the build, never the source tree.
+const generated = new Set(['backend.js', 'backend_bg.wasm', 'three.core.js', 'THREE-LICENSE.txt']);
+for (const file of ['package.json', ...manifest.files]) {
+  if (!generated.has(file)) await copyFile(join(pkg, file), join(out, file));
+}
 console.log('Built ' + out);

@@ -1,5 +1,4 @@
 import type { Camera, Material, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
-import type { ComponentSnapshots } from './components.js';
 import type { SaveSnapshot, StorageAdapter, ProgressSource } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
 export type {
@@ -18,19 +17,6 @@ export type {
   AnimatorOptions,
   AnimationMarker,
 } from './models.js';
-export type {
-  Combat,
-  CombatOptions,
-  CombatEnemyOptions,
-  CombatEnemy,
-  CombatInput,
-  CombatEvents,
-} from './combat.js';
-export type {
-  ThirdPersonController,
-  ThirdPersonOptions,
-  ThirdPersonInput,
-} from './third-person.js';
 export type { SceneAsset, SceneNode, SceneInstance, SceneLayout } from './scene-asset.js';
 import type { SceneAsset, SceneLayout } from './scene-asset.js';
 export type { Level, Barrier, BarrierOptions, ComponentScope } from './levels.js';
@@ -45,25 +31,13 @@ import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
 export { Actors, GameAssets, Models, GameAudio, GameUI };
 export type { Levels };
-export type * from './building.js';
 export type * from './regions.js';
 export { Inventory } from './inventory.js';
 export type { InventorySnapshot, ResourceAmounts } from './inventory.js';
-export * from './components.js';
 export * from './stream.js';
 export * from './effects.js';
-export * from './network.js';
-export * from './flow.js';
 export * from './gpu-flow.js';
 export * from './gpu-kernel.js';
-export * from './gpu-network.js';
-export * from './district.js';
-export * from './route.js';
-export * from './chase.js';
-export * from './traffic.js';
-export * from './logistics.js';
-export * from './trade.js';
-export * from './settlement.js';
 export * from './procedural.js';
 export type { GridObstacle } from './navigation.js';
 export { NavGrid } from './navigation.js';
@@ -303,7 +277,7 @@ export interface GameDiagnostic {
   readonly evidence: Record<string, unknown>;
   readonly suggestion: string;
 }
-export interface GameSnapshot extends ComponentSnapshots {
+export interface GameSnapshot {
   tick: number;
   seed: number;
   scene: Array<{
@@ -437,41 +411,16 @@ export type { SessionPhase } from './session.js';
 export { GridNavigator } from './navigator.js';
 
 export * from './npc.js';
-export * from './hunt.js';
 
 export { DetailLevels } from './detail.js';
 export type { DetailOptions, DetailSnapshot } from './detail.js';
 
-export { Squad } from './squad.js';
-export type {
-  SquadOptions,
-  SquadMember,
-  SquadMemberState,
-  SquadStatus,
-  SquadSnapshot,
-  SquadHit,
-} from './squad.js';
-
 export type { ZoneOptions } from './levels.js';
-export type { Party, PartyOptions, PartyMember, PartySnapshot } from './party.js';
-
-export { RPG } from './rpg.js';
-export type {
-  RPGItem,
-  RPGSkill,
-  RPGQuest,
-  RPGReward,
-  RPGChoice,
-  RPGOptions,
-  RPGSnapshot,
-} from './rpg.js';
 
 export { StaticScatter } from './scatter.js';
 export type { ScatterOptions, ScatterSnapshot } from './scatter.js';
 
-export { WorldClock } from './world.js';
 export { Atmosphere } from './atmosphere.js';
-export type { Escort, ClockOptions, ClockSnapshot, EscortOptions, EscortSnapshot } from './world.js';
 export type { AtmosphereOptions, AtmosphereSnapshot } from './atmosphere.js';
 
 export { streamCells } from './regions.js';

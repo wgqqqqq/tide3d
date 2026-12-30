@@ -18,7 +18,8 @@ const hook = registerHooks({
     };
   },
 });
-const { Game, levels: levelsSystem, NavGrid, addNPC, getNPC, huntQuest } = await import('./index.js');
+const { Game, levels: levelsSystem, NavGrid, addNPC, getNPC } = await import('./index.js');
+const { huntQuest } = await import('./kits.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };

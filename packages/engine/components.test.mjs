@@ -16,13 +16,25 @@ const loader = registerHooks({
     return { url, shortCircuit: true };
   },
 });
-const { Game, physics: physicsSystem, levels: levelsSystem, ui: uiSystem, audio: audioSystem, models: modelsSystem, NavGrid, addNPC, getNPC, addSettlement, addClock, addBuildSite } = await import(
-  './index.js'
-);
+const core = await import('@tide3d/engine');
+const kits = await import('@tide3d/engine/kits');
+const {
+  Game, physics: physicsSystem, levels: levelsSystem, ui: uiSystem,
+  audio: audioSystem, models: modelsSystem, NavGrid, addNPC, getNPC,
+} = core;
+const { addSettlement, addClock, addBuildSite } = kits;
 const { sceneScope } = await import('./lifecycle.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
+
+test('public core and kit exports are disjoint', () => {
+  assert.deepEqual(Object.keys(kits).filter((key) => key in core), []);
+  for (const key of ['Game', 'GpuKernel', 'Inventory', 'Goals', 'levels', 'physics', 'ui', 'hud', 'models', 'audio'])
+    assert.ok(key in core, key);
+  for (const key of ['addTrade', 'addLogistics', 'addSettlement', 'RPG', 'huntQuest', 'RoadNetwork', 'GpuNetworkFlow'])
+    assert.ok(key in kits, key);
+});
 
 function world(saved) {
   const game = new Game({

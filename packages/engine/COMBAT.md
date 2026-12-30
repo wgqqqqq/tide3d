@@ -7,7 +7,7 @@ Alpha-2 第八轮。用 `addCombat(level, options)` 配置一名玩家和 1 至 
 把下面的代码放进关卡构建函数。假设角色 `hero`、普通敌人 `drone`、首领 `boss` 已在同一父节点下，并且父节点没有缩放。将 `attack` 和 `dodge` 绑定到键盘或[触屏按钮](CONTROLS.md)。如果已经有角色控制器，复用原来的 `rig`，每步只更新一次。
 
 ```ts
-import { addThirdPerson, addCombat } from '@tide3d/engine';
+import { addThirdPerson, addCombat } from '@tide3d/engine/kits';
 
 const rig = addThirdPerson(level, level.character(hero));
 const targets = [drone, boss];

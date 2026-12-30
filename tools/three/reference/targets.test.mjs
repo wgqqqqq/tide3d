@@ -436,13 +436,17 @@ test('target material blend and color write changes invalidate shader state', ()
 
 test('fragment sampling, LOD diagnostics and cache follow the texture assigned to a uniform', () => {
   const images = [],
-    programs = [];
+    programs = [],
+    released = [];
   const backend = {
     adapter: () => 'Test',
     target_draw: () => true,
     target_buffer() {},
     target_program(...args) {
       programs.push(args);
+    },
+    target_release(id) {
+      released.push(id);
     },
     target_image(id, w, h, flags, data) {
       images.push({ flags, data });
@@ -472,6 +476,8 @@ test('fragment sampling, LOD diagnostics and cache follow the texture assigned t
   draw();
   draw();
   assert.equal(programs.length, 2);
+  assert.ok(released.includes(programs[0][2][0]));
+  assert.ok(!released.includes(programs[1][2][0]));
   assert.ok(programs[1].some((s) => typeof s === 'string' && s.includes('tideImplicit')));
   assert.equal(images.length, 2);
   assert.equal(images[1].flags, 128 | 8 | 256 | 512);
@@ -489,6 +495,11 @@ test('fragment sampling, LOD diagnostics and cache follow the texture assigned t
   sheet.value = tex;
   tex.anisotropy = 2;
   assert.throws(draw, /anisotropy 1/);
+  const ids = programs.map(([, , params]) => params[0]);
+  const retired = () => released.filter((id) => ids.includes(id));
+  assert.deepEqual(retired(), ids.slice(0, 2));
+  passes.dispose();
+  assert.deepEqual(retired(), ids);
 });
 
 test('explicit screen layers preserve aligned uniforms, encode output and reset on clear', () => {

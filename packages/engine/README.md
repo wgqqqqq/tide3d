@@ -1,18 +1,66 @@
 # @tide3d/engine
 
-[路网与批量实例](NETWORK.md) · [沿线布景与空间查询](ROUTE.md) · [自主移动、封道与追拍](FLOW.md) · [日落飞驰](../../examples/solara) · [七号分拣仓](../../examples/warehouse)
+用 `@tide3d/three` 创建场景、相机和物体，交给 `Game` 驱动。Web 和原生 QuickJS 宿主运行同一个 `main.ts`。采用 `Game` 后只启动一个循环。
 
-[多船运输与跨岛市场](TRADE.md) · [多厂调度与共享运力](LOGISTICS.md) · [生产与运输、工人和存档](SETTLEMENT.md) · [程序化地形、建筑、植被与天气](PROCEDURAL.md)
+## 最小入口
 
-[物理与范围查询](PHYSICS.md) · [角色动画与挂点](ANIMATION.md) · [灯光与特效](RENDERING.md) · [资源预加载与场景切换](STREAMING.md) · [建造、物件状态与分区](BUILDING.md) · [动态障碍和导航](NAVIGATION.md)
+把下面的代码放进 [TS 或 JS 模板](../../tools/three/native/README.md)即可看到旋转的方块。按住右方向键加速。
 
-[通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
+```ts
+import * as THREE from '@tide3d/three';
+import { Game } from '@tide3d/engine';
 
-[按需装配与迁移](../../docs/alpha-2-runtime.zh-CN.md) · [固定步与镜头顺序](SCHEDULER.md) · [组件组合与卸载](COMPONENTS.md) · [第 35 轮迁移说明](../../docs/alpha-2-composition.zh-CN.md) · [第 34 轮迁移说明](../../docs/alpha-2-gameplay-boundaries.zh-CN.md) · [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+camera.position.z = 4;
+const cube = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial({ color: 0x36ad89 }));
+const light = new THREE.DirectionalLight(0xffffff, 2);
+light.position.set(3, 4, 5);
+scene.add(cube, light, new THREE.AmbientLight(0xffffff, 0.5));
 
-`Game` 直接使用 `@tide3d/three` 创建的场景、相机和物体。在 Tide3D 的 QuickJS 或 Web 宿主中运行同一份 TypeScript。物理世界由 Rust 持有。标准 three.js 场景仍可自行使用渲染器，采用 `Game` 时只启动一个循环。
+const game = new Game({ scene, camera });
+game.onTick(({ delta }) => {
+  cube.rotation.y += delta * (game.input.held('right') ? 4 : 1);
+});
+game.start();
+```
 
-只需要输入和每步更新时，用 `new Game({ scene, camera })` 即可。额外能力按名字导入，传给 `systems`。TypeScript 会推断可用方法。下面的拾取示例只加载物理和计数器。
+## 选择入口与迁移
+
+| 需要 | 从哪里导入 |
+| --- | --- |
+| 时钟、输入、场景访问、存档和六个按需系统 | `@tide3d/engine`，从 `Game` 开始 |
+| 通用工具，如 `Inventory`、`Goals`、`addPickup`、`addNPC`、`NavGrid`、`GpuKernel` | `@tide3d/engine`，按名字导入 |
+| [建造](BUILDING.md)、[生产](SETTLEMENT.md)、[物流](LOGISTICS.md)、[商贸](TRADE.md) | `@tide3d/engine/kits`，如 `addBuildSite`、`addSettlement`、`addLogistics`、`addTrade` |
+| 角色和世界预设 | `@tide3d/engine/kits`，包括 `addRPG`、`addParty`、`Squad`、`huntQuest`、`addClock`、`addEscort`、[战斗](COMBAT.md)和[第三人称镜头](THIRD-PERSON.md) |
+| [路线](ROUTE.md)、[跟车和追拍](FLOW.md)、[路网](NETWORK.md)、[GPU 车道](GPU-NETWORK.md)与街区 | `@tide3d/engine/kits`，如 `Route`、`Flow`、`followRoute`、`RoadNetwork`、`NetworkFlow`、`GpuNetworkFlow`、`MirroredCircuit`、`District` |
+| [单独使用 GPU 计算](GPU-KERNEL.md)或[后处理管线](RENDERING.md) | `@tide3d/engine/compute` 或 `@tide3d/engine/composer` |
+
+这些子路径随同一个包发布。升级时，把预设函数、独立模型和配套类型一起移到 `@tide3d/engine/kits` 导入，根入口已移除这些导出。调用参数、组件 ID 和存档格式保持不变。自定义行为直接用核心的 [`level.use(id, setup)`](COMPONENTS.md)。
+
+例如，在上面的场景里加一条生产线，保留场景、相机和方块，用下面的代码替换原来的引擎导入和游戏循环。预设不会自动安装系统，关卡托管的生产线只需要 `levels`。
+
+```ts
+import { Game, levels } from '@tide3d/engine';
+import { addSettlement, type SettlementOptions } from '@tide3d/engine/kits';
+
+const game = new Game({ scene, camera, systems: [levels] });
+const recipe: SettlementOptions = { population: 12 };
+game.levels.add('port', level => {
+  const yard = addSettlement(level, 'yard', recipe);
+  level.onTick(({ delta }) => {
+    if (!yard.stats.stalled) cube.rotation.y += delta;
+  });
+});
+game.levels.go('port');
+game.start();
+```
+
+宿主按具名导入打包，未使用的预设会被剔除。直接运行未打包的 ES 模块时，导入 `/kits` 会加载该入口引用的所有预设。只导入根入口不会加载它们。
+
+## 按需安装系统
+
+从根入口导入需要的系统并传给 `systems`。TypeScript 会推断可用方法。下面是一份独立的拾取示例，只加载物理和计数器。
 
 ```ts
 import * as THREE from '@tide3d/three';
@@ -58,6 +106,8 @@ game.start();
 
 `game.stop()` 解除窗口输入和渲染循环，可再启动。退出时调用 `game.dispose()`，它会取消订阅，卸载当前关卡，释放模型和自建渲染器。先按需要调用 `save()`。传入的场景、相机、渲染器及应用自行创建的资源归调用方所有。
 
+[固定步与镜头顺序](SCHEDULER.md) · [物理与查询](PHYSICS.md) · [输入](CONTROLS.md) · [动画](ANIMATION.md) · [灯光与特效](RENDERING.md) · [资源与场景切换](STREAMING.md) · [动态障碍和导航](NAVIGATION.md) · [程序化世界](PROCEDURAL.md) · [系统迁移](../../docs/alpha-2-runtime.zh-CN.md)
+
 ## 同一份 TS 在四个宿主上玩
 
 [珊瑚中继站](../../examples/reef-relay/README.md)展示如何把中文按钮、带贴图的骨骼模型、盒碰撞和进度存档接到同一关卡。面板使用独立的 `renderer.overlayRoot`，不会改变 `scene.children`。`renderer.info.tide.overlayMeshes` 只统计本次提取的屏幕网格。普通 three.js 渲染器沿用兼容路径。
@@ -82,7 +132,7 @@ level.remove('panel');
 [夜港](../../examples/nightport/README.md)里，`MirroredCircuit` 明确选用固定双环预设，包含镜像路径、分流和过线计数。自定义节点、边和目标请用 `RoadNetwork` 与 `NetworkFlow`。把它交给关卡管理，每个模拟步调用一次。图形和经营规则保持独立。
 
 ```ts
-import { MirroredCircuit } from '@tide3d/engine';
+import { MirroredCircuit } from '@tide3d/engine/kits';
 
 const fleet = level.own(new MirroredCircuit({ count: 48 }));
 level.onTick(() => {
@@ -99,7 +149,7 @@ level.onTick(() => {
 
 ## 关卡对象与动态通道
 
-在首例的 `systems` 加入导入的 `levels`，在 `game.start()` 前给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。
+在拾取示例的 `systems` 加入导入的 `levels`，在 `game.start()` 前给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。
 
 ```ts
 import { NavGrid, GridNavigator } from '@tide3d/engine';
@@ -145,7 +195,8 @@ level.onInput('interact', () => guide.talk(player));
 [风灯群岛](../../examples/beacon-isles/guard.ts)显式选择狩猎任务。只有用到它时才导入决斗组件。是否隐藏敌人、如何发奖和何时存档由应用决定。
 
 ```ts
-import { addNPC, huntQuest } from '@tide3d/engine';
+import { addNPC } from '@tide3d/engine';
+import { huntQuest } from '@tide3d/engine/kits';
 
 const guard = addNPC(level, 'watch', ranger, {
   grid,
@@ -174,7 +225,7 @@ level.onInput('assist', () => guard.behavior.assist(player));
 在关卡构建器里声明一次规则。下面的 `hero`、`guard`、`scout` 和 `wisp` 是已放到可走格子的 three.js 对象，后三者交给小队控制位置。`grid` 的原点为 `[0, 0]`。示例沿用默认的互动和跳跃按键，实际游戏使用 F、H 和独立背包面板。
 
 ```ts
-import { addRPG, addParty } from '@tide3d/engine';
+import { addRPG, addParty } from '@tide3d/engine/kits';
 
 const heroRPG = addRPG(level, 'hero', {
   coins: 8,
@@ -234,7 +285,7 @@ const counts = rocks.snapshot();
 下面的片段是独立的任务示例。选中一个分支后，游戏在对应目标完成时调用 `advance`。默认技能可直接用，升级技能才消费技能点。
 
 ```ts
-import { addRPG } from '@tide3d/engine';
+import { addRPG } from '@tide3d/engine/kits';
 
 const rpg = addRPG(level, 'keeper', {
   levels: [100, 200],
@@ -259,7 +310,8 @@ rpg.choose('east', 'rescue');
 ### 世界时钟、天气与护送
 
 ```ts
-import { addClock, addEscort, Atmosphere } from '@tide3d/engine';
+import { Atmosphere } from '@tide3d/engine';
+import { addClock, addEscort } from '@tide3d/engine/kits';
 
 const clock = addClock(level, 'isles', { hour: 11, daySeconds: 240 });
 const sky = level.own(new Atmosphere(level.root, { rain: 480 }));
@@ -336,7 +388,7 @@ game.onTick(() => {
 
 ## 角色、任务和存档
 
-`Game` 默认只保存自定义 JSON 与用过的关卡组件。需要任务计数时，在创建时传入 `Goals`。下面沿用第一个例子的场景、相机与玩家。替换原有的 `new Game(...)` 并在启动前添加巡逻角色。靠近后按 E 推进任务。
+`Game` 默认只保存自定义 JSON 与用过的关卡组件。需要任务计数时，在创建时传入 `Goals`。下面沿用拾取示例的场景、相机与玩家。替换原有的 `new Game(...)` 并在启动前添加巡逻角色。靠近后按 E 推进任务。
 
 ```ts
 import { Game, Goals, levels, physics, hud } from '@tide3d/engine';

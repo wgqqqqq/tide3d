@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three';
-import type { Level, SquadHit } from '@tide3d/engine';
+import type { Level } from '@tide3d/engine';
+import type { SquadHit } from '@tide3d/engine/kits';
 
 const orb = new T.IcosahedronGeometry(1, 1);
 const feather = new T.OctahedronGeometry(1);

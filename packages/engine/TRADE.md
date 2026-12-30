@@ -3,7 +3,8 @@
 用 `addTrade` 把市场挂到常驻关卡。每个站点有独立的库存、预算和报价。`carriers` 给出各运输单元的起始站点，同一站点可以重复。关卡负责推进和存档，场景决定画面中的道路、港口或轨道。
 
 ```ts
-import { addTrade, type Level } from '@tide3d/engine';
+import type { Level } from '@tide3d/engine';
+import { addTrade } from '@tide3d/engine/kits';
 
 export function routes(level: Level) {
   const market = addTrade(level, 'grain', {

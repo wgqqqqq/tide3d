@@ -410,7 +410,8 @@ test('addRPG owns ticks, pause, departure, re-entry and explicit save restoratio
       return { url: new URL(sdk + 'index.js', import.meta.url).href, shortCircuit: true };
     },
   });
-  const { addRPG, Game, levels: levelsSystem } = await import('./index.js').finally(() => hooks.deregister());
+  const { Game, levels: levelsSystem } = await import('./index.js');
+  const { addRPG } = await import('./kits.js').finally(() => hooks.deregister());
   globalThis.__tideAgent = true;
   globalThis.__tideHost = { createSimulation: () => new Simulation() };
   let playing = true;

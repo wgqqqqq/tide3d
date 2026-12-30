@@ -1,5 +1,6 @@
 // Type-check the public TS entries and count direct SDK call sites. Run after
 // the Wasm build and installing its type packages (see docs/capabilities.zh-CN.md).
+import { engineTypes } from './engine-types.mjs';
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
@@ -40,9 +41,7 @@ const program = ts.createProgram(
     baseUrl: process.cwd(),
     paths: {
       '@tide3d/three': [sdk + '/index.d.ts'],
-      '@tide3d/engine': ['packages/engine/index.d.ts'],
-      '@tide3d/engine/compute': ['packages/engine/gpu-kernel.d.ts'],
-      '@tide3d/engine/composer': ['packages/engine/composer.d.ts'],
+      ...engineTypes,
     },
   },
 );

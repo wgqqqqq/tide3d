@@ -6,7 +6,7 @@
 
 ## 启动
 
-在仓库根目录运行。Web 和 macOS 使用同一个 [main.ts](main.ts)。新增的 `Traffic` 需要当前版本的宿主，旧构建请按[宿主准备说明](../../tools/three/native/README.md)更新。
+在仓库根目录运行。Web 和 macOS 使用同一个 [main.ts](main.ts)。新增的 `MirroredCircuit` 需要当前版本的宿主，旧构建请按[宿主准备说明](../../tools/three/native/README.md)更新。
 
 ```sh
 cargo tide play examples/nightport/main.ts --platform web
@@ -45,11 +45,11 @@ cargo tide play examples/nightport/main.ts --platform macos
 [玩法入口](main.ts)把标准 three.js 对象交给 `Game`。货船在固定的 1/60 秒模拟步内推进，Rust 处理跟船和分流，[账本](operations.ts)处理货款和合同，[货船批次](freighters.ts)共享船身和航灯的实例变换。在相机定位后，每个模拟步的主要调用如下。
 
 ```ts
-import { Traffic } from '@tide3d/engine';
+import { MirroredCircuit } from '@tide3d/engine/kits';
 import { Freighters } from './freighters';
 import { newPort, settle } from './operations';
 
-const fleet = new Traffic({ count: 48 });
+const fleet = new MirroredCircuit({ count: 48 });
 const ships = new Freighters(scene, 48);
 const port = newPort();
 
@@ -62,7 +62,7 @@ level.onTick(() => {
 
 `fleet.matrices` 是当前步的列主序矩阵，步进后重新读取。`streamCells` 只管理近处设备和护栏。快艇船头用 `sweepSphere` 近似检测护栏碰撞，快艇和货船分道航行，未模拟船体之间的刚体碰撞。
 
-`level.persist` 将护栏状态、船队快照和账本一起写入 `nightport.v2`。每 900 步（15 秒模拟时间）自动存一次，破障、切换航线、接单、升级、合同完成或超时也会触发保存。关卡加载时用 `new Traffic({ count: 48 }, saved)` 恢复 `fleet.snapshot()`，核对累计交货量与账本的已结算笔数，避免重复入账。旧键上的存档不受影响。快艇每次从泊位出发，关闭游戏期间不进行离线结算。
+`level.persist` 将护栏状态、船队快照和账本一起写入 `nightport.v2`。每 900 步（15 秒模拟时间）自动存一次，破障、切换航线、接单、升级、合同完成或超时也会触发保存。关卡加载时用 `new MirroredCircuit({ count: 48 }, saved)` 恢复 `fleet.snapshot()`，核对累计交货量与账本的已结算笔数，避免重复入账。旧键上的存档不受影响。快艇每次从泊位出发，关闭游戏期间不进行离线结算。
 
 可从 `scene.userData.shipping` 读取当前步数据。`active` 和 `moving` 分别是活跃与移动货船数。`visible` 和 `reflected` 分别按船体包围球估算主相机和倒影相机视锥内的数量，`submitted` 是两者并集，均未扣除遮挡。`awayDeliveries` 只累计入口区块卸载期间的交货量。`checkpoint` 记录上次保存的模拟步。
 

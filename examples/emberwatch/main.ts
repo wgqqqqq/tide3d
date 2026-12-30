@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three'
-import { addBuildSite, addThirdPerson, Bloom, Game, levels as levelsSystem, physics, audio, ui, ParticleEmitter, SkyDome, type Building, type Level, type Placement, type SaveSnapshot } from '@tide3d/engine'
+import { Bloom, Game, levels as levelsSystem, physics, audio, ui, ParticleEmitter, SkyDome, type Level, type SaveSnapshot } from '@tide3d/engine'
+import { addBuildSite, addThirdPerson, type Building, type Placement } from '@tide3d/engine/kits'
 import { cache, campKit, glade, group, ranger, workshop, wraith } from './art'
 import { makeHud } from './hud'
 

@@ -18,7 +18,8 @@ const hook = registerHooks({
     };
   },
 });
-const { addClock, addEscort, Game, levels: levelsSystem, NavGrid, WorldClock } = await import('./index.js');
+const { Game, levels: levelsSystem, NavGrid } = await import('./index.js');
+const { addClock, addEscort, WorldClock } = await import('./kits.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };

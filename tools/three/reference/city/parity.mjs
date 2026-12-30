@@ -87,7 +87,7 @@ async function quickJS() {
     await writeFile(
       entry,
       `
-      import { NetworkFlow, RoadNetwork } from '@tide3d/engine';
+      import { NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
       import * as T from '@tide3d/three';
       const {agents,closed,closeAt,reopenAt,ticks,view}=${JSON.stringify({ agents, closed, closeAt, reopenAt, ticks, view })};
       const flow=new NetworkFlow(RoadNetwork.grid(9,9),{agents});

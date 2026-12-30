@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { RoadNetwork, NetworkFlow } from '@tide3d/engine';
+import { RoadNetwork, NetworkFlow } from '@tide3d/engine/kits';
 import { buildCity } from './city';
 import { fleet } from './traffic';
 import { regionScene, overview } from './regions';

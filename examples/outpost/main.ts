@@ -1,4 +1,5 @@
-import { addSettlement, Bloom } from '@tide3d/engine';
+import { Bloom } from '@tide3d/engine';
+import { addSettlement } from '@tide3d/engine/kits';
 import { setup, shift, population } from '../industry/shift';
 import { landscape } from './landscape';
 import { recipe } from './rules';

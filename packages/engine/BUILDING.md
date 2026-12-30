@@ -6,7 +6,8 @@
 
 ```ts
 import * as T from '@tide3d/three';
-import { addBuildSite, type Level } from '@tide3d/engine';
+import type { Level } from '@tide3d/engine';
+import { addBuildSite } from '@tide3d/engine/kits';
 
 function setup(level: Level<'physics'>, player: T.Object3D) {
   const model = new T.Mesh(
@@ -49,7 +50,7 @@ function setup(level: Level<'physics'>, player: T.Object3D) {
 传普通对象时，组件持有自己的库存。传入已有 `Inventory` 时，两个组件读写同一个对象。以下示例让建造和道具消耗竞争同一块电池。场景中的 `model` 和当前关卡 `level` 由游戏提供。
 
 ```ts
-import { addBuildSite, addRPG } from '@tide3d/engine';
+import { addBuildSite, addRPG } from '@tide3d/engine/kits';
 
 const bag = addRPG(level, 'pack', {
   items: { battery: {} },
@@ -90,7 +91,8 @@ depot.transferTo(pack, { wood: 2, ore: 1 }, 1);
 把需要跟着建筑一起保存和移除的少量字段放进 `state`。同一模板的各个实例独立更新。下面的 `panel` 是普通的 three.js 模型，`level` 是当前关卡。可选的 `navigation` 在[导航网格](NAVIGATION.md)上登记实体建筑的占地。
 
 ```ts
-import { addBuildSite, NavGrid } from '@tide3d/engine';
+import { NavGrid } from '@tide3d/engine';
+import { addBuildSite } from '@tide3d/engine/kits';
 
 const grid = level.own(new NavGrid(21, 21));
 const site = addBuildSite(level, 'workshop', {

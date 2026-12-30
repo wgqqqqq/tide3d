@@ -10,7 +10,7 @@
 
 ```ts
 import * as T from '@tide3d/three';
-import { RoadNetwork, NetworkFlow } from '@tide3d/engine';
+import { RoadNetwork, NetworkFlow } from '@tide3d/engine/kits';
 
 const roads = RoadNetwork.grid(3, 3, 20);
 const bridge = roads.edges.findIndex(([a, b]) => a === 4 && b === 5);
@@ -84,7 +84,7 @@ for (let i = 0; i < stats.visible; i++) {
 
 ```ts
 import * as T from '@tide3d/three';
-import { RoadNetwork, NetworkFlow } from '@tide3d/engine';
+import { RoadNetwork, NetworkFlow } from '@tide3d/engine/kits';
 
 const roads = RoadNetwork.grid(3, 3, 20);
 const agents = [

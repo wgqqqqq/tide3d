@@ -3,6 +3,8 @@
 import * as T from 'three';
 import { Kernel } from './js-kernel.js';
 export { GamePanel, Game } from './reference-host.js';
+// The independent host always implements these systems. Accept the game's selectors.
+export const ui = 'ui', audio = 'audio';
 export class Route {
   constructor(curve, { segments = 512, tangentStep = curve.getLength() / segments } = {}) {
     this.length = curve.getLength();

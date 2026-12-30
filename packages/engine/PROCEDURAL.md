@@ -3,7 +3,8 @@
 用 `ProceduralWorld` 把一块地形、松林、码头和阵雨挂在同一个 three.js 节点上。下面的函数放在已布光的关卡中调用。运输模拟与画面共用同一个封航状态，恢复存档时雨丝也会定位到相应时刻。
 
 ```ts
-import { addSettlement, ProceduralWorld, type Level } from '@tide3d/engine';
+import { ProceduralWorld, type Level } from '@tide3d/engine';
+import { addSettlement } from '@tide3d/engine/kits';
 
 function harbor(level: Level) {
   const world = level.own(new ProceduralWorld(level.root, { seed: 42 }));

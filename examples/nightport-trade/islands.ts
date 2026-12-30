@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three';
-import type { Game, Level, GameModel, TradeStats, TradeCarrierStats } from '@tide3d/engine';
+import type { Game, Level, GameModel } from '@tide3d/engine';
+import type { TradeStats, TradeCarrierStats } from '@tide3d/engine/kits';
 import { HarbourBoard } from '../nightport/board';
 import { amber, aqua, box, glow, ink, ochre, white, windows, red } from '../nightport/port';
 import { HarborPass, harborSky } from '../nightport/tide';

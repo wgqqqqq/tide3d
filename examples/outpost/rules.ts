@@ -1,4 +1,4 @@
-import type { SettlementOptions } from '@tide3d/engine';
+import type { SettlementOptions } from '@tide3d/engine/kits';
 export const recipe: SettlementOptions = {
   stock: 12,
   reserve: 18,

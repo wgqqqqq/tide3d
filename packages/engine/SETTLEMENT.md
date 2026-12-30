@@ -3,7 +3,8 @@
 一个 Settlement 管一个原料源、一个工厂和一笔同时在途的补给。由宿主提供 Rust 固定步，Web 和 macOS 共用以下 TS。先注册生产线，再注册读报表的回调。
 
 ```ts
-import { addSettlement, type Level, type SettlementOptions } from '@tide3d/engine';
+import type { Level } from '@tide3d/engine';
+import { addSettlement, type SettlementOptions } from '@tide3d/engine/kits';
 
 const recipe: SettlementOptions = { input: 2, output: 1, stock: 14 };
 export function build(level: Level) {

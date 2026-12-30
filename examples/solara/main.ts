@@ -1,5 +1,6 @@
 import * as T from '@tide3d/three';
-import { Game, audio as audioSystem, ui, followRoute } from '@tide3d/engine';
+import { Game, audio as audioSystem, ui } from '@tide3d/engine';
+import { followRoute } from '@tide3d/engine/kits';
 import { route, gap, curvature, length, zone } from './course';
 import { roadworks } from './works';
 import { coupe, placeCar } from './cars';

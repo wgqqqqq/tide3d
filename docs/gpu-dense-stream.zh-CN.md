@@ -8,7 +8,7 @@
 
 ```ts
 import * as THREE from '@tide3d/three'
-import { NetworkFlow } from '@tide3d/engine'
+import { NetworkFlow } from '@tide3d/engine/kits'
 
 const flow = new NetworkFlow(road, { agents, regions })
 const cars = new THREE.InstancedMesh(geometry, material, agents.length * regions.length)

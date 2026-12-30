@@ -25,7 +25,7 @@ export async function build(host, count, mode) {
           namespace: 'reference',
         }));
         api.onResolve({ filter: /^shipping-entry$/ }, () => ({ path: entry }));
-        api.onResolve({ filter: /^@tide3d\/engine$/ }, () => ({
+        api.onResolve({ filter: /^@tide3d\/engine(\/kits)?$/ }, () => ({
           path: resolve(here, 'control.js'),
         }));
       }

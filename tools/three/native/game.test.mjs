@@ -43,19 +43,23 @@ test('JS and TS starters build the same game without an automation driver', asyn
   assert.equal(ids.size, 1);
 });
 
-// Measure emitted modules, not all parsed imports. The root barrel intentionally
-// exposes gameplay and compute together, while plain ESM can skip it entirely.
+// Core imports must never reach a kit, even before tree shaking. For explicit
+// kits, measure the modules retained by the production game bundler.
 test('production game bundles keep computation, gameplay and lane shaders independent', async (t) => {
   await mkdir('target', { recursive: true });
   const root = await mkdtemp(resolve('target', 'game imports-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const entry = join(root, 'main.ts');
-  async function measure(symbol, suffix = '', selected) {
+  const kitFiles = new Set([
+    'kits', 'components', 'building', 'combat', 'third-person', 'world', 'party', 'squad', 'rpg',
+    'hunt', 'encounter', 'network', 'network-regions', 'gpu-network', 'kernels/lanes', 'district',
+    'flow', 'route', 'chase', 'traffic', 'logistics', 'trade', 'shipping', 'settlement',
+  ].map((name) => name + '.js'));
+  const systems = ['levels', 'physics', 'audio', 'ui', 'hud', 'models'];
+  async function measure(symbol, suffix = '', source) {
     await writeFile(
       entry,
-      selected
-        ? `import { Game, ${selected} } from '@tide3d/engine'; globalThis.selected = new Game({ ...globalThis.options, systems: [${selected}] });`
-        : `import { ${symbol} } from '@tide3d/engine${suffix}'; globalThis.selected = ${symbol};`,
+      source ?? `import { ${symbol} } from '@tide3d/engine${suffix}'; globalThis.selected = ${symbol};`,
     );
     let metadata;
     const { bundle } = await bundleGame(entry, {
@@ -72,8 +76,9 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
       ],
     });
     const engineModules = (inputs) =>
-      Object.keys(inputs)
-        .filter((id) => id.startsWith('packages/engine/'))
+      Object.entries(inputs)
+        .filter(([id, info]) => id.startsWith('packages/engine/') && info.bytesInOutput !== 0)
+        .map(([id]) => id.slice('packages/engine/'.length))
         .sort();
     const output = Object.values(metadata.outputs)[0].inputs;
     for (const file of ['loaders/GLTFLoader.js', 'native/model-loader.js']) {
@@ -82,10 +87,15 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
       );
       assert.equal(present, symbol === 'Game+models', symbol + ' includes ' + file);
     }
-    const emitted = engineModules(output).filter((id) => output[id].bytesInOutput > 0);
-    // The direct ESM entry should not even load the unused modules.
-    if (suffix) assert.deepEqual(engineModules(metadata.inputs), emitted);
-    const modules = emitted.map((id) => id.slice('packages/engine/'.length));
+    const modules = engineModules(output);
+    const parsed = engineModules(metadata.inputs);
+    if (suffix !== '/kits') assert.deepEqual(parsed.filter((id) => kitFiles.has(id)), [], symbol);
+    if (suffix === '/compute') assert.deepEqual(parsed, modules);
+    if (suffix === '/kits' && !source) {
+      assert.ok(!parsed.includes('index.js'), symbol + ' imports the core barrel');
+      assert.deepEqual(systems.filter((name) => modules.includes(name + '.js')), [], symbol);
+      assert.ok(!modules.includes('game.js'), symbol);
+    }
     t.diagnostic(`${symbol}${suffix} ${bundle.length} B · ${modules.join(', ')}`);
     return modules;
   }
@@ -110,55 +120,47 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
     'resource.js',
     'scheduler.js',
   ]);
-  const modules = ['levels', 'physics', 'audio', 'ui', 'hud', 'models'];
-  for (const key of modules) {
-    const selected = await measure('Game+' + key, '', key);
-    assert.deepEqual(
-      modules.filter((name) => selected.includes(name + '.js')),
-      [key],
-    );
+  for (const key of systems) {
+    const selected = await measure('Game+' + key, '', `
+      import { Game, ${key} } from '@tide3d/engine';
+      globalThis.selected = new Game({ ...globalThis.options, systems: [${key}] });
+    `);
+    assert.deepEqual(systems.filter((name) => selected.includes(name + '.js')), [key]);
+    assert.ok(selected.includes('game.js'));
   }
-  assert.deepEqual(
-    game.filter((id) =>
-      /^(gpu-|kernels\/|components|building|combat|npc|hunt|encounter|inventory|logistics|party|rpg|settlement|squad|trade|world|third-person|goals|pickup)/.test(
-        id,
-      ),
-    ),
-    [],
-  );
-
   assert.deepEqual(await measure('Goals'), ['goals.js']);
   assert.deepEqual(await measure('Inventory'), ['inventory.js']);
   assert.deepEqual(await measure('addPickup'), ['pickup.js']);
-  const npc = await measure('addNPC');
-  assert.ok(npc.includes('npc.js'));
-  assert.deepEqual(
-    npc.filter((id) => /^(hunt|encounter|rpg|party|trade|settlement)/.test(id)),
-    [],
-  );
+  assert.deepEqual(await measure('addNPC'), ['navigator.js', 'npc.js']);
 
-  // Level bindings live in one file. Using one must not retain its siblings.
-  for (const [symbol, include] of [
-    ['addTrade', 'trade.js'],
-    ['addSettlement', 'settlement.js'],
-    ['addLogistics', 'logistics.js'],
-    ['addBuildSite', 'building.js'],
-    ['addRPG', 'rpg.js'],
+  // A kit may depend on other helpers, but must not pull in sibling kits.
+  for (const [symbol, expected] of [
+    ['addTrade', ['components', 'shipping', 'trade']],
+    ['addSettlement', ['components', 'settlement']],
+    ['addLogistics', ['components', 'logistics', 'shipping']],
+    ['addBuildSite', ['building', 'components']],
+    ['addRPG', ['components', 'rpg']],
+    ['huntQuest', ['encounter', 'hunt']],
+    ['NetworkFlow', ['network', 'network-regions']],
+    ['GpuNetworkFlow', ['gpu-network', 'kernels/lanes', 'network', 'network-regions']],
   ]) {
-    const entry = await measure(symbol);
-    assert.ok(entry.includes(include), symbol);
+    const modules = await measure(symbol, '/kits');
     assert.deepEqual(
-      entry.filter((id) =>
-        /^(trade|settlement|logistics|rpg|building|combat|npc|hunt|party|squad|third-person)\.js$/.test(
-          id,
-        ),
-      ),
-      [include],
+      modules.filter((id) => kitFiles.has(id)),
+      expected.map((name) => name + '.js').sort(),
+      symbol,
     );
+    if (symbol === 'GpuNetworkFlow') assert.ok(modules.includes('gpu-kernel.js'));
   }
 
-  const network = await measure('GpuNetworkFlow');
-  assert.ok(network.includes('gpu-kernel.js'));
-  assert.ok(network.includes('kernels/lanes.js'));
-  assert.ok(!network.includes('levels.js'));
+  const mounted = await measure('Game+levels+addSettlement', '/kits', `
+    import { Game, levels } from '@tide3d/engine';
+    import { addSettlement } from '@tide3d/engine/kits';
+    const game = new Game({ ...globalThis.options, systems: [levels] });
+    game.levels.add('port', level => { addSettlement(level, 'dock'); }).go('port');
+    game.start();
+  `);
+  assert.ok(mounted.includes('game.js'));
+  assert.deepEqual(systems.filter((name) => mounted.includes(name + '.js')), ['levels']);
+  assert.deepEqual(mounted.filter((id) => kitFiles.has(id)), ['components.js', 'settlement.js']);
 });

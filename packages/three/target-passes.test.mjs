@@ -1,0 +1,193 @@
+// Count JS -> host uploads and handle lifetimes, independently of GPU timing.
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+const core = pathToFileURL(
+  resolve(process.env.THREE_DIR || '../three.js', 'build/three.core.js'),
+).href;
+registerHooks({
+  resolve(name, context, next) {
+    return name === './three.core.js' ? { shortCircuit: true, url: core } : next(name, context);
+  },
+});
+const T = await import(core);
+const { TargetPasses } = await import('./targets.js');
+const canvas = { width: 64, height: 64 };
+const clear = new T.Color();
+const texture = () => new T.DataTexture(new Uint8Array(16), 2, 2);
+const surface = () => new T.WebGLRenderTarget(32, 32);
+
+function fixture() {
+  const live = new Map(),
+    uploads = [],
+    edits = [];
+  const backend = {
+    adapter: () => 'mock',
+    target_program(_vs, _fs, [id]) {
+      live.set(id, 'program');
+    },
+    target_buffer(id, data) {
+      live.set(id, 'buffer');
+      uploads.push({ id, bytes: data.byteLength });
+    },
+    target_image(id, _width, _height, flags, data) {
+      live.set(id, flags & 1 ? 'attachment' : 'texture');
+      uploads.push({ id, bytes: data.byteLength });
+    },
+    target_release(id) {
+      assert.ok(live.delete(id), 'unknown or already released handle ' + id);
+    },
+    target_draw: () => true,
+    target_draw_compact(id, _count, changes) {
+      if (id) assert.equal(live.get(id), 'attachment');
+      edits.push([...changes]);
+      return true;
+    },
+  };
+  const passes = new TargetPasses(backend);
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 3;
+  const info = { render: { frame: 0 } };
+  function draw(scene, target = null, mixed = null) {
+    passes.draw(target, scene, camera, canvas, clear, info, mixed);
+    return info.tide;
+  }
+  return { passes, draw, live, uploads, edits, backend, camera };
+}
+
+test('two targets and a screen share one image across scenes, camera motion and source edits', () => {
+  const geometry = new T.PlaneGeometry();
+  const scene = (map) => new T.Scene().add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map })));
+  const map = texture(),
+    copy = map.clone(),
+    a = surface(),
+    b = surface();
+  const left = scene(map),
+    right = scene(copy),
+    screen = scene(b.texture);
+  let stale = [];
+  for (let run = 0; run < 2; run++) {
+    const { passes, draw, live, uploads, edits, camera } = fixture();
+    const frame = () => [draw(left, a), draw(right, b), draw(screen)];
+    const cold = frame();
+    assert.deepEqual(
+      cold.map((p) => p.textureBytes),
+      [16, 0, 0],
+    );
+    assert.deepEqual(
+      cold.map((p) => p.geometryBytes),
+      [152, 0, 0],
+    );
+    assert.deepEqual(
+      cold.map((p) => p.instanceBytes),
+      [64, 0, 0],
+    );
+    assert.deepEqual(
+      cold.map((p) => p.passEdits),
+      [1, 1, 1],
+    );
+    assert.equal(edits[0][10], edits[1][10]);
+    assert.equal(live.get(edits[0][10]), 'texture');
+    assert.equal(live.get(edits[2][10]), 'attachment');
+    assert.equal(live.size, 8); // 2 attachments, 2 programs, 3 buffers, 1 image.
+    assert.equal(uploads.length, 6);
+    for (const release of stale) release();
+    for (let i = 0; i < 12; i++) {
+      if (i >= 6) camera.position.x += 0.01;
+      for (const p of frame()) {
+        assert.equal(p.passEdits, 0);
+        assert.equal(p.geometryBytes + p.instanceBytes + p.textureBytes, 0);
+        assert.equal(p.transferBytes, p.passBytes);
+      }
+    }
+    assert.equal(uploads.length, 6);
+    assert.equal(live.size, 8);
+    map.image.data[0]++;
+    copy.needsUpdate = true;
+    const changed = frame();
+    assert.deepEqual(
+      changed.map((p) => p.textureUploads),
+      [1, 0, 0],
+    );
+    assert.equal(uploads.length, 7);
+    assert.equal(uploads.at(-1).id, edits[0][10]);
+    assert.equal(uploads.at(-1).bytes, 16);
+    stale = [map, copy, a, b, geometry].flatMap((owner) => owner._listeners.dispose);
+    map.dispose();
+    assert.equal(live.size, 8);
+    assert.equal(draw(right, b).textureUploads, 0);
+    copy.dispose();
+    assert.equal(live.size, 7);
+    assert.ok(!live.has(edits[0][10]));
+    passes.dispose();
+    passes.dispose();
+    assert.equal(live.size, 0);
+    for (const owner of [map, copy, a, b, geometry])
+      assert.equal(owner._listeners.dispose.length, 0);
+  }
+});
+
+test('samplers and manual mips stay independent, returning to a live variant reuses it', () => {
+  const { passes, draw, edits, live } = fixture();
+  const map = texture(),
+    copy = map.clone();
+  copy.wrapT = T.RepeatWrapping;
+  const geometry = new T.PlaneGeometry();
+  const mesh = (map) => new T.Mesh(geometry, new T.MeshBasicMaterial({ map }));
+  const scene = new T.Scene().add(mesh(map), mesh(copy));
+  assert.equal(draw(scene).textureBytes, 32);
+  const [a, b] = [edits[0][10], edits[0][21]];
+  assert.notEqual(a, b);
+  copy.wrapT = map.wrapT;
+  assert.equal(draw(scene).textureBytes, 0);
+  assert.equal(edits[1][10], a);
+  assert.ok(!live.has(b));
+  for (const t of [map, copy]) {
+    t.minFilter = T.NearestMipmapNearestFilter;
+    t.mipmaps = [t.image, { width: 1, height: 1, data: new Uint8Array(4) }];
+  }
+  assert.equal(draw(scene).textureBytes, 40);
+  assert.notEqual(edits[2][10], edits[2][21]);
+  assert.equal(draw(scene).textureBytes, 0);
+  assert.ok(!live.has(a));
+  passes.dispose();
+  assert.equal(live.size, 0);
+});
+
+test('clear preserves published counts and failed uploads never become live handles', () => {
+  const { passes, draw, live, uploads, backend } = fixture();
+  const target = surface();
+  const scene = new T.Scene().add(new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial()));
+  const first = draw(scene);
+  const snapshot = { ...first };
+  passes.clear(target, canvas, clear);
+  assert.deepEqual(first, snapshot);
+  const upload = backend.target_image;
+  backend.target_image = () => {
+    throw Error('upload rejected');
+  };
+  scene.children[0].material.map = texture();
+  assert.throws(() => draw(scene), /upload rejected/);
+  backend.target_image = upload;
+  assert.equal(draw(scene).textureBytes, 16);
+  assert.equal(uploads.at(-1).bytes, 16);
+  passes.dispose();
+  assert.equal(live.size, 0);
+});
+
+test('a mixed shader layer counts transfers without repeating scene transforms', () => {
+  const { passes, draw, backend } = fixture();
+  const m = new T.MeshBasicMaterial(),
+    o = new T.Mesh(new T.PlaneGeometry(), m);
+  const scene = new T.Scene().add(o);
+  backend.target_layer = () => {};
+  const layer = () => draw(scene, null, [{ o, m }]);
+  const first = layer();
+  assert.equal(first.transferBytes, first.passBytes + 152 + 64);
+  const next = layer();
+  assert.equal(next.transferBytes, next.passBytes);
+  passes.dispose();
+});

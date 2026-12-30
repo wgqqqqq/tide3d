@@ -6,7 +6,7 @@
 
 ```ts
 import * as T from '@tide3d/three';
-import { Flow, Route } from '@tide3d/engine';
+import { Flow, Route } from '@tide3d/engine/kits';
 
 const route = new Route(new T.CatmullRomCurve3([
   new T.Vector3(-24, 0, -16), new T.Vector3(24, 0, -16),

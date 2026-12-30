@@ -32,7 +32,7 @@ game.start();
 | `level.trade`、`level.logistics`、`level.settlement` | `addTrade(level, id, options)`、`addLogistics`、`addSettlement` | [市场](../packages/engine/TRADE.md)用 `sites` 和显式起点 `carriers`，生产网络用 `sites`。各组件独立拥有经济账本 |
 | `level.rpg`、`level.buildSite` 和各自的余额接口 | `addRPG`、`addBuildSite`，通过 `.inventory` 操作 | [库存](../packages/engine/BUILDING.md)接受普通数量表或已有 `Inventory`。后者是借用，外部持有者负责存档。装备由 RPG 独占 |
 | `level.npc` 和内建狩猎规则 | `addNPC(level, id, object, options)`，`getNPC(object)` | 行为工厂按需传入 `behavior`。狩猎选择 `huntQuest(...)`，奖励和目标显隐由游戏决定。观察 `snapshot().components['npc:角色ID']` |
-| `level.clock`、`escort`、`party`、`combat`、`thirdPerson` | `addClock`、`addEscort`、`addParty`、`addCombat`、`addThirdPerson` | 从 `@tide3d/engine` 导入，把 `level` 作为第一个参数。时钟、组队等独立组件按各自生命周期托管 |
+| `level.clock`、`escort`、`party`、`combat`、`thirdPerson` | `addClock`、`addEscort`、`addParty`、`addCombat`、`addThirdPerson` | 从 `@tide3d/engine/kits` 导入，把 `level` 作为第一个参数。时钟、组队等独立组件按各自生命周期托管 |
 | `trigger`、`game.onPickup`、默认销毁 | `sensor` 加 `onEnter`、`onExit` 或显式 `addPickup` | Rust 只算重叠和穿越。SDK 分发 `sensorEnter` / `sensorExit`。同一步中取消的句柄不会投给复用槽位的新对象 |
 | `game.quests` | 创建 `Goals` 并传给 `new Game({ scene, camera, progress: goals })` | 进度模型可省略或自行实现。基础存档没有任务字段，进度源使用同步 `initial / snapshot / restore` |
 | `Traffic` 别名 | `MirroredCircuit` | 双环属于可选的布局预设。普通路网用 `RoadNetwork` 和 `NetworkFlow` |

@@ -1,5 +1,5 @@
 import type { WebGLRenderer } from '@tide3d/three';
-import type { NetworkStats } from '@tide3d/engine';
+import type { NetworkStats } from '@tide3d/engine/kits';
 
 import type { Workload } from './regions';
 type Input = Workload & {

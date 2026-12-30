@@ -1,11 +1,6 @@
 import * as T from '@tide3d/three';
-import {
-  streamCells,
-  type Game,
-  type Level,
-  type GameModel,
-  type LogisticsStats,
-} from '@tide3d/engine';
+import { streamCells, type Game, type Level, type GameModel } from '@tide3d/engine';
+import type { LogisticsStats } from '@tide3d/engine/kits';
 import { HarbourBoard } from '../nightport/board';
 import { amber, aqua, box, harbor, ink, ochre, quay, white, red } from '../nightport/port';
 import { HarborPass, harborSky } from '../nightport/tide';
