@@ -23,6 +23,14 @@ try {
   assert.deepEqual(errors, []);
   for (const i of [1, 2, 3, 4]) {
     await page.keyboard.press(String(i));
+    if (i === 4) {
+      assert.equal(await page.locator('h1').textContent(), 'Kinetic');
+      if (await page.locator('#compare').isVisible()) {
+        await page.locator('#compare').click();
+        assert.equal(await page.locator('tbody tr').count(), 3);
+        await page.locator('#compare').click();
+      }
+    }
     for (const host of ['three', 'web']) {
       await page.locator('[data-host="' + host + '"]').click();
       await page.waitForFunction(() => !document.querySelector('#message').textContent, null, {

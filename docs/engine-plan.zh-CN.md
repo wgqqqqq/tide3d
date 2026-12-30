@@ -43,6 +43,8 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 全部无头执行。驱动缓存保持原状，手机续航与真机帧率留待实机验收。
 
+[第四十七轮验收](alpha-2-rendering-47.zh-CN.md) · [四场景看板](rendering-47/LUMEN-comparison.png) · [首轮切换](rendering-47/switch.json) · [高负载复测](rendering-47/switch-repeat.json)。虹彩重返中位数 WebGPU 23.04 → 7.97 ms，Metal 20.68 → 8.26 ms。原版约 4.15 ms。独立的[风鳞](../examples/kinetic/README.md)在三个宿主共享相同的 5,000 实例更新逻辑。高负载下原生定频完成 48.21 FPS，未证明整帧优势。后续先验证跨场景网格复用，以及 Rust 批量生成变换并写入实例流的端到端收益。单独的 CPU 算法时间不可换算为整帧帧率。
+
 ### Alpha-2 第四十六轮 · 同画质渲染成本与能效
 
 以 `126e4ae` 为引擎基线，冻结 [LUMEN 三幕](../examples/lumen/README.md)的几何、材质、镜头和 1080p 单采样输出。三条路径只切换渲染宿主，场景保持原样。全部无头执行。优化只依赖材质程序、光源、视口、附件和提交状态，保留 Rust 独立入口，不新增业务 API。

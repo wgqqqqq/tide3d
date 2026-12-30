@@ -1,0 +1,6238 @@
+{
+  "meta": {
+    "rev": "cf2c2d0591235d9711c6cfbe3df625767a8ee835",
+    "width": 1920,
+    "height": 1080,
+    "chrome": "159.0.8154.113",
+    "span": 16,
+    "cycles": 4,
+    "rounds": 4,
+    "prior": "203f4ff"
+  },
+  "runs": [
+    {
+      "mode": "three",
+      "round": 0,
+      "info": {
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 39.56,
+          "over": true,
+          "submitMs": 15.895,
+          "completeMedianMs": 8.06,
+          "submitMedianMs": 0.085,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.06500005722045898
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 11.16,
+          "over": false,
+          "submitMs": 8.205,
+          "completeMedianMs": 1.96,
+          "submitMedianMs": 0.01,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 62.345,
+          "over": true,
+          "submitMs": 57.525,
+          "completeMedianMs": 4.52,
+          "submitMedianMs": 0.165,
+          "updateMedianMs": 0.02,
+          "first": {
+            "updateMs": 0.18000030517578125
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 10.465,
+          "over": false,
+          "submitMs": 8.425,
+          "completeMedianMs": 1.135,
+          "submitMedianMs": 0.375,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 0.8649997711181641
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 6.575,
+          "over": false,
+          "submitMs": 0.035,
+          "completeMedianMs": 7.305,
+          "submitMedianMs": 0.015,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.01,
+          "over": false,
+          "submitMs": 0.025,
+          "completeMedianMs": 2.005,
+          "submitMedianMs": 0.01,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 4.11,
+          "over": false,
+          "submitMs": 0.115,
+          "completeMedianMs": 4.185,
+          "submitMedianMs": 0.085,
+          "updateMedianMs": 0.01,
+          "first": {
+            "updateMs": 0.015000343322753906
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 1.915,
+          "over": false,
+          "submitMs": 0.46,
+          "completeMedianMs": 1.695,
+          "submitMedianMs": 0.325,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 0.27499961853027344
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.45,
+          "over": false,
+          "submitMs": 0.02,
+          "completeMedianMs": 7.52,
+          "submitMedianMs": 0.03,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 1.99,
+          "over": false,
+          "submitMs": 0.03,
+          "completeMedianMs": 1.895,
+          "submitMedianMs": 0.005,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 3.935,
+          "over": false,
+          "submitMs": 0.11,
+          "completeMedianMs": 3.985,
+          "submitMedianMs": 0.035,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.014999866485595703
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 2.445,
+          "over": false,
+          "submitMs": 0.425,
+          "completeMedianMs": 1.03,
+          "submitMedianMs": 0.3,
+          "updateMedianMs": 0.24,
+          "first": {
+            "updateMs": 0.2650003433227539
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.055,
+          "over": false,
+          "submitMs": 0.015,
+          "completeMedianMs": 7.065,
+          "submitMedianMs": 0.015,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 1.905,
+          "over": false,
+          "submitMs": 0.01,
+          "completeMedianMs": 1.985,
+          "submitMedianMs": 0.01,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 4.05,
+          "over": false,
+          "submitMs": 0.095,
+          "completeMedianMs": 3.98,
+          "submitMedianMs": 0.03,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.009999752044677734
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 3.03,
+          "over": false,
+          "submitMs": 0.36,
+          "completeMedianMs": 0.995,
+          "submitMedianMs": 0.295,
+          "updateMedianMs": 0.24,
+          "first": {
+            "updateMs": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "mode": "web-prior",
+      "round": 0,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 154.355,
+          "over": true,
+          "submitMs": 21.52,
+          "completeMedianMs": 7.74,
+          "submitMedianMs": 0.185,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.005000114440917969,
+            "updateMs": 0.04500007629394531,
+            "transferBytes": 1124,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 9.16,
+          "over": false,
+          "submitMs": 2.895,
+          "completeMedianMs": 1.93,
+          "submitMedianMs": 0.09,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 1060,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 56.775,
+          "over": true,
+          "submitMs": 31.45,
+          "completeMedianMs": 3.685,
+          "submitMedianMs": 0.175,
+          "updateMedianMs": 0.01,
+          "first": {
+            "syncMs": 8.119999885559082,
+            "updateMs": 0.1700000762939453,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 7.795,
+          "over": false,
+          "submitMs": 2.765,
+          "completeMedianMs": 3.66,
+          "submitMedianMs": 0.795,
+          "updateMedianMs": 0.25,
+          "first": {
+            "syncMs": 1.184999942779541,
+            "updateMs": 0.8350000381469727,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 8.295,
+          "over": false,
+          "submitMs": 0.72,
+          "completeMedianMs": 7.605,
+          "submitMedianMs": 0.07,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.31999969482421875,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.535,
+          "over": false,
+          "submitMs": 0.075,
+          "completeMedianMs": 1.885,
+          "submitMedianMs": 0.055,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 22.955,
+          "over": true,
+          "submitMs": 14.835,
+          "completeMedianMs": 3.485,
+          "submitMedianMs": 0.12,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 3.3350000381469727,
+            "updateMs": 0.019999980926513672,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 5.285,
+          "over": false,
+          "submitMs": 1.775,
+          "completeMedianMs": 3.465,
+          "submitMedianMs": 0.65,
+          "updateMedianMs": 0.25,
+          "first": {
+            "syncMs": 0.9500002861022949,
+            "updateMs": 0.25999975204467773,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 7.455,
+          "over": false,
+          "submitMs": 0.22,
+          "completeMedianMs": 8.105,
+          "submitMedianMs": 0.13,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.07499980926513672,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.03,
+          "over": false,
+          "submitMs": 0.21,
+          "completeMedianMs": 1.94,
+          "submitMedianMs": 0.085,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.004999637603759766,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 20.985,
+          "over": true,
+          "submitMs": 13.43,
+          "completeMedianMs": 4.14,
+          "submitMedianMs": 0.26,
+          "updateMedianMs": 0.01,
+          "first": {
+            "syncMs": 2.0999999046325684,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 5.08,
+          "over": false,
+          "submitMs": 1.38,
+          "completeMedianMs": 3.665,
+          "submitMedianMs": 0.67,
+          "updateMedianMs": 0.25,
+          "first": {
+            "syncMs": 0.8500003814697266,
+            "updateMs": 0.26999998092651367,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.755,
+          "over": false,
+          "submitMs": 0.22,
+          "completeMedianMs": 8.755,
+          "submitMedianMs": 0.155,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.07000017166137695,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 1.965,
+          "over": false,
+          "submitMs": 0.13,
+          "completeMedianMs": 1.985,
+          "submitMedianMs": 0.065,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 21.6,
+          "over": true,
+          "submitMs": 14.51,
+          "completeMedianMs": 3.725,
+          "submitMedianMs": 0.16,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 2.2200002670288086,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 4.95,
+          "over": false,
+          "submitMs": 1.335,
+          "completeMedianMs": 3.615,
+          "submitMedianMs": 0.585,
+          "updateMedianMs": 0.24,
+          "first": {
+            "syncMs": 0.7999997138977051,
+            "updateMs": 0.26999998092651367,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "web",
+      "round": 0,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 47.36,
+          "over": true,
+          "submitMs": 19.375,
+          "completeMedianMs": 7.91,
+          "submitMedianMs": 0.25,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.010000228881835938,
+            "updateMs": 0.039999961853027344,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 10.18,
+          "over": false,
+          "submitMs": 3.04,
+          "completeMedianMs": 2.035,
+          "submitMedianMs": 0.14,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.004999637603759766,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 71.925,
+          "over": true,
+          "submitMs": 29.275,
+          "completeMedianMs": 3.805,
+          "submitMedianMs": 0.175,
+          "updateMedianMs": 0.01,
+          "first": {
+            "syncMs": 6.670000076293945,
+            "updateMs": 0.18499994277954102,
+            "transferBytes": 3705244,
+            "envHits": 0,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 27.96,
+          "over": true,
+          "submitMs": 2.79,
+          "completeMedianMs": 3.735,
+          "submitMedianMs": 0.84,
+          "updateMedianMs": 0.255,
+          "first": {
+            "syncMs": 1.325000286102295,
+            "updateMs": 0.8199996948242188,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 7.875,
+          "over": false,
+          "submitMs": 0.58,
+          "completeMedianMs": 7.75,
+          "submitMedianMs": 0.185,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.1099996566772461,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 1.985,
+          "over": false,
+          "submitMs": 0.07,
+          "completeMedianMs": 1.895,
+          "submitMedianMs": 0.05,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 8.64,
+          "over": false,
+          "submitMs": 3.9,
+          "completeMedianMs": 3.74,
+          "submitMedianMs": 0.12,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 3.5949997901916504,
+            "updateMs": 0.019999980926513672,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 5.47,
+          "over": false,
+          "submitMs": 1.755,
+          "completeMedianMs": 3.38,
+          "submitMedianMs": 0.605,
+          "updateMedianMs": 0.245,
+          "first": {
+            "syncMs": 0.945000171661377,
+            "updateMs": 0.25,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 7.61,
+          "over": false,
+          "submitMs": 0.175,
+          "completeMedianMs": 7.68,
+          "submitMedianMs": 0.105,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.06500005722045898,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.015,
+          "over": false,
+          "submitMs": 0.195,
+          "completeMedianMs": 1.84,
+          "submitMedianMs": 0.075,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 7.305,
+          "over": false,
+          "submitMs": 2.135,
+          "completeMedianMs": 3.52,
+          "submitMedianMs": 0.09,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 1.9650001525878906,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 5.185,
+          "over": false,
+          "submitMs": 1.18,
+          "completeMedianMs": 3.4,
+          "submitMedianMs": 0.6,
+          "updateMedianMs": 0.245,
+          "first": {
+            "syncMs": 0.7599997520446777,
+            "updateMs": 0.25,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 8.065,
+          "over": false,
+          "submitMs": 0.2,
+          "completeMedianMs": 7.63,
+          "submitMedianMs": 0.06,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.07000017166137695,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 1.895,
+          "over": false,
+          "submitMs": 0.065,
+          "completeMedianMs": 1.88,
+          "submitMedianMs": 0.045,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 6.74,
+          "over": false,
+          "submitMs": 2.205,
+          "completeMedianMs": 3.605,
+          "submitMedianMs": 0.095,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 2.0550003051757812,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 4.84,
+          "over": false,
+          "submitMs": 1.25,
+          "completeMedianMs": 3.325,
+          "submitMedianMs": 0.56,
+          "updateMedianMs": 0.245,
+          "first": {
+            "syncMs": 0.7850003242492676,
+            "updateMs": 0.2650003433227539,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "native-prior",
+      "round": 0,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 213.1921,
+          "over": true,
+          "submitMs": 196.5543,
+          "completeMedianMs": 7.5893,
+          "submitMedianMs": 0.2491,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 39.1701,
+          "over": true,
+          "submitMs": 37.4874,
+          "completeMedianMs": 1.7758,
+          "submitMedianMs": 0.2106,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 37.1042,
+          "over": true,
+          "submitMs": 29.4706,
+          "completeMedianMs": 4.0693,
+          "submitMedianMs": 0.4291,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 19.4888,
+          "over": true,
+          "submitMs": 16.556,
+          "completeMedianMs": 9.8644,
+          "submitMedianMs": 7.0611,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 9.3055,
+          "over": false,
+          "submitMs": 0.7082,
+          "completeMedianMs": 8.4937,
+          "submitMedianMs": 0.3066,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 1.7733,
+          "over": false,
+          "submitMs": 0.2899,
+          "completeMedianMs": 1.6729,
+          "submitMedianMs": 0.1842,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 16.9183,
+          "over": true,
+          "submitMs": 11.5309,
+          "completeMedianMs": 3.9006,
+          "submitMedianMs": 0.4622,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 11.6499,
+          "over": false,
+          "submitMs": 8.6606,
+          "completeMedianMs": 9.9092,
+          "submitMedianMs": 6.9376,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.1041,
+          "over": false,
+          "submitMs": 0.5402,
+          "completeMedianMs": 8.4501,
+          "submitMedianMs": 0.2336,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 1.7296,
+          "over": false,
+          "submitMs": 0.2194,
+          "completeMedianMs": 1.7819,
+          "submitMedianMs": 0.186,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 18.4853,
+          "over": true,
+          "submitMs": 12.3598,
+          "completeMedianMs": 4.3662,
+          "submitMedianMs": 1.162,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 13.5124,
+          "over": false,
+          "submitMs": 10.5242,
+          "completeMedianMs": 9.7773,
+          "submitMedianMs": 6.739,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 8.5625,
+          "over": false,
+          "submitMs": 0.6358,
+          "completeMedianMs": 7.5546,
+          "submitMedianMs": 0.1635,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 1.7371,
+          "over": false,
+          "submitMs": 0.1643,
+          "completeMedianMs": 1.7548,
+          "submitMedianMs": 0.1586,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 15.4495,
+          "over": false,
+          "submitMs": 9.552,
+          "completeMedianMs": 3.5994,
+          "submitMedianMs": 0.3543,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 11.3148,
+          "over": false,
+          "submitMs": 8.3605,
+          "completeMedianMs": 9.582,
+          "submitMedianMs": 6.6042,
+          "updateMedianMs": null,
+          "first": {}
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "round": 0,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 25.483,
+          "over": true,
+          "submitMs": 5.4797,
+          "completeMedianMs": 7.5757,
+          "submitMedianMs": 0.1986,
+          "updateMedianMs": 0.0017,
+          "first": {
+            "syncMs": 0.002166999999985819,
+            "updateMs": 0.003291999999987638,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 0,
+            "envEntries": 0,
+            "envEvictions": 0,
+            "envFilters": 0,
+            "envHits": 0,
+            "envResidentBytes": 0,
+            "envWrites": 0,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 0,
+            "stepMs": 4.813833,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 6.0617,
+          "over": false,
+          "submitMs": 4.4439,
+          "completeMedianMs": 1.7152,
+          "submitMedianMs": 0.1569,
+          "updateMedianMs": 0.0014,
+          "first": {
+            "syncMs": 0.0017080000000078144,
+            "updateMs": 0.0028749999999035936,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 0,
+            "envEntries": 0,
+            "envEvictions": 0,
+            "envFilters": 0,
+            "envHits": 0,
+            "envResidentBytes": 0,
+            "envWrites": 0,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 0,
+            "stepMs": 4.408542,
+            "uploads": 2
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 28.0873,
+          "over": true,
+          "submitMs": 22.6785,
+          "completeMedianMs": 3.775,
+          "submitMedianMs": 0.3788,
+          "updateMedianMs": 0.0126,
+          "first": {
+            "syncMs": 2.618249999999989,
+            "updateMs": 0.019583000000011452,
+            "transferBytes": 3705256,
+            "envHits": 0,
+            "envBakes": 1
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 3,
+            "newTransmission": true,
+            "path": "Direct",
+            "pipelines": 3,
+            "stepMs": 8.359917,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 17.1197,
+          "over": true,
+          "submitMs": 13.4276,
+          "completeMedianMs": 9.7408,
+          "submitMedianMs": 6.6642,
+          "updateMedianMs": 5.5275,
+          "first": {
+            "syncMs": 2.457458999999858,
+            "updateMs": 5.6157499999999345,
+            "transferBytes": 356518,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 1,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 9.644042,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 8.0252,
+          "over": false,
+          "submitMs": 0.6023,
+          "completeMedianMs": 7.8477,
+          "submitMedianMs": 0.3095,
+          "updateMedianMs": 0.0032,
+          "first": {
+            "syncMs": 0.30445799999995415,
+            "updateMs": 0.0038330000000996738,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.546709,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 1.8167,
+          "over": false,
+          "submitMs": 0.2226,
+          "completeMedianMs": 1.7134,
+          "submitMedianMs": 0.1676,
+          "updateMedianMs": 0.0016,
+          "first": {
+            "syncMs": 0.0016249999999899956,
+            "updateMs": 0.0027499999999918145,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.18854200000000002,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 6.5619,
+          "over": false,
+          "submitMs": 3.0611,
+          "completeMedianMs": 3.86,
+          "submitMedianMs": 0.4436,
+          "updateMedianMs": 0.0156,
+          "first": {
+            "syncMs": 2.5781670000000076,
+            "updateMs": 0.01845900000000711,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.821625,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 12.5913,
+          "over": false,
+          "submitMs": 8.8509,
+          "completeMedianMs": 10.1402,
+          "submitMedianMs": 7.0373,
+          "updateMedianMs": 5.7225,
+          "first": {
+            "syncMs": 2.2549169999999776,
+            "updateMs": 5.727249999999913,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 8.63,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 7.9053,
+          "over": false,
+          "submitMs": 0.5799,
+          "completeMedianMs": 8.1606,
+          "submitMedianMs": 0.2362,
+          "updateMedianMs": 0.0028,
+          "first": {
+            "syncMs": 0.30558300000006966,
+            "updateMs": 0.0038749999998799463,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.537291,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.1087,
+          "over": false,
+          "submitMs": 0.2221,
+          "completeMedianMs": 1.7437,
+          "submitMedianMs": 0.1741,
+          "updateMedianMs": 0.0017,
+          "first": {
+            "syncMs": 0.0015000000000782163,
+            "updateMs": 0.00254199999994853,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.187833,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 6.544,
+          "over": false,
+          "submitMs": 3.0492,
+          "completeMedianMs": 3.6119,
+          "submitMedianMs": 0.367,
+          "updateMedianMs": 0.0118,
+          "first": {
+            "syncMs": 2.578791999999794,
+            "updateMs": 0.030209000000013475,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.8300840000000003,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 11.3933,
+          "over": false,
+          "submitMs": 8.516,
+          "completeMedianMs": 9.8971,
+          "submitMedianMs": 6.8524,
+          "updateMedianMs": 5.6327,
+          "first": {
+            "syncMs": 2.21291599999995,
+            "updateMs": 5.604457999999795,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 8.417417,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.869,
+          "over": false,
+          "submitMs": 0.6105,
+          "completeMedianMs": 8.3475,
+          "submitMedianMs": 0.3545,
+          "updateMedianMs": 0.004,
+          "first": {
+            "syncMs": 0.32504199999993943,
+            "updateMs": 0.003541999999924883,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.565959,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.4678,
+          "over": false,
+          "submitMs": 0.236,
+          "completeMedianMs": 1.6748,
+          "submitMedianMs": 0.1574,
+          "updateMedianMs": 0.0013,
+          "first": {
+            "syncMs": 0.0015420000001995504,
+            "updateMs": 0.00287499999967622,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.202167,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 6.7311,
+          "over": false,
+          "submitMs": 2.9103,
+          "completeMedianMs": 4.5382,
+          "submitMedianMs": 1.0945,
+          "updateMedianMs": 0.0245,
+          "first": {
+            "syncMs": 2.452084000000241,
+            "updateMs": 0.01724999999987631,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.6836249999999997,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 16.9641,
+          "over": true,
+          "submitMs": 13.5522,
+          "completeMedianMs": 11.6985,
+          "submitMedianMs": 7.6101,
+          "updateMedianMs": 6.034,
+          "first": {
+            "syncMs": 2.524667000000136,
+            "updateMs": 10.04604100000006,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 13.38575,
+            "uploads": 50
+          }
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "round": 1,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 10.5799,
+          "over": false,
+          "submitMs": 4.0398,
+          "completeMedianMs": 1.9223,
+          "submitMedianMs": 0.16,
+          "updateMedianMs": 0.0016,
+          "first": {
+            "syncMs": 0.0018750000000409273,
+            "updateMs": 0.003957999999954609,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 0,
+            "envEntries": 0,
+            "envEvictions": 0,
+            "envFilters": 0,
+            "envHits": 0,
+            "envResidentBytes": 0,
+            "envWrites": 0,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 0,
+            "stepMs": 3.529042,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 26.5245,
+          "over": true,
+          "submitMs": 21.2569,
+          "completeMedianMs": 3.8037,
+          "submitMedianMs": 0.3572,
+          "updateMedianMs": 0.0123,
+          "first": {
+            "syncMs": 2.6304589999999735,
+            "updateMs": 0.02154099999995651,
+            "transferBytes": 3705256,
+            "envHits": 0,
+            "envBakes": 1
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 3,
+            "newTransmission": true,
+            "path": "Direct",
+            "pipelines": 3,
+            "stepMs": 8.29125,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 15.836,
+          "over": false,
+          "submitMs": 12.8522,
+          "completeMedianMs": 9.6469,
+          "submitMedianMs": 6.6777,
+          "updateMedianMs": 5.5357,
+          "first": {
+            "syncMs": 2.30174999999997,
+            "updateMs": 5.616167000000019,
+            "transferBytes": 356518,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 1,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 9.440791,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 13.3151,
+          "over": false,
+          "submitMs": 3.8538,
+          "completeMedianMs": 7.5659,
+          "submitMedianMs": 0.1599,
+          "updateMedianMs": 0.0015,
+          "first": {
+            "syncMs": 0.3067919999999731,
+            "updateMs": 0.0026669999999739957,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 3.8127500000000003,
+            "uploads": 2
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 1.767,
+          "over": false,
+          "submitMs": 0.1886,
+          "completeMedianMs": 1.7322,
+          "submitMedianMs": 0.1512,
+          "updateMedianMs": 0.0014,
+          "first": {
+            "syncMs": 0.0014169999999467109,
+            "updateMs": 0.003959000000008928,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.164166,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 6.5127,
+          "over": false,
+          "submitMs": 2.9835,
+          "completeMedianMs": 3.6707,
+          "submitMedianMs": 0.3478,
+          "updateMedianMs": 0.0116,
+          "first": {
+            "syncMs": 2.5471249999999372,
+            "updateMs": 0.014874999999960892,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.765125,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 11.3653,
+          "over": false,
+          "submitMs": 8.1743,
+          "completeMedianMs": 9.7784,
+          "submitMedianMs": 6.6883,
+          "updateMedianMs": 5.5852,
+          "first": {
+            "syncMs": 2.068249999999921,
+            "updateMs": 5.5010409999999865,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 8.102291,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 8.2067,
+          "over": false,
+          "submitMs": 0.5493,
+          "completeMedianMs": 7.6026,
+          "submitMedianMs": 0.2592,
+          "updateMedianMs": 0.003,
+          "first": {
+            "syncMs": 0.31166700000017045,
+            "updateMs": 0.0023330000001351436,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.515708,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 1.7264,
+          "over": false,
+          "submitMs": 0.1735,
+          "completeMedianMs": 1.7362,
+          "submitMedianMs": 0.1505,
+          "updateMedianMs": 0.0014,
+          "first": {
+            "syncMs": 0.0012499999997999112,
+            "updateMs": 0.002416999999923064,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.14929099999999998,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 6.7625,
+          "over": false,
+          "submitMs": 3.0724,
+          "completeMedianMs": 3.5946,
+          "submitMedianMs": 0.376,
+          "updateMedianMs": 0.0132,
+          "first": {
+            "syncMs": 2.571333999999979,
+            "updateMs": 0.01724999999987631,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.805334,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 12.4808,
+          "over": false,
+          "submitMs": 8.2405,
+          "completeMedianMs": 9.5546,
+          "submitMedianMs": 6.6347,
+          "updateMedianMs": 5.5157,
+          "first": {
+            "syncMs": 2.099667000000182,
+            "updateMs": 5.479125000000067,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 8.155709,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.1303,
+          "over": false,
+          "submitMs": 0.5273,
+          "completeMedianMs": 7.7381,
+          "submitMedianMs": 0.1654,
+          "updateMedianMs": 0.0015,
+          "first": {
+            "syncMs": 0.3057499999999891,
+            "updateMs": 0.00233299999990777,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.498333,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 1.74,
+          "over": false,
+          "submitMs": 0.1502,
+          "completeMedianMs": 1.7161,
+          "submitMedianMs": 0.1515,
+          "updateMedianMs": 0.0015,
+          "first": {
+            "syncMs": 0.0011670000001231529,
+            "updateMs": 0.002083000000084212,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.132666,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 6.8248,
+          "over": false,
+          "submitMs": 2.8453,
+          "completeMedianMs": 3.5766,
+          "submitMedianMs": 0.3448,
+          "updateMedianMs": 0.0115,
+          "first": {
+            "syncMs": 2.39383399999997,
+            "updateMs": 0.02716599999985192,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.62925,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 10.98,
+          "over": false,
+          "submitMs": 8.2804,
+          "completeMedianMs": 9.6249,
+          "submitMedianMs": 6.6829,
+          "updateMedianMs": 5.5409,
+          "first": {
+            "syncMs": 2.0649160000000393,
+            "updateMs": 5.606375000000071,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 8.211041,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 9.3765,
+          "over": false,
+          "submitMs": 0.5567,
+          "completeMedianMs": 8.0699,
+          "submitMedianMs": 0.1949,
+          "updateMedianMs": 0.0025,
+          "first": {
+            "syncMs": 0.3196250000003147,
+            "updateMs": 0.0026669999999739957,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.5224160000000001,
+            "uploads": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "native-prior",
+      "round": 1,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 19.5258,
+          "over": true,
+          "submitMs": 13.1085,
+          "completeMedianMs": 2.7395,
+          "submitMedianMs": 0.1962,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 52.2203,
+          "over": true,
+          "submitMs": 45.6166,
+          "completeMedianMs": 3.8821,
+          "submitMedianMs": 0.4416,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 18.459,
+          "over": true,
+          "submitMs": 15.5287,
+          "completeMedianMs": 9.6733,
+          "submitMedianMs": 6.7513,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 12.003,
+          "over": false,
+          "submitMs": 3.8521,
+          "completeMedianMs": 7.4724,
+          "submitMedianMs": 0.2078,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 1.745,
+          "over": false,
+          "submitMs": 0.185,
+          "completeMedianMs": 1.729,
+          "submitMedianMs": 0.1594,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 15.4369,
+          "over": false,
+          "submitMs": 9.9173,
+          "completeMedianMs": 3.6199,
+          "submitMedianMs": 0.3589,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 11.6013,
+          "over": false,
+          "submitMs": 8.5661,
+          "completeMedianMs": 9.6129,
+          "submitMedianMs": 6.8297,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 7.7164,
+          "over": false,
+          "submitMs": 0.5445,
+          "completeMedianMs": 7.5004,
+          "submitMedianMs": 0.1826,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 1.7166,
+          "over": false,
+          "submitMs": 0.165,
+          "completeMedianMs": 1.7214,
+          "submitMedianMs": 0.1707,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 17.5187,
+          "over": true,
+          "submitMs": 10.6015,
+          "completeMedianMs": 3.7809,
+          "submitMedianMs": 0.5003,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 11.7271,
+          "over": false,
+          "submitMs": 8.6488,
+          "completeMedianMs": 9.6821,
+          "submitMedianMs": 6.7985,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.7923,
+          "over": false,
+          "submitMs": 0.7093,
+          "completeMedianMs": 7.7249,
+          "submitMedianMs": 0.2924,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 1.9912,
+          "over": false,
+          "submitMs": 0.2121,
+          "completeMedianMs": 1.7588,
+          "submitMedianMs": 0.164,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 15.8795,
+          "over": false,
+          "submitMs": 10.295,
+          "completeMedianMs": 3.6547,
+          "submitMedianMs": 0.3582,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 12.8291,
+          "over": false,
+          "submitMs": 8.3213,
+          "completeMedianMs": 9.4679,
+          "submitMedianMs": 6.5986,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.9614,
+          "over": false,
+          "submitMs": 0.5347,
+          "completeMedianMs": 7.5472,
+          "submitMedianMs": 0.1715,
+          "updateMedianMs": null,
+          "first": {}
+        }
+      ]
+    },
+    {
+      "mode": "web",
+      "round": 1,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 39.74,
+          "over": true,
+          "submitMs": 19.005,
+          "completeMedianMs": 2.68,
+          "submitMedianMs": 0.31,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.004999637603759766,
+            "updateMs": 0.04500007629394531,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 78.42,
+          "over": true,
+          "submitMs": 27.135,
+          "completeMedianMs": 5.54,
+          "submitMedianMs": 0.405,
+          "updateMedianMs": 0.035,
+          "first": {
+            "syncMs": 6.675000190734863,
+            "updateMs": 0.1700000762939453,
+            "transferBytes": 3705244,
+            "envHits": 0,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 35.79,
+          "over": true,
+          "submitMs": 3.565,
+          "completeMedianMs": 4.195,
+          "submitMedianMs": 1.04,
+          "updateMedianMs": 0.265,
+          "first": {
+            "syncMs": 1.3949999809265137,
+            "updateMs": 1.0450000762939453,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 16.93,
+          "over": true,
+          "submitMs": 3.22,
+          "completeMedianMs": 8.07,
+          "submitMedianMs": 0.285,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.10500001907348633,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.365,
+          "over": false,
+          "submitMs": 0.61,
+          "completeMedianMs": 1.945,
+          "submitMedianMs": 0.09,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 8.79,
+          "over": false,
+          "submitMs": 4.38,
+          "completeMedianMs": 4.005,
+          "submitMedianMs": 0.205,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 4.069999694824219,
+            "updateMs": 0.014999866485595703,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 5.925,
+          "over": false,
+          "submitMs": 2.095,
+          "completeMedianMs": 3.915,
+          "submitMedianMs": 0.79,
+          "updateMedianMs": 0.3,
+          "first": {
+            "syncMs": 1.3949999809265137,
+            "updateMs": 0.34999990463256836,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 7.965,
+          "over": false,
+          "submitMs": 0.255,
+          "completeMedianMs": 8.355,
+          "submitMedianMs": 0.17,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.09000015258789062,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.01,
+          "over": false,
+          "submitMs": 0.175,
+          "completeMedianMs": 1.915,
+          "submitMedianMs": 0.07,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 7.165,
+          "over": false,
+          "submitMs": 2.85,
+          "completeMedianMs": 3.785,
+          "submitMedianMs": 0.14,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 2.6349997520446777,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 6.235,
+          "over": false,
+          "submitMs": 1.285,
+          "completeMedianMs": 3.73,
+          "submitMedianMs": 0.77,
+          "updateMedianMs": 0.265,
+          "first": {
+            "syncMs": 0.8249998092651367,
+            "updateMs": 0.25,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.105,
+          "over": false,
+          "submitMs": 0.295,
+          "completeMedianMs": 7.8,
+          "submitMedianMs": 0.105,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.08000040054321289,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.505,
+          "over": false,
+          "submitMs": 0.12,
+          "completeMedianMs": 1.905,
+          "submitMedianMs": 0.06,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 6.865,
+          "over": false,
+          "submitMs": 2.535,
+          "completeMedianMs": 3.755,
+          "submitMedianMs": 0.12,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 2.3650002479553223,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 5.305,
+          "over": false,
+          "submitMs": 1.225,
+          "completeMedianMs": 3.53,
+          "submitMedianMs": 0.68,
+          "updateMedianMs": 0.25,
+          "first": {
+            "syncMs": 0.7850003242492676,
+            "updateMs": 0.26000022888183594,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 8.92,
+          "over": false,
+          "submitMs": 0.26,
+          "completeMedianMs": 8.745,
+          "submitMedianMs": 0.2,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.06999969482421875,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "web-prior",
+      "round": 1,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 137.485,
+          "over": true,
+          "submitMs": 19.885,
+          "completeMedianMs": 3.265,
+          "submitMedianMs": 0.25,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.004999637603759766,
+            "updateMs": 0.05000019073486328,
+            "transferBytes": 1124,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 54.53,
+          "over": true,
+          "submitMs": 27.245,
+          "completeMedianMs": 4.915,
+          "submitMedianMs": 0.285,
+          "updateMedianMs": 0.015,
+          "first": {
+            "syncMs": 6.954999923706055,
+            "updateMs": 0.1700000762939453,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 8.805,
+          "over": false,
+          "submitMs": 2.975,
+          "completeMedianMs": 4.455,
+          "submitMedianMs": 0.9,
+          "updateMedianMs": 0.255,
+          "first": {
+            "syncMs": 1.2350001335144043,
+            "updateMs": 0.8400001525878906,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 16.105,
+          "over": false,
+          "submitMs": 2.91,
+          "completeMedianMs": 8.075,
+          "submitMedianMs": 0.265,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.10500001907348633,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 1060,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.51,
+          "over": false,
+          "submitMs": 0.665,
+          "completeMedianMs": 1.88,
+          "submitMedianMs": 0.085,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.005000114440917969,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 23.805,
+          "over": true,
+          "submitMs": 15.75,
+          "completeMedianMs": 3.595,
+          "submitMedianMs": 0.17,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 3.7249999046325684,
+            "updateMs": 0.014999866485595703,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 5.14,
+          "over": false,
+          "submitMs": 1.54,
+          "completeMedianMs": 3.69,
+          "submitMedianMs": 0.775,
+          "updateMedianMs": 0.26,
+          "first": {
+            "syncMs": 0.9800000190734863,
+            "updateMs": 0.25500011444091797,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 9.055,
+          "over": false,
+          "submitMs": 0.26,
+          "completeMedianMs": 7.85,
+          "submitMedianMs": 0.18,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.06999969482421875,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.295,
+          "over": false,
+          "submitMs": 0.335,
+          "completeMedianMs": 1.85,
+          "submitMedianMs": 0.09,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 21.74,
+          "over": true,
+          "submitMs": 14.005,
+          "completeMedianMs": 3.915,
+          "submitMedianMs": 0.255,
+          "updateMedianMs": 0.01,
+          "first": {
+            "syncMs": 2.2199997901916504,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 5.01,
+          "over": false,
+          "submitMs": 1.565,
+          "completeMedianMs": 3.74,
+          "submitMedianMs": 0.855,
+          "updateMedianMs": 0.365,
+          "first": {
+            "syncMs": 0.9600000381469727,
+            "updateMs": 0.30500030517578125,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 7.875,
+          "over": false,
+          "submitMs": 0.3,
+          "completeMedianMs": 7.9,
+          "submitMedianMs": 0.15,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.10000038146972656,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.215,
+          "over": false,
+          "submitMs": 0.075,
+          "completeMedianMs": 1.89,
+          "submitMedianMs": 0.055,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 20.885,
+          "over": true,
+          "submitMs": 13.34,
+          "completeMedianMs": 3.615,
+          "submitMedianMs": 0.095,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 1.9850001335144043,
+            "updateMs": 0.015000343322753906,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 4.725,
+          "over": false,
+          "submitMs": 1.25,
+          "completeMedianMs": 3.34,
+          "submitMedianMs": 0.58,
+          "updateMedianMs": 0.24,
+          "first": {
+            "syncMs": 0.7699999809265137,
+            "updateMs": 0.24500036239624023,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.4,
+          "over": false,
+          "submitMs": 0.2,
+          "completeMedianMs": 7.655,
+          "submitMedianMs": 0.065,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.07000017166137695,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "three",
+      "round": 1,
+      "info": {
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 7.685,
+          "over": false,
+          "submitMs": 5.675,
+          "completeMedianMs": 2,
+          "submitMedianMs": 0.035,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.05499982833862305
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 42.09,
+          "over": true,
+          "submitMs": 36.57,
+          "completeMedianMs": 3.87,
+          "submitMedianMs": 0.11,
+          "updateMedianMs": 0.01,
+          "first": {
+            "updateMs": 0.14499998092651367
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 9.685,
+          "over": false,
+          "submitMs": 8.31,
+          "completeMedianMs": 1.13,
+          "submitMedianMs": 0.39,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 1.755000114440918
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 10.315,
+          "over": false,
+          "submitMs": 3.16,
+          "completeMedianMs": 7.335,
+          "submitMedianMs": 0.035,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.065,
+          "over": false,
+          "submitMs": 0.035,
+          "completeMedianMs": 1.985,
+          "submitMedianMs": 0.005,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 4.18,
+          "over": false,
+          "submitMs": 0.15,
+          "completeMedianMs": 3.415,
+          "submitMedianMs": 0.035,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.02500009536743164
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 2.585,
+          "over": false,
+          "submitMs": 0.45,
+          "completeMedianMs": 1.045,
+          "submitMedianMs": 0.315,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 0.25499963760375977
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 7.205,
+          "over": false,
+          "submitMs": 0.02,
+          "completeMedianMs": 7.235,
+          "submitMedianMs": 0.025,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 1.955,
+          "over": false,
+          "submitMs": 0.02,
+          "completeMedianMs": 1.97,
+          "submitMedianMs": 0.005,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 3.35,
+          "over": false,
+          "submitMs": 0.095,
+          "completeMedianMs": 3.42,
+          "submitMedianMs": 0.035,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 1.06,
+          "over": false,
+          "submitMs": 0.35,
+          "completeMedianMs": 1.025,
+          "submitMedianMs": 0.3,
+          "updateMedianMs": 0.24,
+          "first": {
+            "updateMs": 0.24499988555908203
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 6.625,
+          "over": false,
+          "submitMs": 0.02,
+          "completeMedianMs": 7.36,
+          "submitMedianMs": 0.02,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.005,
+          "over": false,
+          "submitMs": 0.015,
+          "completeMedianMs": 2.05,
+          "submitMedianMs": 0.01,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 3.45,
+          "over": false,
+          "submitMs": 0.095,
+          "completeMedianMs": 3.365,
+          "submitMedianMs": 0.025,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 1.105,
+          "over": false,
+          "submitMs": 0.365,
+          "completeMedianMs": 1.02,
+          "submitMedianMs": 0.295,
+          "updateMedianMs": 0.24,
+          "first": {
+            "updateMs": 0.25
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.325,
+          "over": false,
+          "submitMs": 0.025,
+          "completeMedianMs": 7.195,
+          "submitMedianMs": 0.015,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        }
+      ]
+    },
+    {
+      "mode": "three",
+      "round": 2,
+      "info": {
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 45.21,
+          "over": true,
+          "submitMs": 40.52,
+          "completeMedianMs": 4,
+          "submitMedianMs": 0.145,
+          "updateMedianMs": 0.015,
+          "first": {
+            "updateMs": 0.18000030517578125
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 9.445,
+          "over": false,
+          "submitMs": 8.21,
+          "completeMedianMs": 1.47,
+          "submitMedianMs": 0.415,
+          "updateMedianMs": 0.25,
+          "first": {
+            "updateMs": 1.4799995422363281
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 10.63,
+          "over": false,
+          "submitMs": 3.235,
+          "completeMedianMs": 7.89,
+          "submitMedianMs": 0.07,
+          "updateMedianMs": 0.01,
+          "first": {
+            "updateMs": 0.039999961853027344
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 5.59,
+          "over": false,
+          "submitMs": 2.895,
+          "completeMedianMs": 2.035,
+          "submitMedianMs": 0.02,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0.010000228881835938
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 4.54,
+          "over": false,
+          "submitMs": 0.15,
+          "completeMedianMs": 4.09,
+          "submitMedianMs": 0.09,
+          "updateMedianMs": 0.01,
+          "first": {
+            "updateMs": 0.02500009536743164
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 2.915,
+          "over": false,
+          "submitMs": 0.46,
+          "completeMedianMs": 1.075,
+          "submitMedianMs": 0.345,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 0.25999975204467773
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 8.765,
+          "over": false,
+          "submitMs": 0.03,
+          "completeMedianMs": 8.385,
+          "submitMedianMs": 0.06,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.010000228881835938
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.78,
+          "over": false,
+          "submitMs": 0.035,
+          "completeMedianMs": 2.045,
+          "submitMedianMs": 0.015,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 4.4,
+          "over": false,
+          "submitMs": 0.155,
+          "completeMedianMs": 4.175,
+          "submitMedianMs": 0.08,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.014999866485595703
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 1.685,
+          "over": false,
+          "submitMs": 0.455,
+          "completeMedianMs": 1.065,
+          "submitMedianMs": 0.32,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 0.25500011444091797
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.72,
+          "over": false,
+          "submitMs": 0.02,
+          "completeMedianMs": 8.37,
+          "submitMedianMs": 0.05,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.075,
+          "over": false,
+          "submitMs": 0.05,
+          "completeMedianMs": 2.165,
+          "submitMedianMs": 0.05,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 6.08,
+          "over": false,
+          "submitMs": 0.155,
+          "completeMedianMs": 4.16,
+          "submitMedianMs": 0.07,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.014999866485595703
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 1.79,
+          "over": false,
+          "submitMs": 0.39,
+          "completeMedianMs": 1.015,
+          "submitMedianMs": 0.31,
+          "updateMedianMs": 0.245,
+          "first": {
+            "updateMs": 0.25500011444091797
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 7.915,
+          "over": false,
+          "submitMs": 0.02,
+          "completeMedianMs": 8.2,
+          "submitMedianMs": 0.05,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.045,
+          "over": false,
+          "submitMs": 0.045,
+          "completeMedianMs": 2,
+          "submitMedianMs": 0.015,
+          "updateMedianMs": 0,
+          "first": {
+            "updateMs": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "web-prior",
+      "round": 2,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 172.925,
+          "over": true,
+          "submitMs": 31.93,
+          "completeMedianMs": 4.82,
+          "submitMedianMs": 0.36,
+          "updateMedianMs": 0.015,
+          "first": {
+            "syncMs": 6.99500036239624,
+            "updateMs": 0.16000032424926758,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 8.485,
+          "over": false,
+          "submitMs": 3.165,
+          "completeMedianMs": 3.78,
+          "submitMedianMs": 0.85,
+          "updateMedianMs": 0.25,
+          "first": {
+            "syncMs": 1.3149995803833008,
+            "updateMs": 0.940000057220459,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 28.695,
+          "over": true,
+          "submitMs": 15.235,
+          "completeMedianMs": 7.725,
+          "submitMedianMs": 0.245,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.09000015258789062,
+            "updateMs": 0.039999961853027344,
+            "transferBytes": 1124,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 9.895,
+          "over": false,
+          "submitMs": 3.05,
+          "completeMedianMs": 1.92,
+          "submitMedianMs": 0.13,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 1060,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 24.91,
+          "over": true,
+          "submitMs": 16.57,
+          "completeMedianMs": 3.525,
+          "submitMedianMs": 0.155,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 4.289999961853027,
+            "updateMs": 0.03000020980834961,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 5.35,
+          "over": false,
+          "submitMs": 1.505,
+          "completeMedianMs": 3.495,
+          "submitMedianMs": 0.745,
+          "updateMedianMs": 0.25,
+          "first": {
+            "syncMs": 0.9499998092651367,
+            "updateMs": 0.25,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 7.805,
+          "over": false,
+          "submitMs": 0.235,
+          "completeMedianMs": 7.925,
+          "submitMedianMs": 0.245,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0.07000017166137695,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 3.435,
+          "over": false,
+          "submitMs": 0.315,
+          "completeMedianMs": 2.125,
+          "submitMedianMs": 0.195,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 23.125,
+          "over": true,
+          "submitMs": 13.955,
+          "completeMedianMs": 4.28,
+          "submitMedianMs": 0.29,
+          "updateMedianMs": 0.01,
+          "first": {
+            "syncMs": 2.1999998092651367,
+            "updateMs": 0.015000343322753906,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 5.405,
+          "over": false,
+          "submitMs": 1.56,
+          "completeMedianMs": 3.665,
+          "submitMedianMs": 0.8,
+          "updateMedianMs": 0.255,
+          "first": {
+            "syncMs": 0.934999942779541,
+            "updateMs": 0.25999975204467773,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 7.775,
+          "over": false,
+          "submitMs": 0.355,
+          "completeMedianMs": 7.955,
+          "submitMedianMs": 0.28,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.08500003814697266,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.3,
+          "over": false,
+          "submitMs": 0.275,
+          "completeMedianMs": 2.095,
+          "submitMedianMs": 0.185,
+          "updateMedianMs": 0,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 22.325,
+          "over": true,
+          "submitMs": 14.235,
+          "completeMedianMs": 4.475,
+          "submitMedianMs": 0.36,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 2.25,
+            "updateMs": 0.019999980926513672,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 5.725,
+          "over": false,
+          "submitMs": 1.51,
+          "completeMedianMs": 4.165,
+          "submitMedianMs": 0.88,
+          "updateMedianMs": 0.26,
+          "first": {
+            "syncMs": 0.869999885559082,
+            "updateMs": 0.25999975204467773,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 8.565,
+          "over": false,
+          "submitMs": 0.41,
+          "completeMedianMs": 8.185,
+          "submitMedianMs": 0.32,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.09999990463256836,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.27,
+          "over": false,
+          "submitMs": 0.34,
+          "completeMedianMs": 2.215,
+          "submitMedianMs": 0.275,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "web",
+      "round": 2,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 97.945,
+          "over": true,
+          "submitMs": 32.13,
+          "completeMedianMs": 5.12,
+          "submitMedianMs": 0.515,
+          "updateMedianMs": 0.03,
+          "first": {
+            "syncMs": 7.055000305175781,
+            "updateMs": 0.18499994277954102,
+            "transferBytes": 3705244,
+            "envHits": 0,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 31.74,
+          "over": true,
+          "submitMs": 3.13,
+          "completeMedianMs": 4.145,
+          "submitMedianMs": 0.995,
+          "updateMedianMs": 0.265,
+          "first": {
+            "syncMs": 1.4200000762939453,
+            "updateMs": 0.9149999618530273,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 30.67,
+          "over": true,
+          "submitMs": 15.95,
+          "completeMedianMs": 8.39,
+          "submitMedianMs": 0.35,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.14499998092651367,
+            "updateMs": 0.09000015258789062,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 10.265,
+          "over": false,
+          "submitMs": 3.295,
+          "completeMedianMs": 2.455,
+          "submitMedianMs": 0.305,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 9.835,
+          "over": false,
+          "submitMs": 4.795,
+          "completeMedianMs": 4.53,
+          "submitMedianMs": 0.375,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 4.355000019073486,
+            "updateMs": 0.034999847412109375,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 5.945,
+          "over": false,
+          "submitMs": 1.76,
+          "completeMedianMs": 4.285,
+          "submitMedianMs": 0.935,
+          "updateMedianMs": 0.265,
+          "first": {
+            "syncMs": 1.0450000762939453,
+            "updateMs": 0.26999998092651367,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 9.67,
+          "over": false,
+          "submitMs": 0.51,
+          "completeMedianMs": 8.21,
+          "submitMedianMs": 0.34,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.1099996566772461,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.34,
+          "over": false,
+          "submitMs": 0.325,
+          "completeMedianMs": 2.375,
+          "submitMedianMs": 0.3,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 8.51,
+          "over": false,
+          "submitMs": 3.315,
+          "completeMedianMs": 4.375,
+          "submitMedianMs": 0.365,
+          "updateMedianMs": 0.015,
+          "first": {
+            "syncMs": 2.940000057220459,
+            "updateMs": 0.015000343322753906,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 6.59,
+          "over": false,
+          "submitMs": 1.75,
+          "completeMedianMs": 4.05,
+          "submitMedianMs": 0.9,
+          "updateMedianMs": 0.265,
+          "first": {
+            "syncMs": 0.9899997711181641,
+            "updateMs": 0.26000022888183594,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.57,
+          "over": false,
+          "submitMs": 0.585,
+          "completeMedianMs": 8.335,
+          "submitMedianMs": 0.33,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.10500001907348633,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.26,
+          "over": false,
+          "submitMs": 0.32,
+          "completeMedianMs": 2.455,
+          "submitMedianMs": 0.285,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 6.88,
+          "over": false,
+          "submitMs": 2.605,
+          "completeMedianMs": 4.33,
+          "submitMedianMs": 0.36,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 2.304999828338623,
+            "updateMs": 0.019999980926513672,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 5.53,
+          "over": false,
+          "submitMs": 1.48,
+          "completeMedianMs": 4.075,
+          "submitMedianMs": 0.88,
+          "updateMedianMs": 0.265,
+          "first": {
+            "syncMs": 0.8849997520446777,
+            "updateMs": 0.26999998092651367,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 8.145,
+          "over": false,
+          "submitMs": 0.415,
+          "completeMedianMs": 8.24,
+          "submitMedianMs": 0.325,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.0950002670288086,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.445,
+          "over": false,
+          "submitMs": 0.33,
+          "completeMedianMs": 2.32,
+          "submitMedianMs": 0.3,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "native-prior",
+      "round": 2,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 118.9523,
+          "over": true,
+          "submitMs": 101.7309,
+          "completeMedianMs": 8.1662,
+          "submitMedianMs": 1.5633,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 30.953,
+          "over": true,
+          "submitMs": 23.7843,
+          "completeMedianMs": 20.9145,
+          "submitMedianMs": 13.2491,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 39.4838,
+          "over": true,
+          "submitMs": 12.8261,
+          "completeMedianMs": 10.1824,
+          "submitMedianMs": 1.0188,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 9.5929,
+          "over": false,
+          "submitMs": 7.6373,
+          "completeMedianMs": 4.8271,
+          "submitMedianMs": 1.137,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 36.9369,
+          "over": true,
+          "submitMs": 26.1757,
+          "completeMedianMs": 5.8462,
+          "submitMedianMs": 1.4829,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 14.0852,
+          "over": false,
+          "submitMs": 9.945,
+          "completeMedianMs": 20.9209,
+          "submitMedianMs": 13.2865,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 15.6567,
+          "over": false,
+          "submitMs": 2.4507,
+          "completeMedianMs": 9.5701,
+          "submitMedianMs": 0.9122,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.9251,
+          "over": false,
+          "submitMs": 1.1466,
+          "completeMedianMs": 2.8182,
+          "submitMedianMs": 0.9029,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 26.8961,
+          "over": true,
+          "submitMs": 19.987,
+          "completeMedianMs": 4.8863,
+          "submitMedianMs": 1.394,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 19.3151,
+          "over": true,
+          "submitMs": 15.5654,
+          "completeMedianMs": 15.8742,
+          "submitMedianMs": 12.2138,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 15.387,
+          "over": false,
+          "submitMs": 2.6,
+          "completeMedianMs": 10.5286,
+          "submitMedianMs": 1.027,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.3459,
+          "over": false,
+          "submitMs": 0.7123,
+          "completeMedianMs": 2.3499,
+          "submitMedianMs": 0.5081,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 22.8792,
+          "over": true,
+          "submitMs": 17.0728,
+          "completeMedianMs": 5.8232,
+          "submitMedianMs": 2.0674,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 19.2575,
+          "over": true,
+          "submitMs": 15.5023,
+          "completeMedianMs": 21.9368,
+          "submitMedianMs": 14.9987,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 25.2954,
+          "over": true,
+          "submitMs": 2.0897,
+          "completeMedianMs": 9.9005,
+          "submitMedianMs": 0.9696,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.7495,
+          "over": false,
+          "submitMs": 0.9663,
+          "completeMedianMs": 2.6838,
+          "submitMedianMs": 0.9174,
+          "updateMedianMs": null,
+          "first": {}
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "round": 2,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 103.5597,
+          "over": true,
+          "submitMs": 79.3752,
+          "completeMedianMs": 10.4543,
+          "submitMedianMs": 1.8319,
+          "updateMedianMs": 0.0449,
+          "first": {
+            "syncMs": 8.626333999999815,
+            "updateMs": 0.05258400000002439,
+            "transferBytes": 3705244,
+            "envHits": 0,
+            "envBakes": 1
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 3,
+            "newTransmission": true,
+            "path": "Direct",
+            "pipelines": 3,
+            "stepMs": 34.531542,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 37.9688,
+          "over": true,
+          "submitMs": 32.0555,
+          "completeMedianMs": 21.8686,
+          "submitMedianMs": 13.834,
+          "updateMedianMs": 10.7912,
+          "first": {
+            "syncMs": 8.045542000000069,
+            "updateMs": 11.615374999999858,
+            "transferBytes": 356518,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 1,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 23.515958,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 29.4893,
+          "over": true,
+          "submitMs": 7.8061,
+          "completeMedianMs": 11.5796,
+          "submitMedianMs": 0.9436,
+          "updateMedianMs": 0.01,
+          "first": {
+            "syncMs": 0.8819169999999303,
+            "updateMs": 0.009875000000192811,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 7.6853750000000005,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 12.3577,
+          "over": false,
+          "submitMs": 8.4728,
+          "completeMedianMs": 5.8035,
+          "submitMedianMs": 0.9897,
+          "updateMedianMs": 0.0096,
+          "first": {
+            "syncMs": 0.005500000000438376,
+            "updateMs": 0.12041599999975006,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 8.35025,
+            "uploads": 2
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 13.234,
+          "over": false,
+          "submitMs": 7.9724,
+          "completeMedianMs": 5.348,
+          "submitMedianMs": 1.5162,
+          "updateMedianMs": 0.045,
+          "first": {
+            "syncMs": 5.051583000000392,
+            "updateMs": 0.04820900000004258,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 5.775167000000001,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 18.8223,
+          "over": true,
+          "submitMs": 15.547,
+          "completeMedianMs": 33.338,
+          "submitMedianMs": 17.6962,
+          "updateMedianMs": 12.8727,
+          "first": {
+            "syncMs": 2.756832999999915,
+            "updateMs": 11.458290999999916,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 15.327917,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 16.721,
+          "over": true,
+          "submitMs": 1.9384,
+          "completeMedianMs": 13.1485,
+          "submitMedianMs": 0.57,
+          "updateMedianMs": 0.0068,
+          "first": {
+            "syncMs": 0.9129170000001068,
+            "updateMs": 0.00954200000023775,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 1.7480410000000002,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 6.4911,
+          "over": false,
+          "submitMs": 0.8727,
+          "completeMedianMs": 4.7376,
+          "submitMedianMs": 0.5882,
+          "updateMedianMs": 0.0073,
+          "first": {
+            "syncMs": 0.003208999999515072,
+            "updateMs": 0.00820800000019517,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.62425,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 23.8875,
+          "over": true,
+          "submitMs": 15.9886,
+          "completeMedianMs": 7.1431,
+          "submitMedianMs": 1.3949,
+          "updateMedianMs": 0.043,
+          "first": {
+            "syncMs": 15.174458000000412,
+            "updateMs": 0.02454200000011042,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 15.565417,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 24.5873,
+          "over": true,
+          "submitMs": 21.3854,
+          "completeMedianMs": 21.4606,
+          "submitMedianMs": 15.087,
+          "updateMedianMs": 12.2858,
+          "first": {
+            "syncMs": 6.674332999999933,
+            "updateMs": 13.417125000000397,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 20.954417,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 22.4597,
+          "over": true,
+          "submitMs": 1.51,
+          "completeMedianMs": 11.4951,
+          "submitMedianMs": 0.9284,
+          "updateMedianMs": 0.0098,
+          "first": {
+            "syncMs": 0.7696250000003602,
+            "updateMs": 0.009417000000212283,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 1.386166,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 6.043,
+          "over": false,
+          "submitMs": 0.5413,
+          "completeMedianMs": 3.1803,
+          "submitMedianMs": 0.9073,
+          "updateMedianMs": 0.0095,
+          "first": {
+            "syncMs": 0.0025000000000545697,
+            "updateMs": 0.005291999999826658,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.421291,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 10.4542,
+          "over": false,
+          "submitMs": 8.099,
+          "completeMedianMs": 5.2987,
+          "submitMedianMs": 1.5596,
+          "updateMedianMs": 0.0451,
+          "first": {
+            "syncMs": 5.078208999999788,
+            "updateMs": 0.1295420000001286,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 5.823875,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 20.4463,
+          "over": true,
+          "submitMs": 17.0484,
+          "completeMedianMs": 20.4091,
+          "submitMedianMs": 15.5524,
+          "updateMedianMs": 12.0273,
+          "first": {
+            "syncMs": 7.356583000000228,
+            "updateMs": 7.724165999999968,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 16.568917,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 24.8454,
+          "over": true,
+          "submitMs": 2.1674,
+          "completeMedianMs": 9.885,
+          "submitMedianMs": 0.9982,
+          "updateMedianMs": 0.0101,
+          "first": {
+            "syncMs": 0.7593749999996362,
+            "updateMs": 0.010957999999845924,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 1.929667,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.7372,
+          "over": false,
+          "submitMs": 0.9386,
+          "completeMedianMs": 2.7822,
+          "submitMedianMs": 0.9498,
+          "updateMedianMs": 0.0101,
+          "first": {
+            "syncMs": 0.0054579999996349216,
+            "updateMs": 0.010166000000026544,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.743834,
+            "uploads": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "round": 3,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 54.655,
+          "over": true,
+          "submitMs": 40.4543,
+          "completeMedianMs": 26.186,
+          "submitMedianMs": 19.3036,
+          "updateMedianMs": 13.017,
+          "first": {
+            "syncMs": 8.153749999999945,
+            "updateMs": 11.2689170000001,
+            "transferBytes": 356474,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 0,
+            "envEntries": 0,
+            "envEvictions": 0,
+            "envFilters": 0,
+            "envHits": 0,
+            "envResidentBytes": 0,
+            "envWrites": 0,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 1,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 1,
+            "stepMs": 22.837415999999997,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 25.9731,
+          "over": true,
+          "submitMs": 9.2199,
+          "completeMedianMs": 9.1939,
+          "submitMedianMs": 0.8904,
+          "updateMedianMs": 0.0094,
+          "first": {
+            "syncMs": 1.3153749999999036,
+            "updateMs": 0.010375000000067304,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 0,
+            "envEntries": 0,
+            "envEvictions": 0,
+            "envFilters": 0,
+            "envHits": 0,
+            "envResidentBytes": 0,
+            "envWrites": 0,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 1,
+            "stepMs": 8.832625,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 15.2455,
+          "over": false,
+          "submitMs": 13.3534,
+          "completeMedianMs": 2.8443,
+          "submitMedianMs": 0.9218,
+          "updateMedianMs": 0.0088,
+          "first": {
+            "syncMs": 0.007832999999891399,
+            "updateMs": 0.0060829999999896245,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 0,
+            "envEntries": 0,
+            "envEvictions": 0,
+            "envFilters": 0,
+            "envHits": 0,
+            "envResidentBytes": 0,
+            "envWrites": 0,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 1,
+            "stepMs": 12.949,
+            "uploads": 2
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 53.017,
+          "over": true,
+          "submitMs": 47.6522,
+          "completeMedianMs": 5.9151,
+          "submitMedianMs": 2.1201,
+          "updateMedianMs": 0.0448,
+          "first": {
+            "syncMs": 9.144584000000124,
+            "updateMs": 0.04783299999985502,
+            "transferBytes": 3705256,
+            "envHits": 0,
+            "envBakes": 1
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 3,
+            "newTransmission": true,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 23.929458,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 22.3897,
+          "over": true,
+          "submitMs": 19.3058,
+          "completeMedianMs": 24.344,
+          "submitMedianMs": 17.8204,
+          "updateMedianMs": 11.8645,
+          "first": {
+            "syncMs": 7.038750000000164,
+            "updateMs": 10.388249999999744,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 18.890292,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 26.5243,
+          "over": true,
+          "submitMs": 2.9748,
+          "completeMedianMs": 9.8381,
+          "submitMedianMs": 0.9139,
+          "updateMedianMs": 0.0096,
+          "first": {
+            "syncMs": 1.2943330000002788,
+            "updateMs": 0.011207999999896856,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 2.759208,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.6735,
+          "over": false,
+          "submitMs": 0.8748,
+          "completeMedianMs": 2.8826,
+          "submitMedianMs": 0.9071,
+          "updateMedianMs": 0.0094,
+          "first": {
+            "syncMs": 0.005125000000134605,
+            "updateMs": 0.009750000000167349,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 0,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.709,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 9.7013,
+          "over": false,
+          "submitMs": 6.104,
+          "completeMedianMs": 5.2915,
+          "submitMedianMs": 1.4674,
+          "updateMedianMs": 0.043,
+          "first": {
+            "syncMs": 4.7853329999998095,
+            "updateMs": 0.05012500000066211,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 5.593416,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 25.2795,
+          "over": true,
+          "submitMs": 21.9609,
+          "completeMedianMs": 25.1602,
+          "submitMedianMs": 16.4628,
+          "updateMedianMs": 11.9722,
+          "first": {
+            "syncMs": 6.3188749999999345,
+            "updateMs": 13.653250000000298,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 21.750208999999998,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 19.38,
+          "over": true,
+          "submitMs": 2.0211,
+          "completeMedianMs": 10.7272,
+          "submitMedianMs": 1.0396,
+          "updateMedianMs": 0.0093,
+          "first": {
+            "syncMs": 0.8135409999999865,
+            "updateMs": 0.010416000000077474,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 1.742958,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 11.3767,
+          "over": false,
+          "submitMs": 6.5076,
+          "completeMedianMs": 10.8698,
+          "submitMedianMs": 0.9951,
+          "updateMedianMs": 0.0088,
+          "first": {
+            "syncMs": 0.004417000000103144,
+            "updateMs": 0.015957999999955064,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 1,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 5.782958000000001,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 16.104,
+          "over": false,
+          "submitMs": 7.5177,
+          "completeMedianMs": 5.688,
+          "submitMedianMs": 1.605,
+          "updateMedianMs": 0.0448,
+          "first": {
+            "syncMs": 6.532500000000255,
+            "updateMs": 0.04366699999991397,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 7.195417,
+            "uploads": 3
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 28.8764,
+          "over": true,
+          "submitMs": 25.2769,
+          "completeMedianMs": 19.7779,
+          "submitMedianMs": 13.3164,
+          "updateMedianMs": 11.5568,
+          "first": {
+            "syncMs": 8.409041000000343,
+            "updateMs": 15.758957999999891,
+            "transferBytes": 356252,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 50,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 340000,
+            "instances": 5000,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 24.93575,
+            "uploads": 50
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 18.9075,
+          "over": true,
+          "submitMs": 2.1249,
+          "completeMedianMs": 8.965,
+          "submitMedianMs": 0.8917,
+          "updateMedianMs": 0.0097,
+          "first": {
+            "syncMs": 0.9584580000000642,
+            "updateMs": 0.009332999999969616,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 1.891875,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.8229,
+          "over": false,
+          "submitMs": 1.0772,
+          "completeMedianMs": 2.848,
+          "submitMedianMs": 1.0152,
+          "updateMedianMs": 0.0091,
+          "first": {
+            "syncMs": 0.007458999999926164,
+            "updateMs": 0.01116600000023027,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 1,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 2,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 0,
+            "instances": 1,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 0.893417,
+            "uploads": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 11.7866,
+          "over": false,
+          "submitMs": 7.222,
+          "completeMedianMs": 5.0038,
+          "submitMedianMs": 1.6025,
+          "updateMedianMs": 0.0437,
+          "first": {
+            "syncMs": 5.99645800000053,
+            "updateMs": 0.04491700000016863,
+            "transferBytes": 2656680,
+            "envHits": 1,
+            "envBakes": 0
+          },
+          "counters": {
+            "compute": 0,
+            "draws": 3,
+            "envBytes": 3145728,
+            "envEntries": 1,
+            "envEvictions": 0,
+            "envFilters": 1,
+            "envHits": 3,
+            "envResidentBytes": 8387568,
+            "envWrites": 1,
+            "instanceBytes": 15096,
+            "instances": 222,
+            "newCompute": 0,
+            "newPipelines": 0,
+            "newTransmission": false,
+            "path": "Direct",
+            "pipelines": 4,
+            "stepMs": 6.739415999999999,
+            "uploads": 3
+          }
+        }
+      ]
+    },
+    {
+      "mode": "native-prior",
+      "round": 3,
+      "info": {
+        "adapter": "Apple M4",
+        "backend": "Metal",
+        "debug": false
+      },
+      "blocks": [
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 99.0397,
+          "over": true,
+          "submitMs": 67.7691,
+          "completeMedianMs": 28.5131,
+          "submitMedianMs": 17.9203,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 38.2777,
+          "over": true,
+          "submitMs": 21.7158,
+          "completeMedianMs": 13.0468,
+          "submitMedianMs": 0.831,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 7.7953,
+          "over": false,
+          "submitMs": 5.9296,
+          "completeMedianMs": 2.591,
+          "submitMedianMs": 0.6016,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 82.99,
+          "over": true,
+          "submitMs": 77.1311,
+          "completeMedianMs": 5.9867,
+          "submitMedianMs": 1.5982,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 27.5747,
+          "over": true,
+          "submitMs": 22.3293,
+          "completeMedianMs": 19.8271,
+          "submitMedianMs": 13.7292,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 26.9338,
+          "over": true,
+          "submitMs": 1.2064,
+          "completeMedianMs": 12.4976,
+          "submitMedianMs": 0.9175,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 4.7361,
+          "over": false,
+          "submitMs": 1.4252,
+          "completeMedianMs": 2.7039,
+          "submitMedianMs": 0.8515,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 32.8993,
+          "over": true,
+          "submitMs": 26.992,
+          "completeMedianMs": 5.1014,
+          "submitMedianMs": 1.6891,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 164.2207,
+          "over": true,
+          "submitMs": 127.7259,
+          "completeMedianMs": 22.4008,
+          "submitMedianMs": 15.0221,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 18.8002,
+          "over": true,
+          "submitMs": 2.1088,
+          "completeMedianMs": 9.3429,
+          "submitMedianMs": 0.9786,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.6897,
+          "over": false,
+          "submitMs": 0.9151,
+          "completeMedianMs": 2.7227,
+          "submitMedianMs": 0.9068,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 33.4979,
+          "over": true,
+          "submitMs": 28.3251,
+          "completeMedianMs": 5.2304,
+          "submitMedianMs": 1.5646,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 19.4686,
+          "over": true,
+          "submitMs": 15.9182,
+          "completeMedianMs": 22.0015,
+          "submitMedianMs": 16.6746,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 23.3396,
+          "over": true,
+          "submitMs": 2.1258,
+          "completeMedianMs": 12.4378,
+          "submitMedianMs": 0.9533,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 9.4342,
+          "over": false,
+          "submitMs": 0.936,
+          "completeMedianMs": 3.9808,
+          "submitMedianMs": 0.9106,
+          "updateMedianMs": null,
+          "first": {}
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 28.2615,
+          "over": true,
+          "submitMs": 21.9091,
+          "completeMedianMs": 4.8137,
+          "submitMedianMs": 1.49,
+          "updateMedianMs": null,
+          "first": {}
+        }
+      ]
+    },
+    {
+      "mode": "web",
+      "round": 3,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 66.835,
+          "over": true,
+          "submitMs": 13.89,
+          "completeMedianMs": 8.24,
+          "submitMedianMs": 1.17,
+          "updateMedianMs": 0.32,
+          "first": {
+            "syncMs": 5.539999961853027,
+            "updateMs": 0.8649997711181641,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 47.98,
+          "over": true,
+          "submitMs": 22.77,
+          "completeMedianMs": 8.66,
+          "submitMedianMs": 0.42,
+          "updateMedianMs": 0.015,
+          "first": {
+            "syncMs": 0.3250002861022949,
+            "updateMs": 0.0950002670288086,
+            "transferBytes": 1124,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 16.885,
+          "over": true,
+          "submitMs": 5.855,
+          "completeMedianMs": 2.425,
+          "submitMedianMs": 0.295,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 1060,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 113.595,
+          "over": true,
+          "submitMs": 39.41,
+          "completeMedianMs": 4.935,
+          "submitMedianMs": 0.44,
+          "updateMedianMs": 0.025,
+          "first": {
+            "syncMs": 10.90999984741211,
+            "updateMs": 0.2049999237060547,
+            "transferBytes": 3705244,
+            "envHits": 0,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 7.685,
+          "over": false,
+          "submitMs": 4.015,
+          "completeMedianMs": 4.68,
+          "submitMedianMs": 1.06,
+          "updateMedianMs": 0.28,
+          "first": {
+            "syncMs": 2.3949999809265137,
+            "updateMs": 0.6549997329711914,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 10.045,
+          "over": false,
+          "submitMs": 0.44,
+          "completeMedianMs": 8.58,
+          "submitMedianMs": 0.345,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.10000038146972656,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 3.115,
+          "over": false,
+          "submitMs": 0.375,
+          "completeMedianMs": 2.35,
+          "submitMedianMs": 0.29,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 8.625,
+          "over": false,
+          "submitMs": 3.415,
+          "completeMedianMs": 4.84,
+          "submitMedianMs": 0.405,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 3.010000228881836,
+            "updateMs": 0.02500009536743164,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 7.33,
+          "over": false,
+          "submitMs": 1.63,
+          "completeMedianMs": 4.13,
+          "submitMedianMs": 0.945,
+          "updateMedianMs": 0.285,
+          "first": {
+            "syncMs": 0.940000057220459,
+            "updateMs": 0.27499961853027344,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 10.025,
+          "over": false,
+          "submitMs": 0.465,
+          "completeMedianMs": 9.56,
+          "submitMedianMs": 0.375,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.125,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.575,
+          "over": false,
+          "submitMs": 0.375,
+          "completeMedianMs": 2.52,
+          "submitMedianMs": 0.305,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 8.8,
+          "over": false,
+          "submitMs": 3.695,
+          "completeMedianMs": 4.765,
+          "submitMedianMs": 0.365,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 3.059999942779541,
+            "updateMs": 0.019999980926513672,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 5.72,
+          "over": false,
+          "submitMs": 1.6,
+          "completeMedianMs": 4.335,
+          "submitMedianMs": 1.005,
+          "updateMedianMs": 0.3,
+          "first": {
+            "syncMs": 0.934999942779541,
+            "updateMs": 0.2850003242492676,
+            "transferBytes": 356208,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 9.68,
+          "over": false,
+          "submitMs": 0.415,
+          "completeMedianMs": 9.725,
+          "submitMedianMs": 0.35,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.09999990463256836,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 3.21,
+          "over": false,
+          "submitMs": 0.505,
+          "completeMedianMs": 2.525,
+          "submitMedianMs": 0.305,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 908,
+            "envHits": 0,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 7.435,
+          "over": false,
+          "submitMs": 2.7,
+          "completeMedianMs": 4.595,
+          "submitMedianMs": 0.355,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 2.3650002479553223,
+            "updateMs": 0.014999866485595703,
+            "transferBytes": 2656668,
+            "envHits": 1,
+            "envBakes": 0
+          }
+        }
+      ]
+    },
+    {
+      "mode": "web-prior",
+      "round": 3,
+      "info": {
+        "adapter": "apple",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 133.85,
+          "over": true,
+          "submitMs": 10.58,
+          "completeMedianMs": 6.275,
+          "submitMedianMs": 1.21,
+          "updateMedianMs": 0.325,
+          "first": {
+            "syncMs": 3.4000000953674316,
+            "updateMs": 0.9200000762939453,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 68.355,
+          "over": true,
+          "submitMs": 18.545,
+          "completeMedianMs": 8.4,
+          "submitMedianMs": 0.39,
+          "updateMedianMs": 0.015,
+          "first": {
+            "syncMs": 0.34999990463256836,
+            "updateMs": 0.06500005722045898,
+            "transferBytes": 1124,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 10.74,
+          "over": false,
+          "submitMs": 3.205,
+          "completeMedianMs": 2.22,
+          "submitMedianMs": 0.285,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 1060,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 67.535,
+          "over": true,
+          "submitMs": 32.44,
+          "completeMedianMs": 4.465,
+          "submitMedianMs": 0.445,
+          "updateMedianMs": 0.025,
+          "first": {
+            "syncMs": 7.889999866485596,
+            "updateMs": 0.21000003814697266,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 6.22,
+          "over": false,
+          "submitMs": 2.515,
+          "completeMedianMs": 4.35,
+          "submitMedianMs": 1.065,
+          "updateMedianMs": 0.305,
+          "first": {
+            "syncMs": 1.4800000190734863,
+            "updateMs": 0.2849998474121094,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 7.95,
+          "over": false,
+          "submitMs": 0.46,
+          "completeMedianMs": 8.36,
+          "submitMedianMs": 0.335,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.09999990463256836,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 2.455,
+          "over": false,
+          "submitMs": 0.31,
+          "completeMedianMs": 2.44,
+          "submitMedianMs": 0.305,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.005000114440917969,
+            "updateMs": 0.004999637603759766,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 26.89,
+          "over": true,
+          "submitMs": 18.31,
+          "completeMedianMs": 4.265,
+          "submitMedianMs": 0.405,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 3.5399999618530273,
+            "updateMs": 0.039999961853027344,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 5.645,
+          "over": false,
+          "submitMs": 1.655,
+          "completeMedianMs": 4.22,
+          "submitMedianMs": 0.945,
+          "updateMedianMs": 0.29,
+          "first": {
+            "syncMs": 0.880000114440918,
+            "updateMs": 0.2950000762939453,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.695,
+          "over": false,
+          "submitMs": 0.45,
+          "completeMedianMs": 8.53,
+          "submitMedianMs": 0.345,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.1100001335144043,
+            "updateMs": 0,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.63,
+          "over": false,
+          "submitMs": 0.335,
+          "completeMedianMs": 2.27,
+          "submitMedianMs": 0.295,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.005000114440917969,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 26.685,
+          "over": true,
+          "submitMs": 17.255,
+          "completeMedianMs": 4.45,
+          "submitMedianMs": 0.385,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 3.0999999046325684,
+            "updateMs": 0.010000228881835938,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 7.015,
+          "over": false,
+          "submitMs": 1.71,
+          "completeMedianMs": 4.17,
+          "submitMedianMs": 1,
+          "updateMedianMs": 0.3,
+          "first": {
+            "syncMs": 0.9649996757507324,
+            "updateMs": 0.309999942779541,
+            "transferBytes": 356208,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 9.72,
+          "over": false,
+          "submitMs": 0.43,
+          "completeMedianMs": 8.405,
+          "submitMedianMs": 0.335,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0.125,
+            "updateMs": 0.005000114440917969,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 2.415,
+          "over": false,
+          "submitMs": 0.35,
+          "completeMedianMs": 2.255,
+          "submitMedianMs": 0.27,
+          "updateMedianMs": 0.005,
+          "first": {
+            "syncMs": 0,
+            "updateMs": 0.009999752044677734,
+            "transferBytes": 908,
+            "envBakes": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 26.6,
+          "over": true,
+          "submitMs": 17.205,
+          "completeMedianMs": 4.27,
+          "submitMedianMs": 0.365,
+          "updateMedianMs": 0.02,
+          "first": {
+            "syncMs": 2.6649999618530273,
+            "updateMs": 0.015000343322753906,
+            "transferBytes": 3705244,
+            "envBakes": 1
+          }
+        }
+      ]
+    },
+    {
+      "mode": "three",
+      "round": 3,
+      "info": {
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "revision": "188"
+      },
+      "blocks": [
+        {
+          "chapter": 3,
+          "cycle": 0,
+          "firstMs": 18.22,
+          "over": true,
+          "submitMs": 16.06,
+          "completeMedianMs": 2.02,
+          "submitMedianMs": 0.7,
+          "updateMedianMs": 0.34,
+          "first": {
+            "updateMs": 0.945000171661377
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 0,
+          "firstMs": 17.32,
+          "over": true,
+          "submitMs": 5.33,
+          "completeMedianMs": 8.345,
+          "submitMedianMs": 0.115,
+          "updateMedianMs": 0.01,
+          "first": {
+            "updateMs": 0.06500005722045898
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 0,
+          "firstMs": 8.81,
+          "over": false,
+          "submitMs": 6.74,
+          "completeMedianMs": 2.255,
+          "submitMedianMs": 0.09,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.009999752044677734
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 0,
+          "firstMs": 69.905,
+          "over": true,
+          "submitMs": 64.73,
+          "completeMedianMs": 6.535,
+          "submitMedianMs": 0.415,
+          "updateMedianMs": 0.035,
+          "first": {
+            "updateMs": 0.30499982833862305
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 1,
+          "firstMs": 2.8,
+          "over": false,
+          "submitMs": 1.445,
+          "completeMedianMs": 2.715,
+          "submitMedianMs": 1.14,
+          "updateMedianMs": 0.715,
+          "first": {
+            "updateMs": 0.7249999046325684
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 1,
+          "firstMs": 11.77,
+          "over": false,
+          "submitMs": 0.11,
+          "completeMedianMs": 8.34,
+          "submitMedianMs": 0.135,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.004999637603759766
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 1,
+          "firstMs": 1.865,
+          "over": false,
+          "submitMs": 0.12,
+          "completeMedianMs": 1.97,
+          "submitMedianMs": 0.08,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 1,
+          "firstMs": 5.78,
+          "over": false,
+          "submitMs": 0.245,
+          "completeMedianMs": 5.315,
+          "submitMedianMs": 0.25,
+          "updateMedianMs": 0.025,
+          "first": {
+            "updateMs": 0.024999618530273438
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 2,
+          "firstMs": 1.935,
+          "over": false,
+          "submitMs": 1.08,
+          "completeMedianMs": 2.35,
+          "submitMedianMs": 1.015,
+          "updateMedianMs": 0.715,
+          "first": {
+            "updateMs": 0.6500000953674316
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 2,
+          "firstMs": 8.565,
+          "over": false,
+          "submitMs": 0.075,
+          "completeMedianMs": 8.505,
+          "submitMedianMs": 0.115,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 2,
+          "firstMs": 2.69,
+          "over": false,
+          "submitMs": 0.155,
+          "completeMedianMs": 2.125,
+          "submitMedianMs": 0.08,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 2,
+          "firstMs": 5.5,
+          "over": false,
+          "submitMs": 0.31,
+          "completeMedianMs": 5.515,
+          "submitMedianMs": 0.27,
+          "updateMedianMs": 0.02,
+          "first": {
+            "updateMs": 0.02500009536743164
+          }
+        },
+        {
+          "chapter": 3,
+          "cycle": 3,
+          "firstMs": 2.57,
+          "over": false,
+          "submitMs": 1.16,
+          "completeMedianMs": 2.42,
+          "submitMedianMs": 0.99,
+          "updateMedianMs": 0.715,
+          "first": {
+            "updateMs": 0.7300000190734863
+          }
+        },
+        {
+          "chapter": 0,
+          "cycle": 3,
+          "firstMs": 8.22,
+          "over": false,
+          "submitMs": 0.09,
+          "completeMedianMs": 7.895,
+          "submitMedianMs": 0.1,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.009999752044677734
+          }
+        },
+        {
+          "chapter": 1,
+          "cycle": 3,
+          "firstMs": 3.82,
+          "over": false,
+          "submitMs": 0.115,
+          "completeMedianMs": 1.83,
+          "submitMedianMs": 0.065,
+          "updateMedianMs": 0.005,
+          "first": {
+            "updateMs": 0.005000114440917969
+          }
+        },
+        {
+          "chapter": 2,
+          "cycle": 3,
+          "firstMs": 3.9,
+          "over": false,
+          "submitMs": 0.14,
+          "completeMedianMs": 4.345,
+          "submitMedianMs": 0.17,
+          "updateMedianMs": 0.02,
+          "first": {
+            "updateMs": 0.010000228881835938
+          }
+        }
+      ]
+    }
+  ]
+}

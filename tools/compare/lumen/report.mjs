@@ -11,6 +11,20 @@ const sdk = resolve('target/tide3d-three');
 const three = resolve(process.env.THREE_DIR || '../three.js', 'build');
 const src = resolve('tools/compare/lumen');
 const metrics = summarize(JSON.parse(read(join(root, 'results.json'))));
+const switches = join(root, 'switch.json');
+if (existsSync(switches)) {
+  const { meta, rows } = JSON.parse(read(switches));
+  assert.equal(meta.rev, metrics.meta.tide, 'Lifecycle samples belong to a different revision');
+  assert.equal(meta.chrome, metrics.meta.chrome);
+  assert.equal(meta.width, metrics.meta.width);
+  assert.equal(meta.height, metrics.meta.height);
+  for (const row of metrics.rows) {
+    const current = rows.find((x) => x.mode === row.host && x.chapter === row.chapter);
+    assert(current && current.returns === meta.rounds * (meta.cycles - 1));
+    row.visits = current;
+    row.priorVisits = rows.find((x) => x.mode === row.host + '-prior' && x.chapter === row.chapter);
+  }
+}
 write(join(dest, 'summary.json'), JSON.stringify(metrics, null, 2));
 const previous = join(root, 'baseline.json');
 const baseline = existsSync(previous) ? JSON.parse(read(previous)) : null;
@@ -18,7 +32,7 @@ if (baseline) {
   for (const k of ['width', 'height', 'frames', 'warm', 'revision', 'adapter']) {
     assert.deepEqual(baseline.meta[k], metrics.meta[k], 'Incompatible baseline field ' + k);
   }
-  assert.deepEqual(baseline.meta.stills, metrics.meta.stills.slice(0,baseline.meta.stills.length));
+  assert.deepEqual(baseline.meta.stills, metrics.meta.stills.slice(0, baseline.meta.stills.length));
   assert.equal(baseline.rows.length, baseline.meta.stills.length * 3);
 }
 let js = 'const report=' + JSON.stringify({ ...metrics, baseline }) + ';\n';

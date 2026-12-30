@@ -1,7 +1,8 @@
 // No energy sampling or image readback inside these serial completion intervals.
 import { strict as assert } from 'node:assert';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { cpus } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { launch } from '../browser.mjs';
 import { native, web, stills } from './hosts.mjs';
@@ -15,6 +16,17 @@ const width = 1920,
   cycles = 4;
 const hosts = ['three', 'web', 'native'];
 const rev = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+function load() {
+  let total = 0,
+    idle = 0;
+  for (const { times } of cpus()) {
+    idle += times.idle;
+    total += Object.values(times).reduce((a, b) => a + b, 0);
+  }
+  return { total, idle };
+}
+const priorRevision = before ? readFileSync(join(before, 'revision.txt'), 'utf8').trim() : null;
+if (before) assert.match(priorRevision, /^[a-f0-9]{7,40}$/);
 const runs = [];
 mkdirSync(out, { recursive: true });
 const browser = await launch();
@@ -49,7 +61,10 @@ try {
           : {}),
       });
       try {
+        const start = load();
         const sample = await job.run([total, 1, 0]);
+        const end = load();
+        const cpuBusy = 1 - (end.idle - start.idle) / (end.total - start.total);
         const blocks = visits(sample, sequence, cycles);
         if (mode === 'native') {
           const frames = sample.trace;
@@ -69,7 +84,7 @@ try {
             sample.probe.reduce((n, f) => n + f.envHits, 0),
             cycles - 1,
           );
-        runs.push({ mode, round, info: job.info, blocks });
+        runs.push({ mode, round, cpuBusy, info: job.info, blocks });
         console.log(
           round,
           mode,
@@ -89,7 +104,7 @@ try {
     span,
     cycles,
     rounds: stills.length,
-    prior: before ? '203f4ff' : null,
+    prior: priorRevision,
   };
   const rows = aggregate(runs);
   writeFileSync(join(out, 'visits.json'), JSON.stringify({ meta, runs }, null, 2));

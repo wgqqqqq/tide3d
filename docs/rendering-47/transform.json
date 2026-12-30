@@ -1,0 +1,28 @@
+{
+  "scope": "CPU matrix generation into a reused f32 buffer only, excluding scene sync and rendering",
+  "count": 5000,
+  "frames": 120,
+  "warmup": 16,
+  "hz": 60,
+  "rustMs": {
+    "p50": 0.141375,
+    "p95": 0.273833
+  },
+  "parity": {
+    "times": [
+      0,
+      1.25,
+      3.75
+    ],
+    "matrices": 15000,
+    "floats": 240000,
+    "maxAbs": 0,
+    "differingMatrices": 0
+  },
+  "sourceSha256": "fc01cf0a280c897cdb14be0564cd7bc7dd2d7258d1e3b2a413945f4463171d82",
+  "rustSha256": "edea591334d86a1ef86ef02cb592ed42020d0efbc9c12624d248d54370c15b72",
+  "three": "188",
+  "cpu": "Apple M4",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "flags": "--edition=2024 -O"
+}

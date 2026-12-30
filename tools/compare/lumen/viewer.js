@@ -112,16 +112,29 @@ function records(index) {
     '<span class="meter"><i style="width:' +
     (100 * r[k]) / Math.max(...current.map((a) => a[k])) +
     '%"></i></span>';
+  const entry = (r) => {
+    const record = report.rows.find((a) => a.chapter === index && a.host === r.host);
+    const visit = previous ? record.priorVisits : record.visits;
+    return visit
+      ? visit.reentry.toFixed(2) +
+          ' ms<small class="pair">' +
+          visit.over +
+          ' / ' +
+          visit.returns +
+          '</small>'
+      : '—';
+  };
   document.querySelector('tbody').innerHTML = current
     .map(
       (r) => `<tr>
-   <td>${hosts[r.host][0]}<small>${hosts[r.host][1]}</small></td>
+   <td>${hosts[r.host][0]}${r.systemCpuBusy.some((v) => v >= 0.83) ? ' †' : ''}<small>${hosts[r.host][1]}</small></td>
    <td>${metric(r, 'serial')}${r.serial.toFixed(1)}</td>
    <td>${r.p99.toFixed(2)} ms</td>
    <td>${r.paced.toFixed(1)}</td>
    <td>${r.jank}</td>
    <td>${r.watts.toFixed(2)} W<small class="pair">${r.samples.map((v) => v.toFixed(2)).join(' / ')}</small></td>
    <td>${metric(r, 'mj')}${r.mj.toFixed(1)} mJ</td>
+   <td>${entry(r)}</td>
    <td>${r.host === 'three' ? '基准' : r.mae.toFixed(3)}</td>
  </tr>`,
     )
