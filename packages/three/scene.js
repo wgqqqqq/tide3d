@@ -817,7 +817,12 @@ export class SceneSync {
           : null;
       }
       b.objects.push(object);
-      if (object !== sky && !screen) outputTarget?.[observeDraw]?.(object, g, side);
+      if (object !== sky && !screen && outputTarget?.[observeDraw]) {
+        // Deformed objects own a single-object batch. Observe those after
+        // geometry sync so consumers can reuse its resolved vertex stream.
+        if (hasPose(object)) b.poseSide = side;
+        else outputTarget[observeDraw](object, g, side);
+      }
     });
     if (counters.transmissionBatches) {
       counters.transmissionLayers = Math.min(8, counters.transmissionBatches);
@@ -829,7 +834,12 @@ export class SceneSync {
         )
       )
         fail('transmissionResolutionScale must be in (0, 1]');
-      if (transmissionScale !== 1) materialRows.push(16777234, transmissionScale, 0, 0, 0, 0);
+      // r188's WebGPU RenderList puts glass and ordinary transparent
+      // objects in one list. WebGLRenderLists draws the glass list first.
+      const interleave =
+        renderer?.isWebGPURenderer && sortSources.length > counters.transmissionBatches;
+      if (transmissionScale !== 1 || interleave)
+        materialRows.push(16777234, transmissionScale, interleave ? 1 : 0, 0, 0, 0);
     }
     for (let i = 0; i < sortSources.length; i++) {
       const source = sortSources[i];
@@ -906,6 +916,8 @@ export class SceneSync {
         this.#images,
         counters,
       );
+      if (outputTarget?.[observeDraw] && hasPose(mesh) && !b.screen && mesh !== sky)
+        outputTarget[observeDraw](mesh, b.source, b.poseSide, b.pose?.attributes.position);
       if (replaced) uploads++;
       if (b.surface) this.#surfaces.sync(backend, b, replaced, counters);
       b.lastTarget = target;

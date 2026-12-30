@@ -1,7 +1,7 @@
 // Material expressions lower to the same GLSL ES path as authored ShaderMaterial.
 // The renderer retains the resulting shader, sampler and instance bindings.
 import { Color, ShaderMaterial, Vector3 } from './three.core.js';
-import { widthOf, componentWrite } from './node-expressions.js';
+import { comparisons, componentWrite, predicateWidth, widthOf } from './node-expressions.js';
 
 const type = (w) => (w === 1 ? 'float' : 'vec' + w);
 const expression = (code, w) => ({ code, w });
@@ -73,10 +73,11 @@ class Compiler {
     return name;
   }
   input(n, kind) {
-    let key = this.names.get(n);
+    const identity = n.isLiteral ? (Object.is(n.value, -0) ? '-0' : n.value) : n;
+    let key = this.names.get(identity);
     if (!key) {
       key = this.bind('nodeArg' + this.names.size, kind, n);
-      this.names.set(n, key);
+      this.names.set(identity, key);
     }
     return key;
   }
@@ -126,13 +127,29 @@ class Compiler {
       );
       return expression(type(a.w) + '(' + parts.join(',') + ')', a.w);
     }
-    if (op === 'select') {
-      if (a.w !== 1) throw TypeError('select expects a scalar condition');
-      const w = Math.max(b.w, args[2].w);
+    if (op === 'select' || op === 'branchSelect') {
+      const w = predicateWidth(
+        op,
+        args.map((x) => x.w),
+      );
+      if (a.w !== 1)
+        return expression(
+          `mix(${vector(args[2], w)},${vector(b, w)},notEqual(${a.code},vec${w}(0.0)))`,
+          w,
+        );
       return expression('(' + c[0] + '!=0.0?' + vector(b, w) + ':' + vector(args[2], w) + ')', w);
     }
+    if (op === 'all' || op === 'any') {
+      predicateWidth(op, [a.w]);
+      return expression(`(${op}(notEqual(${a.code},vec${a.w}(0.0)))?1.0:0.0)`, 1);
+    }
+    if (op === 'not' && a.w > 1)
+      return expression(`vec${a.w}(equal(${a.code},vec${a.w}(0.0)))`, a.w);
     if (op === 'and' || op === 'or' || op === 'not') {
-      if (args.some((x) => x.w !== 1)) throw TypeError('Standalone logic expects scalars');
+      predicateWidth(
+        op,
+        args.map((x) => x.w),
+      );
       const condition =
         op === 'not'
           ? c[0] + '==0.0'
@@ -143,9 +160,10 @@ class Compiler {
       const w = Math.max(...args.map((x) => x.w));
       return expression('atan(' + args.map((arg) => vector(arg, w)).join(',') + ')', w);
     }
-    if (op === 'lessThan' || op === 'greaterThan') {
-      if (a.w !== 1 || b.w !== 1) throw TypeError('Standalone node comparison expects scalars');
-      return expression('(' + a.code + (op === 'lessThan' ? '<' : '>') + b.code + '?1.0:0.0)', 1);
+    if (Object.hasOwn(comparisons, op)) {
+      const w = predicateWidth(op, [a.w, b.w]);
+      if (w > 1) return expression(`vec${w}(${op}(${vector(a, w)},${vector(b, w)}))`, w);
+      return expression('(' + a.code + comparisons[op] + b.code + '?1.0:0.0)', 1);
     }
     if (op === 'vec2' || op === 'vec3' || op === 'vec4') {
       const w = Number(op[3]);
@@ -355,7 +373,9 @@ function compileMesh(m, lights) {
   }
   const opacity = m.opacityNode ? c.code(m.opacityNode, 1) : c.field(m, 'opacity');
   const alphaTest = c.field(m, 'alphaTest');
-  const mask = m.maskNode ? c.code(m.maskNode, 1) : null;
+  const coverage = m.maskNode && c.emit(m.maskNode);
+  if (coverage && coverage.w !== 1) throw TypeError('maskNode requires a scalar condition');
+  const mask = coverage?.code;
   const body = c.statements;
   c.statements = '';
   c.outputReady = true;

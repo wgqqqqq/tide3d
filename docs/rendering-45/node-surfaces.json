@@ -1,0 +1,312 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "source": "964cd64384b342f68563ae8f36e3a306068bc5146cc3c0939d8319b40830a7aa",
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "tideDraws": {
+    "nodeProgramMeshes": 2,
+    "nodeShaderMeshes": 0,
+    "nodeSurfaceMeshes": 2
+  },
+  "browser": "159.0.8154.113",
+  "width": 640,
+  "height": 400,
+  "samples": 4,
+  "nativeCapture": "offscreen",
+  "changes": {
+    "upstream": {
+      "cast": {
+        "mae": 1.9263,
+        "changedPixels": 13100,
+        "pixelsOver2": 12512,
+        "pctOver16": 4.202
+      },
+      "receive": {
+        "mae": 1.9263,
+        "changedPixels": 13100,
+        "pixelsOver2": 12512,
+        "pctOver16": 4.202
+      },
+      "environment": {
+        "mae": 31.9538,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "uniform": {
+        "mae": 59.328,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "control": {
+        "mae": 23.6726,
+        "changedPixels": 140000,
+        "pixelsOver2": 140000,
+        "pctOver16": 54.688
+      },
+      "lanes": {
+        "mae": 41.7781,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "reduce": {
+        "mae": 33.9387,
+        "changedPixels": 119455,
+        "pixelsOver2": 119455,
+        "pctOver16": 46.662
+      }
+    },
+    "web": {
+      "cast": {
+        "mae": 1.9264,
+        "changedPixels": 13101,
+        "pixelsOver2": 12513,
+        "pctOver16": 4.202
+      },
+      "receive": {
+        "mae": 1.9264,
+        "changedPixels": 13101,
+        "pixelsOver2": 12513,
+        "pctOver16": 4.202
+      },
+      "environment": {
+        "mae": 31.9524,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "uniform": {
+        "mae": 59.3256,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "control": {
+        "mae": 23.6717,
+        "changedPixels": 140000,
+        "pixelsOver2": 140000,
+        "pctOver16": 54.688
+      },
+      "lanes": {
+        "mae": 41.7785,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "reduce": {
+        "mae": 33.9382,
+        "changedPixels": 119455,
+        "pixelsOver2": 119455,
+        "pctOver16": 46.662
+      }
+    },
+    "native": {
+      "cast": {
+        "mae": 1.9264,
+        "changedPixels": 13101,
+        "pixelsOver2": 12513,
+        "pctOver16": 4.202
+      },
+      "receive": {
+        "mae": 1.9264,
+        "changedPixels": 13101,
+        "pixelsOver2": 12513,
+        "pctOver16": 4.202
+      },
+      "environment": {
+        "mae": 31.9524,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "uniform": {
+        "mae": 59.3256,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "control": {
+        "mae": 23.6717,
+        "changedPixels": 140000,
+        "pixelsOver2": 140000,
+        "pctOver16": 54.688
+      },
+      "lanes": {
+        "mae": 41.7785,
+        "changedPixels": 199290,
+        "pixelsOver2": 199290,
+        "pctOver16": 77.848
+      },
+      "reduce": {
+        "mae": 33.9382,
+        "changedPixels": 119455,
+        "pixelsOver2": 119455,
+        "pctOver16": 46.662
+      }
+    }
+  },
+  "comparisons": {
+    "base": {
+      "web": {
+        "mae": 0.0029,
+        "changedPixels": 2216,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0029,
+        "changedPixels": 2216,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "cast": {
+      "web": {
+        "mae": 0.0025,
+        "changedPixels": 1921,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0025,
+        "changedPixels": 1921,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "receive": {
+      "web": {
+        "mae": 0.0025,
+        "changedPixels": 1921,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0025,
+        "changedPixels": 1921,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "environment": {
+      "web": {
+        "mae": 0.0019,
+        "changedPixels": 1348,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0019,
+        "changedPixels": 1350,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 2,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "uniform": {
+      "web": {
+        "mae": 0.0012,
+        "changedPixels": 944,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0012,
+        "changedPixels": 942,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 2,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "control": {
+      "web": {
+        "mae": 0.002,
+        "changedPixels": 1558,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.002,
+        "changedPixels": 1557,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 1,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "lanes": {
+      "web": {
+        "mae": 0.0037,
+        "changedPixels": 2797,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0037,
+        "changedPixels": 2797,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "reduce": {
+      "web": {
+        "mae": 0.0026,
+        "changedPixels": 2003,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "native": {
+        "mae": 0.0026,
+        "changedPixels": 2003,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    }
+  }
+}

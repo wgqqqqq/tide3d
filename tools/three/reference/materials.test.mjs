@@ -88,13 +88,15 @@ test('per-mesh flags, texture wrapping and unversioned changes invalidate matchi
   assert.equal(backend.data[14], 0x00ff00);
   m.map = new T.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);
   assert.equal(draw().materialBytes, 72);
-  assert.equal(backend.data[4], 32 | 64);
+  // The packed texture flags also retain the default FrontSide bit.
+  const front = 1 << 11;
+  assert.equal(backend.data[4], front | 32 | 64);
   m.map.wrapT = T.RepeatWrapping;
   m.toneMapped = false;
   draw(2);
-  assert.equal(backend.data[4], 32 | 256);
+  assert.equal(backend.data[4], front | 32 | 256);
   draw();
-  assert.equal(backend.data[4], 32);
+  assert.equal(backend.data[4], front | 32);
   copy.receiveShadow = false;
   assert.equal(draw().materialSlots, 1);
   assert.equal(backend.data.length, 8);

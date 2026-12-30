@@ -139,6 +139,21 @@ material.roughnessNode = Fn(() => {
 
 `Loop` expands a constant count or a single integer range while building the graph. For example, `Loop({ name: 'j', start: 5, end: 1, condition: '>=', update: 2 }, ({ j }) => { ... })` visits 5, 3 and 1. Indices use floating-point arithmetic in the material. Keep graph-building callbacks free of JavaScript side effects. Up to 32 iterations may expand across one outer `Fn`, including nested loops. The existing shader instruction budget still applies. Use a uniform inside the body for dynamic decisions. Dynamic loop bounds, storage writes in material loops and chained storage branches are unsupported.
 
+Use `Switch(style).Case(1, 2, callback).Default(fallback)` inside `Fn` to share a branch across multiple labels. The first matching case wins. The selector captures the value at entry. Vector comparison results can select individual channels or reduce to a scalar for `If` with `all()` or `any()`.
+
+```ts
+import { Fn, Switch, positionWorld, uniform, uv, vec3 } from '@tide3d/three/tsl';
+
+const style = uniform(1);
+material.colorNode = Fn(() => {
+  const tint = vec3(1).toVar();
+  Switch(style)
+    .Case(1, 2, () => tint.assign(positionWorld.greaterThan(0.2).select(1, 0.2)))
+    .Default(() => tint.assign(uv().greaterThanEqual(0.2).all().select(vec3(0.7), vec3(0.1))));
+  return tint;
+})();
+```
+
 #### Direct output
 
 Use `DirectRenderPipeline` to process an entire canvas with a shared output program in the material shaders. Solid scene backgrounds use a far-plane draw. This path requires the strict WebGPU renderer and an initialized device. It rejects texture backgrounds, custom shaders, per-material `outputNode`, transmission, cube reflection modes and normal debug materials. Transparent colors blend after processing.
@@ -357,7 +372,7 @@ renderer.setAnimationLoop(() => pipeline.render());
 // Stop the animation loop and call pipeline.dispose() on teardown.
 ```
 
-This path targets opaque metallic surfaces on a centered perspective camera with `0 < near < far < 65504`. Supply environmental lighting for screen misses. Use `NoToneMapping` or `ACESFilmicToneMapping`. The renderer captures packed view normals and metalness/roughness, specular reflectance and view distance, and linear scene color. It traces up to 256 steps with optional five-step refinement. A separate resolve filters reflected radiance and coverage together with a roughness-dependent kernel. These four single-sample RGBA16F images cost 32 bytes per pixel before depth attachments. Changing `intensity.value` (0–1) changes the contribution. `blurQuality` (1, 2 or 3) adjusts the spatial sample count. Shader-only surfaces and transparent layers cannot supply the opaque depth buffers.
+This path targets opaque metallic surfaces on a centered perspective camera with `0 < near < far < 65504`. Supply environmental lighting for screen misses. Use `NoToneMapping` or `ACESFilmicToneMapping`. The renderer captures packed view normals and metalness/roughness, specular reflectance and view distance, and linear scene color. It traces up to 256 steps with optional five-step refinement. The four full-size single-sample RGBA16F images cost 32 bytes per pixel before depth attachments. When blur is enabled, four additional targets sample premultiplied radiance and coverage at half through one-sixteenth resolution, adding about 1 MiB at 768 × 512. Squared roughness selects between adjacent levels. The `smaa` approximation applies directional edge filtering to the linear composite before tone mapping and needs one more full-size target (3 MiB at that resolution). Changing `intensity.value` (0–1) changes the contribution. `blurQuality` (1, 2 or 3) adjusts the spatial sample count. Shader-only surfaces and transparent layers cannot supply the opaque depth buffers.
 
 With `temporal` enabled, each pipeline retains one previous frame of linear scene color and reflectance with view distance. This adds two RGBA16F images (16 bytes per pixel, 6 MiB at 768 × 512), excluding depth attachments. The GPU projects each hit into the previous camera and checks depth and color before blending up to half of the previous scene sample. Each draw still traces the current frame. The history contains no resolved reflections.
 
@@ -365,7 +380,7 @@ With `temporal` enabled, each pipeline retains one previous frame of linear scen
 
 The supported r188 mirror graph with `reprojectedBeauty` selects temporal sampling automatically. Octahedral normals and paired metalness/roughness use separate passes. For rigid meshes, the depth pass records the visible mesh's previous world transform by object identity. Moving a parent also counts. At a reflected hit, the shader checks current depth and maps the local surface point to the previous view. A new mesh or a revised position/index buffer rejects old samples. Mark changed attributes with `needsUpdate`.
 
-`pipeline.info.motionDraws` counts motion draws, including invalidation masks. Static objects need no additional draw. The first changed view allocates one extra RGBA16F target (3 MiB at 768 × 512 before depth storage), reused until temporal sampling stops or the pipeline releases the effect. The pass uses the mesh's triangle coverage with a depth check. Coplanar surfaces, clipped or cutout edges and shader deformation may still be ambiguous. For instanced, skinned, morphing or CPU-expanded geometry in the opaque prepass, `pipeline.info.motionFallback` reports that the view uses current-frame reflections. There is no general-purpose velocity attachment. There is no stochastic denoising or offscreen geometry. The `smaa` wrapper on the reflection graph uses a spatial edge approximation (`pipeline.info.antialias === 'spatial-edge'`). Direct output of arbitrary MRT attachments and unrelated postprocessing graphs remains unsupported. See [BokehPass](../engine/RENDERING.md) for thin-lens depth of field.
+`pipeline.info.motionDraws` counts motion draws, including invalidation masks. Static objects need no additional draw. The first changed view allocates one extra RGBA16F target (3 MiB at 768 × 512 before depth storage), reused until temporal sampling stops or the pipeline releases the effect. The pass uses the mesh's triangle coverage with a depth check. Coplanar surfaces, clipped or cutout edges and shader deformation may still be ambiguous. Skinned meshes use the previous and current bone palettes in the motion vertex shader. The compute skin path supports up to 128 bones per mesh with non-interleaved position, skin index and weight data. For morphs and CPU-resolved poses, the pipeline snapshots the resolved positions on change (up to two 12-byte copies per vertex). It never changes the application's geometry. Changing the index range or rebinding a skeleton invalidates correspondence. Unused draw buffers retire after four quiet frames or a history cut. Instancing, expanded geometry and unsupported skin layouts in the opaque prepass set `pipeline.info.motionFallback` and use current-frame reflections for the view. There is no general-purpose velocity attachment. There is no stochastic denoising or offscreen geometry. The `smaa` wrapper on the reflection graph uses a spatial edge approximation (`pipeline.info.antialias === 'spatial-edge'`). Direct output of arbitrary MRT attachments and unrelated postprocessing graphs remains unsupported. See [BokehPass](../engine/RENDERING.md) for thin-lens depth of field.
 
 ### Dynamic reflection probe
 

@@ -89,6 +89,8 @@ fn brush_frame(world: vec3f, uv: vec2f, n: vec3f, direction: vec2f, tangent: vec
 }
 
 struct PhysicalLayers {
+    dielectric_f0: vec3f, // excludes the conductor's share of the base colour
+    f90: f32, // grazing reflectance after specular intensity and metalness
     film: vec4f, // blended Fresnel, film strength
     sheen: vec4f, // linear tint, roughness
     sheen_max: f32,

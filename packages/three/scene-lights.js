@@ -445,19 +445,25 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
   )
     fail('scene.environmentRotation supports a finite Y rotation only');
   const { source, flipY } = map;
-  // The ordinary sky mesh caches a display-encoded RGBA8 proxy. When
-  // glass and the sky share an HDR source, retain the probe's north-first
-  // linear image for the opaque capture, independent of the display curve.
-  // The GPU can filter the shared, resident linear panorama. Use the
-  // same filtered cube for the displayed background and all refraction inputs.
+  // A shared sharp HDR backdrop retains the probe's linear image. It is
+  // filtered before display mapping and is also the source for refraction.
   const blur = sourceMap === scene.background ? (scene.backgroundBlurriness ?? 0) : 0;
   // r188 samples a PMREM background by roughness, even at zero blur.
   // Its lighting and sky share the prefiltered mips and independent yaw.
   const pmrem = sourceMap === scene.background && sourceMap.isPMREMTexture === true;
-  const linearSky = transmitting && hdr && sourceMap === scene.background && !blur && !pmrem;
+  const sharedHDR = hdr && sourceMap === scene.background && !blur && !pmrem;
+  const panoramaSky = sharedHDR && !sourceMap.isCubeTexture;
+  const linearSky = panoramaSky || (sharedHDR && transmitting);
   const cube = !linearSky && backend.environment_cube ? probeCube(map) : undefined;
   if (linearSky || blur > 0 || pmrem)
-    view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, blur, +pmrem, 0);
+    view.push(
+      16777218,
+      scene.backgroundIntensity ?? 1,
+      flipY ? 1 : -1,
+      blur,
+      panoramaSky ? 2 : +pmrem,
+      0,
+    );
   let current = resources.light('environment');
   if (
     !current ||
@@ -527,6 +533,7 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
         ? 'equirectangular-hdr'
         : 'equirectangular';
   counters.environmentIntensity = intensity;
+  if (panoramaSky) return 'linear-hdr';
   if (!cube || !scene.background?.isCubeTexture) return false;
   if (sourceMap === scene.background) return true;
   if (

@@ -22,6 +22,14 @@ export {
   PI,
   TWO_PI,
   atan,
+  equal,
+  notEqual,
+  lessThan,
+  greaterThan,
+  lessThanEqual,
+  greaterThanEqual,
+  all,
+  any,
   select,
   positionLocal,
   mx_fractal_noise_float,
@@ -276,5 +284,5 @@ export {
   reprojectedBeauty,
 } from './screen-space.js';
 
-export { If, Loop, Break, Continue } from './node-control.js';
+export { If, Switch, Loop, Break, Continue } from './node-control.js';
 export * from './compute-nodes.js';

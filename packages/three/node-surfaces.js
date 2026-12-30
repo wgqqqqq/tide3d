@@ -63,7 +63,7 @@ function evaluateFactor(node, elapsed, seen) {
   }
   if (!args.length) return /^vec[234]$/.test(op) ? { values: Array(Number(op[3])).fill(0) } : null;
   // A conditional write must execute on the fragment path.
-  if (op === 'select') return null;
+  if (op === 'select' || op === 'branchSelect') return null;
   const parts = args.map((a) => factor(a, elapsed, seen));
   if (parts.includes(null)) return null;
   const [a] = parts;

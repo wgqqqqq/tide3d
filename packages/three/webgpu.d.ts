@@ -60,6 +60,12 @@ export interface NodeExpression {
   mod(value: NodeInput): NodeExpression;
   greaterThan(value: NodeInput): NodeExpression;
   lessThan(value: NodeInput): NodeExpression;
+  greaterThanEqual(value: NodeInput): NodeExpression;
+  lessThanEqual(value: NodeInput): NodeExpression;
+  equal(value: NodeInput): NodeExpression;
+  notEqual(value: NodeInput): NodeExpression;
+  all(): NodeExpression;
+  any(): NodeExpression;
   atan(x?: NodeInput): NodeExpression;
   and(value: NodeInput): NodeExpression;
   or(value: NodeInput): NodeExpression;
@@ -146,6 +152,14 @@ export const frontFacing: NodeExpression;
 export const PI: NodeExpression;
 export const TWO_PI: NodeExpression;
 export function atan(y: NodeInput, x?: NodeInput): NodeExpression;
+export function equal(a: NodeInput, b: NodeInput): NodeExpression;
+export function notEqual(a: NodeInput, b: NodeInput): NodeExpression;
+export function lessThan(a: NodeInput, b: NodeInput): NodeExpression;
+export function greaterThan(a: NodeInput, b: NodeInput): NodeExpression;
+export function lessThanEqual(a: NodeInput, b: NodeInput): NodeExpression;
+export function greaterThanEqual(a: NodeInput, b: NodeInput): NodeExpression;
+export function all(value: NodeInput): NodeExpression;
+export function any(value: NodeInput): NodeExpression;
 export function select(test: NodeInput, yes: NodeInput, no: NodeInput): NodeExpression;
 export function uv(): NodeExpression;
 export function float(x?: NodeInput): NodeExpression;
@@ -235,6 +249,11 @@ export interface Conditional {
   Else(body: () => void): void;
 }
 export function If(test: NodeExpression, body: () => void): Conditional;
+interface SwitchChain {
+  Case(first: NodeInput, ...rest: [...NodeInput[], () => void]): SwitchChain;
+  Default(body: () => void): void;
+}
+export function Switch(value: NodeInput): Pick<SwitchChain, 'Case'>;
 export interface LoopRange<Name extends string = 'i'> {
   name?: Name;
   start?: number;

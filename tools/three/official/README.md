@@ -31,6 +31,14 @@ node tools/three/official/verify.mjs
 
 截图采用 768 × 512，第 12 个固定步。按需绘制的玻璃示例在没有回调时由宿主重绘。首先比较视图矩阵、投影矩阵、尺寸与时钟，再算 RGB 每通道平均绝对误差（0–255）。交互检查用第 14 帧，动作混合用第 104 帧。基准输出作为参照，实测画面有像素差异时保守标为近似。完整只代表对应检查项，未执行项单列。未测稳态 FPS、功耗或真机性能。
 
+## Alpha-2 第四十五轮
+
+[验收记录](../../../docs/alpha-2-rendering-45.zh-CN.md) · [逐项数据](../../../docs/rendering-45/official.json) · [基线](../../../docs/rendering-44b/official.json)
+
+- 原生使用 `OFFICIAL_WINDOW=0` 或默认值。无头 Chromium、QuickJS 和 Metal 离屏运行全部 64 项。执行上方四个独立实验后再生成报告，共 38 种状态。录制和验收期间保持同一组环境变量。
+- 对照 `5369cd5`。如果保留了 R44 第二阶段归档，在运行 `report.mjs` 前指定 `export OFFICIAL_PREVIOUS=/path/to/r44b/official`。该目录应有 `three/`、`web/`、`macos/` 及各自的原始记录和主图。工具核对相机、源码摘要与主图哈希后，允许在“滑动对比与像素差异图”内选择同一宿主的两轮主图。无归档时只对照仓库记录的历史指标。
+- 30 个带开关的示例另算效果区 MAE。以本轮原版主图与关闭效果的截图为准，取任一 RGB 通道变化超过 2 的像素。只用这个固定区域分别比较新旧两轮 Tide3D 主图与本轮原版。这样可以分开判断全图误差和受效果影响区域的误差。
+
 ## Alpha-2 第四十四轮第二阶段
 
 [验收记录](../../../docs/alpha-2-rendering-44b.zh-CN.md) · [逐项数据](../../../docs/rendering-44b/official.json) · [前一阶段](../../../docs/rendering-44/official.json)

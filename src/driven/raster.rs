@@ -100,6 +100,7 @@ pub(crate) struct TransparentBatch {
 pub(crate) struct HostView {
     pub transparent: std::collections::HashMap<u32, TransparentBatch>,
     pub transmission_scale: Option<f32>,
+    pub interleave_transmission: bool,
     pub less_equal_depth: bool,
     pub exposure: Option<f32>,
     /// 0 disabled, 1 ACES, 2 Neutral, 3 Linear, 4 Reinhard.
@@ -445,6 +446,12 @@ fn view_bind(
                 binding: 7,
                 resource: gpu::BindingResource::TextureView(source),
             },
+            // Keep the linear sky resident when the refraction pass rebinds
+            // slot 7 to a captured scene. Both views can share one texture.
+            gpu::BindGroupEntry {
+                binding: 8,
+                resource: gpu::BindingResource::TextureView(&env.transmission),
+            },
         ],
     })
 }
@@ -524,6 +531,7 @@ impl Raster {
                 cube(4),
                 sampled(6),
                 sampled(7),
+                sampled(8),
             ],
         });
         let source_layout = capable.then(|| {
@@ -1721,6 +1729,10 @@ impl Raster {
         queue.write_buffer(&self.camera, 0, &bytes[..len]);
         old[..len].copy_from_slice(&bytes[..len]);
         len
+    }
+
+    pub(super) fn interleave_transmission(&self) -> bool {
+        self.host.interleave_transmission
     }
 
     pub(super) fn transparent_order(

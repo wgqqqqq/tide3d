@@ -1,7 +1,7 @@
 // Fixed-width camera records for driven/nodes.wgsl. A distinct instruction
 // owns each result. Reusing a node, including toVar(), reuses its register.
 import { Color, SRGBColorSpace } from './three.core.js';
-import { componentWrite, widthOf } from './node-expressions.js';
+import { comparisons, componentWrite, predicateWidth, widthOf } from './node-expressions.js';
 
 const inputs = {
   uv: [1, 2],
@@ -39,14 +39,23 @@ const codes = {
   atan2: 51,
   atan: 52,
   select: 53,
+  branchSelect: 53,
   not: 54,
   and: 55,
   or: 56,
+  equal: 58,
+  notEqual: 59,
+  lessThanEqual: 60,
+  greaterThanEqual: 61,
+  all: 62,
+  any: 63,
 };
 
 function compile(m, sample, webGLDepth) {
   const code = [],
     uniforms = [],
+    literals = new Map(),
+    expressions = new Map(),
     textures = new Set();
   let nodes = new Map(),
     stageStart = 0,
@@ -54,9 +63,15 @@ function compile(m, sample, webGLDepth) {
   let base = m.colorNode ? null : m.map;
   let data = m.roughnessNode ? null : m.roughnessMap;
   const emit = (op, width, a = 0, b = 0, c = 0) => {
+    // Share pure operations even when their graph objects differ. Register
+    // zero is a valid input. Uniform payloads and stage writes stay distinct.
+    const key = op && width ? [op, width, a, b, c].join(',') : null;
+    if (key && expressions.has(key)) return expressions.get(key);
     const index = (code.length - stageStart) / 6;
     code.push(op, a, b, c, 0, 0);
-    return { index, width };
+    const result = { index, width };
+    if (key) expressions.set(key, result);
+    return result;
   };
   let requiresProgram = !!(
     m.maskNode ||
@@ -85,6 +100,15 @@ function compile(m, sample, webGLDepth) {
       return emit(48, 4);
     }
     if (Object.hasOwn(inputs, op)) return emit(...inputs[op]);
+    if (n.isLiteral) {
+      const key = Object.is(value, -0) ? '-0' : value;
+      if (!literals.has(key)) {
+        const offset = code.length + 1;
+        literals.set(key, emit(0, 1));
+        code.fill(value, offset, offset + 4);
+      }
+      return literals.get(key);
+    }
     if (op === 'uniform' || op === 'time') {
       const width = op === 'time' ? 1 : widthOf(value);
       uniforms.push({ offset: code.length + 1, node: n, width });
@@ -123,7 +147,17 @@ function compile(m, sample, webGLDepth) {
       if (a.width < 3 || b.width !== 1) throw TypeError('saturation expects RGB and a scalar');
       return emit(57, 3, ...indices);
     }
-    if (op === 'select' && a.width !== 1) throw TypeError('select expects a scalar condition');
+    if (
+      Object.hasOwn(comparisons, op) ||
+      ['branchSelect', 'select', 'all', 'any', 'and', 'or'].includes(op)
+    ) {
+      const size = predicateWidth(
+        op,
+        args.map((x) => x.width),
+      );
+      if (op === 'all' || op === 'any') return emit(codes[op], 1, a.index, a.width);
+      return emit(op === 'select' && a.width > 1 ? 64 : codes[op], size, ...indices);
+    }
     if (op === 'mxNoise' || op === 'mxNoise3') {
       if ((a.width !== 2 && a.width !== 3) || b.width !== 1 || args[2].width !== 1)
         throw TypeError(
@@ -212,6 +246,8 @@ function compile(m, sample, webGLDepth) {
   ]) {
     if (!m[slot]) continue;
     const item = visit(m[slot]);
+    if (item && id >= 44 && id <= 46 && item.width !== 1)
+      throw TypeError(slot + ' requires a scalar condition');
     if (!item || (id === 40 ? item.width === 2 : item.width !== (id === 47 ? 3 : 1))) return null;
     emit(id, 0, item.index, item.width);
   }
@@ -221,6 +257,8 @@ function compile(m, sample, webGLDepth) {
   stageStart = code.length;
   if (m.outputNode) {
     nodes = new Map();
+    literals.clear();
+    expressions.clear();
     alpha = undefined;
     outputStage = true;
     const result = visit(m.outputNode);

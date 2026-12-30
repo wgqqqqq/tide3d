@@ -58,6 +58,7 @@ export function posedGeometry(mesh, batch) {
       if (name === 'normal') v.normalize();
       dst.setXYZ(i, v.x, v.y, v.z);
     }
+    dst.needsUpdate = true;
   }
   return result;
 }
@@ -126,6 +127,13 @@ export function restPose(mesh, data, vertices) {
 
 const matrix = new Matrix4(),
   empty = new Float32Array();
+export function skinMatrix(mesh, i) {
+  return matrix
+    .multiplyMatrices(mesh.bindMatrixInverse, mesh.skeleton.bones[i].matrixWorld)
+    .multiply(mesh.skeleton.boneInverses[i])
+    .multiply(mesh.bindMatrix);
+}
+
 export function syncPose(mesh, batch, backend, counters, rest = empty) {
   const { bones, boneInverses } = mesh.skeleton;
   if (backend.createSkinPalette && Array.isArray(bones) && Array.isArray(boneInverses)) {
@@ -154,10 +162,7 @@ export function syncPose(mesh, batch, backend, counters, rest = empty) {
   let changed = rest.length > 0 || !batch.palette;
   const palette = changed ? new Float32Array(16 * bones.length) : batch.palette;
   for (let i = 0; i < bones.length; i++) {
-    matrix
-      .multiplyMatrices(mesh.bindMatrixInverse, bones[i].matrixWorld)
-      .multiply(boneInverses[i])
-      .multiply(mesh.bindMatrix);
+    skinMatrix(mesh, i);
     for (let j = 0; j < 16; j++) {
       const value = Math.fround(matrix.elements[j]);
       if (palette[i * 16 + j] !== value) changed = true;

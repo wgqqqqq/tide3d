@@ -285,6 +285,7 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false, tone
   )
     fail('invalid panorama dimensions');
   if (
+    cubeSky === 'linear-hdr' ||
     scene.backgroundBlurriness > 0 ||
     (scene.background === scene.environment && scene.background.isPMREMTexture)
   ) {

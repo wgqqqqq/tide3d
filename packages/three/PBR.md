@@ -19,6 +19,12 @@ material.normalScale.set(0.8, 0.8);
 
 已有的 `AmbientLight` 和 `HemisphereLight` 会同时照亮非金属和金属，不用增加假光源。漫反射按法线区分天光与地面光，镜面反射方向由观察方向和法线共同确定。粗糙表面会模糊地平线。标准材质在 Rust 和 GPU 路径使用构建时生成的 16 × 16 GGX 积分表。环境图与上述光源叠加，先检查是否把同一照明计入两次。该近似不提供附近物体的实时反射。
 
+## 高光强度与颜色
+
+`MeshPhysicalMaterial` 用 `ior` 和线性 `specularColor` 得到介质的正入射反射率，再乘 `specularIntensity`。开启 `specularIntensityMap` 时，其 A 通道也乘入强度。掠射反射率从该强度向金属的 1 插值。直接光、环境光多次散射和折射共用这个值。直接光计算基底漫反射时只扣除介质反射，镜面项另按金属度混合。清漆保持独立的 4% 正入射反射率。
+
+r188 的 Schlick 指数拟合在正入射时仍有很小的掠射项。仅将 `specularColor` 设为黑色会保留它。要关闭非金属基底的镜面反射，将 `specularIntensity` 和 `metalness` 都设为 0。清漆、薄膜和织物是独立的材质层。
+
 ## 自动多级纹理
 
 普通 RGBA8 底图和各张表面贴图可分别设置 `minFilter`、`magFilter` 和各轴环绕方式。启用 `generateMipmaps` 并选择四种 Mipmap 缩小过滤之一时，Rust 从第零级生成完整链。sRGB 颜色在线性空间求平均，数据图保留线性通道。三线性缩小配合线性放大时，`anisotropy` 可设为 1 至 16。其余过滤组合采用各向同性采样。只需一级时，缩小与放大可以独立选 `NearestFilter` 或 `LinearFilter`。
@@ -191,6 +197,14 @@ scene.environmentRotation.y = Math.PI / 8;
 - 首次绘制上传源图并在 GPU 上生成多级纹理。只供 Basic 使用的镜球无需 GGX 预过滤。后续打开环境光照会复用源图，完成所需的 GGX 过滤。修改像素后设 `texture.needsUpdate = true`。清除场景环境和材质的 `envMap` 后再渲染会释放探针。切换不同环境会重新上传，连续渐变建议改强度。
 
 通过 `renderer.info.tide.environmentMap` 区分 `none`、`pending`、`equirectangular`、`equirectangular-hdr`、`cube` 和 `cube-hdr`。图像待加载时清除上一个场景的环境照明。`environmentBakes` 统计本次提交的探针源图版本数。`textureBytes` 包含传给 Rust 的图像字节，GPU 分配另计。两个 256 像素面宽的 RGBA16F 立方图含各自的多级纹理约占 8 MiB，512 像素时约占 32 MiB。
+
+### 清晰的共享 HDR 背景
+
+当 `scene.background` 与正在照明的 `scene.environment` 或材质 `envMap` 引用同一张 RGBA16F 等距柱状全景图，且 `backgroundBlurriness` 为 0 时，直接显示和玻璃折射共用一张北极朝上的线性图。背景强度、旋转独立于照明。切换透射率、背景强度或曝光无需重传原图。若首次从模糊背景切到清晰背景，需重新上传以保留线性图。普通二维背景、独立的显示全景图、立方图与预过滤的 PMREM 纹理仍使用各自的采样路径。
+
+- r188 将全景图转换为面宽等于图高的立方图。着色器按观察方向找到该面四个相邻纹素的中心，各自双线性读取全景图，在 HDR 空间插值后再做显示转换。避免预先压缩为显示颜色产生的高光损失，也无需分配六张额外的高清面。立方图接缝及高频区域仍有近似。
+- 每个活动探针保留至多 2048 × 1024 的 RGBA16F 图，CPU 和 GPU 各至多 16 MiB。超限输入按完整级缩小到界限内。显示与透射共用，省去原来的 RGBA8 显示代理。片元阶段共用 16 个采样纹理绑定槽，已含这一张线性背景图。上述大小为原始纹素容量，不含照明立方图、临时工作集或驱动开销。
+- `cargo test --locked -p tide3d --test three_shadows shared_hdr_background -- --ignored` 用一张经线两侧颜色不同的 HDR 图检查采样方向、线性增益、关闭间接光以及无效设置后的恢复。用 `clearcoat_and_specular_masks` 筛选同一套离屏测试，检查强度归零和同强度下的高光颜色通道。
 
 ## 复验
 

@@ -177,7 +177,8 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     ...(ao?.matrix.elements || []),
   ];
   const gpuSkin = !secondaryAO && skinStream(mesh, backend, material, stamp, version);
-  if (!gpuSkin && hasPose(mesh)) appendPose(mesh, stamp, version);
+  if (gpuSkin) batch.pose = null;
+  else if (hasPose(mesh)) appendPose(mesh, stamp, version);
   if (unchanged(batch.geometry, stamp)) {
     syncShade(backend, batch, counters);
     if (gpuSkin) syncPose(mesh, batch, backend, counters);

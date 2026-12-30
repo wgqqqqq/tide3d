@@ -111,9 +111,9 @@ fn node_instructions(
     for (pc, &[op, a, b, c, d, padding]) in code.as_chunks::<6>().0.iter().enumerate() {
         let arity = match op as u32 {
             0..=6 | 35 | 48 | 50 => 0,
-            7 | 18..=29 | 40..=47 | 49 | 52 | 54 => 1,
-            9..=17 | 30..=31 | 36..=39 | 51 | 55..=57 => 2,
-            8 | 32..=34 | 53 => 3,
+            7 | 18..=29 | 40..=47 | 49 | 52 | 54 | 62..=63 => 1,
+            9..=17 | 30..=31 | 36..=39 | 51 | 55..=61 => 2,
+            8 | 32..=34 | 53 | 64 => 3,
             _ => return Err("Unknown node instruction".into()),
         };
         let valid_operands = match op as u32 {
@@ -122,6 +122,7 @@ fn node_instructions(
             40 | 49 => matches!(b, 1. | 3. | 4.) && c == 0.,
             41..=46 => b == 1. && c == 0.,
             47 => b == 3. && c == 0.,
+            62 | 63 => matches!(b, 2. | 3. | 4.) && c == 0.,
             _ => [a, b, c][arity..].iter().all(|&x| x == 0.),
         };
         if op < 0.
@@ -184,10 +185,25 @@ fn view_projections(
             rows = tail;
             continue;
         }
-        if let [TRANSMISSION_SCALE_TAG, scale, 0., 0., 0., 0., tail @ ..] = rows {
+        if let [
+            TRANSMISSION_SCALE_TAG,
+            scale,
+            interleave,
+            0.,
+            0.,
+            0.,
+            tail @ ..,
+        ] = rows
+        {
             if *scale <= 0. || *scale > 1. || host.transmission_scale.replace(*scale).is_some() {
                 return Err("Invalid or duplicate transmission resolution scale".into());
             }
+            // Older views use zero padding and draw all glass first.
+            host.interleave_transmission = match *interleave {
+                0. => false,
+                1. => true,
+                _ => return Err("Invalid transmission ordering".into()),
+            };
             rows = tail;
             continue;
         }
@@ -411,17 +427,21 @@ fn view_projections(
             rows = tail;
             continue;
         }
-        if let [LINEAR_SKY_TAG, intensity, flip, blur, pmrem, 0., tail @ ..] = rows {
+        if let [LINEAR_SKY_TAG, intensity, flip, blur, mode, 0., tail @ ..] = rows {
             if *intensity < 0.
                 || flip.abs() != 1.
                 || !(0. ..=1.).contains(blur)
-                || !matches!(*pmrem, 0. | 1.)
+                || !matches!(*mode, 0. | 1. | 2.)
+                || (*mode == 2. && *blur != 0.)
             {
                 return Err("Invalid linear sky settings".into());
             }
             // +/-1 selects panorama row order. Cubes encode Gaussian
             // width at +2 or prefiltered radiance roughness at -2.
-            host.projector[2] = if *pmrem == 1. {
+            // A resident sharp HDR sky is already stored north-first.
+            host.projector[2] = if *mode == 2. {
+                0.5
+            } else if *mode == 1. {
                 -2. - blur
             } else if *blur > 0. {
                 2. + blur
@@ -814,8 +834,21 @@ mod tests {
         assert!(host.transparent[&1].depth.unwrap() < 1.);
         assert!(host.transparent[&1].order[1] > 1.);
         assert_eq!(host.transmission_scale, Some(0.5));
+        assert!(!host.interleave_transmission);
+        view[58] = 1.;
+        assert!(
+            decode(&mut app, &view, &[])
+                .unwrap()
+                .interleave_transmission
+        );
         let reset = decode(&mut app, &view[..56], &[]).unwrap();
         assert!(reset.transparent.is_empty() && reset.transmission_scale.is_none());
+        assert!(!reset.interleave_transmission);
+        for bad in [-1., 0.5, 2.] {
+            view[58] = bad;
+            assert!(decode(&mut app, &view, &[]).is_err());
+        }
+        view[58] = 0.;
         for bad in [0., -1., 1.01, f32::NAN] {
             view[57] = bad;
             assert!(decode(&mut app, &view, &[]).is_err());
@@ -1135,6 +1168,21 @@ mod tests {
             full.extend([0.; 6 * 33]);
         }
         assert!(decode(&mut app, &full, &palette).is_err());
+    }
+
+    #[test]
+    fn node_predicates_validate_reduction_widths_and_registers() {
+        let mut code = vec![1., 0., 0., 0., 0., 0.];
+        code.extend([58., 0., 0., 0., 0., 0.]);
+        code.extend([62., 1., 2., 0., 0., 0.]);
+        code.extend([63., 1., 4., 0., 0., 0.]);
+        code.extend([64., 1., 2., 3., 0., 0.]);
+        assert!(node_instructions(&mut vec![], &code, false).is_ok());
+        for (word, value) in [(8, 1.), (14, 1.), (14, 2.5), (20, 5.), (21, 1.), (27, 4.)] {
+            let mut bad = code.clone();
+            bad[word] = value;
+            assert!(node_instructions(&mut vec![], &bad, false).is_err());
+        }
     }
 
     #[test]

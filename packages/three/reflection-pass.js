@@ -1,7 +1,7 @@
 // Pipeline-owned camera targets and fullscreen passes.
 import { CameraHistory } from './camera-history.js';
 import { ObjectMotion } from './object-motion.js';
-import { trace, resolve } from './reflection-shaders.js';
+import { trace, resolve, filterReflection, antialias } from './reflection-shaders.js';
 import {
   ACESFilmicToneMapping,
   HalfFloatType,
@@ -21,6 +21,7 @@ import {
 export class ReflectionTargets {
   history = new CameraHistory();
   motion = new ObjectMotion();
+  levels = [];
   size = new Vector2();
   screen = new Scene();
   camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -62,7 +63,24 @@ export class ReflectionTargets {
       previousClipFromView: new Matrix4(),
       historyValid: 0,
     });
-    this.material = material(resolve, { ...params, reflectionMap: this.radiance.texture });
+    this.material = material(resolve, {
+      ...params,
+      reflectionMap: this.radiance.texture,
+      reflection1: null,
+      reflection2: null,
+      reflection3: null,
+      reflection4: null,
+    });
+    this.antialias = material(antialias, {
+      sceneMap: null,
+      pixelSize: params.pixelSize,
+      outputMode: params.outputMode,
+    });
+    this.filter = material(filterReflection, {
+      source: this.radiance.texture,
+      stride: new Vector2(),
+      kernel: 1,
+    });
     this.quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     this.quad.frustumCulled = false;
     this.screen.isQuadMesh = true;
@@ -72,6 +90,35 @@ export class ReflectionTargets {
     const traceQuad = new Mesh(this.quad.geometry, this.traceMaterial);
     traceQuad.frustumCulled = false;
     this.rays.add(traceQuad);
+  }
+  #filter(renderer, w, h, quality) {
+    const inputs = this.material.uniforms;
+    if (!quality) {
+      for (const level of this.levels) level.dispose();
+      this.levels.length = 0;
+    }
+    this.quad.material = this.filter;
+    try {
+      for (let i = 1; i <= 4; i++) {
+        const input = inputs['reflection' + i];
+        if (!quality) {
+          input.value = this.radiance.texture;
+          continue;
+        }
+        const level = (this.levels[i - 1] ??= new WebGLRenderTarget(1, 1, {
+          type: HalfFloatType,
+          depthBuffer: false,
+        }));
+        level.setSize(Math.max(1, w >> i), Math.max(1, h >> i));
+        this.filter.uniforms.stride.value.set(i / w, i / h);
+        this.filter.uniforms.kernel.value = quality;
+        renderer.setRenderTarget(level);
+        renderer.render(this.screen, this.camera);
+        input.value = level.texture;
+      }
+    } finally {
+      this.quad.material = this.material;
+    }
   }
   draw(renderer, { effect, beauty, blur, aa, mode, gradient }) {
     const { scene, camera } = beauty;
@@ -157,9 +204,23 @@ export class ReflectionTargets {
       this.radiance.setSize(w, h);
       renderer.setRenderTarget(this.radiance);
       renderer.render(this.rays, this.camera);
+      this.#filter(renderer, w, h, blur && gain && range ? effect.blurQuality : 0);
+      if (aa) {
+        this.composite ??= new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
+        this.composite.setSize(w, h);
+        renderer.setRenderTarget(this.composite);
+        renderer.render(this.screen, this.camera);
+        this.antialias.uniforms.sceneMap.value = this.composite.texture;
+        this.quad.material = this.antialias;
+      } else if (this.composite) {
+        this.composite.dispose();
+        this.composite = undefined;
+        this.antialias.uniforms.sceneMap.value = null;
+      }
       renderer.setRenderTarget(null);
       renderer.render(this.screen, this.camera);
     } finally {
+      this.quad.material = this.material;
       renderer.setRenderTarget(prior);
     }
     if (this.motion.unsupported) this.history.reset();
@@ -170,6 +231,12 @@ export class ReflectionTargets {
   }
   dispose() {
     this.traceMaterial.dispose();
+    for (const level of this.levels) level.dispose();
+    this.levels.length = 0;
+    this.composite?.dispose();
+    this.composite = undefined;
+    this.antialias.dispose();
+    this.filter.dispose();
     this.radiance.dispose();
     this.surface.dispose();
     this.history.dispose();

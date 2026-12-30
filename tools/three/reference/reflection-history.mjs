@@ -24,12 +24,16 @@ const cases = [
   'dolly',
   'rotate',
   'replace',
+  'skin',
+  'morph',
+  'skinStill',
+  'morphStill',
 ];
 const file = (host, mode) => join(root, host + '-' + mode + '.png');
 const expect = (mode) =>
   ['reset', 'control'].includes(mode)
     ? 'current-frame'
-    : ['object', 'combined', 'dolly', 'rotate', 'replace'].includes(mode)
+    : ['object', 'combined', 'dolly', 'rotate', 'replace', 'skin', 'morph'].includes(mode)
       ? 'object-reprojection'
       : 'camera-reprojection';
 const width = 640,
@@ -129,7 +133,18 @@ try {
     for (const mode of cases.slice(1)) {
       result[mode] = await frameDiff(page, file(host, 'control'), file(host, mode), width, height);
     }
-    for (const mode of ['reuse', 'pan', 'object', 'combined', 'dolly', 'rotate']) {
+    for (const mode of [
+      'reuse',
+      'pan',
+      'object',
+      'combined',
+      'dolly',
+      'rotate',
+      'skin',
+      'morph',
+      'skinStill',
+      'morphStill',
+    ]) {
       assert.ok(result[mode].pixelsOver2 > 5000, host + ' missing reprojected reflection ' + mode);
       const above = await frameDiff(page, file(host, 'control'), file(host, mode), width, height, [
         0,
@@ -144,7 +159,16 @@ try {
     }
     result.alignment = await frameDiff(page, file(host, 'pan'), file(host, 'reuse'), width, height);
     assert.ok(result.alignment.mae < 0.01, host + ' previous camera projection mismatch');
-    for (const mode of ['object', 'combined', 'dolly', 'rotate']) {
+    for (const mode of [
+      'object',
+      'combined',
+      'dolly',
+      'rotate',
+      'skin',
+      'morph',
+      'skinStill',
+      'morphStill',
+    ]) {
       const aligned = await frameDiff(page, file(host, mode), file(host, 'reuse'), width, height);
       result[mode + 'Alignment'] = aligned;
       assert.ok(

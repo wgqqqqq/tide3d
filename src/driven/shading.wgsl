@@ -59,6 +59,7 @@ struct Illumination {
 @group(0) @binding(4) var reflection_map: texture_cube<f32>;
 @group(0) @binding(6) var spot_map: texture_2d<f32>;
 @group(0) @binding(7) var transmission_source: texture_2d<f32>;
+@group(0) @binding(8) var linear_sky: texture_2d<f32>;
 @group(0) @binding(5) var<uniform> caster: mat4x4f;
 // Bindings 0..3 of group 2 are used only by the compute pipelines.
 @group(2) @binding(4) var base_map: texture_2d<f32>;
@@ -555,10 +556,10 @@ fn dfg_lookup(rough: f32, nv: f32) -> vec2f {
 
 // Fdez-Agüera multiple scattering. Evaluate the two interfaces separately
 // before mixing by metalness, as the energy correction is nonlinear in F0.
-fn reflected_energy(f0: vec3f, dfg: vec2f) -> vec3f {
+fn reflected_energy(f0: vec3f, f90: f32, dfg: vec2f) -> vec3f {
     let escape = 1. - dfg.x - dfg.y;
     let average = f0+(1.-f0)/21.;
-    return (f0*dfg.x+dfg.y)/(1.-escape*average);
+    return (f0*dfg.x+f90*dfg.y)/(1.-escape*average);
 }
 
 // Inverse of the roughness sequence used by environment::Filter::bake.
@@ -607,9 +608,11 @@ fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32,
     let smith_v = nl*sqrt(nv*nv*(1.-a2)+a2);
     let smith_l = nv*sqrt(nl*nl*(1.-a2)+a2);
     let visibility = 0.5/max(smith_v+smith_l,1.e-6);
-    let edge = pow5(1.-vh);
-    var fresnel = f0 + (1.-f0)*edge;
-    let dielectric = select(fresnel,vec3f(0.04+0.96*edge),view.sky.w>0.);
+    // The diffuse layer sees the dielectric interface, while the specular
+    // lobe mixes that interface with the conductor before Schlick evaluation.
+    let edge = select(pow5(1.-vh),schlick_weight(vh),view.sky.w>0.);
+    var fresnel = mix(f0,vec3f(layers.f90),edge);
+    let dielectric = mix(layers.dielectric_f0,vec3f(layers.f90),edge);
     var dv = distribution*visibility;
     if (layers.anisotropy > 0.) {
         dv = brushed_ggx(layers,sqrt(a2),v,l,h,nv,nl,nh);
@@ -635,10 +638,37 @@ fn blinn_phong(n:vec3f,v:vec3f,l:vec3f,base:vec3f,strength:f32) -> vec3f {
 
 // Continue cubic samples across cube edges in the dominant face's
 // tangent coordinates (three.js r188 backgroundCube, MIT).
-fn sky_tap(axis:u32,side:f32,uv:vec2f)->vec3f {
+fn cube_direction(axis:u32,side:f32,uv:vec2f)->vec3f {
     let d=vec3f(uv*2.-1.,side);
-    let lookup=select(select(d,d.yzx,axis==1u),d.zxy,axis==0u);
-    return textureSampleLevel(source_cube,probe_sampler,lookup,0.).rgb;
+    return select(select(d,d.yzx,axis==1u),d.zxy,axis==0u);
+}
+fn sky_tap(axis:u32,side:f32,uv:vec2f)->vec3f {
+    return textureSampleLevel(source_cube,probe_sampler,cube_direction(axis,side,uv),0.).rgb;
+}
+
+// r188 first projects an equirectangular sky onto faces one panorama
+// height across. Reconstruct the four neighbouring texels in linear HDR
+// without allocating six additional full-resolution faces.
+fn panorama_tap(axis:u32,side:f32,uv:vec2f,edge:f32)->vec3f {
+    let d=normalize(cube_direction(axis,side,uv));
+    let u=atan2(d.z,d.x)/(2.*PI)+0.5;
+    let v=clamp(acos(clamp(d.y,-1.,1.))/PI,edge,1.-edge);
+    return textureSampleLevel(linear_sky,probe_sampler,vec2f(u,v),0.).rgb;
+}
+fn panorama_sky(direction:vec3f)->vec3f {
+    let a=abs(direction);
+    let axis=select(select(1u,2u,a.z>a.y),0u,a.x>max(a.z,a.y));
+    let d=direction/a[axis];
+    let side=d[axis];
+    let size=f32(textureDimensions(linear_sky).y);
+    let p=(select(select(d.xy,d.zx,axis==1u),d.yz,axis==0u)*.5+.5)*size-.5;
+    let lo=(floor(p)+.5)/size;
+    let hi=lo+1./size;
+    let t=fract(p);
+    let edge=.5/size;
+    let x=mix(panorama_tap(axis,side,lo,edge),panorama_tap(axis,side,vec2f(hi.x,lo.y),edge),t.x);
+    let y=mix(panorama_tap(axis,side,vec2f(lo.x,hi.y),edge),panorama_tap(axis,side,hi,edge),t.x);
+    return mix(x,y,t.y);
 }
 fn sky_filtered(direction:vec3f)->vec3f {
     let a=abs(direction);
@@ -769,6 +799,7 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         dielectric_f0=min(vec3f(1.),samples.reflectance.rgb*(ratio*ratio))*samples.reflectance.w;
     }
     let f0 = mix(dielectric_f0,base,m.metallic);
+    let f90 = select(1.,mix(samples.reflectance.w,1.,m.metallic),maps.physical.w>0.);
     let rough = select(max(m.roughness,0.08),
         min(1.,max(0.045,m.roughness)+samples.geometric_roughness),host);
     let alpha = rough*rough;
@@ -781,6 +812,8 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
     }
     let compensation = 1.+f0*(1./(dfg.x+dfg.y)-1.);
     var layers: PhysicalLayers;
+    layers.dielectric_f0 = select(f0,dielectric_f0,host);
+    layers.f90 = f90;
     var indirect_dielectric = dielectric_f0;
     var indirect_metal = base;
     if (samples.film.x > 0. && samples.film.y > 0.) {
@@ -807,7 +840,10 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
     let coat_a2 = coat_rough*coat_rough*coat_rough*coat_rough;
     let coat_f0=vec3f(0.04);
     let coat_nv=clamp(dot(coat_n,v),0.,1.);
-    let coat_f=0.04+0.96*pow5(1.-coat_nv);
+    let coat_f=0.04+0.96*schlick_weight(coat_nv);
+    var coat_layers: PhysicalLayers;
+    coat_layers.dielectric_f0 = coat_f0;
+    coat_layers.f90 = 1.;
     var top = vec3f(0.);
     var color = m.emission;
     if (phong) {
@@ -822,7 +858,7 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         }
     } else {
         color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation,layers);
-        if(coat>0.){ top += sun*ggx(coat_n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.),PhysicalLayers()); }
+        if(coat>0.){ top += sun*ggx(coat_n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.),coat_layers); }
     }
     for (var i=0u; i<lighting.count+view.dynamic_count.x; i++) {
         var point: PointSource;
@@ -884,7 +920,7 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
             color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
         } else {
             color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2,compensation,layers);
-            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(coat_n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.),PhysicalLayers());}
+            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(coat_n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.),coat_layers);}
         }
     }
     if (lambert || toon || phong) { return color; }
@@ -894,8 +930,8 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         if (view.environment.x>0.) {
             fill += view.environment.x*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         }
-        let dielectric = reflected_energy(indirect_dielectric,dfg);
-        let specular = mix(dielectric,reflected_energy(indirect_metal,dfg),m.metallic);
+        let dielectric = reflected_energy(indirect_dielectric,f90,dfg);
+        let specular = mix(dielectric,reflected_energy(indirect_metal,f90,dfg),m.metallic);
         let radiance_n = reflection_normal(layers,n,v,rough);
         let r = reflect(-v,radiance_n);
         // Occlude indirect light only. Geometry, direct lights, emissive and
@@ -917,7 +953,6 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         color += fill*layers.sheen.rgb*layers.sheen_view*sheen_ao;
         if (glass>0.) {
             let transmitted=transmit_scene(s,n,v,rough,samples.thickness);
-            let f90=mix(samples.reflectance.w,1.,m.metallic);
             let reflected=f0*dfg.x+f90*dfg.y;
             color += transmitted*base*(1.-m.metallic)*glass*(1.-reflected);
         }
@@ -1090,7 +1125,7 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         let factors=lighting.materials[s.material];
         let rough=clamp(factors.roughness*samples.roughness,0.045,1.);
         let dfg=dfg_lookup(rough,saturate(dot(n,v)));
-        let energy=reflected_energy(saturate(base*factors.base),dfg);
+        let energy=reflected_energy(saturate(base*factors.base),1.,dfg);
         return vec4f(energy,clamp(1./s.clip.w,0.,65504.));
     }
     if (view.settings.w>3.5) {
@@ -1106,6 +1141,8 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     var color: vec3f;
     if (view.atmosphere.layer.y==1. && (options&0x02000002u)==0x02000002u) {
         color=sky_radiance(view.atmosphere,-v,sky_pixel);
+    } else if (view.projector.z==0.5 && (options&0x02000002u)==0x02000002u) {
+        color=panorama_sky(s.object_pos)*view.projector.w;
     } else if (view.projector.z<=-2. && (options&0x02000002u)==0x02000002u) {
         // A PMREM already contains the GGX integral. Match r188's
         // backgroundCube shader without a second Gaussian convolution.

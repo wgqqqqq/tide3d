@@ -170,6 +170,18 @@ fn node_surface(info:u32, input:NodeInputs, rough:f32, metal:f32, shadow:bool, a
                 let luma=dot(a.rgb,vec3f(.2126,.7152,.0722));
                 r=vec4f(max(vec3f(0.),mix(vec3f(luma),a.rgb,b.x)),1.);
             }
+            case 58u: { r=select(vec4f(0.),vec4f(1.),a==b); }
+            case 59u: { r=select(vec4f(0.),vec4f(1.),a!=b); }
+            case 60u: { r=select(vec4f(0.),vec4f(1.),a<=b); }
+            case 61u: { r=select(vec4f(0.),vec4f(1.),a>=b); }
+            case 62u,63u: {
+                // Never reduce padding lanes, e.g. the implicit w=1 of a vec3.
+                let lanes=vec4u(0,1,2,3)<vec4u(cmd.z);
+                let test=a!=vec4f(0.);
+                let ok=select(all(test|(!lanes)),any(test&lanes),cmd.x==63u);
+                r=vec4f(select(0.,1.,ok));
+            }
+            case 64u: { r=select(c,b,a!=vec4f(0.)); }
             default: {}
         }
         regs[pc]=r;

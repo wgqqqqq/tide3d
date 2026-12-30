@@ -4,7 +4,7 @@ import { compareSurfaces } from './surface-comparison.mjs';
 
 await compareSurfaces({
   name: 'node-surfaces',
-  edits: ['cast', 'receive', 'environment', 'uniform', 'control'],
+  edits: ['cast', 'receive', 'environment', 'uniform', 'control', 'lanes', 'reduce'],
   expected: { nodeSurfaceMeshes: 2, nodeProgramMeshes: 2, nodeShaderMeshes: 0 },
   async check({ changes, comparisons }, compare) {
     for (const [host, modes] of Object.entries(changes)) {

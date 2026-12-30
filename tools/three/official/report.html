@@ -398,7 +398,7 @@
   </style>
   <main>
     <header>
-      <b>Tide3D　/　官方示例对照</b><small>R44 Ⅱ　·　THREE.JS　r188　·　9f7518675</small>
+      <b>Tide3D　/　官方示例对照</b><small>R45　·　THREE.JS　r188　·　9f7518675</small>
     </header>
     <h1>同一份示例，三种渲染路径</h1>
     <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
@@ -414,6 +414,8 @@
               <option value="01">原版与 Tide3D Web</option>
               <option value="02">原版与 Metal</option>
               <option value="12">Tide3D Web 与 Metal</option>
+              <option value="31" disabled>Web · R44 Ⅱ 与 R45</option>
+              <option value="42" disabled>Metal · R44 Ⅱ 与 R45</option>
             </select>
             <select id="focus" aria-label="选择画面区域">
               <option value="">全图</option>
@@ -431,9 +433,9 @@
         16 表示至少一条颜色通道相差超过 16 的像素占比。绘制数读取各渲染器的
         info.render.calls，累计口径可能不同。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB
         通道变化超过 2 的像素占比。状态以主截图与交互记录为准。切换画面时 MAE
-        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。Metal 离屏不验证窗口。固定步回放不衡量 FPS。R44 Ⅰ
+        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。Metal 离屏不验证窗口。固定步回放不衡量 FPS。R44 Ⅱ
         增减值按同一上游模块的主图 MAE 比较，负值表示误差减小。采样数取 Tide3D 相机绘制记录。局部
-        MAE 对应分割视图中可放大的固定区域，仅统计主画面。
+        MAE 对应固定矩形。效果区按本轮原版开关前后任一 RGB 通道相差超过 2 的像素选取，两轮均与本轮原版比较。该区域可能包含背景和间接光照变化。前后版本分屏仅支持有历史截图的主画面。
       </div>
     </div>
     <section id="experiments" hidden>
@@ -526,7 +528,7 @@
           (x.host === 'web' ? 'Web' : 'Metal') +
           '</b>　已测 ' +
           x.count +
-          ' 项 · R44 Ⅰ → Ⅱ　' +
+          ' 项 · R44 Ⅱ → R45　' +
           x.previous.toFixed(4) +
           ' → ' +
           x.current.toFixed(4) +
@@ -556,19 +558,20 @@
         ? ''
         : '<span class="gain ' +
           (x.baseline.delta < 0 ? 'improved' : x.baseline.delta > 0 ? 'regressed' : '') +
-          '">R44 Ⅰ ' +
+          '">R44 Ⅱ ' +
           x.baseline.mae.toFixed(4) +
           '　变化 ' +
           (x.baseline.delta > 0 ? '+' : '') +
           x.baseline.delta.toFixed(4) +
           '</span>';
     let compareToken = 0;
+    const historical = new Map();
     async function drawComparison() {
       const token = ++compareToken;
       if (!$('analysis').open || $('analysis').hidden) return;
       const [a, b] = [...$('pair').value].map(Number);
       const figures = document.querySelectorAll('#details figure');
-      const images = [a, b].map((i) => figures[i].querySelector('img'));
+      const images = [a,b].map((i) => i < 3 ? figures[i].querySelector('img') : historical.get(i));
       const canvas = $('wipe'),
         ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -846,14 +849,19 @@
               '</p>' +
               (mode === 'main' ? delta(x) : extra ? '' : delta({baseline:x.baseline?.[action?'actionDiff':'offDiff']})) +
               (mode === 'main' && x.evidence?.transparentDoublePasses ? '<p>双面透明分两次绘制　'+x.evidence.transparentDoublePasses+' 批</p>' : '') +
-              (mode === 'main' && x.replay ? '<p>同宿主对 R44 Ⅰ　' + (x.replay.changedPixels ? x.replay.changedPixels + ' 像素变化' : '逐像素相同') + '</p>' : '') +
+              (mode === 'main' && x.replay ? '<p>同宿主对 R44 Ⅱ　' + (x.replay.changedPixels ? x.replay.changedPixels + ' 像素变化' : '逐像素相同') + '</p>' : '') +
               (mode === 'main' && x.regions
                 ? '<p>局部 MAE　' +
                   Object.entries(x.regions)
-                    .map(([label, value]) => esc(label) + ' ' + mae(value))
+                    .map(([label, value]) => esc(label) + ' ' +
+                      (x.baseline?.regions?.[label] ? mae(x.baseline.regions[label]) + ' → ' : '') + mae(value))
                     .join('　') +
                   '</p>'
                 : '') +
+              (mode === 'main' && x.affected
+                ? '<p>原版效果区 ' + x.affected.pixels.toLocaleString() + ' px　MAE ' +
+                  (x.affected.previousMae == null ? '' : x.affected.previousMae.toFixed(4) + ' → ') +
+                  mae(x.affected) + '</p>' : '') +
               response +
               '</figure>'
             );
@@ -874,7 +882,7 @@
           tideActionDiff: r.tideActionDiff,
         },
         (k, v) =>
-          ['image', 'offImage', 'actionImage', 'variantImages'].includes(k) ? undefined : v,
+          ['image', 'previousImage', 'offImage', 'actionImage', 'variantImages'].includes(k) ? undefined : v,
         2,
       );
       const focus = $('focus'),
@@ -884,6 +892,20 @@
         focus.add(new Option('放大 · ' + label, rect.join(',')));
       focus.hidden = !r.focus;
       if ([...focus.options].some((o) => o.value === last)) focus.value = last;
+      historical.clear();
+      for (const i of [1,2]) {
+        const option = $('pair').options[i+2];
+        const image = e[i].previousImage || e[i].image;
+        option.disabled = mode !== 'main' || !e[i].replay || !image;
+        if (option.disabled) {
+          if (option.selected) $('pair').value = '0' + i;
+          continue;
+        }
+        const prior = new Image();
+        prior.alt = labels[i] + ' · R44 Ⅱ';
+        prior.src = image;
+        historical.set(i+2,prior);
+      }
       $('analysis').hidden = !pair;
       drawComparison();
     }

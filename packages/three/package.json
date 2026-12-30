@@ -57,6 +57,7 @@
     "reflection-pass.js",
     "camera-history.js",
     "object-motion.js",
+    "motion-poses.js",
     "pipeline.d.ts",
     "instance-nodes.js",
     "webgpu.js",

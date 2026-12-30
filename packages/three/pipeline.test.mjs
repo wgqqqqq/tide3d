@@ -346,10 +346,27 @@ test('SSR owns distinct surface, reflectance-depth and beauty targets across out
   effect.quality.value = 0.8;
   pipeline.render();
   assert.equal(current, saved);
-  const [surface, depth, beauty, rays, quad] = draws;
+  const [surface, depth, beauty, rays, ...filters] = draws;
+  const quad = filters.pop();
+  assert.deepEqual(
+    filters.map(({ target }) => [target.width, target.height]),
+    [
+      [100, 50],
+      [50, 25],
+      [25, 12],
+      [12, 6],
+    ],
+  );
+  let released = 0;
+  for (const [i, pass] of filters.entries()) {
+    assert.equal(pass.uniforms.source.value, rays.target.texture);
+    assert.equal(pass.target.depthBuffer, false);
+    assert.equal(quad.uniforms['reflection' + (i + 1)].value, pass.target.texture);
+    pass.target.addEventListener('dispose', () => released++);
+  }
   assert.equal(surface.target.tideCameraOutput, 'normal-material');
   assert.equal(depth.target.tideCameraOutput, 'reflectance-depth');
-  assert.equal(new Set(draws.map((d) => d.target)).size, 5);
+  assert.equal(new Set(draws.map((d) => d.target)).size, 9);
   assert.equal(quad.uniforms.depthMap.value, depth.target.texture);
   assert.equal(quad.uniforms.sceneMap.value, beauty.target.texture);
   assert.equal(quad.uniforms.materialMap.value, surface.target.texture);
@@ -364,8 +381,11 @@ test('SSR owns distinct surface, reflectance-depth and beauty targets across out
     .mix(T.color(0x334455), T.color(0x889900));
   pipeline.outputNode = input;
   pipeline.render();
-  assert.equal(draws[5].target, surface.target);
-  assert.equal(draws[9].uniforms.controls.value.y, 0);
+  assert.equal(released, 4);
+  assert.equal(draws.length, 14);
+  assert.equal(draws[9].target, surface.target);
+  assert.equal(draws.at(-1).uniforms.controls.value.y, 0);
+  assert.equal(draws.at(-1).uniforms.reflection1.value, rays.target.texture);
   assert.equal(beauty.target.shadeBackground, true);
   assert.equal(pipeline.info.reflection, null);
   pipeline.outputNode = input.getTextureNode('depth');
@@ -619,4 +639,102 @@ test('motion belongs to visible mesh identities, never geometry, draw order or a
   frame('current-frame');
   pipeline.dispose();
   assert.equal(releases, 1);
+});
+
+test('deformed history copies changing streams, rejects topology changes and retires idle buffers', async () => {
+  const { ObjectMotion } = await import('./object-motion.js');
+  const { observeDraw } = await import('./target-validation.js');
+  const tracker = new ObjectMotion(),
+    scene = new T.Scene(),
+    depth = { width: 80, height: 60 };
+  const g = new T.PlaneGeometry(),
+    o = new T.Mesh(g);
+  const resolved = g.attributes.position.clone();
+  const original = resolved.getX(0);
+  const previous = { clip: new T.Matrix4() };
+  let visible = true,
+    freed = 0,
+    draw,
+    observed;
+  const renderer = {
+    setRenderTarget() {},
+    render(s) {
+      if (s === scene) {
+        if (visible) depth[observeDraw](o, g, T.FrontSide, resolved);
+        return;
+      }
+      assert.equal(s.children.length, 1);
+      const mesh = s.children[0];
+      if (mesh !== draw) mesh.geometry.addEventListener('dispose', () => freed++);
+      draw = mesh;
+      const { position, previousPosition } = mesh.geometry.attributes;
+      observed = [position.getX(0), previousPosition.getX(0)];
+    },
+  };
+  const frame = (prev = previous) => tracker.capture(renderer, scene, null, depth, prev, true);
+  assert.equal(frame(null), null);
+  resolved.setX(0, 3);
+  resolved.needsUpdate = true;
+  assert.ok(frame());
+  assert.deepEqual(observed, [3, original]);
+  assert.notEqual(draw.geometry, g);
+  assert.equal(g.attributes.position.getX(0), original);
+  assert.equal(frame(), null);
+  o.matrixWorld.makeTranslation(1, 0, 0);
+  frame();
+  assert.deepEqual(observed, [3, 3]);
+  g.setDrawRange(0, 3);
+  frame();
+  assert.equal(draw.geometry.drawRange.count, 3);
+  assert.ok(draw.material.uniforms.previousClipFromLocal.value.elements.every((x) => !x));
+  visible = false;
+  for (let i = 0; i < 4; i++) frame();
+  assert.equal(freed, 1);
+  visible = true;
+  frame();
+  assert.ok(draw.material.uniforms.previousClipFromLocal.value.elements.every((x) => !x));
+  frame(null);
+  assert.equal(freed, 2);
+  tracker.dispose();
+  assert.equal(freed, 2);
+});
+
+test('bone motion is per mesh, uses both palettes and invalidates changed weights', async () => {
+  const { ObjectMotion } = await import('./object-motion.js');
+  const { observeDraw } = await import('./target-validation.js');
+  const tracker = new ObjectMotion(),
+    scene = new T.Scene(),
+    depth = { width: 32, height: 32 };
+  const geometry = new T.PlaneGeometry();
+  geometry.setAttribute('skinIndex', new T.Uint16BufferAttribute(new Uint16Array(16), 4));
+  geometry.setAttribute(
+    'skinWeight',
+    new T.Float32BufferAttribute(Array(4).fill([1, 0, 0, 0]).flat(), 4),
+  );
+  const mesh = new T.SkinnedMesh(geometry),
+    bone = new T.Bone();
+  mesh.bind(new T.Skeleton([bone]));
+  const previous = { clip: new T.Matrix4() };
+  let uniforms;
+  const renderer = {
+    setRenderTarget() {},
+    render(s) {
+      if (s === scene) depth[observeDraw](mesh, geometry, T.FrontSide);
+      else uniforms = s.children[0].material.uniforms;
+    },
+  };
+  const frame = (prev) => tracker.capture(renderer, scene, null, depth, prev, true);
+  assert.equal(frame(null), null);
+  bone.matrixWorld.makeTranslation(5, 0, 0);
+  frame(previous);
+  assert.equal(uniforms.priorBones.value[12], 0);
+  assert.equal(uniforms.bones.value[12], 5);
+  assert.equal(frame(previous), null);
+  geometry.attributes.skinWeight.needsUpdate = true;
+  frame(previous);
+  assert.ok(uniforms.previousClipFromLocal.value.elements.every((x) => !x));
+  mesh.bind(new T.Skeleton(Array.from({ length: 129 }, () => new T.Bone())));
+  assert.equal(frame(previous), null);
+  assert.equal(tracker.unsupported, true);
+  tracker.dispose();
 });

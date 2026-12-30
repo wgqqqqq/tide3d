@@ -1488,7 +1488,9 @@ impl DrivenRenderer {
         // size. The nearest seven batches receive distinct inputs; all more
         // distant glass shares one background, retaining depth writes.
         const MAX_LAYERS: usize = 8;
+        let interleave = self.raster.interleave_transmission();
         let mut blended = Vec::new();
+        let mut next_blended = 0;
         let mut start = 0;
         let mut scratch = false;
         for remaining in (0..glass.len().clamp(1, MAX_LAYERS)).rev() {
@@ -1536,13 +1538,31 @@ impl DrivenRenderer {
                         color(&mut current, &mut pass, i, b, a, state);
                     }
                 }
+                blended.sort_by(|a, b| compare(&a.0, &b.0));
                 if let Some(extra) = layer {
                     extra(&mut pass, false);
                     pass.set_pipeline(self.raster.variant(current, indexed_ids));
                     pass.set_bind_group(0, self.raster.color_group(scratch), &[]);
                 }
             }
-            for &(_, i, b, a, state) in stratum {
+            // Merge only the color draws. The refraction source and its
+            // eight-layer budget count glass alone. Keep the cursor across
+            // passes, even when several panes share the farthest input.
+            let mut panes = stratum.iter().peekable();
+            loop {
+                let entry = if let Some(t) = blended.get(next_blended)
+                    && panes
+                        .peek()
+                        .map_or(step.last, |g| interleave && compare(&t.0, &g.0).is_lt())
+                {
+                    next_blended += 1;
+                    t
+                } else if let Some(g) = panes.next() {
+                    g
+                } else {
+                    break;
+                };
+                let &(_, i, b, a, state) = entry;
                 for face in self.raster.color_faces(b, state) {
                     color(&mut current, &mut pass, i, b, a, face);
                 }
@@ -1554,12 +1574,6 @@ impl DrivenRenderer {
                 capture_layer(encoder, false, &mut scratch);
                 start = end;
                 continue;
-            }
-            blended.sort_by(|a, b| compare(&a.0, &b.0));
-            for &(_, i, b, a, state) in &blended {
-                for face in self.raster.color_faces(b, state) {
-                    color(&mut current, &mut pass, i, b, a, face);
-                }
             }
             #[cfg(feature = "models")]
             self.crowds.draw(&mut pass);

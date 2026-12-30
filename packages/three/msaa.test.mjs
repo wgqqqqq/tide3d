@@ -335,6 +335,55 @@ test('transparent order retains sub-float keys and the aggregate instance sphere
   renderer.dispose();
 });
 
+test('only WebGPU mixes glass with ordinary transparent draws in the same camera', async () => {
+  for (const Renderer of [T.WebGPURenderer, T.WebGLRenderer]) {
+    const { canvas, camera, packet } = fixture();
+    const renderer = new Renderer({ canvas, antialias: true });
+    await renderer.ready;
+    const backend = canvas.backend;
+    let winding;
+    backend.physical_maps = (_id, _maps, params) => (winding = params[57]);
+    backend.pbr_image = backend.pbr_maps = () => {};
+    const geometry = new T.PlaneGeometry();
+    const glass = new T.MeshPhysicalMaterial({ transmission: 1, side: T.DoubleSide });
+    const pane = new T.Mesh(geometry, glass);
+    const tint = new T.Mesh(geometry, new T.MeshBasicMaterial({ transparent: true }));
+    const scene = new T.Scene().add(tint, pane);
+    const mixed = Renderer === T.WebGPURenderer;
+    function check(scale, interleave) {
+      renderer.transmissionResolutionScale = scale;
+      renderer.render(scene, camera);
+      const { view } = packet();
+      const index = view.indexOf(16777234);
+      if (scale !== 1 || interleave)
+        assert.deepEqual(view.slice(index, index + 6), [16777234, scale, +interleave, 0, 0, 0]);
+      else assert.equal(index, -1);
+      assert.equal(renderer.info.tide.transmissionLayers, 1);
+    }
+    check(1, mixed);
+    assert.equal(winding, 1);
+    tint.visible = false;
+    check(1, false);
+    check(0.5, false);
+    tint.visible = true;
+    check(0.5, mixed); // Restore the hidden tint batch before counting uploads.
+    glass.transparent = true;
+    pane.scale.x = -1;
+    for (const single of [false, true, false]) {
+      glass.forceSinglePass = single;
+      check(0.5, mixed);
+      assert.equal(winding, single ? -1 : -2);
+      assert.equal(renderer.info.tide.transparentDoublePasses, single ? 0 : 1);
+      assert.equal(renderer.info.tide.geometryUploads, 0);
+    }
+    pane.visible = false;
+    renderer.render(scene, camera);
+    assert.equal(packet().view.includes(16777234), false);
+    assert.equal(renderer.info.tide.transmissionLayers, 0);
+    renderer.dispose();
+  }
+});
+
 test('transmission scale, layer budget and PMREM sky track the active view', async () => {
   const { canvas, camera, packet } = fixture();
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });

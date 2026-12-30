@@ -123,6 +123,9 @@ export async function frameDiff(
   width = 1280,
   height = 800,
   rect = [0, 0, width, height],
+  // Optional second state of the reference. Select only pixels visibly
+  // affected by that change, independent of the renderer under test.
+  referenceOff,
 ) {
   return page.evaluate(
     async ({ files, width, height, rect }) => {
@@ -148,7 +151,13 @@ export async function frameDiff(
         changedPixels = 0,
         different = 0,
         large = 0;
+      let n = 0;
+      const mask = pixels[2];
       for (let i = 0; i < pixels[0].length; i += 4) {
+        if (mask && Math.abs(pixels[0][i] - mask[i]) <= 2 &&
+          Math.abs(pixels[0][i+1] - mask[i+1]) <= 2 &&
+          Math.abs(pixels[0][i+2] - mask[i+2]) <= 2) continue;
+        n++;
         let max = 0;
         for (let c = 0; c < 3; c++) {
           const v = Math.abs(pixels[0][i + c] - pixels[1][i + c]);
@@ -159,8 +168,9 @@ export async function frameDiff(
         if (max > 2) different++;
         if (max > 16) large++;
       }
-      const n = (right - x) * (bottom - y);
+      if (!n) throw Error('No visible reference response');
       return {
+        ...(mask ? {pixels:n} : {}),
         mae: +(total / (n * 3)).toFixed(4),
         changedPixels,
         pixelsOver2: different,
@@ -171,7 +181,7 @@ export async function frameDiff(
       width,
       height,
       rect,
-      files: [a, b].map((p) => read(p).toString('base64')),
+      files: (referenceOff ? [a,b,referenceOff] : [a,b]).map((p) => read(p).toString('base64')),
     },
   );
 }

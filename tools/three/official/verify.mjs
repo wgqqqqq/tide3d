@@ -56,7 +56,14 @@ for (const row of tested) {
       }
       if (row.batch >= 2) assert.ok(x.actionCaptured && x.actionDiff, label);
     }
-    if (x.effect) assert.ok(x.effectDiff?.pixelsOver2 > 0, label);
+    if (x.effect) {
+      assert.ok(x.effectDiff?.pixelsOver2 > 0, label);
+      if (i) {
+        assert.equal(x.affected.pixels, results[0].effectDiff.pixelsOver2, label);
+        assert.ok(Number.isFinite(x.affected.mae), label);
+        if (x.replay) assert.ok(Number.isFinite(x.affected.previousMae), label);
+      }
+    }
     if (x.actionCaptured && i) assert.ok(x.actionDiff, label);
   }
 }
@@ -174,6 +181,21 @@ try {
   await p.locator('#zoom').click();
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.locator('#analysis summary').click();
+  if (process.env.OFFICIAL_PREVIOUS) {
+    const index = tested.findIndex((row) => row.results.slice(1).every(x=>x.replay?.changedPixels));
+    if (index >= 0) {
+      await p.locator('#views button').nth(index).click();
+      for (const value of ['31', '42']) {
+        await p.locator('#pair').selectOption(value);
+        await p.waitForFunction((host) => {
+          const label = document.getElementById('selection').textContent;
+          return label.includes('R44 Ⅱ') && label.includes(host);
+        }, value === '31' ? 'WebGPU' : 'Metal');
+      }
+      await p.locator('#pair').selectOption('01');
+      await p.locator('#views button').nth(sky).click();
+    }
+  }
   await p.locator('#focus').selectOption({ index: 1 });
   await p.waitForFunction(() => document.getElementById('wipe').width === 205);
   await p.locator('#focus').selectOption('');

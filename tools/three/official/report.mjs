@@ -18,7 +18,7 @@ import {
 import { checkSpriteImage, effectFor, variationsFor } from './checks.mjs';
 // Only compare frozen scene bodies at the same resolution and revision.
 const baseline = JSON.parse(
-  read(new URL('../../../docs/rendering-44/official.json', import.meta.url)),
+  read(new URL('../../../docs/rendering-44b/official.json', import.meta.url)),
 );
 assert.equal(baseline.revision, revision);
 assert.deepEqual(baseline.size, [768, 512]);
@@ -580,13 +580,28 @@ try {
       }
       if (row.variantDiff)
         for (const k of names) (x.variantDiff ??= {})[k] = await diff(ref, x, '.' + k);
-      if (ref.effectDiff && x.effectDiff) x.offDiff = await diff(ref, x, '.off');
+      if (ref.effectDiff && x.effectDiff) {
+        x.offDiff = await diff(ref, x, '.off');
+        // Freeze both the reference frame and its mask for the two builds.
+        // A background correction must not stand in for better material response.
+        const reference = file(id, ref.host);
+        const inMask = (image) => frameDiff(page, reference + '.png', image, 768, 512,
+          undefined, reference + '.off.png');
+        x.affected = await inMask(file(id,x.host) + '.png');
+        if (x.replay) {
+          const old = x.replay.changedPixels
+            ? await inMask(process.env.OFFICIAL_PREVIOUS + '/' + x.host + '/' + id + '.png')
+            : x.affected;
+          x.affected.previousMae = old.mae;
+        }
+      }
       if (previous) {
         const reference = previous.results.find((p) => p.host === x.host);
         const before = reference.diff;
         x.baseline = {
           mae: before.mae,
           pctOver16: before.pctOver16,
+          regions: reference.regions,
           delta: +(x.diff.mae - before.mae).toFixed(4),
           ...Object.fromEntries(
             ['actionDiff', 'offDiff']
@@ -640,13 +655,16 @@ const additions = hosts.slice(1).map((host, i) => {
     current: group.length ? +(group.reduce((a, b) => a + b, 0) / group.length).toFixed(4) : null,
   };
 });
-const data = { revision, baseline: '7cc8d03', summary, additions, cases, rows };
+const data = { revision, baseline: '5369cd5', summary, additions, cases, rows };
 // Opt in explicitly. An old local fixture must not appear in a fresh run.
 data.experiments = experiments();
 mkdirSync(root, { recursive: true });
 write(root + '/matrix.json', JSON.stringify(data, null, 2) + '\n');
 for (const row of rows)
   for (const r of row.results ?? []) {
+    if (r.host !== 'three' && r.replay?.changedPixels)
+      r.previousImage = 'data:image/png;base64,' +
+        read(process.env.OFFICIAL_PREVIOUS + '/' + r.host + '/' + row.id + '.png').toString('base64');
     if (r.responses)
       for (const name of variationsFor(row.id))
         (r.variantImages ??= {})[name] =

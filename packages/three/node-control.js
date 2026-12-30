@@ -1,7 +1,7 @@
 // Lower structured, side-effect-free material control to the existing expression
 // graph. Both the native fragment program and GLSL consume the same selections.
 // Storage statements stay ordered and use actual WGSL branches.
-import { asNode, expressionScope, select } from './node-expressions.js';
+import { asNode, branchSelect, expressionScope } from './node-expressions.js';
 
 // null means all lanes are active. false means the code is unreachable.
 // A node is a scalar predicate evaluated per fragment. Sharing masks as locals
@@ -20,6 +20,30 @@ function and(a, b) {
   return shared(a.and(b));
 }
 
+// Unrolling produces constant index comparisons. Fold only literal pairs,
+// after the same f32 conversion as the view records. Uniforms stay live.
+function mask(test) {
+  if (test?.args.length !== 2 || !test.args.every((x) => x.isLiteral)) return test;
+  const [a, b] = test.args.map((x) => Math.fround(x.value));
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return test;
+  switch (test.op) {
+    case 'equal':
+      return a === b ? null : false;
+    case 'notEqual':
+      return a !== b ? null : false;
+    case 'lessThan':
+      return a < b ? null : false;
+    case 'greaterThan':
+      return a > b ? null : false;
+    case 'lessThanEqual':
+      return a <= b ? null : false;
+    case 'greaterThanEqual':
+      return a >= b ? null : false;
+    default:
+      return test;
+  }
+}
+
 let scope;
 function active() {
   const { loop, path } = scope;
@@ -29,7 +53,7 @@ function active() {
 function write(local, before, next) {
   if (!scope.before.has(local)) scope.before.set(local, before);
   const mask = active();
-  return mask === null ? next : mask === false ? before : select(mask, next, before);
+  return mask === null ? next : mask === false ? before : branchSelect(mask, next, before);
 }
 
 function capture(fn, path, loop) {
@@ -69,6 +93,10 @@ export function emitStorage(statement) {
 }
 
 export function If(test, fn) {
+  return conditional(test, fn, true);
+}
+
+function conditional(test, fn, allowStorage) {
   if (!scope) throw Error('If must be inside Fn');
   const owner = scope;
   let remaining = null,
@@ -77,15 +105,17 @@ export function If(test, fn) {
   function branch(condition, body, first) {
     if (scope !== owner || closed) throw Error('Inactive If chain');
     if (storage) throw TypeError('Storage If does not support chained branches');
-    const predicate = and(remaining, condition);
+    const current = mask(condition);
+    const predicate = and(remaining, current);
     const block = capture(body, and(scope.path, predicate), scope.loop);
     if (block.body.length) {
+      if (!allowStorage) throw TypeError('Storage writes inside Switch are unsupported');
       if (!first || block.before.size)
         throw TypeError('Cannot mix storage and local writes or chained branches in If');
-      emitStorage({ test: predicate, body: block.body });
+      emitStorage({ test: condition, body: block.body });
       storage = true;
     }
-    remaining = and(remaining, not(condition));
+    remaining = and(remaining, not(current));
   }
   branch(asNode(test), fn, true);
   const chain = {
@@ -96,6 +126,39 @@ export function If(test, fn) {
     Else(body) {
       branch(null, body, false);
       closed = true;
+    },
+  };
+  return chain;
+}
+
+// r188 StackNode.Case builds an ordered if/else chain. Freeze the selector
+// version once, then reuse the existing path masks for joins and loop exits.
+export function Switch(value) {
+  if (!scope) throw Error('Switch must be inside Fn');
+  const owner = scope;
+  const selector = asNode(value);
+  let branches,
+    closed = false;
+  function check(body) {
+    if (scope !== owner || closed) throw Error('Inactive Switch chain');
+    if (typeof body !== 'function') throw TypeError('Expected a Switch callback');
+  }
+  const chain = {
+    Case(...labels) {
+      const body = labels.pop();
+      check(body);
+      if (!labels.length) throw TypeError('Case requires at least one value');
+      let test = selector.equal(labels[0]);
+      for (let i = 1; i < labels.length; i++) test = test.or(selector.equal(labels[i]));
+      if (branches) branches.ElseIf(test, body);
+      else branches = conditional(test, body, false);
+      return chain;
+    },
+    Default(body) {
+      check(body);
+      if (!branches) throw TypeError('Default requires a preceding Case');
+      closed = true;
+      branches.Else(body);
     },
   };
   return chain;

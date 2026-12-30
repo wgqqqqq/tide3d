@@ -24,10 +24,28 @@ export class NodeExpression {
     return call('mod', this, x);
   }
   greaterThan(x) {
-    return call('greaterThan', this, x);
+    return greaterThan(this, x);
   }
   lessThan(x) {
-    return call('lessThan', this, x);
+    return lessThan(this, x);
+  }
+  greaterThanEqual(x) {
+    return greaterThanEqual(this, x);
+  }
+  lessThanEqual(x) {
+    return lessThanEqual(this, x);
+  }
+  equal(x) {
+    return equal(this, x);
+  }
+  notEqual(x) {
+    return notEqual(this, x);
+  }
+  all() {
+    return all(this);
+  }
+  any() {
+    return any(this);
   }
   atan(x) {
     return atan(this, x);
@@ -195,7 +213,15 @@ export function componentWrite(op, width, rhs) {
 
 export function asNode(x) {
   if (x instanceof Local) return x.args[0];
-  return x instanceof NodeExpression ? x : uniform(x);
+  if (x instanceof NodeExpression) return x;
+  const node = uniform(x);
+  // Implicit numeric operands are constants in TSL. Only these can share
+  // registers by value. Explicit uniforms with equal values may diverge.
+  if (typeof x === 'number') {
+    node.isLiteral = true;
+    Object.defineProperty(node, 'value', { writable: false });
+  }
+  return node;
 }
 function call(op, ...args) {
   return new NodeExpression(op, args.map(asNode));
@@ -243,7 +269,41 @@ export const frontFacing = new NodeExpression('frontFacing');
 export const PI = uniform(Math.PI);
 export const TWO_PI = uniform(2 * Math.PI);
 export const atan = (y, x) => (x === undefined ? call('atan', y) : call('atan2', y, x));
+export const equal = (a, b) => call('equal', a, b);
+export const notEqual = (a, b) => call('notEqual', a, b);
+export const lessThan = (a, b) => call('lessThan', a, b);
+export const greaterThan = (a, b) => call('greaterThan', a, b);
+export const lessThanEqual = (a, b) => call('lessThanEqual', a, b);
+export const greaterThanEqual = (a, b) => call('greaterThanEqual', a, b);
+export const all = (x) => call('all', x);
+export const any = (x) => call('any', x);
+// Control flow requires a scalar even though explicit select accepts vectors.
+export const branchSelect = (test, yes, no) => call('branchSelect', test, yes, no);
 export const select = (test, yes, no) => call('select', test, yes, no);
+export const comparisons = {
+  equal: '==',
+  notEqual: '!=',
+  lessThan: '<',
+  greaterThan: '>',
+  lessThanEqual: '<=',
+  greaterThanEqual: '>=',
+};
+// Use one shape contract for the surface and standalone shader compilers.
+// Reject ambiguous vector padding before it can affect a branch or a mask.
+export function predicateWidth(op, widths) {
+  if (op === 'all' || op === 'any') {
+    if (widths[0] === 1) throw TypeError(op + ' expects a vector');
+    return 1;
+  }
+  if (op === 'branchSelect' && widths[0] !== 1)
+    throw TypeError('If and Switch require a scalar condition');
+  const size = Math.max(...widths);
+  if ((op === 'and' || op === 'or') && size !== 1)
+    throw TypeError(op + ' expects scalar conditions. Reduce vectors with all() or any()');
+  if (widths.some((w) => w !== 1 && w !== size))
+    throw TypeError(op + ' expects matching vector widths or scalars');
+  return size;
+}
 export const color = (...x) => uniform(new Color(...x));
 export const float = (x = 0) => asNode(x);
 export const vec2 = (...x) => call('vec2', ...x);

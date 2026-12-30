@@ -60,10 +60,10 @@ function fixture() {
     adapter: () => 'Test',
     render: () => true,
   };
-  const draw = (renderer = null) => {
+  const draw = (renderer = null, activeScene = scene) => {
     sync.draw(
       backend,
-      scene,
+      activeScene,
       camera,
       320,
       200,
@@ -527,6 +527,47 @@ test('HDR views preserve the exact byte offset and reuse the probe across light 
   assert.throws(draw, /RGBA16F environment pixels/);
 });
 
+test('shared linear HDR follows source revisions, scene switches and disposal', () => {
+  const { scene, backend, mesh, draw } = fixture();
+  mesh.material = new T.MeshPhysicalMaterial();
+  const other = new T.Scene();
+  const make = (value) => {
+    const words = new Uint16Array(8).fill(value);
+    const map = new T.DataTexture(words, 2, 1, T.RGBAFormat, T.HalfFloatType);
+    map.mapping = T.EquirectangularReflectionMapping;
+    return map;
+  };
+  const a = make(0x3c00);
+  const b = make(0x4000);
+  scene.environment = scene.background = a;
+  other.environment = other.background = b;
+  const requests = [];
+  backend.environment_light = backend.physical_maps = () => {};
+  backend.environment_image = (w, h) => {
+    assert.deepEqual([w, h], [0, 0]);
+    requests.push(null);
+  };
+  backend.environment_hdr = (w, h, bytes, flip, retain) => {
+    assert.deepEqual([w, h, flip, retain], [2, 1, false, true]);
+    requests.push(bytes[1]);
+  };
+  assert.equal(draw().environmentBakes, 1);
+  scene.backgroundRotation.y = 0.4;
+  scene.backgroundIntensity = 0.25;
+  assert.equal(draw().textureBytes, 0);
+  assert.equal(draw(null, other).environmentBakes, 1);
+  a.dispose(); // an inactive texture must not release the current scene's sky
+  assert.equal(draw(null, other).textureBytes, 0);
+  b.image.data[0] = 0x4200;
+  b.needsUpdate = true;
+  assert.equal(draw(null, other).environmentBakes, 1);
+  assert.equal(draw().environmentBakes, 1);
+  scene.background = scene.environment = null;
+  assert.equal(draw().environmentMap, 'none');
+  assert.equal(draw(null, other).environmentBakes, 1);
+  assert.deepEqual(requests, [0x3c, 0x40, 0x42, 0x3c, null, 0x42]);
+});
+
 test('screen transmission retains the shared linear HDR sky once and reports limitations', () => {
   const { scene, backend, mesh, draw, info } = fixture();
   const env = new T.DataTexture(new Uint16Array(4), 1, 1, T.RGBAFormat, T.HalfFloatType);
@@ -544,23 +585,26 @@ test('screen transmission retains the shared linear HDR sky once and reports lim
   paint.normalMap.anisotropy = 16;
   assert.equal(draw().environmentBakes, 1);
   assert.equal(draw().environmentApproximations, 0);
+  // An unblurred sky and its refractions reuse a single HDR upload,
+  // even when the active probe comes from the material's envMap.
+  assert.deepEqual(requests, [true]);
   paint.transmission = 1;
-  assert.equal(draw().environmentBakes, 1);
-  assert.deepEqual(view.slice(-11, -5), [16777218, 1, -1, 0, 0, 0]);
+  assert.equal(draw().environmentBakes, 0);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 1, -1, 0, 2, 0]);
   scene.backgroundIntensity = 2;
   paint.thickness = 2;
   paint.envMapIntensity = 0.5;
   assert.equal(draw().environmentBakes, 0);
-  assert.deepEqual(view.slice(-11, -5), [16777218, 2, -1, 0, 0, 0]);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 2, -1, 0, 2, 0]);
   paint.transmission = 0;
   draw();
-  assert.equal(view.length, 56);
+  assert.deepEqual(view.slice(-6), [16777218, 2, -1, 0, 2, 0]);
   paint.transmission = 1;
   draw();
-  assert.deepEqual(requests, [false, true]);
+  assert.deepEqual(requests, [true]);
   env.flipY = true;
   assert.equal(draw().environmentBakes, 1);
-  assert.deepEqual(view.slice(-11, -5), [16777218, 2, 1, 0, 0, 0]);
+  assert.deepEqual(view.slice(-11, -5), [16777218, 2, 1, 0, 2, 0]);
   scene.background = null;
   assert.equal(draw().environmentBakes, 0);
   assert.equal(view.length, 61);

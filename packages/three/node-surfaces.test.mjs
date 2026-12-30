@@ -499,6 +499,21 @@ function branchValue(material) {
       case 55:
         registers.push(a && b);
         break;
+      case 56:
+        registers.push(a || b);
+        break;
+      case 58:
+        registers.push(a === b);
+        break;
+      case 59:
+        registers.push(a !== b);
+        break;
+      case 60:
+        registers.push(a <= b);
+        break;
+      case 61:
+        registers.push(a >= b);
+        break;
       case 42:
         return a;
       default:
@@ -507,6 +522,160 @@ function branchValue(material) {
   }
   assert.fail('no roughness result');
 }
+
+test('Switch takes the first matching label, even when the selector is assigned', () => {
+  const mode = T.uniform(0);
+  const label = T.uniform(1);
+  const roughnessNode = T.Fn(() => {
+    const x = mode.toVar();
+    T.Switch(x)
+      .Case(-1, label, () => x.assign(0.25))
+      .Case(0.25, 1, () => x.assign(0.5))
+      .Default(() => x.assign(0.75));
+    return x;
+  })();
+  const m = new T.MeshPhysicalNodeMaterial({ roughnessNode });
+  const first = m.tideNodeSurface(0).tideProgram;
+  for (const [input, result] of [
+    [0, 0.75],
+    [1, 0.25],
+    [-1, 0.25],
+    [0.25, 0.5],
+  ]) {
+    mode.value = input;
+    assert.equal(branchValue(m), result);
+  }
+  label.value = 0.25;
+  assert.equal(branchValue(m), 0.25);
+  assert.equal(m.tideNodeSurface(0).tideProgram, first);
+  m.dispose();
+});
+
+test('Switch inside Loop respects Continue and Break with changing uniforms', () => {
+  const pivot = T.uniform(1);
+  const roughnessNode = T.Fn(() => {
+    const x = T.float(0).toVar();
+    T.Loop(3, ({ i }) => {
+      T.Switch(i)
+        .Case(pivot, () => T.Break())
+        .Case(0, () => T.Continue());
+      x.addAssign(0.25);
+    });
+    return x;
+  })();
+  const m = new T.MeshStandardNodeMaterial({ roughnessNode });
+  for (const [input, result] of [
+    [0, 0],
+    [1, 0],
+    [2, 0.25],
+    [3, 0.5],
+  ]) {
+    pivot.value = input;
+    assert.equal(branchValue(m), result);
+  }
+  m.dispose();
+});
+
+test('literal comparison folding uses f32 precision and never merges live uniforms', () => {
+  const left = T.uniform(1);
+  const right = T.uniform(1);
+  const roughnessNode = T.Fn(() => {
+    const x = T.float(0).toVar();
+    T.If(T.equal(1, 1 + 2 ** -26), () => x.assign(0.125));
+    T.If(T.notEqual(left, right), () => x.addAssign(0.25));
+    T.If(T.lessThanEqual(left, right).and(T.greaterThanEqual(right, 1)), () => x.addAssign(0.5));
+    return x;
+  })();
+  const m = new T.MeshStandardNodeMaterial({ roughnessNode });
+  assert.equal(branchValue(m), 0.625);
+  assert.equal(
+    m.tideNodeSurface(0).tideProgram.some((v, i) => i % 6 === 0 && v === 58),
+    false,
+  );
+  left.value = 2;
+  assert.equal(branchValue(m), 0.375);
+  right.value = 3;
+  assert.equal(branchValue(m), 0.875);
+  m.dispose();
+});
+
+test('vector predicates select lanes and reduce only declared components on both paths', () => {
+  const rgb = T.greaterThanEqual(T.positionWorld, 0).select(0.2, 1);
+  const visible = T.all(T.greaterThan(T.uv(), 0)).and(T.any(T.lessThan(T.uv(), 1)));
+  const m = new T.MeshStandardNodeMaterial({ colorNode: rgb, maskNode: visible });
+  const code = m.tideNodeSurface(0).tideProgram;
+  const ops = code.filter((_, i) => i % 6 === 0);
+  assert.equal(ops.filter((op) => op === 1).length, 1);
+  for (const op of [62, 63]) assert.equal(code[ops.indexOf(op) * 6 + 2], 2);
+  assert.ok(ops.includes(64));
+  const source = m.tideNodeShader([], 0).fragmentShader;
+  assert.match(source, /mix\(vec3\(.*notEqual\(vec3\(greaterThanEqual/);
+  assert.match(source, /all\(notEqual\(vec2\(greaterThan/);
+  assert.match(source, /any\(notEqual\(vec2\(lessThan/);
+  m.maskNode = T.positionWorld.notEqual(0).all();
+  m.outputNode = T.select(T.output.equal(0).not(), T.output, T.vec4(0.25));
+  const expanded = m.tideNodeSurface(0).tideProgram;
+  const wideOps = expanded.filter((_, i) => i % 6 === 0);
+  assert.equal(expanded[wideOps.indexOf(62) * 6 + 2], 3);
+  assert.equal(wideOps.filter((op) => op === 64).length, 2);
+  assert.match(m.tideNodeShader([], 0).fragmentShader, /vec4\(equal\(vec4\(equal\(localNode/);
+  for (const invalid of [
+    T.uv().select(T.positionWorld, 1),
+    T.uv().greaterThanEqual(T.positionWorld),
+    T.positionWorld.and(T.frontFacing),
+    T.float(1).all(),
+  ]) {
+    m.colorNode = invalid;
+    assert.throws(() => m.tideNodeSurface(0), /expects/);
+    assert.throws(() => m.tideNodeShader([], 0), /expects/);
+  }
+  m.colorNode = rgb;
+  m.maskNode = T.uv().greaterThan(0);
+  assert.throws(() => m.tideNodeSurface(0), /scalar/);
+  assert.throws(() => m.tideNodeShader([], 0), /scalar/);
+  m.dispose();
+});
+
+test('common expressions share local registers without crossing the lighting boundary', () => {
+  const signal = () => T.uv().x.mul(0.25).sin();
+  let sum = signal();
+  for (let i = 1; i < 16; i++) sum = sum.add(signal());
+  const m = new T.MeshPhysicalNodeMaterial({
+    colorNode: T.vec3(sum),
+    outputNode: T.output.mul(signal()),
+  });
+  const view = m.tideNodeSurface(0);
+  const ops = view.tideProgram.filter((_, i) => i % 6 === 0);
+  assert.equal(ops.length - view.tideOutputCount, 21);
+  for (const stage of [ops.slice(0, -view.tideOutputCount), ops.slice(-view.tideOutputCount)])
+    assert.equal(stage.filter((op) => op === 18).length, 1);
+  m.dispose();
+});
+
+test('Switch rejects escaped chains, invalid cases and storage writes', () => {
+  assert.throws(() => T.Switch(0), /inside Fn/);
+  assert.throws(() => T.Fn(() => T.Switch(0).Case(() => {}))(), /at least one/);
+  assert.throws(() => T.Fn(() => T.Switch(0).Case(1, 2))(), /callback/);
+  assert.throws(() => T.Fn(() => T.Switch(0).Default(() => {}))(), /preceding Case/);
+  const m = new T.MeshStandardNodeMaterial({
+    colorNode: T.Fn(() => {
+      const x = T.vec3(1).toVar();
+      T.Switch(T.uv()).Case(0, () => x.assign(T.vec3(0)));
+      return x;
+    })(),
+  });
+  assert.throws(() => m.tideNodeSurface(0), /scalar/);
+  assert.throws(() => m.tideNodeShader([], 0), /scalar/);
+  m.dispose();
+  const p = T.instancedArray(4, 'vec3').element(T.instanceIndex);
+  assert.throws(() => T.Fn(() => T.Switch(0).Case(1, () => p.assign(T.vec3(1))))(), /Storage/);
+  let chain;
+  T.Fn(() => {
+    chain = T.Switch(0).Case(0, () => {});
+    return T.float(1);
+  })();
+  assert.throws(() => chain.Default(() => {}), /Inactive Switch/);
+});
 
 test('If chains preserve the original test and prior writes on both shader paths', () => {
   const source = T.uniform(0);

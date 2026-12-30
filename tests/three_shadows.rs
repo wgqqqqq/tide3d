@@ -244,6 +244,44 @@ fn transmission_samples_this_frames_opaque_marker_before_display() -> Result<()>
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn shared_hdr_background_filters_radiance_before_display_without_lighting() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 1., [0., 0., 1.])?;
+    rig.place(0, Mat4::from_scale(Vec3::new(-1., 1., 1.)))?;
+    // Local +Z points at longitude 3/4. The two sides of that meridian
+    // see different HDR emitters. The sky mesh itself carries no texture.
+    let mut rgba = Vec::new();
+    for i in 0..32 * 16 {
+        let pixel = if i % 32 < 24 {
+            [4., 0., 0., 1.]
+        } else {
+            [0., 0., 4., 1.]
+        };
+        rgba.extend(pixel.map(|v| half::f16::from_f32(v).to_le_bytes()));
+    }
+    let mut env = Environment::from_hdr_panorama(32, 16, rgba.as_flattened(), true, true)?;
+    env.intensity = 0.;
+    env.rotation = 1.;
+    rig.app.environment = Some(env);
+    let palette = [0., 1., 0., 64., 1028., 1., 0., 0.];
+    let mut draw = |gain: f32, blur: f32| {
+        let mut view = camera();
+        view.extend([16777218., gain, 1., blur, 2., 0.]);
+        rig.draw(&view, &palette, 64)
+    };
+    let quarter = draw(0.0625, 0.)?;
+    // 4 * 1/16 is 0.25 in linear light, approximately 137 after sRGB.
+    assert!(quarter[12][0].abs_diff(137) <= 1 && quarter[12][2] == 0);
+    assert!(quarter[52][2].abs_diff(137) <= 1 && quarter[52][0] == 0);
+    assert!(quarter[32][0] > 0 && quarter[32][2] > 0);
+    assert_eq!(draw(0., 0.)?[12], [0; 3]);
+    assert!(draw(1., 0.5).is_err());
+    assert_eq!(draw(0.0625, 0.)?, quarter);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn glass_captures_linear_sky_rows_with_independent_background_gain() -> Result<()> {
     let mut rig = Rig::new()?;
     rig.plane(0, 2., 1., [0., 0., 1.])?;
@@ -453,10 +491,15 @@ fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
     params[95] = 1.5;
     params[106..108].copy_from_slice(&[factor(4), factor(8)]);
     let off = sample(&params, [0, 255, 0, 0])?;
+    // The fitted Schlick weight is small but non-zero even at normal
+    // incidence. Compare RGB at equal intensity so the F90 term cancels.
+    let black = sample(&params, [0, 0, 0, 255])?;
     let green = sample(&params, [0, 255, 0, 255])?;
+    assert_eq!(off, [0; 3]);
+    assert!(black[0] > 0 && black == [black[0]; 3], "{black:?}");
     assert!(
-        green[1] > off[1] + 80 && green[0] == off[0] && green[2] == off[2],
-        "{green:?} {off:?}"
+        green[1] > black[1] + 80 && green[0] == black[0] && green[2] == black[2],
+        "{green:?} {black:?}"
     );
     Ok(())
 }
@@ -747,6 +790,71 @@ fn transmission_refracts_another_object_and_respects_depth_and_order() -> Result
         view.extend([1., 0., -1., 1., 2., 0., 0., 2., -2.]);
         let row = rig.draw(&view, &palette, height)?;
         assert!(row.iter().all(|p| p[0] > 240 || p[1] < 245));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_interleaves_transparency_across_shared_and_distinct_inputs() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // A green layer among nine black panes with 32/255 opacity. The two
+    // farthest panes share a refraction input but retain distinct sort keys.
+    // Each pane drawn after green attenuates its contribution exactly once.
+    let mut palette = vec![0.; 8];
+    rig.plane(1, 2., 0., [0., 0., 1.])?;
+    palette.extend([0., 1., 0., 96., 0., 1., 0., 0.]);
+    let flags = (3 | 32 | 64 | (223 << 8)) as f32;
+    for id in 2..=10 {
+        rig.plane(id, 2., 0., [0., 0., 1.])?;
+        palette.extend([0., 0., 0., flags, 2048., 0., 0., 0.]);
+        rig.renderer
+            .physical_maps(&rig.device, id, [None; 9], &volume(1., [1.; 3]))?;
+    }
+    for (mode, samples) in [
+        (tide3d::RenderMode::Direct, 1.),
+        (tide3d::RenderMode::GpuDriven, 4.),
+    ] {
+        rig.app.set_render_mode(mode);
+        // Submit panes in reverse rank. With tied renderOrder and depth,
+        // the original object id alone determines the merge position.
+        for (interleave, before, tied) in [
+            (true, 0, false),
+            (true, 1, false),
+            (true, 5, false),
+            (true, 9, false),
+            (true, 1, true),
+            (true, 5, true),
+            (false, 0, false),
+        ] {
+            let mut view = camera();
+            if interleave {
+                view.extend([16_777_234., 0.5, 1., 0., 0., 0.]);
+            }
+            view.extend([-5., samples]);
+            let row = |id: i32, rank: i32| {
+                let rank = rank as f32;
+                let id = id as f32;
+                [
+                    id,
+                    0.,
+                    if tied { 0. } else { rank },
+                    if tied { rank } else { id },
+                ]
+            };
+            view.extend(row(1, 2 * before + 1));
+            for id in 2..=10 {
+                view.extend(row(id, 2 * (11 - id)));
+            }
+            view.push(-10.);
+            let rgb = rig.draw(&view, &palette, 64)?[32];
+            let after = if interleave { 9 - before } else { 0 };
+            let expected = (255. * (223.0_f32 / 255.).powi(after)).round() as u8;
+            assert!(
+                rgb[1].abs_diff(expected) <= 3,
+                "{samples}x, after={after}, {rgb:?}, expected green {expected}"
+            );
+        }
     }
     Ok(())
 }

@@ -23,6 +23,10 @@ const fixtures = [
       replace: '同位换物',
       cut: '突然换色',
       reset: '重置历史',
+      skin: '骨骼弯曲',
+      morph: '形态目标',
+      skinStill: '骨骼静止',
+      morphStill: '形态静止',
     },
   },
   {
@@ -35,6 +39,11 @@ const fixtures = [
       single: '强制单绘',
       singleNoWrite: '单绘且关闭深度写入',
       order: '改变绘制顺序',
+      pane: '透射面居中',
+      paneNear: '透射面移到最前',
+      paneFirst: '透射面优先绘制',
+      paneGroup: '组顺序覆盖对象',
+      paneTilt: '倾斜穿过双面网格',
     },
   },
   {
@@ -64,6 +73,8 @@ const fixtures = [
       environment: '关闭环境光',
       uniform: '改变底色',
       control: '改变循环阈值',
+      lanes: '按分量选择颜色',
+      reduce: '向量条件归约',
     },
   },
 ];

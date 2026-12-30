@@ -113,8 +113,8 @@ struct Probe {
     transmission: Option<Transmission>,
 }
 
-// One linear north-first panorama, used only for smooth refraction.
-// A prefiltered cube alone blurs glass even for zero thickness.
+// North-first linear panorama for a shared HDR backdrop and its refraction.
+// The lighting cube has only half the angular resolution of the sky.
 #[derive(Clone)]
 struct Transmission {
     width: u32,
@@ -124,9 +124,8 @@ struct Transmission {
 
 impl Transmission {
     fn from_levels(levels: &[Panorama], north_first: bool) -> Option<Self> {
-        // Reuse the source mip selected for probe conversion when possible.
-        // Cap retained data at 4 MiB per active HDR source.
-        let p = levels.iter().find(|p| p.w <= 1024 && p.h <= 512)?;
+        // Same source level as the probe conversion, at most 16 MiB.
+        let p = levels.iter().find(|p| p.w <= 2048 && p.h <= 1024)?;
         // Even a single texel can contain radiance above one. Keep it
         // linear when the same source is a transmissive scene's backdrop.
         let mut rgba = Vec::with_capacity(p.w * p.h * 4);
@@ -284,9 +283,6 @@ impl Environment {
             level.sample(u, if north_first { v } else { 1. - v })
         });
         if transmission {
-            while levels.last().is_some_and(|p| p.w > 1024 || p.h > 512) {
-                levels.push(levels.last().unwrap().reduce());
-            }
             Arc::get_mut(&mut env.data).expect("new probe").transmission =
                 Transmission::from_levels(&levels, north_first);
         }
@@ -915,20 +911,20 @@ fn constant_directional_source_stays_linear() {
 fn transmission_level_preserves_hdr_and_maps_south_first_rows_to_north_first() {
     let north = Vec3::new(10., 0., 0.25);
     let south = Vec3::new(0., 1.75, 0.);
-    let mut rows = vec![south; 2048 * 2];
-    rows.extend([north; 2048 * 2]);
+    let mut rows = vec![south; 4096 * 2];
+    rows.extend([north; 4096 * 2]);
     let full = Panorama {
-        w: 2048,
+        w: 4096,
         h: 4,
         pixels: rows,
     };
     let half = full.reduce();
     let levels = [full, half];
     let source = Transmission::from_levels(&levels, false).unwrap();
-    assert_eq!((source.width, source.height), (1024, 2));
+    assert_eq!((source.width, source.height), (2048, 2));
     let pixel = |c: Vec3| [c.x, c.y, c.z, 1.].map(|v| half::f16::from_f32(v).to_bits());
     assert_eq!(source.rgba[..4], pixel(north));
-    assert_eq!(source.rgba[1024 * 4..1024 * 4 + 4], pixel(south));
+    assert_eq!(source.rgba[2048 * 4..2048 * 4 + 4], pixel(south));
     let source = Transmission::from_levels(&levels, true).unwrap();
     assert_eq!(source.rgba[..4], pixel(south));
     let low = Panorama {

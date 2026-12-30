@@ -109,7 +109,7 @@ export function checkMaterial(id, f) {
     assert.equal(f.motionFallback, false);
     assert.equal(f.reflectionFilter, 'spatial-edge');
     assert.equal(f.targets, 3, 'Expected normal, reflectance and color cameras');
-    assert.equal(f.filterTargets, 1, 'Missing offscreen reflection quad');
+    assert.equal(f.filterTargets, 6, 'Expected rays, four radiance levels and composite before AA');
   }
   const lobe = ['sheen', 'iridescence', 'anisotropy', 'dispersion'].indexOf(id.split('_').at(-1));
   if (id.includes('loader_gltf_') && lobe >= 0)

@@ -51,7 +51,31 @@ const stripe = new T.Mesh(
 stripe.position.z = 2;
 scene.add(stripe, left, right);
 
+// A transmissive pane between the shells and stripe. Against black, the
+// emissive term isolates the order of source-over blending from the BRDF.
+// Keep depth testing enabled so a tilted pane is also cut by the shells.
+const pane = new T.Mesh(
+  new T.PlaneGeometry(5, 1.5),
+  new T.MeshPhysicalMaterial({
+    color: 0x000000,
+    emissive: 0x00ffff,
+    transmission: 1,
+    roughness: 0,
+    transparent: true,
+    depthWrite: false,
+    opacity: 128 / 255,
+  }),
+);
+const layer = new T.Group();
+layer.add(pane);
+scene.add(layer);
+
 function draw(mode) {
+  layer.visible = mode.startsWith('pane');
+  pane.position.z = mode === 'paneNear' ? 2.5 : 1.45;
+  pane.rotation.y = mode === 'paneTilt' ? Math.asin(0.6) : 0;
+  pane.renderOrder = mode === 'paneFirst' || mode === 'paneGroup' ? -1 : 0;
+  layer.renderOrder = mode === 'paneGroup' ? 1 : 0;
   material.depthWrite = mode !== 'singleNoWrite';
   material.forceSinglePass = mode === 'single' || mode === 'singleNoWrite';
   stripe.renderOrder = mode === 'order' ? -1 : 0;

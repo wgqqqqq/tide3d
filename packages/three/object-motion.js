@@ -12,17 +12,32 @@ import {
 } from './three.core.js';
 import { observeDraw } from './target-validation.js';
 import { sameMatrix } from './scene-guard.js';
+import {
+  motionGeometry,
+  motionLayout,
+  motionVertex,
+  sameWeights,
+  snapshotBones,
+  snapshotVertices,
+} from './motion-poses.js';
 
-function proxy(geometry) {
+function proxy(layout) {
+  const [attributes, current, previous] = motionVertex(layout);
   const material = new ShaderMaterial({
-    uniforms: { previousClipFromLocal: { value: new Matrix4() } },
+    uniforms: {
+      previousClipFromLocal: { value: new Matrix4() },
+      ...(typeof layout === 'number'
+        ? { bones: { value: null }, priorBones: { value: null } }
+        : {}),
+    },
     vertexShader: `
+      ${attributes}
       uniform mat4 previousClipFromLocal;
       varying vec4 motion;
       void main(){
         vec4 p=vec4(position,1.);
-        vec4 old=previousClipFromLocal*p;
-        gl_Position=projectionMatrix*modelViewMatrix*p;
+        vec4 old=previousClipFromLocal*${previous};
+        gl_Position=projectionMatrix*modelViewMatrix*${current};
         motion=vec4(old.xyw,gl_Position.w);
       }`,
     // Interpolate in homogeneous coordinates, just like the current position.
@@ -33,17 +48,24 @@ function proxy(geometry) {
         gl_FragColor=vec4(motion.xy,motion.z>0.?motion.z:-1.,motion.w);
       }`,
   });
-  const mesh = new Mesh(geometry, material);
+  const mesh = new Mesh(undefined, material);
+  mesh.motionLayout = layout;
+  if (layout === 'rigid') mesh.geometry = null;
   mesh.frustumCulled = mesh.matrixAutoUpdate = false;
   mesh.layers.enableAll();
   return mesh;
+}
+
+function release(draw) {
+  if (draw.motionLayout !== 'rigid') draw.geometry.dispose();
+  draw.material.dispose();
 }
 
 export class ObjectMotion {
   #poses;
   #epoch = 0;
   #previous;
-  #pool = [];
+  #pools = new Map();
   #layer = new Scene();
   #target;
   count = 0;
@@ -54,14 +76,9 @@ export class ObjectMotion {
     this.#layer.background = new Color(0);
   }
 
-  #observe = (object, geometry, side) => {
-    if (
-      !object.isMesh ||
-      object.isInstancedMesh ||
-      object.isSkinnedMesh ||
-      object.morphTargetInfluences?.length ||
-      geometry !== object.geometry
-    ) {
+  #observe = (object, geometry, side, positions) => {
+    const layout = motionLayout(object, positions);
+    if (!object.isMesh || object.isInstancedMesh || geometry !== object.geometry || !layout) {
       this.unsupported = true;
       return;
     }
@@ -70,21 +87,35 @@ export class ObjectMotion {
     const world = object.matrixWorld;
     const elements = world.__tideMatrixStorage ?? world.elements;
     let pose = this.#poses.get(object);
-    if (!pose) {
-      pose = { matrix: new Matrix4() };
+    if (pose?.layout !== layout) {
+      pose = { matrix: new Matrix4(), layout };
       this.#poses.set(object, pose);
     }
+    const version = position.data?.version ?? position.version;
+    const sameRig = typeof layout !== 'number' || sameWeights(pose, geometry);
     const valid =
+      sameRig &&
+      pose.rig === object.skeleton &&
+      (typeof layout !== 'number' || object.skeleton.bones.length === pose.bones) &&
       pose.epoch === this.#epoch - 1 &&
       pose.position === position &&
-      pose.version === position.version &&
+      pose.version === version &&
       pose.index === index &&
-      pose.indexVersion === index?.version;
-    const changed = !valid || !sameMatrix(pose.matrix.elements, 0, elements);
+      pose.indexVersion === index?.version &&
+      pose.start === geometry.drawRange.start &&
+      pose.count === geometry.drawRange.count;
+    const moved = positions
+      ? snapshotVertices(pose, positions)
+      : typeof layout === 'number' && snapshotBones(pose, object);
+    const changed = !valid || moved || !sameMatrix(pose.matrix.elements, 0, elements);
     if (this.#previous && changed) {
-      const i = this.count++;
-      const draw = (this.#pool[i] ??= proxy(geometry));
-      draw.geometry = geometry;
+      // Alternate active rigs should not recreate pipelines or buffers.
+      let pool = this.#pools.get(layout);
+      if (!pool) this.#pools.set(layout, (pool = { draws: [], used: 0 }));
+      const draw = (pool.draws[pool.used++] ??= proxy(layout));
+      this.count++;
+      draw.lastUse = this.#epoch;
+      draw.geometry = motionGeometry(draw, geometry, pose, moved && valid);
       draw.matrixWorld.fromArray(elements);
       draw.material.side = side;
       const clip = draw.material.uniforms.previousClipFromLocal.value;
@@ -94,8 +125,11 @@ export class ObjectMotion {
     }
     pose.epoch = this.#epoch;
     if (changed) {
+      pose.rig = object.skeleton;
       pose.position = position;
-      pose.version = position.version;
+      pose.version = version;
+      pose.start = geometry.drawRange.start;
+      pose.count = geometry.drawRange.count;
       pose.index = index;
       pose.indexVersion = index?.version;
       pose.matrix.fromArray(elements);
@@ -109,6 +143,9 @@ export class ObjectMotion {
     this.unsupported = false;
     this.#epoch++;
     this.#previous = previous?.clip;
+    if (!previous) {
+      this.#resetPoses();
+    }
     if (temporal) {
       this.#poses ??= new WeakMap();
       depth[observeDraw] = this.#observe;
@@ -128,18 +165,29 @@ export class ObjectMotion {
     } finally {
       depth[observeDraw] = undefined;
       this.#previous = undefined;
-      for (const mesh of this.#layer.children) mesh.geometry = null;
+      for (const mesh of this.#layer.children)
+        if (mesh.motionLayout === 'rigid') mesh.geometry = null;
       this.#layer.clear();
-      if (!temporal && this.#poses) this.dispose();
+      // Only visible changes keep spare mesh and palette buffers warm.
+      // Evict in reverse allocation order after four quiet frames.
+      for (const pool of this.#pools.values()) {
+        pool.used = 0;
+        while (pool.draws.length && pool.draws.at(-1).lastUse <= this.#epoch - 4)
+          release(pool.draws.pop());
+      }
+      if (!temporal && this.#target) this.dispose();
     }
   }
 
+  #resetPoses() {
+    for (const pool of this.#pools.values()) for (const draw of pool.draws) release(draw);
+    this.#pools.clear();
+    this.#poses = undefined;
+  }
   dispose() {
     this.#target?.dispose();
     this.#target = undefined;
-    for (const mesh of this.#pool) mesh.material.dispose();
-    this.#pool.length = 0;
-    this.#poses = undefined;
+    this.#resetPoses();
     this.count = 0;
     this.unsupported = false;
   }

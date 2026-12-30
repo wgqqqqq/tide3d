@@ -6,6 +6,7 @@ import {
   Fn,
   If,
   Loop,
+  Switch,
   float,
   fract,
   normalMap,
@@ -15,6 +16,7 @@ import {
   uniform,
   uv,
   vec2,
+  vec3,
   vec4,
 } from 'three/tsl';
 
@@ -52,6 +54,22 @@ const tint = uniform(new T.Color(0x90b8d8));
 // World-space ceramic stripes on the receiver. The same ORM texture
 // controls two nonlinear factors and a tangent-space map perturbs the normal.
 const band = fract(positionWorld.x.mul(1.5).add(uv().y)).smoothstep(0.2, 0.8).toVar();
+// One scalar selector controls two distinct uses of vector comparisons.
+// The second label of a grouped case and the default both run in this probe.
+const pattern = uniform(0);
+const ceramic = Fn(() => {
+  const gain = vec3(1).toVar();
+  Switch(pattern)
+    .Case(-1, 1, () => {
+      gain.assign(positionWorld.greaterThanEqual(0).select(0.2, 1));
+    })
+    .Default(() => {
+      const inset = uv().greaterThanEqual(0.2).all();
+      const arms = uv().lessThanEqual(0.8).any();
+      gain.assign(pattern.equal(2).and(inset).and(arms).select(vec3(0.2), vec3(1)));
+    });
+  return tint.mul(band.mix(0.65, 1)).mul(gain);
+});
 // A live threshold controls the number of attenuation steps per fragment.
 // A threshold of zero leaves the original, fully lit surface untouched.
 const threshold = uniform(0);
@@ -73,7 +91,7 @@ const attenuation = Fn(() => {
 const floor = new T.Mesh(
   new T.PlaneGeometry(6, 3.5),
   new T.MeshStandardNodeMaterial({
-    colorNode: tint.mul(band.mix(0.65, 1)),
+    colorNode: ceramic(),
     normalNode: normalMap(normal, vec2(0.5)),
     roughnessNode: orm.g.sqrt(),
     metalnessNode: orm.b.mul(band).saturate(),
@@ -104,6 +122,7 @@ function draw(mode) {
   scene.environment = mode === 'environment' ? null : panorama;
   tint.value.setHex(mode === 'uniform' ? 0x308046 : 0x90b8d8);
   threshold.value = mode === 'control' ? 3 : 0;
+  pattern.value = mode === 'lanes' ? 1 : mode === 'reduce' ? 2 : 0;
   renderer.render(scene, camera);
 }
 globalThis.surfaceCase = { renderer, draw };
