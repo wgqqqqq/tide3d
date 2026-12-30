@@ -36,11 +36,11 @@ function signatureFor(signatures, batch) {
 function append(span, batch, object, signature) {
   let run = span.batches.get(batch);
   if (!run) {
-    run = { batch, objects: [], owners: new Map(), signature };
+    run = { batch, objects: [], owners: new Set(), signature };
     span.batches.set(batch, run);
   }
   run.objects.push(object);
-  run.owners.set(object.material, object);
+  run.owners.add(object.material);
 }
 
 // Split only the affected spans around live rows. The original candidate
@@ -206,14 +206,12 @@ function split(plan, edits) {
 
 export function replaySpan(span, resources, register, pass, counters) {
   for (const { batch, objects, owners, signature } of span.batches.values()) {
-    const first = !batch.objects.length;
-    if (first) {
-      const material = objects[0].material;
-      batch.material = material;
-      batch.slot = register(batch.frameRow, material, null, false);
+    if (!batch.objects.length) {
+      batch.material = objects[0].material;
+      batch.slot = register(batch.frameRow);
       batch.frameSpan = signature;
     }
-    for (const [m, o] of owners) resources.batch(batch.key, batch.backend, o, null, m, false, pass);
+    resources.renewBatch(batch, owners, pass);
     // Avoid QuickJS's argument limit on large homogeneous populations.
     batch.objects.push(...objects);
   }

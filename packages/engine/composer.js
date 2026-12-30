@@ -74,6 +74,7 @@ class BloomPyramid {
         this.geometry,
         { imageMap: { value: input.texture }, ...params },
         shader,
+        true,
       );
       this.passes.push(p);
       return p.scene;

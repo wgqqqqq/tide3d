@@ -25,7 +25,7 @@ const T = await import('./index.js');
 const { observeDraw } = await import('./target-validation.js');
 const surface = () => new T.WebGLRenderTarget(64, 64, { type: T.HalfFloatType, samples: 4 });
 
-async function fixture(t) {
+async function fixture(t, { tree = true, patches = true } = {}) {
   const scene = new T.Scene();
   const geometry = new T.BoxGeometry();
   const material = new T.MeshStandardMaterial();
@@ -35,6 +35,8 @@ async function fixture(t) {
   camera.position.z = 8;
   const target = surface();
   const host = { changes: true, cameras: [], order: [], tests: [], shader: true, accept: true };
+  host.packets = [];
+  host.revision = 0;
   const backend = {
     createTransformTree: () => ({
       scan(root) {
@@ -61,7 +63,16 @@ async function fixture(t) {
         host.tests.push({ planes: [...planes], size: rows.length });
         return host.changes;
       },
-      executeWorld: () => [0, 0, 0, 0],
+      executeWorld(count, rows) {
+      const slots = (host.slots ??= []);
+      slots.length = count;
+      for (let i = 0; i < rows.length; ) {
+        slots[rows[i]] = rows[i + 2];
+        const n = rows[i + 3];
+        i += 4 + 4 * (n < 0 ? -1 - n : n);
+      }
+      return [0, 0, 0, 0];
+    },
     }),
     adapter: () => 'mock',
     draws: () => 1,
@@ -86,9 +97,28 @@ async function fixture(t) {
       host.onCamera?.();
       return host.accept;
     },
+    target_scene_materials(id, view, base, count, data) {
+      host.packets.push({ id, base, count, data: [...data] });
+      if (base && (base !== host.revision || id !== host.target)) return 0;
+      const table = new Float32Array(8 * count);
+      if (base) {
+        table.set(host.rows.subarray(0, table.length));
+        for (let i = 0; i < data.length; i += 9)
+          table.set(data.subarray(i + 1, i + 9), 8 * data[i]);
+      } else {
+        assert.equal(data.length, table.length);
+        table.set(data);
+      }
+      if (!this.target_scene(id, view, table)) return false;
+      host.target = id;
+      host.rows = table;
+      return ++host.revision;
+    },
     render: () => true,
     free() {},
   };
+  if (!tree) delete backend.createTransformTree;
+  if (!patches) delete backend.target_scene_materials;
   const renderer = new T.WebGLRenderer({ canvas: { width: 64, height: 64, backend } });
   await renderer.ready;
   t.after(() => renderer.dispose());
@@ -134,12 +164,14 @@ test('a colour camera keeps its mesh spans across an a/b/a chain and screen reso
   assert.notDeepEqual(host.tests[0].planes, host.tests[1].planes);
   assert.notDeepEqual(host.cameras[2].view, host.cameras[3].view);
   for (const packet of host.cameras) assert.equal(packet.palette.length, 8);
+  assert.deepEqual(host.packets.map((p) => p.data.length), [8, 0, 0, 0]);
 });
 
 test('view changes, attachment replacement and canvas output start fresh plans', async (t) => {
-  const { draw, target, camera, meshes } = await fixture(t);
+  const { draw, target, camera, meshes, host } = await fixture(t);
   function warm(dest = target, eye = camera) {
     assert.equal(draw(dest, eye).frameReused, 0);
+    if (dest) assert.equal(host.packets.at(-1).base, 0);
     assert.equal(draw(dest, eye).frameCaptured, 20);
     assert.equal(draw(dest, eye).frameReused, 20);
   }
@@ -196,7 +228,7 @@ test('swapping scenes and editing the hierarchy drops the previous camera member
 });
 
 test('observer callbacks and special camera outputs always see full classification', async (t) => {
-  const { draw, target, meshes, material } = await fixture(t);
+  const { draw, target, meshes, material, host } = await fixture(t);
   draw();
   draw();
   assert.equal(draw().frameReused, 20);
@@ -207,6 +239,7 @@ test('observer callbacks and special camera outputs always see full classificati
   delete target[observeDraw];
   target.tideCameraOutput = 'color-depth';
   for (let i = 0; i < 3; i++) assert.equal(draw().frameScanned, 20);
+  assert.equal(host.packets.length, 3);
   material.depthWrite = false;
   assert.throws(draw, /depth-writing/);
   material.depthWrite = true;
@@ -236,6 +269,11 @@ test('resource disposal, direct edits and rejected passes invalidate retained ta
   for (const invalidate of [
     () => geometry.dispose(),
     () => {
+      host.onCamera = () => { throw Error('camera interrupted'); };
+      assert.throws(draw, /camera interrupted/);
+      host.onCamera = undefined;
+    },
+    () => {
       host.shader = false;
       draw(null, camera, screen);
       host.shader = true;
@@ -254,8 +292,109 @@ test('resource disposal, direct edits and rejected passes invalidate retained ta
     invalidate();
     assert.equal(Object.hasOwn(meshes[0], 'boundingSphere'), false);
     assert.equal(draw().frameScanned, 20);
+    assert.equal(host.packets.at(-1).base, 0);
     assert.equal(draw().frameCaptured, 20);
     assert.equal(draw().frameReused, 20);
     assert.equal(host.tests.at(-1).size, 20 * 6);
   }
+});
+
+for (const tree of [true, false]) {
+  test(`camera lighting rows follow live JS edits, growth and truncation (native tree ${tree})`, async (t) => {
+    const { draw, host, material, meshes } = await fixture(t, { tree });
+    const second = material.clone(), third = material.clone();
+    second.roughness = 0.25;
+    third.roughness = 0.5;
+    meshes[18].material = second;
+    meshes[19].material = third;
+    assert.equal(draw().materialBytes, 96);
+    assert.equal(draw().materialBytes, 0);
+    assert.equal(draw().materialBytes, 0);
+    const version = second.version;
+    second.roughness = 0.375;
+    second.emissive.g = 1;
+    assert.equal(second.version, version);
+    const sparse = draw();
+    assert.equal(sparse.materialEdits, 1);
+    assert.equal(sparse.materialBytes, 36);
+    assert.equal(host.packets.at(-1).data[0], 1);
+    assert.equal(host.rows[13], 0.375);
+    assert.equal(host.rows[14], 0x00ff00);
+    meshes[19].material = material;
+    assert.equal(draw().materialBytes, 0);
+    assert.equal(host.rows.length, 16);
+    meshes[19].material = third;
+    assert.equal(draw().materialBytes, 36);
+    assert.equal(host.rows[21], 0.5);
+    meshes[18].material = third;
+    meshes[19].material = second;
+    assert.equal(draw().materialBytes, 72);
+    assert.equal(host.rows[13], 0.5);
+    assert.equal(host.rows[21], 0.375);
+    for (const m of [material, second, third]) m.metalness = 0.1;
+    assert.equal(draw().materialBytes, 96);
+    assert.equal(host.packets.at(-1).base, 0);
+  });
+}
+
+test('a stale camera revision retries once and counts both packets without drawing twice', async (t) => {
+  const { draw, host, renderer } = await fixture(t);
+  draw();
+  draw();
+  draw(); // First native frame test publishes the membership rows.
+  const stable = draw();
+  const frame = renderer.info.render.frame;
+  host.revision++;
+  const retry = draw();
+  assert.equal(renderer.info.render.frame, frame + 1);
+  assert.equal(host.cameras.length, frame + 1);
+  assert.equal(host.packets.length, frame + 2);
+  assert.equal(host.packets.at(-1).base, 0);
+  assert.equal(retry.materialBytes, 32);
+  assert.equal(retry.transferCalls, stable.transferCalls + 1);
+  assert.equal(retry.transferBytes, stable.transferBytes + 32 + 4 * host.cameras.at(-1).view.length);
+  assert.equal(draw().materialBytes, 0);
+});
+
+test('a backend without camera patches receives full rows on every draw', async (t) => {
+  const { draw, host, material } = await fixture(t, { patches: false });
+  assert.equal(draw().materialBytes, 32);
+  assert.equal(draw().materialBytes, 32);
+  material.roughness = 0.25;
+  assert.equal(draw().materialBytes, 32);
+  assert.equal(host.cameras.at(-1).palette[5], 0.25);
+  assert.equal(host.packets.length, 0);
+});
+
+test('live and guarded batches share the current view order across a palette split and merge', async (t) => {
+  const { draw, host, material, meshes } = await fixture(t);
+  const live = material.clone();
+  live.roughness = 0.25;
+  meshes[0].material = live;
+  meshes[2].geometry = new T.BoxGeometry();
+  meshes[3].material = live.clone();
+  meshes[3].geometry = meshes[2].geometry;
+  meshes[4].material = new T.MeshStandardMaterial({ roughness: 0.75 });
+  assert.equal(draw().materialSlots, 3);
+  assert.equal(draw().frameCaptured, 20);
+  assert.equal(draw().materialBytes, 0);
+  assert.deepEqual(host.slots, [0, 1, 1, 0, 2]);
+  // The first batch becomes live. Its peer on another geometry stays guarded.
+  live.emissive.g = 1;
+  const split = draw();
+  assert.equal(split.frameReused, 19);
+  assert.equal(split.materialSlots, 4);
+  assert.equal(split.materialBytes, 108);
+  // The replacement handle appends to draw order but its palette slot is first.
+  assert.deepEqual(host.slots, [1, 1, 2, 3, 0]);
+  assert.equal(host.rows[6], 0x00ff00);
+  assert.equal(host.rows[22], 0);
+  assert.equal(host.rows[29], 0.75);
+  live.emissive.g = 0;
+  const merged = draw();
+  assert.equal(merged.frameReused, 19);
+  assert.equal(merged.materialSlots, 3);
+  assert.equal(merged.materialBytes, 72);
+  assert.deepEqual(host.slots, [1, 1, 0, 2, 0]);
+  assert.equal(draw().materialBytes, 0);
 });

@@ -30,6 +30,7 @@ function present(game) {
 // Teardown order is independent of declaration order. Level scopes leave first.
 const order = ['levels', 'models', 'physics', 'ui', 'hud', 'audio'];
 
+const renderPasses = Symbol.for('tide3d.renderPasses');
 const rangeProperties = ['roughness', 'metalness', 'opacity'];
 
 export class Game {
@@ -411,7 +412,8 @@ export class Game {
       for (const entry of invalid) entry.material[entry.property] = entry.safe;
       detachUI = this.#systems.ui?.overlay(uiRoot, this.camera);
       attached = phases?.now();
-      if (pass) pass.render(renderer, this.scene, this.camera);
+      if (pass && renderer[renderPasses]) renderer[renderPasses](pass, this.scene, this.camera);
+      else if (pass) pass.render(renderer, this.scene, this.camera);
       else renderer.render(this.scene, this.camera);
     } finally {
       drawn = phases?.now();

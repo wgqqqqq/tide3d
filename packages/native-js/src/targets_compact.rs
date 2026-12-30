@@ -18,11 +18,43 @@ pub(super) struct Compact {
     next: Vec<Draw>,
     commands: Vec<u32>,
     uniforms: Vec<f32>,
+    clip_input: Vec<f32>,
 }
 
 impl Compact {
     pub(super) fn release(&mut self, id: u32) {
         self.tables.remove(&id);
+    }
+
+    // Private clip-space filters have no model, world or camera inputs.
+    // Restore the canonical ABI here. A single compact table still governs
+    // interleaved filter and ordinary draws on the same target.
+    pub(super) fn clip(
+        &mut self,
+        id: u32,
+        count: usize,
+        edits: &[u32],
+        values: &[f32],
+    ) -> Result<(&[u32], &[f32]), &'static str> {
+        if id == 0 || count != 1 || !(4..=16384 - 80).contains(&values.len()) {
+            return Err("Invalid clip filter");
+        }
+        let mut input = std::mem::take(&mut self.clip_input);
+        input.resize(81, 0.);
+        input[..4].copy_from_slice(&values[..4]);
+        for start in [4, 20, 40, 56] {
+            for i in 0..4 {
+                input[start + i * 5] = 1.;
+            }
+        }
+        for i in 0..3 {
+            input[72 + i * 4] = 1.;
+        }
+        input.extend_from_slice(&values[4..]);
+        let result = self.expand(id, count, edits, &input).map(|_| ());
+        self.clip_input = input;
+        result?;
+        Ok((&self.commands, &self.uniforms))
     }
 
     // The first 40 floats are clear RGBA, view, projection, and padded eye.
@@ -153,6 +185,25 @@ mod tests {
     use super::*;
 
     const EDIT: [u32; 11] = [0, 10, 20, 0, 30, 0, 6, 1, 4, 1, 32];
+
+    #[test]
+    fn clip_filters_share_the_table_without_inheriting_a_camera_or_stale_data() {
+        let mut compact = Compact::default();
+        let mut data = [2.; 8];
+        let (_, first) = compact.clip(4, 1, &EDIT, &data).unwrap();
+        assert_eq!(&first[64..68], &[1., 0., 0., 0.]);
+        assert_eq!(&first[64 + 84..], &[2.; 4]);
+        let (_, ordinary) = compact.expand(4, 1, &[], &[5.; 85]).unwrap();
+        assert_eq!(ordinary[64], 5.);
+        data[4] = 3.;
+        let (_, after) = compact.clip(4, 1, &[], &data).unwrap();
+        assert_eq!(after[64 + 16], 1.);
+        assert_eq!(after[64 + 84], 3.);
+        assert!(compact.clip(4, 1, &[], &[0.; 7]).is_err());
+        assert!(compact.clip(0, 1, &EDIT, &data).is_err());
+        compact.release(4);
+        assert!(compact.clip(4, 1, &[], &data).is_err());
+    }
 
     #[test]
     fn retains_draws_but_rebuilds_aligned_uniforms_each_pass() {

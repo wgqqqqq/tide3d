@@ -31,21 +31,35 @@ export async function boot(config) {
   const { default: init, connect, Simulation, decodeSample } = await import('/backend.js');
   await init();
   let backend, adapter;
+  const probe = config?.queueProbe || config?.details;
+  let submissions = 0;
   globalThis.__tideHost = {
     init() {},
     decodeSample,
     async connect(canvas) {
-      if (!(config?.paced || config?.trace) || !globalThis.GPUAdapter)
-        return (backend = await connect(canvas));
+      const open = async () => {
+        backend = await connect(canvas);
+        if (config?.queueProbe === 'immediate') backend.group_passes = undefined;
+        return backend;
+      };
+      if (!(config?.paced || config?.trace || probe) || !globalThis.GPUAdapter) return open();
       // Read the device used for this canvas, without requesting a second adapter.
       const request = GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice = async function (...args) {
         const device = await request.apply(this, args);
         adapter = device.adapterInfo?.description || device.adapterInfo?.vendor;
+        if (probe) {
+          const queue = device.queue;
+          const submit = queue.submit.bind(queue);
+          queue.submit = (...args) => {
+            submissions++;
+            return submit(...args);
+          };
+        }
         return device;
       };
       try {
-        return (backend = await connect(canvas));
+        return await open();
       } finally {
         GPUAdapter.prototype.requestDevice = request;
       }
@@ -84,6 +98,7 @@ export async function boot(config) {
   let checks = 0,
     peakTracked = 0,
     throttleMs = 0;
+  const startSubmits = submissions;
   const origin = performance.now();
   for (let i = 0; i < Math.max(config.frames, 1); i++) {
     if (depth && pending.length === depth) {
@@ -140,6 +155,9 @@ export async function boot(config) {
     report.profile.draws = replayDraws;
     report.profile.replayTotals = Array.from(player.totals());
   }
+  if (!player && config.details && backend.pass_stats)
+    report.profile.passStats = Array.from(backend.pass_stats());
+  if (probe) report.profile.queueSubmits = submissions - startSubmits;
   if (config.sampleFrames) report.samples = samples;
   return report;
 }

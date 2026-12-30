@@ -249,6 +249,9 @@ export interface TideFrameInfo {
   readonly nativePointBytes: number;
   readonly passDraws: number;
   readonly passEdits: number;
+  readonly passCameraReuses?: number;
+  readonly passNativeMatrices?: number;
+  readonly passFrustumSkips?: number;
   readonly passBytes: number;
   readonly passExpandedBytes: number;
   readonly matrixScanned: number;

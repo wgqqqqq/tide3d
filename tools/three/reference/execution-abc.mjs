@@ -109,6 +109,16 @@ async function measure(mode, inspect) {
     if (mode === 'A') {
       report.adapter = p.adapter;
       report.browser = p.browser;
+      report.passStats = p.passStats;
+      report.queueSubmits = p.queueSubmits;
+      report.passMeans = p.byPass[0].map((first, i) => {
+        const means = {};
+        for (const key of Object.keys(first)) {
+          const column = p.byPass.map((frame) => frame[i]?.[key]);
+          if (column.every(Number.isFinite)) means[key] = average(column);
+        }
+        return means;
+      });
       report.cameraMeans = {};
       for (const key of Object.keys(p.camera[0])) {
         const column = p.camera.map((x) => x[key]);

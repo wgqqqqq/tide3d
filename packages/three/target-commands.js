@@ -1,9 +1,39 @@
 // Encode live uniforms on every pass. Only the ordered, integer draw rows
 // are persistent. Both hosts consume the typed arrays synchronously.
-import { Vector3 } from './three.core.js';
+import { Matrix3, Matrix4, Vector3 } from './three.core.js';
 import { basic, widths } from './target-shaders.js';
 import { requireValue, validateMesh } from './target-validation.js';
 import { instanceSource } from './instances.js';
+
+const multiply = Matrix4.prototype.multiplyMatrices;
+const { getNormalMatrix, setFromMatrix4, invert, transpose } = Matrix3.prototype;
+
+// Keep the callback count bounded to one per pass. The native path updates
+// both observable matrices before evaluating the first live user uniform.
+// Ordinary Web, custom matrix methods and typed replacements stay in JS.
+function prepareMatrices(backend, camera, o, c) {
+  const mv = o.modelViewMatrix;
+  const normal = o.normalMatrix;
+  if (
+    mv.multiplyMatrices !== multiply ||
+    normal.getNormalMatrix !== getNormalMatrix ||
+    normal.setFromMatrix4 !== setFromMatrix4 ||
+    normal.invert !== invert ||
+    normal.transpose !== transpose
+  ) return;
+  const view = camera.matrixWorldInverse.elements;
+  const model = o.matrixWorld.__tideMatrixStorage ?? o.matrixWorld.elements;
+  const dst = mv.elements;
+  const n = normal.elements;
+  if (
+    !Array.isArray(view) || !Array.isArray(model) || !Array.isArray(dst) || !Array.isArray(n) ||
+    dst === model || dst === view || n === model || n === view || dst === n
+  ) return;
+  c.transferCalls++;
+  const packed = backend.target_matrices(view, model, dst, n);
+  if (packed) c.passNativeMatrices++;
+  return packed;
+}
 
 function writeUniforms(p, shader, array, base) {
   for (const [key, { slot, n, type, array: isArray }] of p.uniforms) {
@@ -70,7 +100,10 @@ export class TargetCommands {
       // An exception or rejected submission invalidates the producer's
       // snapshot. The next pass resends every row.
       this.#draws.delete(stream);
-      if (!backend.target_draw_compact(id, calls, words, values)) return;
+      const accepted = pass.clip && calls
+        ? backend.target_draw_clip(id, calls, words, values)
+        : backend.target_draw_compact(id, calls, words, values);
+      if (!accepted) return;
       this.#draws.set(stream, next);
     } else {
       if (!backend.target_draw(id, canvas.width, canvas.height, words, values, !!prior)) return;
@@ -92,7 +125,8 @@ export class TargetCommands {
   #encode(pass, objects, c) {
     const { backend, resources, camera, canvas, bg, target, attachment, mixed, preserve } = pass;
     const id = attachment?.id ?? 0;
-    const eye = this.#eye.setFromMatrixPosition(camera.matrixWorld);
+    const clip = pass.clip;
+    const eye = !clip && this.#eye.setFromMatrixPosition(camera.matrixWorld);
     // Pass buffers are consumed synchronously by both host backends.
     // Reuse a typed uniform arena, including zeroed alignment padding.
     let data = this.#uniforms,
@@ -126,7 +160,7 @@ export class TargetCommands {
     const next = stream ? [] : null;
     let expanded = 4,
       commandWords = 0;
-    if (stream) {
+    if (stream && !clip) {
       data.set(camera.matrixWorldInverse.elements, 4);
       data.set(camera.projectionMatrix.elements, 20);
       eye.toArray(data, 36);
@@ -177,21 +211,27 @@ export class TargetCommands {
       expanded = Math.ceil(expanded / 64) * 64 + size;
       commandWords += 9 + p.samplers.length;
       const offset = stream ? used : Math.ceil(used / 64) * 64;
-      const end = offset + size - (stream ? 43 : 0);
+      const end = offset + size - (clip ? 84 : stream ? 43 : 0);
       if (end > data.length) {
         const grown = new Float32Array(Math.max(end, data.length * 2));
         grown.set(data.subarray(0, used));
         this.#uniforms = data = grown;
       }
-      data.fill(0, stream ? offset + 41 : used, end);
+      data.fill(0, stream && !clip ? offset + 41 : used, end);
       used = end;
-      o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
-      o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
-      data.set(o.matrixWorld.elements, offset);
-      if (stream) {
-        data.set(o.modelViewMatrix.elements, offset + 16);
-        data.set(o.normalMatrix.elements, offset + 32);
-      } else {
+      const packed = !clip && stream && objects.length === 1 && backend.target_matrices &&
+        prepareMatrices(backend, camera, o, c);
+      if (packed) data.set(packed, offset);
+      else if (!clip) {
+        o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
+        o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
+        data.set(o.matrixWorld.elements, offset);
+        if (stream) {
+          data.set(o.modelViewMatrix.elements, offset + 16);
+          data.set(o.normalMatrix.elements, offset + 32);
+        }
+      }
+      if (!stream) {
         data.set(camera.matrixWorldInverse.elements, offset + 16);
         data.set(camera.projectionMatrix.elements, offset + 32);
         data.set(o.modelViewMatrix.elements, offset + 48);
@@ -201,7 +241,7 @@ export class TargetCommands {
         data[offset + 83] = target?.height ?? canvas.height;
       }
       if (p.uniforms.size)
-        writeUniforms(p, shader, data.subarray(offset + (stream ? 41 : 0), end), stream ? 21 : 0);
+        writeUniforms(p, shader, data.subarray(offset + (stream && !clip ? 41 : 0), end), stream ? 21 : 0);
       const old = previous?.[calls];
       let dirty =
         !old ||
@@ -245,6 +285,11 @@ export class TargetCommands {
       c.instances += n;
       triangles += (count * n) / 3;
       calls++;
+    }
+    // Empty ranges still submit a regular clear with a complete header.
+    if (clip && !calls) {
+      data.fill(0, 4, 40);
+      used = 40;
     }
     c.passExpandedBytes = 4 * (commandWords + expanded);
     return {

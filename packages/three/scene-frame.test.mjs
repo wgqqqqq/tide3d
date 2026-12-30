@@ -38,7 +38,7 @@ function fixture(count = 20) {
     worldDraw: { data: new Float64Array(0) },
   };
   batch.state = batch.worldDraw;
-  const resources = { batches: new Map([['a', batch]]), batch() {} };
+  const resources = { batches: new Map([['a', batch]]), renewBatch() {} };
   const stats = {
     frameReused: 0,
     frameBytes: 0,
@@ -264,7 +264,7 @@ function nativeScene(materials, count) {
   );
   scene.add(...objects);
   g.computeBoundingSphere();
-  const host = { result: true, accept: true };
+  const host = { result: true, accept: true, removed: [] };
   const tree = {
     scan(root) {
       root.updateMatrixWorld();
@@ -313,7 +313,7 @@ function nativeScene(materials, count) {
   const backend = {
     createTransformTree: () => tree,
     upload() {},
-    remove() {},
+    remove(id) { host.removed.push(id); },
     sync: () => 0,
     render_materials() {
       return this.render();
@@ -501,4 +501,49 @@ test('repeated sparse toggles match a full traversal before and after the cumula
   }
   assert.ok(patched > 20 && captured > 1);
   sync.dispose();
+});
+
+test('guarded and live owners share one batch through culling, re-entry and disposal', (t) => {
+  const main = new T.MeshStandardMaterial();
+  const { objects, sync, host, draw } = nativeScene([main], 32);
+  t.after(() => sync.dispose());
+  const live = main.clone(), other = main.clone();
+  objects[8].material = live;
+  objects[12].material = other;
+  assert.equal(draw().geometryUploads, 1);
+  const late = other._listeners.dispose[0];
+  assert.equal(draw().frameCaptured, 32);
+  live.color.setHex(0x123456);
+  const mixed = draw();
+  assert.equal(mixed.frameReused, 31);
+  assert.equal(mixed.materialSlots, 1);
+  assert.equal(other._listeners.dispose.length, 2); // Frame guard and batch.
+  // The native index stays fixed when a different member becomes live.
+  host.result = Uint32Array.of(12 << 1);
+  assert.equal(draw().culled, 1);
+  assert.equal(other._listeners.dispose.length, 1);
+  host.result = Uint32Array.of((12 << 1) | 1);
+  assert.equal(draw().culled, 0);
+  host.result = true;
+  assert.equal(draw().frameReused, 31);
+  assert.equal(other._listeners.dispose.length, 2);
+  late();
+  assert.deepEqual(host.removed, []);
+  other.dispose();
+  assert.equal(host.removed.length, 1);
+  assert.equal(draw().geometryUploads, 1);
+  // Both the edited material and the disposed material are now live.
+  assert.equal(draw().frameCaptured, 30);
+  assert.equal(draw().frameReused, 30);
+  live.dispose();
+  assert.equal(host.removed.length, 2);
+  assert.equal(draw().geometryUploads, 1);
+  draw();
+  draw();
+  objects[0].geometry.dispose();
+  assert.equal(host.removed.length, 3);
+  assert.equal(new Set(host.removed).size, 3);
+  sync.dispose();
+  for (const owner of [main, live, other, objects[0].geometry])
+    assert.equal(owner._listeners.dispose.length, 0);
 });

@@ -266,6 +266,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(feature = "frame-tape")]
         if let Some(player) = player {
             profile["replayTotals"] = json!(player.totals());
+        } else if request["details"] == true {
+            profile["passStats"] = json!(scene.pass_stats());
         }
         profile["adapter"] = json!(device.adapter_info().name);
         profile["backend"] = json!(format!("{:?}", device.adapter_info().backend));

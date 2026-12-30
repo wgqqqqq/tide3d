@@ -1,0 +1,94 @@
+{
+  "macos": {
+    "before": {
+      "engineId": "38cd33ad4a0fd50fbd08e9f06d3a7aa10db57d2222c3b50b012e321a9d220211",
+      "buildId": "056d58c764f6402e0c7c50a6fcde0846e5ba31a446d4e3459e4a7f8787850123",
+      "frames": 482,
+      "warmup": 30,
+      "gameplay": "a50e486f51a1031a10e793e141ee19a9350fb825de34fd4aaef65cb8ca4f7b38",
+      "workload": {
+        "draws": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+        "triangles": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+        "callsPerFrame": 5,
+        "finalPng": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912"
+      },
+      "materialSlots": 13.396,
+      "materialBytes": 428.6726,
+      "materialEdits": 13.396,
+      "shaderPassBytes": [
+        400,
+        356,
+        400,
+        1336.531
+      ]
+    },
+    "after": {
+      "engineId": "4d8fc510c8810aee82167044c7e61cc9ea07785767398ff1911b9cfe101c3496",
+      "buildId": "03b5f2e15d69fea24babf41fd4fcc125375e35f1282eb4ba4b30887d6aca35ec",
+      "frames": 482,
+      "warmup": 30,
+      "gameplay": "a50e486f51a1031a10e793e141ee19a9350fb825de34fd4aaef65cb8ca4f7b38",
+      "workload": {
+        "draws": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+        "triangles": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+        "callsPerFrame": 5,
+        "finalPng": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912"
+      },
+      "materialSlots": 13.396,
+      "materialBytes": 4.7788,
+      "materialEdits": 0.1327,
+      "shaderPassBytes": [
+        92,
+        48,
+        92,
+        1336.531
+      ]
+    }
+  },
+  "web": {
+    "before": {
+      "engineId": "38cd33ad4a0fd50fbd08e9f06d3a7aa10db57d2222c3b50b012e321a9d220211",
+      "buildId": "056d58c764f6402e0c7c50a6fcde0846e5ba31a446d4e3459e4a7f8787850123",
+      "frames": 482,
+      "warmup": 30,
+      "gameplay": "4c519095e83764c523c281409d71edd27906bc7c8d6e9dc33a3318429a6a85f9",
+      "workload": {
+        "draws": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+        "triangles": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+        "callsPerFrame": 5,
+        "finalPng": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee"
+      },
+      "materialSlots": 13.396,
+      "materialBytes": 428.6726,
+      "materialEdits": 13.396,
+      "shaderPassBytes": [
+        664,
+        664,
+        664,
+        3429.2212
+      ]
+    },
+    "after": {
+      "engineId": "4d8fc510c8810aee82167044c7e61cc9ea07785767398ff1911b9cfe101c3496",
+      "buildId": "03b5f2e15d69fea24babf41fd4fcc125375e35f1282eb4ba4b30887d6aca35ec",
+      "frames": 482,
+      "warmup": 30,
+      "gameplay": "4c519095e83764c523c281409d71edd27906bc7c8d6e9dc33a3318429a6a85f9",
+      "workload": {
+        "draws": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+        "triangles": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+        "callsPerFrame": 5,
+        "finalPng": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee"
+      },
+      "materialSlots": 13.396,
+      "materialBytes": 4.7788,
+      "materialEdits": 0.1327,
+      "shaderPassBytes": [
+        664,
+        664,
+        664,
+        3429.2212
+      ]
+    }
+  }
+}

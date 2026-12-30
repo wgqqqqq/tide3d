@@ -458,7 +458,7 @@ export class SkyDome {
   }
 }
 
-export function fullscreen(geometry, uniforms, fragment) {
+export function fullscreen(geometry, uniforms, fragment, clip = false) {
   const scene = new Scene();
   const mesh = new Mesh(
     geometry,
@@ -473,6 +473,9 @@ export function fullscreen(geometry, uniforms, fragment) {
   mesh.layers.enableAll();
   mesh.frustumCulled = false;
   scene.add(mesh);
+  // Only private camera-independent filters opt in. The renderer still
+  // validates resource versions and reads the live uniforms every time.
+  if (clip) scene[Symbol.for('tide3d.clipFilter')] = { mesh, fragment: mesh.material.fragmentShader, vertex: mesh.material.vertexShader };
   return { scene, mesh };
 }
 
@@ -704,9 +707,10 @@ export class Bloom {
         geometry,
         { imageMap: source(world), threshold: u.threshold, strideUv: u.stride },
         bright,
+        true,
       ),
-      fullscreen(geometry, { imageMap: source(a), axis: u.dx, sigma: u.sigma }, blur),
-      fullscreen(geometry, { imageMap: source(b), axis: u.dy, sigma: u.sigma }, blur),
+      fullscreen(geometry, { imageMap: source(a), axis: u.dx, sigma: u.sigma }, blur, true),
+      fullscreen(geometry, { imageMap: source(b), axis: u.dy, sigma: u.sigma }, blur, true),
       fullscreen(
         geometry,
         {

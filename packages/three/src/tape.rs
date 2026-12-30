@@ -11,6 +11,8 @@ pub(super) enum Op {
     Image([u32; 4], Vec<u8>),
     Program(String, String, Vec<u32>),
     Release(u32),
+    #[cfg(target_arch = "wasm32")]
+    Flush,
     Camera(u32, Vec<f32>, Vec<f32>),
     Pass(u32, Vec<u32>, Vec<f32>),
     Unsupported(&'static str),
@@ -33,6 +35,11 @@ pub(super) fn record(make: impl FnOnce() -> Op) {
             frame.ops.push(make());
         }
     });
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn flush() {
+    record(|| Op::Flush);
 }
 
 pub(super) fn batch(make: impl FnOnce() -> BatchOp) {
@@ -142,7 +149,7 @@ impl Player {
     }
 
     /// Execute a fresh ordered render, preserving the live host's submission
-    /// boundaries. Native groups adjacent shader passes. Web submits each one.
+    /// boundaries. Web records explicit submits, including scope exits.
     pub fn draw(&mut self, frame: Frame<'_>) -> Result<Counts, String> {
         let data = self
             .frames
@@ -166,6 +173,8 @@ impl Player {
         for op in &data.ops {
             match op {
                 Op::Batch(action) => action.apply(&mut self.bridge)?,
+                #[cfg(target_arch = "wasm32")]
+                Op::Flush => flush(&mut offscreen),
                 Op::Release(id) => self.targets.release(*id),
                 Op::Buffer(id, bytes) => self.targets.buffer(device, *id, bytes)?,
                 Op::Image(meta, bytes) => self.targets.image(device, queue, *meta, bytes)?,
@@ -220,9 +229,6 @@ impl Player {
                         });
                         self.targets
                             .encode_offscreen(device, queue, enc, *id, cmd, values)?;
-                        if cfg!(target_arch = "wasm32") {
-                            flush(&mut offscreen);
-                        }
                     }
                 }
                 Op::Unsupported(msg) => {

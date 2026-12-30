@@ -89,6 +89,22 @@ export class SceneResources {
     return b;
   }
 
+  // A guarded span already owns its batch and has no textures or instance
+  // sources. Live objects can share it, and culling can remove just one
+  // material. Renew only this span's owners and re-enrol newcomers.
+  renewBatch(batch, materials, pass) {
+    if (!batch.backend.remove) return;
+    const owners = batch.owners;
+    if (!batch.objects.length) {
+      if (owners.has(batch.source)) owners.set(batch.source, pass);
+      else this.#watch(batch, batch.source, pass);
+    }
+    for (const material of materials) {
+      if (owners.has(material)) owners.set(material, pass);
+      else this.#watch(batch, material, pass);
+    }
+  }
+
   #take(batch) {
     this.#hidden.delete(batch.key);
     this.#hiddenBytes -= batch.cacheBytes;

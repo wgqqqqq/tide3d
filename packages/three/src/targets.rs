@@ -1,5 +1,8 @@
 //! ShaderMaterial passes keep attachments on the same WebGPU device as the
 //! ordinary scene renderer. Texture handles, never pixel readbacks, connect passes.
+mod cache;
+#[cfg(all(test, feature = "live-targets", not(target_arch = "wasm32")))]
+mod cache_gpu;
 use std::{collections::HashMap, sync::Mutex};
 use tide3d::{
     Frame,
@@ -55,6 +58,7 @@ struct Image {
 #[derive(Default)]
 pub struct Targets {
     screen_depth: Mutex<Option<gpu::TextureView>>,
+    passes: Mutex<cache::Cache>,
     programs: HashMap<u32, Program>,
     images: HashMap<u32, Image>,
     buffers: HashMap<u32, gpu::Buffer>,
@@ -78,6 +82,18 @@ pub fn glsl(source: &str, stage: naga::ShaderStage) -> Result<String> {
 }
 
 impl Targets {
+    /// Cumulative standalone ShaderPass hits, uniform buffers created, bytes
+    /// initialized, bind groups created and bind groups reused. Excludes clears
+    /// and mixed layers. Counts encoding work, not successful GPU submissions.
+    #[cfg(feature = "frame-tape")]
+    pub fn pass_stats(&self) -> [u64; 5] {
+        self.passes.lock().unwrap().stats
+    }
+
+    fn invalidate_passes(&mut self, id: u32) {
+        self.passes.get_mut().unwrap().invalidate(id);
+    }
+
     /// Native hosts aggregate all submitted passes into a single frame report.
     #[cfg(feature = "live-targets")]
     pub fn count(&self, commands: &[u32]) -> Result<(usize, usize)> {
@@ -108,6 +124,7 @@ impl Targets {
     pub fn release(&mut self, id: u32) {
         #[cfg(feature = "frame-tape")]
         super::tape::record(|| super::tape::Op::Release(id));
+        self.invalidate_passes(id);
         self.images.remove(&id);
         self.buffers.remove(&id);
         self.programs.remove(&id);
@@ -126,8 +143,15 @@ impl Targets {
             contents: bytes,
             usage: gpu::BufferUsages::VERTEX | gpu::BufferUsages::INDEX,
         });
-        self.buffers.insert(id, buffer);
+        if self.buffers.insert(id, buffer).is_some() {
+            self.invalidate_passes(id);
+        }
         Ok(())
+    }
+    fn install_image(&mut self, id: u32, image: Image) {
+        if self.images.insert(id, image).is_some() {
+            self.invalidate_passes(id);
+        }
     }
     pub fn image(
         &mut self,
@@ -160,7 +184,7 @@ impl Targets {
         }
         if flags & (super::mips::MANUAL | super::mips::SINGLE | super::mips::AUTOMATIC) != 0 {
             let (view, sampler) = super::mips::uploaded(device, queue, w, h, flags, data)?;
-            self.images.insert(
+            self.install_image(
                 id,
                 Image {
                     view,
@@ -232,7 +256,7 @@ impl Targets {
             address_mode_v: wrap,
             ..Default::default()
         });
-        self.images.insert(
+        self.install_image(
             id,
             Image {
                 view: texture.create_view(&Default::default()),
@@ -446,6 +470,9 @@ impl Targets {
             multiview_mask: None,
             cache: None,
         });
+        if self.programs.contains_key(&id) {
+            self.invalidate_passes(id);
+        }
         self.programs.insert(
             id,
             Program {
@@ -599,15 +626,29 @@ impl Targets {
             .first_chunk::<4>()
             .ok_or("Missing clear color")?
             .map(f64::from);
-        let layer = self.prepare(
-            frame.device,
+        let target = cache::Attachment {
             id,
-            frame.format,
-            depth.is_some(),
+            format: frame.format,
+            depth: depth.is_some(),
             samples,
-            commands,
-            data,
-        )?;
+            size: frame.size,
+        };
+        let bytes = bytemuck::cast_slice(data);
+        let mut cache = self.passes.lock().map_err(|_| "Pass cache unavailable")?;
+        let mut prepared = None;
+        let layer = if let Some(layer) = cache.lookup(target, commands, bytes) {
+            layer
+        } else {
+            prepared.insert(self.prepare(
+                frame.device,
+                id,
+                frame.format,
+                depth.is_some(),
+                samples,
+                commands,
+                data,
+            )?)
+        };
         let mut pass = frame.encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
                 view: msaa.unwrap_or(frame.target),
@@ -639,6 +680,10 @@ impl Targets {
         });
         for draw in &layer.draws {
             draw.encode(&mut pass);
+        }
+        drop(pass);
+        if let Some(layer) = prepared {
+            cache.insert(target, commands, bytes, layer);
         }
         Ok(())
     }
@@ -692,6 +737,13 @@ impl Targets {
             return Err("Missing pass header".into());
         }
         let mut draws = Vec::new();
+        if commands.is_empty() {
+            return Ok(Layer {
+                draws,
+                #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+                samples,
+            });
+        }
         let uniform = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
             label: Some("three pass uniforms"),
             contents: bytemuck::cast_slice(data),
@@ -834,6 +886,7 @@ fn three_depth_state() {
 
 #[cfg(all(test, feature = "live-targets", not(target_arch = "wasm32")))]
 pub(super) fn check_retirement(device: &gpu::Device, queue: &gpu::Queue) {
+    cache_gpu::check(device, queue);
     let mut targets = Targets::default();
     for i in 1..=32 {
         targets.image(device, queue, [i, 4, 4, 1], &[]).unwrap();

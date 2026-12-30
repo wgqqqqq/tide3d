@@ -13,6 +13,12 @@ const [out = 'target/r58/sample', host = 'macos', mode = 'paced', game = 'last-o
 assert.ok(['macos', 'web'].includes(host));
 assert.ok(['paced', 'continuous', 'trace', 'pipeline', 'bridge'].includes(mode));
 assert.ok(['last-oil', 'orbit-foundry'].includes(game));
+const queueProbe = process.env.TIDE_WEB_QUEUE_PROBE;
+if (queueProbe) {
+  assert.equal(host, 'web');
+  assert.equal(mode, 'pipeline');
+  assert(['immediate', 'grouped'].includes(queueProbe));
+}
 const orbit = game === 'orbit-foundry';
 const pipeline = mode === 'pipeline';
 const bridge = mode === 'bridge';
@@ -44,6 +50,7 @@ const {
   capture: true,
   paced,
   trace,
+  queueProbe,
   frameCosts: true,
   ...(pipeline && { maxInFlight: Number(depth) }),
   ...(bridge && { bridgeProfile: true }),
@@ -119,6 +126,7 @@ const result = {
   browser: p.browser,
   mode,
   ticks,
+  ...(queueProbe && { queueProbe, queueSubmits: p.queueSubmits }),
   modeOverride: process.env.TIDE_RENDER_BUNDLES ?? null,
   png: hash(png),
   game,

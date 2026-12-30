@@ -7,6 +7,7 @@ pub mod delivery;
 pub mod encounter;
 pub mod flow;
 pub mod logistics;
+pub mod materials;
 mod mips;
 pub mod navigation;
 pub mod network;

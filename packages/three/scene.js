@@ -60,10 +60,12 @@ export class SceneSync {
   #committed;
   #snapshot;
   #frameTarget;
+  #cameraTable;
   #targetDisposed;
   #resetFrames() {
     this.#frameTarget?.[0].removeEventListener('dispose', this.#targetDisposed);
     this.#frameTarget = undefined;
+    this.#cameraTable = undefined;
     this.#frames.reset();
   }
   invalidateSnapshot(shaderOnly = false) {
@@ -73,6 +75,39 @@ export class SceneSync {
     this.#snapshot?.guard?.release();
     this.#snapshot = undefined;
   }
+  #edits(count) {
+    return count ? this.#materialEdits.subarray(0, 9 * count) : none;
+  }
+
+  // Only the eight-word lighting rows are retained. View extensions, lights,
+  // shadows and transparency order are always encoded for the current draw.
+  #submitCamera(backend, target, view, entries, counters) {
+    const count = entries.length;
+    const base = this.#cameraTable?.revision;
+    this.#cameraTable = undefined;
+    let revision = 0;
+    if (base && 9 * counters.materialEdits < 8 * count) {
+      const packet = this.#edits(counters.materialEdits);
+      revision = backend.target_scene_materials(target, view, base, count, packet);
+      counters.materialBytes = packet.byteLength;
+      if (revision === 0) {
+        // A stale revision was rejected before drawing. Account for both
+        // crossings and repair using the already classified rows.
+        counters.transferCalls++;
+        counters.transferBytes += view.byteLength;
+      }
+    } else counters.materialEdits = 0;
+    if (revision === 0) {
+      const table = new Float32Array(8 * count);
+      for (let i = 0; i < count; i++) table.set(entries[i].row, 8 * i);
+      revision = backend.target_scene_materials(target, view, 0, count, table);
+      counters.materialBytes += table.byteLength;
+      counters.materialEdits += count;
+    }
+    if (revision && this.#frameTarget) this.#cameraTable = { revision, entries };
+    return revision;
+  }
+
   // A fixed scene may still have live simulation batches. Keep the selected
   // draw list, camera packet and material table, never a copy of the poses.
   #replay(plan, info, clock) {
@@ -265,15 +300,8 @@ export class SceneSync {
 
     const matrixMs = start == null ? null : clock() - start;
     const pass = ++this.#materialPass;
-    const previous =
-      !target &&
-      backend.render_materials &&
-      this.#committed?.backend === backend &&
-      (this.#committed.ticket === undefined || this.#committed.ticket === backend.retained_view())
-        ? this.#committed.styles
-        : null;
     const slots = new Map(),
-      styles = [],
+      entries = [],
       palette = [];
     const counters = {
       ...matrix,
@@ -420,11 +448,12 @@ export class SceneSync {
       !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
     const incremental = ordinary && !target;
     const candidates = ordinary && collection && tree.matchesFrame && !matrix.matrixFallbacks;
-    // Only the guarded ordinary spans can cross post-processing. Keep the
-    // camera, complete palette, shadow planes and shader layers live. A
-    // camera consumer that observes individual draws needs full traversal.
+    // A camera can retain its material table without a native transform
+    // tree. Mesh spans still require the tree and guarded ordinary draws.
+    const retainRows = target && ordinary && backend.target_scene_materials &&
+      typeof WeakRef === 'function';
     const frameTarget =
-      candidates && target && !displayLayer && !layout &&
+      (candidates || retainRows) && target && !displayLayer && !layout &&
       outputTarget?.isWebGLRenderTarget && outputTarget.texture?.isRenderTargetTexture &&
       Object.isExtensible(outputTarget) && typeof outputTarget.addEventListener === 'function' &&
       typeof outputTarget.removeEventListener === 'function' &&
@@ -443,6 +472,15 @@ export class SceneSync {
         outputTarget.addEventListener('dispose', this.#targetDisposed);
       }
     }
+    const cameraTable = retainRows && frameTarget;
+    const previous = cameraTable
+      ? this.#cameraTable?.entries
+      : !target &&
+          backend.render_materials &&
+          this.#committed?.backend === backend &&
+          (this.#committed.ticket === undefined || this.#committed.ticket === backend.retained_view())
+        ? this.#committed.entries
+        : null;
     const plan = this.#frames.begin(
       candidates && (!target || frameTarget) ? objects : null,
       shadows, exposure, !!layer, collection?.topology, collection, counters,
@@ -517,6 +555,33 @@ export class SceneSync {
     const startOrder = view.length;
     const sortSources = [];
     let programs;
+    const addSlot = (entry, style) => {
+      const slot = slots.size;
+      if (slot >= 255) fail('at most 255 visible material variants per frame');
+      slots.set(style, slot);
+      // materialRow replaces the entry when any of its eight values changes.
+      if (cameraTable || (!target && backend.render_materials)) entries.push(entry);
+      // A retained view may have to repair a stale host ticket after
+      // sparse edits. Keep its complete palette locally for that case.
+      if (!cameraTable && (!previous || (fast && backend.render_retained))) palette.push(...entry.row);
+      if (!previous) {
+        counters.materialEdits++;
+      } else if (previous[slot]?.style !== entry.style) {
+        const offset = 9 * counters.materialEdits++;
+        if (offset + 9 > this.#materialEdits.length) {
+          const dst = new Float32Array(Math.max(72, offset * 2));
+          dst.set(this.#materialEdits);
+          this.#materialEdits = dst;
+        }
+        this.#materialEdits[offset] = slot;
+        this.#materialEdits.set(entry.row, offset + 1);
+      }
+      return slot;
+    };
+    // FrameSchedule admits only ordinary untextured rows with no coverage,
+    // clipping, programs or special outputs. Live and guarded rows still
+    // share the same first-occurrence order for this particular view.
+    const registerGuarded = (entry) => slots.get(entry.style) ?? addSlot(entry, entry.style);
     const register = (entry, m, local, extra) => {
       // Keep local plane coefficients out of the batch key so moving a
       // plane only updates the view, never geometry or instance data.
@@ -548,9 +613,7 @@ export class SceneSync {
       entry.batchStyle = style;
       let slot = slots.get(style);
       if (slot === undefined) {
-        slot = slots.size;
-        if (slot >= 255) fail('at most 255 visible material variants per frame');
-        slots.set(style, slot);
+        slot = addSlot(entry, style);
         if (coverage) materialRows.push(16777230, slot, coverage, 0, 0, 0);
         if (extra)
           materialView(m, slot, local, materialRows, counters.environmentMap === 'pending');
@@ -568,22 +631,6 @@ export class SceneSync {
             materialRows.push(16777238, slot, 0, 0, shared, 1);
           }
         }
-        if (backend.render_materials) styles.push(entry.style);
-        // A retained view may have to repair a stale host ticket after
-        // sparse edits. Keep its complete palette locally for that case.
-        if (!previous || (fast && backend.render_retained)) palette.push(...entry.row);
-        if (!previous) {
-          counters.materialEdits++;
-        } else if (previous[slot] !== entry.style) {
-          const offset = 9 * counters.materialEdits++;
-          if (offset + 9 > this.#materialEdits.length) {
-            const dst = new Float32Array(Math.max(72, offset * 2));
-            dst.set(this.#materialEdits);
-            this.#materialEdits = dst;
-          }
-          this.#materialEdits[offset] = slot;
-          this.#materialEdits.set(entry.row, offset + 1);
-        }
       }
       return slot;
     };
@@ -595,7 +642,7 @@ export class SceneSync {
     for (let index = 0; index < drawCount; index++) {
       const span = replay && plan.spans[index];
       if (span) {
-        index += replaySpan(span, this.#resources, register, pass, counters) - 1;
+        index += replaySpan(span, this.#resources, registerGuarded, pass, counters) - 1;
         continue;
       }
       if (index < objects.length) counters.frameScanned++;
@@ -1117,15 +1164,14 @@ export class SceneSync {
     // Data submission methods only. Count array payloads separately from
     // scalar arguments, read-only statistics and actual GPU instance writes.
     counters.transferCalls += uploads + 1;
-    counters.materialBytes = counters.materialEdits * (previous ? 36 : 32);
+    if (!cameraTable) counters.materialBytes = counters.materialEdits * (previous ? 36 : 32);
     counters.transferBytes +=
       counters.geometryBytes -
       counters.nativeQuadBytes +
       counters.textureBytes -
       counters.canvasUploadBytes -
       counters.imageUploadBytes +
-      4 * view.length +
-      counters.materialBytes;
+      4 * view.length;
     // Publish only after the host accepted the submission. A rejected frame
     // or a warmup backend forces a complete replacement on the next draw.
     this.#committed = null;
@@ -1149,17 +1195,14 @@ export class SceneSync {
         counters[key] = (counters[key] ?? 0) + (shaders.tide[key] ?? 0);
       }
     }
-    const accepted = target
-      ? backend.target_scene(target, Float32Array.from(view), Float32Array.from(palette))
-      : previous
-        ? backend.render_materials(
-            Float32Array.from(view),
-            slots.size,
-            counters.materialEdits
-              ? this.#materialEdits.subarray(0, 9 * counters.materialEdits)
-              : none,
-          )
-        : backend.render(width, height, view, palette);
+    const accepted = cameraTable
+      ? this.#submitCamera(backend, target, new Float32Array(view), entries, counters)
+      : target
+        ? backend.target_scene(target, Float32Array.from(view), Float32Array.from(palette))
+        : previous
+          ? backend.render_materials(Float32Array.from(view), slots.size, this.#edits(counters.materialEdits))
+          : backend.render(width, height, view, palette);
+    counters.transferBytes += counters.materialBytes;
     if (!accepted) {
       this.#resetFrames();
       return;
@@ -1171,7 +1214,7 @@ export class SceneSync {
           (!shadowVolume || shadowVolume.intersectsObject === Frustum.prototype.intersectsObject))
         this.#frames.capture(plan, this.#resources, visible, counters);
     }
-    if (!target && backend.render_materials) this.#committed = { backend, styles };
+    if (!target && backend.render_materials) this.#committed = { backend, entries };
     const submitted = clock();
     info.render.frame++;
     info.render.calls = backend.draws();

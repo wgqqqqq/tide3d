@@ -200,7 +200,10 @@ impl Simulation {
 pub struct Backend {
     surface: Surface,
     bridge: Bridge,
+    grouped: bool,
+    passes: Option<tide3d::wgpu::CommandEncoder>,
     targets: super::targets::Targets,
+    target_palette: super::materials::CameraPalette,
 }
 
 #[wasm_bindgen]
@@ -210,13 +213,41 @@ pub async fn connect(canvas: HtmlCanvasElement) -> Result<Backend, JsValue> {
     Ok(Backend {
         surface,
         bridge,
+        grouped: false,
+        passes: None,
         targets: Default::default(),
+        target_palette: Default::default(),
     })
+}
+
+impl Backend {
+    fn flush_passes(&mut self) {
+        if let Some(encoder) = self.passes.take() {
+            self.surface.queue.submit([encoder.finish()]);
+            #[cfg(feature = "frame-tape")]
+            super::tape::flush();
+        }
+    }
 }
 
 #[wasm_bindgen]
 impl Backend {
+    #[cfg(feature = "frame-tape")]
+    pub fn pass_stats(&self) -> Vec<f64> {
+        self.targets.pass_stats().map(|n| n as f64).to_vec()
+    }
+
+    /// One synchronous chain may share an encoder across adjacent shader
+    /// passes. Ordinary render() calls outside a chain still submit immediately.
+    pub fn group_passes(&mut self, enable: bool) -> bool {
+        if !enable {
+            self.flush_passes();
+        }
+        std::mem::replace(&mut self.grouped, enable)
+    }
+
     pub fn target_release(&mut self, id: u32) {
+        self.target_palette.release(id);
         self.targets.release(id)
     }
     pub fn target_buffer(&mut self, id: u32, bytes: &[u8]) -> Result<(), JsValue> {
@@ -270,10 +301,27 @@ impl Backend {
         view: &[f32],
         palette: &[f32],
     ) -> Result<bool, JsValue> {
+        self.flush_passes();
         self.targets
             .scene(&mut self.bridge, id, view, palette)
             .map_err(error)?;
         Ok(true)
+    }
+
+    pub fn target_scene_materials(
+        &mut self,
+        id: u32,
+        view: &[f32],
+        base: f64,
+        count: f64,
+        data: &[f32],
+    ) -> Result<f64, JsValue> {
+        self.flush_passes();
+        self.target_palette
+            .submit(id, base, count, data, |palette| {
+                self.targets.scene(&mut self.bridge, id, view, palette)
+            })
+            .map_err(error)
     }
 
     pub fn target_draw(
@@ -284,7 +332,18 @@ impl Backend {
         commands: &[u32],
         data: &[f32],
     ) -> Result<bool, JsValue> {
-        if id != 0 {
+        if id != 0 && self.grouped {
+            // Targets creates independent immutable buffers and views when
+            // content changes. Never reuse an encoder across camera draws.
+            let device = &self.surface.device;
+            let encoder = self
+                .passes
+                .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+            self.targets
+                .encode_offscreen(device, &self.surface.queue, encoder, id, commands, data)
+                .map_err(error)?;
+            Ok(true)
+        } else if id != 0 {
             self.targets
                 .offscreen(
                     &self.surface.device,
@@ -294,8 +353,11 @@ impl Backend {
                     data,
                 )
                 .map_err(error)?;
+            #[cfg(feature = "frame-tape")]
+            super::tape::flush();
             Ok(true)
         } else {
+            self.flush_passes();
             self.surface.resize(w, h);
             self.surface
                 .draw(|frame| self.targets.draw(frame, id, commands, data))
@@ -528,6 +590,7 @@ impl Backend {
         Ok(WebKernel { inner })
     }
     pub fn advance_kernel(&mut self, kernel: &mut WebKernel, steps: u32) -> Result<usize, JsValue> {
+        self.flush_passes();
         self.bridge
             .advance_kernel(&mut kernel.inner, steps)
             .map_err(error)
@@ -541,6 +604,7 @@ impl Backend {
         count: u32,
         steps: u32,
     ) -> Result<usize, JsValue> {
+        self.flush_passes();
         self.bridge
             .run_kernel(&mut kernel.inner, id, slot, count, steps)
             .map_err(error)
@@ -642,6 +706,7 @@ impl Backend {
         view: &[f32],
         palette: &[f32],
     ) -> Result<bool, JsValue> {
+        self.flush_passes();
         self.surface.resize(width, height);
         let result = self
             .surface
@@ -650,7 +715,8 @@ impl Backend {
         result
     }
     /// Wait for queued work and callback delivery. This includes host latency.
-    pub fn completion(&self) -> JsValue {
+    pub fn completion(&mut self) -> JsValue {
+        self.flush_passes();
         wait_for_queue(&self.surface.queue)
     }
 

@@ -305,3 +305,136 @@ test('pass selection stops on a positive match and rechecks live inputs on the n
   basic.map = surface().texture;
   assert.equal(readsTarget(scene), true);
 });
+
+test('standalone matrix preparation publishes in place before live uniforms and honors overrides', () => {
+  const { backend, draw, camera, passes } = fixture();
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      positionX: { get value() { return mesh.modelViewMatrix.elements[12]; } },
+    },
+    fragmentShader: 'uniform float positionX; void main(){gl_FragColor=vec4(positionX);}',
+  });
+  const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+  mesh.frustumCulled = false;
+  const scene = new T.Scene().add(mesh);
+  const mv = mesh.modelViewMatrix.elements, normal = mesh.normalMatrix.elements;
+  let values, cameraCalls = 0;
+  backend.target_camera = (camera, update) => {
+    cameraCalls++;
+    update.call(camera);
+    return false;
+  };
+  backend.target_matrices = (view, model, dst, n) => {
+    assert.equal(dst, mv);
+    assert.equal(n, normal);
+    const v = new T.Matrix4().fromArray(view), m = new T.Matrix4().fromArray(model);
+    const result = v.multiply(m);
+    result.toArray(dst);
+    new T.Matrix3().getNormalMatrix(result).toArray(n);
+    return Float32Array.from([...model, ...dst, ...n]);
+  };
+  backend.target_draw_compact = (_id, _count, _edits, packet) => {
+    values = packet.slice();
+    return true;
+  };
+  mesh.position.x = 1.0000000001;
+  assert.equal(draw(scene).passNativeMatrices, 1);
+  assert.equal(mv[12], mesh.position.x);
+  assert.equal(values[81], 1);
+  mv.fill(99);
+  normal.fill(99);
+  camera.position.x = 2;
+  mesh.scale.y = 0;
+  assert.equal(draw(scene).passNativeMatrices, 1);
+  assert.equal(mv[12], mesh.position.x - 2);
+  assert.equal(values[81], -1);
+  assert.ok(normal.every((v) => v === 0));
+  assert.equal(cameraCalls, 2);
+  const child = new T.Group();
+  camera.add(child);
+  child.position.x = 3;
+  let normalCalls = 0;
+  mesh.normalMatrix.getNormalMatrix = function (matrix) {
+    normalCalls++;
+    return T.Matrix3.prototype.getNormalMatrix.call(this, matrix);
+  };
+  assert.equal(draw(scene).passNativeMatrices, 0);
+  assert.equal(normalCalls, 1);
+  assert.equal(child.matrixWorld.elements[12], 5);
+  camera.remove(child);
+  camera.matrixAutoUpdate = false;
+  camera.matrix.makeTranslation(4, 0, 0);
+  camera.matrixWorldNeedsUpdate = true;
+  draw(scene);
+  assert.equal(values[81], -3);
+  camera.matrixAutoUpdate = true;
+  camera.updateMatrixWorld = () => camera.matrixWorldInverse.makeTranslation(-6, 0, 0);
+  draw(scene);
+  assert.equal(values[81], -5);
+  assert.equal(cameraCalls, 2);
+  passes.dispose();
+});
+
+test('unculled transparent passes still sort with the current camera and can resume culling', () => {
+  const { backend, draw, camera, passes } = fixture();
+  const mat = new T.MeshBasicMaterial({ transparent: true });
+  const a = new T.Mesh(new T.PlaneGeometry(), mat);
+  const b = new T.Mesh(a.geometry, mat);
+  a.frustumCulled = b.frustumCulled = false;
+  a.position.z = -1;
+  b.position.z = 1;
+  const scene = new T.Scene().add(b, a);
+  let first;
+  backend.target_draw_compact = (_id, _count, _edits, packet) => {
+    first = packet[40 + 14];
+    return true;
+  };
+  assert.equal(draw(scene).passFrustumSkips, 1);
+  assert.equal(first, -1);
+  camera.rotation.y = Math.PI;
+  assert.equal(draw(scene).passFrustumSkips, 1);
+  assert.equal(first, 1);
+  a.frustumCulled = true;
+  const state = draw(scene);
+  assert.equal(state.passFrustumSkips, 0);
+  assert.equal(state.culled, 1);
+  assert.equal(state.passDraws, 1);
+  passes.dispose();
+});
+
+test('private clip filters send live user slots only and fall back for overlays or shader edits', () => {
+  const { backend, draw, camera, passes } = fixture();
+  const target = surface();
+  const material = new T.ShaderMaterial({
+    uniforms: { gain: { value: 0.25 } },
+    vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: 'uniform float gain; void main(){gl_FragColor=vec4(gain);}',
+  });
+  const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+  mesh.frustumCulled = false;
+  const scene = new T.Scene().add(mesh);
+  scene[Symbol.for('tide3d.clipFilter')] = {
+    mesh, vertex: material.vertexShader, fragment: material.fragmentShader,
+  };
+  const packets = [];
+  backend.target_draw_clip = (id, count, edits, values) => {
+    assert.ok(id);
+    assert.equal(count, 1);
+    packets.push([...values]);
+    return true;
+  };
+  draw(scene, target);
+  material.uniforms.gain.value = 0.5;
+  camera.position.x = 2;
+  const second = draw(scene, target);
+  assert.equal(second.passBytes, 32);
+  assert.deepEqual(packets.map((v) => v[4]), [0.25, 0.5]);
+  const overlay = new T.Group();
+  scene.add(overlay);
+  assert.ok(draw(scene, target).passBytes > 32);
+  overlay.removeFromParent();
+  material.vertexShader += ' ';
+  assert.ok(draw(scene, target).passBytes > 32);
+  assert.equal(packets.length, 2);
+  passes.dispose();
+});

@@ -450,6 +450,18 @@ export class TideRenderer {
     // Native/WebGPU devices are not recoverable WebGL contexts.
     this.dispose();
   }
+  // The host owns submission. A nested or throwing effect must leave the
+  // outer scope unchanged. Standalone draws retain immediate semantics.
+  [Symbol.for('tide3d.renderPasses')](pass, scene, camera) {
+    const backend = this.#backend;
+    if (!backend?.group_passes || backend.group_passes(true))
+      return pass.render(this, scene, camera);
+    try {
+      return pass.render(this, scene, camera);
+    } finally {
+      if (this.#backend === backend) backend.group_passes(false);
+    }
+  }
   render(scene, camera) {
     return this.#draw(scene, camera);
   }
@@ -612,6 +624,7 @@ export class TideRenderer {
     this.#passes?.dispose();
     this.#passes = null;
     this.#target = null;
+    this.#backend?.group_passes?.(false);
     this.#backend?.free();
     this.#backend = null;
   }

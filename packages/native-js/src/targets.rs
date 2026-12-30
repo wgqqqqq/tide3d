@@ -2,6 +2,8 @@
 //! script order. Only the final presentation needs the window's borrowed Frame.
 #[path = "targets_compact.rs"]
 mod compact;
+#[path = "targets_prepare.rs"]
+mod prepare;
 use super::{Host, Stats};
 use crate::bridge_profile::Draw as Func;
 use rquickjs::{Ctx, Exception, Object, TypedArray};
@@ -18,6 +20,7 @@ pub(super) struct Passes {
     device: wgpu::Device,
     queue: wgpu::Queue,
     targets: Targets,
+    target_palette: tide3d_three::materials::CameraPalette,
     compact: compact::Compact,
     offscreen: Option<wgpu::CommandEncoder>,
     canvas_programs: HashMap<u32, Program>,
@@ -28,11 +31,17 @@ pub(super) struct Passes {
     instances: usize,
 }
 impl Passes {
+    #[cfg(feature = "frame-tape")]
+    pub(super) fn pass_stats(&self) -> [u64; 5] {
+        self.targets.pass_stats()
+    }
+
     pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         Self {
             device: device.clone(),
             queue: queue.clone(),
             targets: Targets::default(),
+            target_palette: Default::default(),
             compact: compact::Compact::default(),
             offscreen: None,
             canvas_programs: HashMap::new(),
@@ -120,6 +129,7 @@ impl Passes {
         }
     }
     fn release(&mut self, id: u32) {
+        self.target_palette.release(id);
         self.compact.release(id);
         self.targets.release(id);
         self.canvas_programs.remove(&id);
@@ -158,6 +168,7 @@ impl Passes {
     }
 }
 pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {
+    prepare::bind(api)?;
     let state = host.clone();
     api.set(
         "target_attributes",
@@ -180,39 +191,44 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
             },
         ),
     )?;
-    let state = host.clone();
-    api.set(
-        "target_draw_compact",
-        Func::from(
-            move |ctx: Ctx,
-                  id: u32,
-                  count: u32,
-                  edits: TypedArray<u32>,
-                  values: TypedArray<f32>| {
-                let fail = |s: &str| Exception::throw_message(&ctx, s);
-                if edits.as_raw().is_none() || values.as_raw().is_none() {
-                    return Err(fail("Detached pass data"));
-                }
-                let mut host = state.borrow_mut();
-                if host.pending {
-                    return Err(fail(
-                        "Only one final presentation per native frame is supported",
-                    ));
-                }
-                let mut compact = std::mem::take(&mut host.passes.compact);
-                let result = compact
-                    .expand(id, count as usize, edits.as_ref(), values.as_ref())
+    for (name, clip) in [("target_draw_compact", false), ("target_draw_clip", true)] {
+        let state = host.clone();
+        api.set(
+            name,
+            Func::from(
+                move |ctx: Ctx,
+                      id: u32,
+                      count: u32,
+                      edits: TypedArray<u32>,
+                      values: TypedArray<f32>| {
+                    let fail = |s: &str| Exception::throw_message(&ctx, s);
+                    if edits.as_raw().is_none() || values.as_raw().is_none() {
+                        return Err(fail("Detached pass data"));
+                    }
+                    let mut host = state.borrow_mut();
+                    if host.pending {
+                        return Err(fail(
+                            "Only one final presentation per native frame is supported",
+                        ));
+                    }
+                    let mut compact = std::mem::take(&mut host.passes.compact);
+                    let result = if clip {
+                        compact.clip(id, count as usize, edits.as_ref(), values.as_ref())
+                    } else {
+                        compact.expand(id, count as usize, edits.as_ref(), values.as_ref())
+                    }
                     .map_err(fail)
                     .and_then(|(cmd, data)| {
                         host.passes.submit(id, cmd, data).map_err(|e| fail(&e))
                     });
-                host.passes.compact = compact;
-                result?;
-                host.pending = id == 0;
-                Ok(true)
-            },
-        ),
-    )?;
+                    host.passes.compact = compact;
+                    result?;
+                    host.pending = id == 0;
+                    Ok(true)
+                },
+            ),
+        )?;
+    }
     let state = host.clone();
     api.set(
         "target_buffer",
@@ -254,27 +270,61 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
     )?;
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
+        fn camera(
+            ctx: Ctx,
+            state: &RefCell<Host>,
+            id: u32,
+            view: TypedArray<f32>,
+            data: TypedArray<f32>,
+            edits: Option<(f64, f64)>,
+        ) -> rquickjs::Result<f64> {
+            let fail = |s: &str| Exception::throw_message(&ctx, s);
+            if view.as_raw().is_none() || data.as_raw().is_none() {
+                return Err(fail("Detached camera data"));
+            }
+            let mut host = state.try_borrow_mut().map_err(|_| fail("Reentrant draw"))?;
+            if host.pending {
+                return Err(fail("Camera pass after final presentation"));
+            }
+            let Host { bridge, passes, .. } = &mut *host;
+            passes.flush_offscreen();
+            let mut draw =
+                |palette: &[f32]| passes.targets.scene(bridge, id, view.as_ref(), palette);
+            let revision = match edits {
+                Some((base, count)) => {
+                    passes
+                        .target_palette
+                        .submit(id, base, count, data.as_ref(), draw)
+                }
+                None => draw(data.as_ref()).map(|()| 1.),
+            }
+            .map_err(|e| fail(&e))?;
+            if revision != 0. {
+                passes.draws += bridge.draws();
+                passes.instances += bridge.instances();
+            }
+            Ok(revision)
+        }
         let state = host.clone();
         api.set(
             "target_scene",
             Func::from(
                 move |ctx: Ctx, id: u32, view: TypedArray<f32>, palette: TypedArray<f32>| {
-                    let mut host = state.borrow_mut();
-                    if host.pending {
-                        return Err(Exception::throw_message(
-                            &ctx,
-                            "Camera pass after final presentation",
-                        ));
-                    }
-                    let Host { bridge, passes, .. } = &mut *host;
-                    passes.flush_offscreen();
-                    passes
-                        .targets
-                        .scene(bridge, id, view.as_ref(), palette.as_ref())
-                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
-                    passes.draws += bridge.draws();
-                    passes.instances += bridge.instances();
-                    Ok(true)
+                    camera(ctx, &state, id, view, palette, None).map(|_| true)
+                },
+            ),
+        )?;
+        let state = host.clone();
+        api.set(
+            "target_scene_materials",
+            Func::from(
+                move |ctx: Ctx,
+                      id: u32,
+                      view: TypedArray<f32>,
+                      base: f64,
+                      count: f64,
+                      data: TypedArray<f32>| {
+                    camera(ctx, &state, id, view, data, Some((base, count)))
                 },
             ),
         )?;

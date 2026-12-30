@@ -1104,6 +1104,11 @@ impl NativeScene {
     pub fn pointer_move(&self, x: f64, y: f64) -> Result<(), String> {
         self.call("__pointer", (x, y))
     }
+    #[cfg(feature = "frame-tape")]
+    pub fn pass_stats(&self) -> [u64; 5] {
+        self.host.borrow().passes.pass_stats()
+    }
+
     /// Probe work and residency of the current scene renderer.
     pub fn environment_stats(&self) -> tide3d::EnvironmentCacheStats {
         self.host.borrow().bridge.environment_stats()

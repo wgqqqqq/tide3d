@@ -3,7 +3,7 @@
 import { instanceSource } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
-import { Frustum, Matrix4, Object3D, Vector4 } from './three.core.js';
+import { Camera, Frustum, Matrix4, Object3D, Vector4 } from './three.core.js';
 import { sortTargetDraws } from './transparent-order.js';
 import { TargetResources } from './target-resources.js';
 import { TargetCommands } from './target-commands.js';
@@ -55,6 +55,57 @@ export function readsTarget(scene) {
   return someVisible(scene, samplesAttachment, scene.overrideMaterial);
 }
 
+// Internal filter geometry is authored directly in clip coordinates.
+// Mixed layers, screen overlays, arbitrary ShaderMaterial and Web renderers
+// keep their normal camera, transform and visibility paths.
+const clipFilter = Symbol.for('tide3d.clipFilter');
+function privateQuad(scene, camera) {
+  const filter = scene[clipFilter];
+  const o = filter?.mesh;
+  if (o && scene.children.length === 1 && scene.children[0] === o &&
+      scene.visible && !scene.overrideMaterial && o.visible && !o.children.length &&
+      o.layers.test(camera.layers) && !o.frustumCulled && o.material?.isShaderMaterial &&
+      o.material.visible && !o.material.transparent && o.material.version === 0 &&
+      o.material.fragmentShader === filter.fragment && o.material.vertexShader === filter.vertex)
+    return o;
+}
+
+const updateCamera = Camera.prototype.updateMatrixWorld;
+const updateObject = Object3D.prototype.updateMatrix;
+const { compose, copy, decompose, invert } = Matrix4.prototype;
+
+// Only an ordinary, independent root has a complete local input signature.
+// Do not bypass children, custom update methods, pivots or manual matrices.
+function updatePassCamera(backend, camera, c) {
+  if (camera.parent !== null || !camera.matrixWorldAutoUpdate) return;
+  if (
+    backend.target_camera &&
+    camera.updateMatrixWorld === updateCamera &&
+    camera.updateMatrix === updateObject &&
+    camera.matrixWorldAutoUpdate === true &&
+    camera.matrixAutoUpdate === true &&
+    camera.matrixWorldNeedsUpdate === false &&
+    camera.pivot === null &&
+    camera.children.length === 0 &&
+    camera.matrix.compose === compose &&
+    camera.matrixWorld.copy === copy &&
+    camera.matrixWorld.decompose === decompose &&
+    camera.matrixWorldInverse.compose === compose &&
+    camera.matrixWorldInverse.copy === copy &&
+    camera.matrixWorldInverse.invert === invert
+  ) {
+    const local = camera.matrix.__tideMatrixStorage ?? camera.matrix.elements;
+    const world = camera.matrixWorld.__tideMatrixStorage ?? camera.matrixWorld.elements;
+    const inverse = camera.matrixWorldInverse.elements;
+    if (Array.isArray(local) && Array.isArray(world) && Array.isArray(inverse)) {
+      c.transferCalls++;
+      if (backend.target_camera(camera, updateCamera, local, world, inverse)) c.passCameraReuses++;
+      return;
+    }
+  }
+  camera.updateMatrixWorld();
+}
+
 function passCounters(backend) {
   return {
     worldBatches: 0,
@@ -69,6 +120,9 @@ function passCounters(backend) {
     nativePointBytes: 0,
     nativeQuadBytes: 0,
     passDraws: 0,
+    passCameraReuses: 0,
+    passNativeMatrices: 0,
+    passFrustumSkips: 0,
     transparentDoublePasses: 0,
     passEdits: 0,
     passBytes: 0,
@@ -199,20 +253,27 @@ export class TargetPasses {
     const objects = [];
     const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
     const start = clock();
-    if (mixedObjects) {
+    const quad = !mixedObjects && !preserve && id && backend.target_draw_clip &&
+      backend.target_draw_compact && privateQuad(scene, camera);
+    if (quad) {
+      objects.push({ o: quad, m: quad.material });
+      c.matrixMs = 0;
+      c.passFrustumSkips++;
+    } else if (mixedObjects) {
       // Reuse the scene traversal and frustum test from the opaque pass.
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       for (const { o, m } of mixedObjects) objects.push({ o, m });
     } else {
       Object.assign(c, this.#tree.update(backend, scene));
       c.transferCalls += c.matrixCalls;
-      if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+      updatePassCamera(backend, camera, c);
       c.matrixMs = start == null ? null : clock() - start;
       const tree = c.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
       const candidates = tree?.cull ? [] : null;
-      this.#frustum.setFromProjectionMatrix(
-        this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-      );
+      // Transparent sorting always needs the current clip matrix. Only
+      // meshes requesting culling need its six normalized planes.
+      this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      let planes = false;
       this.#tree.visit(scene, c, (o) => {
         if (!o.layers.test(camera.layers)) return;
         requireValue(!o.isLine && !o.isPoints && !o.isSprite, 'expected triangle meshes');
@@ -223,14 +284,20 @@ export class TargetPasses {
           'unsupported target material ' + m?.type,
         );
         if (!m.visible) return;
+        const cull = o.frustumCulled;
+        if (cull && !planes) {
+          this.#frustum.setFromProjectionMatrix(this.#clip);
+          planes = true;
+        }
         if (candidates) candidates.push(o);
-        else if (o.frustumCulled && !this.#frustum.intersectsObject(o)) {
+        else if (cull && !this.#frustum.intersectsObject(o)) {
           c.culled++;
           return;
         }
         objects.push({ o, m });
       });
-      if (candidates) {
+      if (!planes) c.passFrustumSkips++;
+      if (candidates && planes) {
         const mask = this.#visibility.test(backend, candidates, this.#frustum, null, c, tree, id);
         let kept = 0;
         for (let i = 0; i < objects.length; i++) {
@@ -246,7 +313,7 @@ export class TargetPasses {
         objects.length = kept;
       }
     }
-    const draws = sortTargetDraws(objects, this.#clip, this.#sortCenter, c);
+    const draws = quad ? objects : sortTargetDraws(objects, this.#clip, this.#sortCenter, c);
     const sorted = clock();
     c.batchMs = start == null ? null : sorted - start - c.matrixMs;
     const pass = {
@@ -257,6 +324,7 @@ export class TargetPasses {
       bg,
       target,
       attachment,
+      clip: !!quad,
       mixed: !!mixedObjects,
       preserve,
     };

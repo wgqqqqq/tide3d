@@ -13,7 +13,16 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
   game.snapshot();
   const tape = globalThis.__tideStateTape?.(game);
   const profile = { draws: [], triangles: [], stepMs: [], renderMs: [], frames: config.frames };
+  const durations = [];
   if (config.details) {
+    profile.byPass = [];
+    const render = renderer.render.bind(renderer);
+    renderer.render = (...args) => {
+      const start = now();
+      const result = render(...args);
+      durations.push(now() - start);
+      return result;
+    };
     globalThis.__tideHost.frameStats = [];
     renderer.info.measurePhases = true;
     profile.camera = [];
@@ -68,6 +77,23 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
         frameTopologyInvalidations,
         frameInputInvalidations,
       });
+      profile.byPass.push(
+        stats.map((s, i) => ({
+          elapsedMs: durations[i],
+          matrixMs: s.matrixMs,
+          batchMs: s.batchMs,
+          syncMs: s.syncMs,
+          submitMs: s.submitMs,
+          passBytes: s.passBytes,
+          materialEdits: s.materialEdits,
+          materialSlots: s.materialSlots,
+          materialBytes: s.materialBytes,
+          passNativeMatrices: s.passNativeMatrices,
+          passCameraReuses: s.passCameraReuses,
+          passFrustumSkips: s.passFrustumSkips,
+        })),
+      );
+      durations.length = 0;
       stats.length = 0;
     }
     profile.draws.push(render.calls);
