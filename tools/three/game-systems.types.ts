@@ -1,6 +1,6 @@
 // Compile-only examples. An unused @ts-expect-error makes SDK checks fail.
 import { Game, levels, physics, ui, type GameOptions } from '@tide3d/engine';
-import { Group, Scene, PerspectiveCamera } from '@tide3d/three';
+import { Group, Scene, PerspectiveCamera, InstancedMesh, TransformBatch } from '@tide3d/three';
 
 // Presets live behind the public kits entry. They inherit their host's systems.
 import { addSettlement, addThirdPerson, type SettlementStats } from '@tide3d/engine/kits';
@@ -23,13 +23,13 @@ new Game<'physics'>(options);
 
 const world = new Game({ ...options, systems: [levels] });
 const node = new Group();
-world.levels.add('empty', level => {
+world.levels.add('empty', (level) => {
   level.register('marker', node);
   // @ts-expect-error This game did not install physics.
   level.kinematic(node);
   // @ts-expect-error This game did not install audio.
   level.sound('switch', new Uint8Array());
-  level.use('marker', scope => {
+  level.use('marker', (scope) => {
     scope.add(node);
     // @ts-expect-error Component scope inherits the same system set.
     scope.body(node, { type: 'static' });
@@ -37,8 +37,8 @@ world.levels.add('empty', level => {
 });
 
 const game = new Game({ ...options, systems: [levels, physics, ui], panelInput: true });
-game.levels.add('floor', level => {
-  level.use('marker', scope => {
+game.levels.add('floor', (level) => {
+  level.use('marker', (scope) => {
     scope.add(node);
     scope.body(node, { type: 'static', size: [1, 1, 1] });
   });
@@ -48,9 +48,19 @@ show(game);
 // @ts-expect-error Adding UI and physics must not silently grant models.
 game.loadScene;
 
-world.levels.add('harbor', level => {
+world.levels.add('harbor', (level) => {
   addSettlement(level, 'pier', { population: 12 });
   // @ts-expect-error A kit does not install the physics system.
   addThirdPerson(level, game.physics.character(node));
 });
 const stats: SettlementStats | undefined = world.snapshot().settlements?.pier;
+
+declare const mesh: InstancedMesh;
+const orbit = new TransformBatch(({ time, attribute }) => {
+  const theta = time.add(attribute('phase'));
+  return { position: [theta.cos(), 0, theta.sin()], rotation: [0, theta, 0], scale: 0.5 };
+}).bind(mesh, { phase: new Float64Array(mesh.count) });
+orbit.time = 2;
+orbit.unbind(mesh);
+// @ts-expect-error A pose always has three components per position.
+new TransformBatch(({ time }) => ({ position: [time, 0] }));

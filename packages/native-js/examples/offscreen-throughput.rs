@@ -151,17 +151,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             if profile {
                 let (step_ms, graph) = scene.draw_profile();
-                diagnostics.push((step_ms, graph, scene.environment_stats(), stats));
+                diagnostics.push((
+                    step_ms,
+                    graph,
+                    scene.environment_stats(),
+                    scene.take_stream_profile(),
+                    stats,
+                ));
             }
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         if tick == u64::from(frames) {
             fs::write(capture, readback(&device, &queue, &target, &|| {})?)?;
         }
-        let trace: Vec<_> = diagnostics.into_iter().map(|(step_ms, graph, env, stats)| {
+        let trace: Vec<_> = diagnostics.into_iter().map(|(step_ms, graph, env, stream, stats)| {
             json!({
                 "stepMs": step_ms, "instances": stats.instances, "draws": stats.draws,
                 "instanceBytes": stats.instance_bytes, "uploads": stats.uploads,
+                "writes": stream.instance_writes, "allocations": stream.instance_allocations,
+                "transformRows": stream.transform_instances, "transformBatches": stream.transform_batches,
+                "transformSkips": stream.transform_skips, "extractMs": stream.extract_ms,
+                "uploadMs": stream.upload_ms,
                 "path": stats.path, "newTransmission": graph.transmission_allocated,
                 "newCompute": graph.instance_pipeline_creations, "compute": graph.instance_pipeline_count,
                 "newPipelines": graph.raster_pipeline_creations, "pipelines": graph.raster_pipeline_count,

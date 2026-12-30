@@ -8,6 +8,7 @@ pub mod meshlet;
 mod object;
 mod pick;
 mod three;
+mod transform_program;
 pub use batch::Batch;
 pub use geometry::{Geometry, GeometryCache};
 pub use glam::{Mat4, Quat, Vec3};
@@ -18,6 +19,7 @@ use object::Local;
 pub use object::{Object, ObjectMut};
 pub use pick::{InstanceHit, Raycaster};
 use std::sync::atomic::{AtomicUsize, Ordering};
+pub use transform_program::{TransformOp, TransformProgram};
 
 static NEXT_SCENE: AtomicUsize = AtomicUsize::new(1);
 

@@ -55,7 +55,7 @@ function view() {
     adapter: () => 'test',
   };
   const info = { render: { frame: 0 }, warnings: [] };
-  function draw(scene, revision, renderer = null) {
+  function draw(scene, revision, renderer = null, target = 0) {
     sync.draw(
       backend,
       scene,
@@ -67,7 +67,7 @@ function view() {
       {},
       false,
       null,
-      0,
+      target,
       'error',
       null,
       null,
@@ -153,6 +153,76 @@ test('instanced mesh disposal invalidates a retained draw with an unchanged revi
   assert.equal(renderer.batches.size, 0);
   assert.equal(renderer.draw(scene, 5), false);
   renderer.sync.dispose();
+});
+
+test('an unchanged producer republishes after hiding and idle expiry includes retained draws', () => {
+  const { draw, backend, sync, info, batches } = view();
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 1);
+  const root = new T.Scene().add(mesh);
+  const other = new T.Scene().add(new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial()));
+  let submissions = 0;
+  backend.sync_regions = () => {
+    submissions++;
+    return 68;
+  };
+  mesh.frustumCulled = false;
+  mesh[owner] = {
+    matrix: mesh.instanceMatrix,
+    array: mesh.instanceMatrix.array,
+    version: 0,
+    count: 1,
+    revision: 0,
+    world: {},
+    submit(backend, batch, slot, counters, matrix, adapters) {
+      return adapters.regions(this, backend, batch, slot, counters, matrix);
+    },
+  };
+  draw(root, 1);
+  draw(other);
+  assert.equal(draw(root, 1), false);
+  assert.equal(info.tide.geometryCacheHits, 1);
+  assert.equal(info.tide.geometryUploads, 0);
+  assert.equal(submissions, 2);
+  for (let i = 1; i < 120; i++) assert.equal(draw(root, 1), true);
+  assert.equal(info.tide.geometryCacheBatches, 1);
+  assert.equal(batches.size, 2);
+  assert.equal(draw(root, 1), true);
+  assert.equal(info.tide.geometryCacheEvictions, 1);
+  assert.equal(info.tide.geometryCacheBatches + info.tide.geometryCacheBytes, 0);
+  assert.equal(batches.size, 1);
+  assert.equal(submissions, 2);
+  draw(other);
+  assert.equal(info.tide.geometryUploads, 1);
+  mesh.instanceMatrix.needsUpdate = true;
+  assert.throws(() => draw(root, 1), /bound instance source owns/);
+  mesh.dispose();
+  assert.equal(batches.size, 1);
+  sync.dispose();
+});
+
+test('alternate targets retain a missing draw for four passes and a same-view miss retires it', () => {
+  const { draw, backend, sync, info, batches } = view();
+  backend.target_scene = () => true;
+  const mesh = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial());
+  const root = new T.Scene().add(mesh);
+  const mirror = () => draw(root, undefined, null, 1);
+  draw(root);
+  mesh.visible = false;
+  for (let i = 0; i < 4; i++) mirror();
+  assert.equal(batches.size, 1);
+  mesh.visible = true;
+  draw(root);
+  assert.equal(info.tide.geometryCacheHits, 1);
+  mesh.visible = false;
+  for (let i = 0; i < 5; i++) mirror();
+  assert.equal(info.tide.geometryCacheEvictions, 1);
+  assert.equal(batches.size, 0);
+  mesh.visible = true;
+  draw(root);
+  root.remove(mesh);
+  draw(root);
+  assert.equal(batches.size, 0);
+  sync.dispose();
 });
 
 test('environment and projector images release even without a later draw', () => {

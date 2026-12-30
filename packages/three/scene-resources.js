@@ -9,11 +9,23 @@ export const fail = (message) => {
 };
 export const unchanged = (a, b) => a && a.length === b.length && a.every((x, i) => x === b[i]);
 
+// Budget only inactive handles. Count the packed mesh, base RGBA8 pixels
+// and source instance records, not driver allocations or JS object graphs.
+const maxHiddenBytes = 32 * 1024 * 1024;
+const maxHiddenBatches = 128;
+const scenePasses = 120;
+const targetPasses = 4;
+
 export class SceneResources {
   #invalidate;
   #surfaces;
   #id = 0;
   batches = new Map();
+  #hidden = new Map();
+  #hiddenBytes = 0;
+  #nextExpiry = 0;
+  #scene;
+  #target;
   drawing = false;
   #watchers = new WeakMap();
   #retire = new Set();
@@ -26,7 +38,9 @@ export class SceneResources {
   batch(key, backend, original, override, m, surface, pass) {
     let b = this.batches.get(key);
     if (!b) {
-      b = { id: ++this.#id, objects: [], key, owners: new Map(), backend };
+      b = this.#hidden.get(key);
+      if (b) this.#take(b);
+      else b = { id: ++this.#id, objects: [], key, owners: new Map(), backend };
       this.batches.set(key, b);
     }
     if (!b.objects.length || b.material !== m) {
@@ -48,6 +62,80 @@ export class SceneResources {
       }
     }
     return b;
+  }
+
+  #take(batch) {
+    this.#hidden.delete(batch.key);
+    this.#hiddenBytes -= batch.cacheBytes;
+  }
+
+  // A missing draw in the same scene and target is a genuine removal.
+  // Other targets may see different terrain. Preserve their short grace
+  // period even for view-dependent meshes that cannot span scene changes.
+  hide(batch, scene, target, pass, counters) {
+    if (batch.lastPass === undefined) return false;
+    // Keep the explicit per-view lifetime of independent surface images.
+    // A cached source mesh must still have live disposal subscriptions.
+    batch.reusable =
+      batch.staticMesh &&
+      !!batch.geometry &&
+      batch.owners.has(batch.source) &&
+      batch.owners.has(batch.material) &&
+      (!batch.material.map || batch.owners.has(batch.material.map)) &&
+      !batch.surfaceRecords?.some(Boolean);
+    const crossScene = batch.lastScene !== scene && batch.reusable;
+    if (!crossScene && batch.lastTarget === target) return false;
+    // Native point quads bypass the regular vertex packer.
+    const meshBytes = batch.geometry
+      ? batch.vertexBytes + batch.indexBytes + batch.baseBytes
+      : batch.triangles * (2 * 32 + 3 * 4);
+    batch.cacheBytes = meshBytes + batch.instanceCapacity * 68;
+    if (batch.cacheBytes > maxHiddenBytes) {
+      counters.geometryCacheEvictions++;
+      return false;
+    }
+    // Empty the backend draw, including producer-owned output. On return
+    // every path must republish instances, even at an unchanged revision.
+    batch.state = null;
+    batch.backend.sync(batch.id, 0, none, none, none);
+    counters.transferCalls++;
+    this.batches.delete(batch.key);
+    batch.hiddenAt = pass;
+    this.#hidden.set(batch.key, batch);
+    this.#hiddenBytes += batch.cacheBytes;
+    this.#nextExpiry = 0;
+    return true;
+  }
+
+  sweep(scene, target, pass, counters) {
+    // Once a view is stable, including retained replays, the oldest expiry
+    // is the only reason to walk the inactive handles again.
+    if (this.#scene !== scene || this.#target !== target || pass >= this.#nextExpiry) {
+      this.#scene = scene;
+      this.#target = target;
+      this.#nextExpiry = Infinity;
+      for (const batch of this.#hidden.values()) {
+        const crossScene = batch.lastScene !== scene && batch.reusable;
+        const expires = batch.hiddenAt + (crossScene ? scenePasses : targetPasses);
+        if (!crossScene && batch.lastTarget === target) this.remove(batch, counters);
+        else if (pass >= expires) {
+          this.remove(batch, counters);
+          counters.geometryCacheEvictions++;
+        } else this.#nextExpiry = Math.min(this.#nextExpiry, expires);
+      }
+      this.#trim(counters);
+    }
+    counters.geometryCacheBatches = this.#hidden.size;
+    counters.geometryCacheBytes = this.#hiddenBytes;
+  }
+
+  // A restored batch leaves the map, so insertion order is least
+  // recently used first. Visible batches never compete for this budget.
+  #trim(counters) {
+    while (this.#hidden.size > maxHiddenBatches || this.#hiddenBytes > maxHiddenBytes) {
+      this.remove(this.#hidden.values().next().value, counters);
+      counters.geometryCacheEvictions++;
+    }
   }
 
   // A shared geometry, material or texture has one listener per renderer.
@@ -189,8 +277,9 @@ export class SceneResources {
       counters.transferCalls++;
       return;
     }
-    if (this.batches.get(batch.key) !== batch) return;
-    this.batches.delete(batch.key);
+    if (this.#hidden.get(batch.key) === batch) this.#take(batch);
+    else if (this.batches.get(batch.key) === batch) this.batches.delete(batch.key);
+    else return;
     this.unwatch(batch);
     if (batch.image) batch.image.refs--;
     if (batch.surface) this.#surfaces.release(batch.backend, batch.surfaceRecords, counters);
@@ -200,11 +289,13 @@ export class SceneResources {
     }
   }
 
-  // Do not evict established streams on a failed incremental update. Only
-  // batches that never finished their initial upload lack a usable binding.
+  // Preserve established streams on a failed incremental update. New and
+  // partially restored draws have no usable active instance binding.
   abort() {
+    // A later upload can fail after the outgoing scene has been hidden.
+    this.#trim({ transferCalls: 0, geometryCacheEvictions: 0 });
     for (const batch of this.batches.values())
-      if (batch.lastPass === undefined) this.#retire.add(batch);
+      if (batch.lastPass === undefined || batch.hiddenAt !== undefined) this.#retire.add(batch);
   }
 
   flush() {
@@ -218,6 +309,7 @@ export class SceneResources {
 
   dispose() {
     for (const batch of this.batches.values()) this.#retire.add(batch);
+    for (const batch of this.#hidden.values()) this.#retire.add(batch);
     for (const light of this.#lights.values()) this.#retire.add(light);
     for (const probe of this.#probes.values()) this.#retire.add(probe);
     this.flush();

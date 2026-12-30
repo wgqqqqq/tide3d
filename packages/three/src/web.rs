@@ -460,6 +460,27 @@ impl Backend {
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn transform_setup(
+        &mut self,
+        id: u32,
+        program: &[f64],
+        attributes: &[f64],
+    ) -> Result<(), JsValue> {
+        self.bridge
+            .transform_setup(id, program, attributes)
+            .map_err(error)
+    }
+    pub fn transform_sync(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f32],
+        time: f64,
+    ) -> Result<usize, JsValue> {
+        self.bridge
+            .transform_sync(id, slot, parent, time)
+            .map_err(error)
+    }
     pub fn create_kernel(
         &mut self,
         shader: &str,

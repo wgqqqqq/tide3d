@@ -37,7 +37,31 @@ const enamel = [
 ];
 const stripes = [0, 1, 1, 2, 2, 2, 3, 4, 5, 6, 6, 7, 8, 9, 10, 10, 10, 0, 1, 2, 3, 3, 4, 5, 5];
 
-export function createKinetic(renderer, count = 5000) {
+// Same motion as the scalar reference below. Only the sample knows this wave.
+function waves(Batch, width) {
+  return new Batch(({ attribute, time }) => {
+    const u = attribute('u'),
+      v = attribute('v');
+    const shift = v.mul(6).add(time).sin().mul(0.021);
+    const swell = u.mul(8).add(v.mul(2)).sub(time.mul(1.64));
+    const gust = u.mul(13).sub(v.mul(7)).add(time.mul(2.2));
+    const a = swell.sin(),
+      b = swell.cos(),
+      c = gust.sin(),
+      d = gust.cos();
+    return {
+      position: [
+        u.add(shift).mul(width),
+        v.mul(0.41).add(a.mul(0.052)).add(c.mul(0.012)).mul(width),
+        b.mul(0.069).sub(d.mul(0.025)).mul(width),
+      ],
+      rotation: [c.mul(0.58).add(0.17).sub(a.mul(0.29)), a.mul(0.49).add(d.mul(0.4)), 0],
+      order: 'YXZ',
+    };
+  });
+}
+
+export function createKinetic(renderer, count = 5000, useBatch = true) {
   if (!Number.isSafeInteger(count) || count <= 0)
     throw RangeError('Expected a positive instance count');
   const scene = new T.Scene();
@@ -56,6 +80,8 @@ export function createKinetic(renderer, count = 5000) {
   );
   const rows = Math.max(1, Math.round(Math.sqrt(count / 2)));
   const width = count / rows;
+  const Batch = useBatch && Reflect.get(T, 'TransformBatch');
+  const poses = Batch && waves(Batch, width);
   const bands = [];
   for (let j = 0; j < rows; j++) {
     const length = Math.floor(((j + 1) * count) / rows) - Math.floor((j * count) / rows);
@@ -64,6 +90,11 @@ export function createKinetic(renderer, count = 5000) {
     band.instanceMatrix.setUsage(T.DynamicDrawUsage);
     // All rows remain in view. Their first-frame bounds would go stale as the waves travel.
     band.frustumCulled = false;
+    if (poses)
+      poses.bind(band, {
+        u: Float64Array.from({ length }, (_, i) => (i + (j % 2 ? 0.75 : 0.25)) / length - 0.5),
+        v: (j + 0.5) / rows - 0.5,
+      });
     scene.add(band);
     bands.push(band);
   }
@@ -77,40 +108,42 @@ export function createKinetic(renderer, count = 5000) {
     camera.far = 1.5 * camera.position.z;
     camera.updateProjectionMatrix();
 
-    for (let j = 0; j < rows; j++) {
-      const band = bands[j];
-      const v = (j + 0.5) / rows - 0.5;
-      const shift = 0.021 * sin(6 * v + timeSeconds);
-      const stagger = j % 2 ? 0.75 : 0.25;
-      for (let i = 0; i < band.count; i++) {
-        const u = (i + stagger) / band.count - 0.5;
-        const swell = 8 * u + 2 * v - 1.64 * timeSeconds;
-        const gust = 13 * u - 7 * v + 2.2 * timeSeconds;
-        const a = sin(swell),
-          b = cos(swell);
-        const c = sin(gust),
-          d = cos(gust);
-        const x = width * (u + shift);
-        const y = width * (0.41 * v + 0.052 * a + 0.012 * c);
-        const z = width * (0.069 * b - 0.025 * d);
-        const pitch = 0.17 + 0.58 * c - 0.29 * a;
-        const yaw = 0.49 * a + 0.4 * d;
-        const sx = sin(pitch),
-          cx = cos(pitch);
-        const sy = sin(yaw),
-          cy = cos(yaw);
-        // Ry * Rx. Reuse one matrix across all rows and frames.
-        // prettier-ignore
-        matrix.set(
+    if (poses) poses.time = timeSeconds;
+    else
+      for (let j = 0; j < rows; j++) {
+        const band = bands[j];
+        const v = (j + 0.5) / rows - 0.5;
+        const shift = 0.021 * sin(6 * v + timeSeconds);
+        const stagger = j % 2 ? 0.75 : 0.25;
+        for (let i = 0; i < band.count; i++) {
+          const u = (i + stagger) / band.count - 0.5;
+          const swell = 8 * u + 2 * v - 1.64 * timeSeconds;
+          const gust = 13 * u - 7 * v + 2.2 * timeSeconds;
+          const a = sin(swell),
+            b = cos(swell);
+          const c = sin(gust),
+            d = cos(gust);
+          const x = width * (u + shift);
+          const y = width * (0.41 * v + 0.052 * a + 0.012 * c);
+          const z = width * (0.069 * b - 0.025 * d);
+          const pitch = 0.17 + 0.58 * c - 0.29 * a;
+          const yaw = 0.49 * a + 0.4 * d;
+          const sx = sin(pitch),
+            cx = cos(pitch);
+          const sy = sin(yaw),
+            cy = cos(yaw);
+          // Ry * Rx. Reuse one matrix across all rows and frames.
+          // prettier-ignore
+          matrix.set(
           cy, sy * sx, sy * cx, x,
           0, cx, -sx, y,
           -sy, cy * sx, cy * cx, z,
           0, 0, 0, 1,
         );
-        band.setMatrixAt(i, matrix);
+          band.setMatrixAt(i, matrix);
+        }
+        band.instanceMatrix.needsUpdate = true;
       }
-      band.instanceMatrix.needsUpdate = true;
-    }
     renderer.render(scene, camera);
   };
 }

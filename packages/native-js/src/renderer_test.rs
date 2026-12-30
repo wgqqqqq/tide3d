@@ -95,3 +95,63 @@ fn renderer_retirement_waits_for_the_enqueued_view() {
     assert_eq!(scene.host.borrow().epoch, 2);
     assert!(reference_image().is_err());
 }
+
+/// Compare the packed QuickJS stream to ordinary Matrix4 inputs. An exact
+/// match requires zero payload writes when the ordinary writer takes over.
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transform_packets_snapshot_inputs_and_account_for_actual_writes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let adapter =
+        pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default()))?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+    let scene = NativeScene::new(
+        &device,
+        &queue,
+        r#"
+        const api = __tideHost.connect();
+        const vertices = new Float32Array([
+          0,0,0, 0,0,1, 0,0,
+          1,0,0, 0,0,1, 1,0,
+          0,1,0, 0,0,1, 0,1,
+        ]);
+        api.upload(7, vertices, new Uint32Array([0,1,2]), 0, 0, new Uint8Array());
+        const program = new Float64Array([
+          0,1,0, 0,0,0, 1,0,0, 2,0,0, 3,3,2,
+          0,1,1,4, 1,0,1,1, 1,1,0,1,
+        ]);
+        const attributes = new Float64Array([2,-1,2]);
+        api.transform_setup(7, program, attributes);
+        program.fill(99);
+        attributes.fill(99);
+        const empty = new Float32Array();
+        const write = t => api.transform_sync(7, 3, empty, t);
+        if (write(0.25) !== 136 || write(0.25) !== 0 || write(0.5) !== 136)
+          throw Error('Incorrect transform write count');
+        const expected = new Float32Array([
+          1,0,0,0, 0,1,0,0, 0,0,1,0, -0.5,0,0,1,
+          1,0,0,0, 0,1,0,0, 0,0,1,0,  2.5,0,0,1,
+        ]);
+        if (api.sync(7, 3, empty, expected, empty) !== 0)
+          throw Error('Transform snapshot differs from manual instances');
+    "#,
+        16,
+        16,
+    );
+    queue.submit([]);
+    device.poll(wgpu::PollType::wait_indefinitely())?;
+    let scene = scene?;
+    assert_eq!(scene.host.borrow().bytes, 272);
+    let p = scene.take_stream_profile();
+    assert_eq!(
+        (
+            p.transform_instances,
+            p.transform_batches,
+            p.transform_skips
+        ),
+        (4, 2, 1)
+    );
+    assert_eq!((p.instance_writes, p.instance_allocations), (2, 1));
+    assert_eq!(scene.take_stream_profile().instance_writes, 0);
+    Ok(())
+}

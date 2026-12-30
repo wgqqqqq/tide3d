@@ -190,6 +190,7 @@ struct CullView {
 
 enum SourceUpdate<'a> {
     Diff(&'a [Instance], Option<&'a [usize]>),
+    Owned(&'a mut Vec<Instance>),
     Dense(&'a mut Vec<Instance>),
 }
 
@@ -197,7 +198,26 @@ impl SourceUpdate<'_> {
     fn records(&self) -> &[Instance] {
         match self {
             Self::Diff(records, _) => records,
-            Self::Dense(records) => records,
+            Self::Owned(records) | Self::Dense(records) => records,
+        }
+    }
+
+    // Publish only after the complete input has passed validation. A producer
+    // supplying owned storage can immediately reuse the previous allocation.
+    fn publish(self, previous: &mut Vec<Instance>, spans: &[Range<usize>]) {
+        match self {
+            Self::Owned(input) | Self::Dense(input) => std::mem::swap(input, previous),
+            Self::Diff(input, _) => {
+                previous.truncate(input.len());
+                let shared = previous.len();
+                for span in spans {
+                    if span.start < shared {
+                        let overlap = span.start..span.end.min(shared);
+                        previous[overlap.clone()].copy_from_slice(&input[overlap]);
+                    }
+                }
+                previous.extend_from_slice(&input[shared..]);
+            }
         }
     }
 }
@@ -242,15 +262,28 @@ struct Batch {
 /// slots, even if multiple writes cancel out before the next render.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SyncStats {
+    /// Instance payload sent to the queue, excluding configuration uniforms.
     pub bytes: usize,
+    /// Queue writes for those bytes, including merged spans only once.
+    pub writes: usize,
+    /// Newly allocated resident instance buffers, excluding visibility scratch.
+    pub allocations: usize,
     pub scanned: usize,
     pub sparse: usize,
 }
 impl SyncStats {
     pub(crate) fn add(&mut self, other: Self) {
         self.bytes += other.bytes;
+        self.writes += other.writes;
+        self.allocations += other.allocations;
         self.scanned += other.scanned;
         self.sparse += other.sparse;
+    }
+
+    fn write(&mut self, queue: &gpu::Queue, buffer: &gpu::Buffer, offset: u64, bytes: &[u8]) {
+        queue.write_buffer(buffer, offset, bytes);
+        self.writes += 1;
+        self.bytes += bytes.len();
     }
 }
 
@@ -357,21 +390,19 @@ impl Batch {
         {
             self.visible_for = None;
         }
-        let mut bytes = 0;
+        let mut stats = SyncStats {
+            sparse: inspected,
+            ..Default::default()
+        };
         for group in edits.chunk_by(|a, b| b - a <= MIN_GAP) {
             let start = group[0];
             let span = start..group[group.len() - 1] + 1;
             let data = &input[span.clone()];
             let payload = bytemuck::cast_slice(data);
-            queue.write_buffer(&allocation.source, start as u64 * STRIDE, payload);
+            stats.write(queue, &allocation.source, start as u64 * STRIDE, payload);
             self.previous[span].copy_from_slice(data);
-            bytes += payload.len();
         }
-        Ok(SyncStats {
-            bytes,
-            scanned: 0,
-            sparse: inspected,
-        })
+        Ok(stats)
     }
 
     fn sync(
@@ -380,7 +411,7 @@ impl Batch {
         queue: &gpu::Queue,
         compute: Option<&Compute>,
         update: SourceUpdate<'_>,
-    ) -> Result<usize, String> {
+    ) -> Result<SyncStats, String> {
         let dense = matches!(update, SourceUpdate::Dense(_));
         let input = update.records();
         let bytes = size_of_val(input) as u64;
@@ -389,13 +420,8 @@ impl Batch {
             return Err("instance batch exceeds device limits".into());
         }
         if input.is_empty() {
-            if let SourceUpdate::Dense(input) = update {
-                std::mem::swap(input, &mut self.previous);
-                self.visible_for = None;
-            } else {
-                self.previous.clear();
-            }
-            return Ok(0);
+            update.publish(&mut self.previous, &[]);
+            return Ok(SyncStats::default());
         }
         let gpu = compute.filter(|_| compute::fits(&limits, input.len() as u64));
         // Shrinking an oversized direct batch may permit GPU mode again.
@@ -424,16 +450,11 @@ impl Batch {
         {
             lists.configure(queue, self.bounds, input.len() as u32, self.index_counts());
         }
-        if let SourceUpdate::Dense(input) = update {
-            queue.write_buffer(&data.source, 0, bytemuck::cast_slice(input));
-            std::mem::swap(input, &mut self.previous);
-            self.visible_for = None;
-            return Ok(bytes as usize);
-        }
         // Visibility contains indices into the resident source. Color and
         // palette writes leave those indices valid, including on full sync.
         if self.visible_for.is_some()
-            && (allocate
+            && (dense
+                || allocate
                 || input.len() != self.previous.len()
                 || writes.ranges().iter().any(|r| {
                     r.clone()
@@ -442,20 +463,17 @@ impl Batch {
         {
             self.visible_for = None;
         }
-        let mut bytes_written = 0;
-        self.previous.truncate(input.len());
-        let shared = self.previous.len();
+        let mut stats = SyncStats {
+            scanned: input.len(),
+            allocations: usize::from(allocate),
+            ..Default::default()
+        };
         for span in writes.ranges() {
             let payload = bytemuck::cast_slice(&input[span.clone()]);
-            queue.write_buffer(&data.source, span.start as u64 * STRIDE, payload);
-            bytes_written += payload.len();
-            if span.start < shared {
-                let end = span.end.min(shared);
-                self.previous[span.start..end].copy_from_slice(&input[span.start..end]);
-            }
+            stats.write(queue, &data.source, span.start as u64 * STRIDE, payload);
         }
-        self.previous.extend_from_slice(&input[shared..]);
-        Ok(bytes_written)
+        update.publish(&mut self.previous, writes.ranges());
+        Ok(stats)
     }
 }
 
@@ -732,7 +750,6 @@ impl DrivenRenderer {
         }
     }
 
-    #[cfg(feature = "models")]
     pub(crate) fn has_key(&self, key: Key) -> bool {
         self.batches.iter().any(|b| b.key == key)
     }
@@ -1008,6 +1025,21 @@ impl DrivenRenderer {
         self.sync_source(device, queue, key, SourceUpdate::Diff(instances, changed))
     }
 
+    pub(crate) fn sync_owned_external(
+        &mut self,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        id: u32,
+        instances: &mut Vec<Instance>,
+    ) -> Result<SyncStats, String> {
+        self.sync_source(
+            device,
+            queue,
+            Key::External(id),
+            SourceUpdate::Owned(instances),
+        )
+    }
+
     pub(crate) fn sync_dense_external(
         &mut self,
         device: &gpu::Device,
@@ -1049,12 +1081,7 @@ impl DrivenRenderer {
         {
             batch.patch(queue, records, slots)?
         } else {
-            let bytes = batch.sync(device, queue, self.compute.as_ref(), update)?;
-            SyncStats {
-                bytes,
-                scanned,
-                sparse: 0,
-            }
+            batch.sync(device, queue, self.compute.as_ref(), update)?
         };
         if resized || batch.output.is_some() {
             self.workload.take();

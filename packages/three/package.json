@@ -43,6 +43,7 @@
     "cube-camera.js",
     "cube-camera.d.ts",
     "instances.js",
+    "transform-batch.js",
     "skin.js",
     "tree.js",
     "visibility.js",

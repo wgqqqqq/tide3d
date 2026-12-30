@@ -477,7 +477,11 @@ impl DrivenRenderer {
                 true,
             );
         }
-        let mut uploaded = 0;
+        let mut stats = SyncStats {
+            scanned: n,
+            allocations: usize::from(allocate),
+            ..Default::default()
+        };
         if moved || stream.slot() != slot {
             let reuse_full = !moved && stream.dirty && stream.params[1] >> 8 == FULL;
             let mut count = poses.len();
@@ -497,8 +501,7 @@ impl DrivenRenderer {
                 stream.params = params;
             }
             if !payload.is_empty() {
-                queue.write_buffer(&stream.poses, 0, payload);
-                uploaded = payload.len();
+                stats.write(queue, &stream.poses, 0, payload);
             }
             // A second pending update becomes a self-contained FULL packet.
             // Invalidate history even on a pending material-only replacement.
@@ -535,11 +538,7 @@ impl DrivenRenderer {
             _ => {}
         }
         batch.previous.clear();
-        Ok(SyncStats {
-            bytes: uploaded,
-            scanned: n,
-            sparse: 0,
-        })
+        Ok(stats)
     }
 
     pub(super) fn expand_planar(&mut self, encoder: &mut gpu::CommandEncoder) {

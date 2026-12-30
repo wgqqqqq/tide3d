@@ -34,6 +34,39 @@ export class PMREMGenerator {
   dispose(): void;
 }
 
+export type TransformValue = number | TransformScalar;
+export interface TransformScalar {
+  add(n: TransformValue): TransformScalar;
+  sub(n: TransformValue): TransformScalar;
+  mul(n: TransformValue): TransformScalar;
+  div(n: TransformValue): TransformScalar;
+  min(n: TransformValue): TransformScalar;
+  max(n: TransformValue): TransformScalar;
+  sin(): TransformScalar;
+  cos(): TransformScalar;
+  neg(): TransformScalar;
+  abs(): TransformScalar;
+  sqrt(): TransformScalar;
+}
+type TransformTriple = readonly [TransformValue, TransformValue, TransformValue];
+export class TransformBatch {
+  constructor(
+    build: (inputs: { time: TransformScalar; attribute(name: string): TransformScalar }) => {
+      position?: TransformTriple;
+      rotation?: TransformTriple;
+      order?: 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY';
+      scale?: TransformTriple | TransformValue;
+    },
+  );
+  time: number;
+  bind(
+    mesh: import('three/src/Three.Core.js').InstancedMesh,
+    attributes?: Record<string, number | ArrayLike<number>>,
+  ): this;
+  unbind(mesh: import('three/src/Three.Core.js').InstancedMesh): void;
+  dispose(): void;
+}
+
 export class PointIndex2D {
   /** Snapshot packed XY pairs. Results index the original point order. */
   constructor(points: Float64Array);
@@ -103,6 +136,10 @@ export interface TideFrameInfo {
   readonly instances: number;
   readonly geometryUploads: number;
   readonly geometryBytes: number;
+  readonly geometryCacheHits: number;
+  readonly geometryCacheEvictions: number;
+  readonly geometryCacheBatches: number;
+  readonly geometryCacheBytes: number;
   readonly nodesVisited: number;
   readonly extractionPasses: number;
   readonly extractionReuses: number;

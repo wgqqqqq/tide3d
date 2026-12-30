@@ -123,7 +123,8 @@ impl DrivenRenderer {
             .ok_or("upload this geometry before syncing instances")?;
         let flow = Flow::new(rows, bounds, slot)?;
         let resized = n != batch.count();
-        if batch.needs_allocation(n as u64 * STRIDE, true) {
+        let allocate = batch.needs_allocation(n as u64 * STRIDE, true);
+        if allocate {
             batch.allocate(device, n, true);
         }
         let data = batch.data.as_ref().unwrap();
@@ -191,6 +192,8 @@ impl DrivenRenderer {
         self.grouped.dirty |= resized || n == 1;
         Ok(SyncStats {
             bytes: size_of::<Seed>() * n,
+            writes: 1,
+            allocations: usize::from(allocate),
             scanned: n,
             sparse: 0,
         })

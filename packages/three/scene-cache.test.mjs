@@ -26,6 +26,7 @@ const scene = (material) => new T.Scene().add(new T.Mesh(new T.PlaneGeometry(), 
 
 function bridge() {
   const batches = new Map(), surfaces = new Set(), calls = [];
+  const active = new Map();
   let bytes = 0;
   function count(name, ...arrays) {
     calls.push(name);
@@ -44,6 +45,7 @@ function bridge() {
     remove(id) {
       count('remove');
       assert.ok(batches.delete(id), 'unknown or double-released batch');
+      active.delete(id);
     },
     pbr_image(id, width, height, pixels) {
       count(width ? 'acquire' : 'release', pixels);
@@ -69,7 +71,10 @@ function bridge() {
     sync(id, slot, parent, matrices, colors) {
       assert.ok(batches.has(id));
       count('sync', parent, matrices, colors);
-      return 0;
+      if (matrices.length)
+        active.set(id, { slot, parent: [...parent], matrices: [...matrices], colors: [...colors] });
+      else active.delete(id);
+      return (matrices.length / 16) * 68;
     },
     render(width, height, view, palette) {
       count('render', view, palette);
@@ -77,14 +82,14 @@ function bridge() {
     },
     adapter: () => 'mock',
     path: () => 'Direct',
-    instances: () => batches.size,
-    draws: () => batches.size,
+    instances: () => [...active.values()].reduce((n, b) => n + b.matrices.length / 16, 0),
+    draws: () => active.size,
     dispatches: () => 0,
     free() {
       assert.equal(batches.size + surfaces.size, 0);
     },
   };
-  return { backend, batches, surfaces, calls, bytes: () => bytes };
+  return { backend, batches, surfaces, active, calls, bytes: () => bytes };
 }
 
 async function fixture(host = bridge()) {
@@ -103,6 +108,157 @@ async function fixture(host = bridge()) {
   }
   return { ...host, camera, draw, renderer };
 }
+
+test('scene reentry restores only visible draws with fresh material slots, tints and poses', async () => {
+  const { draw, renderer, active, calls, batches } = await fixture();
+  const root = scene(new T.MeshBasicMaterial({ map: image() }));
+  const plane = root.children[0];
+  const group = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshStandardMaterial(), 2);
+  group.setColorAt(0, new T.Color(0xff0000));
+  root.add(group);
+  const other = scene(new T.MeshBasicMaterial());
+  assert.equal(draw(root).geometryUploads, 2);
+  const [first, second] = active.keys();
+  assert.equal(active.get(second).slot, 1);
+  const away = draw(other);
+  assert.equal(away.geometryCacheBatches, 2);
+  assert.equal(away.geometryCacheBytes, 4 * 32 + 6 * 4 + 4 + 24 * 32 + 36 * 4 + 3 * 68);
+  assert.equal(away.instances, 1);
+  assert.ok(!active.has(first) && !active.has(second));
+  calls.length = 0;
+  draw(other);
+  assert.deepEqual(calls, ['render']);
+  plane.material.color.set(0x0000ff);
+  group.position.x = 7;
+  group.setMatrixAt(1, new T.Matrix4().makeTranslation(4, 0, 0));
+  group.instanceMatrix.needsUpdate = true;
+  root.remove(plane).add(plane);
+  const back = draw(root);
+  assert.equal(back.instances, 3);
+  assert.equal(back.geometryCacheHits, 2);
+  assert.equal(back.geometryUploads + back.geometryBytes + back.textureBytes, 0);
+  assert.equal(back.instanceBytes, 3 * 68);
+  assert.deepEqual(active.get(first).colors, [0, 0, 1]);
+  assert.equal(active.get(second).slot, 0);
+  assert.equal(active.get(second).parent[12], 7);
+  assert.equal(active.get(second).matrices[28], 4);
+  assert.deepEqual(active.get(second).colors.slice(0, 3), [1, 0, 0]);
+  assert.equal(draw(root).instanceBytes, 0);
+  draw(other);
+  plane.position.x = 500;
+  root.remove(group);
+  const culled = draw(root);
+  assert.equal(culled.culled, 1);
+  assert.equal(culled.geometryCacheHits + active.size, 0);
+  assert.ok(!batches.has(first) && !batches.has(second));
+  assert.equal(plane.geometry._listeners.dispose.length, 0);
+  renderer.dispose();
+});
+
+test('cached mesh and image versions are checked before reuse, even on a shared handle', async () => {
+  const { draw, renderer, batches } = await fixture();
+  const map = image(), material = new T.MeshBasicMaterial({ map });
+  const root = scene(material), empty = new T.Scene();
+  const { geometry } = root.children[0];
+  draw(root);
+  const [id] = batches.keys();
+  for (const edit of [
+    () => { geometry.attributes.position.needsUpdate = true; },
+    () => geometry.setAttribute('uv', geometry.attributes.uv.clone()),
+    () => { geometry.index.needsUpdate = true; },
+    () => geometry.setDrawRange(0, 3),
+    () => { map.needsUpdate = true; },
+  ]) {
+    draw(empty);
+    edit();
+    const changed = draw(root);
+    assert.equal(changed.geometryUploads, 1);
+    assert.equal(changed.geometryCacheHits, 0);
+    assert.deepEqual([...batches.keys()], [id]);
+    assert.equal(draw(root).geometryUploads, 0);
+  }
+  draw(empty);
+  const late = geometry._listeners.dispose.slice();
+  geometry.dispose();
+  assert.equal(batches.size, 0);
+  assert.equal(draw(root).geometryUploads, 1);
+  assert.ok(!batches.has(id));
+  draw(empty);
+  late.forEach((fn) => fn());
+  assert.equal(batches.size, 1);
+  map.dispose();
+  assert.equal(batches.size, 0);
+  draw(root);
+  draw(empty);
+  material.dispose();
+  assert.equal(batches.size, 0);
+  renderer.dispose();
+});
+
+test('idle count and byte budgets evict old draws without applying limits to active ones', async () => {
+  const { draw, renderer, backend, active, batches } = await fixture();
+  const material = new T.MeshBasicMaterial();
+  const root = new T.Scene(), empty = new T.Scene();
+  for (let i = 0; i < 129; i++) root.add(new T.Mesh(new T.PlaneGeometry(), material));
+  assert.equal(draw(root).geometryUploads, 129);
+  assert.equal(active.size, 129);
+  const [oldest] = active.keys();
+  const cached = draw(empty);
+  assert.equal(cached.geometryCacheBatches, 128);
+  assert.equal(cached.geometryCacheEvictions, 1);
+  assert.ok(!batches.has(oldest));
+  assert.equal(draw(root).geometryCacheHits, 128);
+  const upload = backend.upload;
+  backend.upload = () => { throw Error('rejected upload'); };
+  assert.throws(() => draw(scene(material)), /rejected upload/);
+  assert.equal(batches.size, 128);
+  backend.upload = upload;
+  root.clear();
+  assert.equal(draw(root).geometryCacheBytes + batches.size, 0);
+  const map = new T.DataTexture(new Uint8Array(2048 * 2048 * 4), 2048, 2048);
+  const a = scene(new T.MeshBasicMaterial({ map }));
+  const b = scene(new T.MeshBasicMaterial({ map: map.clone() }));
+  draw(a);
+  draw(b);
+  const budget = draw(empty);
+  assert.equal(budget.geometryCacheEvictions, 1);
+  assert.equal(budget.geometryCacheBatches, 1);
+  assert.equal(budget.geometryCacheBytes, 16 * 1024 * 1024 + 4 * 32 + 6 * 4 + 68);
+  assert.equal(draw(b).geometryCacheHits, 1);
+  assert.equal(draw(a).geometryUploads, 1);
+  renderer.dispose();
+});
+
+test('a bound mesh rejects node shader fallback before losing its active draw', async () => {
+  const { MeshBasicNodeMaterial, MeshStandardNodeMaterial, uniform } = await import('./webgpu.js');
+  const { renderer, backend, camera, calls, batches } = await fixture();
+  const plain = new T.MeshBasicMaterial();
+  const mesh = new T.InstancedMesh(new T.PlaneGeometry(), plain, 2);
+  const root = new T.Scene().add(mesh);
+  const poses = new T.TransformBatch(({ time }) => ({ position: [time, 0, 0] })).bind(mesh);
+  const setups = [];
+  backend.transform_setup = (id) => setups.push(id);
+  backend.transform_sync = () => 136;
+  const render = () => renderer.render(root, camera);
+  render();
+  const [id] = batches.keys();
+  calls.length = 0;
+  const colorNode = uniform(new T.Color(0xff0000));
+  mesh.material = new MeshBasicNodeMaterial({ colorNode });
+  assert.throws(render, /Bound instances require a standard material/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual([...batches.keys()], [id]);
+  mesh.material = plain;
+  render();
+  assert.equal(renderer.info.tide.geometryUploads + renderer.info.tide.instanceBytes, 0);
+  mesh.material = new MeshStandardNodeMaterial({ colorNode });
+  render();
+  assert.equal(renderer.info.tide.nodeSurfaceMeshes, 1);
+  assert.equal(renderer.info.tide.boundInstances, 2);
+  assert.deepEqual(setups, [id]);
+  poses.dispose();
+  renderer.dispose();
+});
 
 test('32 scene switches hand off two shared image revisions before retiring old geometry', async () => {
   const { draw, renderer, camera, calls, batches, surfaces } = await fixture();

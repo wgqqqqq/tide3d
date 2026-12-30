@@ -4,9 +4,9 @@ import { NoToneMapping } from '@tide3d/three';
 import { createReel } from '../../../examples/lumen/reel.js';
 import { createKinetic } from '../../../examples/kinetic/kinetic.js';
 
-export function createShowcase(renderer, chapters) {
+export function createShowcase(renderer, chapters, useBatch) {
   const reel = chapters.some((i) => i < 3) && createReel(renderer);
-  const scales = chapters.includes(3) && createKinetic(renderer);
+  const scales = chapters.includes(3) && createKinetic(renderer, undefined, useBatch);
   return (chapter, time, x, y) => {
     if (chapter === 3) {
       renderer.toneMapping = NoToneMapping;
@@ -18,7 +18,7 @@ export function createShowcase(renderer, chapters) {
 // Isolated lifecycle runs only. Record where application updates end and
 // renderer.render starts, without wrapping per-instance property writes.
 export function schedule(renderer, chapter, sequence) {
-  const draw = createShowcase(renderer, sequence?.order ?? [chapter]);
+  const draw = createShowcase(renderer, sequence?.order ?? [chapter], sequence?.useBatch);
   if (!sequence) return (tick, t) => draw(chapter, t);
   const { order, span, times } = sequence;
   const now = globalThis.__native?.clock ?? (() => performance.now());
@@ -41,6 +41,11 @@ export function schedule(renderer, chapter, sequence) {
       updateMs,
       syncMs: info?.syncMs,
       transferBytes: info?.transferBytes,
+      boundInstances: info?.boundInstances,
+      instanceBytes: info?.instanceBytes,
+      geometryHits: info?.geometryCacheHits,
+      geometryBytes: info?.geometryBytes,
+      retainedBytes: info?.geometryCacheBytes,
       envHits: info?.environmentCacheHits,
       envBakes: info?.environmentBakes,
     });

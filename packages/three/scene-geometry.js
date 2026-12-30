@@ -93,6 +93,22 @@ function indexRange(ix, start, count, size) {
   return remap(ix, start, count, size, false).indices;
 }
 
+// Sample the dimensions at upload time. The application can replace or
+// resize a map while its previous revision still belongs to a hidden draw.
+function uploadedSize(batch, data, indices, map, mesh) {
+  const image = map?.image;
+  batch.vertexBytes = data.byteLength;
+  batch.baseBytes = image?.width && image.height ? 4 * image.width * image.height : 0;
+  batch.indexBytes = indices.byteLength;
+  batch.instanceCapacity = 0;
+  batch.staticMesh =
+    !batch.screen &&
+    !batch.shade &&
+    !hasPose(mesh) &&
+    mesh.geometry === batch.source &&
+    (!mesh.isInstancedMesh || batch.owners.has(mesh));
+}
+
 export function geometry(backend, batch, mesh, material, start, count, images, counters) {
   let g = batch.source;
   if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
@@ -190,6 +206,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     ) {
       const indices = indexRange(ix, start, count, p.count);
       backend.update_indices(batch.id, indices);
+      batch.indexBytes = Math.max(batch.indexBytes, indices.byteLength);
       batch.indexVersion = version(ix);
       batch.indexStart = start;
       batch.triangles = count / 3;
@@ -261,6 +278,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     counters.packedVertices += actual;
     counters.packedBatches++;
     images.upload(backend, batch, packed.data, packed.indices, map, counters);
+    uploadedSize(batch, packed.data, packed.indices, map, mesh);
     batch.state = null;
     batch.palette = null;
     batch.geometry = stamp;
@@ -345,6 +363,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
   }
   try {
     images.upload(backend, batch, data, indices, map, counters);
+    uploadedSize(batch, data, indices, map, mesh);
   } catch (e) {
     batch.geometry = null;
     if (map?.mipmaps?.length) fail(describeMaterial(mesh, material, 0) + 'map: ' + e.message);

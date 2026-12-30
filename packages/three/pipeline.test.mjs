@@ -287,6 +287,46 @@ test('dynamic reflection tracks depth, camera and object motion, reusing identic
   target.dispose();
 });
 
+test('CPU reflection probes reject visible bound instances without using their old matrices', async () => {
+  const { Sky } = await import('./daylight.js');
+  const { panorama } = await import('./probes.js');
+  const target = new T.WebGLCubeRenderTarget(16);
+  const camera = new T.CubeCamera(0.1, 10, target);
+  const scene = new T.Scene();
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 1);
+  mesh.setMatrixAt(0, new T.Matrix4().makeTranslation(2, 0, 0));
+  scene.add(mesh);
+  const batch = new T.TransformBatch(() => ({ position: [-2, 0, 0] })).bind(mesh);
+  const capture = () => camera.update({}, scene);
+  mesh.layers.set(1);
+  capture();
+  const previous = target.texture.images;
+  mesh.layers.set(0);
+  assert.throws(capture, /CubeCamera.*bound instances/);
+  assert.equal(target.texture.images, previous);
+  const pmrem = new T.PMREMGenerator({ info: { warnings: [] } });
+  assert.throws(() => pmrem.fromScene(scene), /CubeCamera.*bound instances/);
+  const hdr = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType });
+  const skyCamera = new T.CubeCamera(0.1, 10, hdr);
+  const sky = new Sky();
+  mesh.visible = false;
+  scene.add(sky);
+  skyCamera.update({}, scene);
+  const captured = panorama(hdr.texture);
+  scene.remove(sky);
+  mesh.visible = true;
+  assert.throws(() => skyCamera.update({}, scene), /CubeCamera.*bound instances/);
+  assert.equal(panorama(hdr.texture), captured);
+  hdr.dispose();
+  sky.dispose();
+  batch.unbind(mesh);
+  capture();
+  assert.notEqual(target.texture.images, previous);
+  const { width, data } = target.texture.images[0];
+  assert.equal(data[4 * (width + 1) * (width >> 1)], 255);
+  target.dispose();
+});
+
 test('probe UVs are sampled across each triangle and geometry crossing the near plane is clipped', () => {
   const target = new T.WebGLCubeRenderTarget(16);
   const camera = new T.CubeCamera(0.5, 10, target);

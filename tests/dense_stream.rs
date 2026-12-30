@@ -4,7 +4,7 @@
 
 use std::{error::Error, time::Instant};
 use tide3d::{
-    App, BatchRenderer, Frame, Instance, Mat4, Material, Mesh, RenderMode, Vec3, Vertex,
+    App, BatchRenderer, Frame, Instance, Mat4, Material, Mesh, RenderMode, SyncStats, Vec3, Vertex,
     driven::RenderPath, wgpu as gpu,
 };
 
@@ -235,12 +235,107 @@ fn dense_updates_match_direct_and_rebuild_visible_ids() -> Result<(), Box<dyn Er
     same.extend([instance(0., 0.), instance(4., 0.)]);
     renderer.sync_dense(&device, &queue, 1, &mut same)?;
     assert!(same.is_empty());
-    draw(&mut renderer, RenderMode::GpuDriven, Some(1), 1)?;
+    let initial = draw(&mut renderer, RenderMode::GpuDriven, Some(1), 1)?;
+    // Taking ownership of the same rows leaves the visibility result valid.
+    let mut rows = renderer.resident_instances(1).unwrap().to_vec();
+    assert_eq!(
+        renderer.sync_owned(&device, &queue, 1, &mut rows)?.writes,
+        0
+    );
+    assert!(draw(&mut renderer, RenderMode::GpuDriven, Some(1), 0)? == initial);
+    rows[0].color = [11, 232, 47, 255];
+    renderer.sync_owned(&device, &queue, 1, &mut rows)?;
+    let colored = draw(&mut renderer, RenderMode::GpuDriven, Some(1), 0)?;
+    assert!(colored != initial);
+    rows[1] = instance(0.5, 0.);
+    renderer.sync_owned(&device, &queue, 1, &mut rows)?;
+    let moved = draw(&mut renderer, RenderMode::GpuDriven, Some(2), 1)?;
+    assert!(moved != colored);
+    assert!(moved == draw(&mut renderer, RenderMode::Direct, None, 0)?);
     Ok(())
 }
 
 fn resident_pointer(renderer: &BatchRenderer) -> *const Instance {
     renderer.resident_instances(1).unwrap().as_ptr()
+}
+
+#[test]
+#[ignore = "requires a compute-capable wgpu adapter"]
+fn owned_stream_reuses_storage_and_writes_changed_spans() -> Result<(), Box<dyn Error>> {
+    let (device, queue, mut renderer) = setup()?;
+    let (d, q) = (&device, &queue);
+    let publish =
+        |r: &mut BatchRenderer, input: &mut Vec<Instance>, records, writes, allocations| {
+            let old = resident_pointer(r);
+            let new = input.as_ptr();
+            let expected = SyncStats {
+                bytes: records * size_of::<Instance>(),
+                writes,
+                allocations,
+                scanned: input.len(),
+                sparse: 0,
+            };
+            let stats = r.sync_owned(d, q, 1, input).unwrap();
+            assert_eq!(stats, expected);
+            assert_eq!(resident_pointer(r), new);
+            assert_eq!(input.as_ptr(), old);
+            eprintln!("{stats:?}");
+        };
+    let a = instance(0., 0.);
+    let b = instance(0.5, 0.);
+    let mut rows = vec![a; 64];
+    assert!(renderer.contains(1));
+    publish(&mut renderer, &mut rows, 64, 1, 1);
+    rows.resize(64, a);
+    publish(&mut renderer, &mut rows, 0, 0, 0);
+    rows[0] = b;
+    rows[63] = b;
+    publish(&mut renderer, &mut rows, 2, 2, 0);
+    // A malformed last span cannot commit the earlier span or exchange storage.
+    let old = resident_pointer(&renderer);
+    let new = rows.as_ptr();
+    rows[63].matrix[15] = f32::NAN;
+    assert!(renderer.sync_owned(d, q, 1, &mut rows).is_err());
+    assert_eq!(resident_pointer(&renderer), old);
+    assert_eq!(rows.as_ptr(), new);
+    assert_eq!(renderer.resident_instances(1).unwrap()[0], b);
+    rows.fill(instance(-0.5, 0.));
+    publish(&mut renderer, &mut rows, 64, 1, 0);
+    rows.fill(a);
+    publish(&mut renderer, &mut rows, 64, 1, 0);
+    // Truncation, append, growth beyond capacity and a hide/show cycle.
+    rows.clear();
+    rows.resize(20, a);
+    publish(&mut renderer, &mut rows, 0, 0, 0);
+    publish(&mut renderer, &mut rows, 44, 1, 0);
+    rows.resize(65, a);
+    publish(&mut renderer, &mut rows, 65, 1, 1);
+    rows.clear();
+    publish(&mut renderer, &mut rows, 0, 0, 0);
+    assert_eq!(renderer.stats().instances, 0);
+    publish(&mut renderer, &mut rows, 65, 1, 0);
+
+    // A different writer invalidates the snapshot even with identical count.
+    renderer.sync_planar(d, q, 1, &[[1., 0., 0., -1.]; 65], 0)?;
+    rows.resize(65, a);
+    let stats = renderer.sync_owned(d, q, 1, &mut rows)?;
+    assert_eq!((stats.bytes, stats.writes), (65 * 68, 1));
+    assert!(rows.is_empty());
+    renderer.resident_output(d, q, 1, 65)?;
+    assert!(renderer.contains(1));
+    assert!(renderer.resident_instances(1).is_none());
+    rows.resize(65, a);
+    let stats = renderer.sync_owned(d, q, 1, &mut rows)?;
+    assert_eq!(
+        (stats.bytes, stats.writes, stats.allocations),
+        (65 * 68, 1, 0)
+    );
+    renderer.remove(1);
+    assert!(!renderer.contains(1));
+    assert!(renderer.sync_owned(d, q, 1, &mut rows).is_err());
+    queue.submit([]);
+    device.poll(gpu::PollType::wait_indefinitely())?;
+    Ok(())
 }
 
 #[test]

@@ -259,7 +259,9 @@ Run `node --test packages/three/{sprites,msaa}.test.mjs` from the repository roo
 
 ### Resource lifetime
 
-Call `geometry.dispose()`, `material.dispose()`, `texture.dispose()` or `instancedMesh.dispose()` when the last application owner is done. Each renderer listening to that resource retires its dependent batches. Shared surface images and shader programs stay cached until their last binding is released. Reusing a disposed resource in a later render creates fresh bindings. Removing a mesh from the scene leaves application ownership unchanged. The next ordinary render evicts absent batches. Sealed objects without a listener table rely on that eviction or renderer disposal.
+Call `geometry.dispose()`, `material.dispose()`, `texture.dispose()` or `instancedMesh.dispose()` when the last application owner is done. Each renderer listening to that resource retires its dependent batches. Shared surface images and shader programs stay cached until their last binding is released. Reusing a disposed resource in a later render creates fresh bindings. Removing a mesh from the scene leaves application ownership unchanged. Rendering the same scene to the same target evicts absent batches. Sealed objects without a listener table rely on that eviction or renderer disposal.
+
+Switching scenes can retain uploaded static geometry and base maps for up to 120 submissions. The renderer hides the previous instances and revalidates resource identities and versions on return. Independent PBR surface images retain their own lifetime. Inactive batches share a limit of 128 entries and 32 MiB of estimated payload (packed geometry, base RGBA8 and source instance records). This estimate excludes JS objects, mip chains and driver overhead. See `renderer.info.tide.geometryCacheHits`, `geometryCacheEvictions`, `geometryCacheBatches` and `geometryCacheBytes` for reuse, budget/age evictions and inactive usage.
 
 Call `renderer.dispose()` to detach this renderer's listeners and release its batches and target passes. Other Web renderers can keep using the same JS objects. A QuickJS scene owns one live GPU view. A replacement renderer can connect after the last submitted frame has been encoded. The host keeps reusable device pipelines. wgpu manages in-flight work, so disposal gives no guarantee of an immediate drop in reported VRAM.
 
@@ -312,6 +314,31 @@ A world-space plane removes fragments at negative signed distance. `renderer.cli
 `MeshNormalMaterial` visualizes smooth geometry normals in view space. Transformed vertex normals are normalized before interpolation, including under nonuniform instance scaling. Set `flatShading: true` to derive a face normal from the transformed triangle in the fragment shader. This also works with built-in Phong and Standard materials. Normal maps and bump maps are outside the debug path. `MeshBasicMaterial.envMap` can reflect or refract a shared `CubeTexture` with multiply blending. See [surface maps](PBR.md) for probe and rotation limits.
 
 The WebGPU entry point supports `MeshToonNodeMaterial` with the built-in two-band shading and ordinary color parameters. `BundleGroup` retains group visibility and transforms. Its meshes use normal draw submission without a cached GPU command bundle.
+
+### Animate instances in Rust
+
+Use `TransformBatch` when many instances share a formula. The callback records an expression once. The renderer evaluates the local transforms in Rust (Wasm on Web) and composes the mesh parent before upload. The same batch can drive several meshes with different inputs.
+
+```ts
+import { InstancedMesh, TransformBatch } from '@tide3d/three';
+
+const dots = new InstancedMesh(geometry, material, 256);
+scene.add(dots);
+const orbit = new TransformBatch(({ time, attribute }) => {
+  const a = time.add(attribute('phase'));
+  return { position: [a.cos().mul(5), 0, a.sin().mul(5)], rotation: [0, a, 0] };
+}).bind(dots, { phase: Float64Array.from({ length: dots.count }, (_, i) => i * Math.PI / 128) });
+
+renderer.setAnimationLoop((ms) => {
+  orbit.time = ms / 1000;
+  renderer.render(scene, camera);
+});
+```
+
+- Time is absolute and starts at zero. Drawing more views never advances it. A repeated time, parent and material slot on the same active batch require no new submission. Changing every pose still writes every GPU instance.
+- Use scalar methods `add/sub/mul/div/min/max` and `sin/cos/neg/abs/sqrt`. Return local `position`, Euler `rotation` in radians (default `order: 'XYZ'`), and/or scalar or XYZ `scale`. A program supports up to 1,024 scalar instructions, including rotation and constants. Each binding snapshots one number or an array of exactly `mesh.count` finite numbers per attribute (1–1,000,000 instances).
+- Use a standard material without instance colors, morphs or custom shaders. The binding owns instance transforms, count and culling. It leaves the JS matrix array untouched. CPU picking, CPU cube probes and `getMatrixAt` cannot access animated poses. Exclude these draws from CPU probes with layers. Use ordinary `setMatrixAt` for CPU queries and benchmark both paths on browsers with a JIT.
+- `orbit.unbind(dots)` restores the original culling setting and JS matrix ownership. Rebind to replace inputs. `dots.dispose()` also detaches the binding. `orbit.dispose()` detaches every mesh. The renderer retires the native program on replacement, ordinary instance upload, hiding or removal. See [Kinetic](../../examples/kinetic/kinetic.js) for a side-by-side formula and JS loop.
 
 ### Reuse draw lists with moving instances
 

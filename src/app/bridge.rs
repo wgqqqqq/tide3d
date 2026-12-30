@@ -242,6 +242,11 @@ impl BatchRenderer {
             .pose(&mut self.poses, device, queue, id, rest, bones)
     }
 
+    /// Whether this mesh is uploaded, including empty and GPU-owned draws.
+    pub fn contains(&self, id: u32) -> bool {
+        self.renderer.has_key(Key::External(id))
+    }
+
     /// Borrow the last accepted world transforms and packed colors for a draw.
     /// Replacing the geometry clears this snapshot. No GPU readback is involved.
     /// A planar stream expands a cached CPU copy only on explicit access.
@@ -303,6 +308,22 @@ impl BatchRenderer {
     ) -> Result<SyncStats, String> {
         self.renderer
             .sync_key(device, queue, Key::External(id), instances, None)
+    }
+
+    /// Supply a complete world-space stream, writing only changed spans.
+    /// On success the renderer takes ownership and returns its previous CPU
+    /// vector in `instances`, even when no bytes changed. Refill it before
+    /// the next call. Errors leave both vectors and the GPU stream intact.
+    /// An empty input hides the draw and retains its GPU buffer for reuse.
+    pub fn sync_owned(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u32,
+        instances: &mut Vec<Instance>,
+    ) -> Result<SyncStats, String> {
+        self.renderer
+            .sync_owned_external(device, queue, id, instances)
     }
 
     /// Upload one fully dynamic instance stream and exchange ownership of

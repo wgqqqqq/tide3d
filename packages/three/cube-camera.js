@@ -21,6 +21,7 @@ import {
   WebGLCoordinateSystem,
 } from './three.core.js';
 import { pixels } from './scene-images.js';
+import { instanceSource } from './instances.js';
 
 // A procedural sky has no CPU face pixels. Keep a detached recipe until
 // the renderer needs the cube, exactly as for an explicit PMREM snapshot.
@@ -359,7 +360,6 @@ export class CubeCamera extends CoreCamera {
         return;
       }
     }
-    skyCaptures.delete(target.texture);
     const bg = new Color(0);
     if (scene.background?.isColor) bg.copy(scene.background);
     else renderer.getClearColor?.(bg);
@@ -408,6 +408,10 @@ export class CubeCamera extends CoreCamera {
         continue;
       const transform = new Matrix4().multiplyMatrices(view, o.matrixWorld);
       if (o.isInstancedMesh) {
+        // A bound stream leaves instanceMatrix at its pre-binding values.
+        // Do not publish a reflection of those stale transforms.
+        if (o.count && o[instanceSource])
+          throw Error('CPU CubeCamera capture cannot read bound instances. Exclude them with layers.');
         const instance = new Matrix4();
         for (let i = 0; i < o.count; i++) {
           instance.fromArray(o.instanceMatrix.array, i * 16);
@@ -416,6 +420,7 @@ export class CubeCamera extends CoreCamera {
       } else capture(o, m, transform, faces, near, far, lighting, scene.fog);
     }
     const cube = target.texture;
+    skyCaptures.delete(cube);
     if (
       faces.every(
         ({ data, width }, i) =>

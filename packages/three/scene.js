@@ -59,6 +59,7 @@ export class SceneSync {
     const start = clock();
     let bytes = 0;
     for (const batch of streams) bytes += sync(backend, batch, batch.slot, counters);
+    this.#resources.sweep(plan.sceneId, 0, ++this.#materialPass, counters);
     const synced = clock();
     this.#committed = null;
     let accepted;
@@ -275,6 +276,8 @@ export class SceneSync {
       regionBatches: 0,
       regionInstances: 0,
       geometryBytes: 0,
+      geometryCacheHits: 0,
+      geometryCacheEvictions: 0,
       packedBatches: 0,
       packedVertices: 0,
       gpuSkins: 0,
@@ -646,6 +649,9 @@ export class SceneSync {
                 (needsShadows ? 'shadows' : 'environment lighting') +
                 '. Use supported Standard or Phong expressions with UV0 maps.',
             );
+          // A custom shader reads the mesh's CPU instance arrays. Reject
+          // before handing it the draw or retiring the producer's binding.
+          if (object[instanceSource]) fail('Bound instances require a standard material');
           counters.nodeShaderMeshes++;
           m = m.tideNodeShader(lights, elapsed);
         }
@@ -889,24 +895,12 @@ export class SceneSync {
     let expired;
     for (const b of this.#resources.batches.values()) {
       if (!b.objects.length) {
-        // A mirror and the main camera often see disjoint terrain. Hide a
-        // batch for the other view without rebuilding its mesh on return.
-        // Release on a miss in its own view, or after four intervening
-        // passes if that view stops rendering. Never retain failed uploads.
-        if (b.lastTarget !== target && pass - b.lastPass <= 4) {
-          if (!b.hidden) {
-            b.state = null;
-            counters.transferCalls++;
-            backend.sync(b.id, 0, none, none, none);
-            b.hidden = true;
-          }
-          continue;
-        }
-        (expired ??= []).push(b);
+        if (!this.#resources.hide(b, scene.id, target, pass, counters)) (expired ??= []).push(b);
         continue;
       }
       this.#resources.unwatch(b, pass);
       const mesh = b.objects[0];
+      const indexUpdates = counters.indexUpdates;
       const replaced = geometry(
         backend,
         b,
@@ -920,15 +914,20 @@ export class SceneSync {
       if (outputTarget?.[observeDraw] && hasPose(mesh) && !b.screen && mesh !== sky)
         outputTarget[observeDraw](mesh, b.source, b.poseSide, b.pose?.attributes.position);
       if (replaced) uploads++;
+      else if (b.hiddenAt !== undefined && counters.indexUpdates === indexUpdates)
+        counters.geometryCacheHits++;
       if (b.surface) this.#surfaces.sync(backend, b, replaced, counters);
+      b.lastScene = scene.id;
       b.lastTarget = target;
       b.lastPass = pass;
-      b.hidden = false;
+      b.hiddenAt = undefined;
+      const instances = mesh.isInstancedMesh ? mesh.count : b.objects.length;
+      b.instanceCapacity = Math.max(b.instanceCapacity ?? 0, instances);
       if (b.screen || !runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
-      if (!b.material[lineList] && !b.material.wireframe)
-        triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
+      if (!b.material[lineList] && !b.material.wireframe) triangles += b.triangles * instances;
     }
     if (expired) for (const b of expired) this.#resources.remove(b, counters);
+    this.#resources.sweep(scene.id, target, pass, counters);
     if (runs) bytes += runs.flush(tree, backend, counters, sync);
     // Data submission methods only. Count array payloads separately from
     // scalar arguments, read-only statistics and actual GPU instance writes.
@@ -1067,6 +1066,7 @@ export class SceneSync {
         this.#snapshot = {
           fast,
           ticket,
+          sceneId: scene.id,
           world: fast && camera.matrixWorld.elements.slice(),
           projection: fast && camera.projectionMatrix.elements.slice(),
           inverse: fast && camera.matrixWorldInverse.elements.slice(),

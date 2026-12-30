@@ -18,7 +18,7 @@ export function visits({ groups, starts, submit, probe, trace }, { order, span }
   for (let index = 0; index < total; index += span) {
     const steady = probe?.slice(index + 1, index + span);
     const counters = trace?.[index];
-    const { syncMs, updateMs, transferBytes, envHits, envBakes } = probe?.[index] ?? {};
+    const first = probe?.[index] ?? {};
     result.push({
       chapter: order[(index / span) % order.length],
       cycle: Math.floor(index / span / order.length),
@@ -28,7 +28,7 @@ export function visits({ groups, starts, submit, probe, trace }, { order, span }
       completeMedianMs: median(latency.slice(index + 1, index + span)),
       submitMedianMs: median(submit.slice(index + 1, index + span)),
       updateMedianMs: steady ? median(steady.map((x) => x.updateMs)) : null,
-      first: { syncMs, updateMs, transferBytes, envHits, envBakes },
+      first,
       counters,
     });
   }

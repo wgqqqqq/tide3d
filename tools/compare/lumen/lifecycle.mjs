@@ -66,6 +66,17 @@ try {
         const end = load();
         const cpuBusy = 1 - (end.idle - start.idle) / (end.total - start.total);
         const blocks = visits(sample, sequence, cycles);
+        if (mode === 'web' || mode === 'native') {
+          for (const block of blocks) {
+            const { chapter, cycle, first } = block;
+            if (chapter === 3) assert.equal(first.boundInstances, 5000);
+            if (cycle && (chapter === 2 || chapter === 3)) {
+              assert.equal(first.geometryBytes, 0);
+              assert.equal(first.geometryHits, chapter === 2 ? 3 : 50);
+              if (block.counters) assert.equal(block.counters.uploads, 0);
+            }
+          }
+        }
         if (mode === 'native') {
           const frames = sample.trace;
           assert.equal(frames.length, total);

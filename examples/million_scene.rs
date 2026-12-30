@@ -12,11 +12,15 @@ const LAST: usize = COUNT - 1;
 const VISIBLE: u32 = 64 * 64;
 const FULL: SyncStats = SyncStats {
     bytes: COUNT * size_of::<Instance>(),
+    writes: 1,
+    allocations: 0,
     scanned: COUNT,
     sparse: 0,
 };
 const PAIR: SyncStats = SyncStats {
     bytes: 2 * size_of::<Instance>(),
+    writes: 2,
+    allocations: 0,
     scanned: 0,
     sparse: 2,
 };
@@ -140,7 +144,8 @@ impl View {
             "frame": name, "instances": stats.instances,
             "visible_gpu": read_counts.then_some(words[0]),
             "classified_batches": classified, "lighting_bytes": self.renderer.lighting_bytes(),
-            "bytes": sync.bytes, "scanned": sync.scanned, "sparse": sync.sparse
+            "bytes": sync.bytes, "writes": sync.writes, "allocations": sync.allocations,
+            "scanned": sync.scanned, "sparse": sync.sparse
         }));
         Ok([words[2], words[3]])
     }
@@ -148,7 +153,11 @@ impl View {
     fn verify(&mut self, app: &mut App, field: NodeId) -> Result<()> {
         let none = SyncStats::default();
         let all = Some(VISIBLE);
-        let initial = self.check(app, "initial", FULL, all, true)?;
+        let first = SyncStats {
+            allocations: 1,
+            ..FULL
+        };
+        let initial = self.check(app, "initial", first, all, true)?;
         assert_eq!(initial, self.check(app, "unchanged", none, all, false)?);
         app.instanced(field)
             .set_color_at(0, 0xff8844)

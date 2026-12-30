@@ -664,6 +664,40 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "transform_setup",
+        Func::from(
+            move |ctx: Ctx, id: u32, program: TypedArray<f64>, attributes: TypedArray<f64>| {
+                if program.as_raw().is_none() || attributes.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached transform data"));
+                }
+                state
+                    .borrow_mut()
+                    .bridge
+                    .transform_setup(id, program.as_ref(), attributes.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
+        "transform_sync",
+        Func::from(
+            move |ctx: Ctx, id: u32, slot: u32, parent: TypedArray<f32>, time: f64| {
+                if parent.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached transform parent"));
+                }
+                let mut host = state.borrow_mut();
+                let bytes = host
+                    .bridge
+                    .transform_sync(id, slot, parent.as_ref(), time)
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                host.bytes += bytes;
+                Ok::<_, rquickjs::Error>(bytes)
+            },
+        ),
+    )?;
+    let state = host.clone();
+    api.set(
         "sync_channel",
         Func::from(
             move |ctx: Ctx,
@@ -1012,6 +1046,11 @@ impl NativeScene {
     /// Probe work and residency of the current scene renderer.
     pub fn environment_stats(&self) -> tide3d::EnvironmentCacheStats {
         self.host.borrow().bridge.environment_stats()
+    }
+
+    /// Return and reset instance submission counters since the previous call.
+    pub fn take_stream_profile(&self) -> tide3d_three::StreamProfile {
+        self.host.borrow_mut().bridge.take_stream_profile()
     }
 
     /// The host owns the target and presentation. Call once per frame, then submit.

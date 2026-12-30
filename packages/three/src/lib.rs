@@ -651,9 +651,7 @@ impl Bridge {
         colors: &[f32],
     ) -> Result<usize, String> {
         pack_instances(&mut self.scratch, slot, parent, transforms, colors)?;
-        self.renderer
-            .sync(&self.device, &self.queue, id, &self.scratch)
-            .map(|stats| stats.bytes)
+        self.sync_packed(id)
     }
 
     pub fn sync_regions(
@@ -680,9 +678,7 @@ impl Bridge {
             .resident_instances(id)
             .ok_or("Unknown instance batch")?;
         pack_channel(&mut self.scratch, resident, parent, transforms, colors)?;
-        self.renderer
-            .sync(&self.device, &self.queue, id, &self.scratch)
-            .map(|stats| stats.bytes)
+        self.sync_packed(id)
     }
 
     pub fn draw(&mut self, frame: Frame<'_>, view: &[f32], palette: &[f32]) -> Result<(), String> {

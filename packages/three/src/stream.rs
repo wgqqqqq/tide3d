@@ -2,6 +2,7 @@
 //! publishing their per-object state to JavaScript.
 #[cfg(not(target_arch = "wasm32"))]
 mod adaptive;
+mod transforms;
 
 use super::{Bridge, Instance, Mat4, parent_matrix};
 
@@ -40,6 +41,14 @@ pub struct StreamProfile {
     pub kernel_report_bytes: usize,
     pub planar_instances: usize,
     pub dense_instances: usize,
+    /// Successfully evaluated transform rows and batches, excluding reuses.
+    pub transform_instances: usize,
+    pub transform_batches: usize,
+    pub transform_skips: usize,
+    /// Instance payload writes and main buffer allocations from ordinary
+    /// matrix/channel sync and transform programs. Excludes uniforms.
+    pub instance_writes: usize,
+    pub instance_allocations: usize,
     pub bytes: usize,
     pub full_batches: usize,
     pub delta_batches: usize,
@@ -47,6 +56,13 @@ pub struct StreamProfile {
     pub parallel_batches: usize,
     pub fused_batches: usize,
     pub probing_batches: usize,
+}
+
+impl StreamProfile {
+    fn record_writes(&mut self, stats: &tide3d::SyncStats) {
+        self.instance_writes = self.instance_writes.saturating_add(stats.writes);
+        self.instance_allocations = self.instance_allocations.saturating_add(stats.allocations);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +102,7 @@ impl Mode {
 
 pub(crate) struct Streams {
     mode: Mode,
+    transforms: std::collections::HashMap<u32, transforms::Binding>,
     #[cfg(not(target_arch = "wasm32"))]
     policies: std::collections::HashMap<u32, adaptive::Policy>,
     poses: Vec<[f32; 4]>,
@@ -95,15 +112,17 @@ impl Streams {
     pub(super) fn new() -> Self {
         Self {
             mode: Mode::from_host(),
+            transforms: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             policies: Default::default(),
             poses: Vec::new(),
             profile: StreamProfile::default(),
         }
     }
-    pub(super) fn remove(&mut self, _id: u32) {
+    pub(super) fn remove(&mut self, id: u32) {
+        self.transforms.remove(&id);
         #[cfg(not(target_arch = "wasm32"))]
-        self.policies.remove(&_id);
+        self.policies.remove(&id);
     }
 }
 fn layout(slot: u32, parent: &[f32]) -> Result<([u8; 4], Option<Mat4>), String> {
@@ -118,6 +137,15 @@ fn layout(slot: u32, parent: &[f32]) -> Result<([u8; 4], Option<Mat4>), String> 
 }
 
 impl Bridge {
+    pub(super) fn sync_packed(&mut self, id: u32) -> Result<usize, String> {
+        let stats = self
+            .renderer
+            .sync_owned(&self.device, &self.queue, id, &mut self.scratch)?;
+        self.streams.remove(id);
+        self.streams.profile.record_writes(&stats);
+        Ok(stats.bytes)
+    }
+
     pub fn create_kernel(
         &mut self,
         shader: &str,
@@ -319,6 +347,7 @@ impl Bridge {
             self.renderer
                 .sync_dense(&self.device, &self.queue, id, &mut self.scratch)?
         };
+        streams.transforms.remove(&id);
         if fused && planar {
             source.recycle_planar(&mut streams.poses);
         }
