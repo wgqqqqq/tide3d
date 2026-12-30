@@ -1,0 +1,25 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "sha256": {
+    "LICENSE": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc",
+    "build/three.core.js": "d1b39908842386771ba74ea324af1e0e9778f9c3667a95fb2e4bef07038519a7",
+    "build/three.module.js": "39285d39d35cc2200d6f702a4ecdd72289ee905fdc47efee823b3b254221e25d",
+    "examples/jsm/controls/OrbitControls.js": "8801a6fbfe0775849c8f2abb0708c102517168520a777ee91c7770d8fa03de01",
+    "examples/jsm/environments/DebugEnvironment.js": "55f2563e1671e4bcada7e65382436f350bd3ed4fbd31d1b0c23f0fc8a17cc1fd",
+    "examples/jsm/environments/RoomEnvironment.js": "e44bf6e0fcf425225219489c421210da35231931e3b829dfcf6f1d5851595389",
+    "examples/jsm/loaders/GLTFLoader.js": "2b2a6a96eaa1233b880befd58dd24ef106ba9304a21f152f8da7e970db256166",
+    "examples/jsm/loaders/HDRCubeTextureLoader.js": "36e7b06e3bd7488b776def6386c1321537669ddedd49a2548cee1454362794e9",
+    "examples/jsm/loaders/HDRLoader.js": "0986b578f9acd14cec74e5ee85e07f45e681b40bcd229a601a0391201f9b5ff1",
+    "examples/jsm/loaders/SVGLoader.js": "1030e134b340141caec4778c6748ad658e3c3b1bfccdf22aaf14199fa0acc832",
+    "examples/jsm/objects/MarchingCubes.js": "19bc2daa1b255dd7c9cb042dc9f2dd38ea5bebd6ce93d04e74d461abc7f56db0",
+    "examples/jsm/textures/FlakesTexture.js": "2bb492f2239267428e872940a73b3d548540542762b7a7b423a6c9ffef5b0177",
+    "examples/jsm/utils/BufferGeometryUtils.js": "fd5a27dce7880979e264b79395d35f123a86835a9ef5b90dc5b4db697abc40c6",
+    "examples/jsm/utils/SkeletonUtils.js": "b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f",
+    "examples/textures/crate.gif": "a890f0a89eadc083cb39bfbe597c1395d7acf47a19f673b5643d4a9c174ea52f",
+    "examples/webgl_geometry_cube.html": "022a3727ba58f70020ab9a48ac27d510e4881426f75db6d5838f044e1ed18430",
+    "examples/webgl_instancing_raycast.html": "9f5488f1c20afcb93a09c8ab6e4440ab681ce706c8ce904e46b2c51a40cad3cd",
+    "examples/webgl_interactive_cubes.html": "665b23cfd57c4363ae69d86cfbe9e07b15438f93d875ee48005b36e4a4908390",
+    "examples/webgl_interactive_cubes_ortho.html": "a91c33252326f0caa79147c992c56774818425f698a3fb8936ed912063d364ce",
+    "package.json": "20cd87fb91f2f508b11456d1f35bcb130c19e460839ac269a1b10a8a9d8e98b1"
+  }
+}

@@ -3,15 +3,12 @@
 import { nativeGeometryCore } from './geometry-core.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join, basename, extname, resolve, dirname } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { join, basename, extname, resolve, dirname, posix } from 'node:path';
+import { threeSource, revision } from './upstream.mjs';
 import assert from 'node:assert/strict';
 const { build } = await import(process.env.ESBUILD || 'esbuild');
 const root = resolve(process.env.TIDE_JS_OUT || 'target/three-native');
-const three = resolve(process.env.THREE_DIR || '../three.js');
-const revision = '9f75186752b0f456519e854f49f326e368bfa956';
-const git = (file) =>
-  execFileSync('git', ['-C', three, 'show', revision + ':' + file], { maxBuffer: 4 << 20 });
+const upstream = threeSource();
 const sha = (data) => createHash('sha256').update(data).digest('hex');
 const out = (file, data) => writeFile(join(root, file), data);
 await mkdir(join(root, 'textures'), { recursive: true });
@@ -47,9 +44,9 @@ const scenes = entries.length
       'instancing_raycast',
     ];
 const manifest = { revision, width: 640, height: 400, frames: 36, warmup: 6, cases: [] };
-const core = git('build/three.core.js').toString();
-await out('THREE-LICENSE.txt', git('LICENSE'));
-if (!entries.length) await out('textures/crate.gif', git('examples/textures/crate.gif'));
+const [core, license] = await Promise.all([upstream('build/three.core.js'), upstream('LICENSE')]);
+await out('THREE-LICENSE.txt', license);
+if (!entries.length) await out('textures/crate.gif', await upstream('examples/textures/crate.gif'));
 
 for (const scene of scenes) {
   const name = basename(scene, extname(scene));
@@ -61,11 +58,9 @@ for (const scene of scenes) {
   );
   const original = !entries.length && !['gltf', 'pbr'].includes(scene);
   const file = entries.length ? resolve(scene) : resolve('tools/three/' + name + '.js');
-  const upstream = original ? 'examples/webgl_' + name + '.html' : null;
+  const html = original ? 'examples/webgl_' + name + '.html' : null;
   const source = original
-    ? git(upstream)
-        .toString()
-        .match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+    ? (await upstream(html)).toString().match(/<script type="module">([\s\S]*?)<\/script>/)[1]
     : await readFile(file, 'utf8');
   const prepared = await build({
     stdin: {
@@ -128,16 +123,17 @@ for (const scene of scenes) {
             { filter: /^three\/addons\/libs\/(stats\.module|lil-gui\.module\.min)\.js$/ },
             () => ({ path: join(bindings, 'overlay.js') }),
           );
-          api.onResolve({ filter: /^three\/addons\// }, (arg) => ({
-            path: join(three, 'examples/jsm', arg.path.slice(13)),
+          api.onResolve({ filter: /^three\/addons\// }, ({ path }) => ({
+            namespace: 'addon',
+            path: 'examples/jsm/' + path.slice(13),
           }));
-          api.onLoad({ filter: /\.js$/ }, (arg) => {
-            if (!arg.path.startsWith(join(three, 'examples/jsm/'))) return;
-            return {
-              contents: git(arg.path.slice(three.length + 1)).toString(),
-              resolveDir: dirname(arg.path),
-            };
-          });
+          api.onResolve({ namespace: 'addon', filter: /^\./ }, ({ path, importer }) => ({
+            namespace: 'addon',
+            path: posix.join(posix.dirname(importer), path),
+          }));
+          api.onLoad({ namespace: 'addon', filter: /\.js$/ }, async ({ path }) => ({
+            contents: await upstream(path),
+          }));
           api.onResolve({ filter: /\.glb$/, namespace: 'file' }, (arg) => ({
             path:
               file === resolve('tools/three/gltf.js') && arg.path === './reef-crowd.glb'
@@ -167,7 +163,7 @@ for (const scene of scenes) {
   await out(name + '.js', bytes);
   manifest.cases.push({
     name,
-    upstream,
+    upstream: html,
     sourceHash: sha(source),
     sha256: sha(bytes),
     lines: source.trim().split('\n').length,

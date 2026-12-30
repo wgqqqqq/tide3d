@@ -14,7 +14,7 @@ Agent 和开发者只写场景与玩法。用 `@tide3d/three` 创建相机、网
 
 ## 第一个项目
 
-安装稳定版 Rust、Node 22.15+、npm，按[宿主准备说明](../tools/three/native/README.md#开始)提供含固定提交的 three.js r188 源码。默认使用同级的 `../three.js`，也可用 `THREE_DIR` 指向绝对路径。准备对应平台的工具链。
+安装稳定版 Rust、Node 22.15+、npm 和 curl，按[宿主准备说明](../tools/three/native/README.md#开始)准备对应平台的工具链。游戏打包器自动获取并校验 three.js r188 所需文件。可运行 `cargo tide starter` 无头查看模板首帧，成功后跳过下面的 npm 安装。
 
 ```sh
 npm ci --prefix tools/three/native

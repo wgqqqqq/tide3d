@@ -1,15 +1,19 @@
 // Build from the repo root. Only the standalone bindings and pinned Three.js core ship.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, copyFile } from 'node:fs/promises';
+import { mkdir, readFile, copyFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
-const upstream = resolve(process.env.THREE_DIR || '../three.js');
+import { threeSource } from './native/upstream.mjs';
+const upstream = threeSource();
 const pkg = 'packages/three',
   out = resolve('target/tide3d-three');
 const read = async (dir) => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
 const manifest = await read(pkg);
-const { name, version } = await read(upstream);
+const [metadata, core, license] = await Promise.all(
+  ['package.json', 'build/three.core.js', 'LICENSE'].map(upstream),
+);
+const { name, version } = JSON.parse(metadata);
 assert.equal(name, 'three');
 assert.equal(
   version,
@@ -52,8 +56,8 @@ execFileSync(
   ],
   { stdio: 'inherit' },
 );
-await copyFile(join(upstream, 'build/three.core.js'), join(out, 'three.core.js'));
-await copyFile(join(upstream, 'LICENSE'), join(out, 'THREE-LICENSE.txt'));
+await writeFile(join(out, 'three.core.js'), core);
+await writeFile(join(out, 'THREE-LICENSE.txt'), license);
 // The published manifest is also the browser module allowlist. Generated
 // bindings and the pinned core above come from the build, never the source tree.
 const generated = new Set(['backend.js', 'backend_bg.wasm', 'three.core.js', 'THREE-LICENSE.txt']);

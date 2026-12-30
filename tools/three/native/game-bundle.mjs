@@ -1,12 +1,11 @@
 // The exact same bytes run on the QuickJS and WebGPU game hosts.
 import { nativeGeometryCore } from './geometry-core.mjs';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { threeSource } from './upstream.mjs';
 import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 const requireNative = createRequire(import.meta.url);
 const engine = requireNative('../../../packages/engine/package.json');
-const revision = '9f75186752b0f456519e854f49f326e368bfa956';
 
 // The TypeScript starter derives its Uint8Array modules from this same list.
 export const binaryExtensions = ['.glb', '.bin', '.ttf', '.otf', '.wav'];
@@ -19,13 +18,8 @@ export async function bundleGame(
   const { build } = process.env.ESBUILD
     ? await import(process.env.ESBUILD)
     : requireNative('esbuild');
-  const git = (file) =>
-    execFileSync(
-      'git',
-      ['-C', resolve(process.env.THREE_DIR || '../three.js'), 'show', revision + ':' + file],
-      { maxBuffer: 4 << 20 },
-    );
-  const core = git('build/three.core.js');
+  const upstream = threeSource();
+  const [core, license] = await Promise.all([upstream('build/three.core.js'), upstream('LICENSE')]);
   const result = await build({
     stdin: {
       contents: [...before, entry, ...after]
@@ -72,8 +66,8 @@ export async function bundleGame(
               namespace: 'reference',
               path: 'module',
             }));
-            api.onLoad({ namespace: 'reference', filter: /^module$/ }, () => ({
-              contents: git('build/three.module.js'),
+            api.onLoad({ namespace: 'reference', filter: /^module$/ }, async () => ({
+              contents: await upstream('build/three.module.js'),
             }));
             api.onResolve({ namespace: 'reference', filter: /^\.\/three\.core\.js$/ }, () => ({
               namespace: 'core',
@@ -136,7 +130,9 @@ export async function bundleGame(
             namespace: 'gltf',
             path: 'examples/jsm/loaders/HDRLoader.js',
           }));
-          api.onLoad({ namespace: 'gltf', filter: /.*/ }, ({ path }) => ({ contents: git(path) }));
+          api.onLoad({ namespace: 'gltf', filter: /.*/ }, async ({ path }) => ({
+            contents: await upstream(path),
+          }));
           const sdk = resolve('packages/three');
           api.onResolve({ filter: /^\.\/three\.core\.js$/ }, ({ resolveDir }) => {
             if (resolveDir === sdk) return { path: 'r188', namespace: 'core' };
@@ -155,7 +151,7 @@ export async function bundleGame(
   return {
     bundle,
     css: result.outputFiles.find((f) => f.path.endsWith('.css'))?.contents,
-    license: git('LICENSE'),
+    license,
     buildId: createHash('sha256').update(bundle).digest('hex'),
   };
 }

@@ -53,7 +53,7 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
   const kitFiles = new Set([
     'kits', 'components', 'building', 'combat', 'third-person', 'world', 'party', 'squad', 'rpg',
     'hunt', 'encounter', 'network', 'network-regions', 'gpu-network', 'kernels/lanes', 'district',
-    'flow', 'route', 'chase', 'traffic', 'logistics', 'trade', 'shipping', 'settlement',
+    'flow', 'route', 'chase', 'traffic', 'logistics', 'trade', 'shipping', 'delivery', 'settlement',
   ].map((name) => name + '.js'));
   const systems = ['levels', 'physics', 'audio', 'ui', 'hud', 'models'];
   async function measure(symbol, suffix = '', source) {
@@ -135,6 +135,7 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
 
   // A kit may depend on other helpers, but must not pull in sibling kits.
   for (const [symbol, expected] of [
+    ['Delivery', ['delivery']],
     ['addTrade', ['components', 'shipping', 'trade']],
     ['addSettlement', ['components', 'settlement']],
     ['addLogistics', ['components', 'logistics', 'shipping']],

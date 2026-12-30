@@ -13,10 +13,27 @@
 
 ## 开始
 
-在 Tide3D 仓库根目录运行。需要稳定版 Rust、Node 22.15+、npm 和包含提交 `9f75186752b0f456519e854f49f326e368bfa956` 的 [three.js 仓库](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956)。默认读取 `../three.js`，也可以用 `THREE_DIR` 指定。脚本使用 `git show` 读取固定版本。Web 构建还会核对工作目录中的 r188 版本号。Web 需要 `wasm32-unknown-unknown`、`wasm-bindgen-cli 0.2.130` 和支持 WebGPU 的浏览器。移动端需要 [iOS SDK 或 Android NDK 和 libclang](../../../examples/mobile/JS.md)。
+在 Tide3D 根目录运行。准备稳定版 Rust、Node 22.15+、npm 和 curl。Mac 需要 Metal。Web 另需 `wasm32-unknown-unknown`、`wasm-bindgen-cli 0.2.130` 和[带 WebGPU 的浏览器及 Playwright](../../../docs/compare.md)。移动端需要 [iOS SDK 或 Android NDK 和 libclang](../../../examples/mobile/JS.md)。
 
 ```sh
-npm install --prefix tools/three/native
+cargo tide starter                      # macOS 默认 QuickJS + Metal，其他平台默认 Web
+cargo tide starter --host web --json    # 无头 WebGPU，输出完整报告
+```
+
+任选一个命令即可。它只在缺少工具目录 `node_modules` 时执行锁定的 npm 安装，复用 [new 的游戏模板](starter.js) 和 [Agent 运行器](../../../docs/runner.md#agent-cli--alpha-1)，模拟一步并渲染一帧，无窗口、无输入焦点变化。首次需要下载依赖并编译宿主。结果目录 `target/agent/runs/<id>/` 包含 `final.png`、运行记录、脚本和 `THREE-LICENSE.txt`。保留该许可声明。报告沿用 Agent 协议，`headless: false` 表示包含 GPU 绘制，两个宿主仍以无窗口模式运行。需要单独检查原版 three.js 风格的 TypeScript 场景时，可使用下节的交互命令。
+
+### 固定版本和离线构建
+
+游戏打包器和 Web SDK 构建器使用同一份 [r188 文件清单](three.lock.json)。显式 `THREE_DIR`、同级的 `../three.js` Git 检出仍可用，通过 `git show` 读取[固定提交](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956)。没有检出时，工具按需通过 curl 从上游下载所需文件，逐个校验 SHA-256 后写入 `target/three-source/<commit>/`。每次读取均会复核，损坏时按错误中的路径删除该缓存文件，再联网重试。额外的上游文件和完整官方示例对照仍需源码检出。
+
+要离线重跑，请先在线运行一次目标入口和宿主。设置 `TIDE_THREE_OFFLINE=1` 禁用 three.js 下载。已有 npm、Cargo 依赖时也可以同时设置 `npm_config_offline=true` 和 `CARGO_NET_OFFLINE=true`。全新入口可能依赖尚未缓存的加载器。显式指定的检出不含对应提交时，检查 `THREE_DIR` 或取消设置。
+
+### 交互窗口
+
+以下是启动可见窗口或本地服务器的命令。已运行 `starter` 可跳过第一行。
+
+```sh
+npm ci --prefix tools/three/native
 node tools/three/native/run.mjs macos tools/three/starter/main.ts
 node tools/three/native/run.mjs web tools/three/starter/main.ts
 node tools/three/native/run.mjs ios tools/three/starter/main.ts
@@ -37,7 +54,7 @@ node tools/three/native/run.mjs android tools/three/starter/main.ts
 
 ## 用 QuickJS 检查存档和冷启动
 
-完成前面的 npm 和 three.js 准备后，可从仓库根目录试跑现有游戏。首次缺少 `target/release/tide-agent` 时命令会构建它。更新 Rust 宿主后可用 `cargo build --locked --release -p tide3d-js --bin tide-agent` 重建。只运行可信的本地入口。
+完成前面的 npm 准备后，可从仓库根目录试跑现有游戏。首次缺少 `target/release/tide-agent` 时命令会构建它。更新 Rust 宿主后可用 `cargo build --locked --release -p tide3d-js --bin tide-agent` 重建。只运行可信的本地入口。
 
 ```sh
 node tools/three/native/check-save.mjs examples/polar-greenhouse/main.ts --input D:26,DEP:1 --fields tick,x,z,stock

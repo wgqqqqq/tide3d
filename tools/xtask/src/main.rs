@@ -12,6 +12,7 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 const HELP: &str = "Tide3D  /  cargo tide
 
+  starter [--host macos|web]       Render the game template to a PNG offscreen
   new PATH --lang ts|js             Create a portable game
   new PATH [--example hello|fish|game]  Create a standalone Rust scene
   web PATH [--port N]              Build and preview a generated project
@@ -354,6 +355,10 @@ fn dispatch(args: &[&str]) -> Result<()> {
                 .arg("tools/three/native/game.mjs")
                 .args(args))
         }
+        ["starter", rest @ ..] => run(Command::new("node")
+            .env("CARGO", cargo_path())
+            .arg("tools/three/native/first-frame.mjs")
+            .args(rest)),
         ["verify", "alpha-1"] => run(Command::new("node")
             .env("CARGO", cargo_path())
             .arg("tools/agent/verify.mjs")),
