@@ -37,7 +37,13 @@ fn next_deadline(last: Duration, now: Duration, hz: u32, bounded: bool) -> Durat
     // Allow small sleep overshoots to cancel out. After a late frame, rebase
     // on its actual start rather than issuing a burst of missed ticks.
     let period = Duration::from_secs_f64(1. / rate);
-    (last + period).max(now + period - period / 16)
+    // Sleep coalescing can add several milliseconds. Keep the original
+    // phase within half a slot, otherwise reset with a full period ahead.
+    if now.saturating_sub(last) <= period / 2 {
+        last + period
+    } else {
+        now + period
+    }
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
@@ -177,6 +183,14 @@ mod tests {
     fn missed_deadlines_rebase_without_replaying_lost_slots() {
         let ms = Duration::from_millis;
         assert_eq!(next_deadline(ms(20), ms(21), 50, true), ms(40));
+        // Repeated 3 ms wake-up delays must not accumulate into 3 s of
+        // clock drift after 1,000 scheduled frames.
+        let mut planned = ms(20);
+        for _ in 0..1000 {
+            planned = next_deadline(planned, planned + ms(3), 50, true);
+        }
+        assert_eq!(planned, ms(20020));
+        assert_eq!(next_deadline(ms(20), ms(31), 50, true), ms(51));
         let start = ms(189);
         let next = next_deadline(ms(20), start, 50, true);
         assert!(next >= start + ms(18));
