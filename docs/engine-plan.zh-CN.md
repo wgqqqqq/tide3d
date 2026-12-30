@@ -43,6 +43,10 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 
 LUMEN 三幕与风鳞继续在原版 three.js、Tide3D WebGPU、QuickJS + Metal 上无头验收。使用 `tools/compare/lumen` 复跑，附带 `cargo tide verify alpha-1`、SDK、Rust 和严格 JS 测试。上限测试与 60 Hz 全机 GPU 能耗分列，保持默认 API 简单，暂不外推到真机。
 
+[第四十九轮验收](alpha-2-rendering-49.zh-CN.md) · [三端看板](rendering-49/LUMEN-comparison.png) · [分项实测](rendering-49/attribution.json) · [逐帧巡港](rendering-49/beacon.json)。双端矩阵、射线和像素查询已对齐。《风鳞》同机复测 50 → 11 次绘制，批量路径 Metal 120.55 → 146.53 FPS，WebGPU 165.41 → 185.20 FPS。全动时每帧仍写 340,000 B 实例数据。保留普通 JS 路径。与原版的三端正式对照及全机 GPU 能耗单列，暂缓全面迁移 GPU 变换。
+
+《风灯群岛》固定 540 步回放的 19 个玩法检查点通过。原生两次完成 46.49 与 56.36 FPS，仍有明显长帧。后续优先量化并削减回调内的场景提取与重复组批，以同一回放及独立动态实例场景检验通用性。保留画面、交互、一致性和完整帧约束。
+
 ### Alpha-2 第四十八轮 · 从批量变换到整帧交付
 
 以 `ea19393` 为基线。开发者在 `InstancedMesh` 上绑定一次变换表达式，随后更新绝对时间。渲染次数不推进模拟，不把题材、运动公式或实例数量写进引擎。继续保留逐实例 JS 写入路径作同版本对照。

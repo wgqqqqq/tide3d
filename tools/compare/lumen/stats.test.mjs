@@ -52,6 +52,16 @@ test('nearest-rank percentiles and weighted energy per frame', () => {
       groups: [paced.ms],
     });
   assert.equal(summarize(bounded).rows[0].throttleP99, 6);
+  assert.deepEqual(
+    summarize(bounded).rows[0].longIntervals,
+    [0, 1].map((round) => ({
+      round,
+      index: 2,
+      intervalMs: 28,
+      previousSubmitMs: 2,
+      fenceMs: 6,
+    })),
+  );
   assert.equal(rows[0].idleWarning, false);
   runs[1].before.watts = 1.6;
   assert.equal(summarize(bounded).rows[0].idleWarning, true);

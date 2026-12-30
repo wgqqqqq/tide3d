@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Only join measurements from this build. Each probe keeps its own
 // resolution, queue policy and timing scope. None feed the energy ranking.
-export function attachDiagnostics(report, { study, beacon, cadence }) {
+export function attachDiagnostics(report, { study, beacon, cadence, repeat }) {
   const { tide, width, height, chrome, adapter } = report.meta;
   if (study) {
     assert.equal(study.meta.revision, tide);
@@ -39,6 +39,27 @@ export function attachDiagnostics(report, { study, beacon, cadence }) {
       count: long.length,
     }));
   }
+  if (repeat) {
+    assert(beacon && repeat.ok);
+    for (const key of [
+      'rev',
+      'buildId',
+      'engineId',
+      'resolution',
+      'inputHash',
+      'ticks',
+      'tickHz',
+      'gameplay',
+      'longThresholdMs',
+      'system',
+    ])
+      assert.deepEqual(repeat[key], beacon[key], 'Replay changed: ' + key);
+    for (const host of ['web', 'macos']) {
+      assert.equal(repeat.hosts[host].frames, beacon.ticks);
+      assert.equal(repeat.hosts[host].steppedFrames, beacon.ticks);
+      assert.equal(repeat.hosts[host].browser, beacon.hosts[host].browser);
+    }
+  }
   if (beacon) {
     assert.equal(beacon.rev, tide);
     assert.equal(beacon.ok, true);
@@ -50,7 +71,7 @@ export function attachDiagnostics(report, { study, beacon, cadence }) {
       assert.equal(record.steppedFrames, beacon.ticks);
     }
     const { ticks, resolution, hosts, tickHz, longThresholdMs } = beacon;
-    report.beacon = { ticks, resolution, hosts, tickHz, longThresholdMs };
+    report.beacon = { ticks, resolution, hosts, tickHz, longThresholdMs, repeat: repeat?.hosts };
   }
 }
 
@@ -78,16 +99,17 @@ export function diagnosticPanel({ study, beacon, transforms }) {
   }
   if (beacon) {
     const { ticks, resolution, hosts, tickHz, longThresholdMs } = beacon;
+    const runs = beacon.repeat ? [hosts, beacon.repeat] : [hosts];
+    const values = (host, fn) => runs.map((r) => fn(r[host])).join(' / ');
     const cards = ['web', 'macos'].map((host) => {
-      const row = hosts[host];
       return `<div><small>${host === 'web' ? 'WebGPU' : 'Metal'} · 完成帧率</small>
-      <strong>${number(row.completedFps)} FPS</strong>
-      <small>逻辑 P50　${ms(row.logicMs.median)}　整帧 P95　${ms(row.fullMs.p95)}</small></div>`;
+      <strong>${values(host, (r) => number(r.completedFps))} FPS</strong>
+      <small>整帧 P95　${values(host, (r) => ms(r.fullMs.p95))}</small></div>`;
     });
-    html += `<div class="ab" data-diagnostic="beacon"><div><small>风灯群岛　/　逐帧回放</small>
+    html += `<div class="ab" data-diagnostic="beacon"><div><small>风灯群岛　/　${beacon.repeat ? '首轮与复测' : '逐帧回放'}</small>
     <strong>巡港委托 · 双端通过</strong><small>${resolution.join(' × ')} · ${tickHz} Hz · 各 ${ticks} 帧</small></div>
     ${cards.join('')}<div><small>帧间隔超过 ${longThresholdMs} ms</small>
-    <strong>Web ${hosts.web.longIntervals} 次　Metal ${hosts.macos.longIntervals} 次</strong>
+    <strong>Web ${values('web', (r) => r.longIntervals)}　Metal ${values('macos', (r) => r.longIntervals)}</strong>
     <small>固定输入 · 单帧在途 · 含 3D 与 HUD</small></div></div>`;
   }
   return html;

@@ -1,6 +1,6 @@
 # LUMEN 与风鳞同场景性能对照
 
-[R48 批量变换与几何复用](../../../docs/alpha-2-rendering-48.zh-CN.md) · [R47 切换与动态实例](../../../docs/alpha-2-rendering-47.zh-CN.md) · [R46 三路实测与瓶颈分析](../../../docs/alpha-2-rendering-46.zh-CN.md) · [场景源码与创作说明](../../../examples/lumen/README.md) · [原生离屏入口](../../../packages/native-js/examples/offscreen-throughput.rs)
+[R49 归因与连续回放](../../../docs/alpha-2-rendering-49.zh-CN.md) · [R48 批量变换与几何复用](../../../docs/alpha-2-rendering-48.zh-CN.md) · [R47 切换与动态实例](../../../docs/alpha-2-rendering-47.zh-CN.md) · [R46 三路实测与瓶颈分析](../../../docs/alpha-2-rendering-46.zh-CN.md) · [场景源码与创作说明](../../../examples/lumen/README.md) · [原生离屏入口](../../../packages/native-js/examples/offscreen-throughput.rs)
 
 面向 macOS 的开发工具。三个宿主直接引用同一份 `createReel` 或 `createKinetic`，相同帧序列、1920 × 1080、默认单采样。three.js r188 使用 WebGL 2，Tide3D 在 Chrome 使用 Wasm + WebGPU，在 macOS 使用 QuickJS + Metal。前两幕主要测试全屏 GLSL，第三幕测试引擎的几何和材质路径。独立的[风鳞](../../../examples/kinetic/README.md)测试动态批次。
 
@@ -22,7 +22,7 @@ node tools/compare/lumen/check.mjs
 node tools/compare/lumen/summary.mjs
 ```
 
-打开离线文件 `target/lumen-perf/Compare.html` 可实时切换两个浏览器渲染器，查看三路实测。`Frames.html` 在一个独立页面中内嵌十二张实测 PNG，可在原版与 WebGPU 或 Metal 之间拖动分隔线，双击居中。保存的测量数据在 `results.json`，汇总在 `summary.json`。`summary.mjs` 生成同场景对比海报和 CSV 表格。每个宿主为每幕输出一张同帧图。只有测量脚本需要 IOReport，报告查看器不会读取设备能耗。
+打开离线文件 `target/lumen-perf/Compare.html` 可实时切换两个浏览器渲染器，查看三路实测。`Frames.html` 在一个独立页面中内嵌十二张实测 PNG，可在原版与 WebGPU 或 Metal 之间拖动分隔线，双击居中。完成巡港回放后会有额外的风灯群岛标签，左右固定 WebGPU 与 Metal，可切换第 230 和 540 步的原始截图。保存的测量数据在 `results.json`，汇总在 `summary.json`。`summary.mjs` 生成同场景对比海报和 CSV 表格。每个宿主为每幕输出一张同帧图。只有测量脚本需要 IOReport，报告查看器不会读取设备能耗。
 
 ## 衡量内容
 
@@ -102,6 +102,8 @@ node tools/three/reference/transform-picking.mjs
 node tools/compare/lumen/attribution.mjs "$out" native,web,three 2 "$out/timed-bin"
 node tools/compare/lumen/cadence.mjs "$out"
 node tools/three/reference/beacon-replay.mjs "$out/beacon"
+# 可在正式采样结束后、生成报告前追加同版本复测
+node tools/three/reference/beacon-replay.mjs "$out/beacon-repeat"
 ```
 
 - `attribution.json` 按相反顺序重复各项，预热 24 帧后采 72 帧。control 用原动态姿态，ordered 用相同非零渲染顺序保留网格边界，paused 固定姿态，small 减半相机 zoom，basic 去掉物理着色。固定布局使用一次 JS 变换，再分别控制材质数和批次数。只有 control 同时测量一帧和两帧在途。两帧只报告吞吐。变体均不计入正式跑分。

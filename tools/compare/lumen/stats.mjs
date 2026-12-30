@@ -56,6 +56,23 @@ export function summarize({ meta, runs, quality }) {
         finalDrainMs: trials.map((r) => round(r.paced.ms - r.paced.starts.at(-1))),
         ...(meta.maxInFlight
           ? {
+              // Preserve the surrounding submissions from the uninstrumented
+              // run. Interval i includes draw i and the next oldest-fence check.
+              longIntervals: trials.flatMap(({ paced, round: trial }) =>
+                diff(paced.starts).flatMap((ms, i) =>
+                  ms > 25
+                    ? [
+                        {
+                          round: trial,
+                          index: i + 1,
+                          intervalMs: round(ms),
+                          previousSubmitMs: round(paced.submit[i]),
+                          fenceMs: round(paced.throttleMs[i + 1]),
+                        },
+                      ]
+                    : [],
+                ),
+              ),
               peakTracked: trials.map((r) => r.paced.peakTracked),
               throttleP99: round(
                 percentile(

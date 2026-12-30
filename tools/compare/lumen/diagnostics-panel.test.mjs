@@ -56,6 +56,11 @@ test('join only comparable diagnostic builds and keep missing GPU times visible'
   const html = diagnosticPanel(report);
   assert.match(html, /50 → 11/);
   assert.match(html, /未采到/);
+  assert.throws(() =>
+    attachDiagnostics(report, { beacon, repeat: { ...beacon, inputHash: 'other' } }),
+  );
+  attachDiagnostics(report, { beacon, repeat: beacon });
+  assert.match(diagnosticPanel(report), /59.2 \/ 59.2 FPS/);
   assert.match(html, /各 540 帧/);
   assert.doesNotMatch(html, /undefined|NaN/);
 });

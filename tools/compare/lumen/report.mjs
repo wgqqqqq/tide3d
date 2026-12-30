@@ -20,10 +20,12 @@ const optional = (file) => {
   const path = join(root, file);
   if (existsSync(path)) return JSON.parse(read(path));
 };
+const replay = optional('beacon/summary.json');
 attachDiagnostics(metrics, {
   study: optional('attribution.json'),
   cadence: optional('cadence.json'),
-  beacon: optional('beacon/summary.json'),
+  beacon: replay,
+  repeat: optional('beacon-repeat/summary.json'),
 });
 const samples = results.runs.map(({ host, round, chapter, timestamp, before, paced, after }) => ({
   host,
@@ -112,7 +114,21 @@ const images = metrics.meta.stills.map((_, chapter) =>
     ]),
   ),
 );
-const captures = JSON.stringify({ stills: metrics.meta.stills, rows: metrics.rows, images });
+// Two-host replays have no WebGL control. Keep them outside the three-way
+// performance rows and show the source dimensions and comparison pair.
+const pair = replay && {
+  label: '风灯群岛',
+  left: 'WebGPU',
+  right: 'Metal',
+  size: replay.resolution,
+  frames: [replay.stillTick, replay.ticks].map((tick) => {
+    const image = (name) =>
+      'data:image/png;base64,' +
+      read(join(root, 'beacon', name + '-' + tick + '.png')).toString('base64');
+    return { tick, left: image('web'), right: image('macos'), mae: replay.crossHost[tick].mae };
+  }),
+};
+const captures = JSON.stringify({ stills: metrics.meta.stills, rows: metrics.rows, images, pair });
 write(
   join(dest, 'Frames.html'),
   read(join(src, 'frames.html'), 'utf8').replace(/\/\*capture\*\/\s*null/, () => captures),

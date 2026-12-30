@@ -40,7 +40,10 @@ for (const chapter of [2, 3]) {
     for (let i = 1; i < frames; i++) {
       const prev = trace[i - 1],
         curr = trace[i];
-      assert.equal(curr.throttleChecked, i >= limit);
+      // A poll reporting an empty queue retires every pending fence. Only
+      // the actual tracked count determines whether this start needs a poll.
+      assert.equal(curr.throttleChecked, prev.tracked === limit);
+      if (!curr.throttleChecked) assert.equal(throttleMs[i], 0);
       spans.push({
         index: i,
         interval: round(starts[i] - starts[i - 1]),
@@ -59,7 +62,8 @@ for (const chapter of [2, 3]) {
       stats[k] = { median: quantile(vals, 0.5), p99: quantile(vals, 0.99), max: quantile(vals, 1) };
     }
     const long = spans.filter((s) => s.interval > 1500 / hz);
-    rows.push({ chapter, fps: round((1000 * frames) / ms), stats, long });
+    const checks = trace.filter((t) => t.throttleChecked).length;
+    rows.push({ chapter, fps: round((1000 * frames) / ms), checks, stats, long });
     console.log(chapter, stats, long.length);
   } finally {
     await job.close();

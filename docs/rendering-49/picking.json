@@ -1,0 +1,480 @@
+{
+  "buildId": "73c57915d304486881a51120f759399474ecfd476af72d7d53f9dc36fe060e01",
+  "backend": "Metal",
+  "browser": "159.0.8154.113",
+  "x": [
+    0,
+    2,
+    4,
+    6,
+    8
+  ],
+  "native": [
+    {
+      "after": [
+        0,
+        2
+      ],
+      "before": [
+        0,
+        2
+      ],
+      "boundBatches": 1,
+      "boundInstances": 2,
+      "capture": "initial",
+      "done": false,
+      "hits": [
+        0,
+        1,
+        -1,
+        -1,
+        -1
+      ],
+      "instanceBytes": 136,
+      "pixels": [
+        255,
+        255,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "after": [
+        4,
+        6
+      ],
+      "before": [
+        4,
+        6
+      ],
+      "boundBatches": 1,
+      "boundInstances": 2,
+      "capture": "move",
+      "done": false,
+      "hits": [
+        -1,
+        -1,
+        0,
+        1,
+        -1
+      ],
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        0,
+        255,
+        255,
+        0
+      ]
+    },
+    {
+      "after": [
+        4,
+        6
+      ],
+      "before": [
+        4,
+        6
+      ],
+      "boundBatches": 1,
+      "boundInstances": 2,
+      "capture": "repeat",
+      "done": false,
+      "hits": [
+        -1,
+        -1,
+        0,
+        1,
+        -1
+      ],
+      "instanceBytes": 0,
+      "pixels": [
+        0,
+        0,
+        255,
+        255,
+        0
+      ]
+    },
+    {
+      "after": [
+        4,
+        6
+      ],
+      "before": [
+        4,
+        6
+      ],
+      "boundBatches": 1,
+      "boundInstances": 2,
+      "capture": "parent",
+      "done": false,
+      "hits": [
+        -1,
+        -1,
+        -1,
+        0,
+        1
+      ],
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        0,
+        0,
+        255,
+        255
+      ]
+    },
+    {
+      "after": [
+        0,
+        2
+      ],
+      "before": [
+        0,
+        2
+      ],
+      "boundBatches": 1,
+      "boundInstances": 2,
+      "capture": "rewind",
+      "done": false,
+      "hits": [
+        -1,
+        0,
+        1,
+        -1,
+        -1
+      ],
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        255,
+        255,
+        0,
+        0
+      ]
+    },
+    {
+      "after": [
+        8,
+        6
+      ],
+      "before": [
+        8,
+        6
+      ],
+      "boundBatches": 1,
+      "boundInstances": 1,
+      "capture": "unbind",
+      "done": false,
+      "hits": [
+        -1,
+        -1,
+        -1,
+        1,
+        0
+      ],
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        0,
+        0,
+        255,
+        255
+      ]
+    },
+    {
+      "after": [
+        8,
+        0
+      ],
+      "before": [
+        8,
+        0
+      ],
+      "boundBatches": 0,
+      "boundInstances": 0,
+      "capture": "dispose",
+      "done": false,
+      "hits": [
+        1,
+        -1,
+        -1,
+        -1,
+        0
+      ],
+      "instanceBytes": 68,
+      "pixels": [
+        255,
+        0,
+        0,
+        0,
+        255
+      ]
+    },
+    {
+      "after": [
+        4,
+        0
+      ],
+      "before": [
+        4,
+        0
+      ],
+      "boundBatches": 0,
+      "boundInstances": 0,
+      "capture": "manual",
+      "done": true,
+      "hits": [
+        1,
+        -1,
+        0,
+        -1,
+        -1
+      ],
+      "instanceBytes": 68,
+      "pixels": [
+        255,
+        0,
+        255,
+        0,
+        0
+      ]
+    }
+  ],
+  "web": [
+    {
+      "capture": "initial",
+      "done": false,
+      "before": [
+        0,
+        2
+      ],
+      "after": [
+        0,
+        2
+      ],
+      "hits": [
+        0,
+        1,
+        -1,
+        -1,
+        -1
+      ],
+      "boundInstances": 2,
+      "boundBatches": 1,
+      "instanceBytes": 136,
+      "pixels": [
+        255,
+        255,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "capture": "move",
+      "done": false,
+      "before": [
+        4,
+        6
+      ],
+      "after": [
+        4,
+        6
+      ],
+      "hits": [
+        -1,
+        -1,
+        0,
+        1,
+        -1
+      ],
+      "boundInstances": 2,
+      "boundBatches": 1,
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        0,
+        255,
+        255,
+        0
+      ]
+    },
+    {
+      "capture": "repeat",
+      "done": false,
+      "before": [
+        4,
+        6
+      ],
+      "after": [
+        4,
+        6
+      ],
+      "hits": [
+        -1,
+        -1,
+        0,
+        1,
+        -1
+      ],
+      "boundInstances": 2,
+      "boundBatches": 1,
+      "instanceBytes": 0,
+      "pixels": [
+        0,
+        0,
+        255,
+        255,
+        0
+      ]
+    },
+    {
+      "capture": "parent",
+      "done": false,
+      "before": [
+        4,
+        6
+      ],
+      "after": [
+        4,
+        6
+      ],
+      "hits": [
+        -1,
+        -1,
+        -1,
+        0,
+        1
+      ],
+      "boundInstances": 2,
+      "boundBatches": 1,
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        0,
+        0,
+        255,
+        255
+      ]
+    },
+    {
+      "capture": "rewind",
+      "done": false,
+      "before": [
+        0,
+        2
+      ],
+      "after": [
+        0,
+        2
+      ],
+      "hits": [
+        -1,
+        0,
+        1,
+        -1,
+        -1
+      ],
+      "boundInstances": 2,
+      "boundBatches": 1,
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        255,
+        255,
+        0,
+        0
+      ]
+    },
+    {
+      "capture": "unbind",
+      "done": false,
+      "before": [
+        8,
+        6
+      ],
+      "after": [
+        8,
+        6
+      ],
+      "hits": [
+        -1,
+        -1,
+        -1,
+        1,
+        0
+      ],
+      "boundInstances": 1,
+      "boundBatches": 1,
+      "instanceBytes": 136,
+      "pixels": [
+        0,
+        0,
+        0,
+        255,
+        255
+      ]
+    },
+    {
+      "capture": "dispose",
+      "done": false,
+      "before": [
+        8,
+        0
+      ],
+      "after": [
+        8,
+        0
+      ],
+      "hits": [
+        1,
+        -1,
+        -1,
+        -1,
+        0
+      ],
+      "boundInstances": 0,
+      "boundBatches": 0,
+      "instanceBytes": 68,
+      "pixels": [
+        255,
+        0,
+        0,
+        0,
+        255
+      ]
+    },
+    {
+      "capture": "manual",
+      "done": true,
+      "before": [
+        4,
+        0
+      ],
+      "after": [
+        4,
+        0
+      ],
+      "hits": [
+        1,
+        -1,
+        0,
+        -1,
+        -1
+      ],
+      "boundInstances": 0,
+      "boundBatches": 0,
+      "instanceBytes": 68,
+      "pixels": [
+        255,
+        0,
+        255,
+        0,
+        0
+      ]
+    }
+  ]
+}

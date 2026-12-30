@@ -52,6 +52,7 @@
       margin-left: 14px;
     }
     nav {
+      flex-wrap: wrap;
       gap: 26px;
     }
     button {
@@ -181,7 +182,7 @@
     </nav>
   </header>
   <section>
-    <span>three.js · WebGL 2</span><span id="clock"></span>
+    <span id="source">three.js · WebGL 2</span><span id="clock"></span>
     <aside aria-label="右侧渲染器">
       <button>Tide3D · WebGPU</button><button>Tide3D · Metal</button>
     </aside>
@@ -195,31 +196,59 @@
         <path d="M15 15l-5 5 5 5m10-10 5 5-5 5" fill="none" stroke="#faf8ef" stroke-width="1.5" />
       </svg>
     </div>
-    <input type="range" min="0" max="1000" value="500" aria-label="左侧原版占比" />
+    <input type="range" min="0" max="1000" value="500" aria-label="左侧画面占比" />
   </figure>
   <footer>
     <span>拖动分隔线查看同一帧 · 双击回到中间</span><span id="note" aria-live="polite"></span
     ><strong id="error"></strong>
   </footer>
   <script type="module">
-    const { stills, rows, images } = /*capture*/ null;
+    const { stills, rows, images, pair } = /*capture*/ null;
     const find = (x) => document.querySelector(x);
     const slider = find('input');
     let chapter = 2,
       host = 'native';
+    let frame = 0;
+    if (pair) {
+      const tab = document.createElement('button');
+      tab.textContent = pair.label;
+      tab.dataset.pair = '';
+      find('nav').append(tab);
+    }
     function select() {
+      const replay = pair && chapter === images.length;
       const row = rows.find((r) => r.chapter === chapter && r.host === host);
       document.documentElement.style.setProperty(
         '--accent',
-        ['#ffaf70', '#77f2fd', '#ffa0ca', '#86ecc5'][chapter],
+        ['#ffaf70', '#77f2fd', '#ffa0ca', '#86ecc5', '#ffce64'][chapter],
       );
       for (const [query, active] of [
         ['nav button', chapter],
-        ['aside button', host === 'native' ? 1 : 0],
+        ['aside button', replay ? frame : host === 'native' ? 1 : 0],
       ]) {
         document
           .querySelectorAll(query)
           .forEach((button, i) => button.setAttribute('aria-pressed', i === active));
+      }
+      find('aside').setAttribute('aria-label', replay ? '回放时刻' : '右侧渲染器');
+      document.querySelectorAll('aside button').forEach((button, i) => {
+        button.textContent = replay
+          ? '第 ' + pair.frames[i].tick + ' 步'
+          : i ? 'Tide3D · Metal' : 'Tide3D · WebGPU';
+      });
+      find('#source').textContent = replay
+        ? '左 · ' + pair.left + '　右 · ' + pair.right
+        : 'three.js · WebGL 2';
+      find('#left').alt = replay ? pair.left + ' 回放帧' : '原版 three.js 实测帧';
+      find('figure').style.aspectRatio = replay ? pair.size.join('/') : '16/9';
+      if (replay) {
+        const still = pair.frames[frame];
+        find('#left').src = still.left;
+        find('#right').src = still.right;
+        find('#clock').textContent = pair.size.join(' × ');
+        find('#note').textContent = '逐帧回放 · 第 ' + still.tick + ' 步';
+        find('#error').textContent = 'RGB MAE　' + still.mae.toFixed(4) + ' / 255';
+        return;
       }
       find('#left').src = images[chapter].three;
       find('#right').src = images[chapter][host];
@@ -242,7 +271,8 @@
     document.querySelectorAll('aside button').forEach(
       (b, i) =>
         (b.onclick = () => {
-          host = i ? 'native' : 'web';
+          if (pair && chapter === images.length) frame = i;
+          else host = i ? 'native' : 'web';
           select();
         }),
     );

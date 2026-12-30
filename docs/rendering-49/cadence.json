@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "rev": "dde870763ded630a052328106e5ea2a176deecb4",
+    "frames": 480,
+    "hz": 60,
+    "width": 1920,
+    "height": 1080,
+    "limit": 2
+  },
+  "rows": [
+    {
+      "chapter": 2,
+      "fps": 60.0396,
+      "checks": 239,
+      "stats": {
+        "interval": {
+          "median": 16.5939,
+          "p99": 19.9963,
+          "max": 20.1996
+        },
+        "previousSubmit": {
+          "median": 1.4854,
+          "p99": 2.6944,
+          "max": 3.4015
+        },
+        "previousEncode": {
+          "median": 1.3783,
+          "p99": 2.5175,
+          "max": 3.1418
+        },
+        "previousQueue": {
+          "median": 0.0927,
+          "p99": 0.2727,
+          "max": 0.8029
+        },
+        "slept": {
+          "median": 15.0353,
+          "p99": 18.5478,
+          "max": 18.8565
+        },
+        "oversleep": {
+          "median": 1.2597,
+          "p99": 3.723,
+          "max": 3.7847
+        },
+        "late": {
+          "median": 1.2597,
+          "p99": 3.723,
+          "max": 3.7847
+        },
+        "fence": {
+          "median": 0,
+          "p99": 0.215,
+          "max": 0.6182
+        }
+      },
+      "long": []
+    },
+    {
+      "chapter": 3,
+      "fps": 59.9393,
+      "checks": 240,
+      "stats": {
+        "interval": {
+          "median": 16.5913,
+          "p99": 20.3811,
+          "max": 23.9511
+        },
+        "previousSubmit": {
+          "median": 2.4292,
+          "p99": 6.9717,
+          "max": 23.9492
+        },
+        "previousEncode": {
+          "median": 2.3724,
+          "p99": 6.7819,
+          "max": 23.88
+        },
+        "previousQueue": {
+          "median": 0.061,
+          "p99": 0.3153,
+          "max": 0.7079
+        },
+        "slept": {
+          "median": 14.2329,
+          "p99": 18.499,
+          "max": 19.1435
+        },
+        "oversleep": {
+          "median": 2.805,
+          "p99": 3.8405,
+          "max": 6.7048
+        },
+        "late": {
+          "median": 2.8053,
+          "p99": 3.9092,
+          "max": 10.3913
+        },
+        "fence": {
+          "median": 0.001,
+          "p99": 0.1861,
+          "max": 0.5015
+        }
+      },
+      "long": []
+    }
+  ]
+}
