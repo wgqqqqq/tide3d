@@ -1,0 +1,898 @@
+{
+  "meta": {
+    "width": 1920,
+    "height": 1080,
+    "frames": 480,
+    "maxInFlight": 2,
+    "warm": 48,
+    "stills": [
+      3.65,
+      0.64,
+      3.12,
+      1.25
+    ],
+    "adapter": "Apple M4",
+    "os": "27.2.1",
+    "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+    "tide": "acdf61df9cf0cf617adc37de7d481c7ab533a66b",
+    "chrome": "159.0.8154.113"
+  },
+  "rows": [
+    {
+      "host": "three",
+      "chapter": 0,
+      "serial": 136.514,
+      "median": 7.14,
+      "p95": 7.975,
+      "p99": 10.155,
+      "missed": 1,
+      "paced": 60.1,
+      "jank": 0,
+      "intervalP99": 17.47,
+      "watts": 3.565,
+      "mj": 59.399,
+      "idle": 0.275,
+      "idleWarning": false,
+      "finalDrainMs": [
+        7.155,
+        12.33
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.32,
+      "submitMedian": 0.1,
+      "systemCpuBusy": [
+        0.193,
+        0.28
+      ],
+      "idleSamples": [
+        0.285,
+        0.2,
+        0.304,
+        0.311
+      ],
+      "samples": [
+        4.573,
+        2.558
+      ],
+      "cadence": [
+        60.15,
+        60.05
+      ],
+      "mae": 0,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "three",
+        "chapter": 0,
+        "firstVisit": 14.01,
+        "returns": 12,
+        "over": 0,
+        "reentry": 7.03,
+        "reentrySubmit": 0.055,
+        "steady": 7.2975,
+        "steadySubmit": 0.065,
+        "update": 0.005
+      }
+    },
+    {
+      "host": "web",
+      "chapter": 0,
+      "serial": 125.615,
+      "median": 7.925,
+      "p95": 8.81,
+      "p99": 9.56,
+      "missed": 1,
+      "paced": 60.065,
+      "jank": 0,
+      "intervalP99": 17.6,
+      "watts": 4.138,
+      "mj": 69.001,
+      "idle": 0.284,
+      "idleWarning": false,
+      "finalDrainMs": [
+        9.585,
+        8.67
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.025,
+      "submitMedian": 0.435,
+      "systemCpuBusy": [
+        0.273,
+        0.267
+      ],
+      "idleSamples": [
+        0.252,
+        0.269,
+        0.341,
+        0.274
+      ],
+      "samples": [
+        4.002,
+        4.274
+      ],
+      "cadence": [
+        60.064,
+        60.066
+      ],
+      "mae": 0.0806,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "web",
+        "chapter": 0,
+        "firstVisit": 28.2575,
+        "returns": 12,
+        "over": 0,
+        "reentry": 8.59,
+        "reentrySubmit": 0.375,
+        "steady": 8.365,
+        "steadySubmit": 0.3,
+        "update": 0.005
+      },
+      "priorVisits": {
+        "mode": "web-prior",
+        "chapter": 0,
+        "firstVisit": 32.275,
+        "returns": 12,
+        "over": 0,
+        "reentry": 8.21,
+        "reentrySubmit": 0.3925,
+        "steady": 7.84,
+        "steadySubmit": 0.2675,
+        "update": 0.005
+      }
+    },
+    {
+      "host": "native",
+      "chapter": 0,
+      "serial": 130.737,
+      "median": 7.445,
+      "p95": 8.245,
+      "p99": 8.846,
+      "missed": 1,
+      "paced": 59.921,
+      "jank": 1,
+      "intervalP99": 20.409,
+      "watts": 4.664,
+      "mj": 77.868,
+      "idle": 0.374,
+      "idleWarning": false,
+      "finalDrainMs": [
+        10.86,
+        8.546
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.174,
+      "submitMedian": 0.931,
+      "systemCpuBusy": [
+        0.244,
+        0.26
+      ],
+      "idleSamples": [
+        0.373,
+        0.382,
+        0.343,
+        0.398
+      ],
+      "samples": [
+        4.591,
+        4.736
+      ],
+      "cadence": [
+        60.04,
+        59.802
+      ],
+      "mae": 0.0806,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "native",
+        "chapter": 0,
+        "firstVisit": 13.1384,
+        "returns": 12,
+        "over": 0,
+        "reentry": 8.0794,
+        "reentrySubmit": 0.4642,
+        "steady": 8.0077,
+        "steadySubmit": 0.4493,
+        "update": 0.0053
+      },
+      "priorVisits": {
+        "mode": "native-prior",
+        "chapter": 0,
+        "firstVisit": 21.8031,
+        "returns": 12,
+        "over": 0,
+        "reentry": 8.6405,
+        "reentrySubmit": 0.7019,
+        "steady": 7.6191,
+        "steadySubmit": 0.3702,
+        "update": 0.0039
+      }
+    },
+    {
+      "host": "three",
+      "chapter": 1,
+      "serial": 441.278,
+      "median": 2.01,
+      "p95": 3.43,
+      "p99": 4.695,
+      "missed": 0,
+      "paced": 60.114,
+      "jank": 0,
+      "intervalP99": 17.23,
+      "watts": 1.172,
+      "mj": 19.517,
+      "idle": 2.45,
+      "idleWarning": true,
+      "finalDrainMs": [
+        6.43,
+        2.42
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.23,
+      "submitMedian": 0.09,
+      "systemCpuBusy": [
+        0.261,
+        0.269
+      ],
+      "idleSamples": [
+        7.121,
+        0.78,
+        0.949,
+        0.949
+      ],
+      "samples": [
+        1.12,
+        1.224
+      ],
+      "cadence": [
+        60.1,
+        60.127
+      ],
+      "mae": 0,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "three",
+        "chapter": 1,
+        "firstVisit": 7.13,
+        "returns": 12,
+        "over": 0,
+        "reentry": 2.1775,
+        "reentrySubmit": 0.0625,
+        "steady": 2.0025,
+        "steadySubmit": 0.025,
+        "update": 0
+      }
+    },
+    {
+      "host": "web",
+      "chapter": 1,
+      "serial": 347.383,
+      "median": 2.75,
+      "p95": 4.055,
+      "p99": 6.195,
+      "missed": 0,
+      "paced": 60.138,
+      "jank": 0,
+      "intervalP99": 17.65,
+      "watts": 0.895,
+      "mj": 14.903,
+      "idle": 0.487,
+      "idleWarning": false,
+      "finalDrainMs": [
+        3.285,
+        3.29
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.025,
+      "submitMedian": 0.34,
+      "systemCpuBusy": [
+        0.264,
+        0.384
+      ],
+      "idleSamples": [
+        0.314,
+        0.432,
+        0.602,
+        0.598
+      ],
+      "samples": [
+        0.687,
+        1.104
+      ],
+      "cadence": [
+        60.123,
+        60.153
+      ],
+      "mae": 0.0807,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "web",
+        "chapter": 1,
+        "firstVisit": 9.9375,
+        "returns": 12,
+        "over": 0,
+        "reentry": 2.25,
+        "reentrySubmit": 0.285,
+        "steady": 1.93,
+        "steadySubmit": 0.11,
+        "update": 0
+      },
+      "priorVisits": {
+        "mode": "web-prior",
+        "chapter": 1,
+        "firstVisit": 9.41,
+        "returns": 12,
+        "over": 0,
+        "reentry": 2.15,
+        "reentrySubmit": 0.285,
+        "steady": 1.965,
+        "steadySubmit": 0.1525,
+        "update": 0
+      }
+    },
+    {
+      "host": "native",
+      "chapter": 1,
+      "serial": 471.214,
+      "median": 1.947,
+      "p95": 3.436,
+      "p99": 3.763,
+      "missed": 0,
+      "paced": 59.714,
+      "jank": 1,
+      "intervalP99": 20.602,
+      "watts": 1.006,
+      "mj": 16.853,
+      "idle": 0.673,
+      "idleWarning": false,
+      "finalDrainMs": [
+        11.769,
+        7.185
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.164,
+      "submitMedian": 0.663,
+      "systemCpuBusy": [
+        0.317,
+        0.35
+      ],
+      "idleSamples": [
+        0.476,
+        0.825,
+        0.607,
+        0.783
+      ],
+      "samples": [
+        0.999,
+        1.013
+      ],
+      "cadence": [
+        60.008,
+        59.422
+      ],
+      "mae": 0.0807,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "native",
+        "chapter": 1,
+        "firstVisit": 5.5033,
+        "returns": 12,
+        "over": 0,
+        "reentry": 2.2229,
+        "reentrySubmit": 0.5195,
+        "steady": 1.9821,
+        "steadySubmit": 0.3088,
+        "update": 0.0034
+      },
+      "priorVisits": {
+        "mode": "native-prior",
+        "chapter": 1,
+        "firstVisit": 6.0417,
+        "returns": 12,
+        "over": 0,
+        "reentry": 1.8725,
+        "reentrySubmit": 0.297,
+        "steady": 1.7872,
+        "steadySubmit": 0.212,
+        "update": 0.0023
+      }
+    },
+    {
+      "host": "three",
+      "chapter": 2,
+      "serial": 233.291,
+      "median": 3.985,
+      "p95": 6.055,
+      "p99": 7.115,
+      "missed": 2,
+      "paced": 60.083,
+      "jank": 0,
+      "intervalP99": 17.615,
+      "watts": 1.068,
+      "mj": 17.795,
+      "idle": 0.451,
+      "idleWarning": false,
+      "finalDrainMs": [
+        5.21,
+        8.81
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.31,
+      "submitMedian": 0.255,
+      "systemCpuBusy": [
+        0.241,
+        0.383
+      ],
+      "idleSamples": [
+        0.482,
+        0.451,
+        0.407,
+        0.466
+      ],
+      "samples": [
+        1.251,
+        0.884
+      ],
+      "cadence": [
+        60.1,
+        60.065
+      ],
+      "mae": 0,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "three",
+        "chapter": 2,
+        "firstVisit": 48.7725,
+        "returns": 12,
+        "over": 0,
+        "reentry": 3.4775,
+        "reentrySubmit": 0.12,
+        "steady": 4.2,
+        "steadySubmit": 0.0975,
+        "update": 0.01
+      }
+    },
+    {
+      "host": "web",
+      "chapter": 2,
+      "serial": 246.702,
+      "median": 3.72,
+      "p95": 5.795,
+      "p99": 7.38,
+      "missed": 1,
+      "paced": 60.104,
+      "jank": 0,
+      "intervalP99": 17.56,
+      "watts": 1.515,
+      "mj": 25.245,
+      "idle": 0.528,
+      "idleWarning": false,
+      "finalDrainMs": [
+        11.695,
+        7.96
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.025,
+      "submitMedian": 0.51,
+      "systemCpuBusy": [
+        0.244,
+        0.39
+      ],
+      "idleSamples": [
+        0.593,
+        0.61,
+        0.574,
+        0.337
+      ],
+      "samples": [
+        1.498,
+        1.533
+      ],
+      "cadence": [
+        60.127,
+        60.081
+      ],
+      "mae": 0.0237,
+      "pctOver16": 0.008,
+      "visits": {
+        "mode": "web",
+        "chapter": 2,
+        "firstVisit": 83.2375,
+        "returns": 12,
+        "over": 0,
+        "reentry": 4.1775,
+        "reentrySubmit": 0.4325,
+        "steady": 3.8125,
+        "steadySubmit": 0.25,
+        "update": 0.01
+      },
+      "priorVisits": {
+        "mode": "web-prior",
+        "chapter": 2,
+        "firstVisit": 90.46,
+        "returns": 12,
+        "over": 0,
+        "reentry": 7.3725,
+        "reentrySubmit": 2.6875,
+        "steady": 4.005,
+        "steadySubmit": 0.315,
+        "update": 0.015
+      }
+    },
+    {
+      "host": "native",
+      "chapter": 2,
+      "serial": 226.517,
+      "median": 3.861,
+      "p95": 5.933,
+      "p99": 9.02,
+      "missed": 1,
+      "paced": 57.962,
+      "jank": 12,
+      "intervalP99": 40.495,
+      "watts": 1.472,
+      "mj": 25.403,
+      "idle": 0.63,
+      "idleWarning": false,
+      "finalDrainMs": [
+        10.496,
+        12.701
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.285,
+      "submitMedian": 1.678,
+      "systemCpuBusy": [
+        0.225,
+        0.487
+      ],
+      "idleSamples": [
+        0.788,
+        0.454,
+        0.471,
+        0.805
+      ],
+      "samples": [
+        1.444,
+        1.497
+      ],
+      "cadence": [
+        60.043,
+        56.02
+      ],
+      "mae": 0.0237,
+      "pctOver16": 0.008,
+      "visits": {
+        "mode": "native",
+        "chapter": 2,
+        "firstVisit": 30.9468,
+        "returns": 12,
+        "over": 0,
+        "reentry": 4.1661,
+        "reentrySubmit": 0.8698,
+        "steady": 4.154,
+        "steadySubmit": 0.7098,
+        "update": 0.0221
+      },
+      "priorVisits": {
+        "mode": "native-prior",
+        "chapter": 2,
+        "firstVisit": 39.9917,
+        "returns": 12,
+        "over": 0,
+        "reentry": 6.9451,
+        "reentrySubmit": 3.4398,
+        "steady": 3.665,
+        "steadySubmit": 0.4819,
+        "update": 0.0152
+      }
+    },
+    {
+      "host": "three",
+      "chapter": 3,
+      "serial": 429.971,
+      "median": 1.785,
+      "p95": 5.035,
+      "p99": 6.52,
+      "missed": 0,
+      "paced": 60.153,
+      "jank": 0,
+      "intervalP99": 17.625,
+      "watts": 0.498,
+      "mj": 8.297,
+      "idle": 0.384,
+      "idleWarning": false,
+      "finalDrainMs": [
+        1.83,
+        3.655
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.4,
+      "submitMedian": 1.14,
+      "systemCpuBusy": [
+        0.239,
+        0.319
+      ],
+      "idleSamples": [
+        0.316,
+        0.341,
+        0.439,
+        0.439
+      ],
+      "samples": [
+        0.404,
+        0.593
+      ],
+      "cadence": [
+        60.187,
+        60.12
+      ],
+      "mae": 0,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "three",
+        "chapter": 3,
+        "firstVisit": 11.78,
+        "returns": 12,
+        "over": 0,
+        "reentry": 1.8325,
+        "reentrySubmit": 0.445,
+        "steady": 1.66,
+        "steadySubmit": 0.355,
+        "update": 0.25
+      }
+    },
+    {
+      "host": "web",
+      "chapter": 3,
+      "serial": 259.319,
+      "median": 3.5,
+      "p95": 5.105,
+      "p99": 8.58,
+      "missed": 0,
+      "paced": 59.825,
+      "jank": 2,
+      "intervalP99": 17.65,
+      "watts": 1.04,
+      "mj": 17.412,
+      "idle": 0.501,
+      "idleWarning": false,
+      "finalDrainMs": [
+        13.545,
+        11.99
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.025,
+      "submitMedian": 2.145,
+      "systemCpuBusy": [
+        0.261,
+        0.354
+      ],
+      "idleSamples": [
+        0.28,
+        0.558,
+        0.707,
+        0.458
+      ],
+      "samples": [
+        1.013,
+        1.067
+      ],
+      "cadence": [
+        60.092,
+        59.561
+      ],
+      "mae": 0.0014,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "web",
+        "chapter": 3,
+        "firstVisit": 32.8225,
+        "returns": 12,
+        "over": 0,
+        "reentry": 4.37,
+        "reentrySubmit": 1.2125,
+        "steady": 3.8825,
+        "steadySubmit": 0.99,
+        "update": 0.01
+      },
+      "priorVisits": {
+        "mode": "web-prior",
+        "chapter": 3,
+        "firstVisit": 32.0975,
+        "returns": 12,
+        "over": 0,
+        "reentry": 5.6925,
+        "reentrySubmit": 1.63,
+        "steady": 3.795,
+        "steadySubmit": 0.8675,
+        "update": 0.2625
+      }
+    },
+    {
+      "host": "native",
+      "chapter": 3,
+      "serial": 228.692,
+      "median": 4.02,
+      "p95": 5.334,
+      "p99": 12.8,
+      "missed": 1,
+      "paced": 59.804,
+      "jank": 1,
+      "intervalP99": 20.028,
+      "watts": 1.098,
+      "mj": 18.374,
+      "idle": 0.522,
+      "idleWarning": false,
+      "finalDrainMs": [
+        7.033,
+        11.708
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.409,
+      "submitMedian": 3.417,
+      "systemCpuBusy": [
+        0.209,
+        0.413
+      ],
+      "idleSamples": [
+        0.35,
+        0.429,
+        0.741,
+        0.567
+      ],
+      "samples": [
+        0.969,
+        1.226
+      ],
+      "cadence": [
+        60.052,
+        59.557
+      ],
+      "mae": 0.0014,
+      "pctOver16": 0,
+      "visits": {
+        "mode": "native",
+        "chapter": 3,
+        "firstVisit": 12.0353,
+        "returns": 12,
+        "over": 0,
+        "reentry": 4.7981,
+        "reentrySubmit": 1.9183,
+        "steady": 4.4872,
+        "steadySubmit": 1.6235,
+        "update": 0.014
+      },
+      "priorVisits": {
+        "mode": "native-prior",
+        "chapter": 3,
+        "firstVisit": 20.3922,
+        "returns": 12,
+        "over": 2,
+        "reentry": 13.361,
+        "reentrySubmit": 9.9604,
+        "steady": 10.5949,
+        "steadySubmit": 7.645,
+        "update": 5.9966
+      }
+    }
+  ],
+  "transforms": {
+    "rounds": 4,
+    "frames": 120,
+    "comparisons": [
+      {
+        "host": "native",
+        "js": {
+          "host": "native",
+          "mode": "js",
+          "cpuBusy": 0.2956,
+          "ms": 1269.3491,
+          "fps": 94.5367,
+          "frameMs": 10.3785,
+          "submitMs": 7.0447,
+          "updateMs": 5.6913,
+          "syncMs": 0.7819,
+          "firstTransferBytes": 356474,
+          "transferBytes": 323456,
+          "instanceBytes": 340000,
+          "writes": 50,
+          "allocations": 0,
+          "extractMs": null,
+          "uploadMs": null
+        },
+        "rust": {
+          "host": "native",
+          "mode": "rust",
+          "cpuBusy": 0.2631,
+          "ms": 576.9678,
+          "fps": 208.3678,
+          "frameMs": 4.4952,
+          "submitMs": 1.5103,
+          "updateMs": 0.0123,
+          "syncMs": 0.8961,
+          "firstTransferBytes": 205674,
+          "transferBytes": 3456,
+          "instanceBytes": 340000,
+          "writes": 50,
+          "allocations": 0,
+          "extractMs": 0.2065,
+          "uploadMs": 0.2595
+        }
+      },
+      {
+        "host": "web",
+        "js": {
+          "host": "web",
+          "mode": "js",
+          "cpuBusy": 0.4776,
+          "ms": 490.0725,
+          "fps": 244.8989,
+          "frameMs": 3.9325,
+          "submitMs": 0.7625,
+          "updateMs": 0.26,
+          "syncMs": 0.27,
+          "firstTransferBytes": 356208,
+          "transferBytes": 323808,
+          "instanceBytes": 340000,
+          "writes": null,
+          "allocations": null,
+          "extractMs": null,
+          "uploadMs": null
+        },
+        "rust": {
+          "host": "web",
+          "mode": "rust",
+          "cpuBusy": 0.3288,
+          "ms": 506.4825,
+          "fps": 236.9446,
+          "frameMs": 4.0437,
+          "submitMs": 0.8838,
+          "updateMs": 0.005,
+          "syncMs": 0.6587,
+          "firstTransferBytes": 205408,
+          "transferBytes": 3808,
+          "instanceBytes": 340000,
+          "writes": null,
+          "allocations": null,
+          "extractMs": null,
+          "uploadMs": null
+        }
+      }
+    ]
+  }
+}

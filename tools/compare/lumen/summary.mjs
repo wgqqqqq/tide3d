@@ -1,11 +1,12 @@
 // Render the published scorecard from the measured Metal stills and raw timings.
 import { readFileSync as read, writeFileSync as write } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { transformPanel } from './transform-panel.mjs';
 import { launch } from '../browser.mjs';
 
 const root = resolve(process.argv[2] || 'target/lumen-perf');
 const dest = resolve(process.argv[3] || root);
-const { meta, rows } = JSON.parse(read(join(dest, 'summary.json')));
+const { meta, rows, transforms } = JSON.parse(read(join(dest, 'summary.json')));
 const names = ['日冕之海', '霓虹跃迁', '虹彩之结', '风鳞 · 5000'];
 const backend = { three: 'three.js · WebGL 2', web: 'Tide3D · WebGPU', native: 'Tide3D · Metal' };
 const colors = ['#ffb17e', '#7deeff', '#ff9ccb', '#86ecc5'];
@@ -40,6 +41,7 @@ const headings = [
   '重返提交中位 (ms)',
   '旧版重返中位 (ms)',
   '旧版重返超预算数',
+  '空闲 GPU 数据异常',
 ];
 write(
   join(dest, 'LUMEN.csv'),
@@ -74,6 +76,7 @@ write(
         r.visits?.reentrySubmit,
         r.priorVisits?.reentry,
         r.priorVisits?.over,
+        r.idleWarning,
       ]),
     ]
       .map((r) => r.join(','))
@@ -86,7 +89,7 @@ function rowHTML(r, group) {
   const back = v
     ? v.reentry.toFixed(2) + '<small>超时 ' + v.over + ' / ' + v.returns + '</small>'
     : '—';
-  return `<div class="row"><span>${backend[r.host]}${r.systemCpuBusy.some((v) => v >= 0.83) ? ' †' : ''}</span>${bar('serial', 1)}<div>${r.p99.toFixed(2)}</div><div>${r.paced.toFixed(1)}</div><div>${r.watts.toFixed(2)}<small>${r.samples.map((s) => s.toFixed(2)).join(' / ')}</small></div>${bar('mj', 1)}<div>${back}</div></div>`;
+  return `<div class="row"><span>${backend[r.host]}${r.systemCpuBusy.some((v) => v >= 0.83) ? ' †' : ''}</span>${bar('serial', 1)}<div>${r.p99.toFixed(2)}</div><div>${r.paced.toFixed(1)}</div><div>${r.watts.toFixed(2)}${r.idleWarning?' ‡':''}<small>${r.samples.map((s) => s.toFixed(2)).join(' / ')}</small></div>${bar('mj', 1)}<div>${back}</div></div>`;
 }
 const html = `<!doctype html><meta charset="utf-8"><style>
  *{box-sizing:border-box}body{margin:0;background:#090c11;color:#faf8ef;font:20px/1.35 'Avenir Next','PingFang SC',sans-serif}
@@ -114,6 +117,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>
  b{display:block;background:var(--glow);height:100%}
  .row:not(.legend)+.row{border-top:1px solid #202730}
  footer{border-top:1px solid #323841;padding-top:20px;color:#c6cbd4;font-size:18px;line-height:1.85}
+ ${read(new URL('./transform-panel.css',import.meta.url),'utf8')}
  </style>
  <main><header><div class="brand"><svg viewBox="0 0 56 36" fill="currentColor" aria-hidden="true"><path d="M0 20C13 20 12 -3 27 2S42 20 56 7C44 35 26 -5 14 13C10 19 6 21 0 20Z"/><path d="M0 28C14 28 12 5 27 10S43 28 56 15C44 43 26 3 14 21C10 27 6 29 0 28Z"/><path d="M0 36C14 36 12 13 27 18S43 36 56 23C44 51 26 11 14 29C10 35 6 37 0 36Z"/></svg> Tide3D <span>LUMEN</span></div>
  <h1>三路渲染实测 · ${meta.tide.slice(0, 7)}<div class="setting">${meta.adapter}　/　1920 × 1080　/　three.js r188　/　无头运行</div></h1></header>
@@ -125,7 +129,8 @@ const html = `<!doctype html><meta charset="utf-8"><style>
      return `<article style="--glow:${colors[i]}"><div class="still"><img src="data:image/png;base64,${png}"><strong><em>0${i + 1}</em>${n}</strong></div><div class="rows">${group.map((r) => rowHTML(r, group)).join('')}</div></article>`;
    })
    .join('')}
- <footer>串行 FPS 和 P99 逐帧等待 GPU 完成，含宿主同步开销。条形长度在各场景内比较。<br>60 Hz 档每路 2 × 480 帧${meta.maxInFlight ? `，最多 ${meta.maxInFlight} 帧在途` : ''}。功耗取全机 GPU 读数，含后台活动。小字为两轮读数，未扣空闲值。<br>重返列为四场景轮换的首帧完成时间中位数。超时统计以 16.67 ms 为预算，与定频能耗分开测量。<br>† 至少一轮定频期间全机 CPU 忙碌率达到 83%，仅作共享负载下的观察。</footer>
+ ${transformPanel({transforms})}
+ <footer>串行 FPS 和 P99 逐帧等待 GPU 完成，含宿主同步开销。条形长度在各场景内比较。<br>60 Hz 档每路 2 × 480 帧${meta.maxInFlight ? `，最多 ${meta.maxInFlight} 帧在途` : ''}。功耗取全机 GPU 读数，含后台活动。小字为两轮读数，未扣空闲值。<br>重返列为四场景轮换的首帧完成时间中位数。超时统计以 16.67 ms 为预算，与定频能耗分开测量。<br>† 至少一轮全机 CPU 忙碌率达到 83%。‡ 至少一次空闲 GPU 读数为零或不低于同轮运行功耗。</footer>
  </main>`;
 const browser = await launch();
 try {

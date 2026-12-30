@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { attachTransforms, transformPanel } from './transform-panel.mjs';
 import { summarize } from './stats.mjs';
 const { build } = createRequire(resolve('tools/three/native/package.json'))('esbuild');
 const root = resolve(process.argv[2] || 'target/lumen-perf');
@@ -10,7 +11,20 @@ mkdirSync(dest, { recursive: true });
 const sdk = resolve('target/tide3d-three');
 const three = resolve(process.env.THREE_DIR || '../three.js', 'build');
 const src = resolve('tools/compare/lumen');
-const metrics = summarize(JSON.parse(read(join(root, 'results.json'))));
+const results = JSON.parse(read(join(root, 'results.json')));
+const metrics = summarize(results);
+const transforms = join(root, 'transforms.json');
+if (existsSync(transforms)) attachTransforms(metrics, JSON.parse(read(transforms)));
+const samples = results.runs.map(({ host, round, chapter, timestamp, before, paced, after }) => ({
+  host,
+  round,
+  chapter,
+  timestamp,
+  before,
+  paced: { energy: paced.energy, watts: paced.watts, cpuBusy: paced.cpuBusy, ms: paced.ms },
+  after,
+}));
+write(join(dest, 'energy.json'), JSON.stringify({ meta: results.meta, samples }, null, 2));
 const switches = join(root, 'switch.json');
 if (existsSync(switches)) {
   const { meta, rows } = JSON.parse(read(switches));
@@ -68,11 +82,14 @@ for (const mode of ['web', 'three']) {
 }
 js += read(join(src, 'viewer.js'), 'utf8');
 const license = read(join(sdk, 'THREE-LICENSE.txt'), 'utf8');
-const html = read(join(src, 'viewer.html'), 'utf8').replace(
-  '<!--script-->',
-  () =>
-    `<!--${license}-->\n<script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>`,
-);
+const html = read(join(src, 'viewer.html'), 'utf8')
+  .replace('/* transform-style */', read(join(src, 'transform-panel.css'), 'utf8'))
+  .replace('<!--transforms-->', transformPanel(metrics))
+  .replace(
+    '<!--script-->',
+    () =>
+      `<!--${license}-->\n<script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>`,
+  );
 write(join(dest, 'Compare.html'), html);
 
 // A second offline document keeps the uncompressed captures out of live playback.

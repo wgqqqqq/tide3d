@@ -470,6 +470,7 @@
       font: 11px/1.5 var(--mono);
       color: var(--sub);
     }
+    /* transform-style */
   </style>
   <header>
     <div class="brand">
@@ -537,9 +538,10 @@
       </table>
     </div>
     <p class="foot">
-      上方显示本机浏览器最近两秒的绘制回调。表中为固定的离屏实测，功耗包含其他进程的 GPU 活动。† 表示至少一轮定频期间全机 CPU 忙碌率达到 83%。
+      上方显示本机浏览器最近两秒的绘制回调。表中为固定的离屏实测，功耗包含其他进程的 GPU 活动。† 表示至少一轮定频期间全机 CPU 忙碌率达到 83%。‡ 表示至少一次空闲读数为零或不低于同轮运行功耗，谨慎比较。
     </p>
     <p class="foot" id="revision"></p>
+    <div id="transforms" hidden><!--transforms--></div>
     <details>
       <summary>测试条件、两轮功耗与空闲基线</summary>
       <div id="methods"></div>

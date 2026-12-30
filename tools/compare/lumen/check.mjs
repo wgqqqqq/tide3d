@@ -25,10 +25,18 @@ try {
     await page.keyboard.press(String(i));
     if (i === 4) {
       assert.equal(await page.locator('h1').textContent(), 'Kinetic');
+      const diagnostic = page.locator('#transforms');
+      const panel = (await diagnostic.locator('.ab').count()) > 0;
+      if (panel) {
+        assert(await diagnostic.isVisible());
+        assert.match(await diagnostic.textContent(), /JS 循环 → Rust 批量变换/);
+      }
       if (await page.locator('#compare').isVisible()) {
         await page.locator('#compare').click();
+        assert(await diagnostic.isHidden());
         assert.equal(await page.locator('tbody tr').count(), 3);
         await page.locator('#compare').click();
+        if (panel) assert(await diagnostic.isVisible());
       }
     }
     for (const host of ['three', 'web']) {

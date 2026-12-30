@@ -1,0 +1,26 @@
+.ab {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 20px;
+  border-top: 1px solid #323841;
+  padding: 22px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ab small {
+  display: block;
+  line-height: 1.65;
+  color: #b6bcc5;
+  font-size: 14px;
+}
+.ab strong {
+  display: inline-block;
+  font-size: 21px;
+  font-weight: 550;
+  margin-block: 5px;
+}
+.ab em {
+  font-size: 17px;
+  font-style: normal;
+  margin-left: 6px;
+  color: #86ecc5;
+}

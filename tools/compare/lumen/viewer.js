@@ -103,6 +103,7 @@ function change(index) {
   reset();
 }
 function records(index) {
+  $('transforms').hidden = previous || index !== 3 || !report.transforms;
   const { meta, rows } = previous ? report.baseline : report;
   $('title').textContent =
     tabs[index].lastChild.textContent + (previous ? ' · 上轮实测' : ' · 本轮实测');
@@ -132,7 +133,7 @@ function records(index) {
    <td>${r.p99.toFixed(2)} ms</td>
    <td>${r.paced.toFixed(1)}</td>
    <td>${r.jank}</td>
-   <td>${r.watts.toFixed(2)} W<small class="pair">${r.samples.map((v) => v.toFixed(2)).join(' / ')}</small></td>
+   <td>${r.watts.toFixed(2)} W${r.idleWarning ? ' ‡' : ''}<small class="pair">${r.samples.map((v) => v.toFixed(2)).join(' / ')}</small></td>
    <td>${metric(r, 'mj')}${r.mj.toFixed(1)} mJ</td>
    <td>${entry(r)}</td>
    <td>${r.host === 'three' ? '基准' : r.mae.toFixed(3)}</td>
@@ -147,8 +148,8 @@ function records(index) {
         hosts[r.host].join(' ') +
         '　两轮 ' +
         r.samples.map((s) => s.toFixed(2)).join(' / ') +
-        ' W　空闲均值 ' +
-        r.idle.toFixed(2) +
+        ' W　各轮前后空闲 ' +
+        r.idleSamples.map((v) => v.toFixed(2)).join(' / ') +
         ' W　末帧开始至整批完成 ' +
         r.finalDrainMs.map((v) => v.toFixed(1)).join(' / ') +
         ' ms　同期全机 CPU 忙碌率 ' +

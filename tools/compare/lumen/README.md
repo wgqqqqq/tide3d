@@ -1,6 +1,6 @@
 # LUMEN 与风鳞同场景性能对照
 
-[R47 切换与动态实例](../../../docs/alpha-2-rendering-47.zh-CN.md) · [R46 三路实测与瓶颈分析](../../../docs/alpha-2-rendering-46.zh-CN.md) · [场景源码与创作说明](../../../examples/lumen/README.md) · [原生离屏入口](../../../packages/native-js/examples/offscreen-throughput.rs)
+[R48 批量变换与几何复用](../../../docs/alpha-2-rendering-48.zh-CN.md) · [R47 切换与动态实例](../../../docs/alpha-2-rendering-47.zh-CN.md) · [R46 三路实测与瓶颈分析](../../../docs/alpha-2-rendering-46.zh-CN.md) · [场景源码与创作说明](../../../examples/lumen/README.md) · [原生离屏入口](../../../packages/native-js/examples/offscreen-throughput.rs)
 
 面向 macOS 的开发工具。三个宿主直接引用同一份 `createReel` 或 `createKinetic`，相同帧序列、1920 × 1080、默认单采样。three.js r188 使用 WebGL 2，Tide3D 在 Chrome 使用 Wasm + WebGPU，在 macOS 使用 QuickJS + Metal。前两幕主要测试全屏 GLSL，第三幕测试引擎的几何和材质路径。独立的[风鳞](../../../examples/kinetic/README.md)测试动态批次。
 
@@ -43,7 +43,7 @@ node tools/compare/lumen/summary.mjs
 - `visits.json` 记录每次进入及随后的 15 帧统计。`firstMs` 从绘制开始计至本帧队列完成，排除上帧统计和读回。首次进入可能发生在同一进程已绘制过其他场景之后，不包含创建宿主、加载脚本和场景构造。
 - `submitMs` 包括逻辑、场景同步、编码与提交。浏览器串行路径把 fence 计入完成阶段。`updateMedianMs` 在应用开始更新与调用最外层 `renderer.render()` 之间取样，包含相机和属性更新。原生 `stepMs` 还包括同步桥调用。上述时间存在嵌套，不能直接相加。GPU 硬件时间戳未采集。
 - `switch.json` 提供分场景汇总。`TIDE_FRAME_DIAGNOSTICS` 只在切换和批量变换诊断中打开，原生宿主逐帧提供光栅和实例管线创建数、透射分配及环境缓存统计。Web 核对重绑次数。动态实例数、重返后无重复创建和上传由脚本断言。功耗采样不打开诊断。
-- 自动化断言检查工作量与资源行为。耗时与能耗观察不作为跨机器的硬阈值。看板上的 † 标出至少一轮定频测量期间 CPU 忙碌率达到 83% 的行。
+- 自动化断言检查工作量与资源行为。耗时与能耗观察不作为跨机器的硬阈值。看板上的 † 标出至少一轮定频测量期间 CPU 忙碌率达到 83% 的行。‡ 标出至少一次前后空闲 GPU 读数为零或不低于同轮运行功耗的行。`energy.json` 保存逐次原始读数。
 
 ### 与 ea19393 同机复测
 

@@ -1,0 +1,838 @@
+{
+  "meta": {
+    "width": 1920,
+    "height": 1080,
+    "frames": 480,
+    "maxInFlight": 2,
+    "warm": 48,
+    "stills": [
+      3.65,
+      0.64,
+      3.12,
+      1.25
+    ],
+    "adapter": "Apple M4",
+    "os": "27.2.1",
+    "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+    "tide": "acdf61df9cf0cf617adc37de7d481c7ab533a66b",
+    "chrome": "159.0.8154.113"
+  },
+  "samples": [
+    {
+      "host": "three",
+      "round": 0,
+      "chapter": 0,
+      "timestamp": "2026-12-30T08:21:20.289Z",
+      "before": {
+        "energy": {
+          "seconds": 2.005473,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 571878138
+        },
+        "watts": 0.2851587321295276,
+        "cpuBusy": 0.22899999999999998
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.992828,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 36549511075
+        },
+        "watts": 4.572788389165888,
+        "cpuBusy": 0.19273778112828244,
+        "ms": 7980.039999961853
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.004437,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 400736859
+        },
+        "watts": 0.19992489611796233,
+        "cpuBusy": 0.14343029087261783
+      }
+    },
+    {
+      "host": "web",
+      "round": 0,
+      "chapter": 0,
+      "timestamp": "2026-12-30T08:21:37.402Z",
+      "before": {
+        "energy": {
+          "seconds": 2.007056,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 506429189
+        },
+        "watts": 0.2523243940378345,
+        "cpuBusy": 0.24874874874874875
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.005486,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 32036302691
+        },
+        "watts": 4.0017936064094055,
+        "cpuBusy": 0.27313826447318845,
+        "ms": 7991.464999675751
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.002856,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 537992983
+        },
+        "watts": 0.26861291226129086,
+        "cpuBusy": 0.24486730095142717
+      }
+    },
+    {
+      "host": "native",
+      "round": 0,
+      "chapter": 0,
+      "timestamp": "2026-12-30T08:21:55.561Z",
+      "before": {
+        "energy": {
+          "seconds": 2.005152,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 747558513
+        },
+        "watts": 0.37281887507779965,
+        "cpuBusy": 0.24198396793587174
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.999847,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 36726720104
+        },
+        "watts": 4.590927814494452,
+        "cpuBusy": 0.24387485865058423,
+        "ms": 7994.622959
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.003632,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 766295097
+        },
+        "watts": 0.3824530138268904,
+        "cpuBusy": 0.23697394789579163
+      }
+    },
+    {
+      "host": "web",
+      "round": 0,
+      "chapter": 1,
+      "timestamp": "2026-12-30T08:22:12.546Z",
+      "before": {
+        "energy": {
+          "seconds": 2.005105,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 630117789
+        },
+        "watts": 0.31425675413507026,
+        "cpuBusy": 0.31613226452905807
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.992934,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 5490340290
+        },
+        "watts": 0.6868992400037334,
+        "cpuBusy": 0.2637141419224962,
+        "ms": 7983.614999771118
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.004179,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 866672722
+        },
+        "watts": 0.43243279267969575,
+        "cpuBusy": 0.3781344032096289
+      }
+    },
+    {
+      "host": "native",
+      "round": 0,
+      "chapter": 1,
+      "timestamp": "2026-12-30T08:22:40.003Z",
+      "before": {
+        "energy": {
+          "seconds": 2.002573,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 953211166
+        },
+        "watts": 0.4759932177253963,
+        "cpuBusy": 0.21765295887662994
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.001508,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 7990205012
+        },
+        "watts": 0.9985873927764618,
+        "cpuBusy": 0.3168615616748397,
+        "ms": 7998.897584
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.003047,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1652800639
+        },
+        "watts": 0.8251432138137548,
+        "cpuBusy": 0.4033149171270718
+      }
+    },
+    {
+      "host": "three",
+      "round": 0,
+      "chapter": 1,
+      "timestamp": "2026-12-30T08:22:54.641Z",
+      "before": {
+        "energy": {
+          "seconds": 2.003095,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 14263284202
+        },
+        "watts": 7.120622937004985,
+        "cpuBusy": 0.33099999999999996
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.993745,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 8953030089
+        },
+        "watts": 1.1200044646157716,
+        "cpuBusy": 0.26114890400604684,
+        "ms": 7986.669999599457
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.003535,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1561762323
+        },
+        "watts": 0.779503389259484,
+        "cpuBusy": 0.217434869739479
+      }
+    },
+    {
+      "host": "native",
+      "round": 0,
+      "chapter": 2,
+      "timestamp": "2026-12-30T08:23:09.556Z",
+      "before": {
+        "energy": {
+          "seconds": 2.003064,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1579079878
+        },
+        "watts": 0.7883322140480784,
+        "cpuBusy": 0.32531328320802
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.997881,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 11552238520
+        },
+        "watts": 1.4444124037354396,
+        "cpuBusy": 0.22504081376365692,
+        "ms": 7994.2265
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.004147,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 909119957
+        },
+        "watts": 0.45361939867684353,
+        "cpuBusy": 0.21625689914701451
+      }
+    },
+    {
+      "host": "three",
+      "round": 0,
+      "chapter": 2,
+      "timestamp": "2026-12-30T08:23:24.987Z",
+      "before": {
+        "energy": {
+          "seconds": 2.0063,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 967086625
+        },
+        "watts": 0.48202493395803225,
+        "cpuBusy": 0.20439780109945027
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.996333,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 10005626861
+        },
+        "watts": 1.2512769116793911,
+        "cpuBusy": 0.2409456740442656,
+        "ms": 7986.634999752045
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.005024,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 903373024
+        },
+        "watts": 0.4505547185470099,
+        "cpuBusy": 0.251002004008016
+      }
+    },
+    {
+      "host": "web",
+      "round": 0,
+      "chapter": 2,
+      "timestamp": "2026-12-30T08:23:40.478Z",
+      "before": {
+        "energy": {
+          "seconds": 2.002267,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1187128994
+        },
+        "watts": 0.5928924534040666,
+        "cpuBusy": 0.34789156626506024
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.995731,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 11976037443
+        },
+        "watts": 1.4978039460056873,
+        "cpuBusy": 0.24393310700364645,
+        "ms": 7983.119999885559
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.003266,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1221188018
+        },
+        "watts": 0.6095985345930096,
+        "cpuBusy": 0.3079237713139418
+      }
+    },
+    {
+      "host": "three",
+      "round": 0,
+      "chapter": 3,
+      "timestamp": "2026-12-30T08:23:55.518Z",
+      "before": {
+        "energy": {
+          "seconds": 2.002763,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 632558654
+        },
+        "watts": 0.31584298990944015,
+        "cpuBusy": 0.2160804020100503
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.982082,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 3225461174
+        },
+        "watts": 0.40408770218095985,
+        "cpuBusy": 0.23939050497418457,
+        "ms": 7975.205000400543
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.002886,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 683027914
+        },
+        "watts": 0.34102186245248106,
+        "cpuBusy": 0.22922922922922928
+      }
+    },
+    {
+      "host": "web",
+      "round": 0,
+      "chapter": 3,
+      "timestamp": "2026-12-30T08:24:09.853Z",
+      "before": {
+        "energy": {
+          "seconds": 2.005805,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 562451999
+        },
+        "watts": 0.28041210336996863,
+        "cpuBusy": 0.27769423558897244
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.000177,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 8105181488
+        },
+        "watts": 1.013125270603388,
+        "cpuBusy": 0.26064564753171715,
+        "ms": 7987.800000190735
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.002775,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1118412291
+        },
+        "watts": 0.5584313220406686,
+        "cpuBusy": 0.3572144288577155
+      }
+    },
+    {
+      "host": "native",
+      "round": 0,
+      "chapter": 3,
+      "timestamp": "2026-12-30T08:24:24.936Z",
+      "before": {
+        "energy": {
+          "seconds": 2.005183,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 701660483
+        },
+        "watts": 0.349923414970105,
+        "cpuBusy": 0.22622622622622623
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.995866,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 7750896782
+        },
+        "watts": 0.9693630160885638,
+        "cpuBusy": 0.20932277924362352,
+        "ms": 7993.079500000001
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.006537,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 861611559
+        },
+        "watts": 0.42940227815385423,
+        "cpuBusy": 0.2186093046523262
+      }
+    },
+    {
+      "host": "native",
+      "round": 1,
+      "chapter": 0,
+      "timestamp": "2026-12-30T08:24:41.377Z",
+      "before": {
+        "energy": {
+          "seconds": 2.004701,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 687826165
+        },
+        "watts": 0.3431066104122261,
+        "cpuBusy": 0.2468640240842951
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.029238,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 38026784971
+        },
+        "watts": 4.7360390825380945,
+        "cpuBusy": 0.25983462791280376,
+        "ms": 8026.535083000001
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.002669,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 796899341
+        },
+        "watts": 0.3979186480641584,
+        "cpuBusy": 0.3016112789526687
+      }
+    },
+    {
+      "host": "web",
+      "round": 1,
+      "chapter": 0,
+      "timestamp": "2026-12-30T08:24:55.109Z",
+      "before": {
+        "energy": {
+          "seconds": 2.002576,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 683129370
+        },
+        "watts": 0.3411253155935156,
+        "cpuBusy": 0.3239578101456555
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.003436,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 34204178127
+        },
+        "watts": 4.273686717429864,
+        "cpuBusy": 0.2671525508921839,
+        "ms": 7991.199999809265
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.005639,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 550023510
+        },
+        "watts": 0.27423853943805443,
+        "cpuBusy": 0.18209104552276134
+      }
+    },
+    {
+      "host": "three",
+      "round": 1,
+      "chapter": 0,
+      "timestamp": "2026-12-30T08:25:08.269Z",
+      "before": {
+        "energy": {
+          "seconds": 2.006291,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 609038351
+        },
+        "watts": 0.3035643139504688,
+        "cpuBusy": 0.19529293940911363
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.002175,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 20473304785
+        },
+        "watts": 2.558467514769422,
+        "cpuBusy": 0.27953745600804425,
+        "ms": 7993.345000267029
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.001862,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 622736141
+        },
+        "watts": 0.3110784564570385,
+        "cpuBusy": 0.22729553437029604
+      }
+    },
+    {
+      "host": "three",
+      "round": 1,
+      "chapter": 1,
+      "timestamp": "2026-12-30T08:25:21.557Z",
+      "before": {
+        "energy": {
+          "seconds": 2.002442,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1901050486
+        },
+        "watts": 0.9493660670321539,
+        "cpuBusy": 0.28915662650602414
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.991724,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 9783275856
+        },
+        "watts": 1.224175891960233,
+        "cpuBusy": 0.26936154136758594,
+        "ms": 7983.095000267029
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.003553,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1901668338
+        },
+        "watts": 0.9491480075645615,
+        "cpuBusy": 0.34756403817177295
+      }
+    },
+    {
+      "host": "native",
+      "round": 1,
+      "chapter": 1,
+      "timestamp": "2026-12-30T08:25:35.532Z",
+      "before": {
+        "energy": {
+          "seconds": 2.008158,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1218434153
+        },
+        "watts": 0.6067421751674918,
+        "cpuBusy": 0.37462387161484456
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.083629,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 8188574811
+        },
+        "watts": 1.0129825120623424,
+        "cpuBusy": 0.34969478011710475,
+        "ms": 8077.857333000001
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.007414,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1571155724
+        },
+        "watts": 0.7826764802875741,
+        "cpuBusy": 0.288855572213893
+      }
+    },
+    {
+      "host": "web",
+      "round": 1,
+      "chapter": 1,
+      "timestamp": "2026-12-30T08:25:49.142Z",
+      "before": {
+        "energy": {
+          "seconds": 2.003507,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1206938740
+        },
+        "watts": 0.6024130387365755,
+        "cpuBusy": 0.2533868539889613
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.98907,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 8816165925
+        },
+        "watts": 1.1035284363511648,
+        "cpuBusy": 0.38443098662629316,
+        "ms": 7979.680000305176
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.002202,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1197255852
+        },
+        "watts": 0.5979695615127745,
+        "cpuBusy": 0.36176618163572505
+      }
+    },
+    {
+      "host": "web",
+      "round": 1,
+      "chapter": 2,
+      "timestamp": "2026-12-30T08:26:02.573Z",
+      "before": {
+        "energy": {
+          "seconds": 2.002665,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1149400207
+        },
+        "watts": 0.5739353346665569,
+        "cpuBusy": 0.23653749370910926
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.996533,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 12258894292
+        },
+        "watts": 1.5330261617128322,
+        "cpuBusy": 0.39038509942109234,
+        "ms": 7989.195000171661
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.005906,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 676454857
+        },
+        "watts": 0.33723158363353023,
+        "cpuBusy": 0.6027122049221496
+      }
+    },
+    {
+      "host": "three",
+      "round": 1,
+      "chapter": 2,
+      "timestamp": "2026-12-30T08:26:15.913Z",
+      "before": {
+        "energy": {
+          "seconds": 2.003913,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 815630811
+        },
+        "watts": 0.4070190726842932,
+        "cpuBusy": 0.420471650777722
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.003851,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 7077599859
+        },
+        "watts": 0.8842743148267004,
+        "cpuBusy": 0.382815448484086,
+        "ms": 7991.294999599457
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.003519,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 934010584
+        },
+        "watts": 0.46618503942313505,
+        "cpuBusy": 0.3763171098845961
+      }
+    },
+    {
+      "host": "native",
+      "round": 1,
+      "chapter": 2,
+      "timestamp": "2026-12-30T08:26:29.766Z",
+      "before": {
+        "energy": {
+          "seconds": 2.003283,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 943316253
+        },
+        "watts": 0.470885168495914,
+        "cpuBusy": 0.3776328986960883
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.571845,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 12834749815
+        },
+        "watts": 1.497314733875846,
+        "cpuBusy": 0.48670900964478947,
+        "ms": 8568.293708000001
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.004845,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1614655798
+        },
+        "watts": 0.8053768735238884,
+        "cpuBusy": 0.484194681384847
+      }
+    },
+    {
+      "host": "native",
+      "round": 1,
+      "chapter": 3,
+      "timestamp": "2026-12-30T08:26:43.596Z",
+      "before": {
+        "energy": {
+          "seconds": 2.005865,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1485825144
+        },
+        "watts": 0.7407403509209244,
+        "cpuBusy": 0.3117469879518072
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.063167,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 9888139877
+        },
+        "watts": 1.226334500699291,
+        "cpuBusy": 0.41347836959239814,
+        "ms": 8059.457917
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.005743,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1138194237
+        },
+        "watts": 0.5674676351855646,
+        "cpuBusy": 0.2988448016072326
+      }
+    },
+    {
+      "host": "web",
+      "round": 1,
+      "chapter": 3,
+      "timestamp": "2026-12-30T08:26:56.966Z",
+      "before": {
+        "energy": {
+          "seconds": 2.004589,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 1416303419
+        },
+        "watts": 0.7065305750954435,
+        "cpuBusy": 0.37982940291018563
+      },
+      "paced": {
+        "energy": {
+          "seconds": 8.072337,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 8610569912
+        },
+        "watts": 1.0666762192906467,
+        "cpuBusy": 0.3539977547711114,
+        "ms": 8058.954999923706
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.005258,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 918868323
+        },
+        "watts": 0.45822947620705173,
+        "cpuBusy": 0.4636955433149724
+      }
+    },
+    {
+      "host": "three",
+      "round": 1,
+      "chapter": 3,
+      "timestamp": "2026-12-30T08:27:10.318Z",
+      "before": {
+        "energy": {
+          "seconds": 2.004211,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 880627883
+        },
+        "watts": 0.4393888083639896,
+        "cpuBusy": 0.25901803607214424
+      },
+      "paced": {
+        "energy": {
+          "seconds": 7.999335,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 4740045466
+        },
+        "watts": 0.592554939379336,
+        "cpuBusy": 0.3191944619257394,
+        "ms": 7984.070000171661
+      },
+      "after": {
+        "energy": {
+          "seconds": 2.00598,
+          "CPU Energy [mJ]": 0,
+          "GPU Energy [nJ]": 879920564
+        },
+        "watts": 0.4386487223202624,
+        "cpuBusy": 0.26365914786967415
+      }
+    }
+  ]
+}

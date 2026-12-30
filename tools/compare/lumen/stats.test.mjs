@@ -52,6 +52,11 @@ test('nearest-rank percentiles and weighted energy per frame', () => {
       groups: [paced.ms],
     });
   assert.equal(summarize(bounded).rows[0].throttleP99, 6);
+  assert.equal(rows[0].idleWarning, false);
+  runs[1].before.watts = 1.6;
+  assert.equal(summarize(bounded).rows[0].idleWarning, true);
+  runs[1].before.watts = 0;
+  assert.equal(summarize(bounded).rows[0].idleWarning, true);
   runs[0].paced.peakTracked = 3;
   assert.throws(() => summarize(bounded));
   assert.throws(() => summarize({ meta: { frames: 3 }, runs: runs.slice(1), quality }));

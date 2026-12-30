@@ -50,6 +50,9 @@ export function summarize({ meta, runs, quality }) {
         watts: round(energy / seconds),
         mj: round((energy * 1000) / (trials.length * meta.frames)),
         idle: round(avg(idle)),
+        idleWarning: trials.some(({ before, after, paced }) =>
+          [before, after].some(({ watts }) => watts <= 0 || watts >= paced.watts),
+        ),
         finalDrainMs: trials.map((r) => round(r.paced.ms - r.paced.starts.at(-1))),
         ...(meta.maxInFlight
           ? {

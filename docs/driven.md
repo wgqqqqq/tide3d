@@ -68,6 +68,27 @@ renderer.draw(frame, &camera);
 - Call `sync` only for edited batches. It compares against a CPU snapshot and issues at most eight writes per batch. It skips unchanged ends and up to seven of the largest unchanged gaps of eight or more records. Smaller gaps are folded into nearby writes. Replacing the entire batch requires one write. Growth can reallocate a batch and upload its full contents. An empty slice hides the batch and retains its capacity.
 - Render every geometry batch into a single shared color and depth pass. The host supplies a single-sampled, renderable target with 4× MSAA resolve support. Submit before recording another frame with the same renderer. Use a separate renderer per device and concurrent view.
 
+## Supply a stream from Rust
+
+For a host using `BatchRenderer`, generate transforms directly into the renderer's source layout with [`TransformProgram`](../crates/tide3d-core/src/transform_program.rs). No scene graph or JS runtime is required. The program is a validated sequence of scalar operations on immutable input rows and absolute time. Use it when a formula fits the available operations. A simulation can also fill a `Vec<Instance>` itself.
+
+```rust
+use tide3d::{TransformOp::*, TransformProgram};
+
+// Two instances. Column 0 is the starting X coordinate.
+let mut poses = TransformProgram::new(
+    vec![Constant(1.), Constant(0.), Input(0), Time, Add(2, 3)],
+    [0, 1, 1, 4, 1, 0, 1, 1, 1, 1, 0, 1],
+    2, vec![0., 3.],
+)?;
+let mut scratch = Vec::new();
+// For each time sample, with a previously uploaded batch and a valid material slot:
+poses.write_instances(&mut scratch, time, [255, 255, 255, slot], None)?;
+let stats = renderer.sync_owned(device, queue, id, &mut scratch)?;
+```
+
+The twelve output indices name the first three rows of an affine matrix. Each instance rounds once to f32 before applying an optional parent. `sync_owned` compares values with the resident snapshot, uploads changed spans and exchanges CPU vectors. On success the producer receives the previous storage and must refill it before its next submission. An empty vector hides the batch while preserving the GPU capacity. Use `SyncStats.bytes`, `writes` and `allocations` to count payload bytes, queue writes and allocations of the primary instance buffer. These counters exclude uniforms, temporary visibility storage and private driver allocations.
+
 ## GPU data flow
 
 `SceneRenderer` can reuse the previous indirect commands and ID streams. A new clip transform, target size or LOD threshold invalidates the lists. An edit to a transform or a change in the active instance layout invalidates the affected batch. A journaled color edit or a light or material edit leaves visibility intact. `classified_batches()` counts the batches actually reclassified. The low-level renderer defaults to fresh classification. Toggle reuse with `set_visibility_cache`. Submit each successful recording before drawing another view. Disable this optimization if the host can discard recorded commands.
