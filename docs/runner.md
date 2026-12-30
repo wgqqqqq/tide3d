@@ -1,6 +1,6 @@
 # Running Tide3D across hosts
 
-Use a current stable Rust toolchain. The [workspace alias](../.cargo/config.toml) builds the [local runner](../tools/xtask/src/main.rs) with the checked-in lockfile. Run commands from the repository root. The runner uses the standard library and does not install software or change toolchains.
+Use a current stable Rust toolchain. The [workspace alias](../.cargo/config.toml) builds the [local runner](../tools/xtask/src/main.rs) with the checked-in lockfile. Run commands from the repository root. The Rust runner uses the standard library. The JS game starter installs its local scene tools on first use.
 
 ```sh
 cargo tide help
@@ -26,7 +26,7 @@ cargo tide build --platform web examples/night-watch/main.ts
 
 The [architecture RFC](architecture-rfc-v1.zh-CN.md) defines the fixed step and the distinction between a logic check, a rendered frame and an interactive run. These commands run a trusted local TypeScript entry that calls `Game.start()`. They use the same bundle on macOS QuickJS and Web. Rust-only projects can keep using the commands above without installing this toolchain.
 
-Use Node 22.15+, run `npm ci --prefix tools/three/native` once and provide the [pinned three.js r188 checkout](../tools/three/native/README.md) at `../three.js` or `THREE_DIR`. Web also needs the [Wasm tools](#web-development), [Playwright and a WebGPU browser](compare.md). Arguments are relative to the repository root.
+Use Node 22.15+, npm and curl. Run `cargo tide starter` for an offscreen PNG of the project template or `npm ci --prefix tools/three/native` for setup alone. The packager [verifies and caches pinned r188 inputs](../tools/three/native/README.md#固定版本和离线构建) or reads the commit from `THREE_DIR` or `../three.js`. Web also needs the [Wasm tools](#web-development), [Playwright and a WebGPU browser](compare.md). Arguments are relative to the repository root.
 
 ```sh
 mkdir -p target
@@ -79,14 +79,28 @@ Use the Agent prerequisites above on macOS. [Beacon Isles](../tools/three/refere
 ```sh
 node --test tools/agent/cli.test.mjs tools/agent/replay.test.mjs
 node tools/three/reference/beacon-replay.mjs target/beacon-replay
+node tools/three/reference/beacon-replay.mjs target/beacon-main main
+node tools/three/reference/beacon-replay.mjs target/beacon-hunt rpg
+node tools/three/reference/beacon-replay.mjs target/beacon-rescue rescue
+node tools/three/reference/harbor-replay.mjs target/harbor
 ```
 
 The [replay helper](../tools/agent/replay.mjs) accepts another entry, input, tick count, capture tick and verification function. Games using `levels` can request additional `levelTicks` inspections. Each rendered step checks the tick and renderer frame number and records draw calls and triangles. Both hosts complete every submission before starting the next frame. Web uses browser animation callbacks. Metal uses 60 Hz deadlines on a monotonic clock and resets the deadline after more than half a period of lateness. Both run one simulation step per frame, even when late.
 
 - `summary.json` includes the Git revision, logic run ID, bundle and input hashes, device, measurements, milestones and image differences. The patrol checks 19 snapshots, including both sides of each assist, return to port and the one-time badge and 12-coin award. Hit evidence comes from HP changes in level inspections. Integer values and transitions must match exactly. For non-integer observations such as fractional clock hours, the allowed relative difference is `Number.EPSILON`. The summary records the count, largest absolute deviation and its path.
 - `web.json` and `macos.json` contain ordered samples and level inspections. `stepMs` covers input and simulation. `cpuMs` runs from frame start through submission, including inspections. `queueMs` runs from the same start through queue completion. In the summary these map to `logicMs`, `cpuMs` and `fullMs`. `waitMs` is the difference between full and CPU time. On Metal, `callbackMs` includes the QuickJS callback and synchronous bridge work, and `submitMs` measures the queue submission call. Both are part of CPU time. GPU hardware and display timing stay null.
-- All 540 samples include the first frame. `overBudget` counts full frames above 1000/60 ms. `longIntervals` counts adjacent frame starts more than 25 ms apart across 539 intervals. Each interval is associated with the preceding tick. The time after completion includes pacing and host scheduling. `completedFps` spans the first start through the last completion. It measures offscreen delivery only.
+- The patrol includes the first frame in all 540 samples. `overBudget` counts full frames above 1000/60 ms. `longIntervals` counts adjacent frame starts more than 25 ms apart across 539 intervals. Each interval is associated with the preceding tick. The time after completion includes pacing and host scheduling. `completedFps` spans the first start through the last completion. It measures offscreen delivery only.
 - The four 640 × 400 PNGs include 3D and HUD. Readback follows the last completion. Tick 230 comes from a separate, continuously rendered prefix so the measured run never pauses for a screenshot. RGB differences compare the two times within each host and both hosts at matching ticks.
+
+The [harbor control](../tools/three/reference/harbor-replay.mjs) also removes the bridge inputs and checks arrival in both simulations. `replayLagMs` reports elapsed time in excess of the requested tick count at 60 Hz. It does not count lost simulation steps.
+
+Set `TIDE_RENDER_PHASES=1` for a separate diagnostic run. In `breakdown`, `materialMs` covers the Game preflight, `overlayMs` covers attaching and removing the HUD and UI, and `renderMs` includes the complete render call. For a single scene pass, `collectMs`, `viewMs` and `classifyMs` split `batchMs`. The inner counters describe the last scene draw if there are multiple passes. `backendMs` measures the renderer's backend call and can overlap native CPU work. Keep it separate from the Metal queue submission timer. On native hosts `otherCallbackMs` is the residual per frame including any inspections.
+
+The [material comparison](../tools/three/reference/material-pairs.mjs) needs the R49 commit available locally. It substitutes three JS modules via esbuild without switching branches. It uses the same host for A, B, B, A and a final diagnostic B. Pass `guard`, `main` or `warehouse` and the host name.
+
+```sh
+node tools/three/reference/material-pairs.mjs target/material-pairs guard macos
+```
 
 ## Workspace commands
 

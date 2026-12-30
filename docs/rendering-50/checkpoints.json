@@ -1,0 +1,22 @@
+[
+  {"tick":1,"arrival":null,"closed":false,"facing":0,"goal":3,"receipts":0,"rerouted":0,"selected":2,"stock":0,"vehicles":[[0,0,1,3,-796,62],[1,3,2,0,796,-61],[2,1,2,3,5,62]],"violations":0,"x":-200,"z":470},
+  {"tick":3,"arrival":null,"closed":false,"facing":0,"goal":3,"receipts":0,"rerouted":0,"selected":0,"stock":0,"vehicles":[[0,0,1,3,-788,62],[1,3,2,0,787,-61],[2,1,2,3,16,62]],"violations":0,"x":-200,"z":470},
+  {"tick":17,"arrival":null,"closed":false,"facing":0,"goal":3,"receipts":0,"rerouted":0,"selected":0,"stock":0,"vehicles":[[0,0,1,3,-732,62],[1,3,2,0,726,-61],[2,1,2,3,91,62]],"violations":0,"x":-200,"z":470},
+  {"tick":18,"arrival":null,"closed":true,"facing":0,"goal":3,"receipts":0,"rerouted":2,"selected":0,"stock":0,"vehicles":[[0,0,1,3,-728,62],[1,3,2,0,722,-61],[2,1,2,3,96,62]],"violations":0,"x":-200,"z":470},
+  {"tick":100,"arrival":null,"closed":true,"facing":157,"goal":3,"receipts":0,"rerouted":2,"selected":0,"stock":0,"vehicles":[[0,1,4,3,-398,2],[1,3,2,0,630,-61],[2,2,3,3,511,62]],"violations":0,"x":124,"z":470},
+  {"tick":174,"arrival":null,"closed":true,"facing":157,"goal":3,"receipts":0,"rerouted":2,"selected":0,"stock":0,"vehicles":[[0,1,4,3,-338,-296],[1,2,5,0,458,-61],[2,2,3,3,928,62]],"violations":0,"x":477,"z":470},
+  {"tick":232,"arrival":null,"closed":true,"facing":157,"goal":3,"receipts":0,"rerouted":2,"selected":0,"stock":0,"vehicles":[[0,4,5,3,-341,-544],[1,2,5,0,462,-260],[2,3,2,1,1138,-15]],"violations":0,"x":477,"z":470},
+  {"tick":253,"arrival":null,"closed":true,"facing":314,"goal":3,"receipts":0,"rerouted":2,"selected":0,"stock":0,"vehicles":[[0,4,5,3,-346,-610],[1,2,5,0,462,-351],[2,3,2,1,1070,-51]],"violations":0,"x":477,"z":407},
+  {"tick":302,"arrival":null,"closed":true,"facing":314,"goal":0,"receipts":0,"rerouted":2,"selected":1,"stock":0,"vehicles":[[0,4,5,3,-298,-645],[1,5,4,0,453,-590],[2,3,2,1,789,-61]],"violations":0,"x":477,"z":407},
+  {"tick":445,"arrival":null,"closed":true,"facing":-157,"goal":0,"receipts":0,"rerouted":2,"selected":1,"stock":0,"vehicles":[[0,5,2,3,290,-644],[1,5,4,0,-83,-761],[2,2,5,1,462,-373]],"violations":0,"x":158,"z":407},
+  {"tick":562,"arrival":null,"closed":true,"facing":-157,"goal":0,"receipts":0,"rerouted":2,"selected":1,"stock":0,"vehicles":[[0,5,2,3,339,-352],[1,4,1,0,-460,-527],[2,5,4,1,437,-649]],"violations":0,"x":-403,"z":407},
+  {"tick":610,"arrival":null,"closed":false,"facing":-157,"goal":0,"receipts":0,"rerouted":2,"selected":1,"stock":0,"vehicles":[[0,2,3,3,343,-136],[1,4,1,0,-461,-302],[2,5,4,1,238,-759]],"violations":0,"x":-403,"z":407},
+  {"tick":651,"arrival":null,"closed":false,"facing":-157,"goal":1,"receipts":0,"rerouted":2,"selected":2,"stock":0,"vehicles":[[0,2,3,3,400,4],[1,1,0,0,-456,-114],[2,5,4,1,1,-761]],"violations":0,"x":-403,"z":407},
+  {"tick":768,"arrival":null,"closed":false,"facing":0,"goal":1,"receipts":0,"rerouted":2,"selected":2,"stock":0,"vehicles":[[0,2,3,3,872,62],[1,1,0,0,-782,-61],[2,4,1,1,-461,-480]],"violations":0,"x":-403,"z":480},
+  {"tick":815,"arrival":null,"closed":false,"facing":157,"goal":3,"receipts":0,"rerouted":2,"selected":2,"stock":0,"vehicles":[[0,3,2,0,1079,49],[1,0,1,3,-993,-61],[2,1,2,3,-461,-224]],"violations":0,"x":-379,"z":480},
+  {"tick":816,"arrival":816,"closed":false,"facing":157,"goal":3,"receipts":1,"rerouted":2,"selected":2,"stock":1,"vehicles":[[0,3,2,0,1082,48],[1,0,1,3,-999,-61],[2,1,2,3,-461,-216]],"violations":0,"x":-374,"z":480},
+  {"tick":1010,"arrival":816,"closed":false,"facing":157,"goal":0,"receipts":1,"rerouted":2,"selected":0,"stock":1,"vehicles":[[0,3,2,0,630,-61],[1,1,2,3,-550,62],[2,2,3,3,411,62]],"violations":0,"x":414,"z":480},
+  {"tick":1432,"arrival":816,"closed":true,"facing":-157,"goal":0,"receipts":1,"rerouted":3,"selected":1,"stock":1,"vehicles":[[0,1,0,0,-894,-61],[1,3,2,0,1131,-23],[2,5,4,1,456,-568]],"violations":0,"x":119,"z":480},
+  {"tick":1530,"arrival":816,"closed":false,"facing":-157,"goal":0,"receipts":1,"rerouted":3,"selected":1,"stock":1,"vehicles":[[0,0,1,3,-1118,33],[1,3,2,0,716,-61],[2,5,4,1,34,-761]],"violations":0,"x":119,"z":480},
+  {"tick":1800,"arrival":816,"closed":false,"facing":314,"goal":0,"receipts":1,"rerouted":3,"selected":1,"stock":1,"vehicles":[[0,1,2,3,-34,62],[1,1,0,0,-335,-61],[2,4,1,1,-461,-230]],"violations":0,"x":119,"z":412}
+]

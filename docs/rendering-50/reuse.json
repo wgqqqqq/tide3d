@@ -1,0 +1,82 @@
+{
+  "guard": {
+    "tick": 540,
+    "buildId": "ab86fa4857e2c41a2a8f7b9fda248476cf4f70cfa8782e0b0c0159aa5b56a3c9",
+    "web": {
+      "nodesVisited": 1145,
+      "sharedMaterialChecks": 535,
+      "draws": 61,
+      "triangles": 33796
+    },
+    "macos": {
+      "nodesVisited": 1145,
+      "sharedMaterialChecks": 535,
+      "draws": 61,
+      "triangles": 33796
+    }
+  },
+  "main": {
+    "tick": 1320,
+    "buildId": "ab86fa4857e2c41a2a8f7b9fda248476cf4f70cfa8782e0b0c0159aa5b56a3c9",
+    "web": {
+      "nodesVisited": 1203,
+      "sharedMaterialChecks": 522,
+      "draws": 56,
+      "triangles": 30900
+    },
+    "macos": {
+      "nodesVisited": 1203,
+      "sharedMaterialChecks": 522,
+      "draws": 56,
+      "triangles": 30900
+    }
+  },
+  "rpg": {
+    "tick": 2750,
+    "buildId": "ab86fa4857e2c41a2a8f7b9fda248476cf4f70cfa8782e0b0c0159aa5b56a3c9",
+    "web": {
+      "nodesVisited": 1205,
+      "sharedMaterialChecks": 542,
+      "draws": 62,
+      "triangles": 32644
+    },
+    "macos": {
+      "nodesVisited": 1205,
+      "sharedMaterialChecks": 542,
+      "draws": 62,
+      "triangles": 32644
+    }
+  },
+  "rescue": {
+    "tick": 2750,
+    "buildId": "ab86fa4857e2c41a2a8f7b9fda248476cf4f70cfa8782e0b0c0159aa5b56a3c9",
+    "web": {
+      "nodesVisited": 1225,
+      "sharedMaterialChecks": 542,
+      "draws": 62,
+      "triangles": 32716
+    },
+    "macos": {
+      "nodesVisited": 1225,
+      "sharedMaterialChecks": 542,
+      "draws": 62,
+      "triangles": 32716
+    }
+  },
+  "harbor": {
+    "tick": 1800,
+    "buildId": "06799afc110ab077ae28d8f72d7aba0cfcbab75f4052a13cc2ef55d8ad6afc1e",
+    "web": {
+      "nodesVisited": 100,
+      "sharedMaterialChecks": 62,
+      "draws": 44,
+      "triangles": 11976
+    },
+    "macos": {
+      "nodesVisited": 100,
+      "sharedMaterialChecks": 62,
+      "draws": 44,
+      "triangles": 11976
+    }
+  }
+}

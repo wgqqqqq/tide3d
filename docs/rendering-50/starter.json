@@ -1,0 +1,57 @@
+{
+  "scope": "Isolated git archive of 776b94b plus R50 CLI and bundling edits. Host toolchains preinstalled, no sibling three.js, no initial node_modules. Offline runs set TIDE_THREE_OFFLINE=1 CARGO_NET_OFFLINE=true npm_config_offline=true. No device or window.",
+  "reports": [
+    {
+      "host": "macos",
+      "backend": "Metal",
+      "mode": "first",
+      "buildId": "06984d6d2a72c71245a7ca712fca9cc582cb95beb016a27f59cbc1127908441b",
+      "engineId": "974c3ac80b16dee428c1c8015deafa643bdb7ecc3cb58da1688586907d2e7d75",
+      "width": 640,
+      "height": 400,
+      "pngSHA256": "1bbf84d54bba10b823f39f9a1d58bee790b0d19020e7fd1f8f45103d1ed7aaf2",
+      "licenseMatches": true,
+      "frames": 1,
+      "triangles": 24
+    },
+    {
+      "host": "macos",
+      "backend": "Metal",
+      "mode": "cached",
+      "buildId": "06984d6d2a72c71245a7ca712fca9cc582cb95beb016a27f59cbc1127908441b",
+      "engineId": "974c3ac80b16dee428c1c8015deafa643bdb7ecc3cb58da1688586907d2e7d75",
+      "width": 640,
+      "height": 400,
+      "pngSHA256": "1bbf84d54bba10b823f39f9a1d58bee790b0d19020e7fd1f8f45103d1ed7aaf2",
+      "licenseMatches": true,
+      "frames": 1,
+      "triangles": 24
+    },
+    {
+      "host": "web",
+      "backend": "WebGPU",
+      "mode": "first",
+      "buildId": "06984d6d2a72c71245a7ca712fca9cc582cb95beb016a27f59cbc1127908441b",
+      "engineId": "974c3ac80b16dee428c1c8015deafa643bdb7ecc3cb58da1688586907d2e7d75",
+      "width": 640,
+      "height": 400,
+      "pngSHA256": "fe0eadf8ccbb8ca12a002d52520b78ddbc54e4e34fcf245c674a8e5c843ba084",
+      "licenseMatches": true,
+      "frames": 1,
+      "triangles": 24
+    },
+    {
+      "host": "web",
+      "backend": "WebGPU",
+      "mode": "cached",
+      "buildId": "06984d6d2a72c71245a7ca712fca9cc582cb95beb016a27f59cbc1127908441b",
+      "engineId": "974c3ac80b16dee428c1c8015deafa643bdb7ecc3cb58da1688586907d2e7d75",
+      "width": 640,
+      "height": 400,
+      "pngSHA256": "fe0eadf8ccbb8ca12a002d52520b78ddbc54e4e34fcf245c674a8e5c843ba084",
+      "licenseMatches": true,
+      "frames": 1,
+      "triangles": 24
+    }
+  ]
+}

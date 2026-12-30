@@ -1,0 +1,124 @@
+{
+  "buildId": "06799afc110ab077ae28d8f72d7aba0cfcbab75f4052a13cc2ef55d8ad6afc1e",
+  "engineId": "7a0f55b77fef1b53b955f604bec8f9803fcb21c6503094240bd2f8ed2a287467",
+  "runs": [
+    {
+      "route": "straight",
+      "ticks": 470,
+      "arrival": 466,
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "backend": "WebGPU",
+      "fullMs": {
+        "mean": 5.9081,
+        "median": 5.7,
+        "p95": 8.1,
+        "p99": 9,
+        "max": 80.4
+      },
+      "firstMs": 80.4,
+      "overBudget": 1,
+      "window": [
+        {
+          "tick": 464,
+          "draws": 42,
+          "triangles": 11950,
+          "cpuMs": 1.3,
+          "fullMs": 7.3,
+          "waitMs": 6
+        },
+        {
+          "tick": 465,
+          "draws": 42,
+          "triangles": 11950,
+          "cpuMs": 1.1,
+          "fullMs": 3.8,
+          "waitMs": 2.7
+        },
+        {
+          "tick": 466,
+          "draws": 44,
+          "triangles": 11952,
+          "cpuMs": 4.3,
+          "fullMs": 11.2,
+          "waitMs": 6.9
+        },
+        {
+          "tick": 467,
+          "draws": 44,
+          "triangles": 11952,
+          "cpuMs": 2.1,
+          "fullMs": 5.1,
+          "waitMs": 3
+        },
+        {
+          "tick": 468,
+          "draws": 44,
+          "triangles": 11952,
+          "cpuMs": 2,
+          "fullMs": 6.1,
+          "waitMs": 4.1
+        }
+      ]
+    },
+    {
+      "route": "detour",
+      "ticks": 820,
+      "arrival": 816,
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "backend": "WebGPU",
+      "fullMs": {
+        "mean": 5.6554,
+        "median": 5.6,
+        "p95": 7.9,
+        "p99": 9.1,
+        "max": 75.3
+      },
+      "firstMs": 75.3,
+      "overBudget": 1,
+      "window": [
+        {
+          "tick": 814,
+          "draws": 42,
+          "triangles": 11950,
+          "cpuMs": 1.6,
+          "fullMs": 6.7,
+          "waitMs": 5.1
+        },
+        {
+          "tick": 815,
+          "draws": 42,
+          "triangles": 11950,
+          "cpuMs": 2.8,
+          "fullMs": 7.8,
+          "waitMs": 5
+        },
+        {
+          "tick": 816,
+          "draws": 44,
+          "triangles": 11952,
+          "cpuMs": 4.8,
+          "fullMs": 12.7,
+          "waitMs": 7.9
+        },
+        {
+          "tick": 817,
+          "draws": 44,
+          "triangles": 11952,
+          "cpuMs": 1.9,
+          "fullMs": 8,
+          "waitMs": 6.1
+        },
+        {
+          "tick": 818,
+          "draws": 44,
+          "triangles": 11952,
+          "cpuMs": 2.1,
+          "fullMs": 7.1,
+          "waitMs": 5
+        }
+      ]
+    }
+  ]
+}

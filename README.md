@@ -4,6 +4,16 @@ Write a game once in JavaScript or TypeScript with familiar three.js objects. Ti
 
 [Architecture RFC v1](docs/architecture-rfc-v1.zh-CN.md) · [中文快速开始](docs/zh-CN.md) · [Roadmap](docs/roadmap.md) · [Scene graph](crates/tide3d-core/src/lib.rs) · [Renderer](src/render.rs)
 
+## Render your first frame
+
+From this checkout, use stable Rust, Node 22.15+, npm and curl. On macOS with Metal, run
+
+```sh
+cargo tide starter
+```
+
+The command installs the locked scene tools if absent, fetches the required [pinned three.js files](tools/three/native/three.lock.json), checks their SHA-256 digests and renders the [game template](tools/three/native/starter.js) to a PNG without opening a window. The first run compiles Rust. Subsequent runs reuse the cache. Use `cargo tide starter --host web` for headless WebGPU with the [Web prerequisites](tools/three/native/README.md#开始). Use `--json` for the full report. A second source checkout is optional.
+
 ## Write one game for four hosts
 
 Follow the [host setup](tools/three/native/README.md#开始), then create a local project. Use `--lang js` for JavaScript.
@@ -17,6 +27,8 @@ npm run play -- --platform desktop
 Edit `main.ts` and change the platform to `ios`, `android` or `web`. The mobile commands use a booted iOS simulator or Android arm64 emulator. To try [Night Watch](examples/night-watch/main.ts) directly from the engine root, run `cargo tide play examples/night-watch/main.ts --platform desktop`. Collect three lights and approach the keeper. Use arrow keys and E, or drag on the left and tap on the right. See the [host and gameplay guide](docs/gameplay-foundations.zh-CN.md).
 
 ## Measure simulation and rendering separately
+
+[Lantern Harbor](examples/lantern-harbor/README.md) lets you close a bridge, follow a tanker and see how a detour delays the lighthouse. The [R50 report](docs/alpha-2-rendering-50.zh-CN.md) covers the shared Rust delivery ledger, frame timings for two ordinary games and the [roadmap to 1.0](docs/engine-plan.zh-CN.md).
 
 [LUMEN](examples/lumen/README.md) renders three procedural scenes through three.js WebGL 2, Tide3D WebGPU and native Metal. The [headless comparison](tools/compare/lumen/README.md) generates an offline split view, frame completion timings and system GPU energy measurements. The [R49 report](docs/alpha-2-rendering-49.zh-CN.md) checks picking against rendered poses, measures automatic draw grouping and follows a 540-step game replay on both Tide3D hosts. See the [R49 scorecard](docs/rendering-49/LUMEN-comparison.png) and [TransformBatch API](packages/three/README.md#animate-instances-in-rust). The [R48 report](docs/alpha-2-rendering-48.zh-CN.md) compares JS and Rust transform producers on the same build and tracks geometry reuse on scene re-entry. The [R47 report](docs/alpha-2-rendering-47.zh-CN.md) adds repeated scene switches and a [separate workload with 5,000 animated instances](examples/kinetic/README.md). See [the R46 results](docs/alpha-2-rendering-46.zh-CN.md) for a breakdown of the iridescent glass scene.
 
@@ -111,10 +123,10 @@ Build a complete scene and its behavior in Rust, with no JS engine in the native
 
 The [cross-platform JS runner](tools/three/native/README.md) packages a three.js r188 scene once for macOS, iOS, Android and the web. QuickJS executes the bundle on native hosts. A shared Rust renderer submits to Metal, Vulkan or WebGPU. Keep `import * as THREE from 'three'`, `new THREE.WebGLRenderer()` and the original scene code for the supported subset. The [browser package](packages/three/README.md) also works independently with import maps or Vite.
 
-With the toolchains and sibling three.js checkout described in the runner guide, try the same TypeScript entry on desktop and web.
+With the toolchains described in the runner guide, try the same TypeScript entry on desktop and web.
 
 ```sh
-npm install --prefix tools/three/native
+npm ci --prefix tools/three/native
 node tools/three/native/run.mjs macos tools/three/starter/main.ts
 node tools/three/native/run.mjs web tools/three/starter/main.ts
 ```

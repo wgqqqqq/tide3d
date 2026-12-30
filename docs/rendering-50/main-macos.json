@@ -1,0 +1,902 @@
+{
+  "baseline": "a164a2e236e35e614fc32bf63428cbdb76aac0de",
+  "files": [
+    "packages/engine/game.js",
+    "packages/three/scene.js",
+    "packages/three/scene-materials.js"
+  ],
+  "route": "main",
+  "host": "macos",
+  "ticks": 1320,
+  "inputHash": "2c9bfc1ed51f3524b062be4b05193769013b9f9f059e33a7f5a484c8264132aa",
+  "engineId": "7a0f55b77fef1b53b955f604bec8f9803fcb21c6503094240bd2f8ed2a287467",
+  "A": "cf15e69e707f4d74865a6704c469ef99a8bf7b6e5d88c68f81c329c107818e1f",
+  "B": "ab86fa4857e2c41a2a8f7b9fda248476cf4f70cfa8782e0b0c0159aa5b56a3c9",
+  "runs": [
+    {
+      "label": "A",
+      "png": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "frames": 1320,
+      "replayLagMs": 380.8885,
+      "steppedFrames": 1320,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 74.04733300000001,
+      "deviceSetupMs": 10.009041,
+      "firstMs": 62.4114,
+      "elapsedMs": 22380.8885,
+      "completedFps": 58.9789,
+      "draws": {
+        "mean": 59.4318,
+        "median": 60,
+        "p95": 62,
+        "p99": 62,
+        "max": 62
+      },
+      "triangles": {
+        "mean": 32756.8303,
+        "median": 33412,
+        "p95": 35276,
+        "p99": 35676,
+        "max": 35700
+      },
+      "logicMs": {
+        "mean": 2.3801,
+        "median": 2.1072,
+        "p95": 3.14,
+        "p99": 10.5249,
+        "max": 18.7537
+      },
+      "matrixMs": {
+        "mean": 1.2128,
+        "median": 1.1501,
+        "p95": 1.5238,
+        "p99": 2.6939,
+        "max": 22.7759
+      },
+      "batchMs": {
+        "mean": 3.5511,
+        "median": 3.4303,
+        "p95": 4.3258,
+        "p99": 6.5276,
+        "max": 14.5791
+      },
+      "syncMs": {
+        "mean": 0.908,
+        "median": 0.8483,
+        "p95": 1.2857,
+        "p99": 2.2833,
+        "max": 7.0313
+      },
+      "callbackMs": {
+        "mean": 10.7323,
+        "median": 10.2015,
+        "p95": 14.9938,
+        "p99": 20.7858,
+        "max": 59.5623
+      },
+      "submitMs": {
+        "mean": 0.0241,
+        "median": 0.0236,
+        "p95": 0.0385,
+        "p99": 0.0669,
+        "max": 0.2336
+      },
+      "cpuMs": {
+        "mean": 10.8918,
+        "median": 10.3612,
+        "p95": 15.2925,
+        "p99": 21.137,
+        "max": 59.8535
+      },
+      "waitMs": {
+        "mean": 3.534,
+        "median": 3.6603,
+        "p95": 5.3073,
+        "p99": 6.9214,
+        "max": 10.9137
+      },
+      "fullMs": {
+        "mean": 14.4258,
+        "median": 13.8917,
+        "p95": 18.7628,
+        "p99": 25.5223,
+        "max": 66.7749
+      },
+      "intervalMs": {
+        "mean": 16.9564,
+        "median": 16.6631,
+        "p95": 18.9263,
+        "p99": 25.5233,
+        "max": 66.7757
+      },
+      "afterCompletionMs": {
+        "mean": 2.5313,
+        "median": 2.6438,
+        "p95": 5.2705,
+        "p99": 6.2685,
+        "max": 8.2211
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 109,
+      "longIntervals": 14,
+      "longAfterOverBudget": 14,
+      "longest": [
+        {
+          "tick": 552,
+          "intervalMs": 66.7757,
+          "logicMs": 18.7537,
+          "cpuMs": 59.8535,
+          "submitMs": 0.0325,
+          "waitMs": 6.9214,
+          "fullMs": 66.7749,
+          "afterCompletionMs": 0.0008
+        },
+        {
+          "tick": 1,
+          "intervalMs": 62.4121,
+          "logicMs": 10.1651,
+          "cpuMs": 55.2316,
+          "submitMs": 0.2336,
+          "waitMs": 7.1797,
+          "fullMs": 62.4114,
+          "afterCompletionMs": 0.0007
+        },
+        {
+          "tick": 553,
+          "intervalMs": 48.7799,
+          "logicMs": 3.2195,
+          "cpuMs": 42.037,
+          "submitMs": 0.0342,
+          "waitMs": 6.7421,
+          "fullMs": 48.7791,
+          "afterCompletionMs": 0.0008
+        },
+        {
+          "tick": 397,
+          "intervalMs": 31.7818,
+          "logicMs": 6.6214,
+          "cpuMs": 29.3895,
+          "submitMs": 0.0939,
+          "waitMs": 2.3913,
+          "fullMs": 31.7808,
+          "afterCompletionMs": 0.001
+        },
+        {
+          "tick": 168,
+          "intervalMs": 31.6369,
+          "logicMs": 3.2531,
+          "cpuMs": 25.9135,
+          "submitMs": 0.0313,
+          "waitMs": 5.7227,
+          "fullMs": 31.6362,
+          "afterCompletionMs": 0.0006
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "png": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "frames": 1320,
+      "replayLagMs": 163.4853,
+      "steppedFrames": 1320,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 73.945667,
+      "deviceSetupMs": 9.609791,
+      "firstMs": 66.2244,
+      "elapsedMs": 22163.4853,
+      "completedFps": 59.5574,
+      "draws": {
+        "mean": 59.4318,
+        "median": 60,
+        "p95": 62,
+        "p99": 62,
+        "max": 62
+      },
+      "triangles": {
+        "mean": 32756.8303,
+        "median": 33412,
+        "p95": 35276,
+        "p99": 35676,
+        "max": 35700
+      },
+      "logicMs": {
+        "mean": 2.3723,
+        "median": 2.101,
+        "p95": 3.0189,
+        "p99": 10.6611,
+        "max": 13.5807
+      },
+      "matrixMs": {
+        "mean": 1.1875,
+        "median": 1.1355,
+        "p95": 1.4462,
+        "p99": 1.9017,
+        "max": 23.9328
+      },
+      "batchMs": {
+        "mean": 2.8683,
+        "median": 2.781,
+        "p95": 3.3886,
+        "p99": 4.5823,
+        "max": 9.955
+      },
+      "syncMs": {
+        "mean": 0.89,
+        "median": 0.8381,
+        "p95": 1.223,
+        "p99": 1.7352,
+        "max": 7.097
+      },
+      "callbackMs": {
+        "mean": 9.6373,
+        "median": 9.1611,
+        "p95": 12.2308,
+        "p99": 18.6584,
+        "max": 48.4804
+      },
+      "submitMs": {
+        "mean": 0.0248,
+        "median": 0.0232,
+        "p95": 0.0411,
+        "p99": 0.0723,
+        "max": 0.243
+      },
+      "cpuMs": {
+        "mean": 9.7981,
+        "median": 9.317,
+        "p95": 12.452,
+        "p99": 18.811,
+        "max": 56.3246
+      },
+      "waitMs": {
+        "mean": 3.3833,
+        "median": 3.1635,
+        "p95": 5.6985,
+        "p99": 7.0192,
+        "max": 15.3411
+      },
+      "fullMs": {
+        "mean": 13.1814,
+        "median": 12.7247,
+        "p95": 16.4548,
+        "p99": 22.5503,
+        "max": 66.2244
+      },
+      "intervalMs": {
+        "mean": 16.793,
+        "median": 16.6444,
+        "p95": 18.8857,
+        "p99": 22.5508,
+        "max": 66.2251
+      },
+      "afterCompletionMs": {
+        "mean": 3.6119,
+        "median": 3.7982,
+        "p95": 6.712,
+        "p99": 8.0673,
+        "max": 9.1137
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 61,
+      "longIntervals": 6,
+      "longAfterOverBudget": 6,
+      "longest": [
+        {
+          "tick": 1,
+          "intervalMs": 66.2251,
+          "logicMs": 10.1549,
+          "cpuMs": 56.3246,
+          "submitMs": 0.243,
+          "waitMs": 9.8998,
+          "fullMs": 66.2244,
+          "afterCompletionMs": 0.0007
+        },
+        {
+          "tick": 625,
+          "intervalMs": 35.1778,
+          "logicMs": 11.6892,
+          "cpuMs": 30.8332,
+          "submitMs": 0.0297,
+          "waitMs": 4.344,
+          "fullMs": 35.1773,
+          "afterCompletionMs": 0.0005
+        },
+        {
+          "tick": 387,
+          "intervalMs": 28.1375,
+          "logicMs": 8.8118,
+          "cpuMs": 24.2857,
+          "submitMs": 0.0674,
+          "waitMs": 3.8513,
+          "fullMs": 28.137,
+          "afterCompletionMs": 0.0005
+        },
+        {
+          "tick": 290,
+          "intervalMs": 26.4489,
+          "logicMs": 2.5758,
+          "cpuMs": 11.1059,
+          "submitMs": 0.0263,
+          "waitMs": 15.3411,
+          "fullMs": 26.447,
+          "afterCompletionMs": 0.0019
+        },
+        {
+          "tick": 241,
+          "intervalMs": 25.941,
+          "logicMs": 13.5807,
+          "cpuMs": 22.6317,
+          "submitMs": 0.0516,
+          "waitMs": 3.3086,
+          "fullMs": 25.9403,
+          "afterCompletionMs": 0.0008
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "png": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "frames": 1320,
+      "replayLagMs": 201.5369,
+      "steppedFrames": 1320,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 74.526375,
+      "deviceSetupMs": 10.189,
+      "firstMs": 67.1065,
+      "elapsedMs": 22201.5369,
+      "completedFps": 59.4553,
+      "draws": {
+        "mean": 59.4318,
+        "median": 60,
+        "p95": 62,
+        "p99": 62,
+        "max": 62
+      },
+      "triangles": {
+        "mean": 32756.8303,
+        "median": 33412,
+        "p95": 35276,
+        "p99": 35676,
+        "max": 35700
+      },
+      "logicMs": {
+        "mean": 2.3462,
+        "median": 2.0861,
+        "p95": 2.8596,
+        "p99": 10.538,
+        "max": 14.9487
+      },
+      "matrixMs": {
+        "mean": 1.1754,
+        "median": 1.1234,
+        "p95": 1.3542,
+        "p99": 2.2386,
+        "max": 26.64
+      },
+      "batchMs": {
+        "mean": 2.8253,
+        "median": 2.7559,
+        "p95": 3.3064,
+        "p99": 4.6788,
+        "max": 11.0555
+      },
+      "syncMs": {
+        "mean": 0.8642,
+        "median": 0.8124,
+        "p95": 1.1657,
+        "p99": 1.893,
+        "max": 7.198
+      },
+      "callbackMs": {
+        "mean": 9.5062,
+        "median": 9.0015,
+        "p95": 11.9578,
+        "p99": 18.6805,
+        "max": 50.6218
+      },
+      "submitMs": {
+        "mean": 0.0225,
+        "median": 0.021,
+        "p95": 0.0347,
+        "p99": 0.0636,
+        "max": 0.2272
+      },
+      "cpuMs": {
+        "mean": 9.6542,
+        "median": 9.1285,
+        "p95": 12.1592,
+        "p99": 18.9072,
+        "max": 58.1065
+      },
+      "waitMs": {
+        "mean": 4.0818,
+        "median": 4.3196,
+        "p95": 5.2324,
+        "p99": 6.2931,
+        "max": 10.4984
+      },
+      "fullMs": {
+        "mean": 13.736,
+        "median": 13.3813,
+        "p95": 16.8246,
+        "p99": 23.4572,
+        "max": 67.1065
+      },
+      "intervalMs": {
+        "mean": 16.8213,
+        "median": 16.6542,
+        "p95": 18.4325,
+        "p99": 23.4577,
+        "max": 67.1073
+      },
+      "afterCompletionMs": {
+        "mean": 3.0857,
+        "median": 3.2512,
+        "p95": 5.6716,
+        "p99": 7.1298,
+        "max": 8.2831
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 70,
+      "longIntervals": 7,
+      "longAfterOverBudget": 7,
+      "longest": [
+        {
+          "tick": 1,
+          "intervalMs": 67.1073,
+          "logicMs": 10.0129,
+          "cpuMs": 58.1065,
+          "submitMs": 0.2272,
+          "waitMs": 9,
+          "fullMs": 67.1065,
+          "afterCompletionMs": 0.0008
+        },
+        {
+          "tick": 1018,
+          "intervalMs": 37.1525,
+          "logicMs": 2.8749,
+          "cpuMs": 32.3538,
+          "submitMs": 0.0909,
+          "waitMs": 4.798,
+          "fullMs": 37.1518,
+          "afterCompletionMs": 0.0007
+        },
+        {
+          "tick": 1020,
+          "intervalMs": 33.6563,
+          "logicMs": 8.0632,
+          "cpuMs": 30.1654,
+          "submitMs": 0.0751,
+          "waitMs": 3.4899,
+          "fullMs": 33.6553,
+          "afterCompletionMs": 0.001
+        },
+        {
+          "tick": 1019,
+          "intervalMs": 31.3119,
+          "logicMs": 6.4148,
+          "cpuMs": 23.2663,
+          "submitMs": 0.0347,
+          "waitMs": 8.045,
+          "fullMs": 31.3113,
+          "afterCompletionMs": 0.0006
+        },
+        {
+          "tick": 1087,
+          "intervalMs": 28.3057,
+          "logicMs": 14.9487,
+          "cpuMs": 23.89,
+          "submitMs": 0.026,
+          "waitMs": 4.4146,
+          "fullMs": 28.3047,
+          "afterCompletionMs": 0.001
+        }
+      ]
+    },
+    {
+      "label": "A",
+      "png": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "frames": 1320,
+      "replayLagMs": 3189.3797,
+      "steppedFrames": 1320,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 81.736334,
+      "deviceSetupMs": 9.144458,
+      "firstMs": 88.2882,
+      "elapsedMs": 25189.3797,
+      "completedFps": 52.403,
+      "draws": {
+        "mean": 59.4318,
+        "median": 60,
+        "p95": 62,
+        "p99": 62,
+        "max": 62
+      },
+      "triangles": {
+        "mean": 32756.8303,
+        "median": 33412,
+        "p95": 35276,
+        "p99": 35676,
+        "max": 35700
+      },
+      "logicMs": {
+        "mean": 2.9356,
+        "median": 2.1659,
+        "p95": 5.8533,
+        "p99": 10.7121,
+        "max": 18.4174
+      },
+      "matrixMs": {
+        "mean": 1.4641,
+        "median": 1.2024,
+        "p95": 2.9492,
+        "p99": 4.362,
+        "max": 23.8485
+      },
+      "batchMs": {
+        "mean": 4.4203,
+        "median": 3.4891,
+        "p95": 8.8595,
+        "p99": 11.8316,
+        "max": 23.0785
+      },
+      "syncMs": {
+        "mean": 1.1771,
+        "median": 0.8741,
+        "p95": 2.7075,
+        "p99": 3.4728,
+        "max": 12.0083
+      },
+      "callbackMs": {
+        "mean": 13.3065,
+        "median": 10.4116,
+        "p95": 24.706,
+        "p99": 34.6088,
+        "max": 57.8289
+      },
+      "submitMs": {
+        "mean": 0.0314,
+        "median": 0.0274,
+        "p95": 0.0644,
+        "p99": 0.1222,
+        "max": 0.5166
+      },
+      "cpuMs": {
+        "mean": 13.5241,
+        "median": 10.5839,
+        "p95": 25.0763,
+        "p99": 35.0077,
+        "max": 65.8104
+      },
+      "waitMs": {
+        "mean": 3.3476,
+        "median": 3.1581,
+        "p95": 5.04,
+        "p99": 5.9756,
+        "max": 31.0332
+      },
+      "fullMs": {
+        "mean": 16.8716,
+        "median": 14.3261,
+        "p95": 29.9142,
+        "p99": 39.8015,
+        "max": 88.2882
+      },
+      "intervalMs": {
+        "mean": 19.086,
+        "median": 16.9191,
+        "p95": 30.0289,
+        "p99": 39.8021,
+        "max": 88.2892
+      },
+      "afterCompletionMs": {
+        "mean": 2.2129,
+        "median": 1.8913,
+        "p95": 5.9906,
+        "p99": 7.3665,
+        "max": 8.639
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 412,
+      "longIntervals": 166,
+      "longAfterOverBudget": 166,
+      "longest": [
+        {
+          "tick": 1,
+          "intervalMs": 88.2892,
+          "logicMs": 10.164,
+          "cpuMs": 57.255,
+          "submitMs": 0.2363,
+          "waitMs": 31.0332,
+          "fullMs": 88.2882,
+          "afterCompletionMs": 0.001
+        },
+        {
+          "tick": 751,
+          "intervalMs": 73.7795,
+          "logicMs": 9.4168,
+          "cpuMs": 65.8104,
+          "submitMs": 0.0594,
+          "waitMs": 7.9683,
+          "fullMs": 73.7788,
+          "afterCompletionMs": 0.0007
+        },
+        {
+          "tick": 752,
+          "intervalMs": 62.4466,
+          "logicMs": 7.454,
+          "cpuMs": 53.1966,
+          "submitMs": 0.0553,
+          "waitMs": 9.2492,
+          "fullMs": 62.4458,
+          "afterCompletionMs": 0.0008
+        },
+        {
+          "tick": 768,
+          "intervalMs": 47.6273,
+          "logicMs": 7.8907,
+          "cpuMs": 43.084,
+          "submitMs": 0.0557,
+          "waitMs": 4.5424,
+          "fullMs": 47.6264,
+          "afterCompletionMs": 0.001
+        },
+        {
+          "tick": 757,
+          "intervalMs": 45.8495,
+          "logicMs": 6.418,
+          "cpuMs": 41.4749,
+          "submitMs": 0.0989,
+          "waitMs": 4.3739,
+          "fullMs": 45.8488,
+          "afterCompletionMs": 0.0007
+        }
+      ]
+    },
+    {
+      "label": "diagnostic",
+      "png": "9622438f10c669c382f617e72f1b80628e684b33d776bc2389e15e9873a923cc",
+      "frames": 1320,
+      "breakdown": {
+        "materialMs": {
+          "mean": 2.0598,
+          "median": 1.8953,
+          "p95": 3.936,
+          "p99": 6.7555,
+          "max": 14.5997
+        },
+        "overlayMs": {
+          "mean": 0.3727,
+          "median": 0.3001,
+          "p95": 0.8115,
+          "p99": 1.4542,
+          "max": 5.224
+        },
+        "renderMs": {
+          "mean": 11.6359,
+          "median": 10.8649,
+          "p95": 20.5272,
+          "p99": 30.9299,
+          "max": 213.0216
+        },
+        "collectMs": {
+          "mean": 0.7973,
+          "median": 0.724,
+          "p95": 1.6006,
+          "p99": 2.9399,
+          "max": 6.8614
+        },
+        "viewMs": {
+          "mean": 1.6101,
+          "median": 1.413,
+          "p95": 3.2199,
+          "p99": 4.9569,
+          "max": 20.373
+        },
+        "classifyMs": {
+          "mean": 4.2772,
+          "median": 3.8141,
+          "p95": 7.7691,
+          "p99": 12.7162,
+          "max": 177.2203
+        },
+        "backendMs": {
+          "mean": 0.0178,
+          "median": 0.0113,
+          "p95": 0.0345,
+          "p99": 0.1252,
+          "max": 0.326
+        },
+        "nodesVisited": {
+          "mean": 1154.003,
+          "median": 1156,
+          "p95": 1203,
+          "p99": 1203,
+          "max": 1203
+        },
+        "otherCallbackMs": {
+          "mean": 2.481,
+          "median": 2.2295,
+          "p95": 4.5745,
+          "p99": 6.9673,
+          "max": 49.0878
+        }
+      },
+      "replayLagMs": 13172.6587,
+      "steppedFrames": 1320,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 83.406458,
+      "deviceSetupMs": 12.288541,
+      "firstMs": 74.2095,
+      "elapsedMs": 35172.6587,
+      "completedFps": 37.5292,
+      "draws": {
+        "mean": 59.4318,
+        "median": 60,
+        "p95": 62,
+        "p99": 62,
+        "max": 62
+      },
+      "triangles": {
+        "mean": 32756.8303,
+        "median": 33412,
+        "p95": 35276,
+        "p99": 35676,
+        "max": 35700
+      },
+      "logicMs": {
+        "mean": 5.021,
+        "median": 4.43,
+        "p95": 10.6033,
+        "p99": 21.7742,
+        "max": 36.2617
+      },
+      "matrixMs": {
+        "mean": 2.5266,
+        "median": 2.2685,
+        "p95": 4.9003,
+        "p99": 8.1726,
+        "max": 24.0918
+      },
+      "batchMs": {
+        "mean": 6.6846,
+        "median": 6.2445,
+        "p95": 11.8125,
+        "p99": 18.6568,
+        "max": 179.9875
+      },
+      "syncMs": {
+        "mean": 2.3027,
+        "median": 2.0292,
+        "p95": 4.4804,
+        "p99": 7.8412,
+        "max": 39.5412
+      },
+      "callbackMs": {
+        "mean": 21.5704,
+        "median": 20.2726,
+        "p95": 38.3523,
+        "p99": 55.9052,
+        "max": 223.4854
+      },
+      "submitMs": {
+        "mean": 0.0636,
+        "median": 0.0401,
+        "p95": 0.1513,
+        "p99": 0.42,
+        "max": 1.3245
+      },
+      "cpuMs": {
+        "mean": 22.0206,
+        "median": 20.7298,
+        "p95": 39.2489,
+        "p99": 57.3298,
+        "max": 223.7143
+      },
+      "waitMs": {
+        "mean": 4.2298,
+        "median": 4.3082,
+        "p95": 6.2608,
+        "p99": 10.9485,
+        "max": 53.1096
+      },
+      "fullMs": {
+        "mean": 26.2504,
+        "median": 24.6786,
+        "p95": 45.1509,
+        "p99": 66.1225,
+        "max": 276.8239
+      },
+      "intervalMs": {
+        "mean": 26.6378,
+        "median": 24.6777,
+        "p95": 45.2233,
+        "p99": 66.1232,
+        "max": 276.8246
+      },
+      "afterCompletionMs": {
+        "mean": 0.3959,
+        "median": 0.0008,
+        "p95": 3.0622,
+        "p99": 4.8365,
+        "max": 7.9513
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 1047,
+      "longIntervals": 637,
+      "longAfterOverBudget": 637,
+      "longest": [
+        {
+          "tick": 753,
+          "intervalMs": 276.8246,
+          "logicMs": 6.1036,
+          "cpuMs": 223.7143,
+          "submitMs": 0.038,
+          "waitMs": 53.1096,
+          "fullMs": 276.8239,
+          "afterCompletionMs": 0.0007
+        },
+        {
+          "tick": 1285,
+          "intervalMs": 115.0413,
+          "logicMs": 33.6964,
+          "cpuMs": 103.3864,
+          "submitMs": 0.0689,
+          "waitMs": 11.6544,
+          "fullMs": 115.0408,
+          "afterCompletionMs": 0.0005
+        },
+        {
+          "tick": 132,
+          "intervalMs": 94.6082,
+          "logicMs": 4.3871,
+          "cpuMs": 88.3243,
+          "submitMs": 0.0481,
+          "waitMs": 6.2831,
+          "fullMs": 94.6074,
+          "afterCompletionMs": 0.0008
+        },
+        {
+          "tick": 502,
+          "intervalMs": 92.1571,
+          "logicMs": 5.1234,
+          "cpuMs": 75.9095,
+          "submitMs": 0.0612,
+          "waitMs": 16.2467,
+          "fullMs": 92.1562,
+          "afterCompletionMs": 0.0009
+        },
+        {
+          "tick": 339,
+          "intervalMs": 86.0329,
+          "logicMs": 23.4882,
+          "cpuMs": 82.0081,
+          "submitMs": 0.059,
+          "waitMs": 4.024,
+          "fullMs": 86.0322,
+          "afterCompletionMs": 0.0007
+        }
+      ]
+    }
+  ]
+}
