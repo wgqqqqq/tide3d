@@ -20,6 +20,8 @@ pub struct DrawPlan {
     groups: Vec<DrawGroup>,
     ranges: Vec<Range<usize>>,
     edits: Vec<MatrixEdit>,
+    // Sorted draw ordinals, distinct from the individual dirty instance rows.
+    changed_draws: Vec<usize>,
     // Flat intrusive lists avoid a separate heap allocation per transform.
     heads: Vec<usize>,
     destinations: Vec<Destination>,
@@ -39,6 +41,7 @@ impl DrawPlan {
     pub fn resize(&mut self, count: usize) {
         if count != self.groups.len() {
             self.previous = None;
+            self.changed_draws.clear();
             self.groups.resize_with(count, DrawGroup::default);
             self.ranges.resize(count, 0..0);
         }
@@ -61,10 +64,14 @@ impl DrawPlan {
         mut resolve: impl FnMut(u32) -> Option<usize>,
     ) -> Option<DrawResolution> {
         self.edits.clear();
+        // Only ranges touched in the previous update can be nonempty.
+        // Avoid both clearing and rescanning the complete command list.
+        for draw in self.changed_draws.drain(..) {
+            self.ranges[draw] = 0..0;
+        }
         let previous = self.previous.take();
         let current = (topology, world.publication);
         let stats = if previous == Some(current) {
-            self.ranges.fill(0..0);
             DrawResolution {
                 indexed: self.destinations.len(),
                 resolved: 0,
@@ -116,7 +123,13 @@ impl DrawPlan {
                     self.edits.clear();
                     return None;
                 }
-                self.ranges[draw] = first..self.edits.len();
+                if first != self.edits.len() {
+                    self.ranges[draw] = first..self.edits.len();
+                    self.changed_draws.push(draw);
+                } else {
+                    // A resize can keep ranges from the old layout.
+                    self.ranges[draw] = 0..0;
+                }
             }
             DrawResolution {
                 indexed: 0,
@@ -125,6 +138,16 @@ impl DrawPlan {
         };
         self.previous = Some(current);
         Some(stats)
+    }
+
+    /// Draw ordinals with new matrices in the last successful update.
+    /// Returned in submission order, with each draw listed at most once.
+    pub fn changed_draws(&self) -> &[usize] {
+        if self.previous.is_some() {
+            &self.changed_draws
+        } else {
+            &[]
+        }
     }
 
     /// Sorted edits for a draw in the last successful update.
@@ -150,7 +173,6 @@ impl DrawPlan {
                 cursor = self.destinations[cursor].next;
             }
         }
-        self.ranges.fill(0..0);
         let mut write = |dst: &Destination| {
             let member = &mut self.groups[dst.draw].members[dst.row];
             let stamp = (dst.slot, *world.versions.get(dst.slot)?);
@@ -160,6 +182,7 @@ impl DrawPlan {
             let matrix = tree.world(dst.slot)?;
             let range = &mut self.ranges[dst.draw];
             if range.start == range.end {
+                self.changed_draws.push(dst.draw);
                 range.start = self.edits.len();
             }
             self.edits.push((dst.row, matrix.map(|x| x as f32)));
@@ -239,11 +262,16 @@ mod tests {
             assert_eq!(calls, if rebound { 68 } else { 0 });
             assert_eq!(stats.resolved, calls);
             assert_eq!(stats.indexed, 68 - calls);
+            let mut changed = vec![];
             for (i, group) in reference.iter_mut().enumerate() {
                 let mut edits = vec![];
                 assert!(group.update(&world, &tree, slot, &mut edits));
                 assert_eq!(plan.edits(i), edits, "tick {t} draw {i}");
+                if !edits.is_empty() {
+                    changed.push(i);
+                }
             }
+            assert_eq!(plan.changed_draws(), changed, "tick {t}");
             // A second submission of one publication cannot replay prior edits.
             plan.update(&world, &tree, generation, |_| panic!("unexpected rebind"))
                 .unwrap();
@@ -265,12 +293,18 @@ mod tests {
             plan.update(&world, &tree, 0, |id| (id == 1).then_some(1))
                 .is_none()
         );
+        assert!(plan.changed_draws().is_empty());
         assert!(plan.edits(0).is_empty());
         let bind = |id| Some(id as usize);
         plan.update(&world, &tree, 0, bind).unwrap();
+        assert_eq!(plan.changed_draws(), [0, 1]);
         assert_eq!(plan.edits(0)[0].1[13], 2.);
         assert_eq!(plan.edits(1)[0].1[13], 1.);
         plan.resize(1);
+        assert!(plan.changed_draws().is_empty());
+        plan.update(&world, &tree, 0, bind).unwrap();
+        assert!(plan.edits(0).is_empty());
+        assert!(plan.changed_draws().is_empty());
         plan.replace(0, [0]);
         plan.update(&world, &tree, 0, bind).unwrap();
         assert_eq!(plan.edits(0)[0].1[13], 1.);

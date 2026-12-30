@@ -22,7 +22,7 @@ pub(super) enum Op {
 #[derive(Default)]
 struct FrameData {
     ops: Vec<Op>,
-    // Web appends the final unflushed shader chain to the canvas encoder.
+    // Web appends the final unflushed camera and shader chain to the canvas encoder.
     // Native owns separate offscreen and presentation submissions.
     #[cfg(any(target_arch = "wasm32", test))]
     canvas_start: usize,
@@ -73,10 +73,6 @@ pub(super) fn camera(view: &[f32], palette: &[f32], triangles: u64) {
                 view.to_vec(),
                 palette.to_vec(),
             ));
-            #[cfg(any(target_arch = "wasm32", test))]
-            {
-                frame.canvas_start = frame.ops.len();
-            }
         }
     });
 }
@@ -155,6 +151,20 @@ pub struct Counts {
     passes: usize,
 }
 
+// Ordered texture copies use the very same encoder as the surrounding passes.
+fn pass_encoder<'a>(
+    on_canvas: bool,
+    device: &wgpu::Device,
+    canvas: &'a mut wgpu::CommandEncoder,
+    offscreen: &'a mut Option<wgpu::CommandEncoder>,
+) -> &'a mut wgpu::CommandEncoder {
+    if on_canvas {
+        canvas
+    } else {
+        offscreen.get_or_insert_with(|| device.create_command_encoder(&Default::default()))
+    }
+}
+
 impl Player {
     /// Pairs of pass count and input triangles, from actual replay. Export
     /// once after draining, without calling JS in the middle of a frame.
@@ -197,8 +207,7 @@ impl Player {
                 Op::Buffer(id, bytes) => self.targets.buffer(device, *id, bytes)?,
                 Op::Image(meta, bytes) => self.targets.image(device, queue, *meta, bytes)?,
                 Op::Patch(meta, bytes) => {
-                    let enc = offscreen
-                        .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+                    let enc = pass_encoder(index >= canvas_start, device, encoder, &mut offscreen);
                     self.targets.patch_image(device, enc, *meta, bytes)?;
                 }
                 Op::Program(v, f, params) => self.targets.program(device, format, v, f, params)?,
@@ -217,6 +226,13 @@ impl Player {
                             view,
                             palette,
                         )?;
+                    } else if cfg!(target_arch = "wasm32") {
+                        // Explicit flush records select the same camera boundary
+                        // as live Web execution, even with an intervening upload.
+                        let enc =
+                            pass_encoder(index >= canvas_start, device, encoder, &mut offscreen);
+                        self.targets
+                            .encode_scene(&mut self.bridge, enc, *id, view, palette)?;
                     } else {
                         self.targets.scene(&mut self.bridge, *id, view, palette)?;
                     }
@@ -247,13 +263,8 @@ impl Player {
                             values,
                         )?;
                     } else {
-                        let enc = if index >= canvas_start {
-                            &mut *encoder
-                        } else {
-                            offscreen.get_or_insert_with(|| {
-                                device.create_command_encoder(&Default::default())
-                            })
-                        };
+                        let enc =
+                            pass_encoder(index >= canvas_start, device, encoder, &mut offscreen);
                         self.targets
                             .encode_offscreen(device, queue, enc, *id, cmd, values)?;
                     }
@@ -278,7 +289,7 @@ impl Player {
 mod tests {
     use super::*;
     #[test]
-    fn only_the_last_unflushed_shader_chain_joins_web_presentation() {
+    fn only_the_last_unflushed_camera_and_shader_chain_joins_web_presentation() {
         let mut capture = Recorder::start().unwrap();
         let pass = |id| record(|| Op::Pass(id, vec![], vec![]));
         pass(1);
@@ -289,7 +300,7 @@ mod tests {
         record(|| Op::Image([4, 1, 1, 0], vec![0; 4]));
         pass(0);
         capture.finish_frame().unwrap();
-        assert_eq!(capture.frames[0].canvas_start, 3);
+        assert_eq!(capture.frames[0].canvas_start, 2);
         pass(5);
         flush(); // completion or skipped canvas
         pass(6);
@@ -298,9 +309,29 @@ mod tests {
         capture.finish_frame().unwrap();
         assert_eq!(capture.frames[1].canvas_start, 4);
         pass(7);
+        record(|| Op::Patch([4, 0, 0, 1], vec![255; 4]));
         pass(0);
         capture.finish_frame().unwrap();
         assert_eq!(capture.frames[2].canvas_start, 0);
+
+        target(8);
+        camera(&[], &[], 1);
+        flush(); // immediate camera or write to shared scene buffers
+        batch(|| BatchOp::Remove(3));
+        target(9);
+        camera(&[], &[], 1);
+        pass(10);
+        pass(0);
+        capture.finish_frame().unwrap();
+        assert_eq!(capture.frames[3].canvas_start, 2);
+
+        target(11);
+        camera(&[], &[], 1);
+        pass(12);
+        flush(); // camera and filters before a separate canvas submit
+        pass(0);
+        capture.finish_frame().unwrap();
+        assert_eq!(capture.frames[4].canvas_start, 3);
     }
 
     #[test]

@@ -20,11 +20,35 @@ struct Batch {
 #[derive(Default)]
 struct List {
     batches: Vec<Batch>,
+    commands: Vec<usize>,
     plan: DrawPlan,
     resolution: DrawResolution,
     matrices: Vec<f32>,
     colors: Vec<f32>,
     tints: Vec<(Option<usize>, [f32; 3])>,
+}
+
+// Matrix changes come from the tree, slot and tint edits from the SDK.
+// Both streams are sorted and unique. Consume their union once in the
+// original draw order, without allocating or revisiting clean batches.
+fn changed_commands<'a>(
+    mut matrices: &'a [usize],
+    mut commands: &'a [usize],
+) -> impl Iterator<Item = usize> + 'a {
+    std::iter::from_fn(move || {
+        let draw = match (matrices.first(), commands.first()) {
+            (Some(a), Some(b)) => *a.min(b),
+            (Some(a), None) | (None, Some(a)) => *a,
+            (None, None) => return None,
+        };
+        if matrices.first() == Some(&draw) {
+            matrices = &matrices[1..];
+        }
+        if commands.first() == Some(&draw) {
+            commands = &commands[1..];
+        }
+        Some(draw)
+    })
 }
 
 impl List {
@@ -34,6 +58,7 @@ impl List {
         if count > self.batches.len() + rows.len() / 8 {
             return Err(bad);
         }
+        self.commands.clear();
         self.batches.truncate(count);
         self.plan.resize(count);
         self.colors.clear();
@@ -56,6 +81,7 @@ impl List {
             }
             let (items, rest) = body.split_at(n * 4);
             let entries = items.as_chunks::<4>().0;
+            self.commands.push(i);
             next = i + 1;
             rows = rest;
             if patch {
@@ -119,8 +145,11 @@ impl List {
     }
 
     fn submit(&mut self, host: &mut crate::Host) -> Result<[usize; 6], String> {
-        let (mut total, mut patched, mut skipped, mut instances) = (0, 0, 0, 0);
-        for (index, b) in self.batches.iter_mut().enumerate() {
+        let (mut total, mut patched, mut instances) = (0, 0, 0);
+        let mut skipped = self.batches.len();
+        for index in changed_commands(self.plan.changed_draws(), &self.commands) {
+            skipped -= 1;
+            let b = &mut self.batches[index];
             let edits = self.plan.edits(index);
             let bytes = if let Some(from) = b.pending.take() {
                 self.matrices.clear();
@@ -142,10 +171,8 @@ impl List {
                     edits,
                     &self.tints[range],
                 )?
-            } else if edits.is_empty() {
-                skipped += 1;
-                continue;
             } else {
+                debug_assert!(!edits.is_empty());
                 patched += edits.len();
                 host.bridge
                     .sync_matrix_edits(b.id, b.slot, b.count, edits)?
@@ -214,6 +241,18 @@ pub(super) fn bind<'js>(
 mod tests {
     use super::*;
     #[test]
+    fn native_and_sdk_edits_merge_once_in_command_order() {
+        let indices = |a: &[usize], b: &[usize]| changed_commands(a, b).collect::<Vec<_>>();
+        assert!(indices(&[], &[]).is_empty());
+        assert_eq!(indices(&[1, 3], &[]), [1, 3]);
+        assert_eq!(indices(&[], &[0, 5]), [0, 5]);
+        assert_eq!(
+            indices(&[0, 2, 5, 7], &[1, 2, 4, 7, 8]),
+            [0, 1, 2, 4, 5, 7, 8]
+        );
+    }
+
+    #[test]
     fn sparse_tint_packets_validate_identity_order_bounds_and_slots() {
         let full = [
             0., 3., 5., 3., 10., 1., 0., 1., 11., 1., 0., 1., 12., 1., 0., 1.,
@@ -227,6 +266,7 @@ mod tests {
         let mut list = base();
         list.prepare(1, &[0., 3., 2., -2., 1., 0.1, 0.2, 0.3])
             .unwrap();
+        assert_eq!(list.commands, [0]);
         assert_eq!(list.tints, [(Some(1), [0.1, 0.2, 0.3])]);
         assert!(list.colors.is_empty());
         let b = &mut list.batches[0];
@@ -274,8 +314,11 @@ mod tests {
         }
         list.prepare(2, &[a, b].concat()).unwrap();
         assert_eq!(list.colors.len(), 6);
+        assert_eq!(list.commands, [0, 1]);
         list.prepare(2, &[]).unwrap();
+        assert!(list.commands.is_empty());
         list.prepare(2, &b).unwrap();
+        assert_eq!(list.commands, [1]);
         assert_eq!(list.colors.len(), 3);
         assert!(list.prepare(2, &[b, a].concat()).is_err());
         list.prepare(0, &[]).unwrap();

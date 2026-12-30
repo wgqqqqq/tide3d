@@ -1,4 +1,6 @@
+mod commands;
 use super::{Bridge, packet::PreparedScene};
+use commands::Commands;
 use std::{
     sync::{Arc, Mutex},
     task::{Poll, Waker},
@@ -199,9 +201,8 @@ impl Simulation {
 #[wasm_bindgen]
 pub struct Backend {
     surface: Surface,
-    bridge: Bridge,
+    commands: Commands,
     grouped: bool,
-    passes: Option<tide3d::wgpu::CommandEncoder>,
     targets: super::targets::Targets,
     target_palette: super::materials::CameraPalette,
 }
@@ -212,22 +213,11 @@ pub async fn connect(canvas: HtmlCanvasElement) -> Result<Backend, JsValue> {
     let bridge = Bridge::new(&surface.device, &surface.queue);
     Ok(Backend {
         surface,
-        bridge,
+        commands: Commands::new(bridge),
         grouped: false,
-        passes: None,
         targets: Default::default(),
         target_palette: Default::default(),
     })
-}
-
-impl Backend {
-    fn flush_passes(&mut self) {
-        if let Some(encoder) = self.passes.take() {
-            self.surface.queue.submit([encoder.finish()]);
-            #[cfg(feature = "frame-tape")]
-            super::tape::flush();
-        }
-    }
 }
 
 #[wasm_bindgen]
@@ -237,11 +227,11 @@ impl Backend {
         self.targets.pass_stats().map(|n| n as f64).to_vec()
     }
 
-    /// One synchronous chain may share an encoder across adjacent shader
-    /// passes. Ordinary render() calls outside a chain still submit immediately.
+    /// One synchronous chain may share an encoder across an offscreen
+    /// camera and adjacent shader passes. Ordinary render() calls outside a chain still submit immediately.
     pub fn group_passes(&mut self, enable: bool) -> bool {
         if !enable {
-            self.flush_passes();
+            self.commands.flush();
         }
         std::mem::replace(&mut self.grouped, enable)
     }
@@ -272,6 +262,31 @@ impl Backend {
             )
             .map_err(error)
     }
+    /// Copy changed RGBA8 rows after any draws sampling the previous revision.
+    pub fn target_image_patch(
+        &mut self,
+        id: u32,
+        x: u32,
+        y: u32,
+        width: u32,
+        pixels: &[u32],
+    ) -> Result<(), JsValue> {
+        let device = &self.surface.device;
+        let encoder = self
+            .commands
+            .pending
+            .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+        let result = self.targets.patch_image(
+            device,
+            encoder,
+            [id, x, y, width],
+            bytemuck::cast_slice(pixels),
+        );
+        if !self.grouped || result.is_err() {
+            self.commands.flush();
+        }
+        result.map_err(error)
+    }
     pub fn target_program(&mut self, vs: &str, fs: &str, params: &[u32]) -> Result<(), JsValue> {
         self.targets
             .program(
@@ -286,7 +301,7 @@ impl Backend {
     pub fn target_layer(&mut self, id: u32, commands: &[u32], data: &[f32]) -> Result<(), JsValue> {
         self.targets
             .stage_layer(
-                &mut self.bridge,
+                self.commands.edit(),
                 self.surface.config.format,
                 id,
                 commands,
@@ -301,9 +316,8 @@ impl Backend {
         view: &[f32],
         palette: &[f32],
     ) -> Result<bool, JsValue> {
-        self.flush_passes();
-        self.targets
-            .scene(&mut self.bridge, id, view, palette)
+        self.commands
+            .camera(&self.targets, self.grouped, id, view, palette)
             .map_err(error)?;
         Ok(true)
     }
@@ -316,10 +330,10 @@ impl Backend {
         count: f64,
         data: &[f32],
     ) -> Result<f64, JsValue> {
-        self.flush_passes();
         self.target_palette
             .submit(id, base, count, data, |palette| {
-                self.targets.scene(&mut self.bridge, id, view, palette)
+                self.commands
+                    .camera(&self.targets, self.grouped, id, view, palette)
             })
             .map_err(error)
     }
@@ -337,7 +351,8 @@ impl Backend {
             // content changes. Never reuse an encoder across camera draws.
             let device = &self.surface.device;
             let encoder = self
-                .passes
+                .commands
+                .pending
                 .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
             self.targets
                 .encode_offscreen(device, &self.surface.queue, encoder, id, commands, data)
@@ -359,13 +374,15 @@ impl Backend {
         } else {
             self.surface.resize(w, h);
             let record = |frame: tide3d::Frame<'_>| self.targets.draw(frame, id, commands, data);
-            if self.passes.is_none() {
+            if self.commands.pending.is_none() {
                 return self.surface.draw(record);
             }
             // Targets validates the entire draw before opening the canvas pass.
             // On rejection or a skipped canvas, submit the accepted prefix now.
-            let result = self.surface.draw_with_passes(&mut self.passes, record);
-            self.flush_passes();
+            let result = self
+                .surface
+                .draw_with_passes(&mut self.commands.pending, record);
+            self.commands.flush();
             result
         }
     }
@@ -381,7 +398,8 @@ impl Backend {
         map_id: u32,
         flags: u32,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .upload_sampled(id, vertices, indices, width, height, rgba, map_id, flags)
             .map_err(error)
     }
@@ -393,20 +411,21 @@ impl Backend {
         flags: u32,
         bytes: &[u8],
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .mip_base(id, width, height, flags, bytes)
             .map_err(error)
     }
     pub fn environment_retain(&mut self) -> Result<u32, JsValue> {
-        self.bridge.environment_retain().map_err(error)
+        self.commands.edit().environment_retain().map_err(error)
     }
 
     pub fn environment_bind(&mut self, id: u32) -> bool {
-        self.bridge.environment_bind(id)
+        self.commands.edit().environment_bind(id)
     }
 
     pub fn environment_release(&mut self, id: u32) {
-        self.bridge.environment_release(id);
+        self.commands.edit().environment_release(id);
     }
 
     pub fn environment_image(
@@ -417,7 +436,8 @@ impl Backend {
         srgb: bool,
         flip_y: bool,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .environment_image(width, height, pixels, srgb, flip_y)
             .map_err(error)
     }
@@ -428,12 +448,16 @@ impl Backend {
         pixels: &[u8],
         srgb: bool,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .projector_image(width, height, pixels, srgb)
             .map_err(error)
     }
     pub fn environment_sky(&mut self, inputs: &[f32], sigma: f32) -> Result<(), JsValue> {
-        self.bridge.environment_sky(inputs, sigma).map_err(error)
+        self.commands
+            .edit()
+            .environment_sky(inputs, sigma)
+            .map_err(error)
     }
     pub fn environment_cube(
         &mut self,
@@ -443,7 +467,8 @@ impl Backend {
         srgb: bool,
         sigma: f32,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .environment_cube(side, pixels, hdr, srgb, sigma)
             .map_err(error)
     }
@@ -455,12 +480,14 @@ impl Backend {
         flip_y: bool,
         transmission: bool,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .environment_hdr_probe(width, height, pixels, flip_y, transmission)
             .map_err(error)
     }
     pub fn environment_light(&mut self, intensity: f32, rotation: f32) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .environment_light(intensity, rotation)
             .map_err(error)
     }
@@ -471,7 +498,8 @@ impl Backend {
         height: u32,
         pixels: &[u8],
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .pbr_image(id, width, height, pixels)
             .map_err(error)
     }
@@ -486,7 +514,8 @@ impl Backend {
         emission: u32,
         ao: u32,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .pbr_ao(id, rough, metal, normal, params, emission, ao)
             .map_err(error)
     }
@@ -498,7 +527,8 @@ impl Backend {
         pixels: &[u8],
         srgb: bool,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .pbr_texture(id, width, height, pixels, Some(srgb))
             .map_err(error)
     }
@@ -508,7 +538,10 @@ impl Backend {
         images: &[u32],
         params: &[f32],
     ) -> Result<(), JsValue> {
-        self.bridge.physical_maps(id, images, params).map_err(error)
+        self.commands
+            .edit()
+            .physical_maps(id, images, params)
+            .map_err(error)
     }
     pub fn pbr_maps(
         &mut self,
@@ -519,7 +552,8 @@ impl Backend {
         params: &[f32],
         emission: u32,
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .pbr_maps(id, rough, metal, normal, params, emission)
             .map_err(error)
     }
@@ -531,21 +565,25 @@ impl Backend {
         uniforms: &[f32],
         pixels: &[u8],
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .shade(id, program, rest, uniforms, pixels)
             .map_err(error)
     }
     pub fn pose(&mut self, id: u32, rest: &[f32], bones: &[f32]) -> Result<(), JsValue> {
-        self.bridge.pose(id, rest, bones).map_err(error)
+        self.commands.edit().pose(id, rest, bones).map_err(error)
     }
     pub fn update_indices(&mut self, id: u32, indices: &[u32]) -> Result<(), JsValue> {
-        self.bridge.update_indices(id, indices).map_err(error)
+        self.commands
+            .edit()
+            .update_indices(id, indices)
+            .map_err(error)
     }
     pub fn residency(&self) -> Vec<f64> {
-        self.bridge.residency().to_vec()
+        self.commands.read().residency().to_vec()
     }
     pub fn remove(&mut self, id: u32) {
-        self.bridge.remove(id);
+        self.commands.edit().remove(id);
     }
     pub fn sync(
         &mut self,
@@ -555,7 +593,8 @@ impl Backend {
         transforms: &[f32],
         colors: &[f32],
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
@@ -565,7 +604,8 @@ impl Backend {
         program: &[f64],
         attributes: &[f64],
     ) -> Result<(), JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .transform_setup(id, program, attributes)
             .map_err(error)
     }
@@ -576,7 +616,8 @@ impl Backend {
         parent: &[f32],
         time: f64,
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .transform_sync(id, slot, parent, time)
             .map_err(error)
     }
@@ -590,14 +631,15 @@ impl Backend {
         words: u32,
     ) -> Result<WebKernel, JsValue> {
         let inner = self
-            .bridge
+            .commands
+            .edit()
             .create_kernel(shader, groups, [state, data, control], words)
             .map_err(error)?;
         Ok(WebKernel { inner })
     }
     pub fn advance_kernel(&mut self, kernel: &mut WebKernel, steps: u32) -> Result<usize, JsValue> {
-        self.flush_passes();
-        self.bridge
+        self.commands
+            .edit()
             .advance_kernel(&mut kernel.inner, steps)
             .map_err(error)
     }
@@ -610,8 +652,8 @@ impl Backend {
         count: u32,
         steps: u32,
     ) -> Result<usize, JsValue> {
-        self.flush_passes();
-        self.bridge
+        self.commands
+            .edit()
             .run_kernel(&mut kernel.inner, id, slot, count, steps)
             .map_err(error)
     }
@@ -623,13 +665,17 @@ impl Backend {
         bounds: &[f32],
         values: &[f32],
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .sync_autonomous(id, slot, bounds, values)
             .map_err(error)
     }
 
     pub fn seek_autonomous(&mut self, id: u32, tick: u32) -> Result<usize, JsValue> {
-        self.bridge.seek_autonomous(id, tick).map_err(error)
+        self.commands
+            .edit()
+            .seek_autonomous(id, tick)
+            .map_err(error)
     }
 
     pub fn sync_flow(
@@ -639,7 +685,8 @@ impl Backend {
         parent: &[f32],
         flow: &super::flow::FlowBatch,
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .sync_source(id, slot, parent, flow)
             .map_err(error)
     }
@@ -651,7 +698,8 @@ impl Backend {
         parent: &[f32],
         network: &super::network::NetworkBatch,
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .sync_source(id, slot, parent, network)
             .map_err(error)
     }
@@ -663,7 +711,8 @@ impl Backend {
         parent: &[f32],
         regions: &super::network::RegionBatch,
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .sync_regions(id, slot, parent, regions)
             .map_err(error)
     }
@@ -675,7 +724,8 @@ impl Backend {
         transforms: &[f32],
         colors: &[f32],
     ) -> Result<usize, JsValue> {
-        self.bridge
+        self.commands
+            .edit()
             .sync_channel(id, parent, transforms, colors)
             .map_err(error)
     }
@@ -685,24 +735,25 @@ impl Backend {
         palette: &[f32],
     ) -> Result<Vec<u32>, JsValue> {
         let (made, resident) = self
-            .bridge
+            .commands
+            .edit()
             .prewarm_pipelines(self.surface.config.format, view, palette)
             .map_err(error)?;
         Ok(vec![made as u32, resident as u32])
     }
 
     pub fn frame_uploads(&self) -> Vec<f64> {
-        super::frame_uploads(&self.bridge.frame_graph())
+        super::frame_uploads(&self.commands.read().frame_graph())
             .map(|x| x as f64)
             .to_vec()
     }
 
     pub fn raster_pipeline_creations(&self) -> usize {
-        self.bridge.frame_graph().raster_pipeline_creations
+        self.commands.read().frame_graph().raster_pipeline_creations
     }
 
     pub fn raster_pipeline_count(&self) -> usize {
-        self.bridge.frame_graph().raster_pipeline_count
+        self.commands.read().frame_graph().raster_pipeline_count
     }
 
     pub fn render(
@@ -712,31 +763,29 @@ impl Backend {
         view: &[f32],
         palette: &[f32],
     ) -> Result<bool, JsValue> {
-        self.flush_passes();
+        let scene = self.commands.edit();
         self.surface.resize(width, height);
-        let result = self
-            .surface
-            .draw(|frame| self.bridge.draw(frame, view, palette));
-        self.bridge.layer = None;
+        let result = self.surface.draw(|frame| scene.draw(frame, view, palette));
+        scene.layer = None;
         result
     }
     /// Wait for queued work and callback delivery. This includes host latency.
     pub fn completion(&mut self) -> JsValue {
-        self.flush_passes();
+        self.commands.flush();
         wait_for_queue(&self.surface.queue)
     }
 
     pub fn path(&self) -> String {
-        self.bridge.path()
+        self.commands.read().path()
     }
     pub fn draws(&self) -> usize {
-        self.bridge.draws()
+        self.commands.read().draws()
     }
     pub fn instances(&self) -> usize {
-        self.bridge.instances()
+        self.commands.read().instances()
     }
     pub fn dispatches(&self) -> u32 {
-        self.bridge.dispatches()
+        self.commands.read().dispatches()
     }
     pub fn adapter(&self) -> String {
         self.surface.adapter.clone()

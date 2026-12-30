@@ -1,11 +1,20 @@
-// Encode live uniforms on every pass. Only the ordered, integer draw rows
-// are persistent. Both hosts consume the typed arrays synchronously.
+// Read live uniforms on every pass. The native host owns the command plan.
+// A filter whose packed inputs match can dispatch it by attachment alone.
 import { Matrix3, Matrix4, Vector3 } from './three.core.js';
 import { basic, widths } from './target-shaders.js';
 import { requireValue, validateMesh } from './target-validation.js';
 import { instanceSource } from './instances.js';
 
 const noEdits = new Uint32Array(0);
+
+// Compare packed bytes, including signed zero and NaN payloads. Bound JS
+// work for uniform arrays: send large blocks directly to the native plan.
+function matchesClip(previous, bits, count) {
+  if (previous?.length !== count) return false;
+  for (let i = 0; i < count; i++) if (previous[i] !== bits[i]) return false;
+  return true;
+}
+
 const multiply = Matrix4.prototype.multiplyMatrices;
 const { getNormalMatrix, set: setNormal, setFromMatrix4, invert, transpose } = Matrix3.prototype;
 
@@ -123,6 +132,7 @@ function writeUniforms(p, shader, array, base) {
 export class TargetCommands {
   #eye = new Vector3();
   #uniforms = new Float32Array(1024);
+  #bits = new Uint32Array(this.#uniforms.buffer);
   #layers = null;
   #draws = new WeakMap();
 
@@ -133,11 +143,9 @@ export class TargetCommands {
   submit(pass, objects, counters, clock, sorted) {
     const { backend, canvas, attachment, mixed, preserve } = pass;
     const id = attachment?.id ?? 0;
-    const { words, values, matrices, matrixBytes, prior, stream, next, calls, triangles } = this.#encode(
-      pass,
-      objects,
-      counters,
-    );
+    const {
+      words, values, matrices, matrixBytes, prior, stream, slots, slot, cached, next, calls, triangles, filter, replay,
+    } = this.#encode(pass, objects, counters);
     const synced = clock();
     counters.syncMs = sorted == null ? null : synced - sorted;
     if (mixed) {
@@ -146,13 +154,20 @@ export class TargetCommands {
       // An exception or rejected submission invalidates the producer's
       // snapshot. The next pass resends every row.
       this.#draws.delete(stream);
-      const accepted = matrices
-        ? backend.target_draw_batch(id, calls, words, values, matrices)
-        : pass.clip && calls
-          ? backend.target_draw_clip(id, calls, words, values)
-          : backend.target_draw_compact(id, calls, words, values);
+      let accepted;
+      if (replay) accepted = backend.target_replay_clip(id, !!slot);
+      else if (matrices) accepted = backend.target_draw_batch(id, calls, words, values, matrices);
+      else if (pass.clip && calls) accepted = backend.target_draw_clip(id, calls, words, values, !!slot);
+      else accepted = backend.target_draw_compact(id, calls, words, values);
       if (!accepted) return;
-      this.#draws.set(stream, next);
+      const state = cached ?? {};
+      state.rows = next;
+      if (!replay) state.clip = filter ? this.#bits.slice(0, values.length) : undefined;
+      const plans = slots ?? [];
+      state.mesh = filter ? objects[0].o.id : undefined;
+      plans[slot] = state;
+      plans.recent = slot;
+      this.#draws.set(stream, plans);
     } else {
       if (!backend.target_draw(id, canvas.width, canvas.height, words, values, !!prior)) return;
       if (preserve)
@@ -166,7 +181,7 @@ export class TargetCommands {
     }
     counters.passDraws = calls;
     counters.submitMs = synced == null ? null : clock() - synced;
-    counters.passBytes = words.byteLength + values.byteLength + matrixBytes;
+    counters.passBytes = replay ? 0 : words.byteLength + values.byteLength + matrixBytes;
     return { calls, triangles };
   }
 
@@ -197,20 +212,35 @@ export class TargetCommands {
       data.set(prior.values);
       used = prior.values.length;
     }
-    const commands = prior ? Array.from(prior.words) : [];
+    let commands = prior ? Array.from(prior.words) : null;
     // The fallback still sends the original aligned stream. Native passes
     // share a camera header and keep a draw table per target, including
     // the screen. Always capture user uniforms anew, even if version is
     // unchanged: arrays, colors and getter-backed values are live.
     // A resized target gets a new attachment record, hence a new table.
-    const stream = !preserve && !mixed && backend.target_draw_compact ? (attachment ?? this) : null;
+    const standalone = !preserve && !mixed;
+    const stream = standalone && backend.target_draw_compact ? (attachment ?? this) : null;
+    // Partial uploads depend on ordered texture writes, not on command
+    // compression. Preserved screen prefixes and mixed layers stay whole.
+    const patchable = standalone && !!backend.target_image_patch;
     // Keep the number of synchronous matrix callbacks bounded for large
     // scenes while covering small shader and overlay passes.
     const nativeMatrices = !clip && stream && objects.length <= 16 && backend.target_matrices;
     const batch = nativeMatrices && backend.target_draw_batch;
     let matrices = null, matrixBytes = 0;
-    const previous = stream && this.#draws.get(stream);
-    const next = stream ? [] : null;
+    // Two filters can alternate on the same ping-pong attachment. The
+    // mesh id is only a slot hint; recheck every binding and value below.
+    // Ordinary packets always own slot zero, even when interleaved.
+    const slots = stream && this.#draws.get(stream);
+    let slot = 0;
+    if (slots && clip && backend.target_replay_clip) {
+      const mesh = objects[0].o.id;
+      if (slots[1]?.mesh === mesh ||
+          (slots[0]?.mesh != null && slots[0].mesh !== mesh && slots.recent === 0)) slot = 1;
+    }
+    let cached = slots?.[slot];
+    const previous = cached?.rows;
+    let next = stream ? (previous ?? []) : null;
     let expanded = 4,
       commandWords = 0;
     if (stream && !clip) {
@@ -277,6 +307,7 @@ export class TargetCommands {
         const grown = new Float32Array(Math.max(end, data.length * 2));
         grown.set(data.subarray(0, used));
         this.#uniforms = data = grown;
+        this.#bits = new Uint32Array(grown.buffer);
       }
       data.fill(0, stream ? offset + packedSize : used, end);
       used = end;
@@ -321,7 +352,7 @@ export class TargetCommands {
         requireValue(!target || texture !== target.texture, 'Render target feedback loop');
         let handle;
         try {
-          handle = resources.sample(texture, c, !!stream);
+          handle = resources.sample(texture, c, patchable);
         } catch (e) {
           throw Error(
             m.type +
@@ -342,30 +373,41 @@ export class TargetCommands {
         }
         keys.push(handle);
       }
-      if (!stream) commands.push(p.id, ...handles, start, count, n, offset, size, ...keys);
+      if (!stream) (commands ??= []).push(p.id, ...handles, start, count, n, offset, size, ...keys);
       else if (dirty) {
         const row = [p.id, ...handles, start, count, n, size - 84, keys.length, ...keys];
-        commands.push(calls, ...row);
+        (commands ??= []).push(calls, ...row);
+        if (next === previous) next = previous.slice(0, calls);
         next.push(row);
         c.passEdits++;
-      } else next.push(old);
+      } else if (next !== previous) next.push(old);
       c.instances += n;
       triangles += (count * n) / 3;
       calls++;
     }
     // Empty ranges still submit a regular clear with a complete header.
     if (clip && !calls) {
+      slot = 0;
+      cached = slots?.[0];
       data.fill(0, 4, 40);
       used = 40;
     }
+    if (stream && next.length !== calls) next = next.slice(0, calls);
+    const filter = stream && clip && calls && backend.target_replay_clip && used <= 64;
+    const replay = filter && !commands && matchesClip(cached?.clip, this.#bits, used);
     c.passExpandedBytes = 4 * (commandWords + expanded);
     return {
-      words: commands.length ? Uint32Array.from(commands) : noEdits,
-      values: data.subarray(0, used),
+      words: commands?.length ? Uint32Array.from(commands) : noEdits,
+      values: replay ? null : data.subarray(0, used),
+      filter,
+      replay,
       matrices,
       matrixBytes,
       prior,
       stream,
+      slots,
+      slot,
+      cached,
       next,
       calls,
       triangles,

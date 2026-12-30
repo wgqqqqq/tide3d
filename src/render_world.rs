@@ -5,7 +5,7 @@ pub use draws::{DrawGroup, DrawPlan, DrawResolution, MatrixEdit};
 mod extraction;
 pub use extraction::{SceneEntry, SceneIndex};
 mod frame;
-pub use frame::{FrameChange, FrameMember, matches_frame, update_frame};
+pub use frame::{FrameChange, FrameIndex, FrameMember, matches_frame, update_frame};
 mod points;
 pub use points::PointView;
 

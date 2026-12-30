@@ -62,12 +62,18 @@ const digest = (data) =>
 const average = (data) =>
   +(data.slice(warmup).reduce((a, b) => a + b, 0) / (frames - warmup)).toFixed(4);
 
-const { profile: recording } = await run({ ...cfg, stateTape: 'record' });
-const { data, decodeMs: unused, ...tape } = recording.stateTape;
-report.tape = { ...tape, bytes: Buffer.byteLength(data), sha256: hash(data) };
-modes.B = { stateTape: data };
-assert.equal(recording.gameplay.components.orbit.phase, 'won');
-report.gameplay = digest(recording.gameplay);
+// Repeat the instrumented A workload independently of normal A/B/C timings.
+// Use a distinct output name so partial measurements cannot replace a group.
+const cameraOnly = process.argv[5] === '--camera';
+const stem = host + '-' + quality + (cameraOnly ? '-camera' : '');
+if (!cameraOnly) {
+  const { profile: recording } = await run({ ...cfg, stateTape: 'record' });
+  const { data, decodeMs: unused, ...tape } = recording.stateTape;
+  report.tape = { ...tape, bytes: Buffer.byteLength(data), sha256: hash(data) };
+  modes.B = { stateTape: data };
+  assert.equal(recording.gameplay.components.orbit.phase, 'won');
+  report.gameplay = digest(recording.gameplay);
+}
 
 async function measure(mode, inspect) {
   const {
@@ -92,7 +98,10 @@ async function measure(mode, inspect) {
     assert.deepEqual(p.passes, source.passes);
     assert.deepEqual(p.triangles, source.triangles);
   }
-  if (mode !== 'B') assert.equal(digest(source.gameplay), report.gameplay);
+  if (cameraOnly) {
+    assert.equal(source.gameplay.components.orbit.phase, 'won');
+    report.gameplay = digest(source.gameplay);
+  } else if (mode !== 'B') assert.equal(digest(source.gameplay), report.gameplay);
   const workload = {
     draws: digest(p.draws),
     triangles: digest(p.triangles),
@@ -133,7 +142,20 @@ async function measure(mode, inspect) {
         const column = p.camera.map((x) => x[key]);
         if (column.every(Number.isFinite)) report.cameraMeans[key] = average(column);
       }
-      await writeFile(join(out, host + '-' + quality + '.png'), png);
+      if (cameraOnly) {
+        assert.equal(p.camera.length, frames);
+        const phases = report.cameraTimings = {};
+        const record = (key, column) => {
+          const ms = column.slice(warmup);
+          phases[key] = { ...summary(ms), mean: average(column) };
+        };
+        for (const key of ['elapsedMs', 'matrixMs', 'batchMs', 'syncMs', 'submitMs'])
+          record(key, p.byPass.map((frame) => frame[0][key]));
+        // The following measurements subdivide batchMs.
+        for (const key of ['collectMs', 'viewMs', 'classifyMs'])
+          record(key, p.camera.map((row) => row[key]));
+      }
+      await writeFile(join(out, stem + '.png'), png);
       console.log(host, quality, report.cameraMeans);
     }
     return;
@@ -155,7 +177,10 @@ async function measure(mode, inspect) {
   report.runs.push(row);
   console.log(host, quality, mode, row.cpuMs, row.stepOrApplyMs, row.renderMs, row.fps);
 }
-for (const mode of 'ABC') await measure(mode, true);
-for (const mode of direct ? 'ABC' : 'ABCBCACAB') await measure(mode, false);
+if (cameraOnly) await measure('A', true);
+else {
+  for (const mode of 'ABC') await measure(mode, true);
+  for (const mode of direct ? 'ABC' : 'ABCBCACAB') await measure(mode, false);
+}
 assert.equal(engineId(), report.engineId);
-await writeFile(join(out, host + '-' + quality + '.json'), JSON.stringify(report, null, 2) + '\n');
+await writeFile(join(out, stem + '.json'), JSON.stringify(report, null, 2) + '\n');

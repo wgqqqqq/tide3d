@@ -12,6 +12,20 @@ function equalFields(a, b, fields) {
   }
 }
 
+// Include intermediate passes in paired reports. Payload after warm-up
+// and bytes over the entire run answer different questions: a resident
+// filter can have a zero steady-state payload and a non-zero setup cost.
+function passTraffic({ passMeans, passTotals, queueSubmits }) {
+  if (passTotals) assert.equal(passTotals.length, passMeans.length);
+  const payload = (rows) => rows?.map((p) => p.passBytes ?? null);
+  return {
+    queueSubmits,
+    meanPacketBytes: payload(passMeans),
+    totalPacketBytes: payload(passTotals),
+    totalTextureBytes: passTotals?.map((p) => p.textureBytes ?? null),
+  };
+}
+
 function summarize(report) {
   const { runs, frames, sampleFrames, samples, workload, passMeans, passTotals } = report;
   assert.equal(runs.map((r) => r.mode).join(''), 'ABCBCACAB');
@@ -37,6 +51,7 @@ function summarize(report) {
     buildId: report.buildId,
     modes,
     preparationGapMs: +(modes.B.cpuMeanMs - modes.C.cpuMeanMs).toFixed(4),
+    traffic: passTraffic(report),
     camera: passMeans[0],
     composite: passMeans.at(-1),
     cameraTotals: passTotals?.[0],
@@ -106,6 +121,7 @@ export function compareRounds(before, after, repeatBefore, repeatAfter) {
         preparationGapMs: mode.B.medianCPU - mode.C.medianCPU,
         observations: [first, repeat].map((r) => ({
           camera: r.cameraMeans,
+          traffic: passTraffic(r),
           passes: r.passMeans.map((p) => p.elapsedMs),
           cpuSync: r.passMeans[0].syncMs,
           queue: r.queueSubmits,

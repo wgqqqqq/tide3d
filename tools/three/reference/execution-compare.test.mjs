@@ -61,3 +61,19 @@ test('two rounds pool individual means only after checking cross-round identity'
     assert.throws(() => compareRounds(first, first, drift, drift), /Mismatch/);
   }
 });
+
+test('paired diagnostics preserve idle packets, missing counters and initial uploads separately', () => {
+  const before = reports(), after = reports();
+  after.web.queueSubmits = 3;
+  after.web.passMeans[1].passBytes = 0;
+  after.web.passTotals = [{}, { passBytes: 76 }, {}, {}, { textureBytes: 512 }];
+  const metrics = compareExecution(before, after).web.after.traffic;
+  assert.deepEqual(metrics.meanPacketBytes, [null, 0, null, null, null]);
+  assert.deepEqual(metrics.totalPacketBytes, [null, 76, null, null, null]);
+  assert.equal(metrics.totalTextureBytes.at(-1), 512);
+  assert.equal(metrics.queueSubmits, 3);
+  const { observations } = compareRounds(before, after, before, after).web.after;
+  assert.deepEqual(observations[1].traffic, metrics);
+  after.web.passTotals.pop();
+  assert.throws(() => compareExecution(before, after));
+});

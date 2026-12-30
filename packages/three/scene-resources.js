@@ -27,7 +27,8 @@ export class SceneResources {
   batches = new Map();
   // The style index is mutable, but resident group indices follow the
   // lifetime of draw handles. Rekeying a style must not reorder its peers.
-  drawOrder = new Set();
+  #order = new Set();
+  #commands;
   #hidden = new Map();
   #hiddenBytes = 0;
   #nextExpiry = 0;
@@ -40,6 +41,23 @@ export class SceneResources {
   constructor(surfaces, invalidate) {
     this.#surfaces = surfaces;
     this.#invalidate = invalidate;
+  }
+
+  // Keep a contiguous execution order until a handle enters or leaves the
+  // active set. A rekey alone doesn't change an existing handle's ordinal.
+  get drawOrder() {
+    return (this.#commands ??= [...this.#order]);
+  }
+
+  resetBatches() {
+    const order = this.drawOrder;
+    for (let i = 0; i < order.length; i++) {
+      const batch = order[i];
+      const scratch = batch.scratch;
+      if (scratch.length) scratch.length = 0;
+      batch.objects = scratch;
+      batch.frameSpan = null;
+    }
   }
 
   // A uniform edit can change a style key without changing the mesh. Only
@@ -69,7 +87,10 @@ export class SceneResources {
         b = { id: ++this.#id, objects: scratch, scratch, key, owners: new Map(), backend };
       }
       this.batches.set(key, b);
-      this.drawOrder.add(b);
+      if (!this.#order.has(b)) {
+        this.#order.add(b);
+        this.#commands = undefined;
+      }
     }
     if (b.objects !== b.scratch) {
       // The borrowed list may include future spans. Copy only its visited
@@ -150,7 +171,8 @@ export class SceneResources {
     batch.backend.sync(batch.id, 0, none, none, none);
     counters.transferCalls++;
     this.batches.delete(batch.key);
-    this.drawOrder.delete(batch);
+    this.#order.delete(batch);
+    this.#commands = undefined;
     batch.hiddenAt = pass;
     this.#hidden.set(batch.key, batch);
     this.#hiddenBytes += batch.cacheBytes;
@@ -334,7 +356,8 @@ export class SceneResources {
     if (this.#hidden.get(batch.key) === batch) this.#take(batch);
     else if (this.batches.get(batch.key) === batch) {
       this.batches.delete(batch.key);
-      this.drawOrder.delete(batch);
+      this.#order.delete(batch);
+      this.#commands = undefined;
     } else return;
     this.unwatch(batch);
     if (batch.image) batch.image.refs--;

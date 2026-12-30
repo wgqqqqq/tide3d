@@ -51,8 +51,8 @@ function fixture() {
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 3;
   const info = { render: { frame: 0 } };
-  function draw(scene, target = null, mixed = null) {
-    passes.draw(target, scene, camera, canvas, clear, info, mixed);
+  function draw(scene, target = null, mixed = null, preserve = false) {
+    passes.draw(target, scene, camera, canvas, clear, info, mixed, preserve);
     return info.tide;
   }
   return { passes, draw, live, uploads, edits, backend, camera };
@@ -620,4 +620,162 @@ test('a compact sampler edit preserves earlier handles and the next pass needs n
   assert.deepEqual(edits[1], []);
   assert.deepEqual(edits[3], []);
   passes.dispose();
+});
+
+test('native filters replay the pass while honoring live values, bindings, retries and resize', () => {
+  const { backend, draw, passes } = fixture();
+  const target = surface();
+  const source = texture(), replacement = texture();
+  let gain = 0, reads = 0;
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      gain: { get value() { ++reads; return gain; } },
+      imageMap: { value: source },
+    },
+    vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: `
+      uniform float gain;
+      uniform sampler2D imageMap;
+      void main(){gl_FragColor=texture2D(imageMap, vec2(0.5))*gain;}
+    `,
+  });
+  const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+  mesh.frustumCulled = false;
+  const scene = new T.Scene().add(mesh);
+  scene[Symbol.for('tide3d.clipFilter')] = {
+    mesh, vertex: material.vertexShader, fragment: material.fragmentShader,
+  };
+  const packets = [], replays = [];
+  let accept = true;
+  backend.target_draw_clip = (id, count, edits, values) => {
+    packets.push({ id, count, edits, values: values.slice() });
+    return true;
+  };
+  backend.target_replay_clip = (id) => {
+    replays.push(id);
+    return accept;
+  };
+  const render = () => draw(scene, target);
+  assert.equal(render().passEdits, 1);
+  const first = packets[0];
+  const count = reads;
+  const stable = render();
+  assert.ok(reads > count);
+  assert.equal(stable.passBytes, 0);
+  assert.equal(stable.passDraws, 1);
+  assert.deepEqual(replays, [first.id]);
+  gain = -0;
+  assert.equal(render().passBytes, 32);
+  assert.ok(Object.is(packets.at(-1).values[4], -0));
+  source.needsUpdate = true;
+  const uploaded = render();
+  assert.ok(uploaded.textureBytes > 0);
+  assert.equal(uploaded.passBytes, 0);
+  material.uniforms.imageMap.value = replacement;
+  assert.equal(render().passEdits, 1);
+  assert.notEqual(first.edits.at(-1), packets.at(-1).edits.at(-1));
+  accept = false;
+  const calls = packets.length;
+  render();
+  assert.equal(packets.length, calls);
+  accept = true;
+  assert.equal(render().passEdits, 1);
+  assert.equal(render().passBytes, 0);
+  const overlay = new T.Group();
+  scene.add(overlay);
+  assert.ok(render().passBytes > 32);
+  overlay.removeFromParent();
+  assert.equal(render().passBytes, 32);
+  assert.equal(render().passBytes, 0);
+  target.setSize(16, 16);
+  assert.equal(render().passEdits, 1);
+  assert.notEqual(first.id, packets.at(-1).id);
+  material.uniforms.imageMap.value = target.texture;
+  assert.throws(render, /feedback loop/);
+  passes.dispose();
+});
+
+test('standalone Web texture patches respect layer boundaries and retry failed uploads', () => {
+  const { backend, draw, passes } = fixture();
+  delete backend.target_draw_compact;
+  backend.target_layer = () => {};
+  const map = texture(), material = new T.MeshBasicMaterial({ map });
+  const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+  const scene = new T.Scene().add(mesh);
+  let attempts = 0;
+  backend.target_image_patch = (_id, x, y, w, words) => {
+    assert.deepEqual([x, y, w, ...words], [0, 1, 1, map.source.version]);
+    if (++attempts === 1) throw Error('rejected texture prefix');
+  };
+  const change = () => {
+    map.needsUpdate = true;
+    map[Symbol.for('tide3d.rgbaPatch')] = {
+      version: map.source.version, image: map.image, x: 0, y: 1, width: 1,
+      pixels: new Uint32Array([map.source.version]),
+    };
+  };
+  assert.equal(draw(scene).textureBytes, 16);
+  change();
+  assert.throws(() => draw(scene), /rejected texture prefix/);
+  assert.equal(draw(scene).texturePatchBytes, 4);
+  assert.equal(draw(scene).textureBytes, 0);
+  change();
+  assert.equal(draw(scene, null, [{ o: mesh, m: material }]).textureBytes, 16);
+  change();
+  assert.equal(draw(scene, null, null, true).textureBytes, 16);
+  change();
+  assert.equal(draw(scene).texturePatchBytes, 4);
+  change();
+  change();
+  assert.equal(draw(scene).textureBytes, 16);
+  assert.equal(attempts, 3);
+  passes.dispose();
+});
+
+test('alternating filters keep two slots per attachment through eviction and rejection', () => {
+  const target = surface();
+  const filter = () => {
+    const material = new T.ShaderMaterial({
+      uniforms: { gain: { value: 1 } },
+      vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: 'uniform float gain; void main(){gl_FragColor=vec4(gain);}',
+    });
+    const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+    mesh.frustumCulled = false;
+    const scene = new T.Scene().add(mesh);
+    scene[Symbol.for('tide3d.clipFilter')] = {
+      mesh, vertex: material.vertexShader, fragment: material.fragmentShader,
+    };
+    return scene;
+  };
+  const a = filter(), b = filter(), c = filter();
+  for (let i = 0; i < 2; ++i) {
+    const { draw, backend, passes } = fixture();
+    const slots = [];
+    let accept = true;
+    backend.target_draw_clip = (_id, _count, _edits, _values, slot) => {
+      slots.push(slot);
+      return true;
+    };
+    backend.target_replay_clip = (_id, slot) => {
+      slots.push(slot);
+      return accept;
+    };
+    assert.equal(draw(a, target).passEdits, 1);
+    assert.equal(draw(b, target).passEdits, 1);
+    assert.equal(draw(a, target).passBytes, 0);
+    assert.equal(draw(b, target).passBytes, 0);
+    assert.deepEqual(slots, [false, true, false, true]);
+    b.children[0].material.uniforms.gain.value++;
+    assert.equal(draw(b, target).passBytes, 32);
+    assert.equal(draw(c, target).passEdits, 1);
+    assert.equal(draw(b, target).passBytes, 0);
+    assert.equal(draw(a, target).passEdits, 1);
+    accept = false;
+    draw(b, target);
+    accept = true;
+    assert.equal(draw(a, target).passEdits, 1);
+    assert.equal(draw(b, target).passEdits, 1);
+    passes.dispose();
+  }
 });

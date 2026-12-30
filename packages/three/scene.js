@@ -420,11 +420,7 @@ export class SceneSync {
       fragmentAO: 0,
       vertexAO: 0,
     };
-    for (const b of this.#resources.batches.values()) {
-      b.objects = b.scratch;
-      b.objects.length = 0;
-      b.frameSpan = null;
-    }
+    this.#resources.resetBatches();
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const collection = tree && !backend.includeInvisible
       ? this.#tree.collect(scene, camera, counters)
@@ -592,7 +588,15 @@ export class SceneSync {
     // FrameSchedule admits only ordinary untextured rows with no coverage,
     // clipping, programs or special outputs. Live and guarded rows still
     // share the same first-occurrence order for this particular view.
-    const registerGuarded = (entry) => slots.get(entry.style) ?? addSlot(entry, entry.style);
+    // Slots only grow within a draw. Nearby guarded batches often share a
+    // material even when they use distinct geometry or interleave live rows.
+    let recentStyle, recentSlot;
+    const registerGuarded = (entry) => {
+      const style = entry.style;
+      if (recentStyle === style && recentSlot !== undefined) return recentSlot;
+      recentStyle = style;
+      return (recentSlot = slots.get(style) ?? addSlot(entry, style));
+    };
     const register = (entry, m, local, extra) => {
       // Keep local plane coefficients out of the batch key so moving a
       // plane only updates the view, never geometry or instance data.
@@ -1112,7 +1116,10 @@ export class SceneSync {
     // Mixed shader passes own their own clip transform and stay native.
     const bottomOrigin =
       renderer?.currentSamples === 4 && !renderer.isWebGPURenderer && !custom.length;
-    if (bottomOrigin) view.splice(startOrder, 0, -5, 4);
+    if (bottomOrigin) {
+      if (view.length === startOrder) view.push(-5, 4);
+      else view.splice(startOrder, 0, -5, 4);
+    }
     counters.sampleOrigin = bottomOrigin ? 'bottom-left' : 'top-left';
     // A dense transparent scene may exceed the host's argument count limit.
     if (materialRows.length)
@@ -1136,21 +1143,19 @@ export class SceneSync {
     // Keep old batches alive until new batches have acquired their Source
     // revisions. The backend only holds weak references to base images.
     let expired;
-    for (const b of this.#resources.drawOrder) {
+    const drawOrder = this.#resources.drawOrder;
+    for (let i = 0; i < drawOrder.length; i++) {
+      const b = drawOrder[i];
       if (!b.objects.length) {
         if (!this.#resources.hide(b, scene.id, target, pass, counters)) (expired ??= []).push(b);
         continue;
       }
-      if (runs === this.#world && runs.retain(b)) {
-        // Exact same membership as the last successful native submission.
-        // All owners are still subscribed, including shared materials.
-        b.lastPass = pass;
-        counters.framePreparedBatches++;
-        counters.framePreparedInstances += b.objects.length;
-        counters.geometryReused++;
-        counters.worldRetained++;
-        triangles += b.triangles * b.objects.length;
-        continue;
+      if (runs === this.#world && b.frameSpan) {
+        const prepared = runs.retain(drawOrder, i, pass, counters);
+        if (prepared) {
+          i += prepared - 1;
+          continue;
+        }
       }
       this.#resources.unwatch(b, pass);
       const mesh = b.objects[0];
@@ -1180,6 +1185,7 @@ export class SceneSync {
       if (b.screen || !runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
       if (!b.material[lineList] && !b.material.wireframe) triangles += b.triangles * instances;
     }
+    if (runs === this.#world) triangles += runs.preparedTriangles;
     if (expired) for (const b of expired) this.#resources.remove(b, counters);
     this.#resources.sweep(scene.id, target, pass, counters);
     if (runs) bytes += runs.flush(tree, backend, counters, sync);

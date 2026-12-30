@@ -3,7 +3,9 @@
 // A new view, an aborted submission or a lost GPU handle forces replacement.
 export class WorldDraws {
   #owners = new WeakMap();
-  #pending = [];
+  #count = 0;
+  #order;
+  preparedTriangles = 0;
   #queued = [];
   #rows = new Float64Array(128);
   #used = 0;
@@ -22,32 +24,51 @@ export class WorldDraws {
   }
 
   reset() {
-    this.#pending.length = 0;
+    this.#count = 0;
+    this.#order = undefined;
+    this.preparedTriangles = 0;
     this.#queued.length = 0;
     this.#used = 0;
     this.#previous = this.#next = undefined;
   }
 
-  // A complete unchanged span names an exact Rust draw ordinal. The
-  // renderer still resolves dirty transforms during executeWorld(). Keep
-  // the normal queue for replaced geometry and abort repair.
-  retain(batch) {
-    const span = batch.frameSpan;
-    if (!span || span.length !== batch.objects.length || !this.#previous) return false;
-    const row = batch.worldDraw;
-    const index = this.#pending.length;
-    if (!row || batch.state !== row || row.token !== this.#previous[index] ||
-        row.span !== span.ticket || !row.prepared || row.prepared !== batch.geometry ||
-        span.layout.detached || row.layoutRevision !== span.layout.revision)
-      return false;
-    // Reassigning a palette slot only changes the binding. Preserve both
-    // the prepared mesh and its native instance order.
-    if (row.slot !== batch.slot) {
-      this.#header(index, batch, 0);
-      row.slot = batch.slot;
+  // A contiguous run of guarded commands keeps its Rust ordinals. Validate
+  // each command in place, without rebuilding a pending JS list or walking
+  // through geometry and listener setup. Stop exactly before the first live
+  // command: its getters can still affect a later run's layout.
+  retain(order, start, pass, counters) {
+    const previous = this.#previous;
+    if (!previous) return 0;
+    let ordinal = this.#count, instances = 0, triangles = 0;
+    for (let i = start; i < order.length; i++) {
+      const batch = order[i];
+      const span = batch.frameSpan;
+      if (!span || span.length !== batch.objects.length) break;
+      const row = batch.worldDraw;
+      if (!row || batch.state !== row || row.token !== previous[ordinal] ||
+          row.span !== span.ticket || !row.prepared || row.prepared !== batch.geometry ||
+          span.layout.detached || row.layoutRevision !== span.layout.revision)
+        break;
+      if (row.slot !== batch.slot) {
+        this.#header(ordinal, batch, 0);
+        row.slot = batch.slot;
+      }
+      batch.lastPass = pass;
+      instances += span.length;
+      triangles += batch.triangles * span.length;
+      ordinal++;
     }
-    this.#pending.push(batch);
-    return true;
+    const count = ordinal - this.#count;
+    if (count) {
+      this.#count = ordinal;
+      this.#order = order;
+      this.preparedTriangles += triangles;
+      counters.framePreparedBatches += count;
+      counters.framePreparedInstances += instances;
+      counters.geometryReused += count;
+      counters.worldRetained += count;
+    }
+    return count;
   }
 
   #header(index, batch, rows) {
@@ -69,7 +90,7 @@ export class WorldDraws {
   queue(batch, stats) {
     const list = batch.objects;
     if (list[0].isInstancedMesh || !list[0].isObject3D) return false;
-    const index = this.#pending.length,
+    const index = this.#count,
       n = list.length;
     let record = batch.worldDraw;
     let changed =
@@ -151,12 +172,12 @@ export class WorldDraws {
     if (span && list === batch.scratch) batch.frameSpan.list ??= list.slice();
     batch.state = null;
     this.#queued.push(batch);
-    this.#pending.push(batch);
+    this.#count++;
     return true;
   }
 
   flush(tree, backend, counters, fallback) {
-    const count = this.#pending.length;
+    const count = this.#count;
     if (!count && this.#previous === undefined) return 0;
     const packet = this.#rows.subarray(0, this.#used);
     counters.transferCalls++;
@@ -166,7 +187,17 @@ export class WorldDraws {
     if (result == null) {
       counters.renderWorldFallbacks++;
       let bytes = 0;
-      for (const batch of this.#pending) bytes += fallback(backend, batch, batch.slot, counters);
+      // Reconstruct the native subset only on rejection. An ordinary
+      // command has a unique ticket at the corresponding ordinal. Other
+      // draws (e.g. manual instances) were already synced in JS.
+      let index = 0;
+      for (const batch of this.#order ?? this.#queued) {
+        if (index === count) break;
+        if (batch.worldDraw?.token !== this.#next[index]) continue;
+        bytes += fallback(backend, batch, batch.slot, counters);
+        index++;
+      }
+      if (index !== count) throw Error('Incomplete native draw fallback');
       return bytes;
     }
     this.#next.length = count;

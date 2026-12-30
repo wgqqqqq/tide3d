@@ -188,11 +188,17 @@ test('prepared ordinals permit palette-only patches and expire after shrink, abo
   const fallback = [];
   function draw(...batches) {
     runs.begin(tree);
-    const retained = batches.map((batch) => {
-      if (runs.retain(batch)) return true;
-      assert.ok(runs.queue(batch, {}));
-      return false;
-    });
+    const retained = [];
+    for (let i = 0; i < batches.length; ) {
+      const count = runs.retain(batches, i, 1, {});
+      if (count) {
+        retained.push(...Array(count).fill(true));
+        i += count;
+      } else {
+        assert.ok(runs.queue(batches[i++], {}));
+        retained.push(false);
+      }
+    }
     runs.flush(tree, null, {}, (_, batch) => {
       fallback.push(batch.id);
       return 0;
@@ -215,7 +221,55 @@ test('prepared ordinals permit palette-only patches and expire after shrink, abo
   tree.reject = false;
   assert.deepEqual(draw(b, a), [false, false]);
   runs.begin(tree);
-  assert.ok(runs.retain(b));
+  assert.equal(runs.retain([b], 0, 1, {}), 1);
   runs.reset();
   assert.deepEqual(draw(b, a), [false, false]);
+});
+
+test('a rejected command range restores only the native subset across intervening live draws', () => {
+  const runs = new WorldDraws();
+  const tree = {
+    executeWorld(count, rows) {
+      assert.equal(count, 4);
+      this.words = [...rows];
+      return this.reject ? null : [0, 0, count, 0];
+    },
+  };
+  const make = (id) => ({
+    id, objects: [mesh(id)], slot: id, triangles: id,
+    geometry: { solid: true },
+    frameSpan: { length: 1, ticket: {}, layout: { revision: 0 } },
+  });
+  const a = make(1), b = make(2), c = make(3), d = make(4);
+  const order = [a, b, { objects: [], worldDraw: { token: {} } }, c, d];
+  const stats = { framePreparedBatches: 0, framePreparedInstances: 0, geometryReused: 0, worldRetained: 0 };
+  runs.begin(tree);
+  for (const batch of [a, b, c, d]) assert.ok(runs.queue(batch, stats));
+  runs.flush(tree, null, stats, assert.fail);
+  runs.begin(tree);
+  b.slot = 9;
+  assert.equal(runs.retain(order, 0, 2, stats), 2);
+  // A live draw can change a later command's dependency after the prefix.
+  c.frameSpan.layout.revision++;
+  assert.equal(runs.retain(order, 3, 2, stats), 0);
+  assert.ok(runs.queue(c, stats));
+  assert.equal(runs.retain(order, 4, 2, stats), 1);
+  assert.equal(stats.framePreparedBatches, 3);
+  assert.equal(stats.framePreparedInstances, 3);
+  assert.equal(runs.preparedTriangles, 7);
+  tree.reject = true;
+  const recovered = [];
+  assert.equal(runs.flush(tree, null, stats, (_, batch, slot) => {
+    recovered.push([batch.id, slot]);
+    return 1;
+  }), 4);
+  assert.deepEqual(recovered, [[1, 1], [2, 9], [3, 3], [4, 4]]);
+  assert.deepEqual(tree.words, [1, 2, 9, -1]);
+  runs.begin(tree);
+  assert.equal(runs.retain(order, 0, 3, stats), 0);
+  assert.equal(runs.preparedTriangles, 0);
+  tree.reject = false;
+  for (const batch of [a, b, c, d]) assert.ok(runs.queue(batch, stats));
+  runs.flush(tree, null, stats, assert.fail);
+  assert.equal(tree.words.length, 32);
 });

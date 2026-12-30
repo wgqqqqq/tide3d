@@ -1,7 +1,7 @@
-//! Ordered per-attachment draw tables. Only the command tuples persist. Each
-//! submission captures its own matrices and mutable material values, so two
-//! renders of the same target in one tick cannot overwrite each other.
-use std::collections::HashMap;
+//! Two bounded draw plans per attachment. Keep the fully encoded commands
+//! and uniform destinations, never a JS pointer. Each submit still encodes
+//! a real pass with current resources, even if its packet has not changed.
+use std::collections::{HashMap, hash_map::Entry};
 
 type Snapshot = Option<[f64; 32]>;
 
@@ -13,42 +13,157 @@ enum Inputs<'a> {
     Batch(&'a [Snapshot]),
 }
 
-#[derive(Clone, Copy, Default)]
-struct Draw {
-    // program, vertex, index, instance, first, count, instances
-    command: [u32; 7],
-    extra: usize,
-    textures: [u32; 8],
-    ntex: usize,
+#[derive(Default)]
+struct Plan {
+    commands: Vec<u32>,
+    // The kth draw starts at commands[starts[k]]. Its immutable words
+    // include the destination and size of its aligned GPU uniform block.
+    starts: Vec<usize>,
+    floats: usize,
+    // Only private single-quad filters may reuse complete uniform blocks.
+    clip: Vec<f32>,
+}
+
+impl Plan {
+    fn compile(&mut self, old: &Self, count: usize, mut edits: &[u32]) -> Result<(), &'static str> {
+        self.commands.clear();
+        self.starts.clear();
+        self.floats = 4;
+        self.clip.clear();
+        for i in 0..count {
+            let (command, size, textures) = if edits.first().copied() == Some(i as u32) {
+                let (edit, tail) = edits.split_at_checked(10).ok_or("Truncated pass edit")?;
+                let extra = edit[8];
+                let textures = edit[9] as usize;
+                if extra > 16384 - 84 || !extra.is_multiple_of(4) || textures > 8 {
+                    return Err("Invalid pass edit layout");
+                }
+                let (keys, remaining) = tail
+                    .split_at_checked(textures)
+                    .ok_or("Missing pass textures")?;
+                edits = remaining;
+                (&edit[1..8], 84 + extra as usize, keys)
+            } else {
+                let start = *old.starts.get(i).ok_or("Missing pass draw")?;
+                let end = old.starts.get(i + 1).copied().unwrap_or(old.commands.len());
+                let row = &old.commands[start..end];
+                (&row[..7], row[8] as usize, &row[9..])
+            };
+            // Earlier edits may shift the offsets of otherwise unchanged draws.
+            let offset = self.floats.next_multiple_of(64);
+            self.floats = offset + size;
+            if self.floats > 64 * 1024 * 1024 {
+                return Err("Pass uniform buffer too large");
+            }
+            self.starts.push(self.commands.len());
+            self.commands.extend_from_slice(command);
+            self.commands
+                .extend_from_slice(&[offset as u32, size as u32]);
+            self.commands.extend_from_slice(textures);
+        }
+        if !edits.is_empty() {
+            return Err("Out-of-order or excess pass data");
+        }
+        Ok(())
+    }
+
+    fn prepare(
+        &mut self,
+        scratch: &mut Vec<f32>,
+        values: &[f32],
+        inputs: Inputs<'_>,
+    ) -> Result<(), &'static str> {
+        if matches!(inputs, Inputs::Clip) {
+            // First block always starts at float 64. Initialize the clip-space
+            // matrices once and patch only clear color and live shader fields.
+            if values.len() + 64 + 84 - 4 != self.floats {
+                return Err("Invalid filter values");
+            }
+            if self.clip.is_empty() {
+                self.clip.resize(self.floats, 0.);
+                for start in [0, 16, 32, 48] {
+                    for i in 0..4 {
+                        self.clip[64 + start + i * 5] = 1.;
+                    }
+                }
+                for i in 0..3 {
+                    self.clip[64 + 64 + i * 5] = 1.;
+                }
+            }
+            self.clip[..4].copy_from_slice(&values[..4]);
+            self.clip[64 + 84..].copy_from_slice(&values[4..]);
+            return Ok(());
+        }
+
+        let (header, mut input) = values.split_at_checked(40).ok_or("Missing pass camera")?;
+        scratch.clear();
+        scratch.extend_from_slice(&header[..4]);
+        for (i, &start) in self.starts.iter().enumerate() {
+            let offset = self.commands[start + 7] as usize;
+            let size = self.commands[start + 8] as usize;
+            let snapshot = match inputs {
+                Inputs::Batch(rows) => rows[i].as_ref(),
+                _ => None,
+            };
+            let matrices = if snapshot.is_some() { 0 } else { 41 };
+            let (src, tail) = input
+                .split_at_checked(matrices + size - 84)
+                .ok_or("Missing pass values")?;
+            input = tail;
+            scratch.resize(offset + size, 0.);
+            let out = &mut scratch[offset..];
+            let packed;
+            let matrix = if let Some(snapshot) = snapshot {
+                packed = super::prepare::from_snapshot(snapshot);
+                &packed[..]
+            } else {
+                src
+            };
+            out[..16].copy_from_slice(&matrix[..16]);
+            out[16..48].copy_from_slice(&header[4..36]);
+            out[48..64].copy_from_slice(&matrix[16..32]);
+            for column in 0..3 {
+                let a = 64 + column * 4;
+                let b = 32 + column * 3;
+                out[a..a + 3].copy_from_slice(&matrix[b..b + 3]);
+            }
+            out[80..84].copy_from_slice(&header[36..40]);
+            out[84..].copy_from_slice(&src[matrices..]);
+        }
+        if !input.is_empty() {
+            return Err("Excess pass data");
+        }
+        self.clip.clear();
+        Ok(())
+    }
 }
 
 #[derive(Default)]
 pub(super) struct Compact {
-    tables: HashMap<u32, Vec<Draw>>,
-    next: Vec<Draw>,
-    commands: Vec<u32>,
+    tables: HashMap<(u32, bool), Plan>,
+    next: Plan,
     uniforms: Vec<f32>,
 }
 
 impl Compact {
     pub(super) fn release(&mut self, id: u32) {
-        self.tables.remove(&id);
+        self.tables.remove(&(id, false));
+        self.tables.remove(&(id, true));
     }
 
     // Private clip-space filters have no model, world or camera inputs.
-    // Restore the canonical ABI here. A single compact table still governs
-    // interleaved filter and ordinary draws on the same target.
+    // Ordinary draws and the primary clip filter share the first slot.
     pub(super) fn clip(
         &mut self,
-        id: u32,
+        key: (u32, bool),
         count: usize,
         edits: &[u32],
         values: &[f32],
     ) -> Result<(&[u32], &[f32]), &'static str> {
-        if id == 0 || count != 1 || !(4..=16384 - 80).contains(&values.len()) {
+        if key.0 == 0 || count != 1 || !(4..=16384 - 80).contains(&values.len()) {
             return Err("Invalid clip filter");
         }
-        self.encode(id, count, edits, values, Inputs::Clip)
+        self.encode(key, count, edits, values, Inputs::Clip)
     }
 
     // The first 40 floats are clear RGBA, view, projection, and padded eye.
@@ -61,7 +176,7 @@ impl Compact {
         edits: &[u32],
         values: &[f32],
     ) -> Result<(&[u32], &[f32]), &'static str> {
-        self.encode(id, count, edits, values, Inputs::Packed)
+        self.encode((id, false), count, edits, values, Inputs::Packed)
     }
 
     pub(super) fn batch(
@@ -75,123 +190,60 @@ impl Compact {
         if rows.len() != count || count > super::prepare::MAX_SNAPSHOTS {
             return Err("Invalid pass matrix count");
         }
-        self.encode(id, count, edits, values, Inputs::Batch(rows))
+        self.encode((id, false), count, edits, values, Inputs::Batch(rows))
+    }
+
+    pub(super) fn replay_clip(&self, key: (u32, bool)) -> Result<(&[u32], &[f32]), &'static str> {
+        let plan = self
+            .tables
+            .get(&key)
+            .filter(|p| !p.clip.is_empty())
+            .ok_or("Missing filter plan")?;
+        Ok((&plan.commands, &plan.clip))
     }
 
     fn encode(
         &mut self,
-        id: u32,
+        key: (u32, bool),
         count: usize,
-        mut edits: &[u32],
+        edits: &[u32],
         values: &[f32],
         inputs: Inputs<'_>,
     ) -> Result<(&[u32], &[f32]), &'static str> {
-        let clip = matches!(inputs, Inputs::Clip);
-        let (header, mut input) = values
-            .split_at_checked(if clip { 4 } else { 40 })
-            .ok_or("Missing pass camera")?;
-        if count > 1_048_576 || (matches!(inputs, Inputs::Packed) && count > input.len() / 41) {
+        if count > 1_048_576
+            || (matches!(inputs, Inputs::Packed) && count > values.len().saturating_sub(40) / 41)
+        {
             return Err("Invalid pass draw count");
         }
-        self.commands.clear();
-        self.uniforms.clear();
-        self.uniforms.extend_from_slice(&header[..4]);
-        self.next.clear();
-        let previous = self.tables.get(&id);
-        for i in 0..count {
-            let row = if edits.first().copied() == Some(i as u32) {
-                let &[
-                    _,
-                    p,
-                    vb,
-                    ix,
-                    inst,
-                    start,
-                    n,
-                    instances,
-                    extra,
-                    textures,
-                    ref tail @ ..,
-                ] = edits
-                else {
-                    return Err("Truncated pass edit");
-                };
-                if extra > 16384 - 84 || !extra.is_multiple_of(4) || textures > 8 {
-                    return Err("Invalid pass edit layout");
-                }
-                let mut row = Draw {
-                    command: [p, vb, ix, inst, start, n, instances],
-                    extra: extra as usize,
-                    ntex: textures as usize,
-                    ..Default::default()
-                };
-                let (keys, remaining) = tail
-                    .split_at_checked(row.ntex)
-                    .ok_or("Missing pass textures")?;
-                row.textures[..row.ntex].copy_from_slice(keys);
-                edits = remaining;
-                row
-            } else {
-                *previous.and_then(|v| v.get(i)).ok_or("Missing pass draw")?
-            };
-            let snapshot = match inputs {
-                Inputs::Batch(rows) => rows[i].as_ref(),
-                _ => None,
-            };
-            let matrices = if clip || snapshot.is_some() { 0 } else { 41 };
-            let (src, tail) = input
-                .split_at_checked(matrices + row.extra)
-                .ok_or("Missing pass values")?;
-            input = tail;
-            let offset = self.uniforms.len().next_multiple_of(64);
-            let size = 84 + row.extra;
-            // Bound the expanded allocation independently from the input view.
-            if offset + size > 64 * 1024 * 1024 {
-                return Err("Pass uniform buffer too large");
-            }
-            self.uniforms.resize(offset + size, 0.);
-            let out = &mut self.uniforms[offset..];
-            if clip {
-                // Write directly into the zero-padded GPU block. Four mat4
-                // and one std140 mat3 are identity, eye and height are zero.
-                for start in [0, 16, 32, 48] {
-                    for i in 0..4 {
-                        out[start + i * 5] = 1.;
-                    }
-                }
-                for i in 0..3 {
-                    out[64 + i * 5] = 1.;
-                }
-            } else {
-                let packed;
-                let src = if let Some(snapshot) = snapshot {
-                    packed = super::prepare::from_snapshot(snapshot);
-                    &packed[..]
+        // Never publish a partial layout or create an entry for a failed
+        // first draw. An attachment may shrink, grow or change its schema.
+        let active = match self.tables.entry(key) {
+            Entry::Occupied(entry) => {
+                let active = entry.into_mut();
+                if edits.is_empty() && active.starts.len() == count {
+                    active.prepare(&mut self.uniforms, values, inputs)?;
                 } else {
-                    src
-                };
-                out[..16].copy_from_slice(&src[..16]);
-                out[16..48].copy_from_slice(&header[4..36]);
-                out[48..64].copy_from_slice(&src[16..32]);
-                for column in 0..3 {
-                    let a = 64 + column * 4;
-                    let b = 32 + column * 3;
-                    out[a..a + 3].copy_from_slice(&src[b..b + 3]);
+                    self.next.compile(active, count, edits)?;
+                    self.next.prepare(&mut self.uniforms, values, inputs)?;
+                    std::mem::swap(active, &mut self.next);
                 }
-                out[80..84].copy_from_slice(&header[36..40]);
+                active
             }
-            out[84..].copy_from_slice(&src[matrices..]);
-            self.commands.extend_from_slice(&row.command);
-            self.commands
-                .extend_from_slice(&[offset as u32, size as u32]);
-            self.commands.extend_from_slice(&row.textures[..row.ntex]);
-            self.next.push(row);
-        }
-        if !edits.is_empty() || !input.is_empty() {
-            return Err("Out-of-order or excess pass data");
-        }
-        std::mem::swap(self.tables.entry(id).or_default(), &mut self.next);
-        Ok((&self.commands, &self.uniforms))
+            Entry::Vacant(entry) => {
+                let mut plan = Plan::default();
+                plan.compile(&Plan::default(), count, edits)?;
+                plan.prepare(&mut self.uniforms, values, inputs)?;
+                entry.insert(plan)
+            }
+        };
+        Ok((
+            &active.commands,
+            if active.clip.is_empty() {
+                &self.uniforms
+            } else {
+                &active.clip
+            },
+        ))
     }
 }
 
@@ -232,6 +284,72 @@ mod tests {
     use super::*;
 
     const EDIT: [u32; 11] = [0, 10, 20, 0, 30, 0, 6, 1, 4, 1, 32];
+
+    #[test]
+    fn alternating_filter_slots_are_isolated_and_released_together() {
+        let mut pass = Compact::default();
+        pass.clip((4, false), 1, &EDIT, &[1.; 8]).unwrap();
+        pass.clip((4, true), 1, &EDIT, &[2.; 8]).unwrap();
+        assert_eq!(pass.replay_clip((4, false)).unwrap().1[0], 1.);
+        assert!(pass.clip((4, true), 1, &[], &[5.; 7]).is_err());
+        pass.expand(4, 1, &[], &[0.; 85]).unwrap();
+        assert!(pass.replay_clip((4, false)).is_err());
+        assert_eq!(pass.replay_clip((4, true)).unwrap().1[0], 2.);
+        pass.release(4);
+        assert!(pass.replay_clip((4, true)).is_err());
+        assert!(pass.clip((4, false), 1, &[], &[0.; 8]).is_err());
+    }
+
+    #[test]
+    fn replay_reuses_native_commands_and_live_filter_values_until_replaced() {
+        let mut pass = Compact::default();
+        assert!(pass.replay_clip((4, false)).is_err());
+        assert!(pass.clip((4, false), 1, &[], &[1.; 8]).is_err());
+        assert!(!pass.tables.contains_key(&(4, false)));
+        let (cmd, data) = pass.clip((4, false), 1, &EDIT, &[2.; 8]).unwrap();
+        let buffers = (cmd.as_ptr(), data.as_ptr());
+        pass.clip((7, false), 1, &EDIT, &[4.; 8]).unwrap();
+        let (cmd, data) = pass.clip((4, false), 1, &[], &[5.; 8]).unwrap();
+        assert_eq!(buffers, (cmd.as_ptr(), data.as_ptr()));
+        assert!(pass.clip((4, false), 1, &[], &[9.; 7]).is_err());
+        assert!(pass.clip((4, false), 1, &EDIT[..10], &[9.; 8]).is_err());
+        let (cmd, data) = pass.replay_clip((4, false)).unwrap();
+        assert_eq!(buffers, (cmd.as_ptr(), data.as_ptr()));
+        assert_eq!(&data[..4], &[5.; 4]);
+        assert_eq!(&data[64 + 84..], &[5.; 4]);
+        assert_eq!(pass.replay_clip((7, false)).unwrap().1[0], 4.);
+        // Changing only the input form keeps command memory, but cannot
+        // inherit a filter's last uniform block in an ordinary pass.
+        assert_eq!(
+            pass.expand(4, 1, &[], &[3.; 85]).unwrap().0.as_ptr(),
+            buffers.0
+        );
+        assert!(pass.replay_clip((4, false)).is_err());
+        pass.release(7);
+        assert!(pass.replay_clip((7, false)).is_err());
+    }
+
+    #[test]
+    fn an_earlier_resize_relocates_all_following_draws_without_rebinding_them() {
+        let mut pass = Compact::default();
+        let mut edits = EDIT.to_vec();
+        edits.extend_from_slice(&[1, 11, 21, 7, 31, 0, 6, 2, 0, 2, 9, 10]);
+        let data = (0..126).map(|i| i as f32).collect::<Vec<_>>();
+        let (commands, _) = pass.expand(0, 2, &edits, &data).unwrap();
+        assert_eq!(commands[17], 192);
+        let mut changed = EDIT;
+        changed[8] = 64;
+        let longer = (0..186).map(|i| i as f32).collect::<Vec<_>>();
+        let (commands, gpu) = pass.expand(0, 2, &changed, &longer).unwrap();
+        assert_eq!(&commands[10..], &[11, 21, 7, 31, 0, 6, 2, 256, 84, 9, 10]);
+        assert_eq!(gpu[256], 145.);
+        let stable = commands.as_ptr();
+        let (commands, gpu) = pass.expand(0, 2, &[], &[1.; 186]).unwrap();
+        assert_eq!(stable, commands.as_ptr());
+        assert_eq!(gpu[256], 1.);
+        pass.expand(0, 1, &[], &longer[..145]).unwrap();
+        assert!(pass.expand(0, 2, &[], &longer).is_err());
+    }
 
     #[test]
     fn mixed_snapshots_match_visible_matrix_packets_bit_for_bit() {
@@ -282,19 +400,19 @@ mod tests {
     fn clip_filters_share_the_table_without_inheriting_a_camera_or_stale_data() {
         let mut compact = Compact::default();
         let mut data = [2.; 8];
-        let (_, first) = compact.clip(4, 1, &EDIT, &data).unwrap();
+        let (_, first) = compact.clip((4, false), 1, &EDIT, &data).unwrap();
         assert_eq!(&first[64..68], &[1., 0., 0., 0.]);
         assert_eq!(&first[64 + 84..], &[2.; 4]);
         let (_, ordinary) = compact.expand(4, 1, &[], &[5.; 85]).unwrap();
         assert_eq!(ordinary[64], 5.);
         data[4] = 3.;
-        let (_, after) = compact.clip(4, 1, &[], &data).unwrap();
+        let (_, after) = compact.clip((4, false), 1, &[], &data).unwrap();
         assert_eq!(after[64 + 16], 1.);
         assert_eq!(after[64 + 84], 3.);
-        assert!(compact.clip(4, 1, &[], &[0.; 7]).is_err());
-        assert!(compact.clip(0, 1, &EDIT, &data).is_err());
+        assert!(compact.clip((4, false), 1, &[], &[0.; 7]).is_err());
+        assert!(compact.clip((0, false), 1, &EDIT, &data).is_err());
         compact.release(4);
-        assert!(compact.clip(4, 1, &[], &data).is_err());
+        assert!(compact.clip((4, false), 1, &[], &data).is_err());
     }
 
     #[test]
@@ -315,7 +433,7 @@ mod tests {
         let expected = (words.to_vec(), values.to_vec());
         compact.expand(2, 1, &[], &[7.; 85]).unwrap();
         let (words, values) = compact
-            .clip(2, 1, &[], &[0.5, 0.25, 0.75, 1., 4., 2., 3., 1.])
+            .clip((2, false), 1, &[], &[0.5, 0.25, 0.75, 1., 4., 2., 3., 1.])
             .unwrap();
         assert_eq!(words, expected.0);
         assert_eq!(values, expected.1);

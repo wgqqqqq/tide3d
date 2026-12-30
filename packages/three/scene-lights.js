@@ -138,13 +138,14 @@ function selectLights(lights, shadows, dynamic) {
   let localCount = 0,
     layers = 0,
     dynamicPoints = 0,
-    pointCount = 0;
+    spotCount = 0;
   for (const light of lights) {
     const active = casts(light);
     if (light.isDirectionalLight) {
       if (sun) localCount++;
       if (!sun || (active && (!casts(sun) || light.id < sun.id))) sun = light;
     } else if (light.isSpotLight) {
+      spotCount++;
       localCount++;
       if (light.map) {
         if (projector) fail('only one SpotLight.map texture is supported per view');
@@ -158,7 +159,6 @@ function selectLights(lights, shadows, dynamic) {
         continue;
       }
       localCount++;
-      pointCount++;
     } else continue;
     if (active) layers += light.isPointLight ? 6 : 1;
   }
@@ -170,7 +170,7 @@ function selectLights(lights, shadows, dynamic) {
     fail(`at most 12 shadow layers per view (got ${layers}, PointLight uses 6 layers)`);
   projector ??= sun && casts(sun) ? sun : spot;
   // Rust packs points and secondary directional lights before all spots.
-  const firstSpot = pointCount + lights.filter((l) => l.isDirectionalLight && l !== sun).length + 1;
+  const firstSpot = localCount - spotCount + 1;
   return { sun, projector, casts, firstSpot, dynamicPoints };
 }
 
@@ -220,6 +220,8 @@ export function intersects(frustum, object, fast) {
     matrixWorld: new Matrix4().fromArray(data),
   });
 }
+const emptyShadow = new Array(20).fill(0);
+
 function viewData(scene, camera, background, lights, selection, fast, backend, counters, matrix, frustum) {
   const { sun, projector, casts } = selection;
   const data = cameraClip(camera, backend, counters, matrix, frustum);
@@ -255,7 +257,7 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
   );
   // Directional shadow map size, depth bias, normal bias, intensity, then
   // the light camera's world-to-clip matrix and optional orthographic view.
-  data.push(...new Array(20).fill(0));
+  data.push(...emptyShadow);
   const ortho = new Vector3();
   if (camera.isOrthographicCamera) ortho.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
   data.push(ortho.x, ortho.y, ortho.z);
@@ -309,15 +311,11 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
     if (projected || primary) {
       const mode = projected ? (map.flipY ? 1 : 2) : 0;
       const size = primary && active ? x : 0;
-      data.splice(
-        33,
-        20,
-        light.isSpotLight ? -(4096 * mode + size) : size,
-        bias,
-        normalBias,
-        size ? intensity : 0,
-        ...matrix,
-      );
+      data[33] = light.isSpotLight ? -(4096 * mode + size) : size;
+      data[34] = bias;
+      data[35] = normalBias;
+      data[36] = size ? intensity : 0;
+      for (let i = 0; i < 16; i++) data[37 + i] = matrix[i];
     }
     if (active && !primary) additional.push(...fields, ...matrix);
   }

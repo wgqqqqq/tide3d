@@ -347,6 +347,37 @@ test('identical panel repaints reuse pixels, not buttons or later content', () =
   panel.dispose();
 });
 
+test('panel patches cover changed RGBA rows and retain an immutable adjacent revision', () => {
+  const panel = new GamePanel(8, 5);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const frame = () => {
+    const detach = panel.overlay(scene, camera);
+    const map = scene.children[0].material.map;
+    detach();
+    return map;
+  };
+  const key = Symbol.for('tide3d.rgbaPatch');
+  const map = frame();
+  assert.equal(map[key], null);
+  panel.rect(4, 1, 1, 1, 0xabcdef).rect(2, 3, 1, 1, 0x331122);
+  const patch = frame()[key];
+  assert.deepEqual([patch.x, patch.y, patch.width, patch.pixels.length], [2, 1, 3, 9]);
+  assert.equal(patch.image, map.image);
+  assert.equal(patch.version, map.source.version);
+  const snapshot = patch.pixels.slice();
+  const words = new Uint32Array(map.image.data.buffer);
+  assert.deepEqual([...snapshot], [words[10], words[11], words[12], 0, 0, 0, words[26], 0, 0]);
+  panel.image({ data: new Uint8Array([171, 205, 239, 42]), width: 1, height: 1 }, 4, 1);
+  const alpha = frame()[key];
+  assert.deepEqual([alpha.x, alpha.y, alpha.width, alpha.pixels.length], [4, 1, 1, 1]);
+  assert.equal(alpha.version, patch.version + 1);
+  panel.rect(0, 0, 8, 5, 0xff0000);
+  assert.equal(frame()[key], null);
+  assert.deepEqual(patch.pixels, snapshot);
+  panel.dispose();
+});
+
 test('panels share a viewport only within the current overlay draw', () => {
   const ui = new GameUI();
   const scene = new THREE.Scene();

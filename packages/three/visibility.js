@@ -6,13 +6,24 @@ import { hasPose } from './skin.js';
 // on every pass because users can mutate bounds in place.
 const minCullBatch = 16;
 
-export function writePlanes(dst, at, frustum) {
-  for (const { normal, constant } of frustum.planes) {
-    dst[at++] = normal.x;
-    dst[at++] = normal.y;
-    dst[at++] = normal.z;
+export function writePlanes(dst, at, frustum, compare = false) {
+  let changed = !compare;
+  const planes = frustum.planes;
+  for (let i = 0; i < planes.length; ++i) {
+    const { normal, constant } = planes[i];
+    const { x, y, z } = normal;
+    if (!changed && dst[at] === x && dst[at + 1] === y &&
+        dst[at + 2] === z && dst[at + 3] === constant) {
+      at += 4;
+      continue;
+    }
+    changed = true;
+    dst[at++] = x;
+    dst[at++] = y;
+    dst[at++] = z;
     dst[at++] = constant;
   }
+  return changed;
 }
 
 export class Visibility {

@@ -194,6 +194,26 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
             },
         ),
     )?;
+    // A replay re-encodes all draws in the same place in the command
+    // stream. The textures may contain completely different pixels.
+    let state = host.clone();
+    api.set(
+        "target_replay_clip",
+        Func::from(move |ctx: Ctx, id: u32, slot: bool| {
+            let fail = |s: &str| Exception::throw_message(&ctx, s);
+            let mut host = state.try_borrow_mut().map_err(|_| fail("Reentrant draw"))?;
+            if host.pending {
+                return Err(fail("Filter after final presentation"));
+            }
+            let compact = std::mem::take(&mut host.passes.compact);
+            let result = compact
+                .replay_clip((id, slot))
+                .map_err(fail)
+                .and_then(|(cmd, data)| host.passes.submit(id, cmd, data).map_err(|e| fail(&e)));
+            host.passes.compact = compact;
+            result.map(|()| true)
+        }),
+    )?;
     for name in [
         "target_draw_compact",
         "target_draw_clip",
@@ -208,11 +228,15 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                       count: u32,
                       edits: TypedArray<u32>,
                       values: TypedArray<f32>,
-                      matrices: rquickjs::function::Opt<rquickjs::Array>| {
+                      extra: rquickjs::function::Opt<rquickjs::Value>| {
                     let fail = |s: &str| Exception::throw_message(&ctx, s);
                     let batch = if name == "target_draw_batch" {
-                        let matrices = matrices.0.ok_or_else(|| fail("Missing pass matrices"))?;
-                        Some(prepare::snapshots(&matrices, count as usize)?)
+                        let matrices = extra
+                            .0
+                            .as_ref()
+                            .and_then(|v| v.as_array())
+                            .ok_or_else(|| fail("Missing pass matrices"))?;
+                        Some(prepare::snapshots(matrices, count as usize)?)
                     } else {
                         None
                     };
@@ -229,7 +253,8 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                     let result = if let Some(rows) = &batch {
                         compact.batch(id, count as usize, edits.as_ref(), values.as_ref(), rows)
                     } else if name == "target_draw_clip" {
-                        compact.clip(id, count as usize, edits.as_ref(), values.as_ref())
+                        let slot = extra.0.as_ref().and_then(|v| v.as_bool()).unwrap_or(false);
+                        compact.clip((id, slot), count as usize, edits.as_ref(), values.as_ref())
                     } else {
                         compact.expand(id, count as usize, edits.as_ref(), values.as_ref())
                     }

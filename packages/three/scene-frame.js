@@ -239,8 +239,10 @@ function split(plan, edits, counters) {
 export function replaySpan(span, resources, register, pass, counters) {
   const runs = span.runs;
   for (let i = 0; i < runs.length; i++) {
-    const { batch, objects, owners, signature } = runs[i];
-    if (!batch.objects.length) {
+    const run = runs[i];
+    const batch = run.batch, signature = run.signature, objects = run.objects;
+    const first = !batch.objects.length;
+    if (first) {
       batch.material = objects[0].material;
       batch.slot = register(batch.frameRow);
       batch.frameSpan = signature;
@@ -249,10 +251,10 @@ export function replaySpan(span, resources, register, pass, counters) {
       if (batch.state === batch.worldDraw && batch.worldDraw?.span === signature.ticket)
         batch.retainedOwners = pass;
     }
-    if (batch.retainedOwners !== pass) resources.renewBatch(batch, owners, pass);
+    if (batch.retainedOwners !== pass) resources.renewBatch(batch, run.owners, pass);
     // A complete draw can span several guarded ranges. Track the prefix
     // actually visited so a live insertion can detach at precisely that row.
-    if (batch.scratch && !batch.objects.length &&
+    if (first && batch.scratch &&
         (signature.list || signature.length === objects.length)) {
       batch.objects = signature.list || objects;
       batch.borrowed = objects.length;
@@ -308,6 +310,7 @@ export class FrameSchedule {
   #source;
   #inputs;
   #planes = new Float64Array(48);
+  #camera = this.#planes.subarray(0, 24);
   #volatile = new WeakSet();
   #wait = 0;
 
@@ -367,16 +370,23 @@ export class FrameSchedule {
   }
 
   validate(plan, tree, camera, shadow, counters) {
-    if (!plan?.spans) return false;
+    // View preparation can call user getters that dispose the active target.
+    if (!plan?.spans || plan !== this.#last || !this.#inputs) return false;
     if (
       !this.#inputs.token.dirty &&
       !this.#inputs.colors.size &&
       (!shadow || shadow.intersectsObject === Frustum.prototype.intersectsObject)
     ) {
-      writePlanes(this.#planes, 0, camera);
-      if (shadow) writePlanes(this.#planes, 24, shadow);
-      const planes = shadow ? this.#planes : this.#planes.subarray(0, 24);
       const packet = plan.packet;
+      const full = shadow ? this.#planes : this.#camera;
+      // Rust owns the validated selection, never the public Frustum. A new
+      // layout, tree, shadow count or changed coefficient requires a full view.
+      const retained = !packet.length && tree.retainedPlanes && plan.planeTree === tree &&
+        plan.planeCount === full.length;
+      plan.planeTree = undefined;
+      const moved = writePlanes(full, 0, camera, retained);
+      const lightMoved = shadow && writePlanes(full, 24, shadow, retained && !moved);
+      const planes = retained && !moved && !lightMoved ? empty : full;
       counters.transferCalls++;
       counters.transferBytes += packet.byteLength + planes.byteLength;
       counters.frameBytes += packet.byteLength + planes.byteLength;
@@ -395,6 +405,8 @@ export class FrameSchedule {
         counters.frameChanges = counters.frameLiveChanges = 0;
         const edits = result === true ? empty : result;
         if (plan.colorEdits || edits.length) split(plan, edits, counters);
+        plan.planeTree = tree;
+        plan.planeCount = full.length;
         plan.packet = empty;
         counters.frameTests = plan.members;
         counters.frameCandidateChanges = plan.candidateChanges ?? 0;
@@ -410,6 +422,7 @@ export class FrameSchedule {
   // Rejoin live rows only after a successful submission. A formerly hidden
   // draw may need a non-ordinary path, in which case recapture next time.
   commit(plan) {
+    if (plan !== this.#last || !this.#inputs) return;
     const { patches, affected } = plan.pending;
     for (const { start, index } of patches) {
       if (plan.mask[index] === 1) {

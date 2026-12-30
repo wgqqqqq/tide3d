@@ -750,3 +750,75 @@ test('replaying a prepared draw observes a newly installed material accessor', (
   });
   assert.throws(draw, /late material accessor/);
 });
+
+test('the active command order survives restyling but drops retired and hidden handles', async () => {
+  const { SceneResources } = await import('./scene-resources.js');
+  const resources = new SceneResources(null, () => {});
+  const backend = { remove() {}, sync() {} };
+  const a = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  const b = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  function add(key, mesh, oldKey) {
+    const batch = resources.batch(key, backend, mesh, null, mesh.material, false, 1, oldKey, 1);
+    batch.objects.push(mesh);
+    Object.assign(batch, {
+      lastPass: 1, lastScene: 1, lastTarget: 0, material: mesh.material,
+      source: mesh.geometry, geometry: { solid: true },
+      vertexBytes: 256, indexBytes: 16, baseBytes: 4, instanceCapacity: 1,
+    });
+    return batch;
+  }
+  const first = add('one', a), second = add('two', b);
+  const initial = resources.drawOrder;
+  resources.resetBatches();
+  assert.equal(add('restyled', a, 'one'), first);
+  assert.equal(resources.drawOrder, initial);
+  assert.deepEqual(initial, [first, second]);
+  assert.ok(resources.hide(second, 1, 1, 2, { transferCalls: 0 }));
+  assert.deepEqual(resources.drawOrder, [first]);
+  assert.equal(add('two', b), second);
+  assert.notEqual(resources.drawOrder, initial);
+  assert.deepEqual(resources.drawOrder, [first, second]);
+  a.material.dispose();
+  assert.deepEqual(resources.drawOrder, [second]);
+  resources.dispose();
+  assert.deepEqual(resources.drawOrder, []);
+});
+
+test('retained frusta refresh on camera, shadow, layout and tree changes', () => {
+  const { schedule, plan, stats } = fixture();
+  const camera = new T.Frustum(), shadow = new T.Frustum();
+  const lengths = [];
+  const tree = {
+    retainedPlanes: true,
+    matchesFrame(planes) {
+      lengths.push(planes.length);
+      if (planes.length) assert.equal(planes[3], camera.planes[0].constant);
+      if (planes.length === 48) assert.equal(planes[47], shadow.planes[5].constant);
+      return true;
+    },
+  };
+  const draw = (light, owner = tree) =>
+    assert.equal(schedule.validate(plan, owner, camera, light, stats), true);
+  const rows = plan.packet;
+  draw(shadow);
+  draw(shadow);
+  shadow.planes[5].constant++;
+  draw(shadow);
+  draw(null);
+  draw(null);
+  camera.planes[0].constant--;
+  draw(null);
+  draw(shadow);
+  draw(shadow, { ...tree });
+  plan.packet = rows;
+  draw(shadow);
+  assert.deepEqual(lengths, [48, 0, 48, 24, 0, 24, 48, 48, 48]);
+});
+
+test('an invalidated camera cannot validate or commit its old plan after target disposal', () => {
+  const { schedule, plan, stats } = fixture();
+  schedule.reset();
+  const stale = { matchesFrame: assert.fail };
+  assert.equal(schedule.validate(plan, stale, new T.Frustum(), null, stats), false);
+  schedule.commit(plan);
+});

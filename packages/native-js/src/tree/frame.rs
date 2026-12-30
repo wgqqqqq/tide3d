@@ -1,12 +1,12 @@
 //! View validation shares the transform scanner with executeWorld. Keep a
 //! single list per tree, replace it on a layout change and send just the
-//! current camera and optional shadow planes on subsequent frames.
+//! changed camera and optional shadow planes on subsequent frames.
 use super::render::State;
 use crate::bridge_profile::Validation as Func;
 use rquickjs::{Exception, IntoJs, Object, TypedArray, function::Opt};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::{
-    render_world::{FrameMember, update_frame},
+    render_world::{FrameIndex, FrameMember},
     visibility::Planes,
 };
 
@@ -78,7 +78,8 @@ impl Layout {
 }
 
 pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs::Result<()> {
-    let layout = RefCell::new(Layout::default());
+    api.set("retainedPlanes", true)?;
+    let layout = RefCell::new((Layout::default(), FrameIndex::default()));
     api.set(
         "matchesFrame",
         Func::from(
@@ -88,17 +89,25 @@ pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs
                     return Err(error());
                 }
                 let data: &[f64] = planes.as_ref();
-                if !matches!(data.len(), 24 | 48) {
+                if !matches!(data.len(), 0 | 24 | 48) {
                     return Err(error());
                 }
                 let (views, _): (&[Planes], _) = data.as_chunks::<4>().0.as_chunks::<6>();
                 let rows: &[f64] = rows.as_ref();
                 let mut layout = layout.try_borrow_mut().map_err(|_| error())?;
+                let (layout, index) = &mut *layout;
                 if !rows.is_empty() {
+                    if views.is_empty() {
+                        return false.into_js(planes.ctx());
+                    }
+                    index.reset();
                     layout.replace(rows).ok_or_else(error)?;
                 }
                 let state = tree.try_borrow().map_err(|_| error())?;
                 let s = &state.scanner;
+                if layout.bound != s.topology() {
+                    index.reset();
+                }
                 let ctx = planes.ctx();
                 let Some(members) = layout.resolve(s.topology(), |id| s.slot(id)) else {
                     return false.into_js(ctx);
@@ -110,14 +119,8 @@ pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs
                 } else {
                     0
                 };
-                let Some(changes) = update_frame(
-                    members,
-                    s.world(),
-                    |slot| Some(slot as usize),
-                    &views[0],
-                    views.get(1),
-                    budget,
-                ) else {
+                let Some(changes) = index.update(members, &state.world, s.world(), views, budget)
+                else {
                     return false.into_js(ctx);
                 };
                 if changes.is_empty() {
@@ -172,15 +175,20 @@ fn sparse_bridge_advances_only_on_a_validated_delta() {
             const rows = new Float64Array([12, 0, 0, 0, 0.1, 13]);
             const empty = new Float64Array(0);
             const check = () => matchesFrame(planes, empty, true);
+            const reuse = () => matchesFrame(empty, empty, true);
+            const cold = reuse();
             const legacy = matchesFrame(planes, rows);
+            const rejected = reuse();
             const mirror = check();
-            const stable = check();
+            const stable = reuse();
+            const invalid = matchesFrame(empty, rows, true);
             planes.set([1,0,0,-2]);
             const exit = check();
-            const hidden = check();
+            const hidden = reuse();
             planes[3] = 0;
             const enter = check();
-            legacy === false && mirror instanceof Uint32Array && mirror.length === 1 &&
+            retainedPlanes && !cold && !rejected && !invalid &&
+                legacy === false && mirror instanceof Uint32Array && mirror.length === 1 &&
                 mirror[0] === 1 && stable === true && exit[0] === 0 && hidden === true &&
                 enter[0] === 1 && check() === true
         "#

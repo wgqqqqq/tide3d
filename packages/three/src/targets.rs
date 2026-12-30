@@ -3,7 +3,7 @@
 mod cache;
 #[cfg(all(test, feature = "live-targets", not(target_arch = "wasm32")))]
 mod cache_gpu;
-#[cfg(feature = "live-targets")]
+#[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
 mod patch;
 use std::{collections::HashMap, sync::Mutex};
 use tide3d::{
@@ -507,13 +507,28 @@ impl Targets {
         Ok(())
     }
 
-    /// A lit camera pass uses the resident scene renderer and the same texture
-    /// registry as full-screen shaders. Submit before the next camera changes
-    /// the bridge's shared lighting, visibility and instance buffers.
-    #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+    /// The native host currently submits one encoder per camera.
+    #[cfg(feature = "live-targets")]
     pub fn scene(
         &self,
         bridge: &mut super::Bridge,
+        id: u32,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<()> {
+        let mut encoder = bridge.device.create_command_encoder(&Default::default());
+        self.encode_scene(bridge, &mut encoder, id, view, palette)?;
+        bridge.queue.submit([encoder.finish()]);
+        Ok(())
+    }
+
+    /// Record a lit camera into a host encoder. CPU-side scene edits can
+    /// overwrite shared GPU buffers, so submit before editing the bridge.
+    #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+    pub(super) fn encode_scene(
+        &self,
+        bridge: &mut super::Bridge,
+        encoder: &mut gpu::CommandEncoder,
         id: u32,
         view: &[f32],
         palette: &[f32],
@@ -525,7 +540,6 @@ impl Targets {
             .ok_or("Missing scene target")?;
         let device = bridge.device.clone();
         let queue = bridge.queue.clone();
-        let mut encoder = device.create_command_encoder(&Default::default());
         #[cfg(feature = "frame-tape")]
         super::tape::target(id);
         bridge.draw(
@@ -535,13 +549,11 @@ impl Targets {
                 target: &image.view,
                 format: image.format,
                 size: image.size,
-                encoder: &mut encoder,
+                encoder,
             },
             view,
             palette,
-        )?;
-        queue.submit([encoder.finish()]);
-        Ok(())
+        )
     }
 
     /// Record into the host encoder. Each pass owns its uniform snapshot.

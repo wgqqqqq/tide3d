@@ -420,11 +420,29 @@ function checkBounds(x, y, width, height) {
 
 // A repaint can change hits without changing a single pixel. Compare the
 // completed image, including alpha. Native typed arrays are borrowed in place.
-function samePixels(pixels, previous) {
-  const equal = globalThis.__tideHost?.samePixels;
-  if (equal) return equal(pixels, previous);
-  for (let i = 0; i < pixels.length; i++) if (pixels[i] !== previous[i]) return false;
-  return true;
+function pixelPatch(before, after, stride) {
+  let x = stride, right = 0, y = after.length / stride, bottom = 0;
+  for (let start = 0; start < after.length; start += stride) {
+    let left = 0;
+    while (left < stride && before[start + left] === after[start + left]) left++;
+    if (left === stride) continue;
+    let end = stride;
+    while (end > right && end > left + 1 && before[start + end - 1] === after[start + end - 1]) end--;
+    x = Math.min(x, left);
+    right = Math.max(right, end);
+    y = Math.min(y, start / stride);
+    bottom = start / stride + 1;
+  }
+  if (!bottom) return null;
+  const width = right - x;
+  const count = width * (bottom - y);
+  if (count === after.length) return {}; // full upload
+  const pixels = new Uint32Array(count);
+  for (let row = y; row < bottom; row++) {
+    const start = row * stride + x;
+    pixels.set(after.subarray(start, start + width), (row - y) * width);
+  }
+  return { x, y, width, pixels };
 }
 
 // One revision of an owned DataTexture. Renderers missing that exact base
@@ -660,16 +678,14 @@ export class GamePanel {
     const mesh = this.#mesh;
     if (this.#dirty) {
       const map = mesh.material.map;
-      const diff = this.#previous && globalThis.__tideHost?.pixelPatch;
-      const patch = diff && diff(this.#previous, this.#pixels, map.image.width);
-      this.#same = diff ? patch == null : !!this.#previous && samePixels(this.#pixels, this.#previous);
+      const diff = globalThis.__tideHost?.pixelPatch ?? pixelPatch;
+      const patch = this.#previous && diff(this.#previous, this.#pixels, map.image.width);
+      this.#same = !!this.#previous && patch == null;
       if (!this.#same) {
         map.needsUpdate = true;
-        if (diff) {
-          map[rgbaPatch] = patch.pixels
-            ? { ...patch, version: map.source.version, image: map.image }
-            : null;
-        }
+        map[rgbaPatch] = patch?.pixels
+          ? { ...patch, version: map.source.version, image: map.image }
+          : null;
       }
       this.#dirty = false;
     }
