@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LUMEN · Tide3D 性能对照</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090c11;
+      --ink: #faf8ef;
+      --sub: #a6acb8;
+      --line: #2a313d;
+      --accent: #ffaf70;
+      --mono: 'SFMono-Regular', Menlo, monospace;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      font:
+        14px/1.55 'Avenir Next',
+        'PingFang SC',
+        system-ui,
+        sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      max-width: 1560px;
+      padding: 0 4vw 50px;
+    }
+    header,
+    .brand,
+    nav,
+    .row,
+    .feed,
+    .label,
+    aside,
+    .measure {
+      display: flex;
+      align-items: center;
+    }
+    header,
+    .row,
+    .feed,
+    .measure {
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      height: 86px;
+    }
+    .brand {
+      gap: 10px;
+      letter-spacing: -0.05em;
+      font-size: 24px;
+      font-weight: 600;
+    }
+    .brand svg {
+      width: 35px;
+    }
+    .brand span {
+      border-left: 1px solid #79818a;
+      padding-left: 19px;
+      margin-left: 10px;
+      font-size: 12px;
+      letter-spacing: 0.4em;
+      font-weight: 500;
+    }
+    button {
+      appearance: none;
+      border: 0;
+      background: none;
+      font: inherit;
+      color: var(--sub);
+      cursor: pointer;
+      padding: 0;
+    }
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    button:hover,
+    button[aria-pressed='true'] {
+      color: var(--ink);
+    }
+    nav {
+      gap: 26px;
+    }
+    nav button {
+      font-weight: 500;
+      padding: 8px 0;
+      position: relative;
+    }
+    nav button[aria-pressed='true']:after {
+      content: '';
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: 2px;
+      background: var(--accent);
+    }
+    nav b {
+      font: 12px var(--mono);
+      margin-right: 9px;
+      color: var(--accent);
+    }
+    section {
+      display: grid;
+      grid-template-columns: minmax(0, 2.05fr) minmax(320px, 1fr);
+      align-items: stretch;
+      gap: 3vw;
+    }
+    #stage {
+      position: relative;
+      isolation: isolate;
+      background: #03050a;
+      overflow: hidden;
+    }
+    #stage canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16/9;
+      touch-action: none;
+      cursor: grab;
+    }
+    #stage canvas:active {
+      cursor: grabbing;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .label {
+      padding: 0 4% 3%;
+      position: absolute;
+      inset: auto 0 0;
+      height: 30%;
+      align-items: end;
+      justify-content: space-between;
+      background: linear-gradient(transparent, #04060caa);
+      pointer-events: none;
+    }
+    h1 {
+      margin: 0;
+      font:
+        italic 400 clamp(36px, 4.2vw, 76px) / 1 Baskerville,
+        Georgia,
+        serif;
+      letter-spacing: -0.035em;
+    }
+    #play {
+      width: 43px;
+      height: 43px;
+      border: 1px solid #ffffff8c;
+      border-radius: 50%;
+      color: white;
+      background: #0a101860;
+      pointer-events: auto;
+      display: grid;
+      place-items: center;
+    }
+    #play:hover {
+      background: #0a1018dd;
+    }
+    #play svg {
+      width: 19px;
+      fill: currentColor;
+    }
+    #message {
+      position: absolute;
+      top: 35%;
+      text-align: center;
+      width: 100%;
+      padding: 0 16px;
+      pointer-events: none;
+    }
+    aside {
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: center;
+      gap: clamp(11px, 1.6vw, 29px);
+    }
+    .switch {
+      display: flex;
+      gap: 4px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 4px;
+    }
+    .switch button {
+      flex: 1;
+      padding: 8px 2px;
+      border-radius: 3px;
+      font-size: 14px;
+      color: #c7cad1;
+    }
+    .switch button[aria-pressed='true'] {
+      background: #f8f5ed;
+      color: #080b11;
+      font-weight: 600;
+    }
+    .feed {
+      font-size: 13px;
+      color: var(--sub);
+    }
+    #live {
+      color: var(--ink);
+    }
+    #live:before {
+      content: '';
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      background: var(--accent);
+      border-radius: 50%;
+      margin-right: 8px;
+      vertical-align: 2px;
+    }
+    #fps {
+      font:
+        400 clamp(58px, 6.4vw, 99px) / 1.05 'Avenir Next',
+        system-ui,
+        sans-serif;
+      letter-spacing: -0.05em;
+      font-variant-numeric: tabular-nums;
+    }
+    #stats {
+      padding-top: 6px;
+    }
+    .mean {
+      display: flex;
+      gap: 14px;
+      align-items: baseline;
+    }
+    small,
+    .trace,
+    details,
+    #stats {
+      color: var(--sub);
+      font-size: 13px;
+    }
+    .timing {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 7px;
+    }
+    .trace {
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    #graph {
+      width: 100%;
+      height: 70px;
+      display: block;
+    }
+    .foot {
+      margin: 7px 0 0;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    #data {
+      margin-top: 32px;
+    }
+    h2 {
+      font-size: 20px;
+      margin: 0;
+      font-weight: 550;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      text-align: right;
+    }
+    th,
+    td {
+      border-bottom: 1px solid var(--line);
+      padding: 13px 10px;
+    }
+    th {
+      color: var(--sub);
+      font-size: 12px;
+      font-weight: 500;
+    }
+    td {
+      font-family: var(--mono);
+      font-size: 14px;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+      padding-left: 0;
+    }
+    td:first-child {
+      font-family: inherit;
+      font-weight: 500;
+    }
+    td:last-child,
+    th:last-child {
+      padding-right: 0;
+    }
+    .meter {
+      display: inline-block;
+      position: relative;
+      width: clamp(3vw, 5vw, 84px);
+      height: 5px;
+      margin-right: 9px;
+      vertical-align: 3px;
+      background: #262c35;
+    }
+    .meter i {
+      display: block;
+      height: 100%;
+      background: var(--accent);
+    }
+    td:first-child small {
+      padding-left: 8px;
+    }
+    details {
+      margin-top: 20px;
+      max-width: 100%;
+      line-height: 1.8;
+    }
+    summary {
+      cursor: pointer;
+      color: var(--ink);
+      letter-spacing: 0.05em;
+    }
+    p {
+      margin: 8px 0;
+    }
+    a {
+      color: var(--ink);
+    }
+    @media (max-width: 1080px) {
+      section {
+        grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr);
+        gap: 2vw;
+      }
+      #graph {
+        height: 48px;
+      }
+      .meter {
+        display: none;
+      }
+      aside {
+        gap: 9px;
+      }
+      .switch button {
+        font-size: 13px;
+      }
+      td:first-child small {
+        display: block;
+        padding: 0;
+      }
+      #stage {
+        align-self: center;
+      }
+    }
+    @media (max-width: 830px) {
+      section {
+        display: block;
+      }
+      header {
+        height: auto;
+        margin: 18px 0;
+        flex-wrap: wrap;
+      }
+      aside {
+        margin-top: 18px;
+        display: grid;
+        grid-template-columns: 1fr 1.2fr;
+        gap: 8px 20px;
+        align-items: center;
+      }
+      .switch,
+      .feed {
+        grid-column: 1/-1;
+      }
+      .timing {
+        border: none;
+      }
+      nav {
+        gap: 18px;
+      }
+      #data {
+        margin-top: 22px;
+      }
+      .row {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #fps {
+        font-size: 46px;
+      }
+      .mean {
+        gap: 5px;
+      }
+    }
+    @media (max-width: 640px) {
+      .brand {
+        font-size: 19px;
+      }
+      .brand svg {
+        width: 28px;
+      }
+      nav {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0;
+      }
+      nav b {
+        margin-right: 5px;
+      }
+      nav button {
+        font-size: 13px;
+      }
+      .trace {
+        font-size: 10px;
+      }
+      .timing small,
+      #stats {
+        font-size: 11px;
+      }
+      .feed {
+        font-size: 12px;
+      }
+      th,
+      td {
+        padding: 9px;
+      }
+      td:first-child,
+      th:first-child {
+        position: sticky;
+        left: 0;
+        background: var(--bg);
+      }
+      #play {
+        height: 32px;
+        width: 32px;
+      }
+      h2 {
+        font-size: 17px;
+      }
+    }
+    .pair {
+      display: block;
+      font: 11px/1.5 var(--mono);
+      color: var(--sub);
+    }
+  </style>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 56 36" fill="currentColor" aria-hidden="true">
+        <path d="M0 20C13 20 12 -3 27 2S42 20 56 7C44 35 26 -5 14 13C10 19 6 21 0 20Z" />
+        <path d="M0 28C14 28 12 5 27 10S43 28 56 15C44 43 26 3 14 21C10 27 6 29 0 28Z" />
+        <path d="M0 36C14 36 12 13 27 18S43 36 56 23C44 51 26 11 14 29C10 35 6 37 0 36Z" /></svg
+      >Tide3D <span>LUMEN</span>
+    </div>
+    <nav aria-label="测试场景">
+      <button><b>01</b>日冕之海</button><button><b>02</b>霓虹跃迁</button
+      ><button><b>03</b>虹彩之结</button>
+    </nav>
+  </header>
+  <section>
+    <div id="stage">
+      <canvas id="web" hidden></canvas><canvas id="three" hidden></canvas>
+      <div id="message" role="status">正在初始化渲染器</div>
+      <div class="label">
+        <h1 lang="en"></h1>
+        <button id="play" title="播放或暂停 · 空格">
+          <svg viewBox="0 0 24 24"><path /></svg>
+        </button>
+      </div>
+    </div>
+    <aside>
+      <div class="switch" aria-label="实时切换渲染器">
+        <button data-host="three">three.js · WebGL 2</button
+        ><button data-host="web">Tide3D · WebGPU</button>
+      </div>
+      <div class="feed"><span id="live">本机实时</span><span>1920 × 1080</span></div>
+      <div class="timing">
+        <div class="mean"><span id="fps">—</span><small>FPS</small></div>
+        <div id="stats">正在采样</div>
+      </div>
+      <div class="trace">
+        <div class="measure"><span>帧间隔 · ms</span><span>16.7 ms 参考线</span></div>
+        <canvas id="graph" width="800" height="146"></canvas>
+        <p class="foot">拖动旋转 · A 切换渲染器 · 1–3 切换场景</p>
+      </div>
+    </aside>
+  </section>
+  <div id="data">
+    <div class="row">
+      <h2 id="title"></h2>
+      <small id="info"></small>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>渲染路径</th>
+            <th>串行 FPS ↑</th>
+            <th>串行 P99</th>
+            <th>60 Hz 档 FPS</th>
+            <th>长间隔</th>
+            <th>GPU 均功耗 / 两轮</th>
+            <th>每帧能耗 ↓</th>
+            <th>画面 MAE</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="foot">
+      上方显示本机浏览器最近两秒的绘制回调。表中为固定的离屏实测，功耗包含其他进程的 GPU 活动。
+    </p>
+    <details>
+      <summary>测试条件、两轮功耗与空闲基线</summary>
+      <div id="methods"></div>
+      <p>
+        三个宿主共用场景和镜头。预热后逐帧等待 GPU 完成，串行 FPS 计入同步开销。P99 为第 99
+        百分位完成耗时。各宿主同步机制不同，结果不能直接换算成上屏帧率。
+      </p>
+      <p>
+        60 Hz 档每轮播放 480 帧，最后等待 GPU 完成。网页使用浏览器动画回调，原生按 60 Hz
+        定时。长间隔为两轮合计 958 个相邻起点中超过 25 ms 的次数。GPU 功耗为本机 IOReport GPU Energy
+        差分，未扣除空闲基线。表中小字按采集顺序列出两次读数，单位
+        W。若两轮排序发生变化，不据此判断能效胜负。每帧能耗按总毫焦除以帧数计算，不代表整机或应用独占能耗。
+      </p>
+      <p id="power"></p>
+      <p>
+        画面 MAE 为指定时刻对原版的 RGB 平均绝对误差，范围
+        0–255。一帧无法说明所有动态画面。页面只启动当前选中的浏览器渲染路径，切换时保留视角。原生
+        Metal 仅显示测试记录。
+      </p>
+    </details>
+  </div>
+  <!--script-->
+</html>

@@ -1,0 +1,52 @@
+import { readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { summarize } from './stats.mjs';
+const { build } = createRequire(resolve('tools/three/native/package.json'))('esbuild');
+const root = resolve(process.argv[2] || 'target/lumen-perf');
+const dest = resolve(process.argv[3] || root);
+mkdirSync(dest, { recursive: true });
+const sdk = resolve('target/tide3d-three');
+const three = resolve(process.env.THREE_DIR || '../three.js', 'build');
+const src = resolve('tools/compare/lumen');
+const metrics = summarize(JSON.parse(read(join(root, 'results.json'))));
+write(join(dest, 'summary.json'), JSON.stringify(metrics, null, 2));
+let js = 'const report=' + JSON.stringify(metrics) + ';\n';
+js += 'const bytes="' + read(join(sdk, 'backend_bg.wasm')).toString('base64') + '";\n';
+for (const mode of ['web', 'three']) {
+  const tide = mode === 'web';
+  const result = await build({
+    stdin: {
+      contents: `
+     import * as T from '@tide3d/three';
+     import {createReel} from './examples/lumen/reel.js';
+     ${tide ? "import init from './target/tide3d-three/backend.js';" : ''}
+     export async function create(canvas){
+       ${tide ? 'await init({module_or_path:Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))});' : ''}
+       const renderer=new T.WebGLRenderer({canvas,antialias:false});
+       renderer.setSize(1920,1080,false);
+       await renderer.ready;
+       return createReel(renderer);
+     }`,
+      resolveDir: process.cwd(),
+    },
+    alias: { '@tide3d/three': tide ? sdk + '/index.js' : three + '/three.module.js' },
+    format: 'iife',
+    globalName: mode,
+    platform: 'browser',
+    target: 'es2022',
+    bundle: true,
+    minify: true,
+    write: false,
+    define: { 'import.meta.url': 'location.href' },
+  });
+  js += result.outputFiles[0].text + '\n';
+}
+js += read(join(src, 'viewer.js'), 'utf8');
+const license = read(join(sdk, 'THREE-LICENSE.txt'), 'utf8');
+const html = read(join(src, 'viewer.html'), 'utf8').replace(
+  '<!--script-->',
+  () =>
+    `<!--${license}-->\n<script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>`,
+);
+write(join(dest, 'Compare.html'), html);

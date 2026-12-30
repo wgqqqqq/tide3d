@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { readFileSync as read, writeFileSync as write } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { spawn } from 'node:child_process';
+import { bundleGame } from '../../three/native/game-bundle.mjs';
+import { png } from '../frame-metrics.mjs';
+
+export function child(file, args = []) {
+  const p = spawn(file, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines = createInterface({ input: p.stdout })[Symbol.asyncIterator]();
+  const receive = async () => {
+    const { value, done } = await lines.next();
+    if (done) throw Error('Unexpected end of ' + file);
+    return value;
+  };
+  return {
+    receive,
+    send: async (line) => {
+      p.stdin.write(line + '\n');
+      return JSON.parse(await receive());
+    },
+    close: () => p.stdin.end(),
+  };
+}
+export const warm = 48;
+export const stills = [3.65, 0.64, 3.12];
+
+export async function native({ out, chapter, width, height, shot }) {
+  const src = join(out, 'bench.js'),
+    bundlePath = join(out, 'bundle.js');
+  write(
+    src,
+    `
+  import {createReel} from ${JSON.stringify(resolve('examples/lumen/reel.js'))};
+  import {TideRenderer} from '@tide3d/three';
+  const r=new TideRenderer();
+  r.setSize(innerWidth,innerHeight,false);
+  const draw=createReel(r);
+  let tick=-${warm};
+  r.setAnimationLoop(()=>{
+    draw(${chapter},tick===-1?${stills[chapter]}:((tick+480)%480)/60);
+    tick++;
+  });`,
+  );
+  const { bundle } = await bundleGame(src);
+  write(bundlePath, bundle);
+  const rgba = join(out, 'capture.rgba');
+  const job = child(resolve('target/release/examples/offscreen-throughput'), [
+    bundlePath,
+    String(width),
+    String(height),
+    rgba,
+  ]);
+  try {
+    const info = JSON.parse(await job.receive());
+    assert.equal(info.backend, 'Metal');
+    assert.equal(info.debug, false);
+    const run = (cfg) => job.send(JSON.stringify(cfg));
+    await run([warm, 8, 0]);
+    write(shot, png(read(rgba), width, height));
+    return { info, run, close: job.close };
+  } catch (e) {
+    job.close();
+    throw e;
+  }
+}
+
+export async function web({ browser, host, chapter, width, height, shot }) {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const errors = [];
+  const fail = (err) => {
+    errors.push(String(err).slice(0, 650));
+    console.error(errors.at(-1));
+  };
+  page.on('pageerror', fail);
+  page.on('console', (m) => {
+    if (m.type() === 'error' || /validation error|device lost/i.test(m.text())) fail(m.text());
+  });
+  try {
+    const alias = host === 'three' ? '/three/three.module.js' : '/sdk/index.js';
+    await page.route('**/*', (r) => {
+      const { origin, pathname: p } = new URL(r.request().url());
+      if (origin !== 'http://127.0.0.1') return r.abort();
+      const headers = {
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'require-corp',
+      };
+      if (p === '/')
+        return r.fulfill({
+          headers,
+          contentType: 'text/html',
+          body: `<!doctype html>
+      <script>window.config=${JSON.stringify({ width, height, chapter })}</script>
+      <script type="importmap">{"imports":{"@tide3d/three":"${alias}"}}</script>
+      <script type="module" src="/browser.js"></script>`,
+        });
+      if (p === '/favicon.ico') return r.fulfill({ status: 204 });
+      if (!/^\/(three\/|sdk\/)?[a-zA-Z0-9_.-]+\.(js|wasm)$/.test(p)) return r.abort();
+      const file = p.startsWith('/sdk/')
+        ? 'target/tide3d-three/' + p.slice(5)
+        : p.startsWith('/three/')
+          ? join(process.env.THREE_DIR || '../three.js', 'build', p.slice(7))
+          : p === '/browser.js'
+            ? 'tools/compare/lumen/browser.js'
+            : 'examples/lumen' + p;
+      return r.fulfill({
+        contentType: p.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
+        body: read(file),
+      });
+    });
+    await page.goto('http://127.0.0.1/');
+    await page.waitForFunction(() => !!window.bench, null, { timeout: 10000 });
+    const info = await page.evaluate(() => ({ adapter: bench.backend, revision: bench.revision }));
+    assert.doesNotMatch(info.adapter, /swiftshader|llvmpipe|software/i);
+    assert.equal(info.revision, '188');
+    const run = async (cfg) => {
+      const result = await page.evaluate((args) => bench.run(args), cfg);
+      assert.deepEqual(errors, []);
+      return result;
+    };
+    await run([warm, 8, 0]);
+    const img = await page.evaluate((t) => bench.still(t), stills[chapter]);
+    write(shot, Buffer.from(img, 'base64'));
+    assert(img.length > 30000, 'Unexpectedly small image');
+    return { info, run, close: () => page.close() };
+  } catch (e) {
+    await page.close();
+    throw e;
+  }
+}
