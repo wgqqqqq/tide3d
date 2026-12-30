@@ -57,6 +57,7 @@ async function native(bundle, config) {
       'tide3d-js',
       '--bin',
       'tide-agent',
+      ...(config.frameTapeBuild ? ['--features', 'frame-tape'] : []),
       ...(config.colorTimestamps ? ['--features', 'diagnostic-timestamps'] : []),
       '--target-dir',
       target,
@@ -71,6 +72,11 @@ async function native(bundle, config) {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     const result = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));
+    if (config.sampleFrames) {
+      result.samples = [];
+      for (const i of config.sampleFrames)
+        result.samples.push(png(await readFile(join(dir, 'frame-' + i + '.rgba')), 640, 400));
+    }
     if (config.capture) result.png = png(await readFile(join(dir, 'frame.rgba')), 640, 400);
     return result;
   } finally {
@@ -90,6 +96,13 @@ function summary(samples) {
 }
 
 export async function run({ bundle, host, ...config }) {
+  if (config.frameTape && (!config.frameTapeBuild || !config.maxInFlight))
+    throw Error('Frame replay requires the diagnostic build and an in-flight limit');
+  if (
+    config.sampleFrames &&
+    !config.sampleFrames.every((i) => Number.isSafeInteger(i) && i > 0 && i <= config.frames)
+  )
+    throw Error('Invalid sample frame');
   if (config.maxInFlight !== undefined) {
     if (
       ![1, 2, 3].includes(config.maxInFlight) ||
@@ -109,6 +122,18 @@ export async function run({ bundle, host, ...config }) {
     result = await web(bundle, config);
   } else result = await native(bundle, config);
   const p = result.profile;
+  if (config.frameTape) {
+    // These belong to the untimed JS capture. Never attribute them to the player.
+    p.recording = {};
+    for (const key of ['gameplay', 'stepMs', 'renderMs', 'passes', 'triangles', 'camera']) {
+      if (key in p) p.recording[key] = p[key];
+      delete p[key];
+    }
+    if (p.replayTotals.length !== config.frames * 2) throw Error('Incomplete Rust replay');
+    p.passes = p.replayTotals.filter((_, i) => i % 2 === 0);
+    p.triangles = p.replayTotals.filter((_, i) => i % 2 === 1);
+    delete p.replayTotals;
+  }
   p.cpuMs = summary(p.cpuMs);
   p.queueMs = summary(p.queueMs);
   p.matrixMs = summary(p.matrixMs);

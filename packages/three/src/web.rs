@@ -801,3 +801,50 @@ impl KernelTicket {
         Ok(data)
     }
 }
+
+#[cfg(feature = "frame-tape")]
+mod recording {
+    use super::*;
+    use crate::tape::{Player, Recorder};
+
+    #[wasm_bindgen]
+    pub struct Recording(Recorder);
+
+    #[wasm_bindgen]
+    impl Recording {
+        #[wasm_bindgen(constructor)]
+        pub fn begin() -> Result<Recording, JsValue> {
+            Recorder::start().map(Recording).map_err(error)
+        }
+        pub fn cut(&mut self) -> Result<(), JsValue> {
+            self.0.finish_frame().map_err(error)
+        }
+        pub fn prepare(self, backend: &Backend) -> Replay {
+            Replay(
+                self.0
+                    .prepare(&backend.surface.device, &backend.surface.queue),
+            )
+        }
+    }
+
+    #[wasm_bindgen]
+    pub struct Replay(Player);
+
+    #[wasm_bindgen]
+    impl Replay {
+        pub fn totals(&self) -> Vec<f64> {
+            self.0.totals().to_vec()
+        }
+
+        pub fn draw(&mut self, backend: &mut Backend) -> Result<u32, JsValue> {
+            let mut count = 0;
+            if !backend.surface.draw(|frame| {
+                count = self.0.draw(frame)?.draws as u32;
+                Ok(())
+            })? {
+                return Err(error("Surface did not accept the frame"));
+            }
+            Ok(count)
+        }
+    }
+}

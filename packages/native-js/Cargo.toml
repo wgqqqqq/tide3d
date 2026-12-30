@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+frame-tape = ["tide3d-three/frame-tape"]
 diagnostic-timestamps = ["tide3d/diagnostic-timestamps"]
 nsh = ["dep:nsh-gpu"]
 

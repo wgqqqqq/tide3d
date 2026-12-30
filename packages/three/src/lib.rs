@@ -12,10 +12,14 @@ pub mod navigation;
 pub mod network;
 pub mod packet;
 pub mod partition;
+#[cfg(feature = "frame-tape")]
+mod recording;
 pub mod settlement;
 pub mod squad;
 mod stream;
 pub use stream::{InstanceSource, StreamProfile};
+#[cfg(feature = "frame-tape")]
+pub mod tape;
 #[cfg(any(
     target_arch = "wasm32",
     feature = "pass-packet",
@@ -29,6 +33,8 @@ pub use targets::Targets;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+#[cfg(feature = "frame-tape")]
+use recording::BatchOp;
 use std::{
     collections::HashMap,
     sync::{Arc, Weak},
@@ -262,6 +268,23 @@ impl Bridge {
             self.batch_images.insert(id, map_id);
         }
         self.streams.remove(id);
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Upload {
+            id,
+            vertices: vertices.to_vec(),
+            indices: mesh.indices,
+            width,
+            height,
+            // A handle-only upload must remain a reference, even if the
+            // resolved texture in the submitted mesh has a full payload.
+            rgba: if width == 0 {
+                Vec::new()
+            } else {
+                mesh.material.texture.as_ref().unwrap().rgba.clone()
+            },
+            map_id,
+            flags,
+        });
         Ok(())
     }
 
@@ -276,7 +299,10 @@ impl Bridge {
         let (view, sampler) =
             mips::uploaded(&self.device, &self.queue, width, height, flags, bytes)?;
         self.renderer
-            .bind_sampled_base(&self.device, id, &view, &sampler)
+            .bind_sampled_base(&self.device, id, &view, &sampler)?;
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::MipBase(id, width, height, flags, bytes.to_vec()));
+        Ok(())
     }
 
     pub fn environment_stats(&self) -> tide3d::EnvironmentCacheStats {
@@ -305,6 +331,8 @@ impl Bridge {
             .ok_or("Environment handle overflow")?;
         self.next_environment = id;
         self.environments.insert(id, env.downgrade());
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::RetainEnvironment(id));
         Ok(id)
     }
 
@@ -318,10 +346,14 @@ impl Bridge {
         } else {
             return false;
         }
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::BindEnvironment(id));
         true
     }
 
     pub fn environment_release(&mut self, id: u32) {
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::ReleaseEnvironment(id));
         if let Some(probe) = self.environments.remove(&id)
             && let Some(env) = probe.upgrade()
         {
@@ -338,12 +370,16 @@ impl Bridge {
     }
 
     pub fn clear_environment(&mut self) {
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::ClearEnvironment);
         self.environments.clear();
         self.settings.environment = None;
         self.renderer.clear_environment(&self.device);
     }
 
     pub fn clear_projector(&mut self) {
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("clear_projector");
         self.renderer.clear_projector(&self.device);
     }
 
@@ -362,6 +398,10 @@ impl Bridge {
             self.settings.environment = Some(Environment::from_equirectangular_rgba8(
                 width, height, pixels, srgb, flip_y,
             )?);
+            #[cfg(feature = "frame-tape")]
+            crate::tape::batch(|| {
+                BatchOp::Environment(width, height, pixels.to_vec(), srgb, flip_y)
+            });
         }
         Ok(())
     }
@@ -375,6 +415,8 @@ impl Bridge {
             Environment::from_sky_rows(rows.try_into().map_err(|_| "Invalid atmosphere length")?)?
                 .blur(sigma)?,
         );
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("environment_sky");
         Ok(())
     }
 
@@ -388,6 +430,8 @@ impl Bridge {
     ) -> Result<(), String> {
         self.settings.environment =
             Some(Environment::from_cube(side, pixels, hdr, srgb)?.blur(sigma)?);
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("environment_cube");
         Ok(())
     }
 
@@ -416,6 +460,8 @@ impl Bridge {
             flip_y,
             transmission,
         )?);
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("environment_hdr_probe");
         Ok(())
     }
 
@@ -431,6 +477,8 @@ impl Bridge {
             .ok_or("Missing scene environment image")?;
         env.intensity = intensity;
         env.rotation = rotation;
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Light(intensity, rotation));
         Ok(())
     }
 
@@ -478,6 +526,8 @@ impl Bridge {
         );
         self.renderer
             .set_projector(&self.device, image.create_view(&Default::default()));
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("projector_image");
         Ok(())
     }
 
@@ -506,6 +556,8 @@ impl Bridge {
         }
         if width == 0 && height == 0 && pixels.is_empty() {
             self.surfaces.remove(&id);
+            #[cfg(feature = "frame-tape")]
+            recording::unsupported("pbr_texture");
             return Ok(());
         }
         if width == 0
@@ -542,6 +594,8 @@ impl Bridge {
         );
         self.surfaces
             .insert(id, image.create_view(&Default::default()));
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("pbr_texture");
         Ok(())
     }
 
@@ -647,7 +701,10 @@ impl Bridge {
                 view(alpha)?,
             ],
             params,
-        )
+        )?;
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("physical_maps");
+        Ok(())
     }
 
     pub fn shade(
@@ -666,20 +723,39 @@ impl Bridge {
             rest,
             uniforms,
             pixels,
-        )
+        )?;
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| {
+            BatchOp::Shade(
+                id,
+                program.to_owned(),
+                rest.to_vec(),
+                uniforms.to_vec(),
+                pixels.to_vec(),
+            )
+        });
+        Ok(())
     }
     pub fn pose(&mut self, id: u32, rest: &[f32], bones: &[f32]) -> Result<(), String> {
         self.renderer
-            .pose(&self.device, &self.queue, id, rest, bones)
+            .pose(&self.device, &self.queue, id, rest, bones)?;
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Pose(id, rest.to_vec(), bones.to_vec()));
+        Ok(())
     }
 
     pub fn update_indices(&mut self, id: u32, indices: &[u32]) -> Result<(), String> {
         self.renderer
-            .update_indices(&self.device, &self.queue, id, indices)
+            .update_indices(&self.device, &self.queue, id, indices)?;
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Indices(id, indices.to_vec()));
+        Ok(())
     }
 
     /// Retire this view. Device pipelines remain reusable by the next owner.
     pub fn clear(&mut self) {
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Clear);
         self.renderer.clear(&self.device);
         #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
         {
@@ -714,6 +790,8 @@ impl Bridge {
     }
 
     pub fn remove(&mut self, id: u32) {
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Remove(id));
         self.streams.remove(id);
         self.renderer.remove(id);
         self.unlink_image(id);
@@ -773,6 +851,8 @@ impl Bridge {
 
     pub fn draw(&mut self, frame: Frame<'_>, view: &[f32], palette: &[f32]) -> Result<(), String> {
         self.draw_scene(frame, view, palette)?;
+        #[cfg(feature = "frame-tape")]
+        tape::camera(view, palette, self.renderer.input_triangles());
         self.last_textures = std::mem::take(&mut self.pending_textures);
         Ok(())
     }

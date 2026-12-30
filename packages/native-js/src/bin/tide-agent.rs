@@ -6,6 +6,13 @@
 #[path = "support/timestamps.rs"]
 mod timestamps;
 
+#[cfg(all(
+    feature = "frame-tape",
+    not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
+))]
+#[path = "support/frame_tape.rs"]
+mod frame_tape;
+
 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
 fn main() {}
 
@@ -71,6 +78,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_u64()
             .ok_or("missing frame count")?
             .max(1);
+        let replay = request["frameTape"] == true;
+        #[cfg(not(feature = "frame-tape"))]
+        if replay {
+            return Err("Missing frame-tape feature".into());
+        }
+        #[cfg(feature = "frame-tape")]
+        let mut player = if replay {
+            Some(frame_tape::capture(
+                &mut scene, &device, &queue, &view, count,
+            )?)
+        } else {
+            None
+        };
         let mut cpu = Vec::new();
         let mut completion = Vec::new();
         let mut first = None;
@@ -143,17 +163,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let mut encoder = device.create_command_encoder(&Default::default());
             let mut draw = || {
-                scene.draw(
-                    Frame {
-                        device: &device,
-                        queue: &queue,
-                        encoder: &mut encoder,
-                        target: &view,
-                        format: FORMAT,
-                        size: (WIDTH, HEIGHT),
-                    },
-                    index as f64 * 1000. / 60.,
-                )
+                let frame = Frame {
+                    device: &device,
+                    queue: &queue,
+                    encoder: &mut encoder,
+                    target: &view,
+                    format: FORMAT,
+                    size: (WIDTH, HEIGHT),
+                };
+                #[cfg(feature = "frame-tape")]
+                if let Some(player) = &mut player {
+                    let counts = player.draw(frame)?;
+                    return Ok(tide3d_js::Stats {
+                        path: "Replay".into(),
+                        draws: counts.draws,
+                        instances: counts.instances,
+                        ..Default::default()
+                    });
+                }
+                scene.draw(frame, index as f64 * 1000. / 60.)
             };
             #[cfg(feature = "diagnostic-timestamps")]
             let stats = match queries.as_mut() {
@@ -173,6 +201,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 pending.submitted(fence);
                 peak = peak.max(pending.tracked());
+            }
+            if let Some(indices) = request["sampleFrames"].as_array()
+                && indices.contains(&json!(index + 1))
+            {
+                pending.drain(&device)?;
+                fs::write(
+                    dir.join(format!("frame-{}.rgba", index + 1)),
+                    readback(&device, &queue, &target, &|| {})?,
+                )?;
+            }
+            if replay {
+                draws.push(stats.draws);
+                if let Some(t) = submission {
+                    submit.push(submitted.duration_since(t).as_secs_f64() * 1000.);
+                }
+                if index == 0 {
+                    first = Some(stats);
+                } else {
+                    last = Some(stats);
+                }
+                continue;
             }
             if let Some(sample) = scene.take_bridge_profile() {
                 bridge.push(sample);
@@ -214,6 +263,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut report = agent::finish(&scene)?;
         let first = first.ok_or("no render")?;
         let profile = &mut report["profile"];
+        #[cfg(feature = "frame-tape")]
+        if let Some(player) = player {
+            profile["replayTotals"] = json!(player.totals());
+        }
         profile["adapter"] = json!(device.adapter_info().name);
         profile["backend"] = json!(format!("{:?}", device.adapter_info().backend));
         profile["deviceSetupMs"] = json!(device_ms);
@@ -233,7 +286,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if !bridge.is_empty() {
             profile["bridge"] = Value::Array(bridge);
         }
-        if tracing || depth != 0 {
+        if tracing || depth != 0 || replay {
             profile["starts"] = json!(starts);
             profile["draws"] = json!(draws);
         }
@@ -248,7 +301,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if timing {
             profile["submitMs"] = json!(submit);
-            profile["callbackMs"] = json!(callback);
+            if !replay {
+                profile["callbackMs"] = json!(callback);
+            }
         }
         if tracing {
             // The JS callback runs before the actual Metal draw.

@@ -80,28 +80,41 @@ pub fn glsl(source: &str, stage: naga::ShaderStage) -> Result<String> {
 impl Targets {
     /// Native hosts aggregate all submitted passes into a single frame report.
     #[cfg(feature = "live-targets")]
-    pub fn count(&self, mut commands: &[u32]) -> Result<(usize, usize)> {
+    pub fn count(&self, commands: &[u32]) -> Result<(usize, usize)> {
+        let (draws, instances, _) = self.workload(commands)?;
+        Ok((draws, instances))
+    }
+
+    #[cfg(feature = "live-targets")]
+    #[inline]
+    pub(super) fn workload(&self, mut commands: &[u32]) -> Result<(usize, usize, u64)> {
+        let mut vertices = 0u64;
         let (mut draws, mut instances) = (0, 0usize);
         while let Some(key) = commands.first() {
             let p = self.programs.get(key).ok_or("Missing shader")?;
             let (row, rest) = commands
                 .split_at_checked(9 + p.textures)
                 .ok_or("Truncated draw")?;
+            vertices = vertices.saturating_add(u64::from(row[5]) * u64::from(row[6]));
             draws += 1;
             instances = instances
                 .checked_add(row[6] as usize)
                 .ok_or("Too many instances")?;
             commands = rest;
         }
-        Ok((draws, instances))
+        Ok((draws, instances, vertices))
     }
     #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
     pub fn release(&mut self, id: u32) {
+        #[cfg(feature = "frame-tape")]
+        super::tape::record(|| super::tape::Op::Release(id));
         self.images.remove(&id);
         self.buffers.remove(&id);
         self.programs.remove(&id);
     }
     pub fn buffer(&mut self, device: &gpu::Device, id: u32, bytes: &[u8]) -> Result<()> {
+        #[cfg(feature = "frame-tape")]
+        super::tape::record(|| super::tape::Op::Buffer(id, bytes.to_vec()));
         if bytes.is_empty()
             || bytes.len() as u64 > device.limits().max_buffer_size
             || !bytes.len().is_multiple_of(4)
@@ -123,6 +136,8 @@ impl Targets {
         [id, w, h, flags]: [u32; 4],
         data: &[u8],
     ) -> Result<()> {
+        #[cfg(feature = "frame-tape")]
+        super::tape::record(|| super::tape::Op::Image([id, w, h, flags], data.to_vec()));
         if w == 0 || h == 0 || w.max(h) > device.limits().max_texture_dimension_2d {
             return Err("Invalid texture dimensions".into());
         }
@@ -239,6 +254,8 @@ impl Targets {
         fs: &str,
         params: &[u32],
     ) -> Result<()> {
+        #[cfg(feature = "frame-tape")]
+        super::tape::record(|| super::tape::Op::Program(vs.into(), fs.into(), params.to_vec()));
         let &[id, target, flags, count, ref widths @ ..] = params else {
             return Err("Missing program header".into());
         };
@@ -480,6 +497,8 @@ impl Targets {
         let device = bridge.device.clone();
         let queue = bridge.queue.clone();
         let mut encoder = device.create_command_encoder(&Default::default());
+        #[cfg(feature = "frame-tape")]
+        super::tape::target(id);
         bridge.draw(
             Frame {
                 device: &device,
@@ -528,6 +547,8 @@ impl Targets {
     }
 
     pub fn draw(&self, frame: Frame<'_>, id: u32, commands: &[u32], data: &[f32]) -> Result<()> {
+        #[cfg(feature = "frame-tape")]
+        super::tape::record(|| super::tape::Op::Pass(id, commands.to_vec(), data.to_vec()));
         let image = self.images.get(&id);
         let msaa = image.and_then(|i| i.msaa.as_ref());
         let samples = if msaa.is_some() { 4 } else { 1 };
@@ -633,6 +654,10 @@ impl Targets {
         commands: &[u32],
         data: &[f32],
     ) -> Result<()> {
+        #[cfg(feature = "frame-tape")]
+        super::tape::record(|| {
+            super::tape::Op::Unsupported("Mixed shader layers are not supported by frame tape")
+        });
         let format = if id == 0 {
             canvas
         } else {

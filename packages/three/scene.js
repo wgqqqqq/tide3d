@@ -40,6 +40,12 @@ import { expandPrimitive, lineList, quads, spriteMesh, wireframeGeometry } from 
 
 import { order, sortDepth, groupOrder, doublePass, reversesWinding } from './transparent-order.js';
 
+// An externally held target must not keep a discarded renderer or its world
+// alive. Native scene selection already requires WeakRef support.
+function onTargetDispose(owner) {
+  return () => owner.deref()?.invalidateSnapshot();
+}
+
 export class SceneSync {
   #visibility = new Visibility();
   #members = new MeshMembership();
@@ -53,8 +59,17 @@ export class SceneSync {
   #materialEdits = none;
   #committed;
   #snapshot;
-  invalidateSnapshot() {
+  #frameTarget;
+  #targetDisposed;
+  #resetFrames() {
+    this.#frameTarget?.[0].removeEventListener('dispose', this.#targetDisposed);
+    this.#frameTarget = undefined;
     this.#frames.reset();
+  }
+  invalidateSnapshot(shaderOnly = false) {
+    // TargetPasses owns separate commands and transforms. It doesn't
+    // replace the last colour camera's mesh batches.
+    if (!shaderOnly || !this.#frameTarget) this.#resetFrames();
     this.#snapshot?.guard?.release();
     this.#snapshot = undefined;
   }
@@ -131,7 +146,7 @@ export class SceneSync {
     try {
       return this.#draw(...args);
     } catch (error) {
-      this.#frames.reset();
+      this.#resetFrames();
       this.#resources.abort();
       throw error;
     } finally {
@@ -398,11 +413,38 @@ export class SceneSync {
             (o.isMesh || o.isLine || o.isPoints || o.isSprite)) objects.push(o);
       });
     }
-    const incremental =
-      !diagnostic && !target && !direct && !scene.overrideMaterial &&
+    const outputTarget = target ? renderer?.getRenderTarget?.() : null;
+    const layout = cameraLayout(outputTarget);
+    const ordinary =
+      !diagnostic && !direct && !scene.overrideMaterial &&
       !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
+    const incremental = ordinary && !target;
+    const candidates = ordinary && collection && tree.matchesFrame && !matrix.matrixFallbacks;
+    // Only the guarded ordinary spans can cross post-processing. Keep the
+    // camera, complete palette, shadow planes and shader layers live. A
+    // camera consumer that observes individual draws needs full traversal.
+    const frameTarget =
+      candidates && target && !displayLayer && !layout &&
+      outputTarget?.isWebGLRenderTarget && outputTarget.texture?.isRenderTargetTexture &&
+      Object.isExtensible(outputTarget) && typeof outputTarget.addEventListener === 'function' &&
+      typeof outputTarget.removeEventListener === 'function' &&
+      !outputTarget[observeDraw] && !outputTarget.opaqueOnly && !outputTarget.shadeBackground
+        ? [
+            outputTarget, target, outputTarget.texture, outputTarget.texture.version,
+            backend, scene, camera, camera.layers.mask, camera.coordinateSystem,
+            width, height, samples, outputTarget.depthBuffer,
+          ]
+        : undefined;
+    if (frameTarget ? !unchanged(this.#frameTarget, frameTarget) : this.#frameTarget) {
+      this.#resetFrames();
+      if (frameTarget) {
+        this.#frameTarget = frameTarget;
+        this.#targetDisposed ??= onTargetDispose(new WeakRef(this));
+        outputTarget.addEventListener('dispose', this.#targetDisposed);
+      }
+    }
     const plan = this.#frames.begin(
-      incremental && collection && tree.matchesFrame && !matrix.matrixFallbacks ? objects : null,
+      candidates && (!target || frameTarget) ? objects : null,
       shadows, exposure, !!layer, collection?.topology, collection, counters,
     );
     const collected = info?.measurePhases ? clock() : null;
@@ -436,8 +478,6 @@ export class SceneSync {
     const beforeOutput = view.length;
     // A WebGL screen layer is an RGBA8 canvas substitute. It uses the
     // canvas transfer, fog and blend space before the final layer resolve.
-    const outputTarget = target ? renderer?.getRenderTarget?.() : null;
-    const layout = cameraLayout(outputTarget);
     if (target && !displayLayer) view.push(-4, layout);
     else if (exposure !== null) {
       if (exposure < 0) view.push(-3, -1 - exposure);
@@ -1121,13 +1161,16 @@ export class SceneSync {
           )
         : backend.render(width, height, view, palette);
     if (!accepted) {
-      this.#frames.reset();
+      this.#resetFrames();
       return;
     }
-    if (plan?.pending) this.#frames.commit(plan);
-    if (plan && !plan.spans &&
-        (!shadowVolume || shadowVolume.intersectsObject === Frustum.prototype.intersectsObject))
-      this.#frames.capture(plan, this.#resources, visible, counters);
+    // A target released during submission must not publish a new layout.
+    if (plan && (!target || this.#frameTarget)) {
+      if (plan.pending) this.#frames.commit(plan);
+      if (!plan.spans &&
+          (!shadowVolume || shadowVolume.intersectsObject === Frustum.prototype.intersectsObject))
+        this.#frames.capture(plan, this.#resources, visible, counters);
+    }
     if (!target && backend.render_materials) this.#committed = { backend, styles };
     const submitted = clock();
     info.render.frame++;

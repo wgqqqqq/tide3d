@@ -497,18 +497,22 @@ export class TideRenderer {
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {
-      this.#sync.invalidateSnapshot();
-      this.#passes ??= new TargetPasses(this.#backend, this.#samples);
-      this.#passes.draw(
-        this.#target,
-        scene,
-        camera,
-        this.domElement,
-        this.#clear,
-        this.info,
-        null,
-        !this.autoClear && !this.#target && !scene.background,
-      );
+      this.#sync.invalidateSnapshot(true);
+      try {
+        this.#passes ??= new TargetPasses(this.#backend, this.#samples);
+        this.#passes.draw(
+          this.#target,
+          scene,
+          camera,
+          this.domElement,
+          this.#clear,
+          this.info,
+          null,
+          !this.autoClear && !this.#target && !scene.background,
+        );
+      } finally {
+        if (render.frame === frame) this.#sync?.invalidateSnapshot();
+      }
     } else {
       const target = layered
         ? (this.#layers ??= new ScreenLayers(!this.isWebGPURenderer, this.#samples)).next(

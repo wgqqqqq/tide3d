@@ -14,7 +14,7 @@ registerHooks({
   },
 });
 const T = await import(core);
-const { TargetPasses } = await import('./targets.js');
+const { TargetPasses, readsTarget, requiresScenePass } = await import('./targets.js');
 const canvas = { width: 64, height: 64 };
 const clear = new T.Color();
 const texture = () => new T.DataTexture(new Uint8Array(16), 2, 2);
@@ -274,4 +274,34 @@ test('raw ES attributes and built-in matrices map to a single set of host bindin
   assert.throws(compile, /uniform mat4 projectionMatrix/);
   m.vertexShader = vertex.replace('attribute vec3 position;', '');
   assert.throws(compile, /RawShaderMaterial requires attribute vec3 position/);
+});
+
+test('pass selection stops on a positive match and rechecks live inputs on the next draw', () => {
+  const g = new T.PlaneGeometry();
+  const lit = new T.Mesh(g, new T.MeshStandardMaterial());
+  const basic = new T.MeshBasicMaterial();
+  const group = new T.Group().add(lit);
+  const custom = new T.Group();
+  let visits = 0;
+  custom.traverseVisible = (visit) => { visits++; visit({ material: basic, isMesh: true }); };
+  const scene = new T.Scene().add(group, custom);
+  assert.equal(requiresScenePass(scene), true);
+  assert.equal(visits, 0);
+  group.visible = false;
+  assert.equal(requiresScenePass(scene), false);
+  assert.equal(visits, 1);
+  basic.wireframe = true;
+  assert.equal(requiresScenePass(scene), true);
+  basic.wireframe = false;
+  group.visible = true;
+  scene.overrideMaterial = basic;
+  assert.equal(requiresScenePass(scene), false);
+  scene.overrideMaterial = null;
+  assert.equal(requiresScenePass(scene), true);
+  lit.material = new T.ShaderMaterial({ uniforms: { image: { value: surface().texture } } });
+  assert.equal(readsTarget(scene), true);
+  lit.material.uniforms.image.value = null;
+  assert.equal(readsTarget(scene), false);
+  basic.map = surface().texture;
+  assert.equal(readsTarget(scene), true);
 });

@@ -116,6 +116,8 @@ impl Bridge {
             .renderer
             .sync_owned(&self.device, &self.queue, id, &mut self.scratch)?;
         binding.published = Some(revision);
+        #[cfg(feature = "frame-tape")]
+        crate::recording::unsupported("transform_sync");
         #[cfg(not(target_arch = "wasm32"))]
         {
             profile.extract_ms += extracted.duration_since(start).as_secs_f64() * 1000.;

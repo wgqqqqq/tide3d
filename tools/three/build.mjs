@@ -34,6 +34,7 @@ execFileSync(
     '--release',
     '-p',
     'tide3d-three',
+    ...(process.argv.includes('--frame-tape') ? ['--features', 'frame-tape'] : []),
     '--target',
     'wasm32-unknown-unknown',
     '--target-dir',

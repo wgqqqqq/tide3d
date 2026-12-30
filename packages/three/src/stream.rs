@@ -4,6 +4,8 @@
 mod adaptive;
 mod transforms;
 
+#[cfg(feature = "frame-tape")]
+use super::recording::{self, BatchOp};
 use super::{Bridge, Instance, Mat4, parent_matrix};
 
 /// A deterministic, already selected view in instance-slot order.
@@ -148,6 +150,21 @@ fn layout(slot: u32, parent: &[f32]) -> Result<([u8; 4], Option<Mat4>), String> 
 
 impl Bridge {
     pub(super) fn sync_packed(&mut self, id: u32) -> Result<usize, String> {
+        let bytes = self.commit_packed(id)?;
+        // sync_owned exchanges the scratch vector with the previous snapshot.
+        // Only read the newly accepted CPU rows when recording is enabled.
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| {
+            let rows = self
+                .renderer
+                .resident_instances(id)
+                .expect("accepted CPU batch");
+            BatchOp::Packed(id, rows.to_vec())
+        });
+        Ok(bytes)
+    }
+
+    fn commit_packed(&mut self, id: u32) -> Result<usize, String> {
         let stats = self
             .renderer
             .sync_owned(&self.device, &self.queue, id, &mut self.scratch)?;
@@ -222,7 +239,19 @@ impl Bridge {
                 .ok_or("Invalid matrix patch offset")?
                 .matrix = matrix;
         }
-        self.sync_packed(id)
+        // Preserve the ordered edits themselves, without recording a second
+        // full sync for the temporary snapshot assembled above.
+        let bytes = self.commit_packed(id)?;
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Edits {
+            id,
+            previous,
+            slot,
+            count,
+            matrices: edits.to_vec(),
+            tints: tints.to_vec(),
+        });
+        Ok(bytes)
     }
 
     pub fn create_kernel(
@@ -300,6 +329,8 @@ impl Bridge {
                 kernel.dispatch(&output, steps, slot, count)?
             }
         };
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("dispatch_kernel");
         let profile = &mut self.streams.profile;
         profile.kernel_instances += view.map_or(0, |(_, _, count)| count as usize);
         profile.kernel_dispatches += 1;
@@ -327,6 +358,8 @@ impl Bridge {
         let stats =
             self.renderer
                 .sync_planar_flow(&self.device, &self.queue, id, rows, bounds, slot)?;
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("sync_autonomous");
         self.streams.remove(id);
         self.streams.profile.bytes += stats.bytes;
         Ok(stats.bytes)
@@ -335,6 +368,8 @@ impl Bridge {
     /// Absolute ticks allow rebind, paused rendering, and multiple views.
     pub fn seek_autonomous(&mut self, id: u32, tick: u32) -> Result<usize, String> {
         let stats = self.renderer.seek_planar_flow(&self.queue, id, tick)?;
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("seek_autonomous");
         self.streams.profile.bytes += stats.bytes;
         Ok(stats.bytes)
     }
@@ -427,6 +462,8 @@ impl Bridge {
             self.renderer
                 .sync_dense(&self.device, &self.queue, id, &mut self.scratch)?
         };
+        #[cfg(feature = "frame-tape")]
+        recording::unsupported("sync_source");
         streams.transforms.remove(&id);
         if fused && planar {
             source.recycle_planar(&mut streams.poses);

@@ -557,6 +557,11 @@ impl BatchRenderer {
         Ok(())
     }
 
+    /// Submitted base-LOD triangles before GPU visibility or shadow passes.
+    pub fn input_triangles(&self) -> u64 {
+        self.renderer.workload().triangles
+    }
+
     pub fn stats(&self) -> DrawStats {
         self.renderer.stats()
     }

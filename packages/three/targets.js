@@ -3,46 +3,56 @@
 import { instanceSource } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
-import { Frustum, Matrix4, Vector4 } from './three.core.js';
+import { Frustum, Matrix4, Object3D, Vector4 } from './three.core.js';
 import { sortTargetDraws } from './transparent-order.js';
 import { TargetResources } from './target-resources.js';
 import { TargetCommands } from './target-commands.js';
 import { requireValue } from './target-validation.js';
 export { validateTarget } from './target-validation.js';
 
-// The scene pipeline submits bound instances even with a basic material.
-// A ShaderMaterial-only composition chain retains its own GLSL pass path.
+// Render-path selection is an existence query. Stop at its first witness
+// instead of paying for another full JS traversal before native extraction.
+// Never retain a witness: parentage, visibility, overrides and sampler
+// uniforms can all change without an object or material version change.
+const traverseVisible = Object3D.prototype.traverseVisible;
+function someVisible(root, test, override) {
+  if (root.traverseVisible !== traverseVisible) {
+    let found = false;
+    root.traverseVisible((o) => { found ||= test(o, override ?? o.material); });
+    return found;
+  }
+  if (root.visible === false) return false;
+  if (test(root, override ?? root.material)) return true;
+  const children = root.children;
+  for (let i = 0; i < children.length; ++i) {
+    if (someVisible(children[i], test, override)) return true;
+  }
+  return false;
+}
+
+function sceneMaterial(o, m) {
+  return m?.visible && (
+    o.isSprite ||
+    m.isNodeEffect ||
+    m.wireframe ||
+    m.envMap?.isCubeTexture ||
+    m.clippingPlanes?.length ||
+    o.isPoints ||
+    o.isLine ||
+    (o.isMesh && (o[instanceSource] || (!m.isShaderMaterial && !m.isMeshBasicMaterial)))
+  );
+}
+
+function samplesAttachment(_o, m) {
+  return m?.map?.isRenderTargetTexture ||
+    (m?.uniforms && Object.values(m.uniforms).some((u) => u?.value?.isRenderTargetTexture));
+}
+
 export function requiresScenePass(scene) {
-  if (scene.background?.isTexture) return true;
-  let found = false;
-  scene.traverseVisible((o) => {
-    const m = scene.overrideMaterial ?? o.material;
-    if (!m?.visible) return;
-    if (
-      o.isSprite ||
-      m.isNodeEffect ||
-      m.wireframe ||
-      m.envMap?.isCubeTexture ||
-      m.clippingPlanes?.length ||
-      o.isPoints ||
-      o.isLine ||
-      (o.isMesh && (o[instanceSource] || (!m.isShaderMaterial && !m.isMeshBasicMaterial)))
-    )
-      found = true;
-  });
-  return found;
+  return !!scene.background?.isTexture || someVisible(scene, sceneMaterial, scene.overrideMaterial);
 }
 export function readsTarget(scene) {
-  let found = false;
-  scene.traverseVisible((o) => {
-    const m = scene.overrideMaterial ?? o.material;
-    if (
-      m?.map?.isRenderTargetTexture ||
-      (m?.uniforms && Object.values(m.uniforms).some((u) => u?.value?.isRenderTargetTexture))
-    )
-      found = true;
-  });
-  return found;
+  return someVisible(scene, samplesAttachment, scene.overrideMaterial);
 }
 
 function passCounters(backend) {

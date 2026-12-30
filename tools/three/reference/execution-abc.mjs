@@ -1,0 +1,142 @@
+// Keep the quality checks separate from the timing runs. Only A advances
+// gameplay. B replays appearance changes and C starts below scene extraction.
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { bundleGame } from '../native/game-bundle.mjs';
+import { run, engineId } from '../../agent/host.mjs';
+import { hash } from '../../agent/archive.mjs';
+import { pipelineCosts } from '../../agent/frame-costs.mjs';
+import { summary } from '../../compare/frame-metrics.mjs';
+
+const [out = 'target/r59/abc', host = 'macos', quality = 'bloom'] = process.argv.slice(2);
+assert(['macos', 'web'].includes(host) && ['bloom', 'direct'].includes(quality));
+await mkdir(out, { recursive: true });
+const { bundle, buildId } = await bundleGame('examples/orbit-foundry/main.ts', {
+  before: ['tools/agent/seed.js', 'tools/agent/state-tape.js'],
+  after: ['tools/agent/abc.js'],
+});
+const input = await readFile('examples/orbit-foundry/repair.json');
+const direct = quality === 'direct';
+const frames = 482,
+  warmup = 30;
+const cfg = {
+  bundle,
+  host,
+  frames,
+  ticks: frames,
+  seed: 42,
+  events: JSON.parse(input).events,
+  headless: false,
+  capture: true,
+  maxInFlight: 3,
+  frameTapeBuild: true,
+  frameCosts: true,
+  direct,
+};
+const sampleFrames = [1, 100, 161, 201, 250, 300, 410, 470, 482];
+const modes = { A: {}, C: { frameTape: true } };
+const report = {
+  engineId: engineId(),
+  buildId,
+  input: hash(input),
+  host,
+  quality,
+  frames,
+  warmup,
+  size: [640, 400],
+  sampleFrames,
+  runs: [],
+};
+const digest = (data) =>
+  hash(
+    JSON.stringify(data, (_, v) => {
+      if (!v || Array.isArray(v) || typeof v !== 'object') return v;
+      return Object.fromEntries(
+        Object.keys(v)
+          .sort()
+          .map((k) => [k, v[k]]),
+      );
+    }),
+  );
+const average = (data) =>
+  +(data.slice(warmup).reduce((a, b) => a + b, 0) / (frames - warmup)).toFixed(4);
+
+const { profile: recording } = await run({ ...cfg, stateTape: 'record' });
+const { data, decodeMs: unused, ...tape } = recording.stateTape;
+report.tape = { ...tape, bytes: Buffer.byteLength(data), sha256: hash(data) };
+modes.B = { stateTape: data };
+assert.equal(recording.gameplay.components.orbit.phase, 'won');
+report.gameplay = digest(recording.gameplay);
+
+async function measure(mode, inspect) {
+  const {
+    profile: p,
+    png,
+    diagnostics,
+    samples,
+  } = await run({
+    ...cfg,
+    ...modes[mode],
+    ...(inspect && { sampleFrames, details: mode === 'A' }),
+  });
+  assert.deepEqual(diagnostics, []);
+  assert.equal(p.backend, host === 'macos' ? 'Metal' : 'WebGPU');
+  assert.equal(p.draws.length, frames);
+  // Rust counts actual draws and input triangles (before visibility) from
+  // both camera and shader passes. Fail even on a drift between screenshots.
+  const source = p.recording ?? p;
+  assert(source.passes.length === frames && source.passes.every((x) => x === (direct ? 1 : 5)));
+  assert.equal(source.triangles.length, frames);
+  if (mode === 'C') {
+    assert.deepEqual(p.passes, source.passes);
+    assert.deepEqual(p.triangles, source.triangles);
+  }
+  if (mode !== 'B') assert.equal(digest(source.gameplay), report.gameplay);
+  const workload = {
+    draws: digest(p.draws),
+    triangles: digest(p.triangles),
+    callsPerFrame: p.passes[0],
+    finalPng: hash(png),
+  };
+  report.workload ??= workload;
+  assert.deepEqual(workload, report.workload, mode + ' workload or final image drift');
+  if (inspect) {
+    const hashes = samples.map((x) => hash(x));
+    assert(new Set(hashes).size > 5);
+    report.samples ??= hashes;
+    assert.deepEqual(hashes, report.samples, mode + ' sample drift');
+    if (mode === 'A') {
+      report.adapter = p.adapter;
+      report.browser = p.browser;
+      report.cameraMeans = {};
+      for (const key of Object.keys(p.camera[0])) {
+        const column = p.camera.map((x) => x[key]);
+        if (column.every(Number.isFinite)) report.cameraMeans[key] = average(column);
+      }
+      await writeFile(join(out, host + '-' + quality + '.png'), png);
+      console.log(host, quality, report.cameraMeans);
+    }
+    return;
+  }
+  const cpu = p.cpuMs.samples;
+  const pipeline = pipelineCosts(p);
+  const row = {
+    mode,
+    firstMs: cpu[0],
+    cpuMs: { mean: average(cpu), ...summary(cpu.slice(warmup)) },
+    ...(mode !== 'C' && { stepOrApplyMs: average(p.stepMs), renderMs: average(p.renderMs) }),
+    ...(mode === 'B' && { setupMs: p.stateTape.decodeMs }),
+    ...(p.submitMs && { submitMs: average(p.submitMs) }),
+    fps: pipeline.framesPerSecond,
+    intervalMs: pipeline.startIntervalMs,
+    throttleMs: pipeline.throttlePerFrameMs,
+    drainMs: pipeline.drainMs,
+  };
+  report.runs.push(row);
+  console.log(host, quality, mode, row.cpuMs, row.stepOrApplyMs, row.renderMs, row.fps);
+}
+for (const mode of 'ABC') await measure(mode, true);
+for (const mode of direct ? 'ABC' : 'ABCBCACAB') await measure(mode, false);
+assert.equal(engineId(), report.engineId);
+await writeFile(join(out, host + '-' + quality + '.json'), JSON.stringify(report, null, 2) + '\n');

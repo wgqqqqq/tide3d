@@ -70,6 +70,12 @@ for (const [name, ticks, levelTicks] of routes) {
     assert.deepEqual(diagnostics, []);
     assert.equal(p.cpuMs.samples.length, ticks);
     assert.equal(p.backend, host === 'macos' ? 'Metal' : 'WebGPU');
+    // Bloom draws the world, extracts highlights, blurs twice and resolves
+    // with the HUD. A direct render can match gameplay while skipping all four.
+    assert.equal(p.passes.length, ticks);
+    assert.ok(p.passes.every(count => count === 5));
+    assert.equal(p.firstFrame.samples, 4);
+    assert.equal(p.lastFrame.samples, 4);
     assert.ok(p.lastFrame.draws && p.lastFrame.triangles);
     const state = verify(name, p.checkpoints);
     if (route.state) route.drift = compareCheckpoints(state, route.state);
@@ -77,6 +83,8 @@ for (const [name, ticks, levelTicks] of routes) {
     route.hosts[host] = {
       backend: p.backend,
       frames: p.frames,
+      passesPerFrame: p.passes[0],
+      cameraSamples: p.lastFrame.samples,
       cpu: summary(p.cpuMs.samples),
       completion: summary(p.queueMs.samples),
       draws: p.lastFrame.draws,

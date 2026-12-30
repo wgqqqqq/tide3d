@@ -4,8 +4,12 @@ import { launch } from '../compare/browser.mjs';
 
 // No external requests or arbitrary paths. The same modules are used for
 // interactive development and for the browser driven by Playwright.
-export async function files(bundle) {
-  execFileSync(process.execPath, ['tools/three/build.mjs'], { stdio: ['ignore', 2, 2] });
+export async function files(bundle, frameTape = false) {
+  execFileSync(
+    process.execPath,
+    ['tools/three/build.mjs', ...(frameTape ? ['--frame-tape'] : [])],
+    { stdio: ['ignore', 2, 2] },
+  );
   return new Map([
     [
       '/',
@@ -61,6 +65,22 @@ export async function boot(config) {
   // covers every earlier pass. Always drain before snapshots and screenshots.
   const depth = config.maxInFlight;
   const pending = [];
+  let player;
+  const replayDraws = [],
+    samples = [];
+  if (config.frameTape) {
+    const { Recording } = await import('/backend.js');
+    const recorder = new Recording();
+    for (let i = 0; i < config.frames; i++) {
+      if (pending.length === 3) await pending.shift();
+      globalThis.__tideDraw();
+      recorder.cut();
+      pending.push(backend.completion());
+    }
+    await Promise.all(pending);
+    pending.length = 0;
+    player = recorder.prepare(backend);
+  }
   let checks = 0,
     peakTracked = 0,
     throttleMs = 0;
@@ -75,8 +95,13 @@ export async function boot(config) {
     if (config.paced) await new Promise(requestAnimationFrame);
     const before = performance.now();
     if (tracing || depth) starts.push(before);
-    globalThis.__tideDraw();
+    if (player) replayDraws.push(player.draw(backend));
+    else globalThis.__tideDraw();
     cpu.push(performance.now() - before);
+    if (config.sampleFrames?.includes(i + 1)) {
+      const canvas = document.querySelector('canvas');
+      samples.push(canvas.toDataURL());
+    }
     if (depth) {
       pending.push(backend.completion());
       peakTracked = Math.max(peakTracked, pending.length);
@@ -111,11 +136,16 @@ export async function boot(config) {
     backend: 'WebGPU',
     adapter: adapter || backend.adapter(),
   });
+  if (player) {
+    report.profile.draws = replayDraws;
+    report.profile.replayTotals = Array.from(player.totals());
+  }
+  if (config.sampleFrames) report.samples = samples;
   return report;
 }
 
 export async function web(bundle, config) {
-  const assets = await files(bundle);
+  const assets = await files(bundle, config.frameTapeBuild);
   const browser = await launch();
   try {
     const page = await browser.newPage({
@@ -130,6 +160,8 @@ export async function web(bundle, config) {
     });
     await page.goto(origin + '/');
     const result = await page.evaluate(boot, config);
+    if (config.sampleFrames)
+      result.samples = result.samples.map((data) => Buffer.from(data.split(',')[1], 'base64'));
     if (config.capture) result.png = await page.screenshot();
     result.profile.browser = browser.version();
     return result;

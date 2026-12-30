@@ -66,10 +66,15 @@ function replay() {
     if (saveSlot) profile.saveText = globalThis.__tideStorage.getItem(saveSlot);
     globalThis.__tideReplayProbe = { snapshots, events, diagnostics, profile };
   }
+  // Game.render only applies effects to its own renderer. Match interactive
+  // setup before fast-forward so input can also toggle effects and exposure.
+  // Preserve the ordinary, single-pass replay defaults for games without one.
+  if (!headless && game.postProcess) game.renderer ??= new WebGLRenderer({ antialias: true });
   while (current < ticks - profile.steppedFrames * stepsPerFrame) step();
   if (headless) finish();
   else {
     const renderer = game.renderer ?? new WebGLRenderer();
+    let passStats;
     const phases = tracing && globalThis.__tideConfig.renderPhases ? { now } : undefined;
     if (phases) {
       renderer.info.measurePhases = true;
@@ -100,13 +105,38 @@ function replay() {
     let drawn = 0;
     function draw() {
       for (let i = 0; i < stepsPerFrame && current < ticks; i++) step();
+      if (game.postProcess && !passStats) {
+        game.renderer = renderer;
+        renderer.info.autoReset = false;
+        passStats = globalThis.__tideHost.frameStats = [];
+        profile.passes = new Array(drawn).fill(1);
+      }
+      const before = renderer.info.render.frame;
+      if (passStats) {
+        renderer.info.reset();
+        passStats.length = 0;
+      }
       game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic, phases });
-      const { render, tide } = renderer.info;
+      const { render } = renderer.info;
+      const accepted = render.frame - before;
+      if (!Number.isSafeInteger(accepted) || accepted < 1 ||
+          (!game.postProcess?.enabled && accepted !== 1) ||
+          (passStats && passStats.length !== accepted))
+        throw Error('Renderer did not accept the frame');
+      drawn++;
+      // Calls and triangles span every pass. Scene counters belong to the
+      // last camera draw (reflections may precede it), before the fullscreen
+      // resolve and HUD. A shader-only scene starts with a plain target pass.
+      let tide = renderer.info.tide;
+      if (passStats) {
+        profile.passes.push(accepted);
+        tide = passStats[0];
+        for (const pass of passStats) if (pass.cameraTarget != null) tide = pass;
+      }
       if (inspect?.has(current) && tracing && renderer.residency) {
         const residency = renderer.residency();
         if (residency) (profile.residency ??= []).push({ tick: current, ...residency });
       }
-      if (render.frame !== ++drawn) throw Error('Renderer did not accept the frame');
       if (pipeline) {
         if (!globalThis.__tideHost.native) profile.draws.push(render.calls);
         profile.triangles.push(render.triangles);
