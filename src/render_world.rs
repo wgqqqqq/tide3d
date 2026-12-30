@@ -1,7 +1,7 @@
 //! Persistent per-view draw candidates. Transform slots belong to the current
 //! tree traversal. Object identities, in contrast, survive a traversal reorder.
 mod draws;
-pub use draws::{DrawGroup, MatrixEdit};
+pub use draws::{DrawGroup, DrawPlan, DrawResolution, MatrixEdit};
 mod extraction;
 pub use extraction::{SceneEntry, SceneIndex};
 mod frame;
@@ -49,6 +49,8 @@ pub struct RenderWorld {
     active: usize,
     versions: Vec<u64>,
     version: u64,
+    // Even an idle publish replaces the tree's one-frame change list.
+    publication: u64,
 }
 
 impl RenderWorld {
@@ -65,6 +67,7 @@ impl RenderWorld {
 
     /// Invalidates the affected bounds without duplicating local or world matrices.
     pub fn publish(&mut self, tree: &TransformTree) {
+        self.publication = self.publication.wrapping_add(1);
         if tree.changed().is_empty() {
             return;
         }

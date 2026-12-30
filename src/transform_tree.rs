@@ -68,7 +68,9 @@ pub fn skin_matrix(
     product(&rest, bind).map(|v| v as f32)
 }
 
-fn product(a: &Matrix, b: &Matrix) -> Matrix {
+/// Multiply column-major matrices without rounding intermediate terms.
+/// Shared by scene transforms, view preparation and the shader bridge.
+pub fn product(a: &Matrix, b: &Matrix) -> Matrix {
     // Do not reassociate these operations. JS reads back the same precision.
     std::array::from_fn(|i| {
         let row = i % 4;

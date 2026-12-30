@@ -91,6 +91,38 @@ pub(super) fn check(device: &gpu::Device, queue: &gpu::Queue) {
             .unwrap();
         assert_eq!(t.passes.get_mut().unwrap().stats[1], 4 + revision);
     }
+    // A queue write would change both samples of this resident source.
+    // The later pass keeps its bindings and observes only the updated texel.
+    let patched = [output(), output()];
+    assert!(
+        t.patch_image(device, &mut encoder, [11, 1, 0, 1], &[0; 4])
+            .is_err()
+    );
+    assert!(
+        t.patch_image(device, &mut encoder, [11, 0, 0, 1], &[0; 5])
+            .is_err()
+    );
+    data[64..].fill(1.);
+    for (index, target) in patched.iter().enumerate() {
+        if index == 1 {
+            t.patch_image(device, &mut encoder, [11, 0, 0, 1], &[0, 0, 255, 255])
+                .unwrap();
+        }
+        t.draw(
+            Frame {
+                device,
+                queue,
+                encoder: &mut encoder,
+                format,
+                target: &target.create_view(&Default::default()),
+                size: (1, 1),
+            },
+            0,
+            &commands(11),
+            &data,
+        )
+        .unwrap();
+    }
     t.release(11);
     assert_eq!(
         t.encode_offscreen(device, queue, &mut encoder, 10, &commands(11), &data)
@@ -99,6 +131,14 @@ pub(super) fn check(device: &gpu::Device, queue: &gpu::Queue) {
     );
     drop(t);
     queue.submit([encoder.finish()]);
+    assert_eq!(
+        crate::capture::readback(device, queue, &patched[0], &|| {}).unwrap(),
+        [0; 4]
+    );
+    assert_eq!(
+        crate::capture::readback(device, queue, &patched[1], &|| {}).unwrap(),
+        [0, 0, 255, 255]
+    );
     for (output, pixel) in outputs.iter().zip([[255, 0, 0, 255], [0, 255, 0, 255]]) {
         assert_eq!(
             crate::capture::readback(device, queue, output, &|| {}).unwrap(),

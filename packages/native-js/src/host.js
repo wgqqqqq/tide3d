@@ -176,6 +176,8 @@
   root.__tideHost = {
     native: true,
     samePixels: root.__native?.samePixels,
+    pixelPatch: root.__native?.pixelPatch,
+    panelText: root.__native?.panelText,
     materialPreflight: root.__native?.materialPreflight,
     // Small, bounded alpha masks for the optional UI module. No HTML host required.
     textMask(value, size, maxWidth) {

@@ -38,7 +38,9 @@ export class MeshMembership {
     // validate drawRange, register its current slot and renew disposal hooks.
     // The first occurrence of each material must do the same, even on a
     // batch shared by several independently tinted materials.
-    if (!b?.objects.length || b.source !== geometry || b.owners.get(material) !== pass)
+    // SceneResources.batch detaches a borrowed run before appending.
+    if (!b?.objects.length || (b.frameSpan && b.objects !== b.scratch) ||
+        b.source !== geometry || b.owners.get(material) !== pass)
       return false;
     // Only native private storage carries a unique, nonzero write serial.
     // Web and public arrays always take the determinant path.

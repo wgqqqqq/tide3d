@@ -412,6 +412,10 @@ function samePixels(pixels, previous) {
   return true;
 }
 
+// One revision of an owned DataTexture. Renderers missing that exact base
+// revision can always upload the current public image instead.
+const rgbaPatch = Symbol.for('tide3d.rgbaPatch');
+
 export class GamePanel {
   #previous;
   #same = false;
@@ -558,6 +562,24 @@ export class GamePanel {
         : Math.min(letters.length, Math.floor((maxWidth + gap) / (5 * scale + gap)));
     x = Math.round(x - offset * (count * (5 * scale + gap) - gap));
     y = Math.round(y);
+    // One native operation per bitmap line. Keep the same atlas, clipping,
+    // backing storage and synchronous reads as the ordinary pixel path.
+    const raster = globalThis.__tideHost?.panelText;
+    if (
+      raster && count && count <= 4096 && Math.abs(x) <= 65536 && Math.abs(y) <= 65536 &&
+      gap <= 65536 && this.#pixels.byteLength <= 1024 * 1024
+    ) {
+      const bits = new Uint8Array(5 * count);
+      for (let i = 0; i < count; i++)
+        bits.set(columns[alphabet.indexOf(letters[i])] ?? columns[alphabet.indexOf('?')], i * 5);
+      const line = new Int32Array([this.width, x, y, scale, gap, +!!italic, word]);
+      const rows = raster(this.#pixels, line, bits);
+      if (rows.length) {
+        if (!this.#dirty) this.#beginPaint();
+        this.#pixels.set(rows, Math.max(0, y) * this.width);
+      }
+      return this;
+    }
     for (let k = 0; k < count; k++) {
       if (x >= this.width) break;
       const c = letters[k];
@@ -622,8 +644,18 @@ export class GamePanel {
       h = a.y - b.y;
     const mesh = this.#mesh;
     if (this.#dirty) {
-      this.#same = !!this.#previous && samePixels(this.#pixels, this.#previous);
-      if (!this.#same) mesh.material.map.needsUpdate = true;
+      const map = mesh.material.map;
+      const diff = this.#previous && globalThis.__tideHost?.pixelPatch;
+      const patch = diff && diff(this.#previous, this.#pixels, map.image.width);
+      this.#same = diff ? patch == null : !!this.#previous && samePixels(this.#pixels, this.#previous);
+      if (!this.#same) {
+        map.needsUpdate = true;
+        if (diff) {
+          map[rgbaPatch] = patch.pixels
+            ? { ...patch, version: map.source.version, image: map.image }
+            : null;
+        }
+      }
       this.#dirty = false;
     }
     add(mesh, a.x + (x + width / 2) * w, a.y - (y + height / 2) * h, width * w, height * h);
@@ -633,6 +665,7 @@ export class GamePanel {
     if (!this.#pixels) return;
     release(this.#mesh);
     this.#mesh.material.map.image.data = null;
+    this.#mesh.material.map[rgbaPatch] = null;
     this.#pixels = this.#previous = null;
     this.#buttons.length = 0;
   }

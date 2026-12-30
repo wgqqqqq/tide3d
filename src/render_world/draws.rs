@@ -1,8 +1,10 @@
 //! Persistent membership for ordinary, rigid mesh draws. The renderer owns
 //! packed instance data. Keep only entity references and the last published
 //! transform revision here, never another copy of world matrices.
+mod plan;
 use super::RenderWorld;
 use crate::transform_tree::TransformTree;
+pub use plan::{DrawPlan, DrawResolution};
 
 #[derive(Default)]
 pub struct DrawGroup {

@@ -193,6 +193,12 @@ export interface TideFrameInfo {
   readonly frameFallbacks: number;
   /** Objects skipped by the JS classification loop this frame. */
   readonly frameReused: number;
+  /** Complete guarded batches and their instances with reusable geometry state. */
+  readonly framePreparedBatches: number;
+  readonly framePreparedInstances: number;
+  /** Native camera preparation and directional shadow matrix reuse. */
+  readonly viewNative?: number;
+  readonly shadowReuses?: number;
   /** World candidates entering JS classification, excluding sky and overlays. */
   readonly frameScanned: number;
   /** Plane, membership and change bytes exchanged for native layout validation. */
@@ -238,6 +244,9 @@ export interface TideFrameInfo {
   readonly worldClassified: number;
   readonly worldInstances: number;
   readonly worldSkipped: number;
+  /** Instance rows resolved by object ID or through a persistent transform-slot index. */
+  readonly worldResolved: number;
+  readonly worldIndexed: number;
   /** JS to Rust ordinary instance stream only, including packet headers. */
   readonly worldBytes: number;
   /** Ordinary scene draws only. Counts requested matrix rows before any fallback. */
@@ -295,6 +304,9 @@ export interface TideFrameInfo {
   /** Surface map references awaiting image data this frame. */
   readonly pendingSurfaceMaps: number;
   readonly textureUploads: number;
+  /** Partial texture transfers, included in the overall texture traffic. */
+  readonly texturePatchUploads: number;
+  readonly texturePatchBytes: number;
   readonly textureReuses: number;
   readonly textureBytes: number;
   readonly bakedShaders: number;

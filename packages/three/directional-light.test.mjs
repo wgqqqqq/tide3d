@@ -76,7 +76,7 @@ function fixture() {
     );
     return frame;
   };
-  return { scene, shadowMap, sun, fill, rig, aim, draw };
+  return { scene, shadowMap, sun, fill, rig, aim, draw, backend, camera };
 }
 
 test('the nested shadow caster owns the same view in either traversal order', () => {
@@ -277,4 +277,76 @@ test('dynamic point lighting is opt-in and retains the canonical shadow and spot
   assert.equal(draw(0, renderer).view.at(-6), 2);
   scene.add(new T.PointLight());
   assert.throws(() => draw(0, renderer), /at most 64 unshadowed/);
+});
+
+test('native projection ignores no live light inputs and falls back for custom shadow updates', () => {
+  const { sun, rig, aim, camera, backend, draw } = fixture();
+  const shadow = sun.shadow;
+  const ref = draw().view;
+  let cached, hits = 0, prepared = 0;
+  const gpu = (matrix, gl) => {
+    const words = matrix.elements.slice();
+    if (gl)
+      for (let k = 2; k < 16; k += 4) words[k] = (words[k] + words[k+1]) * 0.5;
+    return words;
+  };
+  backend.prepare_view = (p, v, gl, clip, planes) => {
+    const matrix = new T.Matrix4().fromArray(p).multiply(new T.Matrix4().fromArray(v));
+    matrix.toArray(clip);
+    const f = new T.Frustum().setFromProjectionMatrix(
+      matrix, gl ? T.WebGLCoordinateSystem : T.WebGPUCoordinateSystem,
+    );
+    f.planes.forEach((plane, i) => planes[i].copy(plane));
+    prepared++;
+    return gpu(matrix, gl);
+  };
+  backend.shadow_projection = (params, matrices, planes, gl, publish) => {
+    assert.equal(params.length, 33);
+    const snapshot = JSON.stringify([params, matrices, planes]);
+    if (publish) cached = snapshot;
+    else if (snapshot !== cached) return;
+    else hits++;
+    return gpu(new T.Matrix4().fromArray(matrices[0]).multiply(new T.Matrix4().fromArray(matrices[1])), gl);
+  };
+  assert.deepEqual(draw().view, ref);
+  assert.deepEqual(draw().view, ref);
+  assert.equal(hits, 1);
+  sun.intensity++;
+  assert.notDeepEqual(draw().view, ref);
+  assert.equal(hits, 2);
+  for (const edit of [
+    () => rig.position.x++,
+    () => aim.position.z--,
+    () => shadow.camera.zoom++,
+    () => shadow.camera.up.x = 0.125,
+    () => shadow.camera.position.x++,
+    () => shadow.camera.projectionMatrixInverse.elements[3]++,
+    () => shadow.matrix.elements[8]++,
+    () => shadow.getFrustum().planes[4].normal.z++,
+    () => shadow.camera._reversedDepth = true,
+  ]) {
+    const before = hits;
+    edit();
+    const current = draw().view;
+    assert.equal(hits, before);
+    assert.deepEqual(draw().view, current);
+    assert.equal(hits, before + 1);
+  }
+  let custom = 0;
+  const original = shadow.updateMatrices;
+  shadow.updateMatrices = function (light) {
+    custom++;
+    original.call(this, light);
+  };
+  draw();
+  draw();
+  assert.equal(custom, 2);
+  const before = prepared;
+  camera._reversedDepth = true;
+  draw();
+  camera._reversedDepth = false;
+  const projection = camera.projectionMatrix;
+  Object.defineProperty(camera, 'projectionMatrix', { get: () => projection });
+  draw();
+  assert.equal(prepared, before);
 });

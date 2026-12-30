@@ -438,3 +438,42 @@ test('private clip filters send live user slots only and fall back for overlays 
   assert.equal(packets.length, 2);
   passes.dispose();
 });
+
+test('resident pixel patches require an adjacent source revision and survive a failed submission', () => {
+  const { draw, backend, passes } = fixture();
+  const map = texture();
+  const scene = new T.Scene().add(new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({ map })));
+  const edits = [];
+  backend.target_image_patch = (id, x, y, w, words) => {
+    edits.push([x, y, w, ...words]);
+    if (edits.length === 1) throw Error('patch failed');
+  };
+  const revise = () => {
+    map.needsUpdate = true;
+    map[Symbol.for('tide3d.rgbaPatch')] = {
+      version: map.source.version, image: map.image, x: 1, y: 0, width: 1,
+      pixels: new Uint32Array([map.source.version]),
+    };
+  };
+  revise();
+  assert.equal(draw(scene).textureBytes, 16);
+  revise();
+  assert.throws(() => draw(scene), /patch failed/);
+  const changed = draw(scene);
+  assert.equal(changed.textureBytes, 4);
+  assert.equal(changed.texturePatchBytes, 4);
+  assert.equal(changed.texturePatchUploads, 1);
+  assert.deepEqual(edits, Array(2).fill([1, 0, 1, map.source.version]));
+  assert.equal(draw(scene).textureBytes, 0);
+  revise();
+  revise();
+  assert.equal(draw(scene).textureBytes, 16);
+  revise();
+  map.needsUpdate = true;
+  assert.equal(draw(scene).textureBytes, 16);
+  revise();
+  map.dispose();
+  assert.equal(draw(scene).textureBytes, 16);
+  assert.equal(edits.length, 2);
+  passes.dispose();
+});

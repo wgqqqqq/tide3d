@@ -1,0 +1,274 @@
+//! A view owns its draw order, while transform slots belong to the tree.
+//! Index all destinations of a slot, including meshes drawn in several groups.
+//! Keep the previous stamps in DrawGroup so a skipped view can always recover.
+use super::{DrawGroup, MatrixEdit, RenderWorld, TransformTree};
+use std::ops::Range;
+
+const END: usize = usize::MAX;
+
+struct Destination {
+    draw: usize,
+    row: usize,
+    slot: usize,
+    next: usize,
+}
+
+/// Persistent draw membership and per-submission matrix edits for one tree.
+/// Keep a separate plan per renderer/view. Discard it on submission failure.
+#[derive(Default)]
+pub struct DrawPlan {
+    groups: Vec<DrawGroup>,
+    ranges: Vec<Range<usize>>,
+    edits: Vec<MatrixEdit>,
+    // Flat intrusive lists avoid a separate heap allocation per transform.
+    heads: Vec<usize>,
+    destinations: Vec<Destination>,
+    dirty: Vec<usize>,
+    previous: Option<(u64, u64)>,
+}
+
+/// Number of instance rows looked up by identity or reused through the index.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawResolution {
+    pub resolved: usize,
+    pub indexed: usize,
+}
+
+impl DrawPlan {
+    /// Set the number of draws. Supply each new draw's members with replace.
+    pub fn resize(&mut self, count: usize) {
+        if count != self.groups.len() {
+            self.previous = None;
+            self.groups.resize_with(count, DrawGroup::default);
+            self.ranges.resize(count, 0..0);
+        }
+    }
+
+    /// A new member order forces every row of this draw to be submitted.
+    pub fn replace(&mut self, draw: usize, ids: impl IntoIterator<Item = u32>) {
+        self.previous = None;
+        self.groups[draw].replace(ids);
+    }
+
+    /// Resolve after publishing the tree. Change topology whenever the
+    /// entity-to-slot mapping changes, even if no matrix was written.
+    /// Returns None on a missing identity. Submit no draws in that case.
+    pub fn update(
+        &mut self,
+        world: &RenderWorld,
+        tree: &TransformTree,
+        topology: u64,
+        mut resolve: impl FnMut(u32) -> Option<usize>,
+    ) -> Option<DrawResolution> {
+        self.edits.clear();
+        let previous = self.previous.take();
+        let current = (topology, world.publication);
+        let stats = if previous == Some(current) {
+            self.ranges.fill(0..0);
+            DrawResolution {
+                indexed: self.destinations.len(),
+                resolved: 0,
+            }
+        } else if previous.is_some_and(|(generation, frame)| {
+            generation == topology && frame.checked_add(1) == Some(world.publication)
+        }) {
+            self.patch(world, tree)?;
+            DrawResolution {
+                indexed: self.destinations.len(),
+                resolved: 0,
+            }
+        } else {
+            self.heads.clear();
+            self.destinations.clear();
+            for (draw, group) in self.groups.iter_mut().enumerate() {
+                let first = self.edits.len();
+                let mut row = 0;
+                if !group.update(
+                    world,
+                    tree,
+                    |id| {
+                        let slot = resolve(id)?;
+                        // Validate before using the slot to grow the index.
+                        tree.world(slot)?;
+                        if slot >= self.heads.len() {
+                            self.heads.resize(slot + 1, END);
+                        }
+                        let next =
+                            std::mem::replace(&mut self.heads[slot], self.destinations.len());
+                        self.destinations.push(Destination {
+                            draw,
+                            row,
+                            slot,
+                            next,
+                        });
+                        row += 1;
+                        Some(slot)
+                    },
+                    &mut self.edits,
+                ) {
+                    // Earlier groups advanced their stamps without a submit.
+                    // A retry must include their edits again.
+                    for group in &mut self.groups {
+                        for member in &mut group.members {
+                            member.published = None;
+                        }
+                    }
+                    self.edits.clear();
+                    return None;
+                }
+                self.ranges[draw] = first..self.edits.len();
+            }
+            DrawResolution {
+                indexed: 0,
+                resolved: self.destinations.len(),
+            }
+        };
+        self.previous = Some(current);
+        Some(stats)
+    }
+
+    /// Sorted edits for a draw in the last successful update.
+    pub fn edits(&self, draw: usize) -> &[MatrixEdit] {
+        if self.previous.is_none() {
+            return &[];
+        }
+        &self.edits[self.ranges[draw].clone()]
+    }
+
+    fn patch(&mut self, world: &RenderWorld, tree: &TransformTree) -> Option<()> {
+        self.dirty.clear();
+        for &slot in tree.changed() {
+            let mut cursor = self.heads.get(slot).copied().unwrap_or(END);
+            while cursor != END {
+                self.dirty.push(cursor);
+                cursor = self.destinations[cursor].next;
+            }
+        }
+        // Matrix writes must be ascending within each draw. For dense motion
+        // walk the already ordered destinations rather than sorting all edits.
+        let dense = self.dirty.len() > self.destinations.len() / 4;
+        if dense {
+            self.dirty.clear();
+            self.dirty.extend(0..self.destinations.len());
+        } else {
+            self.dirty.sort_unstable();
+        }
+        self.ranges.fill(0..0);
+        for &index in &self.dirty {
+            let dst = &self.destinations[index];
+            let member = &mut self.groups[dst.draw].members[dst.row];
+            let stamp = (dst.slot, *world.versions.get(dst.slot)?);
+            if member.published == Some(stamp) {
+                continue;
+            }
+            let matrix = tree.world(dst.slot)?;
+            let range = &mut self.ranges[dst.draw];
+            if range.start == range.end {
+                range.start = self.edits.len();
+            }
+            self.edits.push((dst.row, matrix.map(|x| x as f32)));
+            range.end = self.edits.len();
+            member.published = Some(stamp);
+        }
+        Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transform_tree::Transform;
+
+    fn pose(i: usize, t: usize) -> Transform {
+        Transform {
+            parent: (i == 1 || i == 2).then_some(0),
+            translation: [i as f64, t as f64, 0.],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn sparse_and_dense_plans_match_full_resolution_even_across_skipped_views() {
+        let mut tree = TransformTree::default();
+        let mut world = RenderWorld::default();
+        let mut plan = DrawPlan::default();
+        let mut reference = [DrawGroup::default(), DrawGroup::default()];
+        plan.resize(2);
+        // Reversed instance order plus repeated transforms within and across draws.
+        for (i, ids) in [
+            (0, (0..64).rev().collect::<Vec<u32>>()),
+            (1, vec![3, 0, 2, 0]),
+        ] {
+            plan.replace(i, ids.iter().copied());
+            reference[i].replace(ids);
+        }
+        for t in 0..64 {
+            let changes: Vec<_> = (0..64)
+                .filter(|&i| t % 9 == 0 || (t % 4 != 3 && i == (t * 7) % 17))
+                .map(|i| (i, pose(i, t)))
+                .collect();
+            tree.update(64, &changes).unwrap();
+            world.publish(&tree);
+            if t == 9 {
+                continue;
+            }
+            let generation = u64::from(t >= 23);
+            let slot = |id: u32| {
+                Some(if generation == 0 {
+                    id as usize
+                } else {
+                    63 - id as usize
+                })
+            };
+            let mut calls = 0;
+            let stats = plan
+                .update(&world, &tree, generation, |id| {
+                    calls += 1;
+                    slot(id)
+                })
+                .unwrap();
+            let rebound = matches!(t, 0 | 10 | 23);
+            assert_eq!(calls, if rebound { 68 } else { 0 });
+            assert_eq!(stats.resolved, calls);
+            assert_eq!(stats.indexed, 68 - calls);
+            for (i, group) in reference.iter_mut().enumerate() {
+                let mut edits = vec![];
+                assert!(group.update(&world, &tree, slot, &mut edits));
+                assert_eq!(plan.edits(i), edits, "tick {t} draw {i}");
+            }
+            // A second submission of one publication cannot replay prior edits.
+            plan.update(&world, &tree, generation, |_| panic!("unexpected rebind"))
+                .unwrap();
+            assert!(plan.edits(0).is_empty() && plan.edits(1).is_empty());
+        }
+    }
+
+    #[test]
+    fn invalid_identity_retry_and_row_replacement_do_not_inherit_old_destinations() {
+        let mut tree = TransformTree::default();
+        let mut world = RenderWorld::default();
+        tree.update(2, &[(0, pose(0, 1)), (1, pose(1, 1))]).unwrap();
+        world.publish(&tree);
+        let mut plan = DrawPlan::default();
+        plan.resize(2);
+        plan.replace(0, [1]);
+        plan.replace(1, [0]);
+        assert!(
+            plan.update(&world, &tree, 0, |id| (id == 1).then_some(1))
+                .is_none()
+        );
+        assert!(plan.edits(0).is_empty());
+        let bind = |id| Some(id as usize);
+        plan.update(&world, &tree, 0, bind).unwrap();
+        assert_eq!(plan.edits(0)[0].1[13], 2.);
+        assert_eq!(plan.edits(1)[0].1[13], 1.);
+        plan.resize(1);
+        plan.replace(0, [0]);
+        plan.update(&world, &tree, 0, bind).unwrap();
+        assert_eq!(plan.edits(0)[0].1[13], 1.);
+        tree.update(2, &[(1, pose(1, 3))]).unwrap();
+        world.publish(&tree);
+        plan.update(&world, &tree, 0, bind).unwrap();
+        assert!(plan.edits(0).is_empty());
+    }
+}

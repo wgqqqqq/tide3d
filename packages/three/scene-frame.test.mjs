@@ -547,3 +547,112 @@ test('guarded and live owners share one batch through culling, re-entry and disp
   for (const owner of [main, live, other, objects[0].geometry])
     assert.equal(owner._listeners.dispose.length, 0);
 });
+
+test('one prepared draw covers multiple spans and repacks only on actual layout changes', (t) => {
+  const { draw, objects, sync, info } = nativeScene([new T.MeshStandardMaterial()], 384);
+  t.after(() => sync.dispose());
+  const g = objects[0].geometry;
+  draw();
+  assert.equal(draw().frameCaptured, 384);
+  draw(); // Attach the prepared record to the validated membership ticket.
+  const steady = () => {
+    const frame = draw();
+    assert.equal(frame.framePreparedBatches, 1);
+    assert.equal(frame.framePreparedInstances, 384);
+    assert.equal(frame.geometryReused, 1);
+    assert.equal(frame.worldBytes, 0);
+    assert.equal(info.render.triangles, 384 * 12);
+  };
+  steady();
+  objects[10].position.x = 2;
+  steady(); // The native transform plan still executes on every draw.
+  for (const change of [
+    () => { g.attributes.position.needsUpdate = true; },
+    () => { g.attributes.uv.array = g.attributes.uv.array.slice(); },
+    () => { g.attributes.normal.normalized = true; },
+    () => { g.index.needsUpdate = true; },
+  ]) {
+    change();
+    const frame = draw();
+    assert.equal(frame.frameReused, 384);
+    assert.equal(frame.framePreparedBatches, 0);
+    assert.equal(frame.geometryUploads, 1);
+    steady();
+  }
+  g.setAttribute('normal', g.attributes.normal.clone());
+  assert.equal(draw().geometryUploads, 1);
+  g.attributes.normal.needsUpdate = true;
+  assert.equal(draw().geometryUploads, 1);
+  g.deleteAttribute('uv');
+  assert.equal(draw().geometryUploads, 1);
+});
+
+test('a live suffix cannot mutate the retained prefix or skip its own instance update', (t) => {
+  const guarded = new T.MeshBasicMaterial();
+  const live = guarded.clone();
+  const { draw, sync, host, objects, info } = nativeScene([guarded], 32);
+  t.after(() => sync.dispose());
+  objects.at(-1).material = live;
+  draw();
+  draw();
+  draw();
+  assert.equal(draw().framePreparedInstances, 32);
+  for (let i = 0; i < 10; i++) {
+    live.color.r = i / 10;
+    const mixed = draw();
+    assert.equal(mixed.frameReused, 31);
+    assert.equal(mixed.framePreparedBatches, 0);
+    assert.equal(mixed.worldBytes, 64);
+    assert.equal(info.render.triangles, 32 * 12);
+  }
+  objects.at(-1).visible = false;
+  draw();
+  assert.equal(draw().framePreparedInstances, 31);
+  objects.at(-1).visible = true;
+  assert.equal(draw().framePreparedInstances, 0);
+  assert.deepEqual(host.primary, objects.map((o) => o.id));
+  assert.equal(info.render.triangles, 32 * 12);
+  guarded.dispose();
+  assert.equal(draw().geometryUploads, 1);
+});
+
+test('prepared rows release on geometry or material replacement and reject stale buffers', (t) => {
+  const { draw, objects, sync, host, info } = nativeScene([new T.MeshStandardMaterial()], 24);
+  t.after(() => sync.dispose());
+  const g = objects[0].geometry;
+  const position = g.attributes.position;
+  const old = objects[0].material;
+  draw();
+  draw();
+  draw();
+  assert.equal(draw().framePreparedInstances, 24);
+  const replacement = position.clone();
+  g.setAttribute('position', replacement);
+  assert.equal(draw().geometryUploads, 1);
+  draw();
+  draw();
+  assert.equal(draw().framePreparedInstances, 24);
+  position.needsUpdate = true;
+  assert.equal(draw().framePreparedInstances, 24);
+  replacement.needsUpdate = true;
+  assert.equal(draw().geometryUploads, 1);
+  assert.equal(draw().framePreparedInstances, 24);
+  g.dispose();
+  assert.equal(host.removed.length, 1);
+  assert.equal(draw().geometryUploads, 1);
+  draw();
+  draw();
+  const second = new T.BoxGeometry();
+  second.computeBoundingSphere();
+  for (const o of objects) o.geometry = second;
+  assert.equal(draw().geometryUploads, 1);
+  assert.equal(info.tide.framePreparedBatches, 0);
+  assert.equal(host.removed.length, 2);
+  const fresh = old.clone();
+  for (const o of objects) o.material = fresh;
+  draw();
+  old.dispose();
+  assert.equal(host.removed.length, 2);
+  fresh.dispose();
+  assert.equal(host.removed.length, 3);
+});

@@ -64,9 +64,18 @@ export class SceneResources {
       b = this.#hidden.get(key);
       if (b) this.#take(b);
       else if (previous) b = this.#restyle(key, previous, backend, original, m, scene);
-      b ??= { id: ++this.#id, objects: [], key, owners: new Map(), backend };
+      if (!b) {
+        const scratch = [];
+        b = { id: ++this.#id, objects: scratch, scratch, key, owners: new Map(), backend };
+      }
       this.batches.set(key, b);
       this.drawOrder.add(b);
+    }
+    // A live object may join after an entire guarded run. Preserve the
+    // immutable plan and copy its small prefix only on that transition.
+    if (b.objects !== b.scratch) {
+      b.scratch.push(...b.objects);
+      b.objects = b.scratch;
     }
     if (original.isInstancedMesh) this.#watch(b, original, pass);
     if (!b.objects.length || b.material !== m) {

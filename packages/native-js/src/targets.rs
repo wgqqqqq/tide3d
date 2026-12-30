@@ -2,6 +2,8 @@
 //! script order. Only the final presentation needs the window's borrowed Frame.
 #[path = "targets_compact.rs"]
 mod compact;
+#[path = "targets_patch.rs"]
+mod patch;
 #[path = "targets_prepare.rs"]
 mod prepare;
 use super::{Host, Stats};
@@ -169,6 +171,7 @@ impl Passes {
 }
 pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {
     prepare::bind(api)?;
+    patch::bind(api, host)?;
     let state = host.clone();
     api.set(
         "target_attributes",

@@ -258,7 +258,7 @@ export class TargetCommands {
         requireValue(!target || texture !== target.texture, 'Render target feedback loop');
         let handle;
         try {
-          handle = resources.sample(texture, c);
+          handle = resources.sample(texture, c, !!stream);
         } catch (e) {
           throw Error(
             m.type +

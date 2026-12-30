@@ -9,6 +9,7 @@ pub(super) struct Scanner {
     tree: TransformTree,
     ids: Vec<Option<u32>>,
     slots: HashMap<u32, usize>,
+    topology: u64,
     stamps: Vec<[u64; 2]>,
     ready: bool,
     previous: Vec<Transform>,
@@ -77,6 +78,10 @@ impl Scanner {
 
     pub(super) fn world(&self) -> &TransformTree {
         &self.tree
+    }
+
+    pub(super) fn topology(&self) -> Option<u64> {
+        self.ready.then_some(self.topology)
     }
 
     pub(super) fn slot(&self, id: u32) -> Option<usize> {
@@ -361,6 +366,7 @@ impl Scanner {
             self.previous[slot] = pose;
         }
         if ids != self.ids {
+            self.topology = self.topology.wrapping_add(1);
             self.ids = ids;
             self.slots.clear();
             for (slot, id) in self.ids.iter().enumerate() {

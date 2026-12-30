@@ -9,6 +9,7 @@ pub(super) enum Op {
     Batch(BatchOp),
     Buffer(u32, Vec<u8>),
     Image([u32; 4], Vec<u8>),
+    Patch([u32; 4], Vec<u8>),
     Program(String, String, Vec<u32>),
     Release(u32),
     #[cfg(target_arch = "wasm32")]
@@ -178,6 +179,11 @@ impl Player {
                 Op::Release(id) => self.targets.release(*id),
                 Op::Buffer(id, bytes) => self.targets.buffer(device, *id, bytes)?,
                 Op::Image(meta, bytes) => self.targets.image(device, queue, *meta, bytes)?,
+                Op::Patch(meta, bytes) => {
+                    let enc = offscreen
+                        .get_or_insert_with(|| device.create_command_encoder(&Default::default()));
+                    self.targets.patch_image(device, enc, *meta, bytes)?;
+                }
                 Op::Program(v, f, params) => self.targets.program(device, format, v, f, params)?,
                 Op::Camera(id, view, palette) => {
                     flush(&mut offscreen);

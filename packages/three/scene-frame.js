@@ -212,8 +212,11 @@ export function replaySpan(span, resources, register, pass, counters) {
       batch.frameSpan = signature;
     }
     resources.renewBatch(batch, owners, pass);
-    // Avoid QuickJS's argument limit on large homogeneous populations.
-    batch.objects.push(...objects);
+    // Borrow complete runs until a live object joins this batch. Partial
+    // runs still merge in traversal order and stay below the spread limit.
+    if (batch.scratch && !batch.objects.length && signature.length === objects.length)
+      batch.objects = objects;
+    else batch.objects.push(...objects);
   }
   counters.culled += span.hidden;
   counters.nativeCulled += span.hidden;
@@ -376,6 +379,7 @@ export class FrameSchedule {
           return;
         }
         const signature = signatureFor(plan.signatures, batch);
+        signature.layout = this.#inputs.guards.get(plan.objects[index])?.layout;
         signature.length++;
         signature.ticket = {};
       }
@@ -453,6 +457,7 @@ export class FrameSchedule {
         else {
           batches[i] = batch;
           const signature = signatureFor(signatures, batch);
+          signature.layout = inputs.guards.get(o).layout;
           signature.length++;
           append(span, batch, o, signature);
         }

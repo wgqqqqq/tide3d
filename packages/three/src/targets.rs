@@ -3,6 +3,8 @@
 mod cache;
 #[cfg(all(test, feature = "live-targets", not(target_arch = "wasm32")))]
 mod cache_gpu;
+#[cfg(feature = "live-targets")]
+mod patch;
 use std::{collections::HashMap, sync::Mutex};
 use tide3d::{
     Frame,

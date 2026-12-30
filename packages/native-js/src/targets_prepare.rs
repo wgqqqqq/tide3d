@@ -3,7 +3,9 @@
 use crate::bridge_profile::Draw as Func;
 use rquickjs::{Array, Function, Object, Result, TypedArray, Value, function::This};
 use std::cell::Cell;
-use tide3d::transform_tree::Matrix;
+use tide3d::transform_tree::{Matrix, product};
+#[path = "view_prepare.rs"]
+mod view;
 
 fn read(array: &Array<'_>) -> Result<Option<Matrix>> {
     if array.len() != 16 {
@@ -62,6 +64,7 @@ fn pose(camera: &Object<'_>) -> Result<Option<[u64; 10]>> {
 }
 
 pub(super) fn bind<'js>(api: &Object<'js>) -> Result<()> {
+    view::bind(api)?;
     let last = Cell::new(None::<Camera>);
     api.set(
         "target_camera",
@@ -103,14 +106,7 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> Result<()> {
 // column-major f64, inverse transpose, singular normal matrix becomes zero.
 // The float conversion belongs exclusively to the GPU copy.
 fn derive(view: &Matrix, model: &Matrix) -> (Matrix, [f64; 9]) {
-    let mv: Matrix = std::array::from_fn(|i| {
-        let row = i % 4;
-        let col = i - row;
-        view[row] * model[col]
-            + view[row + 4] * model[col + 1]
-            + view[row + 8] * model[col + 2]
-            + view[row + 12] * model[col + 3]
-    });
+    let mv = product(view, model);
     let [a, b, c, _, d, e, f, _, g, h, i, ..] = mv;
     let x = i * e - f * h;
     let y = f * g - i * d;

@@ -2,6 +2,11 @@
 // live across draws, so change ownership only after a successful upload.
 import {
   Frustum,
+  Camera,
+  LightShadow,
+  Object3D,
+  OrthographicCamera,
+  WebGPUCoordinateSystem,
   LinearSRGBColorSpace,
   SRGBColorSpace,
   NoColorSpace,
@@ -30,6 +35,98 @@ function clipMatrix(camera) {
   if (camera.coordinateSystem === WebGLCoordinateSystem)
     for (let i = 2; i < 16; i += 4) clip[i] = (clip[i] + clip[i + 1]) * 0.5;
   return clip;
+}
+
+const updateShadow = LightShadow.prototype.updateMatrices;
+const refreshMatrix = LightShadow.prototype._updateMatrix;
+const projection = OrthographicCamera.prototype.updateProjectionMatrix;
+const updateWorld = Camera.prototype.updateMatrixWorld;
+const updateParents = Camera.prototype.updateWorldMatrix;
+const updateLocal = Object3D.prototype.updateMatrix;
+const orthographic = Matrix4.prototype.makeOrthographic;
+const setPlanes = Frustum.prototype.setFromProjectionMatrix;
+const lookAt = Object3D.prototype.lookAt;
+
+// Only an independent, canonical directional shadow can skip the public
+// update calls. Read both the inputs and all exposed results on every hit.
+// A custom rig, camera, projection or output layout keeps the normal path.
+function shadowMatrix(light, backend, counters, primary) {
+  const shadow = light.shadow;
+  const c = shadow.camera;
+  const reusable = primary && backend.shadow_projection && light.isDirectionalLight &&
+    shadow.updateMatrices === updateShadow && shadow._updateMatrix === refreshMatrix &&
+    shadow.getFrustum === LightShadow.prototype.getFrustum &&
+    Object.getPrototypeOf(c) === OrthographicCamera.prototype &&
+    c.updateProjectionMatrix === projection && c.updateMatrixWorld === updateWorld &&
+    c.updateWorldMatrix === updateParents && c.updateMatrix === updateLocal &&
+    c.projectionMatrix.makeOrthographic === orthographic &&
+    shadow.getFrustum().setFromProjectionMatrix === setPlanes &&
+    c.lookAt === lookAt && c.parent === null && !c.children.length && c.pivot === null &&
+    c.matrixAutoUpdate && c.matrixWorldAutoUpdate && c.view === null &&
+    !c.matrixWorldNeedsUpdate && c.rotation.order === 'XYZ';
+  if (reusable) {
+    const position = light.matrixWorld.__tideMatrixStorage ?? light.matrixWorld.elements;
+    const target = light.target.matrixWorld.__tideMatrixStorage ?? light.target.matrixWorld.elements;
+    const capture = (publish) => {
+      counters.transferCalls++;
+      return backend.shadow_projection(
+        [
+          light.id, c.id,
+          position[12], position[13], position[14], target[12], target[13], target[14],
+          c.left, c.right, c.bottom, c.top, c.zoom, c.near, c.far,
+          c.coordinateSystem, +c.reversedDepth,
+          c.up.x, c.up.y, c.up.z, c.scale.x, c.scale.y, c.scale.z,
+          c.position.x, c.position.y, c.position.z,
+          c.quaternion.x, c.quaternion.y, c.quaternion.z, c.quaternion.w,
+          c.rotation.x, c.rotation.y, c.rotation.z,
+        ],
+        [
+          c.projectionMatrix.elements, c.matrixWorldInverse.elements,
+          c.projectionMatrixInverse.elements, c.matrix.elements, c.matrixWorld.elements,
+          shadow.matrix.elements,
+        ],
+        shadow.getFrustum().planes,
+        c.coordinateSystem === WebGLCoordinateSystem,
+        publish,
+      );
+    };
+    const clip = capture(false);
+    if (clip) {
+      counters.shadowReuses++;
+      return clip;
+    }
+    c.updateProjectionMatrix();
+    shadow.updateMatrices(light);
+    return capture(true) ?? clipMatrix(c);
+  }
+  c.updateProjectionMatrix();
+  shadow.updateMatrices(light);
+  return clipMatrix(c);
+}
+
+function cameraClip(camera, backend, counters, matrix, frustum) {
+  // Explicit reversed depth and accessor-backed matrices retain the
+  // reference renderer's exact read order and frustum semantics.
+  if (matrix && frustum && backend.prepare_view && !camera.reversedDepth &&
+      (camera.coordinateSystem === WebGLCoordinateSystem ||
+       camera.coordinateSystem === WebGPUCoordinateSystem)) {
+    const p = Object.getOwnPropertyDescriptor(camera, 'projectionMatrix')?.value;
+    const v = Object.getOwnPropertyDescriptor(camera, 'matrixWorldInverse')?.value;
+    const projection = p && Object.getOwnPropertyDescriptor(p, 'elements')?.value;
+    const inverse = v && Object.getOwnPropertyDescriptor(v, 'elements')?.value;
+    if (Array.isArray(projection) && Array.isArray(inverse)) {
+      counters.transferCalls++;
+      const clip = backend.prepare_view(
+        projection, inverse, camera.coordinateSystem === WebGLCoordinateSystem,
+        matrix.elements, frustum.planes,
+      );
+      if (clip) {
+        counters.viewNative = 1;
+        return clip;
+      }
+    }
+  }
+  return clipMatrix(camera);
 }
 
 // A point light consumes six layers. The primary camera in the fixed header
@@ -123,9 +220,9 @@ export function intersects(frustum, object, fast) {
     matrixWorld: new Matrix4().fromArray(data),
   });
 }
-function viewData(scene, camera, background, lights, selection, fast) {
+function viewData(scene, camera, background, lights, selection, fast, backend, counters, matrix, frustum) {
   const { sun, projector, casts } = selection;
-  const clip = clipMatrix(camera);
+  const data = cameraClip(camera, backend, counters, matrix, frustum);
   const eye = new Vector3().setFromMatrixPosition(camera.matrixWorld);
   const fog = scene.fog;
   if (
@@ -136,8 +233,7 @@ function viewData(scene, camera, background, lights, selection, fast) {
   if (fog?.isFogExp2 && (!Number.isFinite(fog.density) || fog.density < 0))
     fail('FogExp2 density must be finite and nonnegative');
   if (fog?.isFog && !(fog.far > 0)) fail('Fog far must be positive');
-  const data = [
-    ...clip,
+  data.push(
     eye.x,
     eye.y,
     eye.z,
@@ -156,7 +252,7 @@ function viewData(scene, camera, background, lights, selection, fast) {
     // Keep the three-float fog record. A far tag of -1 selects density.
     fog?.isFogExp2 ? fog.density : (fog?.near ?? 0),
     fog?.isFogExp2 ? -1 : (fog?.far ?? 0),
-  ];
+  );
   // Directional shadow map size, depth bias, normal bias, intensity, then
   // the light camera's world-to-clip matrix and optional orthographic view.
   data.push(...new Array(20).fill(0));
@@ -205,9 +301,7 @@ function viewData(scene, camera, background, lights, selection, fast) {
       volumes.push(pointVolume(pos, far));
       return;
     }
-    camera.updateProjectionMatrix();
-    shadow.updateMatrices(light);
-    const matrix = clipMatrix(camera);
+    const matrix = shadowMatrix(light, backend, counters, light === projector);
     if (active) volumes.push(shadow.getFrustum());
     // Default-radius primary projections keep the compact header. A map
     // can be sampled even while this light's shadow is disabled.
@@ -577,6 +671,8 @@ export function sceneView(
   fast,
   counters,
   dynamic = false,
+  matrix,
+  frustum,
 ) {
   const selection = selectLights(lights, shadows, dynamic);
   counters.dynamicPoints = selection.dynamicPoints;
@@ -584,7 +680,9 @@ export function sceneView(
   if (projector?.isSpotLight) syncProjector(resources, backend, lights, projector, counters);
   if (!projector?.map?.image?.width || !projector.map.image.height)
     resources.clearLight('projector', counters);
-  const result = viewData(scene, camera, background, lights, selection, fast);
+  const result = viewData(
+    scene, camera, background, lights, selection, fast, backend, counters, matrix, frustum,
+  );
   result.cubeSky = syncEnvironment(resources, backend, scene, counters, objects, result.view);
   return result;
 }

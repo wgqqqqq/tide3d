@@ -24,6 +24,24 @@ export class WorldDraws {
     this.#previous = this.#next = undefined;
   }
 
+  // A complete unchanged span names an exact Rust draw ordinal. The
+  // renderer still resolves dirty transforms during executeWorld(). Keep
+  // the normal queue for slot changes, replaced geometry and abort repair.
+  retain(batch) {
+    const span = batch.frameSpan;
+    if (!span || span.length !== batch.objects.length || !this.#previous) return false;
+    const row = batch.worldDraw;
+    if (!row || batch.state !== row || row.token !== this.#previous ||
+        row.index !== this.#pending.length || row.slot !== batch.slot ||
+        row.span !== span.ticket || !row.prepared || row.prepared !== batch.geometry ||
+        span.layout.detached || row.layoutRevision !== span.layout.revision)
+      return false;
+    row.token = this.#next;
+    batch.state = null;
+    this.#pending.push(batch);
+    return true;
+  }
+
   queue(batch, stats) {
     const list = batch.objects;
     if (list[0].isInstancedMesh || !list[0].isObject3D) return false;
@@ -44,6 +62,9 @@ export class WorldDraws {
     const span = batch.frameSpan?.length === n ? batch.frameSpan.ticket : null;
     const reuse = !changed && span && span === record.span;
     record.span = span;
+    const layout = span && batch.frameSpan.layout;
+    record.prepared = layout && !layout.detached && batch.geometry?.solid ? batch.geometry : null;
+    record.layoutRevision = layout?.revision;
     const data = record.data;
     const tints = this.#tints;
     tints.length = 0;
@@ -134,6 +155,8 @@ export class WorldDraws {
     if (count) this.#owners.set(tree, this.#next);
     else this.#owners.delete(tree);
     for (const batch of this.#pending) batch.state = batch.worldDraw;
+    counters.worldResolved = result[4] ?? 0;
+    counters.worldIndexed = result[5] ?? 0;
     counters.worldPatchRows += result[1];
     counters.worldSkipped += result[2];
     counters.worldBatches += count - result[2];

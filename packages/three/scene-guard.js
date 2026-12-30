@@ -289,10 +289,23 @@ function drawMaterial(m, watch) {
   return check() ? check : null;
 }
 
-function drawGeometry(g, watch) {
+// A raw vertex edit need not evict the visibility plan. Track upload
+// revisions independently, once per geometry. Non-observable layouts keep
+// the general geometry() validation, as do replaced optional attributes.
+function watchLayout(g, releases) {
+  const { position, normal, uv, color } = g.attributes;
+  const layout = { revision: 0, invalidate() { this.revision++; } };
+  for (const attr of [position, g.index, normal, uv, color]) {
+    if (attr && (attr.data || observe(attr, attributeInputs, layout, releases).length))
+      return null;
+  }
+  return layout;
+}
+
+function drawGeometry(g, watch, layout) {
   if (!g?.isBufferGeometry || !g.drawRange || !g.attributes?.position) return null;
   const { attributes, index, drawRange, boundingSphere: sphere } = g;
-  const { position, color } = attributes;
+  const { position, normal, uv, color } = attributes;
   const hdr = color?.array instanceof Float32Array;
   if (
     watch(g, ['index', 'attributes', 'drawRange', 'boundingSphere']).length ||
@@ -308,10 +321,13 @@ function drawGeometry(g, watch) {
     return null;
   // deleteAttribute bypasses assignment. The color channel also determines
   // the shader variant, even if the buffer version does not change.
-  return () =>
-    attributes.position === position &&
-    attributes.color === color &&
-    (color?.array instanceof Float32Array) === hdr;
+  return () => {
+    if (layout && (attributes.normal !== normal || attributes.uv !== uv))
+      layout.detached = true;
+    return attributes.position === position &&
+      attributes.color === color &&
+      (color?.array instanceof Float32Array) === hdr;
+  };
 }
 
 // Pass one fresh Map and one invalidator for a block of draws that are
@@ -352,12 +368,19 @@ export function watchDraw(object, invalidate, block, colorChange) {
     if (observe(object, drawInputs, token, releases, 'boundingSphere').length) return null;
     const materialCheck = newMaterial && drawMaterial(material, watch);
     if (newMaterial && !materialCheck) return null;
-    const geometryCheck = newGeometry && drawGeometry(geometry, watch);
+    const layout = newGeometry
+      ? block && geometry?.attributes && watchLayout(geometry, releases)
+      : block.get(geometry).layout;
+    const geometryCheck = newGeometry && drawGeometry(geometry, watch, layout);
     if (newGeometry && !geometryCheck) return null;
     if (newMaterial) block?.set(material, token);
-    if (newGeometry) block?.set(geometry, token);
+    if (newGeometry) {
+      token.layout = layout;
+      block?.set(geometry, token);
+    }
     enrolled = true;
     return {
+      layout,
       hasPoll: newMaterial || newGeometry,
       valid() {
         return (

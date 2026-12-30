@@ -13,6 +13,7 @@ import { translateProgram } from './target-shaders.js';
 import { programFlags, requireValue, validateTarget } from './target-validation.js';
 
 const empty = new Uint8Array(0);
+const rgbaPatch = Symbol.for('tide3d.rgbaPatch');
 function pixels(t) {
   const { width: w, height: h, data } = t.image;
   if (data) return data;
@@ -107,7 +108,7 @@ export class TargetResources {
     image.variants.delete(image.flags);
     this.backend.target_release(image.id);
   }
-  sample(texture, counters) {
+  sample(texture, counters, patchable) {
     const t = texture ?? noMap;
     if (t.isRenderTargetTexture) {
       const record = this.#cache.get(t.renderTarget);
@@ -132,16 +133,31 @@ export class TargetResources {
       image.width !== width ||
       image.height !== height
     ) {
-      const data = flags & 128 ? packMips(t) : pixels(t);
       const id = image?.id ?? ++this.#next;
-      this.backend.target_image(id, width, height, flags, data);
+      // Only an adjacent, single-level RGBA8 revision can patch a resident
+      // view. In particular a hidden panel can advance more than one revision.
+      const patch = patchable && t[rgbaPatch];
+      if (
+        patch && this.backend.target_image_patch && (flags & 2048) &&
+        image && image.version + 1 === patch.version && source.version === patch.version &&
+        image.pixels === patch.image && patch.image === t.image &&
+        image.width === width && image.height === height
+      ) {
+        this.backend.target_image_patch(id, patch.x, patch.y, patch.width, patch.pixels);
+        counters.texturePatchUploads++;
+        counters.texturePatchBytes += patch.pixels.byteLength;
+        counters.textureBytes += patch.pixels.byteLength;
+      } else {
+        const data = flags & 128 ? packMips(t) : pixels(t);
+        this.backend.target_image(id, width, height, flags, data);
+        counters.textureBytes += data.byteLength;
+      }
       if (!image) {
         image = { id, flags, variants, refs: 0 };
         variants.set(flags, image);
       }
       Object.assign(image, { version: source.version, pixels: t.image, width, height });
       counters.textureUploads++;
-      counters.textureBytes += data.byteLength;
       counters.transferCalls++;
     } else counters.textureReuses++;
     const record = this.#record(t);

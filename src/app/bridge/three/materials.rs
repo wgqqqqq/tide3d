@@ -7,6 +7,9 @@ use crate::StandardMaterial;
 #[derive(Default)]
 pub(in crate::app) struct ThreePalette {
     words: Vec<[u32; 8]>,
+    // Keep the staging allocation local to the owning App. Its length is
+    // bounded by MAX_MATERIALS, even during a tone-mapping change.
+    pending: Vec<(usize, StandardMaterial, u32)>,
     tone_mapped: bool,
     options: [[u32; 32]; 8],
     casters: [u32; 8],
@@ -42,15 +45,15 @@ pub(super) fn sync(app: &mut App, host: &mut HostView, palette: &[f32]) -> Resul
     if !reusable || cache.words != words {
         // Stage changes first. An invalid late row must not change the
         // meaning of a slot that the next valid submission reuses.
-        let mut updates = Vec::new();
+        cache.pending.clear();
         for (i, row) in words.iter().enumerate() {
             if reusable && cache.words.get(i) == Some(row) {
                 continue;
             }
             let (material, options) = compile(row.map(f32::from_bits), tone_mapped)?;
-            updates.push((i, material, options));
+            cache.pending.push((i, material, options));
         }
-        changed = updates.len();
+        changed = cache.pending.len();
         for i in words.len()..cache.words.len() {
             cache.set_state(i, 0, 0);
         }
@@ -58,11 +61,14 @@ pub(super) fn sync(app: &mut App, host: &mut HostView, palette: &[f32]) -> Resul
         cache.tone_mapped = tone_mapped;
         app.materials
             .resize(words.len(), StandardMaterial::default());
-        for (i, material, options) in updates {
+        // Take the validated rows before mutating the cached masks.
+        let mut updates = std::mem::take(&mut cache.pending);
+        for (i, material, options) in updates.drain(..) {
             cache.words[i] = words[i];
             cache.set_state(i, palette[8 * i + 3] as u32, options);
             app.materials[i] = material;
         }
+        cache.pending = updates;
     }
     host.material_slots = words.len();
     host.options = cache.options;
@@ -132,10 +138,14 @@ mod tests {
         assert_eq!(sync(&mut app, &mut host, &rows), Ok(255));
         assert_eq!(sync(&mut app, &mut host, &rows), Ok(0));
 
+        let staging = app.three_palette.as_ref().unwrap().pending.capacity();
         rows[3] = 0.;
         rows[32 * 8 + 3] = 1.;
         rows[254 * 8 + 4] = 2048.75;
         assert_eq!(sync(&mut app, &mut host, &rows), Ok(3));
+        let pending = &app.three_palette.as_ref().unwrap().pending;
+        assert!(pending.is_empty());
+        assert_eq!(pending.capacity(), staging);
         assert_eq!(app.materials[254].metallic, 0.75);
         assert_eq!(host.options[7][30] & 18, 16);
         for mask in [host.casters, host.receivers, host.vertex_colors] {

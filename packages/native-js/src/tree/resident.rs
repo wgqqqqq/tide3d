@@ -6,23 +6,22 @@ use super::{HostRef, render::State};
 use crate::bridge_profile::Draw as Func;
 use rquickjs::{Exception, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
-use tide3d::render_world::{DrawGroup, MatrixEdit};
+use tide3d::render_world::{DrawPlan, DrawResolution};
 
 #[derive(Default)]
 struct Batch {
-    group: DrawGroup,
     id: u32,
     slot: u32,
     count: usize,
     pending: Option<usize>,
     tint_patch: Option<(u32, std::ops::Range<usize>)>,
-    range: std::ops::Range<usize>,
 }
 
 #[derive(Default)]
 struct List {
     batches: Vec<Batch>,
-    edits: Vec<MatrixEdit>,
+    plan: DrawPlan,
+    resolution: DrawResolution,
     matrices: Vec<f32>,
     colors: Vec<f32>,
     tints: Vec<(Option<usize>, [f32; 3])>,
@@ -36,7 +35,7 @@ impl List {
             return Err(bad);
         }
         self.batches.truncate(count);
-        self.edits.clear();
+        self.plan.resize(count);
         self.colors.clear();
         self.tints.clear();
         let mut next = 0;
@@ -95,7 +94,8 @@ impl List {
                 word(entity)?;
                 self.colors.extend([r as f32, g as f32, blue as f32]);
             }
-            b.group.replace(entries.iter().map(|row| row[0] as u32));
+            self.plan
+                .replace(i, entries.iter().map(|row| row[0] as u32));
         }
         if !rows.is_empty() || self.batches.len() != count {
             return Err(bad);
@@ -105,23 +105,23 @@ impl List {
 
     fn resolve(&mut self, state: &State) -> bool {
         let s = &state.scanner;
-        for b in &mut self.batches {
-            let first = self.edits.len();
-            if !b
-                .group
-                .update(&state.world, s.world(), |id| s.slot(id), &mut self.edits)
-            {
-                return false;
-            }
-            b.range = first..self.edits.len();
-        }
+        let Some(generation) = s.topology() else {
+            return false;
+        };
+        let Some(stats) = self
+            .plan
+            .update(&state.world, s.world(), generation, |id| s.slot(id))
+        else {
+            return false;
+        };
+        self.resolution = stats;
         true
     }
 
-    fn submit(&mut self, host: &mut crate::Host) -> Result<[usize; 4], String> {
+    fn submit(&mut self, host: &mut crate::Host) -> Result<[usize; 6], String> {
         let (mut total, mut patched, mut skipped, mut instances) = (0, 0, 0, 0);
-        for b in &mut self.batches {
-            let edits = &self.edits[b.range.clone()];
+        for (index, b) in self.batches.iter_mut().enumerate() {
+            let edits = self.plan.edits(index);
             let bytes = if let Some(from) = b.pending.take() {
                 self.matrices.clear();
                 self.matrices.extend(edits.iter().flat_map(|(_, m)| *m));
@@ -154,7 +154,14 @@ impl List {
             total += bytes;
             host.bytes += bytes;
         }
-        Ok([total, patched, skipped, instances])
+        Ok([
+            total,
+            patched,
+            skipped,
+            instances,
+            self.resolution.resolved,
+            self.resolution.indexed,
+        ])
     }
 }
 
@@ -192,6 +199,7 @@ pub(super) fn bind(
             let result = submit();
             if !matches!(result, Ok(Some(_))) {
                 list.batches.clear();
+                list.plan = DrawPlan::default();
             }
             result
         }),

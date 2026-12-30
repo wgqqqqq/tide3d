@@ -111,12 +111,21 @@ async function measure(mode, inspect) {
       report.browser = p.browser;
       report.passStats = p.passStats;
       report.queueSubmits = p.queueSubmits;
+      // Count work from the first upload. Warm-up is excluded only from
+      // the per-frame means. Missing counters stay absent on older drivers.
+      assert.equal(p.byPass.length, frames);
+      assert(p.byPass.every((passes) => passes.length === workload.callsPerFrame));
+      report.passTotals = [];
       report.passMeans = p.byPass[0].map((first, i) => {
         const means = {};
+        const totals = {};
         for (const key of Object.keys(first)) {
           const column = p.byPass.map((frame) => frame[i]?.[key]);
-          if (column.every(Number.isFinite)) means[key] = average(column);
+          if (!column.every(Number.isFinite)) continue;
+          means[key] = average(column);
+          if (!key.endsWith('Ms')) totals[key] = column.reduce((sum, n) => sum + n, 0);
         }
+        report.passTotals.push(totals);
         return means;
       });
       report.cameraMeans = {};

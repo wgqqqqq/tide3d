@@ -318,10 +318,14 @@ export class SceneSync {
       simpleMaterials: 0,
       geometryReused: 0,
       worldRetained: 0,
+      worldResolved: 0,
+      worldIndexed: 0,
       worldRebuilds: 0,
       worldClassified: 0,
       materialEdits: 0,
       materialBytes: 0,
+      viewNative: 0,
+      shadowReuses: 0,
       nodesVisited: 0,
       extractionPasses: 0,
       extractionReuses: 0,
@@ -340,6 +344,8 @@ export class SceneSync {
       frameTopologyInvalidations: 0,
       frameFallbacks: 0,
       frameReused: 0,
+      framePreparedBatches: 0,
+      framePreparedInstances: 0,
       frameScanned: 0,
       frameBytes: 0,
       transferCalls: matrix.matrixCalls,
@@ -386,6 +392,8 @@ export class SceneSync {
       surfaceEdits: 0,
       pendingSurfaceMaps: 0,
       textureUploads: 0,
+      texturePatchUploads: 0,
+      texturePatchBytes: 0,
       textureBytes: 0,
       canvasUploadBytes: 0,
       textureReuses: 0,
@@ -414,6 +422,7 @@ export class SceneSync {
       vertexAO: 0,
     };
     for (const b of this.#resources.batches.values()) {
+      b.objects = b.scratch;
       b.objects.length = 0;
       b.frameSpan = null;
     }
@@ -500,6 +509,8 @@ export class SceneSync {
       fast,
       counters,
       renderer?.lighting?.isDynamicLighting === true,
+      this.#clip,
+      this.#frustum,
     );
     // The WebGL nodes handler builds node materials only. Scene-level
     // background nodes are a WebGPU renderer feature in r188.
@@ -526,10 +537,11 @@ export class SceneSync {
     // The optional trailer follows the output transform and precedes draw order.
     if (samples === 1) view.push(-5, 1);
     const frustum = this.#frustum;
-    frustum.setFromProjectionMatrix(
-      this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-      camera.coordinateSystem,
-    );
+    if (!counters.viewNative)
+      frustum.setFromProjectionMatrix(
+        this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        camera.coordinateSystem,
+      );
     const replay = this.#frames.validate(plan, tree, frustum, shadowVolume, counters);
     const visible = replay
       ? plan.mask
@@ -1128,6 +1140,17 @@ export class SceneSync {
     for (const b of this.#resources.drawOrder) {
       if (!b.objects.length) {
         if (!this.#resources.hide(b, scene.id, target, pass, counters)) (expired ??= []).push(b);
+        continue;
+      }
+      if (runs === this.#world && runs.retain(b)) {
+        // Exact same membership as the last successful native submission.
+        // All owners are still subscribed, including shared materials.
+        b.lastPass = pass;
+        counters.framePreparedBatches++;
+        counters.framePreparedInstances += b.objects.length;
+        counters.geometryReused++;
+        counters.worldRetained++;
+        triangles += b.triangles * b.objects.length;
         continue;
       }
       this.#resources.unwatch(b, pass);
