@@ -191,6 +191,7 @@ impl DrivenRenderer {
         }
         queue.write_buffer(&geom.indices, 0, bytemuck::cast_slice(indices));
         geom.count = indices.len() as u32;
+        self.uploads.geometry.record(size_of_val(indices));
         self.workload.take();
         self.invalidate_external(id, queue);
         Ok(())

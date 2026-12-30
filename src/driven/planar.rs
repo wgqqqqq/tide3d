@@ -538,6 +538,7 @@ impl DrivenRenderer {
             _ => {}
         }
         batch.previous.clear();
+        self.uploads.instances.add(stats);
         Ok(stats)
     }
 

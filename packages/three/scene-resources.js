@@ -25,6 +25,9 @@ export class SceneResources {
   #surfaces;
   #id = 0;
   batches = new Map();
+  // The style index is mutable, but resident group indices follow the
+  // lifetime of draw handles. Rekeying a style must not reorder its peers.
+  drawOrder = new Set();
   #hidden = new Map();
   #hiddenBytes = 0;
   #nextExpiry = 0;
@@ -39,13 +42,31 @@ export class SceneResources {
     this.#invalidate = invalidate;
   }
 
-  batch(key, backend, original, override, m, surface, pass) {
+  // A uniform edit can change a style key without changing the mesh. Only
+  // move an unclaimed handle owned exclusively by this geometry and material.
+  // A shared handle may still be needed by a retained span later in this pass.
+  #restyle(key, previous, backend, original, material, scene) {
+    const b = this.batches.get(previous);
+    if (
+      !b || b.objects.length || b.lastScene !== scene || b.lastTarget ||
+      b.backend !== backend || b.source !== original.geometry || b.material !== material ||
+      b.owners.size !== 2 || !b.owners.has(material) || !b.owners.has(b.source) ||
+      b.override || b.white || b.surface || b.screen || b.shade || !b.geometry?.solid
+    ) return;
+    this.batches.delete(previous);
+    b.key = key;
+    return b;
+  }
+
+  batch(key, backend, original, override, m, surface, pass, previous, scene) {
     let b = this.batches.get(key);
     if (!b) {
       b = this.#hidden.get(key);
       if (b) this.#take(b);
-      else b = { id: ++this.#id, objects: [], key, owners: new Map(), backend };
+      else if (previous) b = this.#restyle(key, previous, backend, original, m, scene);
+      b ??= { id: ++this.#id, objects: [], key, owners: new Map(), backend };
       this.batches.set(key, b);
+      this.drawOrder.add(b);
     }
     if (original.isInstancedMesh) this.#watch(b, original, pass);
     if (!b.objects.length || b.material !== m) {
@@ -104,6 +125,7 @@ export class SceneResources {
     batch.backend.sync(batch.id, 0, none, none, none);
     counters.transferCalls++;
     this.batches.delete(batch.key);
+    this.drawOrder.delete(batch);
     batch.hiddenAt = pass;
     this.#hidden.set(batch.key, batch);
     this.#hiddenBytes += batch.cacheBytes;
@@ -282,8 +304,10 @@ export class SceneResources {
       return;
     }
     if (this.#hidden.get(batch.key) === batch) this.#take(batch);
-    else if (this.batches.get(batch.key) === batch) this.batches.delete(batch.key);
-    else return;
+    else if (this.batches.get(batch.key) === batch) {
+      this.batches.delete(batch.key);
+      this.drawOrder.delete(batch);
+    } else return;
     this.unwatch(batch);
     if (batch.image) batch.image.refs--;
     if (batch.surface) this.#surfaces.release(batch.backend, batch.surfaceRecords, counters);

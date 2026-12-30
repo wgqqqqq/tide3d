@@ -1,4 +1,11 @@
 //! Local IPC for the Agent CLI. Only execute trusted, packaged sources.
+#[cfg(all(
+    feature = "diagnostic-timestamps",
+    not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
+))]
+#[path = "support/timestamps.rs"]
+mod timestamps;
+
 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
 fn main() {}
 
@@ -28,8 +35,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let instance = gpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
+        let gpu_enabled = cfg!(feature = "diagnostic-timestamps")
+            && request["colorTimestamps"] == true
+            && adapter.features().contains(gpu::Features::TIMESTAMP_QUERY);
+        let mut required_features = tide3d::driven::optional_features(&adapter);
+        if gpu_enabled {
+            required_features |= gpu::Features::TIMESTAMP_QUERY;
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
-            required_features: tide3d::driven::optional_features(&adapter),
+            required_features,
             ..Default::default()
         }))?;
         let target = device.create_texture(&gpu::TextureDescriptor {
@@ -54,6 +68,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut first = None;
         let mut last = None;
         let paced = request["paced"] == true;
+        let tracing = paced || request["trace"] == true;
+        let timing = tracing || request["frameCosts"] == true;
+        let track_uploads = tracing && request["renderPhases"] == true;
+        let mut uploads = Vec::new();
+        #[cfg(feature = "diagnostic-timestamps")]
+        let mut queries = if gpu_enabled {
+            Some(timestamps::Timestamps::new(&device, u32::try_from(count)?))
+        } else {
+            None
+        };
         let mut starts = Vec::new();
         let mut draws = Vec::new();
         let mut submit = Vec::new();
@@ -72,8 +96,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 thread::sleep(deadline.saturating_duration_since(Instant::now()));
             }
             let before = Instant::now();
-            if paced {
+            if tracing {
                 starts.push(before.duration_since(origin).as_secs_f64() * 1000.);
+            }
+            if paced {
                 // Preserve the original phase across small timer overshoots.
                 // Rebase after a late frame, never burst to catch up lost slots.
                 if before.saturating_duration_since(deadline) > period / 2 {
@@ -82,19 +108,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 deadline += period;
             }
             let mut encoder = device.create_command_encoder(&Default::default());
-            let stats = scene.draw(
-                Frame {
-                    device: &device,
-                    queue: &queue,
-                    encoder: &mut encoder,
-                    target: &view,
-                    format: FORMAT,
-                    size: (WIDTH, HEIGHT),
-                },
-                index as f64 * 1000. / 60.,
-            )?;
+            let mut draw = || {
+                scene.draw(
+                    Frame {
+                        device: &device,
+                        queue: &queue,
+                        encoder: &mut encoder,
+                        target: &view,
+                        format: FORMAT,
+                        size: (WIDTH, HEIGHT),
+                    },
+                    index as f64 * 1000. / 60.,
+                )
+            };
+            #[cfg(feature = "diagnostic-timestamps")]
+            let stats = match queries.as_mut() {
+                Some(q) => q.draw(index as u32, &view, draw),
+                None => draw(),
+            }?;
+            #[cfg(not(feature = "diagnostic-timestamps"))]
+            let stats = draw()?;
             let commands = encoder.finish();
-            let submission = paced.then(Instant::now);
+            let submission = timing.then(Instant::now);
             queue.submit([commands]);
             let submitted = Instant::now();
             cpu.push(submitted.duration_since(before).as_secs_f64() * 1000.);
@@ -109,10 +144,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 recorded += graph.bundle_recorded_draws;
                 replayed += graph.bundle_replayed_draws;
             }
+            if track_uploads {
+                uploads.push((stats.path == "Direct").then(|| tide3d_three::frame_uploads(&graph)));
+            }
             if let Some(t) = submission {
                 submit.push(submitted.duration_since(t).as_secs_f64() * 1000.);
-                draws.push(stats.draws);
                 callback.push(step);
+            }
+            if tracing {
+                draws.push(stats.draws);
                 pipeline_creations.push(graph.raster_pipeline_creations);
                 pipeline_counts.push(graph.raster_pipeline_count);
             }
@@ -135,11 +175,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         profile["cpuMs"] = json!(cpu);
         profile["queueMs"] = json!(completion);
-        if paced {
-            profile["starts"] = json!(starts);
-            profile["draws"] = json!(draws);
+        if track_uploads {
+            profile["frameUploads"] = json!(uploads);
+        }
+        #[cfg(feature = "diagnostic-timestamps")]
+        if let Some(q) = queries {
+            let mut times = vec![None; count as usize];
+            q.read(&device, &queue, &mut times)?;
+            profile["colorPassMs"] = json!(times);
+        }
+        if timing {
             profile["submitMs"] = json!(submit);
             profile["callbackMs"] = json!(callback);
+        }
+        if tracing {
+            profile["starts"] = json!(starts);
+            profile["draws"] = json!(draws);
             // The JS callback runs before the actual Metal draw.
             for (name, values) in [
                 ("rasterPipelineCreations", pipeline_creations),

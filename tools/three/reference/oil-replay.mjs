@@ -9,7 +9,7 @@ import { launch } from '../../compare/browser.mjs';
 import { difference, summary } from '../../compare/frame-metrics.mjs';
 import { pixels } from '../../agent/pixels.mjs';
 
-const out = process.argv[2] || 'target/r56/oil';
+const out = process.argv[2] || 'target/r57/oil';
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build('examples/last-oil/main.ts');
 const report = { engineId: engineId(), buildId, runs: {}, crossHost: {} };

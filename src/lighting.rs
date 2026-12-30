@@ -1,6 +1,9 @@
 //! Opaque, linear-light materials and lighting for the instanced renderer.
 //! Hex colors are sRGB. Intensities scale the corresponding linear RGB.
-use crate::{Material, Vec3};
+use crate::{
+    Material, Vec3,
+    driven::{UploadPlan, Writes},
+};
 use wgpu::{self as gpu, util::DeviceExt};
 
 /// Shared budget for point lights and spotlights.
@@ -483,6 +486,7 @@ impl LightBuffer {
         queue: &gpu::Queue,
         lights: &Lighting,
         materials: &[StandardMaterial],
+        writes: &mut Writes,
     ) -> Result<usize, String> {
         if materials.len() > MAX_MATERIALS {
             return Err(format!("Expected at most {MAX_MATERIALS} materials"));
@@ -492,20 +496,21 @@ impl LightBuffer {
             .transpose()?;
         // Validate both ranges before scheduling either write. Reset dropped
         // slots so a renderer can be reused for a different scene.
-        let old = &self.materials;
-        let common = old
-            .iter()
-            .zip(materials)
-            .take_while(|(a, b)| a == b)
-            .count();
-        let mut end = old.len().max(materials.len());
-        while end > common && old.get(end - 1) == materials.get(end - 1) {
-            end -= 1;
+        let plan = UploadPlan::new(&self.materials, materials);
+        let dropped = self.materials.len().saturating_sub(materials.len());
+        let mut rows = Vec::new();
+        for span in plan.ranges() {
+            for &material in &materials[span.clone()] {
+                rows.push(PackedMaterial::try_from(material)?);
+            }
         }
-        let rows = (common..end)
-            .map(|i| PackedMaterial::try_from(materials.get(i).copied().unwrap_or_default()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut bytes = 0;
+        if dropped > 0 {
+            rows.resize(
+                rows.len() + dropped,
+                PackedMaterial::try_from(StandardMaterial::default())?,
+            );
+        }
+        let before = writes.bytes;
         if let Some(data) = lighting {
             // No cone writes for point-only frames. Clear old cones once
             // when switching back so a reused slot cannot inherit a beam.
@@ -514,19 +519,32 @@ impl LightBuffer {
             } else {
                 size_of::<PackedLights>()
             };
-            queue.write_buffer(&self.buffer, 0, &bytemuck::bytes_of(&data)[..len]);
+            writes.write(queue, &self.buffer, 0, &bytemuck::bytes_of(&data)[..len]);
             self.lights.clone_from(lights);
-            bytes += len;
         }
         if !rows.is_empty() {
-            let offset = size_of::<PackedLights>() + common * size_of::<PackedMaterial>();
-            let data = bytemuck::cast_slice(&rows);
-            queue.write_buffer(&self.buffer, offset as u64, data);
+            let mut data = rows.as_slice();
+            let mut write = |start: usize, len: usize| {
+                let offset = size_of::<PackedLights>() + start * size_of::<PackedMaterial>();
+                let (span, tail) = data.split_at(len);
+                writes.write(
+                    queue,
+                    &self.buffer,
+                    offset as u64,
+                    bytemuck::cast_slice(span),
+                );
+                data = tail;
+            };
+            for span in plan.ranges() {
+                write(span.start, span.len());
+            }
+            if dropped > 0 {
+                write(materials.len(), dropped);
+            }
             self.materials.clear();
             self.materials.extend_from_slice(materials);
-            bytes += data.len();
         }
-        Ok(bytes)
+        Ok(writes.bytes - before)
     }
 }
 

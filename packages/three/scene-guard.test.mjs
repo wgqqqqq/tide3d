@@ -222,3 +222,34 @@ test('unobservable or unsupported draws fall back without leaving partial subscr
     assert.equal(Object.getOwnPropertyDescriptor(mesh.material.color, 'r').get, undefined);
   }
 });
+
+test('native frame plans retain vertex-colored meshes until the channel or HDR mode changes', async () => {
+  const { FrameSchedule } = await import('./scene-frame.js');
+  const { material, geometry } = box(new T.MeshStandardMaterial({ vertexColors: true }));
+  const rgb = new T.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3);
+  const objects = Array.from({ length: 20 }, () => new T.Mesh(geometry, material));
+  const worldDraw = {};
+  const batch = { objects, worldDraw, state: worldDraw, frameRow: {} };
+  for (const change of [
+    () => geometry.deleteAttribute('color'),
+    () => (rgb.array = new Uint8Array(rgb.array.length)),
+    () => geometry.setAttribute('color', rgb.clone()),
+    () => (material.vertexColors = false),
+  ]) {
+    material.vertexColors = true;
+    rgb.array = new Float32Array(rgb.array.length);
+    geometry.setAttribute('color', rgb);
+    const schedule = new FrameSchedule();
+    const begin = () => schedule.begin(objects, false, null, true);
+    assert.equal(begin(), undefined);
+    const plan = begin();
+    schedule.capture(plan, { batches: new Map([['mesh', batch]]) }, null, {});
+    assert.equal(plan.members, 20);
+    rgb.needsUpdate = true; // Geometry upload checks the revision independently.
+    assert.equal(begin(), plan);
+    change();
+    assert.equal(begin(), undefined);
+    assert.equal(Object.hasOwn(objects[0], 'boundingSphere'), false);
+    schedule.reset();
+  }
+});

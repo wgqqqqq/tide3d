@@ -21,6 +21,8 @@ pub use post::PostProcess;
 mod raster;
 pub(crate) use raster::{CameraOutput, HostView, TransparentBatch};
 mod terrain;
+mod uploads;
+pub(crate) use uploads::Writes;
 #[cfg(feature = "diagnostic-timestamps")]
 mod timestamps;
 #[cfg(feature = "diagnostic-timestamps")]
@@ -109,8 +111,9 @@ struct GeometryBuffers {
 }
 
 impl GeometryBuffers {
-    fn new(device: &gpu::Device, mesh: &Mesh) -> Self {
-        let upload = |usage, contents| {
+    fn new(device: &gpu::Device, mesh: &Mesh, writes: &mut Writes) -> Self {
+        let mut upload = |usage, contents: &[u8]| {
+            writes.record(contents.len());
             device.create_buffer_init(&gpu::util::BufferInitDescriptor {
                 label: Some("shared indexed geometry"),
                 contents,
@@ -508,13 +511,13 @@ impl Batch {
 const MAX_WRITES: usize = 8;
 const MIN_GAP: usize = 8;
 
-struct UploadPlan {
+pub(crate) struct UploadPlan {
     spans: [Range<usize>; MAX_WRITES],
     len: usize,
 }
 
 impl UploadPlan {
-    fn new(old: &[Instance], new: &[Instance]) -> Self {
+    pub(crate) fn new<T: PartialEq>(old: &[T], new: &[T]) -> Self {
         let mut plan = Self {
             spans: [const { 0..0 }; MAX_WRITES],
             len: 0,
@@ -577,7 +580,7 @@ impl UploadPlan {
         }
     }
 
-    fn ranges(&self) -> &[Range<usize>] {
+    pub(crate) fn ranges(&self) -> &[Range<usize>] {
         &self.spans[..self.len]
     }
 }
@@ -610,6 +613,7 @@ pub struct DrivenRenderer {
     terrain: Option<terrain::Surface>,
     post: Option<post::Chain>,
     graph: FrameGraph,
+    uploads: uploads::Pending,
     #[cfg(feature = "models")]
     pub(crate) crowds: crate::crowd::scene::SceneBatches,
 }
@@ -646,6 +650,7 @@ impl DrivenRenderer {
             terrain: None,
             post: None,
             graph: FrameGraph::default(),
+            uploads: Default::default(),
             #[cfg(feature = "models")]
             crowds: Default::default(),
         }
@@ -714,7 +719,8 @@ impl DrivenRenderer {
         lights: &crate::Lighting,
         materials: &[crate::StandardMaterial],
     ) -> Result<usize, String> {
-        self.raster.set_lighting(queue, lights, materials)
+        self.raster
+            .set_lighting(queue, lights, materials, &mut self.uploads.lighting)
     }
 
     pub(crate) fn requires_visibility_mask(&self) -> bool {
@@ -857,6 +863,7 @@ impl DrivenRenderer {
         self.grouped = grouped::Grouped::default();
         self.post = None;
         self.graph = FrameGraph::default();
+        self.uploads = Default::default();
         self.raster.clear_view(device);
     }
 
@@ -1033,11 +1040,19 @@ impl DrivenRenderer {
             self.raster
                 .texture(device, queue, image.as_deref(), false)?
         };
-        let mut meshes = vec![GeometryBuffers::new(device, high)];
+        let mut meshes = vec![GeometryBuffers::new(
+            device,
+            high,
+            &mut self.uploads.geometry,
+        )];
         if !std::ptr::eq(high, low)
             && (high.indices != low.indices || high.vertices != low.vertices)
         {
-            meshes.push(GeometryBuffers::new(device, low));
+            meshes.push(GeometryBuffers::new(
+                device,
+                low,
+                &mut self.uploads.geometry,
+            ));
         }
         let batch = Batch {
             visible_for: None,
@@ -1159,6 +1174,7 @@ impl DrivenRenderer {
             batch.planar = None;
         }
         self.grouped.dirty |= regroup;
+        self.uploads.instances.add(stats);
         Ok(stats)
     }
 
@@ -1340,6 +1356,7 @@ impl DrivenRenderer {
         self.grouped.active = false;
         self.grouped.uploaded = 0;
         if size.0 == 0 || size.1 == 0 {
+            self.uploads.publish(&mut self.graph);
             return;
         }
         let driven = self.gpu_driven();
@@ -1357,7 +1374,7 @@ impl DrivenRenderer {
         if sample_depth {
             self.raster.enable_depth_sampling();
         }
-        let view_bytes =
+        let (view_writes, shadow_writes) =
             self.raster
                 .prepare(device, queue, format, size, (clip, eye), self.lod_pixels);
         self.raster.prepare_transparency(device, &self.batches);
@@ -1415,7 +1432,11 @@ impl DrivenRenderer {
                 .as_ref()
                 .map_or(post::Mode::Off, post::Chain::mode),
         );
-        self.graph.view_bytes = view_bytes;
+        self.uploads.publish(&mut self.graph);
+        self.graph.view_bytes = view_writes.bytes;
+        self.graph.view_writes = view_writes.count;
+        self.graph.shadow_bytes = shadow_writes.bytes;
+        self.graph.shadow_writes = shadow_writes.count;
         self.graph.samples = self.raster.samples();
         self.graph.transmission_allocated = self.raster.transmission_allocated();
         if let Some(surface) = &self.terrain {

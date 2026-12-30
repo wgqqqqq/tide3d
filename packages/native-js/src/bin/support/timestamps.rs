@@ -7,7 +7,8 @@ const PAIR_BYTES: u64 = 2 * gpu::QUERY_SIZE as u64;
 
 pub(super) struct Timestamps {
     sets: Vec<gpu::QuerySet>,
-    // Keep the query stream dense, even when a frame has no matching pass.
+    // Frame indices which contain exactly one matching pass. Even a rejected
+    // multi-pass frame may already have written a pair on an in-flight encoder.
     sampled: Vec<usize>,
 }
 
@@ -34,7 +35,7 @@ impl Timestamps {
         target: &gpu::TextureView,
         draw: impl FnOnce() -> T,
     ) -> T {
-        let pair = self.sampled.len() as u32;
+        let pair = frame;
         let set = &self.sets[(pair / PAIRS) as usize];
         let (result, valid) = with_color_timestamps(target, set, 2 * (pair % PAIRS), draw);
         if valid {
@@ -52,7 +53,7 @@ impl Timestamps {
         if self.sampled.is_empty() {
             return Ok(());
         }
-        let size = self.sampled.len() as u64 * PAIR_BYTES;
+        let size = times.len() as u64 * PAIR_BYTES;
         let buffer = |usage| {
             device.create_buffer(&gpu::BufferDescriptor {
                 label: Some("Color pass timestamps"),
@@ -66,7 +67,7 @@ impl Timestamps {
         let staging = buffer(Usage::COPY_DST | Usage::MAP_READ);
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut offset = 0;
-        for (set, chunk) in self.sets.iter().zip(self.sampled.chunks(PAIRS as usize)) {
+        for (set, chunk) in self.sets.iter().zip(times.chunks(PAIRS as usize)) {
             encoder.resolve_query_set(set, 0..2 * chunk.len() as u32, &resolved, offset);
             offset += PAIR_BYTES * chunk.len() as u64;
         }
@@ -80,15 +81,15 @@ impl Timestamps {
         device.poll(gpu::PollType::wait_indefinitely())?;
         rx.recv()??;
         let period = queue.get_timestamp_period();
-        for (frame, pair) in self
-            .sampled
-            .into_iter()
-            .zip(slice.get_mapped_range()?.chunks_exact(16))
-        {
+        let data = slice.get_mapped_range()?;
+        let pairs = data.as_chunks::<16>().0;
+        for frame in self.sampled {
+            let pair = &pairs[frame];
             let begin = u64::from_ne_bytes(pair[..8].try_into()?);
             let end = u64::from_ne_bytes(pair[8..].try_into()?);
             times[frame] = elapsed_ms(begin, end, period);
         }
+        drop(data);
         staging.unmap();
         Ok(())
     }
@@ -178,6 +179,10 @@ fn one_readback_keeps_samples_aligned_across_unmeasured_views()
                 queue.submit([encoder.finish()]);
             }
         });
+        // Match the agent's one outstanding frame. Metal may deliver invalid
+        // timestamp pairs when overlapping these tiny multi-view submissions.
+        // Resolve and map all valid samples together after the loop.
+        device.poll(gpu::PollType::wait_indefinitely())?;
     }
     assert_eq!(samples.sampled, [0, 4]);
     let mut times = [None; 5];

@@ -46,13 +46,13 @@ test('resident draw ABI sends membership and tint deltas, never changed matrices
   a.objects.reverse();
   assert.deepEqual(draw(a, b), [2, 0, 71, 2, 2, 9, 1, 0, 1, 8, 1, 0, 1]);
   a.slot++;
-  assert.equal(draw(a, b)[3], 3);
+  assert.deepEqual(draw(a, b), [2, 0, 71, 3, -1]);
   assert.deepEqual(draw(b), [1, 0, 72, 3, 1, 11, 0.2, 0, 1]);
   b.state = null;
   assert.equal(draw(b).length, 9);
   assert.deepEqual(draw(), [0]);
   assert.equal(draw(b).length, 9);
-  assert.equal(stats.worldRetained, 5);
+  assert.equal(stats.worldRetained, 6);
 });
 
 test('failed submissions, exposed matrices and stale identities cannot take over a retained group', () => {
@@ -123,4 +123,50 @@ test('switching trees and aborted frames never borrow another layout', () => {
   assert.deepEqual(packets.at(-1), [0, 0]);
   draw(a);
   assert.deepEqual(packets.at(-1), [1, 8]);
+});
+
+test('sparse tints and palette changes keep the layout until membership changes', () => {
+  const runs = new WorldDraws();
+  const batch = { id: 21, slot: 7, objects: Array.from({ length: 1024 }, (_, i) => mesh(i + 10)) };
+  const tree = {
+    executeWorld(count, rows) {
+      assert.equal(count, 1);
+      this.packet = [...rows];
+      return [0, 0, 0, 0];
+    },
+  };
+  const draw = () => {
+    runs.begin(tree);
+    const stats = { worldBytes: 0 };
+    assert.ok(runs.queue(batch, stats));
+    runs.flush(tree, null, stats, assert.fail);
+    assert.equal(stats.worldBytes, tree.packet.length * 8);
+    return tree.packet;
+  };
+  assert.equal(draw().length, 4100);
+  batch.objects[200].material.color.g = 0.25;
+  batch.objects[700].matrixWorld.__tideMatrixStorage.__tideMatrixStamp++;
+  assert.deepEqual(draw(), [0, 21, 7, -2, 200, 1, 0.25, 1]);
+  batch.slot = 9;
+  assert.deepEqual(draw(), [0, 21, 9, -1]);
+  batch.objects[900].material.color.r = 0.5;
+  batch.objects[2].material.color.b = 0;
+  batch.slot = 5;
+  assert.deepEqual(draw(), [0, 21, 5, -3, 2, 1, 0, 0, 900, 0.5, 0, 1]);
+  assert.deepEqual(draw(), []);
+  batch.objects[2].material.color.r = 0.75;
+  batch.objects[900] = mesh(2000);
+  const packet = draw();
+  assert.equal(packet.length, 4100);
+  assert.equal(packet[4 + 2 * 4 + 1], 0.75);
+  assert.equal(packet[4 + 900 * 4], 2000);
+  const material = { color: { r: 0.1, g: 0.2, b: 0.3 } };
+  for (const o of batch.objects) o.material = material;
+  assert.deepEqual(draw(), [0, 21, 5, -2, -1, 0.1, 0.2, 0.3]);
+  material.color.g = 0.5;
+  assert.deepEqual(draw(), [0, 21, 5, -2, -1, 0.1, 0.5, 0.3]);
+  assert.deepEqual(draw(), []);
+  batch.objects[300].material = { color: { r: 0.2, g: 0.3, b: 0.4 } };
+  material.color.b = 0.25;
+  assert.equal(draw().length, 4100);
 });

@@ -8,20 +8,86 @@ import { writePlanes } from './visibility.js';
 
 const empty = new Float64Array(0);
 const minimum = 16;
+// Cap partial replay work as well as the number of spread arguments.
+const spanLimit = 128;
+
+function ordinary(batch) {
+  return (
+    batch?.frameRow &&
+    !batch.white &&
+    !batch.screen &&
+    !batch.shade &&
+    !batch.override &&
+    !batch.surface &&
+    batch.worldDraw &&
+    batch.state === batch.worldDraw
+  );
+}
+
+function signatureFor(signatures, batch) {
+  let signature = signatures.get(batch);
+  if (!signature) signatures.set(batch, (signature = { length: 0, ticket: {} }));
+  return signature;
+}
 
 // One operation per distinct batch in a contiguous span. A live mesh between
 // spans can join the same batch; append in the same order as full traversal.
-function append(span, batch, object, signatures) {
+function append(span, batch, object, signature) {
   let run = span.batches.get(batch);
   if (!run) {
-    let signature = signatures.get(batch);
-    if (!signature) signatures.set(batch, (signature = { length: 0, ticket: {} }));
     run = { batch, objects: [], owners: new Map(), signature };
     span.batches.set(batch, run);
   }
-  run.signature.length++;
   run.objects.push(object);
   run.owners.set(object.material, object);
+}
+
+// Split only the affected spans around live rows. The original candidate
+// indices (including gaps for unsupported draws) preserve material order.
+// Repacking reads cached classifications and never recomputes a material.
+function pack(plan, start, end) {
+  if (start === end) {
+    plan.spans[start] = null;
+    return;
+  }
+  const span = { batches: new Map(), count: end - start, hidden: 0 };
+  for (let i = start; i < end; i++) {
+    const batch = plan.batches[i];
+    if (batch) append(span, batch, plan.objects[i], plan.signatures.get(batch));
+    else span.hidden++;
+  }
+  plan.spans[start] = span;
+}
+
+function split(plan, edits) {
+  const affected = new Map();
+  const mask = (plan.mask ??= new Uint8Array(plan.objects.length));
+  let from = 0,
+    end = 0;
+  for (const word of edits) {
+    const member = word >>> 1;
+    const start = plan.starts[member];
+    const index = plan.indices[member];
+    if (!affected.has(start)) {
+      if (from < end) pack(plan, from, end);
+      end = start + plan.spans[start].count;
+      affected.set(start, end);
+      from = start;
+    }
+    pack(plan, from, index);
+    from = index + 1;
+    mask[index] = word & 1 ? 1 : 2;
+    const prior = plan.batches[index];
+    if (prior) {
+      const signature = plan.signatures.get(prior);
+      signature.length--;
+      // Equal counts can hide substitutions in a shared, multi-span draw.
+      signature.ticket = {};
+      plan.batches[index] = null;
+    }
+  }
+  if (from < end) pack(plan, from, end);
+  plan.pending = { edits, affected };
 }
 
 export function replaySpan(span, resources, register, pass, counters) {
@@ -135,14 +201,52 @@ export class FrameSchedule {
       counters.transferCalls++;
       counters.transferBytes += packet.byteLength + planes.byteLength;
       counters.frameBytes += packet.byteLength + planes.byteLength;
-      if (tree.matchesFrame(planes, packet)) {
+      const result = tree.matchesFrame(planes, packet, true);
+      if (result instanceof Uint32Array) {
+        counters.transferBytes += result.byteLength;
+        counters.frameBytes += result.byteLength;
+        let previous = -1;
+        for (const word of result) {
+          const index = word >>> 1;
+          if (index <= previous || index >= plan.members) throw Error('Invalid frame change index');
+          previous = index;
+        }
+        if (result.length) split(plan, result);
+        counters.frameChanges = result.length;
+      }
+      if (result === true || result instanceof Uint32Array) {
         plan.packet = empty;
         counters.frameTests = plan.members;
         return true;
       }
     }
+    counters.frameFallbacks = 1;
     this.#last = undefined;
     return false;
+  }
+
+  // Rejoin live rows only after a successful submission. A formerly hidden
+  // draw may need a non-ordinary path, in which case recapture next time.
+  commit(plan) {
+    const { edits, affected } = plan.pending;
+    for (const word of edits) {
+      const member = word >>> 1;
+      const index = plan.indices[member];
+      if (word & 1) {
+        const batch = plan.batches[index];
+        if (!ordinary(batch)) {
+          this.reset();
+          return;
+        }
+        const signature = signatureFor(plan.signatures, batch);
+        signature.length++;
+        signature.ticket = {};
+      }
+      plan.mask[index] = 0;
+      if (index + 1 < affected.get(plan.starts[member])) plan.spans[index + 1] = null;
+    }
+    for (const [start, end] of affected) pack(plan, start, end);
+    plan.pending = null;
   }
 
   // Capture only after the host accepted geometry and material slots.
@@ -150,23 +254,16 @@ export class FrameSchedule {
   capture(plan, resources, visible, counters) {
     const byObject = new Map();
     for (const b of resources.batches.values()) {
-      if (
-        !b.frameRow ||
-        b.white ||
-        b.screen ||
-        b.shade ||
-        b.override ||
-        b.surface ||
-        !b.worldDraw ||
-        b.state !== b.worldDraw
-      )
-        continue;
+      if (!ordinary(b)) continue;
       for (const o of b.objects) byObject.set(o, b);
     }
     const { objects } = plan;
     const volatile = this.#volatile;
     const inputs = (this.#inputs ??= new Inputs(plan.topology, volatile));
-    const signatures = new Map(),
+    const signatures = new WeakMap(),
+      indices = [],
+      starts = [],
+      batches = [],
       probes = [],
       spans = [];
     const rows = new Float64Array(objects.length * 6);
@@ -186,7 +283,6 @@ export class FrameSchedule {
           o.id === o.id >>> 0 &&
           (!o.frustumCulled || sphere) &&
           !m?.wireframe &&
-          !m?.vertexColors &&
           !m?.alphaToCoverage &&
           !volatile.has(o) &&
           !volatile.has(g) &&
@@ -207,12 +303,19 @@ export class FrameSchedule {
           standard = true;
           probes.push(o);
         }
-        if (!span || span.count >= 1024)
+        if (!span || span.count >= spanLimit)
           span = spans[i] = { batches: new Map(), count: 0, hidden: 0 };
+        indices.push(i);
+        starts.push(i - span.count);
         span.count++;
         if (hidden) span.hidden++;
-        else append(span, batch, o, signatures);
-        const checkSide = !hidden && m.side !== DoubleSide;
+        else {
+          batches[i] = batch;
+          const signature = signatureFor(signatures, batch);
+          signature.length++;
+          append(span, batch, o, signature);
+        }
+        const checkSide = m.side !== DoubleSide;
         rows[at++] = o.id;
         rows[at++] = sphere?.center.x ?? 0;
         rows[at++] = sphere?.center.y ?? 0;
@@ -223,7 +326,7 @@ export class FrameSchedule {
           (o.castShadow ? 2 : 0) |
           (hidden ? 0 : 4) |
           (checkSide ? 8 : 0) |
-          (checkSide && reversesWinding(o.matrixWorld) ? 16 : 0);
+          (checkSide && !hidden && reversesWinding(o.matrixWorld) ? 16 : 0);
       }
       const members = at / 6;
       if (!inputs.token.dirty && members >= minimum) {
@@ -231,6 +334,10 @@ export class FrameSchedule {
           members,
           probes,
           spans,
+          indices,
+          starts,
+          signatures,
+          batches,
           packet: rows.subarray(0, at),
         });
         counters.frameCaptured = members;

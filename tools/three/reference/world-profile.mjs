@@ -1,19 +1,22 @@
-// Copy this harness into both checkouts. Use a single revision's unmodified
+// Copy this harness and tools/agent/frame-costs.mjs into both checkouts. Use a single revision's unmodified
 // game and driver per run. Compare the same camera, positions and frame count.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build, engineId, run } from '../../agent/host.mjs';
 import { hash } from '../../agent/archive.mjs';
+import { frameCosts } from '../../agent/frame-costs.mjs';
 import { measure } from '../../agent/replay.mjs';
 import { summary } from '../../compare/frame-metrics.mjs';
-const [out = 'target/r56/sample', host = 'macos', mode = 'paced', game = 'last-oil'] =
+const [out = 'target/r57/sample', host = 'macos', mode = 'paced', game = 'last-oil'] =
   process.argv.slice(2);
 assert.ok(['macos', 'web'].includes(host));
-assert.ok(['paced', 'continuous'].includes(mode));
+assert.ok(['paced', 'continuous', 'trace'].includes(mode));
 assert.ok(['last-oil', 'orbit-foundry'].includes(game));
 const orbit = game === 'orbit-foundry';
-const paced = mode === 'paced',
+const trace = mode === 'trace',
+  paced = mode === 'paced',
+  detailed = paced || trace,
   ticks = paced ? 240 : orbit ? 482 : 600;
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build('examples/' + game + '/main.ts');
@@ -37,7 +40,10 @@ const {
   headless: false,
   capture: true,
   paced,
-  renderPhases: paced,
+  trace,
+  frameCosts: true,
+  colorTimestamps: host === 'macos' && trace && process.env.TIDE_GPU_TIMESTAMPS === '1',
+  renderPhases: detailed,
 });
 assert.deepEqual(diagnostics, []);
 if (!orbit) assert.deepEqual(p.boundInstances, { min: 1000, max: 1000, frames: ticks });
@@ -53,7 +59,7 @@ if (orbit) {
     [tick, hp, market.visible, market.violations, market.poseBytes, market.floor],
     [ticks, 3, 1000, 0, 0, 1],
   );
-const metrics = paced
+const metrics = detailed
   ? measure(p, ticks)
   : { cpuMs: summary(p.cpuMs.samples), fullMs: summary(p.queueMs.samples) };
 const fields = [
@@ -66,6 +72,10 @@ const fields = [
   'frameReused',
   'frameCaptured',
   'frameTests',
+  'frameChanges',
+  'frameFallbacks',
+  'textureBytes',
+  'textureUploads',
   'frameBytes',
   'nativeCullTests',
   'draws',
@@ -102,11 +112,25 @@ const result = {
   market,
   pilot,
   last,
+  costs: frameCosts(p),
+  colorTimestampsRequested: host === 'macos' && trace && process.env.TIDE_GPU_TIMESTAMPS === '1',
   layout:
-    paced && p.renderPhases[0].frameScanned !== undefined
+    detailed && p.renderPhases[0].frameScanned !== undefined
       ? Object.fromEntries(
-          ['frameScanned', 'frameReused', 'frameCaptured', 'frameBytes', 'extractionMapped'].map(
-            (k) => {
+          [
+            'frameScanned',
+            'frameReused',
+            'frameCaptured',
+            'frameBytes',
+            'extractionMapped',
+            'frameChanges',
+            'frameFallbacks',
+            'textureBytes',
+            'textureUploads',
+            'transferBytes',
+          ]
+            .filter((k) => p.renderPhases.every((r) => Number.isFinite(r[k])))
+            .map((k) => {
               const data = p.renderPhases.map((r) => r[k]);
               return [
                 k,
@@ -116,13 +140,12 @@ const result = {
                   active: data.filter(Boolean).length,
                 },
               ];
-            },
-          ),
+            }),
         )
       : null,
   bundles: p.renderBundles ?? null,
-  drawHash: paced ? hash(JSON.stringify(p.draws)) : null,
-  triangleHash: paced ? hash(JSON.stringify(p.triangles)) : null,
+  drawHash: detailed ? hash(JSON.stringify(p.draws)) : null,
+  triangleHash: detailed ? hash(JSON.stringify(p.triangles)) : null,
   ...metrics,
 };
 await writeFile(join(out, 'frame.png'), png);

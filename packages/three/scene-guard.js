@@ -292,7 +292,8 @@ function drawMaterial(m, watch) {
 function drawGeometry(g, watch) {
   if (!g?.isBufferGeometry || !g.drawRange || !g.attributes?.position) return null;
   const { attributes, index, drawRange, boundingSphere: sphere } = g;
-  const { position } = attributes;
+  const { position, color } = attributes;
+  const hdr = color?.array instanceof Float32Array;
   if (
     watch(g, ['index', 'attributes', 'drawRange', 'boundingSphere']).length ||
     watch(drawRange, ['start', 'count']).length ||
@@ -305,8 +306,12 @@ function drawGeometry(g, watch) {
         watch(sphere.center, xyz).length))
   )
     return null;
-  // deleteAttribute('position') bypasses assignment.
-  return () => attributes.position === position;
+  // deleteAttribute bypasses assignment. The color channel also determines
+  // the shader variant, even if the buffer version does not change.
+  return () =>
+    attributes.position === position &&
+    attributes.color === color &&
+    (color?.array instanceof Float32Array) === hdr;
 }
 
 // Pass one fresh Map and one invalidator for a block of draws that are

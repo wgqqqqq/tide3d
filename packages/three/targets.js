@@ -100,6 +100,8 @@ function passCounters(backend) {
     extractionMapped: 0,
     frameCaptured: 0,
     frameTests: 0,
+    frameChanges: 0,
+    frameFallbacks: 0,
     frameReused: 0,
     frameScanned: 0,
     frameBytes: 0,

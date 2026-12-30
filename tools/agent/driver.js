@@ -11,9 +11,10 @@ if (globalThis.__tideConfig) {
 }
 
 function replay() {
-  const { ticks, events, frames, headless, paced, levelTicks, stepsPerFrame = 1, saveSlot } = globalThis.__tideConfig;
+  const { ticks, events, frames, headless, levelTicks, stepsPerFrame = 1, saveSlot } = globalThis.__tideConfig;
+  const tracing = globalThis.__tideConfig.paced || globalThis.__tideConfig.trace;
   // Sparse visual sampling still executes every fixed step and every input.
-  if (!Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1 || (paced && stepsPerFrame !== 1))
+  if (!Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1 || (tracing && stepsPerFrame !== 1))
     throw Error('Invalid replay stride');
   const inspect = levelTicks && new Set(levelTicks);
   const now = globalThis.__native?.clock ?? (() => performance.now());
@@ -24,7 +25,7 @@ function replay() {
     gameSetupMs: now() - globalThis.__tideStart,
     logicMs: 0,
     ...(inspect && { checkpoints: [] }),
-    ...(paced && { stepMs: [], draws: [], triangles: [], syncMs: [], batchMs: [] }),
+    ...(tracing && { stepMs: [], draws: [], triangles: [], syncMs: [], batchMs: [] }),
     matrixMs: [],
     frames: headless ? 0 : Math.max(frames, 1),
     steppedFrames: headless ? 0 : Math.min(ticks, frames),
@@ -48,7 +49,7 @@ function replay() {
     game.step(events.slice(begin, index));
     const elapsed = now() - start;
     profile.logicMs += elapsed;
-    if (paced) profile.stepMs.push(elapsed);
+    if (tracing) profile.stepMs.push(elapsed);
     // Explicit opt-in for games with levels. Keep inspections out of stepMs,
     // but charge their cost to the full frame that actually performed them.
     if (inspect?.has(current)) {
@@ -67,7 +68,7 @@ function replay() {
   if (headless) finish();
   else {
     const renderer = game.renderer ?? new WebGLRenderer();
-    const phases = paced && globalThis.__tideConfig.renderPhases ? { now } : undefined;
+    const phases = tracing && globalThis.__tideConfig.renderPhases ? { now } : undefined;
     if (phases) {
       renderer.info.measurePhases = true;
       profile.renderPhases = [];
@@ -84,7 +85,7 @@ function replay() {
           profile.prewarm = { ...renderer.info.prewarm, elapsedMs: now() - start };
         })
       : renderer.ready;
-    if (paced) {
+    if (tracing) {
       profile.membershipHits = [];
       profile.membershipChecks = [];
       profile.worldBytes = [];
@@ -99,12 +100,12 @@ function replay() {
       for (let i = 0; i < stepsPerFrame && current < ticks; i++) step();
       game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic, phases });
       const { render, tide } = renderer.info;
-      if (inspect?.has(current) && paced && renderer.residency) {
+      if (inspect?.has(current) && tracing && renderer.residency) {
         const residency = renderer.residency();
         if (residency) (profile.residency ??= []).push({ tick: current, ...residency });
       }
       if (render.frame !== ++drawn) throw Error('Renderer did not accept the frame');
-      if (paced) {
+      if (tracing) {
         if (game.tick !== drawn) throw Error('Expected one simulation step per drawn frame');
         // Native counters are available only after the host records the draw.
         if (!globalThis.__tideHost.native) {
@@ -125,6 +126,8 @@ function replay() {
           profile.renderPhases.push({
             materialMs, overlayMs, renderMs, collectMs, viewMs, classifyMs, nodesVisited,
             frameScanned: tide.frameScanned, frameReused: tide.frameReused,
+            frameChanges: tide.frameChanges, frameFallbacks: tide.frameFallbacks,
+            textureBytes: tide.textureBytes, textureUploads: tide.textureUploads,
             frameCaptured: tide.frameCaptured, frameBytes: tide.frameBytes,
             extractionMapped: tide.extractionMapped,
             backendMs: tide.submitMs, transferBytes: tide.transferBytes, instanceBytes: tide.instanceBytes,

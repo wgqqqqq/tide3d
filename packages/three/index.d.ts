@@ -177,11 +177,15 @@ export interface TideFrameInfo {
   readonly frameCaptured: number;
   /** Members validated in Rust against live transforms and frusta. */
   readonly frameTests: number;
+  /** Members reclassified after visibility or winding changes in a retained frame. */
+  readonly frameChanges: number;
+  /** Retained frame validations that required full classification. */
+  readonly frameFallbacks: number;
   /** Objects skipped by the JS classification loop this frame. */
   readonly frameReused: number;
   /** World candidates entering JS classification, excluding sky and overlays. */
   readonly frameScanned: number;
-  /** Plane and membership bytes submitted for native layout validation. */
+  /** Plane, membership and change bytes exchanged for native layout validation. */
   readonly frameBytes: number;
   readonly materialVariants: number;
   readonly materialReused: number;

@@ -35,6 +35,30 @@ use std::{
 };
 use tide3d::{BatchRenderer, Frame, Mesh, Vertex, prelude::*, wgpu};
 
+struct ImageRevision {
+    pixels: Weak<Texture>,
+    single: Option<mips::Single>,
+}
+
+/// Per-draw payload / write-count pairs for the native and Web replay hosts.
+/// Main renderer only. This is not JS bridge traffic or estimated VRAM.
+pub fn frame_uploads(g: &tide3d::driven::FrameGraph) -> [usize; 12] {
+    [
+        g.view_bytes,
+        g.view_writes,
+        g.lighting_bytes,
+        g.lighting_writes,
+        g.shadow_bytes,
+        g.shadow_writes,
+        g.instance_bytes,
+        g.instance_writes,
+        g.geometry_bytes,
+        g.geometry_writes,
+        g.texture_bytes,
+        g.texture_writes,
+    ]
+}
+
 pub struct Bridge {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -51,7 +75,9 @@ pub struct Bridge {
     streams: stream::Streams,
     // Render World batches own the pixels. These two indexes only resolve
     // immutable revisions and let us unlink a retiring draw in O(1).
-    images: HashMap<u32, Weak<Texture>>,
+    images: HashMap<u32, ImageRevision>,
+    pending_textures: mips::Uploads,
+    last_textures: mips::Uploads,
     batch_images: HashMap<u32, u32>,
     // Linear images never alias sRGB views. A shared ORM texture needs one upload.
     surfaces: HashMap<u32, wgpu::TextureView>,
@@ -81,6 +107,8 @@ impl Bridge {
             scratch: Vec::new(),
             streams: stream::Streams::new(),
             images: HashMap::new(),
+            pending_textures: Default::default(),
+            last_textures: Default::default(),
             batch_images: HashMap::new(),
             surfaces: HashMap::new(),
         }
@@ -129,7 +157,7 @@ impl Bridge {
                 Some(
                     self.images
                         .get(&map_id)
-                        .and_then(Weak::upgrade)
+                        .and_then(|revision| revision.pixels.upgrade())
                         .ok_or("Expired texture handle")?,
                 )
             }
@@ -166,28 +194,70 @@ impl Bridge {
                 ..Default::default()
             },
         };
-        let sampled = if flags != 0 && width != 0 {
+        // Only the last user of a revision may overwrite its allocation.
+        // A reference to the prior image must continue sampling the old pixels.
+        let single = flags & mips::SINGLE != 0 && width != 0;
+        let track =
+            single && map_id != 0 && mesh.material.texture.as_ref().unwrap().rgba.len() <= 1 << 20;
+        let reuse = self
+            .batch_images
+            .get(&id)
+            .filter(|_| track)
+            .and_then(|key| self.images.get(key))
+            .and_then(|previous| {
+                let sample = previous.single.as_ref()?;
+                if sample.flags != flags || previous.pixels.strong_count() != 1 {
+                    return None;
+                }
+                let pixels = previous.pixels.upgrade()?;
+                (pixels.width == width && pixels.height == height)
+                    .then_some((sample.clone(), pixels))
+            });
+        let sampled = if let Some((sample, _)) = &reuse {
+            Some(sample.binding.clone())
+        } else if flags != 0 && width != 0 {
             let texture = mesh.material.texture.as_ref().expect("validated image");
-            Some(mips::uploaded(
+            let binding = mips::uploaded(
                 &self.device,
                 &self.queue,
                 width,
                 height,
                 flags,
                 &texture.rgba,
-            )?)
+            )?;
+            if single {
+                self.pending_textures.record(texture.rgba.len());
+            }
+            Some(binding)
         } else {
             None
         };
+        let cached = track.then(|| mips::Single {
+            flags,
+            binding: sampled.as_ref().unwrap().clone(),
+        });
         self.renderer
             .upload_with_base(&self.device, &self.queue, id, &mesh, sampled)?;
+        // Geometry validation can still reject the replacement. Delay the
+        // in-place write until then and drop the old Arc before unlinking.
+        if let Some((sample, old)) = reuse {
+            let new = mesh.material.texture.as_ref().unwrap();
+            self.pending_textures
+                .record(sample.update(&self.queue, &old.rgba, &new.rgba));
+        }
         // A rejected mesh must not publish a texture or invalidate the
         // previous binding. Commit only after the renderer has switched.
         self.unlink_image(id);
         if map_id != 0 {
             if width != 0 {
                 let image = mesh.material.texture.as_ref().expect("validated image");
-                self.images.insert(map_id, Arc::downgrade(image));
+                self.images.insert(
+                    map_id,
+                    ImageRevision {
+                        pixels: Arc::downgrade(image),
+                        single: cached,
+                    },
+                );
             }
             self.batch_images.insert(id, map_id);
         }
@@ -621,6 +691,8 @@ impl Bridge {
         self.scratch = Vec::new();
         self.streams = stream::Streams::new();
         self.images = HashMap::new();
+        self.pending_textures = Default::default();
+        self.last_textures = Default::default();
         self.batch_images = HashMap::new();
         self.surfaces = HashMap::new();
     }
@@ -652,7 +724,7 @@ impl Bridge {
             && self
                 .images
                 .get(&id)
-                .is_some_and(|image| image.strong_count() == 0)
+                .is_some_and(|image| image.pixels.strong_count() == 0)
         {
             self.images.remove(&id);
         }
@@ -700,6 +772,17 @@ impl Bridge {
     }
 
     pub fn draw(&mut self, frame: Frame<'_>, view: &[f32], palette: &[f32]) -> Result<(), String> {
+        self.draw_scene(frame, view, palette)?;
+        self.last_textures = std::mem::take(&mut self.pending_textures);
+        Ok(())
+    }
+
+    fn draw_scene(
+        &mut self,
+        frame: Frame<'_>,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<(), String> {
         self.extra = (0, 0);
         #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
         if let Some(layer) = self.layer.take() {
@@ -739,7 +822,10 @@ impl Bridge {
     }
 
     pub fn frame_graph(&self) -> tide3d::driven::FrameGraph {
-        self.renderer.frame_graph()
+        let mut graph = self.renderer.frame_graph();
+        graph.texture_bytes = self.last_textures.bytes;
+        graph.texture_writes = self.last_textures.writes;
+        graph
     }
     pub fn path(&self) -> String {
         format!("{:?}", self.renderer.frame_graph().path)
@@ -1003,7 +1089,7 @@ fn gpu_bridge_retires_exact_revisions_and_pass_resources() {
                     .is_err()
             );
             assert_eq!(bridge.images.len(), 1);
-            assert_eq!(bridge.images[&key].strong_count(), 2);
+            assert_eq!(bridge.images[&key].pixels.strong_count(), 2);
             upload(&mut bridge, 1, key + 1).unwrap();
             assert_eq!(bridge.images.len(), 2);
             share(&mut bridge, 2, key + 1).unwrap();

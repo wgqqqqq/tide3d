@@ -1,4 +1,4 @@
-use super::{STRIDE, Usage, gpu};
+use super::{STRIDE, UploadPlan, Usage, Writes, gpu};
 use crate::{
     App, Mat4, Texture, Vec3, Vertex,
     lighting::{LightBuffer, Lighting, StandardMaterial},
@@ -694,8 +694,9 @@ impl Raster {
         queue: &gpu::Queue,
         lights: &Lighting,
         materials: &[StandardMaterial],
+        writes: &mut Writes,
     ) -> Result<usize, String> {
-        self.lighting.sync(queue, lights, materials)
+        self.lighting.sync(queue, lights, materials, writes)
     }
 
     pub(super) fn texture(
@@ -1557,7 +1558,7 @@ impl Raster {
         self.layer_count > 0
     }
 
-    fn prepare_shadow(&mut self, device: &gpu::Device, queue: &gpu::Queue) {
+    fn prepare_shadow(&mut self, device: &gpu::Device, queue: &gpu::Queue, writes: &mut Writes) {
         // Native cascades retain their existing budget. Each host layer
         // renders its own viewport within the largest requested face.
         let side = match (self.host.side, self.layer_count) {
@@ -1622,7 +1623,8 @@ impl Raster {
             .zip(&self.shadow_clip)
         {
             if layer.clip != Some(clip) {
-                queue.write_buffer(
+                writes.write(
+                    queue,
                     &layer.camera,
                     0,
                     bytemuck::cast_slice(&clip.to_cols_array()),
@@ -1702,7 +1704,8 @@ impl Raster {
         size: (u32, u32),
         (clip, eye): (Mat4, Vec3),
         lod: f32,
-    ) -> usize {
+    ) -> (Writes, Writes) {
+        let mut shadows = Writes::default();
         self.states.sync(
             &self.host,
             self.lighting.has_direct_lights(),
@@ -1717,7 +1720,7 @@ impl Raster {
             self.rebind(device);
         }
         if self.shadows_active() {
-            self.prepare_shadow(device, queue);
+            self.prepare_shadow(device, queue, &mut shadows);
         } else if self.shadow.take().is_some() {
             // Drop every prior attachment and its binding when the final
             // casting light, caster or receiver leaves the view.
@@ -1808,23 +1811,36 @@ impl Raster {
         // shadow projections. Each Raster owns its own persistent GPU buffer.
         // A camera-only move leaves the much larger surface table intact.
         let bytes = bytemuck::bytes_of(&camera);
-        let Some(previous) = self.previous_view.as_deref_mut() else {
-            queue.write_buffer(&self.camera, 0, bytes);
-            self.previous_view = Some(Box::new(camera));
-            return bytes.len();
-        };
-        let old = bytemuck::bytes_of_mut(previous);
-        const CAMERA: usize = std::mem::offset_of!(View, shadow_clip);
-        let len = if old[CAMERA..] != bytes[CAMERA..] {
-            bytes.len()
-        } else if old[..CAMERA] != bytes[..CAMERA] {
-            CAMERA
+        let mut view = Writes::default();
+        if let Some(previous) = self.previous_view.as_deref_mut() {
+            let old = bytemuck::bytes_of_mut(previous);
+            const CAMERA: usize = std::mem::offset_of!(View, shadow_clip);
+            if old[CAMERA..] == bytes[CAMERA..] {
+                if old[..CAMERA] != bytes[..CAMERA] {
+                    view.write(queue, &self.camera, 0, &bytes[..CAMERA]);
+                    old[..CAMERA].copy_from_slice(&bytes[..CAMERA]);
+                }
+            } else {
+                // Compare the packed output in vec4 units. A camera plus a
+                // remote fog, light or program edit can use separate spans.
+                let rows = bytemuck::cast_slice::<u8, [u8; 16]>(bytes);
+                let plan = UploadPlan::new(bytemuck::cast_slice(old), rows);
+                for span in plan.ranges() {
+                    let range = 16 * span.start..16 * span.end;
+                    view.write(
+                        queue,
+                        &self.camera,
+                        range.start as u64,
+                        &bytes[range.clone()],
+                    );
+                    old[range.clone()].copy_from_slice(&bytes[range]);
+                }
+            }
         } else {
-            return 0;
-        };
-        queue.write_buffer(&self.camera, 0, &bytes[..len]);
-        old[..len].copy_from_slice(&bytes[..len]);
-        len
+            view.write(queue, &self.camera, 0, bytes);
+            self.previous_view = Some(Box::new(camera));
+        }
+        (view, shadows)
     }
 
     pub(super) fn interleave_transmission(&self) -> bool {

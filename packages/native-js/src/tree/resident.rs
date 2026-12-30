@@ -1,4 +1,4 @@
-//! Each scanner owns one ordinary draw list. Changes are replacements by
+//! Each scanner owns one ordinary draw list. Changes are full layouts or tint patches by
 //! draw ordinal. An unchanged layout can execute with an empty input slice.
 //! Resolve the entire list before touching GPU resources. No JS references
 //! are captured by the native plan.
@@ -14,6 +14,7 @@ struct Batch {
     slot: u32,
     count: usize,
     pending: Option<usize>,
+    tint_patch: Option<(u32, std::ops::Range<usize>)>,
     range: std::ops::Range<usize>,
 }
 
@@ -23,6 +24,7 @@ struct List {
     edits: Vec<MatrixEdit>,
     matrices: Vec<f32>,
     colors: Vec<f32>,
+    tints: Vec<(Option<usize>, [f32; 3])>,
 }
 
 impl List {
@@ -35,36 +37,64 @@ impl List {
         self.batches.truncate(count);
         self.edits.clear();
         self.colors.clear();
+        self.tints.clear();
         let mut next = 0;
         while let Some((&[index, id, slot, n], body)) = rows.split_first_chunk::<4>() {
             let i = word(index)? as usize;
-            let n = word(n)? as usize;
+            let id = word(id)?;
+            let slot = word(slot)?;
+            let patch = n < 0.;
+            let n = word(if patch { -n - 1. } else { n })? as usize;
             if i < next
                 || i >= count
                 || i > self.batches.len()
-                || n == 0
+                || (!patch && n == 0)
                 || n > body.len() / 4
-                || word(slot)? as usize >= tide3d::lighting::MAX_MATERIALS
+                || slot as usize >= tide3d::lighting::MAX_MATERIALS
             {
                 return Err(bad);
+            }
+            let (items, rest) = body.split_at(n * 4);
+            let entries = items.as_chunks::<4>().0;
+            next = i + 1;
+            rows = rest;
+            if patch {
+                let b = self.batches.get_mut(i).ok_or(bad)?;
+                if b.id != id || n >= b.count || (n == 0 && b.slot == slot) {
+                    return Err(bad);
+                }
+                let first = self.tints.len();
+                let mut minimum = 0;
+                for &[at, r, g, blue] in entries {
+                    let rgb = [r as f32, g as f32, blue as f32];
+                    if at == -1. && n == 1 {
+                        self.tints.push((None, rgb));
+                        continue;
+                    }
+                    let at = word(at)? as usize;
+                    if at < minimum || at >= b.count {
+                        return Err(bad);
+                    }
+                    minimum = at + 1;
+                    self.tints.push((Some(at), rgb));
+                }
+                b.tint_patch = Some((b.slot, first..self.tints.len()));
+                b.slot = slot;
+                continue;
             }
             if i == self.batches.len() {
                 self.batches.push(Batch::default());
             }
             let b = &mut self.batches[i];
-            b.id = word(id)?;
-            b.slot = word(slot)?;
+            b.id = id;
+            b.slot = slot;
             b.count = n;
             b.pending = Some(self.colors.len());
-            let (items, rest) = body.split_at(n * 4);
-            let entries = items.as_chunks::<4>().0;
             for &[entity, r, g, blue] in entries {
                 word(entity)?;
                 self.colors.extend([r as f32, g as f32, blue as f32]);
             }
             b.group.replace(entries.iter().map(|row| row[0] as u32));
-            next = i + 1;
-            rows = rest;
         }
         if !rows.is_empty() || self.batches.len() != count {
             return Err(bad);
@@ -100,6 +130,16 @@ impl List {
                     &[],
                     &self.matrices,
                     &self.colors[from..from + b.count * 3],
+                )?
+            } else if let Some((previous, range)) = b.tint_patch.take() {
+                patched += edits.len();
+                host.bridge.sync_draw_edits(
+                    b.id,
+                    previous,
+                    b.slot,
+                    b.count,
+                    edits,
+                    &self.tints[range],
                 )?
             } else if edits.is_empty() {
                 skipped += 1;
@@ -160,6 +200,51 @@ pub(super) fn bind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sparse_tint_packets_validate_identity_order_bounds_and_slots() {
+        let full = [
+            0., 3., 5., 3., 10., 1., 0., 1., 11., 1., 0., 1., 12., 1., 0., 1.,
+        ];
+        let base = || {
+            let mut list = List::default();
+            list.prepare(1, &full).unwrap();
+            list.batches[0].pending.take();
+            list
+        };
+        let mut list = base();
+        list.prepare(1, &[0., 3., 2., -2., 1., 0.1, 0.2, 0.3])
+            .unwrap();
+        assert_eq!(list.tints, [(Some(1), [0.1, 0.2, 0.3])]);
+        assert!(list.colors.is_empty());
+        let b = &mut list.batches[0];
+        assert_eq!(b.tint_patch.take(), Some((5, 0..1)));
+        assert_eq!((b.slot, b.count), (2, 3));
+        list.prepare(1, &[0., 3., 7., -1.]).unwrap();
+        assert_eq!(list.batches[0].tint_patch.take(), Some((2, 0..0)));
+        assert!(list.tints.is_empty());
+        list.prepare(1, &[0., 3., 7., -2., -1., 0., 0.5, 1.])
+            .unwrap();
+        assert_eq!(list.tints, [(None, [0., 0.5, 1.])]);
+        for rows in [
+            &[0., 3., 7., -3., -1., 0., 1., 0., 1., 0., 0., 0.][..],
+            &[0., 8., 1., -1.][..],
+            &[0., 3., 255., -1.],
+            &[0., 3., 5., -1.],
+            &[0., 3., 5., -1.5],
+            &[0., 3., 5., -2., 1., 0., 1.],
+            &[0., 3., 5., -2., 3., 1., 0., 1.],
+            &[0., 3., 5., -3., 1., 0., 0., 0., 1., 0., 1., 0.],
+            &[0., 3., 5., -3., 2., 0., 0., 0., 1., 0., 1., 0.],
+        ] {
+            assert!(base().prepare(1, rows).is_err());
+        }
+        assert!(
+            List::default()
+                .prepare(1, &[0., 3., 2., -2., 1., 1., 1., 1.])
+                .is_err()
+        );
+    }
+
     #[test]
     fn packet_requires_complete_layout_and_ordered_replacements() {
         let mut list = List::default();

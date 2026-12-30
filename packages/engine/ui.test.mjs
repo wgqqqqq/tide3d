@@ -318,3 +318,55 @@ test('anchored panels fit tall art, reject invalid placements and coexist with f
   panel.dispose();
   other.dispose();
 });
+
+test('identical panel repaints reuse pixels, not buttons or later content', () => {
+  const panel = new GamePanel(32, 12);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1.6, 0.5, 500);
+  const frame = () => {
+    const detach = panel.overlay(scene, camera);
+    const map = scene.children[0].material.map;
+    detach();
+    return map.version;
+  };
+  const repaint = () => panel.clear().rect(0, 0, 32, 12, 0x123456).text('A', 2, 1, { scale: 1 });
+  repaint().button('old', 0, 0, 1, 1);
+  const first = frame();
+  repaint().button('new', 0, 0, 1, 1);
+  assert.equal(frame(), first);
+  assert.equal(panel.hit(0, 0), 'new');
+  const pixel = { data: new Uint8Array([18, 52, 86, 127]), width: 1, height: 1 };
+  panel.image(pixel, 31, 11);
+  assert.equal(frame(), first + 1);
+  panel.image(pixel, 31, 11);
+  assert.equal(frame(), first + 1);
+  repaint();
+  assert.equal(frame(), first + 2);
+  panel.rect(0, 0, 1, 1, 0);
+  assert.equal(frame(), first + 3);
+  panel.dispose();
+});
+
+test('panels share a viewport only within the current overlay draw', () => {
+  const ui = new GameUI();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1.6, 0.5, 500);
+  let updates = 0;
+  const update = camera.updateWorldMatrix;
+  camera.updateWorldMatrix = function (...args) {
+    updates++;
+    return update.apply(this, args);
+  };
+  ui.mount(new GamePanel(64, 32));
+  ui.mount(new GamePanel(16, 16));
+  const detach = ui.overlay(scene, camera);
+  assert.equal(updates, 1);
+  const x = scene.children[1].matrix.elements[12];
+  detach();
+  camera.position.x += 3;
+  const remove = ui.overlay(scene, camera);
+  assert.equal(updates, 2);
+  assert.equal(scene.children[1].matrix.elements[12], x + 3);
+  remove();
+  ui.dispose();
+});

@@ -714,3 +714,47 @@ test('resident batch classification checks mutable inputs before reusing a mater
     assert.equal(watches, instanced ? 1 : 2);
   }
 });
+
+test('dynamic uniforms keep exclusive mesh handles and split shared styles safely', async () => {
+  const { draw, renderer, active, batches, calls } = await fixture();
+  const material = new T.MeshStandardMaterial();
+  const root = new T.Scene().add(
+    new T.Mesh(new T.BoxGeometry(), material),
+    new T.Mesh(new T.SphereGeometry(), material),
+  );
+  const version = material.version;
+  assert.equal(draw(root).geometryUploads, 2);
+  const ids = [...active.keys()];
+  for (const edit of [
+    () => material.emissive.setHex(0xffccdd),
+    () => (material.emissiveIntensity = 0.125),
+    () => (material.opacity = 0.5),
+    () => (material.roughness = 0.25),
+    () => (material.metalness = 0.75),
+  ]) {
+    calls.length = 0;
+    edit();
+    assert.equal(material.version, version);
+    const changed = draw(root);
+    assert.equal(changed.materialEdits, 1);
+    assert.equal(changed.geometryBytes + changed.geometryUploads + changed.instanceBytes, 0);
+    assert.deepEqual(calls, ['render']);
+    assert.deepEqual([...active.keys()], ids);
+  }
+  const other = material.clone();
+  root.add(new T.Mesh(root.children[0].geometry, other));
+  assert.equal(draw(root).geometryUploads, 0);
+  assert.equal(active.get(ids[0]).matrices.length, 32);
+  material.roughness = 0.6;
+  assert.equal(draw(root).geometryUploads, 1);
+  assert.equal(active.get(ids[0]).matrices.length, 16);
+  assert.notEqual(active.get(ids[0]).slot, active.get(ids[1]).slot);
+  other.roughness = 0.6;
+  assert.equal(draw(root).geometryUploads, 0);
+  assert.equal(active.size, 2);
+  other.dispose();
+  assert.equal(batches.size, 1);
+  material.dispose();
+  assert.equal(batches.size, 0);
+  renderer.dispose();
+});

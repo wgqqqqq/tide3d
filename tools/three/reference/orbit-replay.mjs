@@ -10,7 +10,7 @@ import { pixels } from '../../agent/pixels.mjs';
 import { difference, summary } from '../../compare/frame-metrics.mjs';
 
 const dir = 'examples/orbit-foundry';
-const out = process.argv[2] || 'target/r56/orbit-replay';
+const out = process.argv[2] || 'target/r57/orbit-replay';
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build(join(dir, 'main.ts'));
 const report = { engineId: engineId(), buildId, routes: {} };

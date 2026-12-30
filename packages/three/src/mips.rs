@@ -163,9 +163,114 @@ pub fn uploaded(
     Ok((texture.create_view(&Default::default()), sampler))
 }
 
+// A live revision already owns the source pixels in the renderer. Keep only
+// GPU handles for small single-level images; never retain a second pixel copy.
+#[derive(Clone)]
+pub(super) struct Single {
+    pub flags: u32,
+    pub binding: (gpu::TextureView, gpu::Sampler),
+}
+
+#[derive(Default)]
+pub(super) struct Uploads {
+    pub bytes: usize,
+    pub writes: usize,
+}
+
+impl Uploads {
+    pub fn record(&mut self, bytes: usize) {
+        self.bytes += bytes;
+        self.writes += usize::from(bytes != 0);
+    }
+}
+
+// At most one tightly packed queue write. Trim identical outer rows using
+// byte comparisons before inspecting texels at the left and right edges.
+fn changed_rect(old: &[u8], new: &[u8], width: usize) -> Option<[usize; 4]> {
+    let stride = 4 * width;
+    let rows = old.chunks_exact(stride).zip(new.chunks_exact(stride));
+    let mut left = width;
+    let mut right = 0;
+    let mut top = rows.len();
+    let mut bottom = 0;
+    for (y, (a, b)) in rows.enumerate() {
+        if a == b {
+            continue;
+        }
+        top = top.min(y);
+        bottom = y + 1;
+        let pixels = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+        if let Some(x) = pixels.clone().take(left).position(|(x, y)| x != y) {
+            left = x;
+        }
+        if let Some(x) = pixels.rev().take(width - right).position(|(x, y)| x != y) {
+            right = width - x;
+        }
+    }
+    (right > 0).then_some([left, top, right, bottom])
+}
+
+impl Single {
+    pub fn update(&self, queue: &gpu::Queue, old: &[u8], new: &[u8]) -> usize {
+        let texture = self.binding.0.texture();
+        let stride = texture.width() as usize;
+        let Some([x, y, right, bottom]) = changed_rect(old, new, stride) else {
+            return 0;
+        };
+        let width = right - x;
+        let height = bottom - y;
+        let mut packed;
+        let rows = &new[4 * y * stride..4 * bottom * stride];
+        let bytes = if width == stride {
+            rows
+        } else {
+            packed = Vec::with_capacity(4 * width * height);
+            for row in rows.chunks_exact(4 * stride) {
+                packed.extend_from_slice(&row[4 * x..4 * right]);
+            }
+            &packed
+        };
+        queue.write_texture(
+            gpu::TexelCopyTextureInfo {
+                origin: gpu::Origin3d {
+                    x: x as u32,
+                    y: y as u32,
+                    z: 0,
+                },
+                ..texture.as_image_copy()
+            },
+            bytes,
+            gpu::TexelCopyBufferLayout {
+                bytes_per_row: Some(4 * width as u32),
+                ..Default::default()
+            },
+            gpu::Extent3d {
+                width: width as u32,
+                height: height as u32,
+                depth_or_array_layers: 1,
+            },
+        );
+        bytes.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dirty_rectangle_covers_opposite_edges_and_empty_updates() {
+        let before = vec![3u8; 4 * 17 * 8];
+        let mut after = before.clone();
+        assert_eq!(changed_rect(&before, &after, 17), None);
+        after[4 * (17 + 10) + 3] = 0;
+        assert_eq!(changed_rect(&before, &after, 17), Some([10, 1, 11, 2]));
+        after[4 * (17 * 5 + 3)] = 1;
+        assert_eq!(changed_rect(&before, &after, 17), Some([3, 1, 11, 6]));
+        after[0] = 2;
+        *after.last_mut().unwrap() = 2;
+        assert_eq!(changed_rect(&before, &after, 17), Some([0, 0, 17, 8]));
+    }
+
     #[test]
     fn generated_levels_preserve_srgb_and_odd_edges() {
         let row = [0, 0, 0, 0, 255, 255, 255, 255];
@@ -282,6 +387,76 @@ mod tests {
             bridge.remove(2);
             assert!(bridge.images.is_empty());
         }
+
+        // Keep the old revision live while another draw replaces its map.
+        // Only an exclusive draw may patch a texel on a later submission.
+        let flags = SINGLE | 32 | 256 | 8;
+        let upload = |bridge: &mut crate::Bridge, key, bytes: Vec<u8>, flags| {
+            bridge.upload_sampled(
+                1,
+                vertices.as_flattened(),
+                vec![0, 1, 2, 2, 1, 3],
+                2,
+                2,
+                bytes,
+                key,
+                flags,
+            )
+        };
+        let white = vec![255; 16];
+        let mut dark = white.clone();
+        for i in [0, 8] {
+            dark[i..i + 3].fill(0);
+        }
+        upload(&mut bridge, 10, white.clone(), flags)?;
+        bridge.upload(
+            2,
+            vertices.as_flattened(),
+            vec![0, 1, 2, 2, 1, 3],
+            0,
+            0,
+            vec![],
+            10,
+        )?;
+        upload(&mut bridge, 11, dark.clone(), flags)?;
+        bridge.sync(2, 0, &[], &matrix, &[])?;
+        assert_eq!(draw(&mut bridge, basic)?, [255; 4]);
+        assert_eq!(bridge.frame_graph().texture_bytes, 32);
+        assert_eq!(bridge.frame_graph().texture_writes, 2);
+        bridge.remove(2);
+        bridge.sync(1, 0, &[], &matrix, &[])?;
+        assert_eq!(draw(&mut bridge, basic)?, [0, 0, 255, 255]);
+        assert!(
+            bridge
+                .upload_sampled(
+                    1,
+                    vertices.as_flattened(),
+                    vec![0, 1, 99],
+                    2,
+                    2,
+                    white.clone(),
+                    12,
+                    flags
+                )
+                .is_err()
+        );
+        assert_eq!(draw(&mut bridge, basic)?, [0, 0, 255, 255]);
+        assert_eq!(bridge.frame_graph().texture_bytes, 0);
+        for (key, bytes, f, cost) in [
+            (12, white.clone(), flags, 8),
+            (13, white.clone(), flags, 0),
+            (14, white, flags ^ 32, 16),
+        ] {
+            upload(&mut bridge, key, bytes, f)?;
+            assert_eq!(bridge.images.len(), 1);
+            assert!(bridge.images.contains_key(&key));
+            bridge.sync(1, 0, &[], &matrix, &[])?;
+            assert_eq!(draw(&mut bridge, basic)?, [255; 4]);
+            assert_eq!(bridge.frame_graph().texture_bytes, cost);
+            assert_eq!(bridge.frame_graph().texture_writes, usize::from(cost > 0));
+        }
+        bridge.remove(1);
+        assert!(bridge.images.is_empty());
 
         // An sRGB Phong mask controls only the direct highlight through R.
         // Its mip at high repeat must be darker than linear averaging of 0/128.

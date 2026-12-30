@@ -175,6 +175,7 @@
   let connected = false;
   root.__tideHost = {
     native: true,
+    samePixels: root.__native?.samePixels,
     // Small, bounded alpha masks for the optional UI module. No HTML host required.
     textMask(value, size, maxWidth) {
       if (

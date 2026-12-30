@@ -21,7 +21,7 @@ use std::time::Duration;
     feature = "diagnostic-timestamps",
     not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
 ))]
-#[path = "offscreen-throughput/timestamps.rs"]
+#[path = "../src/bin/support/timestamps.rs"]
 mod timestamps;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]

@@ -9,6 +9,17 @@ import { reversesWinding } from './transparent-order.js';
 export class MeshMembership {
   #links = new WeakMap();
 
+  previousKey(object, material, shadows, mirrored) {
+    const link = this.#links.get(object);
+    if (
+      link?.material === material.id &&
+      link.mirrored === mirrored &&
+      link.cast === (shadows && !!object.castShadow) &&
+      link.receive === (shadows && !!object.receiveShadow) &&
+      link.side === material.side
+    ) return link.key;
+  }
+
   append(object, material, geometry, shadows, batches, pass) {
     const link = this.#links.get(object);
     if (

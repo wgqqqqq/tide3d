@@ -166,19 +166,56 @@ impl Bridge {
         count: usize,
         edits: &[(usize, [f32; 16])],
     ) -> Result<usize, String> {
+        self.sync_draw_edits(id, slot, slot, count, edits, &[])
+    }
+
+    /// Apply simultaneous transform, palette and sparse linear tint edits
+    /// against the same accepted layout in one renderer submission. A single
+    /// tint without an offset replaces the entire batch's shared color.
+    pub fn sync_draw_edits(
+        &mut self,
+        id: u32,
+        previous: u32,
+        slot: u32,
+        count: usize,
+        edits: &[(usize, [f32; 16])],
+        tints: &[(Option<usize>, [f32; 3])],
+    ) -> Result<usize, String> {
         let resident = self
             .renderer
             .resident_instances(id)
             .ok_or("Missing matrix patch base")?;
         if resident.len() != count
             || count == 0
-            || edits.is_empty()
-            || resident[0].color[3] as u32 != slot
+            || (edits.is_empty() && tints.is_empty() && previous == slot)
+            || slot as usize >= tide3d::lighting::MAX_MATERIALS
+            || resident[0].color[3] as u32 != previous
         {
             return Err("Mismatched matrix patch base".into());
         }
         self.scratch.clear();
         self.scratch.extend_from_slice(resident);
+        if previous != slot {
+            for row in &mut self.scratch {
+                row.color[3] = slot as u8;
+            }
+        }
+        for &(at, rgb) in tints {
+            let [r, g, b] = rgb.map(super::srgb);
+            let color = [r, g, b, slot as u8];
+            if let Some(at) = at {
+                self.scratch
+                    .get_mut(at)
+                    .ok_or("Invalid tint patch offset")?
+                    .color = color;
+            } else if tints.len() == 1 {
+                for row in &mut self.scratch {
+                    row.color = color;
+                }
+            } else {
+                return Err("Mixed shared and indexed draw tints".into());
+            }
+        }
         for &(at, matrix) in edits {
             self.scratch
                 .get_mut(at)
@@ -430,6 +467,49 @@ impl Bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires a wgpu adapter"]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn resident_draw_edits_match_a_full_sync() -> Result<(), Box<dyn std::error::Error>> {
+        use tide3d::wgpu;
+        let adapter =
+            pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+        let mut bridge = Bridge::new(&device, &queue);
+        let vertices = [[0., 0.], [1., 0.], [0., 1.]].map(|[x, y]| [x, y, 0., 0., 0., 1., x, y]);
+        bridge.upload(7, vertices.as_flattened(), vec![0, 1, 2], 0, 0, vec![], 0)?;
+        let mut matrices = [Mat4::IDENTITY.to_cols_array(); 4];
+        let mut colors = [[1., 0., 0.]; 4];
+        bridge.sync(7, 2, &[], matrices.as_flattened(), colors.as_flattened())?;
+        colors[0] = [0.1, 0.2, 0.3];
+        matrices[2][12] = 5.;
+        bridge.sync_draw_edits(7, 2, 6, 4, &[(2, matrices[2])], &[(Some(0), colors[0])])?;
+        assert_eq!(
+            bridge.sync(7, 6, &[], matrices.as_flattened(), colors.as_flattened())?,
+            0
+        );
+        assert!(bridge.sync_draw_edits(7, 2, 5, 4, &[], &[]).is_err());
+        assert!(
+            bridge
+                .sync_draw_edits(7, 6, 5, 4, &[], &[(Some(4), colors[0])])
+                .is_err()
+        );
+        bridge.sync_draw_edits(7, 6, 5, 4, &[], &[])?;
+        assert_eq!(
+            bridge.sync(7, 5, &[], matrices.as_flattened(), colors.as_flattened())?,
+            0
+        );
+        colors.fill([0.7, 0.3, 0.2]);
+        bridge.sync_draw_edits(7, 5, 5, 4, &[], &[(None, colors[0])])?;
+        assert_eq!(
+            bridge.sync(7, 5, &[], matrices.as_flattened(), colors.as_flattened())?,
+            0
+        );
+        bridge.remove(7);
+        assert!(bridge.sync_draw_edits(7, 5, 3, 4, &[], &[]).is_err());
+        Ok(())
+    }
+
     #[test]
     fn planar_choice_requires_identity_and_respects_threshold_and_overrides() {
         let (_, identity) = layout(0, &Mat4::IDENTITY.to_cols_array()).unwrap();

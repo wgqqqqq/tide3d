@@ -158,6 +158,26 @@ pub struct FrameGraph {
     pub planar_classified: usize,
     /// Writes to the main camera and surface uniform. Light and shadow buffers are separate.
     pub view_bytes: usize,
+    pub view_writes: usize,
+    /// Shadow matrix uniforms only, one write per updated layer.
+    pub shadow_bytes: usize,
+    pub shadow_writes: usize,
+    /// Light and material writes since the previous draw, excluding device initialization.
+    pub lighting_bytes: usize,
+    pub lighting_writes: usize,
+    /// CPU instance payloads since the previous draw, including compact poses
+    /// and flow seeds. Excludes configuration and compute-generated outputs.
+    pub instance_bytes: usize,
+    pub instance_writes: usize,
+    /// Indexed mesh source uploads since the previous draw. Counts vertex
+    /// and index buffer initializations and dynamic writes. Excludes textures,
+    /// streaming pages, terrain, compute inputs and GPU-produced vertices.
+    pub geometry_bytes: usize,
+    pub geometry_writes: usize,
+    /// Optional host accounting for sampled single-level RGBA8 base maps.
+    /// The Rust renderer does not observe uploads made by the host itself.
+    pub texture_bytes: usize,
+    pub texture_writes: usize,
     /// Actual dispatches in the per-batch instance visibility stage.
     /// Reused visibility lists require no dispatches.
     pub instance_dispatches: u32,

@@ -31,7 +31,7 @@ export async function boot(config) {
     init() {},
     decodeSample,
     async connect(canvas) {
-      if (!config?.paced || !globalThis.GPUAdapter) return (backend = await connect(canvas));
+      if (!(config?.paced || config?.trace) || !globalThis.GPUAdapter) return (backend = await connect(canvas));
       // Read the device used for this canvas, without requesting a second adapter.
       const request = GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice = async function (...args) {
@@ -51,24 +51,29 @@ export async function boot(config) {
   await import('/bundle.js');
   if (!config) return;
   await globalThis.__tideReady;
+  const tracing = config.paced || config.trace;
+  const uploads = tracing && config.renderPhases ? [] : null;
   const cpu = [],
     queue = [],
     starts = [];
   for (let i = 0; i < Math.max(config.frames, 1); i++) {
     if (config.paced) await new Promise(requestAnimationFrame);
     const before = performance.now();
-    if (config.paced) starts.push(before);
+    if (tracing) starts.push(before);
     globalThis.__tideDraw();
     cpu.push(performance.now() - before);
     await backend.completion();
     queue.push(performance.now() - before);
+    if (uploads)
+      uploads.push(backend.path() === 'Direct' ? Array.from(backend.frame_uploads()) : null);
   }
   globalThis.__tideFinish();
   const report = globalThis.__tideReplayProbe;
   Object.assign(report.profile, {
     cpuMs: cpu,
     queueMs: queue,
-    ...(config.paced && { starts: starts.map((t) => t - starts[0]) }),
+    ...(uploads && { frameUploads: uploads }),
+    ...(tracing && { starts: starts.map((t) => t - starts[0]) }),
     backend: 'WebGPU',
     adapter: adapter || backend.adapter(),
   });

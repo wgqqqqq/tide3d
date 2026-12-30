@@ -289,6 +289,8 @@ export class SceneSync {
       extractionMapped: 0,
       frameCaptured: 0,
       frameTests: 0,
+      frameChanges: 0,
+      frameFallbacks: 0,
       frameReused: 0,
       frameScanned: 0,
       frameBytes: 0,
@@ -446,9 +448,11 @@ export class SceneSync {
       camera.coordinateSystem,
     );
     const replay = this.#frames.validate(plan, tree, frustum, shadowVolume, counters);
-    const visible = backend.includeInvisible || replay
-      ? null
-      : this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
+    const visible = replay
+      ? plan.mask
+      : backend.includeInvisible
+        ? null
+        : this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     const tested = info?.measurePhases ? clock() : null;
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
@@ -554,6 +558,8 @@ export class SceneSync {
       const original = object;
       const screen = index >= worldCount;
       const state = screen || sky === object ? 1 : visible?.[index];
+      // Re-entering members need the resolved batch for the next replay.
+      const patch = replay && state === 1 && index < objects.length;
       const override = screen || sky === object ? null : scene.overrideMaterial;
       if (state === 2) {
         counters.nativeCulled++;
@@ -654,7 +660,7 @@ export class SceneSync {
       const member = incremental && !screen && original === object && object !== sky && !object.isInstancedMesh;
       if (member) {
         counters.membershipChecks++;
-        if (this.#members.append(object, m, g, shadows, this.#resources.batches, pass)) {
+        if (!patch && this.#members.append(object, m, g, shadows, this.#resources.batches, pass)) {
           counters.membershipHits++;
           counters.sharedMaterialChecks++;
           continue;
@@ -749,7 +755,7 @@ export class SceneSync {
       if (simple) {
         surfaces.set(m, (surface = false));
         counters.simpleMaterials++;
-        if (solid && this.#members.classify(object, m, g, shadows, exposure, pass, this.#resources, register)) {
+        if (solid && !patch && this.#members.classify(object, m, g, shadows, exposure, pass, this.#resources, register)) {
           counters.worldClassified++;
           counters.materialVariants++;
           counters.materialReused++;
@@ -897,7 +903,12 @@ export class SceneSync {
         (ao?.id ?? '-') +
         ':' +
         batchKey;
-      const b = this.#resources.batch(key, backend, original, override, m, surface, pass);
+      const b = this.#resources.batch(
+        key, backend, original, override, m, surface, pass,
+        member && batchKey === entry.style && !m.map && !ao && !m.vertexColors && !m.wireframe
+          ? this.#members.previousKey(object, m, shadows, mirrored) : undefined,
+        scene.id,
+      );
       if (!b.objects.length) {
         if (m.transmission > 0) counters.transmissionBatches++;
         if (m.transparent || m.transmission > 0) {
@@ -943,6 +954,7 @@ export class SceneSync {
         !m.isInstanceNodeMaterial && !hasPose(object) && surfaces.has(m)
       ) this.#members.remember(object, m, entry, key, pass, shadows, mirrored, !!solid);
       b.objects.push(object);
+      if (patch) plan.batches[index] = b;
       if (object.isInstancedMesh) b.instanceCount += object.count;
       if (object !== sky && !screen && outputTarget?.[observeDraw]) {
         // Deformed objects own a single-object batch. Observe those after
@@ -1021,7 +1033,7 @@ export class SceneSync {
     // Keep old batches alive until new batches have acquired their Source
     // revisions. The backend only holds weak references to base images.
     let expired;
-    for (const b of this.#resources.batches.values()) {
+    for (const b of this.#resources.drawOrder) {
       if (!b.objects.length) {
         if (!this.#resources.hide(b, scene.id, target, pass, counters)) (expired ??= []).push(b);
         continue;
@@ -1107,6 +1119,7 @@ export class SceneSync {
       this.#frames.reset();
       return;
     }
+    if (plan?.pending) this.#frames.commit(plan);
     if (plan && !plan.spans &&
         (!shadowVolume || shadowVolume.intersectsObject === Frustum.prototype.intersectsObject))
       this.#frames.capture(plan, this.#resources, visible, counters);

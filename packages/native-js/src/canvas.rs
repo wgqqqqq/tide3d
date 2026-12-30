@@ -586,6 +586,12 @@ fn panel_mask<'js>(
 }
 
 pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
+    api.set(
+        "samePixels",
+        Func::from(|a: TypedArray<u32>, b: TypedArray<u32>| {
+            matches!((a.as_bytes(), b.as_bytes()), (Some(a), Some(b)) if a == b)
+        }),
+    )?;
     if PANEL_RASTERIZER.get().is_some() {
         api.set("panelMask", Func::from(panel_mask))?;
     }
@@ -665,6 +671,24 @@ pub(super) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<CanvasPool> {
 mod tests {
     use super::*;
     use rquickjs::{CatchResultExt, Context, Runtime};
+
+    #[test]
+    fn panel_pixels_compare_typed_array_views_not_buffers() {
+        let rt = Runtime::new().unwrap();
+        let js = Context::full(&rt).unwrap();
+        js.with(|ctx| {
+            bind(&ctx.globals()).unwrap();
+            assert!(
+                ctx.eval::<bool, _>(
+                    "const a = new Uint32Array([0,1,1,2]);
+                 samePixels(a.subarray(1,2), a.subarray(2,3)) &&
+                 !samePixels(a.subarray(1,2), a.subarray(3)) &&
+                 !samePixels(a.subarray(1,2), a.subarray(1,3))"
+                )
+                .unwrap()
+            );
+        });
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

@@ -190,13 +190,15 @@ impl DrivenRenderer {
         batch.previous.clear();
         batch.visible_for = None;
         self.grouped.dirty |= resized || n == 1;
-        Ok(SyncStats {
+        let stats = SyncStats {
             bytes: size_of::<Seed>() * n,
             writes: 1,
             allocations: usize::from(allocate),
             scanned: n,
             sparse: 0,
-        })
+        };
+        self.uploads.instances.add(stats);
+        Ok(stats)
     }
 
     pub(crate) fn step_planar_flow(

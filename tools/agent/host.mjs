@@ -57,6 +57,7 @@ async function native(bundle, config) {
       'tide3d-js',
       '--bin',
       'tide-agent',
+      ...(config.colorTimestamps ? ['--features', 'diagnostic-timestamps'] : []),
       '--target-dir',
       target,
     ],

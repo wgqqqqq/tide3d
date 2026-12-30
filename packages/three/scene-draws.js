@@ -6,6 +6,7 @@ export class WorldDraws {
   #pending = [];
   #rows = new Float64Array(128);
   #used = 0;
+  #tints = [];
   #previous;
   #next;
 
@@ -35,7 +36,6 @@ export class WorldDraws {
       record.token !== this.#previous ||
       batch.state !== record ||
       record.index !== index ||
-      record.slot !== batch.slot ||
       record.count !== n;
     if (!record || record.data.length < n * 4)
       record = batch.worldDraw = { data: new Float64Array(n * 4) };
@@ -45,6 +45,9 @@ export class WorldDraws {
     const reuse = !changed && span && span === record.span;
     record.span = span;
     const data = record.data;
+    const tints = this.#tints;
+    tints.length = 0;
+    let uniform = n > 1;
     if (!reuse)
       for (let i = 0, j = 0; i < n; i++, j += 4) {
         const o = list[i];
@@ -61,15 +64,26 @@ export class WorldDraws {
           data[j + 2] !== g ||
           data[j + 3] !== b
         ) {
-          changed = true;
+          if (changed || data[j] !== o.id) changed = true;
+          else {
+            if (i && (r !== data[1] || g !== data[2] || b !== data[3])) uniform = false;
+            tints.push(i);
+          }
           data[j] = o.id;
           data[j + 1] = r;
           data[j + 2] = g;
           data[j + 3] = b;
         }
       }
-    if (changed) {
-      const size = this.#used + 4 + n * 4;
+    // Keep a matching Rust group even when the palette order changes.
+    // A negative header is -(1 + tint count), followed by [offset,r,g,b].
+    // A shared tint covering the entire draw uses a single offset of -1.
+    // Identity changes and dense mixed updates still send the full layout.
+    uniform = uniform && tints.length === n;
+    if (uniform) tints.length = 1;
+    else if (tints.length === n) changed = true;
+    if (changed || tints.length || record.slot !== batch.slot) {
+      const size = this.#used + 4 + (changed ? n : tints.length) * 4;
       if (size > this.#rows.length) {
         const next = new Float64Array(Math.max(size, this.#rows.length * 2));
         next.set(this.#rows);
@@ -79,12 +93,24 @@ export class WorldDraws {
       this.#rows[p] = index;
       this.#rows[p + 1] = batch.id;
       this.#rows[p + 2] = record.slot = batch.slot;
-      this.#rows[p + 3] = record.count = n;
-      this.#rows.set(data.length === n * 4 ? data : data.subarray(0, n * 4), p + 4);
+      if (changed) {
+        this.#rows[p + 3] = record.count = n;
+        this.#rows.set(data.length === n * 4 ? data : data.subarray(0, n * 4), p + 4);
+        record.index = index;
+      } else {
+        this.#rows[p + 3] = -1 - tints.length;
+        let at = p + 4;
+        for (const i of tints) {
+          this.#rows[at++] = uniform ? -1 : i;
+          this.#rows[at++] = data[i * 4 + 1];
+          this.#rows[at++] = data[i * 4 + 2];
+          this.#rows[at++] = data[i * 4 + 3];
+        }
+      }
       this.#used = size;
-      record.index = index;
-      stats.worldRebuilds++;
-    } else stats.worldRetained++;
+    }
+    if (changed) stats.worldRebuilds++;
+    else stats.worldRetained++;
     record.token = this.#next;
     batch.state = null;
     this.#pending.push(batch);

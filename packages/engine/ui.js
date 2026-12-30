@@ -324,7 +324,10 @@ export class GameUI {
   }
   overlay(scene, camera) {
     if (!this.#labels.size && !this.#panels.size) return;
-    const { a, b, add } = viewport(scene, camera);
+    // Mount every panel against the same camera state as the labels.
+    // Never retain a view across draws, camera edits or render targets.
+    const view = viewport(scene, camera);
+    const { a, b, add } = view;
     const offsets = new Map();
     const attached = [];
     for (const { anchor, mesh } of this.#labels.values()) {
@@ -356,7 +359,7 @@ export class GameUI {
       const aspect = Math.abs((b.x - a.x) / (a.y - b.y));
       for (const [panel, mount] of this.#panels) {
         const rect = mount.ax === undefined ? mount.rect : fitPanel(panel, mount, aspect);
-        panels.push(panel.overlay(scene, camera, rect));
+        panels.push(panel.overlay(scene, camera, rect, view));
         mount.rect = rect;
       }
     } catch (error) {
@@ -400,7 +403,18 @@ function checkBounds(x, y, width, height) {
     throw RangeError('Expected positive panel bounds');
 }
 
+// A repaint can change hits without changing a single pixel. Compare the
+// completed image, including alpha. Native typed arrays are borrowed in place.
+function samePixels(pixels, previous) {
+  const equal = globalThis.__tideHost?.samePixels;
+  if (equal) return equal(pixels, previous);
+  for (let i = 0; i < pixels.length; i++) if (pixels[i] !== previous[i]) return false;
+  return true;
+}
+
 export class GamePanel {
+  #previous;
+  #same = false;
   #mesh;
   #pixels;
   #buttons = [];
@@ -421,10 +435,19 @@ export class GamePanel {
   get height() {
     return this.#mesh.material.map.image.height;
   }
+  // Snapshot only repainted panels. Never double the storage for large
+  // surfaces. Keep the public DataTexture and its backing buffer stable.
+  #beginPaint() {
+    if (!this.#same && this.#pixels.byteLength <= 1024 * 1024) {
+      if (this.#previous) this.#previous.set(this.#pixels);
+      else this.#previous = this.#pixels.slice();
+    }
+    this.#dirty = true;
+  }
   clear() {
+    if (!this.#dirty) this.#beginPaint();
     this.#buttons.length = 0;
     this.#pixels.fill(0);
-    this.#dirty = true;
     return this;
   }
   #fill(x, y, w, h, word) {
@@ -433,9 +456,9 @@ export class GamePanel {
     const right = Math.min(stride, x + w);
     if (left >= right) return;
     const bottom = Math.min(this.height, y + h);
+    if (!this.#dirty) this.#beginPaint();
     for (let j = Math.max(0, y); j < bottom; j++)
       this.#pixels.fill(word, j * stride + left, j * stride + right);
-    this.#dirty = true;
   }
   rect(x, y, width, height, color) {
     if (![x, y, width, height].every(Number.isFinite)) throw RangeError('Expected finite bounds');
@@ -456,6 +479,7 @@ export class GamePanel {
     const right = Math.min(width, this.width - x);
     const bottom = Math.min(height, this.height - y);
     if (left >= right || bottom <= Math.max(0, -y)) return this;
+    if (!this.#dirty) this.#beginPaint();
     const pixels = this.#mesh.material.map.image.data;
     for (let j = Math.max(0, -y); j < bottom; j++) {
       const offset = 4 * j * width;
@@ -464,10 +488,10 @@ export class GamePanel {
         4 * ((y + j) * this.width + x + left),
       );
     }
-    this.#dirty = true;
     return this;
   }
   #stamp({ data, width, height }, x, y, color) {
+    if (!this.#dirty) this.#beginPaint();
     const pixels = this.#mesh.material.map.image.data;
     const rgb = [color >> 16, (color >> 8) & 255, color & 255];
     const right = Math.min(width, this.width - x);
@@ -483,7 +507,6 @@ export class GamePanel {
         pixels[k + 3] = Math.round(src + dst);
       }
     }
-    this.#dirty = true;
     return this;
   }
   text(
@@ -591,15 +614,16 @@ export class GamePanel {
   hitViewport(u, v, bounds) {
     return this.buttonAt(u, v, bounds)?.action ?? null;
   }
-  overlay(scene, camera, { x = 0, y = 0, width = 1, height = 1 } = {}) {
+  overlay(scene, camera, { x = 0, y = 0, width = 1, height = 1 } = {}, view) {
     if (!this.#pixels) throw Error('Panel disposed');
     checkBounds(x, y, width, height);
-    const { a, b, add } = viewport(scene, camera);
+    const { a, b, add } = view ?? viewport(scene, camera);
     const w = b.x - a.x,
       h = a.y - b.y;
     const mesh = this.#mesh;
     if (this.#dirty) {
-      mesh.material.map.needsUpdate = true;
+      this.#same = !!this.#previous && samePixels(this.#pixels, this.#previous);
+      if (!this.#same) mesh.material.map.needsUpdate = true;
       this.#dirty = false;
     }
     add(mesh, a.x + (x + width / 2) * w, a.y - (y + height / 2) * h, width * w, height * h);
@@ -609,7 +633,7 @@ export class GamePanel {
     if (!this.#pixels) return;
     release(this.#mesh);
     this.#mesh.material.map.image.data = null;
-    this.#pixels = null;
+    this.#pixels = this.#previous = null;
     this.#buttons.length = 0;
   }
 }

@@ -621,6 +621,12 @@ impl Backend {
         Ok(vec![made as u32, resident as u32])
     }
 
+    pub fn frame_uploads(&self) -> Vec<f64> {
+        super::frame_uploads(&self.bridge.frame_graph())
+            .map(|x| x as f64)
+            .to_vec()
+    }
+
     pub fn raster_pipeline_creations(&self) -> usize {
         self.bridge.frame_graph().raster_pipeline_creations
     }
