@@ -12,6 +12,7 @@ mod pipelines;
 pub(super) use pipelines::Pipelines;
 use std::sync::OnceLock;
 mod residency;
+mod states;
 
 use super::SAMPLES;
 const DEPTH: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
@@ -135,6 +136,7 @@ pub(crate) struct HostView {
     pub point_decay: [[f32; 4]; 2],
     pub dynamic_points: DynamicPoints,
     pub casters: [u32; 8],
+    pub material_slots: usize,
     pub shadow: Mat4,
     pub side: u32,
     pub shadow_params: [[[f32; 4]; 2]; SHADOW_SLOTS],
@@ -142,45 +144,6 @@ pub(crate) struct HostView {
 }
 
 impl HostView {
-    fn draw_state(&self, slot: u8, direct_lights: bool, shadows: bool) -> DrawState {
-        let i = usize::from(slot);
-        let mut state =
-            DrawState::from_options(self.options[i / 32][i % 32], self.less_equal_depth)
-                .with_surface(self.material_view[i / 32][i % 32]);
-        // The host's extra point stream is independent of LightBuffer.
-        // Keep native App's studio model on its original default pipeline.
-        if self.sky[3] > 0. && !direct_lights && self.dynamic_points.count[0] == 0 && !shadows {
-            state.0 |= DrawState::INDIRECT_ONLY;
-        }
-        let coverage = self.coverage[i / 8] >> ((i % 8) * 4);
-        if coverage & 1 != 0 {
-            state.0 |= 256;
-        }
-        if coverage & 8 != 0 {
-            state.0 |= 512;
-        }
-        if self.depth_only_layer && state.0 & 8 != 0 {
-            state.0 |= 1024;
-        }
-        state
-    }
-
-    fn shadow_variant(&self, slot: usize) -> usize {
-        let bits = self.options[slot / 32][slot % 32];
-        let masked = bits & 0xff0000 != 0
-            || self.material_view[slot / 32][slot % 32] & 8 != 0
-            || self.node_masks[slot / 32] & (1 << (slot % 32)) != 0;
-        // PCF in r188 renders the opposite face of a single-sided caster.
-        // A front-facing receiver can otherwise shadow itself on oblique taps.
-        let side = if bits & 16 != 0 {
-            1
-        } else if bits & 2 != 0 {
-            2
-        } else {
-            0
-        };
-        side + 3 * usize::from(masked)
-    }
     pub fn add_dynamic_point(
         &mut self,
         position_range: [f32; 4],
@@ -425,6 +388,7 @@ pub(super) struct Raster {
     fog: [f32; 8],
     shadow: Option<Shadow>,
     host: HostView,
+    states: states::Table,
 }
 
 struct Shadow {
@@ -721,6 +685,7 @@ impl Raster {
             fog: [0.; 8],
             shadow: None,
             host: HostView::default(),
+            states: Default::default(),
         }
     }
 
@@ -1703,7 +1668,7 @@ impl Raster {
                     if self.host.casters[slot / 32] & (1 << (slot % 32)) == 0 {
                         continue;
                     }
-                    self.host.shadow_variant(slot)
+                    self.states.shadow(&self.host, slot)
                 } else {
                     0
                 };
@@ -1738,6 +1703,11 @@ impl Raster {
         (clip, eye): (Mat4, Vec3),
         lod: f32,
     ) -> usize {
+        self.states.sync(
+            &self.host,
+            self.lighting.has_direct_lights(),
+            self.shadows_active(),
+        );
         let changed = self
             .environment
             .set_background(device, queue, self.host.projector[2] - 2.);
@@ -1877,11 +1847,7 @@ impl Raster {
     }
 
     pub(super) fn state(&self, slot: u8) -> DrawState {
-        self.host.draw_state(
-            slot,
-            self.lighting.has_direct_lights(),
-            self.shadows_active(),
-        )
+        self.states.color(&self.host, slot)
     }
 
     pub(super) fn finish_origin(

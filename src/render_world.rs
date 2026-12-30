@@ -4,6 +4,8 @@ mod draws;
 pub use draws::{DrawGroup, MatrixEdit};
 mod extraction;
 pub use extraction::{SceneEntry, SceneIndex};
+mod frame;
+pub use frame::{FrameMember, matches_frame};
 mod points;
 pub use points::PointView;
 

@@ -8,6 +8,12 @@ import {
   AttachedBindMode,
   DetachedBindMode,
 } from './three.core.js';
+import {
+  installMask,
+  replaceLayers,
+  SceneSelection,
+  watchLayerOverrides,
+} from './tree-extraction.js';
 
 const traverse = Object3D.prototype.traverseVisible;
 const emptyFlags = new Uint8Array(0);
@@ -75,6 +81,11 @@ function restore(a, b, i) {
 // Keep their native states independent and release them with the public roots.
 export class TransformSync {
   #roots = new WeakMap();
+
+  collect(scene, camera, counters) {
+    if (!counters.matrixNativeScan) return null;
+    return this.#roots.get(scene)?.collect(camera, counters) ?? null;
+  }
 
   // Keep the layer and material filters live. Neither can prune descendants.
   visit(scene, counters, visit) {
@@ -154,6 +165,7 @@ function observed(fields, transform = false) {
           const handle = this.__tideHandle;
           if (!handle) return;
           if (transform) handle.touch();
+          else if (key === 'layers') replaceLayers(previous, handle);
           else if (key === 'visible') {
             if ((previous === false) !== (v === false)) handle.visibility();
           } else if (key === 'matrixWorldNeedsUpdate') {
@@ -179,6 +191,7 @@ const nodeFields = observed([
   'matrixWorld',
   'pivot',
   'visible',
+  'layers',
 ]);
 
 // Keep a single QuickJS shape for equivalent native objects. Changing existing
@@ -195,6 +208,7 @@ const layout = Symbol.for('tide3d.objectLayout');
 if (globalThis.__native?.createTransformTree && !Object.hasOwn(Object3D, layout)) {
   Object.defineProperty(Object3D, layout, {
     value: {
+      mask: installMask,
       node(object, key, initial) {
         field(object, nodeFields, key, initial);
       },
@@ -224,7 +238,9 @@ function subscribe(object, handle, fields) {
     for (const key in fields) {
       const d = Object.getOwnPropertyDescriptor(object, key);
       if (!d?.configurable || !d.enumerable) return false;
-      if (ready) {
+      if (ready && key === 'layers' && d.writable) {
+        field(object, fields, key, d.value);
+      } else if (ready) {
         const { get, set } = fields[key].descriptor;
         if (d.get !== get || d.set !== set) return false;
       } else if (!d.writable) return false;
@@ -241,6 +257,7 @@ let hooked = false;
 function watchOverrides() {
   if (hooked) return;
   hooked = true;
+  watchLayerOverrides();
   for (const [prototype, name] of [
     [Object3D.prototype, 'traverseVisible'],
     [Object3D.prototype, 'updateMatrix'],
@@ -283,6 +300,7 @@ class SceneOwner {
   visibilityRevision = 0;
   customTraversal = false;
   selection = null;
+  view = null;
 
   bind(result) {
     watchOverrides();
@@ -320,21 +338,31 @@ class SceneOwner {
   release() {
     // A detached branch or a retained Vector3 must not pin the old scene.
     this.nodes = this.branches = this.skins = this.dirty = this.check = null;
-    this.visChanges = this.selection = null;
+    this.visChanges = this.selection = this.view = null;
+  }
+
+  canExtract() {
+    return (
+      this.nodes &&
+      !this.branches.length &&
+      !this.customTraversal &&
+      Object3D.prototype.traverseVisible === traverse &&
+      this.nodes.length <= 0x7fffffff
+    );
+  }
+
+  collect(tree, camera, counters) {
+    if (!tree?.collect || !this.canExtract()) return null;
+    this.selection = null;
+    this.view ??= new SceneSelection();
+    return this.view.collect(tree, this, camera, counters, nodeFields.layers.descriptor.get);
   }
 
   visit(tree, counters, visit) {
     const nodes = this.nodes;
-    if (
-      !tree?.extract ||
-      !nodes ||
-      this.branches.length ||
-      this.customTraversal ||
-      Object3D.prototype.traverseVisible !== traverse ||
-      nodes.length < 16 ||
-      nodes.length > 0x7fffffff
-    )
-      return false;
+    // A rejected layered view needs the full public traversal, including
+    // groups with custom layer predicates. Keep legacy target passes intact.
+    if (this.view || !tree?.extract || !this.canExtract() || nodes.length < 16) return false;
 
     // Static three.js type tags classify candidates once per topology. Each
     // subsequent visibility edit is one (slot << 1 | visible) word.
@@ -434,6 +462,10 @@ class SceneTransforms {
   #owner;
   #unsupported = false;
   #tree;
+
+  collect(camera, counters) {
+    return this.#owner?.collect(this.#tree, camera, counters);
+  }
 
   visit(counters, visit) {
     return this.#owner?.visit(this.#tree, counters, visit);

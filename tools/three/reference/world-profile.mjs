@@ -1,19 +1,27 @@
 // Copy this harness into both checkouts. Use a single revision's unmodified
 // game and driver per run. Compare the same camera, positions and frame count.
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { build, engineId, run } from '../../agent/host.mjs';
 import { hash } from '../../agent/archive.mjs';
 import { measure } from '../../agent/replay.mjs';
 import { summary } from '../../compare/frame-metrics.mjs';
-const [out = 'target/r55/sample', host = 'macos', mode = 'paced'] = process.argv.slice(2);
+const [out = 'target/r56/sample', host = 'macos', mode = 'paced', game = 'last-oil'] =
+  process.argv.slice(2);
 assert.ok(['macos', 'web'].includes(host));
 assert.ok(['paced', 'continuous'].includes(mode));
+assert.ok(['last-oil', 'orbit-foundry'].includes(game));
+const orbit = game === 'orbit-foundry';
 const paced = mode === 'paced',
-  ticks = paced ? 240 : 600;
+  ticks = paced ? 240 : orbit ? 482 : 600;
 await mkdir(out, { recursive: true });
-const { bundle, buildId } = await build('examples/last-oil/main.ts');
+const { bundle, buildId } = await build('examples/' + game + '/main.ts');
+const events = orbit
+  ? JSON.parse(await readFile('examples/orbit-foundry/repair.json')).events.filter(
+      (e) => e.tick <= ticks,
+    )
+  : [];
 const {
   profile: p,
   png,
@@ -24,7 +32,7 @@ const {
   seed: 42,
   ticks,
   frames: ticks,
-  events: [],
+  events,
   levelTicks: [ticks],
   headless: false,
   capture: true,
@@ -32,18 +40,34 @@ const {
   renderPhases: paced,
 });
 assert.deepEqual(diagnostics, []);
-assert.deepEqual(p.boundInstances, { min: 1000, max: 1000, frames: ticks });
+if (!orbit) assert.deepEqual(p.boundInstances, { min: 1000, max: 1000, frames: ticks });
 assert.equal(p.cpuMs.samples.length, ticks);
 assert.equal(p.queueMs.samples.length, ticks);
-const { market, tick, hp } = p.checkpoints[0].state.components.watch;
-assert.deepEqual(
-  [tick, hp, market.visible, market.violations, market.poseBytes, market.floor],
-  [ticks, 3, 1000, 0, 0, 1],
-);
+const { watch, orbit: pilot } = p.checkpoints[0].state.components;
+const { market, tick, hp } = watch ?? {};
+if (orbit) {
+  if (paced) assert.deepEqual([pilot.delivered, pilot.repair], [[0], 10]);
+  else assert.deepEqual([pilot.phase, pilot.ticksLeft, pilot.fixed], ['won', 1150, true]);
+} else
+  assert.deepEqual(
+    [tick, hp, market.visible, market.violations, market.poseBytes, market.floor],
+    [ticks, 3, 1000, 0, 0, 1],
+  );
 const metrics = paced
   ? measure(p, ticks)
   : { cpuMs: summary(p.cpuMs.samples), fullMs: summary(p.queueMs.samples) };
 const fields = [
+  'extractionMapped',
+  'extractionReuses',
+  'extractionPasses',
+  'matrixScanned',
+  'nodesVisited',
+  'frameScanned',
+  'frameReused',
+  'frameCaptured',
+  'frameTests',
+  'frameBytes',
+  'nativeCullTests',
   'draws',
   'triangles',
   'instances',
@@ -74,8 +98,28 @@ const result = {
   ticks,
   modeOverride: process.env.TIDE_RENDER_BUNDLES ?? null,
   png: hash(png),
+  game,
   market,
+  pilot,
   last,
+  layout:
+    paced && p.renderPhases[0].frameScanned !== undefined
+      ? Object.fromEntries(
+          ['frameScanned', 'frameReused', 'frameCaptured', 'frameBytes', 'extractionMapped'].map(
+            (k) => {
+              const data = p.renderPhases.map((r) => r[k]);
+              return [
+                k,
+                {
+                  ...summary(data),
+                  total: data.reduce((a, b) => a + b, 0),
+                  active: data.filter(Boolean).length,
+                },
+              ];
+            },
+          ),
+        )
+      : null,
   bundles: p.renderBundles ?? null,
   drawHash: paced ? hash(JSON.stringify(p.draws)) : null,
   triangleHash: paced ? hash(JSON.stringify(p.triangles)) : null,

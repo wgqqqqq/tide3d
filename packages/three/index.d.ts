@@ -169,6 +169,20 @@ export interface TideFrameInfo {
   readonly extractionCandidates: number;
   readonly extractionEdits: number;
   readonly extractionBytes: number;
+  /** Layer masks updated on the native scene index. */
+  readonly extractionLayerEdits: number;
+  /** Native candidates mapped back to JS references on this draw. */
+  readonly extractionMapped: number;
+  /** Ordinary mesh inputs enrolled into a new native layout. */
+  readonly frameCaptured: number;
+  /** Members validated in Rust against live transforms and frusta. */
+  readonly frameTests: number;
+  /** Objects skipped by the JS classification loop this frame. */
+  readonly frameReused: number;
+  /** World candidates entering JS classification, excluding sky and overlays. */
+  readonly frameScanned: number;
+  /** Plane and membership bytes submitted for native layout validation. */
+  readonly frameBytes: number;
   readonly materialVariants: number;
   readonly materialReused: number;
   /** Distinct built-ins accepted by the texture-free validation path. */

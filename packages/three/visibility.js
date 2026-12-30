@@ -6,7 +6,7 @@ import { hasPose } from './skin.js';
 // on every pass because users can mutate bounds in place.
 const minCullBatch = 16;
 
-function writePlanes(dst, at, frustum) {
+export function writePlanes(dst, at, frustum) {
   for (const { normal, constant } of frustum.planes) {
     dst[at++] = normal.x;
     dst[at++] = normal.y;

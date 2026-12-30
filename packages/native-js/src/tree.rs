@@ -2,6 +2,8 @@
 //! reads them in place. Older SDKs can still submit sparse numeric packets.
 #[path = "tree/extraction.rs"]
 mod extraction;
+#[path = "tree/frame.rs"]
+mod frame;
 #[path = "tree/instances.rs"]
 mod instances;
 #[path = "tree/render.rs"]
@@ -85,6 +87,7 @@ fn create<'js>(ctx: Ctx<'js>, host: HostRef) -> rquickjs::Result<Object<'js>> {
         ),
     )?;
     if host.strong_count() != 0 {
+        frame::bind(&api, state.clone())?;
         resident::bind(&api, state.clone(), host.clone())?;
         instances::bind(&api, state.clone(), host)?;
     }

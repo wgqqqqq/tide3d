@@ -1,5 +1,6 @@
 //! Render mesh batches from a host-owned scene graph, including JS bindings.
 mod three;
+pub(super) use three::materials::ThreePalette;
 
 use super::{App, AppResult, DrivenRenderer, Frame, Instance, Key, Vec3, adaptive, wgpu};
 use crate::{

@@ -1,7 +1,9 @@
 //! One typed-array layout shared by the browser and native JS hosts.
+pub(super) mod materials;
+
 use super::{App, AppResult, BatchRenderer, Frame, Mat4, Vec3};
 use crate::{
-    AmbientLight, Fog, PointLight, SpotLight, StandardMaterial, SunLight,
+    AmbientLight, Fog, PointLight, SpotLight, SunLight,
     driven::{CameraOutput, HostView, TransparentBatch},
     lighting::{MAX_MATERIALS, radiance},
 };
@@ -607,7 +609,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         }
         _ => (lights, None, 0, CameraOutput::Display),
     };
-    if !view.iter().chain(palette).all(|v| v.is_finite())
+    if !view.iter().all(|v| v.is_finite())
         || !lights.len().is_multiple_of(6)
         || !palette.len().is_multiple_of(8)
         || palette.len() > MAX_MATERIALS * 8
@@ -741,66 +743,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         )?;
     }
     view_projections(app, &mut host, extra, palette.len() / 8)?;
-    app.materials.clear();
-    for (i, &[r, g, b, flags, metal, rough, emission, intensity]) in
-        palette.as_chunks::<8>().0.iter().enumerate()
-    {
-        if !(0.0..=16_777_215.0).contains(&flags) || flags.fract() != 0. {
-            return Err("Invalid material flags".into());
-        }
-        // Lower 24 bits are exact integers in f32 (shader/shadow bits,
-        // transparent, !depthWrite, !depthTest, inverse opacity, alphaTest).
-        // Keep metallic in 0..=1 and use multiples of 2 for material switches.
-        let flags = flags as u32;
-        let switches = (metal * 0.5).floor();
-        let metal = metal - switches * 2.;
-        if !(0.0..=4095.0).contains(&switches)
-            || switches as u32 & 1536 == 1536
-            || (switches as u32 & 128 != 0 && exposure.is_none())
-            || metal > 1.
-        {
-            return Err("Invalid metallic factor or material switches".into());
-        }
-        // +256 opts out of active tone mapping. +512 restores vertex gain.
-        let options = switches as u32;
-        // The lighting model and vertex-color mask have separate storage.
-        // Reuse those bits for BackSide and FrontSide. An unmarked Rust
-        // draw retains two-sided rendering, including the shadow pass.
-        // Caster membership is already in host.casters. Reuse its bit
-        // for per-fragment face normals on flat-shaded triangles.
-        host.options[i / 32][i % 32] = (flags & !(2 | 4 | 16))
-            | ((options & 2048) >> 9)
-            | ((options & 512) >> 8)
-            | ((options & 1024) >> 6)
-            | ((options & 127) << 24)
-            | ((options & 256) << 23);
-        if exposure.is_some() {
-            // The decoded StandardMaterial already carries the lighting model.
-            // Reuse its redundant low bit in GPU options as a per-material opt-out.
-            let bits = &mut host.options[i / 32][i % 32];
-            *bits = (*bits & !1) | ((options >> 7) & 1);
-        }
-        if flags & 4 != 0 {
-            host.casters[i / 32] |= 1 << (i % 32);
-        }
-        if flags & 8 != 0 {
-            host.receivers[i / 32] |= 1 << (i % 32);
-        }
-        if flags & 16 != 0 {
-            host.vertex_colors[i / 32] |= 1 << (i % 32);
-        }
-        let m = StandardMaterial::new()
-            .linear_color([r, g, b])
-            .roughness(rough)
-            .metallic(metal)
-            .emissive(emission as u32, intensity);
-        app.materials.push(match flags & 3 {
-            0 => m.unlit(),
-            1 => m.lambert(),
-            2 => m.toon(),
-            _ => m,
-        });
-    }
+    materials::sync(app, &mut host, palette)?;
     Ok(host)
 }
 

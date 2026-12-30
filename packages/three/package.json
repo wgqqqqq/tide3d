@@ -30,6 +30,8 @@
     "scene.js",
     "scene-membership.js",
     "scene-draws.js",
+    "scene-frame.js",
+    "tree-extraction.js",
     "scene-images.js",
     "physical-factors.js",
     "scene-resources.js",

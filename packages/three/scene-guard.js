@@ -1,7 +1,14 @@
 // Retained draws may skip extraction only while both the tree and its inputs are unchanged.
+import {
+  Color,
+  Material,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+} from './three.core.js';
 import { ordinaryTransform } from './tree.js';
 import { instanceSource } from './instances.js';
-import { quads } from './primitives.js';
+import { lineList, quads } from './primitives.js';
 
 export function sameMatrix(saved, offset, matrix) {
   if (matrix.length !== 16) return false;
@@ -56,23 +63,31 @@ const xyz = ['x', 'y', 'z'];
 
 // Only the native transform owner can guarantee hierarchy/pose invalidation.
 // Enrol ordinary, writable THREE data fields after extraction succeeds. Shared
-// objects fan out writes to all live views; the token never points at a scene.
+// objects fan out writes to all live views and dynamic draw blocks.
 const subscriptions = new WeakMap();
-function observe(object, keys, token, releases) {
+function observe(object, keys, token, releases, optional) {
   // EventDispatcher creates _listeners lazily, even on a sealed material.
   if (!Object.isExtensible(object)) return [...keys];
   let entry = subscriptions.get(object);
   if (!entry) {
-    const users = new Set();
-    const invalidate = () => {
-      for (const view of users) view.dirty = true;
+    const users = new Map();
+    const invalidate = (key) => {
+      // A retained view also observes e.g. position.version. Dispatch only
+      // the requested fields to each view, but always fan out dispose events.
+      for (const [view, fields] of users) {
+        if (typeof key === 'string' && !fields.includes(key)) continue;
+        view.dirty = true;
+        view.invalidate?.(object);
+      }
     };
     entry = { users, invalidate, properties: new Map() };
     subscriptions.set(object, entry);
     object.addEventListener?.('dispose', invalidate);
   }
   const { users, invalidate, properties } = entry;
-  users.add(token);
+  const prior = users.get(token);
+  if (!prior) users.set(token, Array.isArray(keys) ? keys : [...keys]);
+  else if (prior !== keys) users.set(token, [...prior, ...keys]);
   releases.push(() => {
     if (!users.delete(token) || users.size) return;
     subscriptions.delete(object);
@@ -80,7 +95,9 @@ function observe(object, keys, token, releases) {
     for (const [key, { get, original }] of properties) {
       const field = Object.getOwnPropertyDescriptor(object, key);
       // Never undo a user's deliberate redefinition or deletion.
-      if (field?.configurable && field.get === get) Object.defineProperty(object, key, original);
+      if (!field?.configurable || field.get !== get) continue;
+      if (original) Object.defineProperty(object, key, original);
+      else delete object[key];
     }
   });
   const poll = [];
@@ -88,6 +105,28 @@ function observe(object, keys, token, releases) {
     const original = Object.getOwnPropertyDescriptor(object, key);
     const existing = properties.get(key);
     if (existing && existing.get === original?.get) continue;
+    // A Mesh normally inherits its geometry's bounds. Notice the first
+    // assignment of an object-specific sphere without polling every mesh.
+    // Keep it out of enumeration until assigned, then restore a data field.
+    if (key === optional && !(key in object)) {
+      const get = () => undefined;
+      Object.defineProperty(object, key, {
+        configurable: true,
+        get,
+        set(value) {
+          if (!Object.isExtensible(this)) throw new TypeError('Cannot add property ' + key);
+          Object.defineProperty(this, key, {
+            value,
+            configurable: true,
+            enumerable: true,
+            writable: true,
+          });
+          if (this === object) invalidate(key);
+        },
+      });
+      properties.set(key, { get });
+      continue;
+    }
     // Absent fields, inherited properties and accessors retain their exact
     // semantics. A short residual list is cheaper than emulating them.
     if (!original?.writable || !original.configurable || !original.enumerable) {
@@ -110,7 +149,7 @@ function observe(object, keys, token, releases) {
           throw new TypeError('Cannot assign to frozen property ' + key);
         if (Object.is(original.value, value)) return;
         original.value = value;
-        invalidate();
+        invalidate(key);
       },
     });
     properties.set(key, { get, original });
@@ -171,6 +210,157 @@ const meshInputs = [
   'morphTexture',
   'morphTargetInfluences',
 ];
+
+// The native tree owns visibility, layers and poses. These subscriptions
+// cover only classification, the local culling sphere and the triangle range.
+// geometry() still checks buffer layouts and revisions at upload time.
+const drawInputs = [
+  'material',
+  'geometry',
+  'frustumCulled',
+  'castShadow',
+  'receiveShadow',
+  'renderOrder',
+  'morphTargetInfluences',
+  'boundingSphere',
+];
+// r188's alphaTest setter only bumps version when crossing zero. Observe
+// the backing value without replacing the public prototype accessor.
+const drawMaterialInputs = [
+  ...materialInputs.filter((k) => k !== 'alphaTest' && k !== 'onBeforeCompile'),
+  '_alphaTest',
+  'isMeshBasicMaterial',
+  'isMeshLambertMaterial',
+  'isMeshStandardMaterial',
+];
+const circleCoverage = Symbol.for('tide3d.circleCoverage');
+
+// A derived type can supply its own alphaTest getter or computed flags
+// without ever writing the fields observed below.
+const simplePrototypes = new Set([
+  MeshBasicMaterial.prototype,
+  MeshLambertMaterial.prototype,
+  MeshStandardMaterial.prototype,
+]);
+
+function drawMaterial(m, watch) {
+  if (
+    !m ||
+    !simplePrototypes.has(Object.getPrototypeOf(m)) ||
+    m.transparent ||
+    !untextured(m) ||
+    Object.hasOwn(m, 'alphaTest') ||
+    !Object.hasOwn(m, '_alphaTest') ||
+    !m.color?.isColor
+  )
+    return null;
+  const absent = watch(m, drawMaterialInputs);
+  // Never assume an accessor, inherited data or a sealed field will notify.
+  if (
+    absent.some((k) => k in m) ||
+    watch(m.color, rgb).length ||
+    (m.emissive && watch(m.emissive, rgb).length)
+  )
+    return null;
+  // Basic and Lambert omit some Standard channels and vice versa. Leave
+  // these absent rather than changing material.setValues() behaviour.
+  const emissive = m.emissive;
+  const check = () => {
+    if (
+      m.onBeforeCompile !== Material.prototype.onBeforeCompile ||
+      (emissive && emissive.getHex !== Color.prototype.getHex) ||
+      m.isMeshNormalMaterial ||
+      m.isMeshToonMaterial ||
+      m.isMeshPhysicalMaterial ||
+      m.isMeshPhongMaterial ||
+      m.isShaderMaterial ||
+      m.isNodeMaterial ||
+      m.isNodeEffect ||
+      m.isInstanceNodeMaterial ||
+      m.tideProgram ||
+      m.transmission ||
+      m[lineList] ||
+      m[circleCoverage]
+    )
+      return false;
+    for (let i = 0; i < absent.length; i++) if (m[absent[i]] !== undefined) return false;
+    return true;
+  };
+  return check() ? check : null;
+}
+
+function drawGeometry(g, watch) {
+  if (!g?.isBufferGeometry || !g.drawRange || !g.attributes?.position) return null;
+  const { attributes, index, drawRange, boundingSphere: sphere } = g;
+  const { position } = attributes;
+  if (
+    watch(g, ['index', 'attributes', 'drawRange', 'boundingSphere']).length ||
+    watch(drawRange, ['start', 'count']).length ||
+    watch(attributes, ['position']).length ||
+    watch(position, ['count']).length ||
+    (index && watch(index, ['count']).length) ||
+    (sphere &&
+      (!sphere.center ||
+        watch(sphere, ['center', 'radius']).length ||
+        watch(sphere.center, xyz).length))
+  )
+    return null;
+  // deleteAttribute('position') bypasses assignment.
+  return () => attributes.position === position;
+}
+
+// Pass one fresh Map and one invalidator for a block of draws that are
+// rebuilt and released together. Enrol each shared resource just once per
+// block. Only its first draw needs a residual check on a clean frame.
+export function watchDraw(object, invalidate, block) {
+  if (
+    !object?.isMesh ||
+    object.isInstancedMesh ||
+    object.isBatchedMesh ||
+    object.isSkinnedMesh ||
+    object.isSky ||
+    object.morphTargetInfluences ||
+    object[instanceSource] ||
+    object[quads] ||
+    object.boundingSphere !== undefined
+  )
+    return null;
+  const { material, geometry } = object;
+  const token = { dirty: false, invalidate };
+  const releases = [];
+  const watch = (o, keys) => observe(o, keys, token, releases);
+  const newMaterial = !block?.has(material);
+  const newGeometry = !block?.has(geometry);
+  function release() {
+    token.dirty = true;
+    for (const undo of releases) undo();
+    releases.length = 0;
+    if (block?.get(material) === token) block.delete(material);
+    if (block?.get(geometry) === token) block.delete(geometry);
+  }
+  let enrolled = false;
+  try {
+    if (observe(object, drawInputs, token, releases, 'boundingSphere').length) return null;
+    const materialCheck = newMaterial && drawMaterial(material, watch);
+    if (newMaterial && !materialCheck) return null;
+    const geometryCheck = newGeometry && drawGeometry(geometry, watch);
+    if (newGeometry && !geometryCheck) return null;
+    if (newMaterial) block?.set(material, token);
+    if (newGeometry) block?.set(geometry, token);
+    enrolled = true;
+    return {
+      hasPoll: newMaterial || newGeometry,
+      valid() {
+        return (
+          !token.dirty && (!materialCheck || materialCheck()) && (!geometryCheck || geometryCheck())
+        );
+      },
+      release,
+    };
+  } finally {
+    if (!enrolled) release();
+  }
+}
 
 // Build flat checks only after a successful extraction. Check public values
 // without reading instance or vertex payloads. A direct field read is cheaper
@@ -245,7 +435,8 @@ export function sceneGuard(scene, transforms, shadows) {
   function material(m) {
     if (resources.has(m)) return true;
     if (
-      !(m?.isMeshBasicMaterial || m?.isMeshLambertMaterial || m?.isMeshStandardMaterial) ||
+      !m ||
+      !simplePrototypes.has(Object.getPrototypeOf(m)) ||
       m.isMeshPhysicalMaterial ||
       !untextured(m)
     )

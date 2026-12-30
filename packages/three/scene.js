@@ -32,6 +32,7 @@ import {
 } from './scene-materials.js';
 import { fail, none, unchanged, SceneResources } from './scene-resources.js';
 import { skyMesh } from './sky.js';
+import { FrameSchedule, replaySpan } from './scene-frame.js';
 import { WorldDraws } from './scene-draws.js';
 import { MeshMembership } from './scene-membership.js';
 import { Visibility } from './visibility.js';
@@ -44,6 +45,7 @@ export class SceneSync {
   #members = new MeshMembership();
   #instances = new InstanceRuns();
   #world = new WorldDraws();
+  #frames = new FrameSchedule();
   #materialKeys = [];
   #materials = new SceneMaterials();
   #materialPass = 0;
@@ -52,6 +54,7 @@ export class SceneSync {
   #committed;
   #snapshot;
   invalidateSnapshot() {
+    this.#frames.reset();
     this.#snapshot?.guard?.release();
     this.#snapshot = undefined;
   }
@@ -128,6 +131,7 @@ export class SceneSync {
     try {
       return this.#draw(...args);
     } catch (error) {
+      this.#frames.reset();
       this.#resources.abort();
       throw error;
     } finally {
@@ -255,9 +259,7 @@ export class SceneSync {
         : null;
     const slots = new Map(),
       styles = [],
-      palette = [],
-      lights = [],
-      objects = [];
+      palette = [];
     const counters = {
       ...matrix,
       matrixMs,
@@ -283,6 +285,13 @@ export class SceneSync {
       extractionCandidates: 0,
       extractionEdits: 0,
       extractionBytes: 0,
+      extractionLayerEdits: 0,
+      extractionMapped: 0,
+      frameCaptured: 0,
+      frameTests: 0,
+      frameReused: 0,
+      frameScanned: 0,
+      frameBytes: 0,
       transferCalls: matrix.matrixCalls,
       transferBytes: matrix.matrixBytes,
       boundBatches: 0,
@@ -354,9 +363,17 @@ export class SceneSync {
       fragmentAO: 0,
       vertexAO: 0,
     };
-    for (const b of this.#resources.batches.values()) b.objects.length = 0;
-    let daylight;
-    this.#tree.visit(scene, counters, (object) => {
+    for (const b of this.#resources.batches.values()) {
+      b.objects.length = 0;
+      b.frameSpan = null;
+    }
+    const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
+    const collection = tree && !backend.includeInvisible
+      ? this.#tree.collect(scene, camera, counters)
+      : null;
+    const { lights = [], objects = [] } = collection ?? {};
+    let daylight = collection?.daylight;
+    if (!collection) this.#tree.visit(scene, counters, (object) => {
       if (!object.layers.test(camera.layers)) return;
       if (object.isSky && object.tideAtmosphere) {
         if (daylight) fail('Only one procedural sky may be visible per camera');
@@ -374,6 +391,13 @@ export class SceneSync {
             (o.isMesh || o.isLine || o.isPoints || o.isSprite)) objects.push(o);
       });
     }
+    const incremental =
+      !diagnostic && !target && !direct && !scene.overrideMaterial &&
+      !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
+    const plan = this.#frames.begin(
+      incremental && collection && tree.matchesFrame && !matrix.matrixFallbacks ? objects : null,
+      shadows, exposure, !!layer, collection?.topology,
+    );
     const collected = info?.measurePhases ? clock() : null;
     const materialRows = [];
     clippingRow(renderer?.clippingPlanes, materialRows);
@@ -385,7 +409,7 @@ export class SceneSync {
       background,
       lights,
       shadows,
-      objects,
+      plan?.probes ?? objects,
       fast,
       counters,
       renderer?.lighting?.isDynamicLighting === true,
@@ -421,8 +445,8 @@ export class SceneSync {
       this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       camera.coordinateSystem,
     );
-    const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
-    const visible = backend.includeInvisible
+    const replay = this.#frames.validate(plan, tree, frustum, shadowVolume, counters);
+    const visible = backend.includeInvisible || replay
       ? null
       : this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     const tested = info?.measurePhases ? clock() : null;
@@ -431,15 +455,16 @@ export class SceneSync {
     const solid = direct && (scene.backgroundNode?.value ?? scene.background);
     const sky = skyMesh(scene, camera, exposure, daylight, cubeSky, renderer?.toneMapping, solid);
     if (daylight) materialRows.push(16777240, 0, ...daylight.tideAtmosphere());
-    if (sky) objects.push(sky);
-    const worldCount = objects.length;
+    const extraObjects = sky ? [sky] : [];
+    const worldCount = objects.length + extraObjects.length;
     if (overlay?.children.length) {
       overlay.updateMatrixWorld();
       overlay.traverseVisible((mesh) => {
-        if (mesh.isMesh && mesh.layers.test(camera.layers)) objects.push(mesh);
+        if (mesh.isMesh && mesh.layers.test(camera.layers)) extraObjects.push(mesh);
       });
     }
-    counters.overlayMeshes = objects.length - worldCount;
+    const drawCount = objects.length + extraObjects.length;
+    counters.overlayMeshes = drawCount - worldCount;
     const startOrder = view.length;
     const sortSources = [];
     let programs;
@@ -516,13 +541,16 @@ export class SceneSync {
     // Lifetime is exactly one draw. Material.version misses direct edits
     // and texture changes. Never carry these results across cameras/passes.
     const surfaces = new Map();
-    const incremental =
-      !diagnostic && !target && !direct && !scene.overrideMaterial &&
-      !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
 
     let nodeSurfaces, groups;
-    for (let index = 0; index < objects.length; index++) {
-      let object = objects[index];
+    for (let index = 0; index < drawCount; index++) {
+      const span = replay && plan.spans[index];
+      if (span) {
+        index += replaySpan(span, this.#resources, register, pass, counters) - 1;
+        continue;
+      }
+      if (index < objects.length) counters.frameScanned++;
+      let object = index < objects.length ? objects[index] : extraObjects[index - objects.length];
       const original = object;
       const screen = index >= worldCount;
       const state = screen || sky === object ? 1 : visible?.[index];
@@ -888,6 +916,7 @@ export class SceneSync {
         b.start = start;
         b.count = count;
         b.material = m;
+        b.frameRow = entry;
         // A double-sided glass mesh contributes its back faces to a
         // separate transmission pass, even with a mirrored parent.
         b.glassFaces = m.transmission > 0 && side === DoubleSide ? (mirrored ? -1 : 1) : 0;
@@ -1074,7 +1103,13 @@ export class SceneSync {
               : none,
           )
         : backend.render(width, height, view, palette);
-    if (!accepted) return;
+    if (!accepted) {
+      this.#frames.reset();
+      return;
+    }
+    if (plan && !plan.spans &&
+        (!shadowVolume || shadowVolume.intersectsObject === Frustum.prototype.intersectsObject))
+      this.#frames.capture(plan, this.#resources, visible, counters);
     if (!target && backend.render_materials) this.#committed = { backend, styles };
     const submitted = clock();
     info.render.frame++;
@@ -1105,6 +1140,7 @@ export class SceneSync {
       counters.environmentMap !== 'pending' &&
       !counters.customHooks &&
       !counters.bakedShaders &&
+      (!sky || (sky.isMesh && !sky.material?.isShaderMaterial && !sky.material?.isNodeMaterial)) &&
       objects.every(
         (o) =>
           o.isMesh &&

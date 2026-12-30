@@ -415,6 +415,108 @@ function probe(T, TransformSync, Visibility) {
   };
 }
 
+function probeCollect(T, TransformSync) {
+  const sync = new TransformSync();
+  const scene = new T.Scene();
+  const root = new T.Group();
+  const sun = new T.AmbientLight();
+  const items = [new T.Mesh(), new T.Line(), new T.Points(), new T.Sprite()];
+  const sky = new T.Mesh();
+  sky.isSky = true;
+  sky.tideAtmosphere = () => [];
+  scene.add(root, sun, sky);
+  root.add(...items);
+  root.layers.disableAll();
+  const a = new T.PerspectiveCamera(), b = new T.PerspectiveCamera();
+  b.layers.set(31);
+  const original = items[0].layers;
+  items[1].layers = original;
+  function check(ok, name) {
+    if (!ok) throw Error('Layered scene extraction: ' + name);
+  }
+  function draw(camera = a, fallback = false) {
+    const counters = {
+      ...sync.update(__native, scene),
+      nodesVisited: 0, extractionPasses: 0, extractionReuses: 0,
+      extractionMapped: 0, extractionLayerEdits: 0, transferCalls: 0, transferBytes: 0,
+    };
+    const view = sync.collect(scene, camera, counters);
+    if (fallback) {
+      check(view === null, 'expected public traversal');
+      return;
+    }
+    check(!!view, 'expected native scene');
+    const objects = [], lights = [];
+    let daylight, count = 0;
+    scene.traverseVisible((node) => {
+      count++;
+      if (!node.layers.test(camera.layers)) return;
+      if (node.isSky && node.tideAtmosphere) daylight = node;
+      else if (node.isLight) lights.push(node);
+      else if (node.isMesh || node.isLine || node.isPoints || node.isSprite) objects.push(node);
+    });
+    const same = (xs, ys) => xs.length === ys.length && xs.every((x, i) => x === ys[i]);
+    check(count === counters.nodesVisited && same(view.objects, objects) &&
+      same(view.lights, lights) && view.daylight === daylight, 'public traversal parity');
+    return { ...view, counters };
+  }
+  const first = draw();
+  items[0].position.x = 3;
+  const idle = draw();
+  check(first.objects === idle.objects && first.lights === idle.lights &&
+    idle.counters.transferCalls === 0 && idle.counters.extractionMapped === 0, 'reuse');
+  original.set(31);
+  const shared = draw();
+  check(shared.counters.extractionLayerEdits === 2 && shared.objects !== idle.objects, 'shared');
+  draw(b);
+  items[0].layers = new T.Layers();
+  draw(b);
+  original.mask = -1;
+  check(draw().counters.extractionLayerEdits === 1, 'replace layers');
+  root.visible = false;
+  const hidden = draw();
+  items[0].layers.disableAll();
+  items[1].visible = false;
+  check(draw().objects === hidden.objects, 'hidden edit');
+  root.visible = true;
+  draw();
+  root.children = root.children.slice().reverse();
+  draw();
+  scene.add(items[2]);
+  draw();
+  sun.layers.test = () => false;
+  draw(a, true);
+  delete sun.layers.test;
+  draw();
+  const custom = new T.Layers();
+  Object.defineProperty(custom, 'mask', { get() { return 1; } });
+  sun.layers = custom;
+  draw(a, true);
+  sun.layers = new T.Layers();
+  draw();
+  const customCamera = new T.PerspectiveCamera();
+  customCamera.layers = custom;
+  draw(customCamera, true);
+  const dynamic = new T.Group();
+  Object.defineProperty(dynamic, 'isMesh', { get() { throw Error('dynamic type getter'); } });
+  scene.add(dynamic);
+  draw(a, true);
+  scene.remove(dynamic);
+  const sky2 = new T.Mesh();
+  sky2.isSky = true;
+  sky2.tideAtmosphere = sky.tideAtmosphere;
+  scene.add(sky2);
+  draw(a, true);
+  sky2.visible = false;
+  draw();
+  root.traverseVisible = function (visit) { visit(this); };
+  draw(a, true);
+  delete root.traverseVisible;
+  scene.remove(sky2);
+  draw();
+  return { initial: first.counters, idle: idle.counters, shared: shared.counters };
+}
+
 const core = process.env.THREE_DIR
   ? resolve(process.env.THREE_DIR, 'build/three.core.js')
   : resolve('target/tide3d-three/three.core.js');
@@ -425,7 +527,12 @@ const result = await build({
   import * as T from './three.core.js';
   import { TransformSync } from './tree.js';
   import { Visibility } from './visibility.js';
-  (${probe})(T,TransformSync,Visibility);`,
+  try {
+    (${probe})(T,TransformSync,Visibility);
+    globalThis.__tideReplayProbe.layered = (${probeCollect})(T,TransformSync);
+  } catch (err) {
+    globalThis.__tideReplayProbe = { same: false, error: String(err), stack: err.stack };
+  }`,
   },
   plugins: [
     {

@@ -124,6 +124,9 @@ function replay() {
           const { collectMs, viewMs, classifyMs, nodesVisited } = tide;
           profile.renderPhases.push({
             materialMs, overlayMs, renderMs, collectMs, viewMs, classifyMs, nodesVisited,
+            frameScanned: tide.frameScanned, frameReused: tide.frameReused,
+            frameCaptured: tide.frameCaptured, frameBytes: tide.frameBytes,
+            extractionMapped: tide.extractionMapped,
             backendMs: tide.submitMs, transferBytes: tide.transferBytes, instanceBytes: tide.instanceBytes,
           });
         }

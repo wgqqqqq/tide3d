@@ -105,6 +105,7 @@ export class MeshMembership {
     resources.batch(link.key, b.backend, object, null, m, false, pass);
     if (!b.objects.length) {
       b.slot = entry.slot;
+      b.frameRow = entry;
       b.instanceCount = 0;
     }
     b.objects.push(object);

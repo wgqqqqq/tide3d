@@ -94,6 +94,11 @@ function prepareLayout(source, { sharedFields, lazyMatrices }) {
         'if (x === localTransform) { ' + init.join(' ') + ' return; }\n' +
         prefix.slice(assignment);
     }
+    // The native SDK shares mask accessors just like local vectors. Keep
+    // older bundles without a mask hook on the ordinary constructor path.
+    prefix = prefix.replace('this.mask = 1 | 0;',
+      'const layout = Object3D[Symbol.for("tide3d.objectLayout")]; ' +
+      'if (layout?.mask) layout.mask(this, 1); else this.mask = 1 | 0;');
     prefix += '\n' + localTransform + '\n';
     const locals = [
       ['position', 'new Vector3()', 'new Vector3(localTransform, layout.vector, 0)'],
@@ -108,13 +113,14 @@ function prepareLayout(source, { sharedFields, lazyMatrices }) {
     body = body.replace('super();', 'super();\nconst layout = Object3D[Symbol.for("tide3d.objectLayout")];');
     let count = 0;
     body = body.replace(
-      /this\.(parent|children|matrixAutoUpdate|matrixWorldAutoUpdate|matrixWorldNeedsUpdate|matrix|matrixWorld|pivot|visible) = ([^;]*);/g,
+      /this\.(parent|children|matrixAutoUpdate|matrixWorldAutoUpdate|matrixWorldNeedsUpdate|matrix|matrixWorld|pivot|visible|layers) = ([^;]*);/g,
       (line, key, expr) => {
         count++;
-        return "if (layout) layout.node(this, '" + key + "', " + expr + '); else ' + line;
+        const hook = key === 'layers' ? 'layout?.mask' : 'layout';
+        return "if (" + hook + ") layout.node(this, '" + key + "', " + expr + '); else ' + line;
       },
     );
-    if (count !== 9) return source;
+    if (count !== 10) return source;
   }
   if (lazyMatrices) {
     prefix += '\n' + deferredMatrix + '\n';

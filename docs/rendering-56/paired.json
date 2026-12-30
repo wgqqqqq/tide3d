@@ -1,0 +1,2812 @@
+{
+  "parent": "c4e5729e32e5a8a1f14a10a5eda9d3649d2f3baf",
+  "seed": 42,
+  "resolution": [
+    640,
+    400
+  ],
+  "frozen": {
+    "A": {
+      "id": "dd289425169d425b9013a81b4aa64c75b0e0b13a919425c888f8628f242dfa9f",
+      "artifacts": {
+        "target/r55/host/release/tide-agent": "e03175ee529a80d81b3fa2f6f5e8b9e73fa2193295d49faab1c31769446e1b4a",
+        "target/r55/host/tide3d-three/backend.js": "1ebea7d65e327684de5889468013ccc2f00f55f59b8e1cd8c23a4c195fdd78eb",
+        "target/r55/host/tide3d-three/backend_bg.wasm": "4273613a3f595063a20f7a108cb70291f320a837486fb022e3504cafb3ef5ff8"
+      }
+    },
+    "B": {
+      "id": "f00c5f96ee1e24aa2a672e2fb8fb42cede9bf0b850f891b0d0a1d171426ad010",
+      "artifacts": {
+        "target/r56/host/release/tide-agent": "4c0288293d4abd9a3ab041306faf80f624d24e3e9b4061ced9c78288dfae858b",
+        "target/r56/host/tide3d-three/backend.js": "1ebea7d65e327684de5889468013ccc2f00f55f59b8e1cd8c23a4c195fdd78eb",
+        "target/r56/host/tide3d-three/backend_bg.wasm": "316a434f8ef8e9588c9d83045ea9516d84b7b01ec3de71b90c7469c044e83255"
+      }
+    },
+    "preview": {
+      "id": "fc24d91c27f2ce138971d87941d0a31dd5acf4c74ddd865d79540d86559667eb",
+      "artifacts": {
+        "target/r56/host/release/tide-agent": "4fc3c1cad1159eeb68e716cc8aec19d7c53cb741f777b40ddcd056715ee65642",
+        "target/r56/host/tide3d-three/backend.js": "1ebea7d65e327684de5889468013ccc2f00f55f59b8e1cd8c23a4c195fdd78eb",
+        "target/r56/host/tide3d-three/backend_bg.wasm": "316a434f8ef8e9588c9d83045ea9516d84b7b01ec3de71b90c7469c044e83255"
+      }
+    }
+  },
+  "summary": {
+    "last-oil": {
+      "A-macos-paced": {
+        "n": 2,
+        "cpuMs": 4.0678,
+        "fullMs": 7.521850000000001,
+        "renderMs": 2.7596,
+        "classifyMs": 0.93275,
+        "batchMs": 1.4473,
+        "syncMs": 0.72355,
+        "p95": 11.58465
+      },
+      "A-macos-continuous": {
+        "n": 4,
+        "cpuMs": 1.105,
+        "fullMs": 2.553,
+        "p95": 4.6285
+      },
+      "A-web-paced": {
+        "n": 1,
+        "cpuMs": 1.4,
+        "fullMs": 5.65,
+        "renderMs": 1,
+        "classifyMs": 0.2,
+        "batchMs": 0.3,
+        "syncMs": 0.2,
+        "p95": 10.8
+      },
+      "A-web-continuous": {
+        "n": 1,
+        "cpuMs": 0.4,
+        "fullMs": 2.2,
+        "p95": 4.8
+      },
+      "B-macos-paced": {
+        "n": 2,
+        "cpuMs": 3.42185,
+        "fullMs": 7.25175,
+        "renderMs": 2.18055,
+        "classifyMs": 0.6637,
+        "batchMs": 1.0693000000000001,
+        "syncMs": 0.6005,
+        "p95": 12.24455
+      },
+      "B-macos-continuous": {
+        "n": 4,
+        "cpuMs": 0.9989999999999999,
+        "fullMs": 2.438,
+        "p95": 4.698
+      },
+      "B-web-paced": {
+        "n": 1,
+        "cpuMs": 1.7,
+        "fullMs": 6.15,
+        "renderMs": 1.3,
+        "classifyMs": 0.2,
+        "batchMs": 0.3,
+        "syncMs": 0.3,
+        "p95": 8.6
+      },
+      "B-web-continuous": {
+        "n": 1,
+        "cpuMs": 0.4,
+        "fullMs": 2,
+        "p95": 4
+      }
+    },
+    "orbit-foundry": {
+      "A-macos-paced": {
+        "n": 2,
+        "cpuMs": 3.97215,
+        "fullMs": 7.21415,
+        "renderMs": 2.61715,
+        "classifyMs": 0.9539,
+        "batchMs": 1.55185,
+        "syncMs": 0.73125,
+        "p95": 13.03435
+      },
+      "A-macos-continuous": {
+        "n": 4,
+        "cpuMs": 1.5745,
+        "fullMs": 3.118,
+        "p95": 5.4295
+      },
+      "A-web-paced": {
+        "n": 1,
+        "cpuMs": 1.7,
+        "fullMs": 5.35,
+        "renderMs": 1.3,
+        "classifyMs": 0.2,
+        "batchMs": 0.3,
+        "syncMs": 0.4,
+        "p95": 8.9
+      },
+      "A-web-continuous": {
+        "n": 1,
+        "cpuMs": 0.3,
+        "fullMs": 1.9,
+        "p95": 3.7
+      },
+      "B-macos-paced": {
+        "n": 2,
+        "cpuMs": 4.07085,
+        "fullMs": 7.03045,
+        "renderMs": 2.26885,
+        "classifyMs": 0.73275,
+        "batchMs": 1.1259000000000001,
+        "syncMs": 0.77895,
+        "p95": 12.7893
+      },
+      "B-macos-continuous": {
+        "n": 4,
+        "cpuMs": 1.3250000000000002,
+        "fullMs": 2.675,
+        "p95": 5.3825
+      },
+      "B-web-paced": {
+        "n": 1,
+        "cpuMs": 1.6,
+        "fullMs": 5.1,
+        "renderMs": 1.3,
+        "classifyMs": 0.2,
+        "batchMs": 0.3,
+        "syncMs": 0.4,
+        "p95": 8.3
+      },
+      "B-web-continuous": {
+        "n": 1,
+        "cpuMs": 0.4,
+        "fullMs": 2,
+        "p95": 3.8
+      }
+    }
+  },
+  "samples": {
+    "last-oil": {
+      "A1": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.9125,
+          "median": 4.0724,
+          "p95": 5.1902,
+          "p99": 5.7678,
+          "max": 25.3235
+        },
+        "fullMs": {
+          "mean": 7.6549,
+          "median": 7.3455,
+          "p95": 11.5537,
+          "p99": 14.0398,
+          "max": 36.6253
+        },
+        "logicMs": {
+          "mean": 0.433,
+          "median": 0.4455,
+          "p95": 0.6434,
+          "p99": 0.7523,
+          "max": 1.1436
+        },
+        "batchMs": {
+          "mean": 1.3597,
+          "median": 1.4449,
+          "p95": 1.8339,
+          "p99": 2.2909,
+          "max": 2.3667
+        },
+        "syncMs": {
+          "mean": 0.8009,
+          "median": 0.7485,
+          "p95": 1.2585,
+          "p99": 1.7029,
+          "max": 6.1141
+        },
+        "renderMs": {
+          "mean": 2.6695,
+          "median": 2.7834,
+          "p95": 3.5835,
+          "p99": 4.2126,
+          "max": 13.5695
+        },
+        "classifyMs": {
+          "mean": 0.8659,
+          "median": 0.9361,
+          "p95": 1.2062,
+          "p99": 1.3345,
+          "max": 1.4434
+        },
+        "completedFps": 59.8287,
+        "overBudget": 2,
+        "longIntervals": 1,
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "bytes": 63467,
+          "updates": 28,
+          "frameTests": null,
+          "matrixScanned": 51
+        }
+      },
+      "B1": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.4026,
+          "median": 3.2222,
+          "p95": 5.402,
+          "p99": 8.8271,
+          "max": 20.487
+        },
+        "fullMs": {
+          "mean": 7.425,
+          "median": 6.9347,
+          "p95": 11.4911,
+          "p99": 18.0113,
+          "max": 28.4993
+        },
+        "logicMs": {
+          "mean": 0.382,
+          "median": 0.377,
+          "p95": 0.5999,
+          "p99": 1.0534,
+          "max": 1.1878
+        },
+        "batchMs": {
+          "mean": 1.0348,
+          "median": 1.0416,
+          "p95": 1.6692,
+          "p99": 2.4992,
+          "max": 3.7908
+        },
+        "syncMs": {
+          "mean": 0.6919,
+          "median": 0.5626,
+          "p95": 1.2735,
+          "p99": 2.163,
+          "max": 5.0899
+        },
+        "renderMs": {
+          "mean": 2.2084,
+          "median": 2.044,
+          "p95": 3.6493,
+          "p99": 6.6447,
+          "max": 11.2104
+        },
+        "classifyMs": {
+          "mean": 0.6297,
+          "median": 0.6474,
+          "p95": 1.0483,
+          "p99": 1.5016,
+          "max": 1.8091
+        },
+        "completedFps": 59.9694,
+        "overBudget": 3,
+        "longIntervals": 1,
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 57,
+            "total": 5926,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 48,
+            "total": 10757,
+            "active": 226
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 323,
+            "active": 7
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 103824,
+            "active": 230
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 212,
+            "active": 3
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "bytes": 63416,
+          "updates": 28,
+          "frameTests": 48,
+          "matrixScanned": 52
+        }
+      },
+      "B2": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.6433,
+          "median": 3.6215,
+          "p95": 5.5242,
+          "p99": 11.3179,
+          "max": 28.9613
+        },
+        "fullMs": {
+          "mean": 8.1677,
+          "median": 7.5688,
+          "p95": 12.998,
+          "p99": 22.4287,
+          "max": 33.3257
+        },
+        "logicMs": {
+          "mean": 0.4115,
+          "median": 0.4212,
+          "p95": 0.6335,
+          "p99": 1.1789,
+          "max": 1.711
+        },
+        "batchMs": {
+          "mean": 1.1601,
+          "median": 1.097,
+          "p95": 1.7677,
+          "p99": 3.1654,
+          "max": 22.1555
+        },
+        "syncMs": {
+          "mean": 0.7187,
+          "median": 0.6384,
+          "p95": 1.1903,
+          "p99": 2.1413,
+          "max": 4.4247
+        },
+        "renderMs": {
+          "mean": 2.3758,
+          "median": 2.3171,
+          "p95": 3.7068,
+          "p99": 7.4964,
+          "max": 25.1951
+        },
+        "classifyMs": {
+          "mean": 0.7436,
+          "median": 0.68,
+          "p95": 1.096,
+          "p99": 2.2255,
+          "max": 21.1164
+        },
+        "completedFps": 59.3795,
+        "overBudget": 3,
+        "longIntervals": 2,
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 57,
+            "total": 5926,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 48,
+            "total": 10757,
+            "active": 226
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 323,
+            "active": 7
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 103824,
+            "active": 230
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 212,
+            "active": 3
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "bytes": 63416,
+          "updates": 28,
+          "frameTests": 48,
+          "matrixScanned": 52
+        }
+      },
+      "A2": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.9139,
+          "median": 4.0632,
+          "p95": 5.2824,
+          "p99": 5.7712,
+          "max": 18.1915
+        },
+        "fullMs": {
+          "mean": 8.147,
+          "median": 7.6982,
+          "p95": 11.6156,
+          "p99": 13.7745,
+          "max": 27.2669
+        },
+        "logicMs": {
+          "mean": 0.4701,
+          "median": 0.4731,
+          "p95": 0.6625,
+          "p99": 1.0918,
+          "max": 1.2306
+        },
+        "batchMs": {
+          "mean": 1.3686,
+          "median": 1.4497,
+          "p95": 1.8352,
+          "p99": 2.0779,
+          "max": 2.2587
+        },
+        "syncMs": {
+          "mean": 0.7502,
+          "median": 0.6986,
+          "p95": 1.1745,
+          "p99": 1.4786,
+          "max": 4.4888
+        },
+        "renderMs": {
+          "mean": 2.621,
+          "median": 2.7358,
+          "p95": 3.5762,
+          "p99": 4.1849,
+          "max": 10.2507
+        },
+        "classifyMs": {
+          "mean": 0.8679,
+          "median": 0.9294,
+          "p95": 1.214,
+          "p99": 1.3215,
+          "max": 1.4083
+        },
+        "completedFps": 59.9814,
+        "overBudget": 1,
+        "longIntervals": 1,
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "bytes": 63467,
+          "updates": 28,
+          "frameTests": null,
+          "matrixScanned": 51
+        }
+      },
+      "A3": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.098,
+          "p95": 1.34
+        },
+        "fullMs": {
+          "p50": 2.543,
+          "p95": 4.254
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63864,
+          "updates": 28,
+          "frameTests": null,
+          "matrixScanned": 37
+        }
+      },
+      "B3": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.979,
+          "p95": 1.338
+        },
+        "fullMs": {
+          "p50": 2.427,
+          "p95": 4.653
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63800,
+          "updates": 28,
+          "frameTests": 61,
+          "matrixScanned": 38
+        }
+      },
+      "B4": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.007,
+          "p95": 1.98
+        },
+        "fullMs": {
+          "p50": 2.43,
+          "p95": 4.688
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63800,
+          "updates": 28,
+          "frameTests": 61,
+          "matrixScanned": 38
+        }
+      },
+      "A4": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.106,
+          "p95": 1.356
+        },
+        "fullMs": {
+          "p50": 2.558,
+          "p95": 4.585
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63864,
+          "updates": 28,
+          "frameTests": null,
+          "matrixScanned": 37
+        }
+      },
+      "B7": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.991,
+          "p95": 2.024
+        },
+        "fullMs": {
+          "p50": 2.451,
+          "p95": 4.867
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63800,
+          "updates": 28,
+          "frameTests": 61,
+          "matrixScanned": 38
+        }
+      },
+      "A7": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.115,
+          "p95": 1.506
+        },
+        "fullMs": {
+          "p50": 2.555,
+          "p95": 4.876
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63864,
+          "updates": 28,
+          "frameTests": null,
+          "matrixScanned": 37
+        }
+      },
+      "A8": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.104,
+          "p95": 1.407
+        },
+        "fullMs": {
+          "p50": 2.551,
+          "p95": 4.672
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63864,
+          "updates": 28,
+          "frameTests": null,
+          "matrixScanned": 37
+        }
+      },
+      "B8": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.008,
+          "p95": 1.891
+        },
+        "fullMs": {
+          "p50": 2.446,
+          "p95": 4.708
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 63800,
+          "updates": 28,
+          "frameTests": 61,
+          "matrixScanned": 38
+        }
+      },
+      "A5": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "3005433c911a4f097b275d5bd888c0e95792e2192a7cc461804320d0fb2d8fee",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 1.5625,
+          "median": 1.4,
+          "p95": 2.4,
+          "p99": 2.8,
+          "max": 28.4
+        },
+        "fullMs": {
+          "mean": 6.4433,
+          "median": 5.65,
+          "p95": 10.8,
+          "p99": 17,
+          "max": 108.2
+        },
+        "logicMs": {
+          "mean": 0.2671,
+          "median": 0.3,
+          "p95": 0.4,
+          "p99": 0.6,
+          "max": 0.8
+        },
+        "batchMs": {
+          "mean": 0.2913,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 0.6,
+          "max": 2.5
+        },
+        "syncMs": {
+          "mean": 0.2671,
+          "median": 0.2,
+          "p95": 0.5,
+          "p99": 0.9,
+          "max": 4.3
+        },
+        "renderMs": {
+          "mean": 1.175,
+          "median": 1,
+          "p95": 1.8,
+          "p99": 2.2,
+          "max": 26.9
+        },
+        "classifyMs": {
+          "mean": 0.1771,
+          "median": 0.2,
+          "p95": 0.3,
+          "p99": 0.4,
+          "max": 1.7
+        },
+        "completedFps": 58.6854,
+        "overBudget": 3,
+        "longIntervals": 1,
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "bytes": 65588,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 0
+        }
+      },
+      "B5": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "3005433c911a4f097b275d5bd888c0e95792e2192a7cc461804320d0fb2d8fee",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 1.8329,
+          "median": 1.7,
+          "p95": 2.6,
+          "p99": 2.9,
+          "max": 25.4
+        },
+        "fullMs": {
+          "mean": 6.59,
+          "median": 6.15,
+          "p95": 8.6,
+          "p99": 13.5,
+          "max": 77
+        },
+        "logicMs": {
+          "mean": 0.3021,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 0.6,
+          "max": 0.6
+        },
+        "batchMs": {
+          "mean": 0.3408,
+          "median": 0.3,
+          "p95": 0.6,
+          "p99": 0.7,
+          "max": 2.2
+        },
+        "syncMs": {
+          "mean": 0.3192,
+          "median": 0.3,
+          "p95": 0.6,
+          "p99": 0.9,
+          "max": 3.9
+        },
+        "renderMs": {
+          "mean": 1.3746,
+          "median": 1.3,
+          "p95": 1.9,
+          "p99": 2.3,
+          "max": 24.2
+        },
+        "classifyMs": {
+          "mean": 0.2046,
+          "median": 0.2,
+          "p95": 0.3,
+          "p99": 0.4,
+          "max": 1.3
+        },
+        "completedFps": 59.1512,
+        "overBudget": 1,
+        "longIntervals": 1,
+        "layout": {
+          "frameScanned": {
+            "p50": 70,
+            "p95": 70,
+            "total": 16683,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "bytes": 65588,
+          "updates": 0,
+          "frameTests": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A6": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.2,
+          "p95": 4.8
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 66960,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 0
+        }
+      },
+      "B6": {
+        "buildId": "e2d5583b0db0df2766134b3bb67a4a28921e4b9e6cfe1d7fc0cb852fc737eafb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2,
+          "p95": 4
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "bytes": 66960,
+          "updates": 0,
+          "frameTests": 0,
+          "matrixScanned": 0
+        }
+      }
+    },
+    "orbit-foundry": {
+      "A1": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.3667,
+          "median": 4.2017,
+          "p95": 6.2955,
+          "p99": 14.2976,
+          "max": 34.1372
+        },
+        "fullMs": {
+          "mean": 8.0536,
+          "median": 7.2057,
+          "p95": 13.7224,
+          "p99": 18.5426,
+          "max": 38.1149
+        },
+        "logicMs": {
+          "mean": 0.6061,
+          "median": 0.3612,
+          "p95": 1.721,
+          "p99": 2.2938,
+          "max": 2.6745
+        },
+        "batchMs": {
+          "mean": 1.7359,
+          "median": 1.7033,
+          "p95": 2.7167,
+          "p99": 4.4016,
+          "max": 6.21
+        },
+        "syncMs": {
+          "mean": 0.8533,
+          "median": 0.7446,
+          "p95": 1.3755,
+          "p99": 4.6338,
+          "max": 6.5568
+        },
+        "renderMs": {
+          "mean": 2.8394,
+          "median": 2.7595,
+          "p95": 4.1486,
+          "p99": 9.323,
+          "max": 14.9048
+        },
+        "classifyMs": {
+          "mean": 1.0674,
+          "median": 1.0218,
+          "p95": 1.6774,
+          "p99": 1.8737,
+          "max": 4.6298
+        },
+        "completedFps": 59.8184,
+        "overBudget": 5,
+        "longIntervals": 1,
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "bytes": 322342,
+          "updates": 34,
+          "frameTests": null,
+          "matrixScanned": 61
+        }
+      },
+      "B1": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.3433,
+          "median": 4.2877,
+          "p95": 6.3595,
+          "p99": 8.6541,
+          "max": 30.6744
+        },
+        "fullMs": {
+          "mean": 7.0818,
+          "median": 6.6903,
+          "p95": 12.0521,
+          "p99": 15.7734,
+          "max": 40.3577
+        },
+        "logicMs": {
+          "mean": 0.6472,
+          "median": 0.3701,
+          "p95": 1.7379,
+          "p99": 2.0301,
+          "max": 4.6215
+        },
+        "batchMs": {
+          "mean": 1.3063,
+          "median": 1.2759,
+          "p95": 2.0864,
+          "p99": 3.4115,
+          "max": 6.7107
+        },
+        "syncMs": {
+          "mean": 0.8566,
+          "median": 0.8043,
+          "p95": 1.3955,
+          "p99": 1.9522,
+          "max": 3.2882
+        },
+        "renderMs": {
+          "mean": 2.5596,
+          "median": 2.4449,
+          "p95": 4.0595,
+          "p99": 8.09,
+          "max": 14.1385
+        },
+        "classifyMs": {
+          "mean": 0.8265,
+          "median": 0.8282,
+          "p95": 1.3172,
+          "p99": 1.7968,
+          "max": 2.0498
+        },
+        "completedFps": 59.7536,
+        "overBudget": 2,
+        "longIntervals": 1,
+        "layout": {
+          "frameScanned": {
+            "p50": 12,
+            "p95": 204,
+            "total": 6286,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 192,
+            "p95": 196,
+            "total": 42862,
+            "active": 222
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1552,
+            "active": 8
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 149904,
+            "active": 222
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1692,
+            "active": 8
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "bytes": 322368,
+          "updates": 31,
+          "frameTests": 191,
+          "matrixScanned": 69
+        }
+      },
+      "B2": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.0242,
+          "median": 3.854,
+          "p95": 6.4389,
+          "p99": 9.762,
+          "max": 28.1046
+        },
+        "fullMs": {
+          "mean": 7.9379,
+          "median": 7.3706,
+          "p95": 13.5265,
+          "p99": 16.4153,
+          "max": 32.5183
+        },
+        "logicMs": {
+          "mean": 0.6421,
+          "median": 0.3475,
+          "p95": 1.5969,
+          "p99": 1.9322,
+          "max": 4.7949
+        },
+        "batchMs": {
+          "mean": 1.1645,
+          "median": 0.9759,
+          "p95": 2.2049,
+          "p99": 4.037,
+          "max": 6.6519
+        },
+        "syncMs": {
+          "mean": 0.8306,
+          "median": 0.7536,
+          "p95": 1.4223,
+          "p99": 2.2889,
+          "max": 3.5417
+        },
+        "renderMs": {
+          "mean": 2.355,
+          "median": 2.0928,
+          "p95": 4.266,
+          "p99": 7.4406,
+          "max": 14.2238
+        },
+        "classifyMs": {
+          "mean": 0.7306,
+          "median": 0.6373,
+          "p95": 1.389,
+          "p99": 1.7305,
+          "max": 2.1347
+        },
+        "completedFps": 59.8851,
+        "overBudget": 2,
+        "longIntervals": 1,
+        "layout": {
+          "frameScanned": {
+            "p50": 12,
+            "p95": 204,
+            "total": 6286,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 192,
+            "p95": 196,
+            "total": 42862,
+            "active": 222
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1552,
+            "active": 8
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 149904,
+            "active": 222
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1692,
+            "active": 8
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "bytes": 322368,
+          "updates": 31,
+          "frameTests": 191,
+          "matrixScanned": 69
+        }
+      },
+      "A2": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.0705,
+          "median": 3.7426,
+          "p95": 6.2108,
+          "p99": 9.518,
+          "max": 27.8074
+        },
+        "fullMs": {
+          "mean": 7.8441,
+          "median": 7.2226,
+          "p95": 12.3463,
+          "p99": 20.7043,
+          "max": 32.8283
+        },
+        "logicMs": {
+          "mean": 0.5881,
+          "median": 0.3181,
+          "p95": 1.6127,
+          "p99": 1.7608,
+          "max": 2.8785
+        },
+        "batchMs": {
+          "mean": 1.6334,
+          "median": 1.4004,
+          "p95": 2.688,
+          "p99": 5.2155,
+          "max": 21.2712
+        },
+        "syncMs": {
+          "mean": 0.8077,
+          "median": 0.7179,
+          "p95": 1.4546,
+          "p99": 1.953,
+          "max": 3.6431
+        },
+        "renderMs": {
+          "mean": 2.6627,
+          "median": 2.4748,
+          "p95": 4.0499,
+          "p99": 7.5591,
+          "max": 24.1538
+        },
+        "classifyMs": {
+          "mean": 0.9742,
+          "median": 0.886,
+          "p95": 1.6917,
+          "p99": 1.9255,
+          "max": 4.0286
+        },
+        "completedFps": 59.62,
+        "overBudget": 3,
+        "longIntervals": 2,
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "bytes": 322342,
+          "updates": 34,
+          "frameTests": null,
+          "matrixScanned": 61
+        }
+      },
+      "A3": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.631,
+          "p95": 2.786
+        },
+        "fullMs": {
+          "p50": 3.357,
+          "p95": 5.533
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 8000,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 8
+        }
+      },
+      "B3": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.37,
+          "p95": 3.232
+        },
+        "fullMs": {
+          "p50": 2.77,
+          "p95": 5.327
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 7804,
+          "updates": 0,
+          "frameTests": 185,
+          "matrixScanned": 19
+        }
+      },
+      "B4": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.28,
+          "p95": 2.394
+        },
+        "fullMs": {
+          "p50": 2.549,
+          "p95": 5.438
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 7804,
+          "updates": 0,
+          "frameTests": 185,
+          "matrixScanned": 19
+        }
+      },
+      "A4": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.647,
+          "p95": 4.698
+        },
+        "fullMs": {
+          "p50": 3.284,
+          "p95": 8.476
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 8000,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 8
+        }
+      },
+      "B7": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.378,
+          "p95": 3.206
+        },
+        "fullMs": {
+          "p50": 2.78,
+          "p95": 6.346
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 7804,
+          "updates": 0,
+          "frameTests": 185,
+          "matrixScanned": 19
+        }
+      },
+      "A7": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.515,
+          "p95": 2.426
+        },
+        "fullMs": {
+          "p50": 2.933,
+          "p95": 5.139
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 8000,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 8
+        }
+      },
+      "A8": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.518,
+          "p95": 2.538
+        },
+        "fullMs": {
+          "p50": 2.952,
+          "p95": 5.326
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 8000,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 8
+        }
+      },
+      "B8": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.248,
+          "p95": 3.248
+        },
+        "fullMs": {
+          "p50": 2.58,
+          "p95": 5.226
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 7804,
+          "updates": 0,
+          "frameTests": 185,
+          "matrixScanned": 19
+        }
+      },
+      "A5": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "c21770b1a1186f87d9dba140da33f45b4acddefa4f2f5ee1c4588bc7ad6dc2e1",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 1.8188,
+          "median": 1.7,
+          "p95": 3,
+          "p99": 3.9,
+          "max": 31
+        },
+        "fullMs": {
+          "mean": 5.9542,
+          "median": 5.35,
+          "p95": 8.9,
+          "p99": 11.2,
+          "max": 91.3
+        },
+        "logicMs": {
+          "mean": 0.1754,
+          "median": 0.1,
+          "p95": 0.4,
+          "p99": 0.7,
+          "max": 0.9
+        },
+        "batchMs": {
+          "mean": 0.4408,
+          "median": 0.3,
+          "p95": 0.7,
+          "p99": 0.9,
+          "max": 17
+        },
+        "syncMs": {
+          "mean": 0.6171,
+          "median": 0.4,
+          "p95": 1.4,
+          "p99": 2.3,
+          "max": 7
+        },
+        "renderMs": {
+          "mean": 1.4729,
+          "median": 1.3,
+          "p95": 2.4,
+          "p99": 3.3,
+          "max": 29.9
+        },
+        "classifyMs": {
+          "mean": 0.2496,
+          "median": 0.2,
+          "p95": 0.5,
+          "p99": 0.7,
+          "max": 2.8
+        },
+        "completedFps": 58.9362,
+        "overBudget": 1,
+        "longIntervals": 1,
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "bytes": 331140,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 0
+        }
+      },
+      "B5": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "c21770b1a1186f87d9dba140da33f45b4acddefa4f2f5ee1c4588bc7ad6dc2e1",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 1.8429,
+          "median": 1.6,
+          "p95": 3.1,
+          "p99": 4.4,
+          "max": 30.3
+        },
+        "fullMs": {
+          "mean": 5.7092,
+          "median": 5.1,
+          "p95": 8.3,
+          "p99": 12.6,
+          "max": 86.7
+        },
+        "logicMs": {
+          "mean": 0.1812,
+          "median": 0.2,
+          "p95": 0.4,
+          "p99": 0.5,
+          "max": 0.7
+        },
+        "batchMs": {
+          "mean": 0.4225,
+          "median": 0.3,
+          "p95": 0.6,
+          "p99": 0.9,
+          "max": 17
+        },
+        "syncMs": {
+          "mean": 0.6358,
+          "median": 0.4,
+          "p95": 1.5,
+          "p99": 2.2,
+          "max": 6.8
+        },
+        "renderMs": {
+          "mean": 1.4796,
+          "median": 1.3,
+          "p95": 2.5,
+          "p99": 3.5,
+          "max": 29.2
+        },
+        "classifyMs": {
+          "mean": 0.2225,
+          "median": 0.2,
+          "p95": 0.4,
+          "p99": 0.6,
+          "max": 2.7
+        },
+        "completedFps": 59.2037,
+        "overBudget": 1,
+        "longIntervals": 1,
+        "layout": {
+          "frameScanned": {
+            "p50": 205,
+            "p95": 207,
+            "total": 49148,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "bytes": 331140,
+          "updates": 0,
+          "frameTests": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A6": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.3,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 1.9,
+          "p95": 3.7
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 7868,
+          "updates": 0,
+          "frameTests": null,
+          "matrixScanned": 0
+        }
+      },
+      "B6": {
+        "buildId": "43c30bce7b6ec11a02cc5f585258c3ae9d9fb4ab1087dc014c392f1d147c63fb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2,
+          "p95": 3.8
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "bytes": 7868,
+          "updates": 0,
+          "frameTests": 0,
+          "matrixScanned": 0
+        }
+      }
+    }
+  },
+  "preview": {
+    "last-oil": {
+      "A1": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.3238,
+          "median": 3.3335,
+          "p95": 5.2615,
+          "p99": 5.7588,
+          "max": 22.1889
+        },
+        "fullMs": {
+          "mean": 7.4275,
+          "median": 7.2477,
+          "p95": 11.6377,
+          "p99": 14.2895,
+          "max": 47.0195
+        },
+        "logicMs": {
+          "mean": 0.3779,
+          "median": 0.3891,
+          "p95": 0.5973,
+          "p99": 1.1236,
+          "max": 1.2243
+        },
+        "batchMs": {
+          "mean": 1.1323,
+          "median": 1.2542,
+          "p95": 1.7538,
+          "p99": 1.9725,
+          "max": 2.2246
+        },
+        "syncMs": {
+          "mean": 0.6572,
+          "median": 0.5462,
+          "p95": 1.1691,
+          "p99": 1.4748,
+          "max": 5.1934
+        },
+        "renderMs": {
+          "mean": 2.2193,
+          "median": 2.2706,
+          "p95": 3.4637,
+          "p99": 3.9685,
+          "max": 11.6063
+        },
+        "classifyMs": {
+          "mean": 0.7179,
+          "median": 0.807,
+          "p95": 1.1303,
+          "p99": 1.2257,
+          "max": 1.3314
+        },
+        "completedFps": 59.6398,
+        "overBudget": 1,
+        "longIntervals": 1
+      },
+      "B1": {
+        "buildId": "de68b1542325d1f09002eeb8ac242cdbf2680b19876cb1c5394848d54e731e19",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.3293,
+          "median": 2.5994,
+          "p95": 6.1774,
+          "p99": 17.6921,
+          "max": 23.6147
+        },
+        "fullMs": {
+          "mean": 7.6229,
+          "median": 7.062,
+          "p95": 12.2883,
+          "p99": 23.1167,
+          "max": 29.2888
+        },
+        "logicMs": {
+          "mean": 0.3869,
+          "median": 0.2961,
+          "p95": 0.6374,
+          "p99": 1.2604,
+          "max": 10.3026
+        },
+        "batchMs": {
+          "mean": 1.0243,
+          "median": 0.7218,
+          "p95": 1.9276,
+          "p99": 5.5183,
+          "max": 12.2928
+        },
+        "syncMs": {
+          "mean": 0.6455,
+          "median": 0.454,
+          "p95": 1.2697,
+          "p99": 3.0712,
+          "max": 7.8507
+        },
+        "renderMs": {
+          "mean": 2.1748,
+          "median": 1.6204,
+          "p95": 4.7016,
+          "p99": 11.1984,
+          "max": 20.4352
+        },
+        "classifyMs": {
+          "mean": 0.6079,
+          "median": 0.4249,
+          "p95": 0.974,
+          "p99": 2.4385,
+          "max": 11.7409
+        },
+        "completedFps": 59.4202,
+        "overBudget": 5,
+        "longIntervals": 3
+      },
+      "B2": {
+        "buildId": "de68b1542325d1f09002eeb8ac242cdbf2680b19876cb1c5394848d54e731e19",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.432,
+          "median": 3.004,
+          "p95": 6.2239,
+          "p99": 10.365,
+          "max": 19.2907
+        },
+        "fullMs": {
+          "mean": 8.0935,
+          "median": 7.0573,
+          "p95": 15.7551,
+          "p99": 21.6139,
+          "max": 47.5867
+        },
+        "logicMs": {
+          "mean": 0.3198,
+          "median": 0.3626,
+          "p95": 0.4709,
+          "p99": 1.0288,
+          "max": 1.2037
+        },
+        "batchMs": {
+          "mean": 1.0324,
+          "median": 0.9183,
+          "p95": 1.7184,
+          "p99": 5.212,
+          "max": 7.4536
+        },
+        "syncMs": {
+          "mean": 0.7168,
+          "median": 0.448,
+          "p95": 1.343,
+          "p99": 2.2653,
+          "max": 4.366
+        },
+        "renderMs": {
+          "mean": 2.3318,
+          "median": 1.8023,
+          "p95": 4.9969,
+          "p99": 9.0657,
+          "max": 10.5878
+        },
+        "classifyMs": {
+          "mean": 0.5938,
+          "median": 0.5773,
+          "p95": 1.036,
+          "p99": 1.8026,
+          "max": 2.2467
+        },
+        "completedFps": 59.162,
+        "overBudget": 7,
+        "longIntervals": 2
+      },
+      "A2": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.2143,
+          "median": 2.9638,
+          "p95": 5.0574,
+          "p99": 5.721,
+          "max": 18.4853
+        },
+        "fullMs": {
+          "mean": 8.8772,
+          "median": 7.3639,
+          "p95": 15.6161,
+          "p99": 26.1335,
+          "max": 37.8629
+        },
+        "logicMs": {
+          "mean": 0.3252,
+          "median": 0.3505,
+          "p95": 0.4984,
+          "p99": 1.0816,
+          "max": 2.0254
+        },
+        "batchMs": {
+          "mean": 1.0664,
+          "median": 1.1597,
+          "p95": 1.8014,
+          "p99": 2.1074,
+          "max": 2.6991
+        },
+        "syncMs": {
+          "mean": 0.6995,
+          "median": 0.5003,
+          "p95": 1.2278,
+          "p99": 1.564,
+          "max": 4.2974
+        },
+        "renderMs": {
+          "mean": 2.192,
+          "median": 1.9672,
+          "p95": 3.6613,
+          "p99": 4.2823,
+          "max": 10.0191
+        },
+        "classifyMs": {
+          "mean": 0.6868,
+          "median": 0.7216,
+          "p95": 1.1302,
+          "p99": 1.431,
+          "max": 2.0605
+        },
+        "completedFps": 58.8982,
+        "overBudget": 10,
+        "longIntervals": 3
+      },
+      "A3": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.41,
+          "p95": 2.977
+        },
+        "fullMs": {
+          "p50": 3.458,
+          "p95": 6.939
+        }
+      },
+      "B3": {
+        "buildId": "de68b1542325d1f09002eeb8ac242cdbf2680b19876cb1c5394848d54e731e19",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.418,
+          "p95": 2.261
+        },
+        "fullMs": {
+          "p50": 3.355,
+          "p95": 6.616
+        }
+      },
+      "B4": {
+        "buildId": "de68b1542325d1f09002eeb8ac242cdbf2680b19876cb1c5394848d54e731e19",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 3.935,
+          "p95": 5.257
+        },
+        "fullMs": {
+          "p50": 6.528,
+          "p95": 13.79
+        }
+      },
+      "A4": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.126,
+          "p95": 1.585
+        },
+        "fullMs": {
+          "p50": 2.572,
+          "p95": 5.006
+        }
+      },
+      "A5": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "3005433c911a4f097b275d5bd888c0e95792e2192a7cc461804320d0fb2d8fee",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 1.7346,
+          "median": 1.7,
+          "p95": 2.4,
+          "p99": 2.8,
+          "max": 27.8
+        },
+        "fullMs": {
+          "mean": 7.3862,
+          "median": 6.65,
+          "p95": 10.2,
+          "p99": 13.3,
+          "max": 99.2
+        },
+        "logicMs": {
+          "mean": 0.2921,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 0.7,
+          "max": 0.7
+        },
+        "batchMs": {
+          "mean": 0.3154,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 0.6,
+          "max": 2.1
+        },
+        "syncMs": {
+          "mean": 0.2975,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 1,
+          "max": 4.2
+        },
+        "renderMs": {
+          "mean": 1.2971,
+          "median": 1.2,
+          "p95": 1.8,
+          "p99": 2.3,
+          "max": 26.5
+        },
+        "classifyMs": {
+          "mean": 0.1913,
+          "median": 0.2,
+          "p95": 0.4,
+          "p99": 0.4,
+          "max": 1.4
+        },
+        "completedFps": 58.861,
+        "overBudget": 1,
+        "longIntervals": 1
+      },
+      "B5": {
+        "buildId": "de68b1542325d1f09002eeb8ac242cdbf2680b19876cb1c5394848d54e731e19",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "3005433c911a4f097b275d5bd888c0e95792e2192a7cc461804320d0fb2d8fee",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 1.6463,
+          "median": 1.6,
+          "p95": 2.5,
+          "p99": 3.3,
+          "max": 24.8
+        },
+        "fullMs": {
+          "mean": 6.8042,
+          "median": 6.3,
+          "p95": 10.8,
+          "p99": 12.2,
+          "max": 76.8
+        },
+        "logicMs": {
+          "mean": 0.2725,
+          "median": 0.3,
+          "p95": 0.4,
+          "p99": 0.6,
+          "max": 0.8
+        },
+        "batchMs": {
+          "mean": 0.2946,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 0.6,
+          "max": 2.3
+        },
+        "syncMs": {
+          "mean": 0.2875,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 1.1,
+          "max": 3.7
+        },
+        "renderMs": {
+          "mean": 1.2304,
+          "median": 1.2,
+          "p95": 1.9,
+          "p99": 2.5,
+          "max": 23.5
+        },
+        "classifyMs": {
+          "mean": 0.175,
+          "median": 0.2,
+          "p95": 0.3,
+          "p99": 0.4,
+          "max": 1.6
+        },
+        "completedFps": 59.1716,
+        "overBudget": 1,
+        "longIntervals": 1
+      },
+      "A6": {
+        "buildId": "8b225f25f3ffe53b7364a3f54a0f1f433adab2b335ad09e6b068ce0749b0d08e",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 1
+        },
+        "fullMs": {
+          "p50": 2.4,
+          "p95": 4.8
+        }
+      },
+      "B6": {
+        "buildId": "de68b1542325d1f09002eeb8ac242cdbf2680b19876cb1c5394848d54e731e19",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.1,
+          "p95": 4.7
+        }
+      }
+    },
+    "orbit-foundry": {
+      "A1": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.3616,
+          "median": 3.9638,
+          "p95": 6.7357,
+          "p99": 12.8287,
+          "max": 30.7902
+        },
+        "fullMs": {
+          "mean": 7.7265,
+          "median": 7.2381,
+          "p95": 11.8358,
+          "p99": 19.5546,
+          "max": 34.8242
+        },
+        "logicMs": {
+          "mean": 0.6528,
+          "median": 0.3724,
+          "p95": 1.7386,
+          "p99": 2.491,
+          "max": 3.8965
+        },
+        "batchMs": {
+          "mean": 1.6662,
+          "median": 1.6255,
+          "p95": 2.6786,
+          "p99": 3.0863,
+          "max": 7.3092
+        },
+        "syncMs": {
+          "mean": 0.8705,
+          "median": 0.7378,
+          "p95": 1.5767,
+          "p99": 5.9699,
+          "max": 6.8565
+        },
+        "renderMs": {
+          "mean": 2.781,
+          "median": 2.5701,
+          "p95": 4.2484,
+          "p99": 8.8308,
+          "max": 14.5844
+        },
+        "classifyMs": {
+          "mean": 1.0102,
+          "median": 0.968,
+          "p95": 1.6063,
+          "p99": 1.9825,
+          "max": 2.6748
+        },
+        "completedFps": 59.6803,
+        "overBudget": 4,
+        "longIntervals": 1
+      },
+      "B1": {
+        "buildId": "d4562b80be6b2a83afd4d442de080c3f84e33c148e38780cfd7cf72fdfaf6cdf",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.3365,
+          "median": 4.0768,
+          "p95": 8.7095,
+          "p99": 14.2262,
+          "max": 29.7127
+        },
+        "fullMs": {
+          "mean": 7.3664,
+          "median": 6.7237,
+          "p95": 13.2377,
+          "p99": 21.1239,
+          "max": 38.833
+        },
+        "logicMs": {
+          "mean": 0.6256,
+          "median": 0.3447,
+          "p95": 1.5656,
+          "p99": 1.7778,
+          "max": 2.7236
+        },
+        "batchMs": {
+          "mean": 1.3113,
+          "median": 1.0494,
+          "p95": 2.0907,
+          "p99": 8.2408,
+          "max": 8.7007
+        },
+        "syncMs": {
+          "mean": 0.866,
+          "median": 0.8581,
+          "p95": 1.3967,
+          "p99": 1.8477,
+          "max": 4.8544
+        },
+        "renderMs": {
+          "mean": 2.6196,
+          "median": 2.1954,
+          "p95": 6.9543,
+          "p99": 10.1177,
+          "max": 14.0131
+        },
+        "classifyMs": {
+          "mean": 0.7592,
+          "median": 0.6957,
+          "p95": 1.3278,
+          "p99": 2.0934,
+          "max": 2.2464
+        },
+        "completedFps": 59.5664,
+        "overBudget": 4,
+        "longIntervals": 1
+      },
+      "B2": {
+        "buildId": "d4562b80be6b2a83afd4d442de080c3f84e33c148e38780cfd7cf72fdfaf6cdf",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.6133,
+          "median": 4.0433,
+          "p95": 9.3418,
+          "p99": 15.601,
+          "max": 28.8474
+        },
+        "fullMs": {
+          "mean": 7.6009,
+          "median": 6.9065,
+          "p95": 12.858,
+          "p99": 21.6097,
+          "max": 33.9306
+        },
+        "logicMs": {
+          "mean": 0.6639,
+          "median": 0.3925,
+          "p95": 1.6969,
+          "p99": 2.2546,
+          "max": 3.0486
+        },
+        "batchMs": {
+          "mean": 1.3653,
+          "median": 1.1086,
+          "p95": 2.044,
+          "p99": 7.1442,
+          "max": 11.7082
+        },
+        "syncMs": {
+          "mean": 0.9149,
+          "median": 0.8234,
+          "p95": 1.9351,
+          "p99": 3.2835,
+          "max": 4.0004
+        },
+        "renderMs": {
+          "mean": 2.7907,
+          "median": 2.271,
+          "p95": 7.3402,
+          "p99": 12.8404,
+          "max": 14.0488
+        },
+        "classifyMs": {
+          "mean": 0.775,
+          "median": 0.7308,
+          "p95": 1.2981,
+          "p99": 1.4912,
+          "max": 1.8665
+        },
+        "completedFps": 59.6252,
+        "overBudget": 4,
+        "longIntervals": 2
+      },
+      "A2": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 4.0623,
+          "median": 3.7765,
+          "p95": 6.125,
+          "p99": 8.2838,
+          "max": 27.9853
+        },
+        "fullMs": {
+          "mean": 7.8827,
+          "median": 6.8852,
+          "p95": 12.8615,
+          "p99": 16.1623,
+          "max": 32.1169
+        },
+        "logicMs": {
+          "mean": 0.5973,
+          "median": 0.3888,
+          "p95": 1.488,
+          "p99": 1.7872,
+          "max": 2.7392
+        },
+        "batchMs": {
+          "mean": 1.5812,
+          "median": 1.4439,
+          "p95": 2.5022,
+          "p99": 3.0203,
+          "max": 6.4403
+        },
+        "syncMs": {
+          "mean": 0.7556,
+          "median": 0.7094,
+          "p95": 1.3962,
+          "p99": 2.3406,
+          "max": 3.5831
+        },
+        "renderMs": {
+          "mean": 2.5733,
+          "median": 2.3788,
+          "p95": 4.0375,
+          "p99": 4.9756,
+          "max": 13.8186
+        },
+        "classifyMs": {
+          "mean": 0.9615,
+          "median": 0.8842,
+          "p95": 1.6056,
+          "p99": 1.8244,
+          "max": 3.08
+        },
+        "completedFps": 59.912,
+        "overBudget": 2,
+        "longIntervals": 1
+      },
+      "A3": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.518,
+          "p95": 3.152
+        },
+        "fullMs": {
+          "p50": 2.971,
+          "p95": 5.366
+        }
+      },
+      "B3": {
+        "buildId": "d4562b80be6b2a83afd4d442de080c3f84e33c148e38780cfd7cf72fdfaf6cdf",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.242,
+          "p95": 5.534
+        },
+        "fullMs": {
+          "p50": 2.534,
+          "p95": 6.943
+        }
+      },
+      "B4": {
+        "buildId": "d4562b80be6b2a83afd4d442de080c3f84e33c148e38780cfd7cf72fdfaf6cdf",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.216,
+          "p95": 5.382
+        },
+        "fullMs": {
+          "p50": 2.386,
+          "p95": 6.83
+        }
+      },
+      "A4": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.519,
+          "p95": 2.525
+        },
+        "fullMs": {
+          "p50": 2.908,
+          "p95": 4.528
+        }
+      },
+      "A5": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "c21770b1a1186f87d9dba140da33f45b4acddefa4f2f5ee1c4588bc7ad6dc2e1",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 1.8363,
+          "median": 1.6,
+          "p95": 2.9,
+          "p99": 4,
+          "max": 30.2
+        },
+        "fullMs": {
+          "mean": 7.0517,
+          "median": 6.2,
+          "p95": 11.7,
+          "p99": 14.3,
+          "max": 92
+        },
+        "logicMs": {
+          "mean": 0.1775,
+          "median": 0.2,
+          "p95": 0.4,
+          "p99": 0.7,
+          "max": 0.7
+        },
+        "batchMs": {
+          "mean": 0.4425,
+          "median": 0.3,
+          "p95": 0.7,
+          "p99": 0.9,
+          "max": 16.4
+        },
+        "syncMs": {
+          "mean": 0.59,
+          "median": 0.4,
+          "p95": 1.4,
+          "p99": 2.3,
+          "max": 7.1
+        },
+        "renderMs": {
+          "mean": 1.4821,
+          "median": 1.2,
+          "p95": 2.3,
+          "p99": 3.4,
+          "max": 29.2
+        },
+        "classifyMs": {
+          "mean": 0.2508,
+          "median": 0.2,
+          "p95": 0.5,
+          "p99": 0.6,
+          "max": 2.8
+        },
+        "completedFps": 58.8885,
+        "overBudget": 1,
+        "longIntervals": 1
+      },
+      "B5": {
+        "buildId": "d4562b80be6b2a83afd4d442de080c3f84e33c148e38780cfd7cf72fdfaf6cdf",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "c21770b1a1186f87d9dba140da33f45b4acddefa4f2f5ee1c4588bc7ad6dc2e1",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 2.0992,
+          "median": 1.9,
+          "p95": 3.4,
+          "p99": 5.3,
+          "max": 34.1
+        },
+        "fullMs": {
+          "mean": 6.6313,
+          "median": 5.9,
+          "p95": 11.5,
+          "p99": 14,
+          "max": 91.3
+        },
+        "logicMs": {
+          "mean": 0.1867,
+          "median": 0.1,
+          "p95": 0.5,
+          "p99": 0.7,
+          "max": 0.9
+        },
+        "batchMs": {
+          "mean": 0.4954,
+          "median": 0.4,
+          "p95": 0.7,
+          "p99": 1.1,
+          "max": 17.5
+        },
+        "syncMs": {
+          "mean": 0.7533,
+          "median": 0.6,
+          "p95": 1.8,
+          "p99": 3,
+          "max": 9
+        },
+        "renderMs": {
+          "mean": 1.7158,
+          "median": 1.5,
+          "p95": 2.8,
+          "p99": 4.4,
+          "max": 33
+        },
+        "classifyMs": {
+          "mean": 0.2875,
+          "median": 0.3,
+          "p95": 0.5,
+          "p99": 0.8,
+          "max": 3.4
+        },
+        "completedFps": 58.8914,
+        "overBudget": 1,
+        "longIntervals": 1
+      },
+      "A6": {
+        "buildId": "e984da5fd4bc4ca99324a7c8b30b90a09864b6146ca6964393d0cfdad646f1f0",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.3,
+          "p95": 0.9
+        },
+        "fullMs": {
+          "p50": 1.9,
+          "p95": 4.1
+        }
+      },
+      "B6": {
+        "buildId": "d4562b80be6b2a83afd4d442de080c3f84e33c148e38780cfd7cf72fdfaf6cdf",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2,
+          "p95": 5.5
+        }
+      }
+    }
+  }
+}

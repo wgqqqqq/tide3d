@@ -107,6 +107,8 @@ pub struct App {
     pub title: String,
     pub lighting: Lighting,
     pub(crate) materials: Vec<StandardMaterial>,
+    // Created only for settings used by BatchRenderer::render_three.
+    three_palette: Option<Box<bridge::ThreePalette>>,
     maps: std::collections::BTreeMap<Geometry, std::sync::Arc<crate::Texture>>,
     #[cfg(feature = "models")]
     pub(crate) models: crate::models::Models,
@@ -142,6 +144,7 @@ impl Default for App {
             title: "Tide3D".into(),
             lighting: Lighting::default(),
             materials: Vec::new(),
+            three_palette: None,
             maps: Default::default(),
             #[cfg(feature = "models")]
             models: Default::default(),
@@ -254,6 +257,7 @@ impl App {
     }
     /// Edit all users of this material without touching any instance records.
     pub fn material(&mut self, id: MaterialId) -> &mut StandardMaterial {
+        self.three_palette = None;
         &mut self.materials[id.0 as usize]
     }
     /// Set the ambient or directional light, or append a point light or spotlight.

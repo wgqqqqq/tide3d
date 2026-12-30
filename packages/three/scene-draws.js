@@ -39,29 +39,35 @@ export class WorldDraws {
       record.count !== n;
     if (!record || record.data.length < n * 4)
       record = batch.worldDraw = { data: new Float64Array(n * 4) };
+    // A complete guarded span certifies both identity and per-member tint.
+    // When any live object joins the batch, compare the full input again.
+    const span = batch.frameSpan?.length === n ? batch.frameSpan.ticket : null;
+    const reuse = !changed && span && span === record.span;
+    record.span = span;
     const data = record.data;
-    for (let i = 0, j = 0; i < n; i++, j += 4) {
-      const o = list[i];
-      if (!o.matrixWorld.__tideMatrixStorage?.__tideMatrixStamp || o.id !== o.id >>> 0)
-        return false;
-      const c = batch.white ? null : (batch.override ?? o.material).color;
-      const r = c ? c.r : 1,
-        g = c ? c.g : 1,
-        b = c ? c.b : 1;
-      if (
-        changed ||
-        data[j] !== o.id ||
-        data[j + 1] !== r ||
-        data[j + 2] !== g ||
-        data[j + 3] !== b
-      ) {
-        changed = true;
-        data[j] = o.id;
-        data[j + 1] = r;
-        data[j + 2] = g;
-        data[j + 3] = b;
+    if (!reuse)
+      for (let i = 0, j = 0; i < n; i++, j += 4) {
+        const o = list[i];
+        if (!o.matrixWorld.__tideMatrixStorage?.__tideMatrixStamp || o.id !== o.id >>> 0)
+          return false;
+        const c = batch.white ? null : (batch.override ?? o.material).color;
+        const r = c ? c.r : 1,
+          g = c ? c.g : 1,
+          b = c ? c.b : 1;
+        if (
+          changed ||
+          data[j] !== o.id ||
+          data[j + 1] !== r ||
+          data[j + 2] !== g ||
+          data[j + 3] !== b
+        ) {
+          changed = true;
+          data[j] = o.id;
+          data[j + 1] = r;
+          data[j + 2] = g;
+          data[j + 3] = b;
+        }
       }
-    }
     if (changed) {
       const size = this.#used + 4 + n * 4;
       if (size > this.#rows.length) {
