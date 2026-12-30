@@ -599,6 +599,7 @@ pub struct DrivenRenderer {
     flow_pipeline: Option<gpu::ComputePipeline>,
     raster: Raster,
     pipelines: raster::Pipelines,
+    commands: raster::Commands,
     enabled: bool,
     lod_pixels: f32,
     background: u32,
@@ -634,6 +635,7 @@ impl DrivenRenderer {
             flow_pipeline: None,
             raster,
             pipelines: raster::Pipelines::new(device),
+            commands: raster::Commands::new(),
             enabled: !masked,
             lod_pixels: 28.,
             background: 0x10223b,
@@ -775,6 +777,7 @@ impl DrivenRenderer {
             Key::Model { asset, .. } => keep(asset),
         });
         if self.batches.len() != before {
+            self.commands.clear();
             self.workload.take();
             self.grouped.dirty = true;
         }
@@ -846,6 +849,7 @@ impl DrivenRenderer {
     }
 
     pub(crate) fn clear_external(&mut self, device: &gpu::Device) {
+        self.commands.clear();
         self.batches = Vec::new();
         self.released_batches = 0;
         self.released_geometry_bytes = 0;
@@ -857,6 +861,7 @@ impl DrivenRenderer {
     }
 
     pub(crate) fn clear_projector(&mut self, device: &gpu::Device) {
+        self.commands.clear();
         self.raster.clear_projector(device);
     }
 
@@ -867,10 +872,12 @@ impl DrivenRenderer {
 
     /// Evict one probe revision. Its next use will upload it anew.
     pub fn release_environment(&mut self, device: &gpu::Device, env: &crate::Environment) {
+        self.commands.clear();
         self.raster.release_environment(device, env);
     }
 
     pub(crate) fn clear_environment(&mut self, device: &gpu::Device) {
+        self.commands.clear();
         self.raster.clear_environment(device);
     }
 
@@ -897,6 +904,7 @@ impl DrivenRenderer {
 
     pub(crate) fn remove_external(&mut self, id: u32) {
         if let Some(i) = self.batches.iter().position(|b| b.key == Key::External(id)) {
+            self.commands.clear();
             let batch = self.batches.remove(i);
             self.released_batches += 1;
             self.released_geometry_bytes += batch.geometry_bytes();
@@ -919,6 +927,7 @@ impl DrivenRenderer {
             .ok_or("Unknown texture batch")?;
         batch.transmission = false;
         batch.glass_faces = 0;
+        self.commands.clear();
         batch.surface = Some(
             self.raster
                 .map_group(device, base, [None; 9], None, Some(sampler)),
@@ -944,6 +953,7 @@ impl DrivenRenderer {
         } else {
             0
         };
+        self.commands.clear();
         batch.surface = Some(self.raster.map_group(
             device,
             &batch.texture.view,
@@ -968,6 +978,7 @@ impl DrivenRenderer {
                 (Some(old), Some(new)) if Arc::ptr_eq(old, new) => continue,
                 _ => {}
             }
+            self.commands.clear();
             batch.texture = self
                 .raster
                 .texture(device, queue, map.map(Arc::as_ref), true)?;
@@ -1045,6 +1056,7 @@ impl DrivenRenderer {
             data: None,
         };
         if let Some(slot) = self.batches.iter_mut().find(|b| b.key == key) {
+            self.commands.clear();
             *slot = batch;
         } else {
             self.batches.push(batch);
@@ -1221,6 +1233,7 @@ impl DrivenRenderer {
     }
 
     pub(crate) fn set_projector(&mut self, device: &gpu::Device, view: gpu::TextureView) {
+        self.commands.clear();
         self.raster.set_projector(device, view);
     }
 
@@ -1452,7 +1465,16 @@ impl DrivenRenderer {
                     self.terrain.as_ref(),
                     &mut self.graph,
                 ),
-                Stage::Color => self.color(encoder, target, driven, levels, clip, layer),
+                Stage::Color => {
+                    self.commands.prepare(
+                        device,
+                        &self.raster,
+                        &mut self.pipelines,
+                        &self.batches,
+                        &mut self.graph,
+                    );
+                    self.color(encoder, target, driven, levels, clip, layer);
+                }
                 Stage::Bloom => {
                     self.post.as_ref().unwrap().bloom(encoder);
                     self.graph.post_draws += 3;
@@ -1640,18 +1662,29 @@ impl DrivenRenderer {
             let mut pass = self.raster.begin(encoder, target, self.background, step);
             let mut current = None;
             if step.first {
-                for (i, (b, a)) in Self::active_batches(&self.batches).enumerate() {
-                    if b.transmission {
-                        continue;
-                    }
-                    let state = self.raster.state(b.material_slot());
-                    if state.blended() {
-                        blended.push((order(b), i, b, a, state));
-                    } else if !captured_color {
-                        color(&mut self.pipelines, &mut current, &mut pass, i, b, a, state);
-                    }
+                let mut recorded = 0;
+                if let Some((bundle, draws)) = self.commands.bundle() {
+                    recorded = draws;
+                    pass.execute_bundles([bundle]);
+                    // Executing a bundle unsets every pass binding. Restore
+                    // the shared camera for subsequent transparent/layer draws.
+                    pass.set_bind_group(0, self.raster.color_group(scratch), &[]);
                 }
-                blended.sort_by(|a, b| compare(&a.0, &b.0));
+                // No second scan when the list covered all active geometry.
+                if recorded == 0 || recorded != self.workload().batches {
+                    for (i, (b, a)) in Self::active_batches(&self.batches).enumerate() {
+                        if b.transmission {
+                            continue;
+                        }
+                        let state = self.raster.state(b.material_slot());
+                        if state.blended() {
+                            blended.push((order(b), i, b, a, state));
+                        } else if !captured_color && recorded == 0 {
+                            color(&mut self.pipelines, &mut current, &mut pass, i, b, a, state);
+                        }
+                    }
+                    blended.sort_by(|a, b| compare(&a.0, &b.0));
+                }
                 if let Some(extra) = layer {
                     extra(&mut pass, false);
                     current = None;

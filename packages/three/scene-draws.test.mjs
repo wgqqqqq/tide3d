@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WorldDraws } from './scene-draws.js';
+
+const mesh = (id) => ({
+  id,
+  isObject3D: true,
+  material: { color: { r: 1, g: 0, b: 1 } },
+  matrixWorld: { __tideMatrixStorage: { __tideMatrixStamp: id + 1 } },
+});
+
+test('resident draw ABI sends membership and tint deltas, never changed matrices', () => {
+  const runs = new WorldDraws();
+  const packets = [];
+  const tree = {
+    executeWorld(n, rows) {
+      packets.push([n, ...rows]);
+      return [24, 1, 0, 2];
+    },
+  };
+  const a = { objects: [mesh(8), mesh(9)], slot: 2, id: 71 };
+  const b = { objects: [mesh(11)], slot: 3, id: 72 };
+  const stats = {
+    worldRetained: 0,
+    worldRebuilds: 0,
+    worldBytes: 0,
+    transferCalls: 0,
+    transferBytes: 0,
+    worldPatchRows: 0,
+    worldSkipped: 0,
+    worldBatches: 0,
+    worldInstances: 0,
+  };
+  const draw = (...batches) => {
+    runs.begin(tree);
+    for (const batch of batches) assert.ok(runs.queue(batch, stats));
+    assert.equal(runs.flush(tree, null, stats, assert.fail), 24);
+    runs.reset();
+    return packets.at(-1);
+  };
+  assert.deepEqual(draw(a, b), [2, 0, 71, 2, 2, 8, 1, 0, 1, 9, 1, 0, 1, 1, 72, 3, 1, 11, 1, 0, 1]);
+  a.objects[1].matrixWorld.__tideMatrixStorage.__tideMatrixStamp++;
+  assert.deepEqual(draw(a, b), [2]);
+  b.objects[0].material.color.r = 0.2;
+  assert.deepEqual(draw(a, b), [2, 1, 72, 3, 1, 11, 0.2, 0, 1]);
+  a.objects.reverse();
+  assert.deepEqual(draw(a, b), [2, 0, 71, 2, 2, 9, 1, 0, 1, 8, 1, 0, 1]);
+  a.slot++;
+  assert.equal(draw(a, b)[3], 3);
+  assert.deepEqual(draw(b), [1, 0, 72, 3, 1, 11, 0.2, 0, 1]);
+  b.state = null;
+  assert.equal(draw(b).length, 9);
+  assert.deepEqual(draw(), [0]);
+  assert.equal(draw(b).length, 9);
+  assert.equal(stats.worldRetained, 5);
+});
+
+test('failed submissions, exposed matrices and stale identities cannot take over a retained group', () => {
+  const runs = new WorldDraws(),
+    stats = {};
+  const tree = {
+    executeWorld() {
+      throw Error('aborted');
+    },
+  };
+  const b = { objects: [mesh(9)], slot: 0, id: 3 };
+  runs.begin(tree);
+  assert.ok(runs.queue(b, stats));
+  assert.throws(() => runs.flush(tree, null, stats, assert.fail), /aborted/);
+  runs.reset();
+  tree.executeWorld = (n, rows) => {
+    assert.equal(rows.length, 8);
+    return null;
+  };
+  runs.begin(tree);
+  assert.ok(runs.queue(b, stats));
+  assert.equal(
+    runs.flush(tree, null, stats, (_backend, batch) => {
+      assert.equal(batch, b);
+      return 68;
+    }),
+    68,
+  );
+  runs.reset();
+  runs.begin(tree);
+  b.objects[0].matrixWorld.__tideMatrixStorage = null;
+  assert.equal(runs.queue(b, stats), false);
+  runs.reset();
+});
+
+test('switching trees and aborted frames never borrow another layout', () => {
+  const runs = new WorldDraws();
+  const group = { objects: [mesh(23)], slot: 1, id: 4 };
+  const packets = [];
+  const a = {
+    executeWorld(n, rows) {
+      packets.push([n, rows.length]);
+      return [0, 0, 0, 0];
+    },
+  };
+  const b = { ...a };
+  const draw = (tree) => {
+    runs.begin(tree);
+    runs.queue(group, {});
+    runs.flush(tree, null, {}, assert.fail);
+    runs.reset();
+  };
+  draw(a);
+  draw(b);
+  draw(a);
+  draw(a);
+  assert.deepEqual(packets, [
+    [1, 8],
+    [1, 8],
+    [1, 8],
+    [1, 0],
+  ]);
+  runs.begin(a);
+  runs.queue(group, {});
+  runs.reset(); // renderer throws before flushing
+  runs.begin(a);
+  runs.flush(a, null, {}, assert.fail);
+  assert.deepEqual(packets.at(-1), [0, 0]);
+  draw(a);
+  assert.deepEqual(packets.at(-1), [1, 8]);
+});

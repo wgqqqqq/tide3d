@@ -5,6 +5,8 @@ use crate::{
 };
 use gpu::util::DeviceExt;
 
+mod commands;
+pub(super) use commands::Commands;
 mod origin;
 mod pipelines;
 pub(super) use pipelines::Pipelines;

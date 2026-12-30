@@ -58,6 +58,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut draws = Vec::new();
         let mut submit = Vec::new();
         let mut callback = Vec::new();
+        let mut recordings = 0usize;
+        let mut hits = 0usize;
+        let mut recorded = 0usize;
+        let mut replayed = 0usize;
         let mut pipeline_creations = Vec::new();
         let mut pipeline_counts = Vec::new();
         let period = Duration::from_secs_f64(1. / 60.);
@@ -96,11 +100,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cpu.push(submitted.duration_since(before).as_secs_f64() * 1000.);
             device.poll(gpu::PollType::wait_indefinitely())?;
             completion.push(ms(before));
+            let (step, graph) = scene.draw_profile();
+            // A final shader pass uses another renderer. The primary graph
+            // can still report a previous frame in that case.
+            if stats.path == "Direct" {
+                recordings += usize::from(graph.bundle_recorded_draws != 0);
+                hits += usize::from(graph.bundle_replayed_draws != 0);
+                recorded += graph.bundle_recorded_draws;
+                replayed += graph.bundle_replayed_draws;
+            }
             if let Some(t) = submission {
                 submit.push(submitted.duration_since(t).as_secs_f64() * 1000.);
                 draws.push(stats.draws);
-                let (cpu, graph) = scene.draw_profile();
-                callback.push(cpu);
+                callback.push(step);
                 pipeline_creations.push(graph.raster_pipeline_creations);
                 pipeline_counts.push(graph.raster_pipeline_count);
             }
@@ -117,6 +129,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         profile["adapter"] = json!(device.adapter_info().name);
         profile["backend"] = json!(format!("{:?}", device.adapter_info().backend));
         profile["deviceSetupMs"] = json!(device_ms);
+        profile["renderBundles"] = json!({
+            "recordings":recordings, "hits":hits,
+            "recordedDraws":recorded,"replayedDraws":replayed,
+        });
         profile["cpuMs"] = json!(cpu);
         profile["queueMs"] = json!(completion);
         if paced {

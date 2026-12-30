@@ -48,6 +48,9 @@ export function readsTarget(scene) {
 function passCounters(backend) {
   return {
     worldBatches: 0,
+    worldRetained: 0,
+    worldRebuilds: 0,
+    worldClassified: 0,
     worldInstances: 0,
     worldSkipped: 0,
     worldBytes: 0,
@@ -95,6 +98,8 @@ function passCounters(backend) {
     extractionBytes: 0,
     materialVariants: 0,
     materialReused: 0,
+    simpleMaterials: 0,
+    geometryReused: 0,
     materialEdits: 0,
     materialBytes: 0,
     transferCalls: 1,

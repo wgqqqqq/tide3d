@@ -194,14 +194,23 @@ export function materialRow(
   const base = perBatch && !m.isMeshNormalMaterial ? m.color : white;
   // Pack flags into one exactly representable 24-bit integer. The low
   // five bits encode lighting model, shadow participation and vertex tint.
+  // The renderer stores these two bytes in the upper 16 bits of the
+  // material word. Retain the raw values too: edits do not bump version.
+  const opacity = m.opacity;
+  const alphaTest = m.alphaTest ?? 0;
+  const coverage =
+    opacity === 1 && alphaTest === 0
+      ? 0
+      : old && old.opacity === opacity && old.alphaTest === alphaTest
+        ? old.row[3] & 0xffff00
+        : ((255 - byte(opacity)) << 8) | (byte(alphaTest) << 16);
   const flags =
     kind |
     flagsForMesh |
     (m.transparent ? 32 : 0) |
     (m.depthWrite === false ? 64 : 0) |
     (m.depthTest === false ? 128 : 0) |
-    ((255 - byte(m.opacity)) << 8) |
-    (byte(m.alphaTest ?? 0) << 16);
+    coverage;
   // Integral multiples of two keep metallic = 1 unambiguous.
   const switches =
     (m.fog === false ? 2 : 0) |
@@ -234,13 +243,44 @@ export function materialRow(
   )
     return old;
   const row = [base.r, base.g, base.b, flags, metal, rough, emission, intensity];
-  return { row, style: row.join(','), pass: 0, slot: -1 };
+  return { row, style: row.join(','), pass: 0, slot: -1, opacity, alphaTest };
 }
 
 export class SceneMaterials {
   #warnedClearcoat = new WeakSet();
   #warnedTransmission = new WeakSet();
   #warnedNormalFilter = new WeakSet();
+
+  // Pure validation for built-ins with no map, custom shader or backend
+  // dependency. A hit means validate() would succeed, surface() would be
+  // false and shareable() true. Read these channels on the first use each
+  // pass, including edits that leave Material.version unchanged.
+  simple(m, strict) {
+    return (
+      (m.isMeshStandardMaterial || m.isMeshBasicMaterial || m.isMeshLambertMaterial) &&
+      !m.isMeshPhysicalMaterial &&
+      !m.isMeshPhongMaterial &&
+      !m.isShaderMaterial &&
+      !m.isNodeMaterial &&
+      !m.isNodeEffect &&
+      !m.tideProgram &&
+      !m.transmission &&
+      !m.map &&
+      !m.envMap &&
+      !m.alphaMap &&
+      !m.aoMap &&
+      !m.emissiveMap &&
+      !m.roughnessMap &&
+      !m.metalnessMap &&
+      !m.normalMap &&
+      !m.bumpMap &&
+      !m.specularMap &&
+      !m.displacementMap &&
+      !m.lightMap &&
+      (!strict || m.depthFunc === LessEqualDepth) &&
+      m.onBeforeCompile === Material.prototype.onBeforeCompile
+    );
+  }
 
   // These cases have object-specific diagnostics, counters or shader
   // transforms. Only skip repeated pure checks for the other built-ins.

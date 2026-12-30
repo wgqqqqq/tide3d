@@ -6,6 +6,8 @@ mod extraction;
 mod instances;
 #[path = "tree/render.rs"]
 mod render;
+#[path = "tree/resident.rs"]
+mod resident;
 #[path = "tree/scan.rs"]
 mod scan;
 use rquickjs::{Ctx, Exception, Function, Object, TypedArray, Value, function::Func};
@@ -83,6 +85,7 @@ fn create<'js>(ctx: Ctx<'js>, host: HostRef) -> rquickjs::Result<Object<'js>> {
         ),
     )?;
     if host.strong_count() != 0 {
+        resident::bind(&api, state.clone(), host.clone())?;
         instances::bind(&api, state.clone(), host)?;
     }
     api.set(

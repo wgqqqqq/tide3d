@@ -1,0 +1,65 @@
+{
+  "entry": "examples/orbit-foundry/main.ts",
+  "initialRevision": "3ba9e9f1ac45382c2e9e96e2747df71f1c7251b4",
+  "timing": "Approximate UTC wall clock on 2026-12-30. Includes SDK docs, CLI compilation and recovery. Not a paired benchmark.",
+  "draft": {
+    "startedApprox": "13:37:35",
+    "firstCommand": "13:40:27",
+    "firstLogicPass": "13:42:20",
+    "firstOffscreenPreview": "13:42:27",
+    "sealed": "13:43:13",
+    "tsLines": 327,
+    "nonBlankTsLines": 310,
+    "files": 5,
+    "totalLines": 399,
+    "sha256": {
+      "README.md": "dca3f08b84b659f421ee94f73b630f37f931880bd2095f56635bc454be873ba2",
+      "art.ts": "1998466e7f140b770b9ca9e6879deb63b15ee453d441a5a3a6905d3713d93970",
+      "main.ts": "81ec5d2983d3fe9a2e8cabc25cc2fd26b78a80466da0e0ead97516b6fb46a12e",
+      "replay.json": "ec4d305f1b9619d43e68206d2b95a50400fcc9e78d3b16535fc71a13d542fcf2",
+      "timeout.json": "71f33e4c3a0a6a8e4840a4b34684a3d9d6aa12c8025882feb048e67543965aab"
+    }
+  },
+  "revision": {
+    "scope": "Power failure after first delivery, optional 90-tick repair, double collision loss during failure",
+    "instructionTiming": "Change received during first CLI retries. Implementation started after sealing the initial sources.",
+    "startedApprox": "13:43:21",
+    "threeRouteLogicPass": "13:44:42",
+    "finalThreeRouteLogicPass": "13:45:28",
+    "docsAndStrictTypes": "13:46:16",
+    "tsLines": 376,
+    "nonBlankTsLines": 359,
+    "files": 6,
+    "totalLines": 493,
+    "delta": {
+      "main.ts": [
+        57,
+        8
+      ],
+      "README.md": [
+        12,
+        0
+      ],
+      "repair.json": [
+        33,
+        0
+      ]
+    },
+    "platformBranches": 0,
+    "sha256": {
+      "README.md": "5f40cb19c84f4d71b28fafe356ab5b5d04eb2ffdb5b3d519a7fa958fa4fd610e",
+      "art.ts": "1998466e7f140b770b9ca9e6879deb63b15ee453d441a5a3a6905d3713d93970",
+      "main.ts": "ed400baf131886e089b5fc82c2a326e4423971f61626d357c9b6498785deab6f",
+      "repair.json": "cdcc747c7805686f922598606fa8e9074f054c0832eaf283d5e956d56dc82223",
+      "replay.json": "ec4d305f1b9619d43e68206d2b95a50400fcc9e78d3b16535fc71a13d542fcf2",
+      "timeout.json": "71f33e4c3a0a6a8e4840a4b34684a3d9d6aa12c8025882feb048e67543965aab"
+    }
+  },
+  "friction": [
+    "Cargo selected an incomplete rustup 1.61 installation while compiling jpeg-decoder. Retried with command-local RUSTC, RUSTDOC and RUSTUP_TOOLCHAIN=1.98.1.",
+    "The CLI invalidated several run and inspect requests with TIDE_ENGINE_CHANGED while the shared engine was changing. Repeated from the same project files.",
+    "One validation shell loop used the zsh special variable path, hiding Node. Renamed to route. No game changes.",
+    "CLI JSON components live under final.components for simulate and components for inspect. Added both paths to the example README."
+  ],
+  "verificationScope": "Author-side headless QuickJS and offscreen preview only. Use the independent frozen renderer suite for Metal and WebGPU claims."
+}

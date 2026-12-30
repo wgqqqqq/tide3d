@@ -1,5 +1,7 @@
 //! Persistent per-view draw candidates. Transform slots belong to the current
 //! tree traversal. Object identities, in contrast, survive a traversal reorder.
+mod draws;
+pub use draws::{DrawGroup, MatrixEdit};
 mod extraction;
 pub use extraction::{SceneEntry, SceneIndex};
 mod points;

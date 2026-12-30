@@ -9,7 +9,7 @@ import { launch } from '../../compare/browser.mjs';
 import { difference, summary } from '../../compare/frame-metrics.mjs';
 import { pixels } from '../../agent/pixels.mjs';
 
-const out = process.argv[2] || 'target/r54/oil';
+const out = process.argv[2] || 'target/r55/oil';
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build('examples/last-oil/main.ts');
 const report = { engineId: engineId(), buildId, runs: {}, crossHost: {} };
@@ -125,6 +125,14 @@ async function play(host, route, from = 0, end = 10800, saveText) {
     over25: p.queueMs.samples.filter((ms) => ms > 25).length,
     matrix: p.matrixMs ? summary(p.matrixMs.samples) : null,
     boundInstances: p.boundInstances,
+    renderBundles: p.renderBundles ?? null,
+    world: {
+      retained: p.lastFrame.worldRetained,
+      rebuilt: p.lastFrame.worldRebuilds,
+      classified: p.lastFrame.worldClassified,
+      geometryReused: p.lastFrame.geometryReused,
+      instancePacketBytes: p.lastFrame.worldBytes,
+    },
     lastDraws: p.lastFrame.draws,
     lastTriangles: p.lastFrame.triangles,
     bytes: Buffer.byteLength(p.saveText),

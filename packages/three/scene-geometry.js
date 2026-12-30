@@ -110,9 +110,59 @@ function uploadedSize(batch, data, indices, map, mesh) {
     (!mesh.isInstancedMesh || batch.owners.has(mesh));
 }
 
+// A solid batch owns its last successful upload. Keep the actual attribute
+// and array identity as well as the revision. Replacing an array or changing
+// its layout is observable even when the old and new version numbers match.
+function attribute(a) {
+  return a && {
+    source: a,
+    version: a.version,
+    array: a.array,
+    count: a.count,
+    size: a.itemSize,
+    normalized: a.normalized,
+  };
+}
+
+// Keep the same layout invalidation on the general path, including
+// interleaved attributes whose storage and stride live on the parent.
+function appendLayout(stamp, a) {
+  if (a) stamp.push(a.array, a.count, a.itemSize, a.normalized, a.offset, a.data?.stride);
+}
+
+function matches(saved, a) {
+  if (!a) return !saved;
+  return (
+    saved?.source === a &&
+    saved.version === a.version &&
+    saved.array === a.array &&
+    saved.count === a.count &&
+    saved.size === a.itemSize &&
+    saved.normalized === a.normalized
+  );
+}
+
 export function geometry(backend, batch, mesh, material, start, count, images, counters) {
   let g = batch.source;
   if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
+  const ix = g.index;
+  let { position: p, normal: n, uv } = g.attributes;
+  const rgb = material.vertexColors ? g.attributes.color : undefined;
+  const solid =
+    !batch.surface && !batch.shade && !material.map && !material.aoMap &&
+    !(material.anisotropy > 0) && !hasPose(mesh) && ix?.usage !== DynamicDrawUsage &&
+    !p.data && !n?.data && !uv?.data && !ix?.data && !rgb?.data;
+  const saved = batch.geometry;
+  if (
+    solid && saved?.solid &&
+    saved.start === start && saved.count === count && saved.hdr === batch.hdr &&
+    saved.generateNormals === (!n && !material.isMeshBasicMaterial) &&
+    matches(saved.position, p) && matches(saved.normal, n) &&
+    matches(saved.uv, uv) && matches(saved.index, ix) && matches(saved.color, rgb)
+  ) {
+    counters.geometryReused++;
+    return false;
+  }
   const sampledAO = fragmentAO(material, backend);
   const secondaryAO = sampledAO?.channel === 1;
   const tangent = material.anisotropy > 0 && !material.flatShading && g.attributes.tangent;
@@ -128,11 +178,8 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
           material.alphaMap ||
           (material.anisotropy > 0 && !tangent) ||
           (material.clearcoat > 0 && material.clearcoatNormalMap) ||
-          (sampledAO && !secondaryAO))),
-    ix = g.index;
-  let { position: p, normal: n, uv } = g.attributes;
-  const rgb = material.vertexColors ? g.attributes.color : undefined;
-  if (rgb && (![3, 4].includes(rgb.itemSize) || rgb.count !== p.count))
+          (sampledAO && !secondaryAO)));
+  if (rgb && ((rgb.itemSize !== 3 && rgb.itemSize !== 4) || rgb.count !== p.count))
     fail('expected RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
   const ao = sampledAO ? null : activeAO(material);
@@ -155,13 +202,17 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     p.count <= 1048576 &&
     !!n &&
     !hasPose(mesh);
-  // Solid draws have no texture transforms, shader revisions or pose inputs.
-  // A distinct short record forces a miss when switching to/from the full layout.
-  const solid = !mapped && !ao && !secondaryAO && !tangent && !rgb && !batch.surface &&
-    !batch.shade && !dynamic && !hasPose(mesh);
-  const stamp = solid ? [
-    p, version(p), n, version(n), uv, version(uv), ix, version(ix), start, count, batch.hdr,
-  ] : [
+  // Separate layouts force a miss when changing shading or animation paths.
+  const stamp = solid ? {
+    solid: true,
+    start, count, hdr: batch.hdr,
+    generateNormals: !n && !material.isMeshBasicMaterial,
+    position: attribute(p),
+    normal: attribute(n),
+    uv: attribute(uv),
+    index: attribute(ix),
+    color: attribute(rgb),
+  } : [
     p,
     version(p),
     n,
@@ -199,10 +250,20 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     ao?.flipY,
     ...(ao?.matrix.elements || []),
   ];
-  const gpuSkin = !secondaryAO && skinStream(mesh, backend, material, stamp, version);
+  if (!solid) {
+    appendLayout(stamp, p);
+    appendLayout(stamp, n);
+    appendLayout(stamp, uv);
+    appendLayout(stamp, rgb);
+    appendLayout(stamp, tangent);
+    if (aoUV !== uv) appendLayout(stamp, aoUV);
+    appendLayout(stamp, ix);
+    stamp.push(!n && !material.isMeshBasicMaterial);
+  }
+  const gpuSkin = !solid && !secondaryAO && skinStream(mesh, backend, material, stamp, version);
   if (gpuSkin) batch.pose = null;
-  else if (hasPose(mesh)) appendPose(mesh, stamp, version);
-  if (unchanged(batch.geometry, stamp)) {
+  else if (!solid && hasPose(mesh)) appendPose(mesh, stamp, version);
+  if (!solid && unchanged(batch.geometry, stamp)) {
     syncShade(backend, batch, counters);
     if (gpuSkin) syncPose(mesh, batch, backend, counters);
     if (
@@ -284,6 +345,8 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     counters.verticesSaved += p.count - actual;
     counters.packedVertices += actual;
     counters.packedBatches++;
+    // If an upload fails, the backend may no longer hold the old revision.
+    batch.geometry = null;
     images.upload(backend, batch, packed.data, packed.indices, map, counters);
     uploadedSize(batch, packed.data, packed.indices, map, mesh);
     batch.state = null;
@@ -404,7 +467,8 @@ export function sync(backend, batch, slot, counters) {
     const { count, instanceMatrix: m, instanceColor: c, matrixWorld: world } = mesh;
     if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
       fail('InstancedMesh.count exceeds buffer capacity');
-    const matrix = world.__tideMatrixStorage ?? world.elements;
+    const storage = world.__tideMatrixStorage;
+    const matrix = storage ?? world.elements;
     if (mesh[instanceSource]) {
       return submitInstances(groupedSource(batch), backend, batch, slot, counters, matrix);
     }
@@ -422,14 +486,21 @@ export function sync(backend, batch, slot, counters) {
     }
     // The renderer owns the last accepted world matrices and packed tints.
     // Reuse a channel only for the same layout, slot and parent transform.
-    const cached = batch.state?.layout;
+    const state = batch.state;
+    const cached = state?.layout;
+    // Only the native matrix owner can certify that the parent transform
+    // did not change. Public arrays have no write barrier.
+    const serial = storage?.__tideMatrixStamp;
     const previous =
       cached && cached[0] === mesh && cached[1] === slot && cached[2] === count &&
       cached[3] === m && cached[4] === m.array && cached[5] === c && cached[6] === c?.array &&
-      sameMatrix(cached, 7, matrix) ? batch.state : null;
+      ((serial && serial === state.serial) || sameMatrix(cached, 7, matrix)) ? state : null;
     const moved = !previous || previous.matrixVersion !== m.version;
     const tinted = !previous || previous.colorVersion !== c?.version;
-    if (!moved && !tinted) return 0;
+    if (!moved && !tinted) {
+      state.serial = serial;
+      return 0;
+    }
     const partial = count > 0 && c && moved !== tinted && backend.sync_channel;
     const transforms = !partial || moved ? m.array.subarray(0, count * 16) : none;
     const colors = c && (!partial || tinted) ? c.array.subarray(0, count * 3) : none;
@@ -440,7 +511,7 @@ export function sync(backend, batch, slot, counters) {
       ? backend.sync_channel(batch.id, parent, transforms, colors)
       : backend.sync(batch.id, slot, parent, transforms, colors);
     const layout = previous ? cached : [mesh, slot, count, m, m.array, c, c?.array, ...matrix];
-    batch.state = { layout, matrixVersion: m.version, colorVersion: c?.version };
+    batch.state = { layout, serial, matrixVersion: m.version, colorVersion: c?.version };
     return bytes;
   }
   const length = batch.objects.length * 16;
@@ -452,11 +523,11 @@ export function sync(backend, batch, slot, counters) {
     k = 0;
   for (const object of batch.objects) {
     const color = batch.white ? white : (batch.override ?? object.material).color;
-    for (const component of [color.r, color.g, color.b]) {
-      const value = Math.fround(component);
-      if (batch.colors[k] !== value) changed = true;
-      batch.colors[k++] = value;
-    }
+    const r = Math.fround(color.r), g = Math.fround(color.g), b = Math.fround(color.b);
+    if (batch.colors[k] !== r || batch.colors[k + 1] !== g || batch.colors[k + 2] !== b) changed = true;
+    batch.colors[k++] = r;
+    batch.colors[k++] = g;
+    batch.colors[k++] = b;
     const elements = object.matrixWorld.__tideMatrixStorage ?? object.matrixWorld.elements;
     for (let i = 0; i < 16; i++) {
       const v = Math.fround(elements[i]);

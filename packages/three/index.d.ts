@@ -171,6 +171,10 @@ export interface TideFrameInfo {
   readonly extractionBytes: number;
   readonly materialVariants: number;
   readonly materialReused: number;
+  /** Distinct built-ins accepted by the texture-free validation path. */
+  readonly simpleMaterials: number;
+  /** Draw batches reusing the static vertex layout and upload. */
+  readonly geometryReused: number;
   readonly materialEdits: number;
   readonly materialBytes: number;
   /** Includes geometry, index, palette, instance, removal and render calls, excluding stats queries. */
@@ -198,6 +202,12 @@ export interface TideFrameInfo {
   readonly matrixChecks: number;
   readonly matrixVisited: number;
   readonly worldBatches: number;
+  /** Persistent native draw groups retained this frame. */
+  readonly worldRetained: number;
+  /** Native draw groups rebuilt this frame. */
+  readonly worldRebuilds: number;
+  /** Objects whose classification was reused this frame. */
+  readonly worldClassified: number;
   readonly worldInstances: number;
   readonly worldSkipped: number;
   /** JS to Rust ordinary instance stream only, including packet headers. */

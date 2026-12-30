@@ -32,6 +32,7 @@ import {
 } from './scene-materials.js';
 import { fail, none, unchanged, SceneResources } from './scene-resources.js';
 import { skyMesh } from './sky.js';
+import { WorldDraws } from './scene-draws.js';
 import { MeshMembership } from './scene-membership.js';
 import { Visibility } from './visibility.js';
 import { expandPrimitive, lineList, quads, spriteMesh, wireframeGeometry } from './primitives.js';
@@ -42,6 +43,7 @@ export class SceneSync {
   #visibility = new Visibility();
   #members = new MeshMembership();
   #instances = new InstanceRuns();
+  #world = new WorldDraws();
   #materialKeys = [];
   #materials = new SceneMaterials();
   #materialPass = 0;
@@ -130,6 +132,7 @@ export class SceneSync {
       throw error;
     } finally {
       this.#instances.reset();
+      this.#world.reset();
       this.#resources.drawing = false;
       if (previous && previous !== this.#snapshot?.guard) previous.release();
       this.#resources.flush();
@@ -267,6 +270,11 @@ export class SceneSync {
       membershipHits: 0,
       membershipChecks: 0,
       materialReused: 0,
+      simpleMaterials: 0,
+      geometryReused: 0,
+      worldRetained: 0,
+      worldRebuilds: 0,
+      worldClassified: 0,
       materialEdits: 0,
       materialBytes: 0,
       nodesVisited: 0,
@@ -705,8 +713,21 @@ export class SceneSync {
         fail('Linear depth postprocessing requires opaque, depth-writing scene materials');
       if (direct) counters.nodeProgramMeshes++;
       let surface = surfaces.get(m);
-      if (surface === undefined)
-        this.#materials.validate(object, m, scene, backend, info, target, strict);
+      const shared = surface !== undefined;
+      const simple = !shared && this.#materials.simple(m, strict);
+      const solid = simple && tree && incremental && original === object && object !== sky &&
+        !screen && !object[quads] && !object[instanceSource]?.merge && !m[lineList] &&
+        !m[Symbol.for('tide3d.circleCoverage')];
+      if (simple) {
+        surfaces.set(m, (surface = false));
+        counters.simpleMaterials++;
+        if (solid && this.#members.classify(object, m, g, shadows, exposure, pass, this.#resources, register)) {
+          counters.worldClassified++;
+          counters.materialVariants++;
+          counters.materialReused++;
+          continue;
+        }
+      } else if (!shared) this.#materials.validate(object, m, scene, backend, info, target, strict);
       const local =
         renderer?.localClippingEnabled && m.clippingPlanes?.length ? m.clippingPlanes : null;
       const extra = !!(local || basicCube(m) || m.isMeshNormalMaterial);
@@ -727,7 +748,7 @@ export class SceneSync {
       if (surface === undefined) {
         surface = this.#materials.surface(object, m, scene, backend, info, target, counters);
         if (!baked && this.#materials.shareable(m)) surfaces.set(m, surface);
-      } else counters.sharedMaterialChecks++;
+      } else if (shared) counters.sharedMaterialChecks++;
       const ao = fragmentAO(m, backend) ? null : activeAO(m);
       if (m.wireframe) {
         if (m.isShaderMaterial || m.transmission > 0 || m.isNodeMaterial)
@@ -886,11 +907,12 @@ export class SceneSync {
           : null;
       }
       if (
-        member && !baked && !surface && !extra && !perBatch && !m.transparent &&
+        ((member && !perBatch) || (solid && object.isInstancedMesh)) &&
+        !baked && !surface && !extra && !m.transparent &&
         !m.transmission && !m.wireframe && !m.vertexColors && !m.map &&
         !m.alphaToCoverage && !m.tideProgram && !m.isNodeEffect &&
         !m.isInstanceNodeMaterial && !hasPose(object) && surfaces.has(m)
-      ) this.#members.remember(object, m, entry, key, pass, shadows, mirrored);
+      ) this.#members.remember(object, m, entry, key, pass, shadows, mirrored, !!solid);
       b.objects.push(object);
       if (object.isInstancedMesh) b.instanceCount += object.count;
       if (object !== sky && !screen && outputTarget?.[observeDraw]) {
@@ -960,8 +982,10 @@ export class SceneSync {
     }
     // Batch ordinary mesh updates once per render. Never submit a stale
     // Rust world for a manually controlled subtree.
-    const runs = tree?.syncInstances && matrix.matrixFallbacks === 0 ? this.#instances : null;
-    runs?.begin(tree.matrixPatches === true);
+    const runs = matrix.matrixFallbacks ? null :
+      tree?.executeWorld ? this.#world : tree?.syncInstances ? this.#instances : null;
+    if (runs === this.#world) runs.begin(tree);
+    else runs?.begin(tree.matrixPatches === true);
     let bytes = 0,
       triangles = 0,
       uploads = 0;

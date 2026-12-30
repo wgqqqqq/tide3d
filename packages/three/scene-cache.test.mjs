@@ -165,6 +165,7 @@ test('cached mesh and image versions are checked before reuse, even on a shared 
   for (const edit of [
     () => { geometry.attributes.position.needsUpdate = true; },
     () => geometry.setAttribute('uv', geometry.attributes.uv.clone()),
+    () => { geometry.attributes.uv.array = geometry.attributes.uv.array.slice(); },
     () => { geometry.index.needsUpdate = true; },
     () => geometry.setDrawRange(0, 3),
     () => { map.needsUpdate = true; },
@@ -547,4 +548,169 @@ test('explicit unload drops hidden and active cell handles without evicting shar
   for (const asset of [map, roughnessMap, material]) assert.equal(asset._listeners.dispose.length, 0);
   renderer.dispose();
   assert.equal(renderer.residency(), null);
+});
+
+test('solid uploads persist until a changed attribute, layout, range or draw lifetime', async () => {
+  const { draw, calls, renderer } = await fixture();
+  const root = scene(new T.MeshStandardMaterial({ vertexColors: true }));
+  const { geometry: g } = root.children[0];
+  const { position: p, uv } = g.attributes;
+  const rgb = new T.Float32BufferAttribute(new Float32Array(p.count * 3), 3);
+  g.setAttribute('color', rgb);
+  assert.equal(draw(root).geometryUploads, 1);
+  function unchanged() {
+    calls.length = 0;
+    const state = draw(root);
+    assert.equal(state.geometryReused, 1);
+    assert.equal(state.geometryUploads + state.instanceBytes, 0);
+    assert.deepEqual(calls, ['render']);
+  }
+  unchanged();
+  for (const edit of [
+    () => { p.needsUpdate = true; },
+    () => { rgb.needsUpdate = true; },
+    () => { rgb.array = rgb.array.slice(); },
+    () => { g.index.array = g.index.array.slice(); },
+    () => { uv.normalized = !uv.normalized; },
+    () => g.setAttribute('normal', g.attributes.normal.clone()),
+    () => g.setDrawRange(0, 3),
+    () => g.setDrawRange(3, 3),
+    () => g.dispose(),
+  ]) {
+    edit();
+    const state = draw(root);
+    assert.equal(state.geometryUploads, 1);
+    assert.equal(state.geometryReused, 0);
+    unchanged();
+  }
+  p.itemSize = 2;
+  assert.throws(() => draw(root), /invalid position/);
+  p.itemSize = 3;
+  draw(root);
+  unchanged();
+  renderer.dispose();
+});
+
+test('ordinary material rows notice direct edits and leave the simple path for textures and hooks', async () => {
+  const host = bridge();
+  let palette;
+  const render = host.backend.render;
+  host.backend.render = (w, h, view, rows) => {
+    palette = Array.from(rows);
+    return render(w, h, view, rows);
+  };
+  const { draw, renderer } = await fixture(host);
+  const m = new T.MeshStandardMaterial();
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), m, 1);
+  const root = new T.Scene().add(mesh);
+  draw(root);
+  const initial = m.version;
+  for (const mutate of [
+    () => m.color.setHex(0xfe2200),
+    () => { m.roughness = 0.375; },
+    () => { m.metalness = 0.125; },
+    () => { m.opacity = 0.5; },
+    () => { m.opacity = 0.7; },
+    () => { m.fog = false; },
+    () => { m.side = T.DoubleSide; },
+    () => m.emissive.setHex(0x00dfcc),
+  ]) {
+    const repeat = draw(root);
+    assert.equal(repeat.simpleMaterials, 1);
+    assert.equal(repeat.materialReused, 1);
+    const before = palette;
+    mutate();
+    assert.equal(m.version, initial);
+    const changed = draw(root);
+    assert.notDeepEqual(palette, before);
+    assert.equal(changed.materialReused, 0);
+    assert.equal(changed.geometryReused, 1);
+  }
+  m.map = image();
+  assert.equal(draw(root).simpleMaterials, 0);
+  assert.equal(draw(root).geometryReused, 0);
+  m.map = null;
+  m.onBeforeCompile = () => {};
+  assert.throws(() => draw(root), /onBeforeCompile/);
+  delete m.onBeforeCompile;
+  m.depthFunc = T.GreaterDepth;
+  assert.throws(() => draw(root), /depthFunc/);
+  m.depthFunc = T.LessEqualDepth;
+  assert.equal(draw(root).simpleMaterials, 1);
+  renderer.dispose();
+});
+
+test('unchanged instanced parents trust private write serials only until mutation or exposure', async () => {
+  const { sync } = await import('./scene-geometry.js');
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 1);
+  const data = mesh.matrixWorld.elements;
+  let reads = 0, value = 1;
+  Object.defineProperty(data, '0', { get() { reads++; return value; } });
+  mesh.matrixWorld.__tideMatrixStorage = data;
+  data.__tideMatrixStamp = 1;
+  const batch = { id: 7, objects: [mesh] };
+  const backend = { sync: () => 68 };
+  const counters = { transferCalls: 0, transferBytes: 0 };
+  const submit = () => sync(backend, batch, 0, counters);
+  assert.equal(submit(), 68);
+  reads = 0;
+  assert.equal(submit(), 0);
+  assert.equal(reads, 0);
+  data.__tideMatrixStamp++;
+  assert.equal(submit(), 0);
+  assert.ok(reads > 0);
+  value = 2;
+  data.__tideMatrixStamp++;
+  assert.equal(submit(), 68);
+  mesh.matrixWorld.__tideMatrixStorage = null;
+  value = 3;
+  assert.equal(submit(), 68);
+  value = 4;
+  assert.equal(submit(), 68);
+  mesh.instanceMatrix.needsUpdate = true;
+  assert.equal(submit(), 68);
+  assert.equal(submit(), 0);
+});
+
+test('resident batch classification checks mutable inputs before reusing a material row', async () => {
+  const { MeshMembership } = await import('./scene-membership.js');
+  const { materialRow } = await import('./scene-materials.js');
+  for (const instanced of [false, true]) {
+    const g = new T.PlaneGeometry();
+    const m = new T.MeshStandardMaterial({ roughness: 0.25 });
+    const mesh = instanced ? new T.InstancedMesh(g, m, 3) : new T.Mesh(g, m);
+    const membership = new MeshMembership();
+    const row = materialRow(m, instanced, false, false, 0, null);
+    membership.remember(mesh, m, row, 'batch', 1, true, false, true);
+    const b = { material: m, source: g, start: 0, count: 6, white: instanced, objects: [] };
+    let watches = 0;
+    const resources = { batches: new Map([['batch', b]]), batch() { watches++; } };
+    const classify = () => {
+      b.objects.length = 0;
+      return membership.classify(mesh, m, g, true, null, 2, resources, () => 7);
+    };
+    assert.ok(classify());
+    assert.equal(b.slot, 7);
+    assert.equal(b.instanceCount, instanced ? 3 : 0);
+    m.roughness = 0.75;
+    assert.equal(classify(), false);
+    m.roughness = 0.25;
+    mesh.receiveShadow = true;
+    assert.equal(classify(), false);
+    mesh.receiveShadow = false;
+    g.setDrawRange(0, 3);
+    assert.equal(classify(), false);
+    g.setDrawRange(0, 6);
+    mesh.matrixWorld.makeScale(-1, 1, 1);
+    assert.equal(classify(), false);
+    mesh.matrixWorld.identity();
+    m.color.setRGB(0.2, 0.5, 1);
+    assert.equal(classify(), !instanced); // InstancedMesh packs the tint into the material row.
+    m.color.setRGB(1, 1, 2);
+    assert.equal(classify(), false);
+    m.color.setRGB(1, 1, 1);
+    resources.batches.clear();
+    assert.equal(classify(), false);
+    assert.equal(watches, instanced ? 1 : 2);
+  }
 });

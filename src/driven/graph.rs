@@ -137,6 +137,10 @@ pub struct FrameGraph {
     pub raster_pipeline_creations: usize,
     /// Resident entries in the shared raster cache after this draw (at most 128).
     pub raster_pipeline_count: usize,
+    /// Opaque Direct draws first recorded into a render bundle on this frame.
+    pub bundle_recorded_draws: usize,
+    /// Opaque Direct draws reused from an existing render bundle.
+    pub bundle_replayed_draws: usize,
     /// New per-batch instance visibility pipelines on this draw.
     pub instance_pipeline_creations: usize,
     /// Retained per-batch instance visibility pipelines (at most six).
