@@ -107,7 +107,9 @@ impl Rig {
         self.device.poll(gpu::PollType::wait_indefinitely())?;
         rx.recv()??;
         let row = staging.slice(..).get_mapped_range()?[128 * height as usize..]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .take(64)
             .map(|p| [p[0], p[1], p[2]])
             .collect();
@@ -281,5 +283,234 @@ fn glass_captures_linear_sky_rows_with_independent_background_gain() -> Result<(
     );
     assert_eq!(draw(0., 1.)?, [0; 3]);
     assert_eq!(draw(1., 0.)?, proxy);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn clipping_planes_update_independently_and_follow_clip_shadows() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    let white = [1., 1., 1., 0., 0., 1., 0., 0.];
+    let mut view = camera();
+    view.extend([16777222., -1., 1., 0., 0., 1.]); // global x >= -1
+    let after_global = view.len();
+    view.extend([
+        16777220., 0., 0., 0., 0., 2., 16777222., 0., 1., 0., 0., 0., 16777222., 0., -1., 0., 0.,
+        1.,
+    ]);
+    let clipped = rig.draw(&view, &white, 64)?;
+    for (i, pixel) in clipped.iter().enumerate() {
+        assert_eq!(
+            *pixel,
+            if (32..48).contains(&i) {
+                [255; 3]
+            } else {
+                [0; 3]
+            }
+        );
+    }
+    view[after_global + 2] = 4.; // intersection of rejected halves is empty
+    let union = rig.draw(&view, &white, 64)?;
+    assert_eq!(union[15], [0; 3]);
+    assert_eq!(union[16], [255; 3]);
+    assert_eq!(union[48], [255; 3]);
+    assert!(
+        rig.draw(&camera(), &white, 64)?
+            .iter()
+            .all(|p| *p == [255; 3])
+    );
+    rig.plane(1, 0.16, 1., [0., 0., 1.])?;
+    let palette = [
+        1., 1., 1., 9., 0., 1., 0., 0., 0., 0., 0., 4., 0., 1., 0., 0.,
+    ];
+    let mut view = camera();
+    view.extend([16711680., 12., -1., 0., 2., 0.]);
+    view.extend([
+        16777216., 1., 6., 256., -0.001, 0., 1., 2., 0.1, 20., 0., 0.,
+    ]);
+    let start = view.len();
+    view.extend([
+        16777220., 1., 8., 0., 0., 1., 16777222., 1., 1., 0., 0., -0.5,
+    ]);
+    let clear = rig.draw(&view, &palette, 64)?;
+    view[start + 2] = 0.;
+    let shadow = rig.draw(&view, &palette, 64)?;
+    assert!(clear[48][0] > 100 && shadow[48][0] < 4);
+    // Local clipping is unchanged on the visible pass.
+    assert_eq!(clear[32], shadow[32]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn normal_material_is_view_space_and_unlit() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0.6, 0., 0.8])?;
+    let mut view = camera();
+    view.extend([16777220., 0., 1., 0., 0., 0.]);
+    let palette = [1., 1., 1., 0., 0., 1., 0., 0.];
+    let a = rig.draw(&view, &palette, 64)?;
+    assert!(
+        a[32][0].abs_diff(204) <= 1 && a[32][1].abs_diff(128) <= 1 && a[32][2].abs_diff(230) <= 1,
+        "{:?}",
+        a[32]
+    );
+    let turned =
+        Mat4::from_cols_slice(&view[..16]) * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    view[..16].copy_from_slice(&turned.to_cols_array());
+    let b = rig.draw(&view, &palette, 64)?;
+    assert!(
+        b[32][0].abs_diff(128) <= 1 && b[32][1].abs_diff(204) <= 1 && b[32][2].abs_diff(230) <= 1,
+        "{:?}",
+        b[32]
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn moving_hemispheres_and_point_falloff_preserve_secondary_sun_direction() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    let palette = [1., 1., 1., 1., 0., 1., 0., 0.];
+    let mut view = camera();
+    view.extend([16711680., 1., 0., 0., 1., -2.]); // additional red sun
+    view.extend([65280., 1., 0., 0., 2., 0.]); // green point
+    view.extend([16777226., 255., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0.]);
+    let front = rig.draw(&view, &palette, 64)?;
+    // Rotating this hemisphere reverses blue sky and black ground.
+    view[76] = -1.;
+    view.extend([16777224., 2., 0., 0., 0., 0.]); // constant attenuation
+    let back = rig.draw(&view, &palette, 64)?;
+    assert_eq!(front[4][0], front[32][0]);
+    assert_eq!(front[32][0], front[32][2]);
+    assert!(front[32][0] > 120 && back[32][2] == 0);
+    assert!(back[32][1] > front[32][1] + 60);
+    assert!(back[32][0].abs_diff(back[32][1]) < 2);
+    assert_eq!(rig.draw(&camera(), &palette, 64)?[32], [0; 3]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    let palette = [0., 0., 0., 3., 0., 0.45, 0., 0.];
+    let mut view = camera();
+    view[22..27].copy_from_slice(&[16777215., 2., 0., 0., 1.]);
+    let mask = rig.device.create_texture(&gpu::TextureDescriptor {
+        label: None,
+        size: gpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        dimension: gpu::TextureDimension::D2,
+        format: gpu::TextureFormat::Rgba8Unorm,
+        usage: gpu::TextureUsages::COPY_DST | gpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        mip_level_count: 1,
+        sample_count: 1,
+    });
+    let mask_view = mask.create_view(&Default::default());
+    let mut maps = [None; 9];
+    maps[6] = Some(&mask_view);
+    maps[7] = Some(&mask_view);
+    let mut params = [0.; 108];
+    params[3] = 65535.;
+    params[95..100].copy_from_slice(&[1., 1., 1., 1., 1.]);
+    params[71] = 1.;
+    params[79] = 1.;
+    params[106..108].copy_from_slice(&[1., 2.]);
+    let mut sample = |params: &[f32; 108], rgba: [u8; 4]| -> Result<[u8; 3]> {
+        rig.queue.write_texture(
+            mask.as_image_copy(),
+            &rgba,
+            gpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: None,
+                rows_per_image: None,
+            },
+            mask.size(),
+        );
+        rig.renderer.physical_maps(&rig.device, 0, maps, params)?;
+        Ok(rig.draw(&view, &palette, 64)?[32])
+    };
+    let none = sample(&params, [0, 128, 255, 255])?;
+    let gloss = sample(&params, [255, 128, 0, 0])?;
+    let matte = sample(&params, [255, 255, 0, 0])?;
+    assert!(
+        gloss[0] > matte[0] + 40 && matte[0] > none[0],
+        "{none:?} {matte:?} {gloss:?}"
+    );
+    params[3] = 0.;
+    params[95] = 1.5;
+    params[106..108].copy_from_slice(&[3., 4.]);
+    let off = sample(&params, [0, 255, 0, 0])?;
+    let green = sample(&params, [0, 255, 0, 255])?;
+    assert!(
+        green[1] > off[1] + 80 && green[0] == off[0] && green[2] == off[2],
+        "{green:?} {off:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn dynamic_points_preserve_the_existing_direct_light_and_shadow_path() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    rig.plane(1, 0.16, 1., [0., 0., 1.])?;
+    let palette = [
+        1., 1., 1., 9., 0., 1., 0., 0., 0., 0., 0., 4., 0., 1., 0., 0.,
+    ];
+    let mut regular = camera();
+    regular.extend([16711680., 12., -1., 0., 2., 0.]);
+    let mut view = regular.clone();
+    regular.extend([65280., 5., 0., 0., 2., 0.]);
+    let shadow = [
+        16777216., 1., 6., 256., -0.001, 0., 1., 2., 0.1, 20., 0., 0.,
+    ];
+    regular.extend(shadow);
+    view.extend(shadow);
+    let reference = rig.draw(&regular, &palette, 64)?;
+    let mut small = view.clone();
+    small.extend([16777228., 65280., 5., 0., 2., 0., 0., 0., 2., 0., 0., 0.]);
+    assert_eq!(rig.draw(&small, &palette, 64)?, reference);
+    let one = [
+        16777228.,
+        65280.,
+        5. / 64.,
+        0.,
+        2.,
+        0.,
+        0.,
+        0.,
+        2.,
+        0.,
+        0.,
+        0.,
+    ];
+    for _ in 0..64 {
+        view.extend(one);
+    }
+    let full = rig.draw(&view, &palette, 64)?;
+    for (pixel, target) in full.iter().zip(reference) {
+        assert_eq!(pixel[0], target[0]);
+        assert!(pixel[1].abs_diff(target[1]) <= 1);
+    }
+    assert!(full[48][0] < 4 && full[48][1] > 90);
+    // Keep the shadow active while the dynamic list repeatedly shrinks
+    // to zero. Stale light uniforms would leave green in the empty pass.
+    let no_fill = &view[..view.len() - 64 * one.len()];
+    for _ in 0..4 {
+        assert!(rig.draw(no_fill, &palette, 64)?.iter().all(|p| p[1] == 0));
+        assert_eq!(rig.draw(&view, &palette, 64)?, full);
+    }
+    view.extend(one);
+    assert!(BatchRenderer::validate_three_view(&view, &palette).is_err());
+    assert_eq!(rig.draw(&camera(), &palette, 64)?[48], [0; 3]);
     Ok(())
 }

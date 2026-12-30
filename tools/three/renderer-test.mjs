@@ -181,7 +181,8 @@ const color = new T.BufferAttribute(
 color.setXYZ(0, 1.25, 0, -0.2);
 box.geometry.setAttribute('color', color);
 renderer.render(box, camera);
-assert.equal(backend.palette[4], 512);
+// HDR vertex color and front-face winding occupy independent flag bits.
+assert.equal(backend.palette[4], 512 | 2048);
 assert.deepEqual(unpack(), [20480, 0, 0]);
 const map = new T.Texture();
 box.material.map = map;

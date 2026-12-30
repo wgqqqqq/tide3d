@@ -330,7 +330,9 @@
     }
   </style>
   <main>
-    <header><b>Tide3D　/　官方示例对照</b><small>THREE.JS　r188　·　9f7518675</small></header>
+    <header>
+      <b>Tide3D　/　官方示例对照</b><small>R39　·　THREE.JS　r188　·　9f7518675</small>
+    </header>
     <h1>同一份示例，三种渲染路径</h1>
     <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
     <div class="panel" id="preview">
@@ -405,7 +407,13 @@
       $ = (id) => document.getElementById(id),
       tested = rows.filter((r) => r.results),
       priority = rows.filter((r) => r.rank),
-      groups = [tested, priority, rows];
+      added = tested.filter((r) => r.addedIn39),
+      worst = [...tested].sort(
+        (a, b) =>
+          Math.max(...b.results.slice(1).map((x) => x.diff?.mae ?? Infinity)) -
+          Math.max(...a.results.slice(1).map((x) => x.diff?.mae ?? Infinity)),
+      ),
+      groups = [tested, added, rows, worst];
     const names = (r) => [
       'three.js · ' + (r.group === 'WebGPU' ? 'WebGPU' : 'WebGL 2'),
       'Tide3D · WebGPU',
@@ -454,6 +462,7 @@
         e = r.results,
         labels = names(r),
         info = e.find((x) => x.sourceHash);
+      if (location.hash !== '#' + r.id) history.replaceState(null, '', '#' + r.id);
       $('views').innerHTML = tested
         .map(
           (item, i) =>
@@ -578,7 +587,8 @@
         g = $('group').value;
       $('sets').innerHTML = [
         [0, '执行清单 ' + tested.length],
-        [1, '优先池 ' + priority.length],
+        [1, 'R39 新增 ' + added.length],
+        [3, '画面差异从大到小'],
         [2, '全部 ' + rows.length],
       ]
         .map(
@@ -595,7 +605,7 @@
       const pool = groups[s ? 2 : size].filter(
         (r) =>
           (g === '全部类型' || r.group === g) &&
-          [r.id, r.label, r.section, r.rank ? '#' + r.rank : '', ...r.tags]
+          [r.id, r.label, r.section, r.hint, r.goal, r.rank ? '#' + r.rank : '', ...r.tags]
             .join(' ')
             .toLowerCase()
             .includes(s),
@@ -613,7 +623,11 @@
               r.id +
               '</code> ↗</a><small>' +
               r.section +
-              (r.rank ? '　·　#' + r.rank + (r.results ? ' 执行清单' : ' 优先池') : '') +
+              (r.rank
+                ? '　·　#' +
+                  r.rank +
+                  (r.addedIn39 ? ' R39 新增' : r.results ? ' 执行清单' : ' 优先池')
+                : '') +
               '</small></td><td>' +
               (r.tags.map((t) => '<span class="tag">' + t + '</span>').join('') || '—') +
               '</td><td>' +
@@ -636,7 +650,8 @@
     }
     $('q').oninput = render;
     $('group').onchange = render;
-    detail(0);
+    const chosen = tested.findIndex((r) => r.id === (location.hash.slice(1) || 'webgpu_tsl_earth'));
+    detail(Math.max(0, chosen));
     render();
   </script>
 </html>

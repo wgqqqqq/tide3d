@@ -9,8 +9,10 @@ import {
   UnsignedByteType,
   EquirectangularReflectionMapping,
   CubeReflectionMapping,
+  CubeRefractionMapping,
   Raycaster,
   Vector3,
+  Matrix4,
   Color,
 } from './three.core.js';
 const cache = new WeakMap();
@@ -45,8 +47,8 @@ function facePixels(f, hdr) {
 export function panorama(cube) {
   if (!cube?.isCubeTexture) return cube;
   if (
-    cube.mapping !== CubeReflectionMapping ||
-    cube.isRenderTargetTexture ||
+    (cube.mapping !== CubeReflectionMapping && cube.mapping !== CubeRefractionMapping) ||
+    (cube.isRenderTargetTexture && !cube.isDynamicProbeTexture) ||
     cube.format !== RGBAFormat ||
     ![HalfFloatType, UnsignedByteType].includes(cube.type)
   )
@@ -77,7 +79,7 @@ export function panorama(cube) {
   // File cubes in three use a left-handed horizontal axis. Raw row zero is T=0.
   const longitude = Array.from({ length: w }, (_, i) => {
     const a = ((i + 0.5) / w - 0.5) * Math.PI * 2;
-    return [-Math.cos(a), Math.sin(a)];
+    return [(cube.isRenderTargetTexture ? 1 : -1) * Math.cos(a), Math.sin(a)];
   });
   let dest = 0;
   for (let j = 0; j < h; j++) {
@@ -121,7 +123,7 @@ export function panorama(cube) {
 
 // A CPU approximation for static, untextured probe rooms. Do not flatten
 // animated scenes or pretend to capture arbitrary ShaderMaterial effects.
-function room(scene, near, far, origin) {
+function room(scene, near, far, origin, sigma) {
   scene.updateMatrixWorld();
   const lights = [],
     objects = [];
@@ -134,7 +136,7 @@ function room(scene, near, far, origin) {
         decay: o.decay,
       });
     else if (o.isMesh) {
-      if (!o.material.color || o.material.map || o.isSkinnedMesh || o.isInstancedMesh)
+      if (!o.material.color || o.material.map || o.isSkinnedMesh)
         throw Error('Static probe capture requires solid mesh colors');
       objects.push(o);
     }
@@ -147,7 +149,8 @@ function room(scene, near, far, origin) {
   const out = new Color(),
     tmp = new Color(),
     delta = new Vector3(),
-    n = new Vector3();
+    n = new Vector3(),
+    instance = new Matrix4();
   for (let j = 0; j < height; j++) {
     const y = Math.tan(((j + 0.5) / height - 0.5) * Math.PI);
     for (let i = 0; i < width; i++) {
@@ -159,7 +162,12 @@ function room(scene, near, far, origin) {
         const m = hit.object.material;
         if (m.isMeshBasicMaterial) out.copy(m.color);
         else {
-          n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+          const transform =
+            hit.instanceId == null
+              ? hit.object.matrixWorld
+              : (hit.object.getMatrixAt(hit.instanceId, instance),
+                instance.premultiply(hit.object.matrixWorld));
+          n.copy(hit.face.normal).transformDirection(transform);
           if (n.dot(dir) > 0) n.negate();
           for (const light of lights) {
             delta.subVectors(light.pos, hit.point);
@@ -182,6 +190,39 @@ function room(scene, near, far, origin) {
       data[offset + 1] = DataUtils.toHalfFloat(out.g);
       data[offset + 2] = DataUtils.toHalfFloat(out.b);
       data[offset + 3] = 0x3c00;
+    }
+  }
+  return finishProbe(data, width, height, sigma);
+}
+function finishProbe(data, width, height, sigma) {
+  if (sigma) {
+    // Separable angular Gaussian on the low resolution linear radiance map.
+    // Longitude wraps at the seam. Clamp latitude at the poles.
+    const radius = Math.min(height, Math.ceil((sigma * height * 3) / Math.PI));
+    const weights = Array.from({ length: radius + 1 }, (_, k) =>
+      Math.exp(-0.5 * ((k * Math.PI) / (height * sigma)) ** 2),
+    );
+    const tmp = new Uint16Array(data.length);
+    for (const horizontal of [true, false]) {
+      const src = horizontal ? data : tmp,
+        dst = horizontal ? tmp : data;
+      for (let j = 0; j < height; j++)
+        for (let i = 0; i < width; i++) {
+          const index = 4 * (j * width + i);
+          for (let c = 0; c < 3; c++) {
+            let total = 0,
+              sum = 0;
+            for (let k = -radius; k <= radius; k++) {
+              const y = horizontal ? j : Math.min(height - 1, Math.max(0, j + k));
+              const x = horizontal ? (i + k + width) % width : i;
+              const w = weights[Math.abs(k)];
+              total += w * DataUtils.fromHalfFloat(src[4 * (y * width + x) + c]);
+              sum += w;
+            }
+            dst[index + c] = DataUtils.toHalfFloat(total / sum);
+          }
+          dst[index + 3] = 0x3c00;
+        }
     }
   }
   return texture(data, width, height, HalfFloatType, LinearSRGBColorSpace);
@@ -215,7 +256,13 @@ export class PMREMGenerator {
     return result(copy);
   }
   fromScene(scene, sigma = 0, near = 0.1, far = 100, { position = new Vector3() } = {}) {
-    if (sigma !== 0) throw Error('Probe capture blur is unsupported');
+    if (!Number.isFinite(sigma) || sigma < 0)
+      throw RangeError('Expected finite nonnegative probe sigma');
+    if (scene?.isSky && scene.tidePanorama) {
+      // Keep probe snapshots independent of future sky edits and disposal.
+      const { data, width, height } = scene.tidePanorama().image;
+      return result(finishProbe(data.slice(), width, height, sigma));
+    }
     const warnings = this.renderer.info.warnings;
     if (!warnings.some((w) => w.code === 'PROBE_ROOM'))
       warnings.push({
@@ -223,7 +270,7 @@ export class PMREMGenerator {
         objectId: scene.id,
         message: 'Static probe uses a low resolution diffuse and emissive approximation.',
       });
-    return result(room(scene, near, far, position));
+    return result(room(scene, near, far, position, sigma));
   }
   dispose() {}
 }

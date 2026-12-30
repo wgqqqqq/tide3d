@@ -18,12 +18,12 @@ export function embeddedResources(parser) {
   for (const { mimeType, bufferView, uri } of images) {
     if (
       uri != null ||
-      !['image/png', 'image/jpeg'].includes(mimeType) ||
+      !['image/png', 'image/jpeg', 'image/webp'].includes(mimeType) ||
       !Number.isInteger(bufferView) ||
       !bufferViews[bufferView] ||
       !host.decodeGLBImage
     )
-      throw Error('TIDE_GLB_NATIVE: expected an embedded PNG or JPEG buffer view');
+      throw Error('TIDE_GLB_NATIVE: expected an embedded PNG, JPEG or WebP buffer view');
   }
   let remaining = 256 * 1024 * 1024;
   const decoded = new Map();

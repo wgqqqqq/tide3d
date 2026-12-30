@@ -70,6 +70,8 @@ function indexRange(ix, start, count, size) {
 export function geometry(backend, batch, mesh, material, start, count, images, counters) {
   let g = batch.source;
   if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
+  const sampledAO = fragmentAO(material, backend);
+  const secondaryAO = sampledAO?.channel === 1;
   const map = material.map,
     mapped =
       map ||
@@ -80,18 +82,26 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
           material.specularMap ||
           material.emissiveMap ||
           material.alphaMap ||
-          (material.clearcoat > 0 && material.clearcoatNormalMap) ||
+          (material.clearcoat > 0 &&
+            (material.clearcoatNormalMap ||
+              material.clearcoatMap ||
+              (material.clearcoatRoughness > 0 && material.clearcoatRoughnessMap))) ||
+          ((material.metalness !== 1 || material.metalnessMap) &&
+            (material.specularColorMap || material.specularIntensityMap)) ||
           (material.transmission > 0 &&
             (material.transmissionMap || (material.thickness > 0 && material.thicknessMap))) ||
-          fragmentAO(material, backend))),
+          (sampledAO && !secondaryAO))),
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;
   const rgb = material.vertexColors ? g.attributes.color : undefined;
   if (rgb && (![3, 4].includes(rgb.itemSize) || rgb.count !== p.count))
     fail('expected RGB vertex colors matching position count');
   if (map?.matrixAutoUpdate && !batch.surface) map.updateMatrix();
-  const ao = fragmentAO(material, backend) ? null : activeAO(material);
-  const aoUV = ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
+  const ao = sampledAO ? null : activeAO(material);
+  const aoUV = secondaryAO
+    ? g.attributes.uv1
+    : ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
+  if (secondaryAO && (!aoUV || rgb)) fail('UV1 aoMap requires uv1 and an unused vertex color lane');
   if (ao?.matrixAutoUpdate) ao.updateMatrix();
   // Frequently rewritten triangle lists retain a stable vertex addressing
   // scheme. Sparse static ranges still benefit from compact vertex remapping.
@@ -137,7 +147,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     ao?.flipY,
     ...(ao?.matrix.elements || []),
   ];
-  const gpuSkin = skinStream(mesh, backend, material, stamp, version);
+  const gpuSkin = !secondaryAO && skinStream(mesh, backend, material, stamp, version);
   if (!gpuSkin && hasPose(mesh)) appendPose(mesh, stamp, version);
   if (unchanged(batch.geometry, stamp)) {
     syncShade(backend, batch, counters);
@@ -164,7 +174,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     p.itemSize !== 3 ||
     (n && (n.itemSize !== 3 || n.count !== p.count)) ||
     (uv && (uv.itemSize !== 2 || uv.count !== p.count)) ||
-    (ao && (!aoUV || aoUV.itemSize !== 2 || aoUV.count !== p.count))
+    ((ao || secondaryAO) && (!aoUV || aoUV.itemSize !== 2 || aoUV.count !== p.count))
   )
     fail('invalid position, normal or UV attribute');
   // glTF COLOR_0 may be RGBA even when every alpha is 1. Validate on
@@ -192,6 +202,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     !batch.shade &&
     !mapped &&
     !ao &&
+    !secondaryAO &&
     !hasPose(mesh) &&
     (n || material.isMeshBasicMaterial) &&
     ix &&
@@ -252,7 +263,26 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     }
     if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
     if (batch.shade) continue;
-    if (rgb || sample) {
+    if (secondaryAO) {
+      // The two 12-bit UNORM coordinates fit exactly in one f32. The
+      // material still owns the affine transform and the full GPU sampler.
+      const u = aoUV.getX(i),
+        v = aoUV.getY(i);
+      if (!(Math.abs(u) <= 1024 && Math.abs(v) <= 1024))
+        fail('UV1 aoMap coordinates must be within 1024 tiles');
+      // Keep integer tiles as multiples of four in XY. This preserves
+      // interpolation across seams, including negative and repeating UVs.
+      const a = Math.floor(u),
+        b = Math.floor(v);
+      const offset = 8 + 4 * (a < 0 ? -2 * a - 1 : 2 * a);
+      const x = data[o + 3],
+        y = data[o + 4],
+        z = data[o + 5],
+        length = Math.hypot(x, y, z);
+      data[o + 3] = x / length + (z < 0 ? -offset : offset);
+      data[o + 4] = y / length + b * 4;
+      data[o + 5] = channel(u - a, 4095) | (channel(v - b, 4095) << 12);
+    } else if (rgb || sample) {
       const gain = (sample ? sample(i) : 1) * (batch.hdr ? 0.25 : 1);
       const max = mapped ? 255 : 65535;
       const r = channel((rgb ? rgb.getX(i) : 1) * gain, max);
@@ -329,6 +359,18 @@ export function sync(backend, batch, slot, counters) {
       )
         fail('The bound instance source owns the instance attributes, count and culling');
       return submitInstances(source, backend, batch, slot, counters, matrix);
+    }
+    if (batch.instancePalette) {
+      const colors = batch.instancePalette;
+      const layout = [mesh, count, m, m.array, m.version, ...matrix];
+      if (unchanged(batch.state?.instanceLayout, layout) && unchanged(batch.state.colors, colors))
+        return 0;
+      const transforms = m.array.subarray(0, count * 16);
+      counters.transferCalls++;
+      counters.transferBytes += 4 * (matrix.length + transforms.length + colors.length);
+      const bytes = backend.sync(batch.id, 255, matrix, transforms, colors);
+      batch.state = { instanceLayout: layout, colors };
+      return bytes;
     }
     // The renderer owns the last accepted world matrices and packed tints.
     // Reuse a channel only for the same layout, slot and parent transform.

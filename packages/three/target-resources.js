@@ -8,7 +8,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
 } from './three.core.js';
-import { mipFlags, packMips, shaderSampling } from './texture-sampling.js';
+import { shaderMipFlags, packMips, shaderSampling } from './texture-sampling.js';
 import { translateProgram } from './target-shaders.js';
 import { programFlags, requireValue, validateTarget } from './target-validation.js';
 
@@ -29,7 +29,7 @@ const noMap = { image: { width: 1, height: 1, data: new Uint8Array(4) }, version
 
 function imageFlags(t, target) {
   return (
-    mipFlags(t, !target) ||
+    (!target && shaderMipFlags(t)) ||
     (target ? 1 : 0) |
       (t.type === HalfFloatType ? 2 : 0) |
       (target?.depthBuffer ? 4 : 0) |
@@ -114,6 +114,9 @@ export class TargetResources {
       requireValue(record?.texture === t, 'render target texture sampled before rendering');
       return record.id;
     }
+    // TextureLoader publishes a texture before its asynchronous decode.
+    // Use the shared empty texel until the real image is ready.
+    if (t.isTexture && t.image == null) return this.sample(null, counters);
     // Clones share source pixels and dirty notifications. A manual mip chain
     // belongs to the Texture itself, and sampler flags are part of the GPU view.
     const flags = imageFlags(t, null);

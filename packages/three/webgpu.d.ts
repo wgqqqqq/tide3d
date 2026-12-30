@@ -1,30 +1,129 @@
 export * from './index.js';
 export { WebGLRenderTarget as RenderTarget } from './index.js';
-import { TideRenderer, MeshBasicMaterial, Material, Texture, Vector2 } from './index.js';
+import {
+  TideRenderer,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  MeshPhongMaterial,
+  type MeshBasicMaterialParameters,
+  type MeshStandardMaterialParameters,
+  type MeshPhongMaterialParameters,
+  type ColorRepresentation,
+  Color,
+  Material,
+  Texture,
+  Vector2,
+  Vector3,
+  Vector4,
+} from './index.js';
 export class WebGPURenderer extends TideRenderer {
   readonly isWebGPURenderer: true;
   init(): Promise<void>;
   lighting?: DynamicLighting;
 }
 export class DynamicLighting {
-  readonly maxLights: number;
+  readonly isDynamicLighting: true;
+  readonly maxLights: 64;
 }
-interface ColorExpression {
-  readonly x: ColorExpression;
-  readonly y: ColorExpression;
-  readonly rgb: ColorExpression;
-  oneMinus(): ColorExpression;
+export class WebGLNodesHandler {
+  readonly isWebGLNodesHandler: true;
+}
+type NodeValue = number | Color | Vector2 | Vector3 | Vector4;
+export type NodeInput = NodeValue | NodeExpression;
+export interface NodeExpression {
+  readonly x: NodeExpression;
+  readonly y: NodeExpression;
+  readonly z: NodeExpression;
+  readonly w: NodeExpression;
+  readonly r: NodeExpression;
+  readonly g: NodeExpression;
+  readonly b: NodeExpression;
+  readonly a: NodeExpression;
+  readonly xy: NodeExpression;
+  readonly xyz: NodeExpression;
+  readonly rgb: NodeExpression;
+  readonly rgba: NodeExpression;
+  add(value: NodeInput): NodeExpression;
+  sub(value: NodeInput): NodeExpression;
+  mul(value: NodeInput): NodeExpression;
+  div(value: NodeInput): NodeExpression;
+  mod(value: NodeInput): NodeExpression;
+  lessThan(value: NodeInput): NodeExpression;
+  distance(value: NodeInput): NodeExpression;
+  dot(value: NodeInput): NodeExpression;
+  min(value: NodeInput): NodeExpression;
+  max(value: NodeInput): NodeExpression;
+  pow(value: NodeInput): NodeExpression;
+  negate(): NodeExpression;
+  abs(): NodeExpression;
+  sin(): NodeExpression;
+  cos(): NodeExpression;
+  normalize(): NodeExpression;
+  oneMinus(): NodeExpression;
+  clamp(low?: NodeInput, high?: NodeInput): NodeExpression;
+  smoothstep(low: NodeInput, high: NodeInput): NodeExpression;
+  remap(low: NodeInput, high: NodeInput, start?: NodeInput, end?: NodeInput): NodeExpression;
+  remapClamp(low: NodeInput, high: NodeInput, start?: NodeInput, end?: NodeInput): NodeExpression;
+  toVar(): NodeExpression;
   toInspector(name: string): this;
 }
-export function texture(map: Texture): ColorExpression;
-export function uniform<T extends number | Vector2>(value: T): ColorExpression & { value: T };
-export function hue(color: ColorExpression, angle?: number | ColorExpression): ColorExpression;
-export function saturation(
-  color: ColorExpression,
-  amount?: number | ColorExpression,
-): ColorExpression;
+export interface UniformNode<T> extends NodeExpression {
+  value: T;
+}
+export function uniform(value: number | UniformNode<number>): UniformNode<number>;
+export function uniform<T extends NodeValue>(value: T | UniformNode<T>): UniformNode<T>;
+export function color(value?: ColorRepresentation): UniformNode<Color>;
+export function color(red: number, green: number, blue: number): UniformNode<Color>;
+export function texture(map: Texture, coord?: NodeInput): NodeExpression;
+export const cameraPosition: NodeExpression;
+export const positionWorld: NodeExpression;
+export const normalWorldGeometry: NodeExpression;
+export const time: NodeExpression;
+export const output: NodeExpression;
+export function uv(): NodeExpression;
+export function float(x?: NodeInput): NodeExpression;
+export function vec2(...args: NodeInput[]): NodeExpression;
+export function vec3(...args: NodeInput[]): NodeExpression;
+export function vec4(...args: NodeInput[]): NodeExpression;
+export function sin(value: NodeInput): NodeExpression;
+export function cos(value: NodeInput): NodeExpression;
+export function abs(value: NodeInput): NodeExpression;
+export function normalize(value: NodeInput): NodeExpression;
+export function min(a: NodeInput, b: NodeInput): NodeExpression;
+export function max(a: NodeInput, b: NodeInput): NodeExpression;
+export function mix(a: NodeInput, b: NodeInput, weight: NodeInput): NodeExpression;
+export function step(edge: NodeInput, value: NodeInput): NodeExpression;
+export function smoothstep(low: NodeInput, high: NodeInput, value: NodeInput): NodeExpression;
+export function oscSine(phase?: NodeInput): NodeExpression;
+export function range(min: NodeInput, max: NodeInput): NodeExpression;
+export function bumpMap(height: NodeInput, strength?: NodeInput): NodeExpression;
+export function hue(color: NodeInput, angle?: NodeInput): NodeExpression;
+export function saturation(color: NodeInput, amount?: NodeInput): NodeExpression;
+interface ColorSlots {
+  colorNode: NodeExpression | null;
+  outputNode: NodeExpression | null;
+}
+interface NormalSlots extends ColorSlots {
+  normalNode: NodeExpression | null;
+}
+interface SurfaceSlots extends NormalSlots {
+  roughnessNode: NodeExpression | null;
+  metalnessNode: NodeExpression | null;
+}
+export interface MeshBasicNodeMaterial extends ColorSlots {}
 export class MeshBasicNodeMaterial extends MeshBasicMaterial {
-  colorNode?: ColorExpression | null;
+  readonly isMeshBasicNodeMaterial: true;
+  constructor(params?: MeshBasicMaterialParameters & Partial<ColorSlots>);
+}
+export interface MeshPhongNodeMaterial extends NormalSlots {}
+export class MeshPhongNodeMaterial extends MeshPhongMaterial {
+  readonly isMeshPhongNodeMaterial: true;
+  constructor(params?: MeshPhongMaterialParameters & Partial<NormalSlots>);
+}
+export interface MeshStandardNodeMaterial extends SurfaceSlots {}
+export class MeshStandardNodeMaterial extends MeshStandardMaterial {
+  readonly isMeshStandardNodeMaterial: true;
+  constructor(params?: MeshStandardMaterialParameters & Partial<SurfaceSlots>);
 }
 export class QuadMesh {
   constructor(material: Material);
@@ -33,3 +132,8 @@ export class QuadMesh {
   render(renderer: TideRenderer): void;
   dispose(): void;
 }
+
+export { BundleGroup, MeshToonNodeMaterial } from './node-groups.js';
+
+export { pass, gaussianBlur, RenderPipeline } from './pipeline.js';
+export * from './compute-nodes.js';

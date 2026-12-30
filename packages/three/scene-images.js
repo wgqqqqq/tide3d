@@ -252,6 +252,27 @@ export class SurfaceImages {
         transmitting && m.thickness > 0 ? m.thicknessMap : null,
         m.alphaMap,
       );
+      // Physical factors share two sampled textures within WebGPU's
+      // portable binding limit. Zero denotes the default transmission R
+      // and thickness G slots. Never silently discard a third active map.
+      function factor(map, kind) {
+        if (!map) return;
+        const i = !maps[6] ? 6 : !maps[7] ? 7 : -1;
+        if (i < 0)
+          fail(
+            'At most two active factor maps across transmission, thickness, clearcoat, clearcoatRoughness, specularIntensity and specularColor',
+          );
+        maps[i] = map;
+        params[100 + i] = kind;
+      }
+      if (m.clearcoat > 0) {
+        factor(m.clearcoatMap, 1);
+        if (m.clearcoatRoughness > 0) factor(m.clearcoatRoughnessMap, 2);
+      }
+      if (m.isMeshPhysicalMaterial && (m.metalness !== 1 || m.metalnessMap)) {
+        factor(m.specularIntensityMap, 3);
+        factor(m.specularColorMap, m.specularColorMap?.colorSpace === SRGBColorSpace ? 5 : 4);
+      }
       if (maps[5]) m.clearcoatNormalScale.toArray(params, 92);
       if (m.isMeshPhysicalMaterial) {
         params[94] = m.transmission;
@@ -315,7 +336,7 @@ export class SurfaceImages {
           map.mapping !== UVMapping ||
           map.type !== UnsignedByteType ||
           map.format !== RGBAFormat ||
-          map.channel !== 0 ||
+          (map.channel !== 0 && !(i === 4 && map.channel === 1)) ||
           map.isCubeTexture ||
           map.isCompressedTexture ||
           map.isVideoTexture ||
@@ -324,7 +345,12 @@ export class SurfaceImages {
           map.isRenderTargetTexture ||
           (map.colorSpace !== NoColorSpace &&
             map.colorSpace !== LinearSRGBColorSpace &&
-            !((i === 3 || (i === 0 && m.isMeshPhongMaterial)) && map.colorSpace === SRGBColorSpace))
+            !(
+              (i === 3 ||
+                (i === 0 && m.isMeshPhongMaterial) ||
+                ((i === 6 || i === 7) && params[100 + i] === 5)) &&
+              map.colorSpace === SRGBColorSpace
+            ))
         )
           fail(
             i === 3

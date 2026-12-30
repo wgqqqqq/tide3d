@@ -1,19 +1,45 @@
 // The host keeps ownership of its graph, raycaster, controls and animation.
 // Only versioned vertex data and changed instance streams cross the Wasm boundary.
-import { Frustum, Matrix4 } from './three.core.js';
+import { BackSide, DoubleSide, FrontSide, Frustum, Matrix4 } from './three.core.js';
 import { InstanceRuns, instanceSource } from './instances.js';
 import { TransformSync } from './tree.js';
 import { hasPose } from './skin.js';
+import { instancePalette } from './instance-nodes.js';
 import { bakeShader } from './shaders.js';
 import { geometry, sync } from './scene-geometry.js';
 import { sceneGuard, sameMatrix } from './scene-guard.js';
 import { Images, SurfaceImages, pixels } from './scene-images.js';
 import { intersects, sceneView } from './scene-lights.js';
-import { activeAO, fragmentAO, materialRow, SceneMaterials } from './scene-materials.js';
+import {
+  basicCube,
+  clippingRow,
+  materialView,
+  activeAO,
+  fragmentAO,
+  materialRow,
+  SceneMaterials,
+} from './scene-materials.js';
 import { fail, none, unchanged, SceneResources } from './scene-resources.js';
 import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
 import { expandPrimitive, quads, spriteMesh } from './primitives.js';
+
+// Controls use infinite render orders for handles. The view packet is
+// finite f32 throughout, so preserve first/last ordering at its boundaries.
+const order = (x) => Math.min(3.4028234663852886e38, Math.max(-3.4028234663852886e38, x));
+
+// Affine world transforms have a [0, 0, 0, 1] last row. Reading the
+// public elements getter on QuickJS exposes a mutable array, forcing the
+// native tree to rescan every mesh even when its transform is unchanged.
+function reversesWinding(matrix) {
+  const a = matrix.__tideMatrixStorage ?? matrix.elements;
+  return (
+    a[0] * (a[5] * a[10] - a[6] * a[9]) -
+      a[4] * (a[1] * a[10] - a[2] * a[9]) +
+      a[8] * (a[1] * a[6] - a[2] * a[5]) <
+    0
+  );
+}
 
 export class SceneSync {
   #visibility = new Visibility();
@@ -21,6 +47,7 @@ export class SceneSync {
   #materialKeys = [];
   #materials = new SceneMaterials();
   #materialPass = 0;
+  #nodeEpoch;
   #materialEdits = none;
   #committed;
   #snapshot;
@@ -92,7 +119,8 @@ export class SceneSync {
   draw(...args) {
     // Keep old subscriptions alive during re-extraction so common resources
     // only exchange tokens. Release even if submission fails or throws.
-    if (this.#closed || this.#resources.drawing) throw Error('Inactive or reentrant scene submission');
+    if (this.#closed || this.#resources.drawing)
+      throw Error('Inactive or reentrant scene submission');
     const previous = this.#snapshot?.guard;
     this.#resources.drawing = true;
     try {
@@ -125,8 +153,11 @@ export class SceneSync {
     revision = undefined,
     pixelRatio = 1,
     displayLayer = false,
+    renderer = null,
   ) {
     const custom = [];
+    const stamp = globalThis.performance?.now() ?? Date.now();
+    this.#nodeEpoch ??= stamp;
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
@@ -135,6 +166,9 @@ export class SceneSync {
     const last = this.#snapshot;
     this.#snapshot = undefined;
     const eligible =
+      !renderer?.clippingPlanes?.length &&
+      !renderer?.localClippingEnabled &&
+      !renderer?.lighting?.isDynamicLighting &&
       revision !== undefined &&
       !target &&
       !diagnostic &&
@@ -288,18 +322,36 @@ export class SceneSync {
       vertexAO: 0,
     };
     for (const b of this.#resources.batches.values()) b.objects.length = 0;
+    let daylight;
     this.#tree.visit(scene, counters, (object) => {
       if (!object.layers.test(camera.layers)) return;
-      if (object.isLight) lights.push(object);
+      if (object.isSky && object.tidePanorama) {
+        if (daylight) fail('Only one procedural sky may be visible per camera');
+        daylight = object;
+      } else if (object.isLight) lights.push(object);
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
         objects.push(object);
     });
+    const materialRows = [];
+    clippingRow(renderer?.clippingPlanes, materialRows);
     const { view, shadowVolume } = sceneView(
-      this.#resources, backend, scene, camera, background, lights, shadows, objects, fast, counters,
+      this.#resources,
+      backend,
+      scene,
+      camera,
+      background,
+      lights,
+      shadows,
+      objects,
+      fast,
+      counters,
+      renderer?.lighting?.isDynamicLighting === true,
     );
+    const beforeOutput = view.length;
     // A WebGL screen layer is an RGBA8 canvas substitute. It uses the
     // canvas transfer, fog and blend space before the final layer resolve.
-    if (target && !displayLayer) view.push(-4, 0);
+    const depthAlpha = !!target && renderer?.getRenderTarget?.()?.isLinearDepthPass === true;
+    if (target && !displayLayer) view.push(-4, +depthAlpha);
     else if (exposure !== null) {
       if (exposure < 0) view.push(-3, -1 - exposure);
       else view.push(-2, exposure);
@@ -313,7 +365,7 @@ export class SceneSync {
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
-    const sky = skyMesh(scene, camera, exposure);
+    const sky = skyMesh(scene, camera, exposure, daylight);
     if (sky) objects.push(sky);
     const worldCount = objects.length;
     if (overlay?.children.length) {
@@ -324,6 +376,36 @@ export class SceneSync {
     }
     counters.overlayMeshes = objects.length - worldCount;
     const startOrder = view.length;
+    const register = (entry, m, local, extra) => {
+      // Keep local plane coefficients out of the batch key so moving a
+      // plane only updates the view, never geometry or instance data.
+      const style = extra ? entry.style + ':' + m.id : entry.style;
+      let slot = slots.get(style);
+      if (slot === undefined) {
+        slot = slots.size;
+        if (slot >= 255) fail('at most 255 visible material variants per frame');
+        slots.set(style, slot);
+        if (extra)
+          materialView(m, slot, local, materialRows, counters.environmentMap === 'pending');
+        if (backend.render_materials) styles.push(entry.style);
+        // A retained view may have to repair a stale host ticket after
+        // sparse edits. Keep its complete palette locally for that case.
+        if (!previous || (fast && backend.render_retained)) palette.push(...entry.row);
+        if (!previous) {
+          counters.materialEdits++;
+        } else if (previous[slot] !== entry.style) {
+          const offset = 9 * counters.materialEdits++;
+          if (offset + 9 > this.#materialEdits.length) {
+            const dst = new Float32Array(Math.max(72, offset * 2));
+            dst.set(this.#materialEdits);
+            this.#materialEdits = dst;
+          }
+          this.#materialEdits[offset] = slot;
+          this.#materialEdits.set(entry.row, offset + 1);
+        }
+      }
+      return slot;
+    };
     objects.forEach((object, index) => {
       const original = object;
       const screen = index >= worldCount;
@@ -335,9 +417,12 @@ export class SceneSync {
         return;
       }
       if (!diagnostic && object.isSprite) {
-        object = spriteMesh(object, camera);
+        const instanced = object.material?.[Symbol.for('tide3d.spriteInstances')];
+        object = instanced
+          ? instanced.call(object.material, object, camera)
+          : spriteMesh(object, camera);
         if (!object) return;
-      } else if (!diagnostic && (object.isPoints || object.isLineSegments)) {
+      } else if (!diagnostic && (object.isPoints || object.isLine)) {
         if (unsupportedPrimitives === 'skip' && object.material?.isShaderMaterial) {
           counters.skippedShaderPrimitives++;
           return;
@@ -367,7 +452,9 @@ export class SceneSync {
         baked;
       if (
         object[instanceSource] &&
-        (object[instanceSource].count !== object.count || m?.isShaderMaterial)
+        (object[instanceSource].count !== object.count ||
+          m?.isShaderMaterial ||
+          m?.isInstanceNodeMaterial)
       )
         fail('Bound instances require a standard material and ownership of the instance count');
       if (object.isInstancedMesh && object.count === 0) return;
@@ -420,8 +507,22 @@ export class SceneSync {
       if (!m.visible) return;
       if (original.isSprite) counters.sprites++;
       const strict = layer && !diagnostic;
+      if (m.isNodeEffect && !m.isInstanceNodeMaterial && m.tideNodeShader) {
+        if (!strict) fail('Node material graphs require the native shader path');
+        m = m.tideNodeShader(lights, (stamp - this.#nodeEpoch) / 1000);
+      }
+      if (
+        depthAlpha &&
+        (m.transparent || m.isShaderMaterial || m.depthWrite === false || m.depthTest === false)
+      )
+        fail('Linear depth postprocessing requires opaque, depth-writing scene materials');
       this.#materials.validate(object, m, scene, backend, info, target, strict);
+      const local =
+        renderer?.localClippingEnabled && m.clippingPlanes?.length ? m.clippingPlanes : null;
+      const extra = !!(local || basicCube(m) || m.isMeshNormalMaterial);
       if (strict && m.isShaderMaterial) {
+        if (local || renderer?.clippingPlanes?.length)
+          fail('Custom ShaderMaterial clipping requires explicit shader code');
         custom.push({ o: object, m });
         return;
       }
@@ -456,12 +557,28 @@ export class SceneSync {
         : 0;
 
       const rgb = m.vertexColors && g.attributes.color;
-      const colored = !!rgb || !!ao;
+      // Secondary AO UVs share the packed normal/vertex-tint lane.
+      const colored = !!rgb || !!ao || activeAO(m)?.channel === 1;
       const hdr = rgb && !diagnostic && rgb.array instanceof Float32Array;
-      const perBatch = object === sky || object.isInstancedMesh || Math.max(m.color.r, m.color.g, m.color.b) > 1;
+      const perBatch =
+        object === sky ||
+        m.isMeshNormalMaterial ||
+        object.isInstancedMesh ||
+        Math.max(m.color.r, m.color.g, m.color.b) > 1;
       // A shared material can occur in several shader variants within one
       // pass. Group by all per-mesh flags without retaining stale uniforms.
-      const variant = (shadowFlags >> 2) | (colored ? 4 : 0) | (hdr ? 8 : 0) | (perBatch ? 16 : 0);
+      // WebGL flips the winding for a reflected mesh. Do this per object,
+      // without mutating shared materials, vertex buffers or shadow state.
+      let side = original.isMesh ? m.side : DoubleSide;
+      const mirrored =
+        (side === FrontSide || side === BackSide) && reversesWinding(original.matrixWorld);
+      if (mirrored) side = side === FrontSide ? BackSide : FrontSide;
+      const variant =
+        (shadowFlags >> 2) |
+        (colored ? 4 : 0) |
+        (hdr ? 8 : 0) |
+        (perBatch ? 16 : 0) |
+        (mirrored ? 32 : 0);
       const keys = (this.#materialKeys[variant] ??= new WeakMap());
       const materialKey = baked ? object : m;
       let entry = keys.get(materialKey);
@@ -476,42 +593,21 @@ export class SceneSync {
           flags,
           exposure,
           entry,
+          side,
         );
         if (entry === next) counters.materialReused++;
         else keys.set(materialKey, next);
         entry = next;
         entry.pass = pass;
-        let slot = slots.get(entry.style);
-        if (slot === undefined) {
-          slot = slots.size;
-          if (slot >= 255) fail('at most 255 visible material variants per frame');
-          slots.set(entry.style, slot);
-          if (backend.render_materials) styles.push(entry.style);
-          // A retained view may have to repair a stale host ticket after
-          // sparse edits. Keep its complete palette locally for that case.
-          if (!previous || (fast && backend.render_retained)) palette.push(...entry.row);
-          if (!previous) {
-            counters.materialEdits++;
-          } else if (previous[slot] !== entry.style) {
-            const offset = 9 * counters.materialEdits++;
-            if (offset + 9 > this.#materialEdits.length) {
-              const dst = new Float32Array(Math.max(72, offset * 2));
-              dst.set(this.#materialEdits);
-              this.#materialEdits = dst;
-            }
-            this.#materialEdits[offset] = slot;
-            this.#materialEdits.set(entry.row, offset + 1);
-          }
-        }
-        entry.slot = slot;
+        entry.slot = register(entry, m, local, extra);
       }
       // Distinct material state can share geometry across changing frame
       // parameters. Do not invalidate the vertex buffers for a light fade.
       const batchKey =
         object.isInstancedMesh || hasPose(object) || baked || m.transparent
           ? 'o' + object.id
-          : surface || m.emissiveMap || perBatch
-            ? 'm' + m.id + ':' + shadowFlags
+          : extra || surface || m.emissiveMap || perBatch
+            ? 'm' + m.id + ':' + shadowFlags + (mirrored ? ':mirror' : '')
             : entry.style;
       const key =
         (screen ? 'ui:' : '') +
@@ -530,7 +626,7 @@ export class SceneSync {
           // separate depth keys. The nearest Group supplies groupOrder.
           let group = original.parent;
           while (group && !group.isGroup) group = group.parent;
-          view.push(b.id, group?.renderOrder ?? 0, original.renderOrder, original.id);
+          view.push(b.id, order(group?.renderOrder ?? 0), order(original.renderOrder), original.id);
         }
         b.start = start;
         b.count = count;
@@ -544,12 +640,18 @@ export class SceneSync {
         b.hdr = hdr;
         b.source = g;
         b.slot = entry.slot;
+        b.instancePalette = m.isInstanceNodeMaterial
+          ? instancePalette(object, m, entry, (stamp - this.#nodeEpoch) / 1000, (row) =>
+              register(row, m, local, extra),
+            )
+          : null;
       }
       b.objects.push(object);
     });
     // The camera, lights and exposure occupy an even number of words.
     // A negative row count distinguishes the optional draw-order suffix.
     if (view.length > startOrder) view.push((startOrder - view.length) / 4);
+    if (materialRows.length) view.splice(beforeOutput, 0, ...materialRows);
     const walked = clock();
     // Batch ordinary mesh updates once per render. Never submit a stale
     // Rust world for a manually controlled subtree.
@@ -684,7 +786,9 @@ export class SceneSync {
       const bindings = objects
         .filter((o) => o[instanceSource])
         .map((o) => [o, o[instanceSource], o.count]);
-      const streams = [...this.#resources.batches.values()].filter((b) => b.objects[0]?.[instanceSource]);
+      const streams = [...this.#resources.batches.values()].filter(
+        (b) => b.objects[0]?.[instanceSource],
+      );
       if (
         bindings.length &&
         streams.length &&

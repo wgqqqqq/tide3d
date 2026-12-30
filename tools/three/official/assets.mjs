@@ -26,14 +26,30 @@ export const cases = [
   'materials_physical_clearcoat',
   'postprocessing_unreal_bloom',
   'materials_physical_transmission',
+  'instancing_performance',
+  'animation_skinning_ik',
+  'animation_keyframes',
   'materials_normalmap',
   'materials_texture_filters',
   'shadowmap_pointlight',
   'sprites',
+  'clipping',
+  'buffergeometry_drawrange',
+  'instancing_dynamic',
   'points_sprites',
+  'geometry_terrain_raycast',
+  'tsl_instancing',
 ]
   .map((x) => 'webgl_' + x)
-  .concat('webgpu_rtt', 'webgpu_lights_dynamic');
+  .concat(
+    'webgpu_materials_basic',
+    'webgpu_rtt',
+    'webgpu_lights_dynamic',
+    'webgpu_compute_particles',
+    'webgpu_skinning_instancing',
+    'webgpu_tsl_earth',
+    'webgpu_performance_renderbundle',
+  );
 export const modelRevision = JSON.parse(read('tools/khronos.json')).revision;
 export const helmetHash = 'a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8';
 export function helmet() {
@@ -68,13 +84,20 @@ export function pageSource(id, web) {
     : source;
   if (web) {
     assert.notEqual(html, source);
-    if (id.startsWith('webgpu_')) {
+    if (
+      id.startsWith('webgpu_') ||
+      id === 'webgl_tsl_instancing' ||
+      id === 'webgl_animation_keyframes'
+    ) {
       html = html.replace(/(<script type="importmap">)([\s\S]*?)(<\/script>)/, (_, a, s, b) => {
         const map = JSON.parse(s);
         Object.assign(map.imports, {
           'three/webgpu': '../sdk/webgpu.js',
           'three/tsl': '../sdk/webgpu.js',
+          'three/addons/objects/Sky.js': '../sdk/daylight.js',
           'three/addons/inspector/Inspector.js': './official-panel.js',
+          'three/addons/tsl/display/GaussianBlurNode.js': '../sdk/webgpu.js',
+          'three/addons/tsl/WebGLNodesHandler.js': '../sdk/webgpu.js',
           'three/addons/lighting/DynamicLighting.js': '../sdk/webgpu.js',
         });
         return a + JSON.stringify(map) + b;

@@ -42,7 +42,15 @@ export class SceneResources {
         this.#watch(b, m.normalMap, pass);
         if (m.isMeshPhongMaterial) this.#watch(b, m.specularMap, pass);
         this.#watch(b, m.emissiveMap, pass);
-        if (m.clearcoat > 0) this.#watch(b, m.clearcoatNormalMap, pass);
+        if (m.clearcoat > 0) {
+          this.#watch(b, m.clearcoatNormalMap, pass);
+          this.#watch(b, m.clearcoatMap, pass);
+          if (m.clearcoatRoughness > 0) this.#watch(b, m.clearcoatRoughnessMap, pass);
+        }
+        if (m.isMeshPhysicalMaterial && (m.metalness !== 1 || m.metalnessMap)) {
+          this.#watch(b, m.specularIntensityMap, pass);
+          this.#watch(b, m.specularColorMap, pass);
+        }
         if (m.transmission > 0) {
           this.#watch(b, m.transmissionMap, pass);
           if (m.thickness > 0) this.#watch(b, m.thicknessMap, pass);
@@ -142,7 +150,8 @@ export class SceneResources {
   // Do not evict established streams on a failed incremental update. Only
   // batches that never finished their initial upload lack a usable binding.
   abort() {
-    for (const batch of this.batches.values()) if (batch.lastPass === undefined) this.#retire.add(batch);
+    for (const batch of this.batches.values())
+      if (batch.lastPass === undefined) this.#retire.add(batch);
   }
 
   flush() {

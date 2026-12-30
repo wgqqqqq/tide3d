@@ -57,8 +57,27 @@ function fixture() {
     adapter: () => 'Test',
     render: () => true,
   };
-  const draw = () => {
-    sync.draw(backend, scene, camera, 320, 200, 0, info);
+  const draw = (renderer = null) => {
+    sync.draw(
+      backend,
+      scene,
+      camera,
+      320,
+      200,
+      0,
+      info,
+      {},
+      false,
+      null,
+      0,
+      'error',
+      null,
+      renderer && (() => null),
+      undefined,
+      1,
+      false,
+      renderer,
+    );
     return info.tide;
   };
   const orm = texture();
@@ -245,6 +264,59 @@ test('fragment AO shares the ORM allocation without baking shadows into vertex t
   material.aoMapIntensity = 0;
   assert.equal(draw().fragmentAO, 0);
   assert.equal(images.size, 2);
+});
+
+test('UV1 AO retains GPU sampling across texture and negative tile edits', () => {
+  const { material, mesh, backend, draw } = fixture();
+  backend.pbr_ao = () => {};
+  const ao = (material.aoMap = texture());
+  ao.channel = 1;
+  assert.throws(() => draw({}), /UV1 aoMap requires uv1/);
+  const uv = mesh.geometry.attributes.uv;
+  const secondary = uv.clone();
+  mesh.geometry.setAttribute('uv1', secondary);
+  secondary.setXY(0, -0.25, 2.5);
+  const info = draw({});
+  assert.equal(info.fragmentAO, 1);
+  assert.equal(info.vertexAO, 0);
+  const vertex = backend.vertices;
+  assert.equal(vertex[3], 12); // tile -1, normal +Z
+  assert.equal(vertex[4], 8);
+  assert.equal(vertex[5] & 4095, Math.round(0.75 * 4095));
+  assert.equal(vertex[5] >> 12, Math.round(0.5 * 4095));
+  assert.equal(vertex[6], uv.getX(0));
+  assert.equal(vertex[7], uv.getY(0));
+  ao.offset.x = 0.5;
+  assert.equal(draw({}).geometryUploads, 0);
+  secondary.setXY(0, 1.25, -1);
+  secondary.needsUpdate = true;
+  assert.equal(draw({}).geometryUploads, 1);
+  assert.equal(backend.vertices[3], 16);
+  assert.equal(backend.vertices[4], -4);
+  ao.channel = 0;
+  assert.equal(draw({}).geometryUploads, 1);
+  assert.equal(backend.vertices[3], 0);
+});
+
+test('shared single-sided meshes reverse winding on reflected transforms', () => {
+  const { scene, mesh, material, backend, draw } = fixture();
+  let sides;
+  backend.render = (_w, _h, _view, rows) => {
+    sides = Array.from(rows).filter((_, i) => i % 8 === 4);
+    return true;
+  };
+  const other = mesh.clone();
+  other.scale.x = -1;
+  scene.add(other);
+  draw();
+  assert.deepEqual(sides, [2048, 1024]);
+  assert.equal(mesh.material, other.material);
+  material.side = T.BackSide;
+  draw();
+  assert.deepEqual(sides, [1024, 2048]);
+  material.side = T.DoubleSide;
+  draw();
+  assert.deepEqual(sides, [0]);
 });
 
 test('linear source lifetime, independent material bindings, edits and final release', () => {
@@ -739,4 +811,161 @@ test('trilinear emissive mip revisions stay separate from ORM and single-level v
   scene.clear();
   draw();
   assert.equal(images.size, 0);
+});
+
+test('normal, global and local clipping records remain independent across material edits', () => {
+  const { mesh, scene, backend, draw } = fixture();
+  const local = new T.Plane(new T.Vector3(0, 1, 0), 2);
+  const global = new T.Plane(new T.Vector3(1, 0, 0), -1);
+  const renderer = { clippingPlanes: [global], localClippingEnabled: true };
+  const normal = (mesh.material = new T.MeshNormalMaterial({
+    clippingPlanes: [local],
+    clipIntersection: true,
+    clipShadows: true,
+  }));
+  scene.add(new T.Mesh(mesh.geometry, new T.MeshBasicMaterial()));
+  let rows;
+  backend.render = (w, h, view, palette) => {
+    rows = [...view.slice(56)];
+    assert.equal(palette.length, 16);
+    return true;
+  };
+  draw(renderer);
+  assert.deepEqual(
+    rows,
+    [16777222, -1, 1, 0, 0, -1, 16777220, 0, 13, 0, 0, 1, 16777222, 0, 0, 1, 0, 2],
+  );
+  local.constant = 4;
+  assert.equal(draw(renderer).geometryUploads, 0);
+  assert.equal(rows.at(-1), 4);
+  renderer.localClippingEnabled = false;
+  renderer.clippingPlanes = [];
+  draw(renderer);
+  assert.deepEqual(rows, [16777220, 0, 1, 0, 0, 0]);
+  renderer.clippingPlanes = [new T.Plane(new T.Vector3(), 0)];
+  assert.throws(() => draw(renderer), /non-degenerate/);
+  normal.normalMap = texture();
+  assert.throws(() => draw({}), /smooth geometry normals/);
+});
+
+test('Basic cubemaps switch reflection to refraction without uploading another probe', () => {
+  const { mesh, backend, draw } = fixture();
+  const faces = Array.from(
+    { length: 6 },
+    () => new T.DataTexture(Uint8Array.of(127, 67, 222, 255), 1, 1),
+  );
+  const cube = new T.CubeTexture(faces);
+  mesh.material = new T.MeshBasicMaterial({
+    envMap: cube,
+    reflectivity: 0.75,
+    refractionRatio: 0.5,
+  });
+  let rows;
+  backend.physical_maps = backend.environment_image = backend.environment_light = () => {};
+  backend.render = (w, h, view) => {
+    rows = [...view.slice(56)];
+    return true;
+  };
+  assert.equal(draw().environmentBakes, 1);
+  assert.deepEqual(rows, [16777220, 0, 2, 0.75, 0.5, 0]);
+  cube.mapping = T.CubeRefractionMapping;
+  assert.equal(draw().environmentBakes, 0);
+  assert.deepEqual(rows, [16777220, 0, 3, 0.75, 0.5, 0]);
+  mesh.material.combine = T.AddOperation;
+  assert.throws(draw, /Basic cube maps require/);
+});
+
+test('physical color and factor masks route to free slots with independent transforms and release', () => {
+  const { mesh, backend, draw, images } = fixture();
+  const calls = [];
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  const mask = texture();
+  const rough = mask.clone();
+  rough.repeat.x = 3;
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    clearcoat: 1,
+    clearcoatRoughness: 1,
+    clearcoatMap: mask,
+    clearcoatRoughnessMap: rough,
+  }));
+  assert.equal(draw().textureUploads, 1);
+  assert.equal(calls[0].handles[6], calls[0].handles[7]);
+  assert.equal(calls[0].params[68], 1);
+  assert.equal(calls[0].params[76], 3);
+  assert.deepEqual([...calls[0].params.slice(106)], [1, 2]);
+  assert.equal(draw().surfaceEdits, 0);
+  m.specularIntensityMap = mask;
+  assert.throws(draw, /At most two active factor maps/);
+  m.clearcoat = 0;
+  m.specularColorMap = texture();
+  m.specularColorMap.colorSpace = T.SRGBColorSpace;
+  assert.equal(draw().textureUploads, 1);
+  assert.deepEqual([...calls.at(-1).params.slice(106)], [3, 5]);
+  m.specularColorMap = null;
+  m.transmission = 0.5;
+  m.transmissionMap = mask;
+  assert.equal(draw().textureUploads, 0);
+  assert.deepEqual([...calls.at(-1).params.slice(106)], [0, 3]);
+  assert.equal(images.size, 1);
+  m.transmission = 0;
+  m.specularIntensityMap = null;
+  draw();
+  assert.equal(images.size, 0);
+});
+
+test('bundle groups keep ordinary toon draws when a native GPU command bundle is absent', async () => {
+  const { mesh, scene, backend, draw } = fixture();
+  const { BundleGroup, MeshToonNodeMaterial } = await import(
+    '../../../packages/three/node-groups.js'
+  );
+  const group = new BundleGroup();
+  group.needsUpdate = true;
+  assert.equal(group.version, 1);
+  scene.add(group);
+  group.add(mesh);
+  mesh.material = new MeshToonNodeMaterial({ color: 0xf02010 });
+  let flags;
+  backend.render = (w, h, view, palette) => {
+    flags = palette[3];
+    return true;
+  };
+  draw();
+  assert.equal(flags & 3, 2);
+  group.visible = false;
+  draw();
+  assert.equal(flags, undefined);
+});
+
+test('a Basic mirror does not alter the PBR intensity or retain a previous cube while loading', () => {
+  const { scene, backend, draw } = fixture();
+  const cube = new T.CubeTexture(
+    Array.from({ length: 6 }, () => new T.DataTexture(Uint8Array.of(50, 75, 125, 255), 1, 1)),
+  );
+  const mirror = new T.Mesh(new T.PlaneGeometry(), new T.MeshBasicMaterial({ envMap: cube }));
+  scene.add(mirror);
+  let rows;
+  const uploads = [];
+  backend.physical_maps = backend.environment_light = () => {};
+  backend.environment_image = (w) => uploads.push(w);
+  backend.render = (w, h, view) => {
+    rows = [...view.slice(56)];
+    return true;
+  };
+  assert.equal(draw({}).environmentIntensity, 0);
+  scene.environment = cube;
+  scene.environmentIntensity = 2.75;
+  assert.equal(draw({}).environmentIntensity, 2.75);
+  scene.children.reverse();
+  assert.equal(draw({}).environmentIntensity, 2.75);
+  assert.deepEqual(uploads, [4]);
+  scene.environment = null;
+  mirror.material.envMap = new T.CubeTexture();
+  assert.equal(draw({}).environmentMap, 'pending');
+  assert.deepEqual(uploads, [4, 0]);
+  assert.equal(rows[2], 0);
+  mirror.material.envMap = cube;
+  assert.equal(draw({}).environmentBakes, 1);
+  assert.equal(rows[2], 2);
+  cube.dispose();
+  assert.deepEqual(uploads, [4, 0, 4, 0]);
 });

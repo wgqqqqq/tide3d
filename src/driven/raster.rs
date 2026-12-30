@@ -10,6 +10,20 @@ const DEPTH: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
 const MAX_SHADOW_LAYERS: usize = 12;
 const SHADOW_SLOTS: usize = 1 + crate::lighting::MAX_POINT_LIGHTS;
 
+// DynamicLighting has no shadow matrices or spotlight cones. Two vec4s
+// per point keep the whole view below the WebGPU uniform binding limit.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct DynamicPoints {
+    count: [u32; 4],
+    data: [[[f32; 4]; 2]; 64],
+}
+impl Default for DynamicPoints {
+    fn default() -> Self {
+        bytemuck::Zeroable::zeroed()
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct View {
@@ -29,6 +43,11 @@ struct View {
     receivers: [u32; 8],
     vertex_colors: [u32; 8],
     options: [[u32; 32]; 8],
+    material_view: [[u32; 32]; 8],
+    clipping: [[f32; 4]; 32],
+    hemisphere: [[f32; 4]; 3],
+    point_decay: [[f32; 4]; 2],
+    dynamic_points: DynamicPoints,
 }
 
 /// Host batches use one material per draw. Bitsets hold one flag per palette
@@ -41,6 +60,7 @@ pub(crate) struct HostView {
     pub exposure: Option<f32>,
     pub neutral: bool,
     pub linear_target: bool,
+    pub depth_alpha: bool,
     pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
     pub ground: [f32; 4],
@@ -49,6 +69,11 @@ pub(crate) struct HostView {
     pub receivers: [u32; 8],
     pub vertex_colors: [u32; 8],
     pub options: [[u32; 32]; 8],
+    pub material_view: [[u32; 32]; 8],
+    pub clipping: [[f32; 4]; 32],
+    pub hemisphere: [[f32; 4]; 3],
+    pub point_decay: [[f32; 4]; 2],
+    pub dynamic_points: DynamicPoints,
     pub casters: [u32; 8],
     pub shadow: Mat4,
     pub side: u32,
@@ -57,6 +82,21 @@ pub(crate) struct HostView {
 }
 
 impl HostView {
+    pub fn add_dynamic_point(
+        &mut self,
+        position_range: [f32; 4],
+        radiance_decay: [f32; 4],
+    ) -> Result<(), String> {
+        let points = &mut self.dynamic_points;
+        let dest = points
+            .data
+            .get_mut(points.count[0] as usize)
+            .ok_or("DynamicLighting supports at most 64 unshadowed point lights")?;
+        *dest = [position_range, radiance_decay];
+        points.count[0] += 1;
+        Ok(())
+    }
+
     // Slot zero is the sun. Remaining slots follow the light buffer, not
     // traversal order. Six adjacent layers form one point light cubemap.
     pub fn add_shadow(
@@ -112,6 +152,8 @@ impl DrawState {
         }
         if options & 2 != 0 {
             state |= 64; // back faces only
+        } else if options & 16 != 0 {
+            state |= 128; // front faces only
         }
         Self(state)
     }
@@ -725,7 +767,7 @@ impl Raster {
                 label: Some("shadow camera and material options"),
                 entries: &[0, 5].map(|binding| gpu::BindGroupLayoutEntry {
                     binding,
-                    visibility: gpu::ShaderStages::VERTEX,
+                    visibility: gpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: gpu::BindingType::Buffer {
                         ty: gpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -795,7 +837,11 @@ impl Raster {
                 },
             },
             primitive: gpu::PrimitiveState {
-                cull_mode: (state.0 & 64 != 0).then_some(gpu::Face::Front),
+                cull_mode: match state.0 & 192 {
+                    64 => Some(gpu::Face::Front),
+                    128 => Some(gpu::Face::Back),
+                    _ => None,
+                },
                 ..Default::default()
             },
             depth_stencil: Some(gpu::DepthStencilState {
@@ -1159,7 +1205,8 @@ impl Raster {
                 .options
                 .iter()
                 .flatten()
-                .any(|&bits| bits & 4 != 0 && bits & 0xff0000 != 0)
+                .zip(self.host.material_view.iter().flatten())
+                .any(|(&bits, &extra)| bits & 4 != 0 && (bits & 0xff0000 != 0 || extra & 8 != 0))
         {
             let cutout = self.make_pipeline(device, None, Mode::ShadowCutout, DrawState::default());
             self.shadow.as_mut().unwrap().cutout = Some(cutout);
@@ -1219,7 +1266,8 @@ impl Raster {
                     if self.host.casters[slot / 32] & (1 << (slot % 32)) == 0 {
                         continue;
                     }
-                    let cutout = self.host.options[slot / 32][slot % 32] & 0xff0000 != 0;
+                    let cutout = self.host.options[slot / 32][slot % 32] & 0xff0000 != 0
+                        || self.host.material_view[slot / 32][slot % 32] & 8 != 0;
                     if masked != cutout {
                         pass.set_pipeline(if cutout {
                             shadow.cutout.as_ref().unwrap()
@@ -1321,11 +1369,18 @@ impl Raster {
             receivers: self.host.receivers,
             vertex_colors: self.host.vertex_colors,
             options: self.host.options,
+            material_view: self.host.material_view,
+            clipping: self.host.clipping,
+            hemisphere: self.host.hemisphere,
+            point_decay: self.host.point_decay,
+            dynamic_points: self.host.dynamic_points,
             settings: [
                 size.0 as f32,
                 size.1 as f32,
                 lod,
-                if format == super::post::HDR || self.host.linear_target {
+                if self.host.depth_alpha {
+                    3.
+                } else if format == super::post::HDR || self.host.linear_target {
                     2.
                 } else if format.is_srgb() {
                     1.
@@ -1434,7 +1489,14 @@ impl Raster {
             g: channel(8),
             b: channel(0),
             // The RGB24 bridge reserves one exact f32 value for a depth-only camera layer.
-            a: if background == 0x0100_0000 { 0. } else { 1. },
+            a: if self.host.depth_alpha {
+                // No fragment in this sample. Treat it as beyond the far plane.
+                65504.
+            } else if background == 0x0100_0000 {
+                0.
+            } else {
+                1.
+            },
         };
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("Tide3D indexed scene"),

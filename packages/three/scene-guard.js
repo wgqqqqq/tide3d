@@ -369,6 +369,8 @@ export function sceneGuard(scene, transforms, shadows) {
     } else if (o.isMesh) {
       if (
         o.isSkinnedMesh ||
+        o.isSky ||
+        o.material?.isInstanceNodeMaterial ||
         o.isBatchedMesh ||
         o.morphTargetInfluences ||
         o[quads] ||

@@ -18,6 +18,10 @@
       "types": "./webgpu.d.ts",
       "import": "./webgpu.js"
     },
+    "./addons/objects/Sky.js": {
+      "types": "./daylight.d.ts",
+      "import": "./daylight.js"
+    },
     "./backend_bg.wasm": "./backend_bg.wasm"
   },
   "files": [
@@ -31,7 +35,11 @@
     "scene-lights.js",
     "scene-guard.js",
     "sky.js",
+    "daylight.js",
+    "daylight.d.ts",
     "probes.js",
+    "cube-camera.js",
+    "cube-camera.d.ts",
     "instances.js",
     "skin.js",
     "tree.js",
@@ -41,7 +49,16 @@
     "shaders.js",
     "targets.js",
     "screen-layers.js",
+    "pipeline.js",
+    "pipeline.d.ts",
+    "instance-nodes.js",
     "webgpu.js",
+    "node-expressions.js",
+    "compute-nodes.js",
+    "compute-nodes.d.ts",
+    "node-shaders.js",
+    "node-groups.js",
+    "node-groups.d.ts",
     "webgpu.d.ts",
     "texture-sampling.js",
     "target-shaders.js",

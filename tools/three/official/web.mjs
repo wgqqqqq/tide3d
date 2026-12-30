@@ -45,6 +45,7 @@ async function run(browser, id, host) {
   const { html, sourceHash, lines } = pageSource(id, web);
   const path = '/examples/' + id + '.html',
     file = dir + '/' + id;
+  rmSync(file + '.action.png', { force: true });
   rmSync(file + '.off.png', { force: true });
   rmSync(file + '.png', { force: true });
   const page = await browser.newPage({
@@ -132,7 +133,7 @@ async function run(browser, id, host) {
         timeout: 12000,
       });
     else
-      await page.waitForFunction(() => window.pending() > 0, null, { polling: 50, timeout: 4000 });
+      await page.waitForFunction(() => window.pending() > 0, null, { polling: 50, timeout: 15000 });
     if (id.endsWith('loader_gltf'))
       await page.waitForFunction(() => window.modelReady(), null, { polling: 50, timeout: 16000 });
     const frame = await page.evaluate(() => window.sample(12));
@@ -169,6 +170,12 @@ async function run(browser, id, host) {
       content:
         'body > :not(canvas):not(:has(canvas)) {visibility:hidden!important} body canvas {visibility:hidden!important} body canvas[width="768"][height="512"] {visibility:visible!important} body > :not(:has(canvas[width=\"768\"][height=\"512\"])):not(canvas),.lil-gui, #info {display:none!important}',
     });
+    // OrbitControls uses the parent's CSS height. An inline canvas
+    // contributes font descent below the drawing buffer in some hosts.
+    if (id === 'webgl_buffergeometry_drawrange')
+      await page.addStyleTag({
+        content: '#container {height:512px} #container canvas{display:block}',
+      });
     const png = await page.screenshot({ path: file + '.png' });
     assert.ok(png.length > 5000, 'Suspected empty frame');
     if (report.effect) {
@@ -191,9 +198,10 @@ async function run(browser, id, host) {
       assert.ok(clicked, 'No animation transition button');
       report.action = await page.evaluate(() => window.sample(92));
     } else if (!id.endsWith('geometry_cube')) {
+      if (id === 'webgpu_lights_dynamic') await page.evaluate(() => window.addPointLights(14));
       await page.mouse.move(384, 256);
       if (
-        /loader_gltf|spotlight|envmaps_hdr|clearcoat|transmission|unreal_bloom|normalmap|shadowmap_pointlight|lights_dynamic/.test(
+        /loader_gltf|spotlight|envmaps_hdr|clearcoat|transmission|unreal_bloom|normalmap|shadowmap_pointlight|lights_dynamic|instancing_performance|skinning_ik|keyframes|clipping|drawrange|tsl_instancing|tsl_earth|performance_renderbundle/.test(
           id,
         )
       ) {
@@ -240,14 +248,38 @@ async function run(browser, id, host) {
       );
       assert.notEqual(a.rotationX, frame.rotationX, 'Cube animation stopped');
     } else {
-      if (id === 'webgl_sprites') assert.notEqual(a.spriteAngle, frame.spriteAngle);
+      if (id === 'webgpu_compute_particles') {
+        assert.equal(a.pointer?.[0], 485);
+        assert.equal(
+          a.dispatches - frame.dispatches,
+          4,
+          'Expected two pointer hits and two updates',
+        );
+      } else if (id === 'webgl_sprites') assert.notEqual(a.spriteAngle, frame.spriteAngle);
+      else if (id === 'webgpu_skinning_instancing')
+        assert.notDeepEqual(a.joint, frame.joint, 'Skinned pose did not advance');
+      else if (id === 'webgl_geometry_terrain_raycast')
+        assert.notDeepEqual(a.marker, frame.marker, 'Terrain hit did not move');
       else if (id === 'webgpu_rtt')
         assert.ok(a.rotationX > frame.rotationX && a.pointer?.[0] === 485);
       else assert.notEqual(a.camera, frame.camera, 'Camera did not react to pointer');
       if (id.endsWith('spotlight')) assert.notEqual(a.spotX, frame.spotX, 'Spotlight did not move');
     }
     if (/pointlight|lights_dynamic/.test(id)) assert.notEqual(a.lightX, frame.lightX);
-    if (id.startsWith('webgpu_')) {
+    if (id === 'webgpu_lights_dynamic') {
+      assert.equal(a.pointLights, 16);
+      if (web) assert.equal(a.dynamicPoints, 16);
+    }
+    if (id === 'webgl_instancing_dynamic')
+      assert.notDeepEqual(a.firstInstance, frame.firstInstance);
+    if (id === 'webgl_buffergeometry_drawrange') assert.notEqual(a.lines, frame.lines);
+    if (id === 'webgl_animation_skinning_ik') assert.notDeepEqual(a.joint, frame.joint);
+    if (
+      id.startsWith('webgpu_') ||
+      /instancing_performance|skinning_ik|keyframes|clipping|drawrange|instancing_dynamic|terrain_raycast|tsl_instancing/.test(
+        id,
+      )
+    ) {
       await page.waitForTimeout(80);
       await page.screenshot({ path: file + '.action.png' });
     }

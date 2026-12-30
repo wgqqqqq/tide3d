@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as T from '../../target/tide3d-three/index.js';
+import { Sky } from '../../target/tide3d-three/daylight.js';
+import { skyMesh } from '../../target/tide3d-three/sky.js';
+
+test('procedural sky shares one linear bake with display and detached probe snapshots', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera();
+  const sky = new Sky();
+  scene.add(sky);
+  const { sunPosition, cloudCoverage, rayleigh } = sky.material.uniforms;
+  sunPosition.value.set(1, 0.5, -1);
+  cloudCoverage.value = 0;
+  const generator = new T.PMREMGenerator({ info: { warnings: [] } });
+  const source = sky.tidePanorama();
+  const snapshot = generator.fromScene(sky);
+  assert.equal(snapshot.texture.type, T.HalfFloatType);
+  assert.equal(snapshot.texture.mapping, T.EquirectangularReflectionMapping);
+  assert.equal(snapshot.texture.colorSpace, T.LinearSRGBColorSpace);
+  assert.notEqual(snapshot.texture.image.data, source.image.data);
+  assert.deepEqual(snapshot.texture.image.data, source.image.data);
+  assert.ok(source.image.data.some((x) => x > 0x3c00));
+  const draw = skyMesh(scene, camera, 1, sky);
+  const version = draw.material.map.version;
+  assert.equal(draw.material.map.colorSpace, T.SRGBColorSpace);
+  assert.equal(scene.background, null);
+  assert.deepEqual(scene.children, [sky]);
+  assert.equal(skyMesh(scene, camera, 1, sky), draw);
+  assert.equal(sky.tidePanorama(), source);
+  assert.equal(draw.material.map.version, version);
+  let released = 0;
+  source.addEventListener('dispose', () => released++);
+  rayleigh.value = 2;
+  assert.equal(skyMesh(scene, camera, 1, sky), draw);
+  assert.equal(released, 1);
+  assert.ok(draw.material.map.version > version);
+  assert.notEqual(sky.tidePanorama().image.data[0], snapshot.texture.image.data[0]);
+  sunPosition.value.y = Infinity;
+  assert.throws(() => sky.tidePanorama(), /finite sky parameters/);
+  snapshot.dispose();
+  sky.dispose();
+});

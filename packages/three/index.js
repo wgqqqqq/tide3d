@@ -2,6 +2,7 @@
 // The GPU implementation comes exclusively from Tide3D.
 export * from './three.core.js';
 export { PMREMGenerator } from './probes.js';
+export { CubeCamera, WebGLCubeRenderTarget } from './cube-camera.js';
 import {
   Color,
   Vector4,
@@ -71,6 +72,8 @@ export class TideRenderer {
   toneMapping = NoToneMapping;
   toneMappingExposure = 1;
   transmissionResolutionScale = 1;
+  clippingPlanes = [];
+  localClippingEnabled = false;
   shadowMap = { enabled: false, type: PCFShadowMap };
   info = {
     autoReset: true,
@@ -300,6 +303,10 @@ export class TideRenderer {
       ? -1 - this.toneMappingExposure
       : this.toneMappingExposure;
   }
+  setNodesHandler(handler) {
+    if (!handler?.isWebGLNodesHandler) throw TypeError('Expected Tide3D WebGLNodesHandler');
+    this.nodesHandler = handler;
+  }
   compute(kernel, steps = 1) {
     if (!this.#backend || this.#disposed) throw Error('Await renderer.ready before computing');
     const run = kernel?.[Symbol.for('tide3d.compute')];
@@ -368,6 +375,8 @@ export class TideRenderer {
         this.shaderPolicy === 'legacy' ? null : () => null,
         undefined,
         this.#ratio,
+        false,
+        this,
       );
     return materials;
   }
@@ -414,7 +423,9 @@ export class TideRenderer {
       this.isWebGPURenderer && !this.#target && !sample && !this.#manual && exposure === null;
     const layered = !this.#target && (this.#manual || linear);
     const pass = this.#target || sample;
-    const cameraPass = pass && requiresScenePass(scene);
+    const cameraPass =
+      pass &&
+      (this.#target?.isLinearDepthPass || this.clippingPlanes?.length || requiresScenePass(scene));
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {
@@ -478,11 +489,19 @@ export class TideRenderer {
         revision,
         this.#target ? 1 : this.#ratio,
         layered && !this.isWebGPURenderer,
+        this,
       );
     }
     if (linear) {
       try {
-        this.#layers.resolve(this.#passes, this.domElement, this.#clear, this.info);
+        // The fullscreen transfer is part of this camera draw. Account for
+        // its calls without replacing scene metrics with a one-quad pass.
+        const display = { render: { frame: 0, calls: 0, triangles: 0 } };
+        this.#layers.resolve(this.#passes, this.domElement, this.#clear, display);
+        if (display.render.frame && render.frame !== frame) {
+          render.calls += display.render.calls;
+          render.triangles += display.render.triangles;
+        }
       } finally {
         this.#layers.reset();
       }

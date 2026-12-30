@@ -35,6 +35,7 @@ function view() {
     sync: () => 68,
     sync_regions: () => 16,
     pbr_maps() {},
+    physical_maps() {},
     pbr_image(id, width) {
       if (width) images.add(id);
       else assert.ok(images.delete(id), 'double surface release');
@@ -54,7 +55,7 @@ function view() {
     adapter: () => 'test',
   };
   const info = { render: { frame: 0 }, warnings: [] };
-  function draw(scene, revision) {
+  function draw(scene, revision, renderer = null) {
     sync.draw(
       backend,
       scene,
@@ -71,10 +72,13 @@ function view() {
       null,
       null,
       revision,
+      1,
+      false,
+      renderer,
     );
     return info.tide.retainedScene;
   }
-  return { batches, images, draw, sync, env, spots };
+  return { batches, images, draw, sync, env, spots, info };
 }
 
 test('shared resources retire in each renderer, stale disposals cannot reach a new upload', () => {
@@ -271,5 +275,72 @@ test('a late async asset resolving after shutdown also ejects an already rendere
   await assert.rejects(request, /closed/);
   assert.equal(renderer.batches.size, 0);
   assert.equal(stream.stats.ready, 0);
+  renderer.sync.dispose();
+});
+
+test('factor texture disposal retires only the current binding and shared image references', () => {
+  for (const key of [
+    'clearcoatMap',
+    'clearcoatRoughnessMap',
+    'specularIntensityMap',
+    'specularColorMap',
+  ]) {
+    const renderer = view(),
+      first = pixels(),
+      last = pixels();
+    const material = new T.MeshPhysicalMaterial({
+      clearcoat: 1,
+      clearcoatRoughness: 1,
+      [key]: first,
+    });
+    const scene = new T.Scene().add(new T.Mesh(new T.BoxGeometry(), material));
+    renderer.draw(scene);
+    assert.equal(first._listeners.dispose.length, 1);
+    material[key] = last;
+    renderer.draw(scene);
+    assert.equal(first._listeners.dispose.length, 0);
+    first.dispose();
+    assert.equal(renderer.images.size, 1);
+    assert.equal(renderer.batches.size, 1);
+    last.dispose();
+    assert.equal(renderer.images.size + renderer.batches.size, 0);
+    renderer.draw(scene);
+    assert.equal(renderer.info.tide.textureUploads, 1);
+    renderer.sync.dispose();
+    assert.equal(last._listeners.dispose.length, 0);
+    assert.equal(renderer.images.size + renderer.batches.size, 0);
+  }
+});
+
+test('repeated dynamic light changes preserve one shared factor image and release all handles', () => {
+  const renderer = view(),
+    mask = pixels();
+  const material = new T.MeshPhysicalMaterial({
+    clearcoat: 1,
+    clearcoatRoughness: 1,
+    clearcoatMap: mask,
+    clearcoatRoughnessMap: mask,
+  });
+  const scene = new T.Scene().add(new T.Mesh(new T.BoxGeometry(), material));
+  const mode = { lighting: { isDynamicLighting: true } };
+  renderer.draw(scene, undefined, mode);
+  assert.equal(renderer.info.tide.textureUploads, 1);
+  const id = [...renderer.batches][0];
+  const lights = Array.from({ length: 64 }, (_, i) => new T.PointLight().translateZ(i + 1));
+  for (let cycle = 0; cycle < 32; cycle++) {
+    scene.add(...lights);
+    renderer.draw(scene, undefined, mode);
+    assert.equal(renderer.info.tide.dynamicPoints, 64);
+    assert.equal(renderer.info.tide.geometryUploads + renderer.info.tide.textureUploads, 0);
+    scene.remove(...lights);
+    renderer.draw(scene, undefined, mode);
+    assert.equal(renderer.info.tide.dynamicPoints, 0);
+    assert.equal(renderer.info.tide.geometryUploads + renderer.info.tide.textureUploads, 0);
+    assert.equal(renderer.images.size, 1);
+    assert.deepEqual([...renderer.batches], [id]);
+    assert.equal(mask._listeners.dispose.length, 1);
+  }
+  mask.dispose();
+  assert.equal(renderer.images.size + renderer.batches.size, 0);
   renderer.sync.dispose();
 });

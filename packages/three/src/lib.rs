@@ -459,6 +459,10 @@ impl Bridge {
         let specular = first
             .filter(|_| params[59] > 0. && params[2] < 0.)
             .map(srgb_view);
+        // Factor type 5 is a color texture. Filter its texels in linear
+        // space using an sRGB view, as for the base and emissive textures.
+        let factors = [view(transmission)?, view(thickness)?];
+        let colors = [0, 1].map(|i| factors[i].filter(|_| params[106 + i] == 5.).map(srgb_view));
         self.renderer.physical_maps(
             &self.device,
             id,
@@ -469,8 +473,8 @@ impl Bridge {
                 srgb.as_ref().or(emissive),
                 view(ao)?,
                 view(coat)?,
-                view(transmission)?,
-                view(thickness)?,
+                colors[0].as_ref().or(factors[0]),
+                colors[1].as_ref().or(factors[1]),
                 view(alpha)?,
             ],
             params,
@@ -688,6 +692,29 @@ fn pack_instances(
     colors: &[f32],
 ) -> Result<(), String> {
     let (rows, rest) = transforms.as_chunks::<16>();
+    // Slots 0..254 are plain RGB packets. The next value selects RGB +
+    // per-instance palette row (one shared skinned mesh, varying PBR inputs).
+    if slot == tide3d::lighting::MAX_MATERIALS as u32 {
+        if !rest.is_empty() || colors.len() != rows.len() * 4 {
+            return Err("Invalid instance palette layout".into());
+        }
+        let parent = parent_matrix(parent)?;
+        output.clear();
+        output.reserve(rows.len());
+        for (row, &[r, g, b, index]) in rows.iter().zip(colors.as_chunks::<4>().0) {
+            if !(0.0..slot as f32).contains(&index)
+                || index.fract() != 0.
+                || ![r, g, b].into_iter().all(f32::is_finite)
+            {
+                return Err("Invalid instance palette row".into());
+            }
+            output.push(Instance {
+                matrix: parent.map_or(*row, |m| (m * Mat4::from_cols_array(row)).to_cols_array()),
+                color: [srgb(r), srgb(g), srgb(b), index as u8],
+            });
+        }
+        return Ok(());
+    }
     if !rest.is_empty()
         || (!colors.is_empty() && colors.len() != rows.len() * 3)
         || slot >= tide3d::lighting::MAX_MATERIALS as u32
@@ -746,6 +773,28 @@ mod tests {
         assert!(pack_channel(&mut first, &channel, &root, &[], &colors).is_err());
         assert!(pack_channel(&mut first, &channel, &root, rows.as_flattened(), &colors).is_err());
         assert_eq!(first, full);
+    }
+
+    #[test]
+    fn instance_palette_rows_preserve_per_instance_materials() {
+        let identity = Mat4::IDENTITY.to_cols_array();
+        let parent = Mat4::from_translation(Vec3::X).to_cols_array();
+        let matrices = [identity, identity];
+        let mut out = Vec::new();
+        pack_instances(
+            &mut out,
+            255,
+            &parent,
+            matrices.as_flattened(),
+            &[1., 0., 0., 0., 0., 1., 0., 254.],
+        )
+        .unwrap();
+        assert_eq!(out[0].color, [255, 0, 0, 0]);
+        assert_eq!(out[1].color, [0, 255, 0, 254]);
+        assert_eq!(out[1].matrix, parent);
+        for slot in [-1., 1.5, 255., f32::NAN] {
+            assert!(pack_instances(&mut out, 255, &[], &identity, &[1., 0., 1., slot]).is_err());
+        }
     }
 
     #[test]

@@ -58,16 +58,166 @@ impl BatchRenderer {
 // record always starts on a six-word boundary after all local lights.
 const SHADOW_TAG: f32 = 16_777_216.;
 const LINEAR_SKY_TAG: f32 = 16_777_218.;
+const MATERIAL_TAG: f32 = 16_777_220.;
+const PLANE_TAG: f32 = 16_777_222.;
+const DECAY_TAG: f32 = 16_777_224.;
+const HEMISPHERE_TAG: f32 = 16_777_226.;
+const DYNAMIC_POINT_TAG: f32 = 16_777_228.;
 
-fn view_projections(app: &App, host: &mut HostView, mut rows: &[f32]) -> Result<(), String> {
+fn clip_plane(
+    host: &mut HostView,
+    i: usize,
+    row: &[f32],
+    expected_slot: f32,
+) -> Result<(), String> {
+    let [PLANE_TAG, slot, x, y, z, w] = *row else {
+        return Err("Expected a clipping plane".into());
+    };
+    if slot != expected_slot || Vec3::new(x, y, z).try_normalize().is_none() {
+        return Err("Invalid clipping plane normal or material slot".into());
+    }
+    let target = host
+        .clipping
+        .get_mut(i)
+        .ok_or("At most 32 clipping planes per view")?;
+    *target = [x, y, z, w];
+    Ok(())
+}
+
+fn view_projections(
+    app: &App,
+    host: &mut HostView,
+    mut rows: &[f32],
+    materials: usize,
+) -> Result<(), String> {
+    let mut first = 0;
     while !rows.is_empty() {
-        if let [LINEAR_SKY_TAG, intensity, flip, 0., 0., 0.] = rows {
+        if let [
+            DYNAMIC_POINT_TAG,
+            rgb,
+            intensity,
+            range,
+            decay,
+            0.,
+            x,
+            y,
+            z,
+            0.,
+            0.,
+            0.,
+            tail @ ..,
+        ] = rows
+        {
+            if rgb.fract() != 0. || !(0. ..=16_777_215.).contains(rgb) || *range < 0. || *decay < 0.
+            {
+                return Err("Invalid dynamic point light".into());
+            }
+            let [r, g, b] = radiance(*rgb as u32, *intensity)?;
+            host.add_dynamic_point([*x, *y, *z, *range], [r, g, b, *decay])?;
+            rows = tail;
+            continue;
+        }
+        if let [DECAY_TAG, slot, decay, 0., 0., 0., tail @ ..] = rows {
+            if *decay < 0.
+                || slot.fract() != 0.
+                || *slot < 1.
+                || *slot as usize > app.lighting.points.len()
+                || app.lighting.points[*slot as usize - 1].constant
+            {
+                return Err("Invalid point light falloff".into());
+            }
+            let i = *slot as usize - 1;
+            host.point_decay[i / 4][i % 4] = 1. + *decay;
+            rows = tail;
+            continue;
+        }
+        if let [
+            HEMISPHERE_TAG,
+            sky,
+            ground,
+            intensity,
+            0.,
+            0.,
+            x,
+            y,
+            z,
+            0.,
+            0.,
+            0.,
+            tail @ ..,
+        ] = rows
+        {
+            let dir = Vec3::new(*x, *y, *z)
+                .try_normalize()
+                .ok_or("Invalid hemisphere axis")?;
+            let a = radiance(*sky as u32, *intensity)?;
+            let b = radiance(*ground as u32, *intensity)?;
+            // mix(ground, sky, 0.5 + 0.5 * dot(n, dir)) is affine in n.
+            for (c, row) in host.hemisphere.iter_mut().enumerate() {
+                let axis = dir * (0.5 * (a[c] - b[c]));
+                for (v, term) in row
+                    .iter_mut()
+                    .zip(axis.extend(0.5 * (a[c] + b[c])).to_array())
+                {
+                    *v += term;
+                }
+            }
+            rows = tail;
+            continue;
+        }
+        if rows[0] == PLANE_TAG {
+            if first != host.ortho[3] as usize {
+                return Err("Global planes must precede local clipping".into());
+            }
+            clip_plane(host, first, &rows[..6], -1.)?;
+            first += 1;
+            host.ortho[3] = first as f32;
+            rows = &rows[6..];
+            continue;
+        }
+        if let [MATERIAL_TAG, slot, flags, strength, ratio, count, tail @ ..] = rows {
+            if slot.fract() != 0.
+                || *slot < 0.
+                || *slot as usize >= materials
+                || flags.fract() != 0.
+                || !(0. ..=15.).contains(flags)
+                || !(0. ..=1.).contains(strength)
+                || !(0. ..=1.).contains(ratio)
+                || count.fract() != 0.
+                || !(0. ..=32.).contains(count)
+            {
+                return Err("Invalid surface metadata".into());
+            }
+            let n = *count as usize;
+            let (planes, tail) = tail
+                .split_at_checked(n * 6)
+                .ok_or("Truncated local clipping planes")?;
+            for (i, plane) in planes.as_chunks::<6>().0.iter().enumerate() {
+                clip_plane(host, first + i, plane, *slot)?;
+            }
+            let i = *slot as usize;
+            let encoded = &mut host.material_view[i / 32][i % 32];
+            if *encoded != 0 {
+                return Err("Repeated surface metadata".into());
+            }
+            // Shading and clip flags, plane count and offset, then two UNORM8 factors.
+            *encoded = (*flags as u32)
+                | ((n as u32) << 4)
+                | ((first as u32) << 10)
+                | (((strength * 255.).round() as u32) << 16)
+                | (((ratio * 255.).round() as u32) << 24);
+            first += n;
+            rows = tail;
+            continue;
+        }
+        if let [LINEAR_SKY_TAG, intensity, flip, 0., 0., 0., tail @ ..] = rows {
             if *intensity < 0. || flip.abs() != 1. {
                 return Err("Invalid linear sky settings".into());
             }
             host.projector[2] = *flip;
             host.projector[3] = *intensity;
-            return Ok(());
+            rows = tail;
+            continue;
         }
         let [
             SHADOW_TAG,
@@ -142,10 +292,15 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     };
     // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
+    // A linear target may carry a resolved view distance in its otherwise
+    // unused alpha component for a downstream depth-aware color operation.
+    let depth_alpha = matches!(lights, [points @ .., -4., 1.] if points.len().is_multiple_of(6));
     let (lights, exposure, neutral, linear_target) = match lights {
         // A sampled camera pass stores linear radiance. The final canvas
         // shader owns the display transfer, even for an ordinary RGBA8 target.
-        [points @ .., -4., 0.] if points.len().is_multiple_of(6) => (points, None, false, true),
+        [points @ .., -4., 0. | 1.] if points.len().is_multiple_of(6) => {
+            (points, None, false, true)
+        }
         [points @ .., mode, exposure]
             if matches!(*mode, -2. | -3.) && points.len().is_multiple_of(6) && *exposure >= 0. =>
         {
@@ -168,7 +323,16 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     let mut rows = lights.as_chunks::<6>().0.iter();
     let mut extra = &[][..];
     while let Some(&[rgb, intensity, x, y, z, range]) = rows.next() {
-        if matches!(rgb, SHADOW_TAG | LINEAR_SKY_TAG) {
+        if matches!(
+            rgb,
+            SHADOW_TAG
+                | LINEAR_SKY_TAG
+                | MATERIAL_TAG
+                | PLANE_TAG
+                | DECAY_TAG
+                | HEMISPHERE_TAG
+                | DYNAMIC_POINT_TAG
+        ) {
             extra = &lights[lights.len() - (rows.len() + 1) * 6..];
             break;
         }
@@ -186,14 +350,14 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                     .decay(decay),
             )?;
         } else if range == -2. {
-            // Keep the eight-slot light layout. Approximate secondary suns
-            // with an unattenuated source far beyond ordinary scene bounds.
+            // Only the host protocol reserves constant light slots for
+            // directional sources. Store the axis, not a distant position.
             let direction = Vec3::new(x, y, z)
                 .try_normalize()
                 .ok_or("Invalid additional directional light")?;
             let mut light = PointLight::new(rgb as u32, intensity);
             light.constant = true;
-            light.position = direction * 1e12;
+            light.position = direction;
             app.add_light(light)?;
         } else {
             app.add_light(
@@ -211,6 +375,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         exposure,
         neutral,
         linear_target,
+        depth_alpha,
         ..Default::default()
     };
     for &[batch, group, object, id] in order.as_chunks::<4>().0 {
@@ -262,7 +427,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
             &[host.shadow],
         )?;
     }
-    view_projections(app, &mut host, extra)?;
+    view_projections(app, &mut host, extra, palette.len() / 8)?;
     app.materials.clear();
     for (i, &[r, g, b, flags, metal, rough, emission, intensity]) in
         palette.as_chunks::<8>().0.iter().enumerate()
@@ -276,7 +441,8 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         let flags = flags as u32;
         let switches = (metal * 0.5).floor();
         let metal = metal - switches * 2.;
-        if !(0.0..=1023.0).contains(&switches)
+        if !(0.0..=2047.0).contains(&switches)
+            || switches as u32 & 1536 == 1536
             || (switches as u32 & 128 != 0 && exposure.is_none())
             || metal > 1.
         {
@@ -284,10 +450,12 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         }
         // +256 opts out of active tone mapping. +512 restores vertex gain.
         let options = switches as u32;
-        // Lighting is already decoded into the palette. Reuse its second
-        // bit for BackSide culling independently of the tone mapping option.
-        host.options[i / 32][i % 32] = (flags & !2)
+        // The lighting model and vertex-color mask have separate storage.
+        // Reuse those bits for BackSide and FrontSide. An unmarked Rust
+        // draw retains two-sided rendering, including the shadow pass.
+        host.options[i / 32][i % 32] = (flags & !(2 | 16))
             | ((options & 512) >> 8)
+            | ((options & 1024) >> 6)
             | ((options & 127) << 24)
             | ((options & 256) << 23);
         if exposure.is_some() {
@@ -404,7 +572,7 @@ mod tests {
         assert!(light.constant);
         assert_eq!(light.intensity, 4.5);
         assert_eq!(light.color, 0xffd5d5);
-        assert!(light.position.z < -1e9);
+        assert_eq!(light.position, Vec3::NEG_Z);
         view[60] = 0.;
         assert!(decode(&mut app, &view, &[]).is_err());
     }
@@ -462,6 +630,13 @@ mod tests {
         view.extend([-4., 0.]);
         let offscreen = decode(&mut app, &view, &[]).unwrap();
         assert!(offscreen.linear_target && offscreen.exposure.is_none());
+        assert!(!offscreen.depth_alpha);
+        view[57] = 1.;
+        let depth = decode(&mut app, &view, &[]).unwrap();
+        assert!(depth.linear_target && depth.depth_alpha);
+        assert!(!decode(&mut app, &view[..56], &[]).unwrap().depth_alpha);
+        view[57] = 2.;
+        assert!(decode(&mut app, &view, &[]).is_err());
         assert!(!decode(&mut app, &view[..56], &[]).unwrap().linear_target);
     }
     #[test]
@@ -581,6 +756,23 @@ mod tests {
         assert_eq!(host.receivers, [0, 0, 0, 0, 1, 0, 0, 0]);
         assert_eq!(host.casters, [1, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(decode(&mut app, &view, &[]).unwrap().vertex_colors, [0; 8]);
+    }
+
+    #[test]
+    fn face_selection_is_independent_of_vertex_tint_and_metallic() {
+        let mut app = App::new();
+        let mut rows = [0.; 24];
+        rows[3] = 16.;
+        rows[8 + 4] = 2048.75;
+        rows[16 + 3] = 16.;
+        rows[16 + 4] = 1024.25;
+        let host = decode(&mut app, &[0.; 56], &rows).unwrap();
+        assert_eq!(&host.options[0][..3], &[0, 16, 2]);
+        assert_eq!(host.vertex_colors[0], 5);
+        assert_eq!(app.materials[1].metallic, 0.75);
+        assert_eq!(app.materials[2].metallic, 0.25);
+        rows[4] = 3072.;
+        assert!(decode(&mut app, &[0.; 56], &rows).is_err());
     }
 
     #[test]

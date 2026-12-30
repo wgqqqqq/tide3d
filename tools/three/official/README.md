@@ -17,13 +17,21 @@ open target/official/index.html
 
 - Web 和原生脚本接受可选的完整示例名，如 `webgl_lights_spotlight webgl_rtt`。单跑浏览器一侧时指定 `OFFICIAL_HOST=three` 或 `OFFICIAL_HOST=web`。
 - `OFFICIAL_OUT` 可指定独立目录。只重跑一个示例会保留其他示例的旧记录。完整验收应在同一引擎版本下运行整组。脚本逐个保存失败信息，查看 `matrix.json` 里的 `rows[].results` 确认是否通过，不能只看进程状态。
-- `index.html` 内嵌图片，可离线查看。`matrix.json` 保留对照数据和能力索引。`three/`、`web/`、`macos/` 下是截图和原始记录。622 个条目按文件名前缀分组，32 个优先项，目前 19 个进入执行器。搜索结果包含静态依赖线索。
+- `index.html` 内嵌图片，可离线查看。`matrix.json` 保留对照数据和能力索引。`three/`、`web/`、`macos/` 下是截图和原始记录。622 个条目按文件名前缀分组，32 个优先项均进入执行器。搜索结果包含静态依赖线索。
 
 ## 对照范围
 
 同一模块摘要、固定随机序列和时钟。Web 替换 three 模块映射，后处理导入指向 Tide3D 合成器，两个 WebGPU 示例使用 SDK 的 WebGPU 和 TSL 子集，额外注入测试观察器、资源路由和隐藏浮层的样式。原生提取原模块并打包，用 QuickJS、Metal 与资源解码适配层运行。Stats 和 GUI 使用宿主替代，动作测试调用已注册的回调。头盔的远程索引缩为一个固定模型。保留外部资源归属，运行脚本不把上游源码或资源提交到本仓库。
 
 截图采用 768 × 512，第 12 个固定步。按需绘制的玻璃示例在没有回调时由宿主重绘。首先比较视图矩阵、投影矩阵、尺寸与时钟，再算 RGB 每通道平均绝对误差（0–255）。交互检查用第 14 帧，动作混合用第 104 帧。基准输出作为参照，实测画面有像素差异时保守标为近似。完整只代表对应检查项，未执行项单列。未测稳态 FPS、功耗或真机性能。
+
+## Alpha-2 第三十九轮
+
+执行全部 25 份 WebGL 与 7 份 WebGPU 示例。浏览器分别使用上游渲染器和 Tide3D WebGPU。原生路径在 QuickJS 中执行相同场景，Metal 真窗口录制。`#webgpu_tsl_earth` 等哈希可定位示例。看板提供 R39 新增、按主图误差降序、依赖搜索、主图、效果关闭、交互后及逐项证据。默认打开地球。
+
+- `webgl_animation_skinning_ik` 和 `webgl_animation_keyframes` 的 Draco 数据在原生打包阶段由同一上游修订的解码器展开。扩展纹理在原生端解码。未实现运行时 Draco Worker。
+- `webgpu_lights_dynamic` 从 2 盏点光开始，重放 14 次原例的加灯命令。命令有独立的固定随机流，比较全部灯的颜色、强度和位置。`webgpu_compute_particles` 核对 20 万粒子和两次指针命中，比较两帧更新期间的四次计算调用。浏览器探针安装晚于初始化，比较增量。
+- `webgl_clipping` 和 `webgpu_skinning_instancing` 增加关闭裁剪、绕过深度模糊的同帧对照。`webgpu_performance_renderbundle` 通过普通网格提交，未验证 GPU 命令复用。详情见[第 39 轮实测](../../../docs/alpha-2-visual.zh-CN.md)。
 
 ## Alpha-2 第三十八轮
 

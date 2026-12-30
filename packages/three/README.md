@@ -53,7 +53,27 @@ export default {
 };
 ```
 
-For the [WebGPU examples](../../tools/three/official/README.md), import `WebGPURenderer` from `@tide3d/three/webgpu`. The narrow `@tide3d/three/tsl` entry supports 2D textures, numeric and Vector2 uniforms, channel selection, `oneMinus`, hue and saturation. Use a direct texture on a mesh or render the color expression on a `QuadMesh`. Dispose the quad, source target and material separately. The inspector label records a name only. Graphs outside this subset and the upstream inspector UI are unsupported.
+### Node materials and TSL
+
+For the [WebGPU examples](../../tools/three/official/README.md), import `WebGPURenderer` and node materials from `@tide3d/three/webgpu`. The `@tide3d/three/tsl` subset builds the same expressions on WebGPU and QuickJS. Active mesh graphs compile to GLSL and then through the native `ShaderMaterial` translator. Updating uniform values or light transforms reuses the program. Replacing a node or changing the light types rebuilds it.
+
+```ts
+import { MeshStandardNodeMaterial } from '@tide3d/three/webgpu';
+import { color, mix, positionWorld, sin, time, uniform } from '@tide3d/three/tsl';
+
+const speed = uniform(2);
+const wave = sin(positionWorld.x.add(time.mul(speed))).mul(0.5).add(0.5);
+const material = new MeshStandardNodeMaterial({
+  colorNode: mix(color('#203b70'), color('#50cab9'), wave),
+  roughnessNode: wave.remap(0, 1, 0.2, 0.8),
+});
+speed.value = 1.25;
+```
+
+- `MeshBasicNodeMaterial` accepts `colorNode` and `outputNode`. Read `output.rgb` and `output.a` only from `outputNode`. For `MeshPhongNodeMaterial` and `MeshStandardNodeMaterial`, `normalNode` accepts a world-space normal or `bumpMap(height, strength)`. Standard also supports `roughnessNode` and `metalnessNode`.
+- Expressions include scalar, color and vector uniforms, 2D `texture` sampling, `uv()`, `positionWorld`, `normalWorldGeometry`, `cameraPosition`, `time`, vector math, mixing, smoothstep and remap. Use `toVar()` for a reused intermediate. The subset of `range` graphs for instanced color and metalness takes the per-instance material path.
+- The lit graph path approximates Blinn–Phong or GGX direct light under ambient, directional and point lights. Use ordinary materials for IBL, cast/received shadows, physical extensions or full map handling. Custom graph shaders do not implement the entire three.js node library. `WebGLNodesHandler` is accepted for WebGL source compatibility. Tide3D performs translation directly.
+- Use a direct texture on a mesh or render a color expression on a `QuadMesh`. Dispose the quad, source target and material separately. The inspector label records a name only. The upstream inspector UI is unsupported.
 
 ```js
 import { MeshBasicNodeMaterial, QuadMesh } from '@tide3d/three/webgpu';
@@ -67,6 +87,45 @@ renderer.setRenderTarget(null);
 quad.render(renderer);
 ```
 
+### Per-instance TSL compute
+
+Use the same `@tide3d/three/webgpu` or `@tide3d/three/tsl` namespace for the compute graph and the sprite material. The following uses an initialized `WebGPURenderer`, `scene` and `camera`.
+
+```ts
+import * as T from '@tide3d/three/webgpu';
+
+const count = 256;
+const centers = T.instancedArray(count, 'vec3');
+const colors = T.instancedArray(count, 'vec3');
+const seed = T.Fn(() => {
+  const p = centers.element(T.instanceIndex);
+  p.x = T.instanceIndex.mod(16).sub(7.5);
+  p.y = T.instanceIndex.div(16).sub(7.5);
+  colors.element(T.instanceIndex).assign(T.vec3(1, T.hash(T.instanceIndex), .25));
+})().compute(count);
+const material = new T.SpriteNodeMaterial();
+material.positionNode = centers.toAttribute();
+material.colorNode = colors.element(T.instanceIndex);
+material.scaleNode = T.uniform(.4);
+material.opacityNode = T.shapeCircle();
+const field = new T.Sprite(material);
+field.count = count;
+field.frustumCulled = false;
+scene.add(field);
+renderer.compute(seed);
+renderer.render(scene, camera);
+```
+
+Each `compute` snapshots the uniforms. Up to 64 dispatches are fused in submission order on the next draw, with one invocation per index. The device keeps the state arrays resident and writes the billboard matrices and colors directly. Define all passes before the first draw and use one renderer and one sprite material per connected set of arrays. Call `material.dispose()` on teardown.
+
+This path supports equal-sized, per-index `vec3` arrays with assignment, `If` and a subset of arithmetic expressions. Use world-space centers, a uniform scalar size, a color array (optionally multiplied by `uv()`) and circular coverage. Tint is quantized to RGB8. The circle edge uses an alpha test. Transformed sprite hierarchies, other opacity graphs, cross-index reads, storage readback and dispatch while hidden are outside this subset. Use `GpuKernel` for standalone computation.
+
+### Procedural daylight
+
+Use `import { Sky } from '@tide3d/three/addons/objects/Sky.js'` or alias the corresponding three.js addon. Add one visible sky to a perspective scene. Set `sky.material.uniforms.sunPosition.value.set(x, y, z)` before capturing `renderer`'s environment with `new PMREMGenerator(renderer).fromScene(sky)`. Assign the returned texture to `scene.environment`. The capture is a snapshot. Recapture when lighting changes, dispose the old probe, and call `sky.dispose()` when done.
+
+The camera background and the capture share a cached 512 × 256 linear HDR panorama. It includes Rayleigh and Mie scattering, absorption, a sun disc and approximate layered cloud noise. Changing sky parameters rebakes the panorama on the CPU. Use it for static or infrequently updated skies. This path supports ACES or no tone mapping.
+
 For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/index.d.ts"] }` under `compilerOptions` in the app's `tsconfig.json`. This exposes the supported renderer methods and `renderer.info.tide`. Use bundler module resolution. Avoid mixing multiple core copies in the same graph.
 
 ## Runtime behavior
@@ -76,10 +135,10 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 - Compatible opaque meshes sharing geometry, map and shading factors batch automatically. Color stays per instance. Use `renderer.info.render.calls` for draws and `renderer.info.tide` for the path, submitted instances, geometry uploads, GPU instance-buffer bytes and visibility dispatches. The byte counter excludes WebAssembly copies, textures and uniforms. Counts are per submitted frame before visibility filtering.
 - Use solid backgrounds, linear `Fog`, exponential squared `FogExp2`, ordinary 2D base-color maps, basic, Lambert, toon and standard materials. Phong uses Blinn–Phong direct lighting with linear specular color and shininess. Use the red channel of a linear or sRGB `specularMap` to scale Phong highlights and a tangent-space `normalMap` to perturb the surface. A scene can use up to 255 concurrent material variants.
 - Set `scene.background` to an equirectangular RGBA8 or linear RGBA16F panorama for an unblurred perspective sky with a finite camera range. Use ACES or no tone mapping for this path. The cached display image fits within 1024 × 512. It is separate from the linear lighting probe in `scene.environment`.
-- Combine ambient light, an upward hemisphere light and one primary `DirectionalLight` with up to eight local lights. Inverse-square `PointLight`, [`SpotLight`](../../docs/lighting.md#lights) and additional directional lights share these eight slots. Extra directional lights use distant, constant-intensity sources. See [directional lights and shadows](#directional-lights-and-shadows) for selection and limits.
+- Combine ambient light, oriented hemisphere lights and one primary `DirectionalLight` with up to eight local lights. `PointLight`, [`SpotLight`](../../docs/lighting.md#lights) and additional directional lights share these eight slots. Each directional light uses its own axis. Set `PointLight.decay` to a nonnegative value for custom falloff. See [directional lights and shadows](#directional-lights-and-shadows) for selection and limits.
 - Standard materials support linear RGBA8 UV0 roughness (G) and metalness (B) textures, plus tangent-space normal maps with a derivative-based tangent frame. Set `scene.environment` to an RGBA8 equirectangular reflection map or a linear RGBA16F equirectangular DataTexture for approximate diffuse and specular lighting. Adjust `scene.environmentIntensity` and `scene.environmentRotation.y` without uploading new pixels. See [surface maps and environment lighting](PBR.md) for limits and tests.
 - Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. On WebGPU and native wgpu, standard four-weight skins with normalized weights and normals keep their rest pose resident. Only changed joint matrices cross the bridge on subsequent poses. Morph targets, custom deformation, packed normal/tint combinations and unsupported streams retain the CPU path. Dynamic indexed triangle lists with stable attributes can update indices independently. Observe `gpuSkins`, `poseUpdates`, `poseBytes`, `indexUpdates`, `indexBytes` and `geometryBytes` in `renderer.info.tide`. Geometry bytes include index updates, but exclude joint palettes. Physically based lighting is approximate.
-- The browser adapter requires WebGPU. Opaque canvas, 4× MSAA for lit scenes, single-sample direct shader passes, sRGB output and optional ACES filmic or Neutral tone mapping. No raw GL API, general GLSL pipeline, material arrays, line strips, or per-material reflections in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
+- The browser adapter requires WebGPU. Opaque canvas, 4× MSAA for lit scenes, single-sample direct shader passes, sRGB output and optional ACES filmic or Neutral tone mapping. No raw GL API, general GLSL pipeline, material arrays or multiple independent reflection probes in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
 
 ### Background images, sprites and transparent draws
 
@@ -102,7 +161,7 @@ scene.add(marker);
 
 - A `Sprite` follows its parent's world position and scale, always facing the camera. Set `SpriteMaterial.rotation` in radians around `sprite.center`. With `sizeAttenuation = false`, perspective size stays constant with distance. Sprites do not cast shadows. The scene pass reports them in `renderer.info.tide.sprites`.
 - Standard transparent draws sort by the nearest group's `renderOrder`, the object's `renderOrder`, back-to-front depth and object ID. Each transparent object has its own draw, even with shared geometry and material. An `InstancedMesh` keeps its original internal instance order. Use `depthWrite: false` for overlapping glows and `depthTest: false` for foreground labels that should ignore scene depth. Normal and additive blending use map alpha and opacity. Opacity and `alphaTest` each have 8-bit precision.
-- Uniform-color `Points` support a texture, size in pixels, perspective attenuation, fog and additive blending. `Points` and `LineSegments` expand to camera-facing quads on the CPU. Edge coverage and the hardware point size range can differ from WebGL. See `expandedPoints` and `expandedSegments` in `renderer.info.tide`.
+- `Points` support a texture, size in pixels, perspective attenuation, fog and additive blending. `Points`, `LineSegments`, `Line` and `LineLoop` expand to camera-facing quads on the CPU. These paths respect `geometry.setDrawRange` and RGB vertex colors. Lines use independent solid segments without join styles or dashes. Edge coverage and the hardware point size range can differ from WebGL. See `expandedPoints` and `expandedSegments` in `renderer.info.tide`.
 
 To overlay a HUD on the world, set `renderer.autoClear = false`. In the callback passed to `renderer.setAnimationLoop`, call `renderer.clear()`, render the world, call `renderer.clearDepth()`, then render the HUD with an orthographic camera and no background. The canvas accepts up to eight such camera layers in one callback. Overlapping layers need a depth clear or a new background. WebGL-compatible layers blend display-encoded colors. WebGPU layers blend in linear HDR before output encoding.
 
@@ -138,6 +197,32 @@ Layers share a depth array sized to the largest active map and use individual vi
 
 Run `node --test packages/three/directional-light.test.mjs` to verify view data and culling with the sibling three.js checkout. Run `cargo test --locked -p tide3d --test three_shadows -- --ignored` on a GPU for per-channel point-light shadows across face boundaries, a moving marker behind glass, and a small HDR sky with independent background gain.
 
+Enable a separate list of up to 64 unshadowed point lights on the WebGPU adapter. A point that casts a shadow moves back to the regular list, subject to the eight-light and twelve-layer limits. The renderer throws if either list overflows. It evaluates all active lights per fragment. Frame time therefore depends on the number of lights and covered pixels.
+
+```ts
+import * as THREE from '@tide3d/three/webgpu';
+const renderer = new THREE.WebGPURenderer();
+renderer.lighting = new THREE.DynamicLighting();
+```
+
+Read `renderer.info.tide.dynamicPoints` after rendering. Changing a light's position, removing lights and adding new ones use the same shader. The [lighting notes](../../docs/lighting.md) describe the GPU test.
+
+### Clipping, normal views and groups
+
+```ts
+const plane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0);
+renderer.localClippingEnabled = true;
+mesh.material.clippingPlanes = [plane];
+mesh.material.clipShadows = true;
+plane.constant = 0.2;
+```
+
+A world-space plane removes fragments at negative signed distance. `renderer.clippingPlanes` affects the main view. Local planes require `localClippingEnabled`. With `clipIntersection`, all local planes must reject the fragment to remove it. Only local planes with `clipShadows` affect the shadow pass. This path supports built-in surface materials and up to 32 plane records per view, counting local planes for each material variant. Custom shaders require explicit clipping in shader code.
+
+`MeshNormalMaterial` visualizes smooth geometry normals in view space. Normal maps, bump maps and flat shading are outside this debug path. `MeshBasicMaterial.envMap` can reflect or refract a shared `CubeTexture` with multiply blending. See [surface maps](PBR.md) for probe and rotation limits.
+
+The WebGPU entry point supports `MeshToonNodeMaterial` with the built-in two-band shading and ordinary color parameters. `BundleGroup` retains group visibility and transforms. Its meshes use normal draw submission without a cached GPU command bundle.
+
 ### Reuse draw lists with moving instances
 
 For stable scenery and [Rust-bound instances](../engine/NETWORK.md), call `renderer.renderRetained(scene, camera)`. The bound `Flow` or `NetworkFlow` keeps advancing. The renderer checks scene edits before reusing a draw list, including hierarchy, transforms, camera, lights, fog, material colors and geometry attributes. As in three.js, set `attribute.needsUpdate = true` after changing array contents, including instance matrices and colors.
@@ -159,10 +244,31 @@ For an application that already tracks changes, `renderer.renderRetained(scene, 
 - Set `renderer.toneMapping = THREE.ACESFilmicToneMapping` and `renderer.toneMappingExposure = 1.05` for a filmic transform before fog. Use `THREE.NeutralToneMapping` for the neutral curve. For direct rendering, `material.toneMapped = false` skips this step. Offscreen camera targets keep linear light for later processing. With [Bloom or ColorGrade](../engine/RENDERING.md), ACES applies to the composite on output. A per-material opt-out cannot bypass this final full-screen operation. Defaults are `NoToneMapping` and exposure 1. PCF and PCFSoft select the same five-sample shadow filter.
 - `compileAsync(scene, camera)` waits for device initialization and warms visible geometry and textures without presentation. `compile(scene, camera)` returns the visible material set and warms resources when the device is ready. Both methods leave actual pipeline specialization until first use. `forceContextLoss()` permanently disposes the renderer.
 - A six-face `CubeTexture` (RGBA8 or linear RGBA16F) can light the scene and its background. Tide3D caches a panorama up to 1024 × 512, then Rust prefilters the shared probe. Set `needsUpdate` after editing pixels. `PMREMGenerator.fromCubemap` and `fromEquirectangular` supply textures for this pipeline. `fromScene` approximates a static, solid-color probe room at 64 × 32 and reports `PROBE_ROOM`. It does not capture arbitrary shaders or dynamic scenes.
-- `MeshPhysicalMaterial` supports a separate GGX clearcoat lobe with independent `clearcoatNormalMap` and `clearcoatNormalScale`. Clearcoat amount and roughness are scalar. Each RGBA8 UV0 surface map and base texture can generate mipmaps with any of the four mip filters. Magnification uses its own nearest or linear filter. Trilinear minification plus linear magnification supports anisotropy up to 16. Other combinations use isotropic sampling.
+- `MeshPhysicalMaterial` supports a separate GGX clearcoat lobe with independent `clearcoatNormalMap` and `clearcoatNormalScale`. Choose up to two [physical factor maps](PBR.md) across clearcoat, clearcoat roughness, specular color, specular intensity, transmission and thickness. Each RGBA8 UV0 surface map and base texture can generate mipmaps with any of the four mip filters. Magnification uses its own nearest or linear filter. Trilinear minification plus linear magnification supports anisotropy up to 16. Other combinations use isotropic sampling.
 - For glass, use `new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0 })`. When glass is active, the [PBR path](PBR.md) captures the current camera's opaque standard draws into a single-sample HDR texture before the display transform. It samples the projected exit point and falls back to the environment outside the screen. When the probe and background share an HDR texture, the capture samples a linear copy up to 1024×512 with the background's rotation and intensity. The first glass draw can refresh the probe once to retain that copy. Later glass toggles reuse it until the source changes. Other panorama backgrounds use their display proxy. Rough glass uses a small spatial filter. Other glass, transparent layers and custom shader draws are excluded from the source. `transmissionResolutionScale` has no effect. Strict mode rejects dispersion, sheen, iridescence and multiple lighting probes in a view.
 
 Run `node --test tools/three/reference/hill.test.mjs` from the repository root for the SDK regression tests.
+
+### Depth-aware blur and instance animation
+
+```ts
+import { pass, gaussianBlur, RenderPipeline } from '@tide3d/three/webgpu';
+
+const source = pass(scene, camera);
+const blur = gaussianBlur(source.getTextureNode());
+blur.directionNode = source.getLinearDepthNode().remapClamp(0.15, 0.30);
+const pipeline = new RenderPipeline(renderer, blur);
+renderer.setAnimationLoop(() => pipeline.render());
+// Call pipeline.dispose() after stopping the animation loop.
+```
+
+The scene writes linear color and view distance into a 4× MSAA RGBA16F target. The renderer applies a separable Gaussian blur and encodes sRGB on presentation. The two remap limits are fractions of the camera depth range. MSAA resolves distance and color together, so silhouettes can differ from a separate sampled depth texture. The depth path requires opaque depth-writing materials, `NoToneMapping` and a finite far plane up to 65504. A constant scalar or `Vector2` direction also works. Supported sigma values are integers from 1 to 12.
+
+An instanced `MeshStandardNodeMaterial` can combine `range`, `mix`, `oscSine` and `time` in `colorNode` and `metalnessNode`. The host evaluates scalar and RGB expressions per instance. One matrix stream and one shared bone pose feed all instances. Color uses the standard packed instance tint. Distinct metalness values consume the same 255 material rows as other meshes. Unsupported combinations with other node slots throw.
+
+### Dynamic reflection probe
+
+For an approximate local mirror, give `MeshBasicMaterial.envMap` the texture of a `WebGLCubeRenderTarget`. Attach a `CubeCamera` to the scene, hide the mirror, call `camera.update(renderer, scene)` and restore visibility. The camera samples opaque meshes with current transforms, including skinned poses. The CPU capture uses six linear RGBA8 faces of at most 32 × 32 pixels each, ambient light, perspective-correct base textures, emissive color and exponential fog. It omits transparent helpers, shadows and custom shaders. The usual scene probe samples these faces. A mirror alone leaves standard materials' indirect lighting unchanged. The scene supports one distinct reflection source. Changed faces require a fresh probe bake, so prefer static probes where possible. Check `renderer.info.tide.environmentApproximations` and `environmentBakes`. Direct rendering into an individual cube face remains unsupported.
 
 ### Canvas, viewport and counters
 
@@ -172,7 +278,7 @@ Run `node --test tools/three/reference/hill.test.mjs` from the repository root f
 - Shader-driven points and line segments can be skipped on the scene path with `renderer.unsupportedPrimitives = 'skip'`. This is opt-in. Check `info.tide.skippedShaderPrimitives` after each render. It counts omitted objects. The default keeps strict errors.
 - For multiple screen passes reading a render target, set `renderer.autoClear = false`. After restoring the canvas, call `renderer.clear()` once and draw the layers in order. This supports up to 64 consecutive basic or shader layers within one animation callback. Keep referenced resources stable until the final draw. Independent lit scenes and accumulation across frames are outside this path. A standalone shader can use `#include <colorspace_fragment>` to encode linear color for display.
 - Triangle ShaderMaterials on the main canvas, in lit camera passes, and in shader-only targets use the same Naga translation. Lit scenes share the four-sample color and depth attachments with the standard pipeline. Opaque custom meshes follow standard opaque batches, blended custom meshes follow standard transparent batches. This does not provide global transparent sorting, custom shadow casting or order equivalence for coplanar surfaces. Standalone compositing passes report `ShaderPass`. Check `info.tide.passDraws` on a mixed view.
-- Supported inputs include scalar floats, vectors, constant-length arrays, mat4 and mat4 arrays, camera transforms, `InstancedBufferAttribute`, instance matrices, instance colors and sampler2D. Single-level inputs use the base image. For a [complete manual RGBA8 DataTexture pyramid](PBR.md#手动多级纹理), fragment texture2D or texture selects the level from screen-space derivatives. Both stages accept explicit textureLod on these pyramids. The translator handles `USE_INSTANCING`, `USE_INSTANCING_COLOR`, `gl_InstanceID`, `gl_VertexID` and bottom-left `gl_FragCoord`. Keep custom bounds conservative for vertex displacement or set `frustumCulled = false`. Sampler filtering, color conversion and some GLSL semantics can differ. QuickJS can issue multiple offscreen passes followed by one window submission per frame.
+- Supported inputs include scalar floats, vectors, constant-length arrays, mat4 and mat4 arrays, camera transforms, `InstancedBufferAttribute`, instance matrices, instance colors and sampler2D. Single-level inputs use the base image. For an automatically generated RGBA8 mip chain (`generateMipmaps = true` plus a mip filter) or a [complete manual RGBA8 DataTexture pyramid](PBR.md#手动多级纹理), fragment texture2D or texture selects the level from screen-space derivatives. Both stages accept explicit textureLod on these pyramids. The translator handles `USE_INSTANCING`, `USE_INSTANCING_COLOR`, `gl_InstanceID`, `gl_VertexID` and bottom-left `gl_FragCoord`. Keep custom bounds conservative for vertex displacement or set `frustumCulled = false`. Sampler filtering, color conversion and some GLSL semantics can differ. QuickJS can issue multiple offscreen passes followed by one window submission per frame.
 - Use `node tools/three/reference/material-check.mjs` after building the SDK and native runner. The [Helios Drift example](../../examples/helios-drift/README.md) combines instanced tower shaders, a procedural sky, standard materials and HDR postprocessing.
 - Set `renderer.info.autoReset = false` to accumulate draw and triangle counters. `renderer.info.reset()` clears these counters and preserves the frame number and latest `info.tide` sample. Native draw counters reflect the previous GPU submission.
 - Native rendering keeps the original Object3D and Matrix4 references. Use `renderer.info.tide.matrixNativeScan` to check for native matrix synchronization. `matrixNodes` counts native slots, `matrixScanned` counts slots read or restored this pass, `matrixRetained` counts slots skipped, `matrixUpdates` counts recomputed transforms, `matrixWrites` counts individual matrix elements written back, and `matrixSkins` counts accelerated SkinnedMesh objects. Custom update methods can trigger a full JS traversal.
@@ -220,11 +326,11 @@ Use `vertexColors: true` on meshes with RGB attributes. Mark the attribute with 
 | Feature | Behavior |
 | --- | --- |
 | Alpha | Alpha cutout, including the shadow pass. An independent `alphaMap` scales opacity by its green channel. Conventional and additive blending. Sort transparent batches by the first instance, without per-instance sorting. Opacity and threshold use 8 bits. |
-| Occlusion | Standard and Physical sample the red channel of a linear RGBA8 UV0 `aoMap` per fragment. `aoMapIntensity` affects indirect lighting. Manual AO mip chains are unsupported. The old vertex approximation requires explicit `legacy` mode. |
+| Occlusion | Standard and Physical sample the red channel of a linear RGBA8 UV0 or UV1 `aoMap` per fragment. UV1 requires a two-component `uv1` attribute and an unused vertex-color lane. Tile offsets up to ±1024 and 12-bit fractional UVs preserve interpolation across repeat seams. `aoMapIntensity` affects indirect lighting. Manual AO mip chains are unsupported. The old vertex approximation requires explicit `legacy` mode. |
 | Emission | Standard, Physical, Lambert and Phong accept an independent RGBA8 UV0 `emissiveMap` or share the base sample. For generated mipmaps set `generateMipmaps = true` and choose a mip filter. Manual emission mip chains are unsupported. Use `SRGBColorSpace` for sRGB input. [Nightport](../../examples/nightport/README.md) uses a separate linear window mask. |
 | ShaderMaterial | The default `renderer.shaderPolicy = 'strict'` compiles supported GLSL to native vertex and fragment stages. A visible unsupported `onBeforeCompile` hook throws instead of running the unmodified program. Raw shaders, skinning or morphs on custom materials, and arbitrary WebGL chunks are not supported. |
 | Legacy adapter | Set `renderer.shaderPolicy = 'legacy'` before the first render only when accepting approximations. The old scene evaluator bakes into vertex colors or uses compute for eligible inputs. It omits compile hooks. Inspect `info.tide.shaderPolicy`, `customHooks`, `gpuShaderUpdates` and `bakedShaders`. Direct offscreen shader passes still use GLSL. |
-| Depth | `ShaderMaterial` accepts all eight three.js depth comparisons on canvas and render targets. Standard draws use `LessEqualDepth`. Strict mode rejects a different effective comparison on a standard draw. `BackSide` culls front faces. Other standard draws are two-sided. Negative depth bias is approximate. |
+| Depth | `ShaderMaterial` accepts all eight three.js depth comparisons on canvas and render targets. Standard draws use `LessEqualDepth`. Strict mode rejects a different effective comparison on a standard draw. `FrontSide` and `BackSide` cull the opposite faces on standard meshes, reversing winding for mirrored mesh transforms. `DoubleSide` and shadow passes stay two-sided. Individual negative-scale instances are unsupported. Negative depth bias is approximate. |
 | Metrics | `info.tide` includes culled objects, avoided vertex packing, texture bytes and reuses, baked shader objects, fragment and vertex AO, skipped legacy hooks and independent emission. Inspect `renderer.info.warnings` for `CLEARCOAT_UNORM8`, `PHYSICAL_NORMAL_FILTER` and `TRANSMISSION_SCREEN_SPACE`. Each warning is emitted once per affected material. `physicalApproximations` counts affected objects per frame. |
 
 Run `node tools/three/renderer-test.mjs` and `node tools/three/shaders-test.mjs` to verify these paths.

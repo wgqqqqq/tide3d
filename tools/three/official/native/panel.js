@@ -13,6 +13,10 @@ export class Inspector {
 }
 export const controls = new Map();
 export class GUI {
+  $children = document.createElement('div');
+  close() {
+    return this;
+  }
   addFolder() {
     return new GUI();
   }
@@ -27,6 +31,12 @@ export class GUI {
       object,
       key,
       enabled: true,
+      min() {
+        return this;
+      },
+      max() {
+        return this;
+      },
       step() {
         return this;
       },

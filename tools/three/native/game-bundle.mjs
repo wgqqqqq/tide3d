@@ -104,7 +104,7 @@ export async function bundleGame(
           api.onResolve(
             {
               filter:
-                /^three\/(?:addons|examples\/jsm)\/(?:loaders\/(?:GLTFLoader|SVGLoader|HDRCubeTextureLoader|HDRLoader)|objects\/MarchingCubes|environments\/DebugEnvironment|textures\/FlakesTexture)\.js$/,
+                /^three\/(?:addons|examples\/jsm)\/(?:loaders\/(?:GLTFLoader|SVGLoader|HDRCubeTextureLoader|HDRLoader)|objects\/MarchingCubes|environments\/(?:DebugEnvironment|RoomEnvironment)|textures\/FlakesTexture)\.js$/,
             },
             ({ path }) => ({
               namespace: 'gltf',

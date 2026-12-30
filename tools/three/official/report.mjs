@@ -70,7 +70,75 @@ const priority = [
   ].map((x) => [x]),
 ];
 // Cases are a sparse subset of the fixed priority list, not its first N entries.
+const added = {
+  webgl_instancing_performance: [
+    '实例法线',
+    '核对 1,000 个实例的视空间法线和轨道相机。',
+    '不比较 GUI 切换、FPS 或内存。',
+  ],
+  webgl_animation_skinning_ik: [
+    '骨骼逆向运动学',
+    '核对关节姿态、镜球、手柄与相机拖动。',
+    '原生打包时展开 Draco。动态镜球采用 32² × 6 CPU 探针，不含透明层、阴影和自定义 Shader。未拖动 IK 手柄。',
+  ],
+  webgl_animation_keyframes: [
+    '东京关键帧',
+    '核对建筑正反面、UV1 遮蔽、环境、动画和相机。',
+    '原生打包时展开 Draco。HDR 天空近似云层，UV1 小数量化，阴影为双面。',
+  ],
+  webgl_clipping: [
+    '局部裁剪',
+    '检查裁剪后的网格、投影和关闭裁剪后的恢复。',
+    '额外 GPU 测试覆盖全局裁剪。本图使用局部平面。',
+  ],
+  webgl_buffergeometry_drawrange: [
+    '动态连线',
+    '检查活动范围内的 500 个点和逐帧变化的连线数量。',
+    '线段展开成朝向镜头的四边形，斜线宽度和覆盖率存在差异。',
+  ],
+  webgl_instancing_dynamic: [
+    '动态实例',
+    '核对 10,000 个方块、首个实例的变换和贴图。',
+    '室内探针为近似。固定帧未覆盖 3 秒后的定时过渡。',
+  ],
+  webgl_geometry_terrain_raycast: [
+    '地形拾取',
+    '核对高程、地表纹理和指针命中位置。',
+    '只覆盖指定拾取动作。',
+  ],
+  webgl_tsl_instancing: [
+    'TSL 实例',
+    '检查 1,000 个模型的颜色、变换和观察方向。',
+    'WebGLNodesHandler 入口使用 Tide3D 节点翻译器。只覆盖可翻译的表达式。',
+  ],
+  webgpu_materials_basic: [
+    '立方体反射',
+    '核对立方体天空与 500 个反射球的方向。',
+    '立方体重采样为全景纹理，反射高频细节有损失。',
+  ],
+  webgpu_compute_particles: [
+    'GPU 粒子',
+    '核对 20 万个粒子、两次指针命中和两步重力更新。',
+    '同索引 vec3 存储节点合并为 GPU 调度。圆形覆盖使用阈值采样，缺少原版的多采样边缘。',
+  ],
+  webgpu_skinning_instancing: [
+    '实例蒙皮与景深',
+    '检查 30 个实例、逐帧关节姿态、材质振荡和深度模糊开关。',
+    '共用一套骨骼，离屏颜色的 Alpha 存储视距。关闭效果时直接绘制相机画面。',
+  ],
+  webgpu_tsl_earth: [
+    'TSL 地球',
+    '比较昼夜边界、凹凸高光、云层和大气边缘。',
+    '节点材质支持直接光照子集，尚未接入通用间接光与阴影。',
+  ],
+  webgpu_performance_renderbundle: [
+    '绘制指令组',
+    '核对 4,001 个网格与实例的画面。',
+    '保留 BundleGroup 的遍历和失效标记，按常规绘制提交，未实现 GPU 指令复用。',
+  ],
+};
 const details = {
+  ...added,
   webgl_materials_normalmap: [
     '法线与后处理',
     '核对法线贴图开关前后的明暗变化，保留场景、漂白旁路、颜色校正、输出和 FXAA 五个环节。',
@@ -86,13 +154,14 @@ const details = {
   webgl_sprites: ['精灵与 HUD', '核对场景中的 200 个精灵、正交叠加的 5 个精灵以及旋转响应。'],
   webgl_points_sprites: ['点精灵', '核对五层共 50,000 个点、雪花纹理和指针移动后的镜头变化。'],
   webgpu_rtt: ['WebGPU 离屏渲染', '核对旋转立方体的离屏纹理、全屏四边形和指针驱动的饱和度与色相。'],
-  webgpu_lights_dynamic: ['动态灯光', '核对两盏点光、104 个网格、光源移动和相机拖动。'],
+  webgpu_lights_dynamic: ['动态灯光', '从两盏点光增加至 16 盏，检查灯数、位置与相机响应。'],
 };
 const hints = {
+  ...Object.fromEntries(Object.entries(added).map(([id, v]) => [id, v[2]])),
   webgl_loader_gltf: '模型固定为 DamagedHelmet。留意天空和头盔金属高光。',
   webgl_animation_skinning_blending: '原生端通过命令触发混合。',
   webgl_lights_spotlight: '支持单张聚光投影纹理，本例只请求一盏聚光灯投影。',
-  webgl_rtt: '一个离屏场景和两次屏幕绘制。辅助方向光使用远处恒定光近似。',
+  webgl_rtt: '一个离屏场景和两次屏幕绘制。次方向光按方向向量计算。',
   webgl_materials_envmaps_hdr: '立方体转换为全景图后预滤波，细节受全景图分辨率限制。',
   webgl_materials_physical_clearcoat: '底层与清漆法线独立采样。两项清漆标量量化到 8 位。',
   webgl_postprocessing_unreal_bloom: '使用 Tide3D 后处理模块组合多级 HDR 模糊和输出。',
@@ -107,7 +176,7 @@ const hints = {
   webgl_points_sprites: '点精灵通过面向相机的四边形绘制，边缘覆盖和加色混合可能有差异。',
   webgpu_rtt: '支持本例用到的纹理、uniform、饱和度和色相等 TSL 子集。Inspector 为参数代理。',
   webgpu_lights_dynamic:
-    '动态本地光源合计上限 8 盏。Inspector 为参数代理，本例只验证两盏移动点光，未测编译次数。',
+    'DynamicLighting 支持 64 盏无阴影点光。调用原例的加灯命令 14 次。Inspector 为参数代理，未测编译次数。',
 };
 const approximate = new Set(['webgl_rtt', ...Object.keys(details)]);
 const select = priority.map((x) => x[0]);
@@ -142,6 +211,7 @@ for (const [section, names] of Object.entries(list))
       id,
       section,
       rank,
+      addedIn39: !!added[id],
       group: id.startsWith('webgl_') ? 'WebGL' : id.startsWith('webgpu_') ? 'WebGPU' : '其他',
       label: details[id]?.[0] ?? priority[rank - 1]?.[1],
       goal: details[id]?.[1] ?? priority[rank - 1]?.[2],
@@ -200,13 +270,26 @@ const matched = (a, b, keys) =>
     return same(a[k], b[k]);
   });
 function interactionKeys(id) {
+  if (id === 'webgl_geometry_terrain_raycast') return ['marker'];
+  if (id === 'webgl_animation_skinning_ik') return ['joint', 'skinned'];
+  if (id === 'webgl_animation_keyframes') return ['animated', 'mapCount'];
+  if (id === 'webgl_clipping') return ['localPlanes', 'clipping'];
+  if (id === 'webgl_buffergeometry_drawrange') return ['lines', 'points'];
+  if (id === 'webgl_instancing_dynamic') return ['count', 'firstInstance'];
+  if (id === 'webgl_instancing_performance' || id === 'webgl_tsl_instancing') return ['count'];
+  if (id === 'webgpu_compute_particles') return ['pointer', 'particles'];
+  if (id === 'webgpu_skinning_instancing') return ['count', 'joint'];
+  if (id === 'webgpu_materials_basic') return ['reflective'];
+  if (id === 'webgpu_performance_renderbundle') return ['meshes', 'count'];
   if (id.endsWith('raycast')) return ['pick', 'pickedColor'];
   if (id.includes('interactive_cubes')) return ['pick', 'highlight'];
   if (id.endsWith('blending')) return ['weights', 'joint'];
   if (id === 'webgl_rtt') return ['passes', 'targets'];
   if (id === 'webgpu_rtt') return ['rotationX', 'pointer', 'targets'];
   if (id === 'webgl_shadowmap_pointlight' || id === 'webgpu_lights_dynamic')
-    return ['pointLights', 'lightX'];
+    return id === 'webgpu_lights_dynamic'
+      ? ['pointLights', 'lightState']
+      : ['pointLights', 'lightX'];
   if (id === 'webgl_sprites') return ['sprites', 'spriteAngle'];
   if (id === 'webgl_points_sprites') return ['points', 'pointMaps'];
   if (id === 'webgl_materials_texture_filters') return ['passes', 'mapCount'];
@@ -251,7 +334,11 @@ try {
     // Only pair screenshots from successful captures with matching camera and clock.
     // Keep Web/Metal evidence even if the upstream implementation is unavailable.
     for (const x of results)
-      if (x.interaction === 'pass' && x.status === 'partial' && id.startsWith('webgpu_'))
+      if (
+        x.interaction === 'pass' &&
+        x.status === 'partial' &&
+        (added[id] || id.startsWith('webgpu_'))
+      )
         x.actionCaptured = existsSync(file(id, x.host) + '.action.png');
     if (web.status === 'partial' && metal.status === 'partial') {
       if (matched(web.evidence, metal.evidence, sharedView)) {
@@ -272,6 +359,16 @@ try {
       if (x.status !== 'partial') continue;
       const frame = matched(ref.evidence, x.evidence, sharedView);
       x.sameAction = matched(ref.action, x.action, actionKeys);
+      if (id === 'webgpu_compute_particles' && x.actionCaptured) {
+        x.hitDiff = await frameDiff(
+          page,
+          file(id, x.host) + '.png',
+          file(id, x.host) + '.action.png',
+          768,
+          512,
+        );
+        if (!x.hitDiff.pixelsOver2) x.sameAction = false;
+      }
       if (x.sameAction && ref.actionCaptured && x.actionCaptured)
         x.actionDiff = await diff(ref, x, '.action');
       if (x.interaction === 'pass' && (!x.sameAction || ref.interaction !== 'pass'))

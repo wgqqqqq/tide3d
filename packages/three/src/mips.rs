@@ -4,7 +4,7 @@ use tide3d::wgpu::{self as gpu, util::DeviceExt};
 
 pub const MANUAL: u32 = 128;
 pub const SINGLE: u32 = 2048;
-const AUTOMATIC: u32 = 4096;
+pub(super) const AUTOMATIC: u32 = 4096;
 
 fn byte_count(width: u32, height: u32) -> Option<usize> {
     if width == 0 || height == 0 {

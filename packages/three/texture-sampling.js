@@ -64,6 +64,9 @@ export function sceneMipFlags(t, backend, batch) {
     t.isRenderTargetTexture
   )
     return 0;
+  return sampledImageFlags(t);
+}
+function sampledImageFlags(t) {
   const bits = filterBits(t);
   return (
     (generatedMips(t) ? automatic : 2048) |
@@ -174,6 +177,23 @@ export function packMips(t) {
 
 // Only these sampling choices affect generated GLSL. Filtering and wrapping
 // remain part of the uploaded image's sampler state.
+export function shaderMipFlags(t) {
+  if (
+    t &&
+    !t.isRenderTargetTexture &&
+    t.type === UnsignedByteType &&
+    t.format === RGBAFormat &&
+    t.image?.width &&
+    t.image.height &&
+    generatedMips(t)
+  ) {
+    return sampledImageFlags(t);
+  }
+  return mipFlags(t, true);
+}
 export function shaderSampling(t) {
-  return Number(!!(t?.isRenderTargetTexture || t?.flipY)) | (mipFlags(t, true) & (128 | 2048));
+  return (
+    Number(!!(t?.isRenderTargetTexture || t?.flipY)) |
+    (shaderMipFlags(t) & (128 | 2048 | automatic))
+  );
 }

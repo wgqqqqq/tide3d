@@ -143,7 +143,7 @@ impl Targets {
         if samples != 1 && !target {
             return Err("Multisampling requires a render target".into());
         }
-        if flags & (super::mips::MANUAL | super::mips::SINGLE) != 0 {
+        if flags & (super::mips::MANUAL | super::mips::SINGLE | super::mips::AUTOMATIC) != 0 {
             let (view, sampler) = super::mips::uploaded(device, queue, w, h, flags, data)?;
             self.images.insert(
                 id,

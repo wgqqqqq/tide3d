@@ -150,14 +150,19 @@ function screen(scene, camera, map) {
     !Number.isFinite(intensity) ||
     intensity < 0
   )
-    fail('expected a UV0 RGBA8 background, nonnegative intensity and a perspective or orthographic camera');
+    fail(
+      'expected a UV0 RGBA8 background, nonnegative intensity and a perspective or orthographic camera',
+    );
   if (!map.image?.width || !map.image.height || (map.isDataTexture && !map.image.data)) return null;
   let mesh = screens.get(scene);
   if (!mesh) {
-    mesh = new Mesh(new PlaneGeometry(2, 2), new MeshBasicMaterial({
-      depthWrite: false,
-      fog: false,
-    }));
+    mesh = new Mesh(
+      new PlaneGeometry(2, 2),
+      new MeshBasicMaterial({
+        depthWrite: false,
+        fog: false,
+      }),
+    );
     mesh.frustumCulled = false;
     screens.set(scene, mesh);
   }
@@ -176,8 +181,8 @@ function screen(scene, camera, map) {
   return mesh;
 }
 
-export function skyMesh(scene, camera, exposure) {
-  const map = panorama(scene.background);
+export function skyMesh(scene, camera, exposure, daylight) {
+  const map = daylight ? daylight.tidePanorama() : panorama(scene.background);
   if (!map?.isTexture) return null;
   if (map.mapping === UVMapping) return screen(scene, camera, map);
   const hdr = map.type === HalfFloatType;
@@ -251,7 +256,8 @@ export function skyMesh(scene, camera, exposure) {
   }
   const mesh = current.mesh;
   mesh.position.setFromMatrixPosition(camera.matrixWorld);
-  mesh.rotation.copy(scene.backgroundRotation);
+  if (daylight) mesh.rotation.set(0, 0, 0);
+  else mesh.rotation.copy(scene.backgroundRotation);
   mesh.scale.setScalar(camera.far * 0.99);
   mesh.updateMatrixWorld();
   return mesh;

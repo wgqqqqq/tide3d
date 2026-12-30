@@ -88,6 +88,22 @@ if (markup) {
   document.getElementById = (id) => elements.get(id) ?? null;
 }
 root.__tideAssets = assets;
+console.time ??= () => {};
+console.timeEnd ??= () => {};
+root.URLSearchParams ??= class {
+  constructor(search = '') {
+    this.pairs = search
+      .replace(/^\?/, '')
+      .split('&')
+      .filter(Boolean)
+      .map((s) => s.split('=').map((v) => decodeURIComponent(v.replace(/\+/g, ' '))));
+  }
+  get(key) {
+    const v = this.pairs.find(([k]) => k === key);
+    return v ? (v[1] ?? '') : null;
+  }
+};
+
 root.Headers ??= class {
   constructor(values) {
     Object.assign(this, values);
@@ -112,6 +128,7 @@ root.fetch = async (request) => {
     url,
     ok: true,
     arrayBuffer: async () => bytes.slice().buffer,
+    text: async () => new TextDecoder().decode(bytes),
     json: async () => JSON.parse(new TextDecoder().decode(bytes)),
   };
 };
@@ -124,6 +141,14 @@ let frame = 0,
   clock = 0,
   renderer;
 const step = root.__step;
+const intervals = new Map();
+let timer = 0;
+root.setInterval = (fn, dt, ...args) => {
+  const delay = Math.max(1, Number(dt) || 1);
+  intervals.set(++timer, { next: clock + delay, delay, run: () => fn(...args) });
+  return timer;
+};
+root.clearInterval = (id) => intervals.delete(id);
 const draw = TideRenderer.prototype.render;
 TideRenderer.prototype.render = function (s, c) {
   renderer = this;
@@ -169,9 +194,13 @@ root.__step = () => {
   }
   root.tick = ++frame;
   clock = (frame * 1000) / 60;
+  for (const task of intervals.values())
+    if (clock >= task.next) {
+      task.next += task.delay;
+      task.run();
+    }
   const action = actions[frame];
-  if (action?.pointer) {
-    const [clientX, clientY] = action.pointer;
+  for (const [clientX, clientY] of action?.moves ?? (action?.pointer ? [action.pointer] : [])) {
     root.__pointer(clientX, clientY);
     const move = (type) =>
       Object.assign(markup ? new Event(type) : { type, preventDefault() {} }, {
@@ -183,12 +212,15 @@ root.__step = () => {
         pointerType: 'mouse',
         isPrimary: true,
       });
+    document.getElementById('container')?.dispatchEvent(move('pointermove'));
+    renderer?.domElement.dispatchEvent(move('pointermove'));
     document.body.dispatchEvent(move('pointermove'));
     document.dispatchEvent(move('pointermove'));
     if (markup) root.dispatchEvent(move('mousemove'));
   }
   if (action?.resize) root.__resize(...action.resize);
   if (action?.orbit) {
+    const element = action.element ? document.getElementById(action.element) : renderer.domElement;
     const dispatch = (type, x, y) => {
       const e = markup ? new Event(type) : { type, preventDefault() {} };
       Object.assign(e, {
@@ -200,10 +232,7 @@ root.__step = () => {
         pageX: x,
         pageY: y,
       });
-      (type === 'pointerdown'
-        ? renderer.domElement
-        : renderer.domElement.ownerDocument
-      ).dispatchEvent(e);
+      (type === 'pointerdown' ? element : element.ownerDocument).dispatchEvent(e);
     };
     dispatch('pointerdown', 384, 256);
     for (let i = onDemand ? 3 : 1; i <= 3; i++)
@@ -213,7 +242,11 @@ root.__step = () => {
   if (action?.command) {
     const c = controls.get(action.command);
     if (!c?.enabled) throw Error('Unavailable control ' + action.command);
-    c.object[c.key]();
+    if (action.times)
+      root.withInputSeed(() => {
+        for (let i = 0; i < action.times; i++) c.object[c.key]();
+      });
+    else c.object[c.key]();
   }
   if (action?.capture) {
     const evidence = root.sample(1);

@@ -17,7 +17,7 @@ import {
 } from './three.core.js';
 import { panorama } from './probes.js';
 import { pixels } from './scene-images.js';
-import { sharedProbe } from './scene-materials.js';
+import { basicCube, sharedProbe } from './scene-materials.js';
 import { fail } from './scene-resources.js';
 
 function clipMatrix(camera) {
@@ -34,12 +34,13 @@ function clipMatrix(camera) {
 
 // A point light consumes six layers. The primary camera in the fixed header
 // also carries the optional projected texture (one RGBA8 image per view).
-function selectLights(lights, shadows) {
+function selectLights(lights, shadows, dynamic) {
   let sun, projector, spot;
   const casts = (light) =>
     shadows && light.castShadow && light.intensity > 0 && light.shadow?.intensity !== 0;
   let localCount = 0,
     layers = 0,
+    dynamicPoints = 0,
     pointCount = 0;
   for (const light of lights) {
     const active = casts(light);
@@ -54,6 +55,11 @@ function selectLights(lights, shadows) {
       }
       if (active && (!spot || light.id < spot.id)) spot = light;
     } else if (light.isPointLight) {
+      if (dynamic && !active) {
+        if (++dynamicPoints > 64)
+          fail('DynamicLighting supports at most 64 unshadowed point lights');
+        continue;
+      }
       localCount++;
       pointCount++;
     } else continue;
@@ -68,7 +74,7 @@ function selectLights(lights, shadows) {
   projector ??= sun && casts(sun) ? sun : spot;
   // Rust packs points and secondary directional lights before all spots.
   const firstSpot = pointCount + lights.filter((l) => l.isDirectionalLight && l !== sun).length + 1;
-  return { sun, projector, casts, firstSpot };
+  return { sun, projector, casts, firstSpot, dynamicPoints };
 }
 
 // Use an enclosing box for all six cube faces, including the corners.
@@ -234,7 +240,7 @@ function viewData(scene, camera, background, lights, selection, fast) {
       const d = pos.sub(lightPosition(light.target, fast)).normalize();
       if (!d.lengthSq()) fail('directional light coincides with target');
       if (light !== sun) {
-        // -2 selects a distant, constant source in the bridge.
+        // -2 selects an additional directional axis in the bridge.
         projection(light, pointSlot++);
         data.push(color, intensity, d.x, d.y, d.z, -2);
       } else {
@@ -242,9 +248,18 @@ function viewData(scene, camera, background, lights, selection, fast) {
         data.splice(22, 5, color, intensity, d.x, d.y, d.z);
       }
     } else if (light.isHemisphereLight) {
-      if (hemi || pos.y <= 0 || pos.x !== 0 || pos.z !== 0) fail('use one +Y hemisphere light');
-      hemi = true;
-      data.splice(27, 3, color, light.groundColor.getHex(), intensity);
+      if (!(pos.lengthSq() > 0) || !(Number.isFinite(intensity) && intensity >= 0))
+        fail('HemisphereLight requires a direction and nonnegative finite intensity');
+      const ground = light.groundColor.getHex();
+      if (!hemi && pos.y > 0 && pos.x === 0 && pos.z === 0) {
+        hemi = true;
+        data.splice(27, 3, color, ground, intensity);
+      } else {
+        // The bridge folds all other hemispheres into one affine RGB
+        // irradiance field, independent of the direct-light budget.
+        pos.normalize();
+        additional.push(16777226, color, ground, intensity, 0, 0, pos.x, pos.y, pos.z, 0, 0, 0);
+      }
     } else if (light.isSpotLight) {
       const { distance, angle, penumbra, decay, target } = light;
       if (!(angle > 0 && angle <= Math.PI / 2)) fail('SpotLight.angle must be in (0, PI/2]');
@@ -261,9 +276,28 @@ function viewData(scene, camera, background, lights, selection, fast) {
       data.push(-1 - color, intensity, pos.x, pos.y, pos.z, distance);
       data.push(aim.x, aim.y, aim.z, angle, penumbra, decay);
     } else if (light.isPointLight) {
-      if (light.distance < 0) fail('PointLight.distance must be nonnegative');
-      if (light.decay !== 2) fail('only inverse-square point lights are supported');
-      projection(light, pointSlot++, pos);
+      if (![intensity, light.distance, light.decay].every((n) => Number.isFinite(n) && n >= 0))
+        fail('PointLight intensity, distance and decay must be finite and nonnegative');
+      if (selection.dynamicPoints && !casts(light)) {
+        additional.push(
+          16777228,
+          color,
+          intensity,
+          light.distance,
+          light.decay,
+          0,
+          pos.x,
+          pos.y,
+          pos.z,
+          0,
+          0,
+          0,
+        );
+        continue;
+      }
+      projection(light, pointSlot, pos);
+      if (light.decay !== 2) additional.push(16777224, pointSlot, light.decay, 0, 0, 0);
+      pointSlot++;
       data.push(color, intensity, pos.x, pos.y, pos.z, light.distance);
     } else fail('unsupported light ' + light.type);
   }
@@ -331,7 +365,7 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
   if (backend.physical_maps)
     for (const object of objects) {
       const m = scene.overrideMaterial ?? object.material;
-      if (!m?.isMeshStandardMaterial) continue;
+      if (!m?.isMeshStandardMaterial && !basicCube(m ?? {})) continue;
       if (m.transmission > 0) transmitting = true;
       const input = m.envMap;
       if (!input) {
@@ -339,6 +373,14 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
         continue;
       }
       if (!sharedProbe(m, scene, backend)) continue;
+      if (basicCube(m)) {
+        if (sourceMap && input !== sourceMap) fail('only one shared environment per view');
+        sourceMap = input;
+        // A Basic mirror samples the sharp cube independently of probe
+        // intensity. Never let its position in the scene alter PBR lighting.
+        if (!scene.environment && !explicit) intensity = 0;
+        continue;
+      }
       const strength = m.envMapIntensity ?? 1;
       if ((sourceMap && input !== sourceMap) || (explicit && strength !== intensity))
         fail('only one shared environment and intensity per view');
@@ -352,6 +394,7 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     (!scene.environment || intensity !== (scene.environmentIntensity ?? 1))
   )
     fail('cannot mix different environment intensities or probes in a view');
+  if (sourceMap?.isDynamicProbeTexture) counters.environmentApproximations++;
   const map = panorama(sourceMap);
   const hdr = map?.type === HalfFloatType;
   if (hdr && (!map.isDataTexture || map.colorSpace === SRGBColorSpace || !backend.environment_hdr))
@@ -376,7 +419,7 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     fail('scene.environment needs an equirectangular RGBA8 or RGBA16F reflection texture');
   const image = map?.image;
   if (!image?.width || !image.height || (map.isDataTexture && !image.data)) {
-    if (map) counters.environmentMap = 'pending';
+    if (sourceMap) counters.environmentMap = 'pending';
     resources.clearLight('environment', counters);
     return;
   }
@@ -462,8 +505,10 @@ export function sceneView(
   objects,
   fast,
   counters,
+  dynamic = false,
 ) {
-  const selection = selectLights(lights, shadows);
+  const selection = selectLights(lights, shadows, dynamic);
+  counters.dynamicPoints = selection.dynamicPoints;
   const { projector } = selection;
   if (projector?.isSpotLight) syncProjector(resources, backend, lights, projector, counters);
   if (!projector?.map?.image?.width || !projector.map.image.height)

@@ -175,6 +175,20 @@ fn decode_embedded_image<'js>(
     let bytes = bytes
         .as_bytes()
         .ok_or_else(|| Exception::throw_message(&ctx, "Detached image source"))?;
+    if mime == "image/webp" {
+        let (w, h, data) = image::webp(bytes).map_err(|e| Exception::throw_message(&ctx, &e))?;
+        if data.len() > remaining as usize {
+            return Err(Exception::throw_message(
+                &ctx,
+                "WebP exceeds remaining image budget",
+            ));
+        }
+        let image = Object::new(ctx.clone())?;
+        image.set("width", w)?;
+        image.set("height", h)?;
+        image.set("data", TypedArray::new(ctx, data)?)?;
+        return Ok(image);
+    }
     let image = tide3d_gltf::decode_embedded_image(bytes, &mime, remaining as usize)
         .map_err(|e| Exception::throw_message(&ctx, &e))?;
     let out = Object::new(ctx.clone())?;

@@ -11,6 +11,7 @@ import type {
   WebGLRenderTarget,
 } from 'three/src/Three.Core.js';
 
+export { CubeCamera, WebGLCubeRenderTarget } from './cube-camera.js';
 export interface PrefilteredEnvironment {
   texture: import('three/src/Three.Core.js').Texture;
   width: number;
@@ -24,7 +25,7 @@ export class PMREMGenerator {
   fromCubemap(cube: import('three/src/Three.Core.js').CubeTexture): PrefilteredEnvironment;
   fromEquirectangular(map: import('three/src/Three.Core.js').Texture): PrefilteredEnvironment;
   fromScene(
-    scene: import('three/src/Three.Core.js').Scene,
+    scene: import('three/src/Three.Core.js').Scene | import('./daylight.js').Sky,
     sigma?: number,
     near?: number,
     far?: number,
@@ -190,6 +191,7 @@ export interface TideFrameInfo {
   readonly environmentMap: 'none' | 'pending' | 'equirectangular' | 'equirectangular-hdr';
   readonly environmentIntensity: number;
   /** Number of scene environment probes filtered this pass. */
+  readonly dynamicPoints: number;
   readonly environmentBakes: number;
   readonly expandedPoints: number;
   /** Visible Sprite draws submitted by this scene pass. */
@@ -209,6 +211,7 @@ export interface TideFrameInfo {
   readonly visibilityDispatches: number;
 }
 export class TideRenderer {
+  setNodesHandler(handler: { readonly isWebGLNodesHandler: true }): void;
   constructor(parameters?: WebGLRendererParameters);
   readonly isTideRenderer: true;
   /** @internal Screen-space root for GamePanel and HUD composition. */
@@ -229,7 +232,10 @@ export class TideRenderer {
           readonly materialId?: never;
         }
       | {
-          readonly code: 'CLEARCOAT_UNORM8' | 'TRANSMISSION_SCREEN_SPACE' | 'PHYSICAL_NORMAL_FILTER';
+          readonly code:
+            | 'CLEARCOAT_UNORM8'
+            | 'TRANSMISSION_SCREEN_SPACE'
+            | 'PHYSICAL_NORMAL_FILTER';
           readonly materialId: number;
           readonly objectId: number;
           readonly message: string;
@@ -250,6 +256,9 @@ export class TideRenderer {
   toneMappingExposure: number;
   /** Accepted for compatibility. Probe refraction does not allocate a screen texture. */
   transmissionResolutionScale: number;
+  /** World-space clipping planes. Enable local clipping to also apply material.clippingPlanes. */
+  clippingPlanes: import('three/src/Three.Core.js').Plane[];
+  localClippingEnabled: boolean;
   /**
    * When enabled, the visible DirectionalLight with castShadow is primary in any order.
    * One shadow camera is shared with SpotLight shadows and maps. PCF and PCFSoft use 3×3 filtering.
@@ -276,7 +285,7 @@ export class TideRenderer {
   setViewport(x: number, y: number, width: number, height: number): void;
   /** Split views and depth-cleared overlays inside an autoClear=false animation loop. */
   setScissor(rect: Vector4): void;
-  setScissor(x: number,y: number,width: number,height: number): void;
+  setScissor(x: number, y: number, width: number, height: number): void;
   getScissor(out: Vector4): Vector4;
   setScissorTest(enabled: boolean): void;
   getScissorTest(): boolean;

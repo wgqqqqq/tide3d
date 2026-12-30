@@ -53,8 +53,27 @@ function fixture() {
       return false;
     },
   };
-  const draw = (target = 0) => {
-    sync.draw(backend, scene, camera, 64, 48, 0, null, shadowMap, false, null, target);
+  const draw = (target = 0, renderer = null) => {
+    sync.draw(
+      backend,
+      scene,
+      camera,
+      64,
+      48,
+      0,
+      null,
+      shadowMap,
+      false,
+      null,
+      target,
+      'error',
+      null,
+      null,
+      undefined,
+      1,
+      false,
+      renderer,
+    );
     return frame;
   };
   return { scene, shadowMap, sun, fill, rig, aim, draw };
@@ -208,4 +227,54 @@ test('multiple point lights reserve six faces each and release them when disable
   a.shadow.mapSize.setScalar(128);
   scene.remove(a, b);
   assert.equal(draw().view.length, 56 + 6);
+});
+
+test('direct and ambient axes remain independent of point decay and shadow slots', () => {
+  const { scene, draw } = fixture();
+  const point = new T.PointLight(0x11ff33, 2, 12, 0);
+  point.castShadow = true;
+  point.position.z = 2;
+  const top = new T.HemisphereLight(0xaaf0ff, 0xaa0000, 1);
+  const rear = new T.HemisphereLight(0xff0000, 0x0000ff, 0.5);
+  rear.position.set(0, 0, -4);
+  scene.add(point, top, rear);
+  let { view } = draw();
+  assert.deepEqual(view.slice(27, 30), [0xaaf0ff, 0xaa0000, 1]);
+  assert.deepEqual(
+    view.slice(-18),
+    [16777224, 2, 0, 0, 0, 0, 16777226, 0xff0000, 0x0000ff, 0.5, 0, 0, 0, 0, -1, 0, 0, 0],
+  );
+  point.decay = 2;
+  rear.position.set(4, 0, 0);
+  view = draw().view;
+  assert.equal(view.includes(16777224), false);
+  assert.deepEqual(view.slice(-6), [1, 0, 0, 0, 0, 0]);
+  point.decay = -1;
+  assert.throws(draw, /decay/);
+  point.decay = 2;
+  rear.position.set(0, 0, 0);
+  assert.throws(draw, /HemisphereLight/);
+});
+
+test('dynamic point lighting is opt-in and retains the canonical shadow and spot slots', () => {
+  const { scene, draw } = fixture();
+  const renderer = { lighting: { isDynamicLighting: true } };
+  const point = new T.PointLight(0xff8800, 2, 12, 0);
+  point.castShadow = true;
+  point.position.z = 2;
+  const spot = new T.SpotLight();
+  spot.castShadow = true;
+  scene.add(point, spot);
+  const first = draw().view;
+  const points = Array.from({ length: 64 }, () => new T.PointLight(0x22eeff, 1, 10, 2));
+  scene.add(...points);
+  assert.throws(draw, /at most 8 PointLight/);
+  const dynamic = draw(0, renderer).view;
+  assert.deepEqual(dynamic.slice(0, first.length), first);
+  assert.equal(dynamic.length, first.length + 64 * 12);
+  assert.deepEqual(dynamic.slice(-12), [16777228, 0x22eeff, 1, 10, 2, 0, 0, 0, 0, 0, 0, 0]);
+  points.at(-1).position.x = 2;
+  assert.equal(draw(0, renderer).view.at(-6), 2);
+  scene.add(new T.PointLight());
+  assert.throws(() => draw(0, renderer), /at most 64 unshadowed/);
 });

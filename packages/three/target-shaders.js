@@ -208,8 +208,8 @@ function translate(m, instanced, colored, screen) {
       ';\n';
     const mode = shaderSampling(m.uniforms[name]?.value);
     const texcoord = mode & 1 ? 'vec2(tc.x,1.0-tc.y)' : 'tc';
-    const levels = mode & 128;
-    const implicitLod = mode & (128 | 2048);
+    const levels = mode & (128 | 4096);
+    const implicitLod = levels || mode & 2048;
     const sampler = 'sampler2D(tideT' + i + ',tideS' + i + ')';
     // Only fragment texture() may derive its LOD from the pixel footprint.
     // Vertex texture2D without an explicit level still means level zero.
@@ -233,7 +233,7 @@ function translate(m, instanced, colored, screen) {
       requireValue(
         levels,
         name +
-          ': explicit textureLod needs a complete manual mipmaps chain. Use texture2D for single-level input.',
+          ': explicit textureLod needs an automatic or complete manual mipmaps chain. Use texture2D for single-level input.',
       );
       header +=
         'vec4 tideLod' +

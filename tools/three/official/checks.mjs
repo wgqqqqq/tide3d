@@ -43,6 +43,8 @@ export async function checkSpriteImage(page, file) {
 export const effectFor = (id) =>
   ({
     webgl_shadowmap_pointlight: 'castShadow',
+    webgl_clipping: 'localClippingEnabled',
+    webgpu_skinning_instancing: 'gaussianBlur',
     webgl_materials_normalmap: 'normalMap',
     webgl_points_sprites: 'map',
     webgl_materials_envmaps_hdr: 'envMapIntensity',
@@ -52,6 +54,40 @@ export const effectFor = (id) =>
   })[id];
 // Never promote an unloaded sky, lone light or a fullscreen quad to a pass.
 export function checkMaterial(id, f) {
+  if (id === 'webgl_animation_skinning_ik')
+    assert.ok(
+      f.skinned >= 3 && f.joint && f.mapCount >= 30 && f.reflective,
+      'Missing posed character or reflection',
+    );
+  if (id === 'webgl_animation_keyframes')
+    assert.ok(
+      f.animated && f.vertices >= 190000 && f.mapCount >= 60,
+      'Missing city animation or model',
+    );
+  if (id === 'webgl_instancing_performance')
+    assert.ok(f.count === 1000 && f.normals === 1, 'Missing instanced normals');
+  if (id === 'webgl_clipping')
+    assert.ok(f.clipping && f.localPlanes === 1, 'Missing local clipping plane');
+  if (id === 'webgl_instancing_dynamic')
+    assert.ok(f.count === 10000 && f.mapCount === 1, 'Missing dynamic tiles or texture');
+  if (id === 'webgl_buffergeometry_drawrange')
+    assert.ok(
+      f.lines > 0 && f.lines < 10000 && f.points === 500,
+      'Missing active line or point range',
+    );
+  if (id === 'webgl_geometry_terrain_raycast')
+    assert.ok(f.marker && f.vertices >= 65536 && f.mapCount, 'Missing terrain or cursor');
+  if (id === 'webgl_tsl_instancing')
+    assert.ok(f.count === 1000 && f.vertices === 505, 'Missing instanced model');
+  if (id === 'webgpu_materials_basic') assert.equal(f.reflective, 500, 'Missing cube reflection');
+  if (id === 'webgpu_compute_particles')
+    assert.ok(f.particles === 200000 && f.dispatches >= 12, 'Missing particles or update calls');
+  if (id === 'webgpu_skinning_instancing')
+    assert.ok(f.count === 30 && f.skinned === 1 && f.animated, 'Missing skinned instances');
+  if (id === 'webgpu_tsl_earth')
+    assert.ok(f.meshes === 2 && f.vertices >= 8400, 'Missing atmosphere or planet');
+  if (id === 'webgpu_performance_renderbundle')
+    assert.ok(f.meshes === 4001 && f.count === 10, 'Missing bundles or instances');
   if (id === 'webgl_materials_normalmap')
     assert.ok(
       f.baseNormals === 1 && f.mapCount === 1 && f.targets > 0 && f.vertices > 1000,

@@ -9,6 +9,7 @@ import {
   root,
   cases,
 } from './assets.mjs';
+import { expandDraco } from '../native/prepare-draco.mjs';
 import { bundleGame } from '../native/game-bundle.mjs';
 import { spawnSync } from 'node:child_process';
 import { readFileSync as read, writeFileSync as write, mkdirSync, rmSync } from 'node:fs';
@@ -50,6 +51,9 @@ const catalog = {
   ],
   postprocessing_unreal_bloom: ['models/gltf/PrimaryIonDrive.glb'],
   materials_physical_transmission: ['textures/equirectangular/royal_esplanade_2k.hdr.jpg'],
+  instancing_performance: ['models/json/suzanne_buffergeometry.json'],
+  animation_skinning_ik: ['models/gltf/kira.glb'],
+  animation_keyframes: ['models/gltf/LittlestTokyo.glb'],
   materials_normalmap: [
     'Map-COL.jpg',
     'Map-SPEC.jpg',
@@ -59,9 +63,21 @@ const catalog = {
   materials_texture_filters: ['textures/758px-Canestra_di_frutta_(Caravaggio).jpg'],
   shadowmap_pointlight: [],
   sprites: [0, 1, 2].map((i) => 'textures/sprite' + i + '.png'),
+  clipping: [],
+  buffergeometry_drawrange: [],
+  instancing_dynamic: ['textures/edge3.jpg'],
   points_sprites: [1, 2, 3, 4, 5].map((i) => 'textures/sprites/snowflake' + i + '.png'),
+  geometry_terrain_raycast: [],
+  tsl_instancing: ['models/json/suzanne_buffergeometry.json'],
+  webgpu_materials_basic: faces('pisa', 'png'),
   webgpu_rtt: ['textures/uv_grid_opengl.jpg'],
   webgpu_lights_dynamic: [],
+  webgpu_compute_particles: [],
+  webgpu_skinning_instancing: ['models/gltf/Michelle.glb'],
+  webgpu_tsl_earth: ['day', 'night', 'bump_roughness_clouds'].map(
+    (n) => 'textures/planets/earth_' + n + '_4096.jpg',
+  ),
+  webgpu_performance_renderbundle: [],
 };
 const exampleId = (k) => (k.startsWith('webgpu_') ? k : 'webgl_' + k);
 const names = process.argv.slice(2);
@@ -101,11 +117,24 @@ for (const [name, paths] of Object.entries(catalog)) {
   try {
     const onDemand = name.endsWith('transmission'),
       bloom = /unreal_bloom|normalmap/.test(name);
+    if (/skinning_ik|keyframes/.test(id)) report.adapters += '；打包时用 r188 Draco 解码器展开 GLB';
     if (bloom) report.adapters += '；Tide3D 后处理模块';
     if (id.startsWith('webgpu_')) report.adapters += '；WebGPU 子集与参数控件映射';
-    const dom = /clearcoat|texture_filters|shadowmap_pointlight|webgpu_rtt/.test(name);
+    const dom =
+      /clearcoat|texture_filters|shadowmap_pointlight|webgpu_rtt|terrain_raycast|tsl_instancing|instancing_performance|performance_renderbundle|skinning_ik|drawrange/.test(
+        name,
+      );
     if (dom) report.adapters += '；Canvas2D 与 DOM 事件宿主';
     const resources = Object.fromEntries(paths.map((p) => [p, git(p)]));
+    for (const p of paths)
+      if (p.endsWith('.glb')) {
+        const source = resources[p];
+        resources[p] = await expandDraco(source, upstream);
+        if (resources[p] !== source) {
+          report.adapters += '；打包时以同版本 Draco 解码器展开几何';
+          report.compressedHash = sha(source);
+        }
+      }
     const hdr = name === 'loader_gltf';
     if (hdr) {
       const glb = helmet();
@@ -131,12 +160,18 @@ for (const [name, paths] of Object.entries(catalog)) {
       13: { pointer: [384, 256] },
       14: { capture: 'input', done: true },
     };
-    if (name.startsWith('interactive') || /rtt|sprites|texture_filters/.test(name))
+    if (
+      name.startsWith('interactive') ||
+      /rtt|sprites|texture_filters|terrain_raycast|materials_basic|compute_particles/.test(name)
+    )
       actions[13].pointer = [485, 185];
     if (name === 'interactive_cubes') actions[13].pointer = [515, 290];
     if (name === 'geometry_cube') actions[13] = { resize: [640, 400] };
     if (
       hdr ||
+      /instancing_performance|skinning_ik|keyframes|clipping|drawrange|tsl_instancing|tsl_earth|performance_renderbundle/.test(
+        name,
+      ) ||
       name === 'lights_spotlight' ||
       name === 'shadowmap_pointlight' ||
       name === 'webgpu_lights_dynamic' ||
@@ -145,6 +180,16 @@ for (const [name, paths] of Object.entries(catalog)) {
       pisa.every((p) => paths.includes(p))
     )
       actions[13] = { orbit: true };
+    if (name === 'webgpu_lights_dynamic')
+      Object.assign(actions[13], { command: 'addLight', times: 14 });
+    if (name === 'webgpu_compute_particles')
+      actions[13] = {
+        moves: [
+          [384, 256],
+          [485, 185],
+        ],
+      };
+    if (name === 'buffergeometry_drawrange') actions[13].element = 'container';
     if (name === 'animation_skinning_blending') {
       actions[13] = { command: 'from walk to idle' };
       actions[14].done = false;
@@ -154,6 +199,23 @@ for (const [name, paths] of Object.entries(catalog)) {
     const plugin = {
       name: 'official',
       setup(api) {
+        api.onResolve({ filter: /^three\/addons\/objects\/Sky\.js$/ }, () => ({
+          path: join(dir, '../../../packages/three/daylight.js'),
+        }));
+        api.onResolve({ filter: /^three\/addons\/loaders\/DRACOLoader\.js$/ }, () => ({
+          namespace: 'inputs',
+          path: 'draco',
+        }));
+        api.onLoad({ namespace: 'inputs', filter: /^draco$/ }, () => ({
+          contents: `
+          export const DRACO_GLTF_CONFIG = {};
+          export class DRACOLoader {
+            setDecoderPath(){return this;}
+            preload(){return this;}
+            decodeDracoFile(){throw Error('Expand compressed GLB at pack time before loading');}
+            dispose(){}
+          }`,
+        }));
         api.onResolve({ filter: /^official:inputs$/ }, () => ({
           path: 'index',
           namespace: 'inputs',
@@ -197,13 +259,19 @@ for (const [name, paths] of Object.entries(catalog)) {
           },
           () => ({ path: join(dir, 'native/panel.js') }),
         );
-        api.onResolve({ filter: /^three\/addons\/lighting\/DynamicLighting\.js$/ }, () => ({
-          path: join(dir, '../../../packages/three/webgpu.js'),
-        }));
         api.onResolve(
           {
             filter:
-              /^three\/addons\/(controls\/OrbitControls|loaders\/(UltraHDRLoader|PLYLoader)|shaders\/(BleachBypassShader|ColorCorrectionShader))\.js$/,
+              /^three\/addons\/(?:lighting\/DynamicLighting|tsl\/(?:WebGLNodesHandler|display\/GaussianBlurNode))\.js$/,
+          },
+          () => ({
+            path: join(dir, '../../../packages/three/webgpu.js'),
+          }),
+        );
+        api.onResolve(
+          {
+            filter:
+              /^three\/addons\/(controls\/(?:OrbitControls|TransformControls)|libs\/tween\.module|math\/ImprovedNoise|environments\/RoomEnvironment|animation\/CCDIKSolver|loaders\/(UltraHDRLoader|PLYLoader)|shaders\/(BleachBypassShader|ColorCorrectionShader))\.js$/,
           },
           ({ path }) => ({ namespace: 'addon', path: 'jsm/' + path.slice(13) }),
         );
@@ -226,10 +294,10 @@ for (const [name, paths] of Object.entries(catalog)) {
         TIDE_VIEW_SURFACE_REPLAY: '1',
         TIDE_VIEW_RECORD: scratch,
       },
-      timeout: 30000,
+      timeout: 60000,
     });
     write(join(scratch, 'stderr'), res.stderr || '');
-    if (res.status !== 0) throw Error(res.stderr || String(res.error));
+    if (res.status !== 0) throw Error([res.error?.message, res.stderr].filter(Boolean).join('\n'));
     const get = (tag) => JSON.parse(read(join(scratch, tag + '.json')));
     const hero = get('hero');
     assert.equal(hero.backend, 'Metal');
@@ -273,6 +341,19 @@ for (const [name, paths] of Object.entries(catalog)) {
               action.rotationX !== frame.rotationX
             : action.camera !== frame.camera &&
               (!id.endsWith('spotlight') || action.spotX !== frame.spotX);
+    if (id === 'webgpu_compute_particles')
+      hit = action.pointer?.[0] === 485 && action.dispatches - frame.dispatches === 4;
+    if (id === 'webgpu_lights_dynamic')
+      hit &&= action.pointLights === 16 && action.dynamicPoints === 16;
+    if (id === 'webgl_instancing_dynamic')
+      hit &&= action.firstInstance.some((v, i) => v !== frame.firstInstance[i]);
+    if (id === 'webgl_buffergeometry_drawrange') hit &&= action.lines !== frame.lines;
+    if (id === 'webgl_animation_skinning_ik')
+      hit &&= action.joint?.some((v, i) => v !== frame.joint?.[i]);
+    if (id === 'webgpu_skinning_instancing')
+      hit = !!frame.joint && action.joint?.some((v, i) => v !== frame.joint[i]);
+    if (id === 'webgl_geometry_terrain_raycast')
+      hit = action.marker?.some((v, i) => v !== frame.marker?.[i]);
     if (id === 'webgl_sprites') hit = action.spriteAngle !== frame.spriteAngle;
     if (id === 'webgpu_rtt')
       hit = action.rotationX > frame.rotationX && action.pointer?.[0] === 485;

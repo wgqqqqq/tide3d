@@ -12,7 +12,7 @@ export { validateTarget } from './target-validation.js';
 // The scene pipeline submits bound instances even with a basic material.
 // A ShaderMaterial-only composition chain retains its own GLSL pass path.
 export function requiresScenePass(scene) {
-  if(scene.background?.isTexture) return true;
+  if (scene.background?.isTexture) return true;
   let found = false;
   scene.traverseVisible((o) => {
     const m = scene.overrideMaterial ?? o.material;
@@ -20,6 +20,8 @@ export function requiresScenePass(scene) {
     if (
       o.isSprite ||
       m.isNodeEffect ||
+      m.envMap?.isCubeTexture ||
+      m.clippingPlanes?.length ||
       o.isPoints ||
       o.isLine ||
       (o.isMesh && (o[instanceSource] || (!m.isShaderMaterial && !m.isMeshBasicMaterial)))

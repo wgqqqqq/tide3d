@@ -142,7 +142,9 @@ impl BatchRenderer {
     }
 
     /// SurfaceMaps layout in driven/shading.wgsl. The four extra linear
-    /// texture views supply coat normals, transmission, thickness and alpha.
+    /// texture views supply coat normals, two factors and alpha. Words
+    /// 106/107 select transmission R and thickness G (default), coat R (1),
+    /// coat roughness G (2), intensity A (3), or specular RGB (4/5 linear/sRGB).
     /// Words 60..92 hold UV transforms, 92..108 the four physical controls.
     pub fn physical_maps(
         &mut self,

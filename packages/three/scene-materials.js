@@ -1,7 +1,10 @@
 // Resolve the effective material inputs every draw. Many edits bypass Material.version.
 import {
   Material,
+  CubeRefractionMapping,
+  MultiplyOperation,
   BackSide,
+  FrontSide,
   LessEqualDepth,
   AdditiveBlending,
   ClampToEdgeWrapping,
@@ -18,7 +21,7 @@ export function fragmentAO(m, backend) {
   return map &&
     backend.pbr_ao &&
     m.isMeshStandardMaterial &&
-    map.channel === 0 &&
+    (map.channel === 0 || map.channel === 1) &&
     !map.mipmaps?.length
     ? map
     : null;
@@ -32,11 +35,53 @@ export function sharedProbe(m, scene, backend) {
   const map = m.envMap;
   return !!(
     backend.physical_maps &&
-    m.isMeshStandardMaterial &&
+    (m.isMeshStandardMaterial || basicCube(m)) &&
     map &&
     (map === scene.environment ||
+      (basicCube(m) && !scene.environment) ||
       (!scene.environment && (map === scene.background || map.userData?.tideProbe === true)))
   );
+}
+export function basicCube(m) {
+  return m.isMeshBasicMaterial && m.envMap?.isCubeTexture && m.reflectivity !== 0;
+}
+
+// Additional camera records are sent only for materials that need them.
+// The lighting palette retains its original eight words per entry.
+export function clippingRow(planes, output, slot = -1) {
+  for (const plane of planes ?? []) {
+    if (!plane?.isPlane || !(plane.normal.lengthSq() > 0))
+      fail('clippingPlanes must contain non-degenerate THREE.Plane values');
+    output.push(16777222, slot, plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+  }
+}
+export function materialView(m, slot, local, output, pendingProbe) {
+  const mode = m.isMeshNormalMaterial
+    ? 1
+    : pendingProbe || !basicCube(m)
+      ? 0
+      : m.envMap.mapping === CubeRefractionMapping
+        ? 3
+        : 2;
+  const flags = mode | (local && m.clipIntersection ? 4 : 0) | (local && m.clipShadows ? 8 : 0);
+  if (
+    mode >= 2 &&
+    (m.combine !== MultiplyOperation ||
+      m.envMapRotation?.x ||
+      m.envMapRotation?.y ||
+      m.envMapRotation?.z ||
+      ![m.reflectivity, m.refractionRatio].every((x) => x >= 0 && x <= 1))
+  )
+    fail('Basic cube maps require multiply, zero material rotation and factors in [0,1]');
+  output.push(
+    16777220,
+    slot,
+    flags,
+    mode >= 2 ? m.reflectivity : 0,
+    mode >= 2 ? m.refractionRatio : 0,
+    local?.length ?? 0,
+  );
+  clippingRow(local, output, slot);
 }
 export function extendedSurface(m) {
   return (
@@ -44,7 +89,11 @@ export function extendedSurface(m) {
     (m.isMeshPhysicalMaterial &&
       !!(
         m.transmission !== 0 ||
-        (m.clearcoat > 0 && m.clearcoatNormalMap) ||
+        (m.clearcoat > 0 &&
+          (m.clearcoatNormalMap ||
+            m.clearcoatMap ||
+            (m.clearcoatRoughness > 0 && m.clearcoatRoughnessMap))) ||
+        ((m.metalness !== 1 || m.metalnessMap) && (m.specularIntensityMap || m.specularColorMap)) ||
         m.ior !== 1.5 ||
         m.specularIntensity !== 1 ||
         !m.specularColor.equals(white)
@@ -78,7 +127,7 @@ function strictMaterialIssue(m, scene, backend) {
       return 'emissiveMap needs matching minFilter and magFilter and anisotropy = 1.';
   }
   if (activeAO(m) && !fragmentAO(m, backend))
-    return "aoMap requires a standard material, UV0 and an occlusion-capable backend. Bake it or explicitly set shaderPolicy = 'legacy'.";
+    return "aoMap requires a standard material, UV0 or UV1 and an occlusion-capable backend. Bake it or explicitly set shaderPolicy = 'legacy'.";
   if (!m.isMeshPhysicalMaterial) return;
   let unsupported;
   if (m.transmission && !backend.physical_maps) unsupported = 'transmission';
@@ -91,14 +140,14 @@ function strictMaterialIssue(m, scene, backend) {
     else if (m.specularIntensity !== 1 && !backend.physical_maps) unsupported = 'specularIntensity';
     else if (!m.specularColor.equals(white) && !backend.physical_maps)
       unsupported = 'specularColor';
-    else if (m.specularIntensityMap) unsupported = 'specularIntensityMap';
-    else if (m.specularColorMap) unsupported = 'specularColorMap';
+    else if (m.specularIntensityMap && !backend.physical_maps) unsupported = 'specularIntensityMap';
+    else if (m.specularColorMap && !backend.physical_maps) unsupported = 'specularColorMap';
   }
   if (unsupported)
     return unsupported + ' is unsupported. Restore its default or use ShaderMaterial.';
   if (m.clearcoat > 0) {
-    if (m.clearcoatMap) unsupported = 'clearcoatMap';
-    else if (m.clearcoatRoughnessMap && m.clearcoatRoughness > 0)
+    if (m.clearcoatMap && !backend.physical_maps) unsupported = 'clearcoatMap';
+    else if (m.clearcoatRoughnessMap && m.clearcoatRoughness > 0 && !backend.physical_maps)
       unsupported = 'clearcoatRoughnessMap';
     else if (m.clearcoatNormalMap && !backend.physical_maps) unsupported = 'clearcoatNormalMap';
     if (unsupported)
@@ -115,22 +164,31 @@ export function describeMaterial(object, m, target) {
 
 // Reading the factors every pass is intentional. three.js does not increment
 // material.version on basic edits such as roughness, opacity or color.set().
-export function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, old) {
+export function materialRow(
+  m,
+  perBatch,
+  hdr,
+  farDepth,
+  flagsForMesh,
+  exposure,
+  old,
+  side = m.side,
+) {
   if (
     m.wireframe ||
-    (m.envMap && m.reflectivity !== 0 && !m.isMeshStandardMaterial) ||
+    (m.envMap && m.reflectivity !== 0 && !m.isMeshStandardMaterial && !basicCube(m)) ||
     m.displacementMap
   )
     fail('unsupported material flags or maps on ' + m.type);
   let kind;
-  if (m.isMeshBasicMaterial) kind = 0;
+  if (m.isMeshBasicMaterial || m.isMeshNormalMaterial) kind = 0;
   else if (m.isMeshLambertMaterial) kind = 1;
   else if (m.isMeshToonMaterial) kind = 2;
   else if (m.isMeshPhongMaterial || (m.isMeshStandardMaterial && !m.iridescence && !m.sheen))
     kind = 3;
   else fail('unsupported material ' + m.type);
   const rough = m.roughness ?? (m.isMeshPhongMaterial ? Math.sqrt(2 / (m.shininess + 2)) : 1);
-  const base = perBatch ? m.color : white;
+  const base = perBatch && !m.isMeshNormalMaterial ? m.color : white;
   // Pack flags into one exactly representable 24-bit integer. The low
   // five bits encode lighting model, shadow participation and vertex tint.
   const flags =
@@ -151,7 +209,7 @@ export function materialRow(m, perBatch, hdr, farDepth, flagsForMesh, exposure, 
     (m.map?.wrapT === ClampToEdgeWrapping ? 64 : 0) |
     (m.polygonOffset && (m.polygonOffsetFactor < 0 || m.polygonOffsetUnits < 0) ? 128 : 0) |
     (hdr ? 512 : 0) |
-    (m.side === BackSide ? 1024 : 0);
+    (side === BackSide ? 1024 : side === FrontSide ? 2048 : 0);
   let metal = (m.metalness ?? 0) + switches;
   if (exposure !== null && m.toneMapped === false) metal += 256;
   const e = m.emissive;
@@ -194,6 +252,8 @@ export class SceneMaterials {
             'onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
         );
       if (m.isShaderMaterial) return;
+      if (m.isMeshNormalMaterial && (m.normalMap || m.bumpMap || m.flatShading))
+        fail('MeshNormalMaterial requires smooth geometry normals without normal or bump maps.');
       const issue = strictMaterialIssue(m, scene, backend);
       if (issue) fail(describeMaterial(object, m, target) + issue);
       if (

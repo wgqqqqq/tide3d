@@ -83,13 +83,15 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   if (!material.visible || !width || !height) return null;
   if (
     (points ? !material.isPointsMaterial : !material.isLineBasicMaterial) ||
-    material.isLineDashedMaterial ||
-    material.vertexColors
+    material.isLineDashedMaterial
   )
-    throw new Error('Tide3D: expected uniform PointsMaterial or LineBasicMaterial');
+    throw new Error('Tide3D: expected PointsMaterial or LineBasicMaterial');
+  const tint = material.vertexColors && geometry.attributes.color;
+  if (tint && tint.itemSize !== 3) throw Error('Tide3D: expected RGB vertex colors');
   const p = geometry.attributes.position;
   if (!p) return null;
   const positions = [],
+    colors = [],
     uvs = [],
     indices = [];
   const modelView = new Matrix4().multiplyMatrices(camera.matrixWorldInverse, source.matrixWorld);
@@ -97,7 +99,16 @@ export function expandPrimitive(source, camera, width, height, counters, backend
     b = new Vector3();
   const read = (point, i) =>
     point.fromBufferAttribute(p, geometry.index?.getX(i) ?? i).applyMatrix4(modelView);
+  const ca = new Vector3(),
+    cb = new Vector3();
+  const readTint = (c, i) => c.fromBufferAttribute(tint, geometry.index?.getX(i) ?? i);
   const { start, count } = geometry.drawRange;
+  if (
+    !Number.isSafeInteger(start) ||
+    start < 0 ||
+    (count !== Infinity && (!Number.isSafeInteger(count) || count < 0))
+  )
+    throw Error('Tide3D: expected nonnegative primitive draw range');
   const end = Math.min(geometry.index?.count ?? p.count, start + count);
   const perspective = camera.isPerspectiveCamera;
   const fy = camera.projectionMatrix.elements[5];
@@ -107,6 +118,7 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   const size = material.size * (perspective && material.sizeAttenuation ? 1 : pixelRatio);
   if (
     points &&
+    !tint &&
     !material.alphaMap &&
     backend?.preparePoints &&
     !geometry.index &&
@@ -154,7 +166,8 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   }
   const units = (v) => (perspective ? Math.max(camera.near, -v.z) : 1) / (height * fy);
   const corner = (v, x, y) => positions.push(v.x + x, v.y + y, v.z);
-  for (let i = start; i < end; i += points ? 1 : 2) {
+  const loop = source.isLineLoop && end > start + 1;
+  for (let i = start; i < end; i += source.isLineSegments ? 2 : 1) {
     const k = positions.length / 3;
     read(a, i);
     if (points) {
@@ -164,13 +177,30 @@ export function expandPrimitive(source, camera, width, height, counters, backend
       corner(a, radius, -radius);
       corner(a, radius, radius);
       corner(a, -radius, radius);
+      if (tint) {
+        readTint(ca, i);
+        cb.copy(ca);
+      }
       counters.expandedPoints++;
     } else {
-      if (i + 1 >= end) break;
-      read(b, i + 1);
+      if (i + 1 >= end && !loop) break;
+      const next = i + 1 < end ? i + 1 : start;
+      read(b, next);
       if (a.equals(b) || (a.z > -camera.near && b.z > -camera.near)) continue;
-      if (a.z > -camera.near) a.lerp(b, (-camera.near - a.z) / (b.z - a.z));
-      if (b.z > -camera.near) b.lerp(a, (-camera.near - b.z) / (a.z - b.z));
+      if (tint) {
+        readTint(ca, i);
+        readTint(cb, next);
+      }
+      if (a.z > -camera.near) {
+        const f = (-camera.near - a.z) / (b.z - a.z);
+        a.lerp(b, f);
+        if (tint) ca.lerp(cb, f);
+      }
+      if (b.z > -camera.near) {
+        const f = (-camera.near - b.z) / (a.z - b.z);
+        b.lerp(a, f);
+        if (tint) cb.lerp(ca, f);
+      }
       const ua = units(a),
         ub = units(b);
       const dx = b.x / ub - a.x / ua,
@@ -185,6 +215,10 @@ export function expandPrimitive(source, camera, width, height, counters, backend
       corner(a, x * ua, y * ua);
       counters.expandedSegments++;
     }
+    // Carry both endpoint colors through the clipped camera-space quad.
+    if (tint) {
+      colors.push(ca.x, ca.y, ca.z, cb.x, cb.y, cb.z, cb.x, cb.y, cb.z, ca.x, ca.y, ca.z);
+    }
     indices.push(k, k + 1, k + 2, k, k + 2, k + 3);
     uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
   }
@@ -192,6 +226,8 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   const mesh = asMesh(source, camera, material);
   mesh.geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   mesh.geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  if (tint) mesh.geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  else mesh.geometry.deleteAttribute('color');
   mesh.geometry.setIndex(indices);
   return mesh;
 }

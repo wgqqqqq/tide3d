@@ -48,6 +48,12 @@ The renderer accepts one ambient light, one sun and up to eight point lights and
 
 The outer half-angle is in radians, greater than zero and at most π/2. Penumbra is a fraction from zero (hard edge) to one (soft falloff from the axis). The inner angle is `angle * (1 - penumbra)`. Position and target are distinct world-space points. Distance and decay are finite and nonnegative.
 
+The live three.js adapter accepts multiple `HemisphereLight` objects. Each world-space light position defines the sky axis. Rust combines their linear sky and ground colors into three affine functions of the surface normal. This keeps diffuse shading cost independent of the number of hemispheres. The specular response uses an approximate filtered horizon for the primary upward light and a directional gradient for the others. A secondary `DirectionalLight` uses a normalized axis so changing the world origin preserves its lighting.
+
+`renderer.lighting = new THREE.DynamicLighting()` on `@tide3d/three/webgpu` enables a separate list of 64 unshadowed point lights. Rust packs their position, range, linear radiance and decay into two vectors per light. The fragment shader evaluates them alongside the ordinary direct lights. No per-light pipeline variants are generated. Shadow casters, spotlights and additional directional lights still use the regular eight slots. The native Rust `App` API retains its existing local light budget.
+
+Run `cargo test --locked -p tide3d --test three_shadows -- --ignored --test-threads=1` on a GPU. The dynamic light test draws a shadowed red point and compares one green fill light with 64 identical points at one sixty-fourth of its intensity. It checks a line of 64 pixels, requires the red channel to match exactly and allows one code value of green error. The test also checks that the 65th point fails validation and removing lights clears the fill.
+
 Use the same light from `@tide3d/three`. Add the target to the scene so it follows parent transforms. Moving the light or target updates the beam on the next render. The three.js adapter lets one spotlight project an RGBA8 texture using `map`. Independent directional and spot shadows each cost one layer. Each point shadow needs six faces. A view supports up to 12 layers. See the [adapter limits](../packages/three/README.md#directional-lights-and-shadows).
 
 ```ts

@@ -45,6 +45,38 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     weights = [],
     layers = [];
   let composer;
+  let dispatches = 0;
+  const Renderer = web ? T.TideRenderer : T.WebGPURenderer;
+  if (Renderer?.prototype.compute) {
+    const compute = Renderer.prototype.compute;
+    Renderer.prototype.compute = function (...args) {
+      dispatches++;
+      return compute.apply(this, args);
+    };
+  }
+  // UUIDs allocated by each renderer consume different amounts of random
+  // input between startup and an interactive command. Re-seed only that
+  // command, then restore the animation stream. Compare all light poses.
+  window.withInputSeed = (fn) => {
+    const save = Math.random;
+    let seed = 314159;
+    Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+    try {
+      return fn();
+    } finally {
+      Math.random = save;
+    }
+  };
+  window.addPointLights = async (count) => {
+    const entry = web
+      ? (await import('three/addons/inspector/Inspector.js')).controls.get('addLight')
+      : view.inspector.parameters.groups
+          .flatMap((g) => g.objects)
+          .find((p) => p.key === 'addLight');
+    window.withInputSeed(() => {
+      for (let i = 0; i < count; i++) entry.object.addLight();
+    });
+  };
   if (bloom) {
     const { EffectComposer } =
       core ?? (await import('three/addons/postprocessing/EffectComposer.js'));
@@ -57,6 +89,10 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   // Draw again at the current clock and pose. Do not advance the upstream
   // simulation, alter its input sequence or leave the material disabled.
   window.withoutEffect = () => {
+    if (effect === 'gaussianBlur') {
+      if (!targets || !view || !scene || !camera) throw Error('Missing offscreen scene pass');
+      return view.render(scene, camera);
+    }
     const old = new Map();
     const set = (obj, value) => {
       obj[effect] = value;
@@ -69,7 +105,8 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       }
     };
     try {
-      if (bloom && effect === 'strength') mute(composer.passes[1]);
+      if (effect === 'localClippingEnabled') mute(view);
+      else if (bloom && effect === 'strength') mute(composer.passes[1]);
       else
         scene.traverseVisible((o) => {
           if (effect === 'castShadow') {
@@ -192,12 +229,40 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     const joint = bones?.[Math.floor(bones.length / 2)]?.matrixWorld;
     return {
       tick: window.tick,
+      dispatches,
+      dynamicPoints: view.info.tide?.dynamicPoints,
+      particles: sprites.reduce((n, s) => n + (s.count ?? 1), 0),
+      clipping: !!view.localClippingEnabled,
+      localPlanes: items.reduce((n, o) => n + (o.material?.clippingPlanes?.length ?? 0), 0),
+      marker: items
+        .find((o) => o.material.isMeshNormalMaterial)
+        ?.position.toArray()
+        .map((n) => +n.toFixed(3)),
+      count: m?.count,
+      firstInstance: m && Array.from(m.instanceMatrix.array.slice(0, 16), (n) => +n.toFixed(4)),
+      normals: items.filter((o) => o.material.isMeshNormalMaterial).length,
+      lines: layers.reduce((total, layer) => {
+        layer.traverseVisible((o) => {
+          if (o.isLineSegments)
+            total += Math.min(o.geometry.drawRange.count, o.geometry.attributes.position.count) / 2;
+        });
+        return total;
+      }, 0),
+
       sprites: sprites.length,
       spriteMaps: sprites.filter((o) => o.material.map?.image?.width).length,
       spriteAngle: sprites[1]?.material.rotation,
-      points: points.reduce((n, o) => n + o.geometry.attributes.position.count, 0),
+      points: points.reduce(
+        (n, o) => n + Math.min(o.geometry.drawRange.count, o.geometry.attributes.position.count),
+        0,
+      ),
       pointMaps: points.filter((o) => o.material.map?.image?.width).length,
       pointLights: lights.length,
+      lightState: lights.map((o) => [
+        o.color.getHex(),
+        o.intensity,
+        ...o.position.toArray().map((x) => +x.toFixed(4)),
+      ]),
       lightX: lights[0] && +lights[0].position.x.toFixed(4),
       casters: lights.filter((o) => o.castShadow).length,
       receivers: items.filter((o) => o.receiveShadow).length,
