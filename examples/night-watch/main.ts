@@ -1,6 +1,6 @@
 // One game entry for QuickJS on native hosts and the browser on WebGPU.
 import * as THREE from '@tide3d/three';
-import { addPickup, Goals, Game, type Body } from '@tide3d/engine';
+import { addPickup, Goals, Game, levels, physics, hud, type Body } from '@tide3d/engine';
 import { harbor, spark } from './harbor';
 
 const scene = new THREE.Scene();
@@ -8,7 +8,7 @@ const camera = new THREE.OrthographicCamera(-9, 9, 5.625, -5.625, 0.1, 80);
 camera.position.set(1.8, 14, 19);
 camera.lookAt(0, 0.52, 0);
 const goals = new Goals();
-const game = new Game({ progress: goals, scene, camera, touch: true, saveKey: 'night-watch.v2' });
+const game = new Game({ systems: [levels, physics, hud], progress: goals, scene, camera, touch: true, saveKey: 'night-watch.v2' });
 const { hero, npc, illuminate } = harbor(game);
 
 const spawn = [-5, 1.45];

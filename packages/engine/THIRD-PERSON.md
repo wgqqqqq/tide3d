@@ -55,7 +55,7 @@ const { moving, sprinting } = view.update({
 | `cameraRadius` | `0` | 正值时沿相机臂扫过指定半径的球，单位与场景相同。默认只查中心射线 |
 | `sprintMultiplier` | 1.65 | 冲刺速度倍率，最小值为 1 |
 
-`view.yaw` 和 `view.height` 记录当前偏航和期望高度，`recenter()` 恢复初始值。控制器从首次更新开始沿胶囊中心上方 `aimHeight` 向期望机位查询障碍，跳过自身和传感器。命中时 `view.occluded` 为真，障碍移开后立即恢复距离。设置 `addThirdPerson(level, body, { cameraRadius: 0.35 })` 可以提前发现离轴的墙角。半径过大会让狭窄处镜头过近。球形近似不精确匹配相机的近裁面，两种方式都不会检测只有视觉网格的装饰。在 `onTick` 里调用 `view.update()` 时，以当前输入提交移动。Rust 完成这一步并采样自动动画后，控制器再读取角色位置、锁定目标与遮挡物，写入镜头。每个固定步最多应用一次排队的镜头更新。需要读取 `occluded`、拍照或覆盖机位时，在创建控制器之后注册 `level.afterPhysics`。不进行渲染插值。
+`view.yaw` 和 `view.height` 记录当前偏航和期望高度，`recenter()` 恢复初始值。控制器从首次更新开始沿胶囊中心上方 `aimHeight` 向期望机位查询障碍，跳过自身和传感器。命中时 `view.occluded` 为真，障碍移开后立即恢复距离。设置 `addThirdPerson(level, body, { cameraRadius: 0.35 })` 可以提前发现离轴的墙角。半径过大会让狭窄处镜头过近。球形近似不精确匹配相机的近裁面，两种方式都不会检测只有视觉网格的装饰。在 `onTick` 里调用 `view.update()` 时，以当前输入提交移动。完成物理结算、动画和 `afterPhysics` 姿态修正后，控制器读取角色位置、锁定目标与遮挡物，写入镜头。每个固定步最多应用一次排队的镜头更新。需要读取 `occluded`、拍照或覆盖机位时，使用 [`level.afterStep`](SCHEDULER.md)，可以先于控制器创建注册。不进行渲染插值。
 
 在固定步之外调用 `view.update()` 会立即应用镜头。禁用、卸载或替换角色会取消待处理的跟随。
 

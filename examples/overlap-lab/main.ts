@@ -1,12 +1,12 @@
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, physics, ui, GamePanel } from '@tide3d/engine';
 import { observatory } from './observatory';
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(37, 1.6, 0.08, 90);
 camera.position.set(0, 12.8, 13.6);
 camera.lookAt(0, 0.4, 0.5);
-const game = new Game({ scene, camera, panelInput: true, gravity: 0, keys: { KeyC: 'channel' } });
+const game = new Game({ systems: [levels, physics, ui], scene, camera, panelInput: true, gravity: 0, keys: { KeyC: 'channel' } });
 
 const amber = 0xffb451,
   ice = 0x53dfff,

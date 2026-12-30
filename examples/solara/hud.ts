@@ -77,7 +77,7 @@ function mapArt() {
   }
   return { data, width: 184, height: 174 };
 }
-export function dashboard(game: Game, touch: boolean) {
+export function dashboard(game: Game<'ui'>, touch: boolean) {
   const panel = (x: number, y: number, w: number, h: number) => {
     const p = new GamePanel(w, h);
     game.ui.mount(p, { x: x / 1440, y: y / 900, width: w / 1440, height: h / 900 });

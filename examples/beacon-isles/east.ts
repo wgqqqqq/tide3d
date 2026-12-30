@@ -8,7 +8,7 @@ import { origin } from './world';
 // Choices are immutable for this playthrough. Both routes use the same island,
 // with independent combat and escort state owned by the level.
 export function eastIsland(
-  game: Game,
+  game: Game<'audio'>,
   level: Level,
   grid: NavGrid,
   hero: Object3D,

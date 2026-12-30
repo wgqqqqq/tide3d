@@ -18,7 +18,7 @@ const loader = registerHooks({
     };
   },
 });
-const { AnimationPlayer, Game } = await import('./index.js');
+const { AnimationPlayer, Game, physics: physicsSystem, models: modelsSystem } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 
@@ -30,7 +30,7 @@ const turn = clip('turn', '.rotation[y]');
 const dynamic = { type: 'dynamic', size: [1, 1, 1] };
 
 function setup() {
-  const game = new Game({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), gravity: 0 });
+  const game = new Game({ systems: [physicsSystem, modelsSystem], scene: new T.Scene(), camera: new T.PerspectiveCamera(), gravity: 0 });
   const root = new T.Group();
   const arm = box();
   arm.name = 'arm';

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, MirroredCircuit, streamCells, type Body } from '@tide3d/engine';
+import { Game, levels, physics, MirroredCircuit, streamCells, type Body } from '@tide3d/engine';
 import { amber, box, harbor, ochre, quay, windows } from './port';
 import { boom, skiff, waypoint } from './skiff';
 import { HarborPass, harborSky } from './tide';
@@ -27,6 +27,7 @@ addEventListener('resize', resize);
 document.body.appendChild(renderer.domElement);
 
 const game = new Game({
+  systems: [levels, physics],
   scene,
   camera,
   renderer,

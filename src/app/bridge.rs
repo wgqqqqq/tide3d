@@ -425,6 +425,21 @@ impl BatchRenderer {
         self.renderer.copy_draw_counts(encoder, dst)
     }
 
+    /// Drop the external scene's resident data without recompiling device pipelines.
+    pub fn clear(&mut self, device: &wgpu::Device) {
+        self.poses = Default::default();
+        self.shades = Default::default();
+        self.renderer.clear_external(device);
+    }
+
+    pub fn clear_projector(&mut self, device: &wgpu::Device) {
+        self.renderer.clear_projector(device);
+    }
+
+    pub fn clear_environment(&mut self, device: &wgpu::Device) {
+        self.renderer.clear_environment(device);
+    }
+
     pub fn remove(&mut self, id: u32) {
         self.poses.remove(id);
         self.shades.remove(id);

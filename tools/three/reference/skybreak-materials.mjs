@@ -13,6 +13,7 @@ const source = `
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import * as T from '@tide3d/three';
 import {daylight} from '../../examples/skybreak/world';
+import {parseGLB} from '../../tools/three/native/model-loader.js';
 import bytes from '../../examples/skybreak/aviator.glb';
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(42,1.6,.01,100);
 daylight(scene);
@@ -21,7 +22,7 @@ scene.background=new T.Color(0x27394e);
 camera.position.set(1.28,1.16,2.45);
 camera.lookAt(0,.86,0);
 const renderer = new T.WebGLRenderer();
-globalThis.__tideHost.parseGLB(bytes.buffer).then(({scene:pilot,animations})=>{
+parseGLB(bytes.buffer).then(({scene:pilot,animations})=>{
  const mixer=new T.AnimationMixer(pilot);
  mixer.clipAction(T.AnimationClip.findByName(animations,'Idle')).play();
  mixer.setTime(.25);

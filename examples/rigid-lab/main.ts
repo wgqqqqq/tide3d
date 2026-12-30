@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, physics, ui, GamePanel } from '@tide3d/engine';
 import { table, colors, ink, mint, gold } from './table';
 
 const scene = new T.Scene();
@@ -7,7 +7,7 @@ scene.background = new T.Color(0x080f22);
 const camera = new T.PerspectiveCamera(34, 1.6, 0.08, 80);
 camera.position.set(0, 12.3, 8.4);
 camera.lookAt(0, 0.08, 0.24);
-const game = new Game({ scene, camera, gravity: -18, panelInput: true, keys: { KeyC: 'mode' } });
+const game = new Game({ systems: [levels, physics, ui], scene, camera, gravity: -18, panelInput: true, keys: { KeyC: 'mode' } });
 const stages = ['SLIDE', 'FILTER', 'BANK'];
 const notes = ['1 KG     2 KG     GRIP', 'ONLY GOLD PASSES', '45 DEG   DEFLECT'];
 let mode = 0;

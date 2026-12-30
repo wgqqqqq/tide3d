@@ -1,3 +1,4 @@
+import { parseGLB } from './decode.js';
 import { AnimationPlayer } from './animation.js';
 import { Resource, disposeAll } from './resource.js';
 
@@ -29,6 +30,13 @@ function ownGroup(resources) {
 
 export class Models {
   #subscribe;
+  #owned = new Set();
+  dispose() {
+    if (!this.#owned) return;
+    const owned = this.#owned;
+    this.#owned = this.#subscribe = undefined;
+    disposeAll(owned, 'Model library cleanup failed');
+  }
   constructor(subscribe) {
     if (subscribe !== undefined && typeof subscribe !== 'function')
       throw TypeError('Expected a sample subscription function');
@@ -36,6 +44,7 @@ export class Models {
   }
 
   async load(source) {
+    if (!this.#owned) throw Error('Models disposed');
     if (!(source instanceof ArrayBuffer || source instanceof Uint8Array)) {
       throw new TypeError('Expected GLB bytes');
     }
@@ -45,14 +54,19 @@ export class Models {
       new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true) !== 0x46546c67
     )
       throw new TypeError('Expected a GLB file');
-    const host = globalThis.__tideHost;
-    if (!host?.parseGLB) throw new Error('TIDE_MISSING_GLTF: use a game host with parseGLB()');
     const buffer =
       bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : new Uint8Array(bytes).buffer;
-    const { scene, animations } = await host.parseGLB(buffer);
+    const { scene, animations } = await parseGLB(buffer);
     const owner = ownGroup(importedResources(scene));
     try {
-      return new Model(scene, animations, owner, this.#subscribe);
+      // Account for all resources, including skeletons, even when the
+      // requesting game was destroyed while the decoder was running.
+      const model = new Model(scene, animations, owner, this.#subscribe, this.#owned);
+      if (!this.#owned) {
+        model.dispose();
+        throw Error('Models disposed during load');
+      }
+      return model;
     } catch (error) {
       disposeAll([owner], 'Model creation and cleanup failed', error);
     }
@@ -98,7 +112,8 @@ class Model extends AnimationPlayer {
   #lease;
   #subscribe;
 
-  constructor(scene, animations, owner, subscribe) {
+  #library;
+  constructor(scene, animations, owner, subscribe, library) {
     super(scene, animations, subscribe);
     this.#subscribe = subscribe;
     this.#owner = owner;
@@ -109,14 +124,18 @@ class Model extends AnimationPlayer {
     });
     this.#skeletons = ownGroup(skeletons);
     this.#lease = owner.acquire(() => owner.dispose());
+    this.#library = library;
+    library?.add(this);
   }
   clone() {
     if (!this.#owner) throw Error('Model disposed');
     const scene = duplicateRig(this.scene, this.#imported);
-    return new Model(scene, this.animations, this.#owner, this.#subscribe);
+    return new Model(scene, this.animations, this.#owner, this.#subscribe, this.#library);
   }
   dispose() {
     if (!this.#owner) return;
+    this.#library?.delete(this);
+    this.#library = undefined;
     const parts = [
       { dispose: () => super.dispose() },
       { dispose: () => this.scene.removeFromParent() },

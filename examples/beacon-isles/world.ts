@@ -23,13 +23,13 @@ function land(x: number, z: number) {
     (ax <= 1 && z < 0 && z >= -14)
   );
 }
-function wall(level: Level, x: number, z: number, length: number) {
+function wall(level: Level<'physics'>, x: number, z: number, length: number) {
   const block = new T.Group();
   block.position.set(x, 0.3, z);
   level.add(block);
   return level.body(block, { type: 'static', size: [length, 2, 1] });
 }
-export function crossing(level: Level, restored: boolean) {
+export function crossing(level: Level<'physics'>, restored: boolean) {
   const grid = level.own(new NavGrid(width, height));
   const blocked: Cell[] = [];
   for (let j = 0; j < height; j++) {

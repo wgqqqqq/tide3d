@@ -126,7 +126,7 @@ function intermission(p:GamePanel,s:Run,restored:boolean){
   bar(p,476,484,259,51,c)
   text(p,paused?'G    继续飞驰':'R    返回起点',608,493,27,navy,'center',true)
 }
-export function display(game:Game){
+export function display(game: Game<'ui'>){
   function panel(w:number,h:number,x:number,y:number){
     const p=new GamePanel(w,h)
     game.ui.mount(p,{x:x/1280,y:y/800,width:w/1280,height:h/800})

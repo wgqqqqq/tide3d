@@ -1,6 +1,6 @@
 // Three identical copper flywheels under the same moving light.
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, ui, GamePanel } from '@tide3d/engine';
 import { forgeMaps } from './textures';
 
 const scene = new T.Scene();
@@ -8,7 +8,7 @@ scene.background = new T.Color(0x08151f);
 const camera = new T.OrthographicCamera(-7.5, 7.5, 4.6875, -4.6875, 0.1, 80);
 camera.position.set(0, 4, 18);
 camera.lookAt(0, 0, 0);
-const game = new Game({ scene, camera, panelInput: true });
+const game = new Game({ systems: [ui], scene, camera, panelInput: true });
 const key = new T.DirectionalLight(0xffecd3, 3.2);
 const rim = new T.PointLight(0x75daff, 52);
 rim.position.set(1, 2, -2);

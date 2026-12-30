@@ -54,6 +54,52 @@ struct Host {
     uploads: usize,
     bytes: usize,
     pending: bool,
+    retired: Vec<Release>,
+    epoch: u64,
+}
+
+enum Release {
+    Batch(u32),
+    Environment,
+    Projector,
+    Renderer,
+}
+
+impl Host {
+    // Native JS submits the final view before the host borrows its window
+    // frame. Delay destructive edits until those draws have been encoded.
+    fn retire(&mut self, resource: Release) {
+        if self.pending {
+            self.retired.push(resource);
+        } else {
+            self.release(resource);
+        }
+    }
+
+    fn release(&mut self, resource: Release) {
+        match resource {
+            Release::Batch(id) => self.bridge.remove(id),
+            Release::Environment => self.bridge.clear_environment(),
+            Release::Projector => self.bridge.clear_projector(),
+            Release::Renderer => {
+                self.bridge.clear();
+                self.passes.clear();
+                self.view = Vec::new();
+                self.palette = Vec::new();
+                self.view_revision += 1;
+                self.uploads = 0;
+                self.bytes = 0;
+                self.epoch += 1;
+            }
+        }
+    }
+
+    fn finish(&mut self) {
+        self.pending = false;
+        for resource in std::mem::take(&mut self.retired) {
+            self.release(resource);
+        }
+    }
 }
 
 // QuickJS can notify us twice for a single promise if a catch is attached
@@ -262,6 +308,10 @@ fn bind(
                 let bytes = pixels
                     .as_bytes()
                     .ok_or_else(|| Exception::throw_message(&ctx, "Detached environment image"))?;
+                if width == 0 && height == 0 && bytes.is_empty() {
+                    state.borrow_mut().retire(Release::Environment);
+                    return Ok(());
+                }
                 state
                     .borrow_mut()
                     .bridge
@@ -278,6 +328,10 @@ fn bind(
                 let bytes = pixels
                     .as_bytes()
                     .ok_or_else(|| Exception::throw_message(&ctx, "Detached spotlight map"))?;
+                if width == 0 && height == 0 && bytes.is_empty() {
+                    state.borrow_mut().retire(Release::Projector);
+                    return Ok(());
+                }
                 state
                     .borrow_mut()
                     .bridge
@@ -571,8 +625,18 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "renderer_available",
+        Func::from(move || !state.borrow().pending),
+    )?;
+    let state = host.clone();
+    api.set(
+        "release_renderer",
+        Func::from(move || state.borrow_mut().retire(Release::Renderer)),
+    )?;
+    let state = host.clone();
+    api.set(
         "remove",
-        Func::from(move |id: u32| state.borrow_mut().bridge.remove(id)),
+        Func::from(move |id: u32| state.borrow_mut().retire(Release::Batch(id))),
     )?;
     let state = host.clone();
     api.set(
@@ -672,6 +736,8 @@ impl NativeScene {
             uploads: 0,
             bytes: 0,
             pending: false,
+            retired: Vec::new(),
+            epoch: 0,
         }));
         context.with(|ctx| {
             bind(
@@ -867,6 +933,14 @@ impl NativeScene {
         self.call("__step", (time_ms,))?;
         self.step_ms = step.elapsed().as_secs_f64() * 1000.;
         let mut state = self.host.borrow_mut();
+        let result = state.present(frame);
+        state.finish();
+        result
+    }
+}
+
+impl Host {
+    fn present(&mut self, frame: Frame<'_>) -> Result<Stats, String> {
         let Host {
             passes,
             bridge,
@@ -874,12 +948,10 @@ impl NativeScene {
             palette,
             bytes,
             uploads,
-            pending,
             ..
-        } = &mut *state;
+        } = self;
         passes.flush_offscreen();
         if passes.has_presentation() {
-            *pending = false;
             return passes.present(frame, std::mem::take(uploads));
         }
         if view.is_empty() {
@@ -887,7 +959,6 @@ impl NativeScene {
                 "JS did not submit a scene. Check initialization and setAnimationLoop.".into(),
             );
         }
-        *pending = false;
         bridge.draw(frame, view, palette)?;
         let mut stats = Stats {
             path: bridge.path(),
@@ -901,6 +972,10 @@ impl NativeScene {
         Ok(stats)
     }
 }
+
+#[cfg(test)]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod renderer_test;
 
 #[cfg(test)]
 mod tests {

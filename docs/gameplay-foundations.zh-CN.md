@@ -53,10 +53,10 @@ cargo tide build --platform ios examples/puddle-pilot/main.ts --device
 有了 `scene`、`camera`、`hero` 和 `keeper`，把巡逻和交付写在同一套 Three 对象上。片段假定两个角色已经在场景里。
 
 ```ts
-import { Game, Goals } from '@tide3d/engine';
+import { Game, Goals, levels } from '@tide3d/engine';
 
 const goals = new Goals().add('delivery');
-const game = new Game({ scene, camera, progress: goals, touch: true, saveKey: 'harbor.v2' });
+const game = new Game({ scene, camera, systems: [levels], progress: goals, touch: true, saveKey: 'harbor.v2' });
 game.actors.add(keeper, {
   path: [[4, 0, 0], [5, 0, 0]],
   speed: 0.7,

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, followRoute } from '@tide3d/engine';
+import { Game, audio as audioSystem, ui, followRoute } from '@tide3d/engine';
 import { route, gap, curvature, length, zone } from './course';
 import { roadworks } from './works';
 import { coupe, placeCar } from './cars';
@@ -16,6 +16,7 @@ renderer.setPixelRatio(1);
 renderer.setSize(1280, 800);
 document.body.appendChild(renderer.domElement);
 const game = new Game({
+  systems: [audioSystem, ui],
   scene,
   camera,
   renderer,

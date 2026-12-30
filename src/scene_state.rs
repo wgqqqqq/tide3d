@@ -1,6 +1,6 @@
 //! Persistent scene queries at gameplay query boundaries. No rendering,
-//! physics writes or wall clock. IDs belong to one scene, independent of ECS
-//! entities, renderer resource IDs and simulation handles.
+//! physics writes or wall clock. A world may link its existing generational
+//! entities to scene IDs, independent of renderer resources and physics slots.
 //!
 //! ```
 //! use tide3d::{Mat4, Vec3, scene_state::{Edit, Node, SceneState}};
@@ -12,6 +12,7 @@
 //! assert_eq!(scene.get(2).unwrap().world.transform_point3(Vec3::ZERO), Vec3::X + Vec3::Y);
 //! ```
 use crate::Mat4;
+use crate::world::{Entity, MAX_OBJECT_ID as MAX_ID, ObjectId, World};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -19,8 +20,6 @@ use std::{
 
 #[cfg(test)]
 mod tests;
-
-const MAX_ID: u32 = (1 << 24) - 1;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Node {
@@ -76,6 +75,15 @@ impl SceneState {
 
     pub fn get(&self, id: u32) -> Option<&WorldNode> {
         self.nodes.get(&id)
+    }
+
+    /// Resolve an existing world binding in its corresponding scene. Removing
+    /// the node only detaches presentation. A despawn retires the binding.
+    pub fn get_entity(&self, world: &World, entity: Entity) -> Option<&WorldNode> {
+        let ObjectId::Runtime(id) = world.object_id(entity)? else {
+            return None;
+        };
+        self.get(id)
     }
 
     /// Includes invisible nodes. Stable order is ascending scene ID.

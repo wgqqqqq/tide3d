@@ -13,11 +13,12 @@ const hooks = registerHooks({
     };
   },
 });
-const { Game, Goals } = await import('./index.js');
+const { Game, levels: levelsSystem, Goals } = await import('./index.js');
 hooks.deregister();
 
 function create(storage) {
   const game = new Game({
+    systems: [levelsSystem],
     progress: new Goals(),
     scene: new Scene(),
     camera: new PerspectiveCamera(),

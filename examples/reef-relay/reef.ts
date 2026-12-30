@@ -36,7 +36,7 @@ export const route = [
   [4.8, -3.2],
   [4.8, 2.7],
 ] as const;
-export function reef(level: Level) {
+export function reef(level: Level<'physics'>) {
   const root = level.root;
   level.own(new Atmosphere(root, { size: [28, 8, 21], rain: 0, shadows: true })).update(0, 10);
   const field = level.own(new StaticScatter(root, { cellSize: 40 }));

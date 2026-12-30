@@ -17,7 +17,7 @@ const hooks = registerHooks({
     };
   },
 });
-const { addThirdPerson, Game } = await import('./index.js');
+const { addThirdPerson, Game, levels: levelsSystem, physics: physicsSystem } = await import('./index.js');
 const { ThirdPersonController } = await import('./third-person.js');
 hooks.deregister();
 globalThis.__tideAgent = true;
@@ -29,7 +29,7 @@ const direction = (object) => object.getWorldDirection(new T.Vector3());
 
 function setup(options, gravity = 0) {
   const camera = new T.PerspectiveCamera();
-  const game = new Game({ scene: new T.Scene(), camera, gravity });
+  const game = new Game({ systems: [levelsSystem, physicsSystem], scene: new T.Scene(), camera, gravity });
   const hero = new T.Group();
   hero.position.set(0, 1, 0);
   game.scene.add(hero);
@@ -236,7 +236,7 @@ test('validation and retiring a stale controller do not change a replacement han
 });
 
 test('level failure restores the active view and restart retires old steering', () => {
-  const game = new Game({ scene: new T.Scene(), camera: new T.PerspectiveCamera(), gravity: 0 });
+  const game = new Game({ systems: [levelsSystem, physicsSystem], scene: new T.Scene(), camera: new T.PerspectiveCamera(), gravity: 0 });
   let rig, hero;
   game.levels.add('course', (level) => {
     hero = new T.Group();
@@ -280,7 +280,7 @@ test('level failure restores the active view and restart retires old steering', 
 
 test('parent transforms preserve world steering and optional occlusion skips physics queries', () => {
   const camera = new T.PerspectiveCamera();
-  const game = new Game({ scene: new T.Scene(), camera, gravity: 0 });
+  const game = new Game({ systems: [levelsSystem, physicsSystem], scene: new T.Scene(), camera, gravity: 0 });
   const parent = new T.Group(),
     hero = new T.Group();
   parent.rotation.y = Math.PI / 2;
@@ -322,7 +322,7 @@ test('camera uses the completed tick for both its carrier and moving target', ()
     rig.update({ axis: [0, -1], lockOn: target });
     anchor.moveTo(tick, 2, -7);
   });
-  game.afterPhysics(({ tick }) => {
+  game.afterStep(({ tick }) => {
     assert.equal(game.physics.tick, tick);
     assert.equal(game.physics.get(hero), body);
     close(camera.position.z, body.worldPosition[2] + Math.cos(rig.yaw) * 5.15);
@@ -348,4 +348,53 @@ test('a removed or replaced carrier cannot apply a queued camera write', () => {
   game.step();
   assert.ok(camera.position.equals(previous));
   rig.dispose();
+});
+
+test('follow cameras use post-physics corrections before any final observer is called', () => {
+  const { game, body, camera, rig } = setup();
+  rig.dispose();
+  const target = new T.Group();
+  target.position.set(0, 2, -6);
+  game.scene.add(target);
+  const seen = [];
+  // Observe first to verify that view ordering does not depend on setup order.
+  game.afterStep(({ tick }) => {
+    close(camera.position.z, body.worldPosition[2] + Math.cos(controller.yaw) * 5.15);
+    close(direction(camera).distanceTo(target.position.clone().sub(camera.position).normalize()), 0);
+    seen.push(tick);
+  });
+  const controller = new ThirdPersonController(game, body, { occlusion: false });
+  game.onTick(() => controller.update({ axis: [0, -1], lockOn: target }));
+  game.afterPhysics(() => { target.position.x += 1; });
+  game.start();
+  game.advance(3 / 60);
+  assert.deepEqual(seen, [1, 2, 3]);
+});
+
+test('a failed afterPhysics callback cannot leave a follow request for the next step', () => {
+  const { game, camera, rig } = setup();
+  const before = camera.position.clone();
+  const cancel = game.onTick(() => rig.update({ axis: [0, -1] }));
+  const fail = game.afterPhysics(() => { throw Error('interrupted'); });
+  game.start();
+  assert.throws(() => game.step(), /interrupted/);
+  cancel();
+  fail();
+  game.step();
+  assert.ok(camera.position.equals(before));
+});
+
+test('standalone follow controllers may be disposed after their host without rewinding its camera', () => {
+  for (const moving of [true, false]) {
+    const { game, camera, rig } = setup();
+    game.start();
+    if (moving) rig.update({ axis: [1, 0] });
+    const position = camera.position.clone();
+    game.dispose();
+    rig.dispose();
+    rig.dispose();
+    assert.equal(rig.enabled, false);
+    assert.ok(camera.position.equals(position));
+    assert.throws(() => rig.update(), /disposed/);
+  }
 });

@@ -42,6 +42,11 @@ impl Passes {
             instances: 0,
         }
     }
+    pub(super) fn clear(&mut self) {
+        let format = self.format;
+        *self = Self::new(&self.device, &self.queue);
+        self.format = format;
+    }
     pub(super) fn set_format(&mut self, format: wgpu::TextureFormat) -> Result<(), String> {
         if self.format != format {
             for p in self.canvas_programs.values() {

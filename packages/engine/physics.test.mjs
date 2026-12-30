@@ -19,13 +19,13 @@ const loader = registerHooks({
   },
 });
 const { PhysicsBridge } = await import('./physics.js');
-const { Game, Goals } = await import('./index.js');
+const { Game, levels: levelsSystem, physics: physicsSystem, Goals } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
 function setup() {
-  const game = new Game({ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  const game = new Game({ systems: [levelsSystem, physicsSystem], scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
   const box = (x, y, z) => {
     const object = new THREE.Mesh(new THREE.BoxGeometry());
     object.position.set(x, y, z);
@@ -187,6 +187,7 @@ test('a capsule hits a wall, interacts and saves its resolved pose on the same t
   const storage = { getItem: (key) => slots.get(key), setItem: (key, text) => slots.set(key, text) };
   function open() {
     const game = new Game({
+      systems: [levelsSystem, physicsSystem],
       progress: new Goals(),
       scene: new THREE.Scene(),
       camera: new THREE.PerspectiveCamera(),
@@ -532,7 +533,7 @@ test('the floor coefficient limits slide without reversing it', () => {
 test('the physics scheduler needs no Game, renderer, camera, scene or animation clock', () => {
   const simulation = new Simulation();
   const physics = new PhysicsBridge({
-    gravity: 0, hz: 60, tick: () => physics.api.tick + 1, id: () => 1,
+    gravity: 0, hz: 60, tick: () => physics.api.tick + 1,
     diagnose: () => assert.fail('unexpected ownership diagnostic'),
   });
   const node = new THREE.Object3D();

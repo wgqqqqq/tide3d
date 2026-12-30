@@ -18,12 +18,12 @@ const hook = registerHooks({
     };
   },
 });
-const { addParty, Game, NavGrid } = await import('./index.js');
+const { addParty, Game, levels: levelsSystem, NavGrid } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
-const createGame = () => new Game({ scene: new Scene(), camera: new PerspectiveCamera() }).start();
+const createGame = () => new Game({ systems: [levelsSystem], scene: new Scene(), camera: new PerspectiveCamera() }).start();
 
 // Two scouts cross a gate from the beach to the fort. A nonzero origin and
 // nonunit scale exercise both grid path planning and local combat distances.

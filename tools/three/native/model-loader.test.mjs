@@ -14,10 +14,10 @@ test('bundled diver and skinned fish use one r188 graph and independent mixers',
     entry,
     `
     import * as T from '@tide3d/three';
-    import {Game} from '@tide3d/engine';
+    import {Game, models} from '@tide3d/engine';
     import suit from '../../examples/tide-vault/diver.glb';
     import reef from '../../examples/data/reef-crowd.glb';
-    const game=new Game({scene:new T.Scene(),camera:new T.PerspectiveCamera()});
+    const game=new Game({ systems: [models], scene:new T.Scene(),camera:new T.PerspectiveCamera()});
     globalThis.loaded=Promise.all([suit,reef].map(async bytes=>{
       const model=await game.models.load(bytes);
       if(!(model.scene instanceof T.Group)) throw Error('Duplicate Three core');
@@ -27,7 +27,7 @@ test('bundled diver and skinned fish use one r188 graph and independent mixers',
   `,
   );
   const { bundle } = await bundleGame(entry);
-  const context = { __tideHost: {} };
+  const context = { __tideAgent: true, __tideHost: {} };
   runInNewContext(bundle.toString(), context);
   const [diver, fish] = await context.loaded;
   assert.deepEqual(
@@ -38,21 +38,19 @@ test('bundled diver and skinned fish use one r188 graph and independent mixers',
   const boot = diver.scene.getObjectByName('HipRight');
   const bone = fish.scene.getObjectByName('spine_3');
   const before = bone.quaternion.clone();
-  // Reuse the game's public tick subscription with a controlled clock in this
-  // loader test. Full integration exercises the fixed-step Rust backend.
-  const updates = new Set();
-  context.game.onTick = (fn) => {
-    updates.add(fn);
-    return () => updates.delete(fn);
-  };
+  // No physics or renderer is installed. Use the actual fixed animation clock.
+  context.game.start();
   diver.play('Walk');
   fish.play('Swim');
-  for (const tick of updates) tick({ delta: 1 / 12 });
+  assert.equal(context.game.advance(1 / 12), 5);
   assert.ok(Math.abs(boot.rotation.x) > 0.2);
   assert.ok(before.angleTo(bone.quaternion) > 0.001);
   diver.dispose();
   fish.dispose();
-  assert.equal(updates.size, 0);
+  const rest = bone.quaternion.clone();
+  context.game.step();
+  assert.ok(rest.equals(bone.quaternion));
+  context.game.dispose();
 });
 
 test('the game host diagnoses external GLB dependencies and unsupported native images', async (t) => {
@@ -62,7 +60,8 @@ test('the game host diagnoses external GLB dependencies and unsupported native i
   const entry = join(dir, 'model.ts');
   await writeFile(
     entry,
-    'globalThis.load = bytes => __tideHost.parseGLB(Uint8Array.from(bytes).buffer);',
+    `import { parseGLB } from '../../tools/three/native/model-loader.js';
+    globalThis.load = bytes => parseGLB(Uint8Array.from(bytes).buffer);`,
   );
   const { bundle } = await bundleGame(entry);
   const context = { __tideHost: { native: true } };

@@ -25,7 +25,11 @@ for (const [pkg, version] of Object.entries(deps)) {
     throw Error('Expected ' + pkg + ' ' + version + ' in ' + sdk);
 }
 const program = ts.createProgram(
-  [...names.map((n) => resolve('examples', n, 'main.ts')), resolve('packages/engine/composer.d.ts')],
+  [
+    ...names.map((n) => resolve('examples', n, 'main.ts')),
+    resolve('packages/engine/composer.d.ts'),
+    resolve('tools/three/game-systems.types.ts'),
+  ],
   {
     strict: true,
     noEmit: true,
@@ -65,10 +69,15 @@ for (const file of program.getSourceFiles()) {
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       const declaration = checker.getResolvedSignature(node)?.declaration;
       if (declaration?.getSourceFile().fileName.startsWith(engine)) {
-        const owner = ts.isFunctionDeclaration(declaration)
-          ? 'engine'
-          : declaration.parent.name?.getText();
-        const method = ts.isConstructorDeclaration(declaration) ? 'new' : declaration.name?.getText();
+        const construct = ts.isConstructSignatureDeclaration(declaration);
+        const container = construct ? declaration.parent.parent : declaration.parent;
+        const declared = container.name?.getText();
+        const owner = ts.isFunctionDeclaration(declaration) ? 'engine'
+          : ['GameCore', 'GameServices'].includes(declared) ? 'Game'
+          : ['LevelCore', 'LevelServices'].includes(declared) ? 'Level'
+          : declared === 'ComponentCore' ? 'ComponentScope' : declared;
+        const method = construct || ts.isConstructorDeclaration(declaration)
+          ? 'new' : declaration.name?.getText();
         if (!owner || !method) throw Error('Unclassified SDK call in ' + path);
         const key = owner + '.' + method;
         if (!methods.has(key)) methods.set(key, {});

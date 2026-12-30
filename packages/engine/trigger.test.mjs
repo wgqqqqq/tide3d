@@ -18,14 +18,14 @@ const loader = registerHooks({
     };
   },
 });
-const { Game, addPickup } = await import('./index.js');
+const { Game, physics: physicsSystem, addPickup } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
 function setup() {
   const scene = new THREE.Scene();
-  const game = new Game({ scene, camera: new THREE.PerspectiveCamera(), gravity: 0 });
+  const game = new Game({ systems: [physicsSystem], scene, camera: new THREE.PerspectiveCamera(), gravity: 0 });
   const box = (x = 0) => {
     const object = new THREE.Mesh(new THREE.BoxGeometry());
     object.position.x = x;

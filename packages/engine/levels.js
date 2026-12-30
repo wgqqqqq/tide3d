@@ -1,15 +1,10 @@
-import { Resource } from './resource.js';
+import { ObjectIds } from './identity.js';
+import { Resource, disposeAll } from './resource.js';
 import { DetailLevels } from './detail.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
 import { Progress, copyState } from './progress.js';
-
-export const inspectGroup = Symbol('inspectGroup');
-export const levelHost = Symbol('levelHost');
-export const physicsReady = Symbol('physicsReady');
-export const levelTransition = Symbol('levelTransition');
-// Scene assets and building scopes can retire clones, tags and bodies together.
-export const sceneScope = Symbol('sceneScope');
+import { inspectGroup, levelHost, levelTransition, physicsReady, sceneScope } from './lifecycle.js';
 
 function own(scope, resource) {
   if (typeof resource?.dispose !== 'function') throw TypeError('Expected a disposable resource');
@@ -99,7 +94,7 @@ class Level {
   onReady(callback) {
     this.#live();
     if (typeof callback !== 'function') throw TypeError('Expected a ready callback');
-    const once = () => callback();
+    const once = () => synchronous(callback(), 'ready callback', this.name);
     this.#ready.add(once);
     return () => this.#ready.delete(once);
   }
@@ -110,6 +105,8 @@ class Level {
     }
   }
   #scopes = new WeakMap();
+  #identity;
+  #aliases = new Map();
   #objects = new Map();
   #tags = new Map();
   #saved;
@@ -148,7 +145,9 @@ class Level {
   #pending = new Map();
   assets = new GameAssets();
   root = new Group();
-  constructor(game, name, saved = {}) {
+  constructor(game, name, saved, identity) {
+    this.#identity = identity;
+    saved ??= {};
     // The installed row is owned by Progress. A local detach must not mutate
     // a previously accepted checkpoint (or the row of a failed transition).
     this.#saved = { ...saved };
@@ -175,39 +174,61 @@ class Level {
     this.root.add(...objects);
     return this;
   }
-  // Names and parentage can change independently of gameplay identity.
+  // Runtime identity is shared with scene queries and physics. Aliases and
+  // tags belong to this level, so a staged builder cannot shadow the live one.
   register(id, object, tags = []) {
     this.#live();
     key(id, 'object ID');
-    if (this.#objects.has(id))
+    if (this.#aliases.has(id))
       throw Error('Duplicate object ID "' + id + '" in level "' + this.name + '"');
     if (!object?.isObject3D) throw TypeError('Expected an Object3D for "' + id + '"');
     if (!Array.isArray(tags)) throw TypeError('Expected an array of tags for "' + id + '"');
-    for (const tag of tags) key(tag, 'tag');
-    this.#objects.set(id, object);
-    for (const tag of tags) {
-      // Several IDs may point at one object with the same tag.
-      if (!this.#tags.has(tag)) this.#tags.set(tag, new Map());
-      const members = this.#tags.get(tag);
-      members.set(object, (members.get(object) ?? 0) + 1);
+    const labels = new Set(tags);
+    for (const tag of labels) key(tag, 'tag');
+    const entity = this.#identity.id(object);
+    let row = this.#objects.get(entity);
+    if (!row) {
+      row = { object, names: new Set(), tags: new Map() };
+      this.#objects.set(entity, row);
+    }
+    this.#aliases.set(id, { entity, labels });
+    row.names.add(id);
+    for (const tag of labels) {
+      if (!this.#tags.has(tag)) this.#tags.set(tag, new Set());
+      this.#tags.get(tag).add(entity);
+      row.tags.set(tag, (row.tags.get(tag) ?? 0) + 1);
     }
     return object;
   }
+  #unregister(id) {
+    const { entity, labels } = this.#aliases.get(id);
+    this.#aliases.delete(id);
+    const row = this.#objects.get(entity);
+    row.names.delete(id);
+    for (const tag of labels) {
+      const count = row.tags.get(tag) - 1;
+      if (count) row.tags.set(tag, count);
+      else {
+        row.tags.delete(tag);
+        const members = this.#tags.get(tag);
+        members.delete(entity);
+        if (!members.size) this.#tags.delete(tag);
+      }
+    }
+    if (!row.names.size) this.#objects.delete(entity);
+  }
   find(id) {
-    return this.#objects.get(key(id, 'object ID'));
+    const entity = typeof id === 'number' ? id : this.#aliases.get(key(id, 'object ID'))?.entity;
+    return this.#objects.get(entity)?.object;
   }
   query(tag) {
-    return Array.from(this.#tags.get(key(tag, 'tag'))?.keys() ?? []);
+    const ids = this.#tags.get(key(tag, 'tag'));
+    return ids ? Array.from(ids, (id) => this.#objects.get(id).object) : [];
   }
-  // Build the reverse index only for inspection. IDs need not match Object3D.name.
   objectIndex() {
     const index = new Map();
-    for (const [id, node] of this.#objects) {
-      if (!index.has(node)) index.set(node, { gameIds: [], tags: [] });
-      index.get(node).gameIds.push(id);
-    }
-    for (const [tag, nodes] of this.#tags) {
-      for (const node of nodes.keys()) index.get(node).tags.push(tag);
+    for (const { object, names, tags } of this.#objects.values()) {
+      index.set(object, { gameIds: [...names], tags: [...tags.keys()] });
     }
     return index;
   }
@@ -298,6 +319,7 @@ class Level {
       },
       onTick: (callback) => step('onTick', callback),
       afterPhysics: (callback) => step('afterPhysics', callback),
+      afterStep: (callback) => step('afterStep', callback),
       onReady: (callback) => listen(() => this.onReady(callback)),
       onInput: (action, callback) => listen(() => this.#input('on', action, callback)),
       onRelease: (action, callback) => listen(() => this.#input('onRelease', action, callback)),
@@ -454,21 +476,24 @@ class Level {
     this.#live();
     return own(this, resource);
   }
-  onTick(callback) {
+  #step(phase, callback) {
     this.#live();
     if (typeof callback !== 'function') throw TypeError('Expected a tick callback');
-    const stop = this.#game.onTick((step) => callback(step));
-    this.onLeave(stop);
-    return stop;
-  }
-  afterPhysics(callback) {
-    this.#live();
-    const stop = this.#game.afterPhysics(callback);
+    const stop = this.#game[phase]((step) => callback(step));
     this.onLeave(stop);
     return () => {
       forget(this.#cleanups, stop);
       stop();
     };
+  }
+  onTick(callback) {
+    return this.#step('onTick', callback);
+  }
+  afterPhysics(callback) {
+    return this.#step('afterPhysics', callback);
+  }
+  afterStep(callback) {
+    return this.#step('afterStep', callback);
   }
   character(object, options) {
     return this.body(object, { ...options, type: 'character' });
@@ -586,17 +611,7 @@ class Level {
       register: (id, node, tags = []) => {
         live();
         this.register(id, node, tags);
-        const ownedTags = tags.slice();
-        scope.onLeave(() => {
-          this.#objects.delete(id);
-          for (const tag of ownedTags) {
-            const members = this.#tags.get(tag);
-            const count = members.get(node);
-            if (count > 1) members.set(node, count - 1);
-            else members.delete(node);
-            if (!members.size) this.#tags.delete(tag);
-          }
-        });
+        scope.onLeave(() => this.#unregister(id));
         return node;
       },
       body: (object, options) => {
@@ -623,6 +638,7 @@ class Level {
     this.#pending.clear();
     this.#ready.clear();
     const errors = unwind(list, this.name);
+    this.#aliases.clear();
     this.#objects.clear();
     this.#tags.clear();
     this.#writers.clear();
@@ -642,7 +658,9 @@ export class Levels {
   #active;
   #switching = false;
   #progress;
-  constructor(game, progress = new Progress()) {
+  #identity;
+  constructor(game, progress = new Progress(), identity = new ObjectIds()) {
+    this.#identity = identity;
     this.#game = game;
     this.#progress = progress;
   }
@@ -667,7 +685,19 @@ export class Levels {
   objectIndex() {
     return this.#active?.objectIndex() ?? new Map();
   }
+  // Terminal shutdown cannot depend on a successful save. Drop the source
+  // before unwinding so callbacks cannot resurrect a half-disposed level.
+  dispose() {
+    if (!this.#game) return;
+    if (this.#switching) throw Error('Cannot dispose during a level transition');
+    const old = this.#active;
+    this.#active = this.#game = undefined;
+    this.#builders.clear();
+    this.#progress.commitLevels(new Map());
+    old?.dispose();
+  }
   add(name, build) {
+    if (!this.#game) throw Error('Levels disposed');
     if (
       typeof name !== 'string' ||
       !name.trim() ||
@@ -679,6 +709,7 @@ export class Levels {
     return this;
   }
   go(name) {
+    if (!this.#game) throw Error('Levels disposed');
     const build = this.#builders.get(name);
     if (!build) throw RangeError('Unknown level ' + name);
     if (this.#switching) throw Error('Nested level transition');
@@ -686,7 +717,7 @@ export class Levels {
     let level;
     try {
       const rows = this.#progress.captureLevels();
-      level = new Level(this.#game, name, rows.get(name));
+      level = new Level(this.#game, name, rows.get(name), this.#identity);
       const result = build(level);
       if (typeof result?.then === 'function') {
         result.catch?.(() => {});
@@ -694,18 +725,23 @@ export class Levels {
       }
       if (typeof result === 'function') level.onLeave(result);
       const previous = this.#active;
+      // Object3D.add synchronously dispatches user listeners and can throw
+      // after parenting the root. Keep the prior level live until it returns.
+      this.#game.scene.add(level.root);
+      if (level.root.parent !== this.#game.scene) throw Error('Level detached during mount');
       this.#active = level;
       this.#progress.commitLevels(rows, level);
-      this.#game.scene.add(level.root);
       previous?.dispose();
     } catch (error) {
-      if (this.#active !== level) level?.dispose();
+      if (level && this.#active !== level)
+        disposeAll([level], 'Level setup and cleanup failed', error);
       throw error;
     } finally {
       this.#switching = false;
     }
   }
   clear() {
+    if (!this.#game) return;
     if (this.#switching) throw Error('Nested level transition');
     const old = this.#active;
     this.#switching = true;

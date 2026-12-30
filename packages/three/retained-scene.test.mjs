@@ -441,7 +441,7 @@ test('native invalidation fans out to shared views and restores fields after the
         );
         return info.tide.retainedScene;
       },
-      close: () => sync.invalidateSnapshot(),
+      close: () => sync.dispose(),
       reject: () => {
         accepted = false;
       },
@@ -469,6 +469,7 @@ test('native invalidation fans out to shared views and restores fields after the
   b.reject();
   b.draw();
   assert.deepEqual(descriptor(), { ...original, value: 0.25 });
+  b.close();
   assert.equal(material._listeners.dispose.length, 0);
   assert.equal(geometry._listeners.dispose.length, 0);
 });

@@ -214,6 +214,10 @@ if (platform === 'all') {
     assert.deepEqual(at('mastery').rpg, at('resumeEast').rpg, 'saved skill tree and branch');
     assert.deepEqual(at('mastery').clock, at('resumeEast').clock, 'weather and time during reload');
     assert.ok(at('grove').party.allies[1].healing > 0);
+    if (route === 'rescue') {
+      const bridge = at('alongside');
+      assert.equal(bridge.cameraX, bridge.x, 'camera and HUD read the same committed bridge pose');
+    }
     assert.equal(at('menu').scatter.objects, 351);
     assert.ok(at('menu').scatter.drawables < 40);
   }

@@ -1,5 +1,5 @@
 // Same fixed-step probe for both hosts. All inventory operations belong to the sample.
-import { Game } from '@tide3d/engine';
+import { Game, levels, physics } from '@tide3d/engine';
 import * as T from '@tide3d/three';
 import { relayBattery } from '../../../examples/relay-battery/relay';
 
@@ -9,7 +9,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(50, 1.6, 0.1, 50);
 camera.position.set(0, 0.5, 5);
-const game = new Game({ scene, camera, renderer });
+const game = new Game({ systems: [levels, physics], scene, camera, renderer });
 // The red reference remains present, so missing cyan can't pass on a blank frame.
 const geometry = new T.BoxGeometry();
 const marker = new T.Mesh(geometry, new T.MeshBasicMaterial({ color: 0xff0000 }));

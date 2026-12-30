@@ -18,12 +18,12 @@ const hook = registerHooks({
     };
   },
 });
-const { addClock, addEscort, Game, NavGrid, WorldClock } = await import('./index.js');
+const { addClock, addEscort, Game, levels: levelsSystem, NavGrid, WorldClock } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
-const createGame = () => new Game({ scene: new Scene(), camera: new PerspectiveCamera() }).start();
+const createGame = () => new Game({ systems: [levelsSystem], scene: new Scene(), camera: new PerspectiveCamera() }).start();
 
 // One hour per tick lets this fixture cross midnight and wait out a storm in
 // the same handful of ticks as an escort crossing a six-cell island bridge.

@@ -26,7 +26,7 @@ function time(seconds:number){
   return '0'+Math.floor(seconds/60)+':'+('0'+seconds%60).slice(-2)
 }
 
-export function instruments(game:Game) {
+export function instruments(game: Game<'ui'>) {
   function panel(x:number,y:number,w:number,h:number){
     const p=new GamePanel(w,h)
     game.ui.mount(p,{x:x/1280,y:y/800,width:w/1280,height:h/800})

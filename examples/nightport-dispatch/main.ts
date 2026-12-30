@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addLogistics, Game, type Level, type GameModel } from '@tide3d/engine';
+import { addLogistics, Game, levels, models, type Level, type GameModel } from '@tide3d/engine';
 import suit from '../skybreak/aviator.glb';
 import { harborView } from './harbor';
 
@@ -16,6 +16,7 @@ resize();
 addEventListener('resize', resize);
 document.body.appendChild(renderer.domElement);
 const game = new Game({
+  systems: [levels, models],
   scene,
   camera,
   renderer,

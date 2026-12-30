@@ -8,12 +8,13 @@ Alpha-2 第七轮。一个手指控制移动，另一个拖动视角，同时可
 
 ```ts
 import * as THREE from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, GamePanel, levels, physics, audio, ui } from '@tide3d/engine';
 import shot from './shot.wav';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1.6, 0.1, 80);
 const game = new Game({
+  systems: [levels, physics, audio, ui],
   scene, camera, touch: true, panelInput: true, look: true,
   keys: { KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right', KeyF: 'attack' },
 });
@@ -57,7 +58,9 @@ game.levels.add('yard', (level) => {
     const [x, z] = game.input.axis();
     const c = Math.cos(yaw), s = Math.sin(yaw);
     body.walk([x * c + z * s, z * c - x * s]);
-    camera.position.copy(hero.position).add(new THREE.Vector3(5 * s, height, 5 * c));
+  });
+  level.afterStep(() => {
+    camera.position.copy(hero.position).add(new THREE.Vector3(5 * Math.sin(yaw), height, 5 * Math.cos(yaw)));
     camera.lookAt(hero.position);
   });
 });
@@ -67,7 +70,7 @@ game.start();
 
 ## 根据画面比例摆放按钮
 
-仅启用 `panelInput: true` 就能接收宿主送来的面板点击和触摸。`touch: true` 用于按钮以外的默认移动与交互手势。只有面板的场景可以省略 `touch`。`look: true` 则启用拖动视角。
+安装 `ui` 并启用 `panelInput: true` 后，可以接收宿主送来的面板点击和触摸。`touch: true` 用于按钮以外的默认移动与交互手势。只有面板的场景可以省略 `touch`。`look: true` 则启用拖动视角。
 
 以下代码假设已启用 `panelInput: true`，且在关卡构建函数中持有 `level` 和 `game`。使用 [Input Lab](../../examples/input-lab/README.md) 可以同时观察按住、取消、恢复和拖动。
 

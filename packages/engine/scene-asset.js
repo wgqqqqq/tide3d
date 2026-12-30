@@ -1,4 +1,4 @@
-import { sceneScope } from './levels.js';
+import { sceneScope } from './lifecycle.js';
 import { Group } from '@tide3d/three';
 import { GameAssets } from './gameplay.js';
 import { Resource, disposeAll } from './resource.js';

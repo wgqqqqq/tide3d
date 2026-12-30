@@ -4,7 +4,7 @@
 
 ## 一组可复用的行为
 
-假设已有 [Game](README.md) 实例 `game` 和已绑定的 `hide` 输入。下面的函数接收普通 three 风格对象。它也可以接收已经带有网格和材质的模型。
+假设已有 [Game](README.md) 实例 `game` 已安装 `levels`，并且有已绑定的 `hide` 输入。下面的函数接收普通 three 风格对象。它也可以接收已经带有网格和材质的模型。
 
 ```ts
 import { Group } from '@tide3d/three';
@@ -38,7 +38,7 @@ game.levels.go('gallery');
 
 | 需求 | API 和约定 |
 | --- | --- |
-| 每步模拟 | `scope.onTick(fn)` 在物理前执行，`scope.afterPhysics(fn)` 在物理和事件结算后执行。`scope.onReady(fn)` 只在下一次物理提交后执行一次 |
+| 每步模拟 | `scope.onTick(fn)` 在物理前执行，`scope.afterPhysics(fn)` 在物理、事件和动画之后执行。[`scope.afterStep(fn)`](SCHEDULER.md) 在镜头跟随后执行。`scope.onReady(fn)` 只在下一次模拟提交后执行一次 |
 | 订阅输入 | `scope.onInput(action, fn)`、`scope.onRelease(action, fn)`。输入和固定步订阅都能用返回的函数提前取消 |
 | 场景与物理 | `scope.add(node)` 接管无父节点的对象，卸载时从场景移除。`scope.register(id, node, tags)` 只管理查询索引。`scope.actor(node)` 挂行为，已有父节点的对象保持原位。`scope.body(node, options)` 管理本次创建的物理体 |
 | 资源 | `scope.own(resource)` 接管一个有 `dispose()` 的独占资源。共享资源应交给组件一个[租用句柄](STREAMING.md)。移除场景节点不会顺带销毁共享材质和几何体 |

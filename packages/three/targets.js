@@ -479,7 +479,6 @@ export class TargetPasses {
   #dispose = new Set();
   #mixed = false;
   #programs = new Map();
-  #materialPrograms = new WeakMap();
   #frustum = new Frustum();
   #clip = new Matrix4();
   constructor(backend) {
@@ -489,24 +488,28 @@ export class TargetPasses {
     backend.target_buffer(this.identity, bytes(identity));
   }
   dispose() {
+    if (!this.identity) return;
     for (const fn of this.#dispose) fn();
-    this.#programs.clear();
+    this.backend.target_release(this.identity);
+    this.identity = 0;
+    this.#layers = null;
   }
   #record(owner) {
     let entry = this.#cache.get(owner);
     if (!entry) {
       entry = { handles: [] };
       this.#cache.set(owner, entry);
-      if (owner.addEventListener) {
-        const release = () => {
-          owner.removeEventListener('dispose', release);
-          for (const id of entry.handles) this.backend.target_release(id);
-          this.#dispose.delete(release);
-          this.#cache.delete(owner);
-        };
-        owner.addEventListener('dispose', release);
-        this.#dispose.add(release);
-      }
+      const release = () => {
+        if (this.#cache.get(owner) !== entry) return;
+        owner.removeEventListener?.('dispose', release);
+        this.#dispose.delete(release);
+        this.#cache.delete(owner);
+        for (const id of entry.handles) this.backend.target_release(id);
+        if (entry.programs)
+          for (const { p } of entry.programs.values()) this.#releaseProgram(p);
+      };
+      if (owner._listeners || Object.isExtensible(owner)) owner.addEventListener?.('dispose', release);
+      this.#dispose.add(release);
     }
     return entry;
   }
@@ -723,6 +726,12 @@ export class TargetPasses {
         : this.identity;
     return [cache.id, g.index ? record.ix : 0, instances];
   }
+  #releaseProgram(p) {
+    if (--p.refs) return;
+    this.#programs.delete(p.key);
+    this.backend.target_release(p.id);
+  }
+
   #program(m, shader, target, id, mesh) {
     requireValue(
       m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
@@ -758,11 +767,7 @@ export class TargetPasses {
       (this.#mixed ? 128 : 0);
     // Avoid hashing long GLSL source on every draw. Material edits follow
     // three.js needsUpdate semantics. Rebind changed textures every pass.
-    let programs = this.#materialPrograms.get(m);
-    if (!programs) {
-      programs = new Map();
-      this.#materialPrograms.set(m, programs);
-    }
+    const programs = (this.#record(m).programs ??= new Map());
     const instanced = !!mesh.isInstancedMesh;
     const colored = instanced && !!mesh.instanceColor;
     const columns = Object.keys(mesh.geometry.attributes).filter(
@@ -831,8 +836,14 @@ export class TargetPasses {
         p.fragment,
         new Uint32Array([p.id, id, flags, p.samplers.length, ...layout]),
       );
+      p.key = key;
+      p.refs = 0;
       this.#programs.set(key, p);
       this.counters.transferCalls++;
+    }
+    if (cached?.p !== p) {
+      p.refs++;
+      if (cached) this.#releaseProgram(cached.p);
     }
     programs.set(variant, {
       p,

@@ -5,16 +5,11 @@ if (config) {
   // Track only GLBs requested while constructing the entry. Do not block
   // on arbitrary level promises, which may depend on future game ticks.
   const host = globalThis.__tideHost;
-  const parse = host?.parseGLB;
-  if (parse) {
+  if (host) {
     const loads = [];
-    host.parseGLB = (bytes) => {
-      const model = parse(bytes);
-      loads.push(model);
-      return model;
-    };
+    host.trackModel = (model) => loads.push(model);
     globalThis.__tideEndSetup = () => {
-      host.parseGLB = parse;
+      delete host.trackModel;
       return loads;
     };
   }

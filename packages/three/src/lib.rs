@@ -160,6 +160,15 @@ impl Bridge {
             .bind_sampled_base(&self.device, id, &view, &sampler)
     }
 
+    pub fn clear_environment(&mut self) {
+        self.settings.environment = None;
+        self.renderer.clear_environment(&self.device);
+    }
+
+    pub fn clear_projector(&mut self) {
+        self.renderer.clear_projector(&self.device);
+    }
+
     /// Bake the scene's probe from borrowed pixels. A 0x0 image releases it.
     pub fn environment_image(
         &mut self,
@@ -169,13 +178,13 @@ impl Bridge {
         srgb: bool,
         flip_y: bool,
     ) -> Result<(), String> {
-        self.settings.environment = if width == 0 && height == 0 && pixels.is_empty() {
-            None
+        if width == 0 && height == 0 && pixels.is_empty() {
+            self.clear_environment();
         } else {
-            Some(Environment::from_equirectangular_rgba8(
+            self.settings.environment = Some(Environment::from_equirectangular_rgba8(
                 width, height, pixels, srgb, flip_y,
-            )?)
-        };
+            )?);
+        }
         Ok(())
     }
 
@@ -230,6 +239,10 @@ impl Bridge {
         srgb: bool,
     ) -> Result<(), String> {
         use wgpu::util::DeviceExt;
+        if width == 0 && height == 0 && pixels.is_empty() {
+            self.clear_projector();
+            return Ok(());
+        }
         if width == 0
             || height == 0
             || width.max(height) > self.device.limits().max_texture_dimension_2d
@@ -444,6 +457,21 @@ impl Bridge {
     pub fn update_indices(&mut self, id: u32, indices: &[u32]) -> Result<(), String> {
         self.renderer
             .update_indices(&self.device, &self.queue, id, indices)
+    }
+
+    /// Retire this view. Device pipelines remain reusable by the next owner.
+    pub fn clear(&mut self) {
+        self.renderer.clear(&self.device);
+        #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
+        {
+            self.layer = None;
+        }
+        self.extra = (0, 0);
+        self.settings = App::new();
+        self.scratch = Vec::new();
+        self.streams = stream::Streams::new();
+        self.images = HashMap::new();
+        self.surfaces = HashMap::new();
     }
 
     pub fn remove(&mut self, id: u32) {

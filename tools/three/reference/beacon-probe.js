@@ -9,6 +9,7 @@ const readGuard = () => {
 const readIsles = () => ({
   ...story.snapshot(),
   tick: game.tick,
+  cameraX: camera.position.x,
   phase: session.phase,
   muted: game.audio.muted,
   wide: map,

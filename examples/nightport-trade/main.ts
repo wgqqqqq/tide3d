@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addTrade, Game, type Level, type GameModel } from '@tide3d/engine';
+import { addTrade, Game, levels, models, type Level, type GameModel } from '@tide3d/engine';
 import suit from '../skybreak/aviator.glb';
 import { archipelago } from './islands';
 
@@ -16,6 +16,7 @@ fit();
 addEventListener('resize', fit);
 document.body.appendChild(renderer.domElement);
 const game = new Game({
+  systems: [levels, models],
   scene,
   camera,
   renderer,

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game } from '@tide3d/engine';
+import { Game, levels, physics, audio, ui } from '@tide3d/engine';
 import { directions, Garden, type Direction } from './garden';
 import { makePond } from './pond';
 import { makeHud } from './hud';
@@ -10,6 +10,7 @@ const camera = new T.PerspectiveCamera(26, 16 / 9, 0.1, 60);
 camera.position.set(0, 13.6, 8.3);
 camera.lookAt(0, 0, 0);
 const game = new Game({
+  systems: [levels, physics, audio, ui],
   scene, camera, gravity: 0, panelInput: true,
   keys: {
     KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', KeyZ: 'undo',

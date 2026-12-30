@@ -1,12 +1,12 @@
 import * as T from '@tide3d/three';
-import { ColorGrade, Game, GamePanel, ParticleEmitter, StudioLighting } from '@tide3d/engine';
+import { ColorGrade, Game, levels, ui, GamePanel, ParticleEmitter, StudioLighting } from '@tide3d/engine';
 import { orrery } from './orrery';
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(37, 1.6, 0.08, 60);
 camera.position.set(0, 5.5, 10);
 camera.lookAt(0, 1.34, 0);
-const game = new Game({ scene, camera, panelInput: true, keys: { KeyS: 'shadow', KeyM: 'mono' } });
+const game = new Game({ systems: [levels, ui], scene, camera, panelInput: true, keys: { KeyS: 'shadow', KeyM: 'mono' } });
 orrery(scene);
 const ink = 0x0b2036,
   mint = 0x73f7e2,

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three'
-import { addBuildSite, addThirdPerson, Bloom, Game, ParticleEmitter, SkyDome, type Building, type Level, type Placement, type SaveSnapshot } from '@tide3d/engine'
+import { addBuildSite, addThirdPerson, Bloom, Game, levels as levelsSystem, physics, audio, ui, ParticleEmitter, SkyDome, type Building, type Level, type Placement, type SaveSnapshot } from '@tide3d/engine'
 import { cache, campKit, glade, group, ranger, workshop, wraith } from './art'
 import { makeHud } from './hud'
 
@@ -11,7 +11,7 @@ const keys = {
   KeyX:'salvage', KeyC:'center', KeyP:'pause', KeyK:'save', KeyL:'load', KeyR:'restart',
   ShiftLeft:'sprint', KeyB:'cancel', KeyJ:'strike', KeyH:'repair', KeyU:'stream',
 }
-const game = new Game({scene,camera,keys,saveKey:'hearthwild-v2',panelInput:true,touch:true,look:true})
+const game = new Game({ systems: [levelsSystem, physics, audio, ui], scene,camera,keys,saveKey:'hearthwild-v2',panelInput:true,touch:true,look:true})
 const sky = new SkyDome(scene,camera,{zenith:0x48add6,horizon:0xffecb9})
 const fog = new T.FogExp2(0xbadac0,.026)
 scene.fog = fog
@@ -59,7 +59,7 @@ const locations = [
   [-8,8],[-10,5],[9,7],[10,4],[-8,-7],[-10,-4],[9,-8],[10,-5],[-6,1],[7,-1],
 ]
 
-function play(level:Level) {
+function play(level:Level<'physics' | 'ui'>) {
   const saved=restore
   restore=undefined
   const {fenceHP,towerCD,...state}:Save['state']=saved?.state ?? {

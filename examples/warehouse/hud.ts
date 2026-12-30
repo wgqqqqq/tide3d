@@ -9,7 +9,7 @@ const ink = 0x0c192b,
 const faint = 0x9fb6cc;
 const two = (n: number) => String(n).padStart(2, '0');
 
-export function panel(game: Game) {
+export function panel(game: Game<'ui'>) {
   const mount = (x: number, y: number, w: number, h: number) => {
     const p = new GamePanel(w, h);
     game.ui.mount(p, { x: x / 1280, y: y / 800, width: w / 1280, height: h / 800 });

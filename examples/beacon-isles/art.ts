@@ -189,7 +189,7 @@ function mill(p: T.Object3D) {
   add(rotor, lemon, 0, 0, 0.12, 0.24, 0.24, 0.2, orb);
   return rotor;
 }
-export function scenery(game: Game, level: Level) {
+export function scenery(game: Game<'levels'>, level: Level) {
   const root = level.root;
   // Group the decoration by island. Keep the trees separate for live LOD,
   // and the tide, boats, gates and other animated objects free to move.

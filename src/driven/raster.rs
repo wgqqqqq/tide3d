@@ -359,22 +359,7 @@ impl Raster {
         });
         let depth = array(&shadow_map(device, 1, 1));
         let environment = crate::environment::Maps::new(device);
-        let projected = device
-            .create_texture(&gpu::TextureDescriptor {
-                label: Some("No spot projection"),
-                size: gpu::Extent3d {
-                    width: 1,
-                    height: 1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: gpu::TextureDimension::D2,
-                format: gpu::TextureFormat::Rgba8Unorm,
-                usage: gpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-            .create_view(&Default::default());
+        let projected = Self::empty_projector(device);
         let view_group = view_bind(
             device,
             &view_layout,
@@ -748,6 +733,43 @@ impl Raster {
         }
         Ok(())
     }
+    fn empty_projector(device: &gpu::Device) -> gpu::TextureView {
+        device
+            .create_texture(&gpu::TextureDescriptor {
+                label: Some("No spot projection"),
+                size: gpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: gpu::TextureDimension::D2,
+                format: gpu::TextureFormat::Rgba8Unorm,
+                usage: gpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+    }
+
+    pub(super) fn clear_projector(&mut self, device: &gpu::Device) {
+        self.set_projector(device, Self::empty_projector(device));
+    }
+
+    pub(super) fn clear_environment(&mut self, device: &gpu::Device) {
+        self.environment = crate::environment::Maps::new(device);
+        self.rebind(device);
+    }
+
+    pub(super) fn clear_view(&mut self, device: &gpu::Device) {
+        self.previous_view = None;
+        self.targets = None;
+        self.shadow = None;
+        self.depth = array(&shadow_map(device, 1, 1));
+        self.environment = crate::environment::Maps::new(device);
+        self.clear_projector(device);
+    }
+
     pub(super) fn set_projector(&mut self, device: &gpu::Device, image: gpu::TextureView) {
         self.projected = image;
         self.rebind(device);

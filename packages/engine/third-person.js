@@ -1,4 +1,6 @@
 import { Vector3 } from '@tide3d/three';
+import { cameraStep } from './scheduler.js';
+import { ownsPosition } from './position-owner.js';
 
 const pair = (v) =>
   Array.isArray(v) && v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]);
@@ -20,8 +22,10 @@ export class ThirdPersonController {
   #sprinting = false;
   #occluded = false;
   #detach;
-  #pending = false;
+  #pending;
   #lock;
+  // A borrowed camera must never retain an entire game through the preview.
+  #previewOwner = Symbol();
 
   constructor(
     game,
@@ -78,7 +82,7 @@ export class ThirdPersonController {
     };
     const camera = game.camera;
     const previous = {
-      owner: this,
+      owner: this.#previewOwner,
       position: camera.position.clone(),
       quaternion: camera.quaternion.clone(),
     };
@@ -93,12 +97,13 @@ export class ThirdPersonController {
     previews.set(camera, previous);
     // Only the input phase queues movement. Presentation uses the pose
     // published by the current step, including support/platform motion.
-    this.#detach = game.afterPhysics(() => {
-      if (!this.#pending) return;
+    this.#detach = game[cameraStep](({ tick }) => {
+      // Never apply an abandoned look command from a failed observer.
+      const pending = this.#pending === tick;
       const target = this.#lock;
-      this.#pending = false;
+      this.#pending = undefined;
       this.#lock = undefined;
-      if (this.#enabled && game.physics.get(body.object) === body) this.#present(target);
+      if (pending && this.#enabled && game.physics.get(body.object) === body) this.#present(target);
     });
   }
 
@@ -126,7 +131,7 @@ export class ThirdPersonController {
     if (this.#enabled === value) return;
     if (!value) {
       this.#body.walk([0, 0]);
-      this.#pending = false;
+      this.#pending = undefined;
       this.#lock = undefined;
     }
     this.#moving = this.#sprinting = false;
@@ -224,10 +229,10 @@ export class ThirdPersonController {
   #queueView(target) {
     const { tick, physics } = this.#game;
     if (tick > 0 && physics.tick < tick) {
-      this.#pending = true;
+      this.#pending = tick;
       this.#lock = target;
     } else {
-      this.#pending = false;
+      this.#pending = undefined;
       this.#lock = undefined;
       this.#present(target);
     }
@@ -272,23 +277,28 @@ export class ThirdPersonController {
     if (!this.#game) return;
     this.#detach();
     this.#detach = this.#lock = undefined;
-    this.#pending = false;
-    const { camera, physics } = this.#game;
+    this.#pending = undefined;
+    const { camera } = this.#game;
+    const body = this.#body;
+    const moving = this.#moving;
+    this.#enabled = this.#moving = this.#sprinting = false;
+    this.#game = this.#body = undefined;
+    // A standalone controller can outlive the host. A retired character
+    // owns neither the preview nor any pending steering for its replacement.
+    const live = ownsPosition(body.object, body);
     const preview = previews.get(camera);
-    if (preview?.owner === this) {
+    if (preview?.owner === this.#previewOwner) {
+      previews.delete(camera);
       // A different level may already have placed the shared camera itself.
       if (
+        live &&
         camera.position.equals(preview.placedPosition) &&
         camera.quaternion.equals(preview.placedQuaternion)
       ) {
         camera.position.copy(preview.position);
         camera.quaternion.copy(preview.quaternion);
       }
-      previews.delete(camera);
     }
-    if (this.#moving && physics.get(this.#body.object) === this.#body)
-      this.#body.walk([0, 0]);
-    this.#enabled = this.#moving = this.#sprinting = false;
-    this.#game = this.#body = undefined;
+    if (moving && live) body.walk([0, 0]);
   }
 }

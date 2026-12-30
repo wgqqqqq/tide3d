@@ -13,6 +13,7 @@ export interface ActorOptions<T extends Object3D = Object3D> {
   onInteract?: (player: Object3D, actor: Actor<T>) => void;
 }
 export class Actors {
+  dispose(): void;
   constructor(game: Game);
   add<T extends Object3D>(object: T, options?: ActorOptions<T>): Actor<T>;
   interact(player: Object3D): boolean;

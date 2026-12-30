@@ -13,7 +13,14 @@ export class Actors {
     this.#game = game;
   }
 
+  dispose() {
+    this.#interactions.clear();
+    this.#actors = new WeakMap();
+    this.#game = undefined;
+  }
+
   add(object, { path = [], speed = 1, radius = 1.5, onInteract } = {}) {
+    if (!this.#game) throw Error('Actors disposed');
     if (
       !object?.isObject3D ||
       this.#actors.has(object) ||

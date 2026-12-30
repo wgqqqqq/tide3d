@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { addPickup, Game, type Level } from '@tide3d/engine';
+import { addPickup, Game, levels as levelsSystem, physics, models, audio as audioSystem, ui as uiSystem, type Level } from '@tide3d/engine';
 import diver from './diver.glb';
 import { ruins } from './ruins';
 
@@ -8,7 +8,7 @@ async function play() {
   const camera = new T.OrthographicCamera(-9.5, 9.5, 5.94, -5.94, 0.1, 100);
   camera.position.set(2.6, 17, 19);
   camera.lookAt(0, 0.18, 0);
-  const game = new Game({ scene, camera, touch: true, saveKey: 'tide-vault.v2' });
+  const game = new Game({ systems: [levelsSystem, physics, models, audioSystem, uiSystem], scene, camera, touch: true, saveKey: 'tide-vault.v2' });
   const hero = new T.Group();
   hero.name = 'Diver';
   const model = await game.models.load(diver);
@@ -30,7 +30,7 @@ async function play() {
       progress: cores / 2,
     });
   }
-  function enter(level: Level, night: boolean) {
+  function enter(level: Level<'physics'>, night: boolean) {
     atExit = won = opened = false;
     cores = 0;
     const side = night ? -1 : 1;

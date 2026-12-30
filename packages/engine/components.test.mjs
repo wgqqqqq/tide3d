@@ -16,16 +16,17 @@ const loader = registerHooks({
     return { url, shortCircuit: true };
   },
 });
-const { Game, NavGrid, addNPC, getNPC, addSettlement, addClock, addBuildSite } = await import(
+const { Game, physics: physicsSystem, levels: levelsSystem, ui: uiSystem, audio: audioSystem, models: modelsSystem, NavGrid, addNPC, getNPC, addSettlement, addClock, addBuildSite } = await import(
   './index.js'
 );
-const { sceneScope } = await import('./levels.js');
+const { sceneScope } = await import('./lifecycle.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
 function world(saved) {
   const game = new Game({
+    systems: [physicsSystem, levelsSystem, uiSystem, audioSystem, modelsSystem],
     scene: new Scene(),
     camera: new PerspectiveCamera(),
     gravity: 0,

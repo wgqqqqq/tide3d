@@ -36,7 +36,7 @@
 
 ```ts
 import * as THREE from '@tide3d/three';
-import { Game } from '@tide3d/engine';
+import { Game, physics } from '@tide3d/engine';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
@@ -52,7 +52,7 @@ const floor = new THREE.Mesh(
 floor.position.y = -0.6;
 scene.add(player, floor, new THREE.HemisphereLight(0xffffff, 0x667788, 2));
 
-const game = new Game({ scene, camera });
+const game = new Game({ scene, camera, systems: [physics] });
 game.physics.attach(floor, { type: 'static', collider: 'box' });
 const body = game.physics.attach(player, { type: 'dynamic', collider: 'box' });
 game.input.on('jump', () => body.applyImpulse(0, 8, 0));

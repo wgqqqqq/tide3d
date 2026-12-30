@@ -29,7 +29,7 @@ function meter(p:GamePanel,y:number,value:number,color:number,label:string) {
   line(p,String(value),282,y)
 }
 
-export function makeHud(level:Level) {
+export function makeHud(level:Level<'ui'>) {
   const panel=(w:number,h:number,anchor:'top-left'|'top'|'top-right'|'bottom-left'|'bottom'|'bottom-right'|'center')=>{
     const p=new GamePanel(w,h)
     level.mount(p,{anchor,width:w/1480,margin:.023})

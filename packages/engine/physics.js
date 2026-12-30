@@ -1,4 +1,5 @@
 // Typed command bridge to Rust. Bodies publish detached poses, never engine records.
+import { ObjectIds } from './identity.js';
 import { Vector3 } from '@tide3d/three';
 import { checkPosition, claimPosition, releasePosition } from './position-owner.js';
 
@@ -24,7 +25,7 @@ const PHYSICS_VERSION = 2;
 // One handle per live attachment. Stable inspector ids refer to the scene
 // object, while the protocol can reuse a slot only at the next generation.
 export class PhysicsBridge {
-  #id;
+  #identity;
   #diagnose;
   #tick;
   #hz;
@@ -36,11 +37,11 @@ export class PhysicsBridge {
   #retired = [];
   #gravity;
   #characters = 0;
-  #byObject = new Map();
+  #byId = new Map();
   #bridge = { calls: 0, bytes: 0 };
 
-  constructor({ gravity, id, diagnose, tick, hz }) {
-    this.#id = id;
+  constructor({ gravity, identity = new ObjectIds(), diagnose, tick, hz }) {
+    this.#identity = identity;
     this.#diagnose = diagnose;
     this.#tick = tick;
     this.#hz = hz;
@@ -51,12 +52,12 @@ export class PhysicsBridge {
         return world.#completed;
       },
       get size() {
-        return world.#byObject.size;
+        return world.#byId.size;
       },
       get bridge() {
         return { ...world.#bridge };
       },
-      get: (object) => this.#byObject.get(object)?.body,
+      get: (value) => this.#lookup(value)?.body,
       attach: this.attach.bind(this),
       character: this.character.bind(this),
       kinematic: this.kinematic.bind(this),
@@ -67,6 +68,33 @@ export class PhysicsBridge {
     if (!finite(gravity) || gravity > 0) throw new RangeError('Expected gravity <= 0');
     this.#gravity = gravity;
     this.#commands.push(8, 0, 0, 0, gravity, 0, 0, 0, 0);
+  }
+
+  #live() {
+    if (!this.#identity) throw Error('Physics disposed');
+  }
+
+  #lookup(value) {
+    this.#live();
+    return this.#byId.get(typeof value === 'number' ? value : this.#identity.get(value));
+  }
+
+  #release(state) {
+    releasePosition(state.body.object, state.body);
+    state.pending = state.support = state.onEnter = state.onExit = null;
+  }
+
+  dispose() {
+    if (!this.#identity) return;
+    for (const state of this.#byId.values()) this.#release(state);
+    this.#bySlot.clear();
+    this.#byId.clear();
+    this.#commands = [];
+    this.#retired = [];
+    this.#free = [];
+    this.#characters = 0;
+    // The game owns and disposes the shared simulation and identity.
+    this.#identity = this.#simulation = this.#tick = this.#diagnose = undefined;
   }
 
   raycast(origin, direction, options) {
@@ -110,6 +138,7 @@ export class PhysicsBridge {
   }
 
   #query(method, header, { exclude, includeSensors = false, mask = 0xffffffff } = {}, radius) {
+    this.#live();
     if (typeof includeSensors !== 'boolean') throw new TypeError('Expected boolean includeSensors');
     // JS bitwise expressions involving layer 31 produce signed int32 values.
     if (!Number.isInteger(mask) || mask < -0x80000000 || mask > 0xffffffff)
@@ -120,7 +149,7 @@ export class PhysicsBridge {
     header.push(mask & 0xffff, mask >>> 16);
     const skip = this.#retired.slice();
     if (exclude !== undefined) {
-      const state = this.#byObject.get(exclude?.object);
+      const state = this.#byId.get(exclude?.id);
       if (!state || state.body !== exclude)
         throw new Error('TIDE_STALE_HANDLE: invalid query exclusion');
       skip.push(state.slot, state.generation);
@@ -177,6 +206,7 @@ export class PhysicsBridge {
       friction = 0,
     },
   ) {
+    this.#live();
     collider ??= type === 'character' ? 'capsule' : 'box';
     if (!object?.isObject3D || !Object.prototype.hasOwnProperty.call(kinds, type))
       throw new TypeError('Expected a Three object and a supported body type');
@@ -230,7 +260,7 @@ export class PhysicsBridge {
       throw new RangeError('Expected queryLayer from 0 to 31');
     if (!finite(queryYaw) || (queryYaw !== 0 && (collider !== 'box' || !size)))
       throw new RangeError('Expected a finite queryYaw on a box with explicit size');
-    if (this.#byObject.has(object)) throw new Error('Object already has a body');
+    if (this.#lookup(object)) throw new Error('Object already has a body');
     if (!size && object.geometry?.type !== 'BoxGeometry')
       throw new TypeError('Provide world size [x,y,z] for non-box geometry');
     if (size && (size.length !== 3 || !size.every((x) => finite(x) && x > 0)))
@@ -238,8 +268,8 @@ export class PhysicsBridge {
     // Check before reserving a protocol slot or queueing any commands.
     checkPosition(object);
     const position = object.getWorldPosition(new Vector3());
+    const id = this.#identity.id(object);
     const [slot, generation] = this.#free.pop() ?? [this.#bySlot.size + 1, 1];
-    const id = this.#id(object);
     const state = {
       slot,
       generation,
@@ -268,9 +298,9 @@ export class PhysicsBridge {
       state.pending.push(19, slot, generation, mass, friction, restitution, 0, 0, 0);
     if (queryLayer || queryYaw !== collisionYaw)
       state.pending.push(17, slot, generation, queryLayer, queryYaw, 0, 0, 0, 0);
-    const command = (op, x = 0, y = 0, z = 0) => {
+    const current = () => {
       if (this.#bySlot.get(slot) !== state) {
-        this.#diagnose(
+        this.#diagnose?.(
           'TIDE_STALE_HANDLE',
           id,
           { slot, generation },
@@ -278,6 +308,10 @@ export class PhysicsBridge {
         );
         throw new Error('TIDE_STALE_HANDLE: released body ' + id);
       }
+      return state;
+    };
+    const command = (op, x = 0, y = 0, z = 0) => {
+      current();
       if ((op === 4 || op === 5) && type !== 'dynamic' && !character)
         throw new Error('Velocity and impulses require a dynamic body');
       if (![x, y, z].every(finite)) throw new RangeError('Expected finite motion values');
@@ -289,10 +323,10 @@ export class PhysicsBridge {
       object,
       type,
       get worldPosition() {
-        return state.position.toArray();
+        return current().position.toArray();
       },
       get velocity() {
-        return state.velocity.toArray();
+        return current().velocity.toArray();
       },
       move: (x, z) => command(4, x, 0, z),
       applyImpulse: (x, y, z) => command(5, x, y, z),
@@ -306,8 +340,7 @@ export class PhysicsBridge {
           command(4, x * v, 0, z * v);
         },
         jump: () => {
-          if (this.#bySlot.get(slot) !== state)
-            throw new Error('TIDE_STALE_HANDLE: released character');
+          current();
           if (!state.grounded || state.jumpTick === this.#tick() || !jumpHeight || !this.#gravity)
             return false;
           // Semi-implicit Euler applies gravity before the first displacement.
@@ -319,10 +352,10 @@ export class PhysicsBridge {
         },
       }),
       destroy: () => {
+        current();
         // A cancelled, unpublished attachment has no Rust identity yet.
         // Drop all of its commands together, even if its transform is invalid.
         if (state.pending) {
-          state.pending = null;
           this.#free.push([slot, generation]);
         } else {
           command(7);
@@ -330,20 +363,20 @@ export class PhysicsBridge {
           this.#free.push([slot, generation + 1]);
         }
         if (character) this.#characters--;
-        releasePosition(object, state.body);
-        this.#byObject.delete(object);
+        this.#release(state);
+        this.#byId.delete(id);
         this.#bySlot.delete(slot);
       },
     };
     if (character) {
       Object.defineProperties(api, {
-        grounded: { enumerable: true, get: () => state.grounded ?? false },
-        support: { enumerable: true, get: () => state.support ?? null },
+        grounded: { enumerable: true, get: () => current().grounded ?? false },
+        support: { enumerable: true, get: () => current().support ?? null },
       });
     }
     state.body = Object.freeze(api);
     claimPosition(object, state.body);
-    this.#byObject.set(object, state);
+    this.#byId.set(id, state);
     this.#bySlot.set(slot, state);
     return state.body;
   }
@@ -373,13 +406,14 @@ export class PhysicsBridge {
   // Rust owns translation in world space. Restore parents before children,
   // even when the scene was reparented or the handles were created out of order.
   sync() {
+    this.#live();
     const done = new Set();
     const restore = (state) => {
       if (!state.local || done.has(state)) return;
       done.add(state);
       const { object, id } = state.body;
       for (let p = object.parent; p; p = p.parent) {
-        const parent = this.#byObject.get(p);
+        const parent = this.#byId.get(this.#identity.get(p));
         if (parent) restore(parent);
       }
       if (!object.position.equals(state.local)) {
@@ -395,7 +429,7 @@ export class PhysicsBridge {
       state.local.copy(object.position);
       object.updateMatrix();
     };
-    for (const state of this.#byObject.values()) restore(state);
+    for (const state of this.#byId.values()) restore(state);
   }
 
   #state(slot, generation) {
@@ -406,8 +440,9 @@ export class PhysicsBridge {
   }
 
   submit(simulation, tick) {
+    this.#live();
     let size = 2 + this.#commands.length;
-    for (const state of this.#byObject.values()) {
+    for (const state of this.#byId.values()) {
       if (state.pending) size += state.pending.length;
     }
     const input = new Float32Array(size);
@@ -417,7 +452,7 @@ export class PhysicsBridge {
     // Retire old generations before reusing slots. Preserve per-body order.
     let offset = 2 + this.#commands.length;
     if (offset < size)
-      for (const state of this.#byObject.values()) {
+      for (const state of this.#byId.values()) {
         if (!state.pending) continue;
         this.#create(state);
         input.set(state.pending, offset);
@@ -477,18 +512,19 @@ export class PhysicsBridge {
   }
 
   describe(object) {
-    const state = this.#byObject.get(object);
+    const state = this.#lookup(object);
     if (!state) return;
     const { body, slot, generation } = state;
     return { type: body.type, slot, generation, velocity: body.velocity };
   }
 
   dispatch(batch, events) {
+    this.#live();
     for (const [kind, actor, other] of batch) {
       // A previous callback may have unloaded a level and reused these
       // objects or slots. Never send an old event to a new attachment.
-      const state = this.#byObject.get(other.object);
-      if (state?.body !== other || this.#byObject.get(actor.object)?.body !== actor) continue;
+      const state = this.#byId.get(other.id);
+      if (state?.body !== other || this.#byId.get(actor.id)?.body !== actor) continue;
       const type = physicsEvents[kind];
       if (!type) throw new Error('TIDE_INVALID_BATCH: unknown physics event');
       events.push({ tick: this.#completed, type, a: actor.id, b: other.id });

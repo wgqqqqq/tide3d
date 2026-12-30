@@ -1,6 +1,6 @@
 /// <reference path="./assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addCombat, addThirdPerson, Game, GamePanel, type GameModel, type SceneAsset, type Level } from '@tide3d/engine';
+import { addCombat, addThirdPerson, Game, levels, physics, models, audio, ui, GamePanel, type GameModel, type SceneAsset, type Level } from '@tide3d/engine';
 import { daylight, course } from './world';
 import { hud } from './hud';
 import { effects } from './effects';
@@ -12,6 +12,7 @@ import shot from '../ramp-yard/clack.wav';
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(52, 1.6, 0.08, 165);
 const game = new Game({
+  systems: [levels, physics, models, audio, ui],
   scene,
   camera,
   touch: true,
@@ -33,7 +34,7 @@ let best = game.load<{ best: number }>()?.best ?? 0;
 game.audio.define('boost', { frequency: 180, endFrequency: 930, duration: 0.18, volume: 0.07 });
 game.audio.define('alarm', { frequency: 645, endFrequency: 185, duration: 0.23, volume: 0.054 });
 
-function mission(level: Level, asset: SceneAsset, pilot: GameModel) {
+function mission(level: Level<'physics' | 'ui' | 'audio'>, asset: SceneAsset, pilot: GameModel) {
   const stage = asset.spawn(level);
   const hero = stage.get('pilot');
   hero.rotation.y = Math.PI;

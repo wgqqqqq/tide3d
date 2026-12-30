@@ -228,9 +228,16 @@ export class GameUI {
     }
   }
 
+  #closed = false;
+  dispose() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.clear();
+  }
   #labels = new Map();
   #panels = new Map();
   mount(panel, options = {}) {
+    if (this.#closed) throw Error('UI disposed');
     if (!(panel instanceof GamePanel) || this.#panels.has(panel))
       throw TypeError('Expected an unmounted GamePanel');
     const mount = placement(options);
@@ -261,6 +268,7 @@ export class GameUI {
     return this.buttonAt(u, v)?.action ?? null;
   }
   label(id, text, { anchor = 'top-left', color = 0xf7fbff, progress } = {}) {
+    if (this.#closed) throw Error('UI disposed');
     if (
       typeof id !== 'string' ||
       !id ||

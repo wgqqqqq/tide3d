@@ -291,7 +291,7 @@ function bellbee(level: Level, p: Paint) {
   return { anchor, body, wings, bell };
 }
 
-export function makePond(game: Game, level: Level) {
+export function makePond(game: Game<'physics'>, level: Level<'physics'>) {
   const light = level.own(new StudioLighting(game.scene, { radius: 7, intensity: 0.59 }));
   light.sun.position.set(-4, 9, 4);
   light.sun.intensity = 2.16;

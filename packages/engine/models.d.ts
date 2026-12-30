@@ -16,6 +16,7 @@ export interface GameModel extends AnimationPlayer<Group> {
   dispose(): void;
 }
 export class Models {
+  dispose(): void;
   /** Omit the clock to drive each loaded model with update(seconds). */
   constructor(subscribe?: (sample: (delta: number) => void) => () => void);
   /** Parse a self-contained GLB with the pinned game-host GLTFLoader. */

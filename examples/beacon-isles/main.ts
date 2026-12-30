@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { getNPC, Goals, Game, GameSession, GridNavigator } from '@tide3d/engine';
+import { getNPC, Goals, Game, levels, physics, audio, ui, GameSession, GridNavigator } from '@tide3d/engine';
 import { celebration, scenery, traveller, treasure, windSeal } from './art';
 import { crossing, origin } from './world';
 import { panels } from './hud';
@@ -11,6 +11,7 @@ const scene = new T.Scene();
 const camera = new T.OrthographicCamera(-12, 12, 7.5, -7.5, 0.2, 130);
 const goals = new Goals();
 const game = new Game({
+  systems: [levels, physics, audio, ui],
   progress: goals,
   scene,
   camera,
@@ -414,8 +415,9 @@ game.levels.add('isles', (level) => {
       } else if (route.status !== 'arrived') say('信使在等你，回到北桥附近');
       messenger.unit.rotation.y = route.status === 'moving' ? Math.PI : 0;
     } else body.move(0, 0);
-    present(delta);
   });
+  // Region labels and the follow camera must see the committed player pose.
+  level.afterStep(({ delta }) => present(delta));
   present();
 });
 session.ready();

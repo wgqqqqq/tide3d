@@ -32,6 +32,18 @@ export class GameAudio {
   #voices = new Map();
   #layers = [];
   #started = false;
+  #disposed = false;
+  #live() {
+    if (this.#disposed) throw Error('Audio disposed');
+  }
+  dispose() {
+    if (this.#disposed) return;
+    this.#disposed = true;
+    try { this.stop(); } finally {
+      this.#sounds.clear();
+      this.#scoped.clear();
+    }
+  }
   #muted = false;
 
   constructor(listener = [0, 0, 0]) {
@@ -41,6 +53,7 @@ export class GameAudio {
   }
 
   define(name, { frequency, endFrequency = frequency, duration = 0.12, volume = 0.12 }) {
+    this.#live();
     if (typeof name !== 'string' || !name.trim()) throw new TypeError('Expected a sound name');
     if (
       ![frequency, endFrequency, duration, volume].every(Number.isFinite) ||
@@ -59,6 +72,7 @@ export class GameAudio {
   // A packaged byte view is decoded once, even before a user gesture. On
   // native hosts the result is a callable handle retaining shared Rust PCM.
   #decode(name, bytes, { volume = 1 } = {}) {
+    this.#live();
     if (typeof name !== 'string' || !name.trim()) throw new TypeError('Expected a sound name');
     if (bytes instanceof ArrayBuffer) bytes = new Uint8Array(bytes);
     if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 8388616)
@@ -153,6 +167,7 @@ export class GameAudio {
     }
   };
   start() {
+    this.#live();
     if (this.#started || globalThis.__tideAgent) return;
     this.#started = true;
     if (!globalThis.__tideHost?.native && globalThis.AudioContext)

@@ -21,7 +21,7 @@ export function industry(level: Level) {
 }
 ```
 
-用 `new Game({ keys: { KeyA: 'repair', Space: 'auto' } })` 绑定动作。注册生产线后，在 `level.onTick` 中读取 `line.stats`。`shipment.id` 表示目的地，`shipment.elapsed / shipment.duration` 表示进度，空闲时 `shipment` 为 null。送达当步可以接下一单，站点的累计 `delivered` 表示到货量。`sites` 报表保留声明顺序。调试用 `game.snapshot().logistics`。
+用 `new Game({ scene, camera, systems: [levels], keys: { KeyA: 'repair', Space: 'auto' } })` 绑定动作。注册生产线后，在 `level.onTick` 中读取 `line.stats`。`shipment.id` 表示目的地，`shipment.elapsed / shipment.duration` 表示进度，空闲时 `shipment` 为 null。送达当步可以接下一单，站点的累计 `delivered` 表示到货量。`sites` 报表保留声明顺序。调试用 `game.snapshot().logistics`。
 
 | 字段 | 默认 | 含义 |
 | --- | --- | --- |

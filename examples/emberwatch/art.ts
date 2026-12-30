@@ -50,7 +50,7 @@ export function workshop(level: Level) {
 }
 type Part = ReturnType<typeof workshop>
 
-export function glade(level: Level, piece: Part) {
+export function glade(level: Level<'physics'>, piece: Part) {
   const ground = piece(level.root, 'box', 0x80a955, 0, -.45, 0, 29, .9, 29)
   level.body(ground, { type: 'static', size: [29, .9, 29] })
   const wild = level.own(new StaticScatter(level.root, {cellSize: 96}))

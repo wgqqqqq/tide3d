@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, GamePanel, GridNavigator, NavGrid, type SceneInstance } from '@tide3d/engine';
+import { Game, levels, physics, models, ui, GamePanel, GridNavigator, NavGrid, type SceneInstance } from '@tide3d/engine';
 import kit from '../skybreak/kit.glb';
 import { estuary } from './estuary';
 
@@ -16,6 +16,7 @@ Object.assign(sun.shadow.camera, { left: -10, right: 10, bottom: -9, top: 9, nea
 sun.shadow.camera.updateProjectionMatrix();
 scene.add(sun, sun.target, new T.HemisphereLight(0xe6f7ff, 0xbfc8fc, 2));
 const game = new Game({
+  systems: [levels, physics, models, ui],
   scene,
   camera,
   panelInput: true,

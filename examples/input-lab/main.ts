@@ -1,11 +1,12 @@
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, ui, GamePanel } from '@tide3d/engine';
 import { instrument } from './instrument';
 
 const scene = new T.Scene();
 const camera = new T.OrthographicCamera(-8, 8, 5, -5, 0.1, 60);
 camera.position.z = 20;
 const game = new Game({
+  systems: [levels, ui],
   scene,
   camera,
   touch: true,

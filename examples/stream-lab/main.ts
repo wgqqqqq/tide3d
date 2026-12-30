@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, AssetStream, GamePanel, type SceneLayout } from '@tide3d/engine';
+import { Game, levels, physics, models, ui, AssetStream, GamePanel, type SceneLayout } from '@tide3d/engine';
 import kit from '../skybreak/kit.glb';
 import { harbor } from './harbor';
 
@@ -10,6 +10,7 @@ camera.position.set(0, 4.1, 10);
 camera.lookAt(0, 1.45, 0);
 harbor(scene);
 const game = new Game({
+  systems: [levels, physics, models, ui],
   scene,
   camera,
   panelInput: true,

@@ -1,13 +1,13 @@
 // Beacon Run · collect the three sunstones before reaching the east gate.
 import * as THREE from '@tide3d/three';
-import { addPickup, Game } from '@tide3d/engine';
+import { addPickup, Game, physics, hud } from '@tide3d/engine';
 import { island, courier, stone } from './island';
 
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-8, 8, 5, -5, 0.1, 90);
 camera.position.set(4, 11, 19);
 camera.lookAt(0, 0.99, 0);
-const game = new Game({ scene, camera });
+const game = new Game({ systems: [physics, hud], scene, camera });
 
 const water = new THREE.MeshStandardMaterial({
   name: 'lagoon',

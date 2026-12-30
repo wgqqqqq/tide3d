@@ -7,7 +7,7 @@ export const ink = 0x0e1835,
   pink = 0xff8798;
 export const colors = [mint, gold, pink];
 
-export function table(level: Level, mode: number) {
+export function table(level: Level<'physics'>, mode: number) {
   const sun = new T.DirectionalLight(0xfff2da, 2.8);
   sun.position.set(-5, 9, 6);
   level.add(sun, new T.HemisphereLight(0xe4eeff, 0x9d91ff, 1.45));

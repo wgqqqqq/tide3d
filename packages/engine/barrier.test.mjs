@@ -18,13 +18,13 @@ const hook = registerHooks({
       : next(name, ctx);
   },
 });
-const { Game, NavGrid, GridNavigator } = await import('./index.js');
+const { Game, levels: levelsSystem, physics: physicsSystem, models: modelsSystem, NavGrid, GridNavigator } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
 function setup() {
-  const g = new Game({ scene: new T.Scene(), camera: new T.PerspectiveCamera() });
+  const g = new Game({ systems: [levelsSystem, physicsSystem, modelsSystem], scene: new T.Scene(), camera: new T.PerspectiveCamera() });
   let level;
   g.levels
     .add('lab', (l) => {

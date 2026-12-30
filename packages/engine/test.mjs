@@ -19,7 +19,7 @@ const loader = registerHooks({
     };
   },
 });
-const { Game, Goals, GamePanel, addPickup } = await import('./index.js');
+const { Game, levels: levelsSystem, physics: physicsSystem, ui: uiSystem, hud: hudSystem, Goals, GamePanel, addPickup } = await import('./index.js');
 loader.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideSeed = 42;
@@ -31,7 +31,7 @@ function setup(options = {}) {
   const player = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
   player.name = 'actor';
   scene.add(player);
-  const game = new Game({ scene, camera, gravity: 0, ...options });
+  const game = new Game({ systems: [levelsSystem, physicsSystem, uiSystem, hudSystem], scene, camera, gravity: 0, ...options });
   const body = game.physics.attach(player, { type: 'dynamic', collider: 'box' });
   return { game, scene, player, body, camera };
 }
@@ -349,7 +349,7 @@ test('explicit queries send local edits once, Rust propagates hierarchy and visi
   a.add(child);
   child.position.set(1, 2, 3);
   b.position.x = 5;
-  const game = new Game({ scene, camera: new THREE.PerspectiveCamera() }).start();
+  const game = new Game({ systems: [levelsSystem, physicsSystem, uiSystem, hudSystem], scene, camera: new THREE.PerspectiveCamera() }).start();
   const node = (snap, name) => snap.scene.find((o) => o.name === name);
   const first = game.snapshot();
   const ids = first.scene.map((o) => o.id);
@@ -419,7 +419,7 @@ test('explicit queries send local edits once, Rust propagates hierarchy and visi
 test('scene mirror follows body handoff, failed sync retry and explicit queries only', () => {
   const scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera();
-  const game = new Game({ scene, camera, gravity: 0 });
+  const game = new Game({ systems: [levelsSystem, physicsSystem, uiSystem, hudSystem], scene, camera, gravity: 0 });
   const parent = new THREE.Group(),
     box = new THREE.Mesh(new THREE.BoxGeometry());
   scene.add(parent);
@@ -468,7 +468,7 @@ test('save and restore explicit progress before attaching bodies, custom input q
     storage: { getItem: (key) => files.get(key), setItem: (key, text) => files.set(key, text) },
   };
   const open = () => {
-    const game = new Game({ progress: new Goals(), scene: new THREE.Scene(), ...options });
+    const game = new Game({ systems: [levelsSystem, physicsSystem, uiSystem, hudSystem], progress: new Goals(), scene: new THREE.Scene(), ...options });
     game.progress.add('deliver', { target: 2 });
     return game;
   };

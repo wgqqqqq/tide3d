@@ -12,7 +12,13 @@ import type { ThirdPersonController, ThirdPersonOptions } from './third-person.j
 import type { Combat, CombatOptions } from './combat.js';
 
 /** Register with one level. The level owns updates, inspection and teardown. */
-export function addBuildSite(level: Level, id: string, options: BuildSiteOptions): BuildSite;
+export function addBuildSite(level: Level<'physics'>, id: string, options: BuildSiteOptions): BuildSite;
+/** Non-solid pieces never create colliders. */
+export function addBuildSite(
+  level: Level,
+  id: string,
+  options: BuildSiteOptions & { pieces: Readonly<Record<string, { solid: false }>> },
+): BuildSite;
 export function addTrade(level: Level, id: string, options: TradeOptions): Trade;
 export function addLogistics(level: Level, id: string, options: LogisticsOptions): Logistics;
 export function addSettlement(level: Level, id: string, options?: SettlementOptions): Settlement;
@@ -35,7 +41,7 @@ export function addRPG(
   clock?: { enabled?: () => boolean },
 ): RPG;
 export function addThirdPerson(
-  level: Level,
+  level: Level<'physics'>,
   body: CharacterBody,
   options?: ThirdPersonOptions,
 ): ThirdPersonController;

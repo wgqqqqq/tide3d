@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Bloom, Game, GamePanel, SkyDome } from '@tide3d/engine';
+import { Bloom, Game, levels, ui, GamePanel, SkyDome } from '@tide3d/engine';
 import { shrine } from './shrine';
 
 const scene = new T.Scene();
@@ -9,6 +9,7 @@ camera.lookAt(0, 2.05, 0);
 scene.background = new T.Color(0x172043);
 const moon = shrine(scene);
 const game = new Game({
+  systems: [levels, ui],
   scene,
   camera,
   panelInput: true,

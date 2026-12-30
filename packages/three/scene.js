@@ -1670,6 +1670,102 @@ export class SceneSync {
   }
   #tree = new TransformSync();
   #batches = new Map();
+  #watchers = new WeakMap();
+  #drawing = false;
+  #retire = new Set();
+  #closed = false;
+
+  // A shared geometry, material or texture has one listener per renderer.
+  // Bindings belong to a batch generation, not its reusable draw key.
+  #watch(batch, resource, pass) {
+    if (!batch.backend.remove || !resource?.addEventListener) return;
+    // EventDispatcher lazily installs a listener table. Sealed imported
+    // objects without one are still evicted when absent from the next pass.
+    if (!resource._listeners && !Object.isExtensible(resource)) return;
+    if (!batch.owners.has(resource)) {
+      let record = this.#watchers.get(resource);
+      if (!record) {
+        const batches = new Set();
+        const release = () => {
+          if (this.#watchers.get(resource) !== record) return;
+          for (const member of batches) this.#retire.add(member);
+          if (!this.#drawing) this.#flush();
+        };
+        record = { batches, release };
+        this.#watchers.set(resource, record);
+        resource.addEventListener('dispose', release);
+      }
+      record.batches.add(batch);
+    }
+    batch.owners.set(resource, pass);
+  }
+
+  #unwatch(batch, keepPass) {
+    for (const [resource, pass] of batch.owners) {
+      if (pass === keepPass) continue;
+      batch.owners.delete(resource);
+      const record = this.#watchers.get(resource);
+      record.batches.delete(batch);
+      if (!record.batches.size) {
+        this.#watchers.delete(resource);
+        resource.removeEventListener('dispose', record.release);
+      }
+    }
+  }
+
+  // Environment and projector bind groups live outside the mesh batches.
+  #lights = new Map();
+  #trackLight(kind, texture, backend) {
+    const old = this.#lights.get(kind);
+    if (old?.texture === texture) return;
+    if (old) this.#unwatch(old);
+    const binding = { kind, texture, backend, owners: new Map() };
+    this.#lights.set(kind, binding);
+    this.#watch(binding, texture, this.#materialPass);
+  }
+
+  #remove(batch, counters) {
+    if (batch.kind) {
+      if (this.#lights.get(batch.kind) !== batch) return;
+      this.#lights.delete(batch.kind);
+      this.#unwatch(batch);
+      if (batch.kind === 'environment') {
+        this.#environment = null;
+        batch.backend.environment_image(0, 0, noPixels, false, false);
+      } else {
+        this.#projector = null;
+        batch.backend.projector_image(0, 0, noPixels, false);
+      }
+      counters.transferCalls++;
+      return;
+    }
+    if (this.#batches.get(batch.key) !== batch) return;
+    this.#batches.delete(batch.key);
+    this.#unwatch(batch);
+    if (batch.image) batch.image.refs--;
+    if (batch.surface) this.#surfaces.release(batch.backend, batch.surfaceRecords, counters);
+    counters.transferCalls++;
+    batch.backend.remove(batch.id);
+  }
+
+  #flush() {
+    if (!this.#retire.size) return;
+    this.invalidateSnapshot();
+    const pending = [...this.#retire];
+    this.#retire.clear();
+    const counters = { transferCalls: 0 };
+    for (const batch of pending) this.#remove(batch, counters);
+  }
+
+  dispose() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.invalidateSnapshot();
+    this.#committed = null;
+    for (const batch of this.#batches.values()) this.#retire.add(batch);
+    for (const light of this.#lights.values()) this.#retire.add(light);
+    this.#flush();
+  }
   #id = 0;
   #images = new Images();
   #surfaces = new SurfaceImages();
@@ -1694,6 +1790,7 @@ export class SceneSync {
       fail('SpotLight.map requires an RGBA8 2D texture and projector backend');
     if (!map.image?.width || !map.image?.height) return;
     const last = this.#projector;
+    this.#trackLight('projector', map, backend);
     if (
       last?.source === map.source &&
       last.version === map.source.version &&
@@ -1774,11 +1871,7 @@ export class SceneSync {
     const image = map?.image;
     if (!image?.width || !image.height || (map.isDataTexture && !image.data)) {
       if (map) counters.environmentMap = 'pending';
-      if (this.#environment) {
-        backend.environment_image(0, 0, noPixels, false, false);
-        counters.transferCalls++;
-        this.#environment = null;
-      }
+      if (this.#environment) this.#remove(this.#lights.get('environment'), counters);
       return;
     }
     const rotation = scene.environmentRotation;
@@ -1836,6 +1929,7 @@ export class SceneSync {
       counters.textureBytes += bytes.byteLength;
       counters.environmentBakes++;
     } else counters.textureReuses++;
+    this.#trackLight('environment', sourceMap, backend);
     if (current.intensity !== intensity || current.yaw !== yaw) {
       backend.environment_light(intensity, yaw);
       current.intensity = intensity;
@@ -1849,11 +1943,15 @@ export class SceneSync {
   draw(...args) {
     // Keep old subscriptions alive during re-extraction so common resources
     // only exchange tokens. Release even if submission fails or throws.
+    if (this.#closed || this.#drawing) throw Error('Inactive or reentrant scene submission');
     const previous = this.#snapshot?.guard;
+    this.#drawing = true;
     try {
       return this.#draw(...args);
     } finally {
+      this.#drawing = false;
       if (previous && previous !== this.#snapshot?.guard) previous.release();
+      this.#flush();
     }
   }
 
@@ -2043,6 +2141,8 @@ export class SceneSync {
     });
     const { sun, projector, caster } = selectLights(lights, shadows);
     if (projector?.isSpotLight) this.#syncProjector(backend, lights, projector);
+    if (this.#projector && !projector?.map?.image?.width)
+      this.#remove(this.#lights.get('projector'), counters);
     const view = viewData(scene, camera, background, lights, sun, caster, fast);
     this.#syncEnvironment(backend, scene, counters, objects);
     // Linear render targets must not receive the canvas sRGB conversion.
@@ -2072,6 +2172,7 @@ export class SceneSync {
     }
     counters.overlayMeshes = objects.length - worldCount;
     objects.forEach((object, index) => {
+      const original = object;
       const screen = index >= worldCount;
       const state = screen || sky === object ? 1 : visible?.[index];
       const override = screen || sky === object ? null : scene.overrideMaterial;
@@ -2379,10 +2480,28 @@ export class SceneSync {
         batchKey;
       let b = this.#batches.get(key);
       if (!b) {
-        b = { id: ++this.#id, objects: [] };
+        b = { id: ++this.#id, objects: [], key, owners: new Map(), backend };
         this.#batches.set(key, b);
       }
+      if (!b.objects.length || b.material !== m) {
+        this.#watch(b, override ?? original.material, pass);
+      }
       if (!b.objects.length) {
+        // The source can differ from a CPU-expanded primitive or shader bake.
+        this.#watch(b, original.geometry, pass);
+        if (original.isInstancedMesh) this.#watch(b, original, pass);
+        this.#watch(b, m.map, pass);
+        this.#watch(b, m.aoMap, pass);
+        if (surface) {
+          this.#watch(b, m.roughnessMap, pass);
+          this.#watch(b, m.metalnessMap, pass);
+          this.#watch(b, m.normalMap, pass);
+          this.#watch(b, m.emissiveMap, pass);
+          this.#watch(b, m.clearcoatNormalMap, pass);
+          this.#watch(b, m.transmissionMap, pass);
+          this.#watch(b, m.thicknessMap, pass);
+          this.#watch(b, m.alphaMap, pass);
+        }
         b.start = start;
         b.count = count;
         b.material = m;
@@ -2406,7 +2525,7 @@ export class SceneSync {
     let bytes = 0,
       triangles = 0,
       uploads = 0;
-    for (const [key, b] of this.#batches) {
+    for (const b of this.#batches.values()) {
       if (!b.objects.length) {
         // A mirror and the main camera often see disjoint terrain. Hide a
         // batch for the other view without rebuilding its mesh on return.
@@ -2421,13 +2540,10 @@ export class SceneSync {
           }
           continue;
         }
-        if (b.image) b.image.refs--;
-        if (b.surface) this.#surfaces.release(backend, b.surfaceRecords, counters);
-        counters.transferCalls++;
-        backend.remove(b.id);
-        this.#batches.delete(key);
+        this.#remove(b, counters);
         continue;
       }
+      this.#unwatch(b, pass);
       const mesh = b.objects[0];
       const replaced = geometry(
         backend,

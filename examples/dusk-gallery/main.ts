@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, SkyDome } from '@tide3d/engine';
+import { Game, ui, SkyDome } from '@tide3d/engine';
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(62, 1.6, 0.035, 110);
@@ -15,6 +15,7 @@ resize();
 window.addEventListener('resize', resize);
 document.body.appendChild(renderer.domElement);
 const game = new Game({
+  systems: [ui],
   scene,
   camera,
   renderer,

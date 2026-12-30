@@ -1,6 +1,6 @@
 // Immutable art shared by all three entrants. No movement, input or persistence.
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, physics, ui, GamePanel } from '@tide3d/engine';
 import {
   ball,
   beam,
@@ -218,7 +218,7 @@ export interface Reading {
   cells: number;
   uses: number;
 }
-function interfacePanels(game: Game) {
+function interfacePanels(game: Game<'ui'>) {
   function panel(x: number, y: number, w: number, h: number) {
     const p = new GamePanel(w, h);
     game.ui.mount(p, { x: x / 1280, y: y / 800, width: w / 1280, height: h / 800 });
@@ -262,6 +262,7 @@ export function relay() {
   camera.position.set(0.1, 3.5, 8.25);
   camera.lookAt(0.1, 1.24, 0);
   const game = new Game({
+    systems: [physics, ui],
     scene,
     camera,
     saveKey: 'relay.23.v2',

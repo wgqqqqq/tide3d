@@ -20,7 +20,7 @@ const {
   ColorGrade,
   SkyDome,
   Bloom,
-  Game,
+  Game, levels: levelsSystem, physics: physicsSystem, ui: uiSystem,
   GamePanel,
 } = await import('./index.js');
 hooks.deregister();
@@ -66,7 +66,7 @@ test('studio shadows, probe toggling and borrowed texture ownership', () => {
 
 test('a failed level restores the previous rig, a successful switch releases it once', () => {
   const scene = new T.Scene();
-  const { levels } = new Game({ scene, camera: new T.PerspectiveCamera() });
+  const { levels } = new Game({ systems: [levelsSystem, physicsSystem, uiSystem], scene, camera: new T.PerspectiveCamera() });
   levels.add('hall', (level) => {
     level.own(new StudioLighting(scene));
   });
@@ -182,7 +182,7 @@ test('the opt-in grade captures the HUD, resizes, restores the surface on error 
       if (fail) throw Error('submit');
     },
   };
-  const game = new Game({ scene, camera, renderer });
+  const game = new Game({ systems: [levelsSystem, physicsSystem, uiSystem], scene, camera, renderer });
   const hud = new GamePanel(40, 32);
   const remove = game.ui.mount(hud, { x: 0, y: 0, width: 0.5, height: 0.5 });
   const grade = (game.postProcess = new ColorGrade({ saturation: 0 }));
@@ -288,7 +288,7 @@ test('bloom filters in two directions, preserves UI and recycles its targets', (
       if (draws.length === fail) throw Error('GPU failure');
     },
   };
-  const game = new Game({ scene, camera, renderer });
+  const game = new Game({ systems: [levelsSystem, physicsSystem, uiSystem], scene, camera, renderer });
   const panel = new GamePanel(96, 64);
   const off = game.ui.mount(panel, { x: 0.2, y: 0.2, width: 0.5, height: 0.5 });
   const bloom = (game.postProcess = new Bloom());

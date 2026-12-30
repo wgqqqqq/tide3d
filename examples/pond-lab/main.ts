@@ -1,12 +1,12 @@
 import * as THREE from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, physics, ui, GamePanel } from '@tide3d/engine';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x105467);
 const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 60);
 camera.position.set(0, 7.8, 7);
 camera.lookAt(0, 0, 0.22);
-const game = new Game({ scene, camera, panelInput: true, touch: true,
+const game = new Game({ systems: [levels, physics, ui], scene, camera, panelInput: true, touch: true,
   keys: { KeyQ: 'small', KeyE: 'large' } });
 
 game.levels.add('frog-pond', level => {

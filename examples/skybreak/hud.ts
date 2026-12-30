@@ -10,7 +10,7 @@ function plate(p: GamePanel, x: number, y: number, w: number, h: number, color =
   for (let i = 0; i < 10; i++)
     p.rect(x + 10 - i, y + i, w - 10 + i, 1, color).rect(x, y + h - i - 1, w - 10 + i, 1, color);
 }
-export function hud(level: Level) {
+export function hud(level: Level<'ui'>) {
   const top = new GamePanel(1200, 142),
     keys = new GamePanel(1200, 74),
     result = new GamePanel(620, 290);

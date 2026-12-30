@@ -8,13 +8,15 @@
 
 [通行与镜头](../../examples/clearance-lab/README.md) · [模型展台](../../examples/scene-lab/README.md) · [多指输入](../../examples/input-lab/README.md) · [蛙鸣莲池](../../examples/pond-lab/README.md)
 
-[组件组合与卸载](COMPONENTS.md) · [第 35 轮迁移说明](../../docs/alpha-2-composition.zh-CN.md) · [第 34 轮迁移说明](../../docs/alpha-2-gameplay-boundaries.zh-CN.md) · [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
+[按需装配与迁移](../../docs/alpha-2-runtime.zh-CN.md) · [固定步与镜头顺序](SCHEDULER.md) · [组件组合与卸载](COMPONENTS.md) · [第 35 轮迁移说明](../../docs/alpha-2-composition.zh-CN.md) · [第 34 轮迁移说明](../../docs/alpha-2-gameplay-boundaries.zh-CN.md) · [架构基线](../../docs/architecture-rfc-v1.zh-CN.md) · [模拟协议](../../docs/simulation-protocol.md) · [示例](../../examples/alpha-1/main.ts)
 
 `Game` 直接使用 `@tide3d/three` 创建的场景、相机和物体。在 Tide3D 的 QuickJS 或 Web 宿主中运行同一份 TypeScript。物理世界由 Rust 持有。标准 three.js 场景仍可自行使用渲染器，采用 `Game` 时只启动一个循环。
 
+只需要输入和每步更新时，用 `new Game({ scene, camera })` 即可。额外能力按名字导入，传给 `systems`。TypeScript 会推断可用方法。下面的拾取示例只加载物理和计数器。
+
 ```ts
 import * as THREE from '@tide3d/three';
-import { Game, addPickup } from '@tide3d/engine';
+import { Game, physics, hud, addPickup } from '@tide3d/engine';
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
@@ -27,7 +29,7 @@ const gem = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshB
 gem.position.x = 2;
 scene.add(player, floor, gem);
 
-const game = new Game({ scene, camera });
+const game = new Game({ scene, camera, systems: [physics, hud] });
 game.physics.attach(floor, { type: 'static' });
 const body = game.physics.attach(player, { type: 'dynamic' });
 
@@ -42,6 +44,19 @@ game.hud.set('score', score);
 addPickup(game, gem, { onCollect: () => game.hud.set('score', ++score) });
 game.start();
 ```
+
+| 需要 | 加入 `systems` 的导出 | 用法 |
+| --- | --- | --- |
+| 关卡、角色与模板 | `levels` | `game.levels.add`、`game.actors`、`game.assets` |
+| 物理 | `physics` | `game.physics.attach`、`level.body` |
+| 模型与动画 | `models` | `game.models.load`、`game.loadScene` |
+| 面板、按钮 | `ui` | `game.ui.mount`。`panelInput: true` 也需要它 |
+| 数字计数器 | `hud` | `game.hud.set` |
+| 声音 | `audio` | `game.audio.play` |
+
+`level` 方法同时需要 `levels`。辅助函数可声明 `game: Game<'ui'>` 或 `level: Level<'physics'>`，只列出自己要用的能力。省略系统的 JS 调用会收到 `TIDE_MISSING_SYSTEM`。运行期载入的场景含碰撞体时还需要 `physics`。
+
+`game.stop()` 解除窗口输入和渲染循环，可再启动。退出时调用 `game.dispose()`，它会取消订阅，卸载当前关卡，释放模型和自建渲染器。先按需要调用 `save()`。传入的场景、相机、渲染器及应用自行创建的资源归调用方所有。
 
 ## 同一份 TS 在四个宿主上玩
 
@@ -84,7 +99,7 @@ level.onTick(() => {
 
 ## 关卡对象与动态通道
 
-在上例的 `game.start()` 前可以给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。
+在首例的 `systems` 加入导入的 `levels`，在 `game.start()` 前给北桥放置信使，按 E 让它通行。下面单独演示导航，带碰撞、存档和开门动画的版本见[风灯群岛](../../examples/beacon-isles/README.md)。
 
 ```ts
 import { NavGrid, GridNavigator } from '@tide3d/engine';
@@ -103,7 +118,7 @@ game.levels.add('port', level => {
 game.levels.go('port');
 ```
 
-- 构建时用 `level.find('courier')`，切换成功后用 `game.find('courier')` 和 `game.query('friend')`。`register` 不改变父子关系，ID 独立于 `name`。同一关卡内 ID 唯一。标签查询返回数组副本。`game.snapshot().scene` 和 `cargo tide inspect scene` 为登记过的节点提供 `gameIds`、`tags`。
+- 构建时用 `level.find('courier')`，切换成功后用 `game.find('courier')` 和 `game.query('friend')`。`register` 不改变父子关系。关卡字符串别名独立于 `name`，在同一关卡内唯一。`game.id(node)` 得到当前游戏内稳定的数字 ID，可传给 `game.find(id)` 查找当前关卡已注册的对象，或用 `game.physics.get(id)` 查物理体。存档请保存业务键。标签查询返回数组副本。`game.snapshot().scene` 和 `cargo tide inspect scene` 为登记过的节点提供 `gameIds`、`tags`。
 - `level.actor` 托管行为，无父节点的角色自动加入关卡。`level.onTick`、`level.afterPhysics`、`level.onInput`、`level.body` 和 `level.own` 随退出或构建失败清理。跨关卡角色可继续用 `game.actors.add`。
 - `NavGrid` 的四方向等权网格由 Rust 持有，最多 1,048,576 格。`path([x,z], [x,z])` 返回包含两端的最短路径，不可达返回 `null`。`setBlockedCells(cells, blocked)` 批量修改。`GridNavigator` 按父节点局部 XZ 行走，通过 `origin` 与 `cellSize` 映射网格，目标取最近格心。阻塞时为 `blocked`，网格变化会重规划。不要让动态物理或第二条巡逻路径同时控制该物体。
 - `prefab` 只支持静态模板。`spawn(level)` 克隆节点并共享几何、材质，独立改色要先克隆材质。`game.assets.release('sign')` 让模板退出缓存，禁止继续生成。最后一个所属关卡退出后调用可选的 `dispose(template)`。仅清理模板独占资源。`active`、`retired` 和 `released` 描述 JS 生命周期，GPU 的实际回收由后端决定。
@@ -290,11 +305,11 @@ node tools/agent/play.mjs examples/alpha-1/main.ts
 
 ## 时间、输入和场景
 
-- 在关卡构造期间注册 `level.onReady(() => { ... })`，在该关下一次物理提交后查询地形、附近物品或建造区。回调只执行一次，初始场景可在 tick 0 读取。提前退出会自动注销。它不会等待后续异步加载。
+- 在关卡构造期间注册 `level.onReady(() => { ... })`，在该关下一次固定步提交后查询地形、附近物品或建造区。回调只执行一次，初始场景可在 tick 0 读取。提前退出会自动注销。它不会等待后续异步加载。
 - `game.start()` 提交 tick 0，无积分、无输入。普通宿主绑定方向键、空格、E 和 R，对应 `left/right/up/down/jump/interact/restart`。触摸按钮或自定义控制器用 `game.input.set(action, pressed)` 将按下或释放排到下一步。定义自有画布时传入 `renderer`，自行管理尺寸。默认画布保持相机纵横比。用 `game.stop()` 停止监听和呈现，再次启动保留模拟状态。
 - `new Game({scene, camera, touch: true})` 开启触控。左半屏按住后从落点拖动，偏移超过该轴长度的 4% 时触发方向键，可斜向移动。右半屏按下触发 `interact`，两指可以同时操作。松手、取消或失焦会释放相应控制。Web 只在显式启用时接管画布指针。原生窗口按实际屏幕比例扩展视野，保留原有取景。
 - 固定步长 1/60 秒，`game.onTick(({tick,delta}) => …)` 在 Rust 积分前执行。按键边沿先到达 `input.on`。用 `input.pressed(action)` 查询这一步是否刚按下，同一步松开仍为真，在 `onTick` 和 `afterPhysics` 多次读取都有效。按住时从下一步起只剩 `input.held(action)` 为真。订阅返回取消函数。每帧运行 0 到 6 步，零步帧保留输入，失焦释放按键。
-- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新镜头或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，传感器回调和模型动画采样已完成。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
+- 移动用 `onTick`。需要按本步碰撞后的位置交互、更新姿态或存档，用 `game.afterPhysics(({ tick, delta }) => …)` 或 `level.afterPhysics`。此时网格已同步，传感器回调和模型动画采样已完成。需要读取控制器的最终镜头时用 `game.afterStep`。补步时每步各执行一次，tick 0 和零步帧不执行。见[在移动平台上记录落点](PHYSICS.md#在移动平台上记录落点)。
 - `body.move(x,z)` 设置持续水平速度，`applyImpulse(x,y,z)` 叠加速度，`teleport(x,y,z)` 以世界坐标瞬移并清零速度。默认竖直重力为 -18，平面玩法可传 `gravity: 0`。地板需显式挂接。
 - Rust 在首次提交时接管挂接物体的世界位置。SDK 把已完成步的结果换算回父节点下的局部位置。之后直接修改 `object.position` 会产生 `PHYSICS_OWNERSHIP`，同步时恢复。视觉旋转与缩放仍可修改。支持以物体原点为中心的轴对齐箱体。居中的 `BoxGeometry` 可自动取初始世界包围盒尺寸，其余对象传 `size: [宽,高,深]` 世界全长。改变碰撞尺寸时先 `body.destroy()` 再挂接，旧句柄的控制命令会抛出 `TIDE_STALE_HANDLE`。
 - `sensor` 仅报告进入和离开。一次性拾取用 `addPickup(level, mesh, { onCollect(item, actor) { … } })`。首次进入会先撤销挂接并隐藏网格，再通知游戏。同一步有多人进入时只消费一次。HUD 在相机左上角绘制非负整数计数器，按首次设置的顺序排列。暂不支持文本排版或点击。
@@ -324,10 +339,10 @@ game.onTick(() => {
 `Game` 默认只保存自定义 JSON 与用过的关卡组件。需要任务计数时，在创建时传入 `Goals`。下面沿用第一个例子的场景、相机与玩家。替换原有的 `new Game(...)` 并在启动前添加巡逻角色。靠近后按 E 推进任务。
 
 ```ts
-import { Game, Goals } from '@tide3d/engine';
+import { Game, Goals, levels, physics, hud } from '@tide3d/engine';
 
 const goals = new Goals().add('deliver');
-const game = new Game({ scene, camera, progress: goals });
+const game = new Game({ scene, camera, systems: [levels, physics, hud], progress: goals });
 const keeper = game.assets.spawn('keeper', () => new THREE.Mesh(new THREE.ConeGeometry(0.3, 1, 8)));
 keeper.position.x = 1;
 scene.add(keeper);
@@ -370,7 +385,7 @@ game.afterPhysics(() => {
 
 ## 动画、机关、界面与关卡
 
-[《潮汐秘境》](../../examples/tide-vault/main.ts) 用一个脚本运行在四个宿主。`diver` 是通过静态导入取得的 GLB 字节。下面的代码放在异步初始化函数内。
+[《潮汐秘境》](../../examples/tide-vault/main.ts) 用一个脚本运行在四个宿主。`diver` 是通过静态导入取得的 GLB 字节。这里需要 `systems: [levels, physics, models, ui, audio]`。下面的代码放在异步初始化函数内。
 
 ```ts
 const model = await game.models.load(diver);
@@ -403,13 +418,13 @@ game.levels.go('dock');
 
 ## 给 Game 加可点击的中文面板
 
-按钮只需 `panelInput: true`。面板可用 `level.mount(panel, { anchor: 'bottom-right', width: 0.22, margin: 0.04 })` 贴靠右下角并保持像素比例。`game.ui.bounds(panel)` 在呈现后返回实际显示的归一化矩形。参见[锚点与边距](CONTROLS.md)和[蛙鸣莲池](../../examples/pond-lab/main.ts)。
+按钮需要 `ui` 系统和 `panelInput: true`。面板可用 `level.mount(panel, { anchor: 'bottom-right', width: 0.22, margin: 0.04 })` 贴靠右下角并保持像素比例。`game.ui.bounds(panel)` 在呈现后返回实际显示的归一化矩形。参见[锚点与边距](CONTROLS.md)和[蛙鸣莲池](../../examples/pond-lab/main.ts)。
 
 启用 `touch: true, panelInput: true` 时，命中按钮的手指只发送按钮动作。其余手指在左半屏控制移动，右半屏触发 `interact`。数字坐标以左上角为原点。
 
 字体可以通过 `import font from './panel.ttf'` 引入。在第一次绘制前 `await game.ui.registerFont(font)`，再用 `panel.text('出发', 8, 8, { size: 24 })`。TTF/OTF 字节由打包器内联，注册在当前宿主中生效。需要变更已有面板时重绘文字。未注册字体时 Web 使用浏览器字体，iOS 使用 Core Text，其他原生端查找系统字体。缺少字形时请提供覆盖目标语言的字体。
 
-将面板挂到 `game.ui` 一次，普通渲染和截图都会带上它。构造 `new Game({ scene, camera, panelInput: true, keys: { KeyD: 'drop' } })` 后，点击投递按钮或按 D 均触发 `drop`。同一动作可绑定多个键。面板内部按像素绘制，挂载位置按视口比例指定。
+将面板挂到 `game.ui` 一次，普通渲染和截图都会带上它。构造 `new Game({ scene, camera, systems: [ui], panelInput: true, keys: { KeyD: 'drop' } })` 后，点击投递按钮或按 D 均触发 `drop`。同一动作可绑定多个键。面板内部按像素绘制，挂载位置按视口比例指定。
 
 ```ts
 import { GamePanel } from '@tide3d/engine'

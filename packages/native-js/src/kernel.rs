@@ -33,6 +33,7 @@ pub(super) fn bind<'js>(api: &Object<'js>, renderer: &Rc<RefCell<Host>>) -> rqui
                     .iter()
                     .map(|a| std::mem::size_of_val(*a))
                     .sum::<usize>();
+                let epoch = h.epoch;
                 drop(h);
                 let resource = Rc::new(RefCell::new(Some(kernel)));
                 let result = Object::new(ctx.clone())?;
@@ -41,6 +42,9 @@ pub(super) fn bind<'js>(api: &Object<'js>, renderer: &Rc<RefCell<Host>>) -> rqui
                 let dispatch = Rc::new(move |view: Option<(u32, u32, u32)>, steps: u32| {
                     let host = owner.upgrade().ok_or("Disposed renderer")?;
                     let mut h = host.borrow_mut();
+                    if epoch != h.epoch {
+                        return Err(String::from("Disposed renderer"));
+                    }
                     let mut slot_ref = handle.borrow_mut();
                     let kernel = slot_ref.as_mut().ok_or("Disposed kernel")?;
                     let size = match view {
@@ -77,7 +81,10 @@ pub(super) fn bind<'js>(api: &Object<'js>, renderer: &Rc<RefCell<Host>>) -> rqui
                         if words.as_raw().is_none() {
                             return Err(err("Detached kernel controls"));
                         }
-                        let host = owner.upgrade().ok_or_else(|| err("Disposed renderer"))?;
+                        let host = owner
+                            .upgrade()
+                            .filter(|h| h.borrow().epoch == epoch)
+                            .ok_or_else(|| err("Disposed renderer"))?;
                         let data: &[u32] = words.as_ref();
                         handle
                             .borrow()
@@ -97,7 +104,10 @@ pub(super) fn bind<'js>(api: &Object<'js>, renderer: &Rc<RefCell<Host>>) -> rqui
                     "read",
                     Func::from(move |ctx: Ctx<'js>| {
                         let err = |e: &str| Exception::throw_message(&ctx, e);
-                        let host = owner.upgrade().ok_or_else(|| err("Disposed renderer"))?;
+                        let host = owner
+                            .upgrade()
+                            .filter(|h| h.borrow().epoch == epoch)
+                            .ok_or_else(|| err("Disposed renderer"))?;
                         let words = handle
                             .borrow()
                             .as_ref()

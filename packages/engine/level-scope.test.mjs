@@ -24,12 +24,12 @@ const hook = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
+const { Game, physics: physicsSystem, levels: levelsSystem, ui: uiSystem, audio: audioSystem, models: modelsSystem } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
-const createGame = () => new Game({ scene: new Scene(), camera: new PerspectiveCamera() }).start();
+const createGame = () => new Game({ systems: [physicsSystem, levelsSystem, uiSystem, audioSystem, modelsSystem], scene: new Scene(), camera: new PerspectiveCamera() }).start();
 const patrol = { path: [[100, 0, 0]], speed: 1 };
 function press(game, action) {
   game.step([

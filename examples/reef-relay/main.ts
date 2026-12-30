@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, physics, models, audio, ui, GamePanel } from '@tide3d/engine';
 import fishBytes from '../data/reef.glb';
 import { reef, route } from './reef';
 
@@ -9,6 +9,7 @@ const camera = new T.OrthographicCamera(-9, 9, 5.625, -5.625, 0.1, 80);
 camera.position.set(0, 14, 16);
 camera.lookAt(0, 0.5, 0);
 const game = new Game({
+  systems: [levels, physics, models, audio, ui],
   scene,
   camera,
   gravity: 0,

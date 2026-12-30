@@ -18,12 +18,12 @@ const hook = registerHooks({
     };
   },
 });
-const { Game, NavGrid, addNPC, getNPC, huntQuest } = await import('./index.js');
+const { Game, levels: levelsSystem, NavGrid, addNPC, getNPC, huntQuest } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
 
-const createGame = () => new Game({ scene: new Scene(), camera: new PerspectiveCamera() }).start();
+const createGame = () => new Game({ systems: [levelsSystem], scene: new Scene(), camera: new PerspectiveCamera() }).start();
 
 function harbour({ data, enabled = () => true, combat = {}, persist = true } = {}) {
   const game = createGame();

@@ -1,7 +1,7 @@
 // Drag left or right on the left half of the screen, or use the arrow keys.
 // Tap the right half or press E to jump.
 import * as THREE from '@tide3d/three';
-import { Game } from '@tide3d/engine';
+import { Game, physics } from '@tide3d/engine';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x152b49);
@@ -13,7 +13,7 @@ const sun = new THREE.DirectionalLight(0xfff1cd, 1.6);
 sun.position.set(-3, 6, 4);
 scene.add(sun);
 
-const game = new Game({ scene, camera, touch: true });
+const game = new Game({ systems: [physics], scene, camera, touch: true });
 const floor = new THREE.Mesh(
   new THREE.BoxGeometry(11, 0.6, 3),
   new THREE.MeshStandardMaterial({ color: 0x149585 }),

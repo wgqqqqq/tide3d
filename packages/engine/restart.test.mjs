@@ -17,7 +17,7 @@ const hook = registerHooks({
     };
   },
 });
-const { Game, Goals } = await import('./index.js');
+const { Game, levels: levelsSystem, Goals } = await import('./index.js');
 hook.deregister();
 globalThis.__tideAgent = true;
 globalThis.__tideHost = { createSimulation: () => new Simulation() };
@@ -32,6 +32,7 @@ function memory() {
 
 function create(storage, saveKey = 'dock') {
   const game = new Game({
+    systems: [levelsSystem],
     progress: new Goals(),
     scene: new Scene(),
     camera: new PerspectiveCamera(),

@@ -230,6 +230,8 @@ if (process.env.TIDE_PREFAB_GPU === '1')
       'gameplay.js',
       'resource.js',
       'levels.js',
+      'lifecycle.js',
+      'identity.js',
       'progress.js',
       'scatter.js',
       'detail.js',

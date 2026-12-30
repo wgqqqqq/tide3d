@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { Game } from '@tide3d/engine';
+import { Game, ui } from '@tide3d/engine';
 import { route, Shift } from './dispatch';
 import { depot } from './depot';
 import { fleet } from './fleet';
@@ -12,6 +12,7 @@ renderer.setSize(1280, 800);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 const game = new Game({
+  systems: [ui],
   scene,
   camera,
   renderer,

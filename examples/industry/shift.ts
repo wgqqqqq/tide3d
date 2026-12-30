@@ -1,6 +1,6 @@
 import * as T from '@tide3d/three';
 import {
-  Game,
+  Game, levels,
   streamCells,
   type Level,
   type Settlement,
@@ -23,6 +23,7 @@ export function setup(id: string, fov = 54) {
   addEventListener('resize', resize);
   document.body.appendChild(renderer.domElement);
   const game = new Game({
+    systems: [levels],
     scene,
     renderer,
     camera,

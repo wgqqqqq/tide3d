@@ -14,20 +14,51 @@ export class Input {
 
   constructor(game) {
     this.#game = game;
+    // Only the host and the fixed-step scheduler can consume or clear input.
+    this.api = Object.freeze({
+      set: this.set.bind(this),
+      held: this.held.bind(this),
+      pressed: this.pressed.bind(this),
+      axis: this.axis.bind(this),
+      look: this.look.bind(this),
+      drag: this.drag.bind(this),
+      on: this.on.bind(this),
+      onRelease: this.onRelease.bind(this),
+    });
+  }
+
+  #live() {
+    if (!this.#game) throw Error('Input disposed');
+    return this.#game;
+  }
+
+  dispose() {
+    this.#game = undefined;
+    this.#queue.clear();
+    this.#held.clear();
+    this.#pressedThisTick.clear();
+    for (const actions of [this.#presses, this.#releases]) {
+      for (const listeners of actions.values()) listeners.clear();
+      actions.clear();
+    }
+    this.#dx = this.#dy = this.#pendingX = this.#pendingY = 0;
   }
 
   set(action, pressed) {
-    this.enqueue(this.#game.tick + 1, [{ action, pressed }]);
+    this.enqueue(this.#live().tick + 1, [{ action, pressed }]);
   }
 
   #listen(actions, action, callback) {
+    this.#live();
     if (typeof action !== 'string' || !action || typeof callback !== 'function')
       throw TypeError('Expected an input action and callback');
     if (!actions.has(action)) actions.set(action, new Set());
     const listeners = actions.get(action);
-    listeners.add(callback);
+    // Each subscription has its own slot, including a rebind inside consume().
+    const listener = (event) => callback(event);
+    listeners.add(listener);
     return () => {
-      if (listeners.delete(callback) && !listeners.size) actions.delete(action);
+      if (listeners.delete(listener) && !listeners.size) actions.delete(action);
     };
   }
 
@@ -58,11 +89,22 @@ export class Input {
   }
 
   drag(dx, dy) {
+    this.#live();
+    if (
+      !Number.isFinite(dx) ||
+      !Number.isFinite(dy) ||
+      !Number.isFinite(this.#pendingX + dx) ||
+      !Number.isFinite(this.#pendingY + dy)
+    )
+      throw TypeError('Expected finite drag deltas');
     this.#pendingX += dx;
     this.#pendingY += dy;
   }
 
   enqueue(next, events) {
+    this.#live();
+    // An invalid replay batch must not leave its valid prefix in the queue.
+    const edges = [];
     for (const { tick = next, action, pressed } of events) {
       if (
         !Number.isSafeInteger(tick) ||
@@ -72,8 +114,10 @@ export class Input {
         typeof pressed !== 'boolean'
       )
         throw new TypeError('Expected a future tick, action and boolean pressed');
-      this.edge(undefined, action, pressed, false, tick);
+      edges.push({ tick, action, pressed });
     }
+    for (const { tick, action, pressed } of edges)
+      this.edge(undefined, action, pressed, false, tick);
   }
 
   edge(source, action, pressed, cancelled = false, tick = this.#game.tick + 1) {
@@ -120,6 +164,7 @@ export class Input {
     if (!events) return;
     this.#queue.delete(tick);
     for (const { source, action, pressed, cancelled } of events) {
+      if (!this.#game) break;
       if (source?.mount?.removed) continue;
       const sources = this.#held.get(action);
       if (pressed) {
@@ -139,7 +184,15 @@ export class Input {
       if (!listeners) continue;
       const event = { tick, action, pressed };
       if (!pressed) event.cancelled = cancelled;
-      for (const fn of [...listeners]) if (listeners.has(fn)) fn(event);
+      Object.freeze(event);
+      for (const fn of [...listeners]) {
+        if (!listeners.has(fn)) continue;
+        const result = fn(event);
+        if (typeof result?.then === 'function') {
+          Promise.resolve(result).catch(() => {});
+          throw TypeError('Expected a synchronous input callback');
+        }
+      }
     }
   }
 }
@@ -154,10 +207,10 @@ const phases = {
 
 // Each finger keeps its original role until release. A mouse can drag on
 // either side when look is enabled, leaving the keyboard free for movement.
-function gestures(game, { touch, panelInput, look }) {
-  const { input, ui } = game;
+function gestures(input, ui, { touch, panelInput, look }) {
   const contacts = new Map();
   let stick, view;
+  let retired = false;
   function move(source, dx, dy, cancelled = false) {
     const directions = { left: dx < -0.04, right: dx > 0.04, up: dy < -0.04, down: dy > 0.04 };
     for (const [action, pressed] of Object.entries(directions)) {
@@ -167,6 +220,7 @@ function gestures(game, { touch, panelInput, look }) {
     }
   }
   function send(id, phase, x, y, mouse = false) {
+    if (retired) return;
     const point = contacts.get(id);
     if (phase === 'start') {
       if (point && !point.mount?.removed) return;
@@ -203,14 +257,15 @@ function gestures(game, { touch, panelInput, look }) {
     } else if (point === view) view = undefined;
     else if (point.hold !== false) input.edge(point, point.action, false, phase === 'cancel');
   }
-  function reset() {
+  function reset(stopping = false) {
+    retired ||= stopping;
     contacts.clear();
     stick = view = undefined;
   }
   return { send, reset, active: (id) => contacts.has(id) };
 }
 
-export function attachControls(game, options) {
+export function attachControls(game, options, input) {
   const keys = {
     __proto__: null,
     ArrowLeft: 'left',
@@ -222,19 +277,24 @@ export function attachControls(game, options) {
     KeyR: 'restart',
     ...options.keys,
   };
-  const { input } = game;
   const host = globalThis.__tideHost;
   const surface = game.renderer.domElement;
-  const pad = options.touch || options.look || options.panelInput ? gestures(game, options) : null;
+  const pad =
+    options.touch || options.look || options.panelInput
+      ? gestures(input, options.panelInput ? game.ui : undefined, options)
+      : null;
   const canvas = pad && !host?.native && surface?.addEventListener ? surface : null;
   const previous = canvas?.style?.touchAction;
+  let detached = false;
   const key = (event) => {
+    if (detached) return;
     const action = keys[event.code];
     if (!action || event.repeat || globalThis.document?.hidden) return;
     event.preventDefault?.();
     input.edge(event.code, action, event.type === 'keydown');
   };
   const blur = () => {
+    if (detached) return;
     pad?.reset();
     input.reset(false);
   };
@@ -243,7 +303,7 @@ export function attachControls(game, options) {
   };
   const bindings = { keydown: key, keyup: key, blur, pagehide: blur };
   const pointer = (event, type = event.type) => {
-    if (globalThis.document?.hidden) return;
+    if (detached || globalThis.document?.hidden) return;
     const mouse = event.pointerType === 'mouse';
     const id = mouse ? 'mouse' : (event.pointerId ?? 1);
     const phase = phases[type];
@@ -274,6 +334,8 @@ export function attachControls(game, options) {
   for (const [type, fn] of Object.entries(bindings)) globalThis.addEventListener?.(type, fn);
   globalThis.document?.addEventListener?.('visibilitychange', visibility);
   return () => {
+    if (detached) return;
+    detached = true;
     for (const [type, fn] of Object.entries(bindings)) globalThis.removeEventListener?.(type, fn);
     globalThis.document?.removeEventListener?.('visibilitychange', visibility);
     if (canvas) {
@@ -281,7 +343,7 @@ export function attachControls(game, options) {
       if (canvas.style) canvas.style.touchAction = previous;
     }
     if (host && pad && host.touch === pad.send) delete host.touch;
-    pad?.reset();
+    pad?.reset(true);
     input.reset(true);
   };
 }

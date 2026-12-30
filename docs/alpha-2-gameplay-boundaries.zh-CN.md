@@ -9,10 +9,10 @@
 普通 Three 场景照旧传给 `Game`。只需要传感器时，`level.body(mesh, { type: 'sensor', onEnter, onExit })` 就够了。一次性消费、具体任务、库存不足时是否允许拾取由应用选择。下面在已有场景中组合一个计数目标和巡逻角色，`player`、`beacon` 和 `guide` 是现有三维对象，`grid` 是已建好的寻路网格。
 
 ```ts
-import { Game, Goals, addNPC, addPickup } from '@tide3d/engine';
+import { Game, Goals, levels, physics, addNPC, addPickup } from '@tide3d/engine';
 
 const goals = new Goals().add('lit');
-const game = new Game({ scene, camera, progress: goals, saveKey: 'trail.v2' });
+const game = new Game({ scene, camera, systems: [levels, physics], progress: goals, saveKey: 'trail.v2' });
 game.levels.add('trail', level => {
   level.add(player, beacon);
   level.character(player);

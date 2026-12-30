@@ -59,7 +59,7 @@ function drawPad(p: GamePanel) {
   p.rect(94, 114, 20, 20, teal).rect(100, 120, 8, 8, mint);
 }
 
-export function makeHud(game: Game, level: Level) {
+export function makeHud(game: Game<'ui'>, level: Level<'ui'>) {
   // Pixel lettering is shared between the native and web hosts, without a font asset.
   const logo = new GamePanel(310, 116);
   const goal = new GamePanel(650, 104);

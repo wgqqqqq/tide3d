@@ -28,6 +28,7 @@ export interface SoundLayer {
 }
 
 export class GameAudio {
+  dispose(): void;
   constructor(listener?: AudioPoint);
   /** The game's camera by default. World X is right for fixed positions. */
   listener: AudioPoint;

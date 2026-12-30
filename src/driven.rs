@@ -786,6 +786,23 @@ impl DrivenRenderer {
         Ok(data.source.clone())
     }
 
+    pub(crate) fn clear_external(&mut self, device: &gpu::Device) {
+        self.batches = Vec::new();
+        self.workload.take();
+        self.grouped = grouped::Grouped::default();
+        self.post = None;
+        self.graph = FrameGraph::default();
+        self.raster.clear_view(device);
+    }
+
+    pub(crate) fn clear_projector(&mut self, device: &gpu::Device) {
+        self.raster.clear_projector(device);
+    }
+
+    pub(crate) fn clear_environment(&mut self, device: &gpu::Device) {
+        self.raster.clear_environment(device);
+    }
+
     pub(crate) fn remove_external(&mut self, id: u32) {
         if let Some(i) = self.batches.iter().position(|b| b.key == Key::External(id)) {
             self.batches.remove(i);

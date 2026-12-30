@@ -1,4 +1,4 @@
-import type { Camera, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
+import type { Camera, Material, Object3D, Scene, TideRenderer, Vector3 } from '@tide3d/three';
 import type { ComponentSnapshots } from './components.js';
 import type { SaveSnapshot, StorageAdapter, ProgressSource } from './progress.js';
 import { Actors, GameAssets } from './gameplay.js';
@@ -39,11 +39,12 @@ export type { SoundOptions, SoundLayer, AudioPoint, PlaybackOptions } from './au
 export { AnimationPlayer } from './animation.js';
 export { Goals } from './goals.js';
 export type { SaveSnapshot, StorageAdapter, ProgressSource };
-import { Levels } from './levels.js';
+import type { Levels } from './levels.js';
 import { Models } from './models.js';
 import { GameAudio } from './audio.js';
 import { GameUI } from './ui.js';
-export { Actors, GameAssets, Levels, Models, GameAudio, GameUI };
+export { Actors, GameAssets, Models, GameAudio, GameUI };
+export type { Levels };
 export type * from './building.js';
 export type * from './regions.js';
 export { Inventory } from './inventory.js';
@@ -69,7 +70,23 @@ export { NavGrid } from './navigation.js';
 
 type Vec = readonly [number, number, number];
 type Unsubscribe = () => void;
-export interface GameOptions {
+export type SystemName = 'levels' | 'physics' | 'models' | 'ui' | 'hud' | 'audio';
+declare const system: unique symbol;
+export interface GameSystem<K extends SystemName> {
+  readonly key: K;
+  readonly [system]: true;
+}
+export const levels: GameSystem<'levels'>;
+export const physics: GameSystem<'physics'>;
+export const models: GameSystem<'models'>;
+export const ui: GameSystem<'ui'>;
+export const audio: GameSystem<'audio'>;
+export const hud: GameSystem<'hud'>;
+export type GameOptions<K extends SystemName = never> = GameSetup<K> &
+  ([K] extends [never] ? unknown : { systems: readonly GameSystem<K>[] });
+interface GameSetup<K extends SystemName> {
+  /** Explicit imports. Omit for a game without simulation or presentation plugins. */
+  systems?: readonly GameSystem<K>[];
   scene: Scene;
   camera: Camera;
   /** Y acceleration in units/s². Defaults to -18. Set to 0 for planar motion. */
@@ -83,7 +100,7 @@ export interface GameOptions {
   /** Add or override KeyboardEvent.code bindings. Keys may share an action. */
   keys?: Readonly<Record<string, string>>;
   /** Press a mounted GamePanel button before routing remaining fingers to movement/interact. */
-  panelInput?: boolean;
+  panelInput?: 'ui' extends K ? boolean : false;
   /** Defaults to a synchronous storage adapter supplied by the host, if any. */
   storage?: StorageAdapter;
   saveKey?: string;
@@ -106,6 +123,7 @@ export interface GameInput {
   axis(): [number, number];
   /** Drag delta this simulation tick in fractions of viewport width and height, positive right/down. */
   look(): [number, number];
+  drag(dx: number, dy: number): void;
   /** Fires when the last source releases the action, including cancellation and blur. */
   onRelease(
     action: string,
@@ -173,7 +191,7 @@ export type PickupOptions<T extends Object3D = Object3D> = BoxShape & {
   onCollect?: (item: Body<T>, actor: Body) => void;
 };
 export function addPickup<T extends Object3D>(
-  owner: Game | import('./levels.js').Level, object: T, options?: PickupOptions<T>
+  owner: Game<'physics'> | import('./levels.js').Level<'physics'>, object: T, options?: PickupOptions<T>
 ): Body<T>;
 export interface RampBodyOptions extends QueryLayer {
   type: 'static';
@@ -247,6 +265,7 @@ export interface GamePhysics {
   readonly tick: number;
   readonly size: number;
   get<T extends Object3D>(object: T): Body<T> | undefined;
+  get(id: number): Body | undefined;
   readonly bridge: Readonly<GameSnapshot['bridge']>;
   character<T extends Object3D>(object: T, options?: CharacterOptions): CharacterBody<T>;
   kinematic<T extends Object3D>(object: T, options?: KinematicOptions): KinematicBody<T>;
@@ -333,8 +352,37 @@ export interface GameSnapshot extends ComponentSnapshots {
   };
   bridge: { calls: number; bytes: number };
 }
-export class Game {
-  constructor(options: GameOptions);
+export const Game: {
+  new <K extends SystemName = never>(options: GameOptions<K>): Game<K>;
+};
+/** Inferred from the selected systems. Shared helpers may declare the subset they need. */
+export type Game<K extends SystemName = never> = GameCore & Pick<
+  GameServices<K>,
+  K | ('levels' extends K ? 'assets' | 'actors' | 'find' | 'query' : never) |
+    ('models' extends K ? 'loadScene' : never)
+>;
+
+interface GameServices<K extends SystemName> {
+  readonly physics: GamePhysics;
+  readonly hud: GameHud;
+  readonly assets: GameAssets;
+  readonly actors: Actors;
+  readonly levels: Levels<K>;
+  readonly models: Models;
+  readonly audio: GameAudio;
+  readonly ui: GameUI;
+  /** Preload a validated level layout and its static GLB templates. */
+  loadScene(
+    layout: SceneLayout | { version: number; nodes: readonly { id: string }[] },
+    files?: Readonly<Record<string, Uint8Array | ArrayBuffer>>,
+  ): Promise<SceneAsset>;
+  /** Look up a stable ID registered in the active level. */
+  find(id: string | number): Object3D | undefined;
+  /** A fresh array of objects in tag registration order in the active level. */
+  query(tag: string): Object3D[];
+}
+
+interface GameCore {
   readonly scene: Scene;
   readonly camera: Camera;
   readonly renderer?: TideRenderer;
@@ -347,20 +395,7 @@ export class Game {
   readonly events: readonly GameEvent[];
   readonly diagnostics: readonly GameDiagnostic[];
   readonly input: GameInput;
-  readonly physics: GamePhysics;
-  readonly hud: GameHud;
   readonly progress?: ProgressSource;
-  readonly assets: GameAssets;
-  readonly actors: Actors;
-  readonly levels: Levels;
-  readonly models: Models;
-  readonly audio: GameAudio;
-  readonly ui: GameUI;
-  /** Preload a validated level layout and its static GLB templates. */
-  loadScene(
-    layout: SceneLayout | { version: number; nodes: readonly { id: string }[] },
-    files?: Readonly<Record<string, Uint8Array | ArrayBuffer>>,
-  ): Promise<SceneAsset>;
   /** Synchronous. Cannot nest checkpoint operations or save during a level transition. */
   save<T = null>(data?: T): SaveSnapshot<T>;
   /** Select a checkpoint before entering a level. Throws during levels.go() or levels.clear(). */
@@ -372,10 +407,8 @@ export class Game {
    * of initial without resetting the tick or rebuilding the current level.
    * Throws before writing if called during levels.go() or levels.clear(). */
   restart<T>(initial: T): T;
-  /** Look up a stable ID registered in the active level. */
-  find(id: string): Object3D | undefined;
-  /** A fresh array of objects in tag registration order in the active level. */
-  query(tag: string): Object3D[];
+  /** Stable for this game and object identity. Never persisted as a level alias. */
+  id(value: Object3D | Material): number;
   worldPosition(object: Object3D, target?: Vector3): Vector3;
   worldPositions(objects: readonly Object3D[]): Vector3[];
   /** After input, before physics. Read the previous pose and submit this tick's motion. */
@@ -383,8 +416,12 @@ export class Game {
   /** Once per fixed tick after physics events and automatic animation sampling, starting at tick 1.
    * Read the resolved pose for interactions and saves. Motion commands apply next tick. */
   afterPhysics(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
+  /** After all automatic cameras. Use to observe the final fixed-step pose. */
+  afterStep(callback: (step: { tick: number; delta: number }) => void): Unsubscribe;
   start(): this;
   stop(): void;
+  /** Terminal, idempotent teardown. Supplied scenes, cameras and renderers are borrowed. */
+  dispose(): void;
   step(events?: readonly ActionEvent[]): void;
   /** Queue input and run 0–6 simulation ticks without presentation.
    * In fixed-step callbacks, only advance(0, events) is allowed. It queues input for future ticks. */

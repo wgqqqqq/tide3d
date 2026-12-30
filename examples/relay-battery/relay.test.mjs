@@ -16,7 +16,7 @@ const hook = registerHooks({
       : next(name, context);
   },
 });
-const { Game } = await import('../../packages/engine/index.js');
+const { Game, levels: levelsSystem, physics: physicsSystem } = await import('../../packages/engine/index.js');
 const { relayBattery } = await import('./relay.ts');
 hook.deregister();
 globalThis.__tideAgent = true;
@@ -25,7 +25,7 @@ globalThis.__tideHost = { createSimulation: () => new Simulation() };
 const pad = [0, 0], other = [2, 0];
 
 function start(t, checkpoint) {
-  const game = new Game({ scene: new T.Scene(), camera: new T.PerspectiveCamera() });
+  const game = new Game({ systems: [levelsSystem, physicsSystem], scene: new T.Scene(), camera: new T.PerspectiveCamera() });
   if (checkpoint) game.load(JSON.parse(checkpoint));
   let station, level;
   game.levels.add('camp', (current) => {

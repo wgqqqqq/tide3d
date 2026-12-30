@@ -67,6 +67,12 @@ For strict TypeScript use `"paths": { "three": ["./node_modules/@tide3d/three/in
 - Use r188's GLTFLoader and AnimationMixer for self-contained, supported GLBs. On WebGPU and native wgpu, standard four-weight skins with normalized weights and normals keep their rest pose resident. Only changed joint matrices cross the bridge on subsequent poses. Morph targets, custom deformation, packed normal/tint combinations and unsupported streams retain the CPU path. Dynamic indexed triangle lists with stable attributes can update indices independently. Observe `gpuSkins`, `poseUpdates`, `poseBytes`, `indexUpdates`, `indexBytes` and `geometryBytes` in `renderer.info.tide`. Geometry bytes include index updates, but exclude joint palettes. Physically based lighting is approximate.
 - The browser adapter requires WebGPU. Opaque canvas, 4× MSAA for lit scenes, single-sample direct shader passes, sRGB output and optional ACES filmic or Neutral tone mapping. No raw GL API, general GLSL pipeline, material arrays, line strips, or per-material reflections in this adapter yet. Some unsupported combinations throw and some material properties have no effect. Test against your scene before migrating.
 
+### Resource lifetime
+
+Call `geometry.dispose()`, `material.dispose()`, `texture.dispose()` or `instancedMesh.dispose()` when the last application owner is done. Each renderer listening to that resource retires its dependent batches. Shared surface images and shader programs stay cached until their last binding is released. Reusing a disposed resource in a later render creates fresh bindings. Removing a mesh from the scene leaves application ownership unchanged. The next ordinary render evicts absent batches. Sealed objects without a listener table rely on that eviction or renderer disposal.
+
+Call `renderer.dispose()` to detach this renderer's listeners and release its batches and target passes. Other Web renderers can keep using the same JS objects. A QuickJS scene owns one live GPU view. A replacement renderer can connect after the last submitted frame has been encoded. The host keeps reusable device pipelines. wgpu manages in-flight work, so disposal gives no guarantee of an immediate drop in reported VRAM.
+
 ### Directional lights and shadows
 
 Enable shadows and mark one directional light with `castShadow`. It becomes the primary light even when a fill light comes first. Add the light's target to the scene if it should follow a parent transform.

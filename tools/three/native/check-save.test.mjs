@@ -8,10 +8,10 @@ import { test } from 'node:test';
 
 function entry(load = 'game.load()') {
   return `
-    import { Game } from '@tide3d/engine';
+    import { Game, audio } from '@tide3d/engine';
     import { Scene, PerspectiveCamera } from '@tide3d/three';
     const scene = new Scene();
-    const game = new Game({ scene, camera: new PerspectiveCamera(), saveKey: '灯塔',
+    const game = new Game({ systems: [audio], scene, camera: new PerspectiveCamera(), saveKey: '灯塔',
       keys: { KeyD: 'right', KeyP: 'save' } });
     const state = scene.userData.trial = ${load} ?? { x: 0, uses: 0, presses: 0 };
     game.input.on('right', () => state.presses++);
@@ -73,10 +73,10 @@ test('QuickJS saves on a keyboard edge and a fresh process restores before tick 
 
 test('wait for initialization registered on renderer.ready just after start', async (t) => {
   const source = `
-    import { Game } from '@tide3d/engine';
+    import { Game, audio } from '@tide3d/engine';
     import { Scene, PerspectiveCamera } from '@tide3d/three';
     const scene = new Scene();
-    const game = new Game({ scene, camera: new PerspectiveCamera(), saveKey: '灯塔',
+    const game = new Game({ systems: [audio], scene, camera: new PerspectiveCamera(), saveKey: '灯塔',
       keys: { KeyP: 'save' } });
     game.start();
     game.renderer.ready.then(() => {

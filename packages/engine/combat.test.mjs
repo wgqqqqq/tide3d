@@ -19,7 +19,7 @@ const hook = registerHooks({
     return { url, shortCircuit: true };
   },
 });
-const { addCombat, Game } = await import('./index.js');
+const { addCombat, Game, levels: levelsSystem } = await import('./index.js');
 hook.deregister();
 
 const enemy = { hp: 2, range: 2, damage: 2, windupTicks: 2, cooldownTicks: 1 };
@@ -136,7 +136,7 @@ test('bad rules and inputs never advance cooldowns or replace a lock', () => {
 });
 
 test('level rollback and same-level restart dispose only the retired battle', () => {
-  const { levels } = new Game({ scene: new Scene(), camera: new PerspectiveCamera() });
+  const { levels } = new Game({ systems: [levelsSystem], scene: new Scene(), camera: new PerspectiveCamera() });
   let active, broken;
   levels.add('arena', (level) => {
     active = addCombat(level, rules);
@@ -161,7 +161,7 @@ test('level rollback and same-level restart dispose only the retired battle', ()
 
 test('held shots and a short dodge produce the same ticks at 30 and 120 Hz', () => {
   function replay(hz) {
-    const game = new Game({ scene: new Scene(), camera: new PerspectiveCamera() });
+    const game = new Game({ systems: [levelsSystem], scene: new Scene(), camera: new PerspectiveCamera() });
     const trace = [];
     game.levels.add('arena', (level) => {
       const combat = addCombat(level, {

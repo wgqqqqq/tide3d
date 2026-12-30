@@ -46,7 +46,7 @@ function replay() {
     if (current !== ticks) throw Error('Incomplete replay');
     if (ticks) snapshots.push(game.snapshot());
     const { events, diagnostics } = snapshots.at(-1);
-    profile.simulationBridge = { ...game.physics.bridge };
+    profile.simulationBridge = snapshots.at(-1).bridge;
     globalThis.__tideReplayProbe = { snapshots, events, diagnostics, profile };
   }
   while (current < ticks - profile.steppedFrames) step();

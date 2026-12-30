@@ -1,6 +1,6 @@
 /// <reference path="./assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, physics, audio, ui, GamePanel } from '@tide3d/engine';
 import { forgeMaps } from '../forge-lab/textures';
 import latch from './clack.wav';
 
@@ -8,7 +8,7 @@ const scene = new T.Scene();
 const camera = new T.OrthographicCamera(-8.8, 8.8, 5.5, -5.5, 0.1, 90);
 camera.position.set(5, 10, 23);
 camera.lookAt(0, 1, 0);
-const game = new Game({ scene, camera, touch: true, panelInput: true });
+const game = new Game({ systems: [levels, physics, audio, ui], scene, camera, touch: true, panelInput: true });
 game.audio.load('latch', latch, { volume: 0.62 });
 scene.background = new T.Color(0x11203a);
 const sun = new T.DirectionalLight(0xffede0, 3);

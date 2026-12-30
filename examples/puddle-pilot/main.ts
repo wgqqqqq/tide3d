@@ -1,10 +1,10 @@
 // Puddle Pilot • seven precision jumps on a water-lily pond
 import * as T from '@tide3d/three'
-import { Game, GamePanel } from '@tide3d/engine'
+import { Game, levels, physics, audio, ui, GamePanel } from '@tide3d/engine'
 
 const scene = new T.Scene()
 const camera = new T.PerspectiveCamera(39, 16/9, .1, 75)
-const game = new Game({ scene, camera, touch: true, panelInput: true })
+const game = new Game({ systems: [levels, physics, audio, ui], scene, camera, touch: true, panelInput: true })
 const tau = Math.PI*2, sin = Math.sin, cos = Math.cos
 scene.background = new T.Color(0x9be5d3)
 scene.fog = new T.Fog(0x96e1d4, 16, 32)

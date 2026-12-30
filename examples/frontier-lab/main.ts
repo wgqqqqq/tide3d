@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { addBuildSite, Game, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
+import { addBuildSite, Game, levels, physics, models, ui, GamePanel, AssetStream, NavGrid, type SaveSnapshot } from '@tide3d/engine';
 import kit from '../skybreak/kit.glb';
 import { lodge, shore } from './island';
 
@@ -9,6 +9,7 @@ const camera = new T.PerspectiveCamera(36, 1.6, 0.1, 90);
 const sun = shore(scene);
 const cabin = lodge();
 const game = new Game({
+  systems: [levels, physics, models, ui],
   saveKey: 'frontier-lab.v2',
   scene,
   camera,

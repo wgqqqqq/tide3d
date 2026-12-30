@@ -41,7 +41,7 @@ export interface ThirdPersonInput {
 }
 
 export class ThirdPersonController {
-  constructor(game: Game, body: CharacterBody, options?: ThirdPersonOptions);
+  constructor(game: Game<'physics'>, body: CharacterBody, options?: ThirdPersonOptions);
   /** Disabling stops horizontal input and freezes the camera. Physics continues. */
   enabled: boolean;
   readonly yaw: number;

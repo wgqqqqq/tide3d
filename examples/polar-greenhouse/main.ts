@@ -1,5 +1,5 @@
 import * as THREE from '@tide3d/three'
-import {Game, Bloom} from '@tide3d/engine'
+import {Game, audio, ui, Bloom} from '@tide3d/engine'
 import {initial,step,type State} from './station'
 import {landscape} from './sky'
 import {facility} from './facility'
@@ -19,6 +19,7 @@ document.body.appendChild(renderer.domElement)
 const scene=new THREE.Scene()
 const camera=new THREE.PerspectiveCamera(48,1.6,.12,154)
 const game=new Game({
+  systems: [audio, ui],
   scene,camera,renderer,saveKey:'polar-garden-07-v2',
   keys:{KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',KeyE:'interact',KeyP:'save',KeyR:'restart',
     KeyQ:'dispatch',KeyX:'cancel'}

@@ -4,7 +4,7 @@ import type { Object3D } from '@tide3d/three';
 
 type Repair = 'idle' | 'reserved' | 'complete';
 
-export function relayBattery(level: Level, model: Object3D) {
+export function relayBattery(level: Level<'physics'>, model: Object3D) {
   const bag = addRPG(level, 'pack', {
     items: { battery: {} },
     drops: { starter: { items: { battery: 1 } } },

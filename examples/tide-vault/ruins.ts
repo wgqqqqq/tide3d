@@ -2,7 +2,7 @@ import * as T from '@tide3d/three';
 import type { Level } from '@tide3d/engine';
 
 // Every resource here belongs to this island. The player and save slot survive travel.
-export function ruins(level: Level, night: boolean) {
+export function ruins(level: Level<'physics'>, night: boolean) {
   const root = level.root;
   const side = night ? -1 : 1;
   const stone = night ? 0x74588f : 0xe6be8c,

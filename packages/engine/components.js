@@ -1,6 +1,6 @@
 // Optional Level bindings. The host knows only lifecycle, observation and
 // checkpoint hooks. Importing a component never registers it globally.
-import { levelHost, inspectGroup, sceneScope } from './levels.js';
+import { levelHost, inspectGroup, sceneScope } from './lifecycle.js';
 import { buildSite } from './building.js';
 import { Party } from './party.js';
 import { RPG } from './rpg.js';

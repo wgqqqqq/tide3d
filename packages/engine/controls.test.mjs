@@ -20,7 +20,7 @@ const hooks = registerHooks({
     };
   },
 });
-const { Game, GamePanel } = await import('./index.js');
+const { Game, levels: levelsSystem, audio: audioSystem, ui: uiSystem, GamePanel } = await import('./index.js');
 hooks.deregister();
 
 const hostScript = readFileSync(new URL('../native-js/src/host.js', import.meta.url), 'utf8');
@@ -45,6 +45,7 @@ function setup(t, native = true) {
   const canvas = document.createElement('canvas');
   canvas.getBoundingClientRect = () => ({ left: 20, top: 10, width: 400, height: 200 });
   const game = new Game({
+    systems: [levelsSystem, audioSystem, uiSystem],
     scene: new Scene(),
     camera: new PerspectiveCamera(),
     renderer: { domElement: canvas, setAnimationLoop() {} },
@@ -415,4 +416,51 @@ test('anchored holds survive a projection change and an interruption clears stal
   game.stop();
   game.ui.clear();
   panel.dispose();
+});
+
+test('the last step observer belongs to its component and level', (t) => {
+  const { game } = setup(t);
+  const seen = [];
+  game.levels.add('assembly', (level) => {
+    const read = ({ tick }) => seen.push(tick);
+    const release = level.afterStep(read);
+    level.use('preview', (scope) => {
+      scope.afterStep(read);
+      scope.afterPhysics(({ tick }) => {
+        if (tick === 2) scope.dispose();
+      });
+    });
+    level.onTick(({tick}) => { if (tick === 3) release(); });
+  });
+  game.levels.go('assembly');
+  game.advance(3 / 60);
+  game.levels.clear();
+  game.step();
+  assert.deepEqual(seen, [1, 1, 2]);
+});
+
+test('a detached host callback cannot affect a restarted game', (t) => {
+  const { game, __tideHost: host } = setup(t);
+  const send = host.touch;
+  game.stop();
+  game.start();
+  assert.notEqual(host.touch, send);
+  send(12, 'start', 0.8, 0.4);
+  send(12, 'move', 0.7, 0.6);
+  game.step();
+  assert.deepEqual(game.input.look(), [0, 0]);
+  game.stop();
+});
+
+test('a ready callback must settle synchronously even in a game without physics', (t) => {
+  const { game } = setup(t);
+  game.levels.add('test', (level) => {
+    level.onReady(async () => { throw Error('late ready'); });
+  });
+  game.levels.go('test');
+  assert.throws(() => game.step(), /synchronous ready/);
+  assert.equal(game.tick, 1);
+  game.step();
+  assert.equal(game.tick, 2);
+  game.stop();
 });

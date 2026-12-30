@@ -13,12 +13,12 @@ const hooks = registerHooks({
     };
   },
 });
-const { Game } = await import('./index.js');
-const { physicsReady } = await import('./levels.js');
+const { Game, levels: levelsSystem } = await import('./index.js');
+const { physicsReady } = await import('./lifecycle.js');
 hooks.deregister();
 
 function create(levels) {
-  const game = new Game({ scene: new Scene(), camera: new PerspectiveCamera() });
+  const game = new Game({ systems: [levelsSystem], scene: new Scene(), camera: new PerspectiveCamera() });
   game.load({ version: 2, data: null, levels });
   return game;
 }

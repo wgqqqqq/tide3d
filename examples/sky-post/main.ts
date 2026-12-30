@@ -1,6 +1,6 @@
 // Press Space or click the drop button when the guide turns green.
 import * as THREE from '@tide3d/three';
-import { Goals, Game, GamePanel, GameSession } from '@tide3d/engine';
+import { Goals, Game, audio, ui, GamePanel, GameSession } from '@tide3d/engine';
 import { harbor } from './harbor';
 
 const scene = new THREE.Scene();
@@ -8,7 +8,7 @@ const camera = new THREE.OrthographicCamera(-10, 10, 6.25, -6.25, 0.1, 80);
 camera.position.set(0, 9, 23);
 camera.lookAt(0, 0, 0);
 const goals = new Goals();
-const game = new Game({ progress: goals, scene, camera, saveKey: 'sky-post.v2' });
+const game = new Game({ systems: [audio, ui], progress: goals, scene, camera, saveKey: 'sky-post.v2' });
 const stops = [-5.7, 0, 5.7];
 goals.add('deliveries', { target: stops.length });
 function resetDeliveries() {

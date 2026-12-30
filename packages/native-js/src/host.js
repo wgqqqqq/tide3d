@@ -215,14 +215,30 @@
     createSimulation: () => __native.createSimulation(),
     init() {},
     connect() {
+      // Logic-only runs can initialize games but never own a GPU view.
+      if (!__native.render) return { ...__native, adapter: () => 'Headless', free() {} };
       if (connected) throw Error('Only one renderer per native scene is supported');
-      connected = true;
+      if (!__native.renderer_available()) throw Error('Wait for the previous frame to present');
+      const lease = {};
+      connected = lease;
       return {
         ...__native,
+        // A late dispose callback from a previous renderer cannot retire an
+        // ID that was reused by a new owner of this host.
+        remove(id) {
+          if (connected === lease) __native.remove(id);
+        },
+        target_release(id) {
+          if (connected === lease) __native.target_release(id);
+        },
         uploadImage: (id, vertices, indices, w, h, source, mapId) =>
           source.upload(id, vertices, indices, w, h, mapId),
         adapter: () => __native.adapterName,
-        free() {},
+        free() {
+          if (connected !== lease) return;
+          connected = false;
+          __native.release_renderer();
+        },
         sync: (id, slot, world, matrices, colors) =>
           __native.sync(id, slot, Float32Array.from(world), matrices, colors),
         render: (width, height, view, palette) =>

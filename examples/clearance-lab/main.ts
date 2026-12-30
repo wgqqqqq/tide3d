@@ -1,10 +1,11 @@
 import * as T from '@tide3d/three';
-import { addThirdPerson, Game, GamePanel } from '@tide3d/engine';
+import { addThirdPerson, Game, levels, physics, ui, GamePanel } from '@tide3d/engine';
 import { dock } from './dock';
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(37, 1.6, 0.08, 90);
 const game = new Game({
+  systems: [levels, physics, ui],
   scene,
   camera,
   panelInput: true,
@@ -88,7 +89,7 @@ game.levels.add('dock', (level) => {
     leaves.forEach((gate, i) => gate.moveTo(0, 1, (i ? 1 : -1) * (1.2 + width / 2)));
     rig.update({ axis: [0, 0] });
   });
-  level.afterPhysics(() => {
+  level.afterStep(() => {
     // Probe the new gate and read the camera after its follow callback.
     age = Math.abs(width - gaps[mode]) < 0.001 ? age + 1 : 0;
     const ray = game.physics.raycast(origin, forward, query);

@@ -1,0 +1,124 @@
+import { Vector3 } from '@tide3d/three';
+
+// SceneState v1 uses positive, exactly representable Float32 IDs. Never recycle
+// a number in the same game: a detached object may return after many levels.
+// Only live registrants (level, physics) retain strong node references.
+export class ObjectIds {
+  #ids = new WeakMap();
+  #next = 1;
+
+  live() {
+    if (!this.#ids) throw Error('Scene identity disposed');
+  }
+
+  get(object) {
+    this.live();
+    return this.#ids.get(object);
+  }
+
+  id(object) {
+    const known = this.get(object);
+    if (known !== undefined) return known;
+    if (!object || typeof object !== 'object') throw TypeError('Expected an object for identity');
+    if (this.#next > 0xffffff) throw RangeError('TIDE_SCENE_ID: exhausted 24-bit IDs');
+    const id = this.#next++;
+    this.#ids.set(object, id);
+    return id;
+  }
+
+  dispose() {
+    this.#ids = undefined;
+  }
+}
+
+// This is the query mirror only. It never drives rendering or advances physics.
+// Retain only numeric rows, comparing the exact Float32 values sent to Rust.
+export class SceneIdentity extends ObjectIds {
+  #rows = new Map();
+
+  dispose() {
+    this.#rows.clear();
+    super.dispose();
+  }
+
+  read(scene, tick, simulation) {
+    this.live();
+    const rows = new Map(),
+      offsets = new Map();
+    const changes = { added: [], updated: [], removed: [] };
+    scene.traverse((object) => {
+      if (object.matrixAutoUpdate) object.updateMatrix();
+      const id = this.id(object);
+      const parent = object === scene ? 0 : this.id(object.parent);
+      const visible = Number(object.visible);
+      const local = object.matrix.elements;
+      let row = this.#rows.get(id);
+      if (
+        !row ||
+        row[2] !== parent ||
+        row[3] !== visible ||
+        local.some((value, i) => Math.fround(value) !== row[4 + i])
+      ) {
+        (row ? changes.updated : changes.added).push(id);
+        row = new Float32Array([1, id, parent, visible, ...local]);
+      }
+      rows.set(id, row);
+    });
+    for (const id of this.#rows.keys()) if (!rows.has(id)) changes.removed.push(id);
+    const upserts = changes.added.length + changes.updated.length;
+    const removals = changes.removed.length;
+    const batch = new Float32Array(2 + 20 * (upserts + removals));
+    batch.set([1, tick]);
+    let cursor = 2;
+    for (const group of [changes.added, changes.updated]) {
+      for (const id of group) {
+        batch.set(rows.get(id), cursor);
+        cursor += 20;
+      }
+    }
+    for (const id of changes.removed) {
+      batch[cursor] = 2;
+      batch[cursor + 1] = id;
+      cursor += 20;
+    }
+
+    // Only advance the diff baseline after Rust accepts the entire edit batch.
+    simulation.syncScene(batch);
+    this.#rows = rows;
+    const data = simulation.sceneSnapshot();
+    if (
+      !(data instanceof Float32Array) ||
+      data[0] !== 1 ||
+      data[1] !== tick ||
+      data[2] !== rows.size ||
+      data.length !== 3 + rows.size * 19
+    )
+      throw new Error('TIDE_SCENE_BATCH: mismatched query result');
+    for (let i = 3; i < data.length; i += 19) {
+      const id = data[i];
+      if (rows.get(id)?.[2] !== data[i + 1] || offsets.has(id))
+        throw new Error('TIDE_SCENE_BATCH: mismatched scene node');
+      offsets.set(id, i);
+    }
+    return {
+      sceneSync: {
+        visited: rows.size,
+        upserts,
+        removals,
+        calls: 2,
+        sentBytes: batch.byteLength,
+        receivedBytes: data.byteLength,
+        bytes: batch.byteLength + data.byteLength,
+        changes,
+      },
+      visible(id) {
+        return data[offsets.get(id) + 2] === 1;
+      },
+      position(id, target = new Vector3()) {
+        if (!offsets.has(id)) throw new Error('TIDE_SCENE_ID: object is outside game.scene');
+        // id, parent, effective visibility, then a column-major world matrix.
+        return target.fromArray(data, offsets.get(id) + 3 + 12);
+      },
+    };
+  }
+}

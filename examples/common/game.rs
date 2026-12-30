@@ -2,7 +2,7 @@
 //! Hosts pass screen-space input and elapsed seconds. No window or clock lives here.
 use crate::common;
 use tide3d::{Camera, Instance, Mat4, NodeId, Quat, Scene, Vec3};
-use tide3d_world::{Entity, FixedClock, HZ, Shape, World};
+use tide3d_world::{Entity, FixedClock, HZ, ObjectId, Shape, World};
 
 const SPEED: f32 = 3.2;
 const BUOYS: [Vec3; 3] = [
@@ -12,10 +12,11 @@ const BUOYS: [Vec3; 3] = [
 ];
 const PICKUP: Shape = Shape::Trigger { radius: 0.93 };
 
-#[derive(Clone, Copy)]
-struct Buoy {
-    node: NodeId,
-    zone: Option<Entity>,
+fn activate(world: &mut World, node: NodeId, position: Vec3) {
+    if world.entity_for_object(node).is_none() {
+        let zone = world.spawn(position, PICKUP);
+        assert!(world.bind_object(zone, node));
+    }
 }
 
 fn beacon(scene: &mut Scene, position: Vec3) -> NodeId {
@@ -59,7 +60,7 @@ pub struct Island {
     world: World,
     actor: Entity,
     dock: Entity,
-    buoys: Option<[Buoy; 3]>,
+    buoys: Option<[NodeId; 3]>,
     clock: FixedClock,
 }
 
@@ -104,9 +105,10 @@ impl Island {
                     },
                 );
             }
-            BUOYS.map(|position| Buoy {
-                node: beacon(&mut scene, position),
-                zone: Some(world.spawn(position, PICKUP)),
+            BUOYS.map(|position| {
+                let node = beacon(&mut scene, position);
+                activate(&mut world, node, position);
+                node
             })
         });
         Self {
@@ -128,11 +130,10 @@ impl Island {
         self.scene.set_local(self.boat, self.start);
         self.world
             .teleport(self.actor, self.start.w_axis.truncate());
-        if let Some(buoys) = &mut self.buoys {
-            for (buoy, position) in buoys.iter_mut().zip(BUOYS) {
-                self.scene.set_visible(buoy.node, true);
-                buoy.zone
-                    .get_or_insert_with(|| self.world.spawn(position, PICKUP));
+        if let Some(buoys) = self.buoys {
+            for (node, position) in buoys.into_iter().zip(BUOYS) {
+                self.scene.set_visible(node, true);
+                activate(&mut self.world, node, position);
             }
         }
         self.yaw = 0.;
@@ -143,14 +144,19 @@ impl Island {
 
     pub fn collected(&self) -> u32 {
         self.buoys.as_ref().map_or(0, |buoys| {
-            buoys.iter().filter(|b| b.zone.is_none()).count() as u32
+            buoys
+                .iter()
+                .filter(|&&node| self.world.entity_for_object(node).is_none())
+                .count() as u32
         })
     }
 
     /// Stable indices for HUD labels. A collected beacon has no anchor.
     pub fn buoys(&self) -> [Option<Vec3>; 3] {
         self.buoys.map_or([None; 3], |buoys| {
-            buoys.map(|b| Some(self.world.position(b.zone?)? + Vec3::Y * 1.39))
+            buoys.map(|node| {
+                Some(self.world.position(self.world.entity_for_object(node)?)? + Vec3::Y * 1.39)
+            })
         })
     }
 
@@ -214,13 +220,16 @@ impl Island {
         }
         let mut next = motion.position;
         let at_dock = motion.entered.contains(&self.dock);
-        if let Some(buoys) = &mut self.buoys {
-            // Collect matches before releasing their slots and reusing the event buffer.
-            let hits = buoys.map(|b| b.zone.is_some_and(|id| motion.entered.contains(&id)));
-            for (buoy, hit) in buoys.iter_mut().zip(hits) {
-                if hit {
-                    self.world.despawn(buoy.zone.take().unwrap());
-                    self.scene.set_visible(buoy.node, false);
+        // Copy the event handles before despawning. A removed trigger's
+        // binding disappears even though its hidden node can be used again.
+        if let Some(buoys) = self.buoys {
+            let entered = motion.entered.to_vec();
+            for zone in entered {
+                if let Some(ObjectId::Native(node)) = self.world.object_id(zone)
+                    && buoys.contains(&node)
+                {
+                    self.world.despawn(zone);
+                    self.scene.set_visible(node, false);
                 }
             }
         }
@@ -336,7 +345,10 @@ mod tests {
         assert_eq!(anchors, BUOYS.map(|p| Some(p + Vec3::Y * 1.39)));
         assert_eq!(original.len(), 931);
         for ticks in [80, 280, island.mission_ticks(), island.mission_ticks()] {
-            let ids = island.buoys.unwrap().map(|b| b.zone.unwrap());
+            let ids = island
+                .buoys
+                .unwrap()
+                .map(|node| island.world.entity_for_object(node).unwrap());
             for tick in 0..ticks {
                 island.mission_frame(tick);
             }
@@ -350,6 +362,7 @@ mod tests {
             assert_eq!(island.instances(), original);
             for old in &ids[..count] {
                 assert!(island.world.position(*old).is_none());
+                assert_eq!(island.world.object_id(*old), None);
                 assert!(!island.world.despawn(*old));
             }
         }

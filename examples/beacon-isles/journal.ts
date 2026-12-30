@@ -16,7 +16,7 @@ export const equippedSpell = (rpg: RPG) =>
         ? 'surge'
         : 'wave';
 
-export function journal(game: Game, level: Level, rpg: RPG) {
+export function journal(game: Game<'ui'>, level: Level, rpg: RPG) {
   const sheet = level.own(new GamePanel(780, 476));
   level.onLeave(game.ui.mount(sheet, { x: 0.253, y: 0.196, width: 0.494, height: 0.48 }));
   let previous = '';

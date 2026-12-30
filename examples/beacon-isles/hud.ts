@@ -5,7 +5,7 @@ const ink = 0x102d42,
   cream = 0xfff8db,
   gold = 0xffcf53,
   mint = 0x83ead0;
-export function panels(game: Game, goals: Goals) {
+export function panels(game: Game<'audio' | 'ui'>, goals: Goals) {
   const title = new GamePanel(400, 100),
     tools = new GamePanel(476, 80),
     tip = new GamePanel(890, 106);

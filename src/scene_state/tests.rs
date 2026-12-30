@@ -117,3 +117,37 @@ fn wire_snapshot_is_column_major_and_supports_header_only_ticks() {
     scene.sync_batch(&remove).unwrap();
     assert_eq!(scene.nodes().len(), 0);
 }
+
+#[test]
+fn entity_tracks_wire_object_through_detach_and_reparent_without_owning_pose() {
+    use crate::world::Shape;
+
+    let mut scene = SceneState::default();
+    let mut world = World::new([-5.; 2], [5.; 2]);
+    let actor = world.spawn(Vec3::ZERO, Shape::Actor);
+    assert!(world.bind_object(actor, 42));
+    assert!(scene.get_entity(&world, actor).is_none());
+    let mut batch = vec![1., 0., 1., 42., 0., 1.];
+    batch.extend(Mat4::from_translation(Vec3::X).to_cols_array());
+    scene.sync_batch(&batch).unwrap();
+    let visible = scene.get_entity(&world, actor).unwrap();
+    assert_eq!(visible.node.id, 42);
+    assert_eq!(world.entity_for_object(visible.node.id), Some(actor));
+    scene.sync(1, &[Edit::Remove(42)]).unwrap();
+    assert!(scene.get_entity(&world, actor).is_none());
+    assert_eq!(world.object_id(actor), Some(ObjectId::Runtime(42)));
+    scene
+        .sync(
+            2,
+            &[node(42, Some(3), 1.), node(3, None, 2.)].map(Edit::Upsert),
+        )
+        .unwrap();
+    assert_eq!(scene.get_entity(&world, actor).unwrap().world.w_axis.x, 3.);
+    assert_eq!(world.position(actor), Some(Vec3::ZERO));
+    assert!(world.despawn(actor));
+    let replacement = world.spawn(Vec3::ZERO, Shape::Actor);
+    assert!(scene.get_entity(&world, replacement).is_none());
+    assert!(world.bind_object(replacement, 42));
+    assert!(scene.get_entity(&world, actor).is_none());
+    assert!(scene.get_entity(&world, replacement).is_some());
+}

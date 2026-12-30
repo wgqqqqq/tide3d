@@ -8,7 +8,7 @@
 import * as T from '@tide3d/three';
 import { addBuildSite, type Level } from '@tide3d/engine';
 
-function setup(level: Level, player: T.Object3D) {
+function setup(level: Level<'physics'>, player: T.Object3D) {
   const model = new T.Mesh(
     level.own(new T.BoxGeometry(3, 2, 1)),
     level.own(new T.MeshStandardMaterial({ color: 0xa6693c })),

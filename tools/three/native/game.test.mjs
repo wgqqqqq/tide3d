@@ -50,10 +50,12 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
   const root = await mkdtemp(resolve('target', 'game imports-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const entry = join(root, 'main.ts');
-  async function measure(symbol, suffix = '') {
+  async function measure(symbol, suffix = '', selected) {
     await writeFile(
       entry,
-      `import { ${symbol} } from '@tide3d/engine${suffix}'; globalThis.selected = ${symbol};`,
+      selected
+        ? `import { Game, ${selected} } from '@tide3d/engine'; globalThis.selected = new Game({ ...globalThis.options, systems: [${selected}] });`
+        : `import { ${symbol} } from '@tide3d/engine${suffix}'; globalThis.selected = ${symbol};`,
     );
     let metadata;
     const { bundle } = await bundleGame(entry, {
@@ -74,6 +76,12 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
         .filter((id) => id.startsWith('packages/engine/'))
         .sort();
     const output = Object.values(metadata.outputs)[0].inputs;
+    for (const file of ['loaders/GLTFLoader.js', 'native/model-loader.js']) {
+      const present = Object.entries(output).some(
+        ([id, info]) => id.endsWith(file) && info.bytesInOutput > 0,
+      );
+      assert.equal(present, symbol === 'Game+models', symbol + ' includes ' + file);
+    }
     const emitted = engineModules(output).filter((id) => output[id].bytesInOutput > 0);
     // The direct ESM entry should not even load the unused modules.
     if (suffix) assert.deepEqual(engineModules(metadata.inputs), emitted);
@@ -88,10 +96,28 @@ test('production game bundles keep computation, gameplay and lane shaders indepe
 
   const animation = await measure('AnimationPlayer');
   assert.ok(animation.includes('animation.js'));
-  assert.deepEqual(animation.filter((id) => !['animation.js', 'position-owner.js', 'resource.js'].includes(id)), []);
+  assert.deepEqual(
+    animation.filter((id) => !['animation.js', 'position-owner.js', 'resource.js'].includes(id)),
+    [],
+  );
 
   const game = await measure('Game');
-  assert.ok(game.length > 0);
+  assert.deepEqual(game, [
+    'controls.js',
+    'game.js',
+    'identity.js',
+    'progress.js',
+    'resource.js',
+    'scheduler.js',
+  ]);
+  const modules = ['levels', 'physics', 'audio', 'ui', 'hud', 'models'];
+  for (const key of modules) {
+    const selected = await measure('Game+' + key, '', key);
+    assert.deepEqual(
+      modules.filter((name) => selected.includes(name + '.js')),
+      [key],
+    );
+  }
   assert.deepEqual(
     game.filter((id) =>
       /^(gpu-|kernels\/|components|building|combat|npc|hunt|encounter|inventory|logistics|party|rpg|settlement|squad|trade|world|third-person|goals|pickup)/.test(

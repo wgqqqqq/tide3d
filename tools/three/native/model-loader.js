@@ -59,10 +59,10 @@ export function embeddedResources(parser) {
   return plugin;
 }
 
-if (host) {
-  host.parseGLB = (data) => {
-    const loader = new GLTFLoader();
-    loader.register(embeddedResources);
-    return loader.parseAsync(data, '');
-  };
+export function parseGLB(data) {
+  const loader = new GLTFLoader();
+  loader.register(embeddedResources);
+  const model = loader.parseAsync(data, '');
+  host?.trackModel?.(model);
+  return model;
 }

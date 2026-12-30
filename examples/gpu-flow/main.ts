@@ -1,12 +1,12 @@
 import * as THREE from '@tide3d/three';
-import { Bloom, Game, GamePanel, GpuFlow } from '@tide3d/engine';
+import { Bloom, Game, levels, ui, GamePanel, GpuFlow } from '@tide3d/engine';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x030b1b);
 const camera = new THREE.OrthographicCamera(-32, 32, 18, -18, 0.1, 50);
 camera.position.y = 20;
 camera.rotation.x = -Math.PI / 2;
-const game = new Game({ scene, camera, panelInput: true, keys: { Space: 'pause', KeyR: 'restart' } });
+const game = new Game({ systems: [levels, ui], scene, camera, panelInput: true, keys: { Space: 'pause', KeyR: 'restart' } });
 game.postProcess = new Bloom({ threshold: 0.4, strength: 1.25, radius: 1.1 });
 
 game.levels.add('crosscurrent', (level) => {

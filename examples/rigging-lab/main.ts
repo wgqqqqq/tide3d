@@ -1,6 +1,6 @@
 /// <reference path="../skybreak/assets.d.ts" />
 import * as T from '@tide3d/three';
-import { Game, GamePanel } from '@tide3d/engine';
+import { Game, levels, models, ui, GamePanel } from '@tide3d/engine';
 import suit from '../skybreak/aviator.glb';
 import { ink, mint, gold, violet, station } from './station';
 
@@ -9,6 +9,7 @@ const camera = new T.PerspectiveCamera(29, 1.6, 0.06, 40);
 camera.position.set(0, 1.14, 3.78);
 camera.lookAt(0, 0.72, 0);
 const game = new Game({
+  systems: [levels, models, ui],
   scene,
   camera,
   panelInput: true,

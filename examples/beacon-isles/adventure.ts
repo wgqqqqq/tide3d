@@ -14,7 +14,7 @@ const ink = 0x102d42,
   cream = 0xfff8db;
 
 export function adventure(
-  game: Game,
+  game: Game<'audio' | 'ui'>,
   level: Level,
   grid: NavGrid,
   hero: Object3D,

@@ -18,6 +18,7 @@
 pub mod economy;
 mod ecs;
 pub mod flow;
+mod identity;
 mod jobs;
 pub mod logistics;
 pub mod network;
@@ -30,6 +31,7 @@ pub mod trade;
 pub mod traffic;
 pub mod workforce;
 pub use ecs::Component;
+pub use identity::{MAX_OBJECT_ID, ObjectId};
 pub use jobs::{Jobs, Schedule, Tick};
 pub use partition::{Cell, WorldPartition};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -108,6 +110,7 @@ pub struct World {
     slots: Vec<Slot>,
     free: Vec<usize>,
     components: ecs::Components,
+    objects: std::collections::HashMap<ObjectId, Entity>,
     entered: Vec<Entity>,
     neighbors: Vec<Entity>,
     grid: Option<spatial::Grid>,
@@ -128,6 +131,7 @@ impl World {
             slots: Vec::new(),
             free: Vec::new(),
             components: ecs::Components::default(),
+            objects: std::collections::HashMap::new(),
             entered: Vec::new(),
             neighbors: Vec::new(),
             grid: None,
@@ -192,6 +196,9 @@ impl World {
         let Some(position) = self.position(entity) else {
             return false;
         };
+        if !self.objects.is_empty() {
+            self.unbind_object(entity);
+        }
         self.components.despawn(entity);
         if let Some(grid) = &mut self.grid {
             grid.remove(entity.index, position);

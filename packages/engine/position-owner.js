@@ -20,6 +20,10 @@ export function claimPosition(object, owner) {
   owners.set(object, owner);
 }
 
+export function ownsPosition(object, owner) {
+  return owners.get(object) === owner;
+}
+
 export function releasePosition(object, owner) {
   if (owners.get(object) === owner) owners.delete(object);
 }

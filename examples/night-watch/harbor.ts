@@ -85,7 +85,7 @@ function keeper() {
   return { npc, marker };
 }
 
-export function harbor(game: Game) {
+export function harbor(game: Game<'levels' | 'physics'>) {
   const { scene } = game;
   scene.background = new T.Color(0x17365a);
   const moon = new T.DirectionalLight(0xb9d9ff, 2.25);

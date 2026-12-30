@@ -26,12 +26,33 @@ assert_eq!(world.position(pickup), None);
 ```
 
 - `FixedClock` runs at **60 Hz**, carries fractional ticks forward and accepts at most six ticks of elapsed time per frame. Zero, negative and nonfinite intervals contribute no time. Call `reset()` on a restart.
-- **Every entity belongs to one world.** A removed entity becomes invalid immediately. Reusing its slot advances the generation, and a slot that reaches the generation limit retires permanently. Lookups and movement return `None` for stale or foreign handles. The scene graph has its own `NodeId` handles. The game keeps a node and trigger together for each buoy.
+- **Every entity belongs to one world.** A removed entity becomes invalid immediately. Reusing its slot advances the generation, and a slot that reaches the generation limit retires permanently. Lookups and movement return `None` for stale or foreign handles. The island keeps only each buoy's `NodeId` and binds it to its trigger with `world.bind_object(trigger, node)`. Despawn removes that binding while the scene retains the hidden buoy for reset.
 - `step` takes **velocity** in units per second. `move_by` takes **displacement**. Both preserve the actor's Y coordinate and clamp the destination to the XZ bounds. Supply finite positions, positive finite radii and a starting position in open space. `teleport` clamps positions but bypasses obstacles and triggers, which lets the island reset or snap to a dock.
 - **The actor is a point.** Include its clearance in each elliptical obstacle's X and Z radii. The swept segment must stay outside the obstacle's interior. Any penetration cancels the entire move and clears its events. `blocked_by` identifies the first blocking slot. Actors pass through one another.
 - Moving from outside a trigger circle into or across its interior emits **one entry**. Starting inside it, staying inside it or touching its rim emits none. The world lends the caller a reusable event slice in slot order. Read it before changing the world.
 
 A move scans the allocated slots once, including free slots. This suits small playfields with a few actors and interaction zones. The movement solver has no rigid-body dynamics, mesh collisions or vertical collision tests.
+
+## Link an entity to a scene object
+
+[World bindings](../crates/tide3d-world/src/identity.rs) reuse the existing ECS slots. An entity can have one bound object. A repeated bind to the same pair succeeds. Replacing either end requires an explicit unbind. Querying an unbound object, a stale entity or a foreign entity returns `None`.
+
+```rust
+use tide3d::{Mat4, Scene, Vec3};
+use tide3d::world::{ObjectId, Shape, World};
+
+let mut scene = Scene::new();
+let node = scene.group(None, "response", Mat4::IDENTITY);
+let mut world = World::new([-4.; 2], [4.; 2]);
+let actor = world.spawn(Vec3::ZERO, Shape::Actor);
+assert!(world.bind_object(actor, node));
+assert_eq!(world.entity_for_object(node), Some(actor));
+assert_eq!(world.object_id(actor), Some(ObjectId::Native(node)));
+assert!(world.despawn(actor));
+assert_eq!(world.entity_for_object(node), None);
+```
+
+Native `NodeId` keeps its scene ownership. A [SceneState](../src/scene_state.rs) node uses the positive 24-bit ID from the hosted game. Bind that number with `world.bind_object(actor, id)` and query its current pose via `scene_state.get_entity(&world, actor)`. Pair each world with one runtime ID namespace. A native handle and a runtime number occupy different variants of `ObjectId`. Removing a presentation node leaves its simulation binding intact for reattachment. Bindings never copy transforms or transfer ownership of assets.
 
 ## Find nearby entities
 

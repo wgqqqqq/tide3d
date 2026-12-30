@@ -64,6 +64,10 @@ fn logic_only_has_simulation_but_no_renderer() {
     let result = simulate(
         r#"
         if (__native.render) throw Error("unexpected GPU");
+        const first = __tideHost.connect(), second = __tideHost.connect();
+        if (first.render || second.render) throw Error("unexpected GPU lease");
+        first.free();
+        second.free();
         if (globalThis.__tideStorage) throw Error("unexpected storage");
         if (typeof __native.addFont !== "function" || typeof __native.decodeGLBImage !== "function")
             throw Error("missing asset bindings");

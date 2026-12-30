@@ -39,9 +39,7 @@ export async function bundleGame(
     target: 'es2022',
     minify: true,
     write: false,
-    inject: standalone
-      ? []
-      : [resolve('tools/three/text-decoder.js'), resolve('tools/three/native/model-loader.js')],
+    inject: standalone ? [] : [resolve('tools/three/text-decoder.js')],
     loader: Object.fromEntries(binaryExtensions.map((ext) => [ext, 'binary'])),
     plugins: [
       ...plugins,
@@ -52,6 +50,12 @@ export async function bundleGame(
             api.onResolve({ filter: /^@tide3d\// }, () => {
               throw Error('The upstream control cannot use the Tide3D SDK');
             });
+          // Only games using Models need a glTF decoder. Keep the dependency
+          // visible to tree shaking instead of installing a host global.
+          api.onResolve({ filter: /^\.\/decode\.js$/ }, ({ resolveDir }) => {
+            if (resolveDir === resolve('packages/engine'))
+              return { path: resolve('tools/three/native/model-loader.js') };
+          });
           // The benchmark swaps the renderer only. Both builds share the
           // same Three core, GLTFLoader, game logic and simulation protocol.
           api.onResolve({ filter: /^(three|@tide3d\/three)$/ }, () =>

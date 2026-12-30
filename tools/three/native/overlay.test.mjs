@@ -21,7 +21,7 @@ test(
       entry,
       `
     import * as T from '@tide3d/three';
-    import { Game, GamePanel } from '@tide3d/engine';
+    import { Game, ui, GamePanel } from '@tide3d/engine';
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1.6, 0.1, 100);
     camera.position.z = 10;
     const box = new T.BoxGeometry(), white = new T.MeshBasicMaterial();
@@ -30,7 +30,7 @@ test(
       mesh.position.set(i % 6 - 2.5, Math.floor(i / 6) - 1.5, 0);
       scene.add(mesh);
     }
-    const game = new Game({scene, camera});
+    const game = new Game({ systems: [ui], scene, camera});
     game.start();
     const step = globalThis.__step, detach = [], rows = [];
     const panels = Array.from({length: 4}, () => new GamePanel(128, 64));
