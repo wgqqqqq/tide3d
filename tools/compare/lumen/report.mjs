@@ -1,3 +1,4 @@
+import { attachDiagnostics, diagnosticPanel } from './diagnostics-panel.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,6 +16,15 @@ const results = JSON.parse(read(join(root, 'results.json')));
 const metrics = summarize(results);
 const transforms = join(root, 'transforms.json');
 if (existsSync(transforms)) attachTransforms(metrics, JSON.parse(read(transforms)));
+const optional = (file) => {
+  const path = join(root, file);
+  if (existsSync(path)) return JSON.parse(read(path));
+};
+attachDiagnostics(metrics, {
+  study: optional('attribution.json'),
+  cadence: optional('cadence.json'),
+  beacon: optional('beacon/summary.json'),
+});
 const samples = results.runs.map(({ host, round, chapter, timestamp, before, paced, after }) => ({
   host,
   round,
@@ -84,7 +94,7 @@ js += read(join(src, 'viewer.js'), 'utf8');
 const license = read(join(sdk, 'THREE-LICENSE.txt'), 'utf8');
 const html = read(join(src, 'viewer.html'), 'utf8')
   .replace('/* transform-style */', read(join(src, 'transform-panel.css'), 'utf8'))
-  .replace('<!--transforms-->', transformPanel(metrics))
+  .replace('<!--transforms-->', transformPanel(metrics) + diagnosticPanel(metrics))
   .replace(
     '<!--script-->',
     () =>

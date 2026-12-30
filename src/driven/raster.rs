@@ -1939,8 +1939,18 @@ impl Raster {
     ) -> gpu::RenderPass<'a> {
         let t = self.targets.as_ref().unwrap();
         let clear = step.first && !self.captures_color();
+        #[cfg(feature = "diagnostic-timestamps")]
+        let timing = super::timestamps::color_pass(target);
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("Tide3D indexed scene"),
+            #[cfg(feature = "diagnostic-timestamps")]
+            timestamp_writes: timing
+                .as_ref()
+                .map(|(set, index)| gpu::RenderPassTimestampWrites {
+                    query_set: set,
+                    beginning_of_pass_write_index: Some(*index),
+                    end_of_pass_write_index: Some(index + 1),
+                }),
             color_attachments: &[Some(
                 self.main_attachment(target, background, clear, step.last),
             )],

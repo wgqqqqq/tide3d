@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execute } from './cli.mjs';
+import { pixels as decode } from './pixels.mjs';
 import { difference } from '../compare/frame-metrics.mjs';
 import { launch } from '../compare/browser.mjs';
 
@@ -133,25 +134,7 @@ try {
   const page = await browser.newPage();
   async function pixels(name) {
     const data = await readFile(join(out, name + '.png'));
-    const raw = await page.evaluate(
-      async (url) => {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        const canvas = new OffscreenCanvas(image.width, image.height);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(image, 0, 0);
-        const bytes = ctx.getImageData(0, 0, image.width, image.height).data;
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 16384)
-          binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
-        return btoa(binary);
-      },
-      'data:image/png;base64,' + data.toString('base64'),
-    );
-    const bytes = Buffer.from(raw, 'base64');
-    assert.equal(bytes.length, 640 * 400 * 4);
-    return bytes;
+    return decode(page, data);
   }
   const frames = {};
   for (const scene of ['before', 'after', 'tick-0', 'tick-48']) {

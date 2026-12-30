@@ -1,4 +1,6 @@
 import { instanceSource } from './instances.js';
+import { bindQueries, scalarOps } from './transform-queries.js';
+import { mergeTransforms } from './transform-stream.js';
 
 // Record scalar expressions once. Slots are local to this program and only
 // point backwards. The Rust evaluator consumes rows without calling into JS.
@@ -15,22 +17,15 @@ function compile(build) {
     if (slots.has(key)) return slots.get(key);
     if (slots.size >= 1024) throw RangeError('TransformBatch exceeds 1024 expressions');
     const i = slots.size;
-    const scalar = Object.freeze({
-      add: (x) => emit(3, i, operand(x)),
-      sub: (x) => emit(4, i, operand(x)),
-      mul: (x) => emit(5, i, operand(x)),
-      div: (x) => emit(6, i, operand(x)),
-      sin: () => emit(7, i),
-      cos: () => emit(8, i),
-      neg: () => emit(9, i),
-      min: (x) => emit(10, i, operand(x)),
-      max: (x) => emit(11, i, operand(x)),
-      sqrt: () => emit(12, i),
-      abs: () => emit(13, i),
+    const scalar = {
       valueOf() {
         throw TypeError('Use TransformBatch scalar methods such as time.mul(2)');
       },
-    });
+    };
+    for (const [name, opcode, fn] of scalarOps)
+      scalar[name] =
+        fn.length === 1 ? () => emit(opcode, i) : (x) => emit(opcode, i, operand(x));
+    Object.freeze(scalar);
     slots.set(key, scalar);
     refs.set(scalar, i);
     code.push(op, a, b);
@@ -39,7 +34,8 @@ function compile(build) {
   const pose = build({
     time: emit(1),
     attribute(name) {
-      if (typeof name !== 'string' || !name.length) throw TypeError('Expected a named attribute');
+      if (typeof name !== 'string' || !name.length)
+        throw TypeError('Expected a named attribute');
       if (!columns.has(name)) columns.set(name, columns.size);
       return emit(2, columns.get(name));
     },
@@ -136,7 +132,7 @@ function submit(backend, batch, slot, counters, matrix) {
 export class TransformBatch {
   #compiled;
   #time = 0;
-  #meshes = new Set();
+  #meshes = new Map();
   #release = (e) => this.unbind(e.target);
 
   constructor(build) {
@@ -183,28 +179,30 @@ export class TransformBatch {
       program,
       data,
       submit,
+      merge: mergeTransforms,
       count,
       matrix,
       version: matrix.version,
       array: matrix.array,
       cull: mesh.frustumCulled,
     };
-    Object.defineProperty(mesh, instanceSource, { configurable: true, value });
+    this.#meshes.set(mesh, bindQueries(mesh, value));
     mesh.frustumCulled = false;
-    this.#meshes.add(mesh);
     mesh.addEventListener('dispose', this.#release);
     return this;
   }
 
   unbind(mesh) {
-    if (!this.#meshes.delete(mesh)) return;
+    const restore = this.#meshes.get(mesh);
+    if (!restore) return;
+    this.#meshes.delete(mesh);
     mesh.removeEventListener('dispose', this.#release);
     if (mesh[instanceSource]?.world !== this) return;
     mesh.frustumCulled = mesh[instanceSource].cull;
-    delete mesh[instanceSource];
+    restore();
   }
 
   dispose() {
-    for (const mesh of this.#meshes) this.unbind(mesh);
+    for (const mesh of this.#meshes.keys()) this.unbind(mesh);
   }
 }

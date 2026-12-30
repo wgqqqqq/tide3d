@@ -72,6 +72,22 @@ Replays require a matching engine revision. The original entry and input files c
 
 Run `node --test tools/agent/cli.test.mjs` for offline tests of the command and archive contracts.
 
+### Continuous gameplay replay
+
+Use the Agent prerequisites above on macOS. [Beacon Isles](../tools/three/reference/beacon-replay.mjs) checks a 540-tick harbor patrol from one TypeScript bundle. It runs a QuickJS logic control, headless Chrome WebGPU and offscreen QuickJS + Metal. Neither rendered host opens a window. The normal `simulate` and `profile` commands keep their existing behavior.
+
+```sh
+node --test tools/agent/cli.test.mjs tools/agent/replay.test.mjs
+node tools/three/reference/beacon-replay.mjs target/beacon-replay
+```
+
+The [replay helper](../tools/agent/replay.mjs) accepts another entry, input, tick count, capture tick and verification function. Games using `levels` can request additional `levelTicks` inspections. Each rendered step checks the tick and renderer frame number and records draw calls and triangles. Both hosts complete every submission before starting the next frame. Web uses browser animation callbacks. Metal uses 60 Hz deadlines on a monotonic clock and resets the deadline after more than half a period of lateness. Both run one simulation step per frame, even when late.
+
+- `summary.json` includes the Git revision, logic run ID, bundle and input hashes, device, measurements, milestones and image differences. The patrol checks 19 snapshots, including both sides of each assist, return to port and the one-time badge and 12-coin award. Hit evidence comes from HP changes in level inspections. Integer values and transitions must match exactly. For non-integer observations such as fractional clock hours, the allowed relative difference is `Number.EPSILON`. The summary records the count, largest absolute deviation and its path.
+- `web.json` and `macos.json` contain ordered samples and level inspections. `stepMs` covers input and simulation. `cpuMs` runs from frame start through submission, including inspections. `queueMs` runs from the same start through queue completion. In the summary these map to `logicMs`, `cpuMs` and `fullMs`. `waitMs` is the difference between full and CPU time. On Metal, `callbackMs` includes the QuickJS callback and synchronous bridge work, and `submitMs` measures the queue submission call. Both are part of CPU time. GPU hardware and display timing stay null.
+- All 540 samples include the first frame. `overBudget` counts full frames above 1000/60 ms. `longIntervals` counts adjacent frame starts more than 25 ms apart across 539 intervals. Each interval is associated with the preceding tick. The time after completion includes pacing and host scheduling. `completedFps` spans the first start through the last completion. It measures offscreen delivery only.
+- The four 640 × 400 PNGs include 3D and HUD. Readback follows the last completion. Tick 230 comes from a separate, continuously rendered prefix so the measured run never pauses for a screenshot. RGB differences compare the two times within each host and both hosts at matching ticks.
+
 ## Workspace commands
 
 | Command | Result |

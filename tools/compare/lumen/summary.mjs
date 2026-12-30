@@ -1,3 +1,4 @@
+import { diagnosticPanel } from './diagnostics-panel.mjs';
 // Render the published scorecard from the measured Metal stills and raw timings.
 import { readFileSync as read, writeFileSync as write } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -6,7 +7,8 @@ import { launch } from '../browser.mjs';
 
 const root = resolve(process.argv[2] || 'target/lumen-perf');
 const dest = resolve(process.argv[3] || root);
-const { meta, rows, transforms } = JSON.parse(read(join(dest, 'summary.json')));
+const metrics = JSON.parse(read(join(dest, 'summary.json')));
+const { meta, rows, transforms } = metrics;
 const names = ['日冕之海', '霓虹跃迁', '虹彩之结', '风鳞 · 5000'];
 const backend = { three: 'three.js · WebGL 2', web: 'Tide3D · WebGPU', native: 'Tide3D · Metal' };
 const colors = ['#ffb17e', '#7deeff', '#ff9ccb', '#86ecc5'];
@@ -130,6 +132,7 @@ const html = `<!doctype html><meta charset="utf-8"><style>
    })
    .join('')}
  ${transformPanel({transforms})}
+ ${diagnosticPanel(metrics)}
  <footer>串行 FPS 和 P99 逐帧等待 GPU 完成，含宿主同步开销。条形长度在各场景内比较。<br>60 Hz 档每路 2 × 480 帧${meta.maxInFlight ? `，最多 ${meta.maxInFlight} 帧在途` : ''}。功耗取全机 GPU 读数，含后台活动。小字为两轮读数，未扣空闲值。<br>重返列为四场景轮换的首帧完成时间中位数。超时统计以 16.67 ms 为预算，与定频能耗分开测量。<br>† 至少一轮全机 CPU 忙碌率达到 83%。‡ 至少一次空闲 GPU 读数为零或不低于同轮运行功耗。</footer>
  </main>`;
 const browser = await launch();

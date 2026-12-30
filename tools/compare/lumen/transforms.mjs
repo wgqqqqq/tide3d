@@ -1,5 +1,5 @@
-// Same renderer build and camera. Only the application transform producer
-// changes. Do not collect energy here: this pass enables diagnostic counters.
+// JS and Rust use one build. Optional prior SDK comparison uses the same
+// Rust scene description with its matching native host. Do not collect energy here: this pass enables diagnostic counters.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -10,6 +10,8 @@ import { native, web } from './hosts.mjs';
 
 const out = resolve(process.argv[2] ?? 'target/lumen-perf');
 mkdirSync(out, { recursive: true });
+const before = process.argv[3] && resolve(process.argv[3]);
+const modes = before ? ['js', 'prior', 'rust'] : ['js', 'rust'];
 const width = 1920,
   height = 1080,
   warm = 40,
@@ -37,6 +39,7 @@ const runs = [],
 const browser = await launch();
 const meta = {
   rev,
+  previous: before && readFileSync(join(before, 'revision.txt'), 'utf8').trim(),
   width,
   height,
   warm,
@@ -49,8 +52,9 @@ try {
   for (const host of ['native', 'web']) {
     let reference;
     for (let i = 0; i < rounds; i++) {
-      for (const useBatch of i % 2 ? [true, false] : [false, true]) {
-        const mode = useBatch ? 'rust' : 'js';
+      for (const mode of i % 2 ? modes.toReversed() : modes) {
+        const useBatch = mode !== 'js';
+        const draws = mode === 'rust' ? 11 : 50;
         const total = warm + frames;
         const sequence = { order: [3], span: total, times: [], useBatch };
         const job = await (host === 'native' ? native : web)({
@@ -61,6 +65,13 @@ try {
           height,
           chapter: 3,
           warmup: 0,
+          ...(mode === 'prior'
+            ? {
+                binary: join(before, 'offscreen-throughput'),
+                previous: join(before, 'three'),
+                sdk: join(before, 'tide3d-three'),
+              }
+            : {}),
           sequence,
         });
         try {
@@ -72,6 +83,7 @@ try {
           assert.equal(probe.length, total);
           const steady = probe.slice(warm);
           for (const f of steady) {
+            assert.equal(f.calls, draws);
             assert.equal(f.boundInstances, useBatch ? 5000 : 0);
             assert.equal(f.instanceBytes, 5000 * 68);
             assert.equal(f.geometryBytes, 0);
@@ -84,13 +96,14 @@ try {
               assert.equal(f.instances, 5000);
               assert.equal(f.transformRows, useBatch ? 5000 : 0);
               assert.equal(f.allocations, 0);
-              assert.equal(f.writes, 50);
+              assert.equal(f.writes, draws);
             }
           }
           const ms = groups.at(-1) - starts[warm];
           const run = {
             host,
             mode,
+            draws,
             round: i,
             cpuBusy,
             ms: round(ms),
@@ -114,16 +127,16 @@ try {
         }
       }
     }
-    for (const mode of ['js', 'rust']) {
+    for (const mode of modes) {
       const samples = runs.filter((x) => x.host === host && x.mode === mode);
-      const keys = Object.keys(samples[0]).slice(3);
+      const keys = Object.keys(samples[0]).filter((k) => !['host', 'mode', 'round'].includes(k));
       rows.push({
         host,
         mode,
         ...Object.fromEntries(keys.map((key) => [key, median(samples.map((s) => s[key]))])),
       });
     }
-    assert(rows.at(-1).transferBytes <= rows.at(-2).transferBytes - 5000 * 64);
+    assert(rows.at(-1).transferBytes <= rows.at(-modes.length).transferBytes - 5000 * 64);
   }
   writeFileSync(join(out, 'transforms.json'), JSON.stringify({ meta, rows, runs }, null, 2));
 } finally {

@@ -11,7 +11,8 @@ if (globalThis.__tideConfig) {
 }
 
 function replay() {
-  const { ticks, events, frames, headless } = globalThis.__tideConfig;
+  const { ticks, events, frames, headless, paced, levelTicks } = globalThis.__tideConfig;
+  const inspect = levelTicks && new Set(levelTicks);
   const now = globalThis.__native?.clock ?? (() => performance.now());
   const game = globalThis.__tideGame;
   if (!game) throw Error('Expected the entry to call game.start()');
@@ -19,6 +20,8 @@ function replay() {
     three: REVISION,
     gameSetupMs: now() - globalThis.__tideStart,
     logicMs: 0,
+    ...(inspect && { checkpoints: [] }),
+    ...(paced && { stepMs: [], draws: [], triangles: [], syncMs: [], batchMs: [] }),
     matrixMs: [],
     frames: headless ? 0 : Math.max(frames, 1),
     steppedFrames: headless ? 0 : Math.min(ticks, frames),
@@ -40,7 +43,14 @@ function replay() {
     current++;
     while (index < events.length && events[index].tick === current) index++;
     game.step(events.slice(begin, index));
-    profile.logicMs += now() - start;
+    const elapsed = now() - start;
+    profile.logicMs += elapsed;
+    if (paced) profile.stepMs.push(elapsed);
+    // Explicit opt-in for games with levels. Keep inspections out of stepMs,
+    // but charge their cost to the full frame that actually performed them.
+    if (inspect?.has(current)) {
+      profile.checkpoints.push({ tick: game.tick, state: game.levels.gameplay() });
+    }
   }
   function finish() {
     if (current !== ticks) throw Error('Incomplete replay');
@@ -62,6 +72,14 @@ function replay() {
       game.render(renderer, { diagnostic: !!globalThis.__tideConfig.diagnostic });
       const { render, tide } = renderer.info;
       if (render.frame !== ++drawn) throw Error('Renderer did not accept the frame');
+      if (paced) {
+        if (game.tick !== drawn) throw Error('Expected one simulation step per drawn frame');
+        // Native counters are available only after the host records the draw.
+        if (!globalThis.__tideHost.native) profile.draws.push(render.calls);
+        profile.triangles.push(render.triangles);
+        profile.syncMs.push(tide.syncMs ?? null);
+        profile.batchMs.push(tide.batchMs ?? null);
+      }
       profile.lastFrame = { draws: render.calls, triangles: render.triangles, ...tide };
       profile.firstFrame ??= profile.lastFrame;
       if (tide.matrixMs != null) profile.matrixMs.push(tide.matrixMs);

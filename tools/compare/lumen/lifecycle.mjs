@@ -72,7 +72,7 @@ try {
             if (chapter === 3) assert.equal(first.boundInstances, 5000);
             if (cycle && (chapter === 2 || chapter === 3)) {
               assert.equal(first.geometryBytes, 0);
-              assert.equal(first.geometryHits, chapter === 2 ? 3 : 50);
+              assert.equal(first.geometryHits, chapter === 2 ? 3 : 11);
               if (block.counters) assert.equal(block.counters.uploads, 0);
             }
           }

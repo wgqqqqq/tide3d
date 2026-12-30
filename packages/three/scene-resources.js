@@ -43,13 +43,13 @@ export class SceneResources {
       else b = { id: ++this.#id, objects: [], key, owners: new Map(), backend };
       this.batches.set(key, b);
     }
+    if (original.isInstancedMesh) this.#watch(b, original, pass);
     if (!b.objects.length || b.material !== m) {
       this.#watch(b, override ?? original.material, pass);
     }
     if (!b.objects.length) {
       // The source can differ from a CPU-expanded primitive or shader bake.
       this.#watch(b, original.geometry, pass);
-      if (original.isInstancedMesh) this.#watch(b, original, pass);
       this.#watch(b, m.map, pass);
       if (m.aoMapIntensity !== 0) this.#watch(b, m.aoMap, pass);
       if (surface) {

@@ -34,7 +34,7 @@ node tools/compare/lumen/summary.mjs
 
 ## 动态变换对照
 
-`transforms.mjs` 让同一个 Tide3D 构建在 JS 循环与 `TransformBatch` 之间轮换。每端四组正反交替，各预热 40 帧再逐帧等队列完成 120 帧。记录每组端到端 FPS、更新、同步和提交时间、跨语言数组字节与设备实例写入。原生逐组检查末帧 RGBA 完全一致，稳态不重新分配实例主缓冲。Web 和原生都检查 5,000 个动态实例的实际写入量。看板显示四组中位数，功耗与三端正式成绩另采。原版 three.js 与旧版 SDK 用逐实例 JS 算法，当前 Tide3D 在两端执行同一套 Rust 表达式。波形与构图在样例内定义。
+`transforms.mjs` 让同一个 Tide3D 构建在 JS 循环与 `TransformBatch` 之间轮换。每端四组正反交替，各预热 40 帧再逐帧等队列完成 120 帧。记录每组端到端 FPS、更新、同步和提交时间、跨语言数组字节与设备实例写入。原生逐组检查末帧 RGBA 完全一致，稳态不重新分配实例主缓冲。Web 和原生都检查 5,000 个动态实例的实际写入量。看板显示四组中位数，功耗与三端正式成绩另采。原版 three.js 用逐实例 JS 算法。当前 Tide3D 的两个宿主都能执行同一套 Rust 表达式。R49 的 Rust 路径还会合并兼容绘制，因此总收益包含两部分。传入 R48 快照时，额外测量旧版的独立 Rust 批次。波形与构图在样例内定义。
 
 ## 首次进入与重返
 
@@ -45,7 +45,7 @@ node tools/compare/lumen/summary.mjs
 - `switch.json` 提供分场景汇总。`TIDE_FRAME_DIAGNOSTICS` 只在切换和批量变换诊断中打开，原生宿主逐帧提供光栅和实例管线创建数、透射分配及环境缓存统计。Web 核对重绑次数。动态实例数、重返后无重复创建和上传由脚本断言。功耗采样不打开诊断。
 - 自动化断言检查工作量与资源行为。耗时与能耗观察不作为跨机器的硬阈值。看板上的 † 标出至少一轮定频测量期间 CPU 忙碌率达到 83% 的行。‡ 标出至少一次前后空闲 GPU 读数为零或不低于同轮运行功耗的行。`energy.json` 保存逐次原始读数。
 
-### 与 ea19393 同机复测
+### 与 6ee4734 同机复测
 
 基线目录要同时包含旧 Web SDK、旧 JS 绑定和旧原生宿主。基线的 `packages/three` 源码与 `tools/three/native/binding.js` 放在同一个 `three` 子目录。构建旧版时可在独立检出目录运行本页两条构建命令，设置 `THREE_DIR` 指向 r188，再从当前仓库运行下面的命令。此处的 `OLD` 指向旧版仓库。
 
@@ -56,9 +56,10 @@ mkdir -p "$pre/three"
 cp "$OLD/target/release/examples/offscreen-throughput" "$pre/"
 cp -R "$OLD/target/tide3d-three" "$pre/"
 cp "$OLD"/packages/three/*.js "$OLD/tools/three/native/binding.js" "$pre/three/"
-cp docs/rendering-47/summary.json "$out/baseline.json"
+cp docs/rendering-48/summary.json "$out/baseline.json"
 git -C "$OLD" rev-parse HEAD > "$pre/revision.txt"
 node tools/compare/lumen/lifecycle.mjs "$out" "$pre"
+node tools/compare/lumen/transforms.mjs "$out" "$pre"
 node tools/compare/lumen/parity.mjs target/lumen-parity "$pre/offscreen-throughput" "$pre/tide3d-three" "$pre/three"
 ```
 
@@ -86,3 +87,24 @@ node tools/compare/lumen/parity.mjs target/lumen-parity "$OLD_BIN" "$OLD_SDK"
 ## 原生材质诊断
 
 完成正式测试后可单独运行 `node tools/compare/lumen/probe.mjs`。固定第三幕 3.12 秒的相机、姿态和薄膜参数。对每个变体先预热 10 帧，再采 28 帧，逐帧等 GPU 完成。结果保存到 `probe.json`。首尾均为同一完整设置，其他变体分别关闭色散、透射、玻璃珠、雕塑、薄膜、环境光或改用基础材质，并单独检查背景与前景。关闭透射也会改变相关渲染阶段，隐藏物体会改变覆盖和遮挡，耗时差不能直接当作单个着色函数的耗时。这些变体会改变画质，全部排除在三路正式对照之外。
+
+## 分阶段诊断和第二负载
+
+在仓库根目录运行。诊断二进制和默认二进制分开放置，按顺序测量。先执行下列命令，再执行上文正式的能耗采集与报告生成。所有样本需要来自同一提交。看板将拒绝混合不同版本的结果。
+
+```sh
+out=target/lumen-perf
+mkdir -p "$out"
+cargo build --locked --release -p tide3d-js --example offscreen-throughput --features diagnostic-timestamps
+cp target/release/examples/offscreen-throughput "$out/timed-bin"
+cargo build --locked --release -p tide3d-js --example offscreen-throughput --bin tide-js --bin tide-agent
+node tools/three/reference/transform-picking.mjs
+node tools/compare/lumen/attribution.mjs "$out" native,web,three 2 "$out/timed-bin"
+node tools/compare/lumen/cadence.mjs "$out"
+node tools/three/reference/beacon-replay.mjs "$out/beacon"
+```
+
+- `attribution.json` 按相反顺序重复各项，预热 24 帧后采 72 帧。control 用原动态姿态，ordered 用相同非零渲染顺序保留网格边界，paused 固定姿态，small 减半相机 zoom，basic 去掉物理着色。固定布局使用一次 JS 变换，再分别控制材质数和批次数。只有 control 同时测量一帧和两帧在途。两帧只报告吞吐。变体均不计入正式跑分。
+- 主色 Pass GPU 时间需要构建特性及运行时环境变量 `TIDE_GPU_TIMESTAMPS=1`，由诊断脚本开启。只采匹配目标的唯一索引主色 Pass，计时结束后一次回读。时间戳缺失、歧义或设备不支持时为空。提交、等待和 GPU 时间可能重叠。
+- `cadence.json` 记录第三、四幕 60 Hz 两帧在途的相邻启动间隔。超过 25 ms 的每次事件分别列出前帧编码与提交、本帧实际睡眠、超睡、迟到与限流等待。迟到可能来自前帧超时，不能逐项相加。
+- `beacon/summary.json` 使用同一游戏包、输入序列和固定步，WebGPU 与 Metal 各渲染 540 帧。独立校验任务状态、关键攻击和领奖。逐帧等待完成，不直接与 1080p 两帧在途的定频数据比较。见[回放工具](../../../docs/runner.md)。

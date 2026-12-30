@@ -20,7 +20,9 @@ export function attachTransforms(report, sample) {
       assert(record && record.fps > 0 && record.transferBytes >= 0 && record.instanceBytes > 0);
     }
     assert.equal(js.instanceBytes, rust.instanceBytes);
-    return { host, js, rust };
+    const prior = rows.find((r) => r.host === host && r.mode === 'prior');
+    if (prior) assert.equal(prior.instanceBytes, rust.instanceBytes);
+    return { host, js, rust, prior };
   });
   report.transforms = { rounds: meta.rounds, frames: meta.frames, comparisons };
 }
@@ -40,7 +42,7 @@ export function transformPanel({ transforms }) {
     })
     .join('');
   return `<div class="ab"><div><small>风鳞　/　同版本专项</small>
-    <strong>JS 循环 → Rust 批量变换</strong><small>${rounds} 组 × ${frames} 帧 · 串行 FPS 中位数</small></div>
+    <strong>JS 循环 → Rust 批量变换${comparisons[0].rust.draws < comparisons[0].js.draws ? '与合批' : ''}</strong><small>${rounds} 组 × ${frames} 帧 · 串行 FPS 中位数</small></div>
     ${cards}<div><small>GPU 实例写入 · 两条路径</small>
     <strong>${comparisons[0].rust.instanceBytes.toLocaleString('en-US')} B / 帧</strong>
     <small>5,000 个实例全部移动</small></div></div>`;

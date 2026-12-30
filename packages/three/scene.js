@@ -11,7 +11,7 @@ import {
   Vector4,
 } from './three.core.js';
 import { cameraLayout, observeDraw } from './target-validation.js';
-import { InstanceRuns, instanceSource } from './instances.js';
+import { groupInstances, InstanceRuns, instanceSource } from './instances.js';
 import { TransformSync } from './tree.js';
 import { hasPose } from './skin.js';
 import { instancePalette } from './instance-nodes.js';
@@ -485,7 +485,7 @@ export class SceneSync {
       }
       return slot;
     };
-    let nodeSurfaces;
+    let nodeSurfaces, groups;
     objects.forEach((object, index) => {
       const original = object;
       const screen = index >= worldCount;
@@ -764,8 +764,25 @@ export class SceneSync {
       }
       // Distinct material state can share geometry across changing frame
       // parameters. Do not invalidate the vertex buffers for a light fade.
+      // Opaque built-ins only. Keep custom shaders, explicit ordering,
+      // coverage and view-dependent geometry on independent draw handles.
+      const group =
+        object[instanceSource]?.merge &&
+        object.isInstancedMesh &&
+        original === object &&
+        g === object.geometry &&
+        m === object.material &&
+        !override &&
+        !baked &&
+        !screen &&
+        !hasPose(object) &&
+        !object.renderOrder &&
+        !groupOrder(object)
+          ? groupInstances((groups ??= new Map()), object, m, variant)
+          : null;
       const batchKey =
-        object.isInstancedMesh || hasPose(object) || baked || m.transparent || m.transmission > 0
+        group ??
+        (object.isInstancedMesh || hasPose(object) || baked || m.transparent || m.transmission > 0
           ? 'o' + object.id
           : !surface &&
               !local &&
@@ -777,7 +794,7 @@ export class SceneSync {
             ? entry.batchStyle
             : extra || surface || m.alphaToCoverage || m.emissiveMap || perBatch
               ? 'm' + m.id + ':' + shadowFlags + (mirrored ? ':mirror' : '')
-              : entry.style;
+              : entry.style);
       const key =
         (screen ? 'ui:' : '') +
         (surface ? 'surface:' + m.id + ':' : '') +
@@ -798,10 +815,12 @@ export class SceneSync {
           if (splitFaces) {
             counters.transparentDoublePasses++;
             // Refractive batches already carry winding in their physical row.
-            if (!(m.transmission > 0)) materialRows.push(16777242, b.id, mirrored ? -1 : 1, 0, 0, 0);
+            if (!(m.transmission > 0))
+              materialRows.push(16777242, b.id, mirrored ? -1 : 1, 0, 0, 0);
           }
           sortSources.push(original);
         }
+        b.instanceCount = 0;
         b.start = start;
         b.count = count;
         b.material = m;
@@ -824,6 +843,7 @@ export class SceneSync {
           : null;
       }
       b.objects.push(object);
+      if (object.isInstancedMesh) b.instanceCount += object.count;
       if (object !== sky && !screen && outputTarget?.[observeDraw]) {
         // Deformed objects own a single-object batch. Observe those after
         // geometry sync so consumers can reuse its resolved vertex stream.
@@ -921,7 +941,7 @@ export class SceneSync {
       b.lastTarget = target;
       b.lastPass = pass;
       b.hiddenAt = undefined;
-      const instances = mesh.isInstancedMesh ? mesh.count : b.objects.length;
+      const instances = mesh.isInstancedMesh ? b.instanceCount : b.objects.length;
       b.instanceCapacity = Math.max(b.instanceCapacity ?? 0, instances);
       if (b.screen || !runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
       if (!b.material[lineList] && !b.material.wireframe) triangles += b.triangles * instances;
@@ -1021,10 +1041,11 @@ export class SceneSync {
       const streams = [...this.#resources.batches.values()].filter(
         (b) => b.objects[0]?.[instanceSource],
       );
+      const bound = new Set(streams.flatMap((b) => b.objects));
       if (
         bindings.length &&
         streams.length &&
-        bindings.every(([o, , n]) => n === 0 || streams.some((b) => b.objects[0] === o))
+        bindings.every(([o, , n]) => n === 0 || bound.has(o))
       ) {
         const guard =
           revision === null

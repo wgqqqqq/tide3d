@@ -21,6 +21,10 @@ pub use post::PostProcess;
 mod raster;
 pub(crate) use raster::{CameraOutput, HostView, TransparentBatch};
 mod terrain;
+#[cfg(feature = "diagnostic-timestamps")]
+mod timestamps;
+#[cfg(feature = "diagnostic-timestamps")]
+pub use timestamps::with_color_timestamps;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
 use compute::{Compute, Lists};

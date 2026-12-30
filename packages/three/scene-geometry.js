@@ -1,6 +1,6 @@
 // Pack changed vertex data and update instance streams independently.
 import { BufferAttribute, DynamicDrawUsage, Vector2 } from './three.core.js';
-import { instanceSource, submitInstances } from './instances.js';
+import { instanceSource, submitInstances, groupedSource } from './instances.js';
 import { quads } from './primitives.js';
 import { sceneMipFlags } from './texture-sampling.js';
 import { visitFactors } from './physical-factors.js';
@@ -398,19 +398,8 @@ export function sync(backend, batch, slot, counters) {
     if (!Number.isSafeInteger(count) || count < 0 || count > m.count || (c && c.count < count))
       fail('InstancedMesh.count exceeds buffer capacity');
     const matrix = world.__tideMatrixStorage ?? world.elements;
-    const source = mesh[instanceSource];
-    if (source) {
-      if (
-        c ||
-        mesh.morphTexture ||
-        source.matrix !== m ||
-        source.version !== m.version ||
-        source.array !== m.array ||
-        source.count !== count ||
-        mesh.frustumCulled
-      )
-        fail('The bound instance source owns the instance attributes, count and culling');
-      return submitInstances(source, backend, batch, slot, counters, matrix);
+    if (mesh[instanceSource]) {
+      return submitInstances(groupedSource(batch), backend, batch, slot, counters, matrix);
     }
     if (batch.instancePalette) {
       const colors = batch.instancePalette;

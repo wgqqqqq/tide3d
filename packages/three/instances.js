@@ -2,6 +2,23 @@
 // the Rust view ABI. A new producer supplies submit without a registry.
 export const instanceSource = Symbol.for('tide3d.network.regions');
 
+// CPU queries and draw submission must agree on who owns the instance data.
+export function validateInstanceSource(mesh, source) {
+  const m = mesh.instanceMatrix;
+  if (
+    mesh.instanceColor ||
+    mesh.morphTexture ||
+    source.matrix !== m ||
+    source.version !== m.version ||
+    source.array !== m.array ||
+    source.count !== mesh.count ||
+    mesh.frustumCulled
+  )
+    throw Error(
+      'Tide3D: The bound instance source owns the instance attributes, count and culling',
+    );
+}
+
 function borrowedView(web, native, regional) {
   return (source, backend, batch, slot, counters, matrix) => {
     counters.boundBatches++;
@@ -153,4 +170,60 @@ export class InstanceRuns {
     }
     return bytes;
   }
+}
+
+// One pass only. A producer explicitly opts in to concatenation, and keeps
+// ownership of its packing rules. Never infer compatibility from shader text.
+export function groupInstances(groups, mesh, material, variant) {
+  const source = mesh[instanceSource];
+  const opaque =
+    (material.isMeshStandardMaterial || material.isMeshBasicMaterial) &&
+    !material.isNodeMaterial &&
+    !material.tideProgram &&
+    !material.transparent &&
+    !material.transmission &&
+    !material.alphaToCoverage &&
+    !material.alphaTest &&
+    !material.alphaHash &&
+    !material.wireframe &&
+    material.depthWrite &&
+    material.depthTest &&
+    material.colorWrite &&
+    !material.stencilWrite;
+  if (!opaque) return null;
+  const key = 'i' + mesh.geometry.id + ':' + material.id + ':' + variant;
+  const world = mesh.matrixWorld;
+  const matrix = world.__tideMatrixStorage ?? world.elements;
+  const first = groups.get(key);
+  if (!first) {
+    const batchKey = 'o' + mesh.id;
+    groups.set(key, { source, matrix, count: source.count, batchKey });
+    return batchKey;
+  }
+  if (
+    source.merge !== first.source.merge ||
+    source.world !== first.source.world ||
+    first.count + source.count > source.merge.maxCount ||
+    !first.matrix.every((v, i) => v === matrix[i])
+  )
+    return null;
+  first.count += source.count;
+  return first.batchKey;
+}
+
+// Reuse the packed rows until a mesh is removed, reordered or rebound.
+// Check every original binding, including those without their own draw.
+export function groupedSource(batch) {
+  const objects = batch.objects;
+  const cached = batch.state?.source;
+  let reuse = cached?.members?.length === objects.length;
+  for (let i = 0; i < objects.length; i++) {
+    const mesh = objects[i],
+      source = mesh[instanceSource];
+    validateInstanceSource(mesh, source);
+    if (reuse && cached.members[i] !== source) reuse = false;
+  }
+  const first = objects[0][instanceSource];
+  if (objects.length === 1) return first;
+  return reuse ? cached : first.merge(objects.map((mesh) => mesh[instanceSource]));
 }

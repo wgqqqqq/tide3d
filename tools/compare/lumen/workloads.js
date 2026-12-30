@@ -1,3 +1,4 @@
+import { kineticProbe } from './kinetic-probe.js';
 // Shared by all three hosts. Keep the independent scene out of a LUMEN-only
 // run, including construction of its geometry and JS animation state.
 import { NoToneMapping } from '@tide3d/three';
@@ -18,7 +19,9 @@ export function createShowcase(renderer, chapters, useBatch) {
 // Isolated lifecycle runs only. Record where application updates end and
 // renderer.render starts, without wrapping per-instance property writes.
 export function schedule(renderer, chapter, sequence) {
-  const draw = createShowcase(renderer, sequence?.order ?? [chapter], sequence?.useBatch);
+  const draw = sequence?.study
+    ? kineticProbe(renderer, sequence.study)
+    : createShowcase(renderer, sequence?.order ?? [chapter], sequence?.useBatch);
   if (!sequence) return (tick, t) => draw(chapter, t);
   const { order, span, times } = sequence;
   const now = globalThis.__native?.clock ?? (() => performance.now());
@@ -39,6 +42,9 @@ export function schedule(renderer, chapter, sequence) {
     const info = renderer.info?.tide;
     trace.push({
       updateMs,
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      instances: info?.instances,
       syncMs: info?.syncMs,
       transferBytes: info?.transferBytes,
       boundInstances: info?.boundInstances,

@@ -5,7 +5,12 @@ fn main() {}
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use serde_json::{Value, json};
-    use std::{env, fs, path::PathBuf, time::Instant};
+    use std::{
+        env, fs,
+        path::PathBuf,
+        thread,
+        time::{Duration, Instant},
+    };
     use tide3d::{Frame, wgpu as gpu};
     use tide3d_js::{NativeScene, agent};
     use tide3d_three::capture::{FORMAT, HEIGHT, SIZE, WIDTH, readback};
@@ -48,8 +53,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut completion = Vec::new();
         let mut first = None;
         let mut last = None;
+        let paced = request["paced"] == true;
+        let mut starts = Vec::new();
+        let mut draws = Vec::new();
+        let mut submit = Vec::new();
+        let mut callback = Vec::new();
+        let period = Duration::from_secs_f64(1. / 60.);
+        let origin = Instant::now();
+        let mut deadline = origin;
         for index in 0..count {
+            if paced && index > 0 {
+                thread::sleep(deadline.saturating_duration_since(Instant::now()));
+            }
             let before = Instant::now();
+            if paced {
+                starts.push(before.duration_since(origin).as_secs_f64() * 1000.);
+                // Preserve the original phase across small timer overshoots.
+                // Rebase after a late frame, never burst to catch up lost slots.
+                if before.saturating_duration_since(deadline) > period / 2 {
+                    deadline = before;
+                }
+                deadline += period;
+            }
             let mut encoder = device.create_command_encoder(&Default::default());
             let stats = scene.draw(
                 Frame {
@@ -62,10 +87,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 index as f64 * 1000. / 60.,
             )?;
-            queue.submit([encoder.finish()]);
-            cpu.push(ms(before));
+            let commands = encoder.finish();
+            let submission = paced.then(Instant::now);
+            queue.submit([commands]);
+            let submitted = Instant::now();
+            cpu.push(submitted.duration_since(before).as_secs_f64() * 1000.);
             device.poll(gpu::PollType::wait_indefinitely())?;
             completion.push(ms(before));
+            if let Some(t) = submission {
+                submit.push(submitted.duration_since(t).as_secs_f64() * 1000.);
+                draws.push(stats.draws);
+                callback.push(scene.draw_profile().0);
+            }
             // Native draw counters become valid only after the JS callback.
             if index == 0 {
                 first = Some(stats);
@@ -81,6 +114,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         profile["deviceSetupMs"] = json!(device_ms);
         profile["cpuMs"] = json!(cpu);
         profile["queueMs"] = json!(completion);
+        if paced {
+            profile["starts"] = json!(starts);
+            profile["draws"] = json!(draws);
+            profile["submitMs"] = json!(submit);
+            profile["callbackMs"] = json!(callback);
+        }
         for (key, stats) in [
             ("firstFrame", &first),
             ("lastFrame", last.as_ref().unwrap_or(&first)),

@@ -52,6 +52,7 @@ export async function native({
   warmup = warm,
   binary = 'target/release/examples/offscreen-throughput',
   previous,
+  timestamps = false,
   sequence,
 }) {
   const src = join(out, 'bench.js'),
@@ -76,7 +77,13 @@ export async function native({
   const job = child(
     resolve(binary),
     [bundlePath, String(width), String(height), rgba],
-    sequence ? { ...process.env, TIDE_FRAME_DIAGNOSTICS: '1' } : process.env,
+    sequence
+      ? {
+          ...process.env,
+          TIDE_FRAME_DIAGNOSTICS: '1',
+          ...(timestamps ? { TIDE_GPU_TIMESTAMPS: '1' } : {}),
+        }
+      : process.env,
   );
   try {
     const info = JSON.parse(await job.receive());
@@ -139,7 +146,7 @@ export async function web({
         ? join(sdk, p.slice(5))
         : p.startsWith('/three/')
           ? join(process.env.THREE_DIR || '../three.js', 'build', p.slice(7))
-          : p === '/browser.js' || p === '/workloads.js'
+          : p === '/browser.js' || p === '/workloads.js' || p === '/kinetic-probe.js'
             ? 'tools/compare/lumen' + p
             : p.startsWith('/examples/')
               ? p.slice(1)

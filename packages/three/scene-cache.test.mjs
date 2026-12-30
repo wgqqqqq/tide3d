@@ -89,7 +89,7 @@ function bridge() {
       assert.equal(batches.size + surfaces.size, 0);
     },
   };
-  return { backend, batches, surfaces, active, calls, bytes: () => bytes };
+  return { backend, batches, surfaces, active, calls, count, bytes: () => bytes };
 }
 
 async function fixture(host = bridge()) {
@@ -361,5 +361,75 @@ test('failed initial uploads leave no phantom handles and retry the same inputs'
     assert.equal(draw(root).textureUploads, 1);
     map.dispose();
   }
+  renderer.dispose();
+});
+
+test('compatible producers share one draw without sharing object identity or stale membership', async () => {
+  const h = bridge();
+  const rows = new Map();
+  h.backend.transform_setup = (id, program, data) => {
+    h.count('setup', program, data);
+    rows.set(id, [...data]);
+  };
+  h.backend.transform_sync = (id, slot, parent, time) => {
+    h.count('push', parent);
+    const [count, ...values] = rows.get(id);
+    h.active.set(id, { matrices: new Float32Array(count * 16), values, slot, time });
+    return count * 68;
+  };
+  const { draw, renderer, batches, active, calls } = await fixture(h);
+  const root = new T.Scene();
+  const geo = new T.BoxGeometry(), material = new T.MeshStandardMaterial();
+  const a = new T.InstancedMesh(geo, material, 2);
+  const b = new T.InstancedMesh(geo, material, 1);
+  const program = ({ attribute, time }) => ({ position: [attribute('x').add(time), 0, 0] });
+  const poses = new T.TransformBatch(program).bind(a, { x: [1, 2] }).bind(b, { x: 4 });
+  root.add(a, b);
+  const groups = (n) => {
+    const info = draw(root);
+    assert.equal(info.boundBatches, n);
+    assert.equal(active.size, n);
+    assert.equal(batches.size, n);
+    return info;
+  };
+  assert.equal(groups(1).boundInstances, 3);
+  assert.equal(renderer.info.render.triangles, 36);
+  assert.deepEqual([...active.values()][0].values, [1, 2, 4]);
+  assert.equal(groups(1).instanceBytes, 0);
+  poses.time = 2;
+  assert.equal(groups(1).instanceBytes, 204);
+  assert.equal(calls.filter(x => x === 'setup').length, 1);
+  assert.equal(b.getMatrixAt(0, new T.Matrix4()).elements[12], 6);
+  b.position.y = 2;
+  groups(2);
+  b.position.y = 0;
+  groups(1);
+  b.visible = false;
+  assert.equal(groups(1).boundInstances, 2);
+  b.visible = true;
+  root.remove(a);
+  root.add(a);
+  groups(1);
+  assert.deepEqual([...active.values()][0].values, [4, 1, 2]);
+  material.transparent = true;
+  groups(2);
+  material.transparent = false;
+  b.renderOrder = 3;
+  groups(2);
+  b.renderOrder = 0;
+  poses.unbind(a);
+  const other = new T.TransformBatch(program).bind(a, { x: 3 });
+  groups(2);
+  other.dispose();
+  poses.bind(a, { x: 5 });
+  groups(1);
+  assert.deepEqual([...active.values()][0].values, [4, 5, 5]);
+  a.instanceMatrix.needsUpdate = true;
+  assert.throws(() => draw(root), /owns/);
+  root.remove(a);
+  a.dispose();
+  assert.equal(batches.size, 0);
+  groups(1);
+  poses.dispose();
   renderer.dispose();
 });

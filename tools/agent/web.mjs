@@ -26,13 +26,24 @@ export async function files(bundle) {
 export async function boot(config) {
   const { default: init, connect, Simulation, decodeSample } = await import('/backend.js');
   await init();
-  let backend;
+  let backend, adapter;
   globalThis.__tideHost = {
     init() {},
     decodeSample,
     async connect(canvas) {
-      backend = await connect(canvas);
-      return backend;
+      if (!config?.paced || !globalThis.GPUAdapter) return (backend = await connect(canvas));
+      // Read the device used for this canvas, without requesting a second adapter.
+      const request = GPUAdapter.prototype.requestDevice;
+      GPUAdapter.prototype.requestDevice = async function (...args) {
+        const device = await request.apply(this, args);
+        adapter = device.adapterInfo?.description || device.adapterInfo?.vendor;
+        return device;
+      };
+      try {
+        return (backend = await connect(canvas));
+      } finally {
+        GPUAdapter.prototype.requestDevice = request;
+      }
     },
     createSimulation: () => new Simulation(),
   };
@@ -41,9 +52,12 @@ export async function boot(config) {
   if (!config) return;
   await globalThis.__tideReady;
   const cpu = [],
-    queue = [];
+    queue = [],
+    starts = [];
   for (let i = 0; i < Math.max(config.frames, 1); i++) {
+    if (config.paced) await new Promise(requestAnimationFrame);
     const before = performance.now();
+    if (config.paced) starts.push(before);
     globalThis.__tideDraw();
     cpu.push(performance.now() - before);
     await backend.completion();
@@ -54,8 +68,9 @@ export async function boot(config) {
   Object.assign(report.profile, {
     cpuMs: cpu,
     queueMs: queue,
+    ...(config.paced && { starts: starts.map((t) => t - starts[0]) }),
     backend: 'WebGPU',
-    adapter: backend.adapter(),
+    adapter: adapter || backend.adapter(),
   });
   return report;
 }
