@@ -382,13 +382,7 @@ export class Game {
         invalid.push({ material, property, value, safe });
       }
     };
-    this.scene.traverse((object) => {
-      this.id(object);
-      const m = object.material;
-      if (!m) return;
-      if (!Array.isArray(m)) check(m, object);
-      else for (let i = 0; i < m.length; i++) check(m[i], object);
-    });
+    this.#identity.visitMaterials(this.scene, check);
     return { entries, invalid };
   }
 

@@ -28,6 +28,7 @@
     "index.js",
     "index.d.ts",
     "scene.js",
+    "scene-membership.js",
     "scene-images.js",
     "physical-factors.js",
     "scene-resources.js",

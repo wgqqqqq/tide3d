@@ -39,6 +39,49 @@ fn apply(palette: &mut Vec<f32>, count: f64, edits: &[f32]) -> Result<(), &'stat
 }
 
 pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {
+    // Warm uploads live on the device but are not part of the next presented
+    // frame. Never let a warm submission replace a pending native view.
+    let state = host.clone();
+    let mut suspended = None;
+    api.set(
+        "warming",
+        Func::from(rquickjs::function::MutFn::new(
+            move |ctx: Ctx, active: bool| {
+                let mut host = state.borrow_mut();
+                if active {
+                    if suspended.is_some() || host.pending {
+                        return Err(Exception::throw_message(
+                            &ctx,
+                            "Cannot warm while a submission is pending",
+                        ));
+                    }
+                    suspended = Some((host.uploads, host.bytes));
+                } else if let Some((uploads, bytes)) = suspended.take() {
+                    host.uploads = uploads;
+                    host.bytes = bytes;
+                }
+                Ok::<_, rquickjs::Error>(())
+            },
+        )),
+    )?;
+    let state = host.clone();
+    api.set(
+        "prewarm_pipelines",
+        Func::from(
+            move |ctx: Ctx, view: TypedArray<f32>, palette: TypedArray<f32>| {
+                if view.as_raw().is_none() || palette.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached prewarm packet"));
+                }
+                let mut host = state.borrow_mut();
+                let format = host.passes.format();
+                let (made, resident) = host
+                    .bridge
+                    .prewarm_pipelines(format, view.as_ref(), palette.as_ref())
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                Ok::<_, rquickjs::Error>(vec![made, resident])
+            },
+        ),
+    )?;
     // The palette and view stay in Host. A different render submission
     // invalidates every old ticket, even when both views use the same slots.
     let state = host.clone();

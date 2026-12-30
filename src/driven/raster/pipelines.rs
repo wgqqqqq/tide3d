@@ -112,14 +112,86 @@ impl Pipelines {
             }),
             _ => raster.pipeline,
         };
-        self.cache.get(
+        self.variant(
+            raster,
             Key {
                 target,
                 mode,
                 state,
             },
-            || raster.make_pipeline(&self.device, target.map(|p| p.format), mode, state),
         )
+    }
+
+    fn variant(&mut self, raster: &Raster, key: Key) -> &gpu::RenderPipeline {
+        self.cache.get(key, || {
+            raster.build_pipeline(
+                &self.device,
+                key.target.map(|p| p.format),
+                key.mode,
+                key.state,
+                key.target.is_some_and(|p| p.bottom_origin),
+                key.target.map_or(1, |p| p.samples),
+            )
+        })
+    }
+
+    // Resolve the same keys as the draw path. In particular never install the
+    // future camera or its attachments into the currently presented Raster.
+    pub(in crate::driven) fn warm(
+        &mut self,
+        raster: &Raster,
+        format: gpu::TextureFormat,
+        view: &super::HostView,
+        lit: bool,
+        materials: usize,
+        indirect: bool,
+    ) -> (usize, usize) {
+        let pending = self.cache.creations;
+        let shadows = !view.layers.is_empty() && view.casters != [0; 8] && view.receivers != [0; 8];
+        let target = Some(PipelineConfig {
+            bottom_origin: view.bottom_origin,
+            format,
+            samples: if view.single_sample {
+                1
+            } else {
+                super::SAMPLES
+            },
+        });
+        let mode = if indirect {
+            Mode::Indirect
+        } else {
+            Mode::Direct
+        };
+        let split = view.transparent.values().any(|r| r.winding != 0);
+        for i in 0..materials {
+            let state = view.draw_state(i as u8, lit, shadows);
+            self.variant(
+                raster,
+                Key {
+                    target,
+                    mode,
+                    state,
+                },
+            );
+            if split && state.blended() && state.0 & 192 == 0 {
+                for back in [true, false] {
+                    self.variant(
+                        raster,
+                        Key {
+                            target,
+                            mode,
+                            state: state.face(1, back),
+                        },
+                    );
+                }
+            }
+            if shadows && view.casters[i / 32] & (1 << (i % 32)) != 0 {
+                self.shadow(raster, view.shadow_variant(i));
+            }
+        }
+        let created = self.cache.creations - pending;
+        self.cache.creations = pending;
+        (created, self.cache.entries.len())
     }
 }
 

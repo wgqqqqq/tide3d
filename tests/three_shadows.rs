@@ -1302,3 +1302,56 @@ fn node_receiver_offsets_change_only_shadow_lookup() -> Result<()> {
     assert_eq!(rig.draw(&view, &palette, 64)?, shadow);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn prewarm_uses_real_cache_without_advancing_frame_graph() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let format = gpu::TextureFormat::Rgba8Unorm;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    rig.plane(1, 0.16, 1., [0., 0., 1.])?;
+    let mut palette = [
+        1., 1., 1., 9., 0., 1., 0., 0., 0., 0., 0., 4., 0., 1., 0., 0.,
+    ];
+    let mut view = camera();
+    view.extend([16711680., 12., -1., 0., 2., 0.]);
+    view.extend([
+        16777216., 1., 6., 128., -0.001, 0., 1., 2., 0.1, 20., 0., 0.,
+    ]);
+    let (fresh, count) = rig.renderer.prewarm_three(format, &view, &palette)?;
+    assert!(fresh >= 2); // At least one color and one caster variant.
+    assert_eq!(fresh, count);
+    assert_eq!(
+        rig.renderer.prewarm_three(format, &view, &palette)?,
+        (0, count)
+    );
+    assert!(
+        rig.renderer
+            .prewarm_three(format, &view[..4], &palette)
+            .is_err()
+    );
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_count, 0);
+    assert_eq!(rig.renderer.frame_graph().shadow_draws, 0);
+    let pixels = rig.draw(&view, &palette, 64)?;
+    assert!(pixels.iter().any(|rgb| rgb[0] > 100));
+    let graph = rig.renderer.frame_graph();
+    assert_eq!(graph.shadow_draws, 6);
+    assert_eq!(graph.raster_pipeline_count, count);
+    assert_eq!(graph.raster_pipeline_creations, 0);
+
+    // First use of an additive variant after the scene was already presented.
+    palette[11] = (32 | 64 | (127 << 8)) as f32;
+    palette[12] = 8.;
+    let (fresh, total) = rig.renderer.prewarm_three(format, &view, &palette)?;
+    assert!(fresh > 0);
+    assert_eq!(total, count + fresh);
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_count, count);
+    rig.draw(&view, &palette, 64)?;
+    assert_eq!(rig.renderer.frame_graph().raster_pipeline_creations, 0);
+    rig.renderer.clear(&rig.device);
+    assert_eq!(
+        rig.renderer.prewarm_three(format, &view, &palette)?,
+        (0, total)
+    );
+    Ok(())
+}

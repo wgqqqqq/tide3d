@@ -26,10 +26,69 @@ const levelTicks = [
   815,
   816,
   1010,
+  1100,
+  1141,
+  1205,
+  1235,
   1432,
   1530,
   ticks,
 ];
+function positions(row, walkers) {
+  return new Map([
+    ...walkers.map(([key, x, z]) => [key, [x, z]]),
+    ...row.vehicles.map(([id, , , , x, z]) => [row.keys[id], [x, z]]),
+  ]);
+}
+
+function verifyTracking(checkpoints) {
+  const frames = checkpoints.map(({ tick, state }) => {
+    const row = state.components.harbor;
+    const crowd = state.components.promenade;
+    const { walkers } = crowd;
+    const actors = positions(row, walkers);
+    assert.equal(actors.size, walkers.length + 3);
+    assert.equal(crowd.tick, tick);
+    assert.deepEqual(actors.get(row.tracked), row.position);
+    if (row.selected >= 0) assert.equal(row.goal, row.vehicles[row.selected][3]);
+    return {
+      tick,
+      id: row.tracked,
+      slot: walkers.findIndex(([key]) => key === row.tracked),
+      wide: row.wide,
+      actors,
+    };
+  });
+  const witnesses = frames.filter(({ tick }) => tick >= 1100 && tick <= 1235);
+  const [near, wide, later, back] = witnesses;
+  assert.deepEqual(
+    witnesses.map((row) => row.wide),
+    [false, true, true, false],
+  );
+  assert.match(near.id, /^walker-/);
+  assert(witnesses.every((row) => row.id === near.id && row.slot >= 0));
+  assert(near.actors.size < 100 && back.actors.size < 100);
+  assert.notEqual(near.slot, wide.slot);
+  assert.notEqual(back.slot, later.slot);
+  assert.equal(wide.actors.size, 100);
+  assert.equal(later.actors.size, 100);
+  for (const [key, point] of wide.actors) {
+    assert(later.actors.has(key));
+    assert.notDeepEqual(point, later.actors.get(key), key + ' did not move');
+  }
+  return {
+    moving: wide.actors.size,
+    interval: [wide.tick, later.tick],
+    tracked: near.id,
+    views: witnesses.map(({ tick, id, slot, actors }) => ({
+      tick,
+      slot,
+      submitted: actors.size,
+      xzCm: actors.get(id),
+    })),
+  };
+}
+
 function verify(final, checkpoints) {
   assert.deepEqual(final.diagnostics, []);
   const history = Object.fromEntries(
@@ -38,7 +97,6 @@ function verify(final, checkpoints) {
   for (const t of levelTicks) {
     const row = history[t];
     assert.equal(row.violations, 0);
-    assert.equal(row.goal, row.vehicles[row.selected][3]);
     assert.deepEqual([row.receipts, row.stock, row.arrival], t < 816 ? [0, 0, null] : [1, 1, 816]);
   }
   // Raycast through the centre-most vehicle, cycle and follow the new ID.
@@ -71,15 +129,16 @@ function verify(final, checkpoints) {
     receipts: 1,
     checkpoints: levelTicks.length,
     selected: history[ticks].selected,
+    tracking: verifyTracking(checkpoints),
   };
 }
 
-const out = process.argv[2] || 'target/r50/harbor';
+const out = process.argv[2] || 'target/r51/harbor';
 const summary = await replay({
   entry: 'examples/lantern-harbor/main.ts',
   input: 'examples/lantern-harbor/replay.json',
   ticks,
-  stillTick: 445,
+  stillTick: 1141,
   levelTicks,
   verify,
   out,
@@ -101,7 +160,7 @@ assert.deepEqual(control.diagnostics, []);
 const direct = control.snapshots.at(-1).components.harbor;
 assert.deepEqual(web.snapshots.at(-1).components.harbor, direct);
 assert.deepEqual([direct.receipts, direct.stock, direct.rerouted], [1, 1, 0]);
-assert(direct.arrival > 0 && direct.arrival < summary.gameplay.arrival);
+assert.equal(direct.arrival, 466);
 const comparison = {
   buildId: summary.buildId,
   straightTick: direct.arrival,
@@ -110,4 +169,15 @@ const comparison = {
   receipts: direct.receipts,
 };
 await writeFile(join(out, 'routes.json'), JSON.stringify(comparison, null, 2) + '\n');
+await writeFile(
+  join(out, 'tracking.json'),
+  JSON.stringify(
+    {
+      buildId: summary.buildId,
+      ...summary.gameplay.tracking,
+    },
+    null,
+    2,
+  ) + '\n',
+);
 console.log(JSON.stringify({ out, comparison, ...summary }));

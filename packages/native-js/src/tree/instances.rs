@@ -8,9 +8,18 @@ use std::{
     rc::{Rc, Weak},
 };
 
+struct Patch {
+    id: u32,
+    slot: u32,
+    count: usize,
+    range: std::ops::Range<usize>,
+}
+
 #[derive(Default)]
 struct Streams {
     matrices: Vec<f32>,
+    edits: Vec<(usize, [f32; 16])>,
+    patches: Vec<Patch>,
     colors: Vec<f32>,
     draws: Vec<(u32, u32, usize, usize)>,
 }
@@ -31,13 +40,52 @@ impl Streams {
         mut world: impl FnMut(u32) -> Option<[f64; 16]>,
     ) -> Result<bool, &'static str> {
         self.matrices.clear();
+        self.patches.clear();
+        self.edits.clear();
         self.colors.clear();
         self.draws.clear();
         while !rows.is_empty() {
             let Some((&[batch, slot, count], rest)) = rows.split_first_chunk::<3>() else {
                 return Err("Incomplete instance header");
             };
-            let (batch, slot, n) = (word(batch)?, word(slot)?, word(count)? as usize);
+            let (batch, slot) = (word(batch)?, word(slot)?);
+            // Negative count identifies a fixed-layout matrix patch. Offsets
+            // are ordered within the existing draw, IDs refer to this tree.
+            if count < 0. {
+                let n = word(-count)? as usize;
+                let (&len, rest) = rest.split_first().ok_or("Missing matrix edit count")?;
+                let len = word(len)? as usize;
+                if slot >= tide3d::lighting::MAX_MATERIALS as u32
+                    || len == 0
+                    || len > n
+                    || len > rest.len() / 2
+                {
+                    return Err("Invalid matrix edit count");
+                }
+                let first = self.edits.len();
+                let (items, next) = rest.split_at(len * 2);
+                let mut lower = 0;
+                for &[offset, id] in items.as_chunks::<2>().0 {
+                    let at = word(offset)? as usize;
+                    if at < lower || at >= n {
+                        return Err("Invalid matrix edit offset");
+                    }
+                    let Some(matrix) = world(word(id)?) else {
+                        return Ok(false);
+                    };
+                    self.edits.push((at, matrix.map(|v| v as f32)));
+                    lower = at + 1;
+                }
+                self.patches.push(Patch {
+                    id: batch,
+                    slot,
+                    count: n,
+                    range: first..self.edits.len(),
+                });
+                rows = next;
+                continue;
+            }
+            let n = word(count)? as usize;
             if slot >= tide3d::lighting::MAX_MATERIALS as u32 || n == 0 || n > rest.len() / 4 {
                 return Err("Invalid instance run");
             }
@@ -63,6 +111,7 @@ pub(super) fn bind(
     host: Weak<RefCell<Host>>,
 ) -> rquickjs::Result<()> {
     let scratch = RefCell::new(Streams::default());
+    api.set("matrixPatches", true)?;
     api.set(
         "syncInstances",
         Func::from(move |packet: TypedArray<f64>| {
@@ -102,6 +151,14 @@ pub(super) fn bind(
                 host.bytes += bytes;
                 written += bytes;
             }
+            for p in &streams.patches {
+                let bytes = host
+                    .bridge
+                    .sync_matrix_edits(p.id, p.slot, p.count, &streams.edits[p.range.clone()])
+                    .map_err(|e| err(&e))?;
+                host.bytes += bytes;
+                written += bytes;
+            }
             Ok(Some(written))
         }),
     )
@@ -125,6 +182,27 @@ fn resolve_multi_draw_and_reject_partial_or_outdated_runs() {
         &[1., 0., 0.],
         &[1., 0., 1., 2.5, 1., 1., 1.],
         &[0., 256., 1., 2., 1., 1., 1.],
+    ] {
+        assert!(out.prepare(bad, world).is_err());
+    }
+}
+
+#[test]
+fn decode_matrix_edits_alongside_replacements() {
+    let mut out = Streams::default();
+    let world = |id: u32| (id < 10).then_some([id as f64; 16]);
+    let packet = [4., 1., -6., 2., 0., 7., 4., 3., 8., 0., 1., 2., 1., 0., 1.];
+    assert!(out.prepare(&packet, world).unwrap());
+    assert_eq!(out.draws, [(8, 0, 0, 1)]);
+    assert_eq!(out.edits, [(0, [7.; 16]), (4, [3.; 16])]);
+    assert_eq!(out.patches[0].range, 0..2);
+    assert!(!out.prepare(&[4., 1., -5., 1., 4., 10.], world).unwrap());
+    for bad in [
+        &packet[..3],
+        &packet[..7],
+        &[1., 1., -2., 2., 1., 3., 1., 2.],
+        &[1., 0., -4., 1., 4., 2.],
+        &[1., 0., -4., 0.],
     ] {
         assert!(out.prepare(bad, world).is_err());
     }

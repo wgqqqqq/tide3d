@@ -82,7 +82,11 @@ export class InstanceRuns {
   #pending = [];
   #used = 0;
 
-  begin() {
+  #patches = false;
+  #indices = new Uint32Array(0);
+
+  begin(patches = false) {
+    this.#patches = patches;
     this.#pending.length = 0;
     this.#used = 0;
   }
@@ -98,10 +102,13 @@ export class InstanceRuns {
       return false;
     const n = objects.length;
     let cache = batch.runs;
-    let changed = batch.state !== cache || !cache || cache.slot !== batch.slot || cache.count !== n;
+    let full = batch.state !== cache || !cache || cache.slot !== batch.slot || cache.count !== n;
     if (!cache || cache.tags.length < n) {
       cache = batch.runs = { tags: new Float64Array(n), tint: new Float64Array(n * 3) };
     }
+    if (this.#patches && n > this.#indices.length)
+      this.#indices = new Uint32Array(Math.max(n, 2 * this.#indices.length));
+    let edits = 0;
     const tags = cache.tags,
       tint = cache.tint;
     // An exception or a later manual matrix must invalidate partially updated rows.
@@ -114,22 +121,29 @@ export class InstanceRuns {
       const r = color ? color.r : 1,
         g = color ? color.g : 1,
         b = color ? color.b : 1;
-      if (tags[j] !== tag || tint[k] !== r || tint[k + 1] !== g || tint[k + 2] !== b) {
+      if (tags[j] !== tag) {
         tags[j] = tag;
+        if (this.#patches) this.#indices[edits] = j;
+        edits++;
+      }
+      if (tint[k] !== r || tint[k + 1] !== g || tint[k + 2] !== b) {
         tint[k] = r;
         tint[k + 1] = g;
         tint[k + 2] = b;
-        changed = true;
+        full = true;
       }
     }
-    if (!changed) {
+    if (!full && !edits) {
       batch.state = cache;
       stats.worldSkipped++;
       return true;
     }
     cache.count = n;
     cache.slot = batch.slot;
-    const size = this.#used + 3 + n * 4;
+    // A fixed slot/count and identical tint stream let Rust patch its
+    // resident world matrices. No colour or unchanged ID crosses the bridge.
+    const patch = this.#patches && !full;
+    const size = this.#used + 3 + (patch ? 1 + edits * 2 : n * 4);
     if (size > this.#rows.length) {
       const next = new Float64Array(Math.max(this.#rows.length * 2, size));
       next.set(this.#rows);
@@ -139,12 +153,23 @@ export class InstanceRuns {
     let i = this.#used;
     dst[i++] = batch.id;
     dst[i++] = batch.slot;
-    dst[i++] = n;
-    for (let j = 0, k = 0; j < n; j++) {
-      dst[i++] = objects[j].id;
-      dst[i++] = tint[k++];
-      dst[i++] = tint[k++];
-      dst[i++] = tint[k++];
+    if (patch) {
+      dst[i++] = -n;
+      dst[i++] = edits;
+      for (let k = 0; k < edits; k++) {
+        const at = this.#indices[k];
+        dst[i++] = at;
+        dst[i++] = objects[at].id;
+      }
+      stats.worldPatchRows += edits;
+    } else {
+      dst[i++] = n;
+      for (let j = 0, k = 0; j < n; j++) {
+        dst[i++] = objects[j].id;
+        dst[i++] = tint[k++];
+        dst[i++] = tint[k++];
+        dst[i++] = tint[k++];
+      }
     }
     this.#pending.push(batch);
     this.#used = i;

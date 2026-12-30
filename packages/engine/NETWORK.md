@@ -38,13 +38,46 @@ game.onTick(({ tick }) => {
 - `roads.path(from, to, closed?)` 按直线边长返回最短路径，包含首尾节点，无路返回 `[]`。例中 `roads.path(3, 5)` 为 `[3, 4, 5]`。第一次调用时才创建预览规划器。同一路网复用开放和最近一次封路的路径表，交替查询这两种状态不会重建。调用 `roads.dispose()` 可释放预览缓存，之后仍可用 `path()` 按需重建。预览和释放均不影响已创建的车队或实际路况。车队自动选路，无需逐车查询。
 - `closed` 是本步要双向封闭的**边下标**，每步传入同一下标即可保持封闭，省略或传 `-1` 即开放所有路段。已有通行权的车允许驶出，新车禁止驶入。每次只支持封闭一条边。
 
+## 点选、跨视图追踪和存档
+
+为每个移动对象指定唯一的字符串 `id`，即可在切换观察范围、重建网格或重排声明后继续追踪。以下示例使用同一路网上的两台分拣机器人。
+
+```ts
+import { NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
+
+const road = RoadNetwork.grid(3, 1);
+const agents = [
+  { id: 'bot-A', from: 0, to: 1, goal: 2, speed: 12 },
+  { id: 'bot-B', from: 2, to: 1, goal: 0, speed: 12 },
+];
+const flow = new NetworkFlow(road, { agents });
+const selected = flow.keyAt(0); // 点选时传入当前网格的 hit.instanceId
+flow.step(-1, { minX: 0, minZ: -5, maxX: 20, maxZ: 5 });
+flow.keyAt(0);          // bot-B，当前可见槽位变了
+flow.get(selected)?.x;  // bot-A 还在推进，约 -9.8
+const save = flow.snapshot();
+flow.dispose();
+
+const next = new NetworkFlow(road, { agents: [...agents].reverse() }, save);
+next.get(selected)?.x;  // 仍为 bot-A，恢复当步的权威坐标
+next.dispose();
+road.dispose();
+```
+
+- `flow.keyAt(slot)` 将**最新观察**的实例槽位映射到持久 ID。只在 `flow.sync(mesh)` 后、下一次观察或步进前用当前命中的 `instanceId` 查询它。在场景中长期保存返回的字符串。数字 `flow.idAt(slot)` 和 `agent.id` 是当前模拟器内部下标，重建后可能变化。
+- `flow.get(key)` 按 ID 查找固定步提交的单个位姿，未知 ID 返回 `undefined`。只读回这一个对象的 11 个双精度数，即 88 字节，窗口外也能查。不会改变时间或当前可见集合。批量读取可见对象仍用 `flow.agents`，其中 `agent.key` 对应字符串 ID。
+- `id` 必须全部填写或全部省略。每个 ID 非空，UTF-8 编码最多 256 字节，无首尾空白和控制字符。同一命名路网内不可重复。具名与匿名方式的让行规则相同，只有等待时长相等时，具名对象按 ID 的 UTF-8 字节序优先，匿名对象按创建下标优先。多区域副本和 `GpuNetworkFlow` 暂不支持具名对象。
+- `flow.snapshot()` 返回不透明字符串，直接保存，无需解析其中数字。恢复时保持图的节点和边顺序、车道参数、每个 ID 的出生设置不变，允许移动对象数组重排，也可以更换观察范围。Rust 恢复步数、封路、转弯、行程次数、等待时长与速度，根据位置重建队列、路口占用和路径表。下一步继续传入当前封路指令，省略时将重新开放。清单不一致、版本不符及无效车道或冲突预订均会抛错。
+- 玩家当前选中的 ID、其他系统状态和游戏输入由应用单独保存。需要实际签收时，把 `flow.get(key)` 的位置交给 [Delivery](DELIVERY.md)，将两份快照保存在同一模拟步。此接口不保存渲染对象或完整游戏。
+- 纯 Rust 使用 [Network::identify](../../crates/tide3d-world/src/network/checkpoint.rs)、`get` 和 `snapshot`。通用 ECS 的 [World::bind_identity](../../crates/tide3d-world/src/identity.rs) 及 `entity_for_identity` 可将同一应用 ID 关联到当前存活的带代际句柄。解绑场景对象不影响身份，销毁实体释放绑定，旧句柄不会指向后来复用槽位的对象。
+
 ## 初始条件和路口规则
 
 `from` 和 `to` 是车辆出生时所在路段的起终点，必须相邻。车辆先沿该方向行驶，然后在 `goal` 与初始 `from` 之间往返。`goal` 默认是 `to`，不能等于初始 `from`。例如要让车在起点和远方仓库之间往返，先取 `roads.path(start, warehouse)[1]` 作为 `to`，并将 `goal` 设为 `warehouse`。
 
 - 最小车距 `gap` 默认 4 米。初始进度 `progress` 默认为路段中点，单位米，两端至少各留 `gap`。同向同路段的车辆相距至少 `gap`。只要有车，图中每条边都至少长 `3 * gap`。
 - `speed` 是正的巡航速度，单位米/秒，上限为 `gap * 60`。车道相对中线向右偏移 `offset` 米，默认 1.35，范围 `0 <= offset < gap`。
-- 每个路口一次只允许一辆车进入。出口空间不足会让车等待，连续等待最久的车优先，等待相同时优先放行 ID 较小的车。拥挤路网不保证限时排空。转向通过三次曲线插值，车距按纵向中心距计算，模型之间的物理碰撞需另行处理。
+- 每个路口一次只允许一辆车进入。出口空间不足会让车等待，连续等待最久的车优先，等待相同时按上面的 ID 规则放行。拥挤路网不保证限时排空。转向通过三次曲线插值，车距按纵向中心距计算，模型之间的物理碰撞需另行处理。
 - 最多 512 个节点、100,000 个移动对象，这是输入范围。整数等长边用分层搜索建表，其他路网用 Floyd–Warshall 算法，后者的建表时间随节点数呈三次增长。两种表的大小都随节点数呈二次增长。车队保留开放和最近一次封闭的路径表。
 
 ## 只同步需要的实例
@@ -61,7 +94,7 @@ for (let i = 0; i < stats.visible; i++) {
 
 - `flow.step(closed, view)` 推进一个 60 Hz 固定步。`flow.advance(count, closed, view)` 用同一封路状态连续推进 1–120 步，只返回最后一步的观察结果。封路切换时分开调用。旧版已支持路网的宿主会退回多次 `step`。
 - `flow.observe(view)` 只观察，不改变时间和道路状态。可在创建时通过 `{ agents, view }` 限制首次观察范围。每次调用独立指定窗口，省略时返回全部。矩形边界包含在内，窗口外仍在模拟。
-- `flow.sync(body, roof, lights)` 将同一组矩阵写入一个或多个 `InstancedMesh`，设置各自的 `count` 并返回可见数量。每个网格容量需容纳整个窗口，零件的相对位置应提前烘焙到几何体。模型头朝局部 −Z，路面为 Y = 0。窗口移动时槽位可能改变，用 `flow.idAt(slot)` 读取稳定的创建下标。
+- `flow.sync(body, roof, lights)` 将同一组矩阵写入一个或多个 `InstancedMesh`，设置各自的 `count` 并返回可见数量。每个网格容量需容纳整个窗口，零件的相对位置应提前烘焙到几何体。模型头朝局部 −Z，路面为 Y = 0。窗口移动时槽位可能改变，用 `flow.idAt(slot)` 读取当前模拟器的创建下标，跨重建时使用 `flow.keyAt(slot)`。
 - 支持批量矩阵的宿主每次传输 56 字节全局计数，再为每个可见实例传输 68 字节矩阵和 ID。`sync` 与 `idAt` 直接读取这份数据。首次读取当步 `flow.agents` 才会额外获取高精度状态并展开 JS 对象。快照按 ID 排序，含 `id, x, z, yaw, speed, from, to, goal, progress, trips`。获准过路口后路段立即切换，跨越中 `progress` 可为负。修改快照不会影响模拟。
 - 切关或重开时停止对应的更新，调用 `flow.dispose()`。网格、材质及几何体仍由调用方管理。
 

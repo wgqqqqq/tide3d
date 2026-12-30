@@ -2,6 +2,7 @@
 //! Positions are in the XZ plane, speeds in metres/second. No renderer required.
 use std::{borrow::Cow, sync::Arc};
 
+mod checkpoint;
 pub(crate) mod regions;
 pub use regions::NetworkRegions;
 
@@ -310,6 +311,7 @@ pub struct Network {
     // share the map, lane index and all-pairs route tables.
     map: Arc<RoadMap>,
     agents: Vec<Agent>,
+    identities: Option<Arc<checkpoint::Identities>>,
     gap: f64,
     offset: f64,
     closed: Option<usize>,
@@ -380,6 +382,7 @@ impl Network {
         let next = map.routes(None);
         let mut world = Self {
             queues,
+            identities: None,
             cached: None,
             free: vec![0.; agents.len()],
             busy: vec![false; n],
@@ -538,7 +541,16 @@ impl Network {
                 continue;
             }
             let w = self.winner[e.to];
-            if w == NONE || a.age > self.agents[w].age {
+            // Unnamed worlds break ties by slot. A named world must make
+            // the same choice even after a different declaration order.
+            if w == NONE
+                || a.age > self.agents[w].age
+                || (a.age == self.agents[w].age
+                    && self
+                        .identities
+                        .as_ref()
+                        .is_some_and(|ids| ids.precedes(i, w)))
+            {
                 self.winner[e.to] = i;
             }
         }

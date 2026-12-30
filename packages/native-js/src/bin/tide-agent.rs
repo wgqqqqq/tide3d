@@ -58,6 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut draws = Vec::new();
         let mut submit = Vec::new();
         let mut callback = Vec::new();
+        let mut pipeline_creations = Vec::new();
+        let mut pipeline_counts = Vec::new();
         let period = Duration::from_secs_f64(1. / 60.);
         let origin = Instant::now();
         let mut deadline = origin;
@@ -97,7 +99,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(t) = submission {
                 submit.push(submitted.duration_since(t).as_secs_f64() * 1000.);
                 draws.push(stats.draws);
-                callback.push(scene.draw_profile().0);
+                let (cpu, graph) = scene.draw_profile();
+                callback.push(cpu);
+                pipeline_creations.push(graph.raster_pipeline_creations);
+                pipeline_counts.push(graph.raster_pipeline_count);
             }
             // Native draw counters become valid only after the JS callback.
             if index == 0 {
@@ -119,6 +124,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             profile["draws"] = json!(draws);
             profile["submitMs"] = json!(submit);
             profile["callbackMs"] = json!(callback);
+            // The JS callback runs before the actual Metal draw.
+            for (name, values) in [
+                ("rasterPipelineCreations", pipeline_creations),
+                ("rasterPipelineCount", pipeline_counts),
+            ] {
+                profile["firstFrame"][name] = json!(values.first());
+                profile["lastFrame"][name] = json!(values.last());
+                profile[name] = json!(values);
+            }
         }
         for (key, stats) in [
             ("firstFrame", &first),

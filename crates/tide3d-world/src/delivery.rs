@@ -1,7 +1,7 @@
 //! A manifest of physical transfers. The movement system owns fixed-step
 //! positions. This ledger owns stock, in-flight loads and arrival receipts.
 //! For transfers with a known duration instead, see [crate::supply::Transfer].
-use crate::network::Network;
+use crate::{identity::valid_id, network::Network};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -43,10 +43,6 @@ pub struct Order {
 pub struct Plan {
     pub sites: Vec<Site>,
     pub orders: Vec<Order>,
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty() && id.trim() == id && id.len() <= 256 && !id.chars().any(char::is_control)
 }
 
 impl Plan {
@@ -249,6 +245,9 @@ impl Delivery {
         carrier: &str,
         agent: usize,
     ) -> Result<bool, String> {
+        if network.key(agent).is_some_and(|key| key != carrier) {
+            return Err("Wrong network agent for delivery carrier".into());
+        }
         let pose = network.poses().nth(agent).ok_or("Unknown network agent")?;
         self.observe(
             network.stats().tick,

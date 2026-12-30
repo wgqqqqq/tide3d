@@ -1,7 +1,70 @@
-//! An optional link between a live entity and its scene object. The ECS owns
-//! the forward relation and the world holds just its reverse index.
+//! Independent links from a live entity to an application identity and a scene
+//! object. The ECS owns forward relations. The world holds reverse indices.
 use crate::{Entity, World};
+use std::{borrow::Borrow, sync::Arc};
 use tide3d_core::NodeId;
+
+pub(crate) fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.trim() == id && id.len() <= 256 && !id.chars().any(char::is_control)
+}
+
+/// Application identity. Does not encode a live ECS handle, simulation slot
+/// or scene node. Separate worlds may resolve the same key independently.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PersistentId(Arc<str>);
+
+impl PersistentId {
+    pub fn new(id: &str) -> Result<Self, &'static str> {
+        valid_id(id)
+            .then(|| Self(id.into()))
+            .ok_or("Invalid persistent ID")
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Borrow<str> for PersistentId {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
+// Keep the component private so a generic ECS insert cannot desynchronise
+// lookups. The reverse index always stores the complete live handle.
+struct Name(PersistentId);
+
+impl World {
+    /// The association survives view removal. Only despawning releases the ID.
+    pub fn bind_identity(&mut self, entity: Entity, key: &str) -> bool {
+        if let Some(previous) = self.identity(entity) {
+            return previous == key;
+        }
+        let Ok(id) = PersistentId::new(key) else {
+            return false;
+        };
+        if self.identities.contains_key(key) || !self.insert(entity, Name(id.clone())) {
+            return false;
+        }
+        self.identities.insert(id, entity);
+        true
+    }
+
+    pub fn identity(&self, entity: Entity) -> Option<&str> {
+        Some(self.get::<Name>(entity)?.0.as_str())
+    }
+
+    pub fn entity_for_identity(&self, key: &str) -> Option<Entity> {
+        self.identities.get(key).copied()
+    }
+
+    pub(super) fn unbind_identity(&mut self, entity: Entity) {
+        if let Some(Name(id)) = self.remove::<Name>(entity) {
+            self.identities.remove(&id);
+        }
+    }
+}
 
 /// Largest positive ID supported by the Float32 scene protocol.
 pub const MAX_OBJECT_ID: u32 = (1 << 24) - 1;
@@ -103,6 +166,35 @@ mod tests {
         assert_eq!(world.unbind_object(next), Some(ObjectId::Runtime(1)));
         assert_eq!(world.entity_for_object(1), None);
         assert!(world.bind_object(next, 2));
+    }
+
+    #[test]
+    fn persistent_name_survives_scene_rebinding_but_not_recycled_handles() {
+        let mut world = World::new([-1.; 2], [1.; 2]);
+        let a = world.spawn(Vec3::ZERO, Shape::Actor);
+        let b = world.spawn(Vec3::ZERO, Shape::Actor);
+        let foreign = World::new([-1.; 2], [1.; 2]).spawn(Vec3::ZERO, Shape::Actor);
+        for bad in ["", "  a", "b\n", &"a".repeat(257)] {
+            assert!(!world.bind_identity(a, bad));
+        }
+        assert!(!world.bind_identity(foreign, "robot"));
+        assert!(world.bind_identity(a, "robot"));
+        assert!(world.bind_identity(a, "robot"));
+        assert!(!world.bind_identity(a, "other"));
+        assert!(!world.bind_identity(b, "robot"));
+        assert!(world.bind_object(a, 5));
+        world.unbind_object(a);
+        assert!(world.bind_object(b, 5));
+        assert_eq!(world.entity_for_identity("robot"), Some(a));
+        assert!(world.despawn(a));
+        let recycled = world.spawn(Vec3::ZERO, Shape::Actor);
+        assert_eq!(a.index, recycled.index);
+        assert_eq!(world.identity(recycled), None);
+        assert_eq!(world.entity_for_identity("robot"), None);
+        assert!(world.bind_identity(recycled, "robot"));
+        assert_eq!(world.entity_for_identity("robot"), Some(recycled));
+        assert_eq!(world.identity(a), None);
+        assert!(!world.bind_identity(a, "stale"));
     }
 
     #[test]

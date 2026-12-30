@@ -263,3 +263,9 @@ test('a non-leading projection changes slots without changing a pending closure 
   flow.dispose();
   road.dispose();
 });
+
+test('GPU lane packets cannot silently discard persistent agent IDs', () => {
+  const road = RoadNetwork.grid(3, 1);
+  assert.throws(() => packLanes(road, { agents: [{ ...agents[0], id: 'rider' }] }), /NetworkFlow/);
+  road.dispose();
+});

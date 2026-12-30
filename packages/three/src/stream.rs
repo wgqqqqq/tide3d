@@ -146,6 +146,38 @@ impl Bridge {
         Ok(stats.bytes)
     }
 
+    /// Replace world transforms in a previously accepted ordinary draw.
+    /// The renderer owns the only persistent packed copy. Never read back
+    /// GPU buffers or carry tint bytes across layout or material changes.
+    pub fn sync_matrix_edits(
+        &mut self,
+        id: u32,
+        slot: u32,
+        count: usize,
+        edits: &[(usize, [f32; 16])],
+    ) -> Result<usize, String> {
+        let resident = self
+            .renderer
+            .resident_instances(id)
+            .ok_or("Missing matrix patch base")?;
+        if resident.len() != count
+            || count == 0
+            || edits.is_empty()
+            || resident[0].color[3] as u32 != slot
+        {
+            return Err("Mismatched matrix patch base".into());
+        }
+        self.scratch.clear();
+        self.scratch.extend_from_slice(resident);
+        for &(at, matrix) in edits {
+            self.scratch
+                .get_mut(at)
+                .ok_or("Invalid matrix patch offset")?
+                .matrix = matrix;
+        }
+        self.sync_packed(id)
+    }
+
     pub fn create_kernel(
         &mut self,
         shader: &str,

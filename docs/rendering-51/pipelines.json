@@ -1,0 +1,242 @@
+{
+  "buildId": "5f562b4dedb9e0f4b8fcbb4fecfbcb6f70c392d79606cee2ecfa74c0963713fa",
+  "engineId": "eb9b2a79eae32849750453bb36d54b429cb7202773e2c620d869ca18edc75a48",
+  "ticks": 1800,
+  "arrival": 816,
+  "hosts": {
+    "macos": {
+      "png": "177de666a46e0aab7bc1e3bac93126e5afa904e401cafbdac8c5bfe66ade2bb6",
+      "onDemand": {
+        "prewarm": null,
+        "firstCreations": 3,
+        "laterCreations": 1,
+        "lastCount": 4,
+        "allocations": [
+          {
+            "tick": 1,
+            "count": 3
+          },
+          {
+            "tick": 816,
+            "count": 1
+          }
+        ],
+        "fullMs": {
+          "mean": 11.2834,
+          "median": 9.2842,
+          "p95": 22.2984,
+          "p99": 42.6211,
+          "max": 455.0853
+        },
+        "firstMs": 455.0853,
+        "completedFps": 55.6867,
+        "window": [
+          {
+            "tick": 814,
+            "cpuMs": 19.5128,
+            "fullMs": 28.1987,
+            "waitMs": 8.6859
+          },
+          {
+            "tick": 815,
+            "cpuMs": 18.8902,
+            "fullMs": 22.4935,
+            "waitMs": 3.6034
+          },
+          {
+            "tick": 816,
+            "cpuMs": 42.3431,
+            "fullMs": 47.8938,
+            "waitMs": 5.5507
+          },
+          {
+            "tick": 817,
+            "cpuMs": 11.8871,
+            "fullMs": 17.3888,
+            "waitMs": 5.5017
+          },
+          {
+            "tick": 818,
+            "cpuMs": 13.4494,
+            "fullMs": 18.0994,
+            "waitMs": 4.65
+          }
+        ]
+      },
+      "explicit": {
+        "prewarm": {
+          "elapsedMs": 56.20570799999999,
+          "rasterPipelineCount": 3,
+          "rasterPipelineCreations": 3
+        },
+        "firstCreations": 1,
+        "laterCreations": 0,
+        "lastCount": 4,
+        "allocations": [
+          {
+            "tick": 1,
+            "count": 1
+          }
+        ],
+        "fullMs": {
+          "mean": 11.2101,
+          "median": 9.2526,
+          "p95": 23.7489,
+          "p99": 43.3875,
+          "max": 151.7758
+        },
+        "firstMs": 70.5062,
+        "completedFps": 56.0848,
+        "window": [
+          {
+            "tick": 814,
+            "cpuMs": 2.5004,
+            "fullMs": 4.3725,
+            "waitMs": 1.8721
+          },
+          {
+            "tick": 815,
+            "cpuMs": 7.1807,
+            "fullMs": 11.7505,
+            "waitMs": 4.5699
+          },
+          {
+            "tick": 816,
+            "cpuMs": 5.7913,
+            "fullMs": 8.9988,
+            "waitMs": 3.2075
+          },
+          {
+            "tick": 817,
+            "cpuMs": 5.7273,
+            "fullMs": 9.0332,
+            "waitMs": 3.3059
+          },
+          {
+            "tick": 818,
+            "cpuMs": 3.0005,
+            "fullMs": 5.3962,
+            "waitMs": 2.3957
+          }
+        ]
+      }
+    },
+    "web": {
+      "png": "411eddc27564e32b5fae1d297a9260c468b256ad6ac06caf8adf2962bd2ee64d",
+      "onDemand": {
+        "prewarm": null,
+        "firstCreations": 3,
+        "laterCreations": 1,
+        "lastCount": 4,
+        "allocations": [
+          {
+            "tick": 1,
+            "count": 3
+          },
+          {
+            "tick": 816,
+            "count": 1
+          }
+        ],
+        "fullMs": {
+          "mean": 3.943,
+          "median": 3.6,
+          "p95": 5.9,
+          "p99": 7.3,
+          "max": 130
+        },
+        "firstMs": 130,
+        "completedFps": 59.788,
+        "window": [
+          {
+            "tick": 814,
+            "cpuMs": 0.7,
+            "fullMs": 2.9,
+            "waitMs": 2.2
+          },
+          {
+            "tick": 815,
+            "cpuMs": 1.1,
+            "fullMs": 3.7,
+            "waitMs": 2.6
+          },
+          {
+            "tick": 816,
+            "cpuMs": 2.5,
+            "fullMs": 9.2,
+            "waitMs": 6.7
+          },
+          {
+            "tick": 817,
+            "cpuMs": 1,
+            "fullMs": 4.5,
+            "waitMs": 3.5
+          },
+          {
+            "tick": 818,
+            "cpuMs": 0.9,
+            "fullMs": 3.1,
+            "waitMs": 2.2
+          }
+        ]
+      },
+      "explicit": {
+        "prewarm": {
+          "rasterPipelineCreations": 3,
+          "rasterPipelineCount": 3,
+          "elapsedMs": 73.30000019073486
+        },
+        "firstCreations": 1,
+        "laterCreations": 0,
+        "lastCount": 4,
+        "allocations": [
+          {
+            "tick": 1,
+            "count": 1
+          }
+        ],
+        "fullMs": {
+          "mean": 4.5043,
+          "median": 4.5,
+          "p95": 6.8,
+          "p99": 8.9,
+          "max": 37.9
+        },
+        "firstMs": 37.9,
+        "completedFps": 60.0024,
+        "window": [
+          {
+            "tick": 814,
+            "cpuMs": 0.6,
+            "fullMs": 3.4,
+            "waitMs": 2.8
+          },
+          {
+            "tick": 815,
+            "cpuMs": 0.9,
+            "fullMs": 3.7,
+            "waitMs": 2.8
+          },
+          {
+            "tick": 816,
+            "cpuMs": 1.4,
+            "fullMs": 5.4,
+            "waitMs": 4
+          },
+          {
+            "tick": 817,
+            "cpuMs": 0.8,
+            "fullMs": 3.5,
+            "waitMs": 2.7
+          },
+          {
+            "tick": 818,
+            "cpuMs": 0.6,
+            "fullMs": 3.3,
+            "waitMs": 2.7
+          }
+        ]
+      }
+    }
+  }
+}

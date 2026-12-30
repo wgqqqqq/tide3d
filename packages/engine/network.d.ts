@@ -30,6 +30,8 @@ export interface NetworkView {
   maxZ: number;
 }
 export interface NetworkAgentOptions {
+  /** Persistent ID. Set for every agent or none. Single Rust network only. */
+  id?: string;
   /** Initial directed link. */
   from: number;
   to: number;
@@ -60,7 +62,10 @@ export interface NetworkFlowOptions {
   view?: NetworkView;
 }
 export interface NetworkAgent extends RoadNode {
+  /** Local simulation slot, independent of draw order. Do not persist it. */
   readonly id: number;
+  /** Application ID in a named network. */
+  readonly key?: string;
   readonly yaw: number;
   readonly speed: number;
   readonly from: number;
@@ -87,7 +92,13 @@ export interface NetworkStats {
   readonly summaryBytes?: number;
 }
 export class NetworkFlow {
-  constructor(road: RoadNetwork, options: NetworkFlowOptions);
+  constructor(road: RoadNetwork, options: NetworkFlowOptions, saved?: string);
+  /** Persistent ID for a visible instance slot. Requires named agents. */
+  keyAt(index: number): string;
+  /** Single committed pose, even outside the view. Requires named agents. */
+  get(key: string): NetworkAgent | undefined;
+  /** Opaque state including queues, restricted roads and fixed tick. Requires named agents. */
+  snapshot(): string;
   readonly stats: NetworkStats;
   /** Workers allowed by the most recent simulation step. Web currently uses one. */
   readonly workerCount: number;

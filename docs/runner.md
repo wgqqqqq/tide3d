@@ -82,7 +82,10 @@ node tools/three/reference/beacon-replay.mjs target/beacon-replay
 node tools/three/reference/beacon-replay.mjs target/beacon-main main
 node tools/three/reference/beacon-replay.mjs target/beacon-hunt rpg
 node tools/three/reference/beacon-replay.mjs target/beacon-rescue rescue
-node tools/three/reference/harbor-replay.mjs target/harbor
+TIDE_PREWARM=1 node tools/three/reference/harbor-replay.mjs target/harbor
+node tools/three/reference/harbor-pipelines.mjs target/harbor
+node tools/three/reference/harbor-pointer.mjs target/harbor
+node tools/three/reference/network-restore.mjs target/network-restore
 ```
 
 The [replay helper](../tools/agent/replay.mjs) accepts another entry, input, tick count, capture tick and verification function. Games using `levels` can request additional `levelTicks` inspections. Each rendered step checks the tick and renderer frame number and records draw calls and triangles. Both hosts complete every submission before starting the next frame. Web uses browser animation callbacks. Metal uses 60 Hz deadlines on a monotonic clock and resets the deadline after more than half a period of lateness. Both run one simulation step per frame, even when late.
@@ -93,6 +96,15 @@ The [replay helper](../tools/agent/replay.mjs) accepts another entry, input, tic
 - The four 640 × 400 PNGs include 3D and HUD. Readback follows the last completion. Tick 230 comes from a separate, continuously rendered prefix so the measured run never pauses for a screenshot. RGB differences compare the two times within each host and both hosts at matching ticks.
 
 The [harbor control](../tools/three/reference/harbor-replay.mjs) also removes the bridge inputs and checks arrival in both simulations. `replayLagMs` reports elapsed time in excess of the requested tick count at 60 Hz. It does not count lost simulation steps.
+
+Set `TIDE_PREWARM=1` to run `renderer.compileAsync(scene, camera, { includeInvisible: true })` before the first simulation step of a paced replay. The duration is reported separately from the loop. The [pipeline comparison](../tools/three/reference/harbor-pipelines.mjs) needs that completed replay and its local archive. It runs the same bundle with fresh renderers on both hosts, checks all draw and triangle counts, gameplay checkpoints and the final PNG hash, and reports creation ticks. OS and driver caches may persist.
+
+The optional fourth argument `scene` to the material comparison selects the R50 scene bridge as baseline. It uses the same Rust host for both versions. The profiler reports batch membership hits and probes on both platforms. On QuickJS, `worldBytes` measures bridge packets for ordinary draws and `worldPatchRows` counts matrix edits requested, including any attempts followed by fallback. Neither measures GPU bytes.
+
+```sh
+node tools/three/reference/material-pairs.mjs target/scene-pairs guard macos scene
+node tools/three/reference/material-pairs.mjs target/scene-pairs main macos scene
+```
 
 Set `TIDE_RENDER_PHASES=1` for a separate diagnostic run. In `breakdown`, `materialMs` covers the Game preflight, `overlayMs` covers attaching and removing the HUD and UI, and `renderMs` includes the complete render call. For a single scene pass, `collectMs`, `viewMs` and `classifyMs` split `batchMs`. The inner counters describe the last scene draw if there are multiple passes. `backendMs` measures the renderer's backend call and can overlap native CPU work. Keep it separate from the Metal queue submission timer. On native hosts `otherCallbackMs` is the residual per frame including any inspections.
 

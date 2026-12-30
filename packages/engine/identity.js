@@ -16,6 +16,20 @@ export class ObjectIds {
     return this.#ids.get(object);
   }
 
+  // Preflight still sees hidden subtrees and newly attached materials in
+  // first-use order. Avoid the full ID lookup chain for established nodes.
+  visitMaterials(root, check) {
+    this.live();
+    const ids = this.#ids;
+    root.traverse((object) => {
+      if (!ids.has(object)) this.id(object);
+      const m = object.material;
+      if (!m) return;
+      if (!Array.isArray(m)) check(m, object);
+      else for (let i = 0; i < m.length; i++) check(m[i], object);
+    });
+  }
+
   id(object) {
     const known = this.get(object);
     if (known !== undefined) return known;

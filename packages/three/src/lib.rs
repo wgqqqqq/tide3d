@@ -711,6 +711,16 @@ impl Bridge {
         self.renderer
             .render_three(frame, &mut self.settings, view, palette)
     }
+    /// Compile camera raster states without acquiring a surface or executing a draw.
+    pub fn prewarm_pipelines(
+        &mut self,
+        format: wgpu::TextureFormat,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<(usize, usize), String> {
+        self.renderer.prewarm_three(format, view, palette)
+    }
+
     pub fn frame_graph(&self) -> tide3d::driven::FrameGraph {
         self.renderer.frame_graph()
     }

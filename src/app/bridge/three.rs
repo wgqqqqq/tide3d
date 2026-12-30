@@ -17,6 +17,35 @@ impl BatchRenderer {
         })
     }
 
+    /// Compile the projected color and shadow states for a future view. Returns
+    /// (new pipelines, resident pipelines). Uses the current workload to select
+    /// the instance path. Does not draw, tick, allocate attachments, or update
+    /// the frame graph. Transmission captures and custom layers remain lazy.
+    pub fn prewarm_three(
+        &mut self,
+        format: crate::wgpu::TextureFormat,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<(usize, usize), String> {
+        let mut app = App::new();
+        let host = decode(&mut app, view, palette)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mode) = self.three_mode {
+            app.set_render_mode(mode);
+        }
+        let work = self.renderer.workload();
+        let available = self.renderer.indirect_available();
+        let path = self.selector.clone().select(&app, available, false, work);
+        let indirect = available && !work.oversized && path == super::adaptive::Selection::PerBatch;
+        Ok(self.renderer.warm_host(
+            format,
+            &host,
+            app.lighting.has_direct_lights(),
+            palette.len() / 8,
+            indirect,
+        ))
+    }
+
     /// Check a frozen view with the live decoder before uploading any meshes.
     pub fn validate_three_view(view: &[f32], palette: &[f32]) -> AppResult {
         decode(&mut App::new(), view, palette).map(|_| ())

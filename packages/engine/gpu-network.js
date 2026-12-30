@@ -81,7 +81,8 @@ export function packLanes(road, { agents, regions = [{ x: 0, z: 0 }], offset = 1
     floats.set([a.x, a.z, dx / length, dz / length], at + 3);
   }
 
-  const starts = agents.map(({ from, to, goal = to, progress, speed }, id) => {
+  const starts = agents.map(({ id: key, from, to, goal = to, progress, speed }, id) => {
+    if (key !== undefined) throw TypeError('Named agents require a single Rust NetworkFlow');
     const lane = ids[from * n + to];
     if (
       !valid(from, n) ||

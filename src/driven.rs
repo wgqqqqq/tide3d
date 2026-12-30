@@ -1173,6 +1173,18 @@ impl DrivenRenderer {
         self.raster.set_projector(device, view);
     }
 
+    pub(crate) fn warm_host(
+        &mut self,
+        format: gpu::TextureFormat,
+        view: &HostView,
+        lit: bool,
+        materials: usize,
+        indirect: bool,
+    ) -> (usize, usize) {
+        self.pipelines
+            .warm(&self.raster, format, view, lit, materials, indirect)
+    }
+
     pub(crate) fn set_host_view(&mut self, host: HostView) {
         self.raster.set_host_view(host);
     }

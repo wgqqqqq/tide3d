@@ -95,3 +95,24 @@ test('measure one simulation step per serial frame and compute paired callback r
   data.renderPhases.pop();
   assert.throws(() => measure(data, 4));
 });
+
+test('distinguish prewarm, first frame and later raster pipeline allocations', () => {
+  const prewarm = { elapsedMs: 7, rasterPipelineCreations: 2, rasterPipelineCount: 2 };
+  const profile = {
+    ...sample(),
+    prewarm,
+    rasterPipelineCreations: [1, 0, 2, 0],
+    rasterPipelineCount: [3, 3, 5, 5],
+    worldPatchRows: [0, 3, 3, 4],
+  };
+  const report = measure(profile, 4);
+  assert.equal(report.worldPatchRows.median, 3);
+  assert.deepEqual(report.pipelines, {
+    prewarm,
+    firstCreations: 1,
+    laterCreations: 2,
+    lastCount: 5,
+  });
+  profile.rasterPipelineCount.pop();
+  assert.throws(() => measure(profile, 4));
+});

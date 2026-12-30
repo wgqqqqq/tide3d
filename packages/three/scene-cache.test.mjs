@@ -433,3 +433,58 @@ test('compatible producers share one draw without sharing object identity or sta
   poses.dispose();
   renderer.dispose();
 });
+
+test('compile warms hidden sprite variants on request without visibility edits or a presented frame', async () => {
+  const { renderer, backend, calls, camera, draw, active } = await fixture();
+  const root = scene(new T.MeshBasicMaterial());
+  const hidden = new T.Group();
+  hidden.visible = false;
+  const material = new T.SpriteMaterial({ blending: T.AdditiveBlending, depthWrite: false });
+  const sprite = new T.Sprite(material);
+  const excluded = new T.Sprite();
+  excluded.layers.set(3);
+  const outside = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  outside.position.x = 200;
+  root.add(outside, hidden.add(sprite, excluded));
+  const modes = [], lengths = [];
+  backend.warming = (flag) => modes.push(flag);
+  backend.prewarm_pipelines = (view, palette) => {
+    assert.ok(view instanceof Float32Array && palette instanceof Float32Array);
+    lengths.push(palette.length / 8);
+    return [1, lengths.length];
+  };
+  assert.ok(!renderer.compile(root, camera).has(material));
+  const materials = await renderer.compileAsync(root, camera, { includeInvisible: true });
+  assert.ok(materials.has(material));
+  assert.ok(!materials.has(excluded.material));
+  assert.deepEqual(lengths, [1, 3]);
+  assert.deepEqual(modes, [true, false, true, false]);
+  assert.deepEqual(renderer.info.prewarm, { rasterPipelineCreations: 1, rasterPipelineCount: 2 });
+  assert.equal(hidden.visible, false);
+  assert.equal(renderer.info.render.frame, 0);
+  assert.ok(!calls.includes('render'));
+  backend.raster_pipeline_creations = () => 0;
+  backend.raster_pipeline_count = () => 2;
+  draw(root);
+  assert.equal(active.size, 1);
+  hidden.visible = true;
+  const info = draw(root);
+  assert.equal(active.size, 2);
+  assert.equal(info.rasterPipelineCreations, 0);
+  assert.equal(info.rasterPipelineCount, 2);
+  renderer.dispose();
+});
+
+test('compile exits warm mode after backend failure and does not report successful prewarm', async () => {
+  const { renderer, backend, camera, draw } = await fixture();
+  const root = scene(new T.MeshBasicMaterial());
+  const modes = [];
+  backend.warming = (flag) => modes.push(flag);
+  backend.prewarm_pipelines = () => { throw Error('Invalid pipeline'); };
+  await assert.rejects(renderer.compileAsync(root, camera), /Invalid pipeline/);
+  assert.deepEqual(modes, [true, false]);
+  assert.equal(renderer.info.prewarm, null);
+  assert.equal(renderer.info.render.frame, 0);
+  draw(root);
+  renderer.dispose();
+});

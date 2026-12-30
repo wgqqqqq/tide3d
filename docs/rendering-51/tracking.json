@@ -1,0 +1,47 @@
+{
+  "buildId": "5f562b4dedb9e0f4b8fcbb4fecfbcb6f70c392d79606cee2ecfa74c0963713fa",
+  "moving": 100,
+  "interval": [
+    1141,
+    1205
+  ],
+  "tracked": "walker-16",
+  "views": [
+    {
+      "tick": 1100,
+      "slot": 10,
+      "submitted": 44,
+      "xzCm": [
+        435,
+        185
+      ]
+    },
+    {
+      "tick": 1141,
+      "slot": 15,
+      "submitted": 100,
+      "xzCm": [
+        373,
+        185
+      ]
+    },
+    {
+      "tick": 1205,
+      "slot": 15,
+      "submitted": 100,
+      "xzCm": [
+        274,
+        185
+      ]
+    },
+    {
+      "tick": 1235,
+      "slot": 14,
+      "submitted": 45,
+      "xzCm": [
+        228,
+        185
+      ]
+    }
+  ]
+}

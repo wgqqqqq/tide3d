@@ -118,9 +118,16 @@ export interface WebGLRendererParameters {
   /** Accepted as a hint. Device selection is host controlled. */
   powerPreference?: 'high-performance' | 'low-power' | 'default';
 }
+export interface CompileOptions {
+  /** Warm dormant Object3D subtrees and out-of-frustum meshes. Keep light and material visibility. */
+  includeInvisible?: boolean;
+}
 export interface TideFrameInfo {
-  /** Lit camera attachment handle. Zero is the main view. */
+  /** Main WebGPU view only. Native hosts sample this after submission. */
+  readonly rasterPipelineCreations?: number;
+  readonly rasterPipelineCount?: number;
   readonly shaderPolicy?: 'strict' | 'legacy';
+  /** Lit camera attachment handle. Zero is the main view. */
   readonly cameraTarget?: number;
   /** Actual color attachment sample count, before any fullscreen display pass. */
   readonly samples: 1 | 4;
@@ -177,7 +184,12 @@ export interface TideFrameInfo {
   readonly worldBatches: number;
   readonly worldInstances: number;
   readonly worldSkipped: number;
+  /** JS to Rust ordinary instance stream only, including packet headers. */
   readonly worldBytes: number;
+  /** Ordinary scene draws only. Counts requested matrix rows before any fallback. */
+  readonly worldPatchRows?: number;
+  readonly membershipChecks?: number;
+  readonly membershipHits?: number;
   readonly nativePoints: number;
   readonly nativeQuadBytes: number;
   readonly nativePointBytes: number;
@@ -315,6 +327,10 @@ export class TideRenderer {
       readonly points: number;
     };
     readonly tide: TideFrameInfo | null;
+    readonly prewarm: {
+      readonly rasterPipelineCreations: number;
+      readonly rasterPipelineCount: number;
+    } | null;
   };
   outputColorSpace: 'srgb';
   toneMapping: 0 | 1 | 2 | 4 | 7;
@@ -330,13 +346,13 @@ export class TideRenderer {
    * One shadow camera is shared with SpotLight shadows and maps. PCF and PCFSoft use 3×3 filtering.
    */
   readonly shadowMap: { enabled: boolean; type: 1 | 2 };
-  /** Warm visible geometry and textures when connected. No presentation. */
   /** Submit pending fixed steps in this subtree without projecting or drawing. */
   flushSimulation(root: Object3D): void;
   /** Dispatch a standalone Tide3D WGSL kernel. The optional argument is a fixed-step count. */
   compute(kernel: { readonly isGpuKernel: true }, steps?: number): void;
-  compile(scene: Object3D, camera: Camera): Set<Material>;
-  compileAsync(scene: Object3D, camera: Camera): Promise<Set<Material>>;
+  /** Warm geometry, textures and raster pipelines when connected, without presenting. */
+  compile(scene: Object3D, camera: Camera, options?: CompileOptions): Set<Material>;
+  compileAsync(scene: Object3D, camera: Camera, options?: CompileOptions): Promise<Set<Material>>;
   /** Final teardown. There is no WebGL context to restore. */
   forceContextLoss(): void;
   setAnimationLoop(callback: ((time: number) => void) | null): void;

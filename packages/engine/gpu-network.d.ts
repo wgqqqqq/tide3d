@@ -2,6 +2,7 @@ import type { InstancedMesh } from '@tide3d/three';
 import type {
   RoadNetwork,
   NetworkClosure,
+  NetworkAgentOptions,
   NetworkFlowOptions,
   NetworkStats,
   NetworkView,
@@ -19,7 +20,12 @@ export interface GpuNetworkStats extends NetworkStats {
  * Positions use 1/60000 m units, speeds use 1/1000 m/s units. 60 steps per second.
  * A view may enclose any set of whole regions, including none. Partial clips are rejected. */
 export class GpuNetworkFlow {
-  constructor(road: RoadNetwork, options: Omit<NetworkFlowOptions, 'parallel'>);
+  constructor(
+    road: RoadNetwork,
+    options: Omit<NetworkFlowOptions, 'parallel' | 'agents'> & {
+      agents: readonly Omit<NetworkAgentOptions, 'id'>[];
+    },
+  );
   readonly stats: GpuNetworkStats;
   /** Latest step submitted to the GPU. Readbacks are tagged with stats.observedTick. */
   readonly submittedTick: number;

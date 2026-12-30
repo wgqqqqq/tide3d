@@ -44,7 +44,7 @@ pub(super) enum Selection {
     Grouped,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Selector {
     // Forced paths and scene switches reset the Schmitt thresholds.
     previous: Option<(usize, Selection)>,

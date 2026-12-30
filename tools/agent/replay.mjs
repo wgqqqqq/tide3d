@@ -85,6 +85,20 @@ export function measure(profile, ticks) {
       : [],
   );
   const elapsed = starts.at(-1) - starts[0] + full.at(-1);
+  const history = profile.rasterPipelineCreations;
+  let pipelines;
+  if (history?.some((value) => value != null)) {
+    for (const series of [history, profile.rasterPipelineCount]) {
+      assert.equal(series?.length, ticks);
+      assert(series.every((n) => Number.isSafeInteger(n) && n >= 0));
+    }
+    pipelines = {
+      prewarm: profile.prewarm ?? null,
+      firstCreations: history[0],
+      laterCreations: history.slice(1).reduce((sum, n) => sum + n, 0),
+      lastCount: profile.rasterPipelineCount.at(-1),
+    };
+  }
   const phases = profile.renderPhases;
   let breakdown;
   if (phases) {
@@ -110,6 +124,11 @@ export function measure(profile, ticks) {
   return {
     frames,
     ...(breakdown && { breakdown }),
+    ...(pipelines && { pipelines }),
+    membershipHits: stats(profile.membershipHits),
+    membershipChecks: stats(profile.membershipChecks),
+    worldBytes: stats(profile.worldBytes),
+    worldPatchRows: stats(profile.worldPatchRows),
     // A paced replay requests exactly one tick per draw, with no catch-up.
     // This is schedule lag, not dropped steps in the interactive scheduler.
     replayLagMs: round(Math.max(0, elapsed - (1000 * ticks) / hz)),
@@ -169,6 +188,7 @@ export function compareCheckpoints(actual, expected) {
 export async function replay({
   entry, input, ticks, out, stillTick, levelTicks, verify,
   renderPhases = process.env.TIDE_RENDER_PHASES === '1',
+  prewarm = process.env.TIDE_PREWARM === '1',
 }) {
   assert(Number.isInteger(stillTick) && stillTick > 0 && stillTick < ticks);
   const rev = revision();
@@ -213,7 +233,7 @@ export async function replay({
   summary.gameplay = verify(logic.final, checkpoints);
   const shots = {};
   for (const host of ['web', 'macos']) {
-    const base = { bundle, seed, host, capture: true, headless: false };
+    const base = { bundle, seed, host, capture: true, headless: false, prewarm };
     const run = await runtime.run({
       ...base,
       ticks,

@@ -152,6 +152,24 @@ export class RoadNetwork {
   }
 }
 
+function pose(p, i, keys) {
+  const id = p[i];
+  const result = {
+    id,
+    x: p[i + 1],
+    z: p[i + 2],
+    yaw: Math.atan2(-p[i + 3] || 0, -p[i + 4] || 0),
+    speed: p[i + 5],
+    from: p[i + 6],
+    to: p[i + 7],
+    goal: p[i + 8],
+    progress: p[i + 9],
+    trips: p[i + 10],
+  };
+  if (keys) result.key = keys[id];
+  return result;
+}
+
 export class NetworkFlow {
   #world;
   #edgeCount;
@@ -162,10 +180,11 @@ export class NetworkFlow {
   #agents;
   #stats;
   #ids;
+  #keys;
   #bounds = new Float64Array(4);
   #matrices = new Float32Array(0);
   #current;
-  constructor(road, options) {
+  constructor(road, options, saved) {
     this.#regions = indexRegions(options.regions);
     this.#world = create(road, options);
     this.#edgeCount = road.edges.length;
@@ -174,6 +193,17 @@ export class NetworkFlow {
       if (this.#regions) {
         this.#capacity = options.agents.length * options.regions.length;
       }
+      // Immutable names cross once. Draw packets keep compact scalar slots.
+      if (options.agents.some((a) => a.id !== undefined)) {
+        if (this.#regions) throw TypeError('Named agents require a single network');
+        if (!this.#world.identify) throw Error('TIDE_MISSING_NETWORK_IDS: rebuild the Tide3D host');
+        this.#keys = options.agents.map((a) => a.id);
+        if (this.#keys.some((id) => typeof id !== 'string' || !id))
+          throw TypeError('Expected one string ID per network agent');
+        if (saved !== undefined && (typeof saved !== 'string' || !saved))
+          throw TypeError('Expected a network checkpoint');
+        this.#world.identify(this.#keys, saved ?? '');
+      } else if (saved !== undefined) throw TypeError('A network checkpoint requires agent IDs');
       this.observe(options.view);
     } catch (e) {
       this.dispose();
@@ -285,6 +315,27 @@ export class NetworkFlow {
     if (this.#regions) return this.agents[index].id;
     return this.#ids ? this.#ids[index] : this.#data[header + stride * index];
   }
+  #named() {
+    if (!this.#world) throw Error('NetworkFlow disposed');
+    if (!this.#keys) throw Error('Expected a network with agent IDs');
+  }
+  keyAt(index) {
+    this.#named();
+    return this.#keys[this.idAt(index)];
+  }
+  get(key) {
+    this.#named();
+    if (typeof key !== 'string') throw TypeError('Expected a network agent ID');
+    const p = this.#world.lookup(key);
+    if (!p.length) return undefined;
+    if (p.length !== stride || this.#keys[p[0]] !== key)
+      throw Error('Network agent identity mismatch');
+    return pose(p, 0, this.#keys);
+  }
+  snapshot() {
+    this.#named();
+    return this.#world.snapshot();
+  }
   get agents() {
     if (!this.#world) throw Error('NetworkFlow disposed');
     if (!this.#agents) {
@@ -295,20 +346,7 @@ export class NetworkFlow {
       if (this.#regions) this.#stats.poseBytes += p.byteLength;
       if (p.length !== header + stride * this.#stats.visible || p[0] !== this.#stats.tick)
         throw Error('Network snapshot out of sync');
-      for (let i = header; i < p.length; i += stride) {
-        out.push({
-          id: p[i],
-          x: p[i + 1],
-          z: p[i + 2],
-          yaw: Math.atan2(-p[i + 3] || 0, -p[i + 4] || 0),
-          speed: p[i + 5],
-          from: p[i + 6],
-          to: p[i + 7],
-          goal: p[i + 8],
-          progress: p[i + 9],
-          trips: p[i + 10],
-        });
-      }
+      for (let i = header; i < p.length; i += stride) out.push(pose(p, i, this.#keys));
       this.#agents = out;
     }
     return this.#agents;
@@ -378,6 +416,7 @@ export class NetworkFlow {
       this.#regions =
       this.#matrices =
       this.#ids =
+      this.#keys =
       this.#current =
       this.#data =
       this.#agents =

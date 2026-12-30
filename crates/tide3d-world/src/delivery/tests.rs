@@ -26,6 +26,19 @@ const ROAD: &str = r#"{
 }"#;
 
 #[test]
+fn a_valid_slot_for_another_carrier_cannot_credit_a_named_order() {
+    let mut flow = line();
+    flow.identify(&["drone"], None).unwrap();
+    let mut manifest = Delivery::new(ROAD, "").unwrap();
+    for _ in 0..239 {
+        flow.step(None).unwrap();
+    }
+    assert!(manifest.observe_network(&flow, "parcel", "van", 0).is_err());
+    assert_eq!(manifest.stock("store"), Ok(0));
+    assert_eq!(manifest.arrival("parcel"), Ok(None));
+}
+
+#[test]
 fn closure_crossing_grant_and_return_cannot_credit_a_delivery() {
     let mut open = line();
     let expected = (1..=1000)

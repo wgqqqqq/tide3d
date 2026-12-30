@@ -32,7 +32,7 @@ pub mod trade;
 pub mod traffic;
 pub mod workforce;
 pub use ecs::Component;
-pub use identity::{MAX_OBJECT_ID, ObjectId};
+pub use identity::{MAX_OBJECT_ID, ObjectId, PersistentId};
 pub use jobs::{Jobs, Schedule, Tick};
 pub use partition::{Cell, WorldPartition};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -112,6 +112,7 @@ pub struct World {
     free: Vec<usize>,
     components: ecs::Components,
     objects: std::collections::HashMap<ObjectId, Entity>,
+    identities: std::collections::HashMap<PersistentId, Entity>,
     entered: Vec<Entity>,
     neighbors: Vec<Entity>,
     grid: Option<spatial::Grid>,
@@ -133,6 +134,7 @@ impl World {
             free: Vec::new(),
             components: ecs::Components::default(),
             objects: std::collections::HashMap::new(),
+            identities: std::collections::HashMap::new(),
             entered: Vec::new(),
             neighbors: Vec::new(),
             grid: None,
@@ -199,6 +201,9 @@ impl World {
         };
         if !self.objects.is_empty() {
             self.unbind_object(entity);
+        }
+        if !self.identities.is_empty() {
+            self.unbind_identity(entity);
         }
         self.components.despawn(entity);
         if let Some(grid) = &mut self.grid {

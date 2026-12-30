@@ -71,6 +71,25 @@ function replay() {
     renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true;
     if (!renderer.domElement.parentNode) document.body.appendChild(renderer.domElement);
+    const ready = globalThis.__tideConfig.prewarm
+      ? renderer.ready.then(async () => {
+          const start = now();
+          await renderer.compileAsync(game.scene, game.camera, { includeInvisible: true });
+          if (renderer.info.render.frame || !renderer.info.prewarm)
+            throw Error('Expected pipeline prewarm before the first frame');
+          profile.prewarm = { ...renderer.info.prewarm, elapsedMs: now() - start };
+        })
+      : renderer.ready;
+    if (paced) {
+      profile.membershipHits = [];
+      profile.membershipChecks = [];
+      profile.worldBytes = [];
+      profile.worldPatchRows = [];
+      if (!globalThis.__tideHost.native) {
+        profile.rasterPipelineCreations = [];
+        profile.rasterPipelineCount = [];
+      }
+    }
     let drawn = 0;
     function draw() {
       if (current < ticks) step();
@@ -80,7 +99,15 @@ function replay() {
       if (paced) {
         if (game.tick !== drawn) throw Error('Expected one simulation step per drawn frame');
         // Native counters are available only after the host records the draw.
-        if (!globalThis.__tideHost.native) profile.draws.push(render.calls);
+        if (!globalThis.__tideHost.native) {
+          profile.draws.push(render.calls);
+          profile.rasterPipelineCreations.push(tide.rasterPipelineCreations ?? null);
+          profile.rasterPipelineCount.push(tide.rasterPipelineCount ?? null);
+        }
+        profile.membershipHits.push(tide.membershipHits ?? 0);
+        profile.membershipChecks.push(tide.membershipChecks ?? 0);
+        profile.worldBytes.push(tide.worldBytes ?? 0);
+        profile.worldPatchRows.push(tide.worldPatchRows ?? 0);
         profile.triangles.push(render.triangles);
         profile.syncMs.push(tide.syncMs ?? null);
         profile.batchMs.push(tide.batchMs ?? null);
@@ -102,10 +129,10 @@ function replay() {
         draw();
         if (drawn < profile.frames) requestAnimationFrame(frame);
       };
-      renderer.ready.then(() => requestAnimationFrame(frame));
+      ready.then(() => requestAnimationFrame(frame));
     }
     globalThis.__tideDraw = draw;
     globalThis.__tideFinish = finish;
-    return renderer.ready;
+    return ready;
   }
 }

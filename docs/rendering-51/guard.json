@@ -1,0 +1,594 @@
+{
+  "version": 1,
+  "rev": "454468b7a85f013d10d129d1abc9452bb85a2aed",
+  "entry": "examples/beacon-isles/main.ts",
+  "input": "examples/beacon-isles/guard-replay.json",
+  "buildId": "00e52c5cbe337102c675ec4911b5b96a981ae17b5b762636f54de7f1b94f63af",
+  "engineId": "eb9b2a79eae32849750453bb36d54b429cb7202773e2c620d869ca18edc75a48",
+  "seed": 42,
+  "ticks": 540,
+  "stillTick": 230,
+  "tickHz": 60,
+  "maxInFlight": 1,
+  "longThresholdMs": 25,
+  "resolution": [
+    640,
+    400
+  ],
+  "shadows": true,
+  "layers": "3d+hud",
+  "system": {
+    "arch": "arm64",
+    "release": "27.2.0",
+    "cpu": "Apple M4"
+  },
+  "inputEvents": 16,
+  "inputHash": "9d9ad6d88a00a41579a0e93e9295ea2a9dd033dbdf6141e2aa43f88abc6b72c8",
+  "logic": {
+    "runId": "run-40a10a091579f732292e5d04eb20c9a5956927e5dbbb9b1b58a8a73dcd6e7731",
+    "logicMs": 886.3538709999999,
+    "frames": 0
+  },
+  "hosts": {
+    "web": {
+      "frames": 540,
+      "pipelines": {
+        "prewarm": null,
+        "firstCreations": 3,
+        "laterCreations": 0,
+        "lastCount": 3
+      },
+      "membershipHits": {
+        "mean": 457.5537,
+        "median": 448,
+        "p95": 507,
+        "p99": 508,
+        "max": 508
+      },
+      "membershipChecks": {
+        "mean": 569.4852,
+        "median": 561,
+        "p95": 624,
+        "p99": 625,
+        "max": 625
+      },
+      "worldBytes": {
+        "mean": 0,
+        "median": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "worldPatchRows": {
+        "mean": 0,
+        "median": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "replayLagMs": 54.1,
+      "steppedFrames": 540,
+      "backend": "WebGPU",
+      "adapter": "apple",
+      "browser": "159.0.8154.113",
+      "three": "188",
+      "gameSetupMs": 53.60000038146973,
+      "deviceSetupMs": null,
+      "firstMs": 81,
+      "elapsedMs": 9054.1,
+      "completedFps": 59.6415,
+      "draws": {
+        "mean": 61,
+        "median": 61,
+        "p95": 61,
+        "p99": 61,
+        "max": 61
+      },
+      "triangles": {
+        "mean": 33896.0963,
+        "median": 34164,
+        "p95": 35664,
+        "p99": 35676,
+        "max": 35676
+      },
+      "logicMs": {
+        "mean": 0.4669,
+        "median": 0.3,
+        "p95": 0.6,
+        "p99": 4.9,
+        "max": 8.4
+      },
+      "matrixMs": {
+        "mean": 0.1881,
+        "median": 0.2,
+        "p95": 0.4,
+        "p99": 0.5,
+        "max": 0.6
+      },
+      "batchMs": {
+        "mean": 0.61,
+        "median": 0.4,
+        "p95": 1.2,
+        "p99": 1.5,
+        "max": 3.7
+      },
+      "syncMs": {
+        "mean": 0.3557,
+        "median": 0.3,
+        "p95": 0.7,
+        "p99": 1.1,
+        "max": 7.3
+      },
+      "callbackMs": null,
+      "submitMs": null,
+      "cpuMs": {
+        "mean": 2.2406,
+        "median": 1.7,
+        "p95": 3.7,
+        "p99": 6.7,
+        "max": 22.1
+      },
+      "waitMs": {
+        "mean": 4.1252,
+        "median": 3.7,
+        "p95": 6.3,
+        "p99": 8.4,
+        "max": 58.9
+      },
+      "fullMs": {
+        "mean": 6.3657,
+        "median": 5.95,
+        "p95": 9.3,
+        "p99": 12.6,
+        "max": 81
+      },
+      "intervalMs": {
+        "mean": 16.7907,
+        "median": 16.7,
+        "p95": 16.9,
+        "p99": 18.2,
+        "max": 83.5
+      },
+      "afterCompletionMs": {
+        "mean": 10.4204,
+        "median": 10.7,
+        "p95": 12.8,
+        "p99": 13.5,
+        "max": 14.6
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 4,
+      "longIntervals": 1,
+      "longAfterOverBudget": 1,
+      "longest": [
+        {
+          "tick": 1,
+          "intervalMs": 83.5,
+          "logicMs": 5.1,
+          "cpuMs": 22.1,
+          "submitMs": null,
+          "waitMs": 58.9,
+          "fullMs": 81,
+          "afterCompletionMs": 2.5
+        }
+      ],
+      "rounding": {
+        "count": 6,
+        "max": 1.7763568394002505e-15,
+        "path": "checkpoints.1.state.clocks.isles.hour"
+      },
+      "gameplayMatched": true,
+      "change": {
+        "mae": 52.02717578,
+        "changed": 225076,
+        "peak": 239,
+        "over16": 199141
+      }
+    },
+    "macos": {
+      "frames": 540,
+      "pipelines": {
+        "prewarm": null,
+        "firstCreations": 3,
+        "laterCreations": 0,
+        "lastCount": 3
+      },
+      "membershipHits": {
+        "mean": 457.5537,
+        "median": 448,
+        "p95": 507,
+        "p99": 508,
+        "max": 508
+      },
+      "membershipChecks": {
+        "mean": 569.4852,
+        "median": 561,
+        "p95": 624,
+        "p99": 625,
+        "max": 625
+      },
+      "worldBytes": {
+        "mean": 2985.363,
+        "median": 2944,
+        "p95": 3600,
+        "p99": 5016,
+        "max": 19584
+      },
+      "worldPatchRows": {
+        "mean": 138.9056,
+        "median": 138,
+        "p95": 154,
+        "p99": 183,
+        "max": 183
+      },
+      "replayLagMs": 306.3028,
+      "steppedFrames": 540,
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "browser": null,
+      "three": "188",
+      "gameSetupMs": 80.90829199999999,
+      "deviceSetupMs": 9.707583000000001,
+      "firstMs": 66.2657,
+      "elapsedMs": 9306.3028,
+      "completedFps": 58.0252,
+      "draws": {
+        "mean": 61,
+        "median": 61,
+        "p95": 61,
+        "p99": 61,
+        "max": 61
+      },
+      "triangles": {
+        "mean": 33896.0963,
+        "median": 34164,
+        "p95": 35664,
+        "p99": 35676,
+        "max": 35676
+      },
+      "logicMs": {
+        "mean": 2.6573,
+        "median": 2.1816,
+        "p95": 4.5575,
+        "p99": 12.3789,
+        "max": 17.0559
+      },
+      "matrixMs": {
+        "mean": 1.3278,
+        "median": 1.1999,
+        "p95": 1.7655,
+        "p99": 3.1438,
+        "max": 24.4083
+      },
+      "batchMs": {
+        "mean": 2.6273,
+        "median": 2.4421,
+        "p95": 4.0262,
+        "p99": 6.1245,
+        "max": 7.5857
+      },
+      "syncMs": {
+        "mean": 0.8966,
+        "median": 0.7932,
+        "p95": 1.5017,
+        "p99": 2.5463,
+        "max": 7.6338
+      },
+      "callbackMs": {
+        "mean": 9.8283,
+        "median": 8.7357,
+        "p95": 18.8041,
+        "p99": 22.17,
+        "max": 50.3585
+      },
+      "submitMs": {
+        "mean": 0.0281,
+        "median": 0.0255,
+        "p95": 0.0401,
+        "p99": 0.0786,
+        "max": 0.2565
+      },
+      "cpuMs": {
+        "mean": 10.024,
+        "median": 8.9032,
+        "p95": 19.1519,
+        "p99": 22.7546,
+        "max": 58.4236
+      },
+      "waitMs": {
+        "mean": 4.334,
+        "median": 4.0574,
+        "p95": 7.5732,
+        "p99": 9.5483,
+        "max": 10.3704
+      },
+      "fullMs": {
+        "mean": 14.3579,
+        "median": 13.2188,
+        "p95": 22.4447,
+        "p99": 28.1539,
+        "max": 66.2657
+      },
+      "intervalMs": {
+        "mean": 17.2419,
+        "median": 16.7497,
+        "p95": 22.4624,
+        "p99": 28.1545,
+        "max": 66.2663
+      },
+      "afterCompletionMs": {
+        "mean": 2.8813,
+        "median": 2.9412,
+        "p95": 6.7115,
+        "p99": 8.1322,
+        "max": 8.6621
+      },
+      "gpuTimestampMs": null,
+      "presentMs": null,
+      "overBudget": 79,
+      "longIntervals": 13,
+      "longAfterOverBudget": 13,
+      "longest": [
+        {
+          "tick": 1,
+          "intervalMs": 66.2663,
+          "logicMs": 10.4056,
+          "cpuMs": 58.4236,
+          "submitMs": 0.2565,
+          "waitMs": 7.8421,
+          "fullMs": 66.2657,
+          "afterCompletionMs": 0.0006
+        },
+        {
+          "tick": 421,
+          "intervalMs": 42.612,
+          "logicMs": 9.7637,
+          "cpuMs": 36.365,
+          "submitMs": 0.0683,
+          "waitMs": 6.2462,
+          "fullMs": 42.6111,
+          "afterCompletionMs": 0.0009
+        },
+        {
+          "tick": 429,
+          "intervalMs": 29.5525,
+          "logicMs": 6.6185,
+          "cpuMs": 24.3648,
+          "submitMs": 0.0555,
+          "waitMs": 5.1868,
+          "fullMs": 29.5516,
+          "afterCompletionMs": 0.0009
+        },
+        {
+          "tick": 500,
+          "intervalMs": 28.926,
+          "logicMs": 17.0559,
+          "cpuMs": 24.4967,
+          "submitMs": 0.0401,
+          "waitMs": 4.4285,
+          "fullMs": 28.9252,
+          "afterCompletionMs": 0.0008
+        },
+        {
+          "tick": 430,
+          "intervalMs": 28.2693,
+          "logicMs": 7.2044,
+          "cpuMs": 22.7546,
+          "submitMs": 0.1112,
+          "waitMs": 5.5135,
+          "fullMs": 28.268,
+          "afterCompletionMs": 0.0012
+        }
+      ],
+      "rounding": {
+        "count": 0,
+        "max": 0,
+        "path": null
+      },
+      "gameplayMatched": true,
+      "change": {
+        "mae": 51.82913542,
+        "changed": 224575,
+        "peak": 239,
+        "over16": 198765
+      }
+    }
+  },
+  "gameplay": {
+    "history": [
+      {
+        "tick": 30,
+        "state": "dialogue",
+        "quest": "available",
+        "hp": 6,
+        "enemyHp": 16,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 55,
+        "state": "dialogue",
+        "quest": "available",
+        "hp": 6,
+        "enemyHp": 16,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 80,
+        "state": "chasing",
+        "quest": "active",
+        "hp": 6,
+        "enemyHp": 16,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 172,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 5,
+        "enemyHp": 14,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 220,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 5,
+        "enemyHp": 12,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 229,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 5,
+        "enemyHp": 12,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 230,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 5,
+        "enemyHp": 9,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 232,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 4,
+        "enemyHp": 9,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 268,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 4,
+        "enemyHp": 7,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 274,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 4,
+        "enemyHp": 7,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 275,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 4,
+        "enemyHp": 4,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 292,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 3,
+        "enemyHp": 4,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 316,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 3,
+        "enemyHp": 2,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 319,
+        "state": "fighting",
+        "quest": "active",
+        "hp": 3,
+        "enemyHp": 2,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 320,
+        "state": "returning",
+        "quest": "ready",
+        "hp": 3,
+        "enemyHp": 0,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 398,
+        "state": "idle",
+        "quest": "ready",
+        "hp": 3,
+        "enemyHp": 0,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 499,
+        "state": "idle",
+        "quest": "ready",
+        "hp": 3,
+        "enemyHp": 0,
+        "reward": null,
+        "coins": 0
+      },
+      {
+        "tick": 500,
+        "state": "patrol",
+        "quest": "completed",
+        "hp": 3,
+        "enemyHp": 0,
+        "reward": "巡港星章",
+        "coins": 12
+      },
+      {
+        "tick": 540,
+        "state": "patrol",
+        "quest": "completed",
+        "hp": 3,
+        "enemyHp": 0,
+        "reward": "巡港星章",
+        "coins": 12
+      }
+    ],
+    "player": [
+      0,
+      0,
+      0
+    ],
+    "crabVisible": false
+  },
+  "crossHost": {
+    "230": {
+      "mae": 1.11786068,
+      "changed": 3364,
+      "peak": 239,
+      "over16": 2996
+    },
+    "540": {
+      "mae": 1.70484635,
+      "changed": 5248,
+      "peak": 239,
+      "over16": 4703
+    }
+  },
+  "ok": true
+}

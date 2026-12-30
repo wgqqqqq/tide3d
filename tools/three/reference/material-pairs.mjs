@@ -1,5 +1,5 @@
 // Keep the host, driver, upstream files, input and game identical. Only the
-// three material handling modules are read from the R49 baseline for A.
+// selected SDK modules are read from the baseline for A.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -9,13 +9,20 @@ import { build, engineId, run } from '../../agent/host.mjs';
 import { hash } from '../../agent/archive.mjs';
 import { measure } from '../../agent/replay.mjs';
 
-const baseline = 'a164a2e236e35e614fc32bf63428cbdb76aac0de';
+const [out = 'target/material-pairs', route = 'guard', host = 'macos', mode = 'materials'] =
+  process.argv.slice(2);
+assert(['materials', 'scene'].includes(mode));
+const incremental = mode === 'scene';
+const baseline = incremental
+  ? '454468b7a85f013d10d129d1abc9452bb85a2aed'
+  : 'a164a2e236e35e614fc32bf63428cbdb76aac0de';
 const files = [
   'packages/engine/game.js',
   'packages/three/scene.js',
-  'packages/three/scene-materials.js',
+  ...(incremental
+    ? ['packages/engine/identity.js', 'packages/three/instances.js']
+    : ['packages/three/scene-materials.js']),
 ];
-const [out = 'target/material-pairs', route = 'guard', host = 'macos'] = process.argv.slice(2);
 assert(['web', 'macos'].includes(host));
 assert(['guard', 'main', 'warehouse'].includes(route));
 const warehouse = route === 'warehouse';
@@ -39,7 +46,7 @@ const A = await bundleGame(entry, {
   after: ['tools/agent/driver.js'],
   plugins: [
     {
-      name: 'r49-materials',
+      name: 'baseline-' + mode,
       setup(api) {
         api.onLoad({ filter: /\.js$/ }, ({ path }) => {
           const file = relative(process.cwd(), path);

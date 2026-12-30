@@ -255,6 +255,10 @@ impl Default for Lighting {
 }
 
 impl Lighting {
+    pub(crate) fn has_direct_lights(&self) -> bool {
+        self.sun.intensity != 0. || self.local_count() != 0
+    }
+
     pub(crate) fn local_count(&self) -> usize {
         self.points.len() + self.spots.len()
     }
@@ -451,7 +455,7 @@ pub(crate) struct LightBuffer {
 
 impl LightBuffer {
     pub(crate) fn has_direct_lights(&self) -> bool {
-        self.lights.sun.intensity != 0. || self.lights.local_count() != 0
+        self.lights.has_direct_lights()
     }
 
     pub fn new(device: &gpu::Device) -> Self {

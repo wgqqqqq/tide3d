@@ -1,4 +1,5 @@
 import * as T from '@tide3d/three';
+import { deck, halfLength, quayZ } from './promenade';
 import type { RoadGraph } from '@tide3d/engine/kits';
 import { StaticScatter, type Level } from '@tide3d/engine';
 
@@ -87,7 +88,7 @@ function sunset(root: T.Group) {
   `,
   );
   const sea = surface(
-    new T.PlaneGeometry(154, 110),
+    new T.PlaneGeometry(256, 224),
     T.FrontSide,
     `
     vec2 p=world.xz;
@@ -103,7 +104,7 @@ function sunset(root: T.Group) {
   `,
   );
   sea.rotation.x = -Math.PI / 2;
-  sea.position.set(0, -0.78, -33);
+  sea.position.set(0, -0.78, -32);
   return clock;
 }
 
@@ -282,6 +283,22 @@ export function harbor(level: Level, roads: RoadGraph) {
   for (const z of [-1.27, 1.27]) {
     part(decor, red, 0, 0.22, z, 6.64, 0.14, 0.11);
     for (let i = -5; i <= 5; i++) part(decor, timber, i * 0.54, 0.1, z, 0.06, 0.23, 0.07);
+  }
+  // The lower pedestrian quay stays clear of both the road and the player's pier.
+  part(decor, timber, 0, deck - 0.09, quayZ, 2 * halfLength, 0.18, 1.24);
+  for (const z of [quayZ - 0.57, quayZ + 0.57])
+    part(decor, brass, 0, deck, z, 2 * halfLength, 0.025, 0.05);
+  for (let x = -halfLength; x <= halfLength; x += 2) {
+    part(decor, slate, x, deck - 0.35, quayZ, 0.15, 0.7, 1.29);
+    part(decor, ink, x, deck, quayZ, 0.025, 0.012, 1.12);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * (halfLength + 1.6);
+    part(decor, timber, x, deck - 0.27, quayZ, 3.2, 0.54, 3.2);
+    part(decor, cream, x, deck + 0.84, quayZ, 2.1, 1.68, 2.1);
+    part(decor, side < 0 ? red : 0x157884, x, deck + 2.1, quayZ, 2.05, 1.55, 2.05, cone);
+    part(decor, glow, x, deck + 1.05, quayZ + 1.06, 1.36, 0.6, 0.04);
+    part(decor, slate, x - side * 1.06, deck + 0.55, quayZ, 0.04, 1.1, 0.8);
   }
   for (let i = -28; i <= 28; i++) {
     const x = i * 0.43;

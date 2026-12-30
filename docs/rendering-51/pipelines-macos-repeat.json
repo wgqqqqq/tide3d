@@ -1,0 +1,125 @@
+{
+  "buildId": "5f562b4dedb9e0f4b8fcbb4fecfbcb6f70c392d79606cee2ecfa74c0963713fa",
+  "engineId": "eb9b2a79eae32849750453bb36d54b429cb7202773e2c620d869ca18edc75a48",
+  "ticks": 1800,
+  "arrival": 816,
+  "hosts": {
+    "macos": {
+      "png": "177de666a46e0aab7bc1e3bac93126e5afa904e401cafbdac8c5bfe66ade2bb6",
+      "onDemand": {
+        "prewarm": null,
+        "firstCreations": 3,
+        "laterCreations": 1,
+        "lastCount": 4,
+        "allocations": [
+          {
+            "tick": 1,
+            "count": 3
+          },
+          {
+            "tick": 816,
+            "count": 1
+          }
+        ],
+        "fullMs": {
+          "mean": 6.9428,
+          "median": 6.8819,
+          "p95": 9.1318,
+          "p99": 10.0676,
+          "max": 30.7827
+        },
+        "firstMs": 30.7827,
+        "completedFps": 59.9843,
+        "window": [
+          {
+            "tick": 814,
+            "cpuMs": 3.4155,
+            "fullMs": 7.601,
+            "waitMs": 4.1855
+          },
+          {
+            "tick": 815,
+            "cpuMs": 6.094,
+            "fullMs": 7.7175,
+            "waitMs": 1.6236
+          },
+          {
+            "tick": 816,
+            "cpuMs": 13.3108,
+            "fullMs": 15.3914,
+            "waitMs": 2.0807
+          },
+          {
+            "tick": 817,
+            "cpuMs": 3.1432,
+            "fullMs": 5.3011,
+            "waitMs": 2.1579
+          },
+          {
+            "tick": 818,
+            "cpuMs": 3.1208,
+            "fullMs": 5.464,
+            "waitMs": 2.3432
+          }
+        ]
+      },
+      "explicit": {
+        "prewarm": {
+          "elapsedMs": 13.49050000000002,
+          "rasterPipelineCount": 3,
+          "rasterPipelineCreations": 3
+        },
+        "firstCreations": 1,
+        "laterCreations": 0,
+        "lastCount": 4,
+        "allocations": [
+          {
+            "tick": 1,
+            "count": 1
+          }
+        ],
+        "fullMs": {
+          "mean": 7.0693,
+          "median": 6.9334,
+          "p95": 9.3435,
+          "p99": 10.8937,
+          "max": 18.6961
+        },
+        "firstMs": 18.6961,
+        "completedFps": 60.0143,
+        "window": [
+          {
+            "tick": 814,
+            "cpuMs": 3.9978,
+            "fullMs": 7.6634,
+            "waitMs": 3.6656
+          },
+          {
+            "tick": 815,
+            "cpuMs": 4.7938,
+            "fullMs": 6.7876,
+            "waitMs": 1.9939
+          },
+          {
+            "tick": 816,
+            "cpuMs": 5.5691,
+            "fullMs": 7.4322,
+            "waitMs": 1.8631
+          },
+          {
+            "tick": 817,
+            "cpuMs": 2.6121,
+            "fullMs": 5.4257,
+            "waitMs": 2.8136
+          },
+          {
+            "tick": 818,
+            "cpuMs": 4.3164,
+            "fullMs": 6.1989,
+            "waitMs": 1.8825
+          }
+        ]
+      }
+    }
+  }
+}

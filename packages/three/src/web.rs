@@ -575,6 +575,26 @@ impl Backend {
             .sync_channel(id, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn prewarm_pipelines(
+        &mut self,
+        view: &[f32],
+        palette: &[f32],
+    ) -> Result<Vec<u32>, JsValue> {
+        let (made, resident) = self
+            .bridge
+            .prewarm_pipelines(self.surface.config.format, view, palette)
+            .map_err(error)?;
+        Ok(vec![made as u32, resident as u32])
+    }
+
+    pub fn raster_pipeline_creations(&self) -> usize {
+        self.bridge.frame_graph().raster_pipeline_creations
+    }
+
+    pub fn raster_pipeline_count(&self) -> usize {
+        self.bridge.frame_graph().raster_pipeline_count
+    }
+
     pub fn render(
         &mut self,
         width: u32,

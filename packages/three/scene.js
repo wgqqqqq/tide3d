@@ -32,6 +32,7 @@ import {
 } from './scene-materials.js';
 import { fail, none, unchanged, SceneResources } from './scene-resources.js';
 import { skyMesh } from './sky.js';
+import { MeshMembership } from './scene-membership.js';
 import { Visibility } from './visibility.js';
 import { expandPrimitive, lineList, quads, spriteMesh, wireframeGeometry } from './primitives.js';
 
@@ -39,6 +40,7 @@ import { order, sortDepth, groupOrder, doublePass, reversesWinding } from './tra
 
 export class SceneSync {
   #visibility = new Visibility();
+  #members = new MeshMembership();
   #instances = new InstanceRuns();
   #materialKeys = [];
   #materials = new SceneMaterials();
@@ -261,6 +263,8 @@ export class SceneSync {
       skippedShaderPrimitives: 0,
       materialVariants: 0,
       sharedMaterialChecks: 0,
+      membershipHits: 0,
+      membershipChecks: 0,
       materialReused: 0,
       materialEdits: 0,
       materialBytes: 0,
@@ -298,6 +302,7 @@ export class SceneSync {
       worldInstances: 0,
       worldSkipped: 0,
       worldBytes: 0,
+      worldPatchRows: 0,
       nativePoints: 0,
       nativeQuadBytes: 0,
       nativePointBytes: 0,
@@ -351,6 +356,15 @@ export class SceneSync {
       else if (object.isMesh || object.isLine || object.isPoints || object.isSprite)
         objects.push(object);
     });
+    // During opt-in warmup, include dormant geometry without flipping live
+    // visibility or enabling a hidden light rig. Actual draws still cull.
+    if (backend.includeInvisible) {
+      const seen = new Set(objects);
+      scene.traverse((o) => {
+        if (!seen.has(o) && o.layers.test(camera.layers) && !o.isSky &&
+            (o.isMesh || o.isLine || o.isPoints || o.isSprite)) objects.push(o);
+      });
+    }
     const collected = info?.measurePhases ? clock() : null;
     const materialRows = [];
     clippingRow(renderer?.clippingPlanes, materialRows);
@@ -399,7 +413,9 @@ export class SceneSync {
       camera.coordinateSystem,
     );
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
-    const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
+    const visible = backend.includeInvisible
+      ? null
+      : this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     const tested = info?.measurePhases ? clock() : null;
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
@@ -491,6 +507,10 @@ export class SceneSync {
     // Lifetime is exactly one draw. Material.version misses direct edits
     // and texture changes. Never carry these results across cameras/passes.
     const surfaces = new Map();
+    const incremental =
+      !diagnostic && !target && !direct && !scene.overrideMaterial &&
+      !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
+
     let nodeSurfaces, groups;
     objects.forEach((object, index) => {
       const original = object;
@@ -551,6 +571,7 @@ export class SceneSync {
       // draws are handled by the GPU visibility path.
       if (
         !state &&
+        !backend.includeInvisible &&
         object.frustumCulled &&
         !object.isInstancedMesh &&
         !hasPose(object) &&
@@ -592,6 +613,15 @@ export class SceneSync {
       if (Array.isArray(m)) fail('material groups are not supported');
 
       if (!m.visible) return;
+      const member = incremental && !screen && original === object && object !== sky;
+      if (member) {
+        counters.membershipChecks++;
+        if (this.#members.append(object, m, g, shadows, this.#resources.batches, pass)) {
+          counters.membershipHits++;
+          counters.sharedMaterialChecks++;
+          return;
+        }
+      }
       if (original.isSprite) counters.sprites++;
       const strict = layer && !diagnostic;
       let nodeTint = false;
@@ -853,6 +883,12 @@ export class SceneSync {
             )
           : null;
       }
+      if (
+        member && !baked && !surface && !extra && !perBatch && !m.transparent &&
+        !m.transmission && !m.wireframe && !m.vertexColors && !m.map &&
+        !m.alphaToCoverage && !m.tideProgram && !m.isNodeEffect &&
+        !m.isInstanceNodeMaterial && !hasPose(object) && surfaces.has(m)
+      ) this.#members.remember(object, m, entry, key, pass, shadows, mirrored);
       b.objects.push(object);
       if (object.isInstancedMesh) b.instanceCount += object.count;
       if (object !== sky && !screen && outputTarget?.[observeDraw]) {
@@ -923,7 +959,7 @@ export class SceneSync {
     // Batch ordinary mesh updates once per render. Never submit a stale
     // Rust world for a manually controlled subtree.
     const runs = tree?.syncInstances && matrix.matrixFallbacks === 0 ? this.#instances : null;
-    runs?.begin();
+    runs?.begin(tree.matrixPatches === true);
     let bytes = 0,
       triangles = 0,
       uploads = 0;

@@ -142,6 +142,19 @@ impl NetworkBatch {
             ids: Vec::new(),
         })
     }
+    pub fn identify(&mut self, keys: &[String], saved: &str) -> Result<(), &'static str> {
+        self.world
+            .identify(keys, (!saved.is_empty()).then_some(saved))
+    }
+    pub fn lookup(&self, key: &str) -> Vec<f64> {
+        self.world
+            .get(key)
+            .map(|p| detail(p).to_vec())
+            .unwrap_or_default()
+    }
+    pub fn snapshot(&self) -> Result<String, &'static str> {
+        self.world.snapshot()
+    }
     pub fn prepare_route(&mut self, closed: f64) -> Result<(), &'static str> {
         self.world.prepare_route(closure(closed)?)
     }
@@ -236,6 +249,19 @@ impl NetworkBatch {
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 impl NetworkBatch {
+    #[wasm_bindgen(js_name = identify)]
+    pub fn assign_keys(&mut self, keys: Vec<String>, saved: &str) -> Result<(), JsValue> {
+        self.identify(&keys, saved)
+            .map_err(tide3d::platform::browser::error)
+    }
+    #[wasm_bindgen(js_name = lookup)]
+    pub fn by_key(&self, key: &str) -> Vec<f64> {
+        self.lookup(key)
+    }
+    #[wasm_bindgen(js_name = snapshot)]
+    pub fn checkpoint(&self) -> Result<String, JsValue> {
+        self.snapshot().map_err(tide3d::platform::browser::error)
+    }
     #[wasm_bindgen(js_name = prepareRoute)]
     pub fn prepare(&mut self, closed: f64) -> Result<(), JsValue> {
         self.prepare_route(closed)

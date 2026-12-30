@@ -140,6 +140,29 @@ pub(crate) struct HostView {
 }
 
 impl HostView {
+    fn draw_state(&self, slot: u8, direct_lights: bool, shadows: bool) -> DrawState {
+        let i = usize::from(slot);
+        let mut state =
+            DrawState::from_options(self.options[i / 32][i % 32], self.less_equal_depth)
+                .with_surface(self.material_view[i / 32][i % 32]);
+        // The host's extra point stream is independent of LightBuffer.
+        // Keep native App's studio model on its original default pipeline.
+        if self.sky[3] > 0. && !direct_lights && self.dynamic_points.count[0] == 0 && !shadows {
+            state.0 |= DrawState::INDIRECT_ONLY;
+        }
+        let coverage = self.coverage[i / 8] >> ((i % 8) * 4);
+        if coverage & 1 != 0 {
+            state.0 |= 256;
+        }
+        if coverage & 8 != 0 {
+            state.0 |= 512;
+        }
+        if self.depth_only_layer && state.0 & 8 != 0 {
+            state.0 |= 1024;
+        }
+        state
+    }
+
     fn shadow_variant(&self, slot: usize) -> usize {
         let bits = self.options[slot / 32][slot % 32];
         let masked = bits & 0xff0000 != 0
@@ -947,6 +970,25 @@ impl Raster {
         mode: Mode,
         state: DrawState,
     ) -> gpu::RenderPipeline {
+        self.build_pipeline(
+            device,
+            format,
+            mode,
+            state,
+            self.host.bottom_origin,
+            self.samples(),
+        )
+    }
+
+    fn build_pipeline(
+        &self,
+        device: &gpu::Device,
+        format: Option<gpu::TextureFormat>,
+        mode: Mode,
+        state: DrawState,
+        bottom_origin: bool,
+        samples: u32,
+    ) -> gpu::RenderPipeline {
         let dual = matches!(mode, Mode::Capture(_, Capture::ColorAndRadiance));
         let indirect = matches!(
             mode,
@@ -954,7 +996,7 @@ impl Raster {
         );
         let shadow = matches!(mode, Mode::Shadow | Mode::ShadowCutout);
         let cutout = matches!(mode, Mode::ShadowCutout);
-        let flip_y = self.host.bottom_origin && format.is_some();
+        let flip_y = bottom_origin && format.is_some();
         let options = gpu::PipelineCompilationOptions {
             constants: &[
                 ("bottom_origin", u8::from(flip_y) as f64),
@@ -1086,7 +1128,7 @@ impl Raster {
                 },
             }),
             multisample: gpu::MultisampleState {
-                count: if shadow { 1 } else { self.samples() },
+                count: if shadow { 1 } else { samples },
                 alpha_to_coverage_enabled: !shadow && state.0 & 256 != 0,
                 ..Default::default()
             },
@@ -1833,32 +1875,11 @@ impl Raster {
     }
 
     pub(super) fn state(&self, slot: u8) -> DrawState {
-        let i = usize::from(slot);
-        let mut state = DrawState::from_options(
-            self.host.options[i / 32][i % 32],
-            self.host.less_equal_depth,
+        self.host.draw_state(
+            slot,
+            self.lighting.has_direct_lights(),
+            self.shadows_active(),
         )
-        .with_surface(self.host.material_view[i / 32][i % 32]);
-        // The host's extra point stream is independent of LightBuffer.
-        // Keep native App's studio model on its original default pipeline.
-        if self.host.sky[3] > 0.
-            && !self.lighting.has_direct_lights()
-            && self.host.dynamic_points.count[0] == 0
-            && !self.shadows_active()
-        {
-            state.0 |= DrawState::INDIRECT_ONLY;
-        }
-        let coverage = self.host.coverage[i / 8] >> ((i % 8) * 4);
-        if coverage & 1 != 0 {
-            state.0 |= 256;
-        }
-        if coverage & 8 != 0 {
-            state.0 |= 512;
-        }
-        if self.host.depth_only_layer && state.0 & 8 != 0 {
-            state.0 |= 1024;
-        }
-        state
     }
 
     pub(super) fn finish_origin(

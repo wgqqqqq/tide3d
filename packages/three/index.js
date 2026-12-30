@@ -84,6 +84,7 @@ export class TideRenderer {
     warnings: [],
     render: { frame: 0, calls: 0, triangles: 0, lines: 0, points: 0 },
     tide: null,
+    prewarm: null,
     reset() {
       this.render.calls = this.render.triangles = this.render.lines = this.render.points = 0;
     },
@@ -332,20 +333,21 @@ export class TideRenderer {
     if (!root?.isObject3D) throw TypeError('Expected a scene or Object3D');
     submitPending(root, this.#backend);
   }
-  compile(scene, camera) {
+  compile(scene, camera, { includeInvisible = false } = {}) {
     if (this.#disposed) throw new Error('Cannot compile after dispose()');
     if (!scene?.isObject3D || !camera?.isCamera)
       throw new TypeError('compile expects an Object3D and Camera');
     const materials = new Set();
-    scene.traverseVisible((node) => {
+    scene[includeInvisible ? 'traverse' : 'traverseVisible']((node) => {
       if (!node.material || !node.layers.test(camera.layers)) return;
       for (const m of Array.isArray(node.material) ? node.material : [node.material])
         if (m.visible) materials.add(m);
     });
-    // Warm resident geometry and textures without presenting or advancing info.
-    // Render pipeline variants are still created on first real draw.
     const backend = this.#backend;
-    if (backend && !this.#multipass)
+    this.info.prewarm = null;
+    if (!backend?.upload || this.#multipass) return materials;
+    backend.warming?.(true);
+    try {
       this.#sync.draw(
         {
           upload: backend.upload.bind(backend),
@@ -377,7 +379,18 @@ export class TideRenderer {
           sync_autonomous: backend.sync_autonomous?.bind(backend),
           seek_autonomous: backend.seek_autonomous?.bind(backend),
           remove: backend.remove.bind(backend),
-          render: () => false,
+          includeInvisible,
+          render: (_w, _h, view, palette) => {
+            if (backend.prewarm_pipelines) {
+              const [rasterPipelineCreations, rasterPipelineCount] = backend.prewarm_pipelines(
+                Float32Array.from(view),
+                Float32Array.from(palette),
+              );
+              this.info.prewarm = { rasterPipelineCreations, rasterPipelineCount };
+            }
+            // Nothing was presented. Force the next draw to publish a complete palette.
+            return false;
+          },
         },
         scene,
         camera,
@@ -397,11 +410,14 @@ export class TideRenderer {
         false,
         this,
       );
+    } finally {
+      backend.warming?.(false);
+    }
     return materials;
   }
-  async compileAsync(scene, camera) {
+  async compileAsync(scene, camera, options) {
     await this.ready;
-    const materials = this.compile(scene, camera);
+    const materials = this.compile(scene, camera, options);
     await this.#backend?.completion?.();
     return materials;
   }
@@ -535,7 +551,14 @@ export class TideRenderer {
     }
     // Visible producers have already consumed their tickets in the draw pass.
     submitPending(scene, this.#backend, render.frame !== frame ? this.info.tide : undefined);
-    if (render.frame !== frame) this.info.tide.shaderPolicy = this.shaderPolicy;
+    if (render.frame !== frame) {
+      this.info.tide.shaderPolicy = this.shaderPolicy;
+      // Web submits immediately. Native counters are sampled by the host after draw().
+      if (!pass && !layered && this.#backend.raster_pipeline_creations) {
+        this.info.tide.rasterPipelineCreations = this.#backend.raster_pipeline_creations();
+        this.info.tide.rasterPipelineCount = this.#backend.raster_pipeline_count();
+      }
+    }
     // Replay collects references here. Rust reads them only after the
     // queue has drained, outside of the CPU submission measurement.
     if (globalThis.__tideHost?.frameStats && render.frame !== frame) {

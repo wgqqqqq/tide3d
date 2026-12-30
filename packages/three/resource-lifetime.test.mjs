@@ -586,3 +586,104 @@ test('shared material checks expire with the draw and preserve per-object diagno
   assert.equal(info.tide.sharedMaterialChecks, 0);
   sync.dispose();
 });
+
+test('opaque membership renews from a visible owner and observes direct edits', () => {
+  const v = view(),
+    scene = new T.Scene();
+  const geometry = new T.BoxGeometry();
+  const material = new T.MeshStandardMaterial();
+  const [a, b, c, d] = Array.from({ length: 4 }, () => new T.Mesh(geometry, material));
+  scene.add(a, b, c, d);
+  function draw() {
+    v.draw(scene);
+    return v.info.tide.membershipHits;
+  }
+  assert.equal(draw(), 0);
+  assert.equal(draw(), 3);
+  const parent = new T.Group();
+  parent.scale.x = -1;
+  scene.add(parent);
+  parent.add(c, d);
+  assert.equal(draw(), 1);
+  assert.equal(draw(), 2);
+  assert.equal(v.batches.size, 2);
+  parent.visible = false;
+  assert.equal(draw(), 1);
+  material.roughness = 0.127;
+  assert.equal(draw(), 0);
+  assert.equal(draw(), 1);
+  b.geometry = new T.SphereGeometry(0.5);
+  assert.equal(draw(), 0);
+  b.geometry = geometry;
+  material.transparent = true;
+  assert.equal(draw(), 0);
+  assert.equal(draw(), 0);
+  material.transparent = false;
+  material.map = pixels();
+  assert.equal(draw(), 0);
+  assert.equal(draw(), 0);
+  material.map = null;
+  draw();
+  assert.equal(draw(), 1);
+  geometry.dispose();
+  draw();
+  assert.equal(v.batches.size, 1);
+  geometry.setDrawRange(0, 2);
+  assert.throws(draw, /triangle draw range/);
+});
+
+test('matrix stream patches only changed rows and renews the base after a failed sync', async () => {
+  const { InstanceRuns } = await import('./instances.js');
+  const encoder = new InstanceRuns();
+  const stats = {
+    worldPatchRows: 0,
+    worldSkipped: 0,
+    worldBytes: 0,
+    transferCalls: 0,
+    transferBytes: 0,
+    worldInstances: 0,
+    worldBatches: 0,
+  };
+  const objects = [10, 20, 30].map((id) => ({
+    id,
+    isObject3D: true,
+    material: { color: { r: 1, g: 0, b: 1 } },
+    matrixWorld: { __tideMatrixStorage: { __tideMatrixStamp: id } },
+  }));
+  const batch = { id: 8, slot: 4, objects };
+  function encode(patches = true, fail = false) {
+    encoder.begin(patches);
+    assert(encoder.queue(batch, stats));
+    let packet;
+    encoder.flush(
+      {
+        syncInstances(rows) {
+          if (fail) throw Error('upload failed');
+          packet = Array.from(rows);
+          return 0;
+        },
+      },
+      null,
+      stats,
+    );
+    return packet;
+  }
+  assert.deepEqual(encode(), [8, 4, 3, 10, 1, 0, 1, 20, 1, 0, 1, 30, 1, 0, 1]);
+  assert.equal(encode(), undefined);
+  objects[1].matrixWorld.__tideMatrixStorage.__tideMatrixStamp++;
+  assert.deepEqual(encode(), [8, 4, -3, 1, 1, 20]);
+  objects.reverse();
+  assert.deepEqual(encode(), [8, 4, -3, 2, 0, 30, 2, 10]);
+  assert.equal(stats.worldPatchRows, 3);
+  objects[2].material.color.r = 0.5;
+  assert.equal(encode()[3 + 2 * 4 + 1], 0.5);
+  batch.slot++;
+  assert.equal(encode()[2], 3);
+  objects.pop();
+  assert.equal(encode()[2], 2);
+  objects[0].matrixWorld.__tideMatrixStorage.__tideMatrixStamp++;
+  assert.equal(encode(false)[2], 2);
+  objects[0].matrixWorld.__tideMatrixStorage.__tideMatrixStamp++;
+  assert.throws(() => encode(true, true), /upload failed/);
+  assert.equal(encode()[2], 2);
+});

@@ -226,6 +226,32 @@ fn network<'js>(
     let route = network.clone();
     let planner = network.clone();
     let obj = Object::new(ctx)?;
+    let assign = network.clone();
+    obj.set(
+        "identify",
+        Func::from(move |ctx: Ctx<'js>, keys: Vec<String>, saved: String| {
+            assign
+                .borrow_mut()
+                .identify(&keys, &saved)
+                .map_err(|e| Exception::throw_message(&ctx, e))
+        }),
+    )?;
+    let lookup = network.clone();
+    obj.set(
+        "lookup",
+        Func::from(move |ctx: Ctx<'js>, key: String| {
+            TypedArray::new(ctx, lookup.borrow().lookup(&key))
+        }),
+    )?;
+    let save = network.clone();
+    obj.set(
+        "snapshot",
+        Func::from(move |ctx: Ctx<'js>| {
+            save.borrow()
+                .snapshot()
+                .map_err(|e| Exception::throw_message(&ctx, e))
+        }),
+    )?;
     obj.set(
         "prepareRoute",
         Func::from(move |ctx: Ctx<'js>, closed: f64| {
@@ -928,6 +954,40 @@ fn network_routes_and_local_observation_in_quickjs() {
               blocked.length===0 && local.length===7 && local[3]===1 &&
               full instanceof Float64Array && full.length===18 && full[0]===1 &&
               full[8]===10.2 && full[9]===1 && full[10]===1 && full[11]===0
+        "#,
+            )
+            .unwrap();
+        assert!(passed);
+    });
+}
+
+#[test]
+fn named_network_movement_survives_quickjs_recreation() {
+    let rt = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&rt).unwrap();
+    context.with(|ctx| {
+        bind(&ctx.globals()).unwrap();
+        let passed = ctx
+            .eval::<bool, _>(
+                r#"
+          const robot=[0,1,10,12,2], drone=[2,1,10,12,0];
+          const open=(agents,ids,saved='')=>{
+            const batch=createSimulation().createNetwork(
+              new Float64Array([1,4]),new Float64Array([0,0,20,0,40,0]),
+              new Float64Array([0,1,1,2]),new Float64Array(agents)
+            );
+            batch.identify(ids,saved);
+            return batch;
+          };
+          const a=open([...robot,...drone],['甲','乙']);
+          const empty=a.advance(42,-1,100,100,101,101);
+          const b=open([...drone,...robot],['乙','甲'],a.snapshot());
+          const sample=b.lookup('甲');
+          a.advance(60,1,100,100,101,101);
+          b.advance(60,1,-100,-100,100,100);
+          empty.length===7 && sample instanceof Float64Array &&
+            sample.length===11 && sample[0]===1 && b.lookup('missing').length===0 &&
+            b.snapshot()===a.snapshot()
         "#,
             )
             .unwrap();

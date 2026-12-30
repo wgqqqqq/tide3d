@@ -399,3 +399,68 @@ test('named closures follow regions across reordered declarations and hidden win
   for (const flow of [a, b, legacy]) flow.dispose();
   road.dispose();
 });
+
+test('persistent keys survive compacted slots, empty views and shuffled restarts', () => {
+  const road = RoadNetwork.grid(3, 1);
+  const agents = [
+    { id: 'robot/甲', from: 0, to: 1, goal: 2, speed: 12 },
+    { id: 'robot/乙', from: 2, to: 1, goal: 0, speed: 12 },
+  ];
+  const right = { minX: 0, minZ: -4, maxX: 20, maxZ: 4 };
+  const empty = { minX: 100, minZ: 100, maxX: 101, maxZ: 101 };
+  const net = new NetworkFlow(road, { agents });
+  assert.equal(net.keyAt(0), 'robot/甲');
+  net.observe(right);
+  assert.equal(net.keyAt(0), 'robot/乙');
+  assert.equal(net.get('robot/甲').x, -10);
+  assert.equal(net.get('unknown'), undefined);
+  assert.equal(net.stats.tick, 0);
+  const visible = net.agents[0];
+  assert.deepEqual(visible, net.get(visible.key));
+  visible.x = 1000;
+  assert.equal(net.get('robot/乙').x, 10);
+  assert.equal(net.advance(42, -1, empty).visible, 0);
+  assert.equal(net.get('robot/乙').progress < 0, true);
+  assert.throws(() => net.keyAt(0), /slot/);
+  const saved = net.snapshot();
+  const next = new NetworkFlow(road, { agents: [...agents].reverse(), view: empty }, saved);
+  assert.equal(next.get('robot/甲').id, 1);
+  assert.equal(next.snapshot(), saved);
+  agents[0].id = 'external-mutation';
+  for (const edge of [1, 0, -1, 1, -1]) {
+    net.advance(107, edge, empty);
+    next.advance(107, edge);
+    assert.equal(next.snapshot(), net.snapshot());
+    assert.equal(next.get('robot/甲').x, net.get('robot/甲').x);
+    assert.equal(next.keyAt(1), 'robot/甲');
+  }
+  net.dispose();
+  assert.throws(() => net.get('robot/甲'), /disposed/);
+  assert.throws(() => net.snapshot(), /disposed/);
+  next.dispose();
+  road.dispose();
+});
+
+test('persistent names reject malformed declarations and incompatible saves', () => {
+  const road = RoadNetwork.grid(3, 1);
+  const a = { id: 'a', from: 0, to: 1, goal: 2, speed: 10 };
+  const b = { from: 2, to: 1, goal: 0, speed: 12 };
+  for (const id of [undefined, 'a', '', 5, ' b', 'x'.repeat(257)]) {
+    assert.throws(() => new NetworkFlow(road, { agents: [a, { ...b, id }] }));
+  }
+  assert.throws(() => new NetworkFlow(road, { agents: [a], regions: [{ x: 0, z: 0 }] }));
+  const flow = new NetworkFlow(road, { agents: [a] });
+  const save = flow.snapshot();
+  flow.dispose();
+  for (const state of [null, '', '{}', save.slice(0, 20)]) {
+    assert.throws(() => new NetworkFlow(road, { agents: [a] }, state));
+  }
+  for (const options of [{ id: 'reused' }, { id: undefined }, { speed: 11 }, { from: 2, goal: 0 }]) {
+    assert.throws(() => new NetworkFlow(road, { agents: [{ ...a, ...options }] }, save));
+  }
+  const anonymous = new NetworkFlow(road, { agents: [b] });
+  assert.throws(() => anonymous.keyAt(0), /IDs/);
+  assert.throws(() => anonymous.snapshot(), /IDs/);
+  anonymous.dispose();
+  road.dispose();
+});
