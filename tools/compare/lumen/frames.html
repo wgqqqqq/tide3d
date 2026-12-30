@@ -177,7 +177,7 @@
   <header>
     <h1>Tide3D <span>LUMEN</span></h1>
     <nav aria-label="画面">
-      <button>日冕之海</button><button>霓虹跃迁</button><button>虹彩之结</button>
+      <button>日冕之海</button><button>霓虹跃迁</button><button>虹彩之结</button><button>风鳞</button>
     </nav>
   </header>
   <section>
@@ -211,7 +211,7 @@
       const row = rows.find((r) => r.chapter === chapter && r.host === host);
       document.documentElement.style.setProperty(
         '--accent',
-        ['#ffaf70', '#77f2fd', '#ffa0ca'][chapter],
+        ['#ffaf70', '#77f2fd', '#ffa0ca', '#86ecc5'][chapter],
       );
       for (const [query, active] of [
         ['nav button', chapter],

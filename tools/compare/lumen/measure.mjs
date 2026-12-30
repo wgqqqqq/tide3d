@@ -121,7 +121,7 @@ try {
     data.runs = saved.runs;
   }
   for (const round of [0, 1]) {
-    for (const chapter of [0, 1, 2]) {
+    for (const chapter of stills.keys()) {
       const order = hosts.map((_, i) => hosts[(chapter + i) % 3]);
       if (round) order.reverse();
       for (const host of order) {
@@ -145,7 +145,7 @@ try {
     }
   }
   const page = await browser.newPage();
-  for (const chapter of [0, 1, 2]) {
+  for (const chapter of stills.keys()) {
     for (const host of ['web', 'native']) {
       const diff = await frameDiff(
         page,

@@ -1,5 +1,5 @@
 import * as T from '@tide3d/three';
-import { createReel } from './reel.js';
+import { schedule } from './workloads.js';
 
 const canvas = document.createElement('canvas');
 // Observe the actual SDK queue without substituting a different device.
@@ -20,7 +20,7 @@ const gl = gpu ? null : renderer.getContext();
 const backend = gpu
   ? device.adapterInfo.description || device.adapterInfo.vendor
   : gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
-const draw = createReel(renderer);
+const draw = schedule(renderer, chapter, window.config.sequence);
 const { port1, port2 } = new MessageChannel();
 // Submit a real fence for each retained frame, even on an unattached canvas.
 // Waiting for the oldest fence leaves newer work free to run on the GPU.
@@ -49,7 +49,7 @@ async function wait(fence) {
   }
 }
 function still(t) {
-  draw(chapter, t);
+  draw(0, t);
   return canvas.toDataURL().split(',')[1];
 }
 async function run([frames, batch, hz, maxInFlight = 0]) {
@@ -69,7 +69,7 @@ async function run([frames, batch, hz, maxInFlight = 0]) {
     const frame = performance.now();
     throttleMs.push(checked ? frame - check : 0);
     starts.push(frame - start);
-    draw(chapter, (i % 480) / 60);
+    draw(i, (i % 480) / 60);
     if (maxInFlight) {
       pending.push(seal());
       peakTracked = Math.max(peakTracked, pending.length);
@@ -88,6 +88,15 @@ async function run([frames, batch, hz, maxInFlight = 0]) {
   }
   const ms = performance.now() - start;
   if (gl && gl.getError() !== gl.NO_ERROR) throw Error('GL error');
-  return { ms, starts, submit, groups, maxInFlight, peakTracked, throttleMs };
+  return {
+    ms,
+    starts,
+    submit,
+    groups,
+    maxInFlight,
+    peakTracked,
+    throttleMs,
+    probe: globalThis.__tideReplayProbe,
+  };
 }
 window.bench = { backend, revision: T.REVISION, run, still };

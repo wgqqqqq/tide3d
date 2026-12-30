@@ -15,10 +15,11 @@ write(join(dest, 'summary.json'), JSON.stringify(metrics, null, 2));
 const previous = join(root, 'baseline.json');
 const baseline = existsSync(previous) ? JSON.parse(read(previous)) : null;
 if (baseline) {
-  for (const k of ['width', 'height', 'frames', 'warm', 'stills', 'revision', 'adapter']) {
+  for (const k of ['width', 'height', 'frames', 'warm', 'revision', 'adapter']) {
     assert.deepEqual(baseline.meta[k], metrics.meta[k], 'Incompatible baseline field ' + k);
   }
-  assert.equal(baseline.rows.length, metrics.rows.length);
+  assert.deepEqual(baseline.meta.stills, metrics.meta.stills.slice(0,baseline.meta.stills.length));
+  assert.equal(baseline.rows.length, baseline.meta.stills.length * 3);
 }
 let js = 'const report=' + JSON.stringify({ ...metrics, baseline }) + ';\n';
 js += 'const bytes="' + read(join(sdk, 'backend_bg.wasm')).toString('base64') + '";\n';
@@ -28,14 +29,14 @@ for (const mode of ['web', 'three']) {
     stdin: {
       contents: `
      import * as T from '@tide3d/three';
-     import {createReel} from './examples/lumen/reel.js';
+     import {createShowcase} from './tools/compare/lumen/workloads.js';
      ${tide ? "import init from './target/tide3d-three/backend.js';" : ''}
      export async function create(canvas){
        ${tide ? 'await init({module_or_path:Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))});' : ''}
        const renderer=new T.WebGLRenderer({canvas,antialias:false});
        renderer.setSize(1920,1080,false);
        await renderer.ready;
-       return createReel(renderer);
+       return createShowcase(renderer,[0,1,2,3]);
      }`,
       resolveDir: process.cwd(),
     },

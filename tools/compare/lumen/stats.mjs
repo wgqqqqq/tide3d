@@ -6,7 +6,7 @@ const round = (n) => +n.toFixed(3);
 
 export function summarize({ meta, runs, quality }) {
   const rows = [];
-  for (let chapter = 0; chapter < 3; chapter++) {
+  for (let chapter = 0; chapter < (meta.stills?.length ?? 3); chapter++) {
     for (const host of ['three', 'web', 'native']) {
       const trials = runs.filter((r) => r.chapter === chapter && r.host === host);
       assert.equal(trials.length, 2);

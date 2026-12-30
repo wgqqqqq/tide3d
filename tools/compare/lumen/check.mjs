@@ -21,7 +21,7 @@ try {
   });
   await page.goto(pathToFileURL(join(root, 'Compare.html')).href);
   assert.deepEqual(errors, []);
-  for (const i of [1, 2, 3]) {
+  for (const i of [1, 2, 3, 4]) {
     await page.keyboard.press(String(i));
     for (const host of ['three', 'web']) {
       await page.locator('[data-host="' + host + '"]').click();
@@ -34,6 +34,7 @@ try {
       assert.deepEqual(errors, []);
     }
   }
+  await page.keyboard.press('Digit3');
   const compare = page.locator('#compare');
   if (await compare.isVisible()) {
     const rows = page.locator('tbody');
@@ -55,7 +56,7 @@ try {
   await page.setViewportSize({ width: 390, height: 840 });
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
-  console.log('Both renderers, three scenes, live counters and mobile layout passed.');
+  console.log('Both renderers, four scenes, live counters and mobile layout passed.');
   await page.goto(pathToFileURL(join(root, 'Frames.html')).href);
   for (const tab of await page.locator('nav button').all()) {
     await tab.click();

@@ -7,8 +7,8 @@ $('compare').onclick = () => {
   $('compare').setAttribute('aria-pressed', previous);
   records(chapter);
 };
-const names = ['Umbra', 'Slipstream', 'Nacre'];
-const accents = ['#ffaf70', '#77f2fd', '#ffa0ca'];
+const names = ['Umbra', 'Slipstream', 'Nacre', 'Kinetic'];
+const accents = ['#ffaf70', '#77f2fd', '#ffa0ca', '#86ecc5'];
 const hosts = {
   three: ['three.js', 'WebGL 2'],
   web: ['Tide3D', 'WebGPU'],
@@ -89,6 +89,12 @@ async function switchTo(host) {
 }
 function change(index) {
   chapter = index;
+  $('compare').hidden = !report.baseline?.rows.some((row) => row.chapter === index);
+  if ($('compare').hidden) {
+    previous = false;
+    $('compare').textContent = '显示上轮实测';
+    $('compare').setAttribute('aria-pressed', false);
+  }
   t = x = y = 0;
   document.documentElement.style.setProperty('--accent', accents[index]);
   document.querySelector('h1').textContent = names[index];
@@ -141,7 +147,7 @@ function records(index) {
       ' · ' +
       (meta.maxInFlight ? '最多 ' + meta.maxInFlight + ' 帧在途' : '末帧统一等待'),
   ];
-  if (report.baseline) {
+  if (!$('compare').hidden) {
     const native = ({ rows }) => rows.find((r) => r.chapter === index && r.host === 'native');
     const a = native(report.baseline),
       b = native(report);
@@ -183,7 +189,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.altKey || e.ctrlKey) return;
   if (e.code === 'Space') $('play').click();
   else if (e.code === 'KeyA') switchTo(mode === 'web' ? 'three' : 'web');
-  else if (/^Digit[123]$/.test(e.code)) change(Number(e.code.slice(-1)) - 1);
+  else if (/^Digit[1234]$/.test(e.code)) change(Number(e.code.slice(-1)) - 1);
   else return;
   e.preventDefault();
 });

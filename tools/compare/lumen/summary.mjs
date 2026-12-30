@@ -6,9 +6,9 @@ import { launch } from '../browser.mjs';
 const root = resolve(process.argv[2] || 'target/lumen-perf');
 const dest = resolve(process.argv[3] || root);
 const { meta, rows } = JSON.parse(read(join(dest, 'summary.json')));
-const names = ['日冕之海', '霓虹跃迁', '虹彩之结'];
+const names = ['日冕之海', '霓虹跃迁', '虹彩之结', '风鳞 · 5,000'];
 const backend = { three: 'three.js · WebGL 2', web: 'Tide3D · WebGPU', native: 'Tide3D · Metal' };
-const colors = ['#ffb17e', '#7deeff', '#ff9ccb'];
+const colors = ['#ffb17e', '#7deeff', '#ff9ccb', '#86ecc5'];
 const headings = [
   '场景',
   '渲染路径',

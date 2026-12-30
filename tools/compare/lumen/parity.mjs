@@ -7,7 +7,7 @@ import { launch } from '../browser.mjs';
 import { frameDiff } from '../../three/reference/capture-run.mjs';
 import { native, web, stills } from './hosts.mjs';
 
-const [folder, previousBinary, previousSDK] = process.argv.slice(2);
+const [folder, previousBinary, previousSDK, previous] = process.argv.slice(2);
 assert(previousBinary && previousSDK, 'parity.mjs out previous-offscreen-throughput previous-sdk');
 const out = resolve(folder);
 mkdirSync(out, { recursive: true });
@@ -17,7 +17,7 @@ const browser = await launch(),
   rows = [];
 try {
   const page = await browser.newPage();
-  for (const chapter of [2, 0, 1]) {
+  for (const chapter of [2, 0, 1, 3]) {
     // The close-up at zero and a reverse view put different fragments in
     // front of the background and behind the dispersive glass.
     for (const time of [0, stills[chapter], 6.7]) {
@@ -36,7 +36,7 @@ try {
           shot,
           time,
           warmup: 3,
-          ...(prior ? { binary: previousBinary, sdk: previousSDK } : {}),
+          ...(prior ? { binary: previousBinary, sdk: previousSDK, previous } : {}),
         });
         await job.close();
         return shot;
