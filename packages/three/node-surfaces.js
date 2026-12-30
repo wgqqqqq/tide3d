@@ -46,7 +46,11 @@ const math = {
 
 // Return null for expressions needing the fragment compiler. Only one
 // texture sample can be multiplied into a given native material slot.
-function factor(node, elapsed) {
+function factor(node, elapsed, seen = new Map()) {
+  if (!seen.has(node)) seen.set(node, evaluateFactor(node, elapsed, seen));
+  return seen.get(node);
+}
+function evaluateFactor(node, elapsed, seen) {
   const { op, args, value } = node;
   if (op === 'uniform') {
     const values = widthOf(value) === 1 ? [value] : value.toArray();
@@ -58,7 +62,9 @@ function factor(node, elapsed) {
     return map && { map, channels: 'rgba', values: [1, 1, 1, 1] };
   }
   if (!args.length) return /^vec[234]$/.test(op) ? { values: Array(Number(op[3])).fill(0) } : null;
-  const parts = args.map((a) => factor(a, elapsed));
+  // A conditional write must execute on the fragment path.
+  if (op === 'select') return null;
+  const parts = args.map((a) => factor(a, elapsed, seen));
   if (parts.includes(null)) return null;
   const [a] = parts;
   if (op === 'var') return a;

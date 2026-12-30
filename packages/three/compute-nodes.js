@@ -1,13 +1,8 @@
 // TSL subset for per-index storage updates. A connected set of programs shares
 // a single GPU allocation. Queue uniforms by value, then dispatch in submission
 // order when the matching billboard stream is consumed. No CPU readback.
-import {
-  NodeExpression,
-  asNode,
-  widthOf,
-  expressionScope,
-  conditionalWrites,
-} from './node-expressions.js';
+import { NodeExpression, asNode, widthOf } from './node-expressions.js';
+import { emitStorage as emit, captureFunction } from './node-control.js';
 import { SpriteMaterial, MeshBasicMaterial, PlaneGeometry, InstancedMesh } from './three.core.js';
 import { instanceSource } from './instances.js';
 
@@ -15,32 +10,7 @@ export const instanceIndex = new NodeExpression('index');
 export const hash = (x) => new NodeExpression('hash', [asNode(x)]);
 export const shapeCircle = () => new NodeExpression('circle');
 const limit = 64;
-let block,
-  sequence = 0;
-function record(fn) {
-  const prev = block;
-  block = [];
-  try {
-    fn();
-    return block;
-  } finally {
-    block = prev;
-  }
-}
-function emit(stmt) {
-  if (!block) throw Error('Storage statements must be inside Fn');
-  block.push(stmt);
-}
-export function If(test, fn) {
-  if (!block) throw Error('If must be inside Fn');
-  const condition = asNode(test);
-  let body;
-  const locals = conditionalWrites(condition, () => {
-    body = record(fn);
-  });
-  if (body.length && locals) throw TypeError('Cannot mix storage and local writes in If');
-  if (body.length) emit({ test: condition, body });
-}
+let sequence = 0;
 class Ref extends NodeExpression {
   constructor(array) {
     super('ref', [], array);
@@ -132,10 +102,7 @@ function program(body, count) {
 }
 export function Fn(fn) {
   return (...args) => {
-    let result;
-    const body = record(() => {
-      result = expressionScope(() => fn(args));
-    });
+    const { body, result } = captureFunction(() => fn(args));
     if (!body.length && result != null) return asNode(result);
     return { compute: (count) => program(body, count) };
   };

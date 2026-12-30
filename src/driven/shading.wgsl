@@ -83,21 +83,21 @@ struct SurfaceMaps {
     ao: MapTransform,
     phong: vec4f, // specular.rgb, shininess+1. Physical uses x for dispersion with w=0.
     coat_normal: MapTransform,
-    transmission: MapTransform,
-    thickness: MapTransform,
+    factor_a: MapTransform,
+    factor_b: MapTransform,
     alpha: MapTransform,
     physical: vec4f, // coat normal scale xy, transmission, IOR
     specular: vec4f, // linear specular rgb and intensity
     attenuation: vec4f, // linear absorption tint and reciprocal distance
-    volume: vec4f, // thickness, nearest alpha, two factor-map channel selectors
+    volume: vec4f, // thickness, nearest alpha, factor masks for slots 6 and 7
     film: vec4f, // strength, IOR, minimum and maximum nanometres
     sheen: vec4f, // weighted linear RGB and roughness
-    brush: vec4f, // anisotropy times (cos, sin) of rotation
+    brush: vec4f, // anisotropy vector, factor masks for slots 0 and 1
 }
 @group(2) @binding(10) var<uniform> maps: SurfaceMaps;
 @group(2) @binding(14) var coat_normal_map: texture_2d<f32>;
-@group(2) @binding(15) var transmission_map: texture_2d<f32>;
-@group(2) @binding(16) var thickness_map: texture_2d<f32>;
+@group(2) @binding(15) var factor_a_map: texture_2d<f32>;
+@group(2) @binding(16) var factor_b_map: texture_2d<f32>;
 @group(2) @binding(17) var alpha_map: texture_2d<f32>;
 @group(2) @binding(13) var ao_map:texture_2d<f32>;
 @group(2) @binding(11) var emission_map: texture_2d<f32>;
@@ -108,8 +108,8 @@ struct SurfaceMaps {
 @group(2) @binding(21) var emission_sampler: sampler;
 @group(2) @binding(22) var ao_sampler: sampler;
 @group(2) @binding(23) var coat_sampler: sampler;
-@group(2) @binding(24) var transmission_sampler: sampler;
-@group(2) @binding(25) var thickness_sampler: sampler;
+@group(2) @binding(24) var factor_a_sampler: sampler;
+@group(2) @binding(25) var factor_b_sampler: sampler;
 @group(2) @binding(26) var alpha_sampler: sampler;
 
 fn transform_uv(uv: vec2f, t: MapTransform) -> vec2f {
@@ -156,26 +156,26 @@ struct SurfaceSamples {
     frame: mat2x3f,
 }
 
-fn physical_factor(s:ptr<function,SurfaceSamples>, kind:f32, texel:vec4f, thickness:bool) {
-    switch u32(kind) {
-        case 1u: { (*s).coat *= texel.r; }
-        case 2u: { (*s).coat_roughness *= texel.g; }
-        case 3u: { (*s).reflectance.w *= texel.a; }
-        case 4u, 5u: { (*s).reflectance *= vec4f(texel.rgb,1.); }
-        case 6u: { (*s).film.x *= texel.r; }
-        case 7u: { (*s).film.y = mix(maps.film.z, maps.film.w, texel.g); }
-        case 8u, 9u: { (*s).sheen *= vec4f(texel.rgb,1.); }
-        case 10u: { (*s).sheen.w *= texel.a; }
-        case 11u: {
-            let axis = texel.rg * 2. - 1.;
-            let d = axis * (texel.b * inverseSqrt(max(1.e-12, dot(axis,axis))));
-            (*s).brush = mat2x2f(d,vec2f(-d.y,d.x)) * (*s).brush;
-        }
-        case 0u, default: {
-            if (thickness) { (*s).thickness *= texel.g; }
-            else { (*s).transmission *= texel.r; }
-        }
+// One hardware sample can supply several properties. Bit order and
+// sRGB view flags are documented on BatchRenderer::physical_maps.
+fn physical_factors(s:ptr<function,SurfaceSamples>, mask:u32, texel:vec4f) {
+    if ((mask & 1u) != 0u) { (*s).coat *= texel.r; }
+    if ((mask & 2u) != 0u) { (*s).coat_roughness *= texel.g; }
+    if ((mask & 4u) != 0u) { (*s).reflectance.w *= texel.a; }
+    if ((mask & 8u) != 0u) { (*s).reflectance *= vec4f(texel.rgb,1.); }
+    if ((mask & 16u) != 0u) { (*s).film.x *= texel.r; }
+    if ((mask & 32u) != 0u) { (*s).film.y = mix(maps.film.z, maps.film.w, texel.g); }
+    if ((mask & 64u) != 0u) { (*s).sheen *= vec4f(texel.rgb,1.); }
+    if ((mask & 128u) != 0u) { (*s).sheen.w *= texel.a; }
+    if ((mask & 256u) != 0u) {
+        let axis = texel.rg * 2. - 1.;
+        let d = axis * (texel.b * inverseSqrt(max(1.e-12, dot(axis,axis))));
+        (*s).brush = mat2x2f(d,vec2f(-d.y,d.x)) * (*s).brush;
     }
+    if ((mask & 512u) != 0u) { (*s).transmission *= texel.r; }
+    if ((mask & 1024u) != 0u) { (*s).thickness *= texel.g; }
+    if ((mask & 2048u) != 0u) { (*s).roughness = texel.g; }
+    if ((mask & 4096u) != 0u) { (*s).metalness = texel.b; }
 }
 
 fn surface_factors(uv: vec2f, ao_uv: vec2f, n:vec3f) -> SurfaceSamples {
@@ -187,21 +187,24 @@ fn surface_factors(uv: vec2f, ao_uv: vec2f, n:vec3f) -> SurfaceSamples {
         maps.film.xw,vec4f(maps.sheen.rgb,max(0.0001,maps.sheen.w)),maps.brush.xy,mat2x3f());
     if (maps.rough.u.w != 0.) {
         let texel = textureSample(rough_map,rough_sampler,data_uv(uv,maps.rough));
-        if (maps.phong.w > 0.) { factors.specular = texel.r; }
+        if (maps.brush.z > 0.) { physical_factors(&factors,u32(maps.brush.z),texel); }
+        else if (maps.phong.w > 0.) { factors.specular = texel.r; }
         else { factors.roughness = texel.g; }
         if (maps.controls.z > 0.) { factors.metalness = texel.b; }
     }
     if (maps.metal.u.w != 0. && maps.controls.z == 0.) {
-        factors.metalness = textureSample(metal_map,metal_sampler,data_uv(uv,maps.metal)).b;
+        let texel = textureSample(metal_map,metal_sampler,data_uv(uv,maps.metal));
+        if (maps.brush.w > 0.) { physical_factors(&factors,u32(maps.brush.w),texel); }
+        else { factors.metalness = texel.b; }
     }
     if (maps.ao.u.w != 0.) {
         factors.ao = textureSample(ao_map,ao_sampler,data_uv(ao_uv,maps.ao)).r;
     }
-    if (maps.transmission.u.w != 0.) {
-        physical_factor(&factors,maps.volume.z,textureSample(transmission_map,transmission_sampler,data_uv(uv,maps.transmission)),false);
+    if (maps.factor_a.u.w != 0.) {
+        physical_factors(&factors,u32(maps.volume.z),textureSample(factor_a_map,factor_a_sampler,data_uv(uv,maps.factor_a)));
     }
-    if (maps.thickness.u.w != 0.) {
-        physical_factor(&factors,maps.volume.w,textureSample(thickness_map,thickness_sampler,data_uv(uv,maps.thickness)),true);
+    if (maps.factor_b.u.w != 0.) {
+        physical_factors(&factors,u32(maps.volume.w),textureSample(factor_b_map,factor_b_sampler,data_uv(uv,maps.factor_b)));
     }
     return factors;
 }

@@ -464,3 +464,141 @@ test('direct output shares live uniform rows with the background and restores th
   pipe.dispose();
   sync.dispose();
 });
+
+// Evaluate scalar register selections at several live uniform values. The GPU
+// fixture covers vector output, interpolated UVs, colors and lighting.
+function branchValue(material) {
+  const { tideProgram: code, roughness } = material.tideNodeSurface(0);
+  if (!code) return roughness;
+  const registers = [];
+  for (let n = 0; n < code.length; n += 6) {
+    const [op, x, y, z] = code.slice(n, n + 4);
+    const [a, b, c] = [registers[x], registers[y], registers[z]];
+    switch (op) {
+      case 0:
+        registers.push(x);
+        break;
+      case 9:
+        registers.push(a + b);
+        break;
+      case 11:
+        registers.push(a * b);
+        break;
+      case 36:
+        registers.push(a < b);
+        break;
+      case 37:
+        registers.push(a > b);
+        break;
+      case 53:
+        registers.push(a ? b : c);
+        break;
+      case 54:
+        registers.push(!a);
+        break;
+      case 55:
+        registers.push(a && b);
+        break;
+      case 42:
+        return a;
+      default:
+        assert.fail('unexpected branch instruction ' + op);
+    }
+  }
+  assert.fail('no roughness result');
+}
+
+test('If chains preserve the original test and prior writes on both shader paths', () => {
+  const source = T.uniform(0);
+  const roughnessNode = T.Fn(() => {
+    const x = source.toVar();
+    T.If(x.lessThan(1), () => {
+      x.assign(4);
+      x.mulAssign(0.125);
+    })
+      .ElseIf(x.lessThan(2), () => x.assign(0.25))
+      .Else(() => x.assign(0.75));
+    return x;
+  })();
+  const m = new T.MeshStandardNodeMaterial({ roughnessNode });
+  assert.equal(branchValue(m), 0.5);
+  const first = m.tideNodeSurface(0).tideProgram;
+  source.value = 1;
+  assert.equal(branchValue(m), 0.25);
+  source.value = 2;
+  assert.equal(branchValue(m), 0.75);
+  assert.equal(m.tideNodeSurface(0).tideProgram, first);
+  const basic = new T.MeshBasicNodeMaterial({ colorNode: T.vec3(roughnessNode) });
+  assert.match(basic.tideNodeShader([], 0).fragmentShader, /!=0\.0\?/);
+  basic.dispose();
+  m.dispose();
+});
+
+test('Continue skips a later Break, which persists past a changing predicate', () => {
+  const skip = T.uniform(0);
+  const roughnessNode = T.Fn(() => {
+    const x = T.float(0).toVar();
+    T.Loop(2, ({ i }) => {
+      T.If(i.lessThan(skip), () => T.Continue());
+      x.addAssign(0.125);
+      T.If(i.lessThan(1), () => T.Break());
+      x.addAssign(0.25);
+    });
+    return x;
+  })();
+  const m = new T.MeshPhysicalNodeMaterial({ roughnessNode });
+  for (const [i, result] of [0.125, 0.375, 0].entries()) {
+    skip.value = i;
+    assert.equal(branchValue(m), result);
+  }
+  m.dispose();
+});
+
+test('nested loops isolate exit scopes and support named, stepped and reverse ranges', () => {
+  const roughnessNode = T.Fn(() => {
+    const total = T.float(0).toVar();
+    T.Loop({ start: 3 }, ({ i }) => {
+      T.Loop({ name: 'j', start: 1, end: 5, condition: '<=', update: 2 }, ({ j }) => {
+        total.addAssign(j);
+        T.Break();
+        total.addAssign(100);
+      });
+      total.addAssign(i);
+    });
+    return total.mul(0.125);
+  })();
+  const m = new T.MeshStandardNodeMaterial({ roughnessNode });
+  assert.equal(branchValue(m), 0.75);
+  m.dispose();
+});
+
+test('invalid control flow fails before drawing, with no escaped branch or local state', () => {
+  assert.throws(() => T.Loop(1, () => {}), /inside Fn/);
+  assert.throws(() => T.Fn(() => T.Break())(), /inside Loop/);
+  assert.throws(() => T.Fn(() => T.Continue())(), /inside Loop/);
+  for (const range of [T.uniform(2), { end: T.uniform(2) }, 1.5, { end: 3, update: 0 }])
+    assert.throws(() => T.Fn(() => T.Loop(range, () => {}))(), /Loop/);
+  const nested = T.Fn(() => T.Loop(4, () => T.Loop(8, () => {})));
+  assert.throws(nested, /32 unrolled iterations/);
+  const p = T.instancedArray(4, 'vec3').element(T.instanceIndex);
+  assert.throws(() => T.Fn(() => T.Loop(1, () => p.assign(T.vec3(0))))(), /Storage writes/);
+  const shared = T.float(0.5).toVar();
+  const before = shared.args[0];
+  let branch;
+  const fail = T.Fn(() => {
+    branch = T.If(T.frontFacing, () => shared.assign(0));
+    T.Loop(1, () => T.Fn(() => T.Break())());
+  });
+  assert.throws(fail, /inside Loop/);
+  assert.equal(shared.args[0], before);
+  assert.throws(() => branch.Else(() => {}), /Inactive If/);
+  const m = new T.MeshStandardNodeMaterial({
+    roughnessNode: T.Fn(() => {
+      const x = T.float(0).toVar();
+      T.If(T.uv(), () => x.assign(1));
+      return x;
+    })(),
+  });
+  assert.throws(() => m.tideNodeSurface(0), /scalar/);
+  m.dispose();
+});

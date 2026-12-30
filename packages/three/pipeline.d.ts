@@ -87,7 +87,9 @@ export class RenderPipeline {
   renderer: TideRenderer;
   needsUpdate?: boolean;
   readonly info: {
-    readonly reflection: 'current-frame' | 'camera-reprojection' | null;
+    readonly reflection: 'current-frame' | 'camera-reprojection' | 'object-reprojection' | null;
+    readonly motionDraws: number;
+    readonly motionFallback: boolean;
     readonly antialias: 'spatial-edge' | null;
   };
   resetHistory(): void;

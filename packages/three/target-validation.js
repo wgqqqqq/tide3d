@@ -14,6 +14,10 @@ import {
 export const requireValue = (ok, message) => {
   if (!ok) throw Error('Tide3D render targets: ' + message);
 };
+// An optional camera consumer can observe only accepted opaque draws.
+// No renderer dependency on an effect, its node graph or frame lifetime.
+export const observeDraw = Symbol('camera.draw');
+
 // Sampled camera outputs have one layout. Keep the wire tags here in sync
 // with CameraOutput in the Rust view decoder. Plain RGBA is the default.
 export function cameraLayout(target) {
@@ -83,7 +87,7 @@ export function validateMesh(o, m, id) {
   );
 }
 
-export function programFlags(m, target, mixed, samples) {
+export function programFlags(m, target, mixed, samples, side = m.side) {
   requireValue(
     m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
     'unsupported material blending ' + m.blending,
@@ -109,7 +113,7 @@ export function programFlags(m, target, mixed, samples) {
     ((comparison ^ LessEqualDepth) << 11) |
     (mixed && samples === 1 ? 1 << 14 : 0) |
     (m.alphaToCoverage && samples === 4 ? 1 << 15 : 0) |
-    m.side |
+    side |
     (!target || target.depthBuffer ? 4 : 0) |
     (m.depthWrite && m.depthTest ? 8 : 0) |
     (m.depthTest ? 16 : 0) |

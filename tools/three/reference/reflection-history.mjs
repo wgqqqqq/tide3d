@@ -1,5 +1,6 @@
 // Run from the repository root after building the SDK and tide-js.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -11,21 +12,37 @@ import { frameDiff } from './capture-run.mjs';
 const root = resolve('target/reflection-history');
 mkdirSync(root, { recursive: true });
 const input = resolve('tools/three/reference/reflection-history.js');
-const cases = ['control', 'reuse', 'pan', 'reset', 'occlusion', 'cut'];
+const cases = [
+  'control',
+  'reuse',
+  'pan',
+  'reset',
+  'occlusion',
+  'cut',
+  'object',
+  'combined',
+  'dolly',
+  'rotate',
+  'replace',
+];
 const file = (host, mode) => join(root, host + '-' + mode + '.png');
 const expect = (mode) =>
-  ['reset', 'control'].includes(mode) ? 'current-frame' : 'camera-reprojection';
+  ['reset', 'control'].includes(mode)
+    ? 'current-frame'
+    : ['object', 'combined', 'dolly', 'rotate', 'replace'].includes(mode)
+      ? 'object-reprojection'
+      : 'camera-reprojection';
 const width = 640,
   height = 400;
 
 const driver = join(root, 'native-driver.js');
 write(
   driver,
-  `const { renderer,draw }=globalThis.historyFixture;
+  `const { renderer,draw,pipeline }=globalThis.historyFixture;
 let tick=0;
 renderer.setAnimationLoop(()=>{
  const path=draw(globalThis.variant,tick++%2===0);
- globalThis.__tideReplayProbe={path};
+ globalThis.__tideReplayProbe={path, motionDraws:pipeline.info.motionDraws};
 });`,
 );
 const { bundle } = await bundleGame(input, { after: [driver] });
@@ -39,6 +56,7 @@ for (const name of cases) {
   const f = join(root, 'results', platform, name);
   const result = JSON.parse(read(f + '.json'));
   assert.equal(result.probe.path, expect(name));
+  assert.equal(result.probe.motionDraws, expect(name) === 'object-reprojection' ? 1 : 0);
   assert.deepEqual([result.width, result.height], [width, height]);
   backend = result.backend;
   write(file('native', name), png(read(f + '.rgba'), width, height));
@@ -86,19 +104,32 @@ try {
       const path = draw(mode, false);
       await step();
       await step();
-      return path;
+      return { path, motionDraws: pipeline.info.motionDraws };
     }, name);
-    assert.equal(path, expect(name));
+    assert.equal(path.path, expect(name));
+    assert.equal(path.motionDraws, expect(name) === 'object-reprojection' ? 1 : 0);
     await page.screenshot({ path: file('web', name) });
     assert.deepEqual(errors, []);
   }
-  const report = { width, height, backend, web: browser.version(), results: {} };
+  const report = {
+    width,
+    height,
+    backend,
+    web: browser.version(),
+    source: createHash('sha256').update(read(input)).digest('hex'),
+    modes: cases.map((id) => ({
+      id,
+      path: expect(id),
+      motionDraws: expect(id) === 'object-reprojection' ? 1 : 0,
+    })),
+    results: {},
+  };
   for (const host of ['web', 'native']) {
     const result = (report.results[host] = {});
     for (const mode of cases.slice(1)) {
       result[mode] = await frameDiff(page, file(host, 'control'), file(host, mode), width, height);
     }
-    for (const mode of ['reuse', 'pan']) {
+    for (const mode of ['reuse', 'pan', 'object', 'combined', 'dolly', 'rotate']) {
       assert.ok(result[mode].pixelsOver2 > 5000, host + ' missing reprojected reflection ' + mode);
       const above = await frameDiff(page, file(host, 'control'), file(host, mode), width, height, [
         0,
@@ -108,11 +139,19 @@ try {
       ]);
       assert.equal(above.changedPixels, 0, host + ' history leaked into direct lighting');
     }
-    for (const mode of ['reset', 'occlusion', 'cut']) {
+    for (const mode of ['reset', 'occlusion', 'cut', 'replace']) {
       assert.equal(result[mode].changedPixels, 0, host + ' stale history after ' + mode);
     }
     result.alignment = await frameDiff(page, file(host, 'pan'), file(host, 'reuse'), width, height);
     assert.ok(result.alignment.mae < 0.01, host + ' previous camera projection mismatch');
+    for (const mode of ['object', 'combined', 'dolly', 'rotate']) {
+      const aligned = await frameDiff(page, file(host, mode), file(host, 'reuse'), width, height);
+      result[mode + 'Alignment'] = aligned;
+      assert.ok(
+        aligned.mae < 0.01,
+        host + ' ' + mode + ' object reprojection mismatch ' + JSON.stringify(aligned),
+      );
+    }
     console.log(host, result);
   }
   report.crossHost = {};

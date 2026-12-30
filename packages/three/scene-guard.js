@@ -127,6 +127,7 @@ const materialInputs = [
   'emissiveIntensity',
   'opacity',
   'transparent',
+  'forceSinglePass',
   'alphaTest',
   'alphaToCoverage',
   'depthTest',
@@ -264,6 +265,7 @@ export function sceneGuard(scene, transforms, shadows) {
       emissiveIntensity,
       opacity,
       transparent,
+      forceSinglePass,
       alphaTest,
       alphaToCoverage,
       depthTest,
@@ -292,6 +294,7 @@ export function sceneGuard(scene, transforms, shadows) {
         m.emissiveIntensity === emissiveIntensity &&
         m.opacity === opacity &&
         m.transparent === transparent &&
+        m.forceSinglePass === forceSinglePass &&
         m.alphaTest === alphaTest &&
         m.alphaToCoverage === alphaToCoverage &&
         m.depthTest === depthTest &&

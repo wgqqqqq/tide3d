@@ -1,3 +1,5 @@
+import { visitFactors } from './physical-factors.js';
+
 // Draw handles and disposal subscriptions belong to one renderer. A release
 // dispatched during extraction is deferred until the draw leaves the backend.
 export const none = new Float32Array(0);
@@ -37,33 +39,11 @@ export class SceneResources {
       this.#watch(b, m.map, pass);
       if (m.aoMapIntensity !== 0) this.#watch(b, m.aoMap, pass);
       if (surface) {
-        this.#watch(b, m.roughnessMap, pass);
-        this.#watch(b, m.metalnessMap, pass);
+        visitFactors(m, (name) => this.#watch(b, m[name], pass));
         this.#watch(b, m.normalMap ?? m.bumpMap, pass);
         if (m.isMeshPhongMaterial) this.#watch(b, m.specularMap, pass);
         this.#watch(b, m.emissiveMap, pass);
-        if (m.clearcoat > 0) {
-          this.#watch(b, m.clearcoatNormalMap, pass);
-          this.#watch(b, m.clearcoatMap, pass);
-          if (m.clearcoatRoughness > 0) this.#watch(b, m.clearcoatRoughnessMap, pass);
-        }
-        if (m.isMeshPhysicalMaterial && (m.metalness !== 1 || m.metalnessMap)) {
-          this.#watch(b, m.specularIntensityMap, pass);
-          this.#watch(b, m.specularColorMap, pass);
-        }
-        if (m.transmission > 0) {
-          this.#watch(b, m.transmissionMap, pass);
-          if (m.thickness > 0) this.#watch(b, m.thicknessMap, pass);
-        }
-        if (m.iridescence > 0) {
-          this.#watch(b, m.iridescenceMap, pass);
-          this.#watch(b, m.iridescenceThicknessMap, pass);
-        }
-        if (m.sheen > 0) {
-          this.#watch(b, m.sheenColorMap, pass);
-          this.#watch(b, m.sheenRoughnessMap, pass);
-        }
-        if (m.anisotropy > 0) this.#watch(b, m.anisotropyMap, pass);
+        if (m.clearcoat > 0) this.#watch(b, m.clearcoatNormalMap, pass);
         this.#watch(b, m.alphaMap, pass);
       }
     }

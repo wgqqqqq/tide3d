@@ -2,7 +2,7 @@
 use super::{App, AppResult, BatchRenderer, Frame, Mat4, Vec3};
 use crate::{
     AmbientLight, Fog, PointLight, SpotLight, StandardMaterial, SunLight,
-    driven::{CameraOutput, HostView},
+    driven::{CameraOutput, HostView, TransparentBatch},
     lighting::{MAX_MATERIALS, radiance},
 };
 
@@ -79,6 +79,7 @@ const NODE_TAG: f32 = 16_777_238.;
 const COVERAGE_TAG: f32 = 16_777_230.;
 const ATMOSPHERE_TAG: f32 = 16_777_240.;
 const SORT_DEPTH_TAG: f32 = 16_777_232.;
+const DOUBLE_PASS_TAG: f32 = 16_777_242.;
 const TRANSMISSION_SCALE_TAG: f32 = 16_777_234.;
 
 fn clip_plane(
@@ -190,23 +191,34 @@ fn view_projections(
             rows = tail;
             continue;
         }
+        if let [DOUBLE_PASS_TAG, batch, winding, 0., 0., 0., tail @ ..] = rows {
+            let Some(row) = host.transparent.get_mut(&(*batch as u32)) else {
+                return Err("Unknown double-pass batch".into());
+            };
+            if batch.fract() != 0. || !matches!(*winding, 1. | -1.) || row.winding != 0 {
+                return Err("Invalid or duplicate transparent winding".into());
+            }
+            row.winding = *winding as i8;
+            rows = tail;
+            continue;
+        }
         // The JS scene projects the original bounding sphere in double
         // precision. The last three words retain the low parts of the keys
         // lost on f32 conversion. Old depth rows have zero residuals.
         if let [SORT_DEPTH_TAG, batch, depth, dz, dg, dr, tail @ ..] = rows {
-            let Some(order) = host.transparent_order.get_mut(&(*batch as u32)) else {
+            let Some(row) = host.transparent.get_mut(&(*batch as u32)) else {
                 return Err("Unknown transparent batch".into());
             };
             if batch.fract() != 0.
-                || host
-                    .transparent_depth
-                    .insert(*batch as u32, f64::from(*depth) + f64::from(*dz))
+                || row
+                    .depth
+                    .replace(f64::from(*depth) + f64::from(*dz))
                     .is_some()
             {
                 return Err("Invalid or duplicate transparent sort depth".into());
             }
-            order[0] += f64::from(*dg);
-            order[1] += f64::from(*dr);
+            row.order[0] += f64::from(*dg);
+            row.order[1] += f64::from(*dr);
             rows = tail;
             continue;
         }
@@ -572,6 +584,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                 | COVERAGE_TAG
                 | ATMOSPHERE_TAG
                 | SORT_DEPTH_TAG
+                | DOUBLE_PASS_TAG
                 | TRANSMISSION_SCALE_TAG
         ) {
             extra = &lights[lights.len() - (rows.len() + 1) * 6..];
@@ -627,8 +640,14 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
             || id < 0.
             || id.fract() != 0.
             || host
-                .transparent_order
-                .insert(batch as u32, [group, object, id].map(f64::from))
+                .transparent
+                .insert(
+                    batch as u32,
+                    TransparentBatch {
+                        order: [group, object, id].map(f64::from),
+                        ..Default::default()
+                    },
+                )
                 .is_some()
         {
             return Err("Invalid or duplicate transparent batch".into());
@@ -745,18 +764,40 @@ mod tests {
         view.extend([255., 2., 1., 2., 3., 7., -2., 1.05]);
         view.extend([1., 4., -2., 5., 10., 0., 100., 8., -2.]);
         let host = decode(&mut app, &view, &[]).unwrap();
-        assert_eq!(host.transparent_order[&1], [4., -2., 5.]);
-        assert_eq!(host.transparent_order[&10], [0., 100., 8.]);
+        assert_eq!(host.transparent[&1].order, [4., -2., 5.]);
+        assert_eq!(host.transparent[&10].order, [0., 100., 8.]);
         assert_eq!(host.exposure, Some(1.05));
         assert_eq!(app.lighting.points.len(), 1);
         let reset = decode(&mut app, &view[..64], &[]).unwrap();
-        assert!(reset.transparent_order.is_empty());
+        assert!(reset.transparent.is_empty());
         view[68] = 1.;
         assert!(decode(&mut app, &view, &[]).is_err());
         for invalid in [0., -1.5, -9., f32::NEG_INFINITY, f32::NAN] {
             *view.last_mut().unwrap() = invalid;
             assert!(decode(&mut app, &view, &[]).is_err());
         }
+    }
+
+    #[test]
+    fn transparent_winding_is_per_batch_and_validated_before_submission() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        let split = [DOUBLE_PASS_TAG, 1., -1., 0., 0., 0.];
+        let order = [1., 0., 0., 8., 2., 0., 0., 9., -2.];
+        view.extend(split);
+        view.extend(order);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert_eq!(host.transparent[&1].winding, -1);
+        assert_eq!(host.transparent[&2].winding, 0);
+        for (offset, value) in [(57, 3.), (57, 1.5), (58, 0.), (58, 2.), (59, 1.)] {
+            let mut bad = view.clone();
+            bad[offset] = value;
+            assert!(decode(&mut app, &bad, &[]).is_err());
+        }
+        view.truncate(62);
+        view.extend(split);
+        view.extend(order);
+        assert!(decode(&mut app, &view, &[]).is_err());
     }
 
     #[test]
@@ -770,11 +811,11 @@ mod tests {
         let order = [1., 0., 1., 9., -1.];
         view.extend(order);
         let host = decode(&mut app, &view, &[]).unwrap();
-        assert!(host.transparent_depth[&1] < 1.);
-        assert!(host.transparent_order[&1][1] > 1.);
+        assert!(host.transparent[&1].depth.unwrap() < 1.);
+        assert!(host.transparent[&1].order[1] > 1.);
         assert_eq!(host.transmission_scale, Some(0.5));
         let reset = decode(&mut app, &view[..56], &[]).unwrap();
-        assert!(reset.transparent_depth.is_empty() && reset.transmission_scale.is_none());
+        assert!(reset.transparent.is_empty() && reset.transmission_scale.is_none());
         for bad in [0., -1., 1.01, f32::NAN] {
             view[57] = bad;
             assert!(decode(&mut app, &view, &[]).is_err());

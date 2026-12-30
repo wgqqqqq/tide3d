@@ -6,15 +6,11 @@ import {
   MirroredRepeatWrapping,
   TangentSpaceNormalMap,
   NearestFilter,
-  LinearSRGBColorSpace,
   SRGBColorSpace,
-  NoColorSpace,
-  UVMapping,
-  RGBAFormat,
-  UnsignedByteType,
   Vector2,
 } from './three.core.js';
 import { filterBits, generatedMips, packMips, sceneMipFlags } from './texture-sampling.js';
+import { factorSlot, planPhysicalFactors, validateSurfaceMap } from './physical-factors.js';
 import { byte, extendedSurface, fragmentAO } from './scene-materials.js';
 import { fail, noPixels, unchanged } from './scene-resources.js';
 
@@ -241,38 +237,14 @@ export class SurfaceImages {
       m.emissiveMap,
     ];
     const physical = extendedSurface(m);
+    const planned = physical && m.isMeshPhysicalMaterial;
     if (ao || physical) maps.push(ao);
     const params = new Float32Array(physical ? 120 : m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
     if (physical) {
       if (!backend.physical_maps) fail('physical surface requires an updated renderer');
       const transmitting = m.transmission > 0;
-      maps.push(
-        m.clearcoat > 0 ? m.clearcoatNormalMap : null,
-        transmitting ? m.transmissionMap : null,
-        transmitting && m.thickness > 0 ? m.thicknessMap : null,
-        m.alphaMap,
-      );
-      // Physical factors share two sampled textures within WebGPU's
-      // portable binding limit. Zero denotes the default transmission R
-      // and thickness G slots. Never silently discard a third active map.
-      function factor(map, kind) {
-        if (!map) return;
-        const i = !maps[6] ? 6 : !maps[7] ? 7 : -1;
-        if (i < 0)
-          fail(
-            'At most two active factor maps across transmission, thickness, clearcoat, specular, iridescence, sheen and anisotropy',
-          );
-        maps[i] = map;
-        params[100 + i] = kind;
-      }
-      if (m.clearcoat > 0) {
-        factor(m.clearcoatMap, 1);
-        if (m.clearcoatRoughness > 0) factor(m.clearcoatRoughnessMap, 2);
-      }
-      if (m.isMeshPhysicalMaterial && (m.metalness !== 1 || m.metalnessMap)) {
-        factor(m.specularIntensityMap, 3);
-        factor(m.specularColorMap, m.specularColorMap?.colorSpace === SRGBColorSpace ? 5 : 4);
-      }
+      maps.push(m.clearcoat > 0 ? m.clearcoatNormalMap : null, null, null, m.alphaMap);
+      if (planned) planPhysicalFactors(m, maps, params);
       if (maps[5]) m.clearcoatNormalScale.toArray(params, 92);
       if (m.isMeshPhysicalMaterial) {
         params[94] = m.transmission;
@@ -289,22 +261,17 @@ export class SurfaceImages {
           if (!(m.iridescenceIOR >= 1 && low >= 0 && high >= low))
             fail('iridescence requires an IOR >= 1 and ordered nonnegative film thicknesses');
           params.set([m.iridescence, m.iridescenceIOR, low, high], 108);
-          factor(m.iridescenceMap, 6);
-          factor(m.iridescenceThicknessMap, 7);
         }
         if (m.sheen > 0) {
           if (!(m.sheenRoughness >= 0 && m.sheenRoughness <= 1))
             fail('sheenRoughness must be in [0, 1]');
           const { r, g, b } = m.sheenColor;
           params.set([r * m.sheen, g * m.sheen, b * m.sheen, m.sheenRoughness], 112);
-          factor(m.sheenColorMap, m.sheenColorMap?.colorSpace === SRGBColorSpace ? 9 : 8);
-          factor(m.sheenRoughnessMap, 10);
         }
         if (m.anisotropy > 0) {
           if (!Number.isFinite(m.anisotropyRotation)) fail('anisotropyRotation must be finite');
           params[116] = m.anisotropy * Math.cos(m.anisotropyRotation);
           params[117] = m.anisotropy * Math.sin(m.anisotropyRotation);
-          factor(m.anisotropyMap, 11);
         }
       }
       if (transmitting) {
@@ -349,8 +316,10 @@ export class SurfaceImages {
     }
     // Low sixteen bits hold clearcoat. Independent flags select the
     // color views and the derivative height map in the normal slot.
-    if (m.roughnessMap?.colorSpace === SRGBColorSpace) params[3] += 65536;
-    if (m.metalnessMap?.colorSpace === SRGBColorSpace) params[3] += 131072;
+    if (maps[0]?.colorSpace === SRGBColorSpace && !m.isMeshPhongMaterial) params[3] += 1 << 16;
+    if (maps[1]?.colorSpace === SRGBColorSpace) params[3] += 1 << 17;
+    if (maps[6]?.colorSpace === SRGBColorSpace) params[3] += 1 << 19;
+    if (maps[7]?.colorSpace === SRGBColorSpace) params[3] += 1 << 20;
     if (!m.normalMap && m.bumpMap) {
       params[3] += 262144;
       params[0] = m.bumpScale;
@@ -369,33 +338,7 @@ export class SurfaceImages {
           records.push(null);
           continue;
         }
-        if (
-          !map.isTexture ||
-          map.mapping !== UVMapping ||
-          map.type !== UnsignedByteType ||
-          map.format !== RGBAFormat ||
-          (map.channel !== 0 && !(i === 4 && map.channel === 1)) ||
-          map.isCubeTexture ||
-          map.isCompressedTexture ||
-          map.isVideoTexture ||
-          map.isDataArrayTexture ||
-          map.isData3DTexture ||
-          map.isRenderTargetTexture ||
-          (map.colorSpace !== NoColorSpace &&
-            map.colorSpace !== LinearSRGBColorSpace &&
-            !(
-              (i === 3 ||
-                i === 0 ||
-                i === 1 ||
-                ((i === 6 || i === 7) && [5, 9].includes(params[100 + i]))) &&
-              map.colorSpace === SRGBColorSpace
-            ))
-        )
-          fail(
-            i === 3
-              ? 'expected a linear or sRGB 2D RGBA8 emissiveMap on UV0'
-              : 'expected a linear 2D RGBA8 surface map on UV0',
-          );
+        if (!planned || !factorSlot(i)) validateSurfaceMap(map, i, i === 0 || i === 1 || i === 3);
         if (!map.image?.width || !map.image.height) {
           counters.pendingSurfaceMaps++;
           records.push(null);

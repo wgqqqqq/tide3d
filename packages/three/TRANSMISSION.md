@@ -1,6 +1,6 @@
 # 透明排序与屏幕空间折射
 
-Alpha-2 R43，参照 three.js r188。适用于 `@tide3d/three` 的内置材质、WebGPU 与原生 wgpu。透明物体按对象排序，多层折射标记为 `approximate`。材质、贴图通道和色散参数见 [PBR](PBR.md)。
+Alpha-2 R44，参照 three.js r188。适用于 `@tide3d/three` 的内置材质、WebGPU 与原生 wgpu。透明物体按对象排序，多层折射标记为 `approximate`。材质、贴图通道和色散参数见 [PBR](PBR.md)。
 
 ```ts
 import * as THREE from '@tide3d/three';
@@ -28,11 +28,30 @@ if (frame) console.log(frame.transmissionBatches, frame.transmissionLayers);
 
 两块玻璃应提交两批，重叠处吸收更强。切换添加顺序后，在相同镜头和深度下仍按远近合成。
 
+## 双面透明合成
+
+```ts
+const shell = new THREE.MeshBasicMaterial({
+  color: 0x63ccff,
+  transparent: true,
+  opacity: 0.5,
+  side: THREE.DoubleSide,
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1), shell));
+renderer.render(scene, camera);
+console.log(renderer.info.tide.transparentDoublePasses);
+```
+
+- 对透明双面三角网格，`forceSinglePass` 为 `false` 时按对象排序后紧邻绘制背面、正面。每次均保留材质原有的深度测试、写入与混合设置。镜像父节点只翻转该对象的剔除方向，不修改共享材质、索引或投影阴影。
+- 普通内置材质的 `forceSinglePass` 默认关闭。单层叶片、布片等可将它设为 `true`，直接按原始三角形顺序绘制一次。`ShaderMaterial` 默认开启，双绘时显式改为 `false`。点、线、线框和精灵不做双绘。
+- `renderer.info.tide.transparentDoublePasses` 是主颜色阶段采用双绘的提交批次数，包括透明玻璃。玻璃的折射源背面捕获另计。开启双绘会多一次面剔除和颜色绘制，内置材质每个普通双绘批次增加 6 个 f32 的视图记录，复用同一份几何、实例和 GPU 可见性结果。计数不表示最终可见物体数或完整帧开销。
+- [透明专项](../../tools/three/reference/transparent-faces.js)使用共享材质的正向与镜像透明外壳，前景绿条故意先加入场景。分别比较默认双绘、强制单绘、单绘关闭深度写入和调整前景排序。四种状态都在原版 r188 WebGPU、Tide3D WebGPU 和 QuickJS + Metal 离屏使用同一份模块。
+
 ## 排序与适用范围
 
 - 各相机依次绘制不透明物、透射物和普通透明物。透射与透明队列各自按最近一层 Group 的 `renderOrder`、对象的 `renderOrder`、投影深度降序和对象 ID 升序排列。手动改变绘制顺序时，深度测试和深度写入仍然生效。
 - JS 用原始包围球中心计算齐次裁剪坐标的 Z，精灵取世界位置。展开线段、点和改变 drawRange 不改变排序中心。涉及多批时，每批另传 6 个 f32，包含深度和三项排序值的舍入余量。Rust 用 f64 相加后排序。该做法能区分许多落入同一个 f32 的值，不能无损保留所有 JS 数值。旧视图的零余量行仍可解码。
-- `InstancedMesh` 使用整个对象的包围球。移动实例后按 three.js 的约定调用 `computeBoundingSphere()` 更新边界。GPU 独占的实例流若没有显式包围球，使用对象原点。批内实例保持原有顺序。自定义着色器另行提交，未参与全局混排。
+- `InstancedMesh` 使用整个对象的包围球。移动实例后按 three.js 的约定调用 `computeBoundingSphere()` 更新边界。GPU 独占的实例流若没有显式包围球，使用对象原点。批内实例保持原有顺序。独立渲染目标和混合 Shader 队列使用相同的组、对象、深度和 ID 规则。自定义着色器仍与内置材质分队列提交，交叉相叠的两种材质不能全局混排。实例内部的负缩放和相交网格不保证逐面次序。
 
 ## 画质与开销
 
@@ -44,12 +63,13 @@ if (frame) console.log(frame.transmissionBatches, frame.transmissionLayers);
 
 ## 复跑
 
-JS 检查数据包、包围球、分辨率范围和诊断。Rust 单元测试核对旧包兼容、重复记录和状态清理。最后一条在有 wgpu 设备的主机上读取离屏像素，检查近等深排序、镜像背面、八层边界、两种采样、缩放恢复、色散和预过滤背景。
+JS 检查数据包、包围球、分辨率范围和诊断。Rust 单元测试核对旧包兼容、重复记录和状态清理。GPU 测试在有 wgpu 设备的主机上读取离屏像素，检查近等深排序、镜像背面、双面顺序、八层边界、两种采样、缩放恢复、色散和预过滤背景。最后一条命令需先[构建 SDK 和原生宿主](../../tools/three/official/README.md#复跑)，结果位于 `target/transparent-faces/report.json`。
 
 ```sh
-node --test packages/three/msaa.test.mjs packages/three/sprites.test.mjs tools/three/reference/pbr-maps.test.mjs
+node --test packages/three/msaa.test.mjs packages/three/sprites.test.mjs packages/three/target-passes.test.mjs packages/three/retained-scene.test.mjs tools/three/reference/pbr-maps.test.mjs
 cargo test --locked -p tide3d --lib trans
 cargo test --locked -p tide3d --test three_shadows -- --ignored --test-threads=1
+node tools/three/reference/transparent-faces.mjs
 ```
 
-这些检查不覆盖交互窗口或手机硬件。R43 沿用 RFC v1 的分工，JS 提交相机和对象数据，Rust 负责排序与资源生命周期，GPU 执行合成。
+这些检查不覆盖交互窗口或手机硬件。R44 沿用 RFC v1 的分工，JS 提交相机、对象和独立着色器绘制指令，Rust 负责内置表面的排序、双绘调度与资源生命周期，GPU 执行合成。

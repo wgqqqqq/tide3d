@@ -111,7 +111,20 @@ const brushed = new T.MeshPhysicalMaterial({
 | 非法组合 | unsupported | 对象空间法线、缺 UV、非 UV0、标为 sRGB 的法线、粗糙度等线性数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
 | 移动端实际显示 | untested | 原生绑定与 Web 复用着色器，真机画面需要独立验证 |
 
-`MeshPhysicalMaterial` 在 WebGPU 和 Metal 上共用两个可切换的贴图槽。每个材质可以同时启用以下十一个属性中的任意两个，第三个会报错。底图、发光、法线、清漆法线、金属度、粗糙度、AO 和透明遮罩各有独立槽位，均不占这两个名额。
+## 组合多种物理贴图
+
+`MeshPhysicalMaterial` 在 WebGPU 和 Metal 上为下列 11 种扩展属性及 `roughnessMap`、`metalnessMap` 共用 4 个采样槽。相同采样可驱动多个属性。底图、发光、法线、清漆法线、AO 和透明遮罩各有独立槽位。超过 4 个不同采样时，SDK 在上传前报告无法分配的属性。把同一材质的多个遮罩打包到一张 RGBA8 图里，仍通过原有 three.js 属性访问。
+
+```ts
+const material = new T.MeshPhysicalMaterial({
+  clearcoat: 1, clearcoatRoughness: 0.45,
+  clearcoatMap: coating, clearcoatRoughnessMap: coating, // R、G
+  sheen: 1, sheenColor: 0xffffff, sheenRoughness: 1,
+  sheenColorMap: velvet, sheenRoughnessMap: velvet, // RGB、A
+  iridescence: 1, iridescenceMap: film, iridescenceThicknessMap: film,
+  anisotropy: 0.8, anisotropyMap: brush,
+});
+```
 
 | 属性 | 通道 | 采样约定 |
 | --- | --- | --- |
@@ -127,7 +140,9 @@ const brushed = new T.MeshPhysicalMaterial({
 | `sheenRoughnessMap` | A | 线性，乘以织物粗糙度 |
 | `anisotropyMap` | RGB | 线性，RG 解码到 [−1, 1] 后归一化并旋转，B 乘以强度 |
 
-这些属性支持 RGBA8、UV0、各自的变换和采样器。一个图像源可以复用，两个不同的通道读取仍占两个采样槽。`clearcoat` 为零时不绑定清漆贴图。`transmission` 为零时不绑定透射和厚度贴图。
+这些属性支持 RGBA8、UV0、各自的变换和采样器。多个纹理共享 `Source` 且 UV 矩阵、翻转、环绕、颜色空间、过滤和多级采样设置一致时，片元着色器只读取一次。更改克隆纹理的 UV 变换会独占采样槽，仍可复用图像分配。`sheenRoughnessMap` 和 `specularIntensityMap` 读取的 A 保持线性，可和声明为 sRGB 的颜色图共用。需要线性 R、G 或 RGB 的扩展遮罩不能绑定到 sRGB 纹理。`clearcoat` 为零时不绑定清漆贴图。`transmission` 为零时不绑定透射和厚度贴图。
+
+[激活条件与采样分配](physical-factors.js)供几何 UV 检查、释放订阅和图像上传共用。采样角色使用带标记的位掩码，见 [Rust 绑定约定](../../src/app/bridge.rs)。升级时请同步构建 SDK 与 Rust 宿主。
 
 本次范围是公开材质属性的实时渲染。资产导入器如何提供这些属性须单独核对。已有 Rust `StandardMaterial`、8 个浮点数的调色板行与 32 字节顶点步长保持不变。绑定在绘制批次上处理，同材质实例可合批，数据图材质对象之间分批。普通表面图传递 192 字节参数，带逐片元 AO 时传递 224 字节。使用独立清漆法线、透射等扩展物理属性时，变更批次传递 480 字节参数和 36 字节图像句柄。相同多级生成方式的图像版本按 `Source` 共享，G/B 引用同一个 Texture 时只采样一次，线性数据和 sRGB 底色分别上传。
 
@@ -190,12 +205,15 @@ cargo build --locked -p tide3d-js --bin tide-js
 TIDE_JS_BIN="$PWD/target/debug/tide-js" node --test tools/three/reference/environment-native.test.mjs
 cargo check --locked -p tide3d-three --target wasm32-unknown-unknown
 node tools/three/build.mjs
+node tools/three/reference/physical-maps.mjs
 node tools/three/reference/forge-lab.mjs
 cargo tide play examples/forge-lab/main.ts --platform desktop
 cargo tide play examples/forge-lab/main.ts --platform web
 ```
 
 使用 `cargo test --locked -p tide3d --test three_shadows -- --ignored --test-threads=1` 在可用 GPU 上检查清漆与高光遮罩实际采样的通道、可见面与阴影裁切、视空间法线、动态灯光和透射。筛选 `transmission` 可单独检查移动标记、粗糙度扩散、红蓝分离、镜像双面体吸收、跨物体色标投影、遮挡、显式排序、八层上限、缩放与清空重建。筛选 `physical_layers` 可验证遮罩通道、薄膜厚度、织物光泽、旋转切线和强度归零。单独使用 `node --test tools/three/reference/pbr-maps.test.mjs` 可检查 SDK 的句柄复用、属性变更与显式报错。
+
+[组合材质专项](../../tools/three/reference/physical-maps.js)把 11 项属性打包进 4 张常量 RGBA8 图，另用独立标量材质核对通道、强度和颜色空间。分别关闭清漆、织物、薄膜并旋转拉丝方向。对比原版 r188 WebGPU、Tide3D WebGPU 和 QuickJS 原生离屏。查看 `target/physical-maps/report.json` 和 18 张 640 × 400 截图。13 项全开（额外包含透射与厚度）由 SDK 绑定测试覆盖。此专项没有验证任意材质组合或移动端画质。
 
 JS 测试检查共享、换版、失败重试、释放及不支持行为。Rust 离屏测试在同一平面上对比贴图与标量，检查两个通道以及法线强度的正负与归零。过滤测试读取 sRGB 和线性缩小纹理、最近邻放大以及 Phong 高光的像素。旧材质测试另行核对裁剪、阴影和透明混合。
 

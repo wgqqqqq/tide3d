@@ -4,18 +4,21 @@
 
 ## 复跑
 
-按[宿主说明](../native/README.md#开始)准备依赖。使用本地 three.js r188 仓库，默认路径为 `../three.js`，可用 `THREE_DIR` 指定。读取 [9f7518675](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956) 的 git 对象，不覆盖工作树。需要 Playwright、支持 WebGPU 的 Chromium 和可见的 macOS 桌面。首次运行头盔示例需要 curl 下载 [DamagedHelmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DamagedHelmet)，校验 SHA-256 后缓存到输出目录的 assets 下。
+按[宿主说明](../native/README.md#开始)准备依赖。使用本地 three.js r188 仓库，默认路径为 `../three.js`，可用 `THREE_DIR` 指定。读取 [9f7518675](https://github.com/mrdoob/three.js/tree/9f75186752b0f456519e854f49f326e368bfa956) 的 git 对象，不覆盖工作树。需要 Playwright、支持 WebGPU 的 Chromium 和可用的 Metal 设备。默认使用无头 Chromium 与无窗口 QuickJS 录制。首次运行头盔示例需要 curl 下载 [DamagedHelmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/DamagedHelmet)，校验 SHA-256 后缓存到输出目录的 assets 下。
 
 ```sh
 node tools/three/build.mjs
-cargo build --release --locked -p tide3d-js --bins
+cargo build --release --locked -p tide3d-js --bin tide-js
 node tools/three/official/web.mjs
 node tools/three/official/native.mjs
 node tools/three/reference/node-surfaces.mjs
 node tools/three/reference/reflection-history.mjs
-OFFICIAL_NODES=target/node-surfaces node tools/three/official/report.mjs
+node tools/three/reference/transparent-faces.mjs
+node tools/three/reference/physical-maps.mjs
+export OFFICIAL_NODES=target/node-surfaces OFFICIAL_MOTION=target/reflection-history
+export OFFICIAL_TRANSPARENT=target/transparent-faces OFFICIAL_PHYSICAL=target/physical-maps
+node tools/three/official/report.mjs
 node tools/three/official/verify.mjs
-open target/official/index.html
 ```
 
 - Web 和原生脚本接受可选的完整示例名，如 `webgl_lights_spotlight webgl_rtt`。单跑浏览器一侧时指定 `OFFICIAL_HOST=three` 或 `OFFICIAL_HOST=web`。
@@ -28,11 +31,19 @@ open target/official/index.html
 
 截图采用 768 × 512，第 12 个固定步。按需绘制的玻璃示例在没有回调时由宿主重绘。首先比较视图矩阵、投影矩阵、尺寸与时钟，再算 RGB 每通道平均绝对误差（0–255）。交互检查用第 14 帧，动作混合用第 104 帧。基准输出作为参照，实测画面有像素差异时保守标为近似。完整只代表对应检查项，未执行项单列。未测稳态 FPS、功耗或真机性能。
 
+## Alpha-2 第四十四轮第二阶段
+
+[验收记录](../../../docs/alpha-2-rendering-44b.zh-CN.md) · [逐项数据](../../../docs/rendering-44b/official.json) · [前一阶段](../../../docs/rendering-44/official.json)
+
+- 默认不打开任何窗口。`native.mjs` 调用 [tide-js --record](../native/README.md#无窗口-gpu-验证) 完成原场景的主图、动作和效果切换。`verify.mjs` 核验 `captureMode=headless`、`surface=false` 及离屏帧数。GPU、设备或脚本出错会直接失败。仅在明确测试呈现窗口时构建 `tide-view` 并为录制和验收同时设置 `OFFICIAL_WINDOW=1`，此模式会创建可见窗口。两种模式应分别指定 `OFFICIAL_OUT`。
+- 对照基线 `7cc8d03`。持有该版本原始截图时，在报告与验收前设置 `export OFFICIAL_PREVIOUS=/path/to/r44-first/official`。按同宿主主图变化与原版主图变化独立筛选。动作、关闭效果和主图各自使用对应的历史误差。报告核对镜头、版本与 SHA-256。
+- 四组专项合计 27 种状态。节点、贴图和透明各自对原版 WebGPU。独立运动用相同最终帧和关历史对照排查失效样本。全部独立于官方优先池计数。`verify.mjs` 成功后把可提交的摘要写入 `summaries/`，原始素材与大图不进 Git。
+
 ## Alpha-2 第四十四轮第一阶段
 
 [验收记录](../../../docs/alpha-2-rendering-44.zh-CN.md) · [64 项数据](../../../docs/rendering-44/official.json) · [反射专项](../../../docs/rendering-44/reflection-history.json)
 
-- 64 个场景均与 [R43](../../../docs/rendering-43/official.json) 对照。若保留了上一轮原始归档，先设置 `export OFFICIAL_PREVIOUS=/path/to/r43/official`，该目录应有 `three/`、`web/`、`macos/`。报告核对主图 SHA-256、镜头和时钟，并统计每个宿主相对上轮变化的像素。缺少图片时只对照各轮记录的 RGB MAE。
+- 64 个场景均与 [R43](../../../docs/rendering-43/official.json) 对照。该阶段若保留了上一轮原始归档，先设置 `export OFFICIAL_PREVIOUS=/path/to/r43/official`，该目录应有 `three/`、`web/`、`macos/`。报告核对主图 SHA-256、镜头和时钟，并统计每个宿主相对上轮变化的像素。缺少图片时只对照各轮记录的 RGB MAE。
 - #61 的主图与移动镜头检查 `camera-reprojection`。该状态只说明历史纹理可读。另运行 `node tools/three/reference/reflection-history.mjs`，固定最后一帧，仅改变前一帧的相机、遮挡或发光颜色。查看 `target/reflection-history/report.json` 和 12 张独立截图。此专项使用 WebGPU 和原生 Metal 离屏，单独统计。
 
 ## Alpha-2 第四十三轮

@@ -141,19 +141,23 @@ impl BatchRenderer {
         )
     }
 
-    /// SurfaceMaps layout in driven/shading.wgsl. The four extra linear
-    /// texture views supply coat normals, two factors and alpha. Words
-    /// 106/107 select transmission R and thickness G (default), coat R (1),
-    /// coat roughness G (2), intensity A (3), specular RGB (4/5 linear/sRGB),
-    /// film strength R (6), film thickness G (7), sheen RGB (8/9 linear/sRGB),
-    /// sheen roughness A (10) or anisotropy direction RG and strength B (11).
+    /// SurfaceMaps layout in driven/shading.wgsl. Slots 0, 1, 6, 7
+    /// carry physical factors. Words 118, 119, 106, 107 respectively hold
+    /// their masks. A mask has bit 13 set plus a nonempty set of roles.
+    /// Bits 0..=12 in order: coat R, coat roughness G, specular intensity A,
+    /// specular RGB, film R, film thickness G, sheen RGB, sheen roughness A,
+    /// anisotropy RGB, transmission R, thickness G, roughness G, metalness B.
+    /// Zero indicates no roles (ordinary roughness, metalness or Phong in
+    /// the first two slots). A sampled extension slot must carry a mask.
+    /// The SDK chooses sRGB views via bits 16, 17,
+    /// 19, 20 of word 3. Direct Rust callers provide the selected views.
     /// Physical surfaces use word 56 for dispersion with Phong disabled (word 59 = 0).
     /// Word 57 selects double-sided glass (1) and two transparent draws (2).
     /// A negative sign reverses the winding for a mirrored model.
     /// Words 60..92 hold UV transforms, 92..108 the four physical controls.
     /// 108..112: film strength, IOR, minimum/maximum thickness in nm.
     /// 112..116: linear sheen RGB times intensity, sheen roughness.
-    /// 116..120: anisotropy times (cos, sin) of rotation, two reserved zeros.
+    /// 116..120: anisotropy times (cos, sin) of rotation, two factor masks.
     pub fn physical_maps(
         &mut self,
         device: &wgpu::Device,
@@ -164,11 +168,26 @@ impl BatchRenderer {
         if !params.iter().all(|x| x.is_finite()) {
             return Err("Non-finite surface parameters".into());
         }
-        if params[106..108]
-            .iter()
-            .any(|&code| code.fract() != 0. || !(0.0..=11.).contains(&code))
-        {
-            return Err("Unknown physical factor map".into());
+        const TAG: u32 = 1 << 13;
+        let mut assigned = 0;
+        for (offset, active) in [(118, 15), (119, 23), (106, 71), (107, 79)] {
+            let code = params[offset];
+            if code == 0. {
+                // Standard/Phong bindings retain their fixed first two
+                // channels. Untagged extension textures used to mean glass.
+                if offset < 108 && params[active] != 0. {
+                    return Err("Missing physical factor mask. Update the SDK and host.".into());
+                }
+                continue;
+            }
+            if code.fract() != 0. || code <= TAG as f32 || code >= (2 * TAG) as f32 {
+                return Err("Unknown physical factor mask".into());
+            }
+            let roles = code as u32 & (TAG - 1);
+            if assigned & roles != 0 {
+                return Err("Duplicate physical factor role".into());
+            }
+            assigned |= roles;
         }
         self.renderer.surface_maps(device, id, maps, params)
     }

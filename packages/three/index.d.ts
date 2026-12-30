@@ -196,6 +196,8 @@ export interface TideFrameInfo {
   /** Visible objects with custom material hooks not yet evaluated by this backend. */
   readonly customHooks: number;
   readonly physicalApproximations: number;
+  /** Double-sided transparent draws split into a back/front pair, before GPU visibility. */
+  readonly transparentDoublePasses: number;
   /** Submitted screen-space refraction batches, before GPU visibility. */
   readonly transmissionBatches: number;
   /** Distinct refraction inputs used by the submitted batches, up to eight. */

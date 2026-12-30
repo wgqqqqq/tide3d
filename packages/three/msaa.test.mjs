@@ -248,6 +248,55 @@ test('transparent points retain their source sort center across drawRange change
   renderer.dispose();
 });
 
+test('double-sided transparent objects share a palette and keep their own winding', async () => {
+  const { canvas, camera, packet } = fixture();
+  const renderer = new T.WebGLRenderer({ canvas });
+  await renderer.ready;
+  const geometry = new T.BoxGeometry();
+  const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide });
+  const a = new T.Mesh(geometry, material);
+  const b = new T.Mesh(geometry, material);
+  const mirrored = new T.Group().add(b);
+  mirrored.scale.x = -1;
+  const scene = new T.Scene().add(a, mirrored);
+  const draw = () => {
+    renderer.render(scene, camera);
+    assert.equal(material.side, T.DoubleSide);
+    assert.equal(packet().palette.length, 8);
+    return packet().view;
+  };
+  const first = draw();
+  assert.equal(renderer.info.tide.transparentDoublePasses, 2);
+  assert.deepEqual(first.slice(56, 68), [
+    16777242,
+    first.at(-9),
+    1,
+    0,
+    0,
+    0,
+    16777242,
+    first.at(-5),
+    -1,
+    0,
+    0,
+    0,
+  ]);
+  material.forceSinglePass = true;
+  assert.equal(draw().includes(16777242), false);
+  assert.equal(renderer.info.tide.transparentDoublePasses, 0);
+  assert.equal(renderer.info.tide.geometryUploads, 0);
+  material.forceSinglePass = false;
+  mirrored.scale.x = 1;
+  assert.equal(draw()[64], 1);
+  assert.equal(renderer.info.tide.geometryUploads, 0);
+  material.wireframe = true;
+  assert.equal(draw().includes(16777242), false);
+  material.wireframe = false;
+  material.transparent = false;
+  assert.equal(draw().includes(16777242), false);
+  renderer.dispose();
+});
+
 test('transparent order retains sub-float keys and the aggregate instance sphere', async () => {
   const { canvas, camera, packet } = fixture();
   const renderer = new T.WebGLRenderer({ canvas });

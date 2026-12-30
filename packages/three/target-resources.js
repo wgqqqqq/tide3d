@@ -334,8 +334,8 @@ export class TargetResources {
     this.backend.target_release(p.id);
   }
 
-  program(m, shader, target, id, mesh, mixed, counters) {
-    const flags = programFlags(m, target, mixed, counters.samples);
+  program(m, shader, target, id, mesh, mixed, counters, side) {
+    const flags = programFlags(m, target, mixed, counters.samples, side);
     if (m.alphaToCoverage && counters.samples === 4) counters.alphaToCoverage++;
     // Avoid hashing long GLSL source on every draw. Material edits follow
     // three.js needsUpdate semantics. Rebind changed textures every pass.

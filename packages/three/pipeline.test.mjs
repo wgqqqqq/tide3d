@@ -534,3 +534,89 @@ test('camera data attachments require known layouts and linear half floats', asy
   hdr.tideCameraOutput = 'missing';
   assert.throws(() => validateTarget(hdr), /Unknown camera/);
 });
+
+test('motion belongs to visible mesh identities, never geometry, draw order or a failed frame', async () => {
+  const { observeDraw } = await import('./target-validation.js');
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(60, 1, 0.1, 20),
+    geometry = new T.BoxGeometry(),
+    a = new T.Mesh(geometry),
+    b = new T.Mesh(geometry);
+  const group = new T.Group();
+  group.add(a);
+  scene.add(group, b);
+  camera.position.z = 4;
+  const mirror = T.ssr(T.pass(scene, camera));
+  mirror.temporal = true;
+  let target,
+    last,
+    saved,
+    passes = 0,
+    failure = false,
+    releases = 0;
+  const renderer = {
+    toneMapping: T.NoToneMapping,
+    getDrawingBufferSize: (v) => v.set(128, 128),
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => (target = t),
+    render(s, c) {
+      c.updateMatrixWorld();
+      if (s === scene) {
+        scene.updateMatrixWorld();
+        scene.traverseVisible((o) => {
+          if (o.isMesh) target[observeDraw]?.(o, o.geometry, o.material.side);
+        });
+      } else if (!s.isQuadMesh) {
+        passes++;
+        if (!saved) {
+          saved = target;
+          target.addEventListener('dispose', () => releases++);
+        }
+        assert.equal(target, saved);
+        last = s.children.map((m) => m.material.uniforms.previousClipFromLocal.value.clone());
+        if (failure) throw Error('motion failed');
+      }
+    },
+  };
+  const pipeline = new T.RenderPipeline(renderer, mirror);
+  function frame(expected, draws = 0) {
+    pipeline.render();
+    assert.equal(pipeline.info.reflection, expected);
+    assert.equal(pipeline.info.motionDraws, draws);
+    assert.equal(target, undefined);
+  }
+  frame('current-frame');
+  scene.add(group);
+  frame('camera-reprojection');
+  assert.equal(passes, 0);
+  group.position.x = 1;
+  const prior = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
+  frame('object-reprojection', 1);
+  assert.deepEqual(last[0].elements, prior.elements);
+  assert.equal(a.parent, group);
+  b.visible = false;
+  frame('camera-reprojection');
+  b.visible = true;
+  frame('object-reprojection', 1);
+  assert.ok(last[0].elements.every((x) => x === 0));
+  geometry.attributes.position.needsUpdate = true;
+  frame('object-reprojection', 2);
+  assert.ok(last.every((x) => x.elements.every((y) => y === 0)));
+  group.position.x = 2;
+  failure = true;
+  assert.throws(() => pipeline.render(), /motion failed/);
+  assert.equal(target, undefined);
+  failure = false;
+  frame('current-frame');
+  const crowd = new T.InstancedMesh(geometry, a.material, 1);
+  scene.add(crowd);
+  frame('current-frame');
+  assert.equal(pipeline.info.motionFallback, true);
+  scene.remove(crowd);
+  frame('current-frame');
+  frame('camera-reprojection');
+  mirror.temporal = false;
+  frame('current-frame');
+  pipeline.dispose();
+  assert.equal(releases, 1);
+});

@@ -10,7 +10,7 @@ import {
   Matrix4,
   Vector4,
 } from './three.core.js';
-import { cameraLayout } from './target-validation.js';
+import { cameraLayout, observeDraw } from './target-validation.js';
 import { InstanceRuns, instanceSource } from './instances.js';
 import { TransformSync } from './tree.js';
 import { hasPose } from './skin.js';
@@ -35,39 +35,7 @@ import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
 import { expandPrimitive, lineList, quads, spriteMesh, wireframeGeometry } from './primitives.js';
 
-// Controls use infinite render orders for handles. The view packet is
-// finite f32 throughout, so preserve first/last ordering at its boundaries.
-const order = (x) => Math.min(3.4028234663852886e38, Math.max(-3.4028234663852886e38, x));
-
-// Use the source center before expanding lines and sprites or splitting
-// geometry for drawing. An InstancedMesh sorts once by its aggregate sphere,
-// never by the transform of the first visible instance. For GPU-only
-// streams without explicit bounds use the object origin without a readback.
-function sortDepth(object, center, clip) {
-  const matrix = object.matrixWorld;
-  const elements = matrix.__tideMatrixStorage ?? matrix.elements;
-  if (object.isSprite || (object[instanceSource] && !object.boundingSphere)) {
-    center.set(elements[12], elements[13], elements[14], 1);
-  } else {
-    const source = object.boundingSphere === undefined ? object.geometry : object;
-    if (source.boundingSphere === null) source.computeBoundingSphere();
-    center.copy(source.boundingSphere.center).applyMatrix4({ elements });
-  }
-  return center.applyMatrix4(clip).z;
-}
-
-// Affine world transforms have a [0, 0, 0, 1] last row. Reading the
-// public elements getter on QuickJS exposes a mutable array, forcing the
-// native tree to rescan every mesh even when its transform is unchanged.
-function reversesWinding(matrix) {
-  const a = matrix.__tideMatrixStorage ?? matrix.elements;
-  return (
-    a[0] * (a[5] * a[10] - a[6] * a[9]) -
-      a[4] * (a[1] * a[10] - a[2] * a[9]) +
-      a[8] * (a[1] * a[6] - a[2] * a[5]) <
-    0
-  );
-}
+import { order, sortDepth, groupOrder, doublePass, reversesWinding } from './transparent-order.js';
 
 export class SceneSync {
   #visibility = new Visibility();
@@ -357,6 +325,7 @@ export class SceneSync {
       expandedSegments: 0,
       physicalApproximations: 0,
       transmissionBatches: 0,
+      transparentDoublePasses: 0,
       transmissionLayers: 0,
       environmentApproximations: 0,
       environmentMap: 'none',
@@ -753,8 +722,9 @@ export class SceneSync {
       // WebGL flips the winding for a reflected mesh. Do this per object,
       // without mutating shared materials, vertex buffers or shadow state.
       let side = original.isMesh ? m.side : DoubleSide;
+      const splitFaces = doublePass(original, m);
       const mirrored =
-        (side === FrontSide || side === BackSide || m.transmission > 0) &&
+        (side === FrontSide || side === BackSide || m.transmission > 0 || splitFaces) &&
         reversesWinding(original.matrixWorld);
       if (mirrored && side !== DoubleSide) side = side === FrontSide ? BackSide : FrontSide;
       const variant =
@@ -817,9 +787,12 @@ export class SceneSync {
         if (m.transparent || m.transmission > 0) {
           // Glass can be transmissive even when its coverage is opaque.
           // Keep siblings independently sortable even for shared resources.
-          let group = original.parent;
-          while (group && !group.isGroup) group = group.parent;
-          view.push(b.id, order(group?.renderOrder ?? 0), order(original.renderOrder), original.id);
+          view.push(b.id, groupOrder(original), order(original.renderOrder), original.id);
+          if (splitFaces) {
+            counters.transparentDoublePasses++;
+            // Refractive batches already carry winding in their physical row.
+            if (!(m.transmission > 0)) materialRows.push(16777242, b.id, mirrored ? -1 : 1, 0, 0, 0);
+          }
           sortSources.push(original);
         }
         b.start = start;
@@ -844,6 +817,7 @@ export class SceneSync {
           : null;
       }
       b.objects.push(object);
+      if (object !== sky && !screen) outputTarget?.[observeDraw]?.(object, g, side);
     });
     if (counters.transmissionBatches) {
       counters.transmissionLayers = Math.min(8, counters.transmissionBatches);
@@ -964,6 +938,7 @@ export class SceneSync {
       triangles += shaders.render.triangles;
       for (const key of [
         'passDraws',
+        'transparentDoublePasses',
         'alphaToCoverage',
         'passBytes',
         'passEdits',
@@ -1057,6 +1032,7 @@ export class SceneSync {
           'environmentIntensity',
           'physicalApproximations',
           'transmissionBatches',
+          'transparentDoublePasses',
           'transmissionLayers',
           'environmentApproximations',
           'independentEmissiveMaps',

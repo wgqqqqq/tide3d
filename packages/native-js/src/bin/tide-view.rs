@@ -319,34 +319,12 @@ mod desktop {
             // Opt-in verification includes overlays and records which target was
             // sampled. Normal play never polls the probe or draws when hidden.
             if let Some(dir) = &self.record {
-                let state = scene.probe()?;
-                if let Some(tag) = state["capture"].as_str() {
-                    if tag.is_empty()
-                        || tag.len() > 64
-                        || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                    {
-                        return Err("Invalid capture label".into());
-                    }
-                    let pixels = tide3d_three::capture::readback(
-                        &self.device,
-                        &self.queue,
-                        texture,
-                        &|| {},
-                    )?;
-                    fs::write(dir.join(format!("{tag}.rgba")), pixels)?;
-                    let data = serde_json::json!({
-                        "size":size, "state":state, "draws":stats.draws,
-                        "instances":stats.instances, "surface":image.is_some(),
-                        "offscreenFrames":self.offscreen_frames,
-                        "backend":format!("{:?}",self.device.adapter_info().backend)
-                    });
-                    fs::write(
-                        dir.join(format!("{tag}.json")),
-                        serde_json::to_vec_pretty(&data)?,
-                    )?;
-                    eprintln!("Captured {tag}");
-                }
-                if state["done"] == true {
+                let capture = tide3d_js::checkpoints::Capture {
+                    texture,
+                    surface: image.is_some(),
+                    offscreen_frames: self.offscreen_frames,
+                };
+                if capture.record(&self.device, &self.queue, dir, scene, &stats)? {
                     event_loop.exit();
                 }
             }

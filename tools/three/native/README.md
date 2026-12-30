@@ -29,6 +29,12 @@ node tools/three/native/run.mjs android tools/three/starter/main.ts
 
 [原创校园游戏](../../campus/README.md) 对比同一份 TypeScript 在三个渲染器及四个 Tide3D 宿主中的表现。示例包含实例分区、顶点色、指数雾、单圈配送和碰撞。
 
+## 无窗口 GPU 验证
+
+已打包且受信任的本地脚本可直接运行 `target/release/tide-js --record bundle.js target/checkpoints 768 512 240`。先用 `cargo build --release --locked -p tide3d-js --bin tide-js` 构建。末三项指定像素宽高和最大步数。宿主每步推进 1/60 秒，使用同一份 QuickJS 的 `NativeScene.draw` 和真实 GPU，读回离屏附件。此模式不创建窗口和事件循环，不依赖桌面焦点，不写入正式存档。
+
+在需要截图的帧设置 `globalThis.__tideReplayProbe = {capture: 'hero', done: true}`。非采集帧应清空探针。宿主按标签写出 `hero.rgba` 和 `hero.json`。可用多个标签，最后一帧报告 `done: true`，到达步数上限仍未完成则失败。检查 `surface=false` 和 `offscreenFrames`。离屏结果不衡量呈现延迟、系统输入或窗口生命周期。示例见[叠层回归](overlay.test.mjs)和[官方示例录制器](../official/native.mjs)。
+
 ## 用 QuickJS 检查存档和冷启动
 
 完成前面的 npm 和 three.js 准备后，可从仓库根目录试跑现有游戏。首次缺少 `target/release/tide-agent` 时命令会构建它。更新 Rust 宿主后可用 `cargo build --locked --release -p tide3d-js --bin tide-agent` 重建。只运行可信的本地入口。

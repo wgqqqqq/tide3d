@@ -392,6 +392,10 @@ fn moving_hemispheres_and_point_falloff_preserve_secondary_sun_direction() -> Re
     Ok(())
 }
 
+fn factor(roles: u32) -> f32 {
+    ((1 << 13) | roles) as f32
+}
+
 #[test]
 #[ignore = "requires a wgpu adapter"]
 fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
@@ -423,7 +427,7 @@ fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
     params[95..100].copy_from_slice(&[1., 1., 1., 1., 1.]);
     params[71] = 1.;
     params[79] = 1.;
-    params[106..108].copy_from_slice(&[1., 2.]);
+    params[106..108].copy_from_slice(&[factor(1), factor(2)]);
     let mut sample = |params: &[f32; 120], rgba: [u8; 4]| -> Result<[u8; 3]> {
         rig.queue.write_texture(
             mask.as_image_copy(),
@@ -447,7 +451,7 @@ fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
     );
     params[3] = 0.;
     params[95] = 1.5;
-    params[106..108].copy_from_slice(&[3., 4.]);
+    params[106..108].copy_from_slice(&[factor(4), factor(8)]);
     let off = sample(&params, [0, 255, 0, 0])?;
     let green = sample(&params, [0, 255, 0, 255])?;
     assert!(
@@ -496,16 +500,31 @@ fn physical_layers_separate_film_sheen_and_anisotropic_axes() -> Result<()> {
     let reference = sample(&params, [0; 4], &ambient)?;
     params[71] = 1.;
     params[79] = 1.;
-    params[106..112].copy_from_slice(&[6., 7., 1., 1.8, 210., 405.]);
+    params[106..112].copy_from_slice(&[factor(16), factor(32), 1., 1.8, 210., 405.]);
     assert_eq!(sample(&params, [0, 255, 255, 255], &ambient)?, reference);
     let thin = sample(&params, [255, 0, 0, 0], &ambient)?;
     let thick = sample(&params, [255; 4], &ambient)?;
+    // R + G in one sample must match separate film masks. In particular,
+    // a shared sample must not ignore the second consumer of the texel.
+    let mut packed = params;
+    packed[79] = 0.;
+    packed[106] = factor(16 | 32);
+    packed[107] = 0.;
+    assert_eq!(sample(&packed, [255, 0, 0, 0], &ambient)?, thin);
+    assert_eq!(sample(&packed, [255; 4], &ambient)?, thick);
+    packed[107] = factor(32);
+    assert!(sample(&packed, [255; 4], &ambient).is_err());
+    packed[79] = 1.;
+    for invalid in [0., 1., factor(0), factor(1) + 0.5, 16384.] {
+        packed[107] = invalid;
+        assert!(sample(&packed, [255; 4], &ambient).is_err());
+    }
     assert!(thin[0].abs_diff(thick[0]) > 10, "{thin:?} {thick:?}");
     assert!(thin[0].abs_diff(thin[2]) > 10, "{thin:?}");
     params[110..112].fill(0.);
     assert_eq!(sample(&params, [255; 4], &ambient)?, reference);
 
-    params[106..112].copy_from_slice(&[8., 10., 0., 0., 0., 0.]);
+    params[106..112].copy_from_slice(&[factor(64), factor(128), 0., 0., 0., 0.]);
     params[112..116].fill(1.);
     let velvet = sample(&params, [255, 0, 0, 255], &ambient)?;
     let smooth = sample(&params, [255, 0, 0, 0], &ambient)?;
@@ -515,7 +534,7 @@ fn physical_layers_separate_film_sheen_and_anisotropic_axes() -> Result<()> {
     let mut sun = camera();
     sun[22..27].copy_from_slice(&[16777215., 2., 0.6, 0., 0.8]);
     params[79] = 0.;
-    params[106] = 11.;
+    params[106] = factor(256);
     params[107..116].fill(0.);
     let isotropic = sample(&params, [255; 4], &sun)?;
     params[116] = 0.8;
@@ -838,6 +857,73 @@ fn transmission_pmrem_background_uses_radiance_with_illumination_disabled() -> R
         "{broad:?}"
     );
     assert_eq!(draw(0.)?, [255, 0, 0]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transparent_faces_are_adjacent_in_sorted_color_and_respect_depth() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // Upload a red front FIRST. A single draw either loses the blue rear
+    // (depth writes on) or incorrectly puts blue over red (writes off).
+    let mesh = Mesh {
+        vertices: [(1., 0x0000ff), (0.5, 0xff0000)]
+            .into_iter()
+            .flat_map(|(z, tint)| {
+                [[-2., -2.], [2., -2.], [-2., 2.], [2., 2.]].map(|[x, y]| Vertex {
+                    position: [x, y, z],
+                    normal: [4., 0., tint as f32],
+                    uv: [0., 0.],
+                })
+            })
+            .collect(),
+        indices: vec![0, 1, 2, 2, 1, 3, 4, 6, 5, 6, 7, 5],
+        material: Default::default(),
+        transform: Mat4::IDENTITY,
+    };
+    // Green foreground uploaded first, sorted last, covers the middle only.
+    rig.plane(2, 0.25, 2., [0., 0., 1.])?;
+    rig.renderer.upload(&rig.device, &rig.queue, 1, &mesh)?;
+    for mode in [tide3d::RenderMode::Direct, tide3d::RenderMode::GpuDriven] {
+        rig.app.set_render_mode(mode);
+        for (samples, handedness) in [(1., 1.), (4., -1.), (4., 1.)] {
+            rig.place(1, Mat4::from_scale(Vec3::new(handedness, 1., 1.)))?;
+            for depth_write in [true, false] {
+                let blend = (32 | (127 << 8) | if depth_write { 0 } else { 64 }) as f32;
+                let mut palette = vec![0.; 8];
+                palette.extend([1., 1., 1., blend + 16., 0., 1., 0., 0.]);
+                palette.extend([0., 1., 0., blend, 0., 1., 0., 0.]);
+                for split in [true, false] {
+                    let mut view = camera();
+                    if split {
+                        view.extend([16_777_242., 1., handedness, 0., 0., 0.]);
+                    }
+                    view.extend([-5., samples, 2., 0., 1., 3., 1., 0., 0., 4., -2.]);
+                    let row = rig.draw(&view, &palette, 64)?;
+                    let expected = if split {
+                        [128, 0, 64]
+                    } else if depth_write {
+                        [128, 0, 0]
+                    } else {
+                        [64, 0, 128]
+                    };
+                    for (index, pixel) in [
+                        (16, expected),
+                        (32, [expected[0] / 2, 128, expected[2] / 2]),
+                    ] {
+                        assert!(
+                            row[index]
+                                .iter()
+                                .zip(pixel)
+                                .all(|(x, y)| x.abs_diff(y) <= 1),
+                            "at {index} got {:?} expected {pixel:?}, split={split}, depth_write={depth_write}, winding={handedness}, samples={samples}",
+                            row[index]
+                        );
+                    }
+                }
+            }
+        }
+    }
     Ok(())
 }
 

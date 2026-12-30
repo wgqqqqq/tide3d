@@ -24,6 +24,7 @@ import assert from 'node:assert/strict';
 
 const dir = dirname(fileURLToPath(import.meta.url)),
   output = join(root, 'macos');
+const windowed = process.env.OFFICIAL_WINDOW === '1';
 const git = (path) => upstream('examples/' + path);
 const prefix = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/';
 import { checkPixels, checkMaterial, effectFor, variationsFor } from './checks.mjs';
@@ -362,14 +363,24 @@ for (const [name, paths] of Object.entries(catalog)) {
     const file = join(scratch, 'play.js');
     write(file, bundle);
     report.stage = 'runtime';
-    const res = spawnSync('target/release/tide-view', [file], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
+    // Default to a binary with no window creation path. A missing or
+    // outdated headless runner must fail rather than activate the desktop.
+    const executable = windowed ? 'tide-view' : 'tide-js';
+    const args = windowed ? [file] : ['--record', file, scratch, '768', '512', '240'];
+    const env = { ...process.env };
+    if (windowed)
+      Object.assign(env, {
         TIDE_VIEW_SIZE: '768x512',
         TIDE_VIEW_SURFACE_REPLAY: '1',
         TIDE_VIEW_RECORD: scratch,
-      },
+      });
+    else {
+      delete env.TIDE_VIEW_RECORD;
+      delete env.TIDE_VIEW_SURFACE_REPLAY;
+    }
+    const res = spawnSync('target/release/' + executable, args, {
+      encoding: 'utf8',
+      env,
       timeout: 60000,
     });
     write(join(scratch, 'stderr'), res.stderr || '');
@@ -377,7 +388,9 @@ for (const [name, paths] of Object.entries(catalog)) {
     const get = (tag) => JSON.parse(read(join(scratch, tag + '.json')));
     const hero = get('hero');
     assert.equal(hero.backend, 'Metal');
-    assert.ok(hero.surface);
+    assert.equal(hero.surface, windowed);
+    assert.ok(windowed ? hero.offscreenFrames === 0 : hero.offscreenFrames > 0);
+    report.captureMode = windowed ? 'window' : 'headless';
     assert.deepEqual(hero.size, [768, 512]);
     const actionTag = name === 'animation_skinning_blending' ? 'blend' : 'input';
     const action = get(actionTag).state.evidence;

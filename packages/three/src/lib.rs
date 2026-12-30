@@ -452,8 +452,8 @@ impl Bridge {
             emission,
             ao,
             coat,
-            transmission,
-            thickness,
+            factor_a,
+            factor_b,
             alpha,
         ] = images
         else {
@@ -489,10 +489,10 @@ impl Bridge {
             .map(srgb_view);
         // Specular and sheen color textures can use sRGB. Filter in linear
         // space using an sRGB view, as for the base and emissive textures.
-        let factors = [view(transmission)?, view(thickness)?];
+        let factors = [view(factor_a)?, view(factor_b)?];
         let colors = [0, 1].map(|i| {
             factors[i]
-                .filter(|_| matches!(params[106 + i], 5. | 9.))
+                .filter(|_| flags & (1 << (19 + i)) != 0)
                 .map(srgb_view)
         });
         self.renderer.physical_maps(

@@ -230,4 +230,23 @@ export class QuadMesh {
 export { BundleGroup, MeshToonNodeMaterial } from './node-groups.js';
 
 export * from './pipeline.js';
+export interface Conditional {
+  ElseIf(test: NodeExpression, body: () => void): Conditional;
+  Else(body: () => void): void;
+}
+export function If(test: NodeExpression, body: () => void): Conditional;
+export interface LoopRange<Name extends string = 'i'> {
+  name?: Name;
+  start?: number;
+  end?: number;
+  type?: 'int' | 'float';
+  condition?: '<' | '<=' | '>' | '>=';
+  update?: number;
+}
+export function Loop<Name extends string = 'i'>(
+  range: number | LoopRange<Name>,
+  body: (index: Record<Name, NodeExpression>) => void,
+): void;
+export function Break(): void;
+export function Continue(): void;
 export * from './compute-nodes.js';

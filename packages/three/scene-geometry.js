@@ -3,6 +3,7 @@ import { BufferAttribute, DynamicDrawUsage, Vector2 } from './three.core.js';
 import { instanceSource, submitInstances } from './instances.js';
 import { quads } from './primitives.js';
 import { sceneMipFlags } from './texture-sampling.js';
+import { visitFactors } from './physical-factors.js';
 import { pixels, readAO } from './scene-images.js';
 import { activeAO, describeMaterial, fragmentAO, white } from './scene-materials.js';
 import { fail, none, unchanged } from './scene-resources.js';
@@ -102,25 +103,14 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     mapped =
       map ||
       (batch.surface &&
-        (material.roughnessMap ||
-          material.metalnessMap ||
+        (visitFactors(material) ||
           material.normalMap ||
           material.bumpMap ||
           material.specularMap ||
           material.emissiveMap ||
           material.alphaMap ||
-          (material.anisotropy > 0 && (material.anisotropyMap || !tangent)) ||
-          (material.sheen > 0 && (material.sheenColorMap || material.sheenRoughnessMap)) ||
-          (material.iridescence > 0 &&
-            (material.iridescenceMap || material.iridescenceThicknessMap)) ||
-          (material.clearcoat > 0 &&
-            (material.clearcoatNormalMap ||
-              material.clearcoatMap ||
-              (material.clearcoatRoughness > 0 && material.clearcoatRoughnessMap))) ||
-          ((material.metalness !== 1 || material.metalnessMap) &&
-            (material.specularColorMap || material.specularIntensityMap)) ||
-          (material.transmission > 0 &&
-            (material.transmissionMap || (material.thickness > 0 && material.thicknessMap))) ||
+          (material.anisotropy > 0 && !tangent) ||
+          (material.clearcoat > 0 && material.clearcoatNormalMap) ||
           (sampledAO && !secondaryAO))),
     ix = g.index;
   let { position: p, normal: n, uv } = g.attributes;

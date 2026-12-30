@@ -135,7 +135,7 @@ export class TargetCommands {
     }
     let triangles = 0,
       calls = 0;
-    for (const { o, m } of objects) {
+    for (const { o, m, side } of objects) {
       validateMesh(o, m, id);
       const g = o.geometry,
         start = g.drawRange.start;
@@ -146,7 +146,7 @@ export class TargetCommands {
         : basic(m, o.isInstancedMesh, !target, !!o.instanceColor, c.samples);
       let p;
       try {
-        p = resources.program(m, shader, target, id, o, mixed, c);
+        p = resources.program(m, shader, target, id, o, mixed, c, side);
       } catch (error) {
         const location = target ? 'target ' + id : 'canvas';
         throw Error(

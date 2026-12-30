@@ -10,7 +10,8 @@ test(
   'overlay panels preserve the retained static world on mount, update and teardown',
   {
     skip:
-      process.env.TIDE_OVERLAY_GPU !== '1' && 'set TIDE_OVERLAY_GPU=1 with a window and tide-view',
+      process.env.TIDE_OVERLAY_GPU !== '1' &&
+      'set TIDE_OVERLAY_GPU=1 with the headless tide-js runner',
   },
   async (t) => {
     await mkdir('target', { recursive: true });
@@ -56,13 +57,18 @@ test(
     );
     const file = join(dir, 'test.js');
     await writeFile(file, (await bundleGame(entry)).bundle);
-    execFileSync(process.env.TIDE_VIEW_BIN || resolve('target/release/tide-view'), [file], {
-      timeout: 30000,
-      env: { ...process.env, TIDE_VIEW_RECORD: dir, TIDE_SAVE_DIR: dir, TIDE_FRAME_LIMIT: '20' },
-    });
+    execFileSync(
+      process.env.TIDE_JS_BIN || resolve('target/release/tide-js'),
+      ['--record', file, dir, '640', '400', '20'],
+      { timeout: 30000 },
+    );
     const {
       state: { rows },
+      surface,
+      offscreenFrames,
     } = JSON.parse(await readFile(join(dir, 'summary.json'), 'utf8'));
+    assert.equal(surface, false);
+    assert.equal(offscreenFrames, 20);
     assert.equal(rows.length, 20);
     for (const [frame, row] of rows.entries()) {
       assert.equal(row.overlayMeshes, [0, 1, 4, 0][Math.floor(frame / 5)]);

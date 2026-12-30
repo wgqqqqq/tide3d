@@ -16,6 +16,9 @@ registerHooks({
 const T = await import(core);
 const { SceneSync } = await import('../../../packages/three/scene.js');
 
+// Tag plus property mask in BatchRenderer::physical_maps.
+const factor = (bits) => (1 << 13) | bits;
+
 function texture() {
   return new T.DataTexture(new Uint8Array([255, 64, 128, 255, 0, 255, 255, 255]), 2, 1);
 }
@@ -215,9 +218,11 @@ test('mip contents follow color space while each surface retains its own filters
   assert.equal(draw().textureUploads, 2);
   assert.deepEqual(mip, [false, true]);
   const [{ handles, params }] = calls;
-  for (const i of [1, 2, 4, 5]) assert.equal(handles[i], handles[0]);
+  for (const i of [2, 4, 5]) assert.equal(handles[i], handles[0]);
+  assert.equal(handles[1], 0);
+  assert.equal(params[118], factor(2048 | 4096));
   assert.notEqual(handles[3], handles[0]);
-  assert.equal(params[2], 1);
+  assert.equal(params[2], 0);
   assert.equal(params[31], 1);
   assert.equal(params[63], (15 << 5) | 3);
   assert.equal(info.warnings?.length ?? 0, 0);
@@ -637,7 +642,8 @@ test('glass maps work without a probe, share allocations, keep the green alpha t
   scene.environment.mapping = T.EquirectangularReflectionMapping;
   assert.equal(draw().physicalApproximations, 1);
   const [{ handles, params }] = calls;
-  assert.equal(handles[6], handles[7]);
+  assert.equal(handles[7], 0);
+  assert.equal(params[106], factor(512 | 1024));
   assert.notEqual(handles[6], handles[8]);
   assert.equal(images.size, 2);
   assert.equal(params[89], 3.5);
@@ -911,20 +917,22 @@ test('physical color and factor masks route to free slots with independent trans
   assert.equal(calls[0].handles[6], calls[0].handles[7]);
   assert.equal(calls[0].params[68], 1);
   assert.equal(calls[0].params[76], 3);
-  assert.deepEqual([...calls[0].params.slice(106, 108)], [1, 2]);
+  assert.deepEqual([...calls[0].params.slice(106, 108)], [factor(1), factor(2)]);
   assert.equal(draw().surfaceEdits, 0);
   m.specularIntensityMap = mask;
-  assert.throws(draw, /At most two active factor maps/);
+  assert.equal(draw().textureUploads, 0);
+  assert.equal(calls.at(-1).params[106], factor(1 | 4));
   m.clearcoat = 0;
   m.specularColorMap = texture();
   m.specularColorMap.colorSpace = T.SRGBColorSpace;
   assert.equal(draw().textureUploads, 1);
-  assert.deepEqual([...calls.at(-1).params.slice(106, 108)], [3, 5]);
+  assert.deepEqual([...calls.at(-1).params.slice(106, 108)], [factor(4), factor(8)]);
+  assert.equal(calls.at(-1).params[3], 1 << 20);
   m.specularColorMap = null;
   m.transmission = 0.5;
   m.transmissionMap = mask;
   assert.equal(draw().textureUploads, 0);
-  assert.deepEqual([...calls.at(-1).params.slice(106, 108)], [0, 3]);
+  assert.deepEqual([...calls.at(-1).params.slice(106, 108)], [factor(512 | 4), 0]);
   assert.equal(images.size, 1);
   m.transmission = 0;
   m.specularIntensityMap = null;
@@ -950,7 +958,10 @@ test('thin films and sheen update weighted uniforms, channels and map ownership'
   assert.equal(draw().textureUploads, 1);
   assert.equal(calls[0].handles[6], calls[0].handles[7]);
   assert.equal(calls[0].params[82], 0.25);
-  assert.deepEqual([...calls[0].params.slice(106, 112)], [6, 7, 0.75, 1.75, 120, 420]);
+  assert.deepEqual(
+    [...calls[0].params.slice(106, 112)],
+    [factor(16), factor(32), 0.75, 1.75, 120, 420],
+  );
   m.iridescenceThicknessMaximum = 500;
   assert.equal(draw().geometryUploads, 0);
   assert.equal(calls.at(-1).params[111], 500);
@@ -960,17 +971,21 @@ test('thin films and sheen update weighted uniforms, channels and map ownership'
   m.sheenColorMap = texture();
   m.sheenColorMap.colorSpace = T.SRGBColorSpace;
   m.sheenRoughnessMap = texture();
-  assert.throws(draw, /At most two/);
-  m.iridescence = 0;
   assert.equal(draw().textureUploads, 2);
+  assert.equal(images.size, 3);
+  assert.equal(calls.at(-1).params[3], 1 << 16);
+  assert.deepEqual([...calls.at(-1).params.slice(118)], [factor(64), factor(128)]);
+  m.iridescence = 0;
+  assert.equal(draw().textureUploads, 0);
   assert.equal(images.size, 2);
   assert.deepEqual(
     [...calls.at(-1).params.slice(106, 116)],
-    [9, 10, 0, 0, 0, 0, 0.5, 0.25, 0.125, 0.75],
+    [factor(64), factor(128), 0, 0, 0, 0, 0.5, 0.25, 0.125, 0.75],
   );
   m.sheenColorMap.colorSpace = T.NoColorSpace;
   assert.equal(draw().textureUploads, 0);
-  assert.equal(calls.at(-1).params[106], 8);
+  assert.equal(calls.at(-1).params[106], factor(64));
+  assert.equal(calls.at(-1).params[3], 0);
   assert.equal(draw().surfaceEdits, 0);
   data.dispose();
   assert.equal(images.size, 2);
@@ -990,6 +1005,82 @@ test('thin films and sheen update weighted uniforms, channels and map ownership'
   assert.deepEqual([...calls.at(-1).params.slice(110, 112)], [0, 0]);
 });
 
+test('thirteen physical roles share four samples and preserve independent channels', () => {
+  const { mesh, backend, draw, images } = fixture();
+  let binding;
+  backend.physical_maps = (id, handles, params) => {
+    binding = { handles, params };
+  };
+  const film = texture(),
+    coat = texture(),
+    tint = texture(),
+    brush = texture();
+  tint.colorSpace = T.SRGBColorSpace;
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    roughnessMap: coat,
+    metalnessMap: coat.clone(),
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.4,
+    clearcoatMap: coat,
+    clearcoatRoughnessMap: coat,
+    iridescence: 0.5,
+    iridescenceMap: film,
+    iridescenceThicknessMap: film.clone(),
+    transmission: 0.3,
+    thickness: 1,
+    transmissionMap: film,
+    thicknessMap: film,
+    specularIntensityMap: tint,
+    specularColorMap: tint,
+    sheen: 1,
+    sheenColorMap: tint,
+    sheenRoughnessMap: tint.clone(),
+    anisotropy: 1,
+    anisotropyMap: brush,
+  }));
+  assert.equal(draw().textureUploads, 4);
+  assert.equal(binding.handles.length, 9);
+  assert.equal(binding.params.length, 120);
+  const masks = () => [118, 119, 106, 107].map((i) => binding.params[i]);
+  assert.deepEqual(masks(), [
+    factor(1 | 2 | 2048 | 4096),
+    factor(256),
+    factor(16 | 32 | 512 | 1024),
+    factor(4 | 8 | 64 | 128),
+  ]);
+  assert.equal(binding.params[3] >>> 16, 1 << 4);
+  assert.equal(draw().surfaceEdits, 0);
+  // Aliasing the source alone is insufficient. A UV, filter or color
+  // change would require a fifth independent sample. Never drop a role.
+  const alternate = m.sheenRoughnessMap;
+  alternate.offset.x = 0.5;
+  assert.throws(draw, /four distinct physical factor samples/);
+  alternate.offset.x = 0;
+  alternate.magFilter = T.LinearFilter;
+  assert.throws(draw, /four distinct physical factor samples/);
+  alternate.magFilter = tint.magFilter;
+  alternate.colorSpace = T.NoColorSpace;
+  assert.throws(draw, /four distinct physical factor samples/);
+  alternate.colorSpace = T.SRGBColorSpace;
+  assert.equal(draw().textureUploads, 0);
+  assert.equal(images.size, 4);
+  m.iridescenceThicknessMap.colorSpace = T.SRGBColorSpace;
+  assert.throws(draw, /linear 2D/);
+  m.iridescenceThicknessMap.colorSpace = T.NoColorSpace;
+  m.anisotropy = 0;
+  alternate.offset.x = 0.5;
+  assert.equal(draw().textureUploads, 0);
+  assert.equal(images.size, 3);
+  assert.equal(binding.handles[1], binding.handles[7]);
+  assert.equal(binding.params[119], factor(128));
+  assert.equal(binding.params[22], 0.5);
+  tint.needsUpdate = true;
+  assert.equal(draw().textureUploads, 1);
+  assert.equal(images.size, 3);
+  alternate.dispose();
+  assert.equal(images.size, 0);
+});
+
 test('anisotropy tracks tangent revisions, rotation and derivative UV requirements', () => {
   const { mesh, backend, draw, images } = fixture();
   const calls = [];
@@ -1002,7 +1093,7 @@ test('anisotropy tracks tangent revisions, rotation and derivative UV requiremen
   g.computeTangents();
   assert.equal(draw().physicalApproximations, 1);
   assert.deepEqual([...calls[0].params.slice(116, 118)], [0.75, 0]);
-  assert.equal(calls[0].params[106], 11);
+  assert.equal(calls[0].params[106], factor(256));
   assert.ok(backend.vertices[5] >= 0x800000);
   m.anisotropyRotation = Math.PI / 2;
   assert.equal(draw().geometryUploads, 0);

@@ -17,7 +17,13 @@ const lamp = new T.Mesh(
   new T.MeshStandardMaterial({ color: 0, emissive: 0x6699cc }),
 );
 lamp.position.set(0, 1.1, 0);
-scene.add(floor, lamp);
+const foreground = lamp.clone();
+foreground.position.z = 1;
+foreground.scale.setScalar(1.5);
+const replacement = lamp.clone();
+const root = new T.Group();
+root.add(lamp);
+scene.add(floor, root, foreground, replacement);
 const reflection = T.ssr(T.pass(scene, camera));
 reflection.maxDistance.value = 6;
 reflection.binaryRefine = true;
@@ -25,10 +31,15 @@ const pipeline = new T.RenderPipeline(renderer, reflection);
 
 function draw(mode, prior) {
   reflection.temporal = mode !== 'control';
-  const shifted = prior && mode === 'pan';
+  const shifted = prior && (mode === 'pan' || mode === 'combined');
   camera.position.set(shifted ? 3 : 0, 2.5, 5);
   camera.lookAt(shifted ? 3 : 0, 1, 0);
-  lamp.position.z = prior && mode === 'occlusion' ? 1 : 0;
+  foreground.visible = prior && mode === 'occlusion';
+  replacement.visible = prior && mode === 'replace';
+  lamp.visible = !replacement.visible;
+  root.rotation.y = prior && mode === 'rotate' ? 0.45 : 0;
+  root.position.x = prior && (mode === 'object' || mode === 'combined') ? 2.25 : 0;
+  lamp.position.z = prior && mode === 'dolly' ? 1 : 0;
   lamp.material.emissive.setHex(prior ? (mode === 'cut' ? 0xff4411 : 0x72a8d9) : 0x6699cc);
   if (!prior && mode === 'reset') pipeline.resetHistory();
   pipeline.render();

@@ -84,7 +84,7 @@ finish.value = 0.5; // Live on the next render, including when the material is s
 - A scalar test such as `material.maskNode = positionLocal.y.greaterThan(0)` discards fragments outside the mask. WebGPU uses this mask for shadows unless `maskShadowNode` overrides it. The r188 `WebGLRenderer.setNodesHandler()` path uses a separate depth material and does not inherit the camera mask. WebGPU also accepts `scene.backgroundNode = color(0x223344)` without a background texture.
 - Operations include `atan(y, x)`, `and`, `or`, `not`, `select`, `fract`, `floor`, `ceil`, `sqrt`, `pow2`, `dot`, `length`, `saturate`, `mix`, `step`, `smoothstep` and remapping. The `range` subset for instanced color and metalness uses the per-instance path.
 - A simple Phong graph under direct lights can use a dedicated shader. For `bumpMap`, custom UV coordinates or graphs exceeding the surface program budget, the GLSL translator can handle some Basic, Standard and Phong materials. It approximates Blinn–Phong or GGX under ambient, directional and point lights. Unsupported shadows and environment lighting raise an error. `MeshBasicNodeMaterial` accepts `colorNode` and `outputNode`. Read `output.rgb` and `output.a` only from `outputNode`.
-- The [three-way GPU check](../../tools/three/reference/node-surfaces.mjs) verifies two active fragment programs, a texture and procedural cutout, shadow casting and receiving, environment lighting and live tint changes.
+- The [three-way GPU check](../../tools/three/reference/node-surfaces.mjs) verifies two active fragment programs, a texture and procedural cutout, shadow casting and receiving, environment lighting, live tint changes and control flow with a variable threshold.
 - Use a direct texture on a mesh or render a color expression on a `QuadMesh`. Dispose the quad, source target and material separately. The inspector label records a name only. The upstream inspector UI is unsupported.
 
 ```js
@@ -116,6 +116,30 @@ material.outputNode = Fn(() => {
 ```
 
 Within `Fn`, `If` can update local variables and `output`, including component assignments. Each call captures its own result. Conditions are scalar and compile to selections, so both expressions may run. Keep side effects and storage writes out of material branches. Physical materials use the [same PBR inputs and limits](PBR.md) as the built-in physical surface.
+
+#### Branches and bounded loops
+
+```ts
+import { Break, Continue, Fn, If, Loop, float, uniform, uv } from '@tide3d/three/tsl';
+
+const cutoff = uniform(3);
+material.roughnessNode = Fn(() => {
+  const finish = float(0.2).toVar();
+  const limit = uv().x.mul(cutoff);
+  Loop(3, ({ i }) => {
+    If(float(i).lessThan(1), () => { Continue(); })
+      .ElseIf(float(i).greaterThan(limit), () => { Break(); });
+    finish.addAssign(0.25);
+  });
+  return finish;
+})();
+```
+
+`If(test, body).ElseIf(test, body).Else(body)` evaluates scalar predicates in order. Only matching writes take effect. `Continue()` skips subsequent writes for that fragment during this iteration. `Break()` also suppresses future iterations of the innermost loop. These operations lower to selections in the same material graph, so they do not guarantee cheaper GPU execution.
+
+`Loop` expands a constant count or a single integer range while building the graph. For example, `Loop({ name: 'j', start: 5, end: 1, condition: '>=', update: 2 }, ({ j }) => { ... })` visits 5, 3 and 1. Indices use floating-point arithmetic in the material. Keep graph-building callbacks free of JavaScript side effects. Up to 32 iterations may expand across one outer `Fn`, including nested loops. The existing shader instruction budget still applies. Use a uniform inside the body for dynamic decisions. Dynamic loop bounds, storage writes in material loops and chained storage branches are unsupported.
+
+#### Direct output
 
 Use `DirectRenderPipeline` to process an entire canvas with a shared output program in the material shaders. Solid scene backgrounds use a far-plane draw. This path requires the strict WebGPU renderer and an initialized device. It rejects texture backgrounds, custom shaders, per-material `outputNode`, transmission, cube reflection modes and normal debug materials. Transparent colors blend after processing.
 
@@ -295,7 +319,7 @@ For an application that already tracks changes, `renderer.renderRetained(scene, 
 - Set `renderer.toneMapping = THREE.ACESFilmicToneMapping` and `renderer.toneMappingExposure = 1.05` for a filmic transform. Other curves include `THREE.LinearToneMapping`, `THREE.ReinhardToneMapping` and `THREE.NeutralToneMapping`. Node surfaces blend fog in linear light before tone mapping. For direct rendering, `material.toneMapped = false` skips this step. Offscreen camera targets keep linear light for later processing. With [Bloom or ColorGrade](../engine/RENDERING.md), ACES applies to the composite on output. A per-material opt-out cannot bypass this final full-screen operation. Defaults are `NoToneMapping` and exposure 1. PCF and PCFSoft select the same five-sample shadow filter.
 - `compileAsync(scene, camera)` waits for device initialization and warms visible geometry and textures without presentation. `compile(scene, camera)` returns the visible material set and warms resources when the device is ready. Both methods leave actual pipeline specialization until first use. `forceContextLoss()` permanently disposes the renderer.
 - A six-face `CubeTexture` (RGBA8 or linear RGBA16F) can light the scene and its background. The renderer uploads square faces directly up to 1024 × 1024 for RGBA8 or 512 × 512 for linear RGBA16F. Larger inputs and HDR backdrops shared with glass use a panorama up to 1024 × 512. Basic mirrors select ordinary source mips from the pixel footprint. PBR uses a separate GPU-filtered GGX cube with cosine-weighted irradiance at its last level. Set `needsUpdate` after editing pixels. `PMREMGenerator.fromCubemap` and `fromEquirectangular` supply textures for this pipeline. `fromScene(scene, sigma)` captures six 256 × 256 HDR faces with a depth-tested diffuse and emissive approximation, reports `PROBE_ROOM` and applies a spherical Gaussian of angular width `sigma` before GGX filtering. See [environment lighting](PBR.md) for limits and readback tests.
-- `MeshPhysicalMaterial` supports thin-film iridescence, fabric sheen, anisotropic GGX highlights and a separate clearcoat lobe with independent `clearcoatNormalMap` and `clearcoatNormalScale`. Choose up to two [physical factor maps](PBR.md) across clearcoat, specular, transmission, thickness, iridescence, sheen and anisotropy. Material anisotropy uses authored tangents on static smooth meshes with a free vertex color lane, or UV derivatives in the absence of tangents. Each RGBA8 UV0 surface map and base texture can generate mipmaps with any of the four mip filters. Magnification uses its own nearest or linear filter. Trilinear minification plus linear magnification supports texture anisotropy up to 16. Other combinations use isotropic sampling.
+- `MeshPhysicalMaterial` supports thin-film iridescence, fabric sheen, anisotropic GGX highlights and a separate clearcoat lobe with independent `clearcoatNormalMap` and `clearcoatNormalScale`. Roughness, metalness and eleven [physical factor maps](PBR.md) share four UV samples. Matching packed channels reuse a single lookup, including linear alpha from sRGB color textures. Material anisotropy uses authored tangents on static smooth meshes with a free vertex color lane, or UV derivatives in the absence of tangents. Each RGBA8 UV0 surface map and base texture can generate mipmaps with any of the four mip filters. Magnification uses its own nearest or linear filter. Trilinear minification plus linear magnification supports texture anisotropy up to 16. Other combinations use isotropic sampling.
 - For glass, use `new THREE.MeshPhysicalMaterial({ transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0 })`. The [screen-space transmission pass](TRANSMISSION.md) captures opaque standard draws in linear HDR with the camera's 1× or 4× sampling. Set `renderer.transmissionResolutionScale = 0.5` to halve each capture dimension. Positive `dispersion` traces one ray per RGB channel. `DoubleSide` adds a back-face capture. Compare `renderer.info.tide.transmissionBatches` with `transmissionLayers` to check whether distant glass shares an input. Up to eight layers receive distinct inputs. Instances within a batch, ordinary transparent draws and custom shaders do not contribute additional refraction stages. Strict mode rejects multiple lighting probes in a view.
 
 Run `node --test tools/three/reference/hill.test.mjs` from the repository root for the SDK regression tests.
@@ -337,9 +361,11 @@ This path targets opaque metallic surfaces on a centered perspective camera with
 
 With `temporal` enabled, each pipeline retains one previous frame of linear scene color and reflectance with view distance. This adds two RGBA16F images (16 bytes per pixel, 6 MiB at 768 × 512), excluding depth attachments. The GPU projects each hit into the previous camera and checks depth and color before blending up to half of the previous scene sample. Each draw still traces the current frame. The history contains no resolved reflections.
 
-`pipeline.info.reflection` reports `'current-frame'` on the first draw and when temporal sampling is off, `'camera-reprojection'` when the shader receives history, and `null` when reflections are disabled. Individual samples can still be rejected. Switching the pass, scene, camera or renderer, resizing, disabling reflections or failing a draw invalidates history. Use `pipeline.resetHistory()` for a cut that reuses the same camera. Call `pipeline.dispose()` when finished.
+`pipeline.info.reflection` reports `'current-frame'` on the first draw and when temporal sampling is off, `'camera-reprojection'` for camera-only history, `'object-reprojection'` when an extra motion pass handles changed surfaces, and `null` when reflections are disabled. Individual samples can still be rejected. Switching the pass, scene, camera or renderer, resizing, disabling reflections or failing a draw invalidates history. Use `pipeline.resetHistory()` for a cut that reuses the same camera. Call `pipeline.dispose()` when finished.
 
-The supported r188 mirror graph with `reprojectedBeauty` selects camera reprojection automatically. The graph can declare octahedral normals and paired metalness/roughness. These use separate passes. Velocity and attachment hints do not create motion vectors. Independently moving or deforming objects may leave artifacts. There is no stochastic denoising or offscreen geometry. The `smaa` wrapper on the reflection graph uses a spatial edge approximation (`pipeline.info.antialias === 'spatial-edge'`). Direct output of arbitrary MRT attachments and unrelated postprocessing graphs remains unsupported. See [BokehPass](../engine/RENDERING.md) for thin-lens depth of field.
+The supported r188 mirror graph with `reprojectedBeauty` selects temporal sampling automatically. Octahedral normals and paired metalness/roughness use separate passes. For rigid meshes, the depth pass records the visible mesh's previous world transform by object identity. Moving a parent also counts. At a reflected hit, the shader checks current depth and maps the local surface point to the previous view. A new mesh or a revised position/index buffer rejects old samples. Mark changed attributes with `needsUpdate`.
+
+`pipeline.info.motionDraws` counts motion draws, including invalidation masks. Static objects need no additional draw. The first changed view allocates one extra RGBA16F target (3 MiB at 768 × 512 before depth storage), reused until temporal sampling stops or the pipeline releases the effect. The pass uses the mesh's triangle coverage with a depth check. Coplanar surfaces, clipped or cutout edges and shader deformation may still be ambiguous. For instanced, skinned, morphing or CPU-expanded geometry in the opaque prepass, `pipeline.info.motionFallback` reports that the view uses current-frame reflections. There is no general-purpose velocity attachment. There is no stochastic denoising or offscreen geometry. The `smaa` wrapper on the reflection graph uses a spatial edge approximation (`pipeline.info.antialias === 'spatial-edge'`). Direct output of arbitrary MRT attachments and unrelated postprocessing graphs remains unsupported. See [BokehPass](../engine/RENDERING.md) for thin-lens depth of field.
 
 ### Dynamic reflection probe
 

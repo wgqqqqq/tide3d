@@ -1,0 +1,234 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "source": "22adabc47d7536caac68d797bbafcff063432d781c0ef1d07975f4d526f0c927",
+  "adapter": "Apple M4",
+  "backend": "Metal",
+  "tideDraws": {
+    "physicalApproximations": 1
+  },
+  "browser": "159.0.8154.113",
+  "width": 640,
+  "height": 400,
+  "samples": 4,
+  "nativeCapture": "offscreen",
+  "changes": {
+    "upstream": {
+      "scalar": {
+        "mae": 0.1618,
+        "changedPixels": 47538,
+        "pixelsOver2": 6707,
+        "pctOver16": 0
+      },
+      "clearcoat": {
+        "mae": 1.7123,
+        "changedPixels": 96414,
+        "pixelsOver2": 34158,
+        "pctOver16": 2.938
+      },
+      "sheen": {
+        "mae": 8.1228,
+        "changedPixels": 97612,
+        "pixelsOver2": 97462,
+        "pctOver16": 34.005
+      },
+      "film": {
+        "mae": 1.9863,
+        "changedPixels": 83922,
+        "pixelsOver2": 50175,
+        "pctOver16": 5.665
+      },
+      "rotation": {
+        "mae": 8.5074,
+        "changedPixels": 97746,
+        "pixelsOver2": 91455,
+        "pctOver16": 22.001
+      }
+    },
+    "web": {
+      "scalar": {
+        "mae": 0.0148,
+        "changedPixels": 8534,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "clearcoat": {
+        "mae": 2.2189,
+        "changedPixels": 98339,
+        "pixelsOver2": 40525,
+        "pctOver16": 3.876
+      },
+      "sheen": {
+        "mae": 7.7902,
+        "changedPixels": 97792,
+        "pixelsOver2": 97656,
+        "pctOver16": 33.905
+      },
+      "film": {
+        "mae": 1.9221,
+        "changedPixels": 82792,
+        "pixelsOver2": 48880,
+        "pctOver16": 5.012
+      },
+      "rotation": {
+        "mae": 8.6952,
+        "changedPixels": 97807,
+        "pixelsOver2": 91706,
+        "pctOver16": 22.329
+      }
+    },
+    "native": {
+      "scalar": {
+        "mae": 0.0148,
+        "changedPixels": 8533,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "clearcoat": {
+        "mae": 2.2189,
+        "changedPixels": 98339,
+        "pixelsOver2": 40525,
+        "pctOver16": 3.876
+      },
+      "sheen": {
+        "mae": 7.7902,
+        "changedPixels": 97792,
+        "pixelsOver2": 97656,
+        "pctOver16": 33.905
+      },
+      "film": {
+        "mae": 1.9221,
+        "changedPixels": 82792,
+        "pixelsOver2": 48880,
+        "pctOver16": 5.012
+      },
+      "rotation": {
+        "mae": 8.6952,
+        "changedPixels": 97807,
+        "pixelsOver2": 91706,
+        "pctOver16": 22.329
+      }
+    }
+  },
+  "comparisons": {
+    "base": {
+      "web": {
+        "mae": 0.8939,
+        "changedPixels": 95693,
+        "pixelsOver2": 28271,
+        "pctOver16": 1.531
+      },
+      "native": {
+        "mae": 0.8939,
+        "changedPixels": 95693,
+        "pixelsOver2": 28271,
+        "pctOver16": 1.531
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 1,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "scalar": {
+      "web": {
+        "mae": 0.8462,
+        "changedPixels": 97737,
+        "pixelsOver2": 23008,
+        "pctOver16": 1.408
+      },
+      "native": {
+        "mae": 0.8462,
+        "changedPixels": 97737,
+        "pixelsOver2": 23008,
+        "pctOver16": 1.408
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "clearcoat": {
+      "web": {
+        "mae": 0.4043,
+        "changedPixels": 89610,
+        "pixelsOver2": 7632,
+        "pctOver16": 0.157
+      },
+      "native": {
+        "mae": 0.4043,
+        "changedPixels": 89610,
+        "pixelsOver2": 7632,
+        "pctOver16": 0.157
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 1,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "sheen": {
+      "web": {
+        "mae": 0.4614,
+        "changedPixels": 91935,
+        "pixelsOver2": 10694,
+        "pctOver16": 0.182
+      },
+      "native": {
+        "mae": 0.4614,
+        "changedPixels": 91935,
+        "pixelsOver2": 10694,
+        "pctOver16": 0.182
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "film": {
+      "web": {
+        "mae": 0.905,
+        "changedPixels": 98639,
+        "pixelsOver2": 24993,
+        "pctOver16": 1.772
+      },
+      "native": {
+        "mae": 0.905,
+        "changedPixels": 98639,
+        "pixelsOver2": 24993,
+        "pctOver16": 1.772
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "rotation": {
+      "web": {
+        "mae": 0.8289,
+        "changedPixels": 94681,
+        "pixelsOver2": 28309,
+        "pctOver16": 1.592
+      },
+      "native": {
+        "mae": 0.8289,
+        "changedPixels": 94681,
+        "pixelsOver2": 28309,
+        "pctOver16": 1.592
+      },
+      "webNative": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    }
+  }
+}

@@ -19,7 +19,6 @@ export interface StorageArray {
 }
 export const instanceIndex: NodeExpression;
 export function instancedArray(count: number, type: 'vec3'): StorageArray;
-export function If(test: NodeExpression, body: () => void): void;
 export interface StorageProgram {
   readonly isGpuKernel: true;
   setName(name: string): this;

@@ -9,15 +9,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let root = PathBuf::from(args.next().unwrap_or_else(|| "target/three-native".into()));
     let names: Vec<_> = args.collect();
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(root.join("manifest.json"))?)?;
-    let out = root.join("results").join(env::consts::OS);
     let instance = gpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
     let (device, queue) = pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
         required_features: tide3d::driven::optional_features(&adapter),
         ..Default::default()
     }))?;
+    if root == std::path::Path::new("--record") {
+        let [file, dir, width, height, limit] = names.as_slice() else {
+            return Err("Usage: tide-js --record BUNDLE.js OUTPUT WIDTH HEIGHT MAX_FRAMES".into());
+        };
+        return tide3d_js::checkpoints::offscreen(
+            &device,
+            &queue,
+            &fs::read_to_string(file)?,
+            std::path::Path::new(dir),
+            (width.parse()?, height.parse()?),
+            limit.parse()?,
+        );
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("manifest.json"))?)?;
+    let out = root.join("results").join(env::consts::OS);
     let mut ran = 0;
     for row in manifest["cases"]
         .as_array()

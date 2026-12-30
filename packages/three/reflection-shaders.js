@@ -38,6 +38,8 @@ export const trace =
   `
 uniform sampler2D previousColor;
 uniform sampler2D previousDepth;
+uniform sampler2D motionMap;
+uniform float motionValid;
 uniform mat4 previousClipFromView;
 uniform float historyValid;
 
@@ -50,6 +52,15 @@ vec3 incident(vec2 uv){
  float z=texture2D(depthMap,uv).a;
  vec3 viewPosition=vec3((uv*2.-1.)/focal,-1.)*z;
  vec4 clip=previousClipFromView*vec4(viewPosition,1.);
+ // Rigid meshes override camera-only reprojection at the ray hit, never
+ // at the reflector. A moving surface behind a static occluder has a
+ // different current depth and cannot claim the occluder's pixels.
+ if(motionValid>.5){
+   vec4 motion=texture2D(motionMap,uv);
+   if(motion.z!=0. && abs(motion.w-z)<=max(.001,z*.001)){
+     clip=vec4(motion.xy,0.,motion.z);
+   }
+ }
  if(clip.w<=0.)return current;
  vec2 oldUv=.5+.5*clip.xy/clip.w;
  if(min(oldUv.x,oldUv.y)<0. || max(oldUv.x,oldUv.y)>1.)return current;

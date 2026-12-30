@@ -3,7 +3,8 @@
 import { instanceSource } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
-import { Frustum, Matrix4 } from './three.core.js';
+import { Frustum, Matrix4, Vector4 } from './three.core.js';
+import { sortTargetDraws } from './transparent-order.js';
 import { TargetResources } from './target-resources.js';
 import { TargetCommands } from './target-commands.js';
 import { requireValue } from './target-validation.js';
@@ -55,6 +56,7 @@ function passCounters(backend) {
     nativePointBytes: 0,
     nativeQuadBytes: 0,
     passDraws: 0,
+    transparentDoublePasses: 0,
     passEdits: 0,
     passBytes: 0,
     passExpandedBytes: 0,
@@ -125,6 +127,7 @@ export class TargetPasses {
   #resources;
   #frustum = new Frustum();
   #clip = new Matrix4();
+  #sortCenter = new Vector4();
   #samples;
   constructor(backend, samples = 4) {
     this.#samples = samples;
@@ -169,7 +172,8 @@ export class TargetPasses {
     const start = clock();
     if (mixedObjects) {
       // Reuse the scene traversal and frustum test from the opaque pass.
-      for (const item of mixedObjects) objects.push(item);
+      this.#clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      for (const { o, m } of mixedObjects) objects.push({ o, m });
     } else {
       Object.assign(c, this.#tree.update(backend, scene));
       c.transferCalls += c.matrixCalls;
@@ -213,10 +217,7 @@ export class TargetPasses {
         objects.length = kept;
       }
     }
-    objects.sort(
-      (a, b) =>
-        Number(a.m.transparent) - Number(b.m.transparent) || a.o.renderOrder - b.o.renderOrder,
-    );
+    const draws = sortTargetDraws(objects, this.#clip, this.#sortCenter, c);
     const sorted = clock();
     c.batchMs = start == null ? null : sorted - start - c.matrixMs;
     const pass = {
@@ -230,7 +231,7 @@ export class TargetPasses {
       mixed: !!mixedObjects,
       preserve,
     };
-    const result = this.#commands.submit(pass, objects, c, clock, sorted);
+    const result = this.#commands.submit(pass, draws, c, clock, sorted);
     if (!result) return;
     c.materialSlots = this.#resources.programCount;
     c.transferBytes =

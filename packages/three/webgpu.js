@@ -74,8 +74,11 @@ export class WebGLNodesHandler {
   isWebGLNodesHandler = true;
 }
 
-function instanceGraph(n) {
-  return !!n && (n.op === 'range' || n.args.some(instanceGraph));
+// Branch joins and unrolled loops share previous values. Visit each once.
+function instanceGraph(n, seen = new Set()) {
+  if (!n || seen.has(n)) return false;
+  seen.add(n);
+  return n.op === 'range' || n.args.some((child) => instanceGraph(child, seen));
 }
 const slots = [
   'maskNode',
@@ -125,7 +128,9 @@ function nodeMaterial(base) {
       this.nodeFields[key] = node;
       if (this.isMeshBasicMaterial && key === 'colorNode')
         this.map = node?.op === 'texture' && !node.args.length ? node.value : null;
-      this.isInstanceNodeMaterial = Object.values(this.nodeFields).some(instanceGraph);
+      this.isInstanceNodeMaterial = Object.values(this.nodeFields).some((field) =>
+        instanceGraph(field),
+      );
       this.nodeProgram.current?.material.dispose();
       this.nodeProgram.current = undefined;
       this.nodeProgram.surface = undefined;
@@ -271,4 +276,5 @@ export {
   reprojectedBeauty,
 } from './screen-space.js';
 
+export { If, Loop, Break, Continue } from './node-control.js';
 export * from './compute-nodes.js';

@@ -1,5 +1,6 @@
 // Pipeline-owned camera targets and fullscreen passes.
 import { CameraHistory } from './camera-history.js';
+import { ObjectMotion } from './object-motion.js';
 import { trace, resolve } from './reflection-shaders.js';
 import {
   ACESFilmicToneMapping,
@@ -19,6 +20,7 @@ import {
 } from './three.core.js';
 export class ReflectionTargets {
   history = new CameraHistory();
+  motion = new ObjectMotion();
   size = new Vector2();
   screen = new Scene();
   camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -55,6 +57,8 @@ export class ReflectionTargets {
       ...params,
       previousColor: null,
       previousDepth: null,
+      motionMap: null,
+      motionValid: 0,
       previousClipFromView: new Matrix4(),
       historyValid: 0,
     });
@@ -120,11 +124,22 @@ export class ReflectionTargets {
     const prior = renderer.getRenderTarget();
     try {
       this.surface.setSize(w, h);
-      for (const target of [this.surface, current.depth, current.color]) {
-        target.shadeBackground = !!gradient;
-        renderer.setRenderTarget(target);
-        renderer.render(scene, camera);
-      }
+      this.surface.shadeBackground =
+        current.depth.shadeBackground =
+        current.color.shadeBackground =
+          !!gradient;
+      renderer.setRenderTarget(this.surface);
+      renderer.render(scene, camera);
+      const velocity = this.motion.capture(
+        renderer,
+        scene,
+        camera,
+        current.depth,
+        previous,
+        temporal,
+      );
+      renderer.setRenderTarget(current.color);
+      renderer.render(scene, camera);
       for (const { uniforms } of [this.traceMaterial, this.material]) {
         uniforms.sceneMap.value = current.color.texture;
         uniforms.depthMap.value = current.depth.texture;
@@ -132,7 +147,9 @@ export class ReflectionTargets {
       // On a cold frame, bind valid current textures even though the shader
       // skips history. Camera matrices are current after the scene renders.
       const u = this.traceMaterial.uniforms;
-      u.historyValid.value = previous ? 1 : 0;
+      u.historyValid.value = previous && !this.motion.unsupported ? 1 : 0;
+      u.motionMap.value = velocity ?? current.depth.texture;
+      u.motionValid.value = velocity ? 1 : 0;
       u.previousColor.value = (previous ?? current).color.texture;
       u.previousDepth.value = (previous ?? current).depth.texture;
       if (previous)
@@ -145,14 +162,18 @@ export class ReflectionTargets {
     } finally {
       renderer.setRenderTarget(prior);
     }
-    this.history.commit(beauty, temporal);
-    return gain > 0 && range > 0 ? (previous ? 'camera-reprojection' : 'current-frame') : null;
+    if (this.motion.unsupported) this.history.reset();
+    else this.history.commit(beauty, temporal);
+    if (!gain || !range) return null;
+    if (!previous || this.motion.unsupported) return 'current-frame';
+    return this.motion.count ? 'object-reprojection' : 'camera-reprojection';
   }
   dispose() {
     this.traceMaterial.dispose();
     this.radiance.dispose();
     this.surface.dispose();
     this.history.dispose();
+    this.motion.dispose();
     this.material.dispose();
     this.quad.geometry.dispose();
   }

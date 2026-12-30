@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { launch } from '../../compare/browser.mjs';
+import { archive } from './archive.mjs';
 import { variationsFor } from './checks.mjs';
 import { root, cases, thirdBatch } from './assets.mjs';
 const data = JSON.parse(readFileSync(root + '/matrix.json', 'utf8'));
@@ -21,10 +22,19 @@ for (const row of tested) {
       assert.equal(x.evidence.reflectionPath, 'camera-reprojection');
       assert.equal(x.action.reflectionPath, 'camera-reprojection');
     }
-  assert.ok(results[2].surface && results[2].offscreenFrames === 0, id);
+  const windowed = process.env.OFFICIAL_WINDOW === '1';
+  assert.equal(results[2].captureMode, windowed ? 'window' : 'headless', id);
+  assert.equal(results[2].surface, windowed, id);
+  assert.ok(
+    windowed
+      ? results[2].offscreenFrames === 0
+      : results[2].offscreenFrames >= results[2].evidence.tick,
+    id,
+  );
   for (const [i, x] of results.entries()) {
     const label = id + ' ' + x.host;
     assert.equal(x.interaction, 'pass', label);
+    assert.equal(x.changedLines, 0, label);
     assert.match(x.primaryPngHash, /^[a-f0-9]{64}$/, label);
     assert.ok(['partial', 'pass'].includes(x.status), label);
     if (process.env.OFFICIAL_PREVIOUS && !row.newEntry) {
@@ -39,6 +49,11 @@ for (const row of tested) {
         label,
       );
       assert.equal(x.visual === 'pass', x.diff.changedPixels === 0, label);
+      for (const field of ['actionDiff', 'offDiff']) {
+        const previous = x.baseline?.[field];
+        if (previous)
+          assert.equal(previous.delta, +(x[field].mae - previous.mae).toFixed(4), label);
+      }
       if (row.batch >= 2) assert.ok(x.actionCaptured && x.actionDiff, label);
     }
     if (x.effect) assert.ok(x.effectDiff?.pixelsOver2 > 0, label);
@@ -90,11 +105,15 @@ try {
       frames += sizes.length;
     }
   }
-  if (data.nodeSurfaces) {
-    await p.locator('#nodes summary').click();
-    for (const button of await p.locator('#nodeModes button').all()) {
+  let states = 0;
+  for (const { name, labels, report } of data.experiments) {
+    const panel = p.locator('#' + name);
+    await panel.locator('summary').click();
+    const buttons = await panel.locator('button').all();
+    assert.equal(buttons.length, Object.keys(labels).length, name);
+    for (const button of buttons) {
       await button.click();
-      const sizes = await p.locator('#nodeShots img').evaluateAll((xs) =>
+      const sizes = await panel.locator('.shots img').evaluateAll((xs) =>
         Promise.all(
           xs.map(async (x) => {
             await x.decode();
@@ -102,9 +121,10 @@ try {
           }),
         ),
       );
-      assert.deepEqual(sizes, Array(3).fill([640, 400]));
+      assert.deepEqual(sizes, Array(3).fill([report.width, report.height]));
+      states++;
     }
-    await p.locator('#nodes summary').click();
+    await panel.locator('summary').click();
   }
   const pick = async (i) => p.locator('#sets button').nth(i).click();
   for (const [i, sign] of [
@@ -129,6 +149,15 @@ try {
       await p.locator('#body tr').count(),
       tested.filter((r) => r.areas.includes(area)).length,
     );
+  }
+  if (process.env.OFFICIAL_PREVIOUS) {
+    for (const [i, check] of [
+      (r) => r.results.slice(1).some((x) => x.replay?.changedPixels > 0),
+      (r) => r.results[0].replay?.changedPixels > 0,
+    ].entries()) {
+      await pick(7 + areas.length + i);
+      assert.equal(await p.locator('#count').textContent(), tested.filter(check).length + ' 项');
+    }
   }
   await pick(4);
   assert.equal(await p.locator('#body tr').count(), data.rows.length);
@@ -165,7 +194,8 @@ try {
       document.getElementById('wipe').getContext('2d').getImageData(100, 40, 1, 1).data[3] === 255,
   );
   assert.deepEqual(errors, []);
-  console.log({ cases: tested.length, frames, errors });
+  archive(root, data);
+  console.log({ cases: tested.length, frames, experimentStates: states, errors });
 } finally {
   await browser.close();
 }

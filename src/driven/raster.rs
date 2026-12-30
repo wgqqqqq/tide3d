@@ -85,13 +85,20 @@ impl CameraOutput {
     }
 }
 
+/// A sorted batch owns its depth and optional back/front winding. Keep
+/// these per view, independent of shared geometry and material residency.
+#[derive(Default)]
+pub(crate) struct TransparentBatch {
+    pub order: [f64; 3], // Group.renderOrder, object.renderOrder, object.id
+    pub depth: Option<f64>,
+    pub winding: i8, // zero for a single draw, otherwise +1 or -1
+}
+
 /// Host batches use one material per draw. Bitsets hold one flag per palette
 /// entry so sharing a material never forces two objects to share shadow flags.
 #[derive(Default)]
 pub(crate) struct HostView {
-    // External batch id -> Group.renderOrder, object.renderOrder and object id.
-    pub transparent_order: std::collections::HashMap<u32, [f64; 3]>,
-    pub transparent_depth: std::collections::HashMap<u32, f64>,
+    pub transparent: std::collections::HashMap<u32, TransparentBatch>,
     pub transmission_scale: Option<f32>,
     pub less_equal_depth: bool,
     pub exposure: Option<f32>,
@@ -222,14 +229,14 @@ impl DrawState {
     pub(super) fn blended(self) -> bool {
         self.0 & 1 != 0
     }
-    pub(super) fn glass_face(self, winding: i8, back: bool) -> Self {
+    pub(super) fn face(self, winding: i8, back: bool) -> Self {
         Self((self.0 & !192) | if back == (winding > 0) { 64 } else { 128 })
     }
-    pub(super) fn glass_front(self, winding: i8) -> Self {
+    pub(super) fn front(self, winding: i8) -> Self {
         if winding == 0 {
             self
         } else {
-            self.glass_face(winding, false)
+            self.face(winding, false)
         }
     }
     fn blend(self) -> Option<gpu::BlendState> {
@@ -1167,16 +1174,51 @@ impl Raster {
         })
     }
 
-    pub(super) fn prepare_transmission(
+    fn split_winding(&self, batch: &super::Batch) -> i8 {
+        if batch.transmission {
+            // A glass back-face capture can also accompany a single color draw.
+            return if batch.glass_faces.unsigned_abs() == 2 {
+                batch.glass_faces
+            } else {
+                0
+            };
+        }
+        if let super::Key::External(id) = batch.key
+            && let Some(row) = self.host.transparent.get(&id)
+        {
+            return row.winding;
+        }
+        0
+    }
+
+    // Both preparation and submission use the same variant sequence. No
+    // second material, mesh upload, visibility list or instance allocation.
+    pub(super) fn color_faces(
+        &self,
+        batch: &super::Batch,
+        state: DrawState,
+    ) -> impl Iterator<Item = DrawState> + use<> {
+        let winding = self.split_winding(batch);
+        let back = (winding != 0).then(|| state.face(winding, true));
+        back.into_iter()
+            .chain(std::iter::once(state.front(winding)))
+    }
+
+    pub(super) fn prepare_transparency(
         &mut self,
         device: &gpu::Device,
         batches: &[super::Batch],
         indirect: bool,
     ) {
-        let count = batches
-            .iter()
-            .filter(|b| b.transmission && b.count() != 0)
-            .count();
+        let mut count = 0;
+        for b in batches.iter().filter(|b| b.count() > 0) {
+            count += usize::from(b.transmission);
+            if self.split_winding(b) != 0 {
+                for face in self.color_faces(b, self.state(b.material_slot())) {
+                    self.prepare_variant(device, indirect, face);
+                }
+            }
+        }
         if count == 0 {
             self.transmission = None;
             return;
@@ -1245,19 +1287,11 @@ impl Raster {
             let state = self.state(b.material_slot());
             if b.transmission {
                 if b.glass_faces != 0 {
-                    let back = state.glass_face(b.glass_faces, true);
+                    let back = state.face(b.glass_faces, true);
                     self.prepare_capture(device, indirect, back);
-                    if b.glass_faces.unsigned_abs() == 2 {
-                        self.prepare_variant(device, indirect, back);
-                        self.prepare_variant(
-                            device,
-                            indirect,
-                            state.glass_face(b.glass_faces, false),
-                        );
-                    }
                 }
                 if count > 1 {
-                    self.prepare_capture(device, indirect, state.glass_front(b.glass_faces));
+                    self.prepare_capture(device, indirect, state.front(b.glass_faces));
                 }
             } else if !state.blended() {
                 self.prepare_capture(device, indirect, state);
@@ -1695,14 +1729,10 @@ impl Raster {
         depth: impl FnOnce() -> f64,
     ) -> [f64; 4] {
         if let super::Key::External(id) = key
-            && let Some(&[group, object, object_id]) = self.host.transparent_order.get(&id)
+            && let Some(row) = self.host.transparent.get(&id)
         {
-            let z = self
-                .host
-                .transparent_depth
-                .get(&id)
-                .copied()
-                .unwrap_or_else(depth);
+            let [group, object, object_id] = row.order;
+            let z = row.depth.unwrap_or_else(depth);
             return [group, object, -z, object_id];
         }
         [0., 0., -depth(), 0.]

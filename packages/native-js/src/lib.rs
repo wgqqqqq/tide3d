@@ -6,6 +6,7 @@
 pub mod agent;
 mod audio;
 mod canvas;
+pub mod checkpoints;
 #[cfg(feature = "nsh")]
 pub mod nsh;
 pub use canvas::{PanelRasterizer, install_panel_rasterizer};

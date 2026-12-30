@@ -131,9 +131,9 @@ class Local extends NodeExpression {
     super('var', [call('var', initial)]);
   }
   assign(value) {
-    if (this === output && !functionDepth) throw TypeError('Assign output inside Fn');
-    if (writes && !writes.has(this)) writes.set(this, this.args[0]);
-    this.args[0] = call('var', value);
+    if (this === output && !writeLocal) throw TypeError('Assign output inside Fn');
+    const next = asNode(value);
+    this.args[0] = call('var', writeLocal ? writeLocal(this, this.args[0], next) : next);
     return this;
   }
   addAssign(value) {
@@ -224,40 +224,21 @@ export const positionWorld = new NodeExpression('positionWorld');
 export const normalWorldGeometry = new NodeExpression('normalWorldGeometry');
 // Output is writable during Fn graph construction. Snapshot it before
 // returning so a later call cannot modify a previously compiled material.
-let functionDepth = 0,
-  writes;
+let writeLocal;
 export const output = new Local(new NodeExpression('output'));
-export function expressionScope(fn) {
-  const saved = output.args[0];
-  functionDepth++;
+export function expressionScope(fn, write) {
+  const saved = output.args[0],
+    parent = writeLocal;
+  writeLocal = write;
   try {
     const result = fn();
     return result instanceof Local ? asNode(result) : result;
   } finally {
-    if (!--functionDepth) output.args[0] = saved;
+    writeLocal = parent;
+    if (!parent) output.args[0] = saved;
   }
 }
 
-// Record all writes in order and merge once per destination. A second read
-// inside a branch sees prior writes. Nested branches merge into their parent.
-export function conditionalWrites(test, fn) {
-  const parent = writes;
-  const prior = (writes = new Map());
-  try {
-    fn();
-  } catch (error) {
-    for (const [local, before] of prior) local.args[0] = before;
-    throw error;
-  } finally {
-    writes = parent;
-  }
-  for (const [local, before] of prior) {
-    const after = asNode(local);
-    local.args[0] = before;
-    local.assign(select(test, after, before));
-  }
-  return prior.size;
-}
 export const frontFacing = new NodeExpression('frontFacing');
 export const PI = uniform(Math.PI);
 export const TWO_PI = uniform(2 * Math.PI);

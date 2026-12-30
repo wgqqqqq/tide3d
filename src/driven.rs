@@ -19,7 +19,7 @@ mod post;
 pub(crate) mod shade;
 pub use post::PostProcess;
 mod raster;
-pub(crate) use raster::{CameraOutput, HostView};
+pub(crate) use raster::{CameraOutput, HostView, TransparentBatch};
 mod terrain;
 
 use crate::{Frame, Geometry, Instance, Mesh, Vec3, mesh::PerspectiveCamera};
@@ -1240,7 +1240,7 @@ impl DrivenRenderer {
         self.raster
             .prepare_variants(device, driven && !self.grouped.active);
         self.raster
-            .prepare_transmission(device, &self.batches, driven && !self.grouped.active);
+            .prepare_transparency(device, &self.batches, driven && !self.grouped.active);
         let occlusion = sample_depth
             && self
                 .grouped
@@ -1499,9 +1499,9 @@ impl DrivenRenderer {
                     let mut capture = self.raster.capture_glass(encoder, *scratch);
                     for &(_, i, b, a, state) in stratum {
                         let face = if !back {
-                            state.glass_front(b.glass_faces)
+                            state.front(b.glass_faces)
                         } else if b.glass_faces != 0 {
-                            state.glass_face(b.glass_faces, true)
+                            state.face(b.glass_faces, true)
                         } else {
                             continue;
                         };
@@ -1542,19 +1542,10 @@ impl DrivenRenderer {
                     pass.set_bind_group(0, self.raster.color_group(scratch), &[]);
                 }
             }
-            for &(_, i, b, a, mut state) in stratum {
-                if b.glass_faces.unsigned_abs() == 2 {
-                    color(
-                        &mut current,
-                        &mut pass,
-                        i,
-                        b,
-                        a,
-                        state.glass_face(b.glass_faces, true),
-                    );
-                    state = state.glass_face(b.glass_faces, false);
+            for &(_, i, b, a, state) in stratum {
+                for face in self.raster.color_faces(b, state) {
+                    color(&mut current, &mut pass, i, b, a, face);
                 }
-                color(&mut current, &mut pass, i, b, a, state);
             }
             if !step.last {
                 // Preserve multisampled coverage and depth, but feed the
@@ -1566,7 +1557,9 @@ impl DrivenRenderer {
             }
             blended.sort_by(|a, b| compare(&a.0, &b.0));
             for &(_, i, b, a, state) in &blended {
-                color(&mut current, &mut pass, i, b, a, state);
+                for face in self.raster.color_faces(b, state) {
+                    color(&mut current, &mut pass, i, b, a, face);
+                }
             }
             #[cfg(feature = "models")]
             self.crowds.draw(&mut pass);

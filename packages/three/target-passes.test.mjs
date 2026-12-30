@@ -130,6 +130,62 @@ test('two targets and a screen share one image across scenes, camera motion and 
   }
 });
 
+test('target transparency sorts by group, order, depth and id before splitting both faces', () => {
+  const { passes, draw, backend, live } = fixture();
+  const programs = new Map();
+  const register = backend.target_program;
+  backend.target_program = (vs, fs, row) => {
+    register(vs, fs, row);
+    programs.set(row[0], row[2] & 3);
+  };
+  let faces;
+  backend.target_draw_compact = null;
+  backend.target_draw = (_id, _w, _h, rows) => {
+    faces = [];
+    for (let i = 0; i < rows.length; i += 9) faces.push(programs.get(rows[i]));
+    return true;
+  };
+  const material = new T.MeshBasicMaterial({ transparent: true, side: T.DoubleSide });
+  const shader = new T.ShaderMaterial({ transparent: true, side: T.DoubleSide });
+  const geometry = new T.PlaneGeometry();
+  const near = new T.Mesh(geometry, material);
+  const far = new T.Mesh(geometry, shader);
+  far.position.z = -2;
+  far.scale.x = -1;
+  const group = new T.Group().add(far);
+  const scene = new T.Scene().add(near, group);
+  const target = surface();
+  const inspect = (expected) => {
+    const state = draw(scene, target);
+    assert.deepEqual(faces, expected);
+    assert.equal(state.transparentDoublePasses, expected.length - 2);
+    assert.equal(state.passDraws, expected.length);
+    assert.equal(material.side, T.DoubleSide);
+    assert.equal(shader.side, T.DoubleSide);
+  };
+  const { FrontSide: front, BackSide: back, DoubleSide: both } = T;
+  assert.equal(shader.forceSinglePass, true);
+  inspect([both, back, front]);
+  shader.forceSinglePass = false;
+  inspect([front, back, back, front]);
+  near.renderOrder = -1;
+  inspect([back, front, front, back]);
+  group.renderOrder = -2;
+  inspect([front, back, back, front]);
+  near.renderOrder = group.renderOrder = far.position.z = 0;
+  scene.remove(near).add(near);
+  inspect([back, front, front, back]);
+  material.forceSinglePass = true;
+  inspect([both, front, back]);
+  backend.target_layer = (id, rows) => backend.target_draw(id, 64, 64, rows);
+  const mixed = Object.freeze([Object.freeze({ o: far, m: shader })]);
+  assert.equal(draw(scene, target, mixed).transparentDoublePasses, 1);
+  assert.deepEqual(faces, [front, back]);
+  assert.equal(draw(scene, target, mixed).geometryBytes, 0);
+  passes.dispose();
+  assert.equal(live.size, 0);
+});
+
 test('samplers and manual mips stay independent, returning to a live variant reuses it', () => {
   const { passes, draw, edits, live } = fixture();
   const map = texture(),

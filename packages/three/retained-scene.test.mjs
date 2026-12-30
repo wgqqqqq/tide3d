@@ -306,6 +306,15 @@ function automatic(native) {
   );
   invalidate(() => (box.material.roughness = 0.6));
   invalidate(() => box.material.emissive.setHex(0x88ff88));
+  invalidate(() => {
+    box.material.transparent = true;
+    box.material.side = T.DoubleSide;
+  });
+  assert.equal(info.tide.transparentDoublePasses, 1);
+  invalidate(() => (box.material.forceSinglePass = true));
+  assert.equal(info.tide.transparentDoublePasses, 0);
+  invalidate(() => (box.material.forceSinglePass = false));
+  assert.equal(info.tide.transparentDoublePasses, 1);
   invalidate(() => (box.geometry.attributes.position.needsUpdate = true));
   invalidate(() => box.geometry.setDrawRange(0, 12));
   invalidate(() => (decor.instanceMatrix.needsUpdate = true));

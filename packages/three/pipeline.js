@@ -187,7 +187,7 @@ export class RenderPipeline {
   constructor(renderer, outputNode = null) {
     this.renderer = renderer;
     this.outputNode = outputNode;
-    this.info = { reflection: null, antialias: null };
+    this.info = { reflection: null, antialias: null, motionDraws: 0, motionFallback: false };
   }
   resetHistory() {
     this.#reflection?.history.reset();
@@ -208,12 +208,18 @@ export class RenderPipeline {
     const { renderer, outputNode: node } = this;
     this.info.reflection = null;
     this.info.antialias = null;
+    this.info.motionDraws = 0;
+    this.info.motionFallback = false;
     const reflection = reflectionGraph(node);
     if (reflection) {
       this.#buffers?.dispose();
       this.#buffers = undefined;
       this.#reflection ??= new ReflectionTargets();
       this.info.reflection = this.#reflection.draw(renderer, reflection);
+      if (this.info.reflection === 'object-reprojection')
+        this.info.motionDraws = this.#reflection.motion.count;
+      this.info.motionFallback =
+        this.info.reflection === 'current-frame' && this.#reflection.motion.unsupported;
       this.info.antialias = reflection.aa ? 'spatial-edge' : null;
       return;
     }
@@ -275,6 +281,8 @@ export class RenderPipeline {
   }
   dispose() {
     this.info.reflection = this.info.antialias = null;
+    this.info.motionDraws = 0;
+    this.info.motionFallback = false;
     this.#owner = undefined;
     this.#buffers?.dispose();
     this.#buffers = undefined;

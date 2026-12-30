@@ -1,3 +1,4 @@
+import { experiments, embedExperiments } from './experiments.mjs';
 import { readFileSync as read, writeFileSync as write, existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual as same } from 'node:util';
@@ -17,7 +18,7 @@ import {
 import { checkSpriteImage, effectFor, variationsFor } from './checks.mjs';
 // Only compare frozen scene bodies at the same resolution and revision.
 const baseline = JSON.parse(
-  read(new URL('../../../docs/rendering-43/official.json', import.meta.url)),
+  read(new URL('../../../docs/rendering-44/official.json', import.meta.url)),
 );
 assert.equal(baseline.revision, revision);
 assert.deepEqual(baseline.size, [768, 512]);
@@ -45,6 +46,8 @@ const focuses = {
     建筑: [260, 155, 480, 375],
   },
   webgl_materials_physical_transmission: { 玻璃: [247, 119, 521, 393] },
+  webgl_materials_texture_filters: { 纹理边缘: [0, 352, 768, 402] },
+  webgl_shadowmap_pointlight: { 投影区域: [190, 134, 579, 354] },
   webgl_materials_physical_clearcoat: { 漆面: [152, 85, 609, 421] },
   webgl_buffergeometry_drawrange: { 线段: [280, 150, 488, 358] },
   webgl_instancing_performance: { 法线: [280, 150, 488, 358] },
@@ -224,7 +227,7 @@ const hints = {
   webgl_shader: '固定时钟推进 time。原始全屏着色器与宿主的颜色空间转换分别执行。',
   webgl_postprocessing_dof: '1,764 个球体。41 点散景，FP16 深度与原版深度编码不同。',
   webgpu_postprocessing_ssr_mirror:
-    '在命中点重投影前一帧的场景颜色，按深度和色差排除失效历史。动态物体缺少独立运动矢量。空间边缘滤波近似 SMAA。',
+    '本例只有镜头移动。检查相机重投影与零物体运动绘制。独立移动、转动与遮挡由反射专项覆盖。边缘抗锯齿为空间近似。',
   webgpu_loader_gltf_sheen: '与 #50 同模型，基准切换到原版 WebGPU。',
   webgpu_loader_gltf_iridescence: '与 #49 同模型，基准切换到原版 WebGPU。',
   webgpu_loader_gltf_anisotropy: '与 #51 同模型，基准切换到原版 WebGPU。',
@@ -356,10 +359,12 @@ function record(id, host) {
     primaryPngHash: status === 'partial' ? sha(read(path + '.png')) : undefined,
     sourceHash,
     lines,
+    changedLines: raw.changedLines,
     adapters,
     effect: raw.effect,
     variants: raw.variants,
     surface: raw.surface,
+    captureMode: raw.captureMode,
     offscreenFrames: raw.offscreenFrames,
     note,
     status,
@@ -445,7 +450,7 @@ try {
       assert.equal(
         previous.sourceHash,
         pageSource(id, false).sourceHash,
-        'Scene has changed since R43: ' + id,
+        'Scene has changed since the baseline: ' + id,
       );
     // A fresh reference can move by a few pixels. Report same-host changes
     // separately so a delta vs stock cannot be mistaken for an engine change.
@@ -575,15 +580,24 @@ try {
       }
       if (row.variantDiff)
         for (const k of names) (x.variantDiff ??= {})[k] = await diff(ref, x, '.' + k);
+      if (ref.effectDiff && x.effectDiff) x.offDiff = await diff(ref, x, '.off');
       if (previous) {
-        const before = previous.results.find((p) => p.host === x.host).diff;
+        const reference = previous.results.find((p) => p.host === x.host);
+        const before = reference.diff;
         x.baseline = {
           mae: before.mae,
           pctOver16: before.pctOver16,
           delta: +(x.diff.mae - before.mae).toFixed(4),
+          ...Object.fromEntries(
+            ['actionDiff', 'offDiff']
+              .filter((k) => x[k] && reference[k])
+              .map((k) => [
+                k,
+                { mae: reference[k].mae, delta: +(x[k].mae - reference[k].mae).toFixed(4) },
+              ]),
+          ),
         };
       }
-      if (ref.effectDiff && x.effectDiff) x.offDiff = await diff(ref, x, '.off');
       // Compare decoded RGB before rounding. Chrome and native PNG encoders
       // can produce distinct files for exactly the same pixels.
       x.visual = x.diff.changedPixels === 0 ? 'pass' : 'partial';
@@ -626,16 +640,9 @@ const additions = hosts.slice(1).map((host, i) => {
     current: group.length ? +(group.reduce((a, b) => a + b, 0) / group.length).toFixed(4) : null,
   };
 });
-const data = { revision, baseline: '106420c', summary, additions, cases, rows };
+const data = { revision, baseline: '7cc8d03', summary, additions, cases, rows };
 // Opt in explicitly. An old local fixture must not appear in a fresh run.
-const nodeRoot = process.env.OFFICIAL_NODES;
-if (nodeRoot) {
-  const nodes = JSON.parse(read(nodeRoot + '/report.json'));
-  assert.equal(nodes.revision, revision);
-  assert.equal(nodes.source, sha(read(new URL('../reference/node-surfaces.js', import.meta.url))));
-  assert.equal(nodes.nativeCapture, 'offscreen');
-  data.nodeSurfaces = nodes;
-}
+data.experiments = experiments();
 mkdirSync(root, { recursive: true });
 write(root + '/matrix.json', JSON.stringify(data, null, 2) + '\n');
 for (const row of rows)
@@ -654,16 +661,7 @@ for (const row of rows)
     if (r.evidence && ['partial', 'pass'].includes(r.api))
       r.image = 'data:image/png;base64,' + read(file(row.id, r.host) + '.png').toString('base64');
   }
-if (data.nodeSurfaces) {
-  const images = (data.nodeSurfaces.images = {});
-  for (const mode of ['base', 'cast', 'receive', 'environment', 'uniform']) {
-    images[mode] = ['upstream', 'web', 'native'].map(
-      (host) =>
-        'data:image/png;base64,' +
-        read(nodeRoot + '/' + host + '-' + mode + '.png').toString('base64'),
-    );
-  }
-}
+embedExperiments(data.experiments);
 const template = read(new URL('report.html', import.meta.url), 'utf8');
 write(
   root + '/index.html',

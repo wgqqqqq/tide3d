@@ -1,0 +1,318 @@
+{
+  "width": 640,
+  "height": 400,
+  "backend": "Metal",
+  "web": "159.0.8154.113",
+  "source": "bc4036a6755306702980367d679034ce1c7275a91b794396c45dcee954652e89",
+  "modes": [
+    {
+      "id": "control",
+      "path": "current-frame",
+      "motionDraws": 0
+    },
+    {
+      "id": "reuse",
+      "path": "camera-reprojection",
+      "motionDraws": 0
+    },
+    {
+      "id": "pan",
+      "path": "camera-reprojection",
+      "motionDraws": 0
+    },
+    {
+      "id": "reset",
+      "path": "current-frame",
+      "motionDraws": 0
+    },
+    {
+      "id": "occlusion",
+      "path": "camera-reprojection",
+      "motionDraws": 0
+    },
+    {
+      "id": "cut",
+      "path": "camera-reprojection",
+      "motionDraws": 0
+    },
+    {
+      "id": "object",
+      "path": "object-reprojection",
+      "motionDraws": 1
+    },
+    {
+      "id": "combined",
+      "path": "object-reprojection",
+      "motionDraws": 1
+    },
+    {
+      "id": "dolly",
+      "path": "object-reprojection",
+      "motionDraws": 1
+    },
+    {
+      "id": "rotate",
+      "path": "object-reprojection",
+      "motionDraws": 1
+    },
+    {
+      "id": "replace",
+      "path": "object-reprojection",
+      "motionDraws": 1
+    }
+  ],
+  "results": {
+    "web": {
+      "reuse": {
+        "mae": 0.1349,
+        "changedPixels": 14762,
+        "pixelsOver2": 10847,
+        "pctOver16": 0
+      },
+      "pan": {
+        "mae": 0.1348,
+        "changedPixels": 14760,
+        "pixelsOver2": 10830,
+        "pctOver16": 0
+      },
+      "reset": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "occlusion": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "cut": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "object": {
+        "mae": 0.1347,
+        "changedPixels": 14759,
+        "pixelsOver2": 10822,
+        "pctOver16": 0
+      },
+      "combined": {
+        "mae": 0.1347,
+        "changedPixels": 14762,
+        "pixelsOver2": 10826,
+        "pctOver16": 0
+      },
+      "dolly": {
+        "mae": 0.1347,
+        "changedPixels": 14760,
+        "pixelsOver2": 10828,
+        "pctOver16": 0
+      },
+      "rotate": {
+        "mae": 0.1347,
+        "changedPixels": 14761,
+        "pixelsOver2": 10812,
+        "pctOver16": 0
+      },
+      "replace": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "alignment": {
+        "mae": 0.0001,
+        "changedPixels": 39,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "objectAlignment": {
+        "mae": 0.0002,
+        "changedPixels": 58,
+        "pixelsOver2": 2,
+        "pctOver16": 0
+      },
+      "combinedAlignment": {
+        "mae": 0.0002,
+        "changedPixels": 48,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "dollyAlignment": {
+        "mae": 0.0001,
+        "changedPixels": 43,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "rotateAlignment": {
+        "mae": 0.0002,
+        "changedPixels": 66,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    "native": {
+      "reuse": {
+        "mae": 0.1349,
+        "changedPixels": 14762,
+        "pixelsOver2": 10847,
+        "pctOver16": 0
+      },
+      "pan": {
+        "mae": 0.1348,
+        "changedPixels": 14760,
+        "pixelsOver2": 10830,
+        "pctOver16": 0
+      },
+      "reset": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "occlusion": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "cut": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "object": {
+        "mae": 0.1347,
+        "changedPixels": 14759,
+        "pixelsOver2": 10822,
+        "pctOver16": 0
+      },
+      "combined": {
+        "mae": 0.1347,
+        "changedPixels": 14762,
+        "pixelsOver2": 10826,
+        "pctOver16": 0
+      },
+      "dolly": {
+        "mae": 0.1347,
+        "changedPixels": 14760,
+        "pixelsOver2": 10828,
+        "pctOver16": 0
+      },
+      "rotate": {
+        "mae": 0.1347,
+        "changedPixels": 14761,
+        "pixelsOver2": 10812,
+        "pctOver16": 0
+      },
+      "replace": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "alignment": {
+        "mae": 0.0001,
+        "changedPixels": 39,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "objectAlignment": {
+        "mae": 0.0002,
+        "changedPixels": 58,
+        "pixelsOver2": 2,
+        "pctOver16": 0
+      },
+      "combinedAlignment": {
+        "mae": 0.0002,
+        "changedPixels": 48,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "dollyAlignment": {
+        "mae": 0.0001,
+        "changedPixels": 43,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "rotateAlignment": {
+        "mae": 0.0002,
+        "changedPixels": 66,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    }
+  },
+  "crossHost": {
+    "control": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "reuse": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "pan": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "reset": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "occlusion": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "cut": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "object": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "combined": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "dolly": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "rotate": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    },
+    "replace": {
+      "mae": 0,
+      "changedPixels": 0,
+      "pixelsOver2": 0,
+      "pctOver16": 0
+    }
+  }
+}

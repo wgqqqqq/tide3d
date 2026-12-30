@@ -1,6 +1,22 @@
 // This module runs unchanged in r188 WebGPU, Tide Web and QuickJS.
 import * as T from 'three/webgpu';
-import { fract, normalMap, positionWorld, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import {
+  Break,
+  Continue,
+  Fn,
+  If,
+  Loop,
+  float,
+  fract,
+  normalMap,
+  output,
+  positionWorld,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec4,
+} from 'three/tsl';
 
 const renderer = new T.WebGPURenderer({ antialias: true });
 renderer.setSize(640, 400, false);
@@ -36,6 +52,24 @@ const tint = uniform(new T.Color(0x90b8d8));
 // World-space ceramic stripes on the receiver. The same ORM texture
 // controls two nonlinear factors and a tangent-space map perturbs the normal.
 const band = fract(positionWorld.x.mul(1.5).add(uv().y)).smoothstep(0.2, 0.8).toVar();
+// A live threshold controls the number of attenuation steps per fragment.
+// A threshold of zero leaves the original, fully lit surface untouched.
+const threshold = uniform(0);
+const attenuation = Fn(() => {
+  const first = float(1),
+    fade = float(0.6);
+  const gain = first.toVar();
+  const limit = uv().x.mul(threshold);
+  Loop(3, ({ i }) => {
+    If(float(i).lessThan(first), () => {
+      Continue();
+    }).ElseIf(float(i).greaterThan(limit), () => {
+      Break();
+    });
+    gain.mulAssign(fade);
+  });
+  return vec4(output.rgb.mul(gain), output.a);
+});
 const floor = new T.Mesh(
   new T.PlaneGeometry(6, 3.5),
   new T.MeshStandardNodeMaterial({
@@ -43,6 +77,7 @@ const floor = new T.Mesh(
     normalNode: normalMap(normal, vec2(0.5)),
     roughnessNode: orm.g.sqrt(),
     metalnessNode: orm.b.mul(band).saturate(),
+    outputNode: attenuation(),
   }),
 );
 const mask = image(
@@ -68,6 +103,7 @@ function draw(mode) {
   floor.receiveShadow = mode !== 'receive';
   scene.environment = mode === 'environment' ? null : panorama;
   tint.value.setHex(mode === 'uniform' ? 0x308046 : 0x90b8d8);
+  threshold.value = mode === 'control' ? 3 : 0;
   renderer.render(scene, camera);
 }
-globalThis.nodeCase = { renderer, draw };
+globalThis.surfaceCase = { renderer, draw };
