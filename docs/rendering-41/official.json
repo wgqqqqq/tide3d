@@ -1,0 +1,4467 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "baseline": "e5f12ca",
+  "size": [
+    768,
+    512
+  ],
+  "summary": [
+    {
+      "host": "web",
+      "count": 32,
+      "previous": 0.6452,
+      "current": 0.5408,
+      "improved": 7,
+      "regressed": 1,
+      "stable": 24
+    },
+    {
+      "host": "macos",
+      "count": 32,
+      "previous": 0.6418,
+      "current": 0.5374,
+      "improved": 7,
+      "regressed": 1,
+      "stable": 24
+    }
+  ],
+  "regions": {
+    "webgl_materials_physical_transmission": {
+      "rect": [
+        247,
+        119,
+        521,
+        393
+      ],
+      "web": 0.9458,
+      "macos": 0.9635
+    },
+    "webgl_materials_physical_clearcoat": {
+      "rect": [
+        152,
+        85,
+        609,
+        421
+      ],
+      "web": 0.4011,
+      "macos": 0.4022
+    },
+    "webgl_materials_texture_filters": {
+      "rect": [
+        0,
+        352,
+        768,
+        402
+      ],
+      "web": 0.1351,
+      "macos": 0.0463
+    },
+    "webgl_shadowmap_pointlight": {
+      "rect": [
+        190,
+        134,
+        579,
+        354
+      ],
+      "web": 0.2946,
+      "macos": 0.2946
+    }
+  },
+  "rows": [
+    {
+      "rank": 1,
+      "id": "webgl_geometry_cube",
+      "label": "纹理立方体",
+      "goal": "核对木纹方向、旋转和窗口缩放。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0024,
+            "pixelsOver2": 61,
+            "pctOver16": 0.002
+          },
+          "baseline": {
+            "mae": 0.0024,
+            "pctOver16": 0.002,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0024,
+            "pixelsOver2": 61,
+            "pctOver16": 0.002
+          },
+          "baseline": {
+            "mae": 0.0024,
+            "pctOver16": 0.002,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 52,
+      "sourceHash": "22beb8e4fc189e649cc7fd9e84e8b71ed35ad85859cfba99c0811867fcc4b742",
+      "changedLines": 0
+    },
+    {
+      "rank": 2,
+      "id": "webgl_instancing_raycast",
+      "label": "实例拾取",
+      "goal": "同一指针应命中相同实例，只有目标颜色变化。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2575,
+            "pixelsOver2": 5550,
+            "pctOver16": 0.562
+          },
+          "baseline": {
+            "mae": 0.2575,
+            "pctOver16": 0.562,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2575,
+            "pixelsOver2": 5550,
+            "pctOver16": 0.562
+          },
+          "baseline": {
+            "mae": 0.2575,
+            "pctOver16": 0.562,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 134,
+      "sourceHash": "54b91333db3da2c53a8e34a29d24febb7058249a16c97c728b9f9fc8f41316c3",
+      "changedLines": 0
+    },
+    {
+      "rank": 3,
+      "id": "webgl_interactive_cubes",
+      "label": "透视拾取",
+      "goal": "核对相机视锥、悬停实例和高亮状态。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.9403,
+            "pixelsOver2": 12091,
+            "pctOver16": 2.686
+          },
+          "baseline": {
+            "mae": 0.9403,
+            "pctOver16": 2.686,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.9403,
+            "pixelsOver2": 12091,
+            "pctOver16": 2.686
+          },
+          "baseline": {
+            "mae": 0.9403,
+            "pctOver16": 2.686,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 132,
+      "sourceHash": "69bee4f741eeb050c2a16a46c13754786358814e5ecb06845a91b9cdf3a6ce1a",
+      "changedLines": 0
+    },
+    {
+      "rank": 4,
+      "id": "webgl_interactive_cubes_ortho",
+      "label": "正交拾取",
+      "goal": "同一场景改正交投影，核对坐标、远近裁剪和命中。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4971,
+            "pixelsOver2": 22418,
+            "pctOver16": 4.892
+          },
+          "baseline": {
+            "mae": 1.4971,
+            "pctOver16": 4.892,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4971,
+            "pixelsOver2": 22418,
+            "pctOver16": 4.892
+          },
+          "baseline": {
+            "mae": 1.4971,
+            "pctOver16": 4.892,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 140,
+      "sourceHash": "f65518ff74e76c5c531e7447d797bd54da7ab542f3fa19456ef0fac8f069a9f1",
+      "changedLines": 0
+    },
+    {
+      "rank": 5,
+      "id": "webgl_loader_gltf",
+      "label": "模型和环境光",
+      "goal": "用可复现的模型清单固定外部输入。要看到头盔、贴图与受光。仅有 HDR 背景不算通过。",
+      "hint": "模型固定为 DamagedHelmet。留意天空和头盔金属高光。",
+      "tideDiff": {
+        "mae": 0.0795,
+        "pixelsOver2": 1026,
+        "pctOver16": 0.016
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.1456,
+            "pixelsOver2": 54406,
+            "pctOver16": 1.039
+          },
+          "baseline": {
+            "mae": 1.1451,
+            "pctOver16": 1.037,
+            "delta": 0.0005
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "equirectangular-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.1689,
+            "pixelsOver2": 55580,
+            "pctOver16": 1.044
+          },
+          "baseline": {
+            "mae": 1.1661,
+            "pctOver16": 1.043,
+            "delta": 0.0028
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "equirectangular-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 195,
+      "sourceHash": "4ffd14b9ec6267f802694a7b38b4bb4333d8c4d83fef593312ee95b746c3bc5a",
+      "changedLines": 0
+    },
+    {
+      "rank": 6,
+      "id": "webgl_animation_skinning_blending",
+      "label": "骨骼动画混合",
+      "goal": "比较切换动作前后的权重、骨骼姿态和肢体轮廓。",
+      "hint": "原生端通过命令触发混合。",
+      "tideDiff": {
+        "mae": 0.0004,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1399,
+            "pixelsOver2": 3251,
+            "pctOver16": 0.302
+          },
+          "baseline": {
+            "mae": 0.1399,
+            "pctOver16": 0.302,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1399,
+            "pixelsOver2": 3249,
+            "pctOver16": 0.302
+          },
+          "baseline": {
+            "mae": 0.1399,
+            "pctOver16": 0.302,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 473,
+      "sourceHash": "739791482e45c79a3c0236cc15588c9ec2fc93ca801fd30977974ca583cf9725",
+      "changedLines": 0
+    },
+    {
+      "rank": 7,
+      "id": "webgl_lights_spotlight",
+      "label": "聚光灯与阴影",
+      "goal": "把 PLY 文件加载和聚光阴影分开判定。局部检查投影、阴影方向和移动轨迹。",
+      "hint": "支持单张聚光投影纹理，本例只请求一盏聚光灯投影。",
+      "tideDiff": {
+        "mae": 0.0011,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1582,
+            "pixelsOver2": 5184,
+            "pctOver16": 0.287
+          },
+          "baseline": {
+            "mae": 0.1582,
+            "pctOver16": 0.287,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1591,
+            "pixelsOver2": 5184,
+            "pctOver16": 0.287
+          },
+          "baseline": {
+            "mae": 0.1591,
+            "pctOver16": 0.287,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 233,
+      "sourceHash": "53c9479a0cca34cba5e22d3fb1347c2b7e862292bf709876957c135724f0233a",
+      "changedLines": 0
+    },
+    {
+      "rank": 8,
+      "id": "webgl_rtt",
+      "label": "WebGL 离屏渲染",
+      "goal": "核对离屏纹理的方向、颜色、时间变化和切回屏幕后再采样。HTML 内嵌 Shader 需单独记录。",
+      "hint": "一个离屏场景和两次屏幕绘制。次方向光按方向向量计算。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0062,
+            "pixelsOver2": 501,
+            "pctOver16": 0
+          },
+          "baseline": {
+            "mae": 0.0062,
+            "pctOver16": 0,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0062,
+            "pixelsOver2": 501,
+            "pctOver16": 0
+          },
+          "baseline": {
+            "mae": 0.0062,
+            "pctOver16": 0,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0
+          }
+        }
+      ],
+      "lines": 184,
+      "sourceHash": "a1abf723003fc8d1a39f04903f02a4781a5e6ecbe7bdf560c8b37ee4f0d3858f",
+      "changedLines": 0
+    },
+    {
+      "rank": 9,
+      "id": "webgl_materials_envmaps_hdr",
+      "label": "HDR 环境反射",
+      "goal": "对照环面亮斑和背景方向。关闭反射时应保留天空。",
+      "hint": "立方体直接取样。粗糙反射使用 GGX 预滤波，核对高亮边缘与粗糙度过渡。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "envMapIntensity",
+          "effectDiff": {
+            "mae": 37.7436,
+            "pixelsOver2": 114516,
+            "pctOver16": 29.123
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0376,
+            "pixelsOver2": 255,
+            "pctOver16": 0.065
+          },
+          "baseline": {
+            "mae": 0.0376,
+            "pctOver16": 0.065,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "envMapIntensity",
+          "effectDiff": {
+            "mae": 37.7502,
+            "pixelsOver2": 114516,
+            "pctOver16": 29.123
+          },
+          "offDiff": {
+            "mae": 0.0015,
+            "pixelsOver2": 0,
+            "pctOver16": 0
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0376,
+            "pixelsOver2": 255,
+            "pctOver16": 0.065
+          },
+          "baseline": {
+            "mae": 0.0376,
+            "pctOver16": 0.065,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "envMapIntensity",
+          "effectDiff": {
+            "mae": 37.7502,
+            "pixelsOver2": 114516,
+            "pctOver16": 29.123
+          },
+          "offDiff": {
+            "mae": 0.0015,
+            "pixelsOver2": 0,
+            "pctOver16": 0
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 186,
+      "sourceHash": "ef233a58c6b24f7f6ae5101eab7527359abd1c86b02abfdb3f90cd9643eb760c",
+      "changedLines": 0
+    },
+    {
+      "rank": 10,
+      "id": "webgl_materials_physical_clearcoat",
+      "label": "双层清漆",
+      "goal": "观察四个球体的反光和表面细节。关闭清漆后应保留底层法线。",
+      "hint": "底层与清漆法线独立采样。两项清漆标量量化到 8 位。",
+      "tideDiff": {
+        "mae": 0.0739,
+        "pixelsOver2": 8223,
+        "pctOver16": 0.095
+      },
+      "tideOffDiff": {
+        "mae": 0.0744,
+        "pixelsOver2": 8541,
+        "pctOver16": 0.132
+      },
+      "focus": {
+        "漆面": [
+          152,
+          85,
+          609,
+          421
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "clearcoat",
+          "effectDiff": {
+            "mae": 2.194,
+            "pixelsOver2": 66375,
+            "pctOver16": 6.181
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1755,
+            "pixelsOver2": 11398,
+            "pctOver16": 0.199
+          },
+          "baseline": {
+            "mae": 0.1755,
+            "pctOver16": 0.199,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "clearcoat",
+          "effectDiff": {
+            "mae": 2.1829,
+            "pixelsOver2": 64843,
+            "pctOver16": 6.174
+          },
+          "offDiff": {
+            "mae": 0.1883,
+            "pixelsOver2": 11456,
+            "pctOver16": 0.322
+          },
+          "regions": {
+            "漆面": {
+              "mae": 0.4011,
+              "pixelsOver2": 10895,
+              "pctOver16": 0.446
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 4
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1759,
+            "pixelsOver2": 11397,
+            "pctOver16": 0.198
+          },
+          "baseline": {
+            "mae": 0.1759,
+            "pctOver16": 0.198,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "clearcoat",
+          "effectDiff": {
+            "mae": 2.1818,
+            "pixelsOver2": 64788,
+            "pctOver16": 6.17
+          },
+          "offDiff": {
+            "mae": 0.1892,
+            "pixelsOver2": 11432,
+            "pctOver16": 0.323
+          },
+          "regions": {
+            "漆面": {
+              "mae": 0.4022,
+              "pixelsOver2": 10900,
+              "pctOver16": 0.445
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 4
+          }
+        }
+      ],
+      "lines": 222,
+      "sourceHash": "06fe3c5a9a763570e573b0999af47cba0b1291c7a00de7cfb7b3225c78772bf6",
+      "changedLines": 0
+    },
+    {
+      "rank": 11,
+      "id": "webgl_postprocessing_unreal_bloom",
+      "label": "多尺度泛光",
+      "goal": "对照发光轮廓向暗部扩散的范围。关闭泛光时保留曝光和色调映射。",
+      "hint": "五级 HDR 模糊。在同一帧分别切换亮度阈值、分层染色、Neutral 色调映射和关闭泛光。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "variantDiff": {
+        "threshold": {
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        "tint": {
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        },
+        "neutral": {
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0
+        }
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "strength",
+          "effectDiff": {
+            "mae": 52.9698,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.214
+          },
+          "variants": {
+            "threshold": {
+              "tick": 12,
+              "threshold": 0.25,
+              "radius": 0.5,
+              "tint": [
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "toneMapping": 4,
+              "exposure": 1
+            },
+            "tint": {
+              "tick": 12,
+              "threshold": 0,
+              "radius": 0.8,
+              "tint": [
+                [
+                  1,
+                  0.25,
+                  0.2
+                ],
+                [
+                  0.8,
+                  0.25,
+                  0.4
+                ],
+                [
+                  0.6,
+                  0.25,
+                  0.6000000000000001
+                ],
+                [
+                  0.3999999999999999,
+                  0.25,
+                  0.8
+                ],
+                [
+                  0.19999999999999996,
+                  0.25,
+                  1
+                ]
+              ],
+              "toneMapping": 4,
+              "exposure": 1
+            },
+            "neutral": {
+              "tick": 12,
+              "threshold": 0,
+              "radius": 0.5,
+              "tint": [
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "toneMapping": 7,
+              "exposure": 0.8
+            }
+          },
+          "responses": {
+            "threshold": {
+              "mae": 29.8788,
+              "pixelsOver2": 393216,
+              "pctOver16": 85.34
+            },
+            "tint": {
+              "mae": 22.866,
+              "pixelsOver2": 393216,
+              "pctOver16": 85.642
+            },
+            "neutral": {
+              "mae": 14.4386,
+              "pixelsOver2": 393216,
+              "pctOver16": 38.394
+            }
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0781,
+            "pixelsOver2": 446,
+            "pctOver16": 0.002
+          },
+          "baseline": {
+            "mae": 0.0781,
+            "pctOver16": 0.002,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "strength",
+          "effectDiff": {
+            "mae": 53.0328,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.252
+          },
+          "offDiff": {
+            "mae": 0.0347,
+            "pixelsOver2": 894,
+            "pctOver16": 0.014
+          },
+          "variants": {
+            "threshold": {
+              "tick": 12,
+              "threshold": 0.25,
+              "radius": 0.5,
+              "tint": [
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "toneMapping": 4,
+              "exposure": 1
+            },
+            "tint": {
+              "tick": 12,
+              "threshold": 0,
+              "radius": 0.8,
+              "tint": [
+                [
+                  1,
+                  0.25,
+                  0.2
+                ],
+                [
+                  0.8,
+                  0.25,
+                  0.4
+                ],
+                [
+                  0.6,
+                  0.25,
+                  0.6000000000000001
+                ],
+                [
+                  0.3999999999999999,
+                  0.25,
+                  0.8
+                ],
+                [
+                  0.19999999999999996,
+                  0.25,
+                  1
+                ]
+              ],
+              "toneMapping": 4,
+              "exposure": 1
+            },
+            "neutral": {
+              "tick": 12,
+              "threshold": 0,
+              "radius": 0.5,
+              "tint": [
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "toneMapping": 7,
+              "exposure": 0.8
+            }
+          },
+          "responses": {
+            "threshold": {
+              "mae": 29.8311,
+              "pixelsOver2": 393216,
+              "pctOver16": 85.336
+            },
+            "tint": {
+              "mae": 22.8833,
+              "pixelsOver2": 393216,
+              "pctOver16": 85.688
+            },
+            "neutral": {
+              "mae": 14.4403,
+              "pixelsOver2": 393216,
+              "pctOver16": 38.414
+            }
+          },
+          "variantDiff": {
+            "threshold": {
+              "mae": 0.1306,
+              "pixelsOver2": 1314,
+              "pctOver16": 0.009
+            },
+            "tint": {
+              "mae": 0.0618,
+              "pixelsOver2": 709,
+              "pctOver16": 0.006
+            },
+            "neutral": {
+              "mae": 0.0751,
+              "pixelsOver2": 426,
+              "pctOver16": 0.004
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0781,
+            "pixelsOver2": 446,
+            "pctOver16": 0.002
+          },
+          "baseline": {
+            "mae": 0.0781,
+            "pctOver16": 0.002,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "strength",
+          "effectDiff": {
+            "mae": 53.0328,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.252
+          },
+          "offDiff": {
+            "mae": 0.0347,
+            "pixelsOver2": 894,
+            "pctOver16": 0.014
+          },
+          "variants": {
+            "threshold": {
+              "exposure": 1,
+              "radius": 0.5,
+              "threshold": 0.25,
+              "tick": 12,
+              "tint": [
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "toneMapping": 4
+            },
+            "tint": {
+              "exposure": 1,
+              "radius": 0.8,
+              "threshold": 0,
+              "tick": 12,
+              "tint": [
+                [
+                  1,
+                  0.25,
+                  0.2
+                ],
+                [
+                  0.8,
+                  0.25,
+                  0.4
+                ],
+                [
+                  0.6,
+                  0.25,
+                  0.6000000000000001
+                ],
+                [
+                  0.3999999999999999,
+                  0.25,
+                  0.8
+                ],
+                [
+                  0.19999999999999996,
+                  0.25,
+                  1
+                ]
+              ],
+              "toneMapping": 4
+            },
+            "neutral": {
+              "exposure": 0.8,
+              "radius": 0.5,
+              "threshold": 0,
+              "tick": 12,
+              "tint": [
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ],
+                [
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "toneMapping": 7
+            }
+          },
+          "responses": {
+            "threshold": {
+              "mae": 29.8311,
+              "pixelsOver2": 393216,
+              "pctOver16": 85.336
+            },
+            "tint": {
+              "mae": 22.8833,
+              "pixelsOver2": 393216,
+              "pctOver16": 85.688
+            },
+            "neutral": {
+              "mae": 14.4403,
+              "pixelsOver2": 393216,
+              "pctOver16": 38.414
+            }
+          },
+          "variantDiff": {
+            "threshold": {
+              "mae": 0.1306,
+              "pixelsOver2": 1314,
+              "pctOver16": 0.009
+            },
+            "tint": {
+              "mae": 0.0618,
+              "pixelsOver2": 709,
+              "pctOver16": 0.006
+            },
+            "neutral": {
+              "mae": 0.0751,
+              "pixelsOver2": 426,
+              "pctOver16": 0.004
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        }
+      ],
+      "lines": 151,
+      "sourceHash": "64d4963fb1135ef97a2dfe70292c598f86ed675e3b414bac6fbffb5bca7b3550",
+      "changedLines": 0
+    },
+    {
+      "rank": 12,
+      "id": "webgl_materials_physical_transmission",
+      "label": "玻璃透射与折射",
+      "goal": "核对折射方向、粗糙度和遮罩。关闭透射时保留遮罩，动态标记另由 GPU 专测验证。",
+      "hint": "HDR Mip 折射与一次背面捕获。色散与厚度 5 的无色散图对照。未包含递归玻璃或透明层。",
+      "tideDiff": {
+        "mae": 0.0748,
+        "pixelsOver2": 862,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0.0768,
+        "pixelsOver2": 861,
+        "pctOver16": 0
+      },
+      "variantDiff": {
+        "rough": {
+          "mae": 0.0751,
+          "pixelsOver2": 861,
+          "pctOver16": 0
+        },
+        "thick": {
+          "mae": 0.0752,
+          "pixelsOver2": 861,
+          "pctOver16": 0
+        },
+        "dispersion": {
+          "mae": 0.0753,
+          "pixelsOver2": 861,
+          "pctOver16": 0
+        }
+      },
+      "focus": {
+        "玻璃": [
+          247,
+          119,
+          521,
+          393
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "transmission",
+          "effectDiff": {
+            "mae": 3.7959,
+            "pixelsOver2": 27847,
+            "pctOver16": 7.029
+          },
+          "variants": {
+            "rough": {
+              "tick": 12,
+              "ior": 1.5,
+              "thickness": 0,
+              "roughness": 0.45,
+              "dispersion": 0
+            },
+            "thick": {
+              "tick": 12,
+              "ior": 1.5,
+              "thickness": 5,
+              "roughness": 0,
+              "dispersion": 0
+            },
+            "dispersion": {
+              "tick": 12,
+              "ior": 1.5,
+              "thickness": 5,
+              "roughness": 0,
+              "dispersion": 5
+            }
+          },
+          "responses": {
+            "rough": {
+              "mae": 1.2865,
+              "pixelsOver2": 26380,
+              "pctOver16": 3.107
+            },
+            "thick": {
+              "mae": 0.8044,
+              "pixelsOver2": 18946,
+              "pctOver16": 1.907
+            },
+            "dispersion": {
+              "mae": 0.0562,
+              "pixelsOver2": 4966,
+              "pctOver16": 0.073
+            }
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.1732,
+            "pixelsOver2": 59734,
+            "pctOver16": 0.683
+          },
+          "baseline": {
+            "mae": 1.4629,
+            "pctOver16": 1.399,
+            "delta": -0.2897
+          },
+          "sameAction": true,
+          "effect": "transmission",
+          "effectDiff": {
+            "mae": 3.4688,
+            "pixelsOver2": 27750,
+            "pctOver16": 6.393
+          },
+          "offDiff": {
+            "mae": 1.6561,
+            "pixelsOver2": 62355,
+            "pctOver16": 1.603
+          },
+          "variants": {
+            "rough": {
+              "tick": 12,
+              "ior": 1.5,
+              "thickness": 0,
+              "roughness": 0.45,
+              "dispersion": 0
+            },
+            "thick": {
+              "tick": 12,
+              "ior": 1.5,
+              "thickness": 5,
+              "roughness": 0,
+              "dispersion": 0
+            },
+            "dispersion": {
+              "tick": 12,
+              "ior": 1.5,
+              "thickness": 5,
+              "roughness": 0,
+              "dispersion": 5
+            }
+          },
+          "responses": {
+            "rough": {
+              "mae": 1.2723,
+              "pixelsOver2": 26448,
+              "pctOver16": 3.131
+            },
+            "thick": {
+              "mae": 0.7807,
+              "pixelsOver2": 18912,
+              "pctOver16": 1.88
+            },
+            "dispersion": {
+              "mae": 0.054,
+              "pixelsOver2": 4826,
+              "pctOver16": 0.064
+            }
+          },
+          "variantDiff": {
+            "rough": {
+              "mae": 1.1315,
+              "pixelsOver2": 55536,
+              "pctOver16": 0.676
+            },
+            "thick": {
+              "mae": 1.1787,
+              "pixelsOver2": 59993,
+              "pctOver16": 0.693
+            },
+            "dispersion": {
+              "mae": 1.1791,
+              "pixelsOver2": 60299,
+              "pctOver16": 0.694
+            }
+          },
+          "regions": {
+            "玻璃": {
+              "mae": 0.9458,
+              "pixelsOver2": 9902,
+              "pctOver16": 0.345
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "equirectangular-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 1
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.1978,
+            "pixelsOver2": 61700,
+            "pctOver16": 0.683
+          },
+          "baseline": {
+            "mae": 1.4868,
+            "pctOver16": 1.395,
+            "delta": -0.289
+          },
+          "sameAction": true,
+          "effect": "transmission",
+          "effectDiff": {
+            "mae": 3.4689,
+            "pixelsOver2": 27753,
+            "pctOver16": 6.392
+          },
+          "offDiff": {
+            "mae": 1.6832,
+            "pixelsOver2": 64216,
+            "pctOver16": 1.602
+          },
+          "variants": {
+            "rough": {
+              "dispersion": 0,
+              "ior": 1.5,
+              "roughness": 0.45,
+              "thickness": 0,
+              "tick": 12
+            },
+            "thick": {
+              "dispersion": 0,
+              "ior": 1.5,
+              "roughness": 0,
+              "thickness": 5,
+              "tick": 12
+            },
+            "dispersion": {
+              "dispersion": 5,
+              "ior": 1.5,
+              "roughness": 0,
+              "thickness": 5,
+              "tick": 12
+            }
+          },
+          "responses": {
+            "rough": {
+              "mae": 1.2723,
+              "pixelsOver2": 26466,
+              "pctOver16": 3.133
+            },
+            "thick": {
+              "mae": 0.7807,
+              "pixelsOver2": 18938,
+              "pctOver16": 1.878
+            },
+            "dispersion": {
+              "mae": 0.054,
+              "pixelsOver2": 4864,
+              "pctOver16": 0.064
+            }
+          },
+          "variantDiff": {
+            "rough": {
+              "mae": 1.1569,
+              "pixelsOver2": 57457,
+              "pctOver16": 0.676
+            },
+            "thick": {
+              "mae": 1.2032,
+              "pixelsOver2": 61961,
+              "pctOver16": 0.692
+            },
+            "dispersion": {
+              "mae": 1.2035,
+              "pixelsOver2": 62248,
+              "pctOver16": 0.693
+            }
+          },
+          "regions": {
+            "玻璃": {
+              "mae": 0.9635,
+              "pixelsOver2": 10123,
+              "pctOver16": 0.34
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "equirectangular-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 1
+          }
+        }
+      ],
+      "lines": 237,
+      "sourceHash": "494f3562007e6da414a3a5683ba2f901d285838c186cfeb7288dd801d9142e6b",
+      "changedLines": 0
+    },
+    {
+      "rank": 13,
+      "id": "webgl_instancing_performance",
+      "label": "实例法线",
+      "goal": "核对 1,000 个实例的视空间法线和轨道相机。",
+      "hint": "不比较 GUI 切换、FPS 或内存。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "focus": {
+        "法线": [
+          280,
+          150,
+          488,
+          358
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.549,
+            "pixelsOver2": 40762,
+            "pctOver16": 4.996
+          },
+          "baseline": {
+            "mae": 1.549,
+            "pctOver16": 4.996,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 1.6042,
+            "pixelsOver2": 41758,
+            "pctOver16": 5.217
+          },
+          "regions": {
+            "法线": {
+              "mae": 2.8142,
+              "pixelsOver2": 8068,
+              "pctOver16": 9.347
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.549,
+            "pixelsOver2": 40762,
+            "pctOver16": 4.996
+          },
+          "baseline": {
+            "mae": 1.549,
+            "pctOver16": 4.996,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 1.6042,
+            "pixelsOver2": 41758,
+            "pctOver16": 5.217
+          },
+          "regions": {
+            "法线": {
+              "mae": 2.8142,
+              "pixelsOver2": 8068,
+              "pctOver16": 9.347
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 310,
+      "sourceHash": "4aa00c361d5731aa5a6ac583a0179208b2f90f990a53214ab53068e301f9ec16",
+      "changedLines": 0
+    },
+    {
+      "rank": 14,
+      "id": "webgl_animation_skinning_ik",
+      "label": "骨骼逆向运动学",
+      "goal": "核对关节姿态、镜球、手柄与相机拖动。",
+      "hint": "原生打包时展开 Draco。动态镜球采用 64² × 6 CPU 探针，不含透明层、阴影和自定义 Shader。未拖动 IK 手柄。",
+      "tideDiff": {
+        "mae": 0.0016,
+        "pixelsOver2": 19,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0.0016,
+        "pixelsOver2": 35,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2914,
+            "pixelsOver2": 9972,
+            "pctOver16": 0.633
+          },
+          "baseline": {
+            "mae": 0.2948,
+            "pctOver16": 0.647,
+            "delta": -0.0034
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.2904,
+            "pixelsOver2": 10112,
+            "pctOver16": 0.643
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 1,
+            "environmentMap": "cube",
+            "environmentApproximations": 1,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.291,
+            "pixelsOver2": 9956,
+            "pctOver16": 0.633
+          },
+          "baseline": {
+            "mae": 0.2943,
+            "pctOver16": 0.647,
+            "delta": -0.0033
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.2899,
+            "pixelsOver2": 10095,
+            "pctOver16": 0.643
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 1,
+            "environmentMap": "cube",
+            "environmentApproximations": 1,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 197,
+      "sourceHash": "bf9196a74d04890d38956bf84d2ce3dea3c23d495b7c36b4203bbc42d4445a8a",
+      "changedLines": 0
+    },
+    {
+      "rank": 15,
+      "id": "webgl_animation_keyframes",
+      "label": "东京关键帧",
+      "goal": "核对建筑正反面、UV1 遮蔽、环境、动画和相机。",
+      "hint": "原生打包时展开 Draco。GPU 大气和光照使用同一模型。晴空、气溶胶和云层移动仅改变天空，保持环境快照。噪声滤波近似。",
+      "tideDiff": {
+        "mae": 0.0888,
+        "pixelsOver2": 3735,
+        "pctOver16": 0.184
+      },
+      "tideActionDiff": {
+        "mae": 0.0869,
+        "pixelsOver2": 3642,
+        "pctOver16": 0.176
+      },
+      "variantDiff": {
+        "clear": {
+          "mae": 0.0888,
+          "pixelsOver2": 3735,
+          "pctOver16": 0.184
+        },
+        "haze": {
+          "mae": 0.0888,
+          "pixelsOver2": 3735,
+          "pctOver16": 0.184
+        },
+        "wind": {
+          "mae": 0.0888,
+          "pixelsOver2": 3735,
+          "pctOver16": 0.184
+        },
+        "noao": {
+          "mae": 0.1115,
+          "pixelsOver2": 4018,
+          "pctOver16": 0.289
+        }
+      },
+      "focus": {
+        "天空": [
+          0,
+          0,
+          205,
+          100
+        ],
+        "建筑": [
+          260,
+          155,
+          480,
+          375
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "variants": {
+            "clear": {
+              "tick": 12,
+              "cloudCoverage": 0
+            },
+            "haze": {
+              "tick": 12,
+              "mieCoefficient": 0.009,
+              "mieDirectionalG": 0.85,
+              "rayleigh": 1.1
+            },
+            "wind": {
+              "tick": 12,
+              "time": 83
+            },
+            "noao": {
+              "tick": 12,
+              "aoMapIntensity": 0
+            }
+          },
+          "responses": {
+            "clear": {
+              "mae": 0.243,
+              "pixelsOver2": 11073,
+              "pctOver16": 0.666
+            },
+            "haze": {
+              "mae": 11.3413,
+              "pixelsOver2": 257268,
+              "pctOver16": 57.514
+            },
+            "wind": {
+              "mae": 0.3688,
+              "pixelsOver2": 18590,
+              "pctOver16": 0.819
+            },
+            "noao": {
+              "mae": 13.9797,
+              "pixelsOver2": 130001,
+              "pctOver16": 25.725
+            }
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.2408,
+            "pixelsOver2": 32007,
+            "pctOver16": 3.053
+          },
+          "baseline": {
+            "mae": 3.7847,
+            "pctOver16": 11.468,
+            "delta": -2.5439
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 1.2932,
+            "pixelsOver2": 31203,
+            "pctOver16": 3.169
+          },
+          "variants": {
+            "clear": {
+              "tick": 12,
+              "cloudCoverage": 0
+            },
+            "haze": {
+              "tick": 12,
+              "mieCoefficient": 0.009,
+              "mieDirectionalG": 0.85,
+              "rayleigh": 1.1
+            },
+            "wind": {
+              "tick": 12,
+              "time": 83
+            },
+            "noao": {
+              "tick": 12,
+              "aoMapIntensity": 0
+            }
+          },
+          "responses": {
+            "clear": {
+              "mae": 0.2502,
+              "pixelsOver2": 11430,
+              "pctOver16": 0.691
+            },
+            "haze": {
+              "mae": 11.3315,
+              "pixelsOver2": 257277,
+              "pctOver16": 57.44
+            },
+            "wind": {
+              "mae": 0.3791,
+              "pixelsOver2": 19121,
+              "pctOver16": 0.854
+            },
+            "noao": {
+              "mae": 13.9212,
+              "pixelsOver2": 130017,
+              "pctOver16": 25.725
+            }
+          },
+          "variantDiff": {
+            "clear": {
+              "mae": 1.2167,
+              "pixelsOver2": 30661,
+              "pctOver16": 3.053
+            },
+            "haze": {
+              "mae": 1.2977,
+              "pixelsOver2": 36564,
+              "pctOver16": 3.213
+            },
+            "wind": {
+              "mae": 1.2426,
+              "pixelsOver2": 31887,
+              "pctOver16": 3.053
+            },
+            "noao": {
+              "mae": 1.3863,
+              "pixelsOver2": 30137,
+              "pctOver16": 3.495
+            }
+          },
+          "regions": {
+            "天空": {
+              "mae": 0.0196,
+              "pixelsOver2": 18,
+              "pctOver16": 0
+            },
+            "建筑": {
+              "mae": 2.5805,
+              "pixelsOver2": 7897,
+              "pctOver16": 6.366
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "sky-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.1843,
+            "pixelsOver2": 29163,
+            "pctOver16": 2.907
+          },
+          "baseline": {
+            "mae": 3.7289,
+            "pctOver16": 11.252,
+            "delta": -2.5446
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 1.2408,
+            "pixelsOver2": 28435,
+            "pctOver16": 3.04
+          },
+          "variants": {
+            "clear": {
+              "cloudCoverage": 0,
+              "tick": 12
+            },
+            "haze": {
+              "mieCoefficient": 0.009,
+              "mieDirectionalG": 0.85,
+              "rayleigh": 1.1,
+              "tick": 12
+            },
+            "wind": {
+              "tick": 12,
+              "time": 83
+            },
+            "noao": {
+              "aoMapIntensity": 0,
+              "tick": 12
+            }
+          },
+          "responses": {
+            "clear": {
+              "mae": 0.2502,
+              "pixelsOver2": 11430,
+              "pctOver16": 0.691
+            },
+            "haze": {
+              "mae": 11.3315,
+              "pixelsOver2": 257277,
+              "pctOver16": 57.44
+            },
+            "wind": {
+              "mae": 0.3791,
+              "pixelsOver2": 19121,
+              "pctOver16": 0.854
+            },
+            "noao": {
+              "mae": 13.9438,
+              "pixelsOver2": 130011,
+              "pctOver16": 25.729
+            }
+          },
+          "variantDiff": {
+            "clear": {
+              "mae": 1.1602,
+              "pixelsOver2": 27817,
+              "pctOver16": 2.907
+            },
+            "haze": {
+              "mae": 1.2412,
+              "pixelsOver2": 33723,
+              "pctOver16": 3.067
+            },
+            "wind": {
+              "mae": 1.186,
+              "pixelsOver2": 29043,
+              "pctOver16": 2.907
+            },
+            "noao": {
+              "mae": 1.3066,
+              "pixelsOver2": 26839,
+              "pctOver16": 3.263
+            }
+          },
+          "regions": {
+            "天空": {
+              "mae": 0.0196,
+              "pixelsOver2": 18,
+              "pctOver16": 0
+            },
+            "建筑": {
+              "mae": 2.4613,
+              "pixelsOver2": 7296,
+              "pctOver16": 5.965
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "sky-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 99,
+      "sourceHash": "11703edf823bf003af6e21033a7af739b5625c81a04caaa5adf5c977b10ab392",
+      "changedLines": 0
+    },
+    {
+      "rank": 16,
+      "id": "webgl_materials_normalmap",
+      "label": "法线与后处理",
+      "goal": "核对法线贴图开关前后的明暗变化，保留场景、漂白旁路、颜色校正、输出和 FXAA 五个环节。",
+      "hint": "后处理使用 Tide3D 模块。FXAA 为近似实现。",
+      "tideDiff": {
+        "mae": 0.0513,
+        "pixelsOver2": 18,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0.0407,
+        "pixelsOver2": 18,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "normalMap",
+          "effectDiff": {
+            "mae": 0.3275,
+            "pixelsOver2": 16353,
+            "pctOver16": 0.002
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1347,
+            "pixelsOver2": 4580,
+            "pctOver16": 0.074
+          },
+          "baseline": {
+            "mae": 0.1347,
+            "pctOver16": 0.074,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "normalMap",
+          "effectDiff": {
+            "mae": 0.3282,
+            "pixelsOver2": 16210,
+            "pctOver16": 0.002
+          },
+          "offDiff": {
+            "mae": 0.1223,
+            "pixelsOver2": 4388,
+            "pctOver16": 0.074
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.108,
+            "pixelsOver2": 4524,
+            "pctOver16": 0.074
+          },
+          "baseline": {
+            "mae": 0.108,
+            "pctOver16": 0.074,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "normalMap",
+          "effectDiff": {
+            "mae": 0.3285,
+            "pixelsOver2": 16295,
+            "pctOver16": 0.002
+          },
+          "offDiff": {
+            "mae": 0.0964,
+            "pixelsOver2": 4340,
+            "pctOver16": 0.074
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        }
+      ],
+      "lines": 172,
+      "sourceHash": "5d8f60caec18ee59f03b595c6905c5a8a224522f37fa26f95a5611b9437680f4",
+      "changedLines": 0
+    },
+    {
+      "rank": 17,
+      "id": "webgl_materials_texture_filters",
+      "label": "纹理过滤",
+      "goal": "核对左右两次裁剪绘制、近处纹理和远处地板的 Mip 过滤。",
+      "hint": "自动 Mip 生成和缩小过滤存在后端差异。画面对照仅覆盖本例的纹理、采样器与视角。",
+      "tideDiff": {
+        "mae": 0.0796,
+        "pixelsOver2": 1,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0836,
+            "pixelsOver2": 35,
+            "pctOver16": 0.008
+          },
+          "baseline": {
+            "mae": 0.0836,
+            "pctOver16": 0.008,
+            "delta": 0
+          },
+          "sameAction": true,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0285,
+            "pixelsOver2": 44,
+            "pctOver16": 0.008
+          },
+          "baseline": {
+            "mae": 0.0285,
+            "pctOver16": 0.008,
+            "delta": 0
+          },
+          "sameAction": true,
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        }
+      ],
+      "lines": 173,
+      "sourceHash": "761da5a03bc502d2737ac6081406a8694e6bd8df9fedd14a02d8744b8176ea14",
+      "changedLines": 0
+    },
+    {
+      "rank": 18,
+      "id": "webgl_shadowmap_pointlight",
+      "label": "双点光阴影",
+      "goal": "核对两盏移动点光、镂空球和三件受影物体，关闭两盏灯的阴影观察遮挡响应。",
+      "hint": "两盏点光共用 12 层预算，每盏六面，PCF 为近似。换序、熄灭、接缝和回收另做 GPU 专测。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "castShadow",
+          "effectDiff": {
+            "mae": 6.1755,
+            "pixelsOver2": 170073,
+            "pctOver16": 22.47
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4803,
+            "pixelsOver2": 39211,
+            "pctOver16": 0.7
+          },
+          "baseline": {
+            "mae": 0.4803,
+            "pctOver16": 0.7,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "castShadow",
+          "effectDiff": {
+            "mae": 6.1708,
+            "pixelsOver2": 170019,
+            "pctOver16": 22.444
+          },
+          "offDiff": {
+            "mae": 0.0292,
+            "pixelsOver2": 176,
+            "pctOver16": 0.036
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4803,
+            "pixelsOver2": 39211,
+            "pctOver16": 0.7
+          },
+          "baseline": {
+            "mae": 0.4803,
+            "pctOver16": 0.7,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "castShadow",
+          "effectDiff": {
+            "mae": 6.1708,
+            "pixelsOver2": 170019,
+            "pctOver16": 22.444
+          },
+          "offDiff": {
+            "mae": 0.0292,
+            "pixelsOver2": 176,
+            "pctOver16": 0.036
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 151,
+      "sourceHash": "31eba24e5b1cad0713afeab9d51c538188760b4b6dfc2f7e5d60a117bf6d45ff",
+      "changedLines": 0
+    },
+    {
+      "rank": 19,
+      "id": "webgl_sprites",
+      "label": "精灵与 HUD",
+      "goal": "核对场景中的 200 个精灵、正交叠加的 5 个精灵以及旋转响应。",
+      "hint": "按对象排序并合成透明层。对照覆盖本例的中心、缩放和材质组合。",
+      "tideDiff": {
+        "mae": 0.0422,
+        "pixelsOver2": 2637,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "spritePixels": {
+            "world": [
+              9355,
+              8365,
+              9122,
+              10617
+            ],
+            "hud": [
+              8021,
+              8021,
+              8021,
+              8021,
+              8024
+            ],
+            "pass": true
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0701,
+            "pixelsOver2": 3749,
+            "pctOver16": 0
+          },
+          "baseline": {
+            "mae": 0.0701,
+            "pctOver16": 0,
+            "delta": 0
+          },
+          "sameAction": true,
+          "spritePixels": {
+            "world": [
+              9341,
+              8351,
+              9077,
+              10590
+            ],
+            "hud": [
+              8021,
+              8021,
+              8021,
+              8021,
+              8024
+            ],
+            "pass": true
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0306,
+            "pixelsOver2": 990,
+            "pctOver16": 0
+          },
+          "baseline": {
+            "mae": 0.0306,
+            "pctOver16": 0,
+            "delta": 0
+          },
+          "sameAction": true,
+          "spritePixels": {
+            "world": [
+              9360,
+              8365,
+              9111,
+              10619
+            ],
+            "hud": [
+              8021,
+              8021,
+              8021,
+              8021,
+              8024
+            ],
+            "pass": true
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        }
+      ],
+      "lines": 209,
+      "sourceHash": "e532443ad7acaa4ecba94e9536874d2c29187e39f636f43ac957034fe80820af",
+      "changedLines": 0
+    },
+    {
+      "rank": 20,
+      "id": "webgl_clipping",
+      "label": "局部裁剪",
+      "goal": "检查裁剪后的网格、投影和关闭裁剪后的恢复。",
+      "hint": "额外 GPU 测试覆盖全局裁剪。本图使用局部平面。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "localClippingEnabled",
+          "effectDiff": {
+            "mae": 9.3249,
+            "pixelsOver2": 44162,
+            "pctOver16": 10.728
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0594,
+            "pixelsOver2": 1687,
+            "pctOver16": 0.209
+          },
+          "baseline": {
+            "mae": 0.0594,
+            "pctOver16": 0.209,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "localClippingEnabled",
+          "effectDiff": {
+            "mae": 9.322,
+            "pixelsOver2": 44135,
+            "pctOver16": 10.722
+          },
+          "actionDiff": {
+            "mae": 0.0922,
+            "pixelsOver2": 2965,
+            "pctOver16": 0.295
+          },
+          "offDiff": {
+            "mae": 0.0942,
+            "pixelsOver2": 2629,
+            "pctOver16": 0.318
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 1,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0594,
+            "pixelsOver2": 1687,
+            "pctOver16": 0.209
+          },
+          "baseline": {
+            "mae": 0.0594,
+            "pctOver16": 0.209,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "localClippingEnabled",
+          "effectDiff": {
+            "mae": 9.322,
+            "pixelsOver2": 44135,
+            "pctOver16": 10.722
+          },
+          "actionDiff": {
+            "mae": 0.0922,
+            "pixelsOver2": 2965,
+            "pctOver16": 0.295
+          },
+          "offDiff": {
+            "mae": 0.0942,
+            "pixelsOver2": 2629,
+            "pctOver16": 0.318
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 1,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 228,
+      "sourceHash": "a2c8a7af45c9fce2447ce99c8d17acdb81c58e10bc297a32c0a70ebdbf5faf02",
+      "changedLines": 0
+    },
+    {
+      "rank": 21,
+      "id": "webgl_buffergeometry_drawrange",
+      "label": "动态连线",
+      "goal": "检查活动范围内的 500 个点和逐帧变化的连线数量。",
+      "hint": "单像素实线使用原生 LineList。细线采样图案和边缘仍有差异。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "focus": {
+        "线段": [
+          280,
+          150,
+          488,
+          358
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 2.4742,
+            "pixelsOver2": 36239,
+            "pctOver16": 6.725
+          },
+          "baseline": {
+            "mae": 2.7779,
+            "pctOver16": 7.499,
+            "delta": -0.3037
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 2.582,
+            "pixelsOver2": 37969,
+            "pctOver16": 7.042
+          },
+          "regions": {
+            "线段": {
+              "mae": 12.3787,
+              "pixelsOver2": 20464,
+              "pctOver16": 33.233
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 2.4742,
+            "pixelsOver2": 36239,
+            "pctOver16": 6.725
+          },
+          "baseline": {
+            "mae": 2.7779,
+            "pctOver16": 7.499,
+            "delta": -0.3037
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 2.582,
+            "pixelsOver2": 37969,
+            "pctOver16": 7.042
+          },
+          "regions": {
+            "线段": {
+              "mae": 12.3787,
+              "pixelsOver2": 20464,
+              "pctOver16": 33.233
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 263,
+      "sourceHash": "ea2f86d99891f21e4def927343c88916cd8986cf724fef9529592d6af964b394",
+      "changedLines": 0
+    },
+    {
+      "rank": 22,
+      "id": "webgl_instancing_dynamic",
+      "label": "动态实例",
+      "goal": "核对 10,000 个方块、首个实例的变换和贴图。",
+      "hint": "室内探针使用线性 HDR 与 GGX 预滤波。固定帧未覆盖 3 秒后的定时过渡。",
+      "tideDiff": {
+        "mae": 0.0001,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0.0001,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.152,
+            "pixelsOver2": 30352,
+            "pctOver16": 1.22
+          },
+          "baseline": {
+            "mae": 1.152,
+            "pctOver16": 1.22,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 1.1602,
+            "pixelsOver2": 30583,
+            "pctOver16": 1.254
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.1519,
+            "pixelsOver2": 30343,
+            "pctOver16": 1.22
+          },
+          "baseline": {
+            "mae": 1.1519,
+            "pctOver16": 1.22,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 1.1602,
+            "pixelsOver2": 30579,
+            "pctOver16": 1.255
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube-hdr",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 194,
+      "sourceHash": "76afd943244d13983dbda73ed46dd68022edd7ae3f9e3b02ef1b0ce47af5402b",
+      "changedLines": 0
+    },
+    {
+      "rank": 23,
+      "id": "webgl_points_sprites",
+      "label": "点精灵",
+      "goal": "核对五层共 50,000 个点、雪花纹理和指针移动后的镜头变化。",
+      "hint": "点精灵通过面向相机的四边形绘制，边缘覆盖和加色混合可能有差异。",
+      "tideDiff": {
+        "mae": 0.0001,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "map",
+          "effectDiff": {
+            "mae": 50.5314,
+            "pixelsOver2": 222863,
+            "pctOver16": 55.049
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4504,
+            "pixelsOver2": 15017,
+            "pctOver16": 0.462
+          },
+          "baseline": {
+            "mae": 0.471,
+            "pctOver16": 0.468,
+            "delta": -0.0206
+          },
+          "sameAction": true,
+          "effect": "map",
+          "effectDiff": {
+            "mae": 50.7903,
+            "pixelsOver2": 222948,
+            "pctOver16": 55.12
+          },
+          "offDiff": {
+            "mae": 0.8293,
+            "pixelsOver2": 4891,
+            "pctOver16": 1.19
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4504,
+            "pixelsOver2": 15018,
+            "pctOver16": 0.462
+          },
+          "baseline": {
+            "mae": 0.471,
+            "pctOver16": 0.468,
+            "delta": -0.0206
+          },
+          "sameAction": true,
+          "effect": "map",
+          "effectDiff": {
+            "mae": 50.7903,
+            "pixelsOver2": 222948,
+            "pctOver16": 55.12
+          },
+          "offDiff": {
+            "mae": 0.8293,
+            "pixelsOver2": 4891,
+            "pctOver16": 1.19
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 186,
+      "sourceHash": "3e28371564fba9f2fd65234a6a5ff00b57032e1737b56ad763adebc6b654ca7b",
+      "changedLines": 0
+    },
+    {
+      "rank": 24,
+      "id": "webgl_geometry_terrain_raycast",
+      "label": "地形拾取",
+      "goal": "核对高程、地表纹理和指针命中位置。",
+      "hint": "只覆盖指定拾取动作。",
+      "tideDiff": {
+        "mae": 0.0269,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0.0269,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1879,
+            "pixelsOver2": 6685,
+            "pctOver16": 0.267
+          },
+          "baseline": {
+            "mae": 0.1879,
+            "pctOver16": 0.267,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.1887,
+            "pixelsOver2": 6696,
+            "pctOver16": 0.271
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2096,
+            "pixelsOver2": 6697,
+            "pctOver16": 0.267
+          },
+          "baseline": {
+            "mae": 0.2096,
+            "pctOver16": 0.267,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.2103,
+            "pixelsOver2": 6708,
+            "pctOver16": 0.271
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 227,
+      "sourceHash": "1dd4eeafd3e34ceb5baea93fb588df704347c310298c7039d8816421e67df461",
+      "changedLines": 0
+    },
+    {
+      "rank": 25,
+      "id": "webgl_tsl_instancing",
+      "label": "TSL 实例",
+      "goal": "检查 1,000 个模型的颜色、变换和观察方向。",
+      "hint": "WebGLNodesHandler 入口使用 Tide3D 节点翻译器。只覆盖可翻译的表达式。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 1,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.8173,
+            "pixelsOver2": 22372,
+            "pctOver16": 2.507
+          },
+          "baseline": {
+            "mae": 0.8173,
+            "pctOver16": 2.507,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.8197,
+            "pixelsOver2": 21550,
+            "pctOver16": 2.564
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 1,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.8173,
+            "pixelsOver2": 22372,
+            "pctOver16": 2.507
+          },
+          "baseline": {
+            "mae": 0.8173,
+            "pctOver16": 2.507,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.8197,
+            "pixelsOver2": 21550,
+            "pctOver16": 2.564
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 1,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 330,
+      "sourceHash": "4e3d3f1651fb4f4d6747872ed9ecf996123b29c8ff76c02f9a5537baf88474ac",
+      "changedLines": 0
+    },
+    {
+      "rank": 26,
+      "id": "webgpu_materials_basic",
+      "label": "立方体反射",
+      "goal": "核对立方体天空与 500 个反射球的方向。",
+      "hint": "天空和镜面直接采样同一立方体。核对镜面轮廓、远处高频细节与接缝。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2554,
+            "pixelsOver2": 10709,
+            "pctOver16": 0.105
+          },
+          "baseline": {
+            "mae": 0.2554,
+            "pctOver16": 0.105,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.2558,
+            "pixelsOver2": 10634,
+            "pctOver16": 0.105
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2554,
+            "pixelsOver2": 10709,
+            "pctOver16": 0.105
+          },
+          "baseline": {
+            "mae": 0.2554,
+            "pctOver16": 0.105,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.2558,
+            "pixelsOver2": 10634,
+            "pctOver16": 0.105
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "cube",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 143,
+      "sourceHash": "1d94771c967369f10a37a611facfda9812fc7d75f2756cf456172f33a92a60e3",
+      "changedLines": 0
+    },
+    {
+      "rank": 27,
+      "id": "webgpu_rtt",
+      "label": "WebGPU 离屏渲染",
+      "goal": "核对旋转立方体的离屏纹理、全屏四边形和指针驱动的饱和度与色相。",
+      "hint": "支持本例用到的纹理、uniform、饱和度和色相等 TSL 子集。Inspector 为参数代理。",
+      "tideDiff": {
+        "mae": 0.0002,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0.0001,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0078,
+            "pixelsOver2": 0,
+            "pctOver16": 0
+          },
+          "baseline": {
+            "mae": 0.0078,
+            "pctOver16": 0,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.0073,
+            "pixelsOver2": 0,
+            "pctOver16": 0
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0079,
+            "pixelsOver2": 0,
+            "pctOver16": 0
+          },
+          "baseline": {
+            "mae": 0.0079,
+            "pctOver16": 0,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.0073,
+            "pixelsOver2": 0,
+            "pctOver16": 0
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0
+          }
+        }
+      ],
+      "lines": 98,
+      "sourceHash": "cb0e8ec189873fea8ce0662b2ec6989b97f5710a8c7cb3a257fad5ae18d4b233",
+      "changedLines": 0
+    },
+    {
+      "rank": 28,
+      "id": "webgpu_lights_dynamic",
+      "label": "动态灯光",
+      "goal": "从两盏点光增加至 16 盏，检查灯数、位置与相机响应。",
+      "hint": "DynamicLighting 支持 64 盏无阴影点光。调用原例的加灯命令 14 次。Inspector 为参数代理，未测编译次数。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          },
+          "witness": [
+            {
+              "pointLights": 2
+            },
+            {
+              "pointLights": 16
+            }
+          ]
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.8635,
+            "pixelsOver2": 22490,
+            "pctOver16": 0.678
+          },
+          "baseline": {
+            "mae": 0.8635,
+            "pctOver16": 0.678,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.7458,
+            "pixelsOver2": 23554,
+            "pctOver16": 0.17
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          },
+          "witness": [
+            {
+              "pointLights": 2,
+              "dynamicPoints": 2
+            },
+            {
+              "pointLights": 16,
+              "dynamicPoints": 16
+            }
+          ]
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.8635,
+            "pixelsOver2": 22490,
+            "pctOver16": 0.678
+          },
+          "baseline": {
+            "mae": 0.8635,
+            "pctOver16": 0.678,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.7458,
+            "pixelsOver2": 23554,
+            "pctOver16": 0.17
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          },
+          "witness": [
+            {
+              "pointLights": 2,
+              "dynamicPoints": 2
+            },
+            {
+              "pointLights": 16,
+              "dynamicPoints": 16
+            }
+          ]
+        }
+      ],
+      "lines": 291,
+      "sourceHash": "1dffbb60c99714fc8b62c38d63a34ef54d7b29b1a08c5d350063ce5c3d6becc5",
+      "changedLines": 0
+    },
+    {
+      "rank": 29,
+      "id": "webgpu_compute_particles",
+      "label": "GPU 粒子",
+      "goal": "核对 20 万个粒子、两次指针命中和两步重力更新。",
+      "hint": "同索引 vec3 存储节点合并为 GPU 调度。4× MSAA 下圆形边缘使用 Alpha 到覆盖，细看重叠处。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "focus": {
+        "圆形边缘": [
+          292,
+          352,
+          476,
+          508
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          },
+          "witness": [
+            {
+              "dispatches": 12,
+              "particles": 200000
+            },
+            {
+              "dispatches": 16,
+              "particles": 200000,
+              "pointer": [
+                485,
+                185
+              ]
+            }
+          ]
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0619,
+            "pixelsOver2": 412,
+            "pctOver16": 0.001
+          },
+          "baseline": {
+            "mae": 0.1258,
+            "pctOver16": 0.189,
+            "delta": -0.0639
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.062,
+            "pixelsOver2": 419,
+            "pctOver16": 0.001
+          },
+          "hitDiff": {
+            "mae": 2.5047,
+            "pixelsOver2": 42684,
+            "pctOver16": 7.312
+          },
+          "regions": {
+            "圆形边缘": {
+              "mae": 0.0425,
+              "pixelsOver2": 3,
+              "pctOver16": 0.003
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 1,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          },
+          "witness": [
+            {
+              "dispatches": 12,
+              "particles": 200000
+            },
+            {
+              "dispatches": 16,
+              "particles": 200000,
+              "pointer": [
+                485,
+                185
+              ]
+            }
+          ]
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.0619,
+            "pixelsOver2": 412,
+            "pctOver16": 0.001
+          },
+          "baseline": {
+            "mae": 0.1258,
+            "pctOver16": 0.189,
+            "delta": -0.0639
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.062,
+            "pixelsOver2": 419,
+            "pctOver16": 0.001
+          },
+          "hitDiff": {
+            "mae": 2.5047,
+            "pixelsOver2": 42684,
+            "pctOver16": 7.312
+          },
+          "regions": {
+            "圆形边缘": {
+              "mae": 0.0425,
+              "pixelsOver2": 3,
+              "pctOver16": 0.003
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 1,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          },
+          "witness": [
+            {
+              "dispatches": 13,
+              "particles": 200000
+            },
+            {
+              "dispatches": 17,
+              "particles": 200000,
+              "pointer": [
+                485,
+                185
+              ]
+            }
+          ]
+        }
+      ],
+      "lines": 245,
+      "sourceHash": "2d7a6c018bb3e339a506a6aa6bad8f31750d1c980d6fff1a668f4f5ecf46d8e0",
+      "changedLines": 0
+    },
+    {
+      "rank": 30,
+      "id": "webgpu_skinning_instancing",
+      "label": "实例蒙皮与景深",
+      "goal": "检查 30 个实例、逐帧关节姿态、材质振荡和深度模糊开关。",
+      "hint": "共用一套骨骼，离屏颜色的 Alpha 存储视距。关闭效果时直接绘制相机画面。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideOffDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effect": "gaussianBlur",
+          "effectDiff": {
+            "mae": 2.0337,
+            "pixelsOver2": 26771,
+            "pctOver16": 4.582
+          },
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.5861,
+            "pixelsOver2": 16814,
+            "pctOver16": 1.556
+          },
+          "baseline": {
+            "mae": 0.5861,
+            "pctOver16": 1.556,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "gaussianBlur",
+          "effectDiff": {
+            "mae": 2.0976,
+            "pixelsOver2": 27281,
+            "pctOver16": 4.69
+          },
+          "actionDiff": {
+            "mae": 0.5789,
+            "pixelsOver2": 16573,
+            "pctOver16": 1.537
+          },
+          "offDiff": {
+            "mae": 0.4407,
+            "pixelsOver2": 5827,
+            "pctOver16": 1.045
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.5861,
+            "pixelsOver2": 16814,
+            "pctOver16": 1.556
+          },
+          "baseline": {
+            "mae": 0.5861,
+            "pctOver16": 1.556,
+            "delta": 0
+          },
+          "sameAction": true,
+          "effect": "gaussianBlur",
+          "effectDiff": {
+            "mae": 2.0976,
+            "pixelsOver2": 27281,
+            "pctOver16": 4.69
+          },
+          "actionDiff": {
+            "mae": 0.5789,
+            "pixelsOver2": 16573,
+            "pctOver16": 1.537
+          },
+          "offDiff": {
+            "mae": 0.4407,
+            "pixelsOver2": 5827,
+            "pctOver16": 1.045
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0
+          }
+        }
+      ],
+      "lines": 144,
+      "sourceHash": "dd0c436b5dcb5fa1e98cff9917fbc2a648a7f4d4d2f133ab3487fff76bef2bf2",
+      "changedLines": 0
+    },
+    {
+      "rank": 31,
+      "id": "webgpu_tsl_earth",
+      "label": "TSL 地球",
+      "goal": "比较昼夜边界、凹凸高光、云层和大气边缘。",
+      "hint": "本例使用自定义逐片元表达式，仅验证直接光照。Standard 和 Phong 表面节点的阴影另做专项对照。",
+      "tideDiff": {
+        "mae": 0.0247,
+        "pixelsOver2": 130,
+        "pctOver16": 0.001
+      },
+      "tideActionDiff": {
+        "mae": 0.0264,
+        "pixelsOver2": 114,
+        "pctOver16": 0.001
+      },
+      "focus": {
+        "昼夜交界": [
+          248,
+          128,
+          520,
+          384
+        ]
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.6236,
+            "pixelsOver2": 21047,
+            "pctOver16": 1.062
+          },
+          "baseline": {
+            "mae": 0.7375,
+            "pctOver16": 1.055,
+            "delta": -0.1139
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.6391,
+            "pixelsOver2": 21855,
+            "pctOver16": 1.069
+          },
+          "regions": {
+            "昼夜交界": {
+              "mae": 2.4066,
+              "pixelsOver2": 13312,
+              "pctOver16": 4.278
+            }
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 2,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.6197,
+            "pixelsOver2": 20946,
+            "pctOver16": 1.063
+          },
+          "baseline": {
+            "mae": 0.7387,
+            "pctOver16": 1.057,
+            "delta": -0.119
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.6344,
+            "pixelsOver2": 21792,
+            "pctOver16": 1.074
+          },
+          "regions": {
+            "昼夜交界": {
+              "mae": 2.3869,
+              "pixelsOver2": 13240,
+              "pctOver16": 4.293
+            }
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 1,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 2,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 177,
+      "sourceHash": "c14f66e9b0654599e942fe795825fc370157f438c8ef411713b8918f47690ed9",
+      "changedLines": 0
+    },
+    {
+      "rank": 32,
+      "id": "webgpu_performance_renderbundle",
+      "label": "绘制指令组",
+      "goal": "核对 4,001 个网格与实例的画面。",
+      "hint": "保留 BundleGroup 的遍历和失效标记，按常规绘制提交，未实现 GPU 指令复用。",
+      "tideDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "tideActionDiff": {
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      },
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "camera": {
+            "tick": 12
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.3058,
+            "pixelsOver2": 13283,
+            "pctOver16": 0.994
+          },
+          "baseline": {
+            "mae": 0.3058,
+            "pctOver16": 0.994,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.5619,
+            "pixelsOver2": 17026,
+            "pctOver16": 1.87
+          },
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.3058,
+            "pixelsOver2": 13283,
+            "pctOver16": 0.994
+          },
+          "baseline": {
+            "mae": 0.3058,
+            "pctOver16": 0.994,
+            "delta": 0
+          },
+          "sameAction": true,
+          "actionDiff": {
+            "mae": 0.5619,
+            "pixelsOver2": 17026,
+            "pctOver16": 1.87
+          },
+          "surface": true,
+          "offscreenFrames": 0,
+          "camera": {
+            "tick": 12,
+            "samples": 4,
+            "alphaToCoverage": 0,
+            "nodeSurfaceMeshes": 0,
+            "nodeProgramMeshes": 0,
+            "nodeShaderMeshes": 0,
+            "environmentBakes": 0,
+            "environmentMap": "none",
+            "environmentApproximations": 0,
+            "physicalApproximations": 0
+          }
+        }
+      ],
+      "lines": 259,
+      "sourceHash": "ae4dad59bbd83ea3705f83964aa71ed0ba999203aefb73d7e63a274cce370692",
+      "changedLines": 0
+    }
+  ]
+}

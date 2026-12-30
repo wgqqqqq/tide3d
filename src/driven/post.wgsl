@@ -57,3 +57,9 @@ fn filmic(c:vec3f)->vec3f {
     }
     return vec4f(color,1.);
 }
+
+// Adjacent mip views are disjoint. At even sizes the linear sampler
+// averages exactly four source texels, including highlights above white.
+@fragment fn downsample(p:Pixel)->@location(0) vec4f {
+    return textureSampleLevel(source,bilinear,p.uv,0.);
+}

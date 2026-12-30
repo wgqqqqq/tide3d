@@ -114,9 +114,19 @@ export async function captureWeb(dir, bundle, reference, profile, html) {
   }
 }
 
-export async function frameDiff(page, a, b, width = 1280, height = 800) {
+export async function frameDiff(
+  page,
+  a,
+  b,
+  width = 1280,
+  height = 800,
+  rect = [0, 0, width, height],
+) {
   return page.evaluate(
-    async ({ files, width, height }) => {
+    async ({ files, width, height, rect }) => {
+      const [x, y, right, bottom] = rect;
+      if (x < 0 || y < 0 || right > width || bottom > height || right <= x || bottom <= y)
+        throw Error('Invalid capture region');
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const pixels = await Promise.all(
@@ -129,7 +139,7 @@ export async function frameDiff(page, a, b, width = 1280, height = 800) {
           canvas.width = img.width;
           canvas.height = img.height;
           ctx.drawImage(img, 0, 0);
-          return ctx.getImageData(0, 0, img.width, img.height).data;
+          return ctx.getImageData(x, y, right - x, bottom - y).data;
         }),
       );
       let total = 0,
@@ -145,13 +155,13 @@ export async function frameDiff(page, a, b, width = 1280, height = 800) {
         if (max > 2) different++;
         if (max > 16) large++;
       }
-      const n = canvas.width * canvas.height;
+      const n = (right - x) * (bottom - y);
       return {
         mae: +(total / (n * 3)).toFixed(4),
         pixelsOver2: different,
         pctOver16: +((100 * large) / n).toFixed(3),
       };
     },
-    { width, height, files: [a, b].map((p) => read(p).toString('base64')) },
+    { width, height, rect, files: [a, b].map((p) => read(p).toString('base64')) },
   );
 }

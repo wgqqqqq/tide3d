@@ -16,6 +16,7 @@ import { controls } from './panel.js';
 import {
   EffectComposer,
   effect,
+  variations,
   assets,
   onDemand,
   bloom,
@@ -179,7 +180,6 @@ observe({
     WebGPUCoordinateSystem,
   },
 });
-const variations = effect === 'strength' ? ['threshold', 'tint', 'neutral'] : [];
 let first = true,
   offCaptured = false;
 root.__step = () => {
@@ -197,7 +197,7 @@ root.__step = () => {
   }
   if (frame === 12 && variations.length) {
     const capture = variations.shift();
-    const params = root.bloomVariant(capture);
+    const params = root.renderVariant(capture);
     root.__tideReplayProbe = { capture, params, frame, done: false };
     return;
   }

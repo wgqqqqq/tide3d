@@ -145,6 +145,9 @@ impl BatchRenderer {
     /// texture views supply coat normals, two factors and alpha. Words
     /// 106/107 select transmission R and thickness G (default), coat R (1),
     /// coat roughness G (2), intensity A (3), or specular RGB (4/5 linear/sRGB).
+    /// Physical surfaces use word 56 for dispersion with Phong disabled (word 59 = 0).
+    /// Word 57 selects double-sided glass (1) and two transparent draws (2).
+    /// A negative sign reverses the winding for a mirrored model.
     /// Words 60..92 hold UV transforms, 92..108 the four physical controls.
     pub fn physical_maps(
         &mut self,

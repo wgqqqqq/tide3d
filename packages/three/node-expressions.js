@@ -35,6 +35,33 @@ export class NodeExpression {
   dot(x) {
     return call('dot', this, x);
   }
+  fract() {
+    return fract(this);
+  }
+  floor() {
+    return floor(this);
+  }
+  ceil() {
+    return ceil(this);
+  }
+  sqrt() {
+    return sqrt(this);
+  }
+  pow2() {
+    return pow2(this);
+  }
+  length() {
+    return length(this);
+  }
+  saturate() {
+    return saturate(this);
+  }
+  mix(a, b) {
+    return mix(a, b, this);
+  }
+  step(edge) {
+    return step(edge, this);
+  }
   abs() {
     return call('abs', this);
   }
@@ -121,6 +148,15 @@ export const vec2 = (...x) => call('vec2', ...x);
 export const vec3 = (...x) => call('vec3', ...x);
 export const vec4 = (...x) => call('vec4', ...x);
 export const uv = () => call('uv');
+export const fract = (x) => call('fract', x);
+export const floor = (x) => call('floor', x);
+export const ceil = (x) => call('ceil', x);
+export const sqrt = (x) => call('sqrt', x);
+export const pow2 = (x) => asNode(x).mul(x);
+export const dot = (a, b) => call('dot', a, b);
+export const length = (x) => call('length', x);
+export const clamp = (x, low = 0, high = 1) => call('clamp', x, low, high);
+export const saturate = (x) => clamp(x);
 export const abs = (x) => call('abs', x);
 export const sin = (x) => call('sin', x);
 export const cos = (x) => call('cos', x);

@@ -69,7 +69,9 @@ const PLANE_TAG: f32 = 16_777_222.;
 const DECAY_TAG: f32 = 16_777_224.;
 const HEMISPHERE_TAG: f32 = 16_777_226.;
 const DYNAMIC_POINT_TAG: f32 = 16_777_228.;
+const NODE_TAG: f32 = 16_777_238.;
 const COVERAGE_TAG: f32 = 16_777_230.;
+const ATMOSPHERE_TAG: f32 = 16_777_240.;
 const SORT_DEPTH_TAG: f32 = 16_777_232.;
 
 fn clip_plane(
@@ -138,11 +140,70 @@ fn view_projections(
             rows = tail;
             continue;
         }
+        if let [NODE_TAG, slot, count, 0., 0., 0., tail @ ..] = rows {
+            if slot.fract() != 0.
+                || *slot < 0.
+                || *slot as usize >= materials
+                || count.fract() != 0.
+                || !(1. ..=48.).contains(count)
+            {
+                return Err("Invalid node program header".into());
+            }
+            let i = *slot as usize;
+            let info = &mut host.material_view[i / 32][i % 32];
+            if *info & 0xffff_0003 != 0 {
+                return Err("Conflicting node material metadata".into());
+            }
+            let (code, tail) = tail
+                .split_at_checked(*count as usize * 6)
+                .ok_or("Truncated node program")?;
+            // Only ordinary surfaces use these two bytes. Mirror and
+            // refraction modes keep reflectivity and refraction ratio.
+            *info |= ((host.node_program.len() as u32) << 16) | ((*count as u32) << 24);
+            for (pc, &[op, a, b, c, d, padding]) in code.as_chunks::<6>().0.iter().enumerate() {
+                let arity = match op as u32 {
+                    0..=6 => 0,
+                    7 | 18..=29 | 40..=43 => 1,
+                    9..=17 | 30..=31 => 2,
+                    8 | 32..=34 => 3,
+                    _ => return Err("Unknown node instruction".into()),
+                };
+                let valid_operands = match op as u32 {
+                    0 => true,
+                    7 => b.fract() == 0. && (0. ..=255.).contains(&b) && c == 0.,
+                    40 => matches!(b, 1. | 3. | 4.) && c == 0.,
+                    41..=43 => b == 1. && c == 0.,
+                    _ => [a, b, c][arity..].iter().all(|&x| x == 0.),
+                };
+                if op < 0.
+                    || !valid_operands
+                    || (op != 0. && d != 0.)
+                    || op.fract() != 0.
+                    || padding != 0.
+                    || [a, b, c][..arity]
+                        .iter()
+                        .any(|&x| x.fract() != 0. || x < 0. || x >= pc as f32)
+                {
+                    return Err("Invalid node instruction".into());
+                }
+                if op == 0. {
+                    host.node_program.push([0.; 4]);
+                    host.node_program.push([a, b, c, d]);
+                } else {
+                    host.node_program.push([op, a, b, c]);
+                }
+            }
+            if host.node_program.len() > 128 {
+                return Err("Node programs exceed 128 vec4 rows per view".into());
+            }
+            rows = tail;
+            continue;
+        }
         if let [COVERAGE_TAG, slot, flags, 0., 0., 0., tail @ ..] = rows {
             if slot.fract() != 0.
                 || *slot < 0.
                 || *slot as usize >= materials
-                || !matches!(*flags, 1. | 2. | 3. | 6. | 7.)
+                || !matches!(*flags, 1. | 2. | 3. | 6. | 7. | 8. | 9.)
                 || ((*flags as u32 & 1) != 0 && (host.single_sample || host.depth_alpha))
             {
                 return Err("Invalid material coverage".into());
@@ -247,6 +308,16 @@ fn view_projections(
                 | (((strength * 255.).round() as u32) << 16)
                 | (((ratio * 255.).round() as u32) << 24);
             first += n;
+            rows = tail;
+            continue;
+        }
+        if let [ATMOSPHERE_TAG, 0., rest @ ..] = rows {
+            let (sky, tail) = rest.split_at_checked(28).ok_or("Truncated atmosphere")?;
+            if host.atmosphere[6][1] != 0. {
+                return Err("Duplicate atmosphere".into());
+            }
+            host.atmosphere =
+                crate::Atmosphere::validate(sky.as_chunks::<4>().0.try_into().unwrap())?;
             rows = tail;
             continue;
         }
@@ -383,7 +454,9 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                 | DECAY_TAG
                 | HEMISPHERE_TAG
                 | DYNAMIC_POINT_TAG
+                | NODE_TAG
                 | COVERAGE_TAG
+                | ATMOSPHERE_TAG
                 | SORT_DEPTH_TAG
         ) {
             extra = &lights[lights.len() - (rows.len() + 1) * 6..];
@@ -425,6 +498,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     app.shadows = false;
     let mut host = HostView {
         less_equal_depth: true,
+        depth_only_layer: app.background == 0x0100_0000,
         exposure,
         neutral,
         linear_target,
@@ -827,6 +901,34 @@ mod tests {
         assert_eq!(app.materials[2].metallic, 0.25);
         rows[4] = 3072.;
         assert!(decode(&mut app, &[0.; 56], &rows).is_err());
+    }
+
+    #[test]
+    fn node_programs_validate_slots_registers_and_budget() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        let palette = [0.; 16];
+        view.extend([NODE_TAG, 0., 2., 0., 0., 0.]);
+        view.extend([0., 1., 0.5, 0., 1., 0.]);
+        view.extend([40., 0., 4., 0., 0., 0.]);
+        view.extend([NODE_TAG, 1., 1., 0., 0., 0.]);
+        view.extend([2., 0., 0., 0., 0., 0.]);
+        let host = decode(&mut app, &view, &palette).unwrap();
+        assert_eq!(host.node_program.len(), 4);
+        assert_eq!(host.node_program[1], [1., 0.5, 0., 1.]);
+        assert_eq!(host.material_view[0][1], (3 << 16) | (1 << 24));
+        for (word, value) in [(57, 2.), (58, 49.), (68, 50.), (69, 1.), (70, 2.), (75, 0.)] {
+            let mut bad = view.clone();
+            bad[word] = value;
+            assert!(decode(&mut app, &bad, &palette).is_err());
+        }
+        assert!(decode(&mut app, &view[..80], &palette).is_err());
+        let mut full = vec![0.; 56];
+        for slot in [0., 1.] {
+            full.extend([NODE_TAG, slot, 33., 0., 0., 0.]);
+            full.extend([0.; 6 * 33]);
+        }
+        assert!(decode(&mut app, &full, &palette).is_err());
     }
 
     #[test]

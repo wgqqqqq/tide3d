@@ -1,6 +1,6 @@
 // This module runs unchanged in r188 WebGPU, Tide Web and QuickJS.
 import * as T from 'three/webgpu';
-import { color, normalMap, texture, uniform, vec2 } from 'three/tsl';
+import { fract, normalMap, positionWorld, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 
 const renderer = new T.WebGPURenderer({ antialias: true });
 renderer.setSize(640, 400, false);
@@ -33,13 +33,16 @@ panorama.mapping = T.EquirectangularReflectionMapping;
 const orm = texture(image(2, 1, [32, 180, 0, 255, 32, 80, 210, 255]));
 const normal = texture(image(1, 1, [128, 128, 255, 255]));
 const tint = uniform(new T.Color(0x90b8d8));
+// World-space ceramic stripes on the receiver. The same ORM texture
+// controls two nonlinear factors and a tangent-space map perturbs the normal.
+const band = fract(positionWorld.x.mul(1.5).add(uv().y)).smoothstep(0.2, 0.8).toVar();
 const floor = new T.Mesh(
   new T.PlaneGeometry(6, 3.5),
   new T.MeshStandardNodeMaterial({
-    colorNode: tint,
+    colorNode: tint.mul(band.mix(0.65, 1)),
     normalNode: normalMap(normal, vec2(0.5)),
-    roughnessNode: orm.g,
-    metalnessNode: orm.b,
+    roughnessNode: orm.g.sqrt(),
+    metalnessNode: orm.b.mul(band).saturate(),
   }),
 );
 const mask = image(
@@ -51,7 +54,9 @@ const panel = new T.Mesh(
   new T.PlaneGeometry(1.2, 1.4),
   new T.MeshPhongNodeMaterial({
     side: T.DoubleSide,
-    colorNode: texture(mask).mul(color(0xff8030)),
+    // r188's shadow override reads colorNode.a. Combine the image
+    // cutout with a second, horizontal opening computed per fragment.
+    colorNode: texture(mask).mul(vec4(1, 0.22, 0.03, uv().y.sub(0.5).abs().step(0.075))),
     alphaTest: 0.5,
   }),
 );

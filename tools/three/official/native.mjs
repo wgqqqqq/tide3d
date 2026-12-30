@@ -22,7 +22,7 @@ const dir = dirname(fileURLToPath(import.meta.url)),
   output = join(root, 'macos');
 const git = (path) => upstream('examples/' + path);
 const prefix = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/';
-import { checkMaterial, effectFor } from './checks.mjs';
+import { checkMaterial, effectFor, variationsFor } from './checks.mjs';
 const faces = (dir, suffix) =>
   ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((k) => 'textures/cube/' + dir + '/' + k + '.' + suffix);
 const pisa = faces('pisaHDR', 'hdr');
@@ -228,6 +228,8 @@ for (const [name, paths] of Object.entries(catalog)) {
             entries.map((_, i) => 'import a' + i + ' from "binary:' + i + '";').join('\n') +
             'export const effect=' +
             JSON.stringify(report.effect) +
+            ',variations=' +
+            JSON.stringify(variationsFor(id)) +
             ',onDemand=' +
             onDemand +
             ',bloom=' +
@@ -380,9 +382,9 @@ for (const [name, paths] of Object.entries(catalog)) {
       assert.equal(get('off').state.frame, frame.tick);
       write(join(output, id + '.off.png'), png(read(join(scratch, 'off.rgba')), 768, 512));
     }
-    if (report.effect === 'strength') {
+    if (variationsFor(id).length) {
       report.variants = {};
-      for (const name of ['threshold', 'tint', 'neutral']) {
+      for (const name of variationsFor(id)) {
         const { state } = get(name);
         assert.equal(state.params.tick, frame.tick);
         report.variants[name] = state.params;

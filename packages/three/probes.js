@@ -2,7 +2,7 @@
 // source revision boundary. Rust owns irradiance and reflection prefiltering.
 import {
   DataTexture,
-  DataUtils,
+  Texture,
   HalfFloatType,
   LinearSRGBColorSpace,
   RGBAFormat,
@@ -180,39 +180,6 @@ function room(renderer, scene, near, far, origin, sigma) {
     target.dispose();
   }
 }
-function finishProbe(data, width, height, sigma) {
-  if (sigma) {
-    // Separable angular Gaussian on the low resolution linear radiance map.
-    // Longitude wraps at the seam. Clamp latitude at the poles.
-    const radius = Math.min(height, Math.ceil((sigma * height * 3) / Math.PI));
-    const weights = Array.from({ length: radius + 1 }, (_, k) =>
-      Math.exp(-0.5 * ((k * Math.PI) / (height * sigma)) ** 2),
-    );
-    const tmp = new Uint16Array(data.length);
-    for (const horizontal of [true, false]) {
-      const src = horizontal ? data : tmp,
-        dst = horizontal ? tmp : data;
-      for (let j = 0; j < height; j++)
-        for (let i = 0; i < width; i++) {
-          const index = 4 * (j * width + i);
-          for (let c = 0; c < 3; c++) {
-            let total = 0,
-              sum = 0;
-            for (let k = -radius; k <= radius; k++) {
-              const y = horizontal ? j : Math.min(height - 1, Math.max(0, j + k));
-              const x = horizontal ? (i + k + width) % width : i;
-              const w = weights[Math.abs(k)];
-              total += w * DataUtils.fromHalfFloat(src[4 * (y * width + x) + c]);
-              sum += w;
-            }
-            dst[index + c] = DataUtils.toHalfFloat(total / sum);
-          }
-          dst[index + 3] = 0x3c00;
-        }
-    }
-  }
-  return texture(data, width, height, HalfFloatType, LinearSRGBColorSpace);
-}
 function result(map) {
   if (!map?.isTexture) throw Error('PMREM requires a loaded environment');
   return {
@@ -244,10 +211,21 @@ export class PMREMGenerator {
   fromScene(scene, sigma = 0, near = 0.1, far = 100, { position = new Vector3() } = {}) {
     if (!Number.isFinite(sigma) || sigma < 0)
       throw RangeError('Expected finite nonnegative probe sigma');
-    if (scene?.isSky && scene.tidePanorama) {
-      // Keep probe snapshots independent of future sky edits and disposal.
-      const { data, width, height } = scene.tidePanorama().image;
-      return result(finishProbe(data.slice(), width, height, sigma));
+    if (scene?.isSky && scene.tideAtmosphere) {
+      // A detached GPU recipe, not a CPU colour buffer. Source metadata
+      // follows Texture.clone() and never points back to a live Sky.
+      const map = new Texture({
+        width: 256,
+        height: 256,
+        atmosphere: scene.tideAtmosphere(),
+        sigma,
+      });
+      map.mapping = EquirectangularReflectionMapping;
+      map.colorSpace = LinearSRGBColorSpace;
+      map.type = HalfFloatType;
+      map.userData.tideProbe = true;
+      map.needsUpdate = true;
+      return result(map);
     }
     const warnings = this.renderer.info.warnings;
     if (!warnings.some((w) => w.code === 'PROBE_ROOM'))

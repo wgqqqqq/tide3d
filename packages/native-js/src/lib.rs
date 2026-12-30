@@ -365,6 +365,17 @@ fn bind(
     )?;
     let state = host.clone();
     api.set(
+        "environment_sky",
+        Func::from(move |ctx: Ctx, inputs: TypedArray<f32>, sigma: f32| {
+            state
+                .borrow_mut()
+                .bridge
+                .environment_sky(inputs.as_ref(), sigma)
+                .map_err(|e| Exception::throw_message(&ctx, &e))
+        }),
+    )?;
+    let state = host.clone();
+    api.set(
         "environment_cube",
         Func::from(
             move |ctx: Ctx,

@@ -6,6 +6,7 @@ use tide3d::{App, BatchRenderer, Frame, Instance, Mat4, Mesh, Vertex, wgpu as gp
 
 const COVERAGE: f32 = 16_777_230.;
 const TRANSPARENT: u32 = 32;
+const LINE_LIST: u32 = 8;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn camera(samples: u32, coverage: u32) -> Vec<f32> {
@@ -32,6 +33,12 @@ fn coverage_cannot_alias_depth_or_ordering_data() -> Result<()> {
     single.extend([-2., 0.7, -5., 1., 1., 2., 3., 4., -1.]);
     assert_eq!(BatchRenderer::three_view_samples(&single)?, 1);
     BatchRenderer::validate_three_view(&single, &[0.; 8])?;
+    for (samples, flags) in [(1, LINE_LIST), (4, LINE_LIST), (4, LINE_LIST | 1)] {
+        BatchRenderer::validate_three_view(&camera(samples, flags), &[0.; 8])?;
+    }
+    for flags in [LINE_LIST | 1, LINE_LIST | 2, LINE_LIST | 4, 16] {
+        assert!(BatchRenderer::validate_three_view(&camera(1, flags), &[0.; 8]).is_err());
+    }
     let mut depth = camera(4, 1);
     depth.extend([-4., 1.]);
     let mut duplicate = camera(4, 1);
@@ -89,7 +96,12 @@ fn coverage_resolves_geometry_opacity_and_storage_sprites() -> Result<()> {
         color: [255, 255, 255, 0],
     };
     let mut settings = App::new();
-    let mut draw = |r: &mut BatchRenderer, samples, coverage, flags: u32| -> Result<Vec<u8>> {
+    let mut read = |r: &mut BatchRenderer,
+                    samples,
+                    view: &[f32],
+                    flags: u32,
+                    switches: f32|
+     -> Result<Vec<u8>> {
         let mut encoder = device.create_command_encoder(&Default::default());
         let frame = Frame {
             device: &device,
@@ -99,8 +111,8 @@ fn coverage_resolves_geometry_opacity_and_storage_sprites() -> Result<()> {
             format: image.format(),
             size: (64, 64),
         };
-        let palette = [1., 1., 1., flags as f32, 0., 1., 0., 0.];
-        r.render_three(frame, &mut settings, &camera(samples, coverage), &palette)?;
+        let palette = [1., 1., 1., flags as f32, switches, 1., 0., 0.];
+        r.render_three(frame, &mut settings, view, &palette)?;
         assert_eq!(r.frame_graph().samples, samples);
         encoder.copy_texture_to_buffer(
             image.as_image_copy(),
@@ -123,6 +135,9 @@ fn coverage_resolves_geometry_opacity_and_storage_sprites() -> Result<()> {
         let pixels = slice.get_mapped_range()?.to_vec();
         staging.unmap();
         Ok(pixels)
+    };
+    let mut draw = |r: &mut BatchRenderer, samples, coverage, flags| {
+        read(r, samples, &camera(samples, coverage), flags, 0.)
     };
     let partial = |rgba: &[u8]| {
         rgba.as_chunks::<4>()
@@ -155,6 +170,22 @@ fn coverage_resolves_geometry_opacity_and_storage_sprites() -> Result<()> {
             rgba[center]
         );
     }
+    // Line packets contain independent pairs. The final unused pairs are
+    // degenerate and must never brighten the first endpoint. At 1× the
+    // diagonal has one fragment per pixel column, at 4× it has partial edges.
+    let opacity = half | TRANSPARENT;
+    renderer.update_indices(&device, &queue, 1, &[0, 3, 0, 0, 0, 0])?;
+    let line = draw(&mut renderer, 1, LINE_LIST, opacity)?;
+    let covered = |p: &[u8]| p.as_chunks::<4>().0.iter().filter(|c| c[0] != 0).count();
+    assert!((63..=65).contains(&covered(&line)));
+    assert_eq!(line.iter().step_by(4).copied().max(), Some(128));
+    let smooth_line = draw(&mut renderer, 4, LINE_LIST, 0)?;
+    assert!(partial(&smooth_line) > 32);
+    renderer.update_indices(&device, &queue, 1, &[0, 3, 0, 3, 0, 0])?;
+    let over = draw(&mut renderer, 1, LINE_LIST, opacity)?;
+    assert_eq!(covered(&over), covered(&line));
+    assert!(over.iter().step_by(4).copied().max().unwrap().abs_diff(192) <= 1);
+    renderer.update_indices(&device, &queue, 1, &mesh.indices)?;
     // Match a GPU-produced billboard: no CPU copy of instance data for sorting.
     let storage = renderer.resident_output(&device, &queue, 1, 1)?;
     queue.write_buffer(&storage, 0, bytemuck::bytes_of(&instance));
@@ -174,5 +205,50 @@ fn coverage_resolves_geometry_opacity_and_storage_sprites() -> Result<()> {
     renderer.upload(&device, &queue, 1, &mesh)?;
     renderer.sync(&device, &queue, 1, &[instance])?;
     assert_eq!(draw(&mut renderer, 1, 0, 0)?[0], 255);
+
+    // In a depth-cleared HUD, the resolve is rgb + (1 - a) * world.
+    // Additive glow contributes light without obscuring the previous camera.
+    let mut hud = camera(1, LINE_LIST);
+    hud[19] = 16_777_216.;
+    renderer.update_indices(&device, &queue, 1, &[0, 3, 0, 3, 0, 0])?;
+    let glow = read(&mut renderer, 1, &hud, opacity, 8.)?;
+    assert!(glow.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
+    assert_eq!(glow.iter().step_by(4).copied().max(), Some(255));
+    let normal = read(&mut renderer, 1, &hud, opacity, 0.)?;
+    assert!(
+        normal
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .copied()
+            .max()
+            .unwrap()
+            .abs_diff(192)
+            <= 1
+    );
+
+    // A nonuniform instance scale changes lengths before interpolation.
+    // MeshNormalMaterial normalizes the two endpoint normals independently.
+    let mut normals = mesh;
+    for vertex in &mut normals.vertices {
+        if vertex.position[0] > 0. {
+            vertex.normal = [1., 0., 0.];
+        }
+    }
+    let mut view = camera(4, 0);
+    view[55] = 1.;
+    view.extend([16_777_220., 0., 1., 0., 0., 0.]);
+    let mut scaled = instance;
+    scaled.matrix[10] = 0.25;
+    renderer.upload(&device, &queue, 1, &normals)?;
+    renderer.sync(&device, &queue, 1, &[scaled])?;
+    let image = read(&mut renderer, 4, &view, 0, 0.)?;
+    let middle = &image[center..center + 3];
+    assert!(
+        middle[0].abs_diff(219) <= 2
+            && middle[1].abs_diff(128) <= 1
+            && middle[2].abs_diff(216) <= 2,
+        "{middle:?}"
+    );
     Ok(())
 }

@@ -12,7 +12,7 @@ import {
   cases,
   pageSource,
 } from './assets.mjs';
-import { checkMaterial, effectFor } from './checks.mjs';
+import { checkMaterial, effectFor, variationsFor } from './checks.mjs';
 import { clock, observe } from './probe.mjs';
 
 const cache = new Map();
@@ -184,10 +184,10 @@ async function run(browser, id, host) {
       if (errors.length) throw Error(errors[0]);
       await page.screenshot({ path: file + '.off.png' });
     }
-    if (report.effect === 'strength') {
+    if (variationsFor(id).length) {
       report.variants = {};
-      for (const name of ['threshold', 'tint', 'neutral']) {
-        const params = await page.evaluate((v) => window.bloomVariant(v), name);
+      for (const name of variationsFor(id)) {
+        const params = await page.evaluate((v) => window.renderVariant(v), name);
         assert.equal(params.tick, frame.tick);
         report.variants[name] = params;
         if (errors.length) throw Error(errors[0]);
@@ -321,3 +321,9 @@ try {
 } finally {
   await browser.close();
 }
+
+// Chrome's updater on macOS can inherit Playwright's output pipes after
+// the browser exits. This standalone CLI has written every report synchronously.
+// Drain the last progress line and exit only after successful browser teardown.
+await new Promise((resolve) => process.stdout.write('', resolve));
+process.exit(process.exitCode ?? 0);

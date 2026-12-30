@@ -23,7 +23,7 @@ import {
 import { fail, none, unchanged, SceneResources } from './scene-resources.js';
 import { skyMesh } from './sky.js';
 import { Visibility } from './visibility.js';
-import { expandPrimitive, quads, spriteMesh } from './primitives.js';
+import { expandPrimitive, lineList, quads, spriteMesh } from './primitives.js';
 
 // Controls use infinite render orders for handles. The view packet is
 // finite f32 throughout, so preserve first/last ordering at its boundaries.
@@ -312,6 +312,7 @@ export class SceneSync {
       canvasUploadBytes: 0,
       textureReuses: 0,
       nodeSurfaceMeshes: 0,
+      nodeProgramMeshes: 0,
       nodeShaderMeshes: 0,
       gpuShaderBatches: 0,
       gpuShaderUpdates: 0,
@@ -334,7 +335,7 @@ export class SceneSync {
     let daylight;
     this.#tree.visit(scene, counters, (object) => {
       if (!object.layers.test(camera.layers)) return;
-      if (object.isSky && object.tidePanorama) {
+      if (object.isSky && object.tideAtmosphere) {
         if (daylight) fail('Only one procedural sky may be visible per camera');
         daylight = object;
       } else if (object.isLight) lights.push(object);
@@ -377,6 +378,7 @@ export class SceneSync {
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
     const sky = skyMesh(scene, camera, exposure, daylight, cubeSky);
+    if (daylight) materialRows.push(16777240, 0, ...daylight.tideAtmosphere());
     if (sky) objects.push(sky);
     const worldCount = objects.length;
     if (overlay?.children.length) {
@@ -392,8 +394,9 @@ export class SceneSync {
       // plane only updates the view, never geometry or instance data.
       const coverage =
         (m.alphaToCoverage && samples === 4 ? 1 : 0) |
-        (m[Symbol.for('tide3d.circleCoverage')] ?? 0);
-      const style = extra || coverage ? entry.style + ':' + m.id : entry.style;
+        (m[Symbol.for('tide3d.circleCoverage')] ?? 0) |
+        (m[lineList] ? 8 : 0);
+      const style = extra || coverage || m.tideProgram ? entry.style + ':' + m.id : entry.style;
       let slot = slots.get(style);
       if (slot === undefined) {
         slot = slots.size;
@@ -402,6 +405,8 @@ export class SceneSync {
         if (coverage) materialRows.push(16777230, slot, coverage, 0, 0, 0);
         if (extra)
           materialView(m, slot, local, materialRows, counters.environmentMap === 'pending');
+        if (m.tideProgram)
+          materialRows.push(16777238, slot, m.tideProgram.length / 6, 0, 0, 0, ...m.tideProgram);
         if (backend.render_materials) styles.push(entry.style);
         // A retained view may have to repair a stale host ticket after
         // sparse edits. Keep its complete palette locally for that case.
@@ -530,8 +535,28 @@ export class SceneSync {
         nodeSurfaces ??= new Map();
         if (!nodeSurfaces.has(m)) nodeSurfaces.set(m, m.tideNodeSurface(elapsed));
         const surface = nodeSurfaces.get(m);
-        if (surface) {
+        // A straight-line Phong shader avoids an interpreter loop when
+        // neither the scene lighting nor coverage needs the shared pipeline.
+        const directPhong =
+          surface?.tideProgram &&
+          m.isMeshPhongMaterial &&
+          !shadows &&
+          !surface.map &&
+          !m.alphaMap &&
+          !m.specularMap &&
+          !m.emissiveMap &&
+          !m.normalMap &&
+          !m.normalNode &&
+          !m.envMap &&
+          !m.alphaToCoverage &&
+          !m.vertexColors &&
+          !m.clippingPlanes?.length &&
+          !renderer?.clippingPlanes?.length &&
+          !scene.fog &&
+          lights.every((l) => l.isAmbientLight || l.isDirectionalLight || l.isPointLight);
+        if (surface && !directPhong) {
           counters.nodeSurfaceMeshes++;
+          if (surface.tideProgram) counters.nodeProgramMeshes++;
           nodeTint = !!m.colorNode;
           m = surface;
         } else {
@@ -543,7 +568,7 @@ export class SceneSync {
               describeMaterial(object, m, target) +
                 'This node graph cannot use ' +
                 (needsShadows ? 'shadows' : 'environment lighting') +
-                '. Use surface nodes with uniform factors and UV0 maps.',
+                '. Use supported Standard or Phong expressions with UV0 maps.',
             );
           counters.nodeShaderMeshes++;
           m = m.tideNodeShader(lights, elapsed);
@@ -615,8 +640,9 @@ export class SceneSync {
       // without mutating shared materials, vertex buffers or shadow state.
       let side = original.isMesh ? m.side : DoubleSide;
       const mirrored =
-        (side === FrontSide || side === BackSide) && reversesWinding(original.matrixWorld);
-      if (mirrored) side = side === FrontSide ? BackSide : FrontSide;
+        (side === FrontSide || side === BackSide || m.transmission > 0) &&
+        reversesWinding(original.matrixWorld);
+      if (mirrored && side !== DoubleSide) side = side === FrontSide ? BackSide : FrontSide;
       const variant =
         (shadowFlags >> 2) |
         (colored ? 4 : 0) |
@@ -693,6 +719,9 @@ export class SceneSync {
         b.start = start;
         b.count = count;
         b.material = m;
+        // A double-sided glass mesh contributes its back faces to a
+        // separate transmission pass, even with a mirrored parent.
+        b.glassFaces = m.transmission > 0 && side === DoubleSide ? (mirrored ? -1 : 1) : 0;
         b.surface = surface;
         b.screen = screen;
         b.override = baked?.material ?? override;
@@ -761,7 +790,8 @@ export class SceneSync {
       b.lastPass = pass;
       b.hidden = false;
       if (b.screen || !runs?.queue(b, counters)) bytes += sync(backend, b, b.slot, counters);
-      triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
+      if (!b.material[lineList])
+        triangles += b.triangles * (mesh.isInstancedMesh ? mesh.count : b.objects.length);
     }
     if (expired) for (const b of expired) this.#resources.remove(b, counters);
     if (runs) bytes += runs.flush(tree, backend, counters, sync);

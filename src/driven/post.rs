@@ -312,3 +312,94 @@ fn effects_are_optional_and_reject_bad_inputs() {
             .is_ok()
     );
 }
+
+/// Reduce the opaque transmission image in linear light before drawing glass.
+/// Each bind group exposes a single mip so the adjacent output can be attached
+/// without a resource conflict. No compute support is required for Direct.
+pub(super) struct TransmissionMips {
+    pub all: gpu::TextureView,
+    pub first: gpu::TextureView,
+    steps: Vec<(Draw, gpu::TextureView)>,
+}
+
+impl TransmissionMips {
+    pub fn pipeline(device: &gpu::Device) -> gpu::RenderPipeline {
+        let shader = device.create_shader_module(gpu::include_wgsl!("post.wgsl"));
+        device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
+            label: Some("Transmission mip reduction"),
+            layout: None,
+            vertex: gpu::VertexState {
+                module: &shader,
+                entry_point: Some("triangle"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(gpu::FragmentState {
+                module: &shader,
+                entry_point: Some("downsample"),
+                targets: &[Some(gpu::ColorTargetState::from(HDR))],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    pub fn new(
+        device: &gpu::Device,
+        texture: &gpu::Texture,
+        sampler: &gpu::Sampler,
+        pipeline: &gpu::RenderPipeline,
+    ) -> Self {
+        let layout = pipeline.get_bind_group_layout(0);
+        let mip = |level| {
+            texture.create_view(&gpu::TextureViewDescriptor {
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        let first = mip(0);
+        let mut source = first.clone();
+        let steps = (1..texture.mip_level_count())
+            .map(|level| {
+                let inputs = device.create_bind_group(&gpu::BindGroupDescriptor {
+                    label: Some("Transmission mip source"),
+                    layout: &layout,
+                    entries: &[
+                        gpu::BindGroupEntry {
+                            binding: 0,
+                            resource: gpu::BindingResource::TextureView(&source),
+                        },
+                        gpu::BindGroupEntry {
+                            binding: 2,
+                            resource: gpu::BindingResource::Sampler(sampler),
+                        },
+                    ],
+                });
+                source = mip(level);
+                (
+                    Draw {
+                        pipeline: pipeline.clone(),
+                        inputs,
+                    },
+                    source.clone(),
+                )
+            })
+            .collect();
+        Self {
+            all: texture.create_view(&Default::default()),
+            first,
+            steps,
+        }
+    }
+
+    pub fn encode(&self, encoder: &mut gpu::CommandEncoder) {
+        for (draw, dst) in &self.steps {
+            draw.run(encoder, dst);
+        }
+    }
+}

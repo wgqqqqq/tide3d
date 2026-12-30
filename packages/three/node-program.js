@@ -1,0 +1,194 @@
+// Fixed-width camera records for driven/nodes.wgsl. A distinct instruction
+// owns each result. Reusing a node, including toVar(), reuses its register.
+import { Color, SRGBColorSpace } from './three.core.js';
+import { widthOf } from './node-expressions.js';
+
+const inputs = {
+  uv: [1, 2],
+  positionWorld: [2, 3],
+  normalWorldGeometry: [3, 3],
+  cameraPosition: [4, 3],
+};
+const codes = {
+  add: 9,
+  sub: 10,
+  mul: 11,
+  div: 12,
+  min: 13,
+  max: 14,
+  pow: 15,
+  step: 16,
+  mod: 17,
+  sin: 18,
+  cos: 19,
+  abs: 20,
+  oneMinus: 21,
+  negate: 22,
+  fract: 23,
+  floor: 24,
+  ceil: 25,
+  sqrt: 26,
+  oscSine: 29,
+  mix: 32,
+  clamp: 33,
+  smoothstep: 34,
+};
+
+function compile(m, sample) {
+  const code = [],
+    uniforms = [],
+    nodes = new Map();
+  let base = m.colorNode ? null : m.map;
+  let data = m.roughnessNode ? null : m.roughnessMap;
+  const emit = (op, width, a = 0, b = 0, c = 0) => {
+    const index = code.length / 6;
+    code.push(op, a, b, c, 0, 0);
+    return { index, width };
+  };
+  let alpha;
+  const withAlpha = (rgb, a) => {
+    if (!alpha) {
+      alpha = emit(0, 4);
+      code[alpha.index * 6 + 4] = 1;
+    }
+    // Promote a vec3 to vec4 with w=1, independently of unused lanes.
+    return emit(32, 4, rgb.index, (a ?? alpha).index, alpha.index);
+  };
+  const visit = (n) => {
+    if (!nodes.has(n)) nodes.set(n, build(n));
+    return nodes.get(n);
+  };
+  const build = (n) => {
+    const { op, value } = n;
+    if (op === 'var') return visit(n.args[0]);
+    if (Object.hasOwn(inputs, op)) return emit(...inputs[op]);
+    if (op === 'uniform' || op === 'time') {
+      const width = op === 'time' ? 1 : widthOf(value);
+      uniforms.push({ offset: code.length + 1, node: n, width });
+      return emit(0, width);
+    }
+    if (op === 'texture') {
+      const map = sample(n);
+      if (!map) return null;
+      if (map === base || (!base && m.colorNode)) {
+        base = map;
+        return emit(5, 4);
+      }
+      if (
+        m.isMeshStandardMaterial &&
+        map.colorSpace !== SRGBColorSpace &&
+        (map === data || (!data && m.roughnessNode))
+      ) {
+        data = map;
+        return emit(6, 4);
+      }
+      return null;
+    }
+    const args = n.args.map(visit);
+    if (!args.length || args.includes(null)) return null;
+    const [a, b] = args;
+    const indices = args.map((x) => x.index);
+    if (/^(?:[xyzw]{1,4}|[rgba]{1,4})$/.test(op)) {
+      const lanes = [...op].map((x) => Math.max('xyzw'.indexOf(x), 'rgba'.indexOf(x)));
+      if (lanes.some((i) => i >= a.width)) return null;
+      let mask = 0;
+      for (let i = 0; i < 4; i++) mask |= lanes[i % lanes.length] << (2 * i);
+      return emit(7, lanes.length, a.index, mask);
+    }
+    if (op === 'vec4') {
+      if (a.width === 3 && (args.length === 1 || (args.length === 2 && b.width === 1)))
+        return withAlpha(a, b);
+      if (args.length === 4 && args.every((x) => x.width === 1))
+        return withAlpha(emit(8, 3, ...indices.slice(0, 3)), args[3]);
+      if (args.length === 1 && (a.width === 1 || a.width === 4)) return { ...a, width: 4 };
+      return null;
+    }
+    if (/^vec[23]$/.test(op)) {
+      const width = Number(op[3]);
+      if (args.length === 1 && (a.width === 1 || a.width >= width)) return { ...a, width };
+      if (args.length !== width || !args.every((x) => x.width === 1)) return null;
+      return emit(8, width, ...indices);
+    }
+    if (op === 'length' || op === 'distance') {
+      if (![2, 3].includes(a.width) || (b && b.width !== a.width)) return null;
+      const delta = b ? emit(10, a.width, ...indices) : a;
+      const squared = emit(a.width === 3 ? 30 : 31, 1, delta.index, delta.index);
+      return emit(26, 1, squared.index);
+    }
+    if (op === 'normalize' || op === 'dot') {
+      if (![2, 3].includes(a.width) || (b && b.width !== a.width)) return null;
+      return op === 'dot'
+        ? emit(a.width === 3 ? 30 : 31, 1, ...indices)
+        : emit(a.width === 3 ? 27 : 28, a.width, ...indices);
+    }
+    const width = Math.max(...args.map((x) => x.width));
+    for (let i = 0; i < args.length; i++) {
+      if (args[i].width === 1 || args[i].width === width) continue;
+      if (width !== 4 || args[i].width !== 3 || !['add', 'sub', 'mul', 'div'].includes(op))
+        return null;
+      indices[i] = withAlpha(args[i]).index;
+    }
+    if (op === 'remap' || op === 'remapClamp') {
+      const [, lo, hi, start, end] = indices;
+      const delta = emit(10, width, a.index, lo);
+      const span = emit(10, width, hi, lo);
+      let t = emit(12, width, delta.index, span.index);
+      if (op === 'remapClamp') {
+        const zero = emit(0, 1);
+        const one = emit(21, 1, zero.index);
+        t = emit(33, width, t.index, zero.index, one.index);
+      }
+      return emit(32, width, start, end, t.index);
+    }
+    return Object.hasOwn(codes, op) ? emit(codes[op], width, ...indices) : null;
+  };
+  for (const [slot, id] of [
+    ['colorNode', 40],
+    ['opacityNode', 41],
+    ['roughnessNode', 42],
+    ['metalnessNode', 43],
+  ]) {
+    if (!m[slot]) continue;
+    const item = visit(m[slot]);
+    if (!item || (id === 40 ? item.width === 2 : item.width !== 1)) return null;
+    emit(id, 0, item.index, item.width);
+  }
+  if (!code.length || code.length > 48 * 6) return null;
+  const view = Object.create(m, { isNodeEffect: { value: false } });
+  view.tideProgram = code;
+  if (m.colorNode) {
+    view.color = new Color(1, 1, 1);
+    view.map = base;
+  }
+  if (m.opacityNode) {
+    view.opacity = 1;
+    view.alphaMap = null;
+  }
+  if (m.roughnessNode) {
+    view.roughness = 1;
+    view.roughnessMap = data;
+  }
+  if (m.metalnessNode) {
+    view.metalness = 1;
+    view.metalnessMap = null;
+  }
+  return { view, uniforms, nodes, map: m.map, rough: m.roughnessMap };
+}
+
+export function programSurface(m, elapsed, sample) {
+  let cache = m.nodeProgram.fragment;
+  if (!cache || cache.map !== m.map || cache.rough !== m.roughnessMap) {
+    cache = m.nodeProgram.fragment = compile(m, sample);
+    if (!cache) return null;
+  }
+  const { view, uniforms, nodes } = cache;
+  for (const n of nodes.keys()) if (n.op === 'texture' && !sample(n)) return null;
+  const code = view.tideProgram;
+  for (const { offset, node, width } of uniforms) {
+    const v = node.op === 'time' ? elapsed : node.value;
+    if (widthOf(v) !== width) throw TypeError('Node uniform changed type');
+    if (width === 1) code.fill(v, offset, offset + 4);
+    else v.toArray(code, offset);
+  }
+  return view;
+}

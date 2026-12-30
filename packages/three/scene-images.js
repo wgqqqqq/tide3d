@@ -281,10 +281,13 @@ export class SurfaceImages {
         params[99] = m.specularIntensity;
       }
       if (transmitting) {
-        if (!(m.thickness >= 0 && m.attenuationDistance > 0) || m.dispersion)
-          fail(
-            'transmission needs nonnegative thickness, positive attenuationDistance and no dispersion',
-          );
+        if (!(m.thickness >= 0 && m.attenuationDistance > 0))
+          fail('transmission needs nonnegative thickness and positive attenuationDistance');
+        if (!(Number.isFinite(m.dispersion) && m.dispersion >= 0))
+          fail('dispersion must be finite and nonnegative');
+        // Physical and Phong are mutually exclusive. Word 59 stays zero.
+        params[56] = m.dispersion;
+        params[57] = batch.glassFaces * (m.transparent && !m.forceSinglePass ? 2 : 1);
         m.attenuationColor.toArray(params, 100);
         params[103] = 1 / m.attenuationDistance;
         params[104] = m.thickness;

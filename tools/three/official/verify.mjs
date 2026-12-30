@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { launch } from '../../compare/browser.mjs';
+import { variationsFor } from './checks.mjs';
 import { root, cases } from './assets.mjs';
 const data = JSON.parse(readFileSync(root + '/matrix.json', 'utf8'));
 const tested = data.rows.filter((r) => r.results);
@@ -25,14 +26,15 @@ for (const row of tested) {
     if (x.actionCaptured && i) assert.ok(x.actionDiff, label);
   }
 }
-const bloom = tested.findIndex((r) => r.id === 'webgl_postprocessing_unreal_bloom');
-for (const mode of ['threshold', 'tint', 'neutral']) {
-  assert.ok(tested[bloom].variantDiff?.[mode]);
-  for (const [i, x] of tested[bloom].results.entries()) {
-    assert.ok(x.responses?.[mode]?.pixelsOver2 > 0);
-    if (i) assert.ok(x.variantDiff?.[mode]);
+const sky = tested.findIndex((r) => r.id === 'webgl_animation_keyframes');
+for (const r of tested)
+  for (const mode of variationsFor(r.id)) {
+    assert.ok(r.variantDiff?.[mode]);
+    for (const [i, x] of r.results.entries()) {
+      assert.ok(x.responses?.[mode]?.pixelsOver2 > 0);
+      if (i) assert.ok(x.variantDiff?.[mode]);
+    }
   }
-}
 const browser = await launch(),
   errors = [];
 try {
@@ -44,7 +46,10 @@ try {
   for (let i = 0; i < tested.length; i++) {
     await p.locator('#views button').nth(i).click();
     const n = await p.locator('#details button').count();
-    if (i === bloom) assert.equal(n, 5);
+    if (variationsFor(tested[i].id).length) assert.equal(n, 2 + variationsFor(tested[i].id).length);
+    if (tested[i].focus)
+      for (const result of tested[i].results.slice(1))
+        assert.deepEqual(Object.keys(result.regions), Object.keys(tested[i].focus));
     for (let k = 0; k < Math.max(1, n); k++) {
       if (k) await p.locator('#details button').nth(k).click();
       const sizes = await p.locator('#details img').evaluateAll((xs) =>
@@ -89,12 +94,16 @@ try {
   await pick(4);
   assert.equal(await p.locator('#body tr').count(), data.rows.length);
   await pick(0);
-  await p.locator('#views button').nth(bloom).click();
+  await p.locator('#views button').nth(sky).click();
   await p.locator('#details img').first().click();
   await p.locator('#zoom').click();
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.screenshot({ path: root + '/dashboard.png' });
   await p.locator('#analysis summary').click();
+  await p.locator('#focus').selectOption({ index: 1 });
+  await p.waitForFunction(() => document.getElementById('wipe').width === 205);
+  await p.locator('#focus').selectOption('');
+  await p.waitForFunction(() => document.getElementById('wipe').width === 768);
   await p.locator('#pair').selectOption('02');
   await p.locator('#compareBar').fill('25');
   await p.waitForFunction(

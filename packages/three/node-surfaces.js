@@ -2,6 +2,7 @@
 // arithmetic is evaluated once per material and view. Image data, derivatives,
 // filtering and lighting (including the shadow cutout) stay on the GPU.
 import { Color, Matrix3, TangentSpaceNormalMap, Vector2 } from './three.core.js';
+import { programSurface } from './node-program.js';
 import { widthOf } from './node-expressions.js';
 
 const identity = new Matrix3();
@@ -85,13 +86,7 @@ function factor(node, elapsed) {
   return { ...samples[0], values };
 }
 
-export function nodeSurface(material, elapsed) {
-  if (
-    material.isMeshBasicMaterial ||
-    (material.normalNode && material.normalNode.op !== 'normalMap') ||
-    (material.outputNode && material.outputNode.op !== 'output')
-  )
-    return null;
+function factoredSurface(material, elapsed) {
   // Inherit ordinary fields (including subsequent edits) without copying the
   // material, mutating the user's map slots or changing disposal ownership.
   const view = (material.nodeProgram.surface ??= Object.create(material, {
@@ -134,6 +129,18 @@ export function nodeSurface(material, elapsed) {
     view[map] = input.map ?? null;
   }
   view.opacity = alpha * (material.opacityNode ? view.opacity : material.opacity);
+  return view;
+}
+
+export function nodeSurface(material, elapsed) {
+  if (
+    material.isMeshBasicMaterial ||
+    (material.normalNode && material.normalNode.op !== 'normalMap') ||
+    (material.outputNode && material.outputNode.op !== 'output')
+  )
+    return null;
+  const view = factoredSurface(material, elapsed) ?? programSurface(material, elapsed, sample);
+  if (!view) return null;
   if (material.normalNode) {
     const { args } = material.normalNode;
     const map = sample(args[0]);

@@ -48,7 +48,9 @@ struct View {
     hemisphere: [[f32; 4]; 3],
     point_decay: [[f32; 4]; 2],
     dynamic_points: DynamicPoints,
+    node_program: [[f32; 4]; 128],
     coverage: [u32; 32],
+    atmosphere: [[f32; 4]; 7],
 }
 
 /// Host batches use one material per draw. Bitsets hold one flag per palette
@@ -64,8 +66,11 @@ pub(crate) struct HostView {
     pub linear_target: bool,
     pub depth_alpha: bool,
     pub single_sample: bool,
-    // Four bits per material: alpha-to-coverage, circle, UV tint.
+    pub depth_only_layer: bool,
+    pub node_program: Vec<[f32; 4]>,
+    // Four bits per material: alpha-to-coverage, circle, UV tint, line list.
     pub coverage: [u32; 32],
+    pub atmosphere: [[f32; 4]; 7],
     pub fog_exp2: [f32; 4], // linear RGB, density
     pub sky: [f32; 4],
     pub ground: [f32; 4],
@@ -165,11 +170,21 @@ impl DrawState {
     pub(super) fn blended(self) -> bool {
         self.0 & 1 != 0
     }
+    pub(super) fn glass_face(self, winding: i8, back: bool) -> Self {
+        Self((self.0 & !192) | if back == (winding > 0) { 64 } else { 128 })
+    }
     fn blend(self) -> Option<gpu::BlendState> {
         self.blended().then(|| {
             let mut blend = gpu::BlendState::ALPHA_BLENDING;
             if self.0 & 8 != 0 {
                 blend.color.dst_factor = gpu::BlendFactor::One;
+                blend.alpha.dst_factor = gpu::BlendFactor::One;
+                if self.0 & 1024 != 0 {
+                    // A depth-cleared camera layer stores the fraction by
+                    // which to attenuate the previous camera. Additive RGB
+                    // leaves the destination intact, so preserve this alpha.
+                    blend.alpha.src_factor = gpu::BlendFactor::Zero;
+                }
             }
             blend
         })
@@ -211,7 +226,8 @@ struct Targets<C = gpu::TextureView> {
 // Only present for views containing transmissive geometry. The opaque
 // pass uses view_group (no feedback), the main pass samples this attachment.
 struct Transmission {
-    scene: Targets,
+    scene: Targets<super::post::TransmissionMips>,
+    backs: Option<(super::post::TransmissionMips, gpu::BindGroup)>,
     bindings: gpu::BindGroup,
 }
 #[derive(Clone)]
@@ -237,6 +253,7 @@ pub(super) struct Raster {
     pipeline: Option<Pipeline>,
     targets: Option<Targets<Option<gpu::TextureView>>>,
     transmission: Option<Transmission>,
+    transmission_filter: Option<gpu::RenderPipeline>,
     capture_pipelines: std::collections::HashMap<(DrawState, bool), gpu::RenderPipeline>,
     sample_depth: bool,
     shadow_clip: [Mat4; MAX_SHADOW_LAYERS],
@@ -355,7 +372,13 @@ fn view_bind(
 }
 impl Raster {
     pub(super) fn new(device: &gpu::Device, capable: bool, masked: bool) -> Self {
-        let mut wgsl = include_str!("shading.wgsl").to_owned();
+        let mut wgsl = concat!(
+            include_str!("../atmosphere.wgsl"),
+            "\n",
+            include_str!("shading.wgsl")
+        )
+        .to_owned();
+        wgsl.push_str(include_str!("nodes.wgsl"));
         if capable {
             wgsl.push_str(include_str!("visibility.wgsl"));
             if masked {
@@ -519,6 +542,7 @@ impl Raster {
             pipeline: None,
             targets: None,
             transmission: None,
+            transmission_filter: None,
             capture_pipelines: Default::default(),
             sample_depth: false,
             shadow_clip: [Mat4::ZERO; MAX_SHADOW_LAYERS],
@@ -843,6 +867,11 @@ impl Raster {
                 },
             },
             primitive: gpu::PrimitiveState {
+                topology: if state.0 & 512 != 0 {
+                    gpu::PrimitiveTopology::LineList
+                } else {
+                    gpu::PrimitiveTopology::TriangleList
+                },
                 cull_mode: match state.0 & 192 {
                     64 => Some(gpu::Face::Front),
                     128 => Some(gpu::Face::Back),
@@ -1027,15 +1056,23 @@ impl Raster {
     fn rebind(&mut self, device: &gpu::Device) {
         self.view_group = self.bindings(device, &self.environment.transmission);
         if let Some(t) = &self.transmission {
-            let bindings = self.bindings(device, &t.scene.color);
-            self.transmission.as_mut().unwrap().bindings = bindings;
+            let bindings = self.bindings(device, &t.scene.color.all);
+            let backs = t
+                .backs
+                .as_ref()
+                .map(|(color, _)| self.bindings(device, &color.all));
+            let t = self.transmission.as_mut().unwrap();
+            t.bindings = bindings;
+            if let (Some((_, group)), Some(bindings)) = (&mut t.backs, backs) {
+                *group = bindings;
+            }
         }
     }
 
     pub(super) fn color_group(&self) -> &gpu::BindGroup {
-        self.transmission
-            .as_ref()
-            .map_or(&self.view_group, |t| &t.bindings)
+        self.transmission.as_ref().map_or(&self.view_group, |t| {
+            t.backs.as_ref().map_or(&t.bindings, |(_, group)| group)
+        })
     }
 
     pub(super) fn prepare_transmission(
@@ -1049,44 +1086,73 @@ impl Raster {
             return;
         }
         let size = self.targets.as_ref().unwrap().size;
+        let backs = batches.iter().any(|b| b.glass_faces != 0 && b.count() != 0);
         if self
             .transmission
             .as_ref()
-            .is_none_or(|t| t.scene.size != size)
+            .is_none_or(|t| t.scene.size != size || t.backs.is_some() != backs)
         {
-            let attachment = |format| {
-                device
-                    .create_texture(&gpu::TextureDescriptor {
-                        label: Some("opaque transmission source"),
-                        size: gpu::Extent3d {
-                            width: size.0,
-                            height: size.1,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: gpu::TextureDimension::D2,
-                        format,
-                        usage: gpu::TextureUsages::RENDER_ATTACHMENT
-                            | gpu::TextureUsages::TEXTURE_BINDING,
-                        view_formats: &[],
-                    })
-                    .create_view(&Default::default())
+            let attachment = |format, mip_level_count, extra| {
+                device.create_texture(&gpu::TextureDescriptor {
+                    label: Some("opaque transmission source"),
+                    size: gpu::Extent3d {
+                        width: size.0,
+                        height: size.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count,
+                    sample_count: 1,
+                    dimension: gpu::TextureDimension::D2,
+                    format,
+                    usage: gpu::TextureUsages::RENDER_ATTACHMENT
+                        | gpu::TextureUsages::TEXTURE_BINDING
+                        | extra,
+                    view_formats: &[],
+                })
             };
-            let color = attachment(super::post::HDR);
+            let levels = size.0.max(size.1).ilog2() + 1;
+            let filter = self
+                .transmission_filter
+                .get_or_insert_with(|| super::post::TransmissionMips::pipeline(device));
+            let hdr = attachment(super::post::HDR, levels, gpu::TextureUsages::COPY_SRC);
+            let color = super::post::TransmissionMips::new(device, &hdr, &self.sampler, filter);
+            let backs = backs.then(|| {
+                let target = attachment(super::post::HDR, levels, gpu::TextureUsages::COPY_DST);
+                super::post::TransmissionMips::new(device, &target, &self.sampler, filter)
+            });
+            let backs = backs.map(|color| {
+                let group = self.bindings(device, &color.all);
+                (color, group)
+            });
             self.transmission = Some(Transmission {
-                bindings: self.bindings(device, &color),
+                backs,
+                bindings: self.bindings(device, &color.all),
                 scene: Targets {
                     size,
                     color,
-                    depth: attachment(DEPTH),
+                    depth: attachment(DEPTH, 1, gpu::TextureUsages::empty())
+                        .create_view(&Default::default()),
                 },
             });
         }
-        for b in batches.iter().filter(|b| !b.transmission && b.count() > 0) {
-            let state = self.state(b.material_slot());
+        for b in batches.iter().filter(|b| b.count() > 0) {
+            let mut state = self.state(b.material_slot());
+            if b.glass_faces != 0 {
+                if b.glass_faces.unsigned_abs() == 2 {
+                    for back in [true, false] {
+                        self.prepare_variant(
+                            device,
+                            indirect,
+                            state.glass_face(b.glass_faces, back),
+                        );
+                    }
+                }
+                state = state.glass_face(b.glass_faces, true);
+            } else if b.transmission || state.blended() {
+                continue;
+            }
             let key = (state, indirect);
-            if !state.blended() && !self.capture_pipelines.contains_key(&key) {
+            if !self.capture_pipelines.contains_key(&key) {
                 let pipeline = self.make_pipeline(
                     device,
                     Some(super::post::HDR),
@@ -1098,6 +1164,52 @@ impl Raster {
         }
     }
 
+    pub(super) fn filter_transmission(&self, encoder: &mut gpu::CommandEncoder, backs: bool) {
+        let Some(t) = &self.transmission else { return };
+        if !backs {
+            t.scene.color.encode(encoder);
+        } else if let Some((color, _)) = &t.backs {
+            color.encode(encoder);
+        }
+    }
+
+    pub(super) fn capture_backs<'a>(
+        &self,
+        encoder: &'a mut gpu::CommandEncoder,
+    ) -> Option<gpu::RenderPass<'a>> {
+        let t = self.transmission.as_ref()?;
+        let (color, _) = t.backs.as_ref()?;
+        let src = t.scene.color.first.texture();
+        encoder.copy_texture_to_texture(
+            src.as_image_copy(),
+            color.first.texture().as_image_copy(),
+            src.size(),
+        );
+        let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
+            label: Some("Double-sided transmission back faces"),
+            color_attachments: &[Some(gpu::RenderPassColorAttachment {
+                view: &color.first,
+                resolve_target: None,
+                depth_slice: None,
+                ops: gpu::Operations {
+                    load: gpu::LoadOp::Load,
+                    store: gpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
+                view: &t.scene.depth,
+                depth_ops: Some(gpu::Operations {
+                    load: gpu::LoadOp::Load,
+                    store: gpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &t.bindings, &[]);
+        Some(pass)
+    }
+
     pub(super) fn capture_variant(&self, state: DrawState, indirect: bool) -> &gpu::RenderPipeline {
         &self.capture_pipelines[&(state, indirect)]
     }
@@ -1106,7 +1218,8 @@ impl Raster {
         encoder: &'a mut gpu::CommandEncoder,
         background: u32,
     ) -> Option<gpu::RenderPass<'a>> {
-        let t = &self.transmission.as_ref()?.scene;
+        let source = self.transmission.as_ref()?;
+        let t = &source.scene;
         let channel = |shift: u32| {
             let x = ((background >> shift) & 255) as f64 / 255.;
             if x <= 0.04045 {
@@ -1118,7 +1231,7 @@ impl Raster {
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("opaque scene for transmission"),
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: &t.color,
+                view: &t.color.first,
                 resolve_target: None,
                 depth_slice: None,
                 ops: gpu::Operations {
@@ -1135,7 +1248,11 @@ impl Raster {
                 view: &t.depth,
                 depth_ops: Some(gpu::Operations {
                     load: gpu::LoadOp::Clear(1.),
-                    store: gpu::StoreOp::Discard,
+                    store: if source.backs.is_some() {
+                        gpu::StoreOp::Store
+                    } else {
+                        gpu::StoreOp::Discard
+                    },
                 }),
                 stencil_ops: None,
             }),
@@ -1371,6 +1488,8 @@ impl Raster {
                 depth: attachment(DEPTH),
             });
         }
+        let mut node_program = [[0.; 4]; 128];
+        node_program[..self.host.node_program.len()].copy_from_slice(&self.host.node_program);
         let camera = View {
             clip: clip.to_cols_array(),
             eye: eye.extend(1.).to_array(),
@@ -1391,7 +1510,9 @@ impl Raster {
             hemisphere: self.host.hemisphere,
             point_decay: self.host.point_decay,
             dynamic_points: self.host.dynamic_points,
+            node_program,
             coverage: self.host.coverage,
+            atmosphere: self.host.atmosphere,
             settings: [
                 size.0 as f32,
                 size.1 as f32,
@@ -1451,8 +1572,15 @@ impl Raster {
             self.host.options[i / 32][i % 32],
             self.host.less_equal_depth,
         );
-        if self.host.coverage[i / 8] & (1 << ((i % 8) * 4)) != 0 {
+        let coverage = self.host.coverage[i / 8] >> ((i % 8) * 4);
+        if coverage & 1 != 0 {
             state.0 |= 256;
+        }
+        if coverage & 8 != 0 {
+            state.0 |= 512;
+        }
+        if self.host.depth_only_layer && state.0 & 8 != 0 {
+            state.0 |= 1024;
         }
         state
     }
@@ -1462,24 +1590,27 @@ impl Raster {
             return;
         }
         for slot in 0..=u8::MAX {
-            let state = self.state(slot);
-            let key = (state, indirect);
-            let p = self.pipeline.as_ref().unwrap();
-            if state == DrawState::default() || p.variants.contains_key(&key) {
-                continue;
-            }
-            let mode = if indirect {
-                Mode::Indirect
-            } else {
-                Mode::Direct
-            };
-            let variant = self.make_pipeline(device, Some(p.format), mode, state);
-            self.pipeline
-                .as_mut()
-                .unwrap()
-                .variants
-                .insert(key, variant);
+            self.prepare_variant(device, indirect, self.state(slot));
         }
+    }
+
+    fn prepare_variant(&mut self, device: &gpu::Device, indirect: bool, state: DrawState) {
+        let key = (state, indirect);
+        let p = self.pipeline.as_ref().unwrap();
+        if state == DrawState::default() || p.variants.contains_key(&key) {
+            return;
+        }
+        let mode = if indirect {
+            Mode::Indirect
+        } else {
+            Mode::Direct
+        };
+        let variant = self.make_pipeline(device, Some(p.format), mode, state);
+        self.pipeline
+            .as_mut()
+            .unwrap()
+            .variants
+            .insert(key, variant);
     }
 
     pub(super) fn variant(&self, state: DrawState, indirect: bool) -> &gpu::RenderPipeline {

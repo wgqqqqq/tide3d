@@ -33,6 +33,15 @@ export {
   sin,
   cos,
   abs,
+  fract,
+  floor,
+  ceil,
+  sqrt,
+  pow2,
+  dot,
+  length,
+  clamp,
+  saturate,
   normalize,
   min,
   max,
@@ -106,6 +115,7 @@ function nodeMaterial(base) {
       this.nodeProgram.current?.material.dispose();
       this.nodeProgram.current = undefined;
       this.nodeProgram.surface = undefined;
+      this.nodeProgram.fragment = undefined;
       this.needsUpdate = true;
     }
     tideNodeSurface(elapsed) {
@@ -123,6 +133,7 @@ function nodeMaterial(base) {
       this.nodeProgram.current?.material.dispose();
       this.nodeProgram.current = undefined;
       this.nodeProgram.surface = undefined;
+      this.nodeProgram.fragment = undefined;
       super.dispose();
     }
   }

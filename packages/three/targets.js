@@ -71,6 +71,7 @@ function passCounters(backend) {
     nativeCullBytes: 0,
     canvasUploadBytes: 0,
     nodeSurfaceMeshes: 0,
+    nodeProgramMeshes: 0,
     nodeShaderMeshes: 0,
     gpuShaderBatches: 0,
     gpuShaderUpdates: 0,

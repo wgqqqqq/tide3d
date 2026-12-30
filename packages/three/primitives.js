@@ -1,5 +1,5 @@
-// Convert a simple point cloud or independent line segments to camera-facing
-// quads. Keep ownership of source geometry and material with the application.
+// Convert points and lines without changing the application's geometry.
+// Thin solid lines use the GPU rasterizer. Points and wide lines use quads.
 import {
   BufferAttribute,
   BufferGeometry,
@@ -64,6 +64,7 @@ export function spriteMesh(source, camera) {
 }
 
 export const quads = Symbol('native point quads');
+export const lineList = Symbol('native line list');
 
 function asMesh(source, camera, material) {
   let mesh = cache.get(source);
@@ -113,6 +114,9 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   const perspective = camera.isPerspectiveCamera;
   const fy = camera.projectionMatrix.elements[5];
   const map = material.map;
+  // Independent line primitives preserve the backend's native sample mask
+  // and depth interpolation, including where transparent segments overlap.
+  const thin = !points && backend && material.linewidth === 1 && !map && !material.alphaMap;
   // WebGL scales point size by pixel ratio and uses the logical viewport
   // height for attenuation. The two factors cancel for attenuated points.
   const size = material.size * (perspective && material.sizeAttenuation ? 1 : pixelRatio);
@@ -172,7 +176,13 @@ export function expandPrimitive(source, camera, width, height, counters, backend
     read(a, i);
     if (points) {
       if (-a.z < camera.near || -a.z > camera.far) continue;
-      const radius = size * (perspective && material.sizeAttenuation ? 0.5 / fy : units(a));
+      // gl_PointSize is clamped after perspective attenuation. A distant
+      // subpixel point must still cover one physical pixel at 1×.
+      const pixel = units(a);
+      const radius = Math.max(
+        pixel,
+        size * (perspective && material.sizeAttenuation ? 0.5 / fy : pixel),
+      );
       corner(a, -radius, -radius);
       corner(a, radius, -radius);
       corner(a, radius, radius);
@@ -201,6 +211,13 @@ export function expandPrimitive(source, camera, width, height, counters, backend
         b.lerp(a, f);
         if (tint) cb.lerp(ca, f);
       }
+      if (thin) {
+        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        indices.push(k, k + 1);
+        if (tint) colors.push(ca.x, ca.y, ca.z, cb.x, cb.y, cb.z);
+        counters.expandedSegments++;
+        continue;
+      }
       const ua = units(a),
         ub = units(b);
       const dx = b.x / ub - a.x / ua,
@@ -225,7 +242,13 @@ export function expandPrimitive(source, camera, width, height, counters, backend
   if (!indices.length) return null;
   const mesh = asMesh(source, camera, material);
   mesh.geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  mesh.geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  mesh.material[lineList] = !!thin;
+  if (thin) {
+    // Shared indexed mesh storage accepts multiples of three. Pad just
+    // the tail with zero-length segments, which produce no fragments.
+    while (indices.length % 3) indices.push(0, 0);
+    mesh.geometry.deleteAttribute('uv');
+  } else mesh.geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
   if (tint) mesh.geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
   else mesh.geometry.deleteAttribute('color');
   mesh.geometry.setIndex(indices);

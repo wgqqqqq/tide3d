@@ -214,3 +214,78 @@ test('transparent points retain their source sort center across drawRange change
   }
   renderer.dispose();
 });
+
+test('thin lines keep clipped RGB pairs and switch topology without modifying the source', async () => {
+  const { canvas, camera, packet } = fixture();
+  const uploads = [];
+  canvas.backend.upload = (id, vertices, indices) =>
+    uploads.push({ id, vertices: [...vertices], indices: [...indices] });
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+  await renderer.ready;
+  camera.position.z = 0;
+  camera.near = 1;
+  camera.updateProjectionMatrix();
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new T.Float32BufferAttribute([-1, 0, 0, 1, 0, -2, 0, 1, -3], 3),
+  );
+  geometry.setAttribute('color', new T.Float32BufferAttribute([1, 0, 0, 0, 0, 1, 0, 1, 0], 3));
+  geometry.setIndex([2, 0, 1, 2]);
+  geometry.setDrawRange(1, 3);
+  const material = new T.LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    blending: T.AdditiveBlending,
+  });
+  const scene = new T.Scene().add(new T.LineLoop(geometry, material));
+  for (const width of [1, 2, 1]) {
+    material.linewidth = width;
+    renderer.render(scene, camera);
+    const { view, palette } = packet();
+    assert.equal(renderer.info.tide.expandedSegments, 3);
+    assert.equal(renderer.info.render.triangles, width === 1 ? 0 : 6);
+    assert.equal(palette[4] & 8, 8);
+    assert.equal(view.includes(16777230), width === 1);
+    const { vertices, indices } = uploads.at(-1);
+    assert.equal(vertices.length, width * 6 * 8);
+    if (width === 1) {
+      assert.deepEqual(view.slice(56, 59), [16777230, 0, 8]);
+      assert.deepEqual(indices, [0, 1, 2, 3, 4, 5]);
+      assert.deepEqual(vertices.slice(0, 3), [0, 0, -1]);
+      assert.deepEqual(vertices.slice(8, 11), [1, 0, -2]);
+      // Clipping halfway from red to blue gives 0.5 in both HDR tint lanes.
+      const [lo, hi] = vertices.slice(6, 8);
+      assert.equal(lo & 65535, 8192);
+      assert.equal((lo >> 16) | ((hi >> 16) << 8), 8192);
+    }
+  }
+  assert.equal(geometry.attributes.position.count, 3);
+  assert.deepEqual([...geometry.index.array], [2, 0, 1, 2]);
+  geometry.setDrawRange(1, 2);
+  material.alphaToCoverage = true;
+  renderer.render(scene, camera);
+  assert.deepEqual(packet().view.slice(56, 59), [16777230, 0, 9]);
+  assert.deepEqual(uploads.at(-1).indices, [0, 1, 2, 3, 0, 0]);
+  renderer.dispose();
+});
+
+test('subpixel points keep a one-pixel footprint after attenuation', async () => {
+  const { canvas, camera } = fixture();
+  let vertices;
+  canvas.backend.upload = (id, v) => (vertices = v);
+  const renderer = new T.WebGLRenderer({ canvas });
+  await renderer.ready;
+  const material = new T.PointsMaterial({ size: 0.01 });
+  const geometry = new T.BufferGeometry().setFromPoints([new T.Vector3(0, 0, -20)]);
+  const scene = new T.Scene().add(new T.Points(geometry, material));
+  for (const attenuate of [true, false]) {
+    material.sizeAttenuation = attenuate;
+    renderer.render(scene, camera);
+    const width =
+      ((vertices[8] - vertices[0]) * camera.projectionMatrix.elements[0] * canvas.width) /
+      (-2 * vertices[2]);
+    assert.ok(Math.abs(width - 1) < 1e-6);
+  }
+  renderer.dispose();
+});

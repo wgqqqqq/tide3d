@@ -310,6 +310,7 @@ export class SceneMaterials {
     )
       fail('Phong specular and normal maps require a surface-capable backend');
     const surface =
+      !!(m.tideProgram && m.map) ||
       extended ||
       pbr ||
       (m.isMeshPhongMaterial && backend.pbr_maps && !!backend.pbr_image) ||
@@ -369,7 +370,7 @@ export class SceneMaterials {
         objectId: object.id,
         message:
           describeMaterial(object, m, target) +
-          'transmission samples opaque scene color. Recursive refraction and transmissionResolutionScale are not supported.',
+          'transmission samples opaque draws and one layer of double-sided glass back faces. Recursive refraction and transmissionResolutionScale are not supported.',
       });
     }
     if (m.envMap && scene.environment && !sharedProbe(m, scene, backend))

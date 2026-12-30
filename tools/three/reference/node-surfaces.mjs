@@ -28,8 +28,8 @@ async function native() {
     let tick = 0;
     renderer.setAnimationLoop(() => {
       draw(tick++ <= 5 ? 'base' : globalThis.edit);
-      const { nodeSurfaceMeshes, nodeShaderMeshes } = renderer.info.tide;
-      globalThis.__tideReplayProbe = { nodeSurfaceMeshes, nodeShaderMeshes };
+      const { nodeSurfaceMeshes, nodeProgramMeshes, nodeShaderMeshes } = renderer.info.tide;
+      globalThis.__tideReplayProbe = { nodeSurfaceMeshes, nodeProgramMeshes, nodeShaderMeshes };
     });
   `,
   );
@@ -43,16 +43,24 @@ async function native() {
   for (const edit of edits) {
     const path = join(root, 'results', platform, edit);
     const result = JSON.parse(read(path + '.json', 'utf8'));
-    device = { adapter: result.adapter, backend: result.backend };
+    device = { adapter: result.adapter, backend: result.backend, tideDraws: result.probe };
     assert.deepEqual([result.width, result.height], [width, height]);
     assert.ok(
       result.trace.every((frame) =>
         frame.passes.some(
-          (p) => p.nodeSurfaceMeshes === 2 && p.nodeShaderMeshes === 0 && p.samples === 4,
+          (p) =>
+            p.nodeSurfaceMeshes === 2 &&
+            p.nodeProgramMeshes === 2 &&
+            p.nodeShaderMeshes === 0 &&
+            p.samples === 4,
         ),
       ),
     );
-    assert.deepEqual(result.probe, { nodeSurfaceMeshes: 2, nodeShaderMeshes: 0 });
+    assert.deepEqual(result.probe, {
+      nodeSurfaceMeshes: 2,
+      nodeProgramMeshes: 2,
+      nodeShaderMeshes: 0,
+    });
     const first = read(path + '-5.rgba');
     if (base) assert.ok(base.equals(first), 'Inconsistent QuickJS starting frame');
     base = first;
@@ -110,9 +118,16 @@ async function web(browser, host) {
       draw(mode);
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const info = renderer.info.tide;
-      return info && [info.nodeSurfaceMeshes, info.nodeShaderMeshes, info.samples];
+      return (
+        info && [
+          info.nodeSurfaceMeshes,
+          info.nodeProgramMeshes,
+          info.nodeShaderMeshes,
+          info.samples,
+        ]
+      );
     }, mode);
-    if (tide) assert.deepEqual(count, [2, 0, 4]);
+    if (tide) assert.deepEqual(count, [2, 2, 0, 4]);
     await page.screenshot({ path: file(host, mode) });
     assert.deepEqual(errors, []);
   }

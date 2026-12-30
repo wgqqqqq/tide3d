@@ -429,8 +429,8 @@ fn camera_uniform_tracks_pass_contents() -> Result<()> {
     let normal = Mat4::IDENTITY;
     let shifted = Mat4::from_translation(Vec3::new(0.1, 0., 0.));
     let full = draw(&rig.app, normal, Vec3::Z)?;
-    // Includes shadow layers, clipping, dynamic lights and packed coverage.
-    assert_eq!(full, 6224);
+    // Includes shadow layers, clipping, dynamic lights, coverage, TSL and sky parameters.
+    assert_eq!(full, 6224 + 128 * 16 + 7 * 16);
     assert_eq!(draw(&rig.app, normal, Vec3::Z)?, 0);
     // Alternate passes on the same renderer. Only the first 96 bytes change.
     assert_eq!(draw(&rig.app, shifted, Vec3::Z)?, 96);

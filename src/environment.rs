@@ -10,6 +10,92 @@ use std::{
 // Keep directionality at the rough end as well as detail on smooth coatings.
 const SIDE: u32 = 256;
 
+/// Linear sky parameters for a detached environment snapshot. Direction
+/// points toward the sun. Cloud drift is elapsed seconds times wind speed.
+#[derive(Clone, Copy, Debug)]
+pub struct Atmosphere {
+    pub sun: Vec3,
+    pub sun_size: f32,
+    pub rayleigh: f32,
+    pub turbidity: f32,
+    pub mie: f32,
+    pub anisotropy: f32,
+    pub mie_color: Vec3,
+    pub spread: f32,
+    pub albedo: Vec3,
+    pub absorption: f32,
+    pub ozone: Vec3,
+    pub disc: f32,
+    pub cloud_scale: f32,
+    pub drift: f32,
+    pub coverage: f32,
+    pub density: f32,
+    pub elevation: f32,
+}
+
+impl Default for Atmosphere {
+    fn default() -> Self {
+        Self {
+            sun: Vec3::Y,
+            sun_size: 1.,
+            rayleigh: 1.,
+            turbidity: 2.,
+            mie: 0.005,
+            anisotropy: 0.8,
+            mie_color: Vec3::new(0.451084, 0.681483, 1.),
+            spread: 0.,
+            albedo: Vec3::ONE,
+            absorption: 1.,
+            ozone: Vec3::new(0.3125, 1., 0.04375),
+            disc: 1.,
+            cloud_scale: 0.0002,
+            drift: 0.,
+            coverage: 0.4,
+            density: 0.4,
+            elevation: 0.5,
+        }
+    }
+}
+impl Atmosphere {
+    fn pack(self) -> Result<[[f32; 4]; 7], String> {
+        let rows = [
+            self.sun
+                .try_normalize()
+                .ok_or("Invalid sun direction")?
+                .extend(self.sun_size)
+                .to_array(),
+            [self.rayleigh, self.turbidity, self.mie, self.anisotropy],
+            self.mie_color.extend(self.spread).to_array(),
+            self.albedo.extend(self.absorption).to_array(),
+            self.ozone.extend(self.disc).to_array(),
+            [self.cloud_scale, self.drift, self.coverage, self.density],
+            [self.elevation, 1., 0., 0.],
+        ];
+        Self::validate(rows)
+    }
+
+    pub(crate) fn validate(rows: [[f32; 4]; 7]) -> Result<[[f32; 4]; 7], String> {
+        if !rows.iter().flatten().all(|v| v.is_finite())
+            || (Vec3::from_slice(&rows[0]).length_squared() - 1.).abs() > 0.0001
+            || rows[0][3] < 0.
+            || rows[1][..3]
+                .iter()
+                .chain(&rows[2][..3])
+                .chain(&rows[3])
+                .chain(&rows[4])
+                .any(|x| *x < 0.)
+            || rows[5][0] < 0.
+            || rows[5][3] < 0.
+            || !(0.0..=1.).contains(&rows[5][2])
+            || !(0.0..=1.).contains(&rows[6][0])
+            || rows[6][1..] != [1., 0., 0.]
+        {
+            return Err("Invalid sky parameters".into());
+        }
+        Ok(rows)
+    }
+}
+
 #[derive(Clone)]
 pub struct Environment {
     /// Multiplier applied to both irradiance and reflections.
@@ -22,6 +108,7 @@ pub struct Environment {
 struct Probe {
     side: u32,
     pixels: Vec<u16>,
+    atmosphere: Option<[[f32; 4]; 7]>,
     sigma: f32,
     transmission: Option<Transmission>,
 }
@@ -99,6 +186,17 @@ impl Panorama {
     }
 }
 impl Environment {
+    /// Bake a 256² linear HDR cube and filter it on the first GPU submission.
+    pub fn from_atmosphere(sky: Atmosphere) -> Result<Self, String> {
+        Self::from_sky_rows(sky.pack()?)
+    }
+
+    #[doc(hidden)]
+    pub fn from_sky_rows(rows: [[f32; 4]; 7]) -> Result<Self, String> {
+        let mut env = Self::source(SIDE, Vec::new());
+        Arc::make_mut(&mut env.data).atmosphere = Some(Atmosphere::validate(rows)?);
+        Ok(env)
+    }
     /// Bake an sRGB latitude/longitude texture. The north pole is at the top.
     pub fn from_equirectangular(map: &Texture) -> Result<Self, String> {
         Self::from_equirectangular_rgba8(map.width, map.height, &map.rgba, true, true)
@@ -235,6 +333,7 @@ impl Environment {
             data: Arc::new(Probe {
                 side,
                 pixels,
+                atmosphere: None,
                 sigma: 0.,
                 transmission: None,
             }),
@@ -345,6 +444,7 @@ fn read(texture: &gpu::Texture, mip: Option<u32>) -> gpu::TextureView {
 }
 
 struct Filter {
+    sky: std::sync::OnceLock<gpu::ComputePipeline>,
     pipeline: gpu::ComputePipeline,
     sampler: gpu::Sampler,
 }
@@ -368,7 +468,84 @@ impl Filter {
             mipmap_filter: gpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        Self { pipeline, sampler }
+        Self {
+            pipeline,
+            sampler,
+            sky: Default::default(),
+        }
+    }
+
+    fn draw_sky(
+        &self,
+        device: &gpu::Device,
+        encoder: &mut gpu::CommandEncoder,
+        source: &gpu::Texture,
+        rows: &[[f32; 4]; 7],
+    ) {
+        let pipeline = self.sky.get_or_init(|| {
+            let module = device.create_shader_module(gpu::ShaderModuleDescriptor {
+                label: Some("Atmosphere"),
+                source: gpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("atmosphere.wgsl"),
+                        "\n",
+                        include_str!("environment.wgsl"),
+                        "\n",
+                        r#"
+@group(0) @binding(4) var<uniform> sky_params: Atmosphere;
+@compute @workgroup_size(8,8)
+fn sky_probe(@builtin(global_invocation_id) id:vec3u) {
+    let size=textureDimensions(output_map);
+    if(any(id.xy>=size)){return;}
+    let uv=(vec2f(id.xy)+.5)*2./vec2f(size)-vec2f(1.);
+    let ray=direction(id.z,uv);
+    let d=normalize(ray);
+    let rgb=sky_radiance(sky_params,d,2./(f32(size.x)*length(ray)));
+    textureStore(output_map,vec2i(id.xy),i32(id.z),vec4f(rgb,1.));
+}
+"#
+                    )
+                    .into(),
+                ),
+            });
+            device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
+                label: Some("Atmosphere cube"),
+                layout: None,
+                module: &module,
+                entry_point: Some("sky_probe"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        });
+        let output = source.create_view(&gpu::TextureViewDescriptor {
+            dimension: Some(gpu::TextureViewDimension::D2Array),
+            mip_level_count: Some(1),
+            usage: Some(gpu::TextureUsages::STORAGE_BINDING),
+            ..Default::default()
+        });
+        let inputs = device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+            label: Some("Atmosphere snapshot"),
+            usage: gpu::BufferUsages::UNIFORM,
+            contents: bytemuck::cast_slice(rows),
+        });
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("Atmosphere cube"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 2,
+                    resource: gpu::BindingResource::TextureView(&output),
+                },
+                gpu::BindGroupEntry {
+                    binding: 4,
+                    resource: inputs.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(source.width().div_ceil(8), source.height().div_ceil(8), 6);
     }
 
     fn bake(
@@ -384,6 +561,9 @@ impl Filter {
             .map(|view| view.texture().clone())
             .unwrap_or_else(|| {
                 let source = cube(device, side, side.ilog2() + 1);
+                if probe.atmosphere.is_some() {
+                    return source;
+                }
                 queue.write_texture(
                     source.as_image_copy(),
                     bytemuck::cast_slice(&probe.pixels),
@@ -400,6 +580,11 @@ impl Filter {
         let last = size.ilog2() - 3;
         let filtered = (lighting || probe.sigma > 0.).then(|| cube(device, size, last + 1));
         let mut encoder = device.create_command_encoder(&Default::default());
+        if resident.is_none()
+            && let Some(rows) = &probe.atmosphere
+        {
+            self.draw_sky(device, &mut encoder, &source, rows);
+        }
         let layout = self.pipeline.get_bind_group_layout(0);
         let mut run =
             |input: &gpu::TextureView, dest: &gpu::Texture, mip: u32, rough: f32, sigma: f32| {
@@ -766,4 +951,39 @@ fn gpu_probe_filters_the_correct_faces_and_reuses_raw_mips()
     assert!(maps.probe.is_none() && maps.views[0].texture().width() == 1);
     assert!(!maps.update(&device, &queue, None)?);
     Ok(())
+}
+
+#[test]
+fn atmosphere_validates_values_and_keeps_only_a_linear_gpu_recipe() {
+    let sky = Atmosphere {
+        sun: Vec3::new(2., 1., -2.),
+        ..Default::default()
+    };
+    let env = Environment::from_atmosphere(sky).unwrap();
+    assert_eq!(env.data.side, 256);
+    assert!(env.data.pixels.is_empty());
+    assert_eq!(
+        env.data.atmosphere.unwrap()[0],
+        [2. / 3., 1. / 3., -2. / 3., 1.]
+    );
+    for invalid in [
+        Atmosphere {
+            sun: Vec3::ZERO,
+            ..sky
+        },
+        Atmosphere {
+            coverage: 1.01,
+            ..sky
+        },
+        Atmosphere {
+            absorption: f32::NAN,
+            ..sky
+        },
+        Atmosphere {
+            density: -1.,
+            ..sky
+        },
+    ] {
+        assert!(Environment::from_atmosphere(invalid).is_err());
+    }
 }

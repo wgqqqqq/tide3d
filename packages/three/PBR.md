@@ -43,6 +43,25 @@ const material = new T.MeshStandardMaterial({ map });
 - 手工链限于普通网格的独立底图及着色器输入，点精灵、表面贴图和同时使用表面贴图的底图请使用自动生成。启用不支持的手工链会报错。底图按绘制批次绑定，跨批次共享手工链尚有重复上传成本。环境反射使用独立的过滤器。
 - 运行 `node tools/three/reference/sampling-check.mjs` 查看灰卡、显式和隐式级别、斜视棋盘读回结果。准备步骤见[暮色石廊](../../examples/dusk-gallery/README.md)。
 
+## 粗糙玻璃和色散
+
+```ts
+const glass = new T.MeshPhysicalMaterial({
+  side: T.DoubleSide,
+  transparent: true,
+  transmission: 1,
+  thickness: 0.4,
+  ior: 1.5,
+  roughness: 0.1,
+  dispersion: 2,
+});
+```
+
+- 当帧有透射批次时，在显示变换之前捕获不透明标准绘制，生成单采样 RGBA16F 多级纹理。粗糙度、折射率和图像宽度共同决定层级。每级用四次双线性采样做双三次重建，再插值相邻层。屏外出射点回退到环境反射图。
+- `dispersion` 为有限非负数，默认 0 时使用一条折射光线。正值按 r188 的折射率差分别计算红、绿、蓝通道的出射点和衰减距离，红光折射率下限为 1。折射率为 1 时没有色散和粗糙折射。要观察色边，请用非零厚度和有清晰明暗边界的背景。
+- `DoubleSide` 透射批次额外使用一张同尺寸多级 HDR 纹理。背面读取不透明场景，复用其深度缓冲并写入第二张纹理。主画面采样合成后的结果。若同时设置 `transparent: true`，主画面先画背面再画正面，设 `forceSinglePass: true` 可合并主画面的两次绘制。可见玻璃切换为单面或移除时，释放相应的额外纹理。
+- 背面只捕获一遍，多个物体的背面依批次提交顺序绘制。透明叠层、自定义 ShaderMaterial 与 HUD 不进入折射源。暂不支持递归折射和 `transmissionResolutionScale`。屏幕多采样不会提高折射源的样本数。
+
 ## 支持范围
 
 | 能力 | 状态 | 实际行为 |
@@ -53,10 +72,10 @@ const material = new T.MeshStandardMaterial({ map });
 | `alphaMap` | supported | 使用线性 G 通道乘底图透明度和材质不透明度，支持独立变换及 `alphaTest` 裁剪 |
 | `emissiveMap` | supported | Standard、Physical、Lambert 与 Phong 可单独使用 RGBA8 UV0 发光图，采样 RGB 乘 `emissive` 与 `emissiveIntensity`，不乘底色。支持 sRGB、线性和无颜色空间。纹理与底色相同时复用采样。支持独立变换和翻转，详见[夜港](../../examples/nightport/port.ts) |
 | `MeshPhysicalMaterial` 清漆 | approximate | 实时路径使用 `clearcoat` 和 `clearcoatRoughness` 两个标量。各量化为 8 位，叠加 GGX 高光和环境反射。清漆默认使用几何法线，可用 `clearcoatNormalMap` 和 `clearcoatNormalScale` 单独指定切线空间法线与强度，支持负值。仅标量时无需 UV。量化损失会在 `renderer.info.warnings` 按材质记录一次 `CLEARCOAT_UNORM8`。可用 `clearcoatMap` 的 R 通道和 `clearcoatRoughnessMap` 的 G 通道分别调制两个标量。见[车漆](../../examples/apex-drive/coupe.ts) |
-| `MeshPhysicalMaterial` 透射 | approximate | 无需环境图即可使用 `new T.MeshPhysicalMaterial({transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0})`。折射方向及出射点由法线、折射率、模型缩放和厚度决定。支持 `transmissionMap` R、`thicknessMap` G、`alphaMap` G，`attenuationColor` 和 `attenuationDistance` 控制体吸收。介质高光支持 `specularIntensity` 和 `specularColor`，可分别乘以 `specularIntensityMap` 的 A 通道和 `specularColorMap` 的 RGB。按出射点投影采样当前相机的不透明场景，使用单采样 HDR 颜色，粗糙度用九点滤波近似。屏幕外回退到环境反射图。透射源不含其他玻璃、透明物体、自定义 ShaderMaterial 或 HUD。暂不支持递归折射和 `transmissionResolutionScale`。每个材质记录一次 `TRANSMISSION_SCREEN_SPACE`，启用色散时报错 |
+| `MeshPhysicalMaterial` 透射 | approximate | 无需环境图即可使用 `new T.MeshPhysicalMaterial({transmission: 1, thickness: 0.2, ior: 1.5, roughness: 0})`。折射方向及出射点由法线、折射率、模型缩放和厚度决定。支持 `transmissionMap` R、`thicknessMap` G、`alphaMap` G，`attenuationColor` 和 `attenuationDistance` 控制体吸收。介质高光支持 `specularIntensity` 和 `specularColor`，可分别乘以 `specularIntensityMap` 的 A 通道和 `specularColorMap` 的 RGB。按出射点投影采样当帧 HDR 颜色，支持粗糙折射、`dispersion` 和一次双面玻璃背面捕获。每个材质记录一次 `TRANSMISSION_SCREEN_SPACE`。详见[粗糙玻璃和色散](#粗糙玻璃和色散) |
 | 数据来源 | supported | 普通线性 RGBA8 二维图像和 `Uint8Array` 的 `DataTexture`，颜色空间用默认 `NoColorSpace` 或 `LinearSRGBColorSpace`。几何需要 `uv`，每张图都可单独设置变换、翻转、重复、镜像重复或边缘钳制 |
 | 表面过滤 | approximate | 底图、法线、清漆法线、发光、遮蔽、透射等贴图各有独立采样器。物理材质的法线图请求各向异性且过滤组合不支持时，记录 `PHYSICAL_NORMAL_FILTER` |
-| `aoMap` | approximate | Standard 和 Physical 对线性 RGBA8 UV0 或 UV1 纹理的 R 分量逐片元采样，`aoMapIntensity` 调节间接光遮蔽。UV1 使用未占用的顶点色通道，分量小数部分 12 位，支持 ±1024 个重复区间。暂不支持手工 AO 多级链。旧顶点近似仅允许显式 `legacy` 模式 |
+| `aoMap` | approximate | Standard 和 Physical 对线性 RGBA8 UV0 或 UV1 纹理的 R 分量逐片元采样，`aoMapIntensity` 调节间接光遮蔽。漫反射与镜面反射分别计算多次反弹补偿，清漆反射使用独立的镜面遮蔽。直接光和自发光不随 AO 变化。UV1 使用未占用的顶点色通道，分量小数部分 12 位，支持 ±1024 个重复区间。暂不支持手工 AO 多级链。旧顶点近似仅允许显式 `legacy` 模式 |
 | 非法组合 | unsupported | 对象空间法线、缺 UV、非 UV0、标为 sRGB 的法线、粗糙度等线性数据图和压缩、视频、立方体数据图会抛出错误。固定视图包 `TIDEGPU1` 未扩展，导出这些材质会报不支持 |
 | 移动端实际显示 | untested | 原生绑定与 Web 复用着色器，真机画面需要独立验证 |
 
@@ -71,7 +90,7 @@ const material = new T.MeshStandardMaterial({ map });
 | `specularIntensityMap` | A | 线性，乘以介质高光强度 |
 | `specularColorMap` | RGB | 线性或 sRGB，在线性空间过滤 |
 
-这些属性支持 RGBA8、UV0、各自的变换和采样器。一个图像源可以复用，两个不同的通道读取仍占两个采样槽。`clearcoat` 为零时不绑定清漆贴图。`transmission` 为零时不绑定透射和厚度贴图。`sheen`、`iridescence`、`anisotropy` 和色散还未接入物理材质路径。
+这些属性支持 RGBA8、UV0、各自的变换和采样器。一个图像源可以复用，两个不同的通道读取仍占两个采样槽。`clearcoat` 为零时不绑定清漆贴图。`transmission` 为零时不绑定透射和厚度贴图。`sheen`、`iridescence` 和 `anisotropy` 还未接入物理材质路径。
 
 本次范围是公开材质属性的实时渲染。资产导入器如何提供这些属性须单独核对。已有 Rust `StandardMaterial`、8 个浮点数的调色板行与 32 字节顶点步长保持不变。绑定在绘制批次上处理，同材质实例可合批，数据图材质对象之间分批。普通表面图传递 192 字节参数，带逐片元 AO 时传递 224 字节。使用独立清漆法线、透射等扩展物理属性时，变更批次传递 432 字节参数和 36 字节图像句柄。相同多级生成方式的图像版本按 `Source` 共享，G/B 引用同一个 Texture 时只采样一次，线性数据和 sRGB 底色分别上传。
 
@@ -114,6 +133,7 @@ scene.environmentRotation.y = Math.PI / 8;
 每个渲染器保留一套活动环境图。标准和物理材质可共享同一张 `envMap` 与强度。请使用 `scene.environment`，或在没有场景环境时使用 `scene.background` 对应的原图或 `PMREMGenerator` 生成的探针。
 
 - 六面等大且边长不超过 512 的 RGBA8 或线性 RGBA16F 立方图可按面直接上传。文件立方图转换水平轴，`CubeCamera` 按渲染目标的方向采样。共享同一立方图时，背景可直接采样源图，独立应用背景旋转与强度。超过上限或同时为玻璃保留线性 HDR 背景时，SDK 改用不超过 1024×512 的全景代理。独立全景背景的显示代理上限为 2048×1024。
+- `PMREMGenerator.fromScene(sky)` 保存 28 个浮点参数。首次用作环境光时，GPU 以相同的大气函数生成六个 256×256 HDR 面并预过滤。修改可见天空的参数不会改变已捕获的光照。更新光照时重新捕获并释放旧探针。此路径要求直接传入 `Sky`，不能从快照读取全景像素。
 - `PMREMGenerator.fromScene(scene, sigma)` 在 CPU 上以六个 256×256 的线性 HDR 面捕获不透明网格，支持深度、裁切、实例、贴图、环境光、方向光、点光源距离衰减和自发光。按面法线近似漫反射，省略投影与镜面反射，报告 `PROBE_ROOM`。非零 `sigma` 以弧度指定球面高斯模糊，GPU 分两次滤波后生成源图各级。程序化 `Sky` 单独使用 1024×512 线性全景快照，云层与模糊仍为近似。
 - 动态 `CubeCamera.update(renderer, scene)` 可读取当前蒙皮姿态。RGBA8 每面上限 64×64，`new WebGLCubeRenderTarget(size, { type: HalfFloatType })` 每面上限 256×256。更新前隐藏镜面自身。透明物体、阴影和自定义着色器不进入动态捕获。
 - 首次绘制上传源图并在 GPU 上生成多级纹理。只供 Basic 使用的镜球无需 GGX 预过滤。后续打开环境光照会复用源图，完成所需的 GGX 过滤。修改像素后设 `texture.needsUpdate = true`。清除场景环境和材质的 `envMap` 后再渲染会释放探针。切换不同环境会重新上传，连续渐变建议改强度。
@@ -138,7 +158,7 @@ cargo tide play examples/forge-lab/main.ts --platform desktop
 cargo tide play examples/forge-lab/main.ts --platform web
 ```
 
-使用 `cargo test --locked -p tide3d --test three_shadows -- --ignored --test-threads=1` 在可用 GPU 上检查清漆与高光遮罩实际采样的通道、可见面与阴影裁切、视空间法线、动态灯光和透射。单独使用 `node --test tools/three/reference/pbr-maps.test.mjs` 可检查 SDK 的句柄复用、属性变更与显式报错。
+使用 `cargo test --locked -p tide3d --test three_shadows -- --ignored --test-threads=1` 在可用 GPU 上检查清漆与高光遮罩实际采样的通道、可见面与阴影裁切、视空间法线、动态灯光和透射。筛选 `transmission` 可单独检查移动标记、粗糙度扩散、红蓝分离、镜像双面体吸收、缩放与切回单面。单独使用 `node --test tools/three/reference/pbr-maps.test.mjs` 可检查 SDK 的句柄复用、属性变更与显式报错。
 
 JS 测试检查共享、换版、失败重试、释放及不支持行为。Rust 离屏测试在同一平面上对比贴图与标量，检查两个通道以及法线强度的正负与归零。过滤测试读取 sRGB 和线性缩小纹理、最近邻放大以及 Phong 高光的像素。旧材质测试另行核对裁剪、阴影和透明混合。
 

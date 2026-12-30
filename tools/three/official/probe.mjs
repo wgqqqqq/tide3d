@@ -88,9 +88,73 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   }
   // Re-render the same pose. Use parameter changes rather than replacing
   // the official scene or advancing animation to exercise the HDR chain.
-  window.bloomVariant = (variant) => {
-    if (effect !== 'strength' || !composer || window.tick !== 12)
-      throw Error('Expected the captured bloom scene');
+  window.renderVariant = (variant) => {
+    if (window.tick !== 12) throw Error('Expected a fixed pose');
+    if (variant === 'noao') {
+      const old = new Map();
+      scene.traverseVisible((o) => {
+        const m = o.material;
+        if (m?.aoMap && !old.has(m)) old.set(m, m.aoMapIntensity);
+      });
+      if (!old.size) throw Error('No AO maps in the scene');
+      try {
+        for (const [m] of old) m.aoMapIntensity = 0;
+        view.render(scene, camera);
+        return { tick: window.tick, aoMapIntensity: 0 };
+      } finally {
+        for (const [m, value] of old) m.aoMapIntensity = value;
+      }
+    }
+    if (['clear', 'haze', 'wind'].includes(variant)) {
+      const u = scene.children.find((o) => o.isSky)?.material.uniforms;
+      if (!u) throw Error('No procedural sky');
+      // Leave the PMREM snapshot untouched so only the visible sky changes.
+      const patch =
+        variant === 'clear'
+          ? { cloudCoverage: 0 }
+          : variant === 'wind'
+            ? { time: 83 }
+            : { mieCoefficient: 0.009, mieDirectionalG: 0.85, rayleigh: 1.1 };
+      const old = Object.entries(patch).map(([k, v]) => [k, u[k].value, v]);
+      try {
+        for (const [k, , v] of old) u[k].value = v;
+        view.render(scene, camera);
+        return { tick: window.tick, ...Object.fromEntries(old.map(([k]) => [k, u[k].value])) };
+      } finally {
+        for (const [k, v] of old) u[k].value = v;
+      }
+    }
+    if (['rough', 'thick', 'dispersion'].includes(variant)) {
+      const m = scene.children.find((o) => o.material?.transmission > 0)?.material;
+      if (!m) throw Error('Missing refractive surface');
+      const saved = {
+        ior: m.ior,
+        thickness: m.thickness,
+        roughness: m.roughness,
+        dispersion: m.dispersion,
+      };
+      try {
+        if (variant === 'rough') m.roughness = 0.45;
+        else {
+          m.ior = 1.5;
+          m.thickness = 5;
+          m.dispersion = variant === 'dispersion' ? 5 : 0;
+        }
+        m.needsUpdate = true;
+        view.render(scene, camera);
+        return {
+          tick: window.tick,
+          ior: m.ior,
+          thickness: m.thickness,
+          roughness: m.roughness,
+          dispersion: m.dispersion,
+        };
+      } finally {
+        Object.assign(m, saved);
+        m.needsUpdate = true;
+      }
+    }
+    if (effect !== 'strength' || !composer) throw Error('Expected the captured bloom scene');
     const p = composer.passes[1],
       tints = p.bloomTintColors;
     const old = [p.threshold, p.radius, view.toneMapping, view.toneMappingExposure];
@@ -267,6 +331,8 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       dispatches,
       samples: cameraStats?.samples,
       nodeSurfaceMeshes: cameraStats?.nodeSurfaceMeshes,
+      nodeProgramMeshes: cameraStats?.nodeProgramMeshes,
+      environmentBakes: cameraStats?.environmentBakes,
       nodeShaderMeshes: cameraStats?.nodeShaderMeshes,
       alphaToCoverage: cameraStats?.alphaToCoverage,
       dynamicPoints: view.info.tide?.dynamicPoints,

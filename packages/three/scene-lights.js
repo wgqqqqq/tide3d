@@ -396,8 +396,15 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     fail('cannot mix different environment intensities or probes in a view');
   if (sourceMap?.isDynamicProbeTexture) counters.environmentApproximations++;
   const map = panorama(sourceMap);
+  const atmosphere = map?.image?.atmosphere;
+  if (atmosphere && (!(atmosphere instanceof Float32Array) || !backend.environment_sky))
+    fail('Sky capture requires the native atmosphere pipeline');
   const hdr = map?.type === HalfFloatType;
-  if (hdr && (!map.isDataTexture || map.colorSpace === SRGBColorSpace || !backend.environment_hdr))
+  if (
+    !atmosphere &&
+    hdr &&
+    (!map.isDataTexture || map.colorSpace === SRGBColorSpace || !backend.environment_hdr)
+  )
     fail('expected a linear RGBA16F DataTexture and HDR environment support');
   const srgb = map?.colorSpace === SRGBColorSpace;
   if (map && (!backend.environment_image || !backend.environment_light))
@@ -453,7 +460,10 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     current.flipY !== flipY
   ) {
     let bytes;
-    if (cube) {
+    if (atmosphere) {
+      bytes = atmosphere;
+      backend.environment_sky(atmosphere, image.sigma);
+    } else if (cube) {
       bytes = cube.bytes;
       backend.environment_cube(cube.side, bytes, hdr, srgb, cube.sigma);
     } else if (hdr) {
@@ -496,13 +506,15 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
     current.yaw = yaw;
     counters.transferCalls++;
   }
-  counters.environmentMap = cube
-    ? hdr
-      ? 'cube-hdr'
-      : 'cube'
-    : hdr
-      ? 'equirectangular-hdr'
-      : 'equirectangular';
+  counters.environmentMap = atmosphere
+    ? 'sky-hdr'
+    : cube
+      ? hdr
+        ? 'cube-hdr'
+        : 'cube'
+      : hdr
+        ? 'equirectangular-hdr'
+        : 'equirectangular';
   counters.environmentIntensity = intensity;
   if (!cube || !scene.background?.isCubeTexture) return false;
   if (sourceMap === scene.background) return true;

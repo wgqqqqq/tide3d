@@ -514,3 +514,89 @@ fn dynamic_points_preserve_the_existing_direct_light_and_shadow_path() -> Result
     assert_eq!(rig.draw(&camera(), &palette, 64)?[48], [0; 3]);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_roughness_spreads_a_marker_and_dispersion_separates_wavelengths() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 1., [0.8, 0., 0.6])?;
+    rig.plane(1, 0.18, 0., [0., 0., 1.])?;
+    let mut palette = [
+        1., 1., 1., 3., 0., 0., 0., 0., 1., 1., 1., 0., 0., 1., 0., 0.,
+    ];
+    let mut params = [0.; 108];
+    params[94..103].copy_from_slice(&[1., 1.5, 1., 1., 1., 1., 1., 1., 1.]);
+    params[99] = 0.; // Isolate refraction from the roughness-dependent Fresnel term.
+    params[104] = 1.;
+    let mut draw = |roughness, dispersion, ior| -> Result<Vec<[u8; 3]>> {
+        palette[5] = roughness;
+        params[56] = dispersion;
+        params[95] = ior;
+        rig.renderer
+            .physical_maps(&rig.device, 0, [None; 9], &params)?;
+        rig.draw(&camera(), &palette, 64)
+    };
+    let clear = draw(0., 0., 1.5)?;
+    let rough = draw(0.65, 0., 1.5)?;
+    let split = draw(0., 12., 1.5)?;
+    assert_eq!(draw(0., 0., 1.5)?, clear);
+    // No index discontinuity means no rough refraction or color splitting.
+    assert_eq!(draw(0., 0., 1.)?, draw(0.75, 12., 1.)?);
+    assert!(rough[37][0] < clear[37][0] / 2);
+    assert!(rough[45][0] > clear[45][0] + 10);
+    assert!(clear.iter().all(|p| p[0] == p[1] && p[1] == p[2]));
+    assert!(split.iter().zip(&clear).all(|(s, c)| s[1] == c[1]));
+    // A lower IOR shifts the red marker less to the right, blue more.
+    assert!(split.iter().any(|p| p[0].saturating_sub(p[2]) > 70));
+    assert!(split.iter().any(|p| p[2].saturating_sub(p[0]) > 70));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_back_faces_are_sampled_once_and_released() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // Two sheets of the same mesh. The front sheet samples the rear
+    // sheet's attenuation, which in turn samples an opaque white plane.
+    let mesh = Mesh {
+        vertices: [1., 0.5]
+            .into_iter()
+            .flat_map(|z| {
+                [[-2., -2.], [2., -2.], [-2., 2.], [2., 2.]].map(|[x, y]| Vertex {
+                    position: [x, y, z],
+                    normal: [0., 0., if z == 1. { 1. } else { -1. }],
+                    uv: [0., 0.],
+                })
+            })
+            .collect(),
+        indices: vec![0, 1, 2, 2, 1, 3, 4, 6, 5, 6, 7, 5],
+        material: Default::default(),
+        transform: Mat4::IDENTITY,
+    };
+    rig.renderer.upload(&rig.device, &rig.queue, 0, &mesh)?;
+    rig.plane(1, 2., 0., [0., 0., 1.])?;
+    let palette = [
+        1., 1., 1., 35., 0., 0., 0., 0., 1., 1., 1., 0., 0., 1., 0., 0.,
+    ];
+    let mut params = [0.; 108];
+    params[94..105].copy_from_slice(&[1., 1., 1., 1., 1., 0., 0.5, 1., 1., 1., 1.]);
+    let mut draw = |faces, height| -> Result<[u8; 3]> {
+        params[57] = faces;
+        rig.place(
+            0,
+            Mat4::from_scale(Vec3::new(if faces < 0. { -1. } else { 1. }, 1., 1.)),
+        )?;
+        rig.renderer
+            .physical_maps(&rig.device, 0, [None; 9], &params)?;
+        Ok(rig.draw(&camera(), &palette, height)?[32])
+    };
+    let one = draw(0., 64)?;
+    let two = draw(2., 64)?;
+    assert!((186..=189).contains(&one[0]), "{one:?}");
+    assert!((135..=139).contains(&two[0]), "{two:?}");
+    assert_eq!(two[1..], [255, 255]);
+    assert_eq!(draw(-2., 31)?, two);
+    assert_eq!(draw(1., 64)?, two);
+    assert_eq!(draw(0., 64)?, one);
+    Ok(())
+}

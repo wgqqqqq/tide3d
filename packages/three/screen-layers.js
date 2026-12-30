@@ -81,13 +81,15 @@ export class ScreenLayers {
         uniforms[tex] = { value: this.targets[i].texture };
         uniforms[clip] = { value: this.#rects[i] };
         head += 'uniform vec4 ' + clip + '; uniform sampler2D ' + tex + ';\n';
+        // Linear HDR targets may accumulate alpha above one under additive
+        // blending. Never subtract the previous camera from such a layer.
         body +=
           ' { vec4 r=' +
           clip +
           '; vec2 d=gl_FragCoord.xy-r.xy;vec4 p=texture2D(' +
           tex +
           ',vUv);' +
-          'if(all(greaterThanEqual(d,vec2(0.0))) && all(lessThan(d,r.zw)))c=p.rgb+(1.0-p.a)*c;}\n';
+          'if(all(greaterThanEqual(d,vec2(0.0))) && all(lessThan(d,r.zw)))c=p.rgb+(1.0-clamp(p.a,0.0,1.0))*c;}\n';
       }
       const material = new ShaderMaterial({
         uniforms,

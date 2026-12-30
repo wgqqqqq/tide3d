@@ -324,6 +324,9 @@ impl Backend {
             .projector_image(width, height, pixels, srgb)
             .map_err(error)
     }
+    pub fn environment_sky(&mut self, inputs: &[f32], sigma: f32) -> Result<(), JsValue> {
+        self.bridge.environment_sky(inputs, sigma).map_err(error)
+    }
     pub fn environment_cube(
         &mut self,
         side: u32,

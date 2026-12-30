@@ -25,6 +25,7 @@ import {
 const cache = new WeakMap();
 const screens = new WeakMap();
 const cubeSkies = new WeakMap();
+const atmospheres = new WeakMap();
 let half;
 function fail(reason) {
   throw Error('TIDE_SKY_UNSUPPORTED: ' + reason);
@@ -183,7 +184,24 @@ function screen(scene, camera, map) {
 }
 
 export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
-  const map = daylight ? daylight.tidePanorama() : panorama(scene.background);
+  if (daylight) {
+    if (!camera?.isPerspectiveCamera || !Number.isFinite(camera.far) || camera.far <= camera.near)
+      fail('Sky requires a finite perspective camera');
+    let mesh = atmospheres.get(scene);
+    if (!mesh) {
+      mesh = sphere();
+      mesh.material.map = null;
+      mesh.material.toneMapped = true;
+      atmospheres.set(scene, mesh);
+    }
+    mesh.position.setFromMatrixPosition(camera.matrixWorld);
+    mesh.scale.setScalar(camera.far * 0.99);
+    mesh.updateMatrixWorld();
+    return mesh;
+  }
+  const map = panorama(scene.background);
+  if (map?.image?.atmosphere)
+    fail('Add the Sky object for display and assign the probe to scene.environment');
   if (!map?.isTexture) return null;
   if (map.mapping === UVMapping) return screen(scene, camera, map);
   const hdr = map.type === HalfFloatType;
@@ -275,8 +293,7 @@ export function skyMesh(scene, camera, exposure, daylight, cubeSky = false) {
   }
   const mesh = current.mesh;
   mesh.position.setFromMatrixPosition(camera.matrixWorld);
-  if (daylight) mesh.rotation.set(0, 0, 0);
-  else mesh.rotation.copy(scene.backgroundRotation);
+  mesh.rotation.copy(scene.backgroundRotation);
   mesh.scale.setScalar(camera.far * 0.99);
   mesh.updateMatrixWorld();
   return mesh;

@@ -4,13 +4,24 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { launch } from '../../compare/browser.mjs';
 import { frameDiff } from '../reference/capture-run.mjs';
 import { root, revision, cases, git, pageSource, sha } from './assets.mjs';
-import { checkSpriteImage, effectFor } from './checks.mjs';
+import { checkSpriteImage, effectFor, variationsFor } from './checks.mjs';
 // Only compare frozen scene bodies at the same resolution and revision.
-const baseline = JSON.parse(read(new URL('../../../docs/visual/official.json', import.meta.url)));
+const baseline = JSON.parse(
+  read(new URL('../../../docs/rendering-40/official.json', import.meta.url)),
+);
 assert.equal(baseline.revision, revision);
 assert.deepEqual(baseline.size, [768, 512]);
 const prior = new Map(baseline.rows.map((x) => [x.id, x]));
-const hdrNames = ['threshold', 'tint', 'neutral'];
+// Pixel coordinates of stable inspection windows on the 768x512 main image.
+const focuses = {
+  webgl_animation_keyframes: { 天空: [0, 0, 205, 100], 建筑: [260, 155, 480, 375] },
+  webgl_materials_physical_transmission: { 玻璃: [247, 119, 521, 393] },
+  webgl_materials_physical_clearcoat: { 漆面: [152, 85, 609, 421] },
+  webgl_buffergeometry_drawrange: { 线段: [280, 150, 488, 358] },
+  webgl_instancing_performance: { 法线: [280, 150, 488, 358] },
+  webgpu_compute_particles: { 圆形边缘: [292, 352, 476, 508] },
+  webgpu_tsl_earth: { 昼夜交界: [248, 128, 520, 384] },
+};
 const priority = [
   ['webgl_geometry_cube', '纹理立方体', '核对木纹方向、旋转和窗口缩放。'],
   ['webgl_instancing_raycast', '实例拾取', '同一指针应命中相同实例，只有目标颜色变化。'],
@@ -90,7 +101,7 @@ const added = {
   webgl_animation_keyframes: [
     '东京关键帧',
     '核对建筑正反面、UV1 遮蔽、环境、动画和相机。',
-    '原生打包时展开 Draco。HDR 天空近似云层，UV1 小数量化，阴影为双面。',
+    '原生打包时展开 Draco。GPU 大气和光照使用同一模型。晴空、气溶胶和云层移动仅改变天空，保持环境快照。噪声滤波近似。',
   ],
   webgl_clipping: [
     '局部裁剪',
@@ -100,7 +111,7 @@ const added = {
   webgl_buffergeometry_drawrange: [
     '动态连线',
     '检查活动范围内的 500 个点和逐帧变化的连线数量。',
-    '线段展开成朝向镜头的四边形，斜线宽度和覆盖率存在差异。',
+    '单像素实线使用原生 LineList。细线采样图案和边缘仍有差异。',
   ],
   webgl_instancing_dynamic: [
     '动态实例',
@@ -174,7 +185,7 @@ const hints = {
   webgl_postprocessing_unreal_bloom:
     '五级 HDR 模糊。在同一帧分别切换亮度阈值、分层染色、Neutral 色调映射和关闭泛光。',
   webgl_materials_physical_transmission:
-    '屏内取样当帧不透明颜色，屏外回退至环境。粗糙折射为近似，不含递归玻璃或透明层。',
+    'HDR Mip 折射与一次背面捕获。色散与厚度 5 的无色散图对照。未包含递归玻璃或透明层。',
   webgl_materials_normalmap: '后处理使用 Tide3D 模块。FXAA 为近似实现。',
   webgl_materials_texture_filters:
     '自动 Mip 生成和缩小过滤存在后端差异。画面对照仅覆盖本例的纹理、采样器与视角。',
@@ -311,6 +322,8 @@ try {
   const page = await browser.newPage();
   for (const row of rows.filter((r) => cases.includes(r.id))) {
     const { id } = row;
+    const names = variationsFor(id);
+    row.focus = focuses[id];
     const results = (row.results = hosts.map((h) => record(id, h)));
     for (const x of results) {
       if (x.status === 'partial' && id === 'webgl_sprites') {
@@ -334,11 +347,11 @@ try {
     assert.equal(
       previous.sourceHash,
       pageSource(id, false).sourceHash,
-      'Scene has changed since R39: ' + id,
+      'Scene has changed since R40: ' + id,
     );
-    if (ref.variants && results.every((x) => x.status === 'partial' && x.variants)) {
+    if (names.length && results.every((x) => x.status === 'partial' && x.variants)) {
       row.variantDiff = {};
-      for (const name of hdrNames) {
+      for (const name of names) {
         for (const x of results) {
           assert.deepEqual(
             x.variants[name],
@@ -349,7 +362,7 @@ try {
           const path = file(id, x.host);
           const response = await frameDiff(
             page,
-            path + '.png',
+            path + (name === 'dispersion' ? '.thick.png' : '.png'),
             path + '.' + name + '.png',
             768,
             512,
@@ -384,7 +397,7 @@ try {
       if (matched(web.evidence, metal.evidence, sharedView)) {
         row.tideDiff = await diff(web, metal);
         if (row.variantDiff)
-          for (const k of hdrNames) row.variantDiff[k] = await diff(web, metal, '.' + k);
+          for (const k of names) row.variantDiff[k] = await diff(web, metal, '.' + k);
         if (web.effectDiff && metal.effectDiff) row.tideOffDiff = await diff(web, metal, '.off');
       }
       if (
@@ -420,8 +433,20 @@ try {
         continue;
       }
       x.diff = await diff(ref, x);
+      if (row.focus) {
+        x.regions = {};
+        for (const [label, rect] of Object.entries(row.focus))
+          x.regions[label] = await frameDiff(
+            page,
+            file(id, ref.host) + '.png',
+            file(id, x.host) + '.png',
+            768,
+            512,
+            rect,
+          );
+      }
       if (row.variantDiff)
-        for (const k of hdrNames) (x.variantDiff ??= {})[k] = await diff(ref, x, '.' + k);
+        for (const k of names) (x.variantDiff ??= {})[k] = await diff(ref, x, '.' + k);
       const before = previous.results.find((p) => p.host === x.host).diff;
       x.baseline = {
         mae: before.mae,
@@ -463,7 +488,7 @@ const summary = hosts.slice(1).map((host, i) => {
     stable: group.filter((x) => x.baseline.delta === 0).length,
   };
 });
-const data = { revision, baseline: 'c44b4a8', summary, cases, rows };
+const data = { revision, baseline: 'e5f12ca', summary, cases, rows };
 // Opt in explicitly. An old local fixture must not appear in a fresh run.
 const nodeRoot = process.env.OFFICIAL_NODES;
 if (nodeRoot) {
@@ -478,7 +503,7 @@ write(root + '/matrix.json', JSON.stringify(data, null, 2) + '\n');
 for (const row of rows)
   for (const r of row.results ?? []) {
     if (r.responses)
-      for (const name of hdrNames)
+      for (const name of variationsFor(row.id))
         (r.variantImages ??= {})[name] =
           'data:image/png;base64,' +
           read(file(row.id, r.host) + '.' + name + '.png').toString('base64');

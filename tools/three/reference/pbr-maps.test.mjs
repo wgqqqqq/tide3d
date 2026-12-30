@@ -654,6 +654,12 @@ test('glass maps work without a probe, share allocations, keep the green alpha t
   assert.throws(draw, /thickness/);
   m.thickness = 1;
   m.dispersion = 1;
+  assert.equal(draw().surfaceEdits, 1);
+  assert.deepEqual([...calls.at(-1).params.slice(56, 60)], [1, 0, 0, 0]);
+  assert.equal(draw().surfaceEdits, 0);
+  m.dispersion = -0.5;
+  assert.throws(draw, /dispersion/);
+  m.dispersion = Infinity;
   assert.throws(draw, /dispersion/);
   m.dispersion = 0;
   m.ior = 0.8;
@@ -1107,4 +1113,42 @@ test('a rotated HDR cube camera keeps point attenuation in local face coordinate
   camera.update({}, scene);
   assert.equal(center(0), 0);
   target.dispose();
+});
+
+test('double-sided transmission tracks winding, forced single pass and per-batch dispersion', () => {
+  const { mesh, scene, backend, draw } = fixture();
+  const records = new Map();
+  backend.physical_maps = (id, _textures, params) => records.set(id, [...params.slice(56, 58)]);
+  backend.remove = (id) => records.delete(id);
+  const glass = (mesh.material = new T.MeshPhysicalMaterial({
+    transmission: 1,
+    dispersion: 4,
+    side: T.DoubleSide,
+    transparent: true,
+  }));
+  draw();
+  assert.deepEqual([...records.values()], [[4, 2]]);
+  glass.forceSinglePass = true;
+  assert.equal(draw().surfaceEdits, 1);
+  assert.deepEqual([...records.values()], [[4, 1]]);
+  mesh.scale.x = -1;
+  assert.equal(draw().surfaceEdits, 1);
+  assert.deepEqual([...records.values()], [[4, -1]]);
+  glass.transparent = false;
+  scene.add(new T.Mesh(mesh.geometry, glass));
+  draw();
+  assert.deepEqual([...records.values()].sort(), [
+    [4, -1],
+    [4, 1],
+  ]);
+  glass.side = T.FrontSide;
+  glass.dispersion = 2;
+  draw();
+  assert.deepEqual(
+    [...records.values()],
+    [
+      [2, 0],
+      [2, 0],
+    ],
+  );
 });

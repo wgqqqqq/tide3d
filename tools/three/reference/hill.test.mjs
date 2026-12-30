@@ -63,8 +63,8 @@ test('legacy warmup, exposure, material opt-out, reset and final teardown', asyn
   assert.equal(uploads.length, 1);
   assert.equal(r.info.tide.physicalApproximations, 1);
   assert.equal(r.info.tide.environmentApproximations, 1);
-  assert.equal(frames[0].view.length, 64);
-  assert.deepEqual(frames[0].view.slice(-2), [-2, 1.05]);
+  assert.equal(frames[0].view.length, 66);
+  assert.deepEqual(frames[0].view.slice(-4), [-2, 1.05, -5, 1]);
   mat.toneMapped = false;
   r.render(scene, camera);
   assert.equal(frames[1].palette[4] - frames[0].palette[4], 256);
@@ -72,7 +72,7 @@ test('legacy warmup, exposure, material opt-out, reset and final teardown', asyn
   assert.throws(() => r.render(scene, camera), /Exposure/);
   r.toneMapping = T.NoToneMapping;
   r.render(scene, camera);
-  assert.equal(frames[2].view.length, 62);
+  assert.equal(frames[2].view.length, 64);
   r.forceContextLoss();
   r.dispose();
   assert.equal(frees(), 1);
@@ -130,12 +130,12 @@ test('lit camera targets preserve linear highlights, display restores ACES', asy
   renderer.render(scene, camera);
   assert.equal(intermediate.length, 2);
   for (const row of intermediate) {
-    assert.deepEqual(row.view.slice(0, -2), frames[0].view.slice(0, -2).map(Math.fround));
-    assert.deepEqual(row.view.slice(-2), [-4, 0]);
+    assert.deepEqual(row.view.slice(0, -4), frames[0].view.slice(0, -4).map(Math.fround));
+    assert.deepEqual(row.view.slice(-4), [-4, 0, -5, 1]);
     assert.equal(row.palette[7], 4);
     assert.equal(row.palette[4], frames[0].palette[4]);
   }
-  assert.deepEqual(frames[1].view.slice(-2), [-2, 1.25]);
+  assert.deepEqual(frames[1].view.slice(-4), [-2, 1.25, -5, 1]);
   assert.equal(frames[1].palette[4] - frames[0].palette[4], 256);
   world.dispose();
   renderer.dispose();

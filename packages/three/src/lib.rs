@@ -229,6 +229,18 @@ impl Bridge {
         Ok(())
     }
 
+    pub fn environment_sky(&mut self, inputs: &[f32], sigma: f32) -> Result<(), String> {
+        let (rows, tail) = inputs.as_chunks::<4>();
+        if !tail.is_empty() {
+            return Err("Invalid atmosphere layout".into());
+        }
+        self.settings.environment = Some(
+            Environment::from_sky_rows(rows.try_into().map_err(|_| "Invalid atmosphere length")?)?
+                .blur(sigma)?,
+        );
+        Ok(())
+    }
+
     pub fn environment_cube(
         &mut self,
         side: u32,

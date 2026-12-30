@@ -35,16 +35,14 @@ impl PointView {
             }
             let x = dot(0) * inv;
             let y = dot(1) * inv;
-            let radius = self.size
-                * if self.perspective && self.attenuate {
-                    0.5 / self.focal_y
-                } else {
-                    (if self.perspective {
-                        depth.max(self.near)
-                    } else {
-                        1.
-                    }) / (self.height * self.focal_y)
-                };
+            // Match the JS path: clamp after attenuation, in physical pixels.
+            let pixel = if self.perspective { depth } else { 1. } / (self.height * self.focal_y);
+            let radius = if self.perspective && self.attenuate {
+                self.size * 0.5 / self.focal_y
+            } else {
+                self.size * pixel
+            }
+            .max(pixel);
             let k = (data.len() / 8) as u32;
             for (dx, dy, u, v) in [
                 (-radius, -radius, 0., 0.),
@@ -94,7 +92,11 @@ fn quads_keep_orthographic_and_perspective_size_and_clip() {
     assert_eq!(i, [0, 1, 2, 0, 2, 3]);
     assert_eq!(&v[..8], &[3., 5., -5., 0., 0., 1., 0.25, 0.5]);
     assert_eq!(&v[16..24], &[5., 7., -5., 0., 0., 1., 1.25, -0.5]);
+    view.size = 0.25;
+    assert_eq!(view.expand(&[0., 0., -10.]).unwrap().0[0], 2.5);
     view.attenuate = false;
+    assert_eq!(view.expand(&[0., 0., -10.]).unwrap().0[0], 2.5);
+    view.size = 4.;
     assert_eq!(view.expand(&[0., 0., -10.]).unwrap().0[0], 1.);
     view.perspective = false;
     assert_eq!(view.expand(&[0., 0., -10.]).unwrap().0[0], 2.8);

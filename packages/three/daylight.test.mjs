@@ -3,41 +3,93 @@ import test from 'node:test';
 import * as T from '../../target/tide3d-three/index.js';
 import { Sky } from '../../target/tide3d-three/daylight.js';
 import { skyMesh } from '../../target/tide3d-three/sky.js';
+import { SceneSync } from '../../target/tide3d-three/scene.js';
 
-test('procedural sky shares one linear bake with display and detached probe snapshots', () => {
+test('animated sky updates the camera without uploading pixels or changing a PMREM snapshot', () => {
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera();
-  const sky = new Sky();
+    camera = new T.PerspectiveCamera(),
+    sky = new Sky();
   scene.add(sky);
-  const { sunPosition, cloudCoverage, rayleigh } = sky.material.uniforms;
+  const { sunPosition, cloudCoverage, rayleigh, time } = sky.material.uniforms;
   sunPosition.value.set(1, 0.5, -1);
-  cloudCoverage.value = 0;
   const generator = new T.PMREMGenerator({ info: { warnings: [] } });
-  const source = sky.tidePanorama();
-  const snapshot = generator.fromScene(sky);
-  assert.equal(snapshot.texture.type, T.HalfFloatType);
-  assert.equal(snapshot.texture.mapping, T.EquirectangularReflectionMapping);
-  assert.equal(snapshot.texture.colorSpace, T.LinearSRGBColorSpace);
-  assert.notEqual(snapshot.texture.image.data, source.image.data);
-  assert.deepEqual(snapshot.texture.image.data, source.image.data);
-  assert.ok(source.image.data.some((x) => x > 0x3c00));
-  const draw = skyMesh(scene, camera, 1, sky);
-  const version = draw.material.map.version;
-  assert.equal(draw.material.map.colorSpace, T.SRGBColorSpace);
+  const first = generator.fromScene(sky, 0.01);
+  assert.equal(first.texture.type, T.HalfFloatType);
+  assert.equal(first.texture.mapping, T.EquirectangularReflectionMapping);
+  assert.equal(first.texture.colorSpace, T.LinearSRGBColorSpace);
+  scene.environment = first.texture;
+  const sync = new SceneSync(),
+    info = { render: { frame: 0 } },
+    uploads = [],
+    cleared = [];
+  const backend = {
+    upload() {},
+    sync: () => 0,
+    draws: () => 1,
+    instances: () => 1,
+    dispatches: () => 0,
+    path: () => 'Direct',
+    adapter: () => 'Test',
+    remove() {},
+    render: () => true,
+    environment_sky(inputs, sigma) {
+      uploads.push([inputs.slice(), sigma]);
+    },
+    environment_image(w) {
+      cleared.push(w);
+    },
+    environment_light() {},
+  };
+  const draw = () => {
+    sync.draw(
+      backend,
+      scene,
+      camera,
+      320,
+      200,
+      0,
+      info,
+      {},
+      false,
+      null,
+      0,
+      'error',
+      null,
+      null,
+      undefined,
+      1,
+      false,
+      null,
+    );
+    return info.tide;
+  };
+  const initial = draw();
+  assert.equal(initial.environmentMap, 'sky-hdr');
+  assert.equal(initial.environmentBakes, 1);
+  assert.equal(uploads[0][0].byteLength, 112);
+  assert.equal(uploads[0][1], 0.01);
+  assert.equal(uploads[0][0][4], 1);
+  const mesh = skyMesh(scene, camera, 1, sky);
+  assert.equal(mesh.material.map, null);
+  rayleigh.value = 2;
+  time.value += 50;
+  assert.equal(draw().environmentBakes, 0);
+  assert.equal(uploads.length, 1);
+  assert.equal(skyMesh(scene, camera, 1, sky), mesh);
   assert.equal(scene.background, null);
   assert.deepEqual(scene.children, [sky]);
-  assert.equal(skyMesh(scene, camera, 1, sky), draw);
-  assert.equal(sky.tidePanorama(), source);
-  assert.equal(draw.material.map.version, version);
-  let released = 0;
-  source.addEventListener('dispose', () => released++);
-  rayleigh.value = 2;
-  assert.equal(skyMesh(scene, camera, 1, sky), draw);
-  assert.equal(released, 1);
-  assert.ok(draw.material.map.version > version);
-  assert.notEqual(sky.tidePanorama().image.data[0], snapshot.texture.image.data[0]);
+  const next = generator.fromScene(sky);
+  scene.environment = next.texture;
+  assert.equal(draw().environmentBakes, 1);
+  assert.equal(uploads[1][0][4], 2);
+  assert.equal(uploads[1][0][21], Math.fround(0.001));
+  first.dispose();
+  assert.equal(draw().environmentBakes, 0);
+  next.dispose();
+  assert.deepEqual(cleared, [0]);
+  cloudCoverage.value = -1;
+  assert.throws(() => generator.fromScene(sky), /cloud parameters/);
   sunPosition.value.y = Infinity;
-  assert.throws(() => sky.tidePanorama(), /finite sky parameters/);
-  snapshot.dispose();
+  assert.throws(() => sky.tideAtmosphere(), /finite sky parameters/);
   sky.dispose();
 });

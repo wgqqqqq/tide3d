@@ -225,6 +225,7 @@ struct Batch {
     texture: raster::BaseMap,
     surface: Option<gpu::BindGroup>,
     transmission: bool,
+    glass_faces: i8,
     image: Option<Arc<crate::Texture>>,
     scratch: Vec<usize>,
     meshes: Vec<GeometryBuffers>,
@@ -833,6 +834,7 @@ impl DrivenRenderer {
             .find(|b| b.key == Key::External(id))
             .ok_or("Unknown texture batch")?;
         batch.transmission = false;
+        batch.glass_faces = 0;
         batch.surface = Some(
             self.raster
                 .map_group(device, base, [None; 9], None, Some(sampler)),
@@ -853,6 +855,11 @@ impl DrivenRenderer {
             .find(|b| b.key == Key::External(id))
             .ok_or("Unknown surface batch")?;
         batch.transmission = params[94] > 0.;
+        batch.glass_faces = if batch.transmission {
+            params[57] as i8
+        } else {
+            0
+        };
         batch.surface = Some(self.raster.map_group(
             device,
             &batch.texture.view,
@@ -943,6 +950,7 @@ impl DrivenRenderer {
             texture,
             surface: None,
             transmission: false,
+            glass_faces: 0,
             image,
             scratch: Vec::new(),
             meshes,
@@ -1442,6 +1450,21 @@ impl DrivenRenderer {
                 }
             }
         }
+        self.raster.filter_transmission(encoder, false);
+        if let Some(mut capture) = self.raster.capture_backs(encoder) {
+            // Back faces see only the opaque image. No recursive feedback.
+            for (i, (b, a)) in self.active().enumerate() {
+                if b.glass_faces != 0 {
+                    let state = self
+                        .raster
+                        .state(b.material_slot())
+                        .glass_face(b.glass_faces, true);
+                    capture.set_pipeline(self.raster.capture_variant(state, indexed_ids));
+                    draw(&mut capture, i, b, a);
+                }
+            }
+        }
+        self.raster.filter_transmission(encoder, true);
         let mut pass = self
             .raster
             .begin(encoder, target, self.background, indexed_ids);
@@ -1492,7 +1515,18 @@ impl DrivenRenderer {
                 .then_with(|| a.0[2].total_cmp(&b.0[2]))
                 .then_with(|| a.0[3].total_cmp(&b.0[3]))
         });
-        for (_, i, b, a, state) in blended {
+        for (_, i, b, a, mut state) in blended {
+            if b.glass_faces.unsigned_abs() == 2 {
+                color(
+                    &mut current,
+                    &mut pass,
+                    i,
+                    b,
+                    a,
+                    state.glass_face(b.glass_faces, true),
+                );
+                state = state.glass_face(b.glass_faces, false);
+            }
             color(&mut current, &mut pass, i, b, a, state);
         }
         #[cfg(feature = "models")]

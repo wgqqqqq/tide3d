@@ -46,6 +46,7 @@ function fixture(m) {
       return 0;
     },
     render(w, h, view, palette) {
+      frame.view = [...view];
       frame.palette = [...palette];
       return true;
     },
@@ -111,6 +112,7 @@ test('TSL maps replace dormant inputs and retain shadow flags, tints and texture
   const { draw, frame, sync } = fixture(m);
   const first = draw();
   assert.equal(first.nodeSurfaceMeshes, 1);
+  assert.equal(first.nodeProgramMeshes, 0);
   assert.equal(first.nodeShaderMeshes, 0);
   assert.equal(frame.custom.length, 0);
   assert.deepEqual(frame.palette.slice(0, 3), [0.125, 0.25, 0.5]);
@@ -173,8 +175,77 @@ test('Phong reuses the lit pipeline across time, shadow variants and a shared gr
   sync.dispose();
 });
 
-test('fragment-only graphs keep direct lighting and reject lost shadows and IBL', () => {
-  const m = new T.MeshStandardNodeMaterial({ colorNode: T.sin(T.positionWorld) });
+test('fragment programs preserve shadows and IBL and update only their uniforms', () => {
+  const tint = T.uniform(new T.Color(0.5, 0.2, 0.1));
+  const phase = T.fract(T.positionWorld.x.add(T.uv().y)).toVar();
+  const m = new T.MeshStandardNodeMaterial({
+    colorNode: phase.mix(tint, T.color(0xffffff)),
+    metalnessNode: phase.pow2().saturate(),
+    roughnessNode: T.texture(pixel(177, 0, 0, 255)).r.sqrt(),
+  });
+  const { draw, frame, scene, sync } = fixture(m);
+  const env = pixel(64, 64, 64, 255);
+  env.mapping = T.EquirectangularReflectionMapping;
+  scene.environment = env;
+  assert.equal(draw().nodeProgramMeshes, 1);
+  assert.equal(frame.palette[3] & 12, 12);
+  assert.equal(frame.custom.length, 0);
+  const start = frame.view.indexOf(16777238);
+  assert.ok(start > 0);
+  const program = frame.view.slice(start + 6);
+  const ops = program.filter((_, i) => i % 6 === 0);
+  assert.equal(ops.filter((op) => op === 23).length, 1);
+  assert.deepEqual(
+    ops.filter((op) => op >= 40),
+    [40, 42, 43],
+  );
+  tint.value.r = 0.75;
+  const next = draw();
+  assert.equal(next.geometryUploads, 0);
+  assert.equal(next.textureUploads, 0);
+  const updated = frame.view.slice(start + 6);
+  assert.deepEqual(
+    updated.filter((x, i) => x !== program[i]),
+    [0.75],
+  );
+  sync.dispose();
+});
+
+test('Phong switches from a direct shader to a surface program for shadows', () => {
+  const m = new T.MeshPhongNodeMaterial({ colorNode: T.sin(T.positionWorld) });
+  const { draw, sync } = fixture(m);
+  assert.equal(draw(false).nodeShaderMeshes, 1);
+  assert.equal(draw(true).nodeProgramMeshes, 1);
+  assert.equal(draw(false).nodeShaderMeshes, 1);
+  sync.dispose();
+});
+
+test('UV cutouts, vector operations and program size bounds', () => {
+  const cutout = T.uv().y.sub(0.5).abs().step(0.075);
+  const m = new T.MeshPhongNodeMaterial({
+    colorNode: T.texture(pixel(10, 20, 30, 255)).mul(T.vec4(1, 0.2, 0.3, cutout)),
+    alphaTest: 0.5,
+  });
+  const view = m.tideNodeSurface(0);
+  assert.ok(view.tideProgram.length);
+  assert.equal(view.map, m.colorNode.args[0].value);
+  m.colorNode = T.vec3(
+    T.fract(T.uv().x),
+    T.dot(T.normalWorldGeometry, T.cameraPosition.normalize()),
+    T.uv().length(),
+  );
+  assert.ok(m.tideNodeSurface(0).tideProgram);
+  let graph = T.positionWorld;
+  for (let i = 0; i < 47; i++) graph = T.sin(graph);
+  m.colorNode = graph;
+  assert.equal(m.tideNodeSurface(0), null);
+});
+
+test('post-light shaders keep direct lighting and reject lost shadows and IBL', () => {
+  const m = new T.MeshStandardNodeMaterial({
+    colorNode: T.sin(T.positionWorld),
+    outputNode: T.output.mul(0.5),
+  });
   const { draw, frame, scene, mesh, sync } = fixture(m);
   assert.throws(() => draw(), /cannot use shadows/);
   assert.equal(draw(false).nodeShaderMeshes, 1);
@@ -184,9 +255,10 @@ test('fragment-only graphs keep direct lighting and reject lost shadows and IBL'
   env.mapping = T.EquirectangularReflectionMapping;
   scene.environment = env;
   assert.throws(() => draw(), /cannot use environment lighting/);
+  m.outputNode = null;
   m.colorNode = T.color(0x00ff00);
   assert.equal(draw().nodeSurfaceMeshes, 1);
-  m.roughnessNode = T.texture(pixel(255, 0, 0, 255)).r;
+  m.roughnessNode = T.texture(pixel(255, 0, 0, 255), T.uv().mul(3)).r;
   assert.throws(() => draw(), /cannot use environment lighting/);
   sync.dispose();
 });

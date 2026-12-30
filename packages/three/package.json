@@ -58,6 +58,7 @@
     "compute-nodes.d.ts",
     "node-shaders.js",
     "node-surfaces.js",
+    "node-program.js",
     "node-groups.js",
     "node-groups.d.ts",
     "webgpu.d.ts",

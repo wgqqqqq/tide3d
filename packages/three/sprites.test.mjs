@@ -283,6 +283,7 @@ test('manual screen layers blend WebGL display values and encode WebGPU only onc
     assert.equal(material.uniforms.layer1.value, hud.texture);
     assert.deepEqual(material.uniforms.bounds1.value.toArray(), [10, 20, 200, 60]);
     assert.equal(material.fragmentShader.includes('<colorspace_fragment>'), !display);
+    assert.ok(material.fragmentShader.includes('1.0-clamp(p.a,0.0,1.0)'));
     assert.deepEqual(
       material.uniforms.ground.value,
       display ? original.clone().convertLinearToSRGB() : original,

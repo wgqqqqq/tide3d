@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+export const variantCases = {
+  webgl_postprocessing_unreal_bloom: ['threshold', 'tint', 'neutral'],
+  webgl_materials_physical_transmission: ['rough', 'thick', 'dispersion'],
+  webgl_animation_keyframes: ['clear', 'haze', 'wind', 'noao'],
+};
+export const variationsFor = (id) => variantCases[id] ?? [];
+
 // Draw counters alone cannot detect a second camera clearing the first.
 // At tick 12 the r188 image has >8k colored pixels per world quadrant
 // outside the five 128px HUD rectangles, and >8k red pixels in each HUD.

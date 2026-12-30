@@ -166,6 +166,7 @@ export interface TideFrameInfo {
   readonly matrixFallbacks: number;
   /** Visible node graphs evaluated through the scene material or custom shader path. */
   readonly nodeSurfaceMeshes: number;
+  readonly nodeProgramMeshes: number;
   readonly nodeShaderMeshes: number;
   readonly gpuShaderBatches: number;
   readonly gpuShaderUpdates: number;
@@ -203,6 +204,7 @@ export interface TideFrameInfo {
     | 'equirectangular'
     | 'equirectangular-hdr'
     | 'cube'
+    | 'sky-hdr'
     | 'cube-hdr';
   readonly environmentIntensity: number;
   readonly dynamicPoints: number;

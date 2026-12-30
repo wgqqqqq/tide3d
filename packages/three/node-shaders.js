@@ -135,7 +135,10 @@ class Compiler {
     if (op === 'oneMinus' || op === 'negate')
       return expression('(' + (op === 'negate' ? '-' : '1.0-') + a.code + ')', a.w);
     const w = Math.max(...args.map((x) => x.w));
-    if (arith[op]) return expression('(' + a.code + arith[op] + b.code + ')', w);
+    if (arith[op]) {
+      const term = (x) => (x.w === 1 ? x.code : vector(x, w));
+      return expression('(' + term(a) + arith[op] + term(b) + ')', w);
+    }
     if (op === 'mix' || op === 'remap' || op === 'remapClamp') {
       let blend = c[2];
       if (op !== 'mix') {
@@ -178,6 +181,11 @@ class Compiler {
         'cos',
         'normalize',
         'abs',
+        'fract',
+        'floor',
+        'ceil',
+        'sqrt',
+        'length',
         'max',
         'min',
         'distance',
@@ -189,7 +197,10 @@ class Compiler {
     ) {
       if (op === 'pow' && a.w > 1) c[1] = vector(b, a.w);
       if (['max', 'min', 'mod'].includes(op) && b.w > 1) c[0] = vector(a, b.w);
-      return expression(op + '(' + c.join(',') + ')', op === 'dot' || op === 'distance' ? 1 : w);
+      return expression(
+        op + '(' + c.join(',') + ')',
+        op === 'dot' || op === 'distance' || op === 'length' ? 1 : w,
+      );
     }
     throw TypeError('Unsupported material expression: ' + op);
   }
@@ -237,14 +248,18 @@ vec3 directLight(vec3 n,vec3 v,vec3 l,vec3 power,vec3 albedo,vec3 f0,float gloss
   vec3 f=mix(f0,vec3(1.0),exp2((-5.55473*vh-6.98316)*vh));
   #ifdef NODE_PHONG
     float spec=0.25*(gloss*0.5+1.0)*pow(nh,gloss);
+    vec3 diffuse=albedo;
   #else
     float nv=max(dot(n,v),0.0);
     float a2=gloss*gloss*gloss*gloss;
     float d=(nh*a2-nh)*nh+1.0;
     float g=nl*sqrt(a2+(1.0-a2)*nv*nv)+nv*sqrt(a2+(1.0-a2)*nl*nl);
     float spec=0.5*a2/max(1e-9,d*d*g);
+    // A dielectric reflects part of the incident light at its interface.
+    float fresnel=0.04+0.96*exp2((-5.55473*vh-6.98316)*vh);
+    vec3 diffuse=albedo*(1.0-fresnel);
   #endif
-  return power*(nl*invPi)*(albedo+f*spec);
+  return power*(nl*invPi)*(diffuse+f*spec);
 }`;
 
 function compileMesh(m, lights) {
