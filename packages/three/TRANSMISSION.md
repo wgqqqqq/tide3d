@@ -1,6 +1,6 @@
 # 透明排序与屏幕空间折射
 
-Alpha-2 R45，参照 three.js r188。适用于 `@tide3d/three` 的内置材质、WebGPU 与原生 wgpu。透明物体按对象排序，多层折射标记为 `approximate`。材质、贴图通道和色散参数见 [PBR](PBR.md)。
+Alpha-2 R46，参照 three.js r188。适用于 `@tide3d/three` 的内置材质、WebGPU 与原生 wgpu。透明物体按对象排序，多层折射标记为 `approximate`。材质、贴图通道和色散参数见 [PBR](PBR.md)。
 
 ```ts
 import * as THREE from '@tide3d/three';
@@ -67,6 +67,19 @@ console.log(renderer.info.tide.transparentDoublePasses);
 - `transmissionResolutionScale` 默认 1，范围 (0, 1]。宽高分别乘以系数，向下取整且最小为 1。半分辨率的像素数约为原来的四分之一，细线与色散边缘可能变淡。修改尺寸、采样数或清空玻璃后，旧附件释放。
 - 单面单批需要一张 RGBA16F 多级纹理，其余情况交替复用两张。1× 通过复制上层第零级保留颜色。4× 保留多采样 HDR 和深度，直接解析到下一张纹理。每次新增输入都要再生成多级纹理。以 768 × 512、4×、全分辨率和两张多级纹理估算，仅折射附件约 26 MiB，含 12 MiB 多采样颜色、6 MiB 深度、约 8 MiB 解析纹理，不含主画面、探针或驱动对齐。该估算不代表实测显存或帧率。
 - 共享背景与环境的 PMREM 纹理直接按 `backgroundBlurriness` 选 GGX 层级，背景强度和旋转独立于照明。普通全景图和立方图启用模糊时使用角度高斯过滤。Basic 或 Phong 的独立反射需要清晰的源立方图，不能同时把该图用作模糊背景。未模糊的共享 HDR 全景使用常驻线性图像显示背景和捕获折射源，详见 [PBR 环境图说明](PBR.md)。
+
+## R46 单批透射共享不透明着色
+
+全分辨率、单个透射批次且无需背面捕获时，渲染器可以在一次不透明绘制中写入两个颜色附件（MRT）。着色结果按原精度分流到主颜色和线性 RGBA16F 折射源。主颜色沿用相机的色调映射，折射源保留显示变换前的辐亮度。后续玻璃绘制加载主颜色和深度，沿用完整 Mip 链、色散和 1× 或 4× 采样。MSAA 先解析折射源，主颜色等透明合成结束再解析。
+
+共享路径省去一轮不透明绘制和一个独立的 Depth32Float 附件。1920 × 1080、1× 时可少申请约 7.91 MiB 深度存储，实际带宽和显存受硬件分块及驱动影响。主颜色和深度需要跨通道保留。使用缩小的折射源、多批玻璃、背面捕获、节点雾、辅助相机数据或设备附件额度不足时，自动独立捕获。现有应用无需修改。
+
+[离屏回归](../../tests/three_shadows.rs)在相同画面中添加一块完全位于视口外的玻璃，使渲染器改用独立捕获。比较两条路径经过色调映射的中线 RGB，并检查背景清屏色、玻璃前后的遮挡和透射吸收。路径选择另有无 GPU 的单元测试。
+
+```sh
+cargo test --locked -p tide3d --lib transmission_shares_only
+cargo test --locked -p tide3d --test three_shadows transmission -- --ignored --test-threads=1
+```
 
 ## R45 离屏对照
 

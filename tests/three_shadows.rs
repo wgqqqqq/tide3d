@@ -593,6 +593,36 @@ fn physical_layers_separate_film_sheen_and_anisotropic_axes() -> Result<()> {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn indirect_light_pipeline_survives_direct_source_changes() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    let palette = [0.5, 0.5, 0.5, 3., 0., 0.68, 0., 0.];
+    let mut ambient = camera();
+    ambient[20..22].copy_from_slice(&[16777215., 0.5]);
+    let baseline = rig.draw(&ambient, &palette, 64)?;
+    assert!(baseline[32][0] > 20);
+    // A zero-intensity local light forces the general shader. Preserve
+    // indirect energy before and after direct sources come and go.
+    let mut regular = ambient.clone();
+    regular.extend([65280., 0., 0., 0., 2., 0.]);
+    assert_eq!(rig.draw(&regular, &palette, 64)?, baseline);
+    regular[57] = 3.;
+    let lit = rig.draw(&regular, &palette, 64)?;
+    assert!(lit[32][1] > baseline[32][1] + 20);
+    assert_eq!(rig.draw(&ambient, &palette, 64)?, baseline);
+    // Dynamic points are not counted in the ordinary local-light array.
+    let mut dynamic = ambient.clone();
+    dynamic.extend([16777228., 65280., 3., 0., 2., 0., 0., 0., 2., 0., 0., 0.]);
+    assert_eq!(rig.draw(&dynamic, &palette, 64)?, lit);
+    let mut sun = ambient.clone();
+    sun[22..27].copy_from_slice(&[16711680., 1., 0., 0., 1.]);
+    assert!(rig.draw(&sun, &palette, 64)?[32][0] > baseline[32][0] + 20);
+    assert_eq!(rig.draw(&ambient, &palette, 64)?, baseline);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn dynamic_points_preserve_the_existing_direct_light_and_shadow_path() -> Result<()> {
     let mut rig = Rig::new()?;
     rig.plane(0, 2., 0., [0., 0., 1.])?;
@@ -905,6 +935,47 @@ fn transmission_reuses_two_resolves_for_eight_layers_and_resets() -> Result<()> 
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn transmission_shared_shading_matches_independent_capture_and_preserves_depth() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // Leave a strip of clear color. The two opaque surfaces straddle the
+    // pane, so forgetting to load either main color or depth is observable.
+    for (id, half, z) in [(0, 1.82, 0.), (1, 1.15, 1.), (2, 0.29, 2.), (3, 0.5, 0.5)] {
+        rig.plane(id, half, z, [0., 0., 1.])?;
+    }
+    let red = [1., 0., 0., 0., 0., 1., 0., 0.];
+    let pane = [1., 1., 1., 3., 2048., 0., 0., 0.];
+    let green = [0., 1., 0., 0., 0., 1., 0., 0.];
+    let palette = [red, pane, green, pane];
+    for id in [1, 3] {
+        rig.renderer
+            .physical_maps(&rig.device, id, [None; 9], &volume(1., [0.25, 1., 1.]))?;
+    }
+    for (mode, samples) in [
+        (tide3d::RenderMode::Direct, 1.),
+        (tide3d::RenderMode::GpuDriven, 4.),
+    ] {
+        rig.app.set_render_mode(mode);
+        let mut view = camera();
+        view[19] = 255.;
+        view.extend([-2., 0.7, -5., samples]);
+        // A second pane entirely outside the viewport forces independent
+        // HDR/depth capture without changing any visible fragments.
+        rig.place(3, Mat4::from_translation(Vec3::X * 10.))?;
+        let separate = rig.draw(&view, palette.as_flattened(), 64)?;
+        rig.renderer.sync(&rig.device, &rig.queue, 3, &[])?;
+        let shared = rig.draw(&view, palette.as_flattened(), 64)?;
+        assert_eq!(shared, separate);
+        assert_eq!(shared[0], [0, 0, 255]);
+        // ACES mixes channels even for the pure green foreground.
+        let [r, g, b] = shared[32];
+        assert!(g > 200 && g > r && g > b, "{:?}", shared[32]);
+        assert!(shared[7][0] > shared[18][0] && shared[18][0] > 0);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn transmission_resolution_and_origin_follow_the_active_camera() -> Result<()> {
     let mut rig = Rig::new()?;
     rig.plane(0, 2., 1., [0., 0.8, 0.6])?;
@@ -1059,6 +1130,34 @@ fn transparent_sub_ulp_sort_order_reaches_the_blend_pass() -> Result<()> {
     assert_eq!(draw(-delta, 0., 0.)?, [255, 0, 0]); // depth
     assert_eq!(draw(delta, 0., delta)?, [255, 0, 0]); // renderOrder
     assert_eq!(draw(-delta, -delta, delta)?, [0, 0, 255]); // group
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn node_output_only_can_move_between_plain_draws_and_retire() -> Result<()> {
+    let mut rig = Rig::new()?;
+    for id in 0..2 {
+        rig.plane(id, 0.8, 0., [0., 0., 1.])?;
+        rig.place(id, Mat4::from_translation(Vec3::X * (2. * id as f32 - 1.)))?;
+    }
+    let palette = [
+        1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 1., 0., 0.,
+    ];
+    let plain = rig.draw(&camera(), &palette, 64)?;
+    assert_eq!([plain[16], plain[48]], [[255, 0, 0], [0, 0, 255]]);
+    for (slot, active, other) in [(0., 16, 48), (1., 48, 16)] {
+        // Identical draw state. Only one slot runs an output program,
+        // with no pre-light instructions or geometry upload.
+        let mut view = camera();
+        view.extend([16_777_238., slot, 0., 2., 0., 0.]);
+        view.extend([0., 0., 1., 0., 1., 0.]); // green
+        view.extend([49., 0., 3., 0., 0., 0.]); // outputNode
+        let row = rig.draw(&view, &palette, 64)?;
+        assert_eq!(row[active], [0, 255, 0]);
+        assert_eq!(row[other], plain[other]);
+    }
+    assert_eq!(rig.draw(&camera(), &palette, 64)?, plain);
     Ok(())
 }
 

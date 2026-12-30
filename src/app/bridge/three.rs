@@ -24,6 +24,8 @@ impl BatchRenderer {
 
     /// Render a frame from packages/three/scene.js. The caller owns the scene
     /// graph and supplies a dedicated App as reusable settings storage.
+    /// As in the SDK, every instance in a draw must share its pipeline state
+    /// (including the material program). Per-instance color and factors may vary.
     /// Native diagnostics may set TIDE_RENDER_MODE=direct|gpu|auto before
     /// creating the renderer. Inspect frame_graph().path for actual execution.
     pub fn render_three(

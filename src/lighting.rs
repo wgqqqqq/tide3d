@@ -450,6 +450,10 @@ pub(crate) struct LightBuffer {
 }
 
 impl LightBuffer {
+    pub(crate) fn has_direct_lights(&self) -> bool {
+        self.lights.sun.intensity != 0. || self.lights.local_count() != 0
+    }
+
     pub fn new(device: &gpu::Device) -> Self {
         let lights = Lighting::default();
         let uniforms = Uniforms {

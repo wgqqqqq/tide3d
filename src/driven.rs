@@ -1452,7 +1452,8 @@ impl DrivenRenderer {
             })
         };
         let mut glass = Vec::new();
-        if let Some(mut capture) = self.raster.capture(encoder, self.background) {
+        let captured_color = self.raster.captures_color();
+        if let Some(mut capture) = self.raster.capture(encoder, target, self.background) {
             for (i, (b, a)) in self.active().enumerate() {
                 let state = self.raster.state(b.material_slot());
                 if b.transmission {
@@ -1534,7 +1535,7 @@ impl DrivenRenderer {
                     let state = self.raster.state(b.material_slot());
                     if state.blended() {
                         blended.push((order(b), i, b, a, state));
-                    } else {
+                    } else if !captured_color {
                         color(&mut current, &mut pass, i, b, a, state);
                     }
                 }

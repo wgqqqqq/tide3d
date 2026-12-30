@@ -313,6 +313,11 @@ fn clipped(world:vec3f, info:u32, shadow:bool)->bool {
 // Only the WebGL-compatible 4x color pipeline reverses the raster origin.
 // Frustum tests, shadow, Hi-Z and refraction projections retain their spaces.
 override bottom_origin: bool = false;
+// Exclude the TSL interpreter and its dynamically indexed register file
+// from ordinary fragments. Shadow cutouts run their own mask program.
+override node_material: bool = false;
+// Host views without direct sources retain all indirect BRDF layers.
+override indirect_only: bool = false;
 fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     let world = model * vec4f(v.position, 1.);
     let x = model[0].xyz;
@@ -782,11 +787,14 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         let irradiance = mix(ground, sky, n.y*0.5+0.5) * bitcast<f32>(m.flags.w);
         return base * irradiance / PI + m.emission;
     }
-    let host = view.sky.w>0.;
+    let host = indirect_only || view.sky.w>0.;
     let ambient = lighting.ambient + mix(view.ground.rgb,view.sky.rgb,n.y*0.5+0.5) + hemisphere_fill(n);
-    var sun = lighting.sun;
-    if (host) { sun *= light_shadow(s,shadow_pos,n,0u,vec3f(0.)); }
-    else { sun *= sunlight(s.world,-0.00035); }
+    var sun = vec3f(0.);
+    if (!indirect_only) {
+        sun = lighting.sun;
+        if (host) { sun *= light_shadow(s,shadow_pos,n,0u,vec3f(0.)); }
+        else { sun *= sunlight(s.world,-0.00035); }
+    }
     let phong=maps.phong.w>0.;
     let toon = m.flags.x==3u;
     m.roughness *= samples.roughness;
@@ -856,11 +864,11 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         if(view.environment.x>0.){
             color += base*view.environment.x*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         }
-    } else {
+    } else if (!indirect_only) {
         color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation,layers);
         if(coat>0.){ top += sun*ggx(coat_n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.),coat_layers); }
     }
-    for (var i=0u; i<lighting.count+view.dynamic_count.x; i++) {
+    for (var i=0u; !indirect_only && i<lighting.count+view.dynamic_count.x; i++) {
         var point: PointSource;
         var beam: SpotCone;
         var decay: f32;
@@ -1028,17 +1036,29 @@ fn aces_display(color: vec3f, exposure: f32) -> vec3f {
     return saturate(ap1_to_rgb*(a/b));
 }
 
+struct OpaqueOutput {
+    @location(0) color: vec4f,
+    @location(1) radiance: vec4f,
+}
+
 @fragment
 fn studio(s:Surface, @builtin(front_facing) front:bool) -> @location(0) vec4f {
-    return shade_surface(s,false,front);
+    return shade_surface(s,front,true,false).color;
 }
 
 @fragment
 fn capture_opaque(s:Surface, @builtin(front_facing) front:bool) -> @location(0) vec4f {
-    return shade_surface(s,true,front);
+    return shade_surface(s,front,false,true).radiance;
 }
 
-fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
+// Display and refraction share material evaluation. Both outputs are
+// computed from the same f32 light, before attachment format conversion.
+@fragment
+fn studio_capture(s:Surface, @builtin(front_facing) front:bool) -> OpaqueOutput {
+    return shade_surface(s,front,true,true);
+}
+
+fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> OpaqueOutput {
     let delta = view.eye.xyz-s.world;
     let orthographic = dot(view.ortho.xyz,view.ortho.xyz)>0.;
     let v = normalize(select(delta,view.ortho.xyz,orthographic));
@@ -1077,11 +1097,19 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
     }
     let emissive_texel = surface_emission(s.uv,texel.rgb);
-    let inputs = node_inputs(s.object_pos,s.world,n0,s.uv,texel,front);
-    let nodes = node_surface(material_view(s.material),inputs,samples.roughness,samples.metalness,false,false,vec4f(0.));
-    texel = nodes.base;
-    samples.roughness = nodes.rough;
-    samples.metalness = nodes.metal;
+    let surface_flags=material_view(s.material);
+    var inputs: NodeInputs;
+    var shadow_position = s.world;
+    var visible = true;
+    if (node_material) {
+        inputs = node_inputs(s.object_pos,s.world,n0,s.uv,texel,front);
+        let nodes = node_surface(surface_flags,inputs,samples.roughness,samples.metalness,false,false,vec4f(0.));
+        texel = nodes.base;
+        samples.roughness = nodes.rough;
+        samples.metalness = nodes.metal;
+        shadow_position = nodes.shadow_position;
+        visible = nodes.visible;
+    }
     let flags = view.coverage[s.material/32u][(s.material/8u)%4u] >> ((s.material%8u)*4u);
     let a2c = (flags & 1u) != 0u;
     // TSL shapeCircle uses the screen-space footprint of the squared
@@ -1096,7 +1124,6 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     }
     // A Basic mirror samples ordinary image mips, independently of PBR
     // roughness. Evaluate the footprint before any coverage rejection.
-    let surface_flags=material_view(s.material);
     let mode=surface_flags&3u;
     let ratio=f32(surface_flags>>24u)/255.;
     let reflected=select(reflect(-v,n),refract(-v,n,ratio),mode==3u);
@@ -1109,7 +1136,7 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     let ray_dy=dpdy(face_point);
     let mask = coverage(options,texel.a*alpha_sample(s.uv));
     let delta_alpha = fwidth(mask.x);
-    if (!nodes.visible) { discard; }
+    if (!visible) { discard; }
     var opacity = mask.x;
     if (a2c && mask.y > 0.) {
         opacity = smoothstep(mask.y,mask.y+max(1.e-6,delta_alpha),mask.x);
@@ -1126,7 +1153,8 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         let rough=clamp(factors.roughness*samples.roughness,0.045,1.);
         let dfg=dfg_lookup(rough,saturate(dot(n,v)));
         let energy=reflected_energy(saturate(base*factors.base),1.,dfg);
-        return vec4f(energy,clamp(1./s.clip.w,0.,65504.));
+        let data = vec4f(energy,clamp(1./s.clip.w,0.,65504.));
+        return OpaqueOutput(data,data);
     }
     if (view.settings.w>3.5) {
         let rows=transpose(view.clip);
@@ -1136,7 +1164,8 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         var oct=vn.xy/max(dot(abs(vn),vec3f(1.)),1.e-6);
         if(vn.z<0.){oct=(1.-abs(oct.yx))*select(vec2f(-1.),vec2f(1.),oct>=vec2f(0.));}
         let factors=lighting.materials[s.material];
-        return vec4f(oct*0.5+0.5,saturate(factors.metallic*samples.metalness),saturate(factors.roughness*samples.roughness));
+        let data = vec4f(oct*0.5+0.5,saturate(factors.metallic*samples.metalness),saturate(factors.roughness*samples.roughness));
+        return OpaqueOutput(data,data);
     }
     var color: vec3f;
     if (view.atmosphere.layer.y==1. && (options&0x02000002u)==0x02000002u) {
@@ -1152,20 +1181,20 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         // Linear prefiltered sky. The sphere's own rotation is independent
         // of the illumination probe, and both passes see the same radiance.
         color=sky_filtered(s.object_pos)*view.projector.w;
-    } else if (mode>=2u) {
-        let strength=f32((surface_flags>>16u)&255u)/255.;
-        let footprint=max(dot(ray_dx,ray_dx),dot(ray_dy,ray_dy));
-        let side=f32(textureDimensions(source_cube).x);
-        let lod=0.5*log2(max(1.,0.25*side*side*footprint));
-        let env=textureSampleLevel(source_cube,probe_sampler,ray,lod).rgb;
-        // r188's MultiplyOperation modulates the lit Phong surface. Basic
-        // materials still take the unlit early return in standard().
-        let outgoing=standard(s,nodes.shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width);
-        color=mix(outgoing,outgoing*env,strength);
-    } else if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
+    } else if (!indirect_only && mode<2u && s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
-        color = standard(s,nodes.shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width);
+        // One BRDF call site even after inlining. Basic and Phong envMaps
+        // modulate the outgoing light with r188's MultiplyOperation.
+        color = standard(s,shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width);
+        if (mode>=2u) {
+            let strength=f32((surface_flags>>16u)&255u)/255.;
+            let footprint=max(dot(ray_dx,ray_dx),dot(ray_dy,ray_dy));
+            let side=f32(textureDimensions(source_cube).x);
+            let lod=0.5*log2(max(1.,0.25*side*side*footprint));
+            let env=textureSampleLevel(source_cube,probe_sampler,ray,lod).rgb;
+            color=mix(color,color*env,strength);
+        }
     }
     let depth=select(1./s.clip.w,dot(delta,v),orthographic);
     var fog_amount=0.;
@@ -1179,12 +1208,14 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     // WebGL material chunks do the reverse, even in a mixed-material view.
     let node_fog=(flags&6u)==4u;
     if (node_fog && !capture) { color=mix(color,view.fog.xyz,fog_amount); }
-    if (mode==0u && (surface_flags>>31u)!=0u) {
+    if (node_material && mode==0u && (surface_flags>>31u)!=0u) {
         let shaded = node_surface(surface_flags,inputs,1.,1.,false,true,vec4f(color,alpha)).base;
         color=shaded.rgb;
         alpha=shaded.a;
     }
+    var radiance=vec4f(0.);
     if (capture) {
+        var scene=color;
         // Far-depth, back-facing skies have UVs in image row order. The
         // optional linear panorama is always north-first. Reuse the sky
         // mesh's transform, independently of the environment's yaw.
@@ -1192,9 +1223,10 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
             let st=base_uv(s.uv);
             let edge=.5/f32(textureDimensions(transmission_source).y);
             let uv=vec2f(st.x,clamp(select(1.-st.y,st.y,view.projector.z>0.),edge,1.-edge));
-            color=textureSampleLevel(transmission_source,probe_sampler,uv,0.).rgb*view.projector.w;
+            scene=textureSampleLevel(transmission_source,probe_sampler,uv,0.).rgb*view.projector.w;
         }
-        return vec4f(min(color, vec3f(65504.)),alpha);
+        radiance=vec4f(min(scene, vec3f(65504.)),alpha);
+        if (!display_output) { return OpaqueOutput(vec4f(0.),radiance); }
     }
     if (view.fog_end.z>0. && (options & 1u)==0u && (material_view(s.material)&3u)!=1u) {
         if (view.fog_end.z>3.5) {
@@ -1219,13 +1251,13 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         // A floating-point scene attachment is linear. The fullscreen
         // composition pass applies tone mapping and the display transfer later.
         if (view.settings.w>1.5) {
-            return vec4f(mix(color,view.fog.xyz,amount),output_alpha);
+            return OpaqueOutput(vec4f(mix(color,view.fog.xyz,amount),output_alpha),radiance);
         }
         let display=mix(srgb(color),srgb(view.fog.xyz),amount);
-        return vec4f(select(display,linear(display),view.settings.w>0.5),output_alpha);
+        return OpaqueOutput(vec4f(select(display,linear(display),view.settings.w>0.5),output_alpha),radiance);
     }
     if (fog && view.fog_end.x>0.) {
         color=mix(color,view.fog.xyz,smoothstep(view.fog.w,view.fog_end.x,depth));
     }
-    return vec4f(select(srgb(color),color,view.settings.w>0.5),output_alpha);
+    return OpaqueOutput(vec4f(select(srgb(color),color,view.settings.w>0.5),output_alpha),radiance);
 }
