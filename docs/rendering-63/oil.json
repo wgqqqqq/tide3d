@@ -1,0 +1,2303 @@
+{
+  "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+  "buildId": "a6179129a589759826a6a90e7bff767e641a7673eb0024200fc5a4eab77b3e1d",
+  "runs": {
+    "macos-direct": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 5.186,
+        "p95": 13.176
+      },
+      "completion": {
+        "p50": 9.108,
+        "p95": 17.968
+      },
+      "overBudget": 31,
+      "over25": 5,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 10,
+        "rebuilt": 0,
+        "classified": 7,
+        "geometryReused": 30,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 50580,
+      "bytes": 268745,
+      "sha256": "feb25b48164f511342da63e94274cc7e3cc4ae6931f055589f7c63bb1481c347",
+      "png": "03baeda7b87243baca1604c226de901214ac7f63a5ab5d2621e9a63e71bae9a1",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 4855,
+        "stock": 1,
+        "carrierVisible": false,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 198,
+          "delivered": 2903,
+          "failures": [],
+          "floor": 1,
+          "moving": 979,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 10800,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 25.413199999993992,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 3,
+            "x": 1.4131999999939922,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 766
+        }
+      }
+    },
+    "web-direct": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.5,
+        "p95": 2.2
+      },
+      "completion": {
+        "p50": 4.6,
+        "p95": 6.9
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 30,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 50580,
+      "bytes": 268745,
+      "sha256": "feb25b48164f511342da63e94274cc7e3cc4ae6931f055589f7c63bb1481c347",
+      "png": "0688cca7fbcc6769c4abd06dc42bc0ab349c511616732882015237e53a2a07e6",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 4855,
+        "stock": 1,
+        "carrierVisible": false,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 10800,
+          "delivered": 2903,
+          "waiting": 766,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 979,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 198,
+          "tracked": {
+            "id": 23,
+            "x": 1.4131999999939922,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 25.413199999993992,
+            "trips": 3,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-detour": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 4.243,
+        "p95": 9.731
+      },
+      "completion": {
+        "p50": 7.142,
+        "p95": 13.605
+      },
+      "overBudget": 5,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 7,
+        "rebuilt": 0,
+        "classified": 9,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51478,
+      "bytes": 268712,
+      "sha256": "5cf14a17ea07efa25588af63d58cbe24a8eda44f28f3f9e2f7f49f31cbd8bd3f",
+      "png": "3db21700a633c1d29b30856bf2d760653ac5d3d29ede4f92844251b34693e3a7",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 8508,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 198,
+          "delivered": 2903,
+          "failures": [],
+          "floor": 1,
+          "moving": 979,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 10800,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 25.413199999993992,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 3,
+            "x": 1.4131999999939922,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 766
+        }
+      }
+    },
+    "web-detour": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.5,
+        "p95": 2.4
+      },
+      "completion": {
+        "p50": 4.1,
+        "p95": 6.6
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51478,
+      "bytes": 268712,
+      "sha256": "5cf14a17ea07efa25588af63d58cbe24a8eda44f28f3f9e2f7f49f31cbd8bd3f",
+      "png": "e2b7048edc215176eadb2b8ca08298fb11969c7daa4df243566e12fef78efbea",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 8508,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 10800,
+          "delivered": 2903,
+          "waiting": 766,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 979,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 198,
+          "tracked": {
+            "id": 23,
+            "x": 1.4131999999939922,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 25.413199999993992,
+            "trips": 3,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-closed": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 4.129,
+        "p95": 10.778
+      },
+      "completion": {
+        "p50": 7.964,
+        "p95": 15.083
+      },
+      "overBudget": 10,
+      "over25": 2,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 10,
+        "rebuilt": 0,
+        "classified": 6,
+        "geometryReused": 29,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 34,
+      "lastTriangles": 51106,
+      "bytes": 268674,
+      "sha256": "729cd1e2e2adf1d95964ac91b8818103cdf5e35aaad138969cb2ad9ff4436519",
+      "png": "e45e46a57c9583d0f7ceca5e8ee0afd50715a817178ad44ee227b93c1e4b5cf3",
+      "last": {
+        "tick": 10800,
+        "result": "dark",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": false,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 198,
+          "delivered": 2903,
+          "failures": [],
+          "floor": 1,
+          "moving": 979,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 10800,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 25.413199999993992,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 3,
+            "x": 1.4131999999939922,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 766
+        }
+      }
+    },
+    "web-closed": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.5,
+        "p95": 2.1
+      },
+      "completion": {
+        "p50": 4.8,
+        "p95": 6.9
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 29,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 34,
+      "lastTriangles": 51106,
+      "bytes": 268674,
+      "sha256": "729cd1e2e2adf1d95964ac91b8818103cdf5e35aaad138969cb2ad9ff4436519",
+      "png": "270b670d6cc7b2e63db545ca3bed9fbb3cb2f552b33d7fc9f07afb7a0b993b8b",
+      "last": {
+        "tick": 10800,
+        "result": "dark",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": false,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 10800,
+          "delivered": 2903,
+          "waiting": 766,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 979,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 198,
+          "tracked": {
+            "id": 23,
+            "x": 1.4131999999939922,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 25.413199999993992,
+            "trips": 3,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-defeat": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 2.79,
+        "p95": 7.402
+      },
+      "completion": {
+        "p50": 6.391,
+        "p95": 12.119
+      },
+      "overBudget": 8,
+      "over25": 5,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 8,
+        "rebuilt": 0,
+        "classified": 10,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 51260,
+      "bytes": 268593,
+      "sha256": "8ac7f3c8a7d49558bac8ee093b0e763e6402e2c6894baaf5a90a765983080e30",
+      "png": "c80af2ae794f0331f488e3f58ab75880b4e21fa0e46a4da827c87329f36f6a2e",
+      "last": {
+        "tick": 2699,
+        "result": "lost",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": true,
+        "peakBytes": 81920,
+        "market": {
+          "cruising": 192,
+          "delivered": 764,
+          "failures": [],
+          "floor": 1,
+          "moving": 951,
+          "occupants": 0,
+          "poseBytes": 704,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 2699,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 12.859799999997326,
+            "speed": 0.8040000000000747,
+            "to": 1,
+            "trips": 1,
+            "x": -11.140200000002674,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 770
+        }
+      }
+    },
+    "web-defeat": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 360,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 0.4,
+        "p95": 2
+      },
+      "completion": {
+        "p50": 2.8,
+        "p95": 5.3
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 360,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 51260,
+      "bytes": 268593,
+      "sha256": "8ac7f3c8a7d49558bac8ee093b0e763e6402e2c6894baaf5a90a765983080e30",
+      "png": "7f34534f6e4a7777cc68f46dca7d115976cf0341f8070602056b4687dde69f6d",
+      "last": {
+        "tick": 2699,
+        "result": "lost",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": true,
+        "peakBytes": 81920,
+        "market": {
+          "tick": 2699,
+          "delivered": 764,
+          "waiting": 770,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 951,
+          "poseBytes": 704,
+          "summaryBytes": 72,
+          "cruising": 192,
+          "tracked": {
+            "id": 23,
+            "x": -11.140200000002674,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8040000000000747,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 12.859799999997326,
+            "trips": 1,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-reopen": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 10800,
+      "frames": 10800,
+      "stepsPerFrame": 1,
+      "cpu": {
+        "p50": 1.208,
+        "p95": 2.692
+      },
+      "completion": {
+        "p50": 3.513,
+        "p95": 6.69
+      },
+      "overBudget": 11,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 10800,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 6,
+        "rebuilt": 0,
+        "classified": 10,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51454,
+      "bytes": 268709,
+      "sha256": "7f13e035e6a28775a09b1c9a7024fc011c87140d0b692d91b92de73091a7f09f",
+      "png": "0f3a6f181901fa21adfe95a61d37b15b5694208236fe5999e5df8c6cab897695",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 8611,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 198,
+          "delivered": 2903,
+          "failures": [],
+          "floor": 1,
+          "moving": 979,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 10800,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 25.413199999993992,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 3,
+            "x": 1.4131999999939922,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 766
+        }
+      },
+      "checkpoints": [
+        {
+          "tick": 200,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 81920,
+          "market": {
+            "cruising": 850,
+            "delivered": 65,
+            "failures": [],
+            "floor": 1,
+            "moving": 1000,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 200,
+            "tracked": {
+              "from": 1,
+              "goal": 0,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 25.360000000000323,
+              "speed": 1.056,
+              "to": 0,
+              "trips": 0,
+              "x": -1.3600000000003227,
+              "yaw": 1.5707963267948966,
+              "z": -12.2
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 0
+          }
+        },
+        {
+          "tick": 1400,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 196,
+            "delivered": 421,
+            "failures": [],
+            "floor": 1,
+            "moving": 966,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 1400,
+            "tracked": {
+              "from": 1,
+              "goal": 0,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 43.453199999997835,
+              "speed": 0.8039999999999681,
+              "to": 0,
+              "trips": 0,
+              "x": -19.453199999997835,
+              "yaw": 1.5707963267948966,
+              "z": -12.2
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 763
+          }
+        },
+        {
+          "tick": 2100,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": false,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 188,
+            "delivered": 608,
+            "failures": [],
+            "floor": 1,
+            "moving": 966,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 2100,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 4.833199999997051,
+              "speed": 0.8039999999999681,
+              "to": 1,
+              "trips": 1,
+              "x": -19.16680000000295,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 764
+          }
+        },
+        {
+          "tick": 3000,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 204,
+            "delivered": 853,
+            "failures": [],
+            "floor": 1,
+            "moving": 966,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 3000,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 16.893199999997552,
+              "speed": 0.8039999999999681,
+              "to": 1,
+              "trips": 1,
+              "x": -7.106800000002448,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 758
+          }
+        },
+        {
+          "tick": 4160,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 196,
+            "delivered": 1153,
+            "failures": [],
+            "floor": 1,
+            "moving": 966,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 4160,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 32.43719999999813,
+              "speed": 0.8039999999999681,
+              "to": 1,
+              "trips": 1,
+              "x": 8.437199999998128,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 765
+          }
+        },
+        {
+          "tick": 4300,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 185,
+            "delivered": 1187,
+            "failures": [],
+            "floor": 1,
+            "moving": 966,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 4300,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 34.313199999997735,
+              "speed": 0.8039999999999681,
+              "to": 1,
+              "trips": 1,
+              "x": 10.313199999997735,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 772
+          }
+        },
+        {
+          "tick": 5700,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 175,
+            "delivered": 1559,
+            "failures": [],
+            "floor": 1,
+            "moving": 971,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 5700,
+            "tracked": {
+              "from": 1,
+              "goal": 0,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 5.073199999995031,
+              "speed": 0.8039999999999681,
+              "to": 0,
+              "trips": 2,
+              "x": 18.92680000000497,
+              "yaw": 1.5707963267948966,
+              "z": -12.2
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 776
+          }
+        },
+        {
+          "tick": 8000,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": false,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 188,
+            "delivered": 2162,
+            "failures": [],
+            "floor": 1,
+            "moving": 968,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 8000,
+            "tracked": {
+              "from": 1,
+              "goal": 0,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 35.89319999999539,
+              "speed": 0.8039999999999681,
+              "to": 0,
+              "trips": 2,
+              "x": -11.893199999995389,
+              "yaw": 1.5707963267948966,
+              "z": -12.2
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 770
+          }
+        },
+        {
+          "tick": 9000,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 199,
+            "delivered": 2426,
+            "failures": [],
+            "floor": 1,
+            "moving": 984,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 9000,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 0.35879999999999945,
+              "speed": 1.056,
+              "to": 1,
+              "trips": 3,
+              "x": -23.6412,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 762
+          }
+        },
+        {
+          "tick": 9300,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 196,
+            "delivered": 2505,
+            "failures": [],
+            "floor": 1,
+            "moving": 987,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 9300,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 5.313199999993013,
+              "speed": 0.8039999999999681,
+              "to": 1,
+              "trips": 3,
+              "x": -18.686800000006983,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 760
+          }
+        },
+        {
+          "tick": 10200,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "cruising": 196,
+            "delivered": 2755,
+            "failures": [],
+            "floor": 1,
+            "moving": 978,
+            "occupants": 0,
+            "poseBytes": 0,
+            "rerouted": 0,
+            "stranded": 0,
+            "summaryBytes": 72,
+            "tick": 10200,
+            "tracked": {
+              "from": 0,
+              "goal": 1,
+              "id": 23,
+              "key": "porter-23",
+              "progress": 17.373199999993545,
+              "speed": 0.8039999999999681,
+              "to": 1,
+              "trips": 3,
+              "x": -6.626800000006455,
+              "yaw": -1.5707963267948966,
+              "z": -11.8
+            },
+            "violations": 0,
+            "visible": 1000,
+            "waiting": 760
+          }
+        }
+      ]
+    },
+    "web-reopen": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 10800,
+      "frames": 10800,
+      "stepsPerFrame": 1,
+      "cpu": {
+        "p50": 0.3,
+        "p95": 1.2
+      },
+      "completion": {
+        "p50": 2.4,
+        "p95": 5.2
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 10800,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51454,
+      "bytes": 268709,
+      "sha256": "7f13e035e6a28775a09b1c9a7024fc011c87140d0b692d91b92de73091a7f09f",
+      "png": "85fbe61c570ae94a28687806edfcaaace1ceb7d3c117c92ff50f5c2959f59de1",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 8611,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 10800,
+          "delivered": 2903,
+          "waiting": 766,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 979,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 198,
+          "tracked": {
+            "id": 23,
+            "x": 1.4131999999939922,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 25.413199999993992,
+            "trips": 3,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      },
+      "checkpoints": [
+        {
+          "tick": 200,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 81920,
+          "market": {
+            "tick": 200,
+            "delivered": 65,
+            "waiting": 0,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 1000,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 850,
+            "tracked": {
+              "id": 23,
+              "x": -1.3600000000003227,
+              "z": -12.2,
+              "yaw": 1.5707963267948966,
+              "speed": 1.056,
+              "from": 1,
+              "to": 0,
+              "goal": 0,
+              "progress": 25.360000000000323,
+              "trips": 0,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 1400,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 1400,
+            "delivered": 421,
+            "waiting": 763,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 966,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 196,
+            "tracked": {
+              "id": 23,
+              "x": -19.453199999997835,
+              "z": -12.2,
+              "yaw": 1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 1,
+              "to": 0,
+              "goal": 0,
+              "progress": 43.453199999997835,
+              "trips": 0,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 2100,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": false,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 2100,
+            "delivered": 608,
+            "waiting": 764,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 966,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 188,
+            "tracked": {
+              "id": 23,
+              "x": -19.16680000000295,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 4.833199999997051,
+              "trips": 1,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 3000,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 3000,
+            "delivered": 853,
+            "waiting": 758,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 966,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 204,
+            "tracked": {
+              "id": 23,
+              "x": -7.106800000002448,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 16.893199999997552,
+              "trips": 1,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 4160,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 4160,
+            "delivered": 1153,
+            "waiting": 765,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 966,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 196,
+            "tracked": {
+              "id": 23,
+              "x": 8.437199999998128,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 32.43719999999813,
+              "trips": 1,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 4300,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 4300,
+            "delivered": 1187,
+            "waiting": 772,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 966,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 185,
+            "tracked": {
+              "id": 23,
+              "x": 10.313199999997735,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 34.313199999997735,
+              "trips": 1,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 5700,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 5700,
+            "delivered": 1559,
+            "waiting": 776,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 971,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 175,
+            "tracked": {
+              "id": 23,
+              "x": 18.92680000000497,
+              "z": -12.2,
+              "yaw": 1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 1,
+              "to": 0,
+              "goal": 0,
+              "progress": 5.073199999995031,
+              "trips": 2,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 8000,
+          "result": "guard",
+          "arrival": null,
+          "stock": 0,
+          "carrierVisible": false,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 8000,
+            "delivered": 2162,
+            "waiting": 770,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 968,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 188,
+            "tracked": {
+              "id": 23,
+              "x": -11.893199999995389,
+              "z": -12.2,
+              "yaw": 1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 1,
+              "to": 0,
+              "goal": 0,
+              "progress": 35.89319999999539,
+              "trips": 2,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 9000,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 9000,
+            "delivered": 2426,
+            "waiting": 762,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 984,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 199,
+            "tracked": {
+              "id": 23,
+              "x": -23.6412,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 1.056,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 0.35879999999999945,
+              "trips": 3,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 9300,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 9300,
+            "delivered": 2505,
+            "waiting": 760,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 987,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 196,
+            "tracked": {
+              "id": 23,
+              "x": -18.686800000006986,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 5.313199999993013,
+              "trips": 3,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        },
+        {
+          "tick": 10200,
+          "result": "guard",
+          "arrival": 8611,
+          "stock": 1,
+          "carrierVisible": true,
+          "peakBytes": 163840,
+          "market": {
+            "tick": 10200,
+            "delivered": 2755,
+            "waiting": 760,
+            "stranded": 0,
+            "rerouted": 0,
+            "occupants": 0,
+            "violations": 0,
+            "visible": 1000,
+            "moving": 978,
+            "poseBytes": 0,
+            "summaryBytes": 72,
+            "cruising": 196,
+            "tracked": {
+              "id": 23,
+              "x": -6.626800000006455,
+              "z": -11.8,
+              "yaw": -1.5707963267948966,
+              "speed": 0.8039999999999681,
+              "from": 0,
+              "to": 1,
+              "goal": 1,
+              "progress": 17.373199999993545,
+              "trips": 3,
+              "key": "porter-23"
+            },
+            "floor": 1,
+            "failures": []
+          }
+        }
+      ]
+    },
+    "macos-reopen-0-2100": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 2100,
+      "frames": 70,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.392,
+        "p95": 8.353
+      },
+      "completion": {
+        "p50": 5.249,
+        "p95": 13.957
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 70,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 10,
+        "rebuilt": 0,
+        "classified": 7,
+        "geometryReused": 30,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 35,
+      "lastTriangles": 51114,
+      "bytes": 268591,
+      "sha256": "57343ca507bfd526ce9b87e36620bf70b3405f920610b9eadd84f3bcb38a466b",
+      "png": "344cfdac43e0396944b2ee4990cedbfa54f8c703c69182248ce7ee316fa093ae",
+      "last": {
+        "tick": 2100,
+        "result": "guard",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": false,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 188,
+          "delivered": 608,
+          "failures": [],
+          "floor": 1,
+          "moving": 966,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 2100,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 4.833199999997051,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 1,
+            "x": -19.16680000000295,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 764
+        }
+      }
+    },
+    "web-reopen-2100-5700": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.3,
+        "p95": 2.4
+      },
+      "completion": {
+        "p50": 3.4,
+        "p95": 6.3
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 120,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 51052,
+      "bytes": 268674,
+      "sha256": "dd617df8d39da3bfcb42a07f9a9ff4839dad020193df4be18266290e105ba158",
+      "png": "b3c3acbdb55fe8c6659674030f7f1fb681c1f85da0d64b84fa2d2b10e1b11233",
+      "last": {
+        "tick": 5700,
+        "result": "guard",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 5700,
+          "delivered": 1559,
+          "waiting": 776,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 971,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 175,
+          "tracked": {
+            "id": 23,
+            "x": 18.92680000000497,
+            "z": -12.2,
+            "yaw": 1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 1,
+            "to": 0,
+            "goal": 0,
+            "progress": 5.073199999995031,
+            "trips": 2,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-reopen-5700-9300": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.373,
+        "p95": 7.157
+      },
+      "completion": {
+        "p50": 5.242,
+        "p95": 8.98
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 120,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 11,
+        "rebuilt": 0,
+        "classified": 7,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 51544,
+      "bytes": 268787,
+      "sha256": "84774dfc1a51f494b5a76302d26e0bc1b8fc0136c6c5937c8a84623b486b145d",
+      "png": "9deb82cfcf0f0d7e1236c470c99cee1bb2bb980ed84c90d51a2afe063600dd48",
+      "last": {
+        "tick": 9300,
+        "result": "guard",
+        "arrival": 8611,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 196,
+          "delivered": 2505,
+          "failures": [],
+          "floor": 1,
+          "moving": 987,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 9300,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 5.313199999993013,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 3,
+            "x": -18.686800000006983,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 760
+        }
+      }
+    },
+    "web-reopen-9300-10800": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 1500,
+      "frames": 50,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.5,
+        "p95": 3.7
+      },
+      "completion": {
+        "p50": 3.4,
+        "p95": 7.3
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 50,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51454,
+      "bytes": 268709,
+      "sha256": "7f13e035e6a28775a09b1c9a7024fc011c87140d0b692d91b92de73091a7f09f",
+      "png": "85fbe61c570ae94a28687806edfcaaace1ceb7d3c117c92ff50f5c2959f59de1",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 8611,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 81920,
+        "market": {
+          "tick": 10800,
+          "delivered": 2903,
+          "waiting": 766,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 979,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 198,
+          "tracked": {
+            "id": 23,
+            "x": 1.4131999999939922,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 25.413199999993992,
+            "trips": 3,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "web-reopen-0-2100": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 2100,
+      "frames": 70,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.4,
+        "p95": 2.6
+      },
+      "completion": {
+        "p50": 3.5,
+        "p95": 6.1
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 70,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 30,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 35,
+      "lastTriangles": 51114,
+      "bytes": 268591,
+      "sha256": "57343ca507bfd526ce9b87e36620bf70b3405f920610b9eadd84f3bcb38a466b",
+      "png": "1d9c8b27f0b81397185e327605b2c9f265d42e9f8256c204c94f2422c07bfb39",
+      "last": {
+        "tick": 2100,
+        "result": "guard",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": false,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 2100,
+          "delivered": 608,
+          "waiting": 764,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 966,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 188,
+          "tracked": {
+            "id": 23,
+            "x": -19.16680000000295,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 4.833199999997051,
+            "trips": 1,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-reopen-2100-5700": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.404,
+        "p95": 8.985
+      },
+      "completion": {
+        "p50": 5.249,
+        "p95": 11.648
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 120,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 10,
+        "rebuilt": 0,
+        "classified": 8,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 51052,
+      "bytes": 268674,
+      "sha256": "dd617df8d39da3bfcb42a07f9a9ff4839dad020193df4be18266290e105ba158",
+      "png": "bbe326b9da8042e2792471c611c64eba9c94ad6c22a2eab81e52d9ca2fd4bfc1",
+      "last": {
+        "tick": 5700,
+        "result": "guard",
+        "arrival": null,
+        "stock": 0,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "cruising": 175,
+          "delivered": 1559,
+          "failures": [],
+          "floor": 1,
+          "moving": 971,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 5700,
+          "tracked": {
+            "from": 1,
+            "goal": 0,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 5.073199999995031,
+            "speed": 0.8039999999999681,
+            "to": 0,
+            "trips": 2,
+            "x": 18.92680000000497,
+            "yaw": 1.5707963267948966,
+            "z": -12.2
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 776
+        }
+      }
+    },
+    "web-reopen-5700-9300": {
+      "backend": "WebGPU",
+      "adapter": "WebGPU",
+      "browser": "159.0.8154.113",
+      "ticks": 3600,
+      "frames": 120,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 1.3,
+        "p95": 2
+      },
+      "completion": {
+        "p50": 3.4,
+        "p95": 5.6
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 120,
+        "min": 1000,
+        "max": 1000
+      },
+      "renderBundles": null,
+      "world": {
+        "retained": 0,
+        "rebuilt": 0,
+        "classified": 0,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 36,
+      "lastTriangles": 51544,
+      "bytes": 268787,
+      "sha256": "84774dfc1a51f494b5a76302d26e0bc1b8fc0136c6c5937c8a84623b486b145d",
+      "png": "958498ba952217a58b292e2b1c04f16efa6e4d97728ae3a378e3b511a1523f49",
+      "last": {
+        "tick": 9300,
+        "result": "guard",
+        "arrival": 8611,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 163840,
+        "market": {
+          "tick": 9300,
+          "delivered": 2505,
+          "waiting": 760,
+          "stranded": 0,
+          "rerouted": 0,
+          "occupants": 0,
+          "violations": 0,
+          "visible": 1000,
+          "moving": 987,
+          "poseBytes": 0,
+          "summaryBytes": 72,
+          "cruising": 196,
+          "tracked": {
+            "id": 23,
+            "x": -18.686800000006986,
+            "z": -11.8,
+            "yaw": -1.5707963267948966,
+            "speed": 0.8039999999999681,
+            "from": 0,
+            "to": 1,
+            "goal": 1,
+            "progress": 5.313199999993013,
+            "trips": 3,
+            "key": "porter-23"
+          },
+          "floor": 1,
+          "failures": []
+        }
+      }
+    },
+    "macos-reopen-9300-10800": {
+      "backend": "Metal",
+      "adapter": "Apple M4",
+      "ticks": 1500,
+      "frames": 50,
+      "stepsPerFrame": 30,
+      "cpu": {
+        "p50": 3.425,
+        "p95": 8.762
+      },
+      "completion": {
+        "p50": 5.25,
+        "p95": 12.06
+      },
+      "overBudget": 1,
+      "over25": 1,
+      "matrix": null,
+      "boundInstances": {
+        "frames": 50,
+        "max": 1000,
+        "min": 1000
+      },
+      "renderBundles": {
+        "hits": 0,
+        "recordedDraws": 0,
+        "recordings": 0,
+        "replayedDraws": 0
+      },
+      "world": {
+        "retained": 11,
+        "rebuilt": 0,
+        "classified": 7,
+        "geometryReused": 31,
+        "instancePacketBytes": 0
+      },
+      "lastDraws": 37,
+      "lastTriangles": 51454,
+      "bytes": 268709,
+      "sha256": "7f13e035e6a28775a09b1c9a7024fc011c87140d0b692d91b92de73091a7f09f",
+      "png": "0f3a6f181901fa21adfe95a61d37b15b5694208236fe5999e5df8c6cab897695",
+      "last": {
+        "tick": 10800,
+        "result": "lit",
+        "arrival": 8611,
+        "stock": 1,
+        "carrierVisible": true,
+        "peakBytes": 81920,
+        "market": {
+          "cruising": 198,
+          "delivered": 2903,
+          "failures": [],
+          "floor": 1,
+          "moving": 979,
+          "occupants": 0,
+          "poseBytes": 0,
+          "rerouted": 0,
+          "stranded": 0,
+          "summaryBytes": 72,
+          "tick": 10800,
+          "tracked": {
+            "from": 0,
+            "goal": 1,
+            "id": 23,
+            "key": "porter-23",
+            "progress": 25.413199999993992,
+            "speed": 0.8039999999999681,
+            "to": 1,
+            "trips": 3,
+            "x": 1.4131999999939922,
+            "yaw": -1.5707963267948966,
+            "z": -11.8
+          },
+          "violations": 0,
+          "visible": 1000,
+          "waiting": 766
+        }
+      }
+    }
+  },
+  "crossHost": {
+    "direct": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "detour": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "closed": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "defeat": {
+      "mae": 0,
+      "changed": 0,
+      "peak": 0,
+      "over16": 0
+    },
+    "reopen": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-0-2100": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-5700-9300": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-2100-5700": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    },
+    "reopen-9300-10800": {
+      "mae": 0.0000013,
+      "changed": 1,
+      "peak": 1,
+      "over16": 0
+    }
+  },
+  "maxPositionDelta": 3.552713678800501e-15,
+  "restart": {
+    "macos": [
+      10800,
+      0,
+      59
+    ],
+    "web": [
+      10800,
+      0,
+      59
+    ]
+  },
+  "pipeline": {
+    "macos": {
+      "checks": 10797,
+      "drainMs": 1.743708,
+      "elapsedMs": 13562.627334,
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "throttleMs": 1598.6787749999426,
+      "frames": 10800,
+      "startIntervalMs": {
+        "p50": 1.15067,
+        "p95": 2.12575
+      },
+      "cpuPerFrameMs": 1.10739,
+      "throttlePerFrameMs": 0.14803,
+      "framesPerSecond": 796.30589,
+      "save": "7f13e035e6a28775a09b1c9a7024fc011c87140d0b692d91b92de73091a7f09f",
+      "png": "0f3a6f181901fa21adfe95a61d37b15b5694208236fe5999e5df8c6cab897695",
+      "drawHash": "5717df81f3550827ce9af595ab9f30edc3335e74ae2e1afc516e12fa5d620ee5",
+      "triangleHash": "9802861adc5165c9450c4913663c773a5ef7756cadb359f38e3271e149247d95"
+    },
+    "web": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 10797,
+      "throttleMs": 8967.49998140335,
+      "drainMs": 1.9000000953674316,
+      "elapsedMs": 12140.700000286102,
+      "frames": 10800,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 1.7
+      },
+      "cpuPerFrameMs": 0.28912,
+      "throttlePerFrameMs": 0.83032,
+      "framesPerSecond": 889.56979,
+      "save": "7f13e035e6a28775a09b1c9a7024fc011c87140d0b692d91b92de73091a7f09f",
+      "png": "85fbe61c570ae94a28687806edfcaaace1ceb7d3c117c92ff50f5c2959f59de1",
+      "drawHash": "5717df81f3550827ce9af595ab9f30edc3335e74ae2e1afc516e12fa5d620ee5",
+      "triangleHash": "9802861adc5165c9450c4913663c773a5ef7756cadb359f38e3271e149247d95"
+    }
+  }
+}

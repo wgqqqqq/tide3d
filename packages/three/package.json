@@ -28,6 +28,7 @@
     "index.js",
     "index.d.ts",
     "scene.js",
+    "render-stats.js",
     "scene-membership.js",
     "scene-draws.js",
     "scene-frame.js",

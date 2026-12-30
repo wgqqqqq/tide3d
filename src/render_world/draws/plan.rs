@@ -137,29 +137,25 @@ impl DrawPlan {
 
     fn patch(&mut self, world: &RenderWorld, tree: &TransformTree) -> Option<()> {
         self.dirty.clear();
-        for &slot in tree.changed() {
+        // Stop expanding links as soon as a direct ordered walk is cheaper.
+        // Dense motion needs no temporary copy of every destination index.
+        let limit = self.destinations.len() / 4;
+        'slots: for &slot in tree.changed() {
             let mut cursor = self.heads.get(slot).copied().unwrap_or(END);
             while cursor != END {
                 self.dirty.push(cursor);
+                if self.dirty.len() > limit {
+                    break 'slots;
+                }
                 cursor = self.destinations[cursor].next;
             }
         }
-        // Matrix writes must be ascending within each draw. For dense motion
-        // walk the already ordered destinations rather than sorting all edits.
-        let dense = self.dirty.len() > self.destinations.len() / 4;
-        if dense {
-            self.dirty.clear();
-            self.dirty.extend(0..self.destinations.len());
-        } else {
-            self.dirty.sort_unstable();
-        }
         self.ranges.fill(0..0);
-        for &index in &self.dirty {
-            let dst = &self.destinations[index];
+        let mut write = |dst: &Destination| {
             let member = &mut self.groups[dst.draw].members[dst.row];
             let stamp = (dst.slot, *world.versions.get(dst.slot)?);
             if member.published == Some(stamp) {
-                continue;
+                return Some(());
             }
             let matrix = tree.world(dst.slot)?;
             let range = &mut self.ranges[dst.draw];
@@ -169,8 +165,20 @@ impl DrawPlan {
             self.edits.push((dst.row, matrix.map(|x| x as f32)));
             range.end = self.edits.len();
             member.published = Some(stamp);
+            Some(())
+        };
+        if self.dirty.len() > limit {
+            self.destinations.iter().try_for_each(write)
+        } else {
+            // Tree slots are ordered. Only sort if draw membership or a
+            // repeated transform actually changed that order.
+            if !self.dirty.is_sorted() {
+                self.dirty.sort_unstable();
+            }
+            self.dirty
+                .iter()
+                .try_for_each(|&i| write(&self.destinations[i]))
         }
-        Some(())
     }
 }
 

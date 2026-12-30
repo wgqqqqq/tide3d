@@ -1,0 +1,194 @@
+[
+  {
+    "queueProbe": "immediate",
+    "queueSubmits": 2411,
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.9
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 302.4000024795532,
+      "drainMs": 2.0999999046325684,
+      "elapsedMs": 598.0999999046326,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.60041,
+      "throttlePerFrameMs": 0.62739,
+      "framesPerSecond": 805.8853
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 1447,
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 347.4999966621399,
+      "drainMs": 2.3000001907348633,
+      "elapsedMs": 604.8000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.52531,
+      "throttlePerFrameMs": 0.72095,
+      "framesPerSecond": 796.95767
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 965,
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 332.7999973297119,
+      "drainMs": 2.299999713897705,
+      "elapsedMs": 578.2999997138977,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.50041,
+      "throttlePerFrameMs": 0.69046,
+      "framesPerSecond": 833.47743
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 965,
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 307.9000039100647,
+      "drainMs": 2,
+      "elapsedMs": 557.5999999046326,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.1
+      },
+      "cpuPerFrameMs": 0.50934,
+      "throttlePerFrameMs": 0.6388,
+      "framesPerSecond": 864.41894
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 1447,
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 1
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 326.20000553131104,
+      "drainMs": 2.1000003814697266,
+      "elapsedMs": 619.4000000953674,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.59896,
+      "throttlePerFrameMs": 0.67676,
+      "framesPerSecond": 778.17242
+    }
+  },
+  {
+    "queueProbe": "immediate",
+    "queueSubmits": 2411,
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 351.3000030517578,
+      "drainMs": 2.1999998092651367,
+      "elapsedMs": 607,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 2.1
+      },
+      "cpuPerFrameMs": 0.52033,
+      "throttlePerFrameMs": 0.72884,
+      "framesPerSecond": 794.06919
+    }
+  }
+]

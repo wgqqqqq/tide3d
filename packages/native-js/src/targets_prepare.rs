@@ -1,7 +1,7 @@
-//! Prepare one draw at a time for the shared compact pass packet.
+//! Prepare visible matrices immediately, or derive a private snapshot during expansion.
 //! Nothing here owns JS objects or delays writes past a live uniform getter.
 use crate::bridge_profile::Draw as Func;
-use rquickjs::{Array, Function, Object, Result, TypedArray, Value, function::This};
+use rquickjs::{Array, Exception, Function, Object, Result, TypedArray, Value, function::This};
 use std::cell::Cell;
 use tide3d::transform_tree::{Matrix, product};
 #[path = "view_prepare.rs"]
@@ -150,11 +150,49 @@ fn prepare<'js>(
     for (i, &value) in n.iter().enumerate() {
         normal.set(i, value)?;
     }
+    TypedArray::new_copy(model_view.ctx().clone(), pack(model, mv, n)).map(Some)
+}
+
+pub(super) const MAX_SNAPSHOTS: usize = 16;
+
+// A later JS array getter may detach or mutate a prior row. Own each copy
+// before touching the next slot, and never run JS with a borrowed renderer.
+pub(super) fn snapshots(rows: &Array<'_>, count: usize) -> Result<Vec<Option<[f64; 32]>>> {
+    let fail = |s| Exception::throw_message(rows.ctx(), s);
+    if count > MAX_SNAPSHOTS || rows.as_object().get::<_, u32>("length")? as usize != count {
+        return Err(fail("Invalid pass matrix count"));
+    }
+    (0..count)
+        .map(|index| {
+            let Some(row) = rows.get::<Option<TypedArray<f64>>>(index)? else {
+                return Ok(None);
+            };
+            if row.as_raw().is_none() {
+                return Err(fail("Detached pass matrix"));
+            }
+            let values: &[f64] = row.as_ref();
+            values
+                .try_into()
+                .map(Some)
+                .map_err(|_| fail("Invalid pass matrix"))
+        })
+        .collect()
+}
+
+// A draw can observe a different view from the shared GPU camera header.
+// Its snapshot is f64 until the final copy, just like the synchronous path.
+pub(super) fn from_snapshot(snapshot: &[f64; 32]) -> [f32; 41] {
+    let matrices = snapshot.as_chunks::<16>().0;
+    let (mv, n) = derive(&matrices[0], &matrices[1]);
+    pack(matrices[1], mv, n)
+}
+
+fn pack(model: Matrix, mv: Matrix, n: [f64; 9]) -> [f32; 41] {
     let mut packed = [0f32; 41];
     packed[..16].copy_from_slice(&model.map(|v| v as f32));
     packed[16..32].copy_from_slice(&mv.map(|v| v as f32));
     packed[32..].copy_from_slice(&n.map(|v| v as f32));
-    TypedArray::new_copy(model_view.ctx().clone(), packed).map(Some)
+    packed
 }
 
 #[cfg(test)]
@@ -167,6 +205,45 @@ mod tests {
         context.with(|ctx| {
             bind(&ctx.globals()).unwrap();
             assert!(ctx.eval::<bool, _>(script).unwrap());
+        });
+    }
+
+    #[test]
+    fn snapshots_accept_mixed_subarrays_and_reject_malformed_packets() {
+        let runtime = rquickjs::Runtime::new().unwrap();
+        let context = rquickjs::Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            ctx.globals()
+                .set(
+                    "capture",
+                    Func::from(|rows: Array, count: usize| {
+                        snapshots(&rows, count).map(|copies| {
+                            copies
+                                .into_iter()
+                                .map(|row| row.map(|a| a[31]))
+                                .collect::<Vec<_>>()
+                        })
+                    }),
+                )
+                .unwrap();
+            assert!(
+                ctx.eval::<bool, _>(
+                    r#"
+                const data = new Float64Array(34);
+                data[32] = 1.0000000001;
+                const view = data.subarray(1, 33);
+                const rows = capture([view, null, view], 3);
+                const bad = (items, count) => {
+                    try { capture(items, count); return false; }
+                    catch { return true; }
+                };
+                rows[0] === data[32] && rows[1] == null && rows[2] === data[32] &&
+                    bad([data], 1) && bad([new Float32Array(32)], 1) &&
+                    bad([view], 2) && bad(Array(17).fill(view), 17) && bad(Array(2 ** 31), 1)
+            "#
+                )
+                .unwrap()
+            );
         });
     }
 

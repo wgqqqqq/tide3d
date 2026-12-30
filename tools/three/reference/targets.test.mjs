@@ -53,6 +53,7 @@ test('target pass retains resource and program handles, resizes and rejects feed
   const info = { render: { frame: 0 } };
   const draw = (t) => passes.draw(t, scene, camera, { width: 64, height: 64 }, new T.Color(), info);
   draw(target);
+  for (const k of ['matrixMs', 'batchMs', 'syncMs', 'submitMs']) assert.equal(info.tide[k], null);
   const before = buffers;
   draw(target);
   assert.equal(programs, 1);
@@ -126,7 +127,7 @@ test('multipass uses retained visibility and resets reused uniform padding and c
       return true;
     },
   });
-  const info = { render: { frame: 0 } };
+  const info = { render: { frame: 0 }, measureTimings: true };
   for (const edit of [true, false]) {
     changed = edit;
     passes.draw(null, scene, camera, { width: 64, height: 64 }, new T.Color(), info);

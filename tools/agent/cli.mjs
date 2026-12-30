@@ -278,6 +278,7 @@ export async function execute(argv, { root = process.cwd(), runtime } = {}) {
         events: inputs,
         capture,
         frames: args.frames,
+        measureTimings: args.frames > 0,
       };
       const result = await runtime.run(request);
       validateResult(result, request);

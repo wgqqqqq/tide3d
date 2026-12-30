@@ -23,6 +23,7 @@ export function schedule(renderer, chapter, sequence) {
     ? kineticProbe(renderer, sequence.study)
     : createShowcase(renderer, sequence?.order ?? [chapter], sequence?.useBatch);
   if (!sequence) return (tick, t) => draw(chapter, t);
+  if (renderer.isTideRenderer) renderer.info.measureTimings = true;
   const { order, span, times } = sequence;
   const now = globalThis.__native?.clock ?? (() => performance.now());
   const render = renderer.render.bind(renderer);

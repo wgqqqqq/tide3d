@@ -36,3 +36,11 @@ test('reject a missing checkpoint and unstable queue counts within one probe', (
   const a = { ...run(), queueProbe: 'grouped', queueSubmits: 2 };
   assert.throws(() => comparePipelines([a, { ...a, queueSubmits: 3 }]), /submission count/);
 });
+
+test('per-pass timers and matrix fallback probes never enter the ordinary median', () => {
+  const groups = comparePipelines([run(100), { ...run(200), measureTimings: true },
+    { ...run(300), immediateMatrices: true, instrumented: 'probe' }, run(80)]);
+  assert.deepEqual(groups.map((r) => r.medianFps), [90, 200, 300]);
+  assert.equal(groups[1].measureTimings, true);
+  assert.equal(groups[2].instrumented, 'probe');
+});

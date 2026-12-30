@@ -1,0 +1,386 @@
+{
+  "macos": {
+    "before": {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "aba81e1b57d60faf64056cf68851ab515499ec9f9c63787b3264e9cf40307112",
+      "mode": {
+        "A": {
+          "cpuMeansMs": [
+            1.109,
+            1.0857,
+            1.0937,
+            1.0957,
+            1.1187,
+            1.1324
+          ],
+          "medianCPU": 1.10235,
+          "medianStepOrApply": 0.10685,
+          "medianRender": 0.9238999999999999
+        },
+        "B": {
+          "cpuMeansMs": [
+            1.0129,
+            1.0106,
+            1.0318,
+            1.0302,
+            1.0392,
+            0.9958
+          ],
+          "medianCPU": 1.02155,
+          "medianStepOrApply": 0.03575,
+          "medianRender": 0.914
+        },
+        "C": {
+          "cpuMeansMs": [
+            0.1746,
+            0.1976,
+            0.4091,
+            0.1754,
+            0.172,
+            0.2187
+          ],
+          "medianCPU": 0.1865,
+          "medianStepOrApply": null,
+          "medianRender": null
+        }
+      },
+      "preparationGapMs": 0.83505,
+      "observations": [
+        {
+          "camera": {
+            "classifyMs": 0.081,
+            "collectMs": 0.0359,
+            "frameBytes": 384,
+            "frameCaptured": 0,
+            "frameChanges": 0,
+            "frameInputInvalidations": 0,
+            "frameReused": 200.6858,
+            "frameScanned": 2.0575,
+            "frameTopologyInvalidations": 0,
+            "viewMs": 0.0698
+          },
+          "passes": [
+            0.4399,
+            0.0427,
+            0.0329,
+            0.0313,
+            0.1892
+          ],
+          "cpuSync": 0.1079,
+          "matrices": 6.0022
+        },
+        {
+          "camera": {
+            "classifyMs": 0.0887,
+            "collectMs": 0.0398,
+            "frameBytes": 384,
+            "frameCaptured": 0,
+            "frameChanges": 0,
+            "frameInputInvalidations": 0,
+            "frameReused": 200.6858,
+            "frameScanned": 2.0575,
+            "frameTopologyInvalidations": 0,
+            "viewMs": 0.0774
+          },
+          "passes": [
+            0.4838,
+            0.0414,
+            0.0323,
+            0.0319,
+            0.2091
+          ],
+          "cpuSync": 0.1193,
+          "matrices": 6.0022
+        }
+      ]
+    },
+    "after": {
+      "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+      "buildId": "6ba8096dfb3fe81033668d8f053beff2f425e6ee24fce7a9bced3cb317ff5a06",
+      "mode": {
+        "A": {
+          "cpuMeansMs": [
+            1.088,
+            1.0935,
+            1.0982,
+            1.1001,
+            1.1596,
+            1.1818
+          ],
+          "medianCPU": 1.09915,
+          "medianStepOrApply": 0.10569999999999999,
+          "medianRender": 0.924
+        },
+        "B": {
+          "cpuMeansMs": [
+            1.0463,
+            1.1547,
+            1.0482,
+            1.0316,
+            1.1183,
+            1.0823
+          ],
+          "medianCPU": 1.06525,
+          "medianStepOrApply": 0.03715,
+          "medianRender": 0.95425
+        },
+        "C": {
+          "cpuMeansMs": [
+            0.2775,
+            0.1704,
+            0.1688,
+            0.1684,
+            0.1652,
+            0.1659
+          ],
+          "medianCPU": 0.1686,
+          "medianStepOrApply": null,
+          "medianRender": null
+        }
+      },
+      "preparationGapMs": 0.8966500000000001,
+      "observations": [
+        {
+          "camera": {
+            "classifyMs": 0.0865,
+            "collectMs": 0.0433,
+            "frameBytes": 384,
+            "frameCaptured": 0,
+            "frameChanges": 0,
+            "frameInputInvalidations": 0,
+            "frameReused": 200.6858,
+            "frameScanned": 2.0575,
+            "frameTopologyInvalidations": 0,
+            "viewMs": 0.0782
+          },
+          "passes": [
+            0.5066,
+            0.0462,
+            0.0348,
+            0.0333,
+            0.2266
+          ],
+          "cpuSync": 0.1248,
+          "matrices": 6.0022
+        },
+        {
+          "camera": {
+            "classifyMs": 0.0807,
+            "collectMs": 0.0377,
+            "frameBytes": 384,
+            "frameCaptured": 0,
+            "frameChanges": 0,
+            "frameInputInvalidations": 0,
+            "frameReused": 200.6858,
+            "frameScanned": 2.0575,
+            "frameTopologyInvalidations": 0,
+            "viewMs": 0.0685
+          },
+          "passes": [
+            0.4561,
+            0.0433,
+            0.0345,
+            0.0332,
+            0.2088
+          ],
+          "cpuSync": 0.1151,
+          "matrices": 6.0022
+        }
+      ]
+    }
+  },
+  "web": {
+    "before": {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "aba81e1b57d60faf64056cf68851ab515499ec9f9c63787b3264e9cf40307112",
+      "mode": {
+        "A": {
+          "cpuMeansMs": [
+            0.392,
+            0.3925,
+            0.4511,
+            0.3945,
+            0.4345,
+            0.4489
+          ],
+          "medianCPU": 0.4145,
+          "medianStepOrApply": 0.0385,
+          "medianRender": 0.3761
+        },
+        "B": {
+          "cpuMeansMs": [
+            0.4038,
+            0.3752,
+            0.3929,
+            0.394,
+            0.3752,
+            0.4007
+          ],
+          "medianCPU": 0.39345,
+          "medianStepOrApply": 0.00975,
+          "medianRender": 0.3834
+        },
+        "C": {
+          "cpuMeansMs": [
+            0.0958,
+            0.1004,
+            0.1011,
+            0.1097,
+            0.0898,
+            0.1119
+          ],
+          "medianCPU": 0.10075,
+          "medianStepOrApply": null,
+          "medianRender": null
+        }
+      },
+      "preparationGapMs": 0.2927,
+      "observations": [
+        {
+          "camera": {
+            "frameScanned": 202.7434,
+            "frameReused": 0,
+            "frameChanges": 0,
+            "classifyMs": 0.0679,
+            "collectMs": 0.0186,
+            "viewMs": 0.01,
+            "frameCaptured": 0,
+            "frameBytes": 0,
+            "frameTopologyInvalidations": 0,
+            "frameInputInvalidations": 0
+          },
+          "passes": [
+            0.2584,
+            0.017,
+            0.0088,
+            0.0095,
+            0.0544
+          ],
+          "cpuSync": 0.0838,
+          "queue": 965,
+          "matrices": 0
+        },
+        {
+          "camera": {
+            "frameScanned": 202.7434,
+            "frameReused": 0,
+            "frameChanges": 0,
+            "classifyMs": 0.0712,
+            "collectMs": 0.0188,
+            "viewMs": 0.0104,
+            "frameCaptured": 0,
+            "frameBytes": 0,
+            "frameTopologyInvalidations": 0,
+            "frameInputInvalidations": 0
+          },
+          "passes": [
+            0.2549,
+            0.0148,
+            0.0086,
+            0.0106,
+            0.0515
+          ],
+          "cpuSync": 0.0821,
+          "queue": 965,
+          "matrices": 0
+        }
+      ]
+    },
+    "after": {
+      "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+      "buildId": "6ba8096dfb3fe81033668d8f053beff2f425e6ee24fce7a9bced3cb317ff5a06",
+      "mode": {
+        "A": {
+          "cpuMeansMs": [
+            0.5376,
+            0.3863,
+            0.3973,
+            0.4929,
+            0.3883,
+            0.3858
+          ],
+          "medianCPU": 0.3928,
+          "medianStepOrApply": 0.0374,
+          "medianRender": 0.35509999999999997
+        },
+        "B": {
+          "cpuMeansMs": [
+            0.4,
+            0.3507,
+            0.4845,
+            0.3799,
+            0.3608,
+            0.383
+          ],
+          "medianCPU": 0.38145,
+          "medianStepOrApply": 0.010700000000000001,
+          "medianRender": 0.37015
+        },
+        "C": {
+          "cpuMeansMs": [
+            0.1186,
+            0.0909,
+            0.0934,
+            0.0947,
+            0.1029,
+            0.1027
+          ],
+          "medianCPU": 0.09870000000000001,
+          "medianStepOrApply": null,
+          "medianRender": null
+        }
+      },
+      "preparationGapMs": 0.28275,
+      "observations": [
+        {
+          "camera": {
+            "frameScanned": 202.7434,
+            "frameReused": 0,
+            "frameChanges": 0,
+            "classifyMs": 0.0631,
+            "collectMs": 0.0146,
+            "viewMs": 0.0135,
+            "frameCaptured": 0,
+            "frameBytes": 0,
+            "frameTopologyInvalidations": 0,
+            "frameInputInvalidations": 0
+          },
+          "passes": [
+            0.2471,
+            0.0126,
+            0.008,
+            0.0064,
+            0.0549
+          ],
+          "cpuSync": 0.0869,
+          "queue": 965,
+          "matrices": 0
+        },
+        {
+          "camera": {
+            "frameScanned": 202.7434,
+            "frameReused": 0,
+            "frameChanges": 0,
+            "classifyMs": 0.0684,
+            "collectMs": 0.0162,
+            "viewMs": 0.0124,
+            "frameCaptured": 0,
+            "frameBytes": 0,
+            "frameTopologyInvalidations": 0,
+            "frameInputInvalidations": 0
+          },
+          "passes": [
+            0.2507,
+            0.0148,
+            0.0073,
+            0.0088,
+            0.054
+          ],
+          "cpuSync": 0.0816,
+          "queue": 965,
+          "matrices": 0
+        }
+      ]
+    }
+  }
+}

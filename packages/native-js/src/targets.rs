@@ -194,7 +194,11 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
             },
         ),
     )?;
-    for (name, clip) in [("target_draw_compact", false), ("target_draw_clip", true)] {
+    for name in [
+        "target_draw_compact",
+        "target_draw_clip",
+        "target_draw_batch",
+    ] {
         let state = host.clone();
         api.set(
             name,
@@ -203,8 +207,15 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                       id: u32,
                       count: u32,
                       edits: TypedArray<u32>,
-                      values: TypedArray<f32>| {
+                      values: TypedArray<f32>,
+                      matrices: rquickjs::function::Opt<rquickjs::Array>| {
                     let fail = |s: &str| Exception::throw_message(&ctx, s);
+                    let batch = if name == "target_draw_batch" {
+                        let matrices = matrices.0.ok_or_else(|| fail("Missing pass matrices"))?;
+                        Some(prepare::snapshots(&matrices, count as usize)?)
+                    } else {
+                        None
+                    };
                     if edits.as_raw().is_none() || values.as_raw().is_none() {
                         return Err(fail("Detached pass data"));
                     }
@@ -215,7 +226,9 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
                         ));
                     }
                     let mut compact = std::mem::take(&mut host.passes.compact);
-                    let result = if clip {
+                    let result = if let Some(rows) = &batch {
+                        compact.batch(id, count as usize, edits.as_ref(), values.as_ref(), rows)
+                    } else if name == "target_draw_clip" {
                         compact.clip(id, count as usize, edits.as_ref(), values.as_ref())
                     } else {
                         compact.expand(id, count as usize, edits.as_ref(), values.as_ref())

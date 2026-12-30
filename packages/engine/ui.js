@@ -105,15 +105,30 @@ function plane() {
   return mesh;
 }
 
+const identity = new Matrix4();
+
 function viewport(scene, camera) {
   camera.updateWorldMatrix(true, false);
   scene.updateWorldMatrix(true, false);
   const a = new Vector3(-1, 1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
   const b = new Vector3(1, -1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
-  const view = new Matrix4().copy(scene.matrixWorld).invert().multiply(camera.matrixWorld);
+  const view = new Matrix4().copy(scene.matrixWorld);
+  // A detached screen root normally has no transform. Snapshot the camera
+  // even here so a mount listener cannot change a later panel's placement.
+  if (view.equals(identity)) view.copy(camera.matrixWorld);
+  else view.invert().multiply(camera.matrixWorld);
+  const e = view.elements;
   const add = (mesh, x, y, width, height) => {
     mesh.layers.mask = camera.layers.mask;
-    mesh.matrix.makeScale(width, height, 1).setPosition(x, y, a.z).premultiply(view);
+    // view * translate(x, y, z) * scale(width, height, 1). Write each
+    // column once, preserving the full projective row and the public Matrix4.
+    const m = mesh.matrix.elements;
+    for (let i = 0; i < 4; ++i) {
+      m[i] = e[i] * width;
+      m[i + 4] = e[i + 4] * height;
+      m[i + 8] = e[i + 8];
+      m[i + 12] = e[i] * x + e[i + 4] * y + e[i + 8] * a.z + e[i + 12];
+    }
     mesh.matrixWorldNeedsUpdate = true;
     scene.add(mesh);
   };

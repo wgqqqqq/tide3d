@@ -33,7 +33,10 @@ export function comparePipelines(samples) {
     const fps = sample.pipeline.framesPerSecond;
     assert(Math.abs(fps - 1000 * sample.ticks / sample.pipeline.elapsedMs) < 1e-4,
       'Throughput must include the final drain');
-    const key = JSON.stringify([sample.engineId, sample.buildId, sample.queueProbe]);
+    const key = JSON.stringify([
+      sample.engineId, sample.buildId, sample.queueProbe, !!sample.measureTimings,
+      !!sample.immediateMatrices, sample.instrumented,
+    ]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(sample);
   }
@@ -46,6 +49,8 @@ export function comparePipelines(samples) {
     const fps = rows.map((r) => r.pipeline.framesPerSecond);
     return {
       engineId, buildId, queueProbe, queueSubmits, fps,
+      ...(rows[0].measureTimings && { measureTimings: true }),
+      ...(rows[0].immediateMatrices && { immediateMatrices: true, instrumented: rows[0].instrumented }),
       medianFps: median(fps),
       cpuP50Ms: median(rows.map((r) => r.cpuMs.p50)),
       cpuP95Ms: median(rows.map((r) => r.cpuMs.p95)),

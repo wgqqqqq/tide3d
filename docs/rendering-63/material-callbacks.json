@@ -1,0 +1,34 @@
+{
+  "before": {
+    "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+    "buildId": "b2ddeb9ab0fd5c747a864823a186a9be3250253319b72ee3c9e1705f1e13b141",
+    "instrumented": "0970ff28fe01692c38b0b48e4853dc057beb46b07eb01a4f69e05e2f9655c8c8",
+    "input": "cc89e4880002eabf76e2ed886322f13e9b363b2ff21a06c0f0416ae00a97bcc5",
+    "ticks": 482,
+    "warmup": 30,
+    "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+    "checkpoint": "c112f78a77da2302781d082f219878abb1c0da11b22eb880addfbc9cd86ee0ae",
+    "calls": 452,
+    "accepted": 452,
+    "has": 10396,
+    "identify": 0,
+    "report": 0,
+    "callbacksPerFrame": 23
+  },
+  "after": {
+    "engineId": "ba1d01133d6b39e5adf2fb0ffcdb6dde0f00221af408199f3b03e72e3bb78c6c",
+    "buildId": "8e8e9d9980d556cc67b6fe650cabada0730859a4176aa3bb6bb704d5828a9614",
+    "instrumented": "24ace57b54dffbbdc19f73c31d3815444ec7444bba946f4e5faaecd84ffa5c16",
+    "input": "cc89e4880002eabf76e2ed886322f13e9b363b2ff21a06c0f0416ae00a97bcc5",
+    "ticks": 482,
+    "warmup": 30,
+    "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+    "checkpoint": "c112f78a77da2302781d082f219878abb1c0da11b22eb880addfbc9cd86ee0ae",
+    "calls": 452,
+    "accepted": 452,
+    "has": 0,
+    "identify": 0,
+    "report": 0,
+    "callbacksPerFrame": 0
+  }
+}

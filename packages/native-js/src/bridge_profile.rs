@@ -24,6 +24,7 @@ groups! {
     Uploads => "uploads",
     Simulation => "simulation",
     Canvas => "canvas",
+    Clock => "clock",
     Other => "other",
 }
 
@@ -204,7 +205,8 @@ mod tests {
         let sample = profile.take().unwrap();
         assert_eq!(sample["calls"], 3);
         assert_eq!(sample["groups"]["tree"]["calls"], 2);
-        assert_eq!(sample["groups"]["other"]["calls"], 1);
+        assert_eq!(sample["groups"]["clock"]["calls"], 1);
+        assert_eq!(sample["groups"]["other"]["calls"], 0);
         assert_eq!(sample["groups"].as_object().unwrap().len(), GROUPS.len());
         assert!(profile.take().is_none());
         profile.begin();

@@ -50,20 +50,36 @@ function trackInternalWrites(core) {
 // read on a group or a bone. Keep Object3D's read-only, non-enumerable handle
 // stable. Store the matrix on its owner so it dies in the same collection.
 // Only a sealed/frozen object needs the weak fallback.
-function deferredMatrix(Type) {
-  const cached = Symbol();
+function drawMatrixState() {
+  const key = Symbol();
   const sealed = new WeakMap();
+  return (object) => {
+    // A transparent proxy and its target must share both the handles and
+    // the pending snapshot. Install the slot only on first use.
+    if (Object.hasOwn(object, key)) return object[key];
+    if (Object.isExtensible(object)) {
+      const state = { publish: undefined };
+      Object.defineProperty(object, key, { value: state });
+      return state;
+    }
+    // A previously sealed object cannot acquire a shared slot. Keep its
+    // existing weak fallback and prepare both matrices immediately.
+    if (!sealed.has(object)) sealed.set(object, { publish: null });
+    return sealed.get(object);
+  };
+}
+function deferredMatrix(Type, stateFor) {
+  const cached = Symbol();
   return {
     get() {
-      const existing = this[cached];
-      if (existing) return existing;
-      if (!Object.isExtensible(this)) {
-        let m = sealed.get(this);
-        if (!m) sealed.set(this, (m = new Type()));
-        return m;
-      }
-      const matrix = new Type();
-      Object.defineProperty(this, cached, { value: matrix });
+      const state = stateFor(this);
+      if (state[cached]) return state[cached];
+      const matrix = state[cached] = new Type();
+      // The first read of either matrix permanently exposes the pair.
+      // Publish after caching this handle so a read of its sibling is safe.
+      const publish = state.publish;
+      state.publish = null;
+      if (publish) publish(this);
       return matrix;
     },
   };
@@ -123,13 +139,14 @@ function prepareLayout(source, { sharedFields, lazyMatrices }) {
     if (count !== 10) return source;
   }
   if (lazyMatrices) {
-    prefix += '\n' + deferredMatrix + '\n';
+    prefix += '\n' + drawMatrixState + '\n' + deferredMatrix + '\nconst pendingDrawMatrices = drawMatrixState();\n';
     for (const [name, type] of [['modelViewMatrix', 'Matrix4'], ['normalMatrix', 'Matrix3']]) {
-      prefix += 'const lazy' + type + ' = deferredMatrix(' + type + ');\n';
+      prefix += 'const lazy' + type + ' = deferredMatrix(' + type + ', pendingDrawMatrices);\n';
       const line = name + ': {\n\t\t\t\tvalue: new ' + type + '()\n\t\t\t}';
       if (!body.includes(line)) return source;
       body = body.replace(line, name + ': globalThis.__native?.createTransformTree ? lazy' + type + ' : ' + line.slice(name.length + 2));
     }
+    prefix += 'lazyMatrix4.get[Symbol.for("tide3d.pendingDrawMatrices")] = pendingDrawMatrices;\n';
   }
   return prefix + body + source.slice(end);
 }

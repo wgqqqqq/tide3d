@@ -896,12 +896,14 @@ test('native material preflight shares game IDs and keeps diagnostic previews tr
   const game = new Game({ scene, camera });
   const owner = { nodes: [scene, mesh], branches: [] };
   Object.defineProperty(scene, '__tideHandle', { value: { owner } });
-  const enrolled = [];
+  const enrolled = [], plans = [];
   const renderer = { render() {} };
-  globalThis.__tideHost.materialPreflight = (nodes, traverse, known, ids, has, identify, report) => {
+  globalThis.__tideHost.materialPreflight = (nodes, traverse, known, ids, has, identify, report, plan) => {
+    plans.push(plan);
     assert.equal(traverse, THREE.Object3D.prototype.traverse);
     assert.equal(nodes, owner.nodes);
     enrolled.push(known);
+    if (nodes.some((node) => node.traverse !== traverse)) return false;
     for (const node of nodes) {
       if (!known && !has.call(ids, node)) identify(node);
       const m = node.material;
@@ -942,6 +944,19 @@ test('native material preflight shares game IDs and keeps diagnostic previews tr
     owner.nodes = [scene, mesh];
     game.render(renderer);
     assert.deepEqual(enrolled, [false, true, true, false]);
+    assert.ok(plans[0]);
+    assert.equal(plans[1], plans[0]);
+    assert.equal(plans[2], plans[0]);
+    assert.notEqual(plans[3], plans[0]);
+
+    // A custom traversal temporarily supersedes the native slot order.
+    // The old bindings must be discarded even if the owner stays alive.
+    mesh.traverse = function (visit) { visit(this); };
+    game.render(renderer);
+    delete mesh.traverse;
+    game.render(renderer);
+    assert.deepEqual(enrolled.slice(-2), [true, false]);
+    assert.notEqual(plans.at(-1), plans[3]);
 
     // A getter retires the current order mid-batch. Its provisional issue
     // must not leak, and the newly attached material must fail this draw.

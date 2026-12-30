@@ -3,6 +3,16 @@
 //! renders of the same target in one tick cannot overwrite each other.
 use std::collections::HashMap;
 
+type Snapshot = Option<[f64; 32]>;
+
+enum Inputs<'a> {
+    Clip,
+    Packed,
+    // Unobserved draws have an immutable view/model pair. Other draws
+    // retain their original 41 floats at their position in the stream.
+    Batch(&'a [Snapshot]),
+}
+
 #[derive(Clone, Copy, Default)]
 struct Draw {
     // program, vertex, index, instance, first, count, instances
@@ -38,7 +48,7 @@ impl Compact {
         if id == 0 || count != 1 || !(4..=16384 - 80).contains(&values.len()) {
             return Err("Invalid clip filter");
         }
-        self.encode(id, count, edits, values, true)
+        self.encode(id, count, edits, values, Inputs::Clip)
     }
 
     // The first 40 floats are clear RGBA, view, projection, and padded eye.
@@ -51,7 +61,21 @@ impl Compact {
         edits: &[u32],
         values: &[f32],
     ) -> Result<(&[u32], &[f32]), &'static str> {
-        self.encode(id, count, edits, values, false)
+        self.encode(id, count, edits, values, Inputs::Packed)
+    }
+
+    pub(super) fn batch(
+        &mut self,
+        id: u32,
+        count: usize,
+        edits: &[u32],
+        values: &[f32],
+        rows: &[Snapshot],
+    ) -> Result<(&[u32], &[f32]), &'static str> {
+        if rows.len() != count || count > super::prepare::MAX_SNAPSHOTS {
+            return Err("Invalid pass matrix count");
+        }
+        self.encode(id, count, edits, values, Inputs::Batch(rows))
     }
 
     fn encode(
@@ -60,13 +84,13 @@ impl Compact {
         count: usize,
         mut edits: &[u32],
         values: &[f32],
-        clip: bool,
+        inputs: Inputs<'_>,
     ) -> Result<(&[u32], &[f32]), &'static str> {
+        let clip = matches!(inputs, Inputs::Clip);
         let (header, mut input) = values
             .split_at_checked(if clip { 4 } else { 40 })
             .ok_or("Missing pass camera")?;
-        let matrices = if clip { 0 } else { 41 };
-        if count > 1_048_576 || (!clip && count > input.len() / 41) {
+        if count > 1_048_576 || (matches!(inputs, Inputs::Packed) && count > input.len() / 41) {
             return Err("Invalid pass draw count");
         }
         self.commands.clear();
@@ -110,6 +134,11 @@ impl Compact {
             } else {
                 *previous.and_then(|v| v.get(i)).ok_or("Missing pass draw")?
             };
+            let snapshot = match inputs {
+                Inputs::Batch(rows) => rows[i].as_ref(),
+                _ => None,
+            };
+            let matrices = if clip || snapshot.is_some() { 0 } else { 41 };
             let (src, tail) = input
                 .split_at_checked(matrices + row.extra)
                 .ok_or("Missing pass values")?;
@@ -134,6 +163,13 @@ impl Compact {
                     out[64 + i * 5] = 1.;
                 }
             } else {
+                let packed;
+                let src = if let Some(snapshot) = snapshot {
+                    packed = super::prepare::from_snapshot(snapshot);
+                    &packed[..]
+                } else {
+                    src
+                };
                 out[..16].copy_from_slice(&src[..16]);
                 out[16..48].copy_from_slice(&header[4..36]);
                 out[48..64].copy_from_slice(&src[16..32]);
@@ -196,6 +232,51 @@ mod tests {
     use super::*;
 
     const EDIT: [u32; 11] = [0, 10, 20, 0, 30, 0, 6, 1, 4, 1, 32];
+
+    #[test]
+    fn mixed_snapshots_match_visible_matrix_packets_bit_for_bit() {
+        let mut compact = Compact::default();
+        let mut edits = EDIT.to_vec();
+        edits.extend_from_slice(&[1, 11, 25, 0, 30, 0, 6, 1, 0, 0]);
+        edits.extend_from_slice(&[2, 12, 26, 0, 30, 0, 6, 1, 4, 0]);
+        let mut row = [0.; 32];
+        for diagonal in [0, 5, 10, 15] {
+            row[diagonal] = 1.;
+            row[16 + diagonal] = 1.;
+        }
+        row[12] = -1.;
+        row[28] = 1.0000000001;
+        row[21] = 2.;
+        let mut singular = row;
+        singular[16] = 0.;
+        singular[12] = 2.;
+        let rows = [Some(row), None, Some(singular)];
+        let mut data = vec![7.; 40];
+        data.extend_from_slice(&[1., 2., 3., 4.]);
+        data.extend_from_slice(&[8.; 41]);
+        data.extend_from_slice(&[5., 6., 7., 8.]);
+        let mut packed = data[..40].to_vec();
+        packed.extend_from_slice(&super::super::prepare::from_snapshot(&row));
+        packed.extend_from_slice(&data[40..85]);
+        packed.extend_from_slice(&super::super::prepare::from_snapshot(&singular));
+        packed.extend_from_slice(&data[85..]);
+        let (cmd, gpu) = compact.expand(1, 3, &edits, &packed).unwrap();
+        let expected = (
+            cmd.to_vec(),
+            gpu.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        );
+        assert!(compact.batch(1, 3, &[], &data, &rows[..2]).is_err());
+        assert!(compact.batch(1, 3, &[], &data[..88], &rows).is_err());
+        let (cmd, gpu) = compact.batch(1, 3, &[], &data, &rows).unwrap();
+        assert_eq!(cmd, expected.0);
+        assert_eq!(
+            gpu.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            expected.1
+        );
+        assert_eq!(gpu[64 + 60], (row[28] - 1.) as f32);
+        assert_eq!(gpu[64 + 69], 0.5);
+        assert_eq!(&gpu[320 + 64..320 + 76], &[0.; 12]);
+    }
 
     #[test]
     fn clip_filters_share_the_table_without_inheriting_a_camera_or_stale_data() {

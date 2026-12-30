@@ -321,17 +321,20 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
     }
     if (active && !primary) additional.push(...fields, ...matrix);
   }
+  // Offscreen cameras cannot reuse a retained view, but the native
+  // transform tree still owns their unexposed light matrices.
+  const privateLights = fast || (counters.matrixNativeScan && !counters.matrixFallbacks);
   const ambient = new Color(0);
   let hemi = false;
   for (const light of lights) {
     const color = light.color.getHex(),
       intensity = light.intensity;
-    const pos = lightPosition(light, fast);
+    const pos = lightPosition(light, privateLights);
     if (light.isAmbientLight) ambient.add(light.color.clone().multiplyScalar(intensity));
     else if (light.isDirectionalLight) {
       if (light.target.parent === null && light.target.matrixWorldAutoUpdate)
         light.target.updateMatrixWorld();
-      const d = pos.sub(lightPosition(light.target, fast)).normalize();
+      const d = pos.sub(lightPosition(light.target, privateLights)).normalize();
       if (!d.lengthSq()) fail('directional light coincides with target');
       if (light !== sun) {
         // -2 selects an additional directional axis in the bridge.
@@ -339,7 +342,11 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
         data.push(color, intensity, d.x, d.y, d.z, -2);
       } else {
         projection(light, 0);
-        data.splice(22, 5, color, intensity, d.x, d.y, d.z);
+        data[22] = color;
+        data[23] = intensity;
+        data[24] = d.x;
+        data[25] = d.y;
+        data[26] = d.z;
       }
     } else if (light.isHemisphereLight) {
       if (!(pos.lengthSq() > 0) || !(Number.isFinite(intensity) && intensity >= 0))
@@ -347,7 +354,9 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
       const ground = light.groundColor.getHex();
       if (!hemi && pos.y > 0 && pos.x === 0 && pos.z === 0) {
         hemi = true;
-        data.splice(27, 3, color, ground, intensity);
+        data[27] = color;
+        data[28] = ground;
+        data[29] = intensity;
       } else {
         // The bridge folds all other hemispheres into one affine RGB
         // irradiance field, independent of the direct-light budget.
@@ -362,7 +371,7 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
         fail('SpotLight intensity, distance and decay must be finite and nonnegative');
       if (!target?.isObject3D) fail('SpotLight.target must be an Object3D');
       if (target.parent === null && target.matrixWorldAutoUpdate) target.updateMatrixWorld();
-      const aim = lightPosition(target, fast);
+      const aim = lightPosition(target, privateLights);
       if (pos.equals(aim) || !Number.isFinite(pos.distanceToSquared(aim)))
         fail('SpotLight needs a finite position and distinct finite target');
       projection(light, spotSlot++);

@@ -8,6 +8,7 @@ let start,
 globalThis.__step = (ms) => {
   if (tick === 0 && !globalThis.client) throw new Error('No inspection API after startup');
   if (tick === 1) {
+    if (client.city.renderer.isTideRenderer) client.city.renderer.info.measureTimings = true;
     title = client.mode();
     if (title !== 'title') throw new Error('Expected a title screen');
     __keyboard('Enter', true);

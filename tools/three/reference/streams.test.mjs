@@ -47,8 +47,39 @@ function fixture(mesh) {
     sync.draw(backend, scene, camera, 640, 400, 0, info);
     return info.tide;
   }
-  return { draw, backend, camera };
+  return { draw, backend, camera, info };
 }
+
+test('one draw snapshot per accepted view, independent of timing collection', () => {
+  const { draw, backend, info } = fixture(new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial()));
+  const native = globalThis.__native;
+  let reads = 0, clocks = 0;
+  globalThis.__native = { clock: () => ++clocks };
+  backend.draws = backend.instances = backend.path = backend.dispatches = assert.fail;
+  backend.draw_stats = () => [++reads, 'Direct', reads + 20, reads + 30];
+  try {
+    const first = draw();
+    assert.equal(clocks, 0);
+    assert.equal(info.render.calls, 1);
+    assert.deepEqual([first.path, first.instances, first.visibilityDispatches], ['Direct', 21, 31]);
+    info.measureTimings = true;
+    const next = draw();
+    assert.ok(clocks > 0);
+    assert.equal(info.render.calls, 2);
+    for (const key of ['matrixMs', 'batchMs', 'syncMs', 'submitMs']) {
+      assert.equal(first[key], null);
+      assert.ok(next[key] > 0);
+    }
+    assert.equal(next.instances, 22);
+    backend.render = () => false;
+    draw();
+    assert.equal(reads, 2);
+    assert.equal(info.tide, next);
+  } finally {
+    if (native === undefined) delete globalThis.__native;
+    else globalThis.__native = native;
+  }
+});
 
 test('only the palette crosses the boundary for a moving bone, including a retry', () => {
   const geo = new T.PlaneGeometry();

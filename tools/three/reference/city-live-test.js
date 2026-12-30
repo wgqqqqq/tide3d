@@ -3,6 +3,7 @@
 import { onCityFrame } from './city-live.js';
 
 export function installTest() {
+  globalThis.__tideHost.measureTimings = true;
   const held = new Set();
   let edges = 0,
     clicks = 0;

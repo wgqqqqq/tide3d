@@ -5,8 +5,45 @@ import { basic, widths } from './target-shaders.js';
 import { requireValue, validateMesh } from './target-validation.js';
 import { instanceSource } from './instances.js';
 
+const noEdits = new Uint32Array(0);
 const multiply = Matrix4.prototype.multiplyMatrices;
 const { getNormalMatrix, set: setNormal, setFromMatrix4, invert, transpose } = Matrix3.prototype;
+
+// Native Object3D has a pair of lazy, read-only matrix handles. Until
+// either escapes, capture the input at this draw's exact publication point.
+// A getter can force publication immediately, even before submit, after a
+// failed draw, or after the object has been removed. Never retain the pass.
+const pendingDrawMatrices = Symbol.for('tide3d.pendingDrawMatrices');
+function publishMatrices(row, o) {
+  const mv = o.modelViewMatrix;
+  multiply.call(mv, { elements: row }, { elements: row.subarray(16) });
+  // Use the methods at capture time, even after a prototype edit.
+  getNormalMatrix.call({
+    elements: o.normalMatrix.elements, set: setNormal, setFromMatrix4, invert, transpose,
+  }, mv);
+}
+
+function snapshotMatrices(camera, o) {
+  const pending = Object.getOwnPropertyDescriptor(o, 'modelViewMatrix')?.get?.[pendingDrawMatrices]?.(o);
+  const normal = Matrix3.prototype;
+  if (!pending || pending.publish === null ||
+      Matrix4.prototype.multiplyMatrices !== multiply ||
+      normal.getNormalMatrix !== getNormalMatrix || normal.setFromMatrix4 !== setFromMatrix4 ||
+      normal.set !== setNormal || normal.invert !== invert || normal.transpose !== transpose) return;
+  const view = Object.getOwnPropertyDescriptor(camera.matrixWorldInverse, 'elements')?.value;
+  const model = o.matrixWorld.__tideMatrixStorage ??
+    Object.getOwnPropertyDescriptor(o.matrixWorld, 'elements')?.value;
+  if (!Array.isArray(view) || view.length !== 16 || !Array.isArray(model) || model.length !== 16)
+    return;
+  const row = new Float64Array(32);
+  row.set(view);
+  row.set(model, 16);
+  // An input element getter can itself expose a matrix. Publish the same
+  // snapshot immediately in that case, without reading either input twice.
+  if (pending.publish === null) publishMatrices(row, o);
+  else pending.publish = publishMatrices.bind(null, row);
+  return row;
+}
 
 // Compute in draw order. A live uniform can observe this draw's matrices
 // and change the next draw's inputs. Never prepare later draws in advance.
@@ -96,7 +133,7 @@ export class TargetCommands {
   submit(pass, objects, counters, clock, sorted) {
     const { backend, canvas, attachment, mixed, preserve } = pass;
     const id = attachment?.id ?? 0;
-    const { words, values, prior, stream, next, calls, triangles } = this.#encode(
+    const { words, values, matrices, matrixBytes, prior, stream, next, calls, triangles } = this.#encode(
       pass,
       objects,
       counters,
@@ -109,9 +146,11 @@ export class TargetCommands {
       // An exception or rejected submission invalidates the producer's
       // snapshot. The next pass resends every row.
       this.#draws.delete(stream);
-      const accepted = pass.clip && calls
-        ? backend.target_draw_clip(id, calls, words, values)
-        : backend.target_draw_compact(id, calls, words, values);
+      const accepted = matrices
+        ? backend.target_draw_batch(id, calls, words, values, matrices)
+        : pass.clip && calls
+          ? backend.target_draw_clip(id, calls, words, values)
+          : backend.target_draw_compact(id, calls, words, values);
       if (!accepted) return;
       this.#draws.set(stream, next);
     } else {
@@ -127,7 +166,7 @@ export class TargetCommands {
     }
     counters.passDraws = calls;
     counters.submitMs = synced == null ? null : clock() - synced;
-    counters.passBytes = words.byteLength + values.byteLength;
+    counters.passBytes = words.byteLength + values.byteLength + matrixBytes;
     return { calls, triangles };
   }
 
@@ -168,6 +207,8 @@ export class TargetCommands {
     // Keep the number of synchronous matrix callbacks bounded for large
     // scenes while covering small shader and overlay passes.
     const nativeMatrices = !clip && stream && objects.length <= 16 && backend.target_matrices;
+    const batch = nativeMatrices && backend.target_draw_batch;
+    let matrices = null, matrixBytes = 0;
     const previous = stream && this.#draws.get(stream);
     const next = stream ? [] : null;
     let expanded = 4,
@@ -223,17 +264,25 @@ export class TargetCommands {
       expanded = Math.ceil(expanded / 64) * 64 + size;
       commandWords += 9 + p.samplers.length;
       const offset = stream ? used : Math.ceil(used / 64) * 64;
-      const end = offset + size - (clip ? 84 : stream ? 43 : 0);
+      const row = batch && snapshotMatrices(camera, o);
+      if (row) {
+        matrices ??= Array(calls).fill(null);
+        matrixBytes += row.byteLength;
+        c.passNativeMatrices++;
+      }
+      if (matrices) matrices.push(row ?? null);
+      const packedSize = stream && !clip && !row ? 41 : 0;
+      const end = offset + size - (stream ? 84 - packedSize : 0);
       if (end > data.length) {
         const grown = new Float32Array(Math.max(end, data.length * 2));
         grown.set(data.subarray(0, used));
         this.#uniforms = data = grown;
       }
-      data.fill(0, stream && !clip ? offset + 41 : used, end);
+      data.fill(0, stream ? offset + packedSize : used, end);
       used = end;
-      const packed = nativeMatrices && prepareMatrices(backend, camera, o, c);
+      const packed = !row && nativeMatrices && prepareMatrices(backend, camera, o, c);
       if (packed) data.set(packed, offset);
-      else if (!clip) {
+      else if (!clip && !row) {
         o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
         o.normalMatrix.getNormalMatrix(o.modelViewMatrix);
         data.set(o.matrixWorld.elements, offset);
@@ -252,7 +301,7 @@ export class TargetCommands {
         data[offset + 83] = target?.height ?? canvas.height;
       }
       if (p.fields.length)
-        writeUniforms(p, shader, data.subarray(offset + (stream && !clip ? 41 : 0), end), stream ? 21 : 0);
+        writeUniforms(p, shader, data.subarray(offset + packedSize, end), stream ? 21 : 0);
       const old = previous?.[calls];
       let dirty =
         !old ||
@@ -263,8 +312,11 @@ export class TargetCommands {
         old[4] !== start ||
         old[5] !== count ||
         old[6] !== n;
-      const keys = [];
-      for (const key of p.samplers) {
+      // Keep the live sampler reads in order. Copy the unchanged prefix
+      // only if a binding actually changes in this compact row.
+      let keys = dirty ? [] : null;
+      for (let i = 0; i < p.samplers.length; i++) {
+        const key = p.samplers[i];
         const texture = shader.uniforms[key]?.value;
         requireValue(!target || texture !== target.texture, 'Render target feedback loop');
         let handle;
@@ -283,7 +335,11 @@ export class TargetCommands {
               e.message,
           );
         }
-        if (!dirty && old[9 + keys.length] !== handle) dirty = true;
+        if (!dirty) {
+          if (old[9 + i] === handle) continue;
+          dirty = true;
+          keys = old.slice(9, 9 + i);
+        }
         keys.push(handle);
       }
       if (!stream) commands.push(p.id, ...handles, start, count, n, offset, size, ...keys);
@@ -304,8 +360,10 @@ export class TargetCommands {
     }
     c.passExpandedBytes = 4 * (commandWords + expanded);
     return {
-      words: Uint32Array.from(commands),
+      words: commands.length ? Uint32Array.from(commands) : noEdits,
       values: data.subarray(0, used),
+      matrices,
+      matrixBytes,
       prior,
       stream,
       next,

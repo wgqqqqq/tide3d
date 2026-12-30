@@ -45,9 +45,11 @@ pub fn run(
     // Keep first-use work visible even though the timing percentiles
     // exclude warmup. Read JS counters after the queue fence.
     let mut trace = Vec::with_capacity(FRAMES);
-    scene
-        .context
-        .with(|ctx| ctx.eval::<(), _>("globalThis.__tideHost.frameStats = [];"))?;
+    scene.context.with(|ctx| {
+        ctx.eval::<(), _>(
+            "globalThis.__tideHost.measureTimings = true; globalThis.__tideHost.frameStats = [];",
+        )
+    })?;
     let mut last = None;
     for tick in 0..FRAMES {
         let start = Instant::now();

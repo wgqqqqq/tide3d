@@ -4,7 +4,7 @@
 //! are captured by the native plan.
 use super::{HostRef, render::State};
 use crate::bridge_profile::Draw as Func;
-use rquickjs::{Exception, Object, TypedArray};
+use rquickjs::{Exception, IntoJs, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::render_world::{DrawPlan, DrawResolution};
 
@@ -165,20 +165,20 @@ impl List {
     }
 }
 
-pub(super) fn bind(
-    api: &Object<'_>,
+pub(super) fn bind<'js>(
+    api: &Object<'js>,
     tree: Rc<RefCell<State>>,
     host: HostRef,
 ) -> rquickjs::Result<()> {
     let store = RefCell::new(List::default());
     api.set(
         "executeWorld",
-        Func::from(move |count: u32, packet: TypedArray<f64>| {
+        Func::from(move |count: u32, packet: TypedArray<'js, f64>| {
             let error = |msg: &str| Exception::throw_message(packet.ctx(), msg);
             let mut list = store
                 .try_borrow_mut()
                 .map_err(|_| error("Reentrant world submission"))?;
-            let mut submit = || -> rquickjs::Result<Option<Vec<usize>>> {
+            let mut submit = || -> rquickjs::Result<Option<[usize; 6]>> {
                 if packet.as_raw().is_none() {
                     return Err(error("Detached draw list"));
                 }
@@ -192,16 +192,20 @@ pub(super) fn bind(
                 }
                 let host = host.upgrade().ok_or_else(|| error("Expired scene"))?;
                 let mut host = host.try_borrow_mut().map_err(|_| error("Reentrant draw"))?;
-                Ok(Some(
-                    list.submit(&mut host).map_err(|e| error(&e))?.to_vec(),
-                ))
+                Ok(Some(list.submit(&mut host).map_err(|e| error(&e))?))
             };
             let result = submit();
             if !matches!(result, Ok(Some(_))) {
                 list.batches.clear();
                 list.plan = DrawPlan::default();
             }
-            result
+            // Convert the fixed counters directly to a JS array after
+            // dropping the scanner and host borrows.
+            let values = result?;
+            values
+                .as_ref()
+                .map(|row| row.as_slice())
+                .into_js(packet.ctx())
         }),
     )
 }

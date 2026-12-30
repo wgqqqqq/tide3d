@@ -3,6 +3,7 @@
 import { instanceSource } from './instances.js';
 import { Visibility } from './visibility.js';
 import { TransformSync } from './tree.js';
+import { renderClock } from './render-stats.js';
 import { Camera, Frustum, Matrix4, Object3D, Vector4 } from './three.core.js';
 import { sortTargetDraws } from './transparent-order.js';
 import { TargetResources } from './target-resources.js';
@@ -257,13 +258,13 @@ export class TargetPasses {
     const bg = mixedObjects ? clear : (scene.background ?? clear);
     requireValue(bg?.isColor, 'expected solid clear color');
     const objects = [];
-    const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
+    const clock = renderClock(info);
     const start = clock();
     const quad = !mixedObjects && !preserve && id && backend.target_draw_clip &&
       backend.target_draw_compact && privateQuad(scene, camera);
     if (quad) {
       objects.push({ o: quad, m: quad.material });
-      c.matrixMs = 0;
+      c.matrixMs = start == null ? null : 0;
       c.passFrustumSkips++;
     } else if (mixedObjects) {
       // Reuse the scene traversal and frustum test from the opaque pass.

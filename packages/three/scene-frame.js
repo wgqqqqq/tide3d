@@ -43,6 +43,14 @@ function append(span, batch, object, signature) {
   run.owners.add(object.material);
 }
 
+// Keep the first occurrence order without retaining the construction map
+// or allocating an iterator for each repeated span.
+function finishSpan(span) {
+  span.runs = [...span.batches.values()];
+  span.batches = null;
+  return span;
+}
+
 // Split only the affected spans around live rows. The original candidate
 // indices (including gaps for unsupported draws) preserve material order.
 // Repacking reads cached classifications and never recomputes a material.
@@ -59,7 +67,7 @@ function pack(plan, start, end) {
     if (batch) append(span, batch, plan.objects[i], plan.signatures.get(batch));
     else span.hidden++;
   }
-  plan.spans[start] = span;
+  plan.spans[start] = finishSpan(span);
 }
 
 // Keep native member indices stable across edits to the JS candidate list.
@@ -178,6 +186,7 @@ function forgetBatch(plan, index) {
   signature.length--;
   // Equal counts can hide substitutions in a shared, multi-span draw.
   signature.ticket = {};
+  signature.list = null;
   plan.batches[index] = null;
 }
 
@@ -228,7 +237,9 @@ function split(plan, edits, counters) {
 }
 
 export function replaySpan(span, resources, register, pass, counters) {
-  for (const { batch, objects, owners, signature } of span.batches.values()) {
+  const runs = span.runs;
+  for (let i = 0; i < runs.length; i++) {
+    const { batch, objects, owners, signature } = runs[i];
     if (!batch.objects.length) {
       batch.material = objects[0].material;
       batch.slot = register(batch.frameRow);
@@ -239,10 +250,13 @@ export function replaySpan(span, resources, register, pass, counters) {
         batch.retainedOwners = pass;
     }
     if (batch.retainedOwners !== pass) resources.renewBatch(batch, owners, pass);
-    // Borrow complete runs until a live object joins this batch. Partial
-    // runs still merge in traversal order and stay below the spread limit.
-    if (batch.scratch && !batch.objects.length && signature.length === objects.length)
-      batch.objects = objects;
+    // A complete draw can span several guarded ranges. Track the prefix
+    // actually visited so a live insertion can detach at precisely that row.
+    if (batch.scratch && !batch.objects.length &&
+        (signature.list || signature.length === objects.length)) {
+      batch.objects = signature.list || objects;
+      batch.borrowed = objects.length;
+    } else if (batch.objects === signature.list) batch.borrowed += objects.length;
     else batch.objects.push(...objects);
   }
   counters.culled += span.hidden;
@@ -408,6 +422,7 @@ export class FrameSchedule {
         signature.layout = this.#inputs.guards.get(plan.objects[index])?.layout;
         signature.length++;
         signature.ticket = {};
+        signature.list = null;
       }
       plan.mask[index] = 0;
       if (index + 1 < affected.get(start)) plan.spans[index + 1] = null;
@@ -502,6 +517,7 @@ export class FrameSchedule {
       }
       const members = at / 6;
       if (!inputs.token.dirty && !inputs.colors.size && members >= minimum) {
+        for (const { start } of ranges) finishSpan(spans[start]);
         this.#last = Object.assign(plan, {
           members,
           probes,

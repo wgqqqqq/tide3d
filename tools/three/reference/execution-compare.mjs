@@ -64,6 +64,59 @@ export function compareExecution(before, after) {
   return output;
 }
 
+// Compare both run orders before pooling. Each order must match across
+// versions, and each version must keep the same engine and bundle in both
+// orders. Use six individual means, not an average of two medians.
+export function compareRounds(before, after, repeatBefore, repeatAfter) {
+  compareExecution(before, after);
+  compareExecution(repeatBefore, repeatAfter);
+  const output = {};
+  for (const host of ['macos', 'web']) {
+    const pair = output[host] = {};
+    for (const [name, first, repeat] of [
+      ['before', before[host], repeatBefore[host]],
+      ['after', after[host], repeatAfter[host]],
+    ]) {
+      equalFields(first, repeat, [
+        'engineId', 'buildId', 'gameplay', 'input', 'quality', 'frames', 'warmup', 'size',
+        'sampleFrames', 'samples', 'workload', 'tape', 'adapter',
+      ]);
+      if (host === 'web') equalFields(first, repeat, ['browser']);
+      const all = [...first.runs, ...repeat.runs];
+      const mode = {};
+      for (const key of 'ABC') {
+        const rows = all.filter((r) => r.mode === key);
+        const median = (read) => {
+          const values = rows.map(read).sort((a, b) => a - b);
+          assert.equal(values.length, 6);
+          assert(values.every(Number.isFinite));
+          return (values[2] + values[3]) / 2;
+        };
+        mode[key] = {
+          cpuMeansMs: rows.map((r) => r.cpuMs.mean),
+          medianCPU: median((r) => r.cpuMs.mean),
+          medianStepOrApply: key === 'C' ? null : median((r) => r.stepOrApplyMs),
+          medianRender: key === 'C' ? null : median((r) => r.renderMs),
+        };
+      }
+      pair[name] = {
+        engineId: first.engineId,
+        buildId: first.buildId,
+        mode,
+        preparationGapMs: mode.B.medianCPU - mode.C.medianCPU,
+        observations: [first, repeat].map((r) => ({
+          camera: r.cameraMeans,
+          passes: r.passMeans.map((p) => p.elapsedMs),
+          cpuSync: r.passMeans[0].syncMs,
+          queue: r.queueSubmits,
+          matrices: r.passMeans.at(-1).passNativeMatrices,
+        })),
+      };
+    }
+  }
+  return output;
+}
+
 async function load(directory) {
   const reports = {};
   for (const host of ['macos', 'web']) {
@@ -76,7 +129,9 @@ async function load(directory) {
 }
 
 if (import.meta.main) {
-  const [, , before, after] = process.argv;
-  assert(before && after, 'Use execution-compare.mjs BEFORE_DIR AFTER_DIR');
-  console.log(JSON.stringify(compareExecution(await load(before), await load(after)), null, 2));
+  const dirs = process.argv.slice(2);
+  assert(dirs.length === 2 || dirs.length === 4,
+    'Use execution-compare.mjs BEFORE AFTER [REPEAT_BEFORE REPEAT_AFTER]');
+  const compare = dirs.length === 4 ? compareRounds : compareExecution;
+  console.log(JSON.stringify(compare(...await Promise.all(dirs.map(load))), null, 2));
 }

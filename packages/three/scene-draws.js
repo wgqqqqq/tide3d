@@ -4,6 +4,7 @@
 export class WorldDraws {
   #owners = new WeakMap();
   #pending = [];
+  #queued = [];
   #rows = new Float64Array(128);
   #used = 0;
   #tints = [];
@@ -15,31 +16,54 @@ export class WorldDraws {
     this.#previous = this.#owners.get(tree);
     // Null means an earlier GPU list may still need retiring after an abort.
     if (this.#previous) this.#owners.set(tree, null);
-    this.#next = {};
+    // Each slot holds a distinct, opaque ticket, never a mesh or its GPU
+    // data. A retained ordinal can keep its ticket through an entire pass.
+    this.#next = this.#previous ?? [];
   }
 
   reset() {
     this.#pending.length = 0;
+    this.#queued.length = 0;
     this.#used = 0;
     this.#previous = this.#next = undefined;
   }
 
   // A complete unchanged span names an exact Rust draw ordinal. The
   // renderer still resolves dirty transforms during executeWorld(). Keep
-  // the normal queue for slot changes, replaced geometry and abort repair.
+  // the normal queue for replaced geometry and abort repair.
   retain(batch) {
     const span = batch.frameSpan;
     if (!span || span.length !== batch.objects.length || !this.#previous) return false;
     const row = batch.worldDraw;
-    if (!row || batch.state !== row || row.token !== this.#previous ||
-        row.index !== this.#pending.length || row.slot !== batch.slot ||
+    const index = this.#pending.length;
+    if (!row || batch.state !== row || row.token !== this.#previous[index] ||
         row.span !== span.ticket || !row.prepared || row.prepared !== batch.geometry ||
         span.layout.detached || row.layoutRevision !== span.layout.revision)
       return false;
-    row.token = this.#next;
-    batch.state = null;
+    // Reassigning a palette slot only changes the binding. Preserve both
+    // the prepared mesh and its native instance order.
+    if (row.slot !== batch.slot) {
+      this.#header(index, batch, 0);
+      row.slot = batch.slot;
+    }
     this.#pending.push(batch);
     return true;
+  }
+
+  #header(index, batch, rows) {
+    const p = this.#used;
+    const size = p + 4 + rows * 4;
+    if (size > this.#rows.length) {
+      const next = new Float64Array(Math.max(size, this.#rows.length * 2));
+      next.set(this.#rows);
+      this.#rows = next;
+    }
+    this.#used = size;
+    this.#rows[p] = index;
+    this.#rows[p + 1] = batch.id;
+    this.#rows[p + 2] = batch.slot;
+    this.#rows[p + 3] = -1 - rows;
+    return p;
   }
 
   queue(batch, stats) {
@@ -51,9 +75,8 @@ export class WorldDraws {
     let changed =
       !record ||
       !this.#previous ||
-      record.token !== this.#previous ||
+      record.token !== this.#previous[index] ||
       batch.state !== record ||
-      record.index !== index ||
       record.count !== n;
     if (!record || record.data.length < n * 4)
       record = batch.worldDraw = { data: new Float64Array(n * 4) };
@@ -104,22 +127,12 @@ export class WorldDraws {
     if (uniform) tints.length = 1;
     else if (tints.length === n) changed = true;
     if (changed || tints.length || record.slot !== batch.slot) {
-      const size = this.#used + 4 + (changed ? n : tints.length) * 4;
-      if (size > this.#rows.length) {
-        const next = new Float64Array(Math.max(size, this.#rows.length * 2));
-        next.set(this.#rows);
-        this.#rows = next;
-      }
-      const p = this.#used;
-      this.#rows[p] = index;
-      this.#rows[p + 1] = batch.id;
-      this.#rows[p + 2] = record.slot = batch.slot;
+      const p = this.#header(index, batch, changed ? n : tints.length);
+      record.slot = batch.slot;
       if (changed) {
         this.#rows[p + 3] = record.count = n;
         this.#rows.set(data.length === n * 4 ? data : data.subarray(0, n * 4), p + 4);
-        record.index = index;
       } else {
-        this.#rows[p + 3] = -1 - tints.length;
         let at = p + 4;
         for (const i of tints) {
           this.#rows[at++] = uniform ? -1 : i;
@@ -128,12 +141,16 @@ export class WorldDraws {
           this.#rows[at++] = data[i * 4 + 3];
         }
       }
-      this.#used = size;
     }
-    if (changed) stats.worldRebuilds++;
-    else stats.worldRetained++;
-    record.token = this.#next;
+    if (changed) {
+      stats.worldRebuilds++;
+      this.#next[index] = record.token = {};
+    } else stats.worldRetained++;
+    // Only keep the merged order for a complete guarded draw. Single runs
+    // already have immutable arrays. The signature belongs to this plan.
+    if (span && list === batch.scratch) batch.frameSpan.list ??= list.slice();
     batch.state = null;
+    this.#queued.push(batch);
     this.#pending.push(batch);
     return true;
   }
@@ -152,9 +169,10 @@ export class WorldDraws {
       for (const batch of this.#pending) bytes += fallback(backend, batch, batch.slot, counters);
       return bytes;
     }
+    this.#next.length = count;
     if (count) this.#owners.set(tree, this.#next);
     else this.#owners.delete(tree);
-    for (const batch of this.#pending) batch.state = batch.worldDraw;
+    for (const batch of this.#queued) batch.state = batch.worldDraw;
     counters.worldResolved = result[4] ?? 0;
     counters.worldIndexed = result[5] ?? 0;
     counters.worldPatchRows += result[1];

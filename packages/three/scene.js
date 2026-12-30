@@ -13,6 +13,7 @@ import {
 import { cameraLayout, observeDraw } from './target-validation.js';
 import { groupInstances, InstanceRuns, instanceSource } from './instances.js';
 import { TransformSync } from './tree.js';
+import { readDrawStats, renderClock } from './render-stats.js';
 import { hasPose } from './skin.js';
 import { instancePalette } from './instance-nodes.js';
 import { bakeShader } from './shaders.js';
@@ -144,12 +145,10 @@ export class SceneSync {
     if (backend.render_materials) this.#committed = plan.committed;
     this.#snapshot = plan;
     info.render.frame++;
-    info.render.calls = backend.draws();
+    readDrawStats(backend, info.render, counters);
     info.render.triangles = plan.triangles;
     counters.instanceBytes = bytes;
-    counters.path = backend.path();
-    counters.instances = backend.instances();
-    counters.visibilityDispatches = backend.dispatches();
+    counters.matrixMs = counters.batchMs = start == null ? null : 0;
     counters.syncMs = start == null ? null : synced - start;
     counters.submitMs = start == null ? null : submitted - synced;
     info.tide = counters;
@@ -225,7 +224,7 @@ export class SceneSync {
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
-    const clock = globalThis.__native?.clock ?? (() => globalThis.performance?.now());
+    const clock = renderClock(info);
     const start = clock();
     const last = this.#snapshot;
     this.#snapshot = undefined;
@@ -1240,7 +1239,7 @@ export class SceneSync {
     if (!target && backend.render_materials) this.#committed = { backend, entries };
     const submitted = clock();
     info.render.frame++;
-    info.render.calls = backend.draws();
+    readDrawStats(backend, info.render, counters);
     info.render.triangles = triangles;
     // These counters belong to this frame alone. Publish them once rather
     // than enumerating and copying the entire record after every draw.
@@ -1248,9 +1247,6 @@ export class SceneSync {
     counters.syncMs = start == null ? null : synced - walked;
     counters.submitMs = start == null ? null : submitted - synced;
     counters.materialSlots = slots.size;
-    counters.path = backend.path();
-    counters.instances = backend.instances();
-    counters.visibilityDispatches = backend.dispatches();
     counters.instanceBytes = bytes + (shaders?.tide.instanceBytes ?? 0);
     counters.geometryUploads = uploads + (shaders?.tide.geometryUploads ?? 0);
     counters.adapter = backend.adapter();

@@ -76,6 +76,7 @@ function replay() {
     const renderer = game.renderer ?? new WebGLRenderer();
     let passStats;
     const phases = tracing && globalThis.__tideConfig.renderPhases ? { now } : undefined;
+    if (tracing || globalThis.__tideConfig.measureTimings) renderer.info.measureTimings = true;
     if (phases) {
       renderer.info.measurePhases = true;
       profile.renderPhases = [];

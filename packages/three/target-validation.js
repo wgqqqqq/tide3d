@@ -74,24 +74,17 @@ export function validateMesh(o, m, id) {
     !o.isSkinnedMesh && !o.morphTargetInfluences?.length,
     'shader skinning and morph targets are unsupported',
   );
-  requireValue(
-    !m.onBeforeCompile || m.onBeforeCompile === Material.prototype.onBeforeCompile,
-    m.type +
-      ' ' +
-      (m.name || '#' + m.id) +
-      ' on ' +
-      (o.name || '#' + o.id) +
-      ' (target ' +
-      id +
-      '): onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
-  );
+  if (m.onBeforeCompile && m.onBeforeCompile !== Material.prototype.onBeforeCompile)
+    requireValue(
+      false,
+      m.type + ' ' + (m.name || '#' + m.id) + ' on ' + (o.name || '#' + o.id) +
+        ' (target ' + id + '): onBeforeCompile is unsupported. Use ShaderMaterial with explicit GLSL.',
+    );
 }
 
 export function programFlags(m, target, mixed, samples, side = m.side) {
-  requireValue(
-    m.blending === NormalBlending || m.blending === AdditiveBlending || m.blending === NoBlending,
-    'unsupported material blending ' + m.blending,
-  );
+  if (m.blending !== NormalBlending && m.blending !== AdditiveBlending && m.blending !== NoBlending)
+    requireValue(false, 'unsupported material blending ' + m.blending);
   if (m.isMeshBasicMaterial) {
     requireValue(
       !m.envMap || m.reflectivity === 0,
@@ -105,10 +98,8 @@ export function programFlags(m, target, mixed, samples, side = m.side) {
   // Bits 11–13 encode the three.js comparison. Zero retains LessEqual
   // for older command streams. Include the comparison in both cache keys.
   const comparison = m.depthTest ? m.depthFunc : LessEqualDepth;
-  requireValue(
-    Number.isInteger(comparison) && comparison >= NeverDepth && comparison <= NotEqualDepth,
-    'invalid depthFunc ' + comparison + ' (use a three.js depth constant)',
-  );
+  if (!Number.isInteger(comparison) || comparison < NeverDepth || comparison > NotEqualDepth)
+    requireValue(false, 'invalid depthFunc ' + comparison + ' (use a three.js depth constant)');
   return (
     ((comparison ^ LessEqualDepth) << 11) |
     (mixed && samples === 1 ? 1 << 14 : 0) |

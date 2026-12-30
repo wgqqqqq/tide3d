@@ -711,3 +711,42 @@ test('dense color fallback leaves unrelated same-value writes eligible for recap
   assert.equal(mixed.frameScanned, 32);
   assert.equal(mixed.materialSlots, 1);
 });
+
+test('merged spans detach at each live insertion and reject equal-sized membership swaps', (t) => {
+  const { draw, sync, host, objects } = nativeScene([new T.MeshStandardMaterial()], 420);
+  t.after(() => sync.dispose());
+  const expected = () => objects.filter((o) => o.visible).map((o) => o.id);
+  objects[10].visible = objects[277].visible = false;
+  draw();
+  assert.equal(draw().frameCaptured, 418);
+  draw();
+  assert.equal(draw().framePreparedInstances, 418);
+  // The earlier insertion must copy only its prefix. Later ranges append
+  // after the live member, even when inserting again in another range.
+  objects[10].visible = objects[277].visible = true;
+  assert.equal(draw().frameScanned, 2);
+  assert.deepEqual(host.primary, expected());
+  objects[10].visible = objects[277].visible = false;
+  draw();
+  assert.equal(draw().framePreparedInstances, 418);
+  objects[26].visible = objects[370].visible = false;
+  objects[10].visible = objects[277].visible = true;
+  assert.equal(draw().worldRebuilds, 1);
+  assert.deepEqual(host.primary, expected());
+  objects[10].visible = objects[277].visible = false;
+  draw();
+  assert.equal(draw().framePreparedInstances, 416);
+  assert.deepEqual(host.primary, expected());
+});
+
+test('replaying a prepared draw observes a newly installed material accessor', (t) => {
+  const { draw, objects, sync } = nativeScene([new T.MeshBasicMaterial()], 24);
+  t.after(() => sync.dispose());
+  for (let i = 0; i < 4; i++) draw();
+  assert.equal(draw().framePreparedInstances, 24);
+  Object.defineProperty(objects[0], 'material', {
+    configurable: true,
+    get() { throw Error('late material accessor'); },
+  });
+  assert.throws(draw, /late material accessor/);
+});

@@ -369,6 +369,8 @@ export class TideRenderer {
   readonly ready: Promise<void>;
   readonly info: {
     autoReset: boolean;
+    /** Opt in to per-pass CPU timings. Unmeasured durations are null. */
+    measureTimings: boolean;
     /** Renderer lifetime, one entry per affected material and warning code. */
     readonly warnings: ReadonlyArray<
       | {

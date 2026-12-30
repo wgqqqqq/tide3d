@@ -4,6 +4,7 @@ export * from 'probe:renderer';
 export class WebGLRenderer extends Renderer {
   constructor(options) {
     super(options);
+    if (this.isTideRenderer) this.info.measureTimings = true;
     window.__testRenderer = this;
     if (this.ready)
       this.ready.then(

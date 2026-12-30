@@ -22,6 +22,7 @@ if (queueProbe) {
 const orbit = game === 'orbit-foundry';
 const pipeline = mode === 'pipeline';
 const bridge = mode === 'bridge';
+const measureTimings = process.env.TIDE_RENDER_TIMINGS === '1';
 if (bridge) assert.equal(host, 'macos');
 const trace = mode === 'trace',
   paced = mode === 'paced',
@@ -29,6 +30,16 @@ const trace = mode === 'trace',
   ticks = paced ? 240 : orbit ? 482 : 600;
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build('examples/' + game + '/main.ts');
+// Isolate matrix batching on the same engine and SDK. Mask the capability
+// before renderer creation. No hooks or counters run inside the frame loop.
+const immediate = process.env.TIDE_IMMEDIATE_MATRICES === '1';
+if (immediate) assert.equal(host, 'macos');
+const executable = immediate
+  ? Buffer.concat([Buffer.from(
+      'if (!globalThis.__native?.target_draw_batch) throw Error("Missing batch support");\n' +
+      'globalThis.__native.target_draw_batch = undefined;\n',
+    ), bundle])
+  : bundle;
 const events = orbit
   ? JSON.parse(await readFile('examples/orbit-foundry/repair.json')).events.filter(
       (e) => e.tick <= ticks,
@@ -40,7 +51,7 @@ const {
   diagnostics,
 } = await run({
   host,
-  bundle,
+  bundle: executable,
   seed: 42,
   ticks,
   frames: ticks,
@@ -52,6 +63,7 @@ const {
   trace,
   queueProbe,
   frameCosts: true,
+  measureTimings,
   ...(pipeline && { maxInFlight: Number(depth) }),
   ...(bridge && { bridgeProfile: true }),
   colorTimestamps: host === 'macos' && trace && process.env.TIDE_GPU_TIMESTAMPS === '1',
@@ -127,6 +139,8 @@ const fields = [
 const last = Object.fromEntries(fields.map((k) => [k, p.lastFrame[k] ?? null]));
 const result = {
   engineId: engineId(),
+  measureTimings: measureTimings || detailed,
+  ...(immediate && { immediateMatrices: true, instrumented: hash(executable) }),
   buildId,
   host,
   backend: p.backend,

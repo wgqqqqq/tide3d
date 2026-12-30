@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareExecution } from './execution-compare.mjs';
+import { compareExecution, compareRounds } from './execution-compare.mjs';
 
 function reports() {
   const host = (name) => ({
@@ -13,7 +13,7 @@ function reports() {
       finalPng: name === 'web' ? 'screenshot' : 'macos-canvas' },
     passMeans: [{}, {}, {}, {}, {}],
     runs: [...'ABCBCACAB'].map((mode, i) => ({
-      mode, cpuMs: { mean: ({ A: 4, B: 3, C: 1 })[mode] }, fps: i + 1,
+      mode, renderMs: 0.75, stepOrApplyMs: 0.25, cpuMs: { mean: ({ A: 4, B: 3, C: 1 })[mode] }, fps: i + 1,
     })),
   });
   return { macos: host('macos'), web: host('web') };
@@ -43,5 +43,21 @@ test('execution comparison rejects visual, workload, bundle and sampling drift',
     const after = reports();
     edit(after.web);
     assert.throws(() => compareExecution(reports(), after));
+  }
+});
+
+test('two rounds pool individual means only after checking cross-round identity', () => {
+  const first = reports(), repeat = reports();
+  repeat.web.runs[1].cpuMs.mean = 8;
+  repeat.web.runs[3].cpuMs.mean = 9;
+  repeat.web.runs[8].cpuMs.mean = 50;
+  const pair = compareRounds(first, first, repeat, repeat).web;
+  assert.equal(pair.after.mode.B.medianCPU, 5.5);
+  assert.equal(pair.after.preparationGapMs, 4.5);
+  assert.equal(pair.after.mode.C.medianRender, null);
+  for (const field of ['buildId', 'engineId', 'gameplay']) {
+    const drift = reports();
+    drift.web[field] = drift.macos[field] = 'changed';
+    assert.throws(() => compareRounds(first, first, drift, drift), /Mismatch/);
   }
 });

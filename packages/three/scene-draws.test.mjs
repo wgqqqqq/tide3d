@@ -170,3 +170,52 @@ test('sparse tints and palette changes keep the layout until membership changes'
   material.color.b = 0.25;
   assert.equal(draw().length, 4100);
 });
+
+test('prepared ordinals permit palette-only patches and expire after shrink, abort or reorder', () => {
+  const runs = new WorldDraws();
+  const make = (id) => ({
+    id, objects: [mesh(id)], slot: id,
+    geometry: { solid: true },
+    frameSpan: { length: 1, ticket: {}, layout: { revision: 0 } },
+  });
+  const a = make(1), b = make(2);
+  const tree = {
+    executeWorld(count, packet) {
+      this.packet = [...packet];
+      return this.reject ? null : [0, 0, count, 0];
+    },
+  };
+  const fallback = [];
+  function draw(...batches) {
+    runs.begin(tree);
+    const retained = batches.map((batch) => {
+      if (runs.retain(batch)) return true;
+      assert.ok(runs.queue(batch, {}));
+      return false;
+    });
+    runs.flush(tree, null, {}, (_, batch) => {
+      fallback.push(batch.id);
+      return 0;
+    });
+    return retained;
+  }
+  assert.deepEqual(draw(a, b), [false, false]);
+  const token = a.worldDraw.token;
+  b.slot = 7;
+  assert.deepEqual(draw(a, b), [true, true]);
+  assert.equal(a.worldDraw.token, token);
+  assert.deepEqual(tree.packet, [1, b.id, 7, -1]);
+  assert.deepEqual(draw(a), [true]);
+  assert.deepEqual(draw(a, b), [true, false]);
+  assert.deepEqual(tree.packet.slice(0, 4), [1, b.id, 7, 1]);
+  assert.deepEqual(draw(b, a), [false, false]);
+  tree.reject = true;
+  assert.deepEqual(draw(b, a), [true, true]);
+  assert.deepEqual(fallback, [b.id, a.id]);
+  tree.reject = false;
+  assert.deepEqual(draw(b, a), [false, false]);
+  runs.begin(tree);
+  assert.ok(runs.retain(b));
+  runs.reset();
+  assert.deepEqual(draw(b, a), [false, false]);
+});

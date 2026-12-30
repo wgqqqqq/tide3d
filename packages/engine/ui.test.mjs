@@ -370,3 +370,39 @@ test('panels share a viewport only within the current overlay draw', () => {
   remove();
   ui.dispose();
 });
+
+test('HUD placement keeps a single camera snapshot through mount callbacks and updates in place', () => {
+  const ui = new GameUI(), scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(48, 1.4, 0.4, 20);
+  camera.position.set(3, 4, 9);
+  camera.rotation.set(-0.2, 0.5, 0.1);
+  const bounds = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+  ui.mount(new GamePanel(50, 40), bounds);
+  ui.mount(new GamePanel(50, 40), bounds);
+  scene.addEventListener('childadded', () => {
+    camera.position.x += 2;
+    camera.updateMatrixWorld();
+  });
+  let handle;
+  for (const rotated of [false, true]) {
+    if (rotated) {
+      scene.rotation.y = 0.35;
+      scene.scale.set(2, 1.5, 1);
+    }
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    const a = new THREE.Vector3(-1, 1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
+    const b = new THREE.Vector3(1, -1, -0.98).applyMatrix4(camera.projectionMatrixInverse);
+    const expected = new THREE.Matrix4().copy(scene.matrixWorld).invert().multiply(camera.matrixWorld);
+    expected.multiply(new THREE.Matrix4()
+      .makeScale(bounds.width * (b.x - a.x), bounds.height * (a.y - b.y), 1)
+      .setPosition(a.x + 0.25 * (b.x - a.x), a.y - 0.4 * (a.y - b.y), a.z));
+    const detach = ui.overlay(scene, camera);
+    assert.equal(scene.children.length, 2);
+    handle ??= scene.children[0].matrix;
+    assert.equal(scene.children[0].matrix, handle);
+    for (const panel of scene.children) assert.ok(panel.matrix.equals(expected));
+    detach();
+  }
+  ui.dispose();
+});

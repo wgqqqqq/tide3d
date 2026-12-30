@@ -595,3 +595,29 @@ test('basic source variants track coverage, display conversion and map changes',
   passes.dispose();
   assert.equal(live.size, 0);
 });
+
+test('a compact sampler edit preserves earlier handles and the next pass needs no edits', () => {
+  const { draw, edits, passes } = fixture();
+  const first = texture(), second = texture(), third = texture();
+  const material = new T.ShaderMaterial({
+    uniforms: { base: { value: first }, detail: { value: second } },
+    vertexShader: 'void main(){gl_Position=vec4(position,1.0);}',
+    fragmentShader: `
+      uniform sampler2D base;
+      uniform sampler2D detail;
+      void main(){gl_FragColor=texture2D(base,vec2(0.5))+texture2D(detail,vec2(0.5));}
+    `,
+  });
+  const scene = new T.Scene().add(new T.Mesh(new T.PlaneGeometry(), material));
+  draw(scene);
+  draw(scene);
+  material.uniforms.detail.value = third;
+  draw(scene);
+  draw(scene);
+  assert.equal(edits[0].length, 12);
+  assert.deepEqual(edits[0].slice(0, -1), edits[2].slice(0, -1));
+  assert.notEqual(edits[0].at(-1), edits[2].at(-1));
+  assert.deepEqual(edits[1], []);
+  assert.deepEqual(edits[3], []);
+  passes.dispose();
+});

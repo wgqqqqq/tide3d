@@ -8,7 +8,7 @@ const traversal = Object3D.prototype.traverse;
 export class ObjectIds {
   #ids = new WeakMap();
   #next = 1;
-  #registered = new WeakSet();
+  #preflights = new WeakMap();
 
   live() {
     if (!this.#ids) throw Error('Scene identity disposed');
@@ -29,15 +29,23 @@ export class ObjectIds {
     const owner = root.__tideHandle?.owner;
     const nodes = owner?.nodes;
     if (!nodes || nodes[0] !== root || owner.branches.length) return false;
-    const known = this.#registered.has(nodes);
+    // Only the material bindings are cached. Their values, array slots and
+    // the public walk order remain live even when .version never changes.
+    const previous = this.#preflights.get(nodes);
+    const plan = previous ?? Object.create(null);
     // A getter can add or detach a branch during validation. Publish issues
     // only if the original owner survives, otherwise redo the public walk.
     let issues;
     const record = (...issue) => (issues ??= []).push(issue);
-    if (!batch(nodes, traversal, known, this.#ids, this.#ids.has, (o) => this.id(o), record))
+    const identify = (object) => this.id(object);
+    const valid = batch(nodes, traversal, !!previous, this.#ids, this.#ids.has, identify, record, plan);
+    if (!valid || owner.nodes !== nodes || owner.branches.length) {
+      // A traversal override can outlive the native order. Do not retain
+      // obsolete material references while falling back to the public walk.
+      this.#preflights.delete(nodes);
       return false;
-    if (owner.nodes !== nodes) return false;
-    if (!known) this.#registered.add(nodes);
+    }
+    if (!previous) this.#preflights.set(nodes, plan);
     if (issues) for (const issue of issues) report(...issue);
     return true;
   }
@@ -67,7 +75,7 @@ export class ObjectIds {
   }
 
   dispose() {
-    this.#ids = this.#registered = undefined;
+    this.#ids = this.#preflights = undefined;
   }
 }
 

@@ -24,8 +24,61 @@ fn decode([id, x, y, z, r, flags]: [f64; 6]) -> Option<FrameMember> {
     })
 }
 
+// The scanner changes its topology number whenever its id-to-slot map
+// changes. Resolve exactly once per layout and topology. FrameMember::id
+// is then a local slot, while the original ids remain available to rebind.
+#[derive(Default)]
+struct Layout {
+    ids: Vec<u32>,
+    members: Vec<FrameMember>,
+    bound: Option<u64>,
+}
+
+impl Layout {
+    fn replace(&mut self, rows: &[f64]) -> Option<()> {
+        self.bound = None;
+        self.ids.clear();
+        self.members.clear();
+        let (packet, tail) = rows.as_chunks::<6>();
+        if !tail.is_empty() || packet.len() > (u32::MAX >> 1) as usize {
+            return None;
+        }
+        for &row in packet {
+            let Some(member) = decode(row) else {
+                self.ids.clear();
+                self.members.clear();
+                return None;
+            };
+            self.ids.push(member.id);
+            self.members.push(member);
+        }
+        Some(())
+    }
+
+    fn resolve(
+        &mut self,
+        topology: Option<u64>,
+        mut slot: impl FnMut(u32) -> Option<usize>,
+    ) -> Option<&mut [FrameMember]> {
+        let generation = topology?;
+        if self.members.is_empty() {
+            return None;
+        }
+        if self.bound != Some(generation) {
+            // Failed lookups (including duplicate ids) must not expose
+            // partially rebound slots, even if the old mapping returns.
+            self.bound = None;
+            for (member, &id) in self.members.iter_mut().zip(&self.ids) {
+                member.id = u32::try_from(slot(id)?).ok()?;
+            }
+            self.bound = Some(generation);
+        }
+        Some(&mut self.members)
+    }
+}
+
 pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs::Result<()> {
-    let members = RefCell::new(Vec::new());
+    let layout = RefCell::new(Layout::default());
     api.set(
         "matchesFrame",
         Func::from(
@@ -40,27 +93,16 @@ pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs
                 }
                 let (views, _): (&[Planes], _) = data.as_chunks::<4>().0.as_chunks::<6>();
                 let rows: &[f64] = rows.as_ref();
-                let mut members = members.try_borrow_mut().map_err(|_| error())?;
+                let mut layout = layout.try_borrow_mut().map_err(|_| error())?;
                 if !rows.is_empty() {
-                    let (packet, tail) = rows.as_chunks::<6>();
-                    if !tail.is_empty() {
-                        return Err(error());
-                    }
-                    members.clear();
-                    for &row in packet {
-                        let Some(m) = decode(row) else {
-                            members.clear();
-                            return Err(error());
-                        };
-                        members.push(m);
-                    }
+                    layout.replace(rows).ok_or_else(error)?;
                 }
                 let state = tree.try_borrow().map_err(|_| error())?;
                 let s = &state.scanner;
                 let ctx = planes.ctx();
-                if members.is_empty() || members.len() > (u32::MAX >> 1) as usize {
+                let Some(members) = layout.resolve(s.topology(), |id| s.slot(id)) else {
                     return false.into_js(ctx);
-                }
+                };
                 // Legacy callers expect a strict boolean. Bound both the return
                 // payload and the amount of JS work on abrupt camera changes.
                 let budget = if sparse.0 == Some(true) {
@@ -69,9 +111,9 @@ pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs
                     0
                 };
                 let Some(changes) = update_frame(
-                    &mut members,
+                    members,
                     s.world(),
-                    |id| s.slot(id),
+                    |slot| Some(slot as usize),
                     &views[0],
                     views.get(1),
                     budget,
@@ -146,4 +188,35 @@ fn sparse_bridge_advances_only_on_a_validated_delta() {
             .unwrap()
         );
     });
+}
+
+#[test]
+fn frame_slots_rebind_on_reorder_and_never_reuse_partial_or_replaced_layouts() {
+    let mut layout = Layout::default();
+    let rows = [12., 0., 0., 0., 1., 13., 49., 0., 0., 0., 1., 13.];
+    layout.replace(&rows).unwrap();
+    let bind = |id| Some(if id == 12 { 2 } else { 7 });
+    let ids = |members: &mut [FrameMember]| [members[0].id, members[1].id];
+    assert_eq!(ids(layout.resolve(Some(1), bind).unwrap()), [2, 7]);
+    assert_eq!(
+        ids(layout
+            .resolve(Some(1), |_| panic!("redundant lookup"))
+            .unwrap()),
+        [2, 7]
+    );
+    assert!(layout.resolve(None, bind).is_none());
+    assert!(
+        layout
+            .resolve(Some(2), |id| (id == 12).then_some(4))
+            .is_none()
+    );
+    assert_eq!(ids(layout.resolve(Some(1), bind).unwrap()), [2, 7]);
+    assert_eq!(
+        ids(layout.resolve(Some(3), |id| Some(9 - bind(id)?)).unwrap()),
+        [7, 2]
+    );
+    layout.replace(&rows[..6]).unwrap();
+    assert_eq!(layout.resolve(Some(3), bind).unwrap()[0].id, 2);
+    assert!(layout.replace(&rows[..7]).is_none());
+    assert!(layout.resolve(Some(3), bind).is_none());
 }

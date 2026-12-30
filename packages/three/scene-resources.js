@@ -71,10 +71,10 @@ export class SceneResources {
       this.batches.set(key, b);
       this.drawOrder.add(b);
     }
-    // A live object may join after an entire guarded run. Preserve the
-    // immutable plan and copy its small prefix only on that transition.
     if (b.objects !== b.scratch) {
-      b.scratch.push(...b.objects);
+      // The borrowed list may include future spans. Copy only its visited
+      // prefix, bounded by the actual count rather than the JS argument limit.
+      for (let i = 0; i < b.borrowed; i++) b.scratch.push(b.objects[i]);
       b.objects = b.scratch;
     }
     if (original.isInstancedMesh) this.#watch(b, original, pass);

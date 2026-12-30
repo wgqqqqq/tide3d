@@ -13,7 +13,7 @@ pub(super) fn bind(
     let start = Instant::now();
     api.set(
         "clock",
-        Func::from(move || start.elapsed().as_secs_f64() * 1000.),
+        crate::bridge_profile::Clock::from(move || start.elapsed().as_secs_f64() * 1000.),
     )
 }
 

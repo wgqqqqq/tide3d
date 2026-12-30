@@ -785,19 +785,21 @@ fn bind(
             },
         ),
     )?;
-    let state = host.clone();
-    api.set("path", Draw::from(move || state.borrow().bridge.path()))?;
-    let state = host.clone();
-    api.set("draws", Draw::from(move || state.borrow().bridge.draws()))?;
+    // The public counters describe the same submission. Borrow the bridge
+    // once and return an owned snapshot, with no JS calls during the borrow.
     let state = host.clone();
     api.set(
-        "instances",
-        Draw::from(move || state.borrow().bridge.instances()),
-    )?;
-    let state = host.clone();
-    api.set(
-        "dispatches",
-        Draw::from(move || state.borrow().bridge.dispatches()),
+        "draw_stats",
+        Draw::from(move || {
+            let host = state.borrow();
+            let bridge = &host.bridge;
+            rquickjs::prelude::List((
+                bridge.draws(),
+                bridge.path(),
+                bridge.instances(),
+                bridge.dispatches(),
+            ))
+        }),
     )?;
     globals.set("__native", api)
 }
