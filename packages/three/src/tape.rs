@@ -12,7 +12,7 @@ pub(super) enum Op {
     Patch([u32; 4], Vec<u8>),
     Program(String, String, Vec<u32>),
     Release(u32),
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", test))]
     Flush,
     Camera(u32, Vec<f32>, Vec<f32>),
     Pass(u32, Vec<u32>, Vec<f32>),
@@ -22,6 +22,10 @@ pub(super) enum Op {
 #[derive(Default)]
 struct FrameData {
     ops: Vec<Op>,
+    // Web appends the final unflushed shader chain to the canvas encoder.
+    // Native owns separate offscreen and presentation submissions.
+    #[cfg(any(target_arch = "wasm32", test))]
+    canvas_start: usize,
     camera: u32,
     triangles: u64,
 }
@@ -38,9 +42,14 @@ pub(super) fn record(make: impl FnOnce() -> Op) {
     });
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 pub(super) fn flush() {
-    record(|| Op::Flush);
+    CURRENT.with_borrow_mut(|active| {
+        if let Some(frame) = active {
+            frame.ops.push(Op::Flush);
+            frame.canvas_start = frame.ops.len();
+        }
+    });
 }
 
 pub(super) fn batch(make: impl FnOnce() -> BatchOp) {
@@ -64,6 +73,10 @@ pub(super) fn camera(view: &[f32], palette: &[f32], triangles: u64) {
                 view.to_vec(),
                 palette.to_vec(),
             ));
+            #[cfg(any(target_arch = "wasm32", test))]
+            {
+                frame.canvas_start = frame.ops.len();
+            }
         }
     });
 }
@@ -171,10 +184,14 @@ impl Player {
                 queue.submit([cmd.finish()]);
             }
         };
-        for op in &data.ops {
+        #[cfg(target_arch = "wasm32")]
+        let canvas_start = data.canvas_start;
+        #[cfg(not(target_arch = "wasm32"))]
+        let canvas_start = data.ops.len();
+        for (index, op) in data.ops.iter().enumerate() {
             match op {
                 Op::Batch(action) => action.apply(&mut self.bridge)?,
-                #[cfg(target_arch = "wasm32")]
+                #[cfg(any(target_arch = "wasm32", test))]
                 Op::Flush => flush(&mut offscreen),
                 Op::Release(id) => self.targets.release(*id),
                 Op::Buffer(id, bytes) => self.targets.buffer(device, *id, bytes)?,
@@ -230,9 +247,13 @@ impl Player {
                             values,
                         )?;
                     } else {
-                        let enc = offscreen.get_or_insert_with(|| {
-                            device.create_command_encoder(&Default::default())
-                        });
+                        let enc = if index >= canvas_start {
+                            &mut *encoder
+                        } else {
+                            offscreen.get_or_insert_with(|| {
+                                device.create_command_encoder(&Default::default())
+                            })
+                        };
                         self.targets
                             .encode_offscreen(device, queue, enc, *id, cmd, values)?;
                     }
@@ -256,6 +277,32 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_last_unflushed_shader_chain_joins_web_presentation() {
+        let mut capture = Recorder::start().unwrap();
+        let pass = |id| record(|| Op::Pass(id, vec![], vec![]));
+        pass(1);
+        flush(); // standalone or scope exit
+        target(2);
+        camera(&[], &[], 1);
+        pass(3);
+        record(|| Op::Image([4, 1, 1, 0], vec![0; 4]));
+        pass(0);
+        capture.finish_frame().unwrap();
+        assert_eq!(capture.frames[0].canvas_start, 3);
+        pass(5);
+        flush(); // completion or skipped canvas
+        pass(6);
+        flush(); // immediate offscreen draw
+        pass(0);
+        capture.finish_frame().unwrap();
+        assert_eq!(capture.frames[1].canvas_start, 4);
+        pass(7);
+        pass(0);
+        capture.finish_frame().unwrap();
+        assert_eq!(capture.frames[2].canvas_start, 0);
+    }
+
     #[test]
     fn ordered_capture_recovers_from_invalid_and_nested_recording() {
         let mut capture = Recorder::start().unwrap();

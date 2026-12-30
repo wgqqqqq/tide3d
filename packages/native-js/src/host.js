@@ -177,6 +177,7 @@
     native: true,
     samePixels: root.__native?.samePixels,
     pixelPatch: root.__native?.pixelPatch,
+    stepParticles: root.__native?.stepParticles,
     panelText: root.__native?.panelText,
     materialPreflight: root.__native?.materialPreflight,
     // Small, bounded alpha masks for the optional UI module. No HTML host required.

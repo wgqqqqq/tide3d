@@ -357,10 +357,16 @@ impl Backend {
             super::tape::flush();
             Ok(true)
         } else {
-            self.flush_passes();
             self.surface.resize(w, h);
-            self.surface
-                .draw(|frame| self.targets.draw(frame, id, commands, data))
+            let record = |frame: tide3d::Frame<'_>| self.targets.draw(frame, id, commands, data);
+            if self.passes.is_none() {
+                return self.surface.draw(record);
+            }
+            // Targets validates the entire draw before opening the canvas pass.
+            // On rejection or a skipped canvas, submit the accepted prefix now.
+            let result = self.surface.draw_with_passes(&mut self.passes, record);
+            self.flush_passes();
+            result
         }
     }
     #[allow(clippy::too_many_arguments)]

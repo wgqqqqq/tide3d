@@ -477,3 +477,121 @@ test('resident pixel patches require an adjacent source revision and survive a f
   assert.equal(edits.length, 2);
   passes.dispose();
 });
+
+test('compact overlays publish matrices in draw order and keep uniforms live across retries', () => {
+  const { backend, draw, passes, live } = fixture();
+  const geometry = new T.PlaneGeometry();
+  const panel = new T.Mesh(geometry, new T.MeshBasicMaterial({ map: texture(), transparent: true }));
+  let x = 4;
+  const effect = new T.Mesh(geometry, new T.ShaderMaterial({
+    fragmentShader: 'uniform float gain; void main(){gl_FragColor=vec4(gain);}',
+    uniforms: {
+      gain: {
+        get value() {
+          panel.matrixWorld.elements[12] = x;
+          panel.material.opacity = x / 16;
+          panel.material.color.r = x / 8;
+          return effect.modelViewMatrix.elements[12];
+        },
+      },
+    },
+  }));
+  effect.position.x = 3;
+  panel.frustumCulled = effect.frustumCulled = false;
+  const scene = new T.Scene().add(panel, effect);
+  const seen = [];
+  backend.target_matrices = (view, model, mv, normal) => {
+    seen.push(model[12]);
+    const result = new T.Matrix4().fromArray(view).multiply(new T.Matrix4().fromArray(model));
+    result.toArray(mv);
+    new T.Matrix3().getNormalMatrix(result).toArray(normal);
+    return Float32Array.from([...model, ...mv, ...normal]);
+  };
+  let packet, edits, reject = false;
+  backend.target_draw_compact = (_id, count, changes, values) => {
+    assert.equal(count, 2);
+    packet = values.slice();
+    edits = changes.length;
+    return !reject;
+  };
+  const first = draw(scene);
+  assert.equal(first.passNativeMatrices, 2);
+  assert.deepEqual(seen, [3, 4]);
+  assert.equal(packet[81], 3);
+  const second = 40 + 41 + 4;
+  assert.equal(packet[second + 12], 4);
+  assert.equal(packet[second + 41], 0.5);
+  assert.equal(packet[second + 45], 0.25);
+  x = 6;
+  reject = true;
+  draw(scene);
+  assert.equal(edits, 0);
+  reject = false;
+  assert.equal(draw(scene).passEdits, 2);
+  assert.equal(packet[second + 12], 6);
+  assert.equal(packet[second + 41], 0.75);
+  assert.equal(packet[second + 45], 0.375);
+  const set = panel.normalMatrix.set;
+  let called = 0;
+  panel.normalMatrix.set = function (...values) {
+    called++;
+    return set.apply(this, values);
+  };
+  assert.equal(draw(scene).passNativeMatrices, 1);
+  assert.equal(called, 1);
+  delete panel.normalMatrix.set;
+  const next = Array(9).fill(99), prev = Array(9).fill(77);
+  x = 7;
+  Object.defineProperty(panel.normalMatrix, 'elements', {
+    configurable: true,
+    get() { return panel.modelViewMatrix.elements[12] === x ? next : prev; },
+  });
+  assert.equal(draw(scene).passNativeMatrices, 1);
+  assert.deepEqual(next, new T.Matrix3().elements);
+  assert.deepEqual(prev, Array(9).fill(77));
+  Object.defineProperty(panel.normalMatrix, 'elements', {
+    configurable: true, writable: true, value: new Float64Array(9),
+  });
+  assert.equal(draw(scene).passNativeMatrices, 1);
+  const reference = packet;
+  backend.target_matrices = null;
+  assert.equal(draw(scene).passNativeMatrices, 0);
+  assert.deepEqual(packet, reference);
+  passes.dispose();
+  assert.equal(live.size, 0);
+});
+
+test('basic source variants track coverage, display conversion and map changes', () => {
+  const { draw, backend, passes, live } = fixture();
+  const source = texture();
+  source.colorSpace = T.SRGBColorSpace;
+  const m = new T.MeshBasicMaterial({ map: source, toneMapped: false });
+  const scene = new T.Scene().add(new T.Mesh(new T.PlaneGeometry(), m));
+  const register = backend.target_program;
+  let fragment;
+  backend.target_program = (vertex, source, layout) => {
+    register(vertex, source, layout);
+    fragment = source;
+  };
+  draw(scene);
+  assert.match(fragment, /1\.055/);
+  m.toneMapped = true;
+  draw(scene);
+  assert.doesNotMatch(fragment, /1\.055/);
+  m.alphaTest = 0.5;
+  const target = surface();
+  target.samples = 4;
+  draw(scene, target);
+  assert.match(fragment, /discard/);
+  assert.doesNotMatch(fragment, /fwidth/);
+  m.alphaToCoverage = true;
+  draw(scene, target);
+  assert.match(fragment, /fwidth/);
+  m.map = null;
+  m.premultipliedAlpha = true;
+  draw(scene);
+  assert.match(fragment, /pixel\.rgb\*=pixel\.a/);
+  assert.doesNotMatch(fragment, /sampler2D/);
+  passes.dispose();
+  assert.equal(live.size, 0);
+});

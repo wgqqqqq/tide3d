@@ -1,4 +1,4 @@
-//! The native single-draw path uses the same compact packet as other passes.
+//! Prepare one draw at a time for the shared compact pass packet.
 //! Nothing here owns JS objects or delays writes past a live uniform getter.
 use crate::bridge_profile::Draw as Func;
 use rquickjs::{Array, Function, Object, Result, TypedArray, Value, function::This};

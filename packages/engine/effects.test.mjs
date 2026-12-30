@@ -414,3 +414,43 @@ test('planar reflection clips a reflected camera and always restores the scene, 
   assert.deepEqual(counts, [1, 1, 1]);
   assert.throws(() => mirror.render(renderer, scene, camera), /disposed/);
 });
+
+test('particle batches preserve public instance storage and respect custom matrix writers', () => {
+  const old = globalThis.__tideHost;
+  const fx = new ParticleEmitter(new T.Group(), { capacity: 20, lifetime: 1 });
+  try {
+    fx.burst(new T.Vector3(), 12);
+    const matrix = fx.mesh.instanceMatrix, array = matrix.array, version = matrix.version;
+    const untouched = array.slice(10 * 16);
+    let calls = 0;
+    globalThis.__tideHost = {
+      stepParticles(rows, dt) {
+        assert.equal(dt, 0.1);
+        assert.equal(rows.length, 12 * 7);
+        calls++;
+        return { count: 9, state: rows.slice(), matrices: new Float32Array(16 * 10).fill(3) };
+      },
+    };
+    fx.update(0.1);
+    assert.equal(calls, 1);
+    assert.equal(fx.count, 9);
+    assert.equal(fx.mesh.instanceMatrix, matrix);
+    assert.equal(matrix.array, array);
+    assert.equal(matrix.version, version + 1);
+    assert.ok(array.subarray(0, 160).every((v) => v === 3));
+    assert.deepEqual(array.subarray(160), untouched);
+    let writes = 0;
+    const write = fx.mesh.setMatrixAt;
+    fx.mesh.setMatrixAt = function (index, value) {
+      writes++;
+      write.call(this, index, value);
+    };
+    fx.update(0.1);
+    assert.equal(writes, 9);
+    assert.equal(calls, 1);
+  } finally {
+    fx.dispose();
+    if (old === undefined) delete globalThis.__tideHost;
+    else globalThis.__tideHost = old;
+  }
+});

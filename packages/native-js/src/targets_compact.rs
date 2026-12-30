@@ -18,7 +18,6 @@ pub(super) struct Compact {
     next: Vec<Draw>,
     commands: Vec<u32>,
     uniforms: Vec<f32>,
-    clip_input: Vec<f32>,
 }
 
 impl Compact {
@@ -39,22 +38,7 @@ impl Compact {
         if id == 0 || count != 1 || !(4..=16384 - 80).contains(&values.len()) {
             return Err("Invalid clip filter");
         }
-        let mut input = std::mem::take(&mut self.clip_input);
-        input.resize(81, 0.);
-        input[..4].copy_from_slice(&values[..4]);
-        for start in [4, 20, 40, 56] {
-            for i in 0..4 {
-                input[start + i * 5] = 1.;
-            }
-        }
-        for i in 0..3 {
-            input[72 + i * 4] = 1.;
-        }
-        input.extend_from_slice(&values[4..]);
-        let result = self.expand(id, count, edits, &input).map(|_| ());
-        self.clip_input = input;
-        result?;
-        Ok((&self.commands, &self.uniforms))
+        self.encode(id, count, edits, values, true)
     }
 
     // The first 40 floats are clear RGBA, view, projection, and padded eye.
@@ -64,11 +48,25 @@ impl Compact {
         &mut self,
         id: u32,
         count: usize,
-        mut edits: &[u32],
+        edits: &[u32],
         values: &[f32],
     ) -> Result<(&[u32], &[f32]), &'static str> {
-        let (header, mut input) = values.split_at_checked(40).ok_or("Missing pass camera")?;
-        if count > 1_048_576 || count > input.len() / 41 {
+        self.encode(id, count, edits, values, false)
+    }
+
+    fn encode(
+        &mut self,
+        id: u32,
+        count: usize,
+        mut edits: &[u32],
+        values: &[f32],
+        clip: bool,
+    ) -> Result<(&[u32], &[f32]), &'static str> {
+        let (header, mut input) = values
+            .split_at_checked(if clip { 4 } else { 40 })
+            .ok_or("Missing pass camera")?;
+        let matrices = if clip { 0 } else { 41 };
+        if count > 1_048_576 || (!clip && count > input.len() / 41) {
             return Err("Invalid pass draw count");
         }
         self.commands.clear();
@@ -113,7 +111,7 @@ impl Compact {
                 *previous.and_then(|v| v.get(i)).ok_or("Missing pass draw")?
             };
             let (src, tail) = input
-                .split_at_checked(41 + row.extra)
+                .split_at_checked(matrices + row.extra)
                 .ok_or("Missing pass values")?;
             input = tail;
             let offset = self.uniforms.len().next_multiple_of(64);
@@ -124,16 +122,29 @@ impl Compact {
             }
             self.uniforms.resize(offset + size, 0.);
             let out = &mut self.uniforms[offset..];
-            out[..16].copy_from_slice(&src[..16]);
-            out[16..48].copy_from_slice(&header[4..36]);
-            out[48..64].copy_from_slice(&src[16..32]);
-            for column in 0..3 {
-                let a = 64 + column * 4;
-                let b = 32 + column * 3;
-                out[a..a + 3].copy_from_slice(&src[b..b + 3]);
+            if clip {
+                // Write directly into the zero-padded GPU block. Four mat4
+                // and one std140 mat3 are identity, eye and height are zero.
+                for start in [0, 16, 32, 48] {
+                    for i in 0..4 {
+                        out[start + i * 5] = 1.;
+                    }
+                }
+                for i in 0..3 {
+                    out[64 + i * 5] = 1.;
+                }
+            } else {
+                out[..16].copy_from_slice(&src[..16]);
+                out[16..48].copy_from_slice(&header[4..36]);
+                out[48..64].copy_from_slice(&src[16..32]);
+                for column in 0..3 {
+                    let a = 64 + column * 4;
+                    let b = 32 + column * 3;
+                    out[a..a + 3].copy_from_slice(&src[b..b + 3]);
+                }
+                out[80..84].copy_from_slice(&header[36..40]);
             }
-            out[80..84].copy_from_slice(&header[36..40]);
-            out[84..].copy_from_slice(&src[41..]);
+            out[84..].copy_from_slice(&src[matrices..]);
             self.commands.extend_from_slice(&row.command);
             self.commands
                 .extend_from_slice(&[offset as u32, size as u32]);
@@ -203,6 +214,30 @@ mod tests {
         assert!(compact.clip(0, 1, &EDIT, &data).is_err());
         compact.release(4);
         assert!(compact.clip(4, 1, &[], &data).is_err());
+    }
+
+    #[test]
+    fn clip_matches_the_full_camera_packet_including_padding() {
+        let mut compact = Compact::default();
+        let mut packet = [0.; 85];
+        packet[..4].copy_from_slice(&[0.5, 0.25, 0.75, 1.]);
+        for start in [4, 20, 40, 56] {
+            for i in 0..4 {
+                packet[start + i * 5] = 1.;
+            }
+        }
+        packet[72] = 1.;
+        packet[76] = 1.;
+        packet[80] = 1.;
+        packet[81..].copy_from_slice(&[4., 2., 3., 1.]);
+        let (words, values) = compact.expand(2, 1, &EDIT, &packet).unwrap();
+        let expected = (words.to_vec(), values.to_vec());
+        compact.expand(2, 1, &[], &[7.; 85]).unwrap();
+        let (words, values) = compact
+            .clip(2, 1, &[], &[0.5, 0.25, 0.75, 1., 4., 2., 3., 1.])
+            .unwrap();
+        assert_eq!(words, expected.0);
+        assert_eq!(values, expected.1);
     }
 
     #[test]

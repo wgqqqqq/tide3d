@@ -398,3 +398,91 @@ test('live and guarded batches share the current view order across a palette spl
   assert.deepEqual(host.slots, [1, 1, 0, 2, 0]);
   assert.equal(draw().materialBytes, 0);
 });
+
+test('only net color edits leave the guarded camera rows, for one accepted draw', async (t) => {
+  const { draw, host, meshes, material } = await fixture(t);
+  const lamp = material.clone();
+  meshes[1].material = meshes[8].material = lamp;
+  material.color.setHex(0x8090ab);
+  lamp.emissive.setHex(0xfa5293);
+  draw();
+  assert.equal(draw().frameCaptured, 20);
+  draw();
+  const initial = [...host.rows];
+  for (let i = 0; i < 5; i++) {
+    // setHex converts sRGB in place, so even this dense update fires writes.
+    material.color.setHex(0x8090ab);
+    lamp.emissive.setHex(0);
+    lamp.emissive.setHex(0xfa5293);
+    const steady = draw();
+    assert.equal(steady.frameLiveChanges, 0);
+    assert.equal(steady.framePreparedInstances, 20);
+    assert.equal(steady.frameScanned, 0);
+    assert.equal(steady.materialBytes + steady.worldBytes, 0);
+    assert.deepEqual([...host.rows], initial);
+  }
+  lamp.emissive.setHex(0x117fbe);
+  lamp.color.r = 0.5; // The same members must be classified just once.
+  const changed = draw();
+  assert.equal(changed.frameLiveChanges, 2);
+  assert.equal(changed.frameReused, 18);
+  assert.equal(changed.materialEdits, 1);
+  assert.equal(host.rows[14], 0x117fbe);
+  assert.equal(draw().frameScanned, 0);
+  assert.equal(draw().framePreparedInstances, 20);
+  assert.equal(host.tests.at(-1).size, 0);
+
+  lamp.emissive.setHex(0);
+  host.accept = false;
+  draw();
+  host.accept = true;
+  const retry = draw();
+  assert.equal(retry.frameScanned, 20);
+  assert.equal(retry.materialSlots, 1);
+  assert.equal(host.packets.at(-1).base, 0);
+  assert.equal(draw().frameCaptured, 20);
+  assert.equal(draw().frameReused, 20);
+  assert.equal(host.tests.at(-1).size, 20 * 6);
+});
+
+test('visibility and winding changes take priority over same-frame color edits', async (t) => {
+  const { draw, host, meshes, material, renderer } = await fixture(t);
+  const lamp = material.clone();
+  meshes[1].material = meshes[3].material = lamp;
+  draw();
+  assert.equal(draw().frameCaptured, 20);
+  lamp.emissive.setHex(0x7f1234);
+  host.changes = Uint32Array.of(2); // Hide one of the two edited meshes.
+  const split = draw();
+  assert.equal(split.frameChanges, 1);
+  assert.equal(split.frameLiveChanges, 1);
+  assert.equal(split.frameReused, 18);
+  assert.equal(split.culled, 1);
+  assert.equal(host.rows[14], 0x7f1234);
+
+  host.changes = Uint32Array.of(6);
+  assert.equal(draw().materialSlots, 1);
+  host.changes = true;
+  lamp.emissive.setHex(0x123456);
+  const hidden = draw();
+  assert.equal(hidden.frameScanned, 0);
+  assert.equal(hidden.culled, 2);
+  assert.equal(hidden.materialSlots, 1);
+  assert.equal(renderer.info.render.triangles, 18 * 12);
+
+  host.changes = Uint32Array.of(3);
+  assert.equal(draw().frameChanges, 1);
+  assert.equal(host.rows[14], 0x123456);
+  meshes[1].scale.x = -1;
+  lamp.emissive.setHex(0xabcdef);
+  const side = host.rows[12];
+  const mirrored = draw();
+  assert.equal(mirrored.frameChanges, 1);
+  assert.equal(mirrored.frameLiveChanges, 0);
+  assert.equal(mirrored.frameScanned, 1);
+  assert.notEqual(host.rows[12], side);
+  assert.equal(host.rows[14], 0xabcdef);
+  host.changes = true;
+  assert.equal(draw().frameReused, 20);
+  assert.equal(renderer.info.render.triangles, 19 * 12);
+});

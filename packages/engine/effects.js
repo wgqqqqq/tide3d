@@ -32,6 +32,7 @@ import {
   WebGLRenderTarget,
 } from '@tide3d/three';
 
+const writeInstance = InstancedMesh.prototype.setMatrixAt;
 const positive = (n) => Number.isFinite(n) && n > 0;
 const nonnegative = (n) => Number.isFinite(n) && n >= 0;
 const finitePoint = (p) => p?.isVector3 && [p.x, p.y, p.z].every(Number.isFinite);
@@ -275,20 +276,35 @@ export class ParticleEmitter {
     if (!p) throw Error('ParticleEmitter disposed');
     if (!nonnegative(delta)) throw RangeError('Expected non-negative seconds');
     if (delta === 0) return;
-    for (let i = this.count - 1; i >= 0; i--) {
-      const k = i * 7;
-      p[k + 6] += delta;
-      if (p[k + 6] >= this.#lifetime) {
-        const last = --this.mesh.count;
-        if (i === last) continue;
-        p.copyWithin(k, 7 * last, 7 * last + 7);
-      } else {
-        p[k] += delta * p[k + 3];
-        p[k + 1] += delta * (p[k + 4] + 0.5 * delta * this.#gravity);
-        p[k + 2] += delta * p[k + 5];
-        p[k + 4] += delta * this.#gravity;
+    const step = globalThis.__tideHost?.stepParticles;
+    const countBefore = this.count;
+    const target = this.mesh.instanceMatrix.array;
+    // Keep public instance storage and custom writers observable. The native
+    // operation only borrows the live prefix and returns the updated span.
+    if (step && countBefore >= 8 && Number.isInteger(countBefore) &&
+        countBefore * 7 <= p.length && this.mesh.setMatrixAt === writeInstance &&
+        target instanceof Float32Array && target.length >= countBefore * 16) {
+      const result = step(p.subarray(0, countBefore * 7), delta, this.#gravity,
+        this.#lifetime, this.#size, 1.55);
+      p.set(result.state);
+      target.set(result.matrices);
+      this.mesh.count = result.count;
+    } else {
+      for (let i = this.count - 1; i >= 0; i--) {
+        const k = i * 7;
+        p[k + 6] += delta;
+        if (p[k + 6] >= this.#lifetime) {
+          const last = --this.mesh.count;
+          if (i === last) continue;
+          p.copyWithin(k, 7 * last, 7 * last + 7);
+        } else {
+          p[k] += delta * p[k + 3];
+          p[k + 1] += delta * (p[k + 4] + 0.5 * delta * this.#gravity);
+          p[k + 2] += delta * p[k + 5];
+          p[k + 4] += delta * this.#gravity;
+        }
+        this.#write(i);
       }
-      this.#write(i);
     }
     this.mesh.visible = this.count > 0;
     if (this.count) this.mesh.instanceMatrix.needsUpdate = true;

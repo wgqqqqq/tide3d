@@ -358,29 +358,36 @@ export class TargetResources {
     const programs = (this.#record(m).programs ??= new Map());
     const instanced = !!mesh.isInstancedMesh;
     const colored = instanced && !!mesh.instanceColor;
-    const columns = Object.keys(mesh.geometry.attributes).filter(
-      (name) => mesh.geometry.attributes[name].isInstancedBufferAttribute,
-    );
+    const attrs = mesh.geometry.attributes;
+    const columns = [];
+    for (const name in attrs) {
+      if (Object.hasOwn(attrs, name) && attrs[name].isInstancedBufferAttribute) columns.push(name);
+    }
     if (colored) columns.push('instanceColor');
-    const instanceLayout = JSON.stringify([instanced, colored, columns.sort()]);
-    const variant = [
-      flags,
-      instanceLayout,
-      target?.texture.type,
-      target?.texture.colorSpace,
-      target?.samples,
-    ].join('/');
+    // The ordinary layout has no per-instance columns. Avoid serializing
+    // an empty schema on every draw, still checking for new columns above.
+    const layout = instanced || columns.length
+      ? JSON.stringify([instanced, colored, columns.sort()])
+      : '';
+    const variant = !layout && !target
+      ? flags
+      : [flags, layout, target?.texture.type, target?.texture.colorSpace, target?.samples].join('/');
     const cached = programs.get(variant);
-    const sampling = (k) => shaderSampling(shader.uniforms[k]?.value);
     if (
       cached &&
       cached.version === m.version &&
       cached.map === !!m.map &&
       cached.vertex === shader.vertexShader &&
-      cached.fragment === shader.fragmentShader &&
-      cached.p.samplers.every((name, i) => cached.sampling[i] === sampling(name))
-    )
-      return cached.p;
+      cached.fragment === shader.fragmentShader
+    ) {
+      const names = cached.p.samplers;
+      let i = 0;
+      for (; i < names.length; i++) {
+        if (cached.sampling[i] !== shaderSampling(shader.uniforms[names[i]]?.value)) break;
+      }
+      if (i === names.length) return cached.p;
+    }
+    const sampling = (k) => shaderSampling(shader.uniforms[k]?.value);
     const key = JSON.stringify([
       variant,
       !!shader.isRawShaderMaterial,
@@ -395,6 +402,9 @@ export class TargetResources {
     let p = this.#programs.get(key);
     if (!p) {
       p = translateProgram(shader, mesh, columns, !target);
+      // Reflect once. A flat list avoids allocating Map iterator pairs on
+      // every draw. Only the layout is immutable, values are always live.
+      p.fields = Array.from(p.uniforms, ([key, field]) => ({ key, ...field }));
       p.id = ++this.#next;
       this.backend.target_program(
         p.vertex,

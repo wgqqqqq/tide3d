@@ -215,6 +215,9 @@ export class SceneResources {
   }
 
   unwatch(batch, keepPass) {
+    // All prior owners are still present. New ones were enrolled by batch().
+    // Disposal and eviction omit keepPass and always release subscriptions.
+    if (keepPass !== undefined && batch.retainedOwners === keepPass) return;
     for (const [resource, pass] of batch.owners) {
       if (pass === keepPass) continue;
       batch.owners.delete(resource);

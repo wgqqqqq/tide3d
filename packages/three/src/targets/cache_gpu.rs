@@ -124,6 +124,25 @@ pub(super) fn check(device: &gpu::Device, queue: &gpu::Queue) {
         .unwrap();
     }
     t.release(11);
+    // An invalid canvas draw must leave the earlier work in this encoder
+    // submit-ready and the last accepted presentation untouched.
+    assert_eq!(
+        t.draw(
+            Frame {
+                device,
+                queue,
+                encoder: &mut encoder,
+                format,
+                target: &patched[1].create_view(&Default::default()),
+                size: (1, 1),
+            },
+            0,
+            &commands(11),
+            &data,
+        )
+        .unwrap_err(),
+        "Missing texture"
+    );
     assert_eq!(
         t.encode_offscreen(device, queue, &mut encoder, 10, &commands(11), &data)
             .unwrap_err(),

@@ -110,7 +110,7 @@ function moveCandidates(plan, objects, changes) {
 
   for (let i = 0; i < changes.length; i += 2)
     if (!(changes[i + 1] & 1)) forgetBatch(plan, changes[i]);
-  if (objects !== plan.objects) plan.batches = editCandidates(plan.batches, changes);
+  plan.batches = editCandidates(plan.batches, changes);
   Object.assign(plan, { objects, ranges, spans, probes, mask: null });
   let standard = false,
     at = 0;
@@ -130,35 +130,44 @@ function moveCandidates(plan, objects, changes) {
 // Use native member indices for the reverse color lookup. A shared color
 // can affect multiple materials and be edited more than once before draw.
 function recordColor(colors, color, member) {
-  let members = colors.get(color);
-  if (!members) colors.set(color, (members = []));
-  members.push(member);
+  let record = colors.get(color);
+  if (!record) {
+    const { r, g, b } = color;
+    colors.set(color, (record = { r, g, b, members: [] }));
+  }
+  record.members.push(member);
 }
 
-function makeLive(plan, colors, counters) {
+// Color.setHex writes sRGB channels before converting them in place. Check
+// the final linear values only for colors that notified us, once per view.
+// Keep indices in the native layout until candidate edits have been applied.
+function changedColors(plan, colors, volatile) {
   if (!plan) return false;
-  const dirty = new Set();
+  let changed;
   for (const color of colors) {
-    const members = plan.colors.get(color);
-    if (!members) continue;
-    for (const member of members) {
+    const record = plan.colors.get(color);
+    if (!record) continue;
+    const { r, g, b } = color;
+    if (record.r === r && record.g === g && record.b === b) continue;
+    record.r = r;
+    record.g = g;
+    record.b = b;
+    (changed ??= []).push(color);
+  }
+  colors.clear();
+  if (!changed) return true;
+  const dirty = (plan.colorEdits ??= new Set());
+  const limit = Math.min(256, plan.members / 4);
+  for (const color of changed) {
+    for (const member of plan.colors.get(color).members) {
       dirty.add(member);
-      if (dirty.size > Math.min(256, plan.members / 4)) return false;
+      // Bound work for dense animation without penalizing unrelated writes.
+      if (dirty.size > limit) {
+        for (const owner of changed) volatile.add(owner);
+        return false;
+      }
     }
   }
-  const changes = [];
-  let current = 0;
-  for (const member of [...dirty].sort((a, b) => a - b)) {
-    let range = plan.ranges[current];
-    while (range && range.first + range.count <= member) range = plan.ranges[++current];
-    if (!range || member < range.first) continue;
-    const index = range.start + member - range.first;
-    // Remove a guarded member and put a live draw in exactly its place.
-    changes.push(index, 0, index + 1, 1);
-  }
-  if (changes.length && !moveCandidates(plan, plan.objects, changes)) return false;
-  if (counters) counters.frameLiveChanges = changes.length / 4;
-  colors.clear();
   return true;
 }
 
@@ -172,7 +181,17 @@ function forgetBatch(plan, index) {
   plan.batches[index] = null;
 }
 
-function split(plan, edits) {
+function split(plan, edits, counters) {
+  const dirty = plan.colorEdits;
+  if (dirty) {
+    // A native visibility or winding change takes precedence. A returning
+    // member will already read the latest tint and material in the live path.
+    plan.colorEdits = undefined;
+    edits = [...edits];
+    for (const word of edits) dirty.delete(word >>> 1);
+    for (const member of dirty) edits.push(2 * member + 1);
+    edits.sort((a, b) => a - b);
+  }
   const affected = new Map(),
     patches = [];
   const mask = (plan.mask ??= new Uint8Array(plan.objects.length));
@@ -187,6 +206,11 @@ function split(plan, edits) {
     if (!range || member < range.first) continue;
     const { start } = range;
     const index = start + member - range.first;
+    if (dirty?.has(member)) {
+      // Never admit a culled mesh because its material was edited.
+      if (!plan.batches[index]) continue;
+      counters.frameLiveChanges++;
+    } else counters.frameChanges++;
     if (!affected.has(start)) {
       if (from < end) pack(plan, from, end);
       end = start + range.count;
@@ -201,7 +225,6 @@ function split(plan, edits) {
   }
   if (from < end) pack(plan, from, end);
   if (patches.length) plan.pending = { patches, affected };
-  return patches.length;
 }
 
 export function replaySpan(span, resources, register, pass, counters) {
@@ -210,8 +233,12 @@ export function replaySpan(span, resources, register, pass, counters) {
       batch.material = objects[0].material;
       batch.slot = register(batch.frameRow);
       batch.frameSpan = signature;
+      // The previous complete draw contains exactly these guarded owners,
+      // even across spans. A live suffix can only add to this set.
+      if (batch.state === batch.worldDraw && batch.worldDraw?.span === signature.ticket)
+        batch.retainedOwners = pass;
     }
-    resources.renewBatch(batch, owners, pass);
+    if (batch.retainedOwners !== pass) resources.renewBatch(batch, owners, pass);
     // Borrow complete runs until a live object joins this batch. Partial
     // runs still merge in traversal order and stay below the spread limit.
     if (batch.scratch && !batch.objects.length && signature.length === objects.length)
@@ -237,10 +264,7 @@ class Inputs {
     // invalidation token independent from the owning scene and scheduler.
     const token = (this.token = { dirty: false });
     const colors = (this.colors = new Set());
-    this.colorChange = (owner) => {
-      if (!volatile.has(owner)) colors.add(owner);
-      volatile.add(owner);
-    };
+    this.colorChange = (owner) => colors.add(owner);
     this.invalidate = (owner) => {
       token.dirty = true;
       if (owner) volatile.add(owner);
@@ -290,7 +314,7 @@ export class FrameSchedule {
     if (
       inputs &&
       (!inputs.valid(topology) ||
-        (inputs.colors.size && !makeLive(this.#last, inputs.colors, counters)))
+        (inputs.colors.size && !changedColors(this.#last, inputs.colors, this.#volatile)))
     ) {
       if (counters && this.#last) {
         if (this.#inputs.topology !== topology) counters.frameTopologyInvalidations++;
@@ -352,9 +376,11 @@ export class FrameSchedule {
           if (index <= previous || index >= plan.members) throw Error('Invalid frame change index');
           previous = index;
         }
-        counters.frameChanges = result.length ? split(plan, result) : 0;
       }
       if (result === true || result instanceof Uint32Array) {
+        counters.frameChanges = counters.frameLiveChanges = 0;
+        const edits = result === true ? empty : result;
+        if (plan.colorEdits || edits.length) split(plan, edits, counters);
         plan.packet = empty;
         counters.frameTests = plan.members;
         counters.frameCandidateChanges = plan.candidateChanges ?? 0;

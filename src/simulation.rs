@@ -25,10 +25,12 @@ use std::{
 
 #[cfg(feature = "character")]
 mod character;
+mod particles;
 mod query;
 #[cfg(test)]
 mod tests;
 mod wire;
+pub use particles::ParticleStep;
 pub use query::{QueryFilter, RayHit};
 
 // Integers in the v2 interface must round-trip through an f32.

@@ -17,7 +17,7 @@ const queueProbe = process.env.TIDE_WEB_QUEUE_PROBE;
 if (queueProbe) {
   assert.equal(host, 'web');
   assert.equal(mode, 'pipeline');
-  assert(['immediate', 'grouped'].includes(queueProbe));
+  assert(['immediate', 'split', 'grouped'].includes(queueProbe));
 }
 const orbit = game === 'orbit-foundry';
 const pipeline = mode === 'pipeline';

@@ -6,11 +6,11 @@ import { requireValue, validateMesh } from './target-validation.js';
 import { instanceSource } from './instances.js';
 
 const multiply = Matrix4.prototype.multiplyMatrices;
-const { getNormalMatrix, setFromMatrix4, invert, transpose } = Matrix3.prototype;
+const { getNormalMatrix, set: setNormal, setFromMatrix4, invert, transpose } = Matrix3.prototype;
 
-// Keep the callback count bounded to one per pass. The native path updates
-// both observable matrices before evaluating the first live user uniform.
-// Ordinary Web, custom matrix methods and typed replacements stay in JS.
+// Compute in draw order. A live uniform can observe this draw's matrices
+// and change the next draw's inputs. Never prepare later draws in advance.
+// Web, custom matrix methods and typed replacements stay in JS.
 function prepareMatrices(backend, camera, o, c) {
   const mv = o.modelViewMatrix;
   const normal = o.normalMatrix;
@@ -18,13 +18,17 @@ function prepareMatrices(backend, camera, o, c) {
     mv.multiplyMatrices !== multiply ||
     normal.getNormalMatrix !== getNormalMatrix ||
     normal.setFromMatrix4 !== setFromMatrix4 ||
+    normal.set !== setNormal ||
     normal.invert !== invert ||
     normal.transpose !== transpose
   ) return;
-  const view = camera.matrixWorldInverse.elements;
-  const model = o.matrixWorld.__tideMatrixStorage ?? o.matrixWorld.elements;
-  const dst = mv.elements;
-  const n = normal.elements;
+  // Do not read an accessor ahead of the matrix it may depend on.
+  // In particular the normal array can depend on the just-written model-view.
+  const dst = Object.getOwnPropertyDescriptor(mv, 'elements')?.value;
+  const n = Object.getOwnPropertyDescriptor(normal, 'elements')?.value;
+  const view = Object.getOwnPropertyDescriptor(camera.matrixWorldInverse, 'elements')?.value;
+  const model = o.matrixWorld.__tideMatrixStorage ??
+    Object.getOwnPropertyDescriptor(o.matrixWorld, 'elements')?.value;
   if (
     !Array.isArray(view) || !Array.isArray(model) || !Array.isArray(dst) || !Array.isArray(n) ||
     dst === model || dst === view || n === model || n === view || dst === n
@@ -36,9 +40,14 @@ function prepareMatrices(backend, camera, o, c) {
 }
 
 function writeUniforms(p, shader, array, base) {
-  for (const [key, { slot, n, type, array: isArray }] of p.uniforms) {
+  for (let field = 0; field < p.fields.length; field++) {
+    const { key, slot, n, type, array: isArray } = p.fields[field];
     const value = shader.uniforms[key]?.value;
     const index = (slot - base) * 4;
+    if (!isArray && type === 'float' && typeof value === 'number') {
+      array[index] = value;
+      continue;
+    }
     if (type === 'mat4') {
       if (ArrayBuffer.isView(value) || typeof value?.[0] === 'number') {
         requireValue(value.length === n * 16, 'invalid mat4 uniform ' + key);
@@ -156,6 +165,9 @@ export class TargetCommands {
     // unchanged: arrays, colors and getter-backed values are live.
     // A resized target gets a new attachment record, hence a new table.
     const stream = !preserve && !mixed && backend.target_draw_compact ? (attachment ?? this) : null;
+    // Keep the number of synchronous matrix callbacks bounded for large
+    // scenes while covering small shader and overlay passes.
+    const nativeMatrices = !clip && stream && objects.length <= 16 && backend.target_matrices;
     const previous = stream && this.#draws.get(stream);
     const next = stream ? [] : null;
     let expanded = 4,
@@ -219,8 +231,7 @@ export class TargetCommands {
       }
       data.fill(0, stream && !clip ? offset + 41 : used, end);
       used = end;
-      const packed = !clip && stream && objects.length === 1 && backend.target_matrices &&
-        prepareMatrices(backend, camera, o, c);
+      const packed = nativeMatrices && prepareMatrices(backend, camera, o, c);
       if (packed) data.set(packed, offset);
       else if (!clip) {
         o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
@@ -240,7 +251,7 @@ export class TargetCommands {
         eye.toArray(data, offset + 80);
         data[offset + 83] = target?.height ?? canvas.height;
       }
-      if (p.uniforms.size)
+      if (p.fields.length)
         writeUniforms(p, shader, data.subarray(offset + (stream && !clip ? 41 : 0), end), stream ? 21 : 0);
       const old = previous?.[calls];
       let dirty =

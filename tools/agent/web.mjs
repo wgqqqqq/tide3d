@@ -40,6 +40,15 @@ export async function boot(config) {
       const open = async () => {
         backend = await connect(canvas);
         if (config?.queueProbe === 'immediate') backend.group_passes = undefined;
+        if (config?.queueProbe === 'split') {
+          // Isolate the canvas handoff on the same Wasm build. Keep grouping
+          // filters but submit the accepted offscreen prefix before display.
+          const draw = backend.target_draw.bind(backend);
+          backend.target_draw = (id, w, h, commands, data) => {
+            if (!id && backend.group_passes(false)) backend.group_passes(true);
+            return draw(id, w, h, commands, data);
+          };
+        }
         return backend;
       };
       if (!(config?.paced || config?.trace || probe) || !globalThis.GPUAdapter) return open();

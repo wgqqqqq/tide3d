@@ -468,8 +468,10 @@ test('shared component edits and candidate changes keep unrelated members on the
   assert.equal(result.frameInputInvalidations, 0);
   assert.equal(host.layoutSize, 0);
   b.emissive.setHex(0);
-  assert.equal(draw().materialSlots, 1);
-  assert.equal(draw().frameScanned, 2);
+  const merged = draw();
+  assert.equal(merged.materialSlots, 1);
+  assert.equal(merged.frameScanned, 2);
+  assert.equal(draw().frameReused, 127);
   for (let i = 20; i < 64; i++) objects[i].visible = false;
   const full = draw();
   assert.equal(full.frameReused, 0);
@@ -525,16 +527,16 @@ test('guarded and live owners share one batch through culling, re-entry and disp
   host.result = Uint32Array.of((12 << 1) | 1);
   assert.equal(draw().culled, 0);
   host.result = true;
-  assert.equal(draw().frameReused, 31);
+  assert.equal(draw().frameReused, 32);
   assert.equal(other._listeners.dispose.length, 2);
   late();
   assert.deepEqual(host.removed, []);
   other.dispose();
   assert.equal(host.removed.length, 1);
   assert.equal(draw().geometryUploads, 1);
-  // Both the edited material and the disposed material are now live.
-  assert.equal(draw().frameCaptured, 30);
-  assert.equal(draw().frameReused, 30);
+  // Only the disposed material stays live. The edited tint has rejoined.
+  assert.equal(draw().frameCaptured, 31);
+  assert.equal(draw().frameReused, 31);
   live.dispose();
   assert.equal(host.removed.length, 2);
   assert.equal(draw().geometryUploads, 1);
@@ -655,4 +657,57 @@ test('prepared rows release on geometry or material replacement and reject stale
   assert.equal(host.removed.length, 2);
   fresh.dispose();
   assert.equal(host.removed.length, 3);
+});
+
+test('a retained multi-span owner set admits and then releases a new live material', (t) => {
+  const first = new T.MeshStandardMaterial();
+  const last = first.clone(), newcomer = first.clone();
+  const { draw, sync, host, objects } = nativeScene([first], 260);
+  t.after(() => sync.dispose());
+  objects[258].material = last;
+  objects[154].material = newcomer;
+  objects[154].visible = false;
+  draw();
+  assert.equal(draw().frameCaptured, 259);
+  draw();
+  assert.equal(draw().framePreparedInstances, 259);
+  // A new vertex upload must not drop the batch's existing subscriptions.
+  objects[0].geometry.attributes.position.needsUpdate = true;
+  assert.equal(draw().geometryUploads, 1);
+  assert.equal(first._listeners.dispose.length, 2);
+  assert.equal(last._listeners.dispose.length, 2);
+  objects[154].visible = true;
+  const mixed = draw();
+  assert.equal(mixed.frameScanned, 1);
+  assert.equal(mixed.framePreparedInstances, 0);
+  assert.equal(newcomer._listeners.dispose.length, 1);
+  assert.equal(first._listeners.dispose.length, 2);
+  assert.equal(last._listeners.dispose.length, 2);
+  assert.deepEqual(host.primary, objects.map((o) => o.id));
+  objects[154].visible = false;
+  draw();
+  assert.equal(draw().framePreparedInstances, 259);
+  newcomer.dispose();
+  assert.deepEqual(host.removed, []);
+  last.dispose();
+  assert.equal(host.removed.length, 1);
+  assert.equal(draw().geometryUploads, 1);
+});
+
+test('dense color fallback leaves unrelated same-value writes eligible for recapture', (t) => {
+  const stable = new T.MeshStandardMaterial({ color: 0x8f55ab });
+  const animated = stable.clone();
+  const { draw, sync } = nativeScene([stable, animated], 64);
+  t.after(() => sync.dispose());
+  draw();
+  assert.equal(draw().frameCaptured, 64);
+  animated.emissive.setHex(0x271195);
+  stable.color.setHex(0x8f55ab);
+  assert.equal(draw().frameInputInvalidations, 1);
+  assert.equal(draw().frameCaptured, 32);
+  animated.emissive.setHex(0);
+  const mixed = draw();
+  assert.equal(mixed.frameReused, 32);
+  assert.equal(mixed.frameScanned, 32);
+  assert.equal(mixed.materialSlots, 1);
 });

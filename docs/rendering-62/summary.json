@@ -1,0 +1,121 @@
+{
+  "macos": [
+    {
+      "engineId": "f3a07954669e524c01a6d7293012420af4c6910ba03da438eb0f64aa83965160",
+      "buildId": "f20c64ba787c1f2ea06130edee5feffd937c47ece9ce3e70e502ae8777e81744",
+      "fps": [
+        568.66648,
+        661.27181,
+        596.83981,
+        657.92744,
+        673.38809,
+        665.40982
+      ],
+      "medianFps": 659.5996250000001,
+      "cpuP50Ms": 1.3530000000000002,
+      "cpuP95Ms": 1.8315000000000001,
+      "cpuMeanMs": 1.50915,
+      "throttleMs": 0.000255
+    },
+    {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "b2ddeb9ab0fd5c747a864823a186a9be3250253319b72ee3c9e1705f1e13b141",
+      "fps": [
+        832.02496,
+        808.18621,
+        774.41392,
+        834.75321,
+        790.02956,
+        743.7791
+      ],
+      "medianFps": 799.1078849999999,
+      "cpuP50Ms": 1.092,
+      "cpuP95Ms": 1.4515,
+      "cpuMeanMs": 1.2367650000000001,
+      "throttleMs": 0.00303
+    }
+  ],
+  "web": [
+    {
+      "engineId": "f3a07954669e524c01a6d7293012420af4c6910ba03da438eb0f64aa83965160",
+      "buildId": "f20c64ba787c1f2ea06130edee5feffd937c47ece9ce3e70e502ae8777e81744",
+      "fps": [
+        870.19318,
+        852.94638,
+        905.50441,
+        896.74419,
+        883.91711,
+        891.60192
+      ],
+      "medianFps": 887.759515,
+      "cpuP50Ms": 0.4,
+      "cpuP95Ms": 0.8500000000000001,
+      "cpuMeanMs": 0.54533,
+      "throttleMs": 0.576035
+    },
+    {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "b2ddeb9ab0fd5c747a864823a186a9be3250253319b72ee3c9e1705f1e13b141",
+      "fps": [
+        903.46767,
+        934.65193,
+        934.47072,
+        870.0361,
+        846.65379,
+        907.89226
+      ],
+      "medianFps": 905.679965,
+      "cpuP50Ms": 0.4,
+      "cpuP95Ms": 0.8,
+      "cpuMeanMs": 0.5246900000000001,
+      "throttleMs": 0.5722
+    }
+  ],
+  "queue": [
+    {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "b2ddeb9ab0fd5c747a864823a186a9be3250253319b72ee3c9e1705f1e13b141",
+      "queueProbe": "immediate",
+      "queueSubmits": 2411,
+      "fps": [
+        847.84521,
+        876.36364
+      ],
+      "medianFps": 862.104425,
+      "cpuP50Ms": 0.4,
+      "cpuP95Ms": 0.8500000000000001,
+      "cpuMeanMs": 0.5506249999999999,
+      "throttleMs": 0.5996900000000001
+    },
+    {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "b2ddeb9ab0fd5c747a864823a186a9be3250253319b72ee3c9e1705f1e13b141",
+      "queueProbe": "split",
+      "queueSubmits": 1447,
+      "fps": [
+        868.31202,
+        872.55612
+      ],
+      "medianFps": 870.43407,
+      "cpuP50Ms": 0.4,
+      "cpuP95Ms": 0.8500000000000001,
+      "cpuMeanMs": 0.542325,
+      "throttleMs": 0.5963700000000001
+    },
+    {
+      "engineId": "46c3d3cfaeb5f6e1694e20ac56d7614559bab29a60906cedf7148138db16d597",
+      "buildId": "b2ddeb9ab0fd5c747a864823a186a9be3250253319b72ee3c9e1705f1e13b141",
+      "queueProbe": "grouped",
+      "queueSubmits": 965,
+      "fps": [
+        897.07798,
+        904.14556
+      ],
+      "medianFps": 900.61177,
+      "cpuP50Ms": 0.35,
+      "cpuP95Ms": 0.75,
+      "cpuMeanMs": 0.5029,
+      "throttleMs": 0.5980300000000001
+    }
+  ]
+}

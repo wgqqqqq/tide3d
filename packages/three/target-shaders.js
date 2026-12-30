@@ -4,6 +4,9 @@ import { SRGBColorSpace } from './three.core.js';
 import { shaderSampling } from './texture-sampling.js';
 import { requireValue } from './target-validation.js';
 
+// The seven source switches are bounded. Keep GLSL strings only, never
+// a material, color or texture from a previous draw.
+const basicSources = [];
 export function basic(m, instanced, screen, colored, samples) {
   // The linear output of an sRGB UI texture must be encoded once when
   // composing directly to the display. Intermediate targets stay linear.
@@ -11,13 +14,19 @@ export function basic(m, instanced, screen, colored, samples) {
     screen &&
     (m.map?.isRenderTargetTexture ||
       (m.toneMapped === false && m.map?.colorSpace === SRGBColorSpace));
-  return {
-    uniforms: {
-      tint: { value: m.color },
-      opacity: { value: m.opacity },
-      map: { value: m.map },
-      cutoff: { value: m.alphaTest },
-    },
+  const uniforms = {
+    tint: { value: m.color },
+    opacity: { value: m.opacity },
+    map: { value: m.map },
+    cutoff: { value: m.alphaTest },
+  };
+  const mapped = !!uniforms.map.value;
+  const alpha = uniforms.cutoff.value > 0;
+  const coverage = alpha && m.alphaToCoverage && samples === 4;
+  const premultiply = m.premultipliedAlpha;
+  const key = (instanced ? 1 : 0) | (colored ? 2 : 0) | (mapped ? 4 : 0) |
+    (alpha ? 8 : 0) | (coverage ? 16 : 0) | (encode ? 32 : 0) | (premultiply ? 64 : 0);
+  const source = basicSources[key] ??= {
     vertexShader:
       (colored ? 'varying vec3 vInstance;' : '') +
       'varying vec2 vUv; void main(){vUv=uv;' +
@@ -28,13 +37,13 @@ export function basic(m, instanced, screen, colored, samples) {
     fragmentShader:
       (colored ? 'varying vec3 vInstance;' : '') +
       'varying vec2 vUv;uniform vec3 tint;uniform float opacity;' +
-      (m.map ? 'uniform sampler2D map;' : '') +
-      (m.alphaTest > 0 ? 'uniform float cutoff;' : '') +
+      (mapped ? 'uniform sampler2D map;' : '') +
+      (alpha ? 'uniform float cutoff;' : '') +
       'void main(){vec4 pixel=vec4(tint,opacity)' +
       (colored ? '*vec4(vInstance,1.0)' : '') +
-      (m.map ? '*texture2D(map,vUv)' : '') +
-      (m.alphaTest > 0
-        ? m.alphaToCoverage && samples === 4
+      (mapped ? '*texture2D(map,vUv)' : '') +
+      (alpha
+        ? coverage
           ? ';pixel.a=smoothstep(cutoff,cutoff+max(1e-6,fwidth(pixel.a)),pixel.a);if(pixel.a<=0.0) discard'
           : ';if(pixel.a<cutoff) discard'
         : '') +
@@ -42,9 +51,10 @@ export function basic(m, instanced, screen, colored, samples) {
         ? ';vec3 c=max(pixel.rgb,vec3(0.0));vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;' +
           'pixel.rgb=mix(c*12.92,high,step(vec3(0.0031308),c))'
         : '') +
-      (m.premultipliedAlpha ? ';pixel.rgb*=pixel.a' : '') +
+      (premultiply ? ';pixel.rgb*=pixel.a' : '') +
       ';gl_FragColor=pixel;}',
   };
+  return { uniforms, vertexShader: source.vertexShader, fragmentShader: source.fragmentShader };
 }
 export const widths = { float: 1, vec2: 2, vec3: 3, vec4: 4 };
 const swizzle = { float: '.x', vec2: '.xy', vec3: '.xyz', vec4: '' };

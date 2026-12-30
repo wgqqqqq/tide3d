@@ -5,6 +5,7 @@ use std::{cell::RefCell, rc::Rc};
 use tide3d::{scene_state::SceneState, simulation::Simulation};
 
 mod delivery;
+mod particles;
 mod partition;
 mod regions;
 type Renderer = std::rc::Weak<RefCell<super::Host>>;
@@ -14,6 +15,7 @@ fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
     bind_renderer(api, Renderer::default())
 }
 pub(super) fn bind_renderer<'js>(api: &Object<'js>, host: Renderer) -> rquickjs::Result<()> {
+    api.set("stepParticles", Func::from(particles::step))?;
     api.set(
         "createSimulation",
         Func::from(move |ctx: Ctx<'js>| create(ctx, host.clone())),

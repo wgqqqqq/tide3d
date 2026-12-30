@@ -105,6 +105,10 @@ impl Surface {
             self.config.height = 0;
             return;
         }
+        // A WebGPU limits query reads the full set of device properties from JS.
+        if !self.reconfigure && (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
         let limit = self.device.limits().max_texture_dimension_2d;
         let scale = f64::from(limit) / f64::from(width.max(height).max(limit));
         let width = ((f64::from(width) * scale).round() as u32).max(1);
@@ -121,6 +125,17 @@ impl Surface {
     /// Returns true only if a frame has been submitted to the WebGPU queue.
     pub fn draw(
         &mut self,
+        record: impl FnOnce(Frame<'_>) -> Result<(), String>,
+    ) -> Result<bool, JsValue> {
+        self.draw_with_passes(&mut None, record)
+    }
+
+    /// Append the canvas pass to an offscreen encoder on this device.
+    /// Take it only on success. On a skipped frame or error the caller can
+    /// still submit prior work. Validate before recording any canvas commands.
+    pub fn draw_with_passes(
+        &mut self,
+        passes: &mut Option<gpu::CommandEncoder>,
         record: impl FnOnce(Frame<'_>) -> Result<(), String>,
     ) -> Result<bool, JsValue> {
         use gpu::CurrentSurfaceTexture as Texture;
@@ -157,17 +172,18 @@ impl Surface {
             Texture::Validation => return Err(error("WebGPU rejected the canvas configuration.")),
         };
         let target = frame.texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let encoder =
+            passes.get_or_insert_with(|| self.device.create_command_encoder(&Default::default()));
         record(Frame {
             device: &self.device,
             queue: &self.queue,
             target: &target,
             format: self.config.format,
             size,
-            encoder: &mut encoder,
+            encoder,
         })
         .map_err(error)?;
-        self.queue.submit([encoder.finish()]);
+        self.queue.submit([passes.take().unwrap().finish()]);
         self.queue.present(frame);
         Ok(true)
     }
