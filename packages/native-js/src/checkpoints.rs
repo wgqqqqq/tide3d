@@ -1,6 +1,6 @@
 //! Probe-driven captures share one file contract on a window and offscreen.
 //! The offscreen loop never creates an event loop or a presentation surface.
-use crate::{NativeScene, Stats};
+use crate::{NativeScene, OffscreenFrames, Stats};
 use std::{fs, path::Path};
 use tide3d::{Frame, wgpu as gpu};
 
@@ -10,6 +10,7 @@ pub struct Capture<'a> {
     pub texture: &'a gpu::Texture,
     pub surface: bool,
     pub offscreen_frames: u64,
+    pub pending: &'a mut OffscreenFrames,
 }
 
 fn valid_label(tag: &str) -> bool {
@@ -21,7 +22,7 @@ fn valid_label(tag: &str) -> bool {
 impl Capture<'_> {
     /// Return true at the explicit final checkpoint, including a no-image one.
     pub fn record(
-        &self,
+        self,
         device: &gpu::Device,
         queue: &gpu::Queue,
         dir: &Path,
@@ -34,6 +35,7 @@ impl Capture<'_> {
                 return Err("Invalid capture label".into());
             }
             let pixels = tide3d_three::capture::readback(device, queue, self.texture, &|| {})?;
+            self.pending.drained();
             fs::write(dir.join(format!("{tag}.rgba")), pixels)?;
             let data = serde_json::json!({
                 "size":[self.texture.width(),self.texture.height()], "state":state, "draws":stats.draws,
@@ -80,7 +82,9 @@ pub fn offscreen(
     });
     let target = texture.create_view(&Default::default());
     let mut scene = NativeScene::new(device, queue, source, size.0, size.1)?;
+    let mut pending = OffscreenFrames::default();
     for tick in 0..limit {
+        pending.begin(device)?;
         let mut encoder = device.create_command_encoder(&Default::default());
         let stats = scene.draw(
             Frame {
@@ -93,11 +97,12 @@ pub fn offscreen(
             },
             f64::from(tick) * 1000. / 60.,
         )?;
-        queue.submit([encoder.finish()]);
+        pending.submitted(queue.submit([encoder.finish()]));
         let frame = Capture {
             texture: &texture,
             surface: false,
             offscreen_frames: u64::from(tick) + 1,
+            pending: &mut pending,
         };
         if frame.record(device, queue, dir, &scene, &stats)? {
             return Ok(());

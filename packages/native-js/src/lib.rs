@@ -7,9 +7,11 @@ pub mod agent;
 mod audio;
 mod canvas;
 pub mod checkpoints;
+mod frames;
 #[cfg(feature = "nsh")]
 pub mod nsh;
 pub use canvas::{PanelRasterizer, install_panel_rasterizer};
+pub use frames::OffscreenFrames;
 mod geometry;
 #[cfg(test)]
 mod heap_probe;

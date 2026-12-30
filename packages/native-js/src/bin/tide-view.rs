@@ -21,7 +21,7 @@ mod desktop {
         Frame,
         wgpu::{self as gpu, CurrentSurfaceTexture as Image},
     };
-    use tide3d_js::NativeScene;
+    use tide3d_js::{NativeScene, OffscreenFrames};
     use winit::{
         application::ApplicationHandler,
         dpi::{LogicalSize, PhysicalSize},
@@ -103,6 +103,7 @@ mod desktop {
         surface_replay: bool,
         // Desktop capture only. A covered Metal window has no drawable.
         offscreen: Option<gpu::Texture>,
+        pending_offscreen: OffscreenFrames,
         next_draw: Option<Instant>,
         offscreen_frames: u64,
         // Only surface replays collect this trace. Keep capture IO out of timings.
@@ -173,6 +174,7 @@ mod desktop {
                 record,
                 hidden: false,
                 offscreen: None,
+                pending_offscreen: OffscreenFrames::default(),
                 next_draw: Some(Instant::now() + Duration::from_millis(250)),
                 offscreen_frames: 0,
                 last_present: None,
@@ -275,6 +277,8 @@ mod desktop {
                 self.offscreen = None;
                 &frame.texture
             } else {
+                // Only covered recordings lack the surface's own backpressure.
+                self.pending_offscreen.begin(&self.device)?;
                 self.offscreen_frames += 1;
                 self.next_draw = Some(Instant::now() + Duration::from_millis(17));
                 self.offscreen.get_or_insert_with(|| {
@@ -314,7 +318,10 @@ mod desktop {
                 )
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             let drawn = acquire.map(|_| Instant::now());
-            self.queue.submit([encoder.finish()]);
+            let submission = self.queue.submit([encoder.finish()]);
+            if image.is_none() {
+                self.pending_offscreen.submitted(submission);
+            }
             let submitted = acquire.map(|_| Instant::now());
             // Opt-in verification includes overlays and records which target was
             // sampled. Normal play never polls the probe or draws when hidden.
@@ -323,6 +330,7 @@ mod desktop {
                     texture,
                     surface: image.is_some(),
                     offscreen_frames: self.offscreen_frames,
+                    pending: &mut self.pending_offscreen,
                 };
                 if capture.record(&self.device, &self.queue, dir, scene, &stats)? {
                     event_loop.exit();

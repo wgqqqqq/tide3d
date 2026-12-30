@@ -1,7 +1,44 @@
-//! Bounded headless rendering of a trusted JS bundle. Commands on stdin specify
-//! frame count, drain interval and target Hz (0 for unconstrained submission).
+//! Headless rendering of a trusted JS bundle. One JSON array per stdin line:
+//! `[frames, drain interval, target Hz (0 = unpaced), optional in-flight limit]`.
+//! Omitting the limit or passing 0 retains unrestricted submission between
+//! drains. An interval of 1 always waits for each submitted frame to finish.
+//! starts records elapsed time after pacing and the oldest-fence check.
+//! throttleMs measures just that check (including its wait), outside submit.
+//! Total ms includes the final drain. peakTracked counts unconfirmed fences,
+//! not active GPU commands. It stays zero when tracking is disabled.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+use std::time::Duration;
+
 #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
 fn main() {}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+fn command(line: &str) -> Result<[u32; 4], Box<dyn std::error::Error>> {
+    let mut values: Vec<u32> = serde_json::from_str(line)?;
+    if values.len() == 3 {
+        values.push(0);
+    }
+    let args: [u32; 4] = values
+        .try_into()
+        .map_err(|_| "expected [frames, drain, hz, maxInFlight?]")?;
+    if args[0] == 0 || args[1] == 0 {
+        return Err("expected positive frames and drain".into());
+    }
+    Ok(args)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+fn next_deadline(last: Duration, now: Duration, hz: u32, bounded: bool) -> Duration {
+    let rate = f64::from(hz);
+    if !bounded {
+        // Preserve the original nearest-slot schedule for comparison.
+        return Duration::from_secs_f64(((now.as_secs_f64() * rate).round() + 1.) / rate);
+    }
+    // Allow small sleep overshoots to cancel out. After a late frame, rebase
+    // on its actual start rather than issuing a burst of missed ticks.
+    let period = Duration::from_secs_f64(1. / rate);
+    (last + period).max(now + period - period / 16)
+}
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -10,10 +47,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         env, fs,
         io::{self, BufRead, Write},
         thread,
-        time::{Duration, Instant},
+        time::Instant,
     };
     use tide3d::{Frame, wgpu as gpu};
-    use tide3d_js::NativeScene;
+    use tide3d_js::{NativeScene, OffscreenFrames};
     use tide3d_three::capture::{FORMAT, SIZE, readback};
 
     let args: Vec<_> = env::args().skip(1).collect();
@@ -51,25 +88,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     io::stdout().flush()?;
     let mut tick = 0u64;
     for line in io::stdin().lock().lines() {
-        let [frames, drain, hz]: [u32; 3] = serde_json::from_str(&line?)?;
-        if frames == 0 || drain == 0 {
-            return Err("expected positive frames and drain".into());
-        }
+        let [frames, drain, hz, limit] = command(&line?)?;
+        let mut pending = OffscreenFrames::new(limit as usize);
+        let mut peak_tracked = 0;
+        let mut throttle = Vec::with_capacity(frames as usize);
         let mut begin = Vec::with_capacity(frames as usize);
         let mut submit = Vec::with_capacity(frames as usize);
         let mut groups = Vec::new();
         let mut draws = 0;
         let start = Instant::now();
-        let mut next = 0u64;
+        let mut next = Duration::ZERO;
         for i in 0..frames {
-            if hz > 0 {
-                let deadline = Duration::from_secs_f64(next as f64 / hz as f64);
-                thread::sleep(deadline.saturating_sub(start.elapsed()));
+            if hz > 0
+                && let Some(delay) = next.checked_sub(start.elapsed())
+            {
+                thread::sleep(delay);
             }
+            let check = Instant::now();
+            let checked = pending.begin(&device)?;
             let frame_start = Instant::now();
-            let t = frame_start.duration_since(start).as_secs_f64();
-            begin.push(t * 1000.);
-            next = next.max((t * hz as f64).round() as u64) + 1;
+            throttle.push(if checked {
+                frame_start.duration_since(check).as_secs_f64() * 1000.
+            } else {
+                0.
+            });
+            let t = frame_start.duration_since(start);
+            begin.push(t.as_secs_f64() * 1000.);
+            if hz > 0 {
+                next = next_deadline(next, t, hz, limit > 0);
+            }
             let mut encoder = device.create_command_encoder(&Default::default());
             let stats = scene.draw(
                 Frame {
@@ -84,10 +131,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             draws += stats.draws;
             tick += 1;
-            queue.submit([encoder.finish()]);
+            pending.submitted(queue.submit([encoder.finish()]));
             submit.push(frame_start.elapsed().as_secs_f64() * 1000.);
+            peak_tracked = peak_tracked.max(pending.tracked());
             if (i + 1) % drain == 0 || i + 1 == frames {
                 device.poll(gpu::PollType::wait_indefinitely())?;
+                pending.drained();
                 groups.push(start.elapsed().as_secs_f64() * 1000.);
             }
         }
@@ -97,9 +146,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!(
             "{}",
-            json!({"ms":ms,"starts":begin,"submit":submit,"groups":groups,"draws":draws})
+            json!({
+                "ms":ms, "starts":begin, "submit":submit, "groups":groups, "draws":draws,
+                "maxInFlight":limit, "peakTracked":peak_tracked, "throttleMs":throttle,
+            })
         );
         io::stdout().flush()?;
     }
     Ok(())
+}
+
+#[cfg(all(
+    test,
+    not(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
+))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_flight_limit_is_independent_of_drain_interval() {
+        assert_eq!(command("[4,1,0]").unwrap(), [4, 1, 0, 0]);
+        assert_eq!(command("[4,1,0,2]").unwrap(), [4, 1, 0, 2]);
+        assert_eq!(command("[4,4,60,2]").unwrap(), [4, 4, 60, 2]);
+        for invalid in ["[4,1]", "[0,4,60]", "[4,0,60]", "[4,1,0,-1]", "[4,1,0,1,1]"] {
+            assert!(command(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn missed_deadlines_rebase_without_replaying_lost_slots() {
+        let ms = Duration::from_millis;
+        assert_eq!(next_deadline(ms(20), ms(21), 50, true), ms(40));
+        let start = ms(189);
+        let next = next_deadline(ms(20), start, 50, true);
+        assert!(next >= start + ms(18));
+        assert_eq!(next_deadline(next, next, 50, true), next + ms(20));
+        assert_eq!(next_deadline(ms(20), start, 50, false), ms(200));
+    }
 }
