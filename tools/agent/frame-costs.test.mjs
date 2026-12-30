@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { frameCosts } from './frame-costs.mjs';
+import { bridgeCosts, frameCosts, pipelineCosts } from './frame-costs.mjs';
 
 test('costs account for coincident CPU and wait samples with scoped uploads', () => {
   const profile = {
@@ -32,4 +32,34 @@ test('costs account for coincident CPU and wait samples with scoped uploads', ()
   assert.throws(() =>
     frameCosts({ ...profile, queueMs: profile.cpuMs, callbackMs: [2, 1, 1, 4, 1] }, 0),
   );
+});
+
+test('bounded throughput counts startup and final drain exactly once', () => {
+  const p = {
+    starts: [0, 1, 4],
+    cpuMs: { samples: [1, 2, 2] },
+    pipeline: {
+      maxInFlight: 2,
+      peakTracked: 2,
+      checks: 1,
+      throttleMs: 1,
+      drainMs: 4,
+      elapsedMs: 10,
+    },
+  };
+  assert.equal(pipelineCosts(p).framesPerSecond, 300);
+  assert.deepEqual(pipelineCosts(p).startIntervalMs, { p50: 1, p95: 3 });
+  assert.throws(() => pipelineCosts({ ...p, queueMs: p.cpuMs }));
+  assert.throws(() => pipelineCosts({ ...p, pipeline: { ...p.pipeline, elapsedMs: 9 } }));
+  assert.throws(() => pipelineCosts({ ...p, pipeline: { ...p.pipeline, peakTracked: 3 } }));
+});
+
+test('bridge breakdown conserves every callback and excludes startup from averages', () => {
+  const row = { rustMs: 1, remainderMs: 2, calls: 3, groups: { tree: { ms: 1, calls: 3 } } };
+  const p = { callbackMs: [6, 3], bridge: [{ ...row, remainderMs: 5 }, row] };
+  const result = bridgeCosts(p, 1);
+  assert.deepEqual(result.groups, row.groups);
+  assert.equal(result.remainderMs, 2);
+  assert.throws(() => bridgeCosts({ ...p, callbackMs: [6, 4] }, 1));
+  assert.throws(() => bridgeCosts({ ...p, bridge: [row, { ...row, calls: 0 }] }, 0));
 });

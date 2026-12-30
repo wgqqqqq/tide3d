@@ -1,4 +1,6 @@
-import { Vector3 } from '@tide3d/three';
+import { Object3D, Vector3 } from '@tide3d/three';
+
+const traversal = Object3D.prototype.traverse;
 
 // SceneState v1 uses positive, exactly representable Float32 IDs. Never recycle
 // a number in the same game: a detached object may return after many levels.
@@ -6,6 +8,7 @@ import { Vector3 } from '@tide3d/three';
 export class ObjectIds {
   #ids = new WeakMap();
   #next = 1;
+  #registered = new WeakSet();
 
   live() {
     if (!this.#ids) throw Error('Scene identity disposed');
@@ -14,6 +17,29 @@ export class ObjectIds {
   get(object) {
     this.live();
     return this.#ids.get(object);
+  }
+
+  // Only a complete native transform order covers *all* potential owners,
+  // including hidden nodes and groups without a draw. The weak key dies
+  // with the transform subscription, even when a level is never drawn again.
+  preflight(root, report) {
+    const batch = globalThis.__tideHost?.materialPreflight;
+    if (!batch) return false;
+    this.live();
+    const owner = root.__tideHandle?.owner;
+    const nodes = owner?.nodes;
+    if (!nodes || nodes[0] !== root || owner.branches.length) return false;
+    const known = this.#registered.has(nodes);
+    // A getter can add or detach a branch during validation. Publish issues
+    // only if the original owner survives, otherwise redo the public walk.
+    let issues;
+    const record = (...issue) => (issues ??= []).push(issue);
+    if (!batch(nodes, traversal, known, this.#ids, this.#ids.has, (o) => this.id(o), record))
+      return false;
+    if (owner.nodes !== nodes) return false;
+    if (!known) this.#registered.add(nodes);
+    if (issues) for (const issue of issues) report(...issue);
+    return true;
   }
 
   // Preflight still sees hidden subtrees and newly attached materials in
@@ -41,7 +67,7 @@ export class ObjectIds {
   }
 
   dispose() {
-    this.#ids = undefined;
+    this.#ids = this.#registered = undefined;
   }
 }
 

@@ -2,10 +2,8 @@
 //! single list per tree, replace it on a layout change and send just the
 //! current camera and optional shadow planes on subsequent frames.
 use super::render::State;
-use rquickjs::{
-    Exception, IntoJs, Object, TypedArray,
-    function::{Func, Opt},
-};
+use crate::bridge_profile::Validation as Func;
+use rquickjs::{Exception, IntoJs, Object, TypedArray, function::Opt};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::{
     render_world::{FrameMember, update_frame},

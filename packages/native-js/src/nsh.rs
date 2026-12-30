@@ -152,14 +152,13 @@ impl Session {
     ) -> Result<Output, String> {
         let mut startup_ms = None;
         if self.scene.is_none() {
-            let (w, h) = frame.size;
             let scene = NativeScene::new_configured(
                 frame.device,
                 frame.queue,
                 source,
-                w,
-                h,
+                frame.size,
                 None,
+                false,
                 configure,
             )?;
             let to_ui = self.event.clone();

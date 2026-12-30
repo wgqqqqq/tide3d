@@ -6,13 +6,16 @@ mod extraction;
 mod frame;
 #[path = "tree/instances.rs"]
 mod instances;
+#[path = "tree/materials.rs"]
+mod materials;
 #[path = "tree/render.rs"]
 mod render;
 #[path = "tree/resident.rs"]
 mod resident;
 #[path = "tree/scan.rs"]
 mod scan;
-use rquickjs::{Ctx, Exception, Function, Object, TypedArray, Value, function::Func};
+use crate::bridge_profile::Tree as Func;
+use rquickjs::{Ctx, Exception, Function, Object, TypedArray, Value};
 use std::cell::RefCell;
 use tide3d::transform_tree::{Transform, TransformTree};
 
@@ -24,6 +27,10 @@ pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {
 }
 
 pub(crate) fn bind_host(api: &Object<'_>, host: HostRef) -> rquickjs::Result<()> {
+    api.set(
+        "materialPreflight",
+        crate::bridge_profile::Preflight::from(materials::preflight),
+    )?;
     api.set(
         "createTransformTree",
         Func::from(move |ctx| create(ctx, host.clone())),

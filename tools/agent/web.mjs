@@ -31,7 +31,8 @@ export async function boot(config) {
     init() {},
     decodeSample,
     async connect(canvas) {
-      if (!(config?.paced || config?.trace) || !globalThis.GPUAdapter) return (backend = await connect(canvas));
+      if (!(config?.paced || config?.trace) || !globalThis.GPUAdapter)
+        return (backend = await connect(canvas));
       // Read the device used for this canvas, without requesting a second adapter.
       const request = GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice = async function (...args) {
@@ -56,24 +57,57 @@ export async function boot(config) {
   const cpu = [],
     queue = [],
     starts = [];
+  // Keep queue completion promises in submission order. A later promise
+  // covers every earlier pass. Always drain before snapshots and screenshots.
+  const depth = config.maxInFlight;
+  const pending = [];
+  let checks = 0,
+    peakTracked = 0,
+    throttleMs = 0;
+  const origin = performance.now();
   for (let i = 0; i < Math.max(config.frames, 1); i++) {
+    if (depth && pending.length === depth) {
+      const check = performance.now();
+      await pending.shift();
+      throttleMs += performance.now() - check;
+      checks++;
+    }
     if (config.paced) await new Promise(requestAnimationFrame);
     const before = performance.now();
-    if (tracing) starts.push(before);
+    if (tracing || depth) starts.push(before);
     globalThis.__tideDraw();
     cpu.push(performance.now() - before);
-    await backend.completion();
-    queue.push(performance.now() - before);
+    if (depth) {
+      pending.push(backend.completion());
+      peakTracked = Math.max(peakTracked, pending.length);
+    } else {
+      await backend.completion();
+      queue.push(performance.now() - before);
+    }
     if (uploads)
       uploads.push(backend.path() === 'Direct' ? Array.from(backend.frame_uploads()) : null);
   }
+  const startDrain = performance.now();
+  if (depth) await Promise.all(pending);
+  const done = performance.now();
   globalThis.__tideFinish();
   const report = globalThis.__tideReplayProbe;
   Object.assign(report.profile, {
     cpuMs: cpu,
-    queueMs: queue,
+    ...(depth
+      ? {
+          pipeline: {
+            maxInFlight: depth,
+            peakTracked,
+            checks,
+            throttleMs,
+            drainMs: done - startDrain,
+            elapsedMs: done - origin,
+          },
+        }
+      : { queueMs: queue }),
     ...(uploads && { frameUploads: uploads }),
-    ...(tracing && { starts: starts.map((t) => t - starts[0]) }),
+    ...((tracing || depth) && { starts: starts.map((t) => t - starts[0]) }),
     backend: 'WebGPU',
     adapter: adapter || backend.adapter(),
   });

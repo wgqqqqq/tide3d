@@ -1,5 +1,6 @@
 //! Interleave ordinary three.js attributes without calling getters per vertex.
-use rquickjs::{Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Uploads as Func;
+use rquickjs::{Exception, Object, TypedArray};
 use std::collections::HashMap;
 
 fn channel(v: f32, gain: f64) -> u32 {

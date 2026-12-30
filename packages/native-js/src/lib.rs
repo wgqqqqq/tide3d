@@ -5,6 +5,7 @@
 
 pub mod agent;
 mod audio;
+mod bridge_profile;
 mod canvas;
 pub mod checkpoints;
 mod frames;
@@ -29,10 +30,11 @@ mod targets;
 mod tree;
 mod visibility;
 
+use bridge_profile::{Draw, Materials, Uploads};
 use rquickjs::{
     CatchResultExt, Context, Ctx, Exception, Function, Object, Persistent, Runtime, TypedArray,
     Value,
-    function::{Flat, Func, Opt},
+    function::{Flat, Opt},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tide3d::{Frame, wgpu};
@@ -167,6 +169,7 @@ pub struct NativeScene {
     size: (u32, u32),
     game: bool,
     step_ms: f64,
+    bridge_profile: Option<bridge_profile::Profile>,
     startup_ms: [f64; 4],
     sample: Option<Vec<std::time::Instant>>,
 }
@@ -259,7 +262,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "uploadCanvas",
-        Func::from(
+        Uploads::from(
             move |id: u32,
                   vertices: TypedArray<f32>,
                   indices: TypedArray<u32>,
@@ -305,7 +308,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "mip_base",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   id: u32,
                   width: u32,
@@ -326,7 +329,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "environment_retain",
-        Func::from(move |ctx: Ctx| {
+        Materials::from(move |ctx: Ctx| {
             state
                 .borrow_mut()
                 .bridge
@@ -337,17 +340,17 @@ fn bind(
     let state = host.clone();
     api.set(
         "environment_bind",
-        Func::from(move |id: u32| state.borrow_mut().bridge.environment_bind(id)),
+        Materials::from(move |id: u32| state.borrow_mut().bridge.environment_bind(id)),
     )?;
     let state = host.clone();
     api.set(
         "environment_release",
-        Func::from(move |id: u32| state.borrow_mut().retire(Release::Probe(id))),
+        Materials::from(move |id: u32| state.borrow_mut().retire(Release::Probe(id))),
     )?;
     let state = host.clone();
     api.set(
         "environment_image",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   width: u32,
                   height: u32,
@@ -372,7 +375,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "projector_image",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx, width: u32, height: u32, pixels: TypedArray<u8>, srgb: bool| {
                 let bytes = pixels
                     .as_bytes()
@@ -392,7 +395,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "environment_sky",
-        Func::from(move |ctx: Ctx, inputs: TypedArray<f32>, sigma: f32| {
+        Uploads::from(move |ctx: Ctx, inputs: TypedArray<f32>, sigma: f32| {
             state
                 .borrow_mut()
                 .bridge
@@ -403,7 +406,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "environment_cube",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   side: u32,
                   pixels: TypedArray<u8>,
@@ -424,7 +427,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "environment_hdr",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   width: u32,
                   height: u32,
@@ -451,7 +454,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "environment_light",
-        Func::from(move |ctx: Ctx, intensity: f32, rotation: f32| {
+        Materials::from(move |ctx: Ctx, intensity: f32, rotation: f32| {
             state
                 .borrow_mut()
                 .bridge
@@ -462,7 +465,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "pbr_image",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx, id: u32, width: u32, height: u32, pixels: TypedArray<u8>| {
                 let bytes = pixels
                     .as_bytes()
@@ -478,7 +481,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "physical_maps",
-        Func::from(
+        Materials::from(
             move |ctx: Ctx, id: u32, images: TypedArray<u32>, params: TypedArray<f32>| {
                 state
                     .borrow_mut()
@@ -491,7 +494,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "pbr_ao",
-        Func::from(
+        Materials::from(
             move |id: u32,
                   rough: u32,
                   metal: u32,
@@ -510,7 +513,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "pbr_mips",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   id: u32,
                   width: u32,
@@ -531,7 +534,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "pbr_maps",
-        Func::from(
+        Materials::from(
             move |ctx: Ctx,
                   id: u32,
                   rough: u32,
@@ -550,7 +553,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "shade",
-        Func::from(
+        Materials::from(
             move |ctx: Ctx,
                   id: u32,
                   program: String,
@@ -572,14 +575,14 @@ fn bind(
         ),
     )?;
     targets::bind(&api, host)?;
-    api.set("decode", Func::from(decode))?;
-    api.set("decodeGLBImage", Func::from(decode_embedded_image))?;
+    api.set("decode", Uploads::from(decode))?;
+    api.set("decodeGLBImage", Uploads::from(decode_embedded_image))?;
     image::bind(&api, Rc::downgrade(host))?;
     api.set("adapterName", adapter)?;
     let state = host.clone();
     api.set(
         "upload",
-        Func::from(
+        Uploads::from(
             move |id: u32,
                   vertices: TypedArray<f32>,
                   indices: TypedArray<u32>,
@@ -610,7 +613,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "sync_autonomous",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   id: u32,
                   slot: u32,
@@ -632,7 +635,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "seek_autonomous",
-        Func::from(move |ctx: Ctx, id: u32, tick: u32| {
+        Uploads::from(move |ctx: Ctx, id: u32, tick: u32| {
             let mut host = state.borrow_mut();
             let n = host
                 .bridge
@@ -645,7 +648,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "sync",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   id: u32,
                   slot: u32,
@@ -665,7 +668,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "transform_setup",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx, id: u32, program: TypedArray<f64>, attributes: TypedArray<f64>| {
                 if program.as_raw().is_none() || attributes.as_raw().is_none() {
                     return Err(Exception::throw_message(&ctx, "Detached transform data"));
@@ -681,7 +684,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "transform_sync",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx, id: u32, slot: u32, parent: TypedArray<f32>, time: f64| {
                 if parent.as_raw().is_none() {
                     return Err(Exception::throw_message(&ctx, "Detached transform parent"));
@@ -699,7 +702,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "sync_channel",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx,
                   id: u32,
                   world: TypedArray<f32>,
@@ -718,7 +721,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "pose",
-        Func::from(
+        Uploads::from(
             move |ctx: Ctx, id: u32, rest: TypedArray<f32>, bones: TypedArray<f32>| {
                 state
                     .borrow_mut()
@@ -731,7 +734,7 @@ fn bind(
     let state = host.clone();
     api.set(
         "update_indices",
-        Func::from(move |ctx: Ctx, id: u32, indices: TypedArray<u32>| {
+        Uploads::from(move |ctx: Ctx, id: u32, indices: TypedArray<u32>| {
             state
                 .borrow_mut()
                 .bridge
@@ -742,27 +745,27 @@ fn bind(
     let state = host.clone();
     api.set(
         "renderer_available",
-        Func::from(move || !state.borrow().pending),
+        Draw::from(move || !state.borrow().pending),
     )?;
     let state = host.clone();
     api.set(
         "release_renderer",
-        Func::from(move || state.borrow_mut().retire(Release::Renderer)),
+        Draw::from(move || state.borrow_mut().retire(Release::Renderer)),
     )?;
     let state = host.clone();
     api.set(
         "residency",
-        Func::from(move || state.borrow().bridge.residency().to_vec()),
+        Draw::from(move || state.borrow().bridge.residency().to_vec()),
     )?;
     let state = host.clone();
     api.set(
         "remove",
-        Func::from(move |id: u32| state.borrow_mut().retire(Release::Batch(id))),
+        Draw::from(move |id: u32| state.borrow_mut().retire(Release::Batch(id))),
     )?;
     let state = host.clone();
     api.set(
         "render",
-        Func::from(
+        Draw::from(
             move |ctx: Ctx, view: TypedArray<f32>, palette: TypedArray<f32>| {
                 let mut host = state.borrow_mut();
                 if host.pending {
@@ -783,18 +786,18 @@ fn bind(
         ),
     )?;
     let state = host.clone();
-    api.set("path", Func::from(move || state.borrow().bridge.path()))?;
+    api.set("path", Draw::from(move || state.borrow().bridge.path()))?;
     let state = host.clone();
-    api.set("draws", Func::from(move || state.borrow().bridge.draws()))?;
+    api.set("draws", Draw::from(move || state.borrow().bridge.draws()))?;
     let state = host.clone();
     api.set(
         "instances",
-        Func::from(move || state.borrow().bridge.instances()),
+        Draw::from(move || state.borrow().bridge.instances()),
     )?;
     let state = host.clone();
     api.set(
         "dispatches",
-        Func::from(move || state.borrow().bridge.dispatches()),
+        Draw::from(move || state.borrow().bridge.dispatches()),
     )?;
     globals.set("__native", api)
 }
@@ -820,16 +823,45 @@ impl NativeScene {
         height: u32,
         storage_dir: Option<std::path::PathBuf>,
     ) -> Result<Self, String> {
-        Self::new_configured(device, queue, source, width, height, storage_dir, |_| {})
+        Self::new_configured(
+            device,
+            queue,
+            source,
+            (width, height),
+            storage_dir,
+            false,
+            |_| {},
+        )
+    }
+
+    /// Opt into per-step native callback timings when installing QuickJS bindings.
+    /// Passing false preserves the normal call path without per-call probes.
+    pub fn new_with_bridge_profile(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        source: &str,
+        width: u32,
+        height: u32,
+        enabled: bool,
+    ) -> Result<Self, String> {
+        Self::new_configured(
+            device,
+            queue,
+            source,
+            (width, height),
+            None,
+            enabled,
+            |_| {},
+        )
     }
 
     fn new_configured(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         source: &str,
-        width: u32,
-        height: u32,
+        (width, height): (u32, u32),
         storage_dir: Option<std::path::PathBuf>,
+        profile: bool,
         configure: impl FnOnce(&Runtime),
     ) -> Result<Self, String> {
         let start = std::time::Instant::now();
@@ -860,6 +892,9 @@ impl NativeScene {
             retired: Vec::new(),
             epoch: 0,
         }));
+        let bridge_profile = profile
+            .then(|| context.with(|ctx| bridge_profile::Profile::install(&ctx)))
+            .transpose()?;
         context.with(|ctx| {
             bind(
                 &ctx,
@@ -878,7 +913,7 @@ impl NativeScene {
                 ctx.globals()
                     .set(
                         "__tideMeasureNow",
-                        Func::from(move || start.elapsed().as_secs_f64() * 1000.),
+                        bridge_profile::Other::from(move || start.elapsed().as_secs_f64() * 1000.),
                     )
                     .map_err(|e| e.to_string())?;
             }
@@ -923,6 +958,7 @@ impl NativeScene {
             size: (width, height),
             game,
             step_ms: 0.,
+            bridge_profile,
             startup_ms,
             sample: None,
         })
@@ -986,6 +1022,15 @@ impl NativeScene {
     /// scene draw. Offscreen passes have independent renderers.
     pub fn draw_profile(&self) -> (f64, tide3d::driven::FrameGraph) {
         (self.step_ms, self.host.borrow().bridge.frame_graph())
+    }
+
+    /// Take the latest profiled QuickJS step once. Includes microtasks and
+    /// argument/result conversion inside native callbacks. JS getters called by
+    /// a binding are charged to it. Nested bindings are counted only once.
+    /// The remainder includes script, dispatch, GC and instrumentation overhead.
+    /// Host presentation, submission and GPU work are outside this interval.
+    pub fn take_bridge_profile(&mut self) -> Option<serde_json::Value> {
+        self.bridge_profile.as_mut()?.take()
     }
 
     /// Time 120 live draw callbacks after a 30-frame warmup. These intervals
@@ -1077,9 +1122,16 @@ impl NativeScene {
             self.call("__resize", frame.size)?;
         }
         self.record_frame();
+        if let Some(profile) = &mut self.bridge_profile {
+            profile.begin();
+        }
         let step = std::time::Instant::now();
-        self.call("__step", (time_ms,))?;
+        let result = self.call("__step", (time_ms,));
         self.step_ms = step.elapsed().as_secs_f64() * 1000.;
+        if let Some(profile) = &mut self.bridge_profile {
+            profile.finish(self.step_ms);
+        }
+        result?;
         let mut state = self.host.borrow_mut();
         let result = state.present(frame);
         state.finish();

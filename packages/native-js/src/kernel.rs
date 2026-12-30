@@ -1,6 +1,7 @@
 //! A JS handle owns the resident state. The renderer never retains the JS object.
 use crate::Host;
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Other as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) fn bind<'js>(api: &Object<'js>, renderer: &Rc<RefCell<Host>>) -> rquickjs::Result<()> {

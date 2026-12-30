@@ -887,3 +887,83 @@ test('render checks shared, hidden and replaced materials without relying on ver
   assert.deepEqual(draws, [0, -1]);
   game.dispose();
 });
+
+test('native material preflight shares game IDs and keeps diagnostic previews transient', () => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  scene.add(mesh);
+  const game = new Game({ scene, camera });
+  const owner = { nodes: [scene, mesh], branches: [] };
+  Object.defineProperty(scene, '__tideHandle', { value: { owner } });
+  const enrolled = [];
+  const renderer = { render() {} };
+  globalThis.__tideHost.materialPreflight = (nodes, traverse, known, ids, has, identify, report) => {
+    assert.equal(traverse, THREE.Object3D.prototype.traverse);
+    assert.equal(nodes, owner.nodes);
+    enrolled.push(known);
+    for (const node of nodes) {
+      if (!known && !has.call(ids, node)) identify(node);
+      const m = node.material;
+      if (!m) continue;
+      if (!has.call(ids, m)) identify(m);
+      if (m.opacity > 1) report(m, node, 'opacity', m.opacity);
+    }
+    return true;
+  };
+  try {
+    game.render(renderer);
+    assert.deepEqual([game.id(scene), game.id(mesh), game.id(mesh.material)], [1, 2, 3]);
+    mesh.material = new THREE.MeshStandardMaterial({ opacity: 2 });
+    assert.throws(() => game.render(renderer), /MAT_RANGE/);
+    assert.equal(game.diagnostics[0].materialId, 4);
+    assert.throws(() => game.render({
+      render() {
+        assert.equal(mesh.material.opacity, 1);
+        throw Error('draw failed');
+      },
+    }, { diagnostic: true }), /draw failed/);
+    assert.equal(mesh.material.opacity, 2);
+    assert.equal(game.snapshot().materials[0].id, 4);
+    assert.deepEqual(enrolled, [false, true, true]);
+    mesh.material.opacity = 1;
+    // Incomplete and released transform owners must use the public traversal.
+    const hidden = new THREE.Group();
+    hidden.visible = false;
+    hidden.material = { metalness: -1 };
+    scene.add(hidden);
+    owner.branches = [hidden];
+    assert.throws(() => game.render(renderer), /MAT_RANGE/);
+    owner.nodes = null;
+    assert.throws(() => game.render(renderer), /MAT_RANGE/);
+    assert.equal(game.diagnostics.at(-1).objectId, game.id(hidden));
+    scene.remove(hidden);
+    owner.branches = [];
+    owner.nodes = [scene, mesh];
+    game.render(renderer);
+    assert.deepEqual(enrolled, [false, true, true, false]);
+
+    // A getter retires the current order mid-batch. Its provisional issue
+    // must not leak, and the newly attached material must fail this draw.
+    const added = new THREE.Mesh(mesh.geometry, new THREE.MeshStandardMaterial({ roughness: 2 }));
+    const current = mesh.material;
+    Object.defineProperty(mesh, 'material', {
+      configurable: true,
+      get() {
+        Object.defineProperty(mesh, 'material', { value: current, writable: true });
+        scene.add(added);
+        owner.nodes = null;
+        return { opacity: 3 };
+      },
+    });
+    const before = game.diagnostics.length;
+    assert.throws(() => game.render(renderer), /MAT_RANGE/);
+    assert.equal(game.diagnostics.length, before + 1);
+    assert.equal(game.diagnostics.at(-1).objectId, game.id(added));
+    assert.equal(game.diagnostics.at(-1).evidence.property, 'roughness');
+  } finally {
+    delete globalThis.__tideHost.materialPreflight;
+    game.dispose();
+  }
+  assert.throws(() => game.id(mesh), /disposed/);
+});

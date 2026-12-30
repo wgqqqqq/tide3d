@@ -173,12 +173,22 @@ export interface TideFrameInfo {
   readonly extractionLayerEdits: number;
   /** Native candidates mapped back to JS references on this draw. */
   readonly extractionMapped: number;
+  /** Ordered insertions and removals delivered by native candidate deltas. */
+  readonly extractionChanges: number;
   /** Ordinary mesh inputs enrolled into a new native layout. */
   readonly frameCaptured: number;
   /** Members validated in Rust against live transforms and frusta. */
   readonly frameTests: number;
   /** Members reclassified after visibility or winding changes in a retained frame. */
   readonly frameChanges: number;
+  /** Candidate insertions and removals applied to a validated frame layout. */
+  readonly frameCandidateChanges: number;
+  /** Members moved to live classification after a tint or emissive edit. */
+  readonly frameLiveChanges: number;
+  /** Layouts discarded after a material, geometry or draw property change. */
+  readonly frameInputInvalidations: number;
+  /** Layouts discarded after the scene tree was rebound. */
+  readonly frameTopologyInvalidations: number;
   /** Retained frame validations that required full classification. */
   readonly frameFallbacks: number;
   /** Objects skipped by the JS classification loop this frame. */

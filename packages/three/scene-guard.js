@@ -317,7 +317,7 @@ function drawGeometry(g, watch) {
 // Pass one fresh Map and one invalidator for a block of draws that are
 // rebuilt and released together. Enrol each shared resource just once per
 // block. Only its first draw needs a residual check on a clean frame.
-export function watchDraw(object, invalidate, block) {
+export function watchDraw(object, invalidate, block, colorChange) {
   if (
     !object?.isMesh ||
     object.isInstancedMesh ||
@@ -333,7 +333,11 @@ export function watchDraw(object, invalidate, block) {
   const { material, geometry } = object;
   const token = { dirty: false, invalidate };
   const releases = [];
-  const watch = (o, keys) => observe(o, keys, token, releases);
+  // Only RGB component writes can use the scheduler's local invalidation.
+  // Replacing the color object or disposing a resource still dirties the
+  // entire guard, including any shared geometry that it enrolled.
+  const tint = colorChange ? { dirty: false, invalidate: colorChange } : token;
+  const watch = (o, keys) => observe(o, keys, keys === rgb ? tint : token, releases);
   const newMaterial = !block?.has(material);
   const newGeometry = !block?.has(geometry);
   function release() {

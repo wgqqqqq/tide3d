@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         time::{Duration, Instant},
     };
     use tide3d::{Frame, wgpu as gpu};
-    use tide3d_js::{NativeScene, agent};
+    use tide3d_js::{NativeScene, OffscreenFrames, agent};
     use tide3d_three::capture::{FORMAT, HEIGHT, SIZE, WIDTH, readback};
     let dir = PathBuf::from(env::args_os().nth(1).ok_or("expected run directory")?);
     let request: Value = serde_json::from_slice(&fs::read(dir.join("request.json"))?)?;
@@ -58,7 +58,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         let view = target.create_view(&Default::default());
         let device_ms = ms(start);
-        let mut scene = NativeScene::new(&device, &queue, &source, WIDTH, HEIGHT)?;
+        let mut scene = NativeScene::new_with_bridge_profile(
+            &device,
+            &queue,
+            &source,
+            WIDTH,
+            HEIGHT,
+            request["bridgeProfile"] == true,
+        )?;
+        let mut bridge = Vec::new();
         let count = request["frames"]
             .as_u64()
             .ok_or("missing frame count")?
@@ -69,7 +77,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut last = None;
         let paced = request["paced"] == true;
         let tracing = paced || request["trace"] == true;
-        let timing = tracing || request["frameCosts"] == true;
+        let timing = tracing || request["frameCosts"] == true || request["bridgeProfile"] == true;
+        // In throughput mode wait only for a free slot. No latency samples
+        // are emitted: a later fence check is not the completion timestamp.
+        let depth = match request.get("maxInFlight") {
+            None => 0,
+            Some(n) => match n.as_u64() {
+                Some(n @ 1..=3)
+                    if !tracing
+                        && request["colorTimestamps"] != true
+                        && request["bridgeProfile"] != true =>
+                {
+                    n as usize
+                }
+                _ => return Err("expected 1..=3 in-flight frames without tracing or pacing".into()),
+            },
+        };
+        let mut pending = OffscreenFrames::new(depth);
+        let mut peak = 0;
+        let mut throttle_ms = 0.;
+        let mut checks = 0usize;
         let track_uploads = tracing && request["renderPhases"] == true;
         let mut uploads = Vec::new();
         #[cfg(feature = "diagnostic-timestamps")]
@@ -95,8 +122,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if paced && index > 0 {
                 thread::sleep(deadline.saturating_duration_since(Instant::now()));
             }
+            if depth != 0 {
+                let throttle = Instant::now();
+                if pending.begin(&device)? {
+                    checks += 1;
+                    throttle_ms += ms(throttle);
+                }
+            }
             let before = Instant::now();
-            if tracing {
+            if tracing || depth != 0 {
                 starts.push(before.duration_since(origin).as_secs_f64() * 1000.);
             }
             if paced {
@@ -130,11 +164,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let stats = draw()?;
             let commands = encoder.finish();
             let submission = timing.then(Instant::now);
-            queue.submit([commands]);
+            let fence = queue.submit([commands]);
             let submitted = Instant::now();
             cpu.push(submitted.duration_since(before).as_secs_f64() * 1000.);
-            device.poll(gpu::PollType::wait_indefinitely())?;
-            completion.push(ms(before));
+            if depth == 0 {
+                device.poll(gpu::PollType::wait_indefinitely())?;
+                completion.push(ms(before));
+            } else {
+                pending.submitted(fence);
+                peak = peak.max(pending.tracked());
+            }
+            if let Some(sample) = scene.take_bridge_profile() {
+                bridge.push(sample);
+            }
             let (step, graph) = scene.draw_profile();
             // A final shader pass uses another renderer. The primary graph
             // can still report a previous frame in that case.
@@ -151,8 +193,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 submit.push(submitted.duration_since(t).as_secs_f64() * 1000.);
                 callback.push(step);
             }
-            if tracing {
+            if tracing || depth != 0 {
                 draws.push(stats.draws);
+            }
+            if tracing {
                 pipeline_creations.push(graph.raster_pipeline_creations);
                 pipeline_counts.push(graph.raster_pipeline_count);
             }
@@ -163,6 +207,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 last = Some(stats);
             }
         }
+        let drain = Instant::now();
+        pending.drain(&device)?;
+        let drain_ms = ms(drain);
+        let elapsed_ms = ms(origin);
         let mut report = agent::finish(&scene)?;
         let first = first.ok_or("no render")?;
         let profile = &mut report["profile"];
@@ -174,7 +222,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "recordedDraws":recorded,"replayedDraws":replayed,
         });
         profile["cpuMs"] = json!(cpu);
-        profile["queueMs"] = json!(completion);
+        if depth != 0 {
+            profile["pipeline"] = json!({
+                "maxInFlight":depth, "peakTracked":peak, "checks":checks,
+                "throttleMs":throttle_ms, "drainMs":drain_ms, "elapsedMs":elapsed_ms
+            });
+        } else {
+            profile["queueMs"] = json!(completion);
+        }
+        if !bridge.is_empty() {
+            profile["bridge"] = Value::Array(bridge);
+        }
+        if tracing || depth != 0 {
+            profile["starts"] = json!(starts);
+            profile["draws"] = json!(draws);
+        }
         if track_uploads {
             profile["frameUploads"] = json!(uploads);
         }
@@ -189,8 +251,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             profile["callbackMs"] = json!(callback);
         }
         if tracing {
-            profile["starts"] = json!(starts);
-            profile["draws"] = json!(draws);
             // The JS callback runs before the actual Metal draw.
             for (name, values) in [
                 ("rasterPipelineCreations", pipeline_creations),

@@ -2,7 +2,8 @@
 //! eight values used by render_three. Sparse packets prefix each row with its
 //! destination slot, in order. No references into the JS heap survive the call.
 use crate::Host;
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Draw as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::lighting::MAX_MATERIALS;
 
@@ -109,7 +110,7 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
     let state = host.clone();
     api.set(
         "render_materials",
-        Func::from(
+        crate::bridge_profile::Materials::from(
             move |ctx: Ctx, view: TypedArray<f32>, count: f64, edits: TypedArray<f32>| {
                 let err = |message: &str| Exception::throw_message(&ctx, message);
                 if view.as_raw().is_none() || edits.as_raw().is_none() {

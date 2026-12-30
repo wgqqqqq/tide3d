@@ -3,7 +3,8 @@
 //! Resolve the entire list before touching GPU resources. No JS references
 //! are captured by the native plan.
 use super::{HostRef, render::State};
-use rquickjs::{Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Draw as Func;
+use rquickjs::{Exception, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::render_world::{DrawGroup, MatrixEdit};
 

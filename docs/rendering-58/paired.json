@@ -1,0 +1,5054 @@
+{
+  "parent": "2f855de2056d476e377131c44389f1ba549a158b",
+  "seed": 42,
+  "resolution": [
+    640,
+    400
+  ],
+  "frozen": {
+    "A": {
+      "id": "6f5b6d253694e6569b63ac53f7cc8c8795bbff78184b6699f05f11262a8cb5b1",
+      "artifacts": {
+        "target/r57/host/release/tide-agent": "c96206a5a36e93691ccb6197a7b0f0ebf9baabc4b4a9e9a77bdb3d4efbcc6bbf",
+        "target/r57/host/tide3d-three/backend.js": "754a7a41976a102ce440aa8fb8d91e3ece03fd3a9e5e6968a7db456766112357",
+        "target/r57/host/tide3d-three/backend_bg.wasm": "484d7e43d4bbac910e703dc5398fe65765cdb96fd57945765b5e91a3e8c1b528"
+      }
+    },
+    "B": {
+      "id": "7aeb9ead0086507b8f00f6a792cd70cb6e9b59fd548fe7738f399ba6b954bb82",
+      "artifacts": {
+        "target/r58/host/release/tide-agent": "ae8d7ddf5350356c3efe52078df255d3cdc16b3f6abe47ad5de8d4c1319104d9",
+        "target/r58/host/tide3d-three/backend.js": "754a7a41976a102ce440aa8fb8d91e3ece03fd3a9e5e6968a7db456766112357",
+        "target/r58/host/tide3d-three/backend_bg.wasm": "484d7e43d4bbac910e703dc5398fe65765cdb96fd57945765b5e91a3e8c1b528"
+      }
+    }
+  },
+  "order": [
+    "last-oil/A1",
+    "last-oil/B1",
+    "last-oil/B2",
+    "last-oil/A2",
+    "last-oil/A3",
+    "last-oil/B3",
+    "last-oil/B4",
+    "last-oil/A4",
+    "last-oil/B7",
+    "last-oil/A7",
+    "last-oil/A8",
+    "last-oil/B8",
+    "last-oil/A5",
+    "last-oil/B5",
+    "last-oil/A6",
+    "last-oil/B6",
+    "last-oil/B9",
+    "last-oil/A9",
+    "last-oil/B10",
+    "last-oil/A10",
+    "last-oil/A11",
+    "last-oil/B11",
+    "last-oil/B12",
+    "last-oil/B13",
+    "orbit-foundry/A1",
+    "orbit-foundry/B1",
+    "orbit-foundry/B2",
+    "orbit-foundry/A2",
+    "orbit-foundry/A3",
+    "orbit-foundry/B3",
+    "orbit-foundry/B4",
+    "orbit-foundry/A4",
+    "orbit-foundry/B7",
+    "orbit-foundry/A7",
+    "orbit-foundry/A8",
+    "orbit-foundry/B8",
+    "orbit-foundry/A5",
+    "orbit-foundry/B5",
+    "orbit-foundry/A6",
+    "orbit-foundry/B6",
+    "orbit-foundry/B9",
+    "orbit-foundry/A9",
+    "orbit-foundry/B10",
+    "orbit-foundry/A10",
+    "orbit-foundry/A11",
+    "orbit-foundry/B11",
+    "orbit-foundry/B12",
+    "orbit-foundry/B13"
+  ],
+  "summary": {
+    "last-oil": {
+      "A-macos-continuous": {
+        "n": 4,
+        "cpu": 1.016,
+        "full": 2.513,
+        "p95": 4.927,
+        "mean": {
+          "frames": 570,
+          "fullMs": 2.94593,
+          "cpuMs": 1.17941,
+          "waitMs": 1.76652,
+          "callbackMs": 1.09026,
+          "hostEncodeMs": 0.07531,
+          "submitMs": 0.01384
+        },
+        "middleHalf": {
+          "frames": 286,
+          "fullMs": 2.61436,
+          "cpuMs": 1.09494,
+          "waitMs": 1.51942,
+          "callbackMs": 1.01647,
+          "hostEncodeMs": 0.06659,
+          "submitMs": 0.01188
+        }
+      },
+      "A-macos-paced": {
+        "n": 2,
+        "cpu": 3.7371,
+        "full": 7.703,
+        "p95": 10.4678,
+        "mean": {
+          "frames": 210,
+          "fullMs": 7.84136,
+          "cpuMs": 3.72483,
+          "waitMs": 4.11654,
+          "callbackMs": 3.45406,
+          "hostEncodeMs": 0.23214,
+          "submitMs": 0.03864,
+          "stepMs": 0.45842,
+          "materialMs": 0.31553,
+          "overlayMs": 0.13894,
+          "renderMs": 2.45768,
+          "classifyMs": 0.73853,
+          "backendMs": 0.2242
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 7.7635,
+          "cpuMs": 3.86333,
+          "waitMs": 3.90017,
+          "callbackMs": 3.5898,
+          "hostEncodeMs": 0.23384,
+          "submitMs": 0.03969,
+          "stepMs": 0.46734,
+          "materialMs": 0.32432,
+          "overlayMs": 0.14376,
+          "renderMs": 2.5714,
+          "classifyMs": 0.77578,
+          "backendMs": 0.23014
+        }
+      },
+      "A-web-continuous": {
+        "n": 4,
+        "cpu": 0.4,
+        "full": 2.3,
+        "p95": 4.25,
+        "mean": {
+          "frames": 570,
+          "fullMs": 2.5514,
+          "cpuMs": 0.42368,
+          "waitMs": 2.12772
+        },
+        "middleHalf": {
+          "frames": 286,
+          "fullMs": 2.32019,
+          "cpuMs": 0.41643,
+          "waitMs": 1.90376
+        }
+      },
+      "A-web-paced": {
+        "n": 1,
+        "cpu": 1.4,
+        "full": 5.9,
+        "p95": 8.9,
+        "mean": {
+          "frames": 210,
+          "fullMs": 6.19,
+          "cpuMs": 1.54,
+          "waitMs": 4.65,
+          "stepMs": 0.26571,
+          "materialMs": 0.05048,
+          "overlayMs": 0.04048,
+          "renderMs": 1.14333,
+          "classifyMs": 0.1719,
+          "backendMs": 0.48
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 5.89811,
+          "cpuMs": 1.63585,
+          "waitMs": 4.26226,
+          "stepMs": 0.28868,
+          "materialMs": 0.05094,
+          "overlayMs": 0.03962,
+          "renderMs": 1.20943,
+          "classifyMs": 0.18774,
+          "backendMs": 0.49717
+        }
+      },
+      "B-macos-continuous": {
+        "n": 4,
+        "cpu": 0.956,
+        "full": 2.3985,
+        "p95": 4.098,
+        "mean": {
+          "frames": 570,
+          "fullMs": 2.64315,
+          "cpuMs": 1.03116,
+          "waitMs": 1.61199,
+          "callbackMs": 0.95952,
+          "hostEncodeMs": 0.06078,
+          "submitMs": 0.01086
+        },
+        "middleHalf": {
+          "frames": 286,
+          "fullMs": 2.42169,
+          "cpuMs": 0.98492,
+          "waitMs": 1.43677,
+          "callbackMs": 0.91858,
+          "hostEncodeMs": 0.05618,
+          "submitMs": 0.01017
+        }
+      },
+      "B-macos-paced": {
+        "n": 2,
+        "cpu": 3.3346,
+        "full": 7.51035,
+        "p95": 11.77185,
+        "mean": {
+          "frames": 210,
+          "fullMs": 7.84575,
+          "cpuMs": 3.45856,
+          "waitMs": 4.3872,
+          "callbackMs": 3.18669,
+          "hostEncodeMs": 0.23127,
+          "submitMs": 0.04059,
+          "stepMs": 0.41776,
+          "materialMs": 0.23181,
+          "overlayMs": 0.13189,
+          "renderMs": 2.32435,
+          "classifyMs": 0.70827,
+          "backendMs": 0.22048
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 7.60284,
+          "cpuMs": 3.75962,
+          "waitMs": 3.84321,
+          "callbackMs": 3.48003,
+          "hostEncodeMs": 0.23753,
+          "submitMs": 0.04207,
+          "stepMs": 0.45064,
+          "materialMs": 0.25279,
+          "overlayMs": 0.14419,
+          "renderMs": 2.54814,
+          "classifyMs": 0.78297,
+          "backendMs": 0.23087
+        }
+      },
+      "B-macos-trace": {
+        "n": 1,
+        "cpu": 1.0126,
+        "full": 2.4398,
+        "p95": 4.5824,
+        "mean": {
+          "frames": 570,
+          "fullMs": 2.71289,
+          "cpuMs": 1.07767,
+          "waitMs": 1.63522,
+          "callbackMs": 0.99929,
+          "hostEncodeMs": 0.06653,
+          "submitMs": 0.01185,
+          "stepMs": 0.11714,
+          "materialMs": 0.04921,
+          "overlayMs": 0.04287,
+          "renderMs": 0.77183,
+          "classifyMs": 0.24732,
+          "backendMs": 0.08286
+        },
+        "middleHalf": {
+          "frames": 286,
+          "fullMs": 2.45845,
+          "cpuMs": 1.03606,
+          "waitMs": 1.42239,
+          "callbackMs": 0.96211,
+          "hostEncodeMs": 0.06269,
+          "submitMs": 0.01126,
+          "stepMs": 0.10977,
+          "materialMs": 0.04607,
+          "overlayMs": 0.04211,
+          "renderMs": 0.74699,
+          "classifyMs": 0.24211,
+          "backendMs": 0.07691
+        }
+      },
+      "B-web-continuous": {
+        "n": 4,
+        "cpu": 0.4,
+        "full": 2.25,
+        "p95": 3.9,
+        "mean": {
+          "frames": 570,
+          "fullMs": 2.44,
+          "cpuMs": 0.39298,
+          "waitMs": 2.04702
+        },
+        "middleHalf": {
+          "frames": 286,
+          "fullMs": 2.25848,
+          "cpuMs": 0.39493,
+          "waitMs": 1.86355
+        }
+      },
+      "B-web-paced": {
+        "n": 1,
+        "cpu": 1.5,
+        "full": 5.7,
+        "p95": 9.2,
+        "mean": {
+          "frames": 210,
+          "fullMs": 6.03,
+          "cpuMs": 1.58524,
+          "waitMs": 4.44476,
+          "stepMs": 0.27286,
+          "materialMs": 0.0519,
+          "overlayMs": 0.03714,
+          "renderMs": 1.17571,
+          "classifyMs": 0.17905,
+          "backendMs": 0.49667
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 5.79717,
+          "cpuMs": 1.61698,
+          "waitMs": 4.18019,
+          "stepMs": 0.26792,
+          "materialMs": 0.0566,
+          "overlayMs": 0.0434,
+          "renderMs": 1.19528,
+          "classifyMs": 0.1783,
+          "backendMs": 0.51321
+        }
+      },
+      "B-web-trace": {
+        "n": 1,
+        "cpu": 0.4,
+        "full": 2.4,
+        "p95": 4.3,
+        "mean": {
+          "frames": 570,
+          "fullMs": 2.64491,
+          "cpuMs": 0.46105,
+          "waitMs": 2.18386,
+          "stepMs": 0.07807,
+          "materialMs": 0.01649,
+          "overlayMs": 0.00825,
+          "renderMs": 0.34439,
+          "classifyMs": 0.06333,
+          "backendMs": 0.14228
+        },
+        "middleHalf": {
+          "frames": 286,
+          "fullMs": 2.43706,
+          "cpuMs": 0.42937,
+          "waitMs": 2.00769,
+          "stepMs": 0.08042,
+          "materialMs": 0.01503,
+          "overlayMs": 0.00629,
+          "renderMs": 0.31189,
+          "classifyMs": 0.05385,
+          "backendMs": 0.12972
+        }
+      }
+    },
+    "orbit-foundry": {
+      "A-macos-continuous": {
+        "n": 4,
+        "cpu": 1.2915,
+        "full": 2.6525,
+        "p95": 5.207,
+        "mean": {
+          "frames": 452,
+          "fullMs": 3.04824,
+          "cpuMs": 1.58891,
+          "waitMs": 1.45932,
+          "callbackMs": 1.5133,
+          "hostEncodeMs": 0.06301,
+          "submitMs": 0.01261
+        },
+        "middleHalf": {
+          "frames": 226,
+          "fullMs": 2.74428,
+          "cpuMs": 1.45489,
+          "waitMs": 1.28938,
+          "callbackMs": 1.38335,
+          "hostEncodeMs": 0.05957,
+          "submitMs": 0.01198
+        }
+      },
+      "A-macos-paced": {
+        "n": 2,
+        "cpu": 3.6699,
+        "full": 6.75125,
+        "p95": 11.6563,
+        "mean": {
+          "frames": 210,
+          "fullMs": 7.22609,
+          "cpuMs": 3.81482,
+          "waitMs": 3.41127,
+          "callbackMs": 3.60491,
+          "hostEncodeMs": 0.17536,
+          "submitMs": 0.03455,
+          "stepMs": 0.74228,
+          "materialMs": 0.42951,
+          "overlayMs": 0.168,
+          "renderMs": 2.20483,
+          "classifyMs": 0.77722,
+          "backendMs": 0.06421
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 6.86284,
+          "cpuMs": 3.76728,
+          "waitMs": 3.09557,
+          "callbackMs": 3.56306,
+          "hostEncodeMs": 0.16992,
+          "submitMs": 0.03429,
+          "stepMs": 0.73162,
+          "materialMs": 0.44,
+          "overlayMs": 0.17207,
+          "renderMs": 2.16025,
+          "classifyMs": 0.77381,
+          "backendMs": 0.03254
+        }
+      },
+      "A-web-continuous": {
+        "n": 4,
+        "cpu": 0.4,
+        "full": 2.1,
+        "p95": 4.05,
+        "mean": {
+          "frames": 452,
+          "fullMs": 2.3235,
+          "cpuMs": 0.41394,
+          "waitMs": 1.90957
+        },
+        "middleHalf": {
+          "frames": 226,
+          "fullMs": 2.12068,
+          "cpuMs": 0.39889,
+          "waitMs": 1.72179
+        }
+      },
+      "A-web-paced": {
+        "n": 1,
+        "cpu": 1.7,
+        "full": 5.5,
+        "p95": 11.7,
+        "mean": {
+          "frames": 210,
+          "fullMs": 6.19857,
+          "cpuMs": 1.78095,
+          "waitMs": 4.41762,
+          "stepMs": 0.20667,
+          "materialMs": 0.09,
+          "overlayMs": 0.10714,
+          "renderMs": 1.33619,
+          "classifyMs": 0.26286,
+          "backendMs": 0.3019
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 5.69906,
+          "cpuMs": 1.94623,
+          "waitMs": 3.75283,
+          "stepMs": 0.21981,
+          "materialMs": 0.08962,
+          "overlayMs": 0.11981,
+          "renderMs": 1.47642,
+          "classifyMs": 0.28396,
+          "backendMs": 0.32264
+        }
+      },
+      "B-macos-continuous": {
+        "n": 4,
+        "cpu": 1.2575,
+        "full": 2.468,
+        "p95": 4.7525,
+        "mean": {
+          "frames": 452,
+          "fullMs": 2.8066,
+          "cpuMs": 1.48398,
+          "waitMs": 1.32262,
+          "callbackMs": 1.40887,
+          "hostEncodeMs": 0.06249,
+          "submitMs": 0.01262
+        },
+        "middleHalf": {
+          "frames": 226,
+          "fullMs": 2.56454,
+          "cpuMs": 1.36821,
+          "waitMs": 1.19633,
+          "callbackMs": 1.29886,
+          "hostEncodeMs": 0.05767,
+          "submitMs": 0.01169
+        }
+      },
+      "B-macos-paced": {
+        "n": 2,
+        "cpu": 3.60805,
+        "full": 6.4255,
+        "p95": 9.54855,
+        "mean": {
+          "frames": 210,
+          "fullMs": 6.66128,
+          "cpuMs": 3.72558,
+          "waitMs": 2.93571,
+          "callbackMs": 3.52041,
+          "hostEncodeMs": 0.17067,
+          "submitMs": 0.0345,
+          "stepMs": 0.76643,
+          "materialMs": 0.3751,
+          "overlayMs": 0.17041,
+          "renderMs": 2.14263,
+          "classifyMs": 0.75575,
+          "backendMs": 0.03889
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 6.46767,
+          "cpuMs": 3.72912,
+          "waitMs": 2.73855,
+          "callbackMs": 3.52208,
+          "hostEncodeMs": 0.17216,
+          "submitMs": 0.03488,
+          "stepMs": 0.74847,
+          "materialMs": 0.38393,
+          "overlayMs": 0.17561,
+          "renderMs": 2.14705,
+          "classifyMs": 0.77965,
+          "backendMs": 0.01535
+        }
+      },
+      "B-macos-trace": {
+        "n": 1,
+        "cpu": 1.2662,
+        "full": 2.6351,
+        "p95": 4.4844,
+        "mean": {
+          "frames": 452,
+          "fullMs": 2.88333,
+          "cpuMs": 1.45985,
+          "waitMs": 1.42348,
+          "callbackMs": 1.38619,
+          "hostEncodeMs": 0.06128,
+          "submitMs": 0.01238,
+          "stepMs": 0.27015,
+          "materialMs": 0.09843,
+          "overlayMs": 0.06883,
+          "renderMs": 0.93003,
+          "classifyMs": 0.34985,
+          "backendMs": 0.01771
+        },
+        "middleHalf": {
+          "frames": 226,
+          "fullMs": 2.69563,
+          "cpuMs": 1.42003,
+          "waitMs": 1.27559,
+          "callbackMs": 1.34456,
+          "hostEncodeMs": 0.06263,
+          "submitMs": 0.01284,
+          "stepMs": 0.2303,
+          "materialMs": 0.10241,
+          "overlayMs": 0.06823,
+          "renderMs": 0.92473,
+          "classifyMs": 0.35564,
+          "backendMs": 0.00769
+        }
+      },
+      "B-web-continuous": {
+        "n": 4,
+        "cpu": 0.4,
+        "full": 2.05,
+        "p95": 4.2,
+        "mean": {
+          "frames": 452,
+          "fullMs": 2.31029,
+          "cpuMs": 0.41289,
+          "waitMs": 1.8974
+        },
+        "middleHalf": {
+          "frames": 226,
+          "fullMs": 2.10786,
+          "cpuMs": 0.40166,
+          "waitMs": 1.70619
+        }
+      },
+      "B-web-paced": {
+        "n": 1,
+        "cpu": 1.8,
+        "full": 5.6,
+        "p95": 8.4,
+        "mean": {
+          "frames": 210,
+          "fullMs": 5.87,
+          "cpuMs": 1.86143,
+          "waitMs": 4.00857,
+          "stepMs": 0.22238,
+          "materialMs": 0.10524,
+          "overlayMs": 0.10714,
+          "renderMs": 1.38143,
+          "classifyMs": 0.25524,
+          "backendMs": 0.33524
+        },
+        "middleHalf": {
+          "frames": 106,
+          "fullMs": 5.77075,
+          "cpuMs": 1.97358,
+          "waitMs": 3.79717,
+          "stepMs": 0.23585,
+          "materialMs": 0.11887,
+          "overlayMs": 0.11415,
+          "renderMs": 1.46132,
+          "classifyMs": 0.27736,
+          "backendMs": 0.35094
+        }
+      },
+      "B-web-trace": {
+        "n": 1,
+        "cpu": 0.3,
+        "full": 1.9,
+        "p95": 3.5,
+        "mean": {
+          "frames": 452,
+          "fullMs": 2.07035,
+          "cpuMs": 0.39491,
+          "waitMs": 1.67544,
+          "stepMs": 0.04425,
+          "materialMs": 0.01305,
+          "overlayMs": 0.02677,
+          "renderMs": 0.30088,
+          "classifyMs": 0.07013,
+          "backendMs": 0.06704
+        },
+        "middleHalf": {
+          "frames": 226,
+          "fullMs": 1.92699,
+          "cpuMs": 0.36947,
+          "waitMs": 1.55752,
+          "stepMs": 0.03628,
+          "materialMs": 0.01106,
+          "overlayMs": 0.01991,
+          "renderMs": 0.28894,
+          "classifyMs": 0.06814,
+          "backendMs": 0.0646
+        }
+      }
+    }
+  },
+  "samples": {
+    "last-oil": {
+      "A1": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.6568,
+          "median": 3.6111,
+          "p95": 5.3335,
+          "p99": 6.7126,
+          "max": 23.6577
+        },
+        "fullMs": {
+          "mean": 7.885,
+          "median": 7.6585,
+          "p95": 10.9587,
+          "p99": 12.3782,
+          "max": 31.5353
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 7.80924,
+            "cpuMs": 3.62897,
+            "waitMs": 4.18027,
+            "callbackMs": 3.36113,
+            "hostEncodeMs": 0.22993,
+            "submitMs": 0.03792,
+            "stepMs": 0.4321,
+            "materialMs": 0.2944,
+            "overlayMs": 0.1365,
+            "renderMs": 2.41716,
+            "classifyMs": 0.7316,
+            "backendMs": 0.21804
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 7.6963,
+            "cpuMs": 3.7824,
+            "waitMs": 3.9139,
+            "callbackMs": 3.51213,
+            "hostEncodeMs": 0.23084,
+            "submitMs": 0.03943,
+            "stepMs": 0.43992,
+            "materialMs": 0.30794,
+            "overlayMs": 0.1406,
+            "renderMs": 2.54419,
+            "classifyMs": 0.7718,
+            "backendMs": 0.22808
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2438964,
+              "writes": 1894
+            },
+            "geometry": {
+              "bytes": 608,
+              "writes": 8
+            },
+            "texture": {
+              "bytes": 18616,
+              "writes": 4
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 22,
+            "total": 5546,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 48,
+            "total": 11137,
+            "active": 234
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 131,
+            "active": 3
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 96160,
+            "active": 234
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 212,
+            "active": 3
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 4,
+            "active": 4
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 389872,
+            "active": 6
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 7,
+            "active": 6
+          },
+          "transferBytes": {
+            "p50": 7420,
+            "p95": 8052,
+            "total": 2335601,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "transferBytes": 63416,
+          "worldPatchRows": 28,
+          "matrixScanned": 52
+        }
+      },
+      "B1": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.2062,
+          "median": 2.9996,
+          "p95": 5.2075,
+          "p99": 6.2675,
+          "max": 19.3989
+        },
+        "fullMs": {
+          "mean": 7.5339,
+          "median": 7.2101,
+          "p95": 11.2269,
+          "p99": 15.1668,
+          "max": 26.1385
+        },
+        "overBudget": 2,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 7.49128,
+            "cpuMs": 3.19997,
+            "waitMs": 4.29131,
+            "callbackMs": 2.95855,
+            "hostEncodeMs": 0.20601,
+            "submitMs": 0.03541,
+            "stepMs": 0.41537,
+            "materialMs": 0.2296,
+            "overlayMs": 0.12752,
+            "renderMs": 2.1072,
+            "classifyMs": 0.64126,
+            "backendMs": 0.19818
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 7.27376,
+            "cpuMs": 3.38958,
+            "waitMs": 3.88418,
+            "callbackMs": 3.14689,
+            "hostEncodeMs": 0.20615,
+            "submitMs": 0.03654,
+            "stepMs": 0.43028,
+            "materialMs": 0.24076,
+            "overlayMs": 0.13463,
+            "renderMs": 2.26237,
+            "classifyMs": 0.69256,
+            "backendMs": 0.20272
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2438964,
+              "writes": 1894
+            },
+            "geometry": {
+              "bytes": 608,
+              "writes": 8
+            },
+            "texture": {
+              "bytes": 18616,
+              "writes": 4
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 22,
+            "total": 5546,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 48,
+            "total": 11137,
+            "active": 234
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 131,
+            "active": 3
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 96160,
+            "active": 234
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 88,
+            "active": 2
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 26,
+            "active": 2
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 4,
+            "active": 4
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 389872,
+            "active": 6
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 7,
+            "active": 6
+          },
+          "transferBytes": {
+            "p50": 7420,
+            "p95": 8052,
+            "total": 2335809,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "transferBytes": 63416,
+          "worldPatchRows": 28,
+          "matrixScanned": 52
+        }
+      },
+      "B2": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.6687,
+          "median": 3.6696,
+          "p95": 5.3982,
+          "p99": 6.34,
+          "max": 19.7653
+        },
+        "fullMs": {
+          "mean": 8.2069,
+          "median": 7.8106,
+          "p95": 12.3168,
+          "p99": 15.5147,
+          "max": 28.4238
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 8.20023,
+            "cpuMs": 3.71714,
+            "waitMs": 4.4831,
+            "callbackMs": 3.41483,
+            "hostEncodeMs": 0.25653,
+            "submitMs": 0.04578,
+            "stepMs": 0.42015,
+            "materialMs": 0.23403,
+            "overlayMs": 0.13627,
+            "renderMs": 2.5415,
+            "classifyMs": 0.77528,
+            "backendMs": 0.24278
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 7.93191,
+            "cpuMs": 4.12967,
+            "waitMs": 3.80224,
+            "callbackMs": 3.81317,
+            "hostEncodeMs": 0.26891,
+            "submitMs": 0.04759,
+            "stepMs": 0.47101,
+            "materialMs": 0.26483,
+            "overlayMs": 0.15374,
+            "renderMs": 2.83392,
+            "classifyMs": 0.87339,
+            "backendMs": 0.25901
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2438964,
+              "writes": 1894
+            },
+            "geometry": {
+              "bytes": 608,
+              "writes": 8
+            },
+            "texture": {
+              "bytes": 18616,
+              "writes": 4
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 22,
+            "total": 5546,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 48,
+            "total": 11137,
+            "active": 234
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 131,
+            "active": 3
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 96160,
+            "active": 234
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 88,
+            "active": 2
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 26,
+            "active": 2
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 4,
+            "active": 4
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 389872,
+            "active": 6
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 7,
+            "active": 6
+          },
+          "transferBytes": {
+            "p50": 7420,
+            "p95": 8052,
+            "total": 2335809,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "transferBytes": 63416,
+          "worldPatchRows": 28,
+          "matrixScanned": 52
+        }
+      },
+      "A2": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "59df167585578bceb90a41e83d8e082698f23d3095a50d41506a9bb904608f1d",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 3.765,
+          "median": 3.8631,
+          "p95": 5.2349,
+          "p99": 5.9303,
+          "max": 18.5465
+        },
+        "fullMs": {
+          "mean": 7.7669,
+          "median": 7.7475,
+          "p95": 9.9769,
+          "p99": 12.0037,
+          "max": 25.7635
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 7.87349,
+            "cpuMs": 3.82069,
+            "waitMs": 4.0528,
+            "callbackMs": 3.54699,
+            "hostEncodeMs": 0.23435,
+            "submitMs": 0.03935,
+            "stepMs": 0.48473,
+            "materialMs": 0.33666,
+            "overlayMs": 0.14139,
+            "renderMs": 2.49821,
+            "classifyMs": 0.74546,
+            "backendMs": 0.23036
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 7.8307,
+            "cpuMs": 3.94426,
+            "waitMs": 3.88644,
+            "callbackMs": 3.66746,
+            "hostEncodeMs": 0.23684,
+            "submitMs": 0.03995,
+            "stepMs": 0.49475,
+            "materialMs": 0.34069,
+            "overlayMs": 0.14691,
+            "renderMs": 2.59861,
+            "classifyMs": 0.77976,
+            "backendMs": 0.23221
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2438964,
+              "writes": 1894
+            },
+            "geometry": {
+              "bytes": 608,
+              "writes": 8
+            },
+            "texture": {
+              "bytes": 18616,
+              "writes": 4
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 22,
+            "total": 5546,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 48,
+            "total": 11137,
+            "active": 234
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 131,
+            "active": 3
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 96160,
+            "active": 234
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 212,
+            "active": 3
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 4,
+            "active": 4
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 389872,
+            "active": 6
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 7,
+            "active": 6
+          },
+          "transferBytes": {
+            "p50": 7420,
+            "p95": 8052,
+            "total": 2335601,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "transferBytes": 63416,
+          "worldPatchRows": 28,
+          "matrixScanned": 52
+        }
+      },
+      "A3": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.015,
+          "p95": 1.678
+        },
+        "fullMs": {
+          "p50": 2.547,
+          "p95": 4.683
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.94145,
+            "cpuMs": 1.10727,
+            "waitMs": 1.83417,
+            "callbackMs": 1.02659,
+            "hostEncodeMs": 0.06855,
+            "submitMs": 0.01213
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.6615,
+            "cpuMs": 1.05895,
+            "waitMs": 1.60255,
+            "callbackMs": 0.98486,
+            "hostEncodeMs": 0.06299,
+            "submitMs": 0.01109
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "B3": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.947,
+          "p95": 1.385
+        },
+        "fullMs": {
+          "p50": 2.385,
+          "p95": 4.434
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.63655,
+            "cpuMs": 1.01136,
+            "waitMs": 1.62519,
+            "callbackMs": 0.94277,
+            "hostEncodeMs": 0.05829,
+            "submitMs": 0.0103
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.40277,
+            "cpuMs": 0.96294,
+            "waitMs": 1.43983,
+            "callbackMs": 0.89977,
+            "hostEncodeMs": 0.05352,
+            "submitMs": 0.00966
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "B4": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.993,
+          "p95": 1.523
+        },
+        "fullMs": {
+          "p50": 2.426,
+          "p95": 4.146
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.67373,
+            "cpuMs": 1.07385,
+            "waitMs": 1.59988,
+            "callbackMs": 0.99483,
+            "hostEncodeMs": 0.06689,
+            "submitMs": 0.01213
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.45389,
+            "cpuMs": 1.02349,
+            "waitMs": 1.4304,
+            "callbackMs": 0.95153,
+            "hostEncodeMs": 0.06086,
+            "submitMs": 0.0111
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "A4": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.017,
+          "p95": 2.44
+        },
+        "fullMs": {
+          "p50": 2.479,
+          "p95": 5.171
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.9234,
+            "cpuMs": 1.22542,
+            "waitMs": 1.69798,
+            "callbackMs": 1.13102,
+            "hostEncodeMs": 0.07963,
+            "submitMs": 0.01477
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.56285,
+            "cpuMs": 1.07953,
+            "waitMs": 1.48332,
+            "callbackMs": 1.00411,
+            "hostEncodeMs": 0.06415,
+            "submitMs": 0.01127
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "B7": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.959,
+          "p95": 1.425
+        },
+        "fullMs": {
+          "p50": 2.406,
+          "p95": 4.05
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.6571,
+            "cpuMs": 1.04099,
+            "waitMs": 1.61611,
+            "callbackMs": 0.96941,
+            "hostEncodeMs": 0.06076,
+            "submitMs": 0.01082
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.42755,
+            "cpuMs": 0.98843,
+            "waitMs": 1.43912,
+            "callbackMs": 0.92192,
+            "hostEncodeMs": 0.05636,
+            "submitMs": 0.01016
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "A7": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.001,
+          "p95": 1.466
+        },
+        "fullMs": {
+          "p50": 2.402,
+          "p95": 3.997
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.63415,
+            "cpuMs": 1.06861,
+            "waitMs": 1.56554,
+            "callbackMs": 0.99605,
+            "hostEncodeMs": 0.06148,
+            "submitMs": 0.01108
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.42266,
+            "cpuMs": 1.02254,
+            "waitMs": 1.40012,
+            "callbackMs": 0.95485,
+            "hostEncodeMs": 0.05723,
+            "submitMs": 0.01046
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "A8": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.151,
+          "p95": 2.098
+        },
+        "fullMs": {
+          "p50": 2.731,
+          "p95": 6.085
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 3.28471,
+            "cpuMs": 1.31634,
+            "waitMs": 1.96838,
+            "callbackMs": 1.20738,
+            "hostEncodeMs": 0.09159,
+            "submitMs": 0.01737
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.81044,
+            "cpuMs": 1.21874,
+            "waitMs": 1.5917,
+            "callbackMs": 1.12205,
+            "hostEncodeMs": 0.082,
+            "submitMs": 0.01469
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "B8": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.953,
+          "p95": 1.318
+        },
+        "fullMs": {
+          "p50": 2.391,
+          "p95": 3.875
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.60521,
+            "cpuMs": 0.99842,
+            "waitMs": 1.60679,
+            "callbackMs": 0.93109,
+            "hostEncodeMs": 0.05716,
+            "submitMs": 0.01017
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.40254,
+            "cpuMs": 0.96482,
+            "waitMs": 1.43772,
+            "callbackMs": 0.90109,
+            "hostEncodeMs": 0.05399,
+            "submitMs": 0.00974
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "A5": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "3005433c911a4f097b275d5bd888c0e95792e2192a7cc461804320d0fb2d8fee",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 1.6142,
+          "median": 1.4,
+          "p95": 2.5,
+          "p99": 3.5,
+          "max": 26.6
+        },
+        "fullMs": {
+          "mean": 6.3754,
+          "median": 5.9,
+          "p95": 8.9,
+          "p99": 15.3,
+          "max": 77.6
+        },
+        "overBudget": 2,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 6.19,
+            "cpuMs": 1.54,
+            "waitMs": 4.65,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.26571,
+            "materialMs": 0.05048,
+            "overlayMs": 0.04048,
+            "renderMs": 1.14333,
+            "classifyMs": 0.1719,
+            "backendMs": 0.48
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 5.89811,
+            "cpuMs": 1.63585,
+            "waitMs": 4.26226,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.28868,
+            "materialMs": 0.05094,
+            "overlayMs": 0.03962,
+            "renderMs": 1.20943,
+            "classifyMs": 0.18774,
+            "backendMs": 0.49717
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2438964,
+              "writes": 1894
+            },
+            "geometry": {
+              "bytes": 608,
+              "writes": 8
+            },
+            "texture": {
+              "bytes": 18616,
+              "writes": 4
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 70,
+            "p95": 70,
+            "total": 16683,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 389872,
+            "active": 5
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 7,
+            "active": 5
+          },
+          "transferBytes": {
+            "p50": 9568,
+            "p95": 10072,
+            "total": 2812676,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "transferBytes": 65588,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B5": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "3005433c911a4f097b275d5bd888c0e95792e2192a7cc461804320d0fb2d8fee",
+        "drawHash": "2ebc8879db588e237d8a9ddc10e8638dc69cd6cf2fa5c79e8c3a52f9ee16d1ca",
+        "triangleHash": "cd7abd414a57995bb266a66bc14112df0baaba6c32371ea7ec400cc8c41a3baa",
+        "cpuMs": {
+          "mean": 1.6329,
+          "median": 1.5,
+          "p95": 2.5,
+          "p99": 3.1,
+          "max": 26.1
+        },
+        "fullMs": {
+          "mean": 6.3296,
+          "median": 5.7,
+          "p95": 9.2,
+          "p99": 10.8,
+          "max": 84.4
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 6.03,
+            "cpuMs": 1.58524,
+            "waitMs": 4.44476,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.27286,
+            "materialMs": 0.0519,
+            "overlayMs": 0.03714,
+            "renderMs": 1.17571,
+            "classifyMs": 0.17905,
+            "backendMs": 0.49667
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 5.79717,
+            "cpuMs": 1.61698,
+            "waitMs": 4.18019,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.26792,
+            "materialMs": 0.0566,
+            "overlayMs": 0.0434,
+            "renderMs": 1.19528,
+            "classifyMs": 0.1783,
+            "backendMs": 0.51321
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2438964,
+              "writes": 1894
+            },
+            "geometry": {
+              "bytes": 608,
+              "writes": 8
+            },
+            "texture": {
+              "bytes": 18616,
+              "writes": 4
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 70,
+            "p95": 70,
+            "total": 16683,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 389872,
+            "active": 6
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 7,
+            "active": 6
+          },
+          "transferBytes": {
+            "p50": 9568,
+            "p95": 10072,
+            "total": 2813664,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 50788,
+          "instances": 1542,
+          "transferBytes": 65588,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A6": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2.5,
+          "p95": 4.3
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.72526,
+            "cpuMs": 0.44386,
+            "waitMs": 2.2814,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.50245,
+            "cpuMs": 0.42657,
+            "waitMs": 2.07587,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B6": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.3,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.2,
+          "p95": 3.7
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.31421,
+            "cpuMs": 0.36754,
+            "waitMs": 1.94667,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.16573,
+            "cpuMs": 0.37168,
+            "waitMs": 1.79406,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B9": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.4,
+          "p95": 4.1
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.61018,
+            "cpuMs": 0.41632,
+            "waitMs": 2.19386,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.43322,
+            "cpuMs": 0.42168,
+            "waitMs": 2.01154,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A9": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.9
+        },
+        "fullMs": {
+          "p50": 2.1,
+          "p95": 4.3
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.41175,
+            "cpuMs": 0.43158,
+            "waitMs": 1.98018,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.13182,
+            "cpuMs": 0.39196,
+            "waitMs": 1.73986,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B10": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.1,
+          "p95": 3.6
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.32544,
+            "cpuMs": 0.38491,
+            "waitMs": 1.94053,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.14126,
+            "cpuMs": 0.40105,
+            "waitMs": 1.74021,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A10": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.3,
+          "p95": 4.1
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.47789,
+            "cpuMs": 0.40825,
+            "waitMs": 2.06965,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.26538,
+            "cpuMs": 0.41818,
+            "waitMs": 1.8472,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A11": {
+        "buildId": "7eec31c879e1230d9f5bfbbb5af5a33d298f589ecc93e439d5be0567857a1303",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.7
+        },
+        "fullMs": {
+          "p50": 2.3,
+          "p95": 4.2
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.5907,
+            "cpuMs": 0.41105,
+            "waitMs": 2.17965,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.38112,
+            "cpuMs": 0.42902,
+            "waitMs": 1.9521,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B11": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2.3,
+          "p95": 4.2
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.51018,
+            "cpuMs": 0.40316,
+            "waitMs": 2.10702,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.29371,
+            "cpuMs": 0.38531,
+            "waitMs": 1.90839,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B12": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "trace",
+        "ticks": 600,
+        "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+        "drawHash": "1b2533a3b72da81c0e93d6f2748d277bf24ae015bdb57e36808bbcf11b60856f",
+        "triangleHash": "6f6fbc96275ffa349b0eb57ec290bbfa194606985a6b8a69a5ed84b396f35f45",
+        "cpuMs": {
+          "mean": 1.1199,
+          "median": 1.0126,
+          "p95": 1.496,
+          "p99": 1.882,
+          "max": 24.0502
+        },
+        "fullMs": {
+          "mean": 2.7834,
+          "median": 2.4398,
+          "p95": 4.5824,
+          "p99": 5.5552,
+          "max": 32.8042
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.71289,
+            "cpuMs": 1.07767,
+            "waitMs": 1.63522,
+            "callbackMs": 0.99929,
+            "hostEncodeMs": 0.06653,
+            "submitMs": 0.01185,
+            "stepMs": 0.11714,
+            "materialMs": 0.04921,
+            "overlayMs": 0.04287,
+            "renderMs": 0.77183,
+            "classifyMs": 0.24732,
+            "backendMs": 0.08286
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.45845,
+            "cpuMs": 1.03606,
+            "waitMs": 1.42239,
+            "callbackMs": 0.96211,
+            "hostEncodeMs": 0.06269,
+            "submitMs": 0.01126,
+            "stepMs": 0.10977,
+            "materialMs": 0.04607,
+            "overlayMs": 0.04211,
+            "renderMs": 0.74699,
+            "classifyMs": 0.24211,
+            "backendMs": 0.07691
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 570,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 6762272,
+              "writes": 5140
+            },
+            "geometry": {
+              "bytes": 1520,
+              "writes": 20
+            },
+            "texture": {
+              "bytes": 73332,
+              "writes": 10
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 22,
+            "p95": 22,
+            "total": 13590,
+            "active": 600
+          },
+          "frameReused": {
+            "p50": 48,
+            "p95": 61,
+            "total": 31738,
+            "active": 592
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 192,
+            "active": 4
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 236568,
+            "active": 592
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 101,
+            "active": 3
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 39,
+            "active": 3
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 6,
+            "active": 6
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 725248,
+            "active": 12
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 13,
+            "active": 12
+          },
+          "transferBytes": {
+            "p50": 7420,
+            "p95": 7912,
+            "total": 5343085,
+            "active": 600
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 63800,
+          "worldPatchRows": 28,
+          "matrixScanned": 38
+        }
+      },
+      "B13": {
+        "buildId": "72956871cb554f3309b5bb41ca902d0a4502333a7086efaeec9417f57d821c07",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "trace",
+        "ticks": 600,
+        "png": "5aa4bffc16a550a38819986495fe628eaeeaa570a2d708a9c1e74d061f5771a0",
+        "drawHash": "1b2533a3b72da81c0e93d6f2748d277bf24ae015bdb57e36808bbcf11b60856f",
+        "triangleHash": "6f6fbc96275ffa349b0eb57ec290bbfa194606985a6b8a69a5ed84b396f35f45",
+        "cpuMs": {
+          "mean": 0.5125,
+          "median": 0.4,
+          "p95": 1,
+          "p99": 1.2,
+          "max": 25.8
+        },
+        "fullMs": {
+          "mean": 2.7727,
+          "median": 2.4,
+          "p95": 4.3,
+          "p99": 5.4,
+          "max": 81.2
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 570,
+            "fullMs": 2.64491,
+            "cpuMs": 0.46105,
+            "waitMs": 2.18386,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.07807,
+            "materialMs": 0.01649,
+            "overlayMs": 0.00825,
+            "renderMs": 0.34439,
+            "classifyMs": 0.06333,
+            "backendMs": 0.14228
+          },
+          "middleHalf": {
+            "frames": 286,
+            "fullMs": 2.43706,
+            "cpuMs": 0.42937,
+            "waitMs": 2.00769,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.08042,
+            "materialMs": 0.01503,
+            "overlayMs": 0.00629,
+            "renderMs": 0.31189,
+            "classifyMs": 0.05385,
+            "backendMs": 0.12972
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 570,
+            "view": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "lighting": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 6762272,
+              "writes": 5140
+            },
+            "geometry": {
+              "bytes": 1520,
+              "writes": 20
+            },
+            "texture": {
+              "bytes": 73332,
+              "writes": 10
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 70,
+            "p95": 83,
+            "total": 45328,
+            "active": 600
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 725248,
+            "active": 12
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 0,
+            "total": 13,
+            "active": 12
+          },
+          "transferBytes": {
+            "p50": 9720,
+            "p95": 10836,
+            "total": 6854240,
+            "active": 600
+          }
+        },
+        "last": {
+          "draws": 37,
+          "triangles": 51448,
+          "instances": 1561,
+          "transferBytes": 66960,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      }
+    },
+    "orbit-foundry": {
+      "A1": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 3.8738,
+          "median": 3.6734,
+          "p95": 5.749,
+          "p99": 11.5339,
+          "max": 31.4176
+        },
+        "fullMs": {
+          "mean": 7.1536,
+          "median": 6.5436,
+          "p95": 11.2448,
+          "p99": 14.9467,
+          "max": 36.0996
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 7.11038,
+            "cpuMs": 3.82731,
+            "waitMs": 3.28306,
+            "callbackMs": 3.62081,
+            "hostEncodeMs": 0.17271,
+            "submitMs": 0.03379,
+            "stepMs": 0.74891,
+            "materialMs": 0.45169,
+            "overlayMs": 0.17214,
+            "renderMs": 2.18499,
+            "classifyMs": 0.76433,
+            "backendMs": 0.06918
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 6.72311,
+            "cpuMs": 3.70039,
+            "waitMs": 3.02272,
+            "callbackMs": 3.4972,
+            "hostEncodeMs": 0.16906,
+            "submitMs": 0.03413,
+            "stepMs": 0.62409,
+            "materialMs": 0.47891,
+            "overlayMs": 0.17381,
+            "renderMs": 2.15778,
+            "classifyMs": 0.77581,
+            "backendMs": 0.03943
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 320,
+              "writes": 6
+            },
+            "lighting": {
+              "bytes": 27504,
+              "writes": 95
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 992868,
+              "writes": 3330
+            },
+            "geometry": {
+              "bytes": 60496,
+              "writes": 196
+            },
+            "texture": {
+              "bytes": 524160,
+              "writes": 94
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 12,
+            "p95": 204,
+            "total": 6286,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 192,
+            "p95": 196,
+            "total": 42862,
+            "active": 222
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1552,
+            "active": 8
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 149904,
+            "active": 222
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1692,
+            "active": 8
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 10904608,
+            "active": 89
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 101,
+            "active": 89
+          },
+          "transferBytes": {
+            "p50": 4448,
+            "p95": 95492,
+            "total": 12526642,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "transferBytes": 140152,
+          "worldPatchRows": 31,
+          "matrixScanned": 69
+        }
+      },
+      "B1": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 3.8238,
+          "median": 3.3713,
+          "p95": 5.7886,
+          "p99": 12.56,
+          "max": 45.2832
+        },
+        "fullMs": {
+          "mean": 6.8055,
+          "median": 6.2464,
+          "p95": 9.5044,
+          "p99": 16.8137,
+          "max": 53.3428
+        },
+        "overBudget": 3,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 6.4967,
+            "cpuMs": 3.5952,
+            "waitMs": 2.9015,
+            "callbackMs": 3.39193,
+            "hostEncodeMs": 0.1688,
+            "submitMs": 0.03447,
+            "stepMs": 0.76135,
+            "materialMs": 0.34128,
+            "overlayMs": 0.16096,
+            "renderMs": 2.0667,
+            "classifyMs": 0.72526,
+            "backendMs": 0.03769
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 6.30044,
+            "cpuMs": 3.50928,
+            "waitMs": 2.79116,
+            "callbackMs": 3.31051,
+            "hostEncodeMs": 0.16526,
+            "submitMs": 0.03351,
+            "stepMs": 0.7199,
+            "materialMs": 0.3321,
+            "overlayMs": 0.1637,
+            "renderMs": 2.03378,
+            "classifyMs": 0.74679,
+            "backendMs": 0.01419
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 320,
+              "writes": 6
+            },
+            "lighting": {
+              "bytes": 27504,
+              "writes": 95
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 992868,
+              "writes": 3330
+            },
+            "geometry": {
+              "bytes": 60496,
+              "writes": 196
+            },
+            "texture": {
+              "bytes": 524160,
+              "writes": 94
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 10,
+            "p95": 12,
+            "total": 3505,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 193,
+            "p95": 196,
+            "total": 45643,
+            "active": 235
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 398,
+            "active": 2
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 109344,
+            "active": 235
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 216,
+            "active": 5
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 11,
+            "active": 7
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 9,
+            "active": 1
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 10,
+            "active": 6
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 10904608,
+            "active": 89
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 101,
+            "active": 89
+          },
+          "transferBytes": {
+            "p50": 4612,
+            "p95": 95212,
+            "total": 12481264,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "transferBytes": 140000,
+          "worldPatchRows": 33,
+          "matrixScanned": 69
+        }
+      },
+      "B2": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 3.8884,
+          "median": 3.8448,
+          "p95": 5.2472,
+          "p99": 8.4987,
+          "max": 29.0754
+        },
+        "fullMs": {
+          "mean": 6.8834,
+          "median": 6.6046,
+          "p95": 9.5927,
+          "p99": 13.9363,
+          "max": 34.1495
+        },
+        "overBudget": 2,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 6.82587,
+            "cpuMs": 3.85595,
+            "waitMs": 2.96992,
+            "callbackMs": 3.64888,
+            "hostEncodeMs": 0.17254,
+            "submitMs": 0.03453,
+            "stepMs": 0.77152,
+            "materialMs": 0.40892,
+            "overlayMs": 0.17986,
+            "renderMs": 2.21856,
+            "classifyMs": 0.78625,
+            "backendMs": 0.04008
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 6.6349,
+            "cpuMs": 3.94896,
+            "waitMs": 2.68593,
+            "callbackMs": 3.73366,
+            "hostEncodeMs": 0.17906,
+            "submitMs": 0.03624,
+            "stepMs": 0.77704,
+            "materialMs": 0.43575,
+            "overlayMs": 0.18752,
+            "renderMs": 2.26032,
+            "classifyMs": 0.81252,
+            "backendMs": 0.0165
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 320,
+              "writes": 6
+            },
+            "lighting": {
+              "bytes": 27504,
+              "writes": 95
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 992868,
+              "writes": 3330
+            },
+            "geometry": {
+              "bytes": 60496,
+              "writes": 196
+            },
+            "texture": {
+              "bytes": 524160,
+              "writes": 94
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 10,
+            "p95": 12,
+            "total": 3505,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 193,
+            "p95": 196,
+            "total": 45643,
+            "active": 235
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 398,
+            "active": 2
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 109344,
+            "active": 235
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 216,
+            "active": 5
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 11,
+            "active": 7
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 9,
+            "active": 1
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 10,
+            "active": 6
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 10904608,
+            "active": 89
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 101,
+            "active": 89
+          },
+          "transferBytes": {
+            "p50": 4612,
+            "p95": 95212,
+            "total": 12481264,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "transferBytes": 140000,
+          "worldPatchRows": 33,
+          "matrixScanned": 69
+        }
+      },
+      "A2": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "paced",
+        "ticks": 240,
+        "png": "2cba0599c33a4622020dd1c2b6dff1e041814fd0ac7632d01d9e0cc4c09a40d3",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 3.8813,
+          "median": 3.6664,
+          "p95": 5.9968,
+          "p99": 9.6763,
+          "max": 28.009
+        },
+        "fullMs": {
+          "mean": 7.3303,
+          "median": 6.9589,
+          "p95": 12.0678,
+          "p99": 14.1777,
+          "max": 33.0299
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 7.34181,
+            "cpuMs": 3.80233,
+            "waitMs": 3.53948,
+            "callbackMs": 3.589,
+            "hostEncodeMs": 0.17802,
+            "submitMs": 0.03531,
+            "stepMs": 0.73566,
+            "materialMs": 0.40732,
+            "overlayMs": 0.16387,
+            "renderMs": 2.22467,
+            "classifyMs": 0.79011,
+            "backendMs": 0.05924
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 7.00257,
+            "cpuMs": 3.83417,
+            "waitMs": 3.16841,
+            "callbackMs": 3.62893,
+            "hostEncodeMs": 0.17079,
+            "submitMs": 0.03445,
+            "stepMs": 0.83914,
+            "materialMs": 0.4011,
+            "overlayMs": 0.17033,
+            "renderMs": 2.16272,
+            "classifyMs": 0.77182,
+            "backendMs": 0.02565
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 320,
+              "writes": 6
+            },
+            "lighting": {
+              "bytes": 27504,
+              "writes": 95
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 992868,
+              "writes": 3330
+            },
+            "geometry": {
+              "bytes": 60496,
+              "writes": 196
+            },
+            "texture": {
+              "bytes": 524160,
+              "writes": 94
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 12,
+            "p95": 204,
+            "total": 6286,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 192,
+            "p95": 196,
+            "total": 42862,
+            "active": 222
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1552,
+            "active": 8
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 149904,
+            "active": 222
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 1692,
+            "active": 8
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 10904608,
+            "active": 89
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 101,
+            "active": 89
+          },
+          "transferBytes": {
+            "p50": 4448,
+            "p95": 95492,
+            "total": 12526642,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "transferBytes": 140152,
+          "worldPatchRows": 31,
+          "matrixScanned": 69
+        }
+      },
+      "A3": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.411,
+          "p95": 2.748
+        },
+        "fullMs": {
+          "p50": 2.968,
+          "p95": 5.257
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 3.17477,
+            "cpuMs": 1.58783,
+            "waitMs": 1.58694,
+            "callbackMs": 1.50909,
+            "hostEncodeMs": 0.06567,
+            "submitMs": 0.01308
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.96044,
+            "cpuMs": 1.54212,
+            "waitMs": 1.41832,
+            "callbackMs": 1.46135,
+            "hostEncodeMs": 0.06742,
+            "submitMs": 0.01335
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 19
+        }
+      },
+      "B3": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.338,
+          "p95": 2.936
+        },
+        "fullMs": {
+          "p50": 2.682,
+          "p95": 4.734
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.91542,
+            "cpuMs": 1.61303,
+            "waitMs": 1.30239,
+            "callbackMs": 1.52428,
+            "hostEncodeMs": 0.07371,
+            "submitMs": 0.01504
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.70371,
+            "cpuMs": 1.48001,
+            "waitMs": 1.2237,
+            "callbackMs": 1.40493,
+            "hostEncodeMs": 0.06222,
+            "submitMs": 0.01287
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 18
+        }
+      },
+      "B4": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.387,
+          "p95": 2.21
+        },
+        "fullMs": {
+          "p50": 2.84,
+          "p95": 4.845
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 3.03135,
+            "cpuMs": 1.55148,
+            "waitMs": 1.47987,
+            "callbackMs": 1.46898,
+            "hostEncodeMs": 0.06881,
+            "submitMs": 0.01368
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.8352,
+            "cpuMs": 1.52663,
+            "waitMs": 1.30857,
+            "callbackMs": 1.44346,
+            "hostEncodeMs": 0.06964,
+            "submitMs": 0.01354
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 18
+        }
+      },
+      "A4": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.284,
+          "p95": 3.076
+        },
+        "fullMs": {
+          "p50": 2.77,
+          "p95": 6.801
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 3.26599,
+            "cpuMs": 1.62946,
+            "waitMs": 1.63653,
+            "callbackMs": 1.55307,
+            "hostEncodeMs": 0.06363,
+            "submitMs": 0.01276
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.80876,
+            "cpuMs": 1.47865,
+            "waitMs": 1.3301,
+            "callbackMs": 1.41153,
+            "hostEncodeMs": 0.05593,
+            "submitMs": 0.0112
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 19
+        }
+      },
+      "B7": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.132,
+          "p95": 2.4
+        },
+        "fullMs": {
+          "p50": 2.236,
+          "p95": 4.101
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.60468,
+            "cpuMs": 1.39412,
+            "waitMs": 1.21056,
+            "callbackMs": 1.32978,
+            "hostEncodeMs": 0.05333,
+            "submitMs": 0.01101
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.32904,
+            "cpuMs": 1.20619,
+            "waitMs": 1.12285,
+            "callbackMs": 1.14859,
+            "hostEncodeMs": 0.04775,
+            "submitMs": 0.00985
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 18
+        }
+      },
+      "A7": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.299,
+          "p95": 2.765
+        },
+        "fullMs": {
+          "p50": 2.535,
+          "p95": 4.741
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.85433,
+            "cpuMs": 1.54133,
+            "waitMs": 1.313,
+            "callbackMs": 1.47014,
+            "hostEncodeMs": 0.05939,
+            "submitMs": 0.01181
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.61126,
+            "cpuMs": 1.41296,
+            "waitMs": 1.1983,
+            "callbackMs": 1.34334,
+            "hostEncodeMs": 0.05782,
+            "submitMs": 0.01181
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 19
+        }
+      },
+      "A8": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.246,
+          "p95": 3.115
+        },
+        "fullMs": {
+          "p50": 2.462,
+          "p95": 5.157
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.89786,
+            "cpuMs": 1.59703,
+            "waitMs": 1.30083,
+            "callbackMs": 1.5209,
+            "hostEncodeMs": 0.06333,
+            "submitMs": 0.0128
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.59664,
+            "cpuMs": 1.38584,
+            "waitMs": 1.2108,
+            "callbackMs": 1.31719,
+            "hostEncodeMs": 0.0571,
+            "submitMs": 0.01155
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 19
+        }
+      },
+      "B8": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 1.177,
+          "p95": 2.08
+        },
+        "fullMs": {
+          "p50": 2.254,
+          "p95": 4.771
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.67496,
+            "cpuMs": 1.3773,
+            "waitMs": 1.29767,
+            "callbackMs": 1.31245,
+            "hostEncodeMs": 0.05411,
+            "submitMs": 0.01074
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.3902,
+            "cpuMs": 1.26001,
+            "waitMs": 1.13019,
+            "callbackMs": 1.19844,
+            "hostEncodeMs": 0.05108,
+            "submitMs": 0.0105
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 18
+        }
+      },
+      "A5": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "c21770b1a1186f87d9dba140da33f45b4acddefa4f2f5ee1c4588bc7ad6dc2e1",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 1.8542,
+          "median": 1.7,
+          "p95": 2.7,
+          "p99": 4.5,
+          "max": 32
+        },
+        "fullMs": {
+          "mean": 6.3496,
+          "median": 5.5,
+          "p95": 11.7,
+          "p99": 14.5,
+          "max": 91.4
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 6.19857,
+            "cpuMs": 1.78095,
+            "waitMs": 4.41762,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.20667,
+            "materialMs": 0.09,
+            "overlayMs": 0.10714,
+            "renderMs": 1.33619,
+            "classifyMs": 0.26286,
+            "backendMs": 0.3019
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 5.69906,
+            "cpuMs": 1.94623,
+            "waitMs": 3.75283,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.21981,
+            "materialMs": 0.08962,
+            "overlayMs": 0.11981,
+            "renderMs": 1.47642,
+            "classifyMs": 0.28396,
+            "backendMs": 0.32264
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 320,
+              "writes": 6
+            },
+            "lighting": {
+              "bytes": 27504,
+              "writes": 95
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 992868,
+              "writes": 3330
+            },
+            "geometry": {
+              "bytes": 60496,
+              "writes": 196
+            },
+            "texture": {
+              "bytes": 524160,
+              "writes": 94
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 205,
+            "p95": 207,
+            "total": 49148,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 10904608,
+            "active": 89
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 101,
+            "active": 89
+          },
+          "transferBytes": {
+            "p50": 13296,
+            "p95": 104200,
+            "total": 14581876,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "transferBytes": 148924,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B5": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "paced",
+        "ticks": 240,
+        "png": "c21770b1a1186f87d9dba140da33f45b4acddefa4f2f5ee1c4588bc7ad6dc2e1",
+        "drawHash": "f0d15cb7e9f7fc5fb3646702af672b8238a4722e7028e59ab8b42a1dd8a6a610",
+        "triangleHash": "edb2eea076fe7fd2940a265b06666339f626ad97e9ba7c8965a247dc9b9e9e3b",
+        "cpuMs": {
+          "mean": 1.9379,
+          "median": 1.8,
+          "p95": 2.8,
+          "p99": 4.4,
+          "max": 32.5
+        },
+        "fullMs": {
+          "mean": 6.0471,
+          "median": 5.6,
+          "p95": 8.4,
+          "p99": 10.7,
+          "max": 88
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 210,
+            "fullMs": 5.87,
+            "cpuMs": 1.86143,
+            "waitMs": 4.00857,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.22238,
+            "materialMs": 0.10524,
+            "overlayMs": 0.10714,
+            "renderMs": 1.38143,
+            "classifyMs": 0.25524,
+            "backendMs": 0.33524
+          },
+          "middleHalf": {
+            "frames": 106,
+            "fullMs": 5.77075,
+            "cpuMs": 1.97358,
+            "waitMs": 3.79717,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.23585,
+            "materialMs": 0.11887,
+            "overlayMs": 0.11415,
+            "renderMs": 1.46132,
+            "classifyMs": 0.27736,
+            "backendMs": 0.35094
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 210,
+            "view": {
+              "bytes": 320,
+              "writes": 6
+            },
+            "lighting": {
+              "bytes": 27504,
+              "writes": 95
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 992868,
+              "writes": 3330
+            },
+            "geometry": {
+              "bytes": 60496,
+              "writes": 196
+            },
+            "texture": {
+              "bytes": 524160,
+              "writes": 94
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 205,
+            "p95": 207,
+            "total": 49148,
+            "active": 240
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 10904608,
+            "active": 89
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 101,
+            "active": 89
+          },
+          "transferBytes": {
+            "p50": 13296,
+            "p95": 104200,
+            "total": 14581876,
+            "active": 240
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26000,
+          "instances": 206,
+          "transferBytes": 148924,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A6": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2.1,
+          "p95": 4.2
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.30177,
+            "cpuMs": 0.41814,
+            "waitMs": 1.88363,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.07566,
+            "cpuMs": 0.38805,
+            "waitMs": 1.68761,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B6": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.9
+        },
+        "fullMs": {
+          "p50": 2.1,
+          "p95": 4.1
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.33628,
+            "cpuMs": 0.42412,
+            "waitMs": 1.91217,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.12522,
+            "cpuMs": 0.4354,
+            "waitMs": 1.68982,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B9": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2,
+          "p95": 3.5
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.12699,
+            "cpuMs": 0.41416,
+            "waitMs": 1.71283,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 1.95841,
+            "cpuMs": 0.43274,
+            "waitMs": 1.52566,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A9": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2.1,
+          "p95": 3.9
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.2292,
+            "cpuMs": 0.41394,
+            "waitMs": 1.81527,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.08496,
+            "cpuMs": 0.4208,
+            "waitMs": 1.66416,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B10": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.3,
+          "p95": 0.9
+        },
+        "fullMs": {
+          "p50": 2,
+          "p95": 4.3
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.3031,
+            "cpuMs": 0.40819,
+            "waitMs": 1.89491,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.08584,
+            "cpuMs": 0.3708,
+            "waitMs": 1.71504,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A10": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2,
+          "p95": 3.9
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.26836,
+            "cpuMs": 0.39558,
+            "waitMs": 1.87279,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.06681,
+            "cpuMs": 0.36283,
+            "waitMs": 1.70398,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "A11": {
+        "buildId": "7d410698354c553980d7dfb2155ce14ef84eac4d9e86fa06eaf234875c28b1fc",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 1
+        },
+        "fullMs": {
+          "p50": 2.3,
+          "p95": 5
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.49469,
+            "cpuMs": 0.4281,
+            "waitMs": 2.06659,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.25531,
+            "cpuMs": 0.42389,
+            "waitMs": 1.83142,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B11": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "WebGPU",
+        "browser": "159.0.8154.113",
+        "mode": "continuous",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": null,
+        "triangleHash": null,
+        "cpuMs": {
+          "p50": 0.4,
+          "p95": 0.8
+        },
+        "fullMs": {
+          "p50": 2.2,
+          "p95": 4.3
+        },
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.47478,
+            "cpuMs": 0.40509,
+            "waitMs": 2.06969,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.26195,
+            "cpuMs": 0.3677,
+            "waitMs": 1.89425,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      },
+      "B12": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "macos",
+        "backend": "Metal",
+        "adapter": "Apple M4",
+        "browser": null,
+        "mode": "trace",
+        "ticks": 482,
+        "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+        "drawHash": "0adc87fbd7c6323267476c2f5cf4bef5596e1dfa7dd1c43b68a5eec2e5080f72",
+        "triangleHash": "42df03d9a4834aa95a3b13b4bbe352a5c4b351573e8c0c08a58b65be70b120b3",
+        "cpuMs": {
+          "mean": 1.5347,
+          "median": 1.2662,
+          "p95": 2.2083,
+          "p99": 5.711,
+          "max": 34.8412
+        },
+        "fullMs": {
+          "mean": 2.977,
+          "median": 2.6351,
+          "p95": 4.4844,
+          "p99": 7.8305,
+          "max": 38.958
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.88333,
+            "cpuMs": 1.45985,
+            "waitMs": 1.42348,
+            "callbackMs": 1.38619,
+            "hostEncodeMs": 0.06128,
+            "submitMs": 0.01238,
+            "stepMs": 0.27015,
+            "materialMs": 0.09843,
+            "overlayMs": 0.06883,
+            "renderMs": 0.93003,
+            "classifyMs": 0.34985,
+            "backendMs": 0.01771
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 2.69563,
+            "cpuMs": 1.42003,
+            "waitMs": 1.27559,
+            "callbackMs": 1.34456,
+            "hostEncodeMs": 0.06263,
+            "submitMs": 0.01284,
+            "stepMs": 0.2303,
+            "materialMs": 0.10241,
+            "overlayMs": 0.06823,
+            "renderMs": 0.92473,
+            "classifyMs": 0.35564,
+            "backendMs": 0.00769
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 452,
+            "view": {
+              "bytes": 560,
+              "writes": 12
+            },
+            "lighting": {
+              "bytes": 33488,
+              "writes": 119
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2399516,
+              "writes": 6996
+            },
+            "geometry": {
+              "bytes": 67600,
+              "writes": 252
+            },
+            "texture": {
+              "bytes": 1030608,
+              "writes": 118
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 11,
+            "p95": 12,
+            "total": 6238,
+            "active": 482
+          },
+          "frameReused": {
+            "p50": 193,
+            "p95": 196,
+            "total": 91581,
+            "active": 477
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 398,
+            "active": 2
+          },
+          "frameBytes": {
+            "p50": 384,
+            "p95": 384,
+            "total": 202272,
+            "active": 477
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 222,
+            "active": 10
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 27,
+            "active": 15
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 9,
+            "active": 1
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 26,
+            "active": 14
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 12989184,
+            "active": 109
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 125,
+            "active": 109
+          },
+          "transferBytes": {
+            "p50": 4676,
+            "p95": 95084,
+            "total": 15746256,
+            "active": 482
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7804,
+          "worldPatchRows": 0,
+          "matrixScanned": 18
+        }
+      },
+      "B13": {
+        "buildId": "1fcdff75025edf2555d49d453dc3ac9e8ef33b6a4bc690d876cd4b4f01e58ffb",
+        "host": "web",
+        "backend": "WebGPU",
+        "adapter": "apple",
+        "browser": "159.0.8154.113",
+        "mode": "trace",
+        "ticks": 482,
+        "png": "191985863544cd25c48e0f718f0ba2c8b0184e18fe704f175e2f9c6516e6f908",
+        "drawHash": "0adc87fbd7c6323267476c2f5cf4bef5596e1dfa7dd1c43b68a5eec2e5080f72",
+        "triangleHash": "42df03d9a4834aa95a3b13b4bbe352a5c4b351573e8c0c08a58b65be70b120b3",
+        "cpuMs": {
+          "mean": 0.4714,
+          "median": 0.3,
+          "p95": 0.8,
+          "p99": 1.2,
+          "max": 31.8
+        },
+        "fullMs": {
+          "mean": 2.2392,
+          "median": 1.9,
+          "p95": 3.5,
+          "p99": 5.3,
+          "max": 78.6
+        },
+        "overBudget": 1,
+        "costs": {
+          "warmup": 30,
+          "mean": {
+            "frames": 452,
+            "fullMs": 2.07035,
+            "cpuMs": 0.39491,
+            "waitMs": 1.67544,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.04425,
+            "materialMs": 0.01305,
+            "overlayMs": 0.02677,
+            "renderMs": 0.30088,
+            "classifyMs": 0.07013,
+            "backendMs": 0.06704
+          },
+          "middleHalf": {
+            "frames": 226,
+            "fullMs": 1.92699,
+            "cpuMs": 0.36947,
+            "waitMs": 1.55752,
+            "callbackMs": null,
+            "hostEncodeMs": null,
+            "submitMs": null,
+            "stepMs": 0.03628,
+            "materialMs": 0.01106,
+            "overlayMs": 0.01991,
+            "renderMs": 0.28894,
+            "classifyMs": 0.06814,
+            "backendMs": 0.0646
+          },
+          "colorPass": null,
+          "uploads": {
+            "measuredFrames": 452,
+            "view": {
+              "bytes": 560,
+              "writes": 12
+            },
+            "lighting": {
+              "bytes": 33488,
+              "writes": 119
+            },
+            "shadow": {
+              "bytes": 0,
+              "writes": 0
+            },
+            "instance": {
+              "bytes": 2399516,
+              "writes": 6996
+            },
+            "geometry": {
+              "bytes": 67600,
+              "writes": 252
+            },
+            "texture": {
+              "bytes": 1030608,
+              "writes": 118
+            }
+          }
+        },
+        "layout": {
+          "frameScanned": {
+            "p50": 203,
+            "p95": 207,
+            "total": 97819,
+            "active": 482
+          },
+          "frameReused": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCaptured": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameBytes": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionMapped": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "extractionChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameLiveChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameCandidateChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameInputInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameTopologyInvalidations": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameChanges": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "frameFallbacks": {
+            "p50": 0,
+            "p95": 0,
+            "total": 0,
+            "active": 0
+          },
+          "textureBytes": {
+            "p50": 0,
+            "p95": 89984,
+            "total": 12989184,
+            "active": 109
+          },
+          "textureUploads": {
+            "p50": 0,
+            "p95": 1,
+            "total": 125,
+            "active": 109
+          },
+          "transferBytes": {
+            "p50": 13296,
+            "p95": 104072,
+            "total": 19846752,
+            "active": 482
+          }
+        },
+        "last": {
+          "draws": 35,
+          "triangles": 26784,
+          "instances": 304,
+          "transferBytes": 7868,
+          "worldPatchRows": 0,
+          "matrixScanned": 0
+        }
+      }
+    }
+  },
+  "diagnostic": {
+    "last-oil": {
+      "colorPass": {
+        "frames": 570,
+        "meanMs": 0.96076
+      },
+      "ticks": 600,
+      "png": "32a87f4b2dbee1c34cb737d9f8be13478e0c54e6376f97bef12b3691aa581719",
+      "drawHash": "1b2533a3b72da81c0e93d6f2748d277bf24ae015bdb57e36808bbcf11b60856f",
+      "triangleHash": "6f6fbc96275ffa349b0eb57ec290bbfa194606985a6b8a69a5ed84b396f35f45"
+    },
+    "orbit-foundry": {
+      "colorPass": {
+        "frames": 452,
+        "meanMs": 1.09861
+      },
+      "ticks": 482,
+      "png": "1aa3ae858e657077bdadcb4d804bf12e2bd13e492e7adde10a4abbb8d41ac66f",
+      "drawHash": "0adc87fbd7c6323267476c2f5cf4bef5596e1dfa7dd1c43b68a5eec2e5080f72",
+      "triangleHash": "42df03d9a4834aa95a3b13b4bbe352a5c4b351573e8c0c08a58b65be70b120b3"
+    }
+  }
+}

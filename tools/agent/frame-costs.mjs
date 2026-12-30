@@ -85,3 +85,74 @@ export function frameCosts(p, warmup = 30) {
     uploads: transfers(p.frameUploads?.slice(warmup)),
   };
 }
+
+// Whole run, including first use and the tail fence. Summing per-frame
+// latencies would count overlapping work more than once.
+export function pipelineCosts(p) {
+  const { maxInFlight, peakTracked, checks, throttleMs, drainMs, elapsedMs } = p.pipeline;
+  const samples = p.cpuMs.samples;
+  const frames = samples.length;
+  assert(frames > 0 && p.queueMs == null);
+  assert([1, 2, 3].includes(maxInFlight));
+  assert.equal(peakTracked, Math.min(frames, maxInFlight));
+  assert(Number.isSafeInteger(checks) && checks >= 0 && checks <= frames - peakTracked);
+  assert(elapsedMs > 0 && Number.isFinite(elapsedMs));
+  for (const v of [throttleMs, drainMs, ...samples]) assert(Number.isFinite(v) && v >= 0);
+  assert.equal(p.starts.length, frames);
+  const intervals = p.starts.slice(1).map((t, i) => t - p.starts[i]);
+  assert(intervals.every((t) => t >= 0 && Number.isFinite(t)));
+  intervals.sort((a, b) => a - b);
+  const rank = (q) => rounded(intervals[Math.ceil(q * intervals.length) - 1]);
+  const cpu = samples.reduce((a, b) => a + b, 0);
+  assert(cpu + throttleMs + drainMs <= elapsedMs + 1e-5);
+  return {
+    ...p.pipeline,
+    frames,
+    // Includes stalls at the slot limit. These are host frame starts, not presents.
+    startIntervalMs: intervals.length ? { p50: rank(0.5), p95: rank(0.95) } : null,
+    cpuPerFrameMs: rounded(cpu / frames),
+    throttlePerFrameMs: rounded(throttleMs / frames),
+    framesPerSecond: rounded((frames * 1000) / elapsedMs),
+  };
+}
+
+// Binding time includes argument and result conversion. The remainder still
+// contains dispatch, uncovered calls and instrumentation, not pure script time.
+export function bridgeCosts(p, warmup = 30) {
+  const { callbackMs, bridge } = p;
+  assert.equal(bridge.length, callbackMs.length);
+  assert(Number.isSafeInteger(warmup) && warmup >= 0 && warmup < bridge.length);
+  const names = Object.keys(bridge[0].groups).sort();
+  for (const [i, row] of bridge.entries()) {
+    assert.deepEqual(Object.keys(row.groups).sort(), names);
+    let ms = 0,
+      calls = 0;
+    for (const group of Object.values(row.groups)) {
+      assert(Number.isFinite(group.ms) && group.ms >= 0);
+      assert(Number.isSafeInteger(group.calls) && group.calls >= 0);
+      ms += group.ms;
+      calls += group.calls;
+    }
+    assert.equal(row.calls, calls);
+    assert(Math.abs(row.rustMs - ms) < 1e-6 && row.remainderMs >= 0);
+    assert(Math.abs(row.rustMs + row.remainderMs - callbackMs[i]) < 1e-6);
+  }
+  const rows = bridge.slice(warmup);
+  const mean = (read) => rounded(rows.reduce((sum, row) => sum + read(row), 0) / rows.length);
+  return {
+    warmup,
+    frames: rows.length,
+    calls: mean((r) => r.calls),
+    rustMs: mean((r) => r.rustMs),
+    remainderMs: mean((r) => r.remainderMs),
+    groups: Object.fromEntries(
+      names.map((key) => [
+        key,
+        {
+          ms: mean((r) => r.groups[key].ms),
+          calls: mean((r) => r.groups[key].calls),
+        },
+      ]),
+    ),
+  };
+}

@@ -1,5 +1,6 @@
 //! QuickJS host adapter. Each JS game owns its own Rust world, even without a GPU.
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Simulation as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::{scene_state::SceneState, simulation::Simulation};
 

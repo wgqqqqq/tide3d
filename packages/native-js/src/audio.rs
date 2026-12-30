@@ -1,6 +1,7 @@
 //! A decoded WAV lives behind a callable handle in QuickJS. The audio
 //! worker owns the device, synthesizes clips and mixes without GPU/UI waits.
-use rquickjs::{Object, function::Func};
+use crate::bridge_profile::Other as Func;
+use rquickjs::Object;
 
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
 mod layers;
@@ -29,7 +30,7 @@ pub(crate) fn silent(api: &Object<'_>) -> rquickjs::Result<()> {
 pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
     #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
     {
-        use rquickjs::{Ctx, Function, TypedArray};
+        use rquickjs::{Ctx, TypedArray};
         use std::{
             cell::RefCell,
             rc::Rc,
@@ -52,7 +53,7 @@ pub(crate) fn bind<'js>(api: &Object<'js>) -> rquickjs::Result<()> {
                 // command queue is full. Other clips and layers keep playing.
                 let cancelled = Arc::new(AtomicBool::new(false));
                 let flag = cancelled.clone();
-                let play = Function::new(ctx, move |volume: f32, pan: f32| {
+                let play = Func::function(ctx, move |volume: f32, pan: f32| {
                     let cue = worker::Cue::Sample(clip.clone(), volume, pan, flag.clone());
                     cue.valid() && worker::send(&mut current.borrow_mut(), &stats, Some(cue), None)
                 })?;

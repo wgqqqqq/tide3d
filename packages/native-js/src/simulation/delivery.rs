@@ -1,4 +1,5 @@
-use rquickjs::{Ctx, Exception, Object, function::Func};
+use crate::bridge_profile::Simulation as Func;
+use rquickjs::{Ctx, Exception, Object};
 use std::{cell::RefCell, rc::Rc};
 use tide3d_three::delivery::DeliveryLedger;
 

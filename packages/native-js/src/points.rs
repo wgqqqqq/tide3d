@@ -1,7 +1,8 @@
 //! The first textured upload can use the ordinary canvas/image loader.
 //! Once resident, packed vertices and indices stay on the native side.
 use crate::Host;
-use rquickjs::{Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Uploads as Func;
+use rquickjs::{Exception, Object, TypedArray};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},

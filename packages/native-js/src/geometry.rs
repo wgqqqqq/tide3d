@@ -1,6 +1,7 @@
 //! Bulk geometry kernels. Only borrowed numeric slices enter scoped Rust jobs.
 //! The QuickJS context and all object access stay on the calling thread.
-use rquickjs::{Object, TypedArray, function::Func};
+use crate::bridge_profile::Uploads as Func;
+use rquickjs::{Object, TypedArray};
 use tide3d::{
     geometry::{self, AttributeTransform, Heightfield, PrimitiveMesh, RoadProfile, Triangles},
     world::Jobs,

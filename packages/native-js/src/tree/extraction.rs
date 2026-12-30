@@ -2,7 +2,8 @@
 //! optional 32-bit layer mask. Subsequent packets contain only visibility
 //! words (slot << 1 | visible) and [slot, mask] pairs. Rust owns no JS values.
 use super::render::State;
-use rquickjs::{Array, Exception, Object, Result, TypedArray, function::Func};
+use crate::bridge_profile::Tree as Func;
+use rquickjs::{Array, Exception, Object, Result, TypedArray, function::Opt};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::render_world::{SceneEntry, SceneIndex};
 
@@ -11,6 +12,38 @@ pub(super) struct Index {
     kinds: Vec<u8>,
     selected: Vec<u32>,
     scratch: Vec<u32>,
+}
+
+// The SDK retains the object list independently of lights and sky. Compare
+// source slots in order, returning [old object index, slot << 1 | insert].
+// A changed light or sky requires a fresh view. Bound JS array edits even
+// when an entire subtree or camera layer switches at once.
+fn object_changes(old: &[u32], new: &[u32], kinds: &[u8]) -> Option<Vec<u32>> {
+    if old.len() < 16 || kinds.len() > (u32::MAX >> 1) as usize {
+        return None;
+    }
+    let limit = (old.len() / 4).min(16);
+    let (mut i, mut j, mut rank) = (0, 0, 0);
+    let mut changes = Vec::new();
+    while i < old.len() || j < new.len() {
+        let a = old.get(i).copied().unwrap_or(u32::MAX);
+        let b = new.get(j).copied().unwrap_or(u32::MAX);
+        let draw = kinds[a.min(b) as usize] == 1;
+        if a != b {
+            if !draw || changes.len() == limit * 2 {
+                return None;
+            }
+            changes.extend([rank, (a.min(b) << 1) | u32::from(b < a)]);
+        }
+        if a <= b {
+            i += 1;
+            rank += u32::from(draw);
+        }
+        if b <= a {
+            j += 1;
+        }
+    }
+    Some(changes)
 }
 
 impl State {
@@ -115,7 +148,8 @@ pub(super) fn bind<'js>(api: &Object<'js>, state: Rc<RefCell<State>>) -> Result<
                   flags: TypedArray<'js, u8>,
                   edits: TypedArray<'js, u32>,
                   layers: TypedArray<'js, u32>,
-                  mask: u32| {
+                  mask: u32,
+                  sparse: Opt<bool>| {
                 let ctx = flags.ctx().clone();
                 let mut state = state
                     .try_borrow_mut()
@@ -129,6 +163,15 @@ pub(super) fn bind<'js>(api: &Object<'js>, state: Rc<RefCell<State>>) -> Result<
                 if flags.is_empty() && index.scratch == index.selected {
                     // Edits under a hidden parent or a layer change outside
                     // the camera mask need no remapping in QuickJS.
+                    return Result::Ok(output);
+                }
+                if flags.is_empty()
+                    && sparse.0 == Some(true)
+                    && let Some(changes) =
+                        object_changes(&index.selected, &index.scratch, &index.kinds)
+                {
+                    output.set("changes", TypedArray::new(ctx, changes)?)?;
+                    std::mem::swap(&mut index.selected, &mut index.scratch);
                     return Result::Ok(output);
                 }
                 let objects = Array::new(ctx.clone())?;
@@ -162,4 +205,22 @@ pub(super) fn bind<'js>(api: &Object<'js>, state: Rc<RefCell<State>>) -> Result<
             },
         ),
     )
+}
+
+#[test]
+fn ordered_draw_changes_use_old_ranks_and_leave_lights_out() {
+    let mut kinds = [1; 32];
+    kinds[1] = 2;
+    kinds[2] = 3;
+    let old: Vec<_> = (1..=20).collect();
+    let mut new: Vec<_> = (0..=20).filter(|i| *i != 3 && *i != 12).collect();
+    new.push(21);
+    assert_eq!(
+        object_changes(&old, &new, &kinds).unwrap(),
+        [0, 1, 0, 6, 9, 24, 18, 43]
+    );
+    assert!(object_changes(&old, &old[1..], &kinds).is_none());
+    assert!(object_changes(&old, &old[..10], &kinds).is_none());
+    new.retain(|&i| i != 2);
+    assert!(object_changes(&old, &new, &kinds).is_none());
 }

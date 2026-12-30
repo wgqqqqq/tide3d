@@ -353,33 +353,38 @@ export class Game {
     }
   }
 
-  #materials() {
-    const entries = new Map(), invalid = [];
-    // Re-read even hidden objects and unversioned property edits. Keep the
-    // scalar path allocation-free per mesh, and preserve first-seen ID order.
+  #materials(renderOnly = false) {
+    const invalid = [];
+    const report = (material, object, property, value) => {
+      const safe = Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 1;
+      this.diagnose(
+        'MAT_RANGE',
+        this.id(object),
+        {
+          property,
+          value: Number.isFinite(value) ? value : String(value),
+          min: 0,
+          max: 1,
+          preview: safe,
+        },
+        'Set ' + property + ' to a finite number in [0, 1].',
+        this.id(material),
+      );
+      invalid.push({ material, property, value, safe });
+    };
+    if (renderOnly && this.#identity.preflight(this.scene, report)) return { invalid };
+
+    // Snapshots need the ordered entries. Older hosts, custom traversal and
+    // incomplete transform trees use this same public walk when rendering.
+    const entries = new Map();
     const check = (material, object) => {
       if (entries.has(material)) return;
-      const id = this.id(material);
-      entries.set(material, id);
+      entries.set(material, this.id(material));
       for (let i = 0; i < rangeProperties.length; i++) {
         const property = rangeProperties[i];
         const value = material[property];
         if (value === undefined || (Number.isFinite(value) && value >= 0 && value <= 1)) continue;
-        const safe = Number.isFinite(value) ? Math.max(0, Math.min(value, 1)) : 1;
-        this.diagnose(
-          'MAT_RANGE',
-          this.id(object),
-          {
-            property,
-            value: Number.isFinite(value) ? value : String(value),
-            min: 0,
-            max: 1,
-            preview: safe,
-          },
-          'Set ' + property + ' to a finite number in [0, 1].',
-          id,
-        );
-        invalid.push({ material, property, value, safe });
+        report(material, object, property, value);
       }
     };
     this.#identity.visitMaterials(this.scene, check);
@@ -393,7 +398,7 @@ export class Game {
     const detail = this.#systems.levels?.api.detail;
     if (detail?.size) detail.update(this.camera);
     const before = phases?.now();
-    const { invalid } = this.#materials();
+    const { invalid } = this.#materials(true);
     const checked = phases?.now();
     if (invalid.length && !diagnostic) throw new Error('MAT_RANGE: inspect game.diagnostics');
     // A pass may reserve a final overlay scene. ColorGrade deliberately

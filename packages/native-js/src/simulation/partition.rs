@@ -1,4 +1,5 @@
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Simulation as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 
 pub(super) fn create<'js>(
     ctx: Ctx<'js>,

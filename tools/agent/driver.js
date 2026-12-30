@@ -12,6 +12,7 @@ if (globalThis.__tideConfig) {
 
 function replay() {
   const { ticks, events, frames, headless, levelTicks, stepsPerFrame = 1, saveSlot } = globalThis.__tideConfig;
+  const pipeline = !!globalThis.__tideConfig.maxInFlight;
   const tracing = globalThis.__tideConfig.paced || globalThis.__tideConfig.trace;
   // Sparse visual sampling still executes every fixed step and every input.
   if (!Number.isSafeInteger(stepsPerFrame) || stepsPerFrame < 1 || (tracing && stepsPerFrame !== 1))
@@ -26,6 +27,7 @@ function replay() {
     logicMs: 0,
     ...(inspect && { checkpoints: [] }),
     ...(tracing && { stepMs: [], draws: [], triangles: [], syncMs: [], batchMs: [] }),
+    ...(pipeline && { draws: [], triangles: [] }),
     matrixMs: [],
     frames: headless ? 0 : Math.max(frames, 1),
     steppedFrames: headless ? 0 : Math.min(ticks, frames),
@@ -105,6 +107,10 @@ function replay() {
         if (residency) (profile.residency ??= []).push({ tick: current, ...residency });
       }
       if (render.frame !== ++drawn) throw Error('Renderer did not accept the frame');
+      if (pipeline) {
+        if (!globalThis.__tideHost.native) profile.draws.push(render.calls);
+        profile.triangles.push(render.triangles);
+      }
       if (tracing) {
         if (game.tick !== drawn) throw Error('Expected one simulation step per drawn frame');
         // Native counters are available only after the host records the draw.
@@ -130,6 +136,11 @@ function replay() {
             textureBytes: tide.textureBytes, textureUploads: tide.textureUploads,
             frameCaptured: tide.frameCaptured, frameBytes: tide.frameBytes,
             extractionMapped: tide.extractionMapped,
+            extractionChanges: tide.extractionChanges,
+            frameLiveChanges: tide.frameLiveChanges,
+            frameCandidateChanges: tide.frameCandidateChanges,
+            frameInputInvalidations: tide.frameInputInvalidations,
+            frameTopologyInvalidations: tide.frameTopologyInvalidations,
             backendMs: tide.submitMs, transferBytes: tide.transferBytes, instanceBytes: tide.instanceBytes,
           });
         }

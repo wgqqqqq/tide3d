@@ -1,6 +1,7 @@
 //! One native culling call per scene. Input views are borrowed only for the
 //! duration of that call. JS keeps ownership of bounds and world matrices.
-use rquickjs::{Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Tree as Func;
+use rquickjs::{Exception, Object, TypedArray};
 use tide3d::visibility::{Planes, cull_spheres};
 
 pub(crate) fn bind(api: &Object<'_>) -> rquickjs::Result<()> {

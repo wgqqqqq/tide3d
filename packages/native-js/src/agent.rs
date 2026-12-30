@@ -1,6 +1,7 @@
 //! Trusted game bundles can be simulated in QuickJS without a GPU or a window.
 use super::{drain_jobs, simulation, track_rejections};
-use rquickjs::{CatchResultExt, Context, Object, Runtime, function::Func};
+use crate::bridge_profile::Other as Func;
+use rquickjs::{CatchResultExt, Context, Object, Runtime};
 use std::time::Instant;
 
 pub(super) fn bind(

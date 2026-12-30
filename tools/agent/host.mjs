@@ -90,6 +90,19 @@ function summary(samples) {
 }
 
 export async function run({ bundle, host, ...config }) {
+  if (config.maxInFlight !== undefined) {
+    if (
+      ![1, 2, 3].includes(config.maxInFlight) ||
+      config.headless ||
+      config.paced ||
+      config.trace ||
+      config.colorTimestamps ||
+      config.bridgeProfile
+    )
+      throw Error('Throughput requires 1..3 in-flight frames, rendering and no pacing or tracing');
+  }
+  if (config.bridgeProfile && (host !== 'macos' || config.headless))
+    throw Error('Bridge profiling requires a native render');
   let result;
   if (host === 'web') {
     const { web } = await import('./web.mjs');

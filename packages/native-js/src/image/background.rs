@@ -1,7 +1,8 @@
 //! Each runtime owns at most two lazy workers. Only owned byte buffers cross
 //! the thread boundary. Dropping the runtime closes both channels without a join
 //! on the presentation thread, even if a codec is still finishing an image.
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Uploads as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 use std::{
     cell::RefCell,
     rc::Rc,

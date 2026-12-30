@@ -2,7 +2,8 @@
 //! references and tints. No JS matrix arrays are read or materialized here.
 use super::render::State;
 use crate::Host;
-use rquickjs::{Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Uploads as Func;
+use rquickjs::{Exception, Object, TypedArray};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},

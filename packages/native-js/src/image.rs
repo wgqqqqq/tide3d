@@ -2,10 +2,11 @@
 //! first upload, and keep only the compressed source for subsequent readers.
 mod background;
 use super::Host;
+use crate::bridge_profile::Uploads as Func;
 use base64::prelude::*;
 use rquickjs::{
     Ctx, Exception, Object, Result, TypedArray,
-    function::{Flat, Func, Opt},
+    function::{Flat, Opt},
 };
 use std::{
     cell::RefCell,

@@ -1,6 +1,7 @@
 //! Native backing surfaces for the optional packaged HTML host.
 //! All raster storage belongs to JS objects and is freed when their closures drop.
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Canvas as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 use serde_json::Value;
 use std::{
     cell::{OnceCell, RefCell},

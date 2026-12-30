@@ -120,6 +120,24 @@ function observe(node, epoch) {
   return true;
 }
 
+// Candidate indices refer to the previous order. Concatenate unchanged
+// intervals once instead of shifting a large suffix for every insertion.
+// The native packet limits the number of pieces, independent of scene size.
+// Parallel batch lists use null for newly admitted (live) draws.
+export function editCandidates(previous, changes, nodes) {
+  const parts = [];
+  let from = 0;
+  for (let i = 0; i < changes.length; i += 2) {
+    const index = changes[i],
+      word = changes[i + 1];
+    if (from < index) parts.push(previous.slice(from, index));
+    if (word & 1) parts.push([nodes ? nodes[word >>> 1] : null]);
+    from = index + (word & 1 ? 0 : 1);
+  }
+  if (from < previous.length) parts.push(previous.slice(from));
+  return [].concat(...parts);
+}
+
 export class SceneSelection {
   dirty = new Set();
   #epoch = {};
@@ -143,6 +161,7 @@ export class SceneSelection {
     const { nodes, visChanges } = owner;
     const dirty = this.dirty;
     let view = this.#view;
+    if (view) view.changes = view.previous = undefined;
     if (!view || visChanges.size || dirty.size || this.#mask !== cameraMask >>> 0) {
       let flags = noFlags,
         layers = noEdits,
@@ -179,7 +198,7 @@ export class SceneSelection {
         }
       }
       if (!owner.nodes) return null;
-      const result = tree.collect(nodes, flags, edits, layers, cameraMask >>> 0);
+      const result = tree.collect(nodes, flags, edits, layers, cameraMask >>> 0, true);
       counters.extractionBytes = flags.byteLength + layers.byteLength + edits.byteLength;
       counters.extractionLayerEdits = view ? dirty.size : 0;
       counters.extractionEdits = edits.length + counters.extractionLayerEdits;
@@ -192,7 +211,16 @@ export class SceneSelection {
       } else {
         view.visited = result.visited;
         view.candidates = result.candidates;
-        counters.extractionReuses++;
+        if (result.changes) {
+          const changes = result.changes;
+          view.previous = view.objects;
+          view.objects = editCandidates(view.previous, changes, nodes);
+          view.changes = changes;
+          for (let i = 1; i < changes.length; i += 2) counters.extractionMapped += changes[i] & 1;
+          counters.extractionChanges = changes.length / 2;
+          counters.extractionBytes += changes.byteLength;
+          counters.transferBytes += changes.byteLength;
+        } else counters.extractionReuses++;
       }
       this.#mask = cameraMask >>> 0;
       visChanges.clear();

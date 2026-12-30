@@ -3,7 +3,8 @@
 #[path = "targets_compact.rs"]
 mod compact;
 use super::{Host, Stats};
-use rquickjs::{Ctx, Exception, Object, TypedArray, function::Func};
+use crate::bridge_profile::Draw as Func;
+use rquickjs::{Ctx, Exception, Object, TypedArray};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tide3d::{Frame, wgpu};
 use tide3d_three::Targets;

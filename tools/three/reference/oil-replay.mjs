@@ -4,12 +4,15 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hash } from '../../agent/archive.mjs';
+import { pipelineCosts } from '../../agent/frame-costs.mjs';
 import { build, run, engineId } from '../../agent/host.mjs';
 import { launch } from '../../compare/browser.mjs';
 import { difference, summary } from '../../compare/frame-metrics.mjs';
 import { pixels } from '../../agent/pixels.mjs';
 
-const out = process.argv[2] || 'target/r57/oil';
+const out = process.argv[2] || 'target/r58/oil';
+const depth = process.argv[3] === 'serial' ? undefined : Number(process.argv[3] ?? 3);
+if (depth !== undefined) assert([1, 2, 3].includes(depth));
 await mkdir(out, { recursive: true });
 const { bundle, buildId } = await build('examples/last-oil/main.ts');
 const report = { engineId: engineId(), buildId, runs: {}, crossHost: {} };
@@ -247,6 +250,45 @@ try {
   }
 } finally {
   await browser.close();
+}
+// Repeat the continuous mission through the bounded queue. Use the serial
+// run above as the oracle for every checkpoint, the final save and pixels.
+if (depth) {
+  report.pipeline = {};
+  const order = process.argv[4] === 'reverse' ? hosts.toReversed() : hosts;
+  for (const host of order) {
+    const name = host + '-reopen';
+    const reference = report.runs[name];
+    const { profile: p, png, diagnostics } = await run({
+      bundle,
+      host,
+      seed: 42,
+      ticks: reference.ticks,
+      frames: reference.frames,
+      headless: false,
+      events: inputs('reopen'),
+      levelTicks: probes,
+      capture: true,
+      saveSlot: 'last-oil.v2',
+      maxInFlight: depth,
+    });
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(p.boundInstances, reference.boundInstances);
+    assert.equal(p.backend, reference.backend);
+    assert.equal(p.cpuMs.samples.length, reference.frames);
+    assert.equal(hash(p.saveText), reference.sha256);
+    assert.equal(hash(png), hash(shots.get(name)));
+    assert.deepEqual(p.checkpoints.map(({ state }) => state.components.watch), reference.states);
+    report.pipeline[host] = {
+      ...pipelineCosts(p),
+      save: hash(p.saveText),
+      png: hash(png),
+      drawHash: hash(JSON.stringify(p.draws)),
+      triangleHash: hash(JSON.stringify(p.triangles)),
+    };
+  }
+  for (const field of ['drawHash', 'triangleHash'])
+    assert.equal(report.pipeline.macos[field], report.pipeline.web[field]);
 }
 assert.equal(engineId(), report.engineId);
 await writeFile(join(out, 'summary.json'), JSON.stringify(report, null, 2) + '\n');

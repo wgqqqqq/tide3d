@@ -1,9 +1,8 @@
 //! One retained palette per live SDK batch. Resolve current matrix values
 //! synchronously, including external skeletons and edits to bind inverses.
 use crate::Host;
-use rquickjs::{
-    Array, Atom, Ctx, Exception, Function, Object, Result, TypedArray, Value, function::Func,
-};
+use crate::bridge_profile::Uploads as Func;
+use rquickjs::{Array, Atom, Ctx, Exception, Function, Object, Result, TypedArray, Value};
 use std::{cell::RefCell, rc::Weak};
 use tide3d::transform_tree::{Matrix, skin_matrix};
 
@@ -22,7 +21,7 @@ struct Stream {
 
 fn palette<'js>(ctx: Ctx<'js>, id: u32, host: Weak<RefCell<Host>>) -> Result<Function<'js>> {
     let data = RefCell::new(Stream::default());
-    Function::new(
+    Func::function(
         ctx,
         move |rest: TypedArray<'js, f32>,
               bones: Array<'js>,

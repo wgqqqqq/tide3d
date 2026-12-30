@@ -280,14 +280,35 @@ function nativeScene(materials, count) {
       scene.updateMatrixWorld();
       return { nodes: slots.length, updates: 0 };
     },
-    collect() {
-      return { objects, visited: count + 1, candidates: count, skies: 0, lights: [] };
+    collect(nodes, flags, edits, layers, mask, sparse) {
+      assert.equal(sparse, true);
+      const visible = objects.filter((o) => o.visible && o.layers.mask & mask);
+      const result = { visited: count + 1, candidates: visible.length };
+      if (!host.previous || flags.length) {
+        host.previous = new Set(visible);
+        return { ...result, objects: visible, skies: 0, lights: [] };
+      }
+      const next = new Set(visible);
+      const changes = [];
+      let rank = 0;
+      for (const o of objects) {
+        if (next.has(o) !== host.previous.has(o))
+          changes.push(rank, (nodes.indexOf(o) << 1) | Number(next.has(o)));
+        if (host.previous.has(o)) rank++;
+      }
+      if (changes.length) result.changes = Uint32Array.from(changes);
+      host.previous = next;
+      return result;
     },
     matchesFrame(_planes, rows) {
       host.layoutSize = rows.length;
       return host.result;
     },
-    executeWorld: () => [0, 0, 0, 0],
+    executeWorld(count, rows) {
+      if (count && rows[3] > 0)
+        host.primary = Array.from({ length: rows[3] }, (_, i) => rows[4 + i * 4]);
+      return [0, 0, 0, 0];
+    },
   };
   const backend = {
     createTransformTree: () => tree,
@@ -374,5 +395,110 @@ test('scene submission patches culled and reflected members and recovers from re
   host.result = false;
   assert.equal(draw().frameFallbacks, 1);
   assert.equal(info.tide.frameScanned, 20);
+  sync.dispose();
+});
+
+test('candidate swaps preserve order across spans, culling, reflection and hidden edits', () => {
+  const { host, objects, sync, draw, info } = nativeScene([new T.MeshStandardMaterial()], 300);
+  objects[1].visible = false;
+  objects[2].layers.set(31);
+  const expected = () =>
+    objects
+      .filter((o) => o.visible && o.layers.mask & 1 && o.position.x < 100 && o.scale.x > 0)
+      .map((o) => o.id);
+  draw();
+  assert.equal(draw().frameCaptured, 298);
+  assert.equal(draw().frameReused, 298);
+  objects[1].visible = true;
+  objects[2].layers.set(0);
+  objects[3].visible = false;
+  objects[130].layers.set(31);
+  const swapped = draw();
+  assert.equal(swapped.extractionMapped, 2);
+  assert.equal(swapped.extractionChanges, 4);
+  assert.equal(swapped.frameCandidateChanges, 4);
+  assert.equal(swapped.frameReused, 296);
+  assert.equal(swapped.frameScanned, 2);
+  assert.equal(host.layoutSize, 0);
+  assert.deepEqual(host.primary, expected());
+  objects[0].visible = false;
+  objects[3].visible = true;
+  objects[130].layers.set(0);
+  objects[132].position.x = 100;
+  objects[133].scale.x = -1;
+  // Native indices are those of the initial layout. Ignore a winding
+  // change for the removed member while patching two retained members.
+  host.result = new Uint32Array([1, 260, 263]);
+  const mixed = draw();
+  assert.equal(mixed.frameChanges, 2);
+  assert.equal(mixed.frameCandidateChanges, 3);
+  assert.equal(mixed.culled, 1);
+  assert.equal(info.render.triangles, 298 * 12);
+  assert.deepEqual(host.primary, expected());
+  host.result = true;
+  assert.equal(draw().frameScanned, 4);
+  objects[0].material = new T.MeshStandardMaterial({ roughness: 0.3 });
+  objects[0].visible = true;
+  const fresh = draw();
+  assert.equal(fresh.frameInputInvalidations, 1);
+  assert.equal(fresh.frameScanned, 300);
+  assert.equal(fresh.materialSlots, 3); // Ordinary, reflected and replacement materials.
+  assert.equal(info.render.triangles, 299 * 12);
+  sync.dispose();
+});
+
+test('shared component edits and candidate changes keep unrelated members on the same plan', () => {
+  const { host, objects, sync, draw } = nativeScene([new T.MeshStandardMaterial()], 128);
+  const a = new T.MeshStandardMaterial(),
+    b = new T.MeshStandardMaterial();
+  objects[1].material = a;
+  objects[5].material = b;
+  b.emissive = a.emissive;
+  draw();
+  assert.equal(draw().frameCaptured, 128);
+  draw();
+  a.emissive.setHex(0xff0000);
+  b.emissive.setHex(0x00ff00);
+  objects[18].visible = false;
+  const result = draw();
+  assert.equal(result.frameLiveChanges, 2);
+  assert.equal(result.frameCandidateChanges, 1);
+  assert.equal(result.frameReused, 125);
+  assert.equal(result.materialSlots, 2);
+  assert.equal(result.frameInputInvalidations, 0);
+  assert.equal(host.layoutSize, 0);
+  b.emissive.setHex(0);
+  assert.equal(draw().materialSlots, 1);
+  assert.equal(draw().frameScanned, 2);
+  for (let i = 20; i < 64; i++) objects[i].visible = false;
+  const full = draw();
+  assert.equal(full.frameReused, 0);
+  assert.equal(full.frameScanned, 83);
+  sync.dispose();
+});
+
+test('repeated sparse toggles match a full traversal before and after the cumulative budget', () => {
+  const { host, objects, sync, draw, info } = nativeScene([new T.MeshBasicMaterial()], 96);
+  draw();
+  draw();
+  let patched = 0,
+    captured = 0;
+  for (let step = 0; step < 90; step++) {
+    if (step % 3 !== 2) {
+      for (let j = 0; j <= step % 4; j++) {
+        const object = objects[(step * 37 + j * 11) % 96];
+        if (step % 2) object.layers.toggle(0);
+        else object.visible = !object.visible;
+      }
+    }
+    const stats = draw();
+    const expected = objects.filter((o) => o.visible && o.layers.mask & 1).map((o) => o.id);
+    assert.deepEqual(host.primary, expected);
+    assert.equal(info.render.triangles, expected.length * 12);
+    assert.equal(stats.frameScanned + stats.frameReused, expected.length);
+    if (stats.frameCandidateChanges) patched++;
+    if (stats.frameCaptured) captured++;
+  }
+  assert.ok(patched > 20 && captured > 1);
   sync.dispose();
 });

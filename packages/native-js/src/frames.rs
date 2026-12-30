@@ -50,6 +50,19 @@ impl OffscreenFrames {
         self.pending.len()
     }
 
+    /// Wait through the final submission on this queue. A failed poll keeps
+    /// the fence for retry. No other queue or newer submission is required.
+    pub fn drain(&mut self, device: &gpu::Device) -> Result<(), gpu::PollError> {
+        if let Some(last) = self.pending.back() {
+            device.poll(gpu::PollType::Wait {
+                submission_index: Some(last.clone()),
+                timeout: None,
+            })?;
+            self.drained();
+        }
+        Ok(())
+    }
+
     /// A blocking readback or explicit queue drain already covered these frames.
     pub fn drained(&mut self) {
         self.pending.clear();

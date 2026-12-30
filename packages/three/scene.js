@@ -287,9 +287,14 @@ export class SceneSync {
       extractionBytes: 0,
       extractionLayerEdits: 0,
       extractionMapped: 0,
+      extractionChanges: 0,
       frameCaptured: 0,
       frameTests: 0,
       frameChanges: 0,
+      frameCandidateChanges: 0,
+      frameLiveChanges: 0,
+      frameInputInvalidations: 0,
+      frameTopologyInvalidations: 0,
       frameFallbacks: 0,
       frameReused: 0,
       frameScanned: 0,
@@ -398,7 +403,7 @@ export class SceneSync {
       !renderer?.localClippingEnabled && !renderer?.clippingPlanes?.length;
     const plan = this.#frames.begin(
       incremental && collection && tree.matchesFrame && !matrix.matrixFallbacks ? objects : null,
-      shadows, exposure, !!layer, collection?.topology,
+      shadows, exposure, !!layer, collection?.topology, collection, counters,
     );
     const collected = info?.measurePhases ? clock() : null;
     const materialRows = [];
@@ -1128,22 +1133,22 @@ export class SceneSync {
     info.render.frame++;
     info.render.calls = backend.draws();
     info.render.triangles = triangles;
-    info.tide = {
-      ...counters,
-      batchMs: start == null ? null : walked - start - matrixMs,
-      syncMs: start == null ? null : synced - walked,
-      submitMs: start == null ? null : submitted - synced,
-      materialSlots: slots.size,
-      path: backend.path(),
-      instances: backend.instances(),
-      visibilityDispatches: backend.dispatches(),
-      instanceBytes: bytes + (shaders?.tide.instanceBytes ?? 0),
-      geometryUploads: uploads + (shaders?.tide.geometryUploads ?? 0),
-      adapter: backend.adapter(),
-      ...(diagnostic ? { diagnostics: diagnostic } : {}),
-      retainedScene: false,
-      retainedChecks: 0,
-    };
+    // These counters belong to this frame alone. Publish them once rather
+    // than enumerating and copying the entire record after every draw.
+    counters.batchMs = start == null ? null : walked - start - matrixMs;
+    counters.syncMs = start == null ? null : synced - walked;
+    counters.submitMs = start == null ? null : submitted - synced;
+    counters.materialSlots = slots.size;
+    counters.path = backend.path();
+    counters.instances = backend.instances();
+    counters.visibilityDispatches = backend.dispatches();
+    counters.instanceBytes = bytes + (shaders?.tide.instanceBytes ?? 0);
+    counters.geometryUploads = uploads + (shaders?.tide.geometryUploads ?? 0);
+    counters.adapter = backend.adapter();
+    if (diagnostic) counters.diagnostics = diagnostic;
+    counters.retainedScene = false;
+    counters.retainedChecks = 0;
+    info.tide = counters;
     // Exclude live deformation, unready assets and custom passes. A zero
     // count stream has no batch, so rebuilding on a count change is vital.
     if (
