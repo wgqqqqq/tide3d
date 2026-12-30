@@ -1,0 +1,455 @@
+{
+  "milestone": "Alpha-2 / 37",
+  "base": "3f4aa8f",
+  "frozen": "56ee134",
+  "host": {
+    "web": "Chrome 159.0.8154.113 / WebGPU",
+    "macos": "QuickJS / Metal / Apple M4"
+  },
+  "checks": {
+    "rustLib": 310,
+    "strictJS": 468,
+    "strictTypeScriptEntries": 42,
+    "packagedRuntimeAndDeclarationFiles": 108,
+    "standaloneAnimationModules": [
+      "animation.js",
+      "position-owner.js",
+      "resource.js"
+    ],
+    "alpha1": true,
+    "prefabWgpu": true,
+    "fmt": true,
+    "clippy": true,
+    "overlayWindow": true,
+    "systemTypeAssertions": true,
+    "isolatedGpuRegistryTest": true
+  },
+  "window": {
+    "skybreak": {
+      "verifiedWindows": {
+        "metalSurface": 21,
+        "webScreenshots": 21
+      },
+      "checkpointsPerHost": 21,
+      "playable": "7d44f956524ec639fba8e12324b9c2681a09fb7cc74fd7cb831210f19777843b",
+      "verification": "fae070c9aaa89f00710a946b207078db4ede6bcfa96382c2b5b746a5546c8ab0",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "equalFields": [
+        "hp",
+        "hits",
+        "kills",
+        "loot",
+        "shield",
+        "outcome",
+        "boss"
+      ],
+      "shieldDifferences": [
+        {
+          "capture": "arena",
+          "webTick": 676,
+          "metalTick": 660,
+          "webShield": 2,
+          "metalShield": 3
+        }
+      ],
+      "imageChecks": {
+        "web": {
+          "nonFlat": 21,
+          "minChannelRange": 243,
+          "uniqueRGB": 21
+        },
+        "macos": {
+          "nonFlat": 21,
+          "minChannelRange": 243,
+          "uniqueRGB": 20
+        }
+      },
+      "readOnlyTrace": {
+        "macos": {
+          "verificationBuild": "875e206845008482e73ccf29945735c10a70b18186b5464cae976da7ff439e24",
+          "arenaTick": 660,
+          "arenaShield": 3,
+          "transitions": [
+            {
+              "kills": 0,
+              "step": 1,
+              "value": 4
+            },
+            {
+              "kills": 4,
+              "step": 654,
+              "value": 3
+            },
+            {
+              "kills": 4,
+              "step": 667,
+              "value": 2
+            },
+            {
+              "kills": 4,
+              "step": 680,
+              "value": 1
+            },
+            {
+              "kills": 4,
+              "step": 693,
+              "value": 0
+            }
+          ]
+        },
+        "web": {
+          "verificationBuild": "875e206845008482e73ccf29945735c10a70b18186b5464cae976da7ff439e24",
+          "arenaTick": 679,
+          "arenaShield": 2,
+          "transitions": [
+            {
+              "step": 3,
+              "value": 4,
+              "kills": 0
+            },
+            {
+              "step": 664,
+              "value": 3,
+              "kills": 4
+            },
+            {
+              "step": 677,
+              "value": 2,
+              "kills": 4
+            },
+            {
+              "step": 690,
+              "value": 1,
+              "kills": 4
+            },
+            {
+              "step": 703,
+              "value": 0,
+              "kills": 4
+            }
+          ]
+        }
+      }
+    },
+    "beacon-isles": {
+      "verifiedWindows": {
+        "metalSurface": 70,
+        "webScreenshots": 70
+      },
+      "checkpointsPerHost": 70,
+      "playable": "60909f26ea3abc7eb5ba8eacaad1b6f21d4b98a08dba2368d3c692a3cae692d2",
+      "verification": "4f7ba704ff09d170939ffeb76d2133523c24b6c1d4e692c2fc7e8c4b8762cce2",
+      "comparison": "gameplay projection and save restoration",
+      "bridge": {
+        "web": {
+          "x": 7.99999475479126,
+          "cameraX": 7.99999475479126
+        },
+        "macos": {
+          "x": 7.99999475479126,
+          "cameraX": 7.99999475479126
+        }
+      },
+      "route": "rescue",
+      "visitsPerHost": 4,
+      "imageChecks": {
+        "web": {
+          "nonFlat": 70,
+          "minChannelRange": 239,
+          "uniqueRGB": 70
+        },
+        "macos": {
+          "nonFlat": 70,
+          "minChannelRange": 239,
+          "uniqueRGB": 70
+        }
+      }
+    },
+    "motion-lab": {
+      "verifiedWindows": {
+        "metalSurface": 10,
+        "webScreenshots": 10
+      },
+      "checkpointsPerHost": 10,
+      "playable": "f174b6d8d807874d4d6f8882bbe72a03a4af7ac38e755f6136d8bd6507630b55",
+      "verification": "5518842734111d91ba7ab64c886862e438ce106f6b535eb250f86419d064a4ee",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 10,
+          "minChannelRange": 248,
+          "uniqueRGB": 10
+        },
+        "macos": {
+          "nonFlat": 10,
+          "minChannelRange": 248,
+          "uniqueRGB": 10
+        }
+      }
+    },
+    "rigging-lab": {
+      "verifiedWindows": {
+        "metalSurface": 8,
+        "webScreenshots": 8
+      },
+      "checkpointsPerHost": 8,
+      "playable": "4c5154f03ebd66b721363dd611ed78dc1310836636565ba2f22f50a8b2267491",
+      "verification": "924520882c04ca2af158238050d6575458265c60fc4dd57c0d977169697eb0a6",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 8,
+          "minChannelRange": 248,
+          "uniqueRGB": 8
+        },
+        "macos": {
+          "nonFlat": 8,
+          "minChannelRange": 248,
+          "uniqueRGB": 8
+        }
+      }
+    },
+    "scene-lab": {
+      "verifiedWindows": {
+        "metalSurface": 6,
+        "webScreenshots": 6
+      },
+      "checkpointsPerHost": 6,
+      "playable": "508620409a3137e8c6be2f883850d1c685cfe86afd5cf56b8ac3e0b90bf9eef6",
+      "verification": "5d1b83cba6df98171760b4c7650998324426ad0d224954ae5bc7aab1e775a3ed",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 6,
+          "minChannelRange": 246,
+          "uniqueRGB": 6
+        },
+        "macos": {
+          "nonFlat": 6,
+          "minChannelRange": 246,
+          "uniqueRGB": 6
+        }
+      }
+    },
+    "stream-lab": {
+      "verifiedWindows": {
+        "metalSurface": 7,
+        "webScreenshots": 7
+      },
+      "checkpointsPerHost": 7,
+      "playable": "d85cb49a183ce9a916ea9482b8271003d2540d8de2a48673403b3b1ba97841ee",
+      "verification": "5842f79730bcdc2a63ea6822b3efed1ba441e153c988338abb358c268e8b6ae4",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 7,
+          "minChannelRange": 222,
+          "uniqueRGB": 7
+        },
+        "macos": {
+          "nonFlat": 7,
+          "minChannelRange": 222,
+          "uniqueRGB": 7
+        }
+      }
+    },
+    "frontier-lab": {
+      "verifiedWindows": {
+        "metalSurface": 12,
+        "webScreenshots": 12
+      },
+      "checkpointsPerHost": 12,
+      "playable": "7f4ddcf0c56a0fe9b9bd9d1ec742b38ff42bc3f18cdb453d05aaf5d432287dde",
+      "verification": "c090915b1ea54f1b2083f91d56990e4f84c5b233e8180d17c520cc26156dc491",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 12,
+          "minChannelRange": 234,
+          "uniqueRGB": 11
+        },
+        "macos": {
+          "nonFlat": 12,
+          "minChannelRange": 234,
+          "uniqueRGB": 11
+        }
+      }
+    },
+    "clearance-lab": {
+      "verifiedWindows": {
+        "metalSurface": 8,
+        "webScreenshots": 8
+      },
+      "checkpointsPerHost": 8,
+      "playable": "7b7599dcd451e4f4f9edb2b00dfdd5138ad7f2dbf3a95ec78dfeca6f3805fb1e",
+      "verification": "c50a1a0e0b74fbb846d96e831ed2165cb4a528638c25a63cb29abeced8668d15",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 8,
+          "minChannelRange": 247,
+          "uniqueRGB": 6
+        },
+        "macos": {
+          "nonFlat": 8,
+          "minChannelRange": 247,
+          "uniqueRGB": 6
+        }
+      }
+    },
+    "rigid-lab": {
+      "verifiedWindows": {
+        "metalSurface": 9,
+        "webScreenshots": 9
+      },
+      "checkpointsPerHost": 9,
+      "playable": "171bb28ba41679275d55ffbdc7a1ff4a925d0b4bf17a5b44821307ae45921e92",
+      "verification": "8038b4c5a0ca9ff99665ecb750c25cfdc33cf0a7a8cd60b80823798956770b5d",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 9,
+          "minChannelRange": 247,
+          "uniqueRGB": 8
+        },
+        "macos": {
+          "nonFlat": 9,
+          "minChannelRange": 247,
+          "uniqueRGB": 8
+        }
+      }
+    },
+    "barrier-lab": {
+      "verifiedWindows": {
+        "metalSurface": 11,
+        "webScreenshots": 11
+      },
+      "checkpointsPerHost": 11,
+      "playable": "7a3968f987bdbb042830ef9f9fc4be52a0b97b01c4fd248af90fefc085273bfe",
+      "verification": "d6b717541a5a4d1d5bf3ff40458d36d163fcb2fa8337c1f059d0dba5b719ac0a",
+      "comparison": "ordered checkpoints and per-host assertions",
+      "imageChecks": {
+        "web": {
+          "nonFlat": 11,
+          "minChannelRange": 239,
+          "uniqueRGB": 11
+        },
+        "macos": {
+          "nonFlat": 11,
+          "minChannelRange": 239,
+          "uniqueRGB": 11
+        }
+      }
+    },
+    "nightport-storm": {
+      "verifiedWindows": {
+        "metalSurface": 11,
+        "webScreenshots": 11
+      },
+      "checkpointsPerHost": 11,
+      "verification": "a352ff631340985d801feb1cb48bc875ce932e77778b00bd2cf529e95dd334cc",
+      "comparison": "same simulation states including a process restart",
+      "mode": "hire",
+      "outputAtClear": 19,
+      "imageChecks": {
+        "web": {
+          "nonFlat": 11,
+          "minChannelRange": 255,
+          "uniqueRGB": 11
+        },
+        "macos": {
+          "nonFlat": 11,
+          "minChannelRange": 255,
+          "uniqueRGB": 11
+        }
+      }
+    },
+    "outpost": {
+      "verifiedWindows": {
+        "metalSurface": 11,
+        "webScreenshots": 11
+      },
+      "checkpointsPerHost": 11,
+      "verification": "84ba110d513c99eee2a0551eb8b4b98d10b52f4cce95758d72838359e5e8ca5b",
+      "comparison": "same simulation states including a process restart",
+      "mode": "hire",
+      "outputAtClear": 28,
+      "imageChecks": {
+        "web": {
+          "nonFlat": 11,
+          "minChannelRange": 229,
+          "uniqueRGB": 11
+        },
+        "macos": {
+          "nonFlat": 11,
+          "minChannelRange": 229,
+          "uniqueRGB": 11
+        }
+      }
+    }
+  },
+  "offscreen": {
+    "relay-battery": {
+      "steps": 11,
+      "verification": "3fca35b3e9609d73bd3eb01a9860483ea36a1b81f0a115b0cbb1db4c3600fbbd",
+      "matchingRegionChecks": 2
+    }
+  },
+  "headless": {
+    "emberwatch": {
+      "cycles": 100,
+      "verification": "42d47aa9659c61737462807ffaa8eb173295bb4155402fea8c636190b3e2be63",
+      "cycle100": {
+        "buildings": 0,
+        "hp": null,
+        "orphans": 0,
+        "pass": 100,
+        "records": 0,
+        "wood": 4
+      }
+    }
+  },
+  "gameBundle": {
+    "metric": "minified JS bytes, exported Game symbol vs one-system constructor probes",
+    "previousGame": 303988,
+    "bytes": {
+      "Game": 306799,
+      "Game+levels": 326722,
+      "Game+physics": 317480,
+      "Game+audio": 313337,
+      "Game+ui": 318917,
+      "Game+hud": 309876,
+      "Game+models": 434346
+    }
+  },
+  "ownership": {
+    "bridge": {
+      "sceneSwitches": 32,
+      "supersededUploads": 0,
+      "geometryRefreshes": 32,
+      "staticFrames": 32,
+      "cameraOnlyFrames": 32
+    },
+    "passes": {
+      "attachments": 2,
+      "passes": 3,
+      "warmPasses": 36,
+      "warmUploads": 0,
+      "warmRowEdits": 0,
+      "sharedTextureFirstUploadBytes": 16,
+      "liveHandles": 8,
+      "retiredHandlesRemaining": 0
+    },
+    "rustGpu": {
+      "epochCount": 3,
+      "cyclesPerEpoch": 32,
+      "targetResizes": 32,
+      "retiredHandlesRemaining": 0
+    }
+  },
+  "artifacts": {
+    "target/release/tide-view": "b137958dff0dcf52b38a69f7f5be8abaec1ac2756df966e8f4be8dfd8049cfce",
+    "target/tide3d-three/backend_bg.wasm": "fbdd7692db1aa047f489d276ae62d030589cf533ee1509d6237482ac5511dcc8"
+  },
+  "windowCheckpointsPerHost": 184
+}

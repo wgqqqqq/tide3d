@@ -1,0 +1,1311 @@
+{
+  "freeze": "56ee134",
+  "draft": "11d7271",
+  "change": "4a297da",
+  "cost": {
+    "prettier": "3.5.3",
+    "width": 100,
+    "three": {
+      "v1": {
+        "loc": 683,
+        "raw": 537,
+        "files": {
+          "main.ts": {
+            "raw": 537,
+            "loc": 683,
+            "sha256": "310a00f6ec3d9e15be75103e5d574cc5c500afcabdf447a05cc3a8075ee1a682"
+          }
+        }
+      },
+      "v2": {
+        "loc": 754,
+        "raw": 579,
+        "files": {
+          "main.ts": {
+            "raw": 579,
+            "loc": 754,
+            "sha256": "f297e4fac2da3f196f60800bcbfb1d69b5cddb96ef50fb40d7c0a186a72db079"
+          }
+        }
+      },
+      "change": {
+        "added": 88,
+        "removed": 16,
+        "files": 1
+      },
+      "rawChange": {
+        "added": 58,
+        "removed": 15,
+        "files": 1
+      },
+      "nativePort": {
+        "files": {
+          "adapter.js": 5,
+          "canvas-host.js": 55,
+          "background.js": 16,
+          "sprites.js": 42,
+          "v2-host.js": 2,
+          "v2-port.js": 7
+        },
+        "nonblankJS": 127
+      }
+    },
+    "tide": {
+      "v1": {
+        "loc": 581,
+        "raw": 448,
+        "files": {
+          "main.ts": {
+            "raw": 448,
+            "loc": 581,
+            "sha256": "cfac9622e4134a4f9ad2013303604041490712153bfbc29805e39623040a5593"
+          }
+        }
+      },
+      "v2": {
+        "loc": 619,
+        "raw": 474,
+        "files": {
+          "main.ts": {
+            "raw": 474,
+            "loc": 619,
+            "sha256": "1aa653b04344aa46a731c5fd7fecb7b1322e74a2740e70ab0be5c8f9e7485935"
+          }
+        }
+      },
+      "change": {
+        "added": 55,
+        "removed": 16,
+        "files": 1
+      },
+      "rawChange": {
+        "added": 41,
+        "removed": 14,
+        "files": 1
+      }
+    }
+  },
+  "attempts": {
+    "threev1": {
+      "beginMs": 1798596034111,
+      "firstPassedMs": 176557,
+      "lastPassedMs": 235056,
+      "checks": [
+        {
+          "started": 1798596206048,
+          "mode": "three",
+          "result": {
+            "buildId": "e21bba729dfa386103384a7d254e267a3cc8b353909d030d997387056d58392d",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": true
+            },
+            "state": {
+              "x": 2.2,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "remaining": 43,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596210668
+        },
+        {
+          "started": 1798596266763,
+          "mode": "three",
+          "result": {
+            "buildId": "153f5b7137dade11c89951b47a9fc8c983ca7c1a4fae12583775a4ebc664a929",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": true
+            },
+            "state": {
+              "x": 0.26666666666666666,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "remaining": 44.766666666666666,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596269167
+        }
+      ]
+    },
+    "tidev1": {
+      "beginMs": 1798596024215,
+      "firstPassedMs": 171186,
+      "lastPassedMs": 275132,
+      "checks": [
+        {
+          "started": 1798596192615,
+          "mode": "tide",
+          "result": {
+            "buildId": "a8d0348b922c88f1238be98a20ea23326fb5fd30643f09b07d8c56604dcb444b",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": false
+            },
+            "state": {
+              "x": 0.26666666666666666,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "remaining": 44.78333333333333,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596195401
+        },
+        {
+          "started": 1798596231596,
+          "mode": "tide",
+          "result": {
+            "buildId": "54a5e9daeb17b0f13ba44a71ae0d73a0b163b7bd9b5bea7415eb778b1207cecd",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": false
+            },
+            "state": {
+              "x": 0.26666666666666666,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "remaining": 44.78333333333333,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596233873
+        },
+        {
+          "started": 1798596297363,
+          "mode": "tide",
+          "result": {
+            "buildId": "e56ee4110f306d12e11e33ae4928e799b33d77cf89d51b4eb8cb88c69d5d127b",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": false
+            },
+            "state": {
+              "x": 0.26666666666666666,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "remaining": 44.78333333333333,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596299347
+        }
+      ]
+    },
+    "threev2": {
+      "beginMs": 1798596332846,
+      "firstPassedMs": 45144,
+      "lastPassedMs": 45144,
+      "checks": [
+        {
+          "started": 1798596375367,
+          "mode": "three",
+          "result": {
+            "buildId": "643f124faff52723c13c376001e39efa4b06e83dd4233d841fcf702d66fbb65b",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": true
+            },
+            "state": {
+              "x": 2.4666666666666677,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "calibrated": false,
+              "remaining": 44,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596377990
+        }
+      ]
+    },
+    "tidev2": {
+      "beginMs": 1798596327021,
+      "firstPassedMs": 34515,
+      "lastPassedMs": 34515,
+      "checks": [
+        {
+          "started": 1798596359641,
+          "mode": "tide",
+          "result": {
+            "buildId": "c7ea6297d853f162afd94151cb39448dcef1f137a4077a00741d5d443a64a6f0",
+            "browserBackend": {
+              "w": 1280,
+              "h": 800,
+              "gpu": true,
+              "upstream": false
+            },
+            "state": {
+              "x": 0.26666666666666666,
+              "z": 3,
+              "west": false,
+              "east": false,
+              "calibrated": false,
+              "remaining": 44.78333333333333,
+              "phase": "play"
+            },
+            "errors": [],
+            "warnings": []
+          },
+          "ended": 1798596361536
+        }
+      ]
+    }
+  },
+  "suites": {
+    "initial": {
+      "three": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "finish",
+          "version": "v1",
+          "checks": 9,
+          "captures": 6,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "clean",
+          "version": "v1",
+          "checks": 4,
+          "captures": 2,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        }
+      ],
+      "port": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "finish",
+          "version": "v1",
+          "checks": 9,
+          "captures": 6,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "clean",
+          "version": "v1",
+          "checks": 4,
+          "captures": 2,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        }
+      ],
+      "tide-web": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "finish",
+          "version": "v1",
+          "checks": 9,
+          "captures": 6,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "clean",
+          "version": "v1",
+          "checks": 4,
+          "captures": 2,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        }
+      ],
+      "tide-mac": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "finish",
+          "version": "v1",
+          "checks": 9,
+          "captures": 6,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "clean",
+          "version": "v1",
+          "checks": 4,
+          "captures": 2,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        }
+      ]
+    },
+    "change": {
+      "three": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "upgrade",
+          "version": "v2",
+          "checks": 9,
+          "captures": 6,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "resume",
+          "version": "v2",
+          "checks": 9,
+          "captures": 5,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "clean2",
+          "version": "v2",
+          "checks": 4,
+          "captures": 2,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        }
+      ],
+      "port": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "upgrade",
+          "version": "v2",
+          "checks": 9,
+          "captures": 6,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "resume",
+          "version": "v2",
+          "checks": 9,
+          "captures": 5,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "clean2",
+          "version": "v2",
+          "checks": 4,
+          "captures": 2,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        }
+      ],
+      "tide-web": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "upgrade",
+          "version": "v2",
+          "checks": 9,
+          "captures": 6,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "resume",
+          "version": "v2",
+          "checks": 9,
+          "captures": 5,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        },
+        {
+          "part": "clean2",
+          "version": "v2",
+          "checks": 4,
+          "captures": 2,
+          "backend": "WebGPU apple metal-3",
+          "offscreenDuringRun": null
+        }
+      ],
+      "tide-mac": [
+        {
+          "part": "first",
+          "version": "v1",
+          "checks": 9,
+          "captures": 7,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "upgrade",
+          "version": "v2",
+          "checks": 9,
+          "captures": 6,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "resume",
+          "version": "v2",
+          "checks": 9,
+          "captures": 5,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        },
+        {
+          "part": "clean2",
+          "version": "v2",
+          "checks": 4,
+          "captures": 2,
+          "backend": "Metal",
+          "offscreenDuringRun": 0
+        }
+      ]
+    }
+  },
+  "direct": {
+    "v1": {
+      "buildId": "47758d9d29362cc214dcec0be0617edeaee22be1ab0716d0bbfdd3c7a5fd76ad",
+      "status": 1,
+      "signal": null,
+      "stderr": "Tide3D / Apple M4 / Metal\nError: \"<trial>/raw.js: Error: not a function\\n    at yc (eval_script:585:43561)\\n    at <anonymous> (eval_script:585:43773)\\n    at <eval> (eval_script:585:54986)\\n\"\n"
+    },
+    "v2": {
+      "buildId": "9b8a7531c9d9b1dc4b7f1c2e30d321326c8bfd2cb3a39899f2f114b11905a73a",
+      "status": 1,
+      "signal": null,
+      "stderr": "Tide3D / Apple M4 / Metal\nError: \"<trial>/raw.js: Error: not a function\\n    at _c (eval_script:585:43561)\\n    at <anonymous> (eval_script:585:43773)\\n    at <eval> (eval_script:585:56133)\\n\"\n"
+    }
+  },
+  "comparison": {
+    "three": {
+      "mac": "port",
+      "builds": {
+        "v1": {
+          "web": "47758d9d29362cc214dcec0be0617edeaee22be1ab0716d0bbfdd3c7a5fd76ad",
+          "metal": "3883deb3706b81a71e24d073d3b7685c28a9dbbdbcdd186138a005b0d7bd3897"
+        },
+        "v2": {
+          "web": "9b8a7531c9d9b1dc4b7f1c2e30d321326c8bfd2cb3a39899f2f114b11905a73a",
+          "metal": "82da6971c891ae909250ff44a694e1b5abc354d115ce30840c28d7ef443fcb07"
+        }
+      },
+      "differences": [],
+      "mean": 4.2217,
+      "worst": {
+        "suite": "change",
+        "part": "resume",
+        "tag": "won",
+        "mae": 9.0011,
+        "pixelsOver2": 546276,
+        "pctOver16": 32.781,
+        "differentPixels": 783167,
+        "maxChannelError": 244
+      },
+      "frames": [
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "hero",
+          "mae": 3.5793,
+          "pixelsOver2": 195088,
+          "pctOver16": 7.625,
+          "differentPixels": 475500,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "wall",
+          "mae": 3.549,
+          "pixelsOver2": 192621,
+          "pctOver16": 7.534,
+          "differentPixels": 474142,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "slide",
+          "mae": 3.5318,
+          "pixelsOver2": 192051,
+          "pctOver16": 7.496,
+          "differentPixels": 472724,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "west",
+          "mae": 3.7042,
+          "pixelsOver2": 194601,
+          "pctOver16": 7.832,
+          "differentPixels": 481574,
+          "maxChannelError": 245
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "lit",
+          "mae": 3.8435,
+          "pixelsOver2": 212689,
+          "pctOver16": 9.356,
+          "differentPixels": 472034,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 3.8454,
+          "pixelsOver2": 212825,
+          "pctOver16": 9.373,
+          "differentPixels": 470930,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "save",
+          "mae": 3.7156,
+          "pixelsOver2": 212189,
+          "pctOver16": 9.303,
+          "differentPixels": 470233,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reload",
+          "mae": 3.7304,
+          "pixelsOver2": 212051,
+          "pctOver16": 9.221,
+          "differentPixels": 469939,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "both",
+          "mae": 4.1259,
+          "pixelsOver2": 232489,
+          "pctOver16": 10.725,
+          "differentPixels": 480687,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "won",
+          "mae": 8.9734,
+          "pixelsOver2": 545121,
+          "pctOver16": 32.27,
+          "differentPixels": 783349,
+          "maxChannelError": 244
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reset",
+          "mae": 3.4321,
+          "pixelsOver2": 193845,
+          "pctOver16": 7.526,
+          "differentPixels": 473512,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "timeout",
+          "mae": 6.2489,
+          "pixelsOver2": 526747,
+          "pctOver16": 11.161,
+          "differentPixels": 782063,
+          "maxChannelError": 244
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "again",
+          "mae": 3.4471,
+          "pixelsOver2": 194676,
+          "pctOver16": 7.631,
+          "differentPixels": 474865,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "hero",
+          "mae": 3.579,
+          "pixelsOver2": 194886,
+          "pctOver16": 7.604,
+          "differentPixels": 474806,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "boundary",
+          "mae": 3.5277,
+          "pixelsOver2": 191335,
+          "pctOver16": 7.483,
+          "differentPixels": 471766,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "hero",
+          "mae": 3.5795,
+          "pixelsOver2": 195088,
+          "pctOver16": 7.625,
+          "differentPixels": 475492,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "wall",
+          "mae": 3.5491,
+          "pixelsOver2": 192621,
+          "pctOver16": 7.535,
+          "differentPixels": 474134,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "slide",
+          "mae": 3.5319,
+          "pixelsOver2": 192051,
+          "pctOver16": 7.496,
+          "differentPixels": 472716,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "west",
+          "mae": 3.7043,
+          "pixelsOver2": 194600,
+          "pctOver16": 7.833,
+          "differentPixels": 481565,
+          "maxChannelError": 245
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "lit",
+          "mae": 3.8437,
+          "pixelsOver2": 212690,
+          "pctOver16": 9.357,
+          "differentPixels": 472031,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 3.8456,
+          "pixelsOver2": 212826,
+          "pctOver16": 9.374,
+          "differentPixels": 470927,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "save",
+          "mae": 3.7157,
+          "pixelsOver2": 212190,
+          "pctOver16": 9.303,
+          "differentPixels": 470230,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "reload",
+          "mae": 3.7346,
+          "pixelsOver2": 213017,
+          "pctOver16": 9.235,
+          "differentPixels": 472168,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "both",
+          "mae": 4.6767,
+          "pixelsOver2": 247123,
+          "pctOver16": 11.373,
+          "differentPixels": 494267,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "locked",
+          "mae": 4.6322,
+          "pixelsOver2": 246564,
+          "pctOver16": 11.059,
+          "differentPixels": 495984,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "south",
+          "mae": 4.4884,
+          "pixelsOver2": 242079,
+          "pctOver16": 10.547,
+          "differentPixels": 489405,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "active",
+          "mae": 4.2151,
+          "pixelsOver2": 237621,
+          "pctOver16": 10.467,
+          "differentPixels": 495828,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "saved2",
+          "mae": 4.0497,
+          "pixelsOver2": 236031,
+          "pctOver16": 10.309,
+          "differentPixels": 494404,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reload",
+          "mae": 4.116,
+          "pixelsOver2": 237246,
+          "pctOver16": 10.6,
+          "differentPixels": 494779,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "won",
+          "mae": 9.0011,
+          "pixelsOver2": 546276,
+          "pctOver16": 32.781,
+          "differentPixels": 783167,
+          "maxChannelError": 244
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reset",
+          "mae": 3.4451,
+          "pixelsOver2": 194863,
+          "pctOver16": 7.605,
+          "differentPixels": 473916,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "timeout",
+          "mae": 6.2459,
+          "pixelsOver2": 525775,
+          "pctOver16": 11.228,
+          "differentPixels": 782049,
+          "maxChannelError": 244
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "again",
+          "mae": 3.4378,
+          "pixelsOver2": 194579,
+          "pctOver16": 7.592,
+          "differentPixels": 473790,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "hero",
+          "mae": 3.5822,
+          "pixelsOver2": 195561,
+          "pctOver16": 7.619,
+          "differentPixels": 474581,
+          "maxChannelError": 243
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "boundary",
+          "mae": 3.5313,
+          "pixelsOver2": 192350,
+          "pctOver16": 7.495,
+          "differentPixels": 471492,
+          "maxChannelError": 243
+        }
+      ],
+      "exactDecodedRgbPairs": 0,
+      "meanAbsoluteRgb": 4.2216948288690475,
+      "maxChannelError": 245
+    },
+    "tide-web": {
+      "mac": "tide-mac",
+      "builds": {
+        "v1": {
+          "web": "e93ff98b5deb0b3034f9e891f72359480139f324b920bde48eec4839c466ae33",
+          "metal": "e93ff98b5deb0b3034f9e891f72359480139f324b920bde48eec4839c466ae33"
+        },
+        "v2": {
+          "web": "8adf30008b874388358679e92e84c6cb71626e36d440aab3452fac09cdd022fd",
+          "metal": "8adf30008b874388358679e92e84c6cb71626e36d440aab3452fac09cdd022fd"
+        }
+      },
+      "differences": [],
+      "mean": 0,
+      "worst": {
+        "suite": "initial",
+        "part": "finish",
+        "tag": "both",
+        "mae": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0,
+        "differentPixels": 11,
+        "maxChannelError": 1
+      },
+      "frames": [
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "hero",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "wall",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "slide",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 5,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "west",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "lit",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "first",
+          "tag": "save",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reload",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "both",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 11,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "won",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "reset",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "timeout",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 3,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "initial",
+          "part": "finish",
+          "tag": "again",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "hero",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "initial",
+          "part": "clean",
+          "tag": "boundary",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 3,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "hero",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "wall",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "slide",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 5,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "west",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "lit",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "duplicate",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "first",
+          "tag": "save",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "reload",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 8,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "both",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "locked",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 4,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "south",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 2,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "active",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 5,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "upgrade",
+          "tag": "saved2",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reload",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 6,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "won",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 1,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "reset",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "timeout",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 3,
+          "maxChannelError": 1
+        },
+        {
+          "suite": "change",
+          "part": "resume",
+          "tag": "again",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "hero",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 0,
+          "maxChannelError": 0
+        },
+        {
+          "suite": "change",
+          "part": "clean2",
+          "tag": "boundary",
+          "mae": 0,
+          "pixelsOver2": 0,
+          "pctOver16": 0,
+          "differentPixels": 2,
+          "maxChannelError": 1
+        }
+      ],
+      "exactDecodedRgbPairs": 7,
+      "meanAbsoluteRgb": 1.3392857142857143e-06,
+      "maxChannelError": 1
+    }
+  },
+  "measurement": "Decoded 1280x800 RGB8. mean and mae round to four decimal places. meanAbsoluteRgb and worst are computed from the unrounded integer sums. Repeated v1 save setup is included in both routes."
+}

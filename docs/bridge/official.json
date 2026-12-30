@@ -1,0 +1,657 @@
+{
+  "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+  "rows": [
+    {
+      "rank": 1,
+      "id": "webgl_geometry_cube",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1223,
+            "pixelsOver2": 6145,
+            "pctOver16": 0.015
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1223,
+            "pixelsOver2": 6145,
+            "pctOver16": 0.015
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 52,
+      "sourceHash": "22beb8e4fc189e649cc7fd9e84e8b71ed35ad85859cfba99c0811867fcc4b742"
+    },
+    {
+      "rank": 2,
+      "id": "webgl_instancing_raycast",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2575,
+            "pixelsOver2": 5551,
+            "pctOver16": 0.562
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2575,
+            "pixelsOver2": 5551,
+            "pctOver16": 0.562
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 134,
+      "sourceHash": "54b91333db3da2c53a8e34a29d24febb7058249a16c97c728b9f9fc8f41316c3"
+    },
+    {
+      "rank": 3,
+      "id": "webgl_interactive_cubes",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.941,
+            "pixelsOver2": 12104,
+            "pctOver16": 2.688
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.941,
+            "pixelsOver2": 12104,
+            "pctOver16": 2.688
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 132,
+      "sourceHash": "69bee4f741eeb050c2a16a46c13754786358814e5ecb06845a91b9cdf3a6ce1a"
+    },
+    {
+      "rank": 4,
+      "id": "webgl_interactive_cubes_ortho",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4971,
+            "pixelsOver2": 22418,
+            "pctOver16": 4.892
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.4971,
+            "pixelsOver2": 22418,
+            "pctOver16": 4.892
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 140,
+      "sourceHash": "f65518ff74e76c5c531e7447d797bd54da7ab542f3fa19456ef0fac8f069a9f1"
+    },
+    {
+      "rank": 5,
+      "id": "webgl_loader_gltf",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 6.3732,
+            "pixelsOver2": 224019,
+            "pctOver16": 13.461
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 6.3763,
+            "pixelsOver2": 224547,
+            "pctOver16": 13.461
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 195,
+      "sourceHash": "4ffd14b9ec6267f802694a7b38b4bb4333d8c4d83fef593312ee95b746c3bc5a"
+    },
+    {
+      "rank": 6,
+      "id": "webgl_animation_skinning_blending",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4736,
+            "pixelsOver2": 15671,
+            "pctOver16": 1.08
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.4736,
+            "pixelsOver2": 15671,
+            "pctOver16": 1.081
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 473,
+      "sourceHash": "739791482e45c79a3c0236cc15588c9ec2fc93ca801fd30977974ca583cf9725"
+    },
+    {
+      "rank": 7,
+      "id": "webgl_lights_spotlight",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1788,
+            "pixelsOver2": 6001,
+            "pctOver16": 0.333
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "pass",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.1796,
+            "pixelsOver2": 6002,
+            "pctOver16": 0.333
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 233,
+      "sourceHash": "53c9479a0cca34cba5e22d3fb1347c2b7e862292bf709876957c135724f0233a"
+    },
+    {
+      "rank": 8,
+      "id": "webgl_rtt",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass"
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2344,
+            "pixelsOver2": 7063,
+            "pctOver16": 0.682
+          },
+          "sameAction": true
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 0.2344,
+            "pixelsOver2": 7063,
+            "pctOver16": 0.682
+          },
+          "sameAction": true
+        }
+      ],
+      "lines": 184,
+      "sourceHash": "a1abf723003fc8d1a39f04903f02a4781a5e6ecbe7bdf560c8b37ee4f0d3858f"
+    },
+    {
+      "rank": 9,
+      "id": "webgl_materials_envmaps_hdr",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effectDiff": {
+            "mae": 37.7436,
+            "pixelsOver2": 114516,
+            "pctOver16": 29.123
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.7245,
+            "pixelsOver2": 74229,
+            "pctOver16": 2.533
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 37.7778,
+            "pixelsOver2": 115106,
+            "pctOver16": 29.255
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.7245,
+            "pixelsOver2": 74228,
+            "pctOver16": 2.533
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 37.7778,
+            "pixelsOver2": 115106,
+            "pctOver16": 29.255
+          }
+        }
+      ],
+      "lines": 186,
+      "sourceHash": "ef233a58c6b24f7f6ae5101eab7527359abd1c86b02abfdb3f90cd9643eb760c"
+    },
+    {
+      "rank": 10,
+      "id": "webgl_materials_physical_clearcoat",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effectDiff": {
+            "mae": 2.194,
+            "pixelsOver2": 66375,
+            "pctOver16": 6.181
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 2.5086,
+            "pixelsOver2": 141960,
+            "pctOver16": 4.587
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 2.1536,
+            "pixelsOver2": 66210,
+            "pctOver16": 6.158
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 2.509,
+            "pixelsOver2": 141862,
+            "pctOver16": 4.583
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 2.1528,
+            "pixelsOver2": 66154,
+            "pctOver16": 6.153
+          }
+        }
+      ],
+      "lines": 222,
+      "sourceHash": "06fe3c5a9a763570e573b0999af47cba0b1291c7a00de7cfb7b3225c78772bf6"
+    },
+    {
+      "rank": 11,
+      "id": "webgl_postprocessing_unreal_bloom",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effectDiff": {
+            "mae": 52.9698,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.214
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.2354,
+            "pixelsOver2": 60193,
+            "pctOver16": 1.237
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 53.0477,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.545
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 1.2354,
+            "pixelsOver2": 60193,
+            "pctOver16": 1.237
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 53.0477,
+            "pixelsOver2": 393216,
+            "pctOver16": 90.545
+          }
+        }
+      ],
+      "lines": 151,
+      "sourceHash": "64d4963fb1135ef97a2dfe70292c598f86ed675e3b414bac6fbffb5bca7b3550"
+    },
+    {
+      "rank": 12,
+      "id": "webgl_materials_physical_transmission",
+      "results": [
+        {
+          "host": "three",
+          "status": "pass",
+          "api": "pass",
+          "visual": "pass",
+          "interaction": "pass",
+          "effectDiff": {
+            "mae": 3.7959,
+            "pixelsOver2": 27847,
+            "pctOver16": 7.029
+          }
+        },
+        {
+          "host": "web",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 6.3222,
+            "pixelsOver2": 242180,
+            "pctOver16": 12.612
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 3.2904,
+            "pixelsOver2": 24500,
+            "pctOver16": 6.149
+          }
+        },
+        {
+          "host": "macos",
+          "status": "partial",
+          "api": "partial",
+          "visual": "partial",
+          "interaction": "pass",
+          "diff": {
+            "mae": 6.3299,
+            "pixelsOver2": 243343,
+            "pctOver16": 12.622
+          },
+          "sameAction": true,
+          "effectDiff": {
+            "mae": 3.2904,
+            "pixelsOver2": 24503,
+            "pctOver16": 6.149
+          }
+        }
+      ],
+      "lines": 237,
+      "sourceHash": "494f3562007e6da414a3a5683ba2f901d285838c186cfeb7288dd801d9142e6b"
+    },
+    {
+      "rank": 13,
+      "id": "webgl_instancing_performance",
+      "results": []
+    },
+    {
+      "rank": 14,
+      "id": "webgl_animation_skinning_ik",
+      "results": []
+    },
+    {
+      "rank": 15,
+      "id": "webgl_animation_keyframes",
+      "results": []
+    },
+    {
+      "rank": 16,
+      "id": "webgl_materials_normalmap",
+      "results": []
+    },
+    {
+      "rank": 17,
+      "id": "webgl_materials_texture_filters",
+      "results": []
+    },
+    {
+      "rank": 18,
+      "id": "webgl_shadowmap_pointlight",
+      "results": []
+    },
+    {
+      "rank": 19,
+      "id": "webgl_sprites",
+      "results": []
+    },
+    {
+      "rank": 20,
+      "id": "webgl_clipping",
+      "results": []
+    },
+    {
+      "rank": 21,
+      "id": "webgl_buffergeometry_drawrange",
+      "results": []
+    },
+    {
+      "rank": 22,
+      "id": "webgl_instancing_dynamic",
+      "results": []
+    },
+    {
+      "rank": 23,
+      "id": "webgl_points_sprites",
+      "results": []
+    },
+    {
+      "rank": 24,
+      "id": "webgl_geometry_terrain_raycast",
+      "results": []
+    },
+    {
+      "rank": 25,
+      "id": "webgl_tsl_instancing",
+      "results": []
+    },
+    {
+      "rank": 26,
+      "id": "webgpu_materials_basic",
+      "results": []
+    },
+    {
+      "rank": 27,
+      "id": "webgpu_rtt",
+      "results": []
+    },
+    {
+      "rank": 28,
+      "id": "webgpu_lights_dynamic",
+      "results": []
+    },
+    {
+      "rank": 29,
+      "id": "webgpu_compute_particles",
+      "results": []
+    },
+    {
+      "rank": 30,
+      "id": "webgpu_skinning_instancing",
+      "results": []
+    },
+    {
+      "rank": 31,
+      "id": "webgpu_tsl_earth",
+      "results": []
+    },
+    {
+      "rank": 32,
+      "id": "webgpu_performance_renderbundle",
+      "results": []
+    }
+  ]
+}
