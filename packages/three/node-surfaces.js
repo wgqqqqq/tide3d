@@ -135,13 +135,16 @@ function factoredSurface(material, elapsed) {
 export function nodeSurface(material, elapsed, webGLDepth) {
   if (
     material.isMeshBasicMaterial ||
-    (material.normalNode && material.normalNode.op !== 'normalMap') ||
-    (material.outputNode && material.outputNode.op !== 'output')
+    (material.normalNode && material.normalNode.op !== 'normalMap')
   )
     return null;
   const view =
-    (!material.maskNode && !material.maskShadowNode ? factoredSurface(material, elapsed) : null) ??
-    programSurface(material, elapsed, sample, webGLDepth);
+    (!material.maskNode &&
+    !material.maskShadowNode &&
+    !material.outputNode &&
+    !material.receivedShadowPositionNode
+      ? factoredSurface(material, elapsed)
+      : null) ?? programSurface(material, elapsed, sample, webGLDepth);
   if (!view) return null;
   if (material.normalNode) {
     const { args } = material.normalNode;

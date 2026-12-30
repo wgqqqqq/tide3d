@@ -44,7 +44,45 @@ export const secondBatch = {
   ],
   webgl_loader_gltf_transmission: ['多层玻璃器皿', '检查 GLB 多层透射、环境与光照。', 'orbit'],
 };
-export const actionFor = (id) => secondBatch[id]?.[2];
+export const thirdBatch = {
+  webgl_loader_gltf_iridescence: ['虹彩灯', '对照薄膜厚度贴图、灯罩透射和 HDR。', 'orbit'],
+  webgl_loader_gltf_sheen: ['织物椅', '核对布面光泽和室内探针。', 'orbit'],
+  webgl_loader_gltf_anisotropy: ['各向异性灯', '核对拉丝方向、法线与环境反射。', 'orbit'],
+  webgl_loader_gltf_dispersion: ['棱镜色散', '核对透射材质的波长分离和模糊背景。', 'orbit'],
+  webgpu_loader_gltf_transmission: [
+    'WebGPU 玻璃器皿',
+    '检查 WebGPU 原版的双层透射、环境和动画。',
+    'orbit',
+  ],
+  webgpu_materials_transmission: ['WebGPU 透射', '对比遮罩、玻璃和背景。', 'orbit'],
+  webgpu_shadowmap: ['程序化阴影偏移', '检查接收位置、节点噪声和投影。', 'orbit'],
+  webgpu_tsl_angular_slicing: ['TSL 角度切片', '检查齿轮的角度切片、背面和投影。', 'orbit'],
+  webgpu_postprocessing_direct: ['TSL 直接输出', '检查逐材质处理和动态饱和度。', 'motion'],
+  webgl_tsl_clearcoat: ['TSL 清漆', '对照节点清漆法线和独立底层材质。', 'orbit'],
+  webgl_shader: ['程序化片元', '检查全屏 GLSL 的时间输入和像素输出。', 'time'],
+  webgl_postprocessing_dof: ['散景景深', '核对焦距、前后景虚化及指针移动。', 'mouse'],
+  webgpu_postprocessing_ssr_mirror: [
+    '屏幕空间反射',
+    '检查金属表面对场景几何的反射与镜头变化。',
+    'orbit',
+  ],
+  webgpu_loader_gltf_sheen: ['WebGPU 织物椅', '对比 HDR 环境下的织物边缘光。', 'orbit'],
+  webgpu_loader_gltf_iridescence: ['WebGPU 虹彩灯', '比较原版 WebGPU 的薄膜和折射。', 'orbit'],
+  webgpu_loader_gltf_anisotropy: ['WebGPU 各向异性灯', '比较原版 WebGPU 下的方向高光。', 'orbit'],
+};
+export const actionFor = (id) => (thirdBatch[id] ?? secondBatch[id])?.[2];
+export const onDemandFor = (id) =>
+  [
+    'webgl_materials_physical_transmission',
+    'webgl_loader_gltf_anisotropy',
+    'webgl_loader_gltf_dispersion',
+  ].includes(id);
+export const composerFor = (id) => id.startsWith('webgl_') && /postprocessing|normalmap/.test(id);
+export const waitForModel = (id) =>
+  id === 'webgl_loader_gltf' ||
+  /loader_gltf_transmission$/.test(id) ||
+  id === 'webgl_loader_gltf_iridescence' ||
+  id === 'webgpu_loader_gltf_anisotropy';
 export const cases = [
   'geometry_cube',
   'instancing_raycast',
@@ -82,6 +120,7 @@ export const cases = [
     'webgpu_tsl_earth',
     'webgpu_performance_renderbundle',
     ...Object.keys(secondBatch),
+    ...Object.keys(thirdBatch),
   );
 export const modelRevision = JSON.parse(read('tools/khronos.json')).revision;
 export const helmetHash = 'a1e3b04de97b11de564ce6e53b95f02954a297f0008183ac63a4f5974f6b32d8';
@@ -130,6 +169,12 @@ export function pageSource(id, web) {
           'three/tsl': '../sdk/webgpu.js',
           'three/addons/objects/Sky.js': '../sdk/daylight.js',
           'three/addons/inspector/Inspector.js': './official-panel.js',
+          ...Object.fromEntries(
+            ['SSRNode', 'SMAANode', 'ReprojectedBeautyNode'].map((k) => [
+              'three/addons/tsl/display/' + k + '.js',
+              '../sdk/webgpu.js',
+            ]),
+          ),
           'three/addons/tsl/display/GaussianBlurNode.js': '../sdk/webgpu.js',
           'three/addons/tsl/WebGLNodesHandler.js': '../sdk/webgpu.js',
           'three/addons/lighting/DynamicLighting.js': '../sdk/webgpu.js',
@@ -137,12 +182,13 @@ export function pageSource(id, web) {
         return a + JSON.stringify(map) + b;
       });
     }
-    if (/postprocessing|normalmap/.test(id)) {
+    if (composerFor(id)) {
       const redirects = Object.fromEntries(
         [
           'EffectComposer',
           'RenderPass',
           'AfterimagePass',
+          'BokehPass',
           'ShaderPass',
           'FXAAPass',
           'UnrealBloomPass',

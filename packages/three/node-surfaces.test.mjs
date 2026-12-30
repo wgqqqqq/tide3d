@@ -65,7 +65,7 @@ function fixture(m) {
     dispatches: () => 0,
     adapter: () => 'mock',
   };
-  const draw = (enabled = true) => {
+  const draw = (enabled = true, renderer = null) => {
     sync.draw(
       backend,
       scene,
@@ -83,6 +83,10 @@ function fixture(m) {
       (custom) => {
         frame.custom = custom;
       },
+      undefined,
+      1,
+      false,
+      renderer,
     );
     return info.tide;
   };
@@ -241,12 +245,16 @@ test('UV cutouts, vector operations and program size bounds', () => {
   assert.equal(m.tideNodeSurface(0), null);
 });
 
-test('post-light shaders keep direct lighting and reject lost shadows and IBL', () => {
+test('post-light programs preserve shadows and IBL and reject incompatible sampling', () => {
   const m = new T.MeshStandardNodeMaterial({
     colorNode: T.sin(T.positionWorld),
     outputNode: T.output.mul(0.5),
   });
   const { draw, frame, scene, mesh, sync } = fixture(m);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  assert.equal(draw(false).nodeProgramMeshes, 1);
+  assert.equal(frame.custom.length, 0);
+  m.outputNode = T.output.mul(T.texture(pixel(55, 0, 0, 255), T.uv().mul(2)));
   assert.throws(() => draw(), /cannot use shadows/);
   assert.equal(draw(false).nodeShaderMeshes, 1);
   assert.match(frame.custom[0].m.fragmentShader, /directLight/);
@@ -255,6 +263,8 @@ test('post-light shaders keep direct lighting and reject lost shadows and IBL', 
   env.mapping = T.EquirectangularReflectionMapping;
   scene.environment = env;
   assert.throws(() => draw(), /cannot use environment lighting/);
+  m.outputNode = T.output.mul(0.5);
+  assert.equal(draw().nodeProgramMeshes, 1);
   m.outputNode = null;
   m.colorNode = T.color(0x00ff00);
   assert.equal(draw().nodeSurfaceMeshes, 1);
@@ -340,4 +350,117 @@ test('pure functions and local assignments lower to explicit standalone fragment
   assert.match(shader.fragmentShader, /==0.0\)discard/);
   assert.match(shader.fragmentShader, /\.zzz/);
   material.dispose();
+});
+
+test('Physical expressions isolate branch writes and restart registers after lighting', () => {
+  const tint = T.color(0x00ff00);
+  assert.equal(T.TWO_PI.div(2).args[0].value, 2 * Math.PI);
+  const cut = T.Fn(([p, extent]) => {
+    const angle = T.atan(p.y, p.x).mod(T.TWO_PI);
+    return angle.greaterThan(0).and(angle.lessThan(extent)).not();
+  });
+  const shade = T.Fn(([color]) => {
+    T.If(T.frontFacing.not(), () => {
+      T.output.assign(T.vec4(color, 1));
+      T.If(T.positionWorld.x.lessThan(0), () => T.output.rgb.mulAssign(0.5));
+    });
+    return T.output;
+  });
+  const m = new T.MeshPhysicalNodeMaterial({
+    metalness: 0.55,
+    maskNode: cut(T.positionLocal.xy, T.uniform(2)),
+    outputNode: shade(tint),
+  });
+  assert.equal(m.isMeshPhysicalMaterial, true);
+  assert.equal(m.clone().outputNode, m.outputNode);
+  const { draw, frame, sync } = fixture(m);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  const start = frame.view.indexOf(16777238);
+  const [, , n, out] = frame.view.slice(start);
+  assert.ok(n > 0 && out > 0);
+  const ops = frame.view.slice(start + 6).filter((_, i) => i % 6 === 0);
+  assert.ok([51, 55, 54, 44].every((id) => ops.slice(0, n).includes(id)));
+  assert.equal(ops.slice(n).filter((op) => op === 53).length, 2);
+  assert.ok([50, 54, 48, 49].every((id) => ops.slice(n).includes(id)));
+  const initial = frame.view;
+  shade(T.color(0xffffff));
+  assert.throws(() => T.output.assign(T.vec4(1)), /inside Fn/);
+  assert.throws(
+    () =>
+      T.Fn(() => {
+        T.output.assign(T.vec4(0));
+        throw Error('invalid body');
+      })(),
+    /invalid body/,
+  );
+  draw();
+  assert.deepEqual(frame.view, initial);
+  tint.value.r = 0.75;
+  assert.equal(draw().geometryUploads, 0);
+  assert.notDeepEqual(frame.view, initial);
+  m.outputNode = T.output;
+  draw();
+  assert.deepEqual(
+    frame.view.slice(start + 6 + n * 6).filter((_, i) => i % 6 === 0),
+    [48, 49],
+  );
+  m.colorNode = T.output.rgb;
+  assert.throws(() => draw(), /only be read in outputNode/);
+  sync.dispose();
+});
+
+test('receiver coordinates never change geometry and must be a world-space vector', () => {
+  const amount = T.uniform(0.6);
+  const p = T.positionWorld.toVar();
+  p.xz.addAssign(T.mx_fractal_noise_vec3(T.positionWorld).xz.mul(amount));
+  const m = new T.MeshPhongNodeMaterial({ receivedShadowPositionNode: p });
+  const { draw, frame, sync } = fixture(m);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  assert.equal(frame.view.at(-6), 47);
+  const initial = frame.view;
+  amount.value = 0;
+  assert.equal(draw().geometryUploads, 0);
+  assert.notDeepEqual(frame.view, initial);
+  m.receivedShadowPositionNode = T.uv();
+  assert.throws(() => draw(), /requires a supported surface/);
+  m.receivedShadowPositionNode = null;
+  assert.equal(draw().nodeProgramMeshes, 0);
+  sync.dispose();
+});
+
+test('direct output shares live uniform rows with the background and restores the renderer', () => {
+  const material = new T.MeshPhongMaterial({ color: 0xff0000 });
+  const { scene, draw, frame, sync } = fixture(material);
+  scene.background = new T.Color(0x8080ff);
+  const renderer = {
+    isWebGPURenderer: true,
+    getRenderTarget: () => null,
+    render: () => {
+      renderer.last = draw(false, renderer);
+    },
+  };
+  const factor = T.uniform(0);
+  const pipe = new T.DirectRenderPipeline(
+    renderer,
+    T.vec4(T.saturation(T.output.rgb, factor), T.output.a),
+  );
+  pipe.render(scene);
+  assert.equal(renderer.last.nodeProgramMeshes, 2);
+  assert.equal(renderer.tideDirectPipeline, undefined);
+  const initial = frame.view;
+  const first = initial.indexOf(16777238);
+  const next = initial.indexOf(16777238, first + 1);
+  assert.equal(initial[first + 2], 0);
+  assert.ok(initial[first + 3] > 0);
+  assert.deepEqual(initial.slice(next, next + 6), [16777238, 1, 0, 0, 0, 1]);
+  assert.equal(draw(false).nodeProgramMeshes, 0);
+  factor.value = 1;
+  pipe.render(scene);
+  assert.notDeepEqual(frame.view, initial);
+  pipe.outputNode = T.texture(pixel(1, 2, 3, 4));
+  assert.throws(() => pipe.render(scene), /Unsupported DirectRenderPipeline/);
+  assert.equal(renderer.tideDirectPipeline, undefined);
+  assert.equal(material.outputNode, undefined);
+  pipe.dispose();
+  sync.dispose();
 });

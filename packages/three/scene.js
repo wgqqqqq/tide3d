@@ -38,6 +38,23 @@ import { expandPrimitive, lineList, quads, spriteMesh, wireframeGeometry } from 
 // finite f32 throughout, so preserve first/last ordering at its boundaries.
 const order = (x) => Math.min(3.4028234663852886e38, Math.max(-3.4028234663852886e38, x));
 
+// Use the source center before expanding lines and sprites or splitting
+// geometry for drawing. An InstancedMesh sorts once by its aggregate sphere,
+// never by the transform of the first visible instance. For GPU-only
+// streams without explicit bounds use the object origin without a readback.
+function sortDepth(object, center, clip) {
+  const matrix = object.matrixWorld;
+  const elements = matrix.__tideMatrixStorage ?? matrix.elements;
+  if (object.isSprite || (object[instanceSource] && !object.boundingSphere)) {
+    center.set(elements[12], elements[13], elements[14], 1);
+  } else {
+    const source = object.boundingSphere === undefined ? object.geometry : object;
+    if (source.boundingSphere === null) source.computeBoundingSphere();
+    center.copy(source.boundingSphere.center).applyMatrix4({ elements });
+  }
+  return center.applyMatrix4(clip).z;
+}
+
 // Affine world transforms have a [0, 0, 0, 1] last row. Reading the
 // public elements getter on QuickJS exposes a mutable array, forcing the
 // native tree to rescan every mesh even when its transform is unchanged.
@@ -169,8 +186,12 @@ export class SceneSync {
     const custom = [];
     // Older direct SceneSync clients do not supply a renderer and use the 4x packet.
     const samples = (renderer?.currentSamples ?? 4) === 4 ? 4 : 1;
+    const transmissionScale = renderer?.transmissionResolutionScale ?? 1;
     const stamp = globalThis.performance?.now() ?? Date.now();
     this.#nodeEpoch ??= stamp;
+    const direct = renderer?.tideDirectPipeline?.tideNodeSurface((stamp - this.#nodeEpoch) / 1000);
+    if (direct && (target || scene.background?.isTexture))
+      fail('DirectRenderPipeline requires canvas output and a solid or clear background');
     const diagnostic = diagnostics ? { skipped: 0, simplified: 0 } : null;
     const shadows = shadowMap?.enabled === true;
     if (!scene?.isObject3D || !camera?.isCamera) fail('render expects an Object3D and Camera');
@@ -179,6 +200,7 @@ export class SceneSync {
     const last = this.#snapshot;
     this.#snapshot = undefined;
     const eligible =
+      !direct &&
       !renderer?.clippingPlanes?.length &&
       !renderer?.localClippingEnabled &&
       !renderer?.lighting?.isDynamicLighting &&
@@ -208,6 +230,7 @@ export class SceneSync {
           background,
           exposure,
           samples,
+          transmissionScale,
           shadows,
           shadowMap?.type,
           unsupportedPrimitives,
@@ -333,6 +356,7 @@ export class SceneSync {
       expandedSegments: 0,
       physicalApproximations: 0,
       transmissionBatches: 0,
+      transmissionLayers: 0,
       environmentApproximations: 0,
       environmentMap: 'none',
       environmentIntensity: 0,
@@ -354,7 +378,7 @@ export class SceneSync {
     });
     const materialRows = [];
     clippingRow(renderer?.clippingPlanes, materialRows);
-    const { view, shadowVolume, cubeSky } = sceneView(
+    let { view, shadowVolume, cubeSky } = sceneView(
       this.#resources,
       backend,
       scene,
@@ -369,7 +393,11 @@ export class SceneSync {
     );
     // The WebGL nodes handler builds node materials only. Scene-level
     // background nodes are a WebGPU renderer feature in r188.
-    if (renderer?.isWebGPURenderer && scene.backgroundNode != null) {
+    if (
+      renderer?.isWebGPURenderer &&
+      scene.backgroundNode != null &&
+      !renderer.getRenderTarget?.()?.shadeBackground
+    ) {
       const node = scene.backgroundNode;
       if (node.op !== 'uniform' || !node.value?.isColor || scene.background?.isTexture)
         fail('backgroundNode requires a color uniform and no background texture');
@@ -379,7 +407,16 @@ export class SceneSync {
     // A WebGL screen layer is an RGBA8 canvas substitute. It uses the
     // canvas transfer, fog and blend space before the final layer resolve.
     const depthAlpha = !!target && renderer?.getRenderTarget?.()?.isLinearDepthPass === true;
-    if (target && !displayLayer) view.push(-4, +depthAlpha);
+    const surfacePass = !!target && renderer?.getRenderTarget?.()?.isSurfacePass === true;
+    if (target && !displayLayer)
+      view.push(
+        -4,
+        surfacePass
+          ? 2
+          : depthAlpha && renderer.getRenderTarget().isReflectanceDepthPass
+            ? 3
+            : +depthAlpha,
+      );
     else if (exposure !== null) {
       if (exposure < 0) view.push(-3, -1 - exposure);
       else if (renderer?.toneMapping === LinearToneMapping) view.push(-6, exposure);
@@ -397,7 +434,8 @@ export class SceneSync {
     const visible = this.#visibility.test(backend, objects, frustum, shadowVolume, counters, tree);
     // Separate overlay extraction, shared surface submission. Never insert
     // screen meshes in the world's visibility index or its instance packets.
-    const sky = skyMesh(scene, camera, exposure, daylight, cubeSky, renderer?.toneMapping);
+    const solid = direct && (scene.backgroundNode?.value ?? scene.background);
+    const sky = skyMesh(scene, camera, exposure, daylight, cubeSky, renderer?.toneMapping, solid);
     if (daylight) materialRows.push(16777240, 0, ...daylight.tideAtmosphere());
     if (sky) objects.push(sky);
     const worldCount = objects.length;
@@ -409,6 +447,8 @@ export class SceneSync {
     }
     counters.overlayMeshes = objects.length - worldCount;
     const startOrder = view.length;
+    const sortSources = [];
+    let programs;
     const register = (entry, m, local, extra) => {
       // Keep local plane coefficients out of the batch key so moving a
       // plane only updates the view, never geometry or instance data.
@@ -416,9 +456,28 @@ export class SceneSync {
         (m.alphaToCoverage && samples === 4 ? 1 : 0) |
         // Bit 2 without a circle selects the node-material fog stage.
         (m[Symbol.for('tide3d.circleCoverage')] ??
-          (scene.fog && m.isNodeMaterial && m.fog !== false ? 4 : 0)) |
+          (scene.fog && (m.isNodeMaterial || direct) && m.fog !== false ? 4 : 0)) |
         (m[lineList] || m.wireframe ? 8 : 0);
-      const style = extra || coverage || m.tideProgram ? entry.style + ':' + m.id : entry.style;
+      // A tint is per-instance. Identical cube controls can share one
+      // material slot even when hundreds of Basic materials have distinct colors.
+      const cube = !local && basicCube(m) && !coverage && !m.tideProgram;
+      const style = cube
+        ? entry.style +
+          ':cube:' +
+          [
+            m.envMap.id,
+            m.envMap.mapping,
+            m.reflectivity,
+            m.refractionRatio,
+            m.combine,
+            m.envMapRotation?.x,
+            m.envMapRotation?.y,
+            m.envMapRotation?.z,
+          ].join(':')
+        : extra || coverage || m.tideProgram
+          ? entry.style + ':' + m.id
+          : entry.style;
+      entry.batchStyle = style;
       let slot = slots.get(style);
       if (slot === undefined) {
         slot = slots.size;
@@ -427,8 +486,20 @@ export class SceneSync {
         if (coverage) materialRows.push(16777230, slot, coverage, 0, 0, 0);
         if (extra)
           materialView(m, slot, local, materialRows, counters.environmentMap === 'pending');
-        if (m.tideProgram)
-          materialRows.push(16777238, slot, m.tideProgram.length / 6, 0, 0, 0, ...m.tideProgram);
+        const code = m.tideProgram ?? direct?.tideProgram;
+        if (code) {
+          programs ??= new Map();
+          const shared = programs.get(code);
+          if (shared === undefined) {
+            const after = direct?.tideOutputCount ?? m.tideOutputCount;
+            const before = m.tideProgram ? code.length / 6 - m.tideOutputCount : 0;
+            materialRows.push(16777238, slot, before, after, 0, 0, ...code);
+            if (m.tideProgram && direct) materialRows.push(...direct.tideProgram);
+            programs.set(code, slot);
+          } else {
+            materialRows.push(16777238, slot, 0, 0, shared, 1);
+          }
+        }
         if (backend.render_materials) styles.push(entry.style);
         // A retained view may have to repair a stale host ticket after
         // sparse edits. Keep its complete palette locally for that case.
@@ -491,6 +562,7 @@ export class SceneSync {
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
       let m = override ?? object.material;
+      if (target && renderer?.getRenderTarget?.()?.opaqueOnly && m.transparent) return;
       let g = object.geometry,
         baked;
       if (
@@ -551,6 +623,17 @@ export class SceneSync {
       if (original.isSprite) counters.sprites++;
       const strict = layer && !diagnostic;
       let nodeTint = false;
+      if (
+        direct &&
+        (m.isShaderMaterial ||
+          m.outputNode ||
+          m.transmission > 0 ||
+          m.isMeshNormalMaterial ||
+          basicCube(m))
+      )
+        fail(
+          'DirectRenderPipeline cannot combine with custom output, transmission or cube effects',
+        );
       if (m.isNodeEffect && !m.isInstanceNodeMaterial && m.tideNodeShader) {
         if (!strict) fail('Node material graphs require the native shader path');
         const elapsed = (stamp - this.#nodeEpoch) / 1000;
@@ -565,6 +648,7 @@ export class SceneSync {
         // neither the scene lighting nor coverage needs the shared pipeline.
         const directPhong =
           surface?.tideProgram &&
+          !direct &&
           !surface.requiresProgram &&
           m.isMeshPhongMaterial &&
           !shadows &&
@@ -583,10 +667,12 @@ export class SceneSync {
           lights.every((l) => l.isAmbientLight || l.isDirectionalLight || l.isPointLight);
         if (surface && !directPhong) {
           counters.nodeSurfaceMeshes++;
-          if (surface.tideProgram) counters.nodeProgramMeshes++;
+          if (!direct && surface.tideProgram) counters.nodeProgramMeshes++;
           nodeTint = !!m.colorNode;
           m = surface;
         } else {
+          if (direct || m.receivedShadowPositionNode || m.isMeshPhysicalMaterial)
+            fail('This node graph requires a supported surface program');
           const needsShadows =
             shadows && (object.castShadow || (object.receiveShadow && !m.isMeshBasicMaterial));
           const needsEnvironment = m.envMap || (m.isMeshStandardMaterial && scene.environment);
@@ -602,7 +688,7 @@ export class SceneSync {
         }
       }
       if (
-        depthAlpha &&
+        (depthAlpha || surfacePass) &&
         (m.transparent ||
           (m.alphaToCoverage && samples === 4) ||
           m.isShaderMaterial ||
@@ -610,6 +696,7 @@ export class SceneSync {
           m.depthTest === false)
       )
         fail('Linear depth postprocessing requires opaque, depth-writing scene materials');
+      if (direct) counters.nodeProgramMeshes++;
       this.#materials.validate(object, m, scene, backend, info, target, strict);
       const local =
         renderer?.localClippingEnabled && m.clippingPlanes?.length ? m.clippingPlanes : null;
@@ -710,9 +797,17 @@ export class SceneSync {
       const batchKey =
         object.isInstancedMesh || hasPose(object) || baked || m.transparent || m.transmission > 0
           ? 'o' + object.id
-          : extra || surface || m.alphaToCoverage || m.emissiveMap || perBatch
-            ? 'm' + m.id + ':' + shadowFlags + (mirrored ? ':mirror' : '')
-            : entry.style;
+          : !surface &&
+              !local &&
+              !perBatch &&
+              !m.alphaToCoverage &&
+              !m.emissiveMap &&
+              basicCube(m) &&
+              !m.tideProgram
+            ? entry.batchStyle
+            : extra || surface || m.alphaToCoverage || m.emissiveMap || perBatch
+              ? 'm' + m.id + ':' + shadowFlags + (mirrored ? ':mirror' : '')
+              : entry.style;
       const key =
         (screen ? 'ui:' : '') +
         (surface ? 'surface:' + m.id + ':' : '') +
@@ -732,24 +827,7 @@ export class SceneSync {
           let group = original.parent;
           while (group && !group.isGroup) group = group.parent;
           view.push(b.id, order(group?.renderOrder ?? 0), order(original.renderOrder), original.id);
-          // Expansion clips a changing subset of a cloud or strip. Its
-          // camera-space AABB is not the source object's sorting center.
-          if (
-            original.isPoints ||
-            original.isLine ||
-            (original.isSprite && object[instanceSource])
-          ) {
-            const center = this.#sortCenter;
-            if (original.isSprite) center.setFromMatrixPosition(original.matrixWorld);
-            else {
-              const source = original.geometry;
-              if (source.boundingSphere === null) source.computeBoundingSphere();
-              center.copy(source.boundingSphere.center).applyMatrix4(original.matrixWorld);
-            }
-            // Use the same clip-Z row as native meshes, after WebGL depth conversion.
-            const z = center.x * view[2] + center.y * view[6] + center.z * view[10] + view[14];
-            materialRows.push(16777232, b.id, z, 0, 0, 0);
-          }
+          sortSources.push(original);
         }
         b.start = start;
         b.count = count;
@@ -774,6 +852,39 @@ export class SceneSync {
       }
       b.objects.push(object);
     });
+    if (counters.transmissionBatches) {
+      counters.transmissionLayers = Math.min(8, counters.transmissionBatches);
+      if (
+        !(
+          Number.isFinite(transmissionScale) &&
+          Math.fround(transmissionScale) > 0 &&
+          transmissionScale <= 1
+        )
+      )
+        fail('transmissionResolutionScale must be in (0, 1]');
+      if (transmissionScale !== 1) materialRows.push(16777234, transmissionScale, 0, 0, 0, 0);
+    }
+    for (let i = 0; i < sortSources.length; i++) {
+      const source = sortSources[i];
+      if (sortSources.length === 1 && !source.isPoints && !source.isLine && !source.isSprite) break;
+      const row = startOrder + i * 4;
+      const group = view[row + 1];
+      const object = view[row + 2];
+      const z = sortDepth(source, this.#sortCenter, this.#clip);
+      if (!Number.isFinite(Math.fround(z))) fail('Non-finite transparent sort depth');
+      // Keep the low parts of all three keys through the f32 bridge. The
+      // backend still owns sorting and the object id breaks exact ties.
+      view[row + 1] = Math.fround(group);
+      view[row + 2] = Math.fround(object);
+      materialRows.push(
+        16777232,
+        view[row],
+        Math.fround(z),
+        z - Math.fround(z),
+        group - view[row + 1],
+        object - view[row + 2],
+      );
+    }
     // The camera, lights and exposure occupy an even number of words.
     // A negative row count distinguishes the optional draw-order suffix.
     if (view.length > startOrder) view.push((startOrder - view.length) / 4);
@@ -784,7 +895,9 @@ export class SceneSync {
       renderer?.currentSamples === 4 && !renderer.isWebGPURenderer && !custom.length;
     if (bottomOrigin) view.splice(startOrder, 0, -5, 4);
     counters.sampleOrigin = bottomOrigin ? 'bottom-left' : 'top-left';
-    if (materialRows.length) view.splice(beforeOutput, 0, ...materialRows);
+    // A dense transparent scene may exceed the host's argument count limit.
+    if (materialRows.length)
+      view = view.slice(0, beforeOutput).concat(materialRows, view.slice(beforeOutput));
     const walked = clock();
     // Batch ordinary mesh updates once per render. Never submit a stale
     // Rust world for a manually controlled subtree.
@@ -951,6 +1064,7 @@ export class SceneSync {
           'environmentIntensity',
           'physicalApproximations',
           'transmissionBatches',
+          'transmissionLayers',
           'environmentApproximations',
           'independentEmissiveMaps',
           'vertexAO',

@@ -9,6 +9,7 @@ const inputs = {
   positionWorld: [2, 3],
   normalWorldGeometry: [3, 3],
   cameraPosition: [4, 3],
+  frontFacing: [50, 1],
 };
 const codes = {
   add: 9,
@@ -35,25 +36,39 @@ const codes = {
   smoothstep: 34,
   lessThan: 36,
   greaterThan: 37,
+  atan2: 51,
+  atan: 52,
+  select: 53,
+  not: 54,
+  and: 55,
+  or: 56,
 };
 
 function compile(m, sample, webGLDepth) {
   const code = [],
     uniforms = [],
-    nodes = new Map();
+    textures = new Set();
+  let nodes = new Map(),
+    stageStart = 0,
+    outputStage = false;
   let base = m.colorNode ? null : m.map;
   let data = m.roughnessNode ? null : m.roughnessMap;
   const emit = (op, width, a = 0, b = 0, c = 0) => {
-    const index = code.length / 6;
+    const index = (code.length - stageStart) / 6;
     code.push(op, a, b, c, 0, 0);
     return { index, width };
   };
-  let requiresProgram = !!(m.maskNode || m.maskShadowNode);
+  let requiresProgram = !!(
+    m.maskNode ||
+    m.maskShadowNode ||
+    m.outputNode ||
+    m.receivedShadowPositionNode
+  );
   let alpha;
   const withAlpha = (rgb, a) => {
     if (!alpha) {
       alpha = emit(0, 4);
-      code[alpha.index * 6 + 4] = 1;
+      code[stageStart + alpha.index * 6 + 4] = 1;
     }
     // Promote a vec3 to vec4 with w=1, independently of unused lanes.
     return emit(32, 4, rgb.index, (a ?? alpha).index, alpha.index);
@@ -65,6 +80,10 @@ function compile(m, sample, webGLDepth) {
   const build = (n) => {
     const { op, value } = n;
     if (op === 'var') return visit(n.args[0]);
+    if (op === 'output') {
+      if (!outputStage) throw TypeError('output may only be read in outputNode');
+      return emit(48, 4);
+    }
     if (Object.hasOwn(inputs, op)) return emit(...inputs[op]);
     if (op === 'uniform' || op === 'time') {
       const width = op === 'time' ? 1 : widthOf(value);
@@ -72,6 +91,7 @@ function compile(m, sample, webGLDepth) {
       return emit(0, width);
     }
     if (op === 'texture') {
+      textures.add(n);
       const map = sample(n);
       if (!map) return null;
       if (map === base || (!base && m.colorNode)) {
@@ -99,6 +119,11 @@ function compile(m, sample, webGLDepth) {
       for (let i = 0; i < 4; i++) mask |= lanes[i % lanes.length] << (2 * i);
       return emit(7, lanes.length, a.index, mask);
     }
+    if (op === 'saturation') {
+      if (a.width < 3 || b.width !== 1) throw TypeError('saturation expects RGB and a scalar');
+      return emit(57, 3, ...indices);
+    }
+    if (op === 'select' && a.width !== 1) throw TypeError('select expects a scalar condition');
     if (op === 'mxNoise' || op === 'mxNoise3') {
       if ((a.width !== 2 && a.width !== 3) || b.width !== 1 || args[2].width !== 1)
         throw TypeError(
@@ -106,7 +131,7 @@ function compile(m, sample, webGLDepth) {
         );
       requiresProgram = true;
       const octaves = emit(0, 1);
-      code[octaves.index * 6 + 1] = value;
+      code[stageStart + octaves.index * 6 + 1] = value;
       const settings = emit(8, 3, octaves.index, b.index, args[2].index);
       // MaterialX uses 3D noise. Explicitly extend 2D UVs with zero
       // rather than reading the swizzle's unspecified third register lane.
@@ -183,15 +208,29 @@ function compile(m, sample, webGLDepth) {
     ['metalnessNode', 43],
     ['maskNode', webGLDepth ? 46 : 44],
     ['maskShadowNode', 45],
+    ['receivedShadowPositionNode', 47],
   ]) {
     if (!m[slot]) continue;
     const item = visit(m[slot]);
-    if (!item || (id === 40 ? item.width === 2 : item.width !== 1)) return null;
+    if (!item || (id === 40 ? item.width === 2 : item.width !== (id === 47 ? 3 : 1))) return null;
     emit(id, 0, item.index, item.width);
   }
-  if (!code.length || code.length > 48 * 6) return null;
+  if (code.length > 48 * 6) return null;
+  // Run output expressions after lighting, never in shadow maps. Their
+  // register file starts fresh, including any shared subexpressions.
+  stageStart = code.length;
+  if (m.outputNode) {
+    nodes = new Map();
+    alpha = undefined;
+    outputStage = true;
+    const result = visit(m.outputNode);
+    if (!result || result.width === 2) return null;
+    emit(49, 0, result.index, result.width);
+  }
+  if (!code.length || code.length - stageStart > 48 * 6) return null;
   const view = Object.create(m, { isNodeEffect: { value: false } });
   view.tideProgram = code;
+  view.tideOutputCount = (code.length - stageStart) / 6;
   view.requiresProgram = requiresProgram;
   if (m.colorNode) {
     view.color = new Color(1, 1, 1);
@@ -209,7 +248,7 @@ function compile(m, sample, webGLDepth) {
     view.metalness = 1;
     view.metalnessMap = null;
   }
-  return { view, uniforms, nodes, webGLDepth, map: m.map, rough: m.roughnessMap };
+  return { view, uniforms, textures, webGLDepth, map: m.map, rough: m.roughnessMap };
 }
 
 export function programSurface(m, elapsed, sample, webGLDepth) {
@@ -223,8 +262,8 @@ export function programSurface(m, elapsed, sample, webGLDepth) {
     cache = m.nodeProgram.fragment = compile(m, sample, webGLDepth);
     if (!cache) return null;
   }
-  const { view, uniforms, nodes } = cache;
-  for (const n of nodes.keys()) if (n.op === 'texture' && !sample(n)) return null;
+  const { view, uniforms, textures } = cache;
+  for (const n of textures) if (!sample(n)) return null;
   const code = view.tideProgram;
   for (const { offset, node, width } of uniforms) {
     const v = node.op === 'time' ? elapsed : node.value;

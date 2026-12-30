@@ -47,6 +47,9 @@ function evaluate(node, id, index, channel, time) {
 export function instancePalette(object, m, entry, time, register) {
   if (
     m.outputNode ||
+    m.maskNode ||
+    m.maskShadowNode ||
+    m.receivedShadowPositionNode ||
     m.opacityNode ||
     m.normalNode ||
     m.roughnessNode ||

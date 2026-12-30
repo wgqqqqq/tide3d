@@ -6,6 +6,7 @@ struct NodeSurface {
     rough: f32,
     metal: f32,
     visible: bool,
+    shadow_position: vec3f,
 }
 
 // 3D MaterialX gradient noise. Lattice, gradient selection and scale follow
@@ -61,15 +62,37 @@ fn mx_fractal(point:vec3f,settings:vec3f)->vec3f {
     return sum;
 }
 
-fn node_surface(info:u32, object_pos:vec3f, world:vec3f, normal:vec3f, uv:vec2f, base:vec4f, rough:f32, metal:f32, shadow:bool) -> NodeSurface {
-    var result = NodeSurface(base,rough,metal,true);
+// Derivatives must be captured before divergent alpha or mask discard.
+// The output program can then reuse both native UV0 samples.
+struct NodeInputs {
+    local: vec3f,
+    world: vec3f,
+    normal: vec3f,
+    uv: vec2f,
+    base: vec4f,
+    st: vec2f,
+    dx: vec2f,
+    dy: vec2f,
+    front: bool,
+}
+
+fn node_inputs(local:vec3f,world:vec3f,normal:vec3f,uv:vec2f,base:vec4f,front:bool) -> NodeInputs {
     let st = data_uv(uv,maps.rough);
-    let dx = dpdx(st);
-    let dy = dpdy(st);
-    if ((info&3u)!=0u || info>>24u==0u) { return result; }
-    var regs:array<vec4f,48>;
+    return NodeInputs(local,world,normal,uv,base,st,dpdx(st),dpdy(st),front);
+}
+
+fn node_surface(info:u32, input:NodeInputs, rough:f32, metal:f32, shadow:bool, after_light:bool, lit:vec4f) -> NodeSurface {
+    var result = NodeSurface(input.base,rough,metal,true,input.world);
+    var count = (info>>24u)&127u;
+    if ((info&3u)!=0u || (!after_light && count==0u)) { return result; }
     var row = (info>>16u)&255u;
-    for(var pc=0u;pc<(info>>24u);pc++) {
+    if ((info>>31u)!=0u) {
+        let stages = vec2u(view.node_program[row].xy);
+        row += select(1u,stages.x,after_light);
+        count = select(count,stages.y,after_light);
+    }
+    var regs:array<vec4f,48>;
+    for(var pc=0u;pc<count;pc++) {
         let cmd = vec4u(view.node_program[row]);
         row++;
         let a = regs[cmd.y];
@@ -78,12 +101,12 @@ fn node_surface(info:u32, object_pos:vec3f, world:vec3f, normal:vec3f, uv:vec2f,
         var r = vec4f(0.);
         switch cmd.x {
             case 0u: { r=view.node_program[row]; row++; }
-            case 1u: { r=vec4f(uv,0.,1.); }
-            case 2u: { r=vec4f(world,1.); }
-            case 3u: { r=vec4f(normal,1.); }
+            case 1u: { r=vec4f(input.uv,0.,1.); }
+            case 2u: { r=vec4f(input.world,1.); }
+            case 3u: { r=vec4f(input.normal,1.); }
             case 4u: { r=view.eye; }
-            case 5u: { r=base; }
-            case 6u: { r=textureSampleGrad(rough_map,rough_sampler,st,dx,dy); }
+            case 5u: { r=input.base; }
+            case 6u: { r=textureSampleGrad(rough_map,rough_sampler,input.st,input.dx,input.dy); }
             case 7u: {
                 let i=cmd.z;
                 r=vec4f(a[i&3u],a[(i>>2u)&3u],a[(i>>4u)&3u],a[i>>6u]);
@@ -115,7 +138,7 @@ fn node_surface(info:u32, object_pos:vec3f, world:vec3f, normal:vec3f, uv:vec2f,
             case 32u: { r=mix(a,b,c); }
             case 33u: { r=clamp(a,b,c); }
             case 34u: { r=smoothstep(a,b,c); }
-            case 35u: { r=vec4f(object_pos,1.); }
+            case 35u: { r=vec4f(input.local,1.); }
             case 36u: { r=select(vec4f(0.),vec4f(1.),a<b); }
             case 37u: { r=select(vec4f(0.),vec4f(1.),a>b); }
             case 38u,39u: {
@@ -133,6 +156,20 @@ fn node_surface(info:u32, object_pos:vec3f, world:vec3f, normal:vec3f, uv:vec2f,
             case 45u: { if(shadow){result.visible=a.x!=0.;} }
             // WebGLNodesHandler uses a separate WebGL depth material.
             case 46u: { if(!shadow){result.visible=a.x!=0.;} }
+            case 47u: { result.shadow_position=a.xyz; }
+            case 48u: { r=lit; }
+            case 49u: { result.base=vec4f(a.xyz,select(1.,a.w,cmd.z==4u)); }
+            case 50u: { r=vec4f(select(0.,1.,input.front)); }
+            case 51u: { r=atan2(a,b); }
+            case 52u: { r=atan(a); }
+            case 53u: { r=select(c,b,a.x!=0.); }
+            case 54u: { r=select(vec4f(0.),vec4f(1.),a==vec4f(0.)); }
+            case 55u: { r=select(vec4f(0.),vec4f(1.),(a!=vec4f(0.))&(b!=vec4f(0.))); }
+            case 56u: { r=select(vec4f(0.),vec4f(1.),(a!=vec4f(0.))|(b!=vec4f(0.))); }
+            case 57u: {
+                let luma=dot(a.rgb,vec3f(.2126,.7152,.0722));
+                r=vec4f(max(vec3f(0.),mix(vec3f(luma),a.rgb,b.x)),1.);
+            }
             default: {}
         }
         regs[pc]=r;

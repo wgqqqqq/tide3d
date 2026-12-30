@@ -217,7 +217,16 @@ test('shared sprites keep distinct transparent draw keys, additive alpha and cam
   assert.equal(state.textureUploads, 1);
   assert.equal(state.textureReuses, 2);
   assert.equal(batches.size, 3);
-  assert.deepEqual(state.view.slice(56), [1, 3, -2, b.id, 2, 3, 0, a.id, 3, 0, 100, hud.id, -3]);
+  for (const [i, object] of [b, a, hud].entries()) {
+    const offset = 56 + 6 * i;
+    const expected = new T.Vector4()
+      .setFromMatrixPosition(object.matrixWorld)
+      .applyMatrix4(camera.matrixWorldInverse)
+      .applyMatrix4(camera.projectionMatrix);
+    assert.deepEqual(state.view.slice(offset, offset + 2), [16777232, i + 1]);
+    close(state.view[offset + 2], expected.z);
+  }
+  assert.deepEqual(state.view.slice(74), [1, 3, -2, b.id, 2, 3, 0, a.id, 3, 0, 100, hud.id, -3]);
   assert.equal(state.palette[3] & 255, 32 | 64);
   assert.equal((state.palette[3] >> 8) & 255, 255 - Math.round(0.52 * 255));
   assert.equal(state.palette[3] >> 16, 64);
@@ -227,7 +236,9 @@ test('shared sprites keep distinct transparent draw keys, additive alpha and cam
   group.renderOrder = -4;
   hud.renderOrder = 12;
   const revised = draw(camera, 4);
-  assert.deepEqual(revised.view.slice(56), [
+  const depths = state.view.slice(56, 74).map(Math.fround);
+  assert.deepEqual(revised.view.slice(56, 74), depths);
+  assert.deepEqual(revised.view.slice(74), [
     -4,
     0,
     1,
@@ -246,7 +257,8 @@ test('shared sprites keep distinct transparent draw keys, additive alpha and cam
   ]);
   assert.equal(revised.geometryUploads + revised.instanceBytes + revised.textureUploads, 0);
   const display = draw(camera, 4, 1, true);
-  assert.deepEqual(display.view.slice(56), revised.view.slice(58), 'omit linear target marker');
+  assert.deepEqual(display.view.slice(56, 74), depths);
+  assert.deepEqual(display.view.slice(74), revised.view.slice(76), 'omit linear target marker');
   b.layers.set(1);
   group.visible = false;
   assert.equal(draw(camera, 4).sprites, 0);

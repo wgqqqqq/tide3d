@@ -180,3 +180,20 @@ composer.insertPass(trail, 1);
 `enabled = false` 会跳过该步骤。`removePass(pass)` 解除挂载，独立的 Pass 由作者 `dispose()`。合成器复用两张颜色附件，`renderToScreen = false` 时从 `composer.readBuffer.texture` 获取最后的结果。未指定尺寸时跟随画布，`setSize` 接收逻辑像素。绘制失败也会恢复调用前的渲染目标。
 
 当前只支持单一场景和颜色链。自定义单色目标交给合成器管理。参数含 `depthTexture` 时只使用尺寸、类型和采样数创建内部颜色附件，不输出或采样深度。FXAA 用短距离方向采样近似，尚未实现遮罩、覆盖材质和任意外部 Pass。使用 Game 和 HUD 的项目仍可选上面的单尺度 `Bloom`。两种方式的半径和强度不能直接换算。参见[官方示例对照](../../tools/three/official/README.md)。
+
+### 按焦距虚化
+
+```ts
+import { EffectComposer, RenderPass, BokehPass, OutputPass } from '@tide3d/engine/composer';
+
+const composer = new EffectComposer(renderer);
+const lens = new BokehPass(scene, camera, { focus: 10, aperture: 0.002, maxblur: 0.04 });
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(lens);
+composer.addPass(new OutputPass());
+renderer.setAnimationLoop(() => composer.render());
+```
+
+`lens.uniforms.focus.value` 是沿相机视线的距离，`aperture` 控制离焦程度，`maxblur` 限制采样范围。零光圈保留输入颜色。散景使用 41 点采样。将它放在第一个 `RenderPass` 后面，使用同一透视相机、线性半浮点目标和不透明且写入深度的材质。远裁面须在 65504 以内。深度写入颜色目标的 A 通道，MSAA 会同时解析颜色与距离，前景轮廓可能出现串色。离场时停止渲染循环，释放自建 Pass 和合成器。
+
+屏幕空间反射使用 [WebGPU 入口](../three/README.md#screen-space-reflections)的 `ssr(pass(scene, camera))`。它与这里的合成器是独立的图形接口，暂未支持任意混排。

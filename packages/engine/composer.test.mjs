@@ -14,6 +14,7 @@ const hook = registerHooks({
   },
 });
 const {
+  BokehPass,
   AfterimagePass,
   EffectComposer,
   RenderPass,
@@ -203,4 +204,50 @@ test('temporal pass uses independent histories and invalidates on resize or rese
   pass.dispose();
   assert.equal(released, 2);
   chain.dispose();
+});
+
+test('Bokeh uses linear depth for the matching camera and restores target flags', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(45, 1.6, 0.1, 200);
+  const previous = {},
+    events = [];
+  let target = previous;
+  const renderer = {
+    getDrawingBufferSize: (v) => v.set(160, 100),
+    getRenderTarget: () => target,
+    setRenderTarget: (t) => (target = t),
+    render(s) {
+      events.push({ s, target, depth: target?.isLinearDepthPass });
+    },
+  };
+  const composer = new EffectComposer(renderer);
+  const bokeh = new BokehPass(scene, camera, { focus: 4, aperture: 0.001, maxblur: 0.05 });
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(bokeh);
+  composer.addPass(new OutputPass());
+  composer.render();
+  assert.equal(events.length, 3);
+  assert.equal(events[0].depth, true);
+  assert.equal(events[0].target.isLinearDepthPass, undefined);
+  assert.equal(bokeh.uniforms.tColor.value, events[0].target.texture);
+  assert.equal(target, previous);
+  bokeh.uniforms.focus.value = -1;
+  assert.throws(() => composer.render(), /focus/);
+  bokeh.uniforms.focus.value = 1;
+  bokeh.camera = new T.PerspectiveCamera();
+  assert.throws(() => composer.render(), /same perspective/);
+  bokeh.camera = camera;
+  const wrongOrder = new FXAAPass();
+  composer.insertPass(wrongOrder, 1);
+  assert.throws(() => composer.render(), /immediately/);
+  composer.removePass(wrongOrder);
+  renderer.render = () => {
+    throw Error('interrupted');
+  };
+  assert.throws(() => composer.render(), /interrupted/);
+  assert.equal(events[0].target.isLinearDepthPass, undefined);
+  assert.equal(target, previous);
+  composer.dispose();
+  wrongOrder.dispose();
+  bokeh.dispose();
 });

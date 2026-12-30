@@ -98,6 +98,7 @@ class Compiler {
       if (!this.uniforms.nodeTime) this.bind('nodeTime', 'float', { value: 0 });
       return expression('nodeTime', 1);
     }
+    if (op === 'frontFacing') return expression('(gl_FrontFacing?1.0:0.0)', 1);
     if (op === 'cameraPosition') return expression('cameraPosition', 3);
     if (op === 'positionLocal') return expression('vLocal', 3);
     if (op === 'positionWorld') return expression('vWorld', 3);
@@ -124,6 +125,23 @@ class Compiler {
         args[slot].w === 1 ? c[slot] : '(' + c[slot] + ').' + 'xyzw'[lane],
       );
       return expression(type(a.w) + '(' + parts.join(',') + ')', a.w);
+    }
+    if (op === 'select') {
+      if (a.w !== 1) throw TypeError('select expects a scalar condition');
+      const w = Math.max(b.w, args[2].w);
+      return expression('(' + c[0] + '!=0.0?' + vector(b, w) + ':' + vector(args[2], w) + ')', w);
+    }
+    if (op === 'and' || op === 'or' || op === 'not') {
+      if (args.some((x) => x.w !== 1)) throw TypeError('Standalone logic expects scalars');
+      const condition =
+        op === 'not'
+          ? c[0] + '==0.0'
+          : c[0] + '!=0.0' + (op === 'and' ? '&&' : '||') + c[1] + '!=0.0';
+      return expression('(' + condition + '?1.0:0.0)', 1);
+    }
+    if (op === 'atan' || op === 'atan2') {
+      const w = Math.max(...args.map((x) => x.w));
+      return expression('atan(' + args.map((arg) => vector(arg, w)).join(',') + ')', w);
     }
     if (op === 'lessThan' || op === 'greaterThan') {
       if (a.w !== 1 || b.w !== 1) throw TypeError('Standalone node comparison expects scalars');

@@ -42,9 +42,21 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     camera,
     passes = 0,
     targets = 0,
+    filterTargets = 0,
     weights = [],
     layers = [];
-  let composer, cameraStats;
+  let composer, cameraStats, pipeline, reflectionControl;
+  if (effect === 'ssr') {
+    const { RenderPipeline } = core ?? (await import('three/webgpu'));
+    const original = RenderPipeline.prototype.render;
+    RenderPipeline.prototype.render = function (...args) {
+      pipeline = this;
+      return original.apply(this, args);
+    };
+    if (web)
+      reflectionControl =
+        core?.controls ?? (await import('three/addons/inspector/Inspector.js')).controls;
+  }
   let dispatches = 0;
   const Renderer = web ? T.TideRenderer : T.WebGPURenderer;
   if (Renderer?.prototype.compute) {
@@ -207,7 +219,7 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   // Draw again at the current clock and pose. Do not advance the upstream
   // simulation, alter its input sequence or leave the material disabled.
   window.withoutEffect = () => {
-    if (effect === 'persistence' || effect === 'stylize') {
+    if (effect === 'bokeh' || effect === 'persistence' || effect === 'stylize') {
       const affected = composer.passes.slice(1, -1);
       const saved = affected.map((p) => p.enabled);
       if (!affected.length) throw Error('Expected at least one color pass');
@@ -216,6 +228,31 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
         composer.render(0);
       } finally {
         affected.forEach((p, i) => (p.enabled = saved[i]));
+      }
+      return;
+    }
+    if (effect === 'ssr') {
+      const slot = web
+        ? reflectionControl.get('intensity')
+        : view.inspector.parameters.groups
+            .flatMap((g) => g.objects)
+            .find((x) => x.key === 'intensity');
+      const saved = slot.object.intensity;
+      const change = (value) => {
+        if (web) {
+          slot.object.intensity = value;
+          slot.change(value);
+        } else {
+          slot.object.intensity = value;
+          slot.editor._onChangeFunction(value);
+        }
+      };
+      try {
+        change(0);
+        if (web) pipeline.render();
+        else window.advance(false);
+      } finally {
+        change(saved);
       }
       return;
     }
@@ -260,9 +297,21 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
     }
   };
   function visit(r, s, c) {
+    if (s.isQuadMesh && r.getRenderTarget()) filterTargets++;
     if (!s.isScene || s.isQuadMesh) return;
+    // WebGPU calls Scene.onBeforeRender again from inside its shadow
+    // prepasses. Record the active scene camera, never the light's view.
+    if (r.isWebGPURenderer && r.getRenderTarget()) {
+      let shadow = false;
+      s.traverseVisible((o) => {
+        if (o.shadow?.camera === c) shadow = true;
+      });
+      if (shadow) return;
+    }
     // Postprocessing passes render fullscreen quads. Keep the world camera.
     if (bloom && s.children?.[0]?.material?.isShaderMaterial) return;
+    if (!web && r.isWebGPURenderer && r.inspector?.domElement?.style)
+      r.inspector.domElement.style.setProperty('display', 'none', 'important');
     layers.push(s);
     view = r;
     scene = s;
@@ -314,7 +363,7 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
   });
   window.sample = (count) => {
     for (let i = 0; i < count; i++) {
-      passes = targets = 0;
+      passes = targets = filterTargets = 0;
       layers = [];
       window.advance();
       if (onDemand && !passes) window.redraw();
@@ -378,6 +427,10 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       dispatches,
       samples: cameraStats?.samples,
       transmissionBatches: cameraStats?.transmissionBatches,
+      transmissionLayers: cameraStats?.transmissionLayers,
+      filterTargets: pipeline ? filterTargets : undefined,
+      reflectionPath: pipeline?.info?.reflection,
+      reflectionFilter: pipeline?.info?.antialias,
       sampleOrigin: cameraStats?.sampleOrigin,
       nodeSurfaceMeshes: cameraStats?.nodeSurfaceMeshes,
       nodeProgramMeshes: cameraStats?.nodeProgramMeshes,
@@ -445,6 +498,12 @@ export async function observe({ web, checkRay, core, onDemand, bloom, effect }) 
       ),
       height: view.domElement.height,
       aspect: camera.aspect,
+      shaderTime: Number.isFinite(primary?.material?.uniforms?.time?.value)
+        ? +primary.material.uniforms.time.value.toFixed(9)
+        : undefined,
+      lobes: ['sheen', 'iridescence', 'anisotropy', 'dispersion'].map(
+        (k) => items.filter((o) => o.material?.[k] > 0).length,
+      ),
       pose: primary && rounded(primary.matrixWorld),
       morph: primary?.morphTargetInfluences?.map((x) => +x.toFixed(6)),
       rotationX: items[0]?.rotation.x,

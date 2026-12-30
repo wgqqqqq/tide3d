@@ -587,7 +587,7 @@ test('coat and substrate normals use independent UVs, scales and revisions', () 
   const [{ handles, params }] = calls;
   assert.equal(handles.length, 9);
   assert.equal(handles[2], handles[5]);
-  assert.equal(params.length, 108);
+  assert.equal(params.length, 120);
   assert.deepEqual([...params.slice(92, 94)], [2, -2]);
   assert.equal(params[60], 10);
   assert.equal(params[65], 6);
@@ -911,7 +911,7 @@ test('physical color and factor masks route to free slots with independent trans
   assert.equal(calls[0].handles[6], calls[0].handles[7]);
   assert.equal(calls[0].params[68], 1);
   assert.equal(calls[0].params[76], 3);
-  assert.deepEqual([...calls[0].params.slice(106)], [1, 2]);
+  assert.deepEqual([...calls[0].params.slice(106, 108)], [1, 2]);
   assert.equal(draw().surfaceEdits, 0);
   m.specularIntensityMap = mask;
   assert.throws(draw, /At most two active factor maps/);
@@ -919,17 +919,109 @@ test('physical color and factor masks route to free slots with independent trans
   m.specularColorMap = texture();
   m.specularColorMap.colorSpace = T.SRGBColorSpace;
   assert.equal(draw().textureUploads, 1);
-  assert.deepEqual([...calls.at(-1).params.slice(106)], [3, 5]);
+  assert.deepEqual([...calls.at(-1).params.slice(106, 108)], [3, 5]);
   m.specularColorMap = null;
   m.transmission = 0.5;
   m.transmissionMap = mask;
   assert.equal(draw().textureUploads, 0);
-  assert.deepEqual([...calls.at(-1).params.slice(106)], [0, 3]);
+  assert.deepEqual([...calls.at(-1).params.slice(106, 108)], [0, 3]);
   assert.equal(images.size, 1);
   m.transmission = 0;
   m.specularIntensityMap = null;
   draw();
   assert.equal(images.size, 0);
+});
+
+test('thin films and sheen update weighted uniforms, channels and map ownership', () => {
+  const { mesh, backend, draw, images } = fixture();
+  const calls = [];
+  const data = texture();
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    iridescence: 0.75,
+    iridescenceIOR: 1.75,
+    iridescenceThicknessMinimum: 120,
+    iridescenceThicknessMaximum: 420,
+    iridescenceMap: data,
+    iridescenceThicknessMap: data.clone(),
+  }));
+  assert.throws(draw, /physical or alpha maps/);
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  m.iridescenceThicknessMap.offset.y = 0.25;
+  assert.equal(draw().textureUploads, 1);
+  assert.equal(calls[0].handles[6], calls[0].handles[7]);
+  assert.equal(calls[0].params[82], 0.25);
+  assert.deepEqual([...calls[0].params.slice(106, 112)], [6, 7, 0.75, 1.75, 120, 420]);
+  m.iridescenceThicknessMaximum = 500;
+  assert.equal(draw().geometryUploads, 0);
+  assert.equal(calls.at(-1).params[111], 500);
+  m.sheen = 0.5;
+  m.sheenColor.setRGB(1, 0.5, 0.25);
+  m.sheenRoughness = 0.75;
+  m.sheenColorMap = texture();
+  m.sheenColorMap.colorSpace = T.SRGBColorSpace;
+  m.sheenRoughnessMap = texture();
+  assert.throws(draw, /At most two/);
+  m.iridescence = 0;
+  assert.equal(draw().textureUploads, 2);
+  assert.equal(images.size, 2);
+  assert.deepEqual(
+    [...calls.at(-1).params.slice(106, 116)],
+    [9, 10, 0, 0, 0, 0, 0.5, 0.25, 0.125, 0.75],
+  );
+  m.sheenColorMap.colorSpace = T.NoColorSpace;
+  assert.equal(draw().textureUploads, 0);
+  assert.equal(calls.at(-1).params[106], 8);
+  assert.equal(draw().surfaceEdits, 0);
+  data.dispose();
+  assert.equal(images.size, 2);
+  m.sheenColorMap.dispose();
+  assert.equal(images.size, 0);
+  m.sheen = 0;
+  m.iridescence = 1;
+  m.iridescenceThicknessMinimum = 501;
+  assert.throws(draw, /thickness/);
+  m.iridescenceThicknessMinimum = 0;
+  m.iridescenceThicknessMap.colorSpace = T.SRGBColorSpace;
+  assert.throws(draw, /linear 2D/);
+  m.iridescenceThicknessMap = null;
+  m.iridescenceThicknessMinimum = 100;
+  m.iridescenceThicknessMaximum = 0;
+  draw();
+  assert.deepEqual([...calls.at(-1).params.slice(110, 112)], [0, 0]);
+});
+
+test('anisotropy tracks tangent revisions, rotation and derivative UV requirements', () => {
+  const { mesh, backend, draw, images } = fixture();
+  const calls = [];
+  backend.physical_maps = (id, handles, params) => calls.push({ handles, params });
+  const m = (mesh.material = new T.MeshPhysicalMaterial({
+    anisotropy: 0.75,
+    anisotropyMap: texture(),
+  }));
+  const g = mesh.geometry;
+  g.computeTangents();
+  assert.equal(draw().physicalApproximations, 1);
+  assert.deepEqual([...calls[0].params.slice(116, 118)], [0.75, 0]);
+  assert.equal(calls[0].params[106], 11);
+  assert.ok(backend.vertices[5] >= 0x800000);
+  m.anisotropyRotation = Math.PI / 2;
+  assert.equal(draw().geometryUploads, 0);
+  assert.equal(calls.at(-1).params[117], 0.75);
+  const old = backend.vertices[5];
+  g.attributes.tangent.setW(0, -g.attributes.tangent.getW(0));
+  g.attributes.tangent.needsUpdate = true;
+  assert.equal(draw().geometryUploads, 1);
+  assert.equal(backend.vertices[5] ^ old, 0x400000);
+  m.anisotropyMap = null;
+  g.deleteAttribute('uv');
+  draw();
+  assert.equal(images.size, 0);
+  g.deleteAttribute('tangent');
+  assert.throws(draw, /need UVs/);
+  m.anisotropy = 0;
+  draw();
+  m.anisotropy = -1;
+  assert.throws(draw, /anisotropy/);
 });
 
 test('bundle groups keep ordinary toon draws when a native GPU command bundle is absent', async () => {

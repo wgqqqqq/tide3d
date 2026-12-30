@@ -11,6 +11,9 @@ import {
   modelRevision,
   cases,
   actionFor,
+  onDemandFor,
+  composerFor,
+  waitForModel,
   pageSource,
 } from './assets.mjs';
 import { checkPixels, checkMaterial, effectFor, variationsFor } from './checks.mjs';
@@ -105,7 +108,7 @@ async function run(browser, id, host) {
     effect: effectFor(id),
     adapters: [
       web ? '替换 three 模块映射' : '原版页面',
-      ...(web && /postprocessing|normalmap/.test(id) ? ['映射 Tide3D 后处理模块'] : []),
+      ...(web && composerFor(id) ? ['映射 Tide3D 后处理模块'] : []),
       ...(web && id.startsWith('webgpu_') ? ['映射 WebGPU 子集与参数控件'] : []),
       ...(id.endsWith('loader_gltf') ? ['固定模型列表和 DamagedHelmet GLB'] : []),
     ].join(' · '),
@@ -125,18 +128,18 @@ async function run(browser, id, host) {
     await page.evaluate(observe, {
       web,
       effect: report.effect,
-      bloom: /postprocessing|normalmap/.test(id),
-      onDemand: id === 'webgl_materials_physical_transmission',
+      bloom: composerFor(id),
+      onDemand: onDemandFor(id),
       checkRay: /interactive_cubes|instancing_raycast/.test(id),
     });
-    if (id === 'webgl_materials_physical_transmission')
+    if (onDemandFor(id))
       await page.waitForFunction(() => document.querySelector('canvas[width="768"]'), null, {
         polling: 50,
         timeout: 12000,
       });
     else
       await page.waitForFunction(() => window.pending() > 0, null, { polling: 50, timeout: 15000 });
-    if (id.endsWith('loader_gltf') || id === 'webgl_loader_gltf_transmission')
+    if (waitForModel(id))
       await page.waitForFunction(() => window.modelReady(), null, { polling: 50, timeout: 16000 });
     const frame = await page.evaluate(() => window.sample(12));
     report.evidence = frame;
@@ -273,7 +276,8 @@ async function run(browser, id, host) {
       );
       assert.notEqual(a.rotationX, frame.rotationX, 'Cube animation stopped');
     } else {
-      if (actionFor(id) === 'motion') {
+      if (actionFor(id) === 'time') assert.ok(a.shaderTime > frame.shaderTime);
+      else if (actionFor(id) === 'motion') {
         assert.ok(frame.pose);
         assert.notDeepEqual(a.pose, frame.pose);
       } else if (actionFor(id) === 'pose') {

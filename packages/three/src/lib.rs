@@ -434,7 +434,7 @@ impl Bridge {
         if !matches!(params.len(), 48 | 56 | 60) || (ao != 0 && params.len() != 56) {
             return Err("Invalid surface map layout".into());
         }
-        let mut extended = [0.; 108];
+        let mut extended = [0.; 120];
         extended[..params.len()].copy_from_slice(params);
         self.physical_maps(
             id,
@@ -459,7 +459,7 @@ impl Bridge {
         else {
             return Err("Expected nine surface image handles".into());
         };
-        let params: &[f32; 108] = params
+        let params: &[f32; 120] = params
             .try_into()
             .map_err(|_| "Invalid physical surface layout")?;
         let view = |handle| {
@@ -487,10 +487,14 @@ impl Bridge {
         let specular = first
             .filter(|_| (params[59] > 0. && params[2] < 0.) || flags & (1 << 16) != 0)
             .map(srgb_view);
-        // Factor type 5 is a color texture. Filter its texels in linear
+        // Specular and sheen color textures can use sRGB. Filter in linear
         // space using an sRGB view, as for the base and emissive textures.
         let factors = [view(transmission)?, view(thickness)?];
-        let colors = [0, 1].map(|i| factors[i].filter(|_| params[106 + i] == 5.).map(srgb_view));
+        let colors = [0, 1].map(|i| {
+            factors[i]
+                .filter(|_| matches!(params[106 + i], 5. | 9.))
+                .map(srgb_view)
+        });
         self.renderer.physical_maps(
             &self.device,
             id,

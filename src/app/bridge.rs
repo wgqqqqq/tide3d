@@ -129,7 +129,7 @@ impl BatchRenderer {
         maps: [Option<&wgpu::TextureView>; 5],
         params: &[f32; 60],
     ) -> AppResult {
-        let mut extended = [0.; 108];
+        let mut extended = [0.; 120];
         extended[..60].copy_from_slice(params);
         self.physical_maps(
             device,
@@ -144,20 +144,31 @@ impl BatchRenderer {
     /// SurfaceMaps layout in driven/shading.wgsl. The four extra linear
     /// texture views supply coat normals, two factors and alpha. Words
     /// 106/107 select transmission R and thickness G (default), coat R (1),
-    /// coat roughness G (2), intensity A (3), or specular RGB (4/5 linear/sRGB).
+    /// coat roughness G (2), intensity A (3), specular RGB (4/5 linear/sRGB),
+    /// film strength R (6), film thickness G (7), sheen RGB (8/9 linear/sRGB),
+    /// sheen roughness A (10) or anisotropy direction RG and strength B (11).
     /// Physical surfaces use word 56 for dispersion with Phong disabled (word 59 = 0).
     /// Word 57 selects double-sided glass (1) and two transparent draws (2).
     /// A negative sign reverses the winding for a mirrored model.
     /// Words 60..92 hold UV transforms, 92..108 the four physical controls.
+    /// 108..112: film strength, IOR, minimum/maximum thickness in nm.
+    /// 112..116: linear sheen RGB times intensity, sheen roughness.
+    /// 116..120: anisotropy times (cos, sin) of rotation, two reserved zeros.
     pub fn physical_maps(
         &mut self,
         device: &wgpu::Device,
         id: u32,
         maps: [Option<&wgpu::TextureView>; 9],
-        params: &[f32; 108],
+        params: &[f32; 120],
     ) -> AppResult {
         if !params.iter().all(|x| x.is_finite()) {
             return Err("Non-finite surface parameters".into());
+        }
+        if params[106..108]
+            .iter()
+            .any(|&code| code.fract() != 0. || !(0.0..=11.).contains(&code))
+        {
+            return Err("Unknown physical factor map".into());
         }
         self.renderer.surface_maps(device, id, maps, params)
     }

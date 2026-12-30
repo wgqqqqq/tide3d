@@ -40,6 +40,9 @@ export class GUI {
       step() {
         return this;
       },
+      info() {
+        return this;
+      },
       name() {
         return this;
       },

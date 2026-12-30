@@ -266,6 +266,81 @@ void main(){vec4 c=texture2D(tDiffuse,vUv);gl_FragColor=vec4(toDisplay(c.rgb),c.
   }
 }
 
+// Four concentric rings, with the inner ones using alternate taps.
+// The opaque HDR target carries positive view distance in its alpha channel.
+const bokehTaps = () => {
+  const taps = [];
+  for (const [radius, start, stride] of [
+    [1, 0, 1],
+    [0.9, 1, 2],
+    [0.7, 0, 2],
+    [0.4, 0, 2],
+  ]) {
+    for (let i = start; i < 16; i += stride) {
+      const angle = (i * Math.PI) / 8;
+      const offset = (v) => ((radius * Math.round(40 * v)) / 100).toFixed(4);
+      taps.push(
+        'sum+=texture2D(tColor,vUv+stepUV*vec2(' +
+          offset(Math.cos(angle)) +
+          ',' +
+          offset(Math.sin(angle)) +
+          ')).rgb;',
+      );
+    }
+  }
+  return taps.join('\n');
+};
+export class BokehPass extends ShaderPass {
+  constructor(scene, camera, { focus = 1, aperture = 0.025, maxblur = 1 } = {}) {
+    super(
+      {
+        uniforms: {
+          tColor: { value: null },
+          focus: { value: focus },
+          aperture: { value: aperture },
+          maxblur: { value: maxblur },
+          aspect: { value: camera.aspect },
+        },
+        fragmentShader: `varying vec2 vUv;
+      uniform sampler2D tColor;
+      uniform float focus;
+      uniform float aperture;
+      uniform float maxblur;
+      uniform float aspect;
+      void main(){
+        vec4 src=texture2D(tColor,vUv);
+        vec2 stepUV=vec2(1.,aspect)*clamp((focus-src.a)*aperture,-maxblur,maxblur);
+        vec3 sum=src.rgb;
+        ${bokehTaps()}
+        gl_FragColor=vec4(sum/41.,1.);
+      }`,
+      },
+      'tColor',
+    );
+    this.sourceScene = scene;
+    this.camera = camera;
+  }
+  prepare(world, target) {
+    if (
+      this.sourceScene !== world.scene ||
+      this.camera !== world.camera ||
+      !this.camera?.isPerspectiveCamera ||
+      !Number.isFinite(this.camera.far) ||
+      this.camera.far > 65504 ||
+      target.texture.type !== HalfFloatType
+    )
+      throw Error(
+        'BokehPass requires the same perspective camera, finite FP16 range and a half-float target',
+      );
+    this.uniforms.aspect.value = this.camera.aspect;
+    for (const k of ['focus', 'aperture', 'maxblur', 'aspect']) {
+      const v = this.uniforms[k].value;
+      if (!Number.isFinite(v) || v < 0)
+        throw RangeError('BokehPass expected a finite nonnegative ' + k);
+    }
+  }
+}
+
 // Keep the previous linear frame alive even when the composer reuses both
 // of its scratch targets. Never read a target while writing to it.
 export class AfterimagePass extends ShaderPass {
@@ -430,9 +505,16 @@ export class EffectComposer {
       if (!x || !y) return;
       if (x !== this.#dims.x || y !== this.#dims.y) this.#resize(x, y);
     }
+    if (passes.slice(1).some((p) => p instanceof BokehPass))
+      throw Error('BokehPass must immediately follow RenderPass');
     const prior = renderer.getRenderTarget();
+    const target = this.#buffers[0];
+    const savedDepth = target.isLinearDepthPass;
+    const bokeh = passes[0] instanceof BokehPass;
+    if (bokeh) passes[0].prepare(world, target);
     try {
       [this.readBuffer, this.writeBuffer] = this.#buffers;
+      target.isLinearDepthPass = bokeh;
       renderer.setRenderTarget(this.readBuffer);
       renderer.render(world.scene, world.camera);
       for (let i = 0; i < passes.length; i++) {
@@ -459,6 +541,7 @@ export class EffectComposer {
         if (dest) [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer];
       }
     } finally {
+      target.isLinearDepthPass = savedDepth;
       renderer.setRenderTarget(prior);
     }
   }

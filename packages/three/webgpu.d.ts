@@ -5,6 +5,10 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   MeshPhongMaterial,
+  MeshPhysicalMaterial,
+  type Camera,
+  type Object3D,
+  type MeshPhysicalMaterialParameters,
   type MeshBasicMaterialParameters,
   type MeshStandardMaterialParameters,
   type MeshPhongMaterialParameters,
@@ -56,6 +60,11 @@ export interface NodeExpression {
   mod(value: NodeInput): NodeExpression;
   greaterThan(value: NodeInput): NodeExpression;
   lessThan(value: NodeInput): NodeExpression;
+  atan(x?: NodeInput): NodeExpression;
+  and(value: NodeInput): NodeExpression;
+  or(value: NodeInput): NodeExpression;
+  not(): NodeExpression;
+  select(yes: NodeInput, no: NodeInput): NodeExpression;
   distance(value: NodeInput): NodeExpression;
   dot(value: NodeInput): NodeExpression;
   min(value: NodeInput): NodeExpression;
@@ -81,7 +90,7 @@ export interface NodeExpression {
   remap(low: NodeInput, high: NodeInput, start?: NodeInput, end?: NodeInput): NodeExpression;
   remapClamp(low: NodeInput, high: NodeInput, start?: NodeInput, end?: NodeInput): NodeExpression;
   toVar(): LocalNode;
-  toInspector(name: string): this;
+  toInspector(name: string, preview?: (input: this) => unknown): this;
 }
 interface WritableNode extends NodeExpression {
   assign(value: NodeInput): NodeExpression;
@@ -132,7 +141,12 @@ export function mx_fractal_noise_vec3(
 export const positionWorld: NodeExpression;
 export const normalWorldGeometry: NodeExpression;
 export const time: NodeExpression;
-export const output: NodeExpression;
+export const output: LocalNode;
+export const frontFacing: NodeExpression;
+export const PI: NodeExpression;
+export const TWO_PI: NodeExpression;
+export function atan(y: NodeInput, x?: NodeInput): NodeExpression;
+export function select(test: NodeInput, yes: NodeInput, no: NodeInput): NodeExpression;
 export function uv(): NodeExpression;
 export function float(x?: NodeInput): NodeExpression;
 export function vec2(...args: NodeInput[]): NodeExpression;
@@ -170,6 +184,7 @@ interface ColorSlots {
   outputNode: NodeExpression | null;
 }
 interface NormalSlots extends ColorSlots {
+  receivedShadowPositionNode: NodeExpression | null;
   normalNode: NodeExpression | null;
 }
 interface SurfaceSlots extends NormalSlots {
@@ -191,6 +206,19 @@ export class MeshStandardNodeMaterial extends MeshStandardMaterial {
   readonly isMeshStandardNodeMaterial: true;
   constructor(params?: MeshStandardMaterialParameters & Partial<SurfaceSlots>);
 }
+export interface MeshPhysicalNodeMaterial extends SurfaceSlots {}
+export class MeshPhysicalNodeMaterial extends MeshPhysicalMaterial {
+  readonly isMeshPhysicalNodeMaterial: true;
+  constructor(params?: MeshPhysicalMaterialParameters & Partial<SurfaceSlots>);
+}
+export class DirectRenderPipeline {
+  readonly isDirectRenderPipeline: true;
+  renderer: WebGPURenderer;
+  outputNode: NodeExpression;
+  constructor(renderer: WebGPURenderer, outputNode?: NodeExpression);
+  render(scene: Object3D, camera: Camera): void;
+  dispose(): void;
+}
 export class QuadMesh {
   constructor(material: Material);
   name?: string;
@@ -201,5 +229,5 @@ export class QuadMesh {
 
 export { BundleGroup, MeshToonNodeMaterial } from './node-groups.js';
 
-export { pass, gaussianBlur, RenderPipeline } from './pipeline.js';
+export * from './pipeline.js';
 export * from './compute-nodes.js';

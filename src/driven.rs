@@ -847,7 +847,7 @@ impl DrivenRenderer {
         device: &gpu::Device,
         id: u32,
         maps: [Option<&gpu::TextureView>; 9],
-        params: &[f32; 108],
+        params: &[f32; 120],
     ) -> Result<(), String> {
         let batch = self
             .batches
@@ -1439,14 +1439,17 @@ impl DrivenRenderer {
         // Reuse the command indices assigned by visibility; only reorder
         // references, never instances within a stream or an InstancedMesh.
         let order = |b: &Batch| {
-            // GPU-only streams have no CPU transform. Use one object-level
-            // key without a readback. Match three.js clip Z before division.
-            let center = Vec3::from_array(b.bounds.center);
-            let point = b.first().map_or(center, |instance| {
-                crate::Mat4::from_cols_array(&instance.matrix).transform_point3(center)
-            });
-            self.raster
-                .transparent_order(b.key, (clip * point.extend(1.)).z)
+            self.raster.transparent_order(b.key, || {
+                // Native-only batches and older packets lack a source
+                // sphere. Project their draw bounds without a GPU readback.
+                let center = Vec3::from_array(b.bounds.center).as_dvec3();
+                let point = b.first().map_or(center, |instance| {
+                    crate::Mat4::from_cols_array(&instance.matrix)
+                        .as_dmat4()
+                        .transform_point3(center)
+                });
+                (clip.as_dmat4() * point.extend(1.)).z
+            })
         };
         let mut glass = Vec::new();
         if let Some(mut capture) = self.raster.capture(encoder, self.background) {
@@ -1460,11 +1463,12 @@ impl DrivenRenderer {
                 }
             }
         }
-        let compare = |a: &[f32; 4], b: &[f32; 4]| {
-            a[0].total_cmp(&b[0])
-                .then_with(|| a[1].total_cmp(&b[1]))
-                .then_with(|| a[2].total_cmp(&b[2]))
-                .then_with(|| a[3].total_cmp(&b[3]))
+        let compare = |a: &[f64; 4], b: &[f64; 4]| {
+            // Treat signed zeros equally, falling through to the next key.
+            a.iter()
+                .zip(b)
+                .find(|(x, y)| x != y)
+                .map_or(std::cmp::Ordering::Equal, |(x, y)| x.total_cmp(y))
         };
         glass.sort_by(|a, b| compare(&a.0, &b.0));
         self.raster.filter_transmission(encoder, false);
@@ -1481,9 +1485,9 @@ impl DrivenRenderer {
             draw(pass, i, b, a);
         };
         // Limit full-screen copies and mip generation regardless of scene
-        // size. The nearest three batches receive distinct inputs; all more
+        // size. The nearest seven batches receive distinct inputs; all more
         // distant glass shares one background, retaining depth writes.
-        const MAX_LAYERS: usize = 4;
+        const MAX_LAYERS: usize = 8;
         let mut blended = Vec::new();
         let mut start = 0;
         let mut scratch = false;

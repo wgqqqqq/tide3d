@@ -29,6 +29,21 @@ export class NodeExpression {
   lessThan(x) {
     return call('lessThan', this, x);
   }
+  atan(x) {
+    return atan(this, x);
+  }
+  and(x) {
+    return call('and', this, x);
+  }
+  or(x) {
+    return call('or', this, x);
+  }
+  not() {
+    return call('not', this);
+  }
+  select(yes, no) {
+    return select(this, yes, no);
+  }
   distance(x) {
     return call('distance', this, x);
   }
@@ -116,6 +131,8 @@ class Local extends NodeExpression {
     super('var', [call('var', initial)]);
   }
   assign(value) {
+    if (this === output && !functionDepth) throw TypeError('Assign output inside Fn');
+    if (writes && !writes.has(this)) writes.set(this, this.args[0]);
     this.args[0] = call('var', value);
     return this;
   }
@@ -205,7 +222,47 @@ export const cameraPosition = new NodeExpression('cameraPosition');
 export const positionLocal = new NodeExpression('positionLocal');
 export const positionWorld = new NodeExpression('positionWorld');
 export const normalWorldGeometry = new NodeExpression('normalWorldGeometry');
-export const output = new NodeExpression('output');
+// Output is writable during Fn graph construction. Snapshot it before
+// returning so a later call cannot modify a previously compiled material.
+let functionDepth = 0,
+  writes;
+export const output = new Local(new NodeExpression('output'));
+export function expressionScope(fn) {
+  const saved = output.args[0];
+  functionDepth++;
+  try {
+    const result = fn();
+    return result instanceof Local ? asNode(result) : result;
+  } finally {
+    if (!--functionDepth) output.args[0] = saved;
+  }
+}
+
+// Record all writes in order and merge once per destination. A second read
+// inside a branch sees prior writes. Nested branches merge into their parent.
+export function conditionalWrites(test, fn) {
+  const parent = writes;
+  const prior = (writes = new Map());
+  try {
+    fn();
+  } catch (error) {
+    for (const [local, before] of prior) local.args[0] = before;
+    throw error;
+  } finally {
+    writes = parent;
+  }
+  for (const [local, before] of prior) {
+    const after = asNode(local);
+    local.args[0] = before;
+    local.assign(select(test, after, before));
+  }
+  return prior.size;
+}
+export const frontFacing = new NodeExpression('frontFacing');
+export const PI = uniform(Math.PI);
+export const TWO_PI = uniform(2 * Math.PI);
+export const atan = (y, x) => (x === undefined ? call('atan', y) : call('atan2', y, x));
+export const select = (test, yes, no) => call('select', test, yes, no);
 export const color = (...x) => uniform(new Color(...x));
 export const float = (x = 0) => asNode(x);
 export const vec2 = (...x) => call('vec2', ...x);

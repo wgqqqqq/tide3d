@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { launch } from '../../compare/browser.mjs';
 import { variationsFor } from './checks.mjs';
-import { root, cases, secondBatch } from './assets.mjs';
+import { root, cases, thirdBatch } from './assets.mjs';
 const data = JSON.parse(readFileSync(root + '/matrix.json', 'utf8'));
 const tested = data.rows.filter((r) => r.results);
 assert.equal(tested.length, cases.length);
@@ -20,7 +20,12 @@ for (const row of tested) {
   for (const [i, x] of results.entries()) {
     const label = id + ' ' + x.host;
     assert.equal(x.interaction, 'pass', label);
+    assert.match(x.primaryPngHash, /^[a-f0-9]{64}$/, label);
     assert.ok(['partial', 'pass'].includes(x.status), label);
+    if (process.env.OFFICIAL_PREVIOUS && !row.newEntry) {
+      assert.match(x.replay.primaryPngHash, /^[a-f0-9]{64}$/, label);
+      assert.ok(Number.isInteger(x.replay.changedPixels) && x.replay.changedPixels >= 0, label);
+    }
     if (i) {
       assert.equal(!!x.baseline, !row.newEntry, label);
       assert.ok(x.sameAction && x.diff, label);
@@ -47,7 +52,7 @@ for (const r of tested)
 const browser = await launch(),
   errors = [];
 try {
-  const p = await browser.newPage({ viewport: { width: 1480, height: 1180 } });
+  const p = await browser.newPage({ viewport: { width: 1480, height: 1300 } });
   p.on('pageerror', (e) => errors.push(String(e)));
   await p.goto(pathToFileURL(root + '/index.html').href);
   assert.equal(await p.locator('#views button').count(), tested.length);
@@ -108,18 +113,24 @@ try {
     assert.equal(await p.locator('#count').textContent(), expected + ' 项');
   }
   await pick(5);
-  assert.equal(await p.locator('#body tr').count(), Object.keys(secondBatch).length);
+  assert.equal(await p.locator('#body tr').count(), Object.keys(thirdBatch).length);
   await pick(6);
-  assert.equal(
-    await p.locator('#body tr').count(),
-    tested.length - Object.keys(secondBatch).length,
-  );
+  assert.equal(await p.locator('#body tr').count(), tested.length - Object.keys(thirdBatch).length);
+  const areas = [...new Set(tested.flatMap((r) => r.areas))];
+  assert.equal(areas.length, 4);
+  for (const [i, area] of areas.entries()) {
+    await pick(7 + i);
+    assert.equal(
+      await p.locator('#body tr').count(),
+      tested.filter((r) => r.areas.includes(area)).length,
+    );
+  }
   await pick(4);
   assert.equal(await p.locator('#body tr').count(), data.rows.length);
   await pick(0);
   await p
     .locator('#views button')
-    .nth(tested.findIndex((x) => x.id === 'webgl_shaders_sky'))
+    .nth(tested.findIndex((x) => x.id === 'webgpu_postprocessing_ssr_mirror'))
     .click();
   await p.mouse.move(10, 10);
   await p.evaluate(() => window.scrollTo(0, 0));

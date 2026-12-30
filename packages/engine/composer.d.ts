@@ -47,6 +47,13 @@ export class FXAAPass extends ShaderPass {
   constructor();
   setSize(w: number, h: number): void;
 }
+export class BokehPass extends ShaderPass {
+  constructor(
+    scene: Scene,
+    camera: Camera,
+    params?: { focus?: number; aperture?: number; maxblur?: number },
+  );
+}
 export class AfterimagePass extends ShaderPass {
   constructor(damp?: number);
   damp: number;

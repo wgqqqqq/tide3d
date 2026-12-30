@@ -24,21 +24,66 @@ class LinearDepth {
     return new LinearDepth(this.source, low, high);
   }
 }
-class PassColor {
+import { NodeExpression } from './node-expressions.js';
+import { ReflectionTargets, reflectionGraph } from './screen-space.js';
+
+class TextureSample extends NodeExpression {
+  get rg() {
+    return this.xy;
+  }
+}
+class PassColor extends TextureSample {
+  constructor(pass, channel) {
+    super('passTexture', [], channel);
+    this.scene = pass.scene;
+    this.camera = pass.camera;
+    this.pass = pass;
+  }
+  sample(uv) {
+    return new TextureSample('sample', [this, uv]);
+  }
+}
+
+class ScenePass {
+  #attachments = new Map();
   constructor(scene, camera) {
     if (!scene?.isScene || !camera?.isCamera) throw TypeError('Expected a scene and camera');
     this.scene = scene;
     this.camera = camera;
+    this.isScenePass = true;
+    this.transparent = true;
+    this.contextNode = null;
+  }
+  setMRT(outputs) {
+    if (!outputs?.isMRT) throw TypeError('Expected mrt() attachments');
+    this.outputs = outputs;
+  }
+  getTexture(channel = 'output') {
+    this.getTextureNode(channel);
+    return this.#attachments.get(channel).layout;
+  }
+  getTextureNode(channel = 'output') {
+    if (
+      !['depth', 'output'].includes(channel) &&
+      !Object.hasOwn(this.outputs?.channels ?? {}, channel)
+    )
+      throw Error('Undeclared render pass attachment ' + channel);
+    if (!this.#attachments.has(channel))
+      this.#attachments.set(channel, { node: new PassColor(this, channel), layout: {} });
+    return this.#attachments.get(channel).node;
+  }
+  getLinearDepthNode() {
+    return new LinearDepth(this.getTextureNode());
   }
 }
 export function pass(scene, camera) {
-  const color = new PassColor(scene, camera);
-  return { getTextureNode: () => color, getLinearDepthNode: () => new LinearDepth(color) };
+  return new ScenePass(scene, camera);
 }
 
 class GaussianBlur {
   constructor(source, direction, sigma) {
-    if (!(source instanceof PassColor)) throw TypeError('Expected a scene color node');
+    if (!(source instanceof PassColor) || source.value !== 'output' || source.pass.outputs)
+      throw TypeError('Expected a scene color node');
     if (!Number.isInteger(sigma) || sigma < 1 || sigma > 12)
       throw RangeError('Gaussian sigma must be 1..12');
     this.source = source;
@@ -135,14 +180,26 @@ class BlurTargets {
 
 export class RenderPipeline {
   #buffers;
+  #reflection;
   #size = new Vector2();
   constructor(renderer, outputNode = null) {
     this.renderer = renderer;
     this.outputNode = outputNode;
+    this.info = { reflection: null, antialias: null };
   }
   render() {
     const { renderer, outputNode: node } = this;
-    if (node instanceof PassColor) return renderer.render(node.scene, node.camera);
+    this.info.reflection = null;
+    this.info.antialias = null;
+    const reflection = reflectionGraph(node);
+    if (reflection) {
+      this.info.reflection = reflection.effect.intensity.value > 0 ? 'current-frame' : null;
+      this.info.antialias = reflection.aa ? 'spatial-edge' : null;
+      this.#reflection ??= new ReflectionTargets();
+      return this.#reflection.draw(renderer, reflection);
+    }
+    if (node instanceof PassColor || node instanceof ScenePass)
+      return renderer.render(node.scene, node.camera);
     if (!(node instanceof GaussianBlur))
       throw Error('Expected a scene color or Gaussian blur output');
     if (renderer.toneMapping !== NoToneMapping)
@@ -195,5 +252,7 @@ export class RenderPipeline {
   dispose() {
     this.#buffers?.dispose();
     this.#buffers = undefined;
+    this.#reflection?.dispose();
+    this.#reflection = undefined;
   }
 }

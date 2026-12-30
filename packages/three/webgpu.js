@@ -18,6 +18,11 @@ export class DynamicLighting {
 }
 export {
   cameraPosition,
+  frontFacing,
+  PI,
+  TWO_PI,
+  atan,
+  select,
   positionLocal,
   mx_fractal_noise_float,
   mx_fractal_noise_vec3,
@@ -58,10 +63,10 @@ export {
   range,
   oscSine,
 } from './node-expressions.js';
-import { NodeExpression } from './node-expressions.js';
+import { NodeExpression, output } from './node-expressions.js';
 import { nodeSurface } from './node-surfaces.js';
 import { meshShader, quadShader } from './node-shaders.js';
-import { MeshStandardMaterial, MeshPhongMaterial } from './three.core.js';
+import { MeshStandardMaterial, MeshPhongMaterial, MeshPhysicalMaterial } from './three.core.js';
 
 // The SDK's native translator owns code generation. No WebGL context or
 // runtime injection of three.js shader chunks is required.
@@ -75,6 +80,7 @@ function instanceGraph(n) {
 const slots = [
   'maskNode',
   'maskShadowNode',
+  'receivedShadowPositionNode',
   'colorNode',
   'opacityNode',
   'normalNode',
@@ -97,6 +103,7 @@ function nodeMaterial(base) {
       return !!(
         this.maskNode ||
         this.maskShadowNode ||
+        this.receivedShadowPositionNode ||
         outputNode ||
         this.opacityNode ||
         normalNode ||
@@ -110,7 +117,7 @@ function nodeMaterial(base) {
       if (node != null && !(node instanceof NodeExpression)) throw TypeError('Unsupported ' + key);
       if (
         node != null &&
-        ((key === 'normalNode' && this.isMeshBasicMaterial) ||
+        ((['normalNode', 'receivedShadowPositionNode'].includes(key) && this.isMeshBasicMaterial) ||
           ((key === 'metalnessNode' || key === 'roughnessNode') && !this.isMeshStandardMaterial))
       )
         throw TypeError('Unsupported ' + key + ' for ' + this.type);
@@ -165,6 +172,47 @@ export class MeshStandardNodeMaterial extends nodeMaterial(MeshStandardMaterial)
   isMeshStandardNodeMaterial = true;
 }
 
+export class MeshPhysicalNodeMaterial extends nodeMaterial(MeshPhysicalMaterial) {
+  isMeshPhysicalNodeMaterial = true;
+}
+
+// Compile the renderer-wide output once. SceneSync binds its view rows to
+// each material slot without changing the caller's materials or render state.
+export class DirectRenderPipeline {
+  isDirectRenderPipeline = true;
+  #source;
+  constructor(renderer, outputNode = output) {
+    if (!renderer?.isWebGPURenderer)
+      throw TypeError('DirectRenderPipeline requires WebGPURenderer');
+    this.renderer = renderer;
+    this.outputNode = outputNode;
+  }
+  tideNodeSurface(elapsed) {
+    if (!(this.outputNode instanceof NodeExpression))
+      throw TypeError('Expected an output expression');
+    if (this.#source?.outputNode !== this.outputNode)
+      this.#source = { nodeProgram: {}, outputNode: this.outputNode };
+    const surface = nodeSurface(this.#source, elapsed, false);
+    if (!surface) throw TypeError('Unsupported DirectRenderPipeline output program');
+    return surface;
+  }
+  render(scene, camera) {
+    const renderer = this.renderer;
+    if (renderer.getRenderTarget() || renderer.diagnostics || renderer.shaderPolicy === 'legacy')
+      throw Error('DirectRenderPipeline requires the strict canvas renderer');
+    if (renderer.tideDirectPipeline) throw Error('Recursive DirectRenderPipeline');
+    renderer.tideDirectPipeline = this;
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      delete renderer.tideDirectPipeline;
+    }
+  }
+  dispose() {
+    this.#source = undefined;
+  }
+}
+
 export class QuadMesh {
   #camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   #scene = new Scene();
@@ -204,5 +252,23 @@ export class QuadMesh {
 export { BundleGroup, MeshToonNodeMaterial } from './node-groups.js';
 
 export { pass, gaussianBlur, RenderPipeline } from './pipeline.js';
+export {
+  mrt,
+  normalView,
+  metalness,
+  roughness,
+  velocity,
+  velocityViewZ,
+  screenUV,
+  sample,
+  packNormalToRGB,
+  packNormalToOctahedral,
+  unpackOctahedralToNormal,
+  colorSpaceToWorking,
+  builtinIndirectSpecularContext,
+  ssr,
+  smaa,
+  reprojectedBeauty,
+} from './screen-space.js';
 
 export * from './compute-nodes.js';

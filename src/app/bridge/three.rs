@@ -79,6 +79,7 @@ const NODE_TAG: f32 = 16_777_238.;
 const COVERAGE_TAG: f32 = 16_777_230.;
 const ATMOSPHERE_TAG: f32 = 16_777_240.;
 const SORT_DEPTH_TAG: f32 = 16_777_232.;
+const TRANSMISSION_SCALE_TAG: f32 = 16_777_234.;
 
 fn clip_plane(
     host: &mut HostView,
@@ -98,6 +99,55 @@ fn clip_plane(
         .ok_or("At most 32 clipping planes per view")?;
     *target = [x, y, z, w];
     Ok(())
+}
+
+fn node_instructions(
+    program: &mut Vec<[f32; 4]>,
+    code: &[f32],
+    output: bool,
+) -> Result<bool, String> {
+    let mut masked = false;
+    for (pc, &[op, a, b, c, d, padding]) in code.as_chunks::<6>().0.iter().enumerate() {
+        let arity = match op as u32 {
+            0..=6 | 35 | 48 | 50 => 0,
+            7 | 18..=29 | 40..=47 | 49 | 52 | 54 => 1,
+            9..=17 | 30..=31 | 36..=39 | 51 | 55..=57 => 2,
+            8 | 32..=34 | 53 => 3,
+            _ => return Err("Unknown node instruction".into()),
+        };
+        let valid_operands = match op as u32 {
+            0 => true,
+            7 => b.fract() == 0. && (0. ..=255.).contains(&b) && c == 0.,
+            40 | 49 => matches!(b, 1. | 3. | 4.) && c == 0.,
+            41..=46 => b == 1. && c == 0.,
+            47 => b == 3. && c == 0.,
+            _ => [a, b, c][arity..].iter().all(|&x| x == 0.),
+        };
+        if op < 0.
+            || (output && (40. ..=47.).contains(&op))
+            || (!output && matches!(op, 48. | 49.))
+            || (output && (op == 49.) != (pc + 1 == code.len() / 6))
+            || !valid_operands
+            || (op != 0. && d != 0.)
+            || op.fract() != 0.
+            || padding != 0.
+            || [a, b, c][..arity]
+                .iter()
+                .any(|&x| x.fract() != 0. || x < 0. || x >= pc as f32)
+        {
+            return Err("Invalid node instruction".into());
+        }
+        if matches!(op, 44. | 45.) {
+            masked = true;
+        }
+        if op == 0. {
+            program.push([0.; 4]);
+            program.push([a, b, c, d]);
+        } else {
+            program.push([op, a, b, c]);
+        }
+    }
+    Ok(masked)
 }
 
 fn view_projections(
@@ -133,25 +183,41 @@ fn view_projections(
             rows = tail;
             continue;
         }
-        if let [SORT_DEPTH_TAG, batch, depth, 0., 0., 0., tail @ ..] = rows {
-            if batch.fract() != 0.
-                || !host.transparent_order.contains_key(&(*batch as u32))
-                || host
-                    .transparent_depth
-                    .insert(*batch as u32, *depth)
-                    .is_some()
-            {
-                return Err("Invalid or duplicate transparent sort depth".into());
+        if let [TRANSMISSION_SCALE_TAG, scale, 0., 0., 0., 0., tail @ ..] = rows {
+            if *scale <= 0. || *scale > 1. || host.transmission_scale.replace(*scale).is_some() {
+                return Err("Invalid or duplicate transmission resolution scale".into());
             }
             rows = tail;
             continue;
         }
-        if let [NODE_TAG, slot, count, 0., 0., 0., tail @ ..] = rows {
+        // The JS scene projects the original bounding sphere in double
+        // precision. The last three words retain the low parts of the keys
+        // lost on f32 conversion. Old depth rows have zero residuals.
+        if let [SORT_DEPTH_TAG, batch, depth, dz, dg, dr, tail @ ..] = rows {
+            let Some(order) = host.transparent_order.get_mut(&(*batch as u32)) else {
+                return Err("Unknown transparent batch".into());
+            };
+            if batch.fract() != 0.
+                || host
+                    .transparent_depth
+                    .insert(*batch as u32, f64::from(*depth) + f64::from(*dz))
+                    .is_some()
+            {
+                return Err("Invalid or duplicate transparent sort depth".into());
+            }
+            order[0] += f64::from(*dg);
+            order[1] += f64::from(*dr);
+            rows = tail;
+            continue;
+        }
+        if let [NODE_TAG, slot, count, output_count, 0., 0., tail @ ..] = rows {
             if slot.fract() != 0.
                 || *slot < 0.
                 || *slot as usize >= materials
-                || count.fract() != 0.
-                || !(1. ..=48.).contains(count)
+                || [*count, *output_count]
+                    .iter()
+                    .any(|n| n.fract() != 0. || !(0. ..=48.).contains(n))
+                || count + output_count == 0.
             {
                 return Err("Invalid node program header".into());
             }
@@ -161,49 +227,51 @@ fn view_projections(
                 return Err("Conflicting node material metadata".into());
             }
             let (code, tail) = tail
-                .split_at_checked(*count as usize * 6)
+                .split_at_checked((count + output_count) as usize * 6)
                 .ok_or("Truncated node program")?;
             // Only ordinary surfaces use these two bytes. Mirror and
             // refraction modes keep reflectivity and refraction ratio.
-            *info |= ((host.node_program.len() as u32) << 16) | ((*count as u32) << 24);
-            for (pc, &[op, a, b, c, d, padding]) in code.as_chunks::<6>().0.iter().enumerate() {
-                let arity = match op as u32 {
-                    0..=6 | 35 => 0,
-                    7 | 18..=29 | 40..=46 => 1,
-                    9..=17 | 30..=31 | 36..=39 => 2,
-                    8 | 32..=34 => 3,
-                    _ => return Err("Unknown node instruction".into()),
-                };
-                let valid_operands = match op as u32 {
-                    0 => true,
-                    7 => b.fract() == 0. && (0. ..=255.).contains(&b) && c == 0.,
-                    40 => matches!(b, 1. | 3. | 4.) && c == 0.,
-                    41..=46 => b == 1. && c == 0.,
-                    _ => [a, b, c][arity..].iter().all(|&x| x == 0.),
-                };
-                if op < 0.
-                    || !valid_operands
-                    || (op != 0. && d != 0.)
-                    || op.fract() != 0.
-                    || padding != 0.
-                    || [a, b, c][..arity]
-                        .iter()
-                        .any(|&x| x.fract() != 0. || x < 0. || x >= pc as f32)
-                {
-                    return Err("Invalid node instruction".into());
-                }
-                if matches!(op, 44. | 45.) {
-                    host.node_masks[i / 32] |= 1 << (i % 32);
-                }
-                if op == 0. {
-                    host.node_program.push([0.; 4]);
-                    host.node_program.push([a, b, c, d]);
-                } else {
-                    host.node_program.push([op, a, b, c]);
-                }
+            // Each stage starts with an independent register file. With a
+            // second stage, the leading row holds its relative offset/length.
+            let first = host.node_program.len();
+            *info |= ((first as u32) << 16) | ((*count as u32) << 24);
+            if *output_count > 0. {
+                *info |= 1 << 31;
+                host.node_program.push([0., *output_count, 0., 0.]);
+            }
+            let (before, after) = code.split_at(*count as usize * 6);
+            let masked = node_instructions(&mut host.node_program, before, false)?;
+            if masked {
+                host.node_masks[i / 32] |= 1 << (i % 32);
+            }
+            if !after.is_empty() {
+                host.node_program[first][0] = (host.node_program.len() - first) as f32;
+                node_instructions(&mut host.node_program, after, true)?;
             }
             if host.node_program.len() > 128 {
                 return Err("Node programs exceed 128 vec4 rows per view".into());
+            }
+            rows = tail;
+            continue;
+        }
+        if let [NODE_TAG, slot, 0., 0., source, 1., tail @ ..] = rows {
+            // Share bytecode and uniforms within the view. Only alias a
+            // complete, previously validated program, never a raw offset.
+            if [*slot, *source]
+                .iter()
+                .any(|n| n.fract() != 0. || *n < 0. || *n as usize >= materials)
+            {
+                return Err("Invalid node program reference".into());
+            }
+            let (i, j) = (*slot as usize, *source as usize);
+            let saved = host.material_view[j / 32][j % 32];
+            let info = &mut host.material_view[i / 32][i % 32];
+            if *info & 0xffff_0003 != 0 || saved & 3 != 0 || saved >> 24 == 0 {
+                return Err("Conflicting node program reference".into());
+            }
+            *info |= saved & 0xffff_0000;
+            if host.node_masks[j / 32] & (1 << (j % 32)) != 0 {
+                host.node_masks[i / 32] |= 1 << (i % 32);
             }
             rows = tail;
             continue;
@@ -330,13 +398,23 @@ fn view_projections(
             rows = tail;
             continue;
         }
-        if let [LINEAR_SKY_TAG, intensity, flip, blur, 0., 0., tail @ ..] = rows {
-            if *intensity < 0. || flip.abs() != 1. || !(0. ..=1.).contains(blur) {
+        if let [LINEAR_SKY_TAG, intensity, flip, blur, pmrem, 0., tail @ ..] = rows {
+            if *intensity < 0.
+                || flip.abs() != 1.
+                || !(0. ..=1.).contains(blur)
+                || !matches!(*pmrem, 0. | 1.)
+            {
                 return Err("Invalid linear sky settings".into());
             }
-            // +/-1 selects panorama row order. Values above 2 select a
-            // Gaussian-filtered cube, already oriented during probe upload.
-            host.projector[2] = if *blur > 0. { 2. + blur } else { *flip };
+            // +/-1 selects panorama row order. Cubes encode Gaussian
+            // width at +2 or prefiltered radiance roughness at -2.
+            host.projector[2] = if *pmrem == 1. {
+                -2. - blur
+            } else if *blur > 0. {
+                2. + blur
+            } else {
+                *flip
+            };
             host.projector[3] = *intensity;
             rows = tail;
             continue;
@@ -439,11 +517,16 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
     // views remain valid, including those with two-word suffixes inside lights.
     // A linear target may carry a resolved view distance in its otherwise
     // unused alpha component for a downstream depth-aware color operation.
-    let depth_alpha = matches!(lights, [points @ .., -4., 1.] if points.len().is_multiple_of(6));
+    let surface_pass =
+        matches!(lights, [points @ .., -4., 2. | 3.] if points.len().is_multiple_of(6));
+    let depth_alpha =
+        matches!(lights, [points @ .., -4., 1. | 3.] if points.len().is_multiple_of(6));
     let (lights, exposure, tone_curve, linear_target) = match lights {
         // A sampled camera pass stores linear radiance. The final canvas
         // shader owns the display transfer, even for an ordinary RGBA8 target.
-        [points @ .., -4., 0. | 1.] if points.len().is_multiple_of(6) => (points, None, 0, true),
+        [points @ .., -4., 0. | 1. | 2. | 3.] if points.len().is_multiple_of(6) => {
+            (points, None, 0, true)
+        }
         [points @ .., mode, exposure]
             if matches!(*mode, -2. | -3. | -6. | -7.)
                 && points.len().is_multiple_of(6)
@@ -487,6 +570,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                 | COVERAGE_TAG
                 | ATMOSPHERE_TAG
                 | SORT_DEPTH_TAG
+                | TRANSMISSION_SCALE_TAG
         ) {
             extra = &lights[lights.len() - (rows.len() + 1) * 6..];
             break;
@@ -532,6 +616,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         tone_curve,
         linear_target,
         depth_alpha,
+        surface_pass,
         single_sample: mode == SampleMode::Single,
         bottom_origin: mode == SampleMode::BottomOrigin,
         ..Default::default()
@@ -543,7 +628,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
             || id.fract() != 0.
             || host
                 .transparent_order
-                .insert(batch as u32, [group, object, id])
+                .insert(batch as u32, [group, object, id].map(f64::from))
                 .is_some()
         {
             return Err("Invalid or duplicate transparent batch".into());
@@ -675,6 +760,36 @@ mod tests {
     }
 
     #[test]
+    fn transmission_view_records_are_unique_bounded_and_local_to_one_frame() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        let scale = [TRANSMISSION_SCALE_TAG, 0.5, 0., 0., 0., 0.];
+        view.extend(scale);
+        let depth = [SORT_DEPTH_TAG, 1., 1., -1.0e-9, 0., 1.0e-9];
+        view.extend(depth);
+        let order = [1., 0., 1., 9., -1.];
+        view.extend(order);
+        let host = decode(&mut app, &view, &[]).unwrap();
+        assert!(host.transparent_depth[&1] < 1.);
+        assert!(host.transparent_order[&1][1] > 1.);
+        assert_eq!(host.transmission_scale, Some(0.5));
+        let reset = decode(&mut app, &view[..56], &[]).unwrap();
+        assert!(reset.transparent_depth.is_empty() && reset.transmission_scale.is_none());
+        for bad in [0., -1., 1.01, f32::NAN] {
+            view[57] = bad;
+            assert!(decode(&mut app, &view, &[]).is_err());
+        }
+        view[57] = 0.5;
+        assert!(decode(&mut app, &view[..68], &[]).is_err());
+        for duplicate in [scale, depth] {
+            view.truncate(68);
+            view.extend(duplicate);
+            view.extend(order);
+            assert!(decode(&mut app, &view, &[]).is_err());
+        }
+    }
+
+    #[test]
     fn mixed_shadows_preserve_slots_and_reject_malformed_or_excess_layers() {
         let mut app = App::new();
         let mut view = vec![0.; 56];
@@ -796,7 +911,13 @@ mod tests {
         let depth = decode(&mut app, &view, &[]).unwrap();
         assert!(depth.linear_target && depth.depth_alpha);
         assert!(!decode(&mut app, &view[..56], &[]).unwrap().depth_alpha);
-        view[57] = 2.;
+        for mode in [2., 3.] {
+            view[57] = mode;
+            let material = decode(&mut app, &view, &[]).unwrap();
+            assert!(material.surface_pass && material.linear_target);
+            assert_eq!(material.depth_alpha, mode == 3.);
+        }
+        view[57] = 4.;
         assert!(decode(&mut app, &view, &[]).is_err());
         assert!(!decode(&mut app, &view[..56], &[]).unwrap().linear_target);
     }
@@ -969,6 +1090,40 @@ mod tests {
             full.extend([0.; 6 * 33]);
         }
         assert!(decode(&mut app, &full, &palette).is_err());
+    }
+
+    #[test]
+    fn node_output_stages_isolate_registers_and_validate_shared_slots() {
+        let mut app = App::new();
+        let mut view = vec![0.; 56];
+        let palette = [0.; 16];
+        view.extend([NODE_TAG, 0., 2., 2., 0., 0.]);
+        view.extend([50., 0., 0., 0., 0., 0.]);
+        view.extend([44., 0., 1., 0., 0., 0.]);
+        view.extend([48., 0., 0., 0., 0., 0.]);
+        view.extend([49., 0., 4., 0., 0., 0.]);
+        view.extend([NODE_TAG, 1., 0., 0., 0., 1.]);
+        let host = decode(&mut app, &view, &palette).unwrap();
+        assert_eq!(host.node_program.len(), 5);
+        assert_eq!(host.node_program[0], [3., 2., 0., 0.]);
+        assert_eq!(host.material_view[0][0], (1 << 31) | (2 << 24));
+        assert_eq!(host.material_view[0][1], host.material_view[0][0]);
+        assert_eq!(host.node_masks[0], 3);
+        // Bad stage length, output read before lighting, a cross-stage read,
+        // missing result, invalid source, self alias, and duplicate slot.
+        for (word, value) in [
+            (59, 49.),
+            (62, 48.),
+            (81, 1.),
+            (80, 40.),
+            (90, 2.),
+            (90, 1.),
+            (87, 0.),
+        ] {
+            let mut bad = view.clone();
+            bad[word] = value;
+            assert!(decode(&mut app, &bad, &palette).is_err(), "word {word}");
+        }
     }
 
     #[test]

@@ -398,7 +398,7 @@
   </style>
   <main>
     <header>
-      <b>Tide3D　/　官方示例对照</b><small>R42　·　THREE.JS　r188　·　9f7518675</small>
+      <b>Tide3D　/　官方示例对照</b><small>R43　·　THREE.JS　r188　·　9f7518675</small>
     </header>
     <h1>同一份示例，三种渲染路径</h1>
     <p><span id="tested"></span> · 固定相机与时钟 · 768 × 512　<span id="summary"></span></p>
@@ -431,7 +431,7 @@
         16 表示至少一条颜色通道相差超过 16 的像素占比。绘制数读取各渲染器的
         info.render.calls，累计口径可能不同。开关差异为同一宿主原图与关闭指定效果后至少一条 RGB
         通道变化超过 2 的像素占比。状态以主截图与交互记录为准。切换画面时 MAE
-        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R41
+        同步更新。交互对照的旋转角容差为 10⁻¹² 弧度。固定步回放不衡量 FPS。R42
         增减值按同一上游模块的主图 MAE 比较，负值表示误差减小。采样数取 Tide3D 相机绘制记录。局部
         MAE 对应分割视图中可放大的固定区域，仅统计主画面。
       </div>
@@ -522,16 +522,17 @@
         .filter((r) => Math.max(...change(r)) > 0)
         .sort((a, b) => Math.max(...change(b)) - Math.max(...change(a))),
       fresh = tested.filter((r) => r.newEntry),
-      groups = [tested, better, worse, worst, rows, fresh, deltaRows];
+      areas = [...new Set(tested.flatMap(r=>r.areas))],
+      groups = [tested, better, worse, worst, rows, fresh, deltaRows, ...areas.map(area=>tested.filter(r=>r.areas.includes(area)))];
     $('trend').innerHTML = data.summary
       .filter((x) => x.count)
       .map(
         (x) =>
           '<span><b>' +
           (x.host === 'web' ? 'Web' : 'Metal') +
-          '</b>　首批 ' +
+          '</b>　前两批 ' +
           x.count +
-          ' 项 · R41 → R42　' +
+          ' 项 · R42 → R43　' +
           x.previous.toFixed(4) +
           ' → ' +
           x.current.toFixed(4) +
@@ -547,7 +548,7 @@
     const [webNew, nativeNew] = data.additions;
     if (webNew.count && nativeNew.count)
       $('trend').innerHTML +=
-        '<span><b>第二批</b>　首次测量 · Web ' +
+        '<span><b>第三批</b>　首次测量 · Web ' +
         webNew.count +
         ' 项 ' +
         webNew.current.toFixed(4) +
@@ -555,13 +556,13 @@
         nativeNew.count +
         ' 项 ' +
         nativeNew.current.toFixed(4) +
-        ' · 不计入首批变化</span>';
+        ' · 不计入前两批变化</span>';
     const delta = (x) =>
       !x?.baseline
         ? ''
         : '<span class="gain ' +
           (x.baseline.delta < 0 ? 'improved' : x.baseline.delta > 0 ? 'regressed' : '') +
-          '">R41 ' +
+          '">R42 ' +
           x.baseline.mae.toFixed(4) +
           '　变化 ' +
           (x.baseline.delta > 0 ? '+' : '') +
@@ -755,7 +756,7 @@
             : r.tideDiff;
       const toggle = [
         ['main', '主画面', 'image'],
-        ['off', '关闭效果', 'offImage'],
+        ['off', e[0].effect === 'ssr' ? '反射强度 0' : '关闭效果', 'offImage'],
         ['action', '交互后', 'actionImage'],
         ['threshold', '阈值 0.25', 'variantImages'],
         ['tint', '五层染色', 'variantImages'],
@@ -791,7 +792,7 @@
         '</code>' +
         controls +
         '</div><p>' +
-        (r.newEntry ? '第二批 · 首次测量　' : '') +
+        (r.newEntry ? '第三批 · 首次测量　' : '') +
         r.goal +
         ' ' +
         esc(r.hint) +
@@ -843,8 +844,11 @@
               '</b><span>' +
               (pic && !off && !extra
                 ? (x.evidence.samples ? x.evidence.samples + '× 采样 · ' : '') +
-                  (action ? x.action : x.evidence).calls +
-                  ' 次绘制'
+                  (x.evidence.reflectionPath === 'current-frame'
+                    ? '当前帧反射 · 空间滤波'
+                    : x.evidence.transmissionLayers
+                      ? x.evidence.transmissionBatches + ' 批 / ' + x.evidence.transmissionLayers + ' 层折射'
+                      : 'calls ' + (action ? x.action : x.evidence).calls)
                 : '') +
               '</span></figcaption>' +
               pic +
@@ -856,6 +860,7 @@
               measure +
               '</p>' +
               (mode === 'main' ? delta(x) : '') +
+              (mode === 'main' && x.replay ? '<p>同宿主对 R42　' + (x.replay.changedPixels ? x.replay.changedPixels + ' 像素变化' : '逐像素相同') + '</p>' : '') +
               (mode === 'main' && x.regions
                 ? '<p>局部 MAE　' +
                   Object.entries(x.regions)
@@ -911,8 +916,9 @@
         [2, '误差增大 ' + worse.length],
         [3, '画面差异从大到小'],
         [4, '全部 ' + rows.length],
-        [5, '第二批 ' + fresh.length],
+        [5, '第三批 ' + fresh.length],
         [6, '可比基线 ' + deltaRows.length],
+        ...areas.map((area,i)=>[7+i,area+' '+groups[7+i].length]),
       ]
         .map(
           ([k, v]) =>
@@ -928,7 +934,7 @@
       const pool = groups[s ? 4 : size].filter(
         (r) =>
           (g === '全部类型' || r.group === g) &&
-          [r.id, r.label, r.section, r.hint, r.goal, r.rank ? '#' + r.rank : '', ...r.tags]
+          [r.id, r.label, r.section, r.hint, r.goal, ...(r.areas || []), r.rank ? '#' + r.rank : '', ...r.tags]
             .join(' ')
             .toLowerCase()
             .includes(s),
@@ -974,7 +980,7 @@
     $('q').oninput = render;
     $('group').onchange = render;
     const chosen = tested.findIndex(
-      (r) => r.id === (location.hash.slice(1) || 'webgl_shaders_sky'),
+      (r) => r.id === (location.hash.slice(1) || 'webgpu_postprocessing_ssr_mirror'),
     );
     detail(Math.max(0, chosen));
     render();

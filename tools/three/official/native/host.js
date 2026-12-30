@@ -12,6 +12,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { embeddedResources } from '../../native/model-loader.js';
 import { observe } from '../probe.mjs';
+import { RenderPipeline } from 'three/webgpu';
 import { controls } from './panel.js';
 import {
   EffectComposer,
@@ -159,6 +160,9 @@ root.clearInterval = (id) => intervals.delete(id);
 const draw = TideRenderer.prototype.render;
 TideRenderer.prototype.render = function (s, c) {
   renderer = this;
+  // Controls may request a blank canvas before an asynchronous scene is
+  // populated in the same native tick. Only the loaded frame can be presented.
+  if (onDemand && !frame && !s.children.length && !this.getRenderTarget()) return;
   return draw.call(this, s, c);
 };
 Date.now = () => Math.floor(clock);
@@ -173,6 +177,8 @@ observe({
   bloom,
   effect,
   core: {
+    controls,
+    RenderPipeline,
     EffectComposer,
     TideRenderer,
     NeutralToneMapping,
@@ -230,6 +236,7 @@ root.__step = () => {
         isPrimary: true,
       });
     document.getElementById('container')?.dispatchEvent(move('pointermove'));
+    if (action.canvasParent) renderer.domElement.parentNode.dispatchEvent(move('pointermove'));
     renderer?.domElement.dispatchEvent(move('pointermove'));
     document.body.dispatchEvent(move('pointermove'));
     document.dispatchEvent(move('pointermove'));

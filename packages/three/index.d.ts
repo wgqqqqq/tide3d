@@ -198,6 +198,8 @@ export interface TideFrameInfo {
   readonly physicalApproximations: number;
   /** Submitted screen-space refraction batches, before GPU visibility. */
   readonly transmissionBatches: number;
+  /** Distinct refraction inputs used by the submitted batches, up to eight. */
+  readonly transmissionLayers: number;
   /** Objects with a per-material envMap that cannot be sampled. */
   readonly environmentApproximations: number;
   /** Probe source submitted for the current view. */
@@ -277,6 +279,7 @@ export class TideRenderer {
   toneMapping: 0 | 1 | 2 | 4 | 7;
   toneMappingExposure: number;
   /** Accepted for compatibility. Probe refraction does not allocate a screen texture. */
+  /** Fraction of the view width and height used by the HDR capture, in (0, 1]. */
   transmissionResolutionScale: number;
   /** World-space clipping planes. Enable local clipping to also apply material.clippingPlanes. */
   clippingPlanes: import('three/src/Three.Core.js').Plane[];

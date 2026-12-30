@@ -1,7 +1,13 @@
 // TSL subset for per-index storage updates. A connected set of programs shares
 // a single GPU allocation. Queue uniforms by value, then dispatch in submission
 // order when the matching billboard stream is consumed. No CPU readback.
-import { NodeExpression, asNode, widthOf } from './node-expressions.js';
+import {
+  NodeExpression,
+  asNode,
+  widthOf,
+  expressionScope,
+  conditionalWrites,
+} from './node-expressions.js';
 import { SpriteMaterial, MeshBasicMaterial, PlaneGeometry, InstancedMesh } from './three.core.js';
 import { instanceSource } from './instances.js';
 
@@ -26,7 +32,14 @@ function emit(stmt) {
   block.push(stmt);
 }
 export function If(test, fn) {
-  emit({ test: asNode(test), body: record(fn) });
+  if (!block) throw Error('If must be inside Fn');
+  const condition = asNode(test);
+  let body;
+  const locals = conditionalWrites(condition, () => {
+    body = record(fn);
+  });
+  if (body.length && locals) throw TypeError('Cannot mix storage and local writes in If');
+  if (body.length) emit({ test: condition, body });
 }
 class Ref extends NodeExpression {
   constructor(array) {
@@ -121,7 +134,7 @@ export function Fn(fn) {
   return (...args) => {
     let result;
     const body = record(() => {
-      result = fn(args);
+      result = expressionScope(() => fn(args));
     });
     if (!body.length && result != null) return asNode(result);
     return { compute: (count) => program(body, count) };

@@ -317,3 +317,103 @@ test('probe UVs are sampled across each triangle and geometry crossing the near 
   assert.deepEqual(at(5), [0, 0, 0]);
   target.dispose();
 });
+
+test('SSR owns distinct surface, reflectance-depth and beauty targets across outputs', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(),
+    saved = {};
+  let current = saved;
+  const draws = [];
+  const renderer = {
+    toneMapping: T.NoToneMapping,
+    getDrawingBufferSize: (v) => v.set(200, 100),
+    getRenderTarget: () => current,
+    setRenderTarget: (v) => (current = v),
+    render(s) {
+      draws.push({ target: current, scene: s, uniforms: s.children[0]?.material?.uniforms });
+    },
+  };
+  const input = T.pass(scene, camera);
+  const effect = T.ssr(input);
+  const pipeline = new T.RenderPipeline(renderer, effect);
+  assert.throws(
+    () => T.ssr(T.reprojectedBeauty(input, T.pass(new T.Scene(), camera))),
+    /same scene/,
+  );
+  assert.throws(() => input.getTextureNode('undeclared'), /Undeclared/);
+  effect.quality.value = 2;
+  assert.throws(() => pipeline.render(), /Invalid SSR/);
+  effect.quality.value = 0.8;
+  pipeline.render();
+  assert.equal(current, saved);
+  const [surface, depth, beauty, rays, quad] = draws;
+  assert.equal(surface.target.isSurfacePass, true);
+  assert.equal(depth.target.isLinearDepthPass, true);
+  assert.equal(depth.target.isReflectanceDepthPass, true);
+  assert.equal(new Set(draws.map((d) => d.target)).size, 5);
+  assert.equal(quad.uniforms.depthMap.value, depth.target.texture);
+  assert.equal(quad.uniforms.sceneMap.value, beauty.target.texture);
+  assert.equal(quad.uniforms.materialMap.value, surface.target.texture);
+  assert.equal(quad.target, null);
+  assert.equal(pipeline.info.reflection, 'current-frame');
+  assert.equal(quad.uniforms.reflectionMap.value, rays.target.texture);
+  assert.equal(rays.uniforms.reflectionMap, undefined);
+  assert.equal(rays.target.texture.type, T.HalfFloatType);
+  scene.backgroundNode = T.screenUV
+    .distance(0.5)
+    .remap(0, 0.5)
+    .mix(T.color(0x334455), T.color(0x889900));
+  pipeline.outputNode = input;
+  pipeline.render();
+  assert.equal(draws[5].target, surface.target);
+  assert.equal(draws[9].uniforms.controls.value.y, 0);
+  assert.equal(beauty.target.shadeBackground, true);
+  assert.equal(pipeline.info.reflection, null);
+  pipeline.outputNode = input.getTextureNode('depth');
+  assert.throws(() => pipeline.render(), /Only scene color/);
+  pipeline.outputNode = input;
+  renderer.render = () => {
+    throw Error('lost');
+  };
+  assert.throws(() => pipeline.render(), /lost/);
+  assert.equal(current, saved);
+  let freed = 0;
+  for (const d of [surface, depth, beauty, rays])
+    d.target.addEventListener('dispose', () => freed++);
+  pipeline.dispose();
+  pipeline.dispose();
+  assert.equal(freed, 4);
+});
+
+test('packed reflection inputs preserve channel ownership and reject silent substitutions', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera();
+  const surface = T.pass(scene, camera),
+    beauty = T.pass(scene, camera);
+  surface.transparent = false;
+  surface.setMRT(
+    T.mrt({
+      output: T.packNormalToOctahedral(T.normalView),
+      coefficients: T.vec2(T.metalness, T.roughness),
+      velocity: T.vec3(T.velocity, T.velocityViewZ),
+    }),
+  );
+  const packed = surface.getTextureNode('coefficients');
+  const normal = T.sample((uv) =>
+    T.unpackOctahedralToNormal(surface.getTextureNode().sample(uv).rg),
+  );
+  const input = T.reprojectedBeauty(beauty, surface);
+  const options = { camera, metalnessNode: packed.r, binaryRefine: true };
+  const depth = surface.getTextureNode('depth');
+  const effect = T.ssr(input, depth, normal, options);
+  assert.equal(effect.binaryRefine, true);
+  assert.doesNotThrow(() => effect.getBlurredTextureNode(packed.g));
+  assert.throws(() => effect.getBlurredTextureNode(packed.r), /blur input/);
+  assert.throws(() => T.ssr(input, depth, normal, { ...options, stochastic: true }), /oct-encoded/);
+  assert.throws(
+    () => T.ssr(input, depth, normal, { ...options, metalnessNode: packed.g }),
+    /oct-encoded/,
+  );
+  assert.throws(() => T.ssr(input, beauty.getTextureNode('depth'), normal, options), /oct-encoded/);
+  assert.throws(() => T.gaussianBlur(depth), /scene color/);
+});

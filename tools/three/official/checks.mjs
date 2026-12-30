@@ -64,6 +64,19 @@ export async function checkSpriteImage(page, file) {
 
 export const effectFor = (id) =>
   ({
+    webgl_loader_gltf_iridescence: 'iridescence',
+    webgl_loader_gltf_sheen: 'sheen',
+    webgl_loader_gltf_anisotropy: 'anisotropy',
+    webgl_loader_gltf_dispersion: 'dispersion',
+    webgpu_loader_gltf_transmission: 'transmission',
+    webgpu_materials_transmission: 'transmission',
+    webgpu_shadowmap: 'lightShadows',
+    webgl_tsl_clearcoat: 'clearcoat',
+    webgl_postprocessing_dof: 'bokeh',
+    webgpu_postprocessing_ssr_mirror: 'ssr',
+    webgpu_loader_gltf_sheen: 'sheen',
+    webgpu_loader_gltf_iridescence: 'iridescence',
+    webgpu_loader_gltf_anisotropy: 'anisotropy',
     webgl_shadowmap_pointlight: 'castShadow',
     webgl_lights_physical: 'castShadow',
     webgl_lights_spotlights: 'lightShadows',
@@ -84,6 +97,36 @@ export const effectFor = (id) =>
   })[id];
 // Never promote an unloaded sky, lone light or a fullscreen quad to a pass.
 export function checkMaterial(id, f) {
+  if (f.samples && f.transmissionBatches)
+    assert.equal(
+      f.transmissionLayers,
+      Math.min(8, f.transmissionBatches),
+      'Incorrect refraction budget',
+    );
+  if (f.samples && id === 'webgpu_postprocessing_ssr_mirror') {
+    assert.equal(f.reflectionPath, 'current-frame');
+    assert.equal(f.reflectionFilter, 'spatial-edge');
+    assert.equal(f.targets, 3, 'Expected normal, reflectance and color cameras');
+    assert.equal(f.filterTargets, 1, 'Missing offscreen reflection quad');
+  }
+  const lobe = ['sheen', 'iridescence', 'anisotropy', 'dispersion'].indexOf(id.split('_').at(-1));
+  if (id.includes('loader_gltf_') && lobe >= 0)
+    assert.ok(f.lobes[lobe] && f.env && f.visible, 'Missing visible glTF extension or lighting');
+  if (id === 'webgpu_loader_gltf_transmission')
+    assert.ok(f.transmissive >= 2 && f.env, 'Missing overlapping glass');
+  if (id === 'webgpu_materials_transmission')
+    assert.ok(f.transmissive && f.visible, 'Missing glass');
+  if (id === 'webgpu_shadowmap') assert.ok(f.meshes >= 6 && f.visible, 'Missing shadow scene');
+  if (id === 'webgpu_tsl_angular_slicing') assert.ok(f.meshes >= 4 && f.env, 'Missing cut surface');
+  if (id === 'webgpu_postprocessing_direct')
+    assert.equal(f.meshes, 100, 'Missing animated surfaces');
+  if (id === 'webgl_tsl_clearcoat')
+    assert.ok(f.meshes === 5 && f.env, 'Missing node material showcase');
+  if (id === 'webgl_shader') assert.ok(f.shaderTime > 0 && f.meshes === 1, 'Missing time input');
+  if (id === 'webgl_postprocessing_dof')
+    assert.ok(f.targets && f.meshes === 1764, 'Missing depth-of-field field');
+  if (id === 'webgpu_postprocessing_ssr_mirror')
+    assert.ok(f.targets >= 2 && f.meshes >= 7 && f.env, 'Missing scene or reflection prepass');
   if (id === 'webgl_buffergeometry_indexed')
     assert.ok(f.meshes === 1 && f.vertices === 121, 'Missing grid attributes');
   if (id === 'webgl_buffergeometry_lines_indexed') assert.ok(f.lines > 0, 'No line segments');

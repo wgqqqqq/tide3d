@@ -94,7 +94,14 @@ export async function bundleGame(
             api.onResolve(
               {
                 filter:
-                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|AfterimagePass|UnrealBloomPass|OutputPass|ShaderPass|FXAAPass)\.js$/,
+                  /^three\/addons\/tsl\/display\/(GaussianBlurNode|SMAANode|SSRNode|ReprojectedBeautyNode)\.js$/,
+              },
+              () => ({ path: resolve('packages/three/webgpu.js') }),
+            );
+            api.onResolve(
+              {
+                filter:
+                  /^three\/addons\/postprocessing\/(EffectComposer|RenderPass|AfterimagePass|BokehPass|UnrealBloomPass|OutputPass|ShaderPass|FXAAPass)\.js$/,
               },
               () => ({ path: resolve('packages/engine/composer.js') }),
             );

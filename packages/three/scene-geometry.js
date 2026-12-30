@@ -16,6 +16,31 @@ function channel(v, max) {
   return Math.round(Math.max(0, Math.min(1, v)) * max);
 }
 
+// Static anisotropic meshes can reuse the packed normal/tint lane. Store
+// tangent direction with octahedral UNORM11x2 and preserve handedness.
+function packTangent(data, offset, tangent, i) {
+  const x = tangent.getX(i),
+    y = tangent.getY(i),
+    z = tangent.getZ(i),
+    w = tangent.getW(i);
+  const length = Math.abs(x) + Math.abs(y) + Math.abs(z);
+  if (!(length > 0 && Number.isFinite(length) && Math.abs(w) === 1))
+    fail('anisotropy needs a finite nonzero tangent with handedness +1 or -1');
+  const u = z < 0 ? (1 - Math.abs(y) / length) * (x < 0 ? -1 : 1) : x / length;
+  const v = z < 0 ? (1 - Math.abs(x) / length) * (y < 0 ? -1 : 1) : y / length;
+  const nx = data[offset],
+    ny = data[offset + 1],
+    nz = data[offset + 2];
+  const norm = Math.hypot(nx, ny, nz);
+  data[offset] = nx / norm + (nz < 0 ? -4 : 4);
+  data[offset + 1] = ny / norm;
+  data[offset + 2] =
+    0x800000 |
+    (w < 0 ? 0x400000 : 0) |
+    (channel(v * 0.5 + 0.5, 2047) << 11) |
+    channel(u * 0.5 + 0.5, 2047);
+}
+
 // Sectors can share one giant position stream but reference just a few
 // triangles. Compact sparse index sets before interleaving attributes.
 function remap(ix, start, count, size, compact = true) {
@@ -72,6 +97,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
   if (mesh[quads]) return images.points(backend, batch, mesh[quads], material.map, counters);
   const sampledAO = fragmentAO(material, backend);
   const secondaryAO = sampledAO?.channel === 1;
+  const tangent = material.anisotropy > 0 && !material.flatShading && g.attributes.tangent;
   const map = material.map,
     mapped =
       map ||
@@ -83,6 +109,10 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
           material.specularMap ||
           material.emissiveMap ||
           material.alphaMap ||
+          (material.anisotropy > 0 && (material.anisotropyMap || !tangent)) ||
+          (material.sheen > 0 && (material.sheenColorMap || material.sheenRoughnessMap)) ||
+          (material.iridescence > 0 &&
+            (material.iridescenceMap || material.iridescenceThicknessMap)) ||
           (material.clearcoat > 0 &&
             (material.clearcoatNormalMap ||
               material.clearcoatMap ||
@@ -103,6 +133,12 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     ? g.attributes.uv1
     : ao && g.attributes[ao.channel ? 'uv' + ao.channel : 'uv'];
   if (secondaryAO && (!aoUV || rgb)) fail('UV1 aoMap requires uv1 and an unused vertex color lane');
+  if (tangent && (secondaryAO || rgb || ao || hasPose(mesh)))
+    fail(
+      'anisotropy with authored tangents requires a static mesh without UV1 AO or vertex colors',
+    );
+  if (tangent && (tangent.itemSize !== 4 || tangent.count !== p.count))
+    fail('anisotropy needs a vec4 tangent matching position count');
   if (ao?.matrixAutoUpdate) ao.updateMatrix();
   // Frequently rewritten triangle lists retain a stable vertex addressing
   // scheme. Sparse static ranges still benefit from compact vertex remapping.
@@ -117,6 +153,8 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     version(p),
     n,
     version(n),
+    tangent,
+    version(tangent),
     uv,
     version(uv),
     !!mapped,
@@ -199,6 +237,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
   // on the general path. The native adapter returns owned packed arrays.
   if (
     backend.packVertices &&
+    !tangent &&
     rgb?.itemSize !== 4 &&
     !batch.shade &&
     !mapped &&
@@ -264,7 +303,9 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     }
     if (!data[o + 3] && !data[o + 4] && !data[o + 5]) data[o + 5] = 1;
     if (batch.shade) continue;
-    if (secondaryAO) {
+    if (tangent) {
+      packTangent(data, o + 3, tangent, i);
+    } else if (secondaryAO) {
       // The two 12-bit UNORM coordinates fit exactly in one f32. The
       // material still owns the affine transform and the full GPU sampler.
       const u = aoUV.getX(i),

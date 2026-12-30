@@ -242,7 +242,7 @@ export class SurfaceImages {
     ];
     const physical = extendedSurface(m);
     if (ao || physical) maps.push(ao);
-    const params = new Float32Array(physical ? 108 : m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
+    const params = new Float32Array(physical ? 120 : m.isMeshPhongMaterial ? 60 : ao ? 56 : 48);
     if (physical) {
       if (!backend.physical_maps) fail('physical surface requires an updated renderer');
       const transmitting = m.transmission > 0;
@@ -260,7 +260,7 @@ export class SurfaceImages {
         const i = !maps[6] ? 6 : !maps[7] ? 7 : -1;
         if (i < 0)
           fail(
-            'At most two active factor maps across transmission, thickness, clearcoat, clearcoatRoughness, specularIntensity and specularColor',
+            'At most two active factor maps across transmission, thickness, clearcoat, specular, iridescence, sheen and anisotropy',
           );
         maps[i] = map;
         params[100 + i] = kind;
@@ -279,6 +279,33 @@ export class SurfaceImages {
         params[95] = m.ior;
         m.specularColor.toArray(params, 96);
         params[99] = m.specularIntensity;
+        for (const name of ['iridescence', 'sheen', 'anisotropy'])
+          if (!(m[name] >= 0 && m[name] <= 1)) fail(name + ' must be in [0, 1]');
+        if (m.iridescence > 0) {
+          const high = m.iridescenceThicknessMaximum;
+          // A scalar film takes only the maximum, including a zero-thickness
+          // override below the default 100 nm texture minimum.
+          const low = m.iridescenceThicknessMap ? m.iridescenceThicknessMinimum : high;
+          if (!(m.iridescenceIOR >= 1 && low >= 0 && high >= low))
+            fail('iridescence requires an IOR >= 1 and ordered nonnegative film thicknesses');
+          params.set([m.iridescence, m.iridescenceIOR, low, high], 108);
+          factor(m.iridescenceMap, 6);
+          factor(m.iridescenceThicknessMap, 7);
+        }
+        if (m.sheen > 0) {
+          if (!(m.sheenRoughness >= 0 && m.sheenRoughness <= 1))
+            fail('sheenRoughness must be in [0, 1]');
+          const { r, g, b } = m.sheenColor;
+          params.set([r * m.sheen, g * m.sheen, b * m.sheen, m.sheenRoughness], 112);
+          factor(m.sheenColorMap, m.sheenColorMap?.colorSpace === SRGBColorSpace ? 9 : 8);
+          factor(m.sheenRoughnessMap, 10);
+        }
+        if (m.anisotropy > 0) {
+          if (!Number.isFinite(m.anisotropyRotation)) fail('anisotropyRotation must be finite');
+          params[116] = m.anisotropy * Math.cos(m.anisotropyRotation);
+          params[117] = m.anisotropy * Math.sin(m.anisotropyRotation);
+          factor(m.anisotropyMap, 11);
+        }
       }
       if (transmitting) {
         if (!(m.thickness >= 0 && m.attenuationDistance > 0))
@@ -357,7 +384,10 @@ export class SurfaceImages {
           (map.colorSpace !== NoColorSpace &&
             map.colorSpace !== LinearSRGBColorSpace &&
             !(
-              (i === 3 || i === 0 || i === 1 || ((i === 6 || i === 7) && params[100 + i] === 5)) &&
+              (i === 3 ||
+                i === 0 ||
+                i === 1 ||
+                ((i === 6 || i === 7) && [5, 9].includes(params[100 + i]))) &&
               map.colorSpace === SRGBColorSpace
             ))
         )

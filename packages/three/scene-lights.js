@@ -375,6 +375,10 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
       if (!sharedProbe(m, scene, backend)) continue;
       if (basicCube(m)) {
         if (sourceMap && input !== sourceMap) fail('only one shared environment per view');
+        // Gaussian backgrounds occupy the unfiltered cube binding. A
+        // Basic/Phong mirror using it would silently lose its sharp mips.
+        if (scene.background === input && scene.backgroundBlurriness > 0)
+          fail('A Basic or Phong environment map cannot share a blurred cube background');
         sourceMap = input;
         // A Basic mirror samples the sharp cube independently of probe
         // intensity. Never let its position in the scene alter PBR lighting.
@@ -446,14 +450,14 @@ function syncEnvironment(resources, backend, scene, counters, objects, view) {
   // linear image for the opaque capture, independent of the display curve.
   // The GPU can filter the shared, resident linear panorama. Use the
   // same filtered cube for the displayed background and all refraction inputs.
-  const blur =
-    sourceMap === scene.background && !sourceMap?.isCubeTexture
-      ? (scene.backgroundBlurriness ?? 0)
-      : 0;
-  const linearSky = transmitting && hdr && sourceMap === scene.background && !blur;
+  const blur = sourceMap === scene.background ? (scene.backgroundBlurriness ?? 0) : 0;
+  // r188 samples a PMREM background by roughness, even at zero blur.
+  // Its lighting and sky share the prefiltered mips and independent yaw.
+  const pmrem = sourceMap === scene.background && sourceMap.isPMREMTexture === true;
+  const linearSky = transmitting && hdr && sourceMap === scene.background && !blur && !pmrem;
   const cube = !linearSky && backend.environment_cube ? probeCube(map) : undefined;
-  if (linearSky || blur > 0)
-    view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, blur, 0, 0);
+  if (linearSky || blur > 0 || pmrem)
+    view.push(16777218, scene.backgroundIntensity ?? 1, flipY ? 1 : -1, blur, +pmrem, 0);
   let current = resources.light('environment');
   if (
     !current ||

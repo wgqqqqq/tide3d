@@ -775,6 +775,23 @@ impl Maps {
             .as_ref()
             .map_or(&self.views[0], |(_, view)| view)
     }
+    // A prefiltered background still needs radiance mips when the scene
+    // has disabled indirect lighting. Reuse the resident source and keep
+    // the illumination intensity unchanged.
+    pub fn ensure_radiance(&mut self, device: &gpu::Device, queue: &gpu::Queue) -> bool {
+        let Some(probe) = &self.probe else {
+            return false;
+        };
+        if self.views[0] != self.views[1] {
+            return false;
+        }
+        self.views =
+            self.filter
+                .as_ref()
+                .unwrap()
+                .bake(device, queue, probe, Some(&self.views[0]), true);
+        true
+    }
     pub fn set_background(
         &mut self,
         device: &gpu::Device,

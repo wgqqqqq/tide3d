@@ -184,6 +184,7 @@ function room(renderer, scene, near, far, origin, sigma) {
 }
 function result(map) {
   if (!map?.isTexture) throw Error('PMREM requires a loaded environment');
+  map.isPMREMTexture = true;
   return {
     texture: map,
     width: map.image.width,

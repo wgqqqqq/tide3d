@@ -55,6 +55,15 @@ export class SceneResources {
           this.#watch(b, m.transmissionMap, pass);
           if (m.thickness > 0) this.#watch(b, m.thicknessMap, pass);
         }
+        if (m.iridescence > 0) {
+          this.#watch(b, m.iridescenceMap, pass);
+          this.#watch(b, m.iridescenceThicknessMap, pass);
+        }
+        if (m.sheen > 0) {
+          this.#watch(b, m.sheenColorMap, pass);
+          this.#watch(b, m.sheenRoughnessMap, pass);
+        }
+        if (m.anisotropy > 0) this.#watch(b, m.anisotropyMap, pass);
         this.#watch(b, m.alphaMap, pass);
       }
     }

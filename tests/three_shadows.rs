@@ -206,7 +206,7 @@ fn transmission_samples_this_frames_opaque_marker_before_display() -> Result<()>
     let palette = [
         1., 1., 1., 3., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0.,
     ];
-    let mut params = [0.; 108];
+    let mut params = [0.; 120];
     params[94..103].copy_from_slice(&[1., 1.5, 1., 1., 1., 1., 1., 1., 1.]);
     params[104] = 1.;
     let mut view = camera();
@@ -258,7 +258,7 @@ fn glass_captures_linear_sky_rows_with_independent_background_gain() -> Result<(
     let mut env = Environment::from_hdr_panorama(1, 2, rgba.as_flattened(), false, true)?;
     env.intensity = 0.;
     rig.app.environment = Some(env);
-    let mut params = [0.; 108];
+    let mut params = [0.; 120];
     params[94..103].copy_from_slice(&[1., 1.5, 0., 0., 0., 0., 1., 1., 1.]);
     rig.renderer
         .physical_maps(&rig.device, 0, [None; 9], &params)?;
@@ -418,13 +418,13 @@ fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
     let mut maps = [None; 9];
     maps[6] = Some(&mask_view);
     maps[7] = Some(&mask_view);
-    let mut params = [0.; 108];
+    let mut params = [0.; 120];
     params[3] = 65535.;
     params[95..100].copy_from_slice(&[1., 1., 1., 1., 1.]);
     params[71] = 1.;
     params[79] = 1.;
     params[106..108].copy_from_slice(&[1., 2.]);
-    let mut sample = |params: &[f32; 108], rgba: [u8; 4]| -> Result<[u8; 3]> {
+    let mut sample = |params: &[f32; 120], rgba: [u8; 4]| -> Result<[u8; 3]> {
         rig.queue.write_texture(
             mask.as_image_copy(),
             &rgba,
@@ -454,6 +454,78 @@ fn clearcoat_and_specular_masks_sample_their_own_channels() -> Result<()> {
         green[1] > off[1] + 80 && green[0] == off[0] && green[2] == off[2],
         "{green:?} {off:?}"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn physical_layers_separate_film_sheen_and_anisotropic_axes() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // +Z normal, +X tangent and positive handedness, as in scene-geometry.js.
+    let tangent = (0x800000 | (1024 << 11) | 2047) as f32;
+    rig.plane(0, 2., 0., [4., 0., tangent])?;
+    let mask = rig.device.create_texture(&gpu::TextureDescriptor {
+        label: None,
+        size: gpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        dimension: gpu::TextureDimension::D2,
+        format: gpu::TextureFormat::Rgba8Unorm,
+        usage: gpu::TextureUsages::COPY_DST | gpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        mip_level_count: 1,
+        sample_count: 1,
+    });
+    let texture = mask.create_view(&Default::default());
+    let mut maps = [None; 9];
+    maps[6] = Some(&texture);
+    maps[7] = Some(&texture);
+    let mut sample = |params: &[f32; 120], rgba: [u8; 4], view: &[f32]| -> Result<[u8; 3]> {
+        rig.queue
+            .write_texture(mask.as_image_copy(), &rgba, Default::default(), mask.size());
+        rig.renderer.physical_maps(&rig.device, 0, maps, params)?;
+        let palette = [0., 0., 0., 3., 0., 0.32, 0., 0.];
+        Ok(rig.draw(view, &palette, 64)?[32])
+    };
+    let mut ambient = camera();
+    ambient[20..22].copy_from_slice(&[16777215., std::f32::consts::PI]);
+    let mut params = [0.; 120];
+    params[95..100].copy_from_slice(&[1.5, 1., 1., 1., 1.]);
+    let reference = sample(&params, [0; 4], &ambient)?;
+    params[71] = 1.;
+    params[79] = 1.;
+    params[106..112].copy_from_slice(&[6., 7., 1., 1.8, 210., 405.]);
+    assert_eq!(sample(&params, [0, 255, 255, 255], &ambient)?, reference);
+    let thin = sample(&params, [255, 0, 0, 0], &ambient)?;
+    let thick = sample(&params, [255; 4], &ambient)?;
+    assert!(thin[0].abs_diff(thick[0]) > 10, "{thin:?} {thick:?}");
+    assert!(thin[0].abs_diff(thin[2]) > 10, "{thin:?}");
+    params[110..112].fill(0.);
+    assert_eq!(sample(&params, [255; 4], &ambient)?, reference);
+
+    params[106..112].copy_from_slice(&[8., 10., 0., 0., 0., 0.]);
+    params[112..116].fill(1.);
+    let velvet = sample(&params, [255, 0, 0, 255], &ambient)?;
+    let smooth = sample(&params, [255, 0, 0, 0], &ambient)?;
+    assert!(velvet[0] > smooth[0] + 20 && velvet[1] <= reference[1]);
+    assert_eq!(velvet[1], velvet[2]);
+
+    let mut sun = camera();
+    sun[22..27].copy_from_slice(&[16777215., 2., 0.6, 0., 0.8]);
+    params[79] = 0.;
+    params[106] = 11.;
+    params[107..116].fill(0.);
+    let isotropic = sample(&params, [255; 4], &sun)?;
+    params[116] = 0.8;
+    assert_eq!(sample(&params, [255, 128, 0, 255], &sun)?, isotropic);
+    let x = sample(&params, [255, 128, 255, 0], &sun)?;
+    let y = sample(&params, [128, 255, 255, 0], &sun)?;
+    assert!(x[0] > y[0] + 40, "{x:?} {y:?}");
+    params[116..118].copy_from_slice(&[0., 0.8]);
+    let rotated = sample(&params, [255, 128, 255, 0], &sun)?;
+    assert!(rotated[0].abs_diff(y[0]) < 2);
     Ok(())
 }
 
@@ -524,7 +596,7 @@ fn transmission_roughness_spreads_a_marker_and_dispersion_separates_wavelengths(
     let mut palette = [
         1., 1., 1., 3., 0., 0., 0., 0., 1., 1., 1., 0., 0., 1., 0., 0.,
     ];
-    let mut params = [0.; 108];
+    let mut params = [0.; 120];
     params[94..103].copy_from_slice(&[1., 1.5, 1., 1., 1., 1., 1., 1., 1.]);
     params[99] = 0.; // Isolate refraction from the roughness-dependent Fresnel term.
     params[104] = 1.;
@@ -578,7 +650,7 @@ fn transmission_back_faces_are_sampled_once_and_released() -> Result<()> {
     let palette = [
         1., 1., 1., 35., 0., 0., 0., 0., 1., 1., 1., 0., 0., 1., 0., 0.,
     ];
-    let mut params = [0.; 108];
+    let mut params = [0.; 120];
     params[94..105].copy_from_slice(&[1., 1., 1., 1., 1., 0., 0.5, 1., 1., 1., 1.]);
     let mut draw = |faces, height| -> Result<[u8; 3]> {
         params[57] = faces;
@@ -601,8 +673,8 @@ fn transmission_back_faces_are_sampled_once_and_released() -> Result<()> {
     Ok(())
 }
 
-fn volume(ior: f32, absorption: [f32; 3]) -> [f32; 108] {
-    let mut params = [0.; 108];
+fn volume(ior: f32, absorption: [f32; 3]) -> [f32; 120] {
+    let mut params = [0.; 120];
     params[94..100].copy_from_slice(&[1., ior, 1., 1., 1., 0.]);
     params[100..103].copy_from_slice(&absorption);
     params[103..105].copy_from_slice(&[1., 1.]);
@@ -662,20 +734,24 @@ fn transmission_refracts_another_object_and_respects_depth_and_order() -> Result
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
-fn transmission_reuses_two_targets_for_four_layers_and_resets() -> Result<()> {
+fn transmission_reuses_two_resolves_for_eight_layers_and_resets() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut palette = vec![1., 1., 1., 0., 0., 1., 0., 0.];
     rig.plane(0, 2., 0., [0., 0., 1.])?;
-    // Each sheet halves the incoming red channel in linear space. Five
-    // overlapping batches use four stages, with two in the most distant one.
-    for id in 1..=5 {
+    // Each sheet halves the incoming red channel in linear space. Nine
+    // overlapping batches use eight stages, with two in the most distant one.
+    for id in 1..=9 {
         rig.plane(id, 2., id as f32 * 0.2, [0., 0., 1.])?;
         palette.extend([1., 1., 1., 3., 2048., 0., 0., 0.]);
         rig.renderer
             .physical_maps(&rig.device, id, [None; 9], &volume(1., [0.5, 1., 1.]))?;
     }
     for (count, expected) in [
-        (5, 71u8),
+        (9, 13u8),
+        (8, 13),
+        (7, 22),
+        (6, 34),
+        (5, 49),
         (4, 71),
         (3, 99),
         (2, 137),
@@ -683,7 +759,7 @@ fn transmission_reuses_two_targets_for_four_layers_and_resets() -> Result<()> {
         (0, 255),
         (3, 99),
     ] {
-        for id in 1..=5 {
+        for id in 1..=9 {
             if id > count {
                 rig.renderer.sync(&rig.device, &rig.queue, id, &[])?;
             } else {
@@ -697,5 +773,186 @@ fn transmission_reuses_two_targets_for_four_layers_and_resets() -> Result<()> {
         );
         assert_eq!(pixel[1..], [255, 255]);
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_resolution_and_origin_follow_the_active_camera() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 1., [0., 0.8, 0.6])?;
+    rig.plane(1, 0.13, 0., [0., 0., 1.])?;
+    // An off-center white patch lies directly behind the projected exit.
+    // Flipping only one of the passes moves it off the sampled row.
+    rig.place(1, Mat4::from_translation(Vec3::Y * -0.38))?;
+    rig.renderer
+        .physical_maps(&rig.device, 0, [None; 9], &volume(1.5, [1.; 3]))?;
+    let palette = [
+        1., 1., 1., 3., 0., 0., 0., 0., 1., 1., 1., 0., 0., 1., 0., 0.,
+    ];
+    for samples in [4., 1., 4.] {
+        let mut view = camera();
+        view.extend([-5., samples]);
+        let full = rig.draw(&view, &palette, 64)?;
+        assert!(full[32][0] > 240, "{samples}x {:?}", full[32]);
+        let mut reduced = camera();
+        reduced.extend([16777234., 0.125, 0., 0., 0., 0., -5., samples]);
+        let small = rig.draw(&reduced, &palette, 64)?;
+        assert!(small[32][0] < 180, "{samples}x {:?}", small[32]);
+        assert_eq!(rig.draw(&view, &palette, 64)?, full);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transmission_pmrem_background_uses_radiance_with_illumination_disabled() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 1., [0., 0., 1.])?;
+    rig.plane(1, 2., 0.5, [0., 0., 1.])?;
+    rig.place(1, Mat4::from_scale(Vec3::new(-1., 1., 1.)))?;
+    let mut env = Environment::from_fn(|dir| {
+        if dir.z > 0.9 {
+            [1., 0., 0.]
+        } else {
+            [0., 0., 1.]
+        }
+    });
+    env.intensity = 0.;
+    rig.app.environment = Some(env);
+    let palette = [
+        1., 1., 1., 3., 0., 0., 0., 0., 0., 1., 0., 64., 1028., 1., 0., 0.,
+    ];
+    rig.renderer
+        .physical_maps(&rig.device, 0, [None; 9], &volume(1., [1.; 3]))?;
+    let mut draw = |blur| -> Result<[u8; 3]> {
+        let mut view = camera();
+        view.extend([16777218., 1., -1., blur, 1., 0.]);
+        Ok(rig.draw(&view, &palette, 64)?[32])
+    };
+    assert_eq!(draw(0.)?, [255, 0, 0]);
+    let broad = draw(1.)?;
+    // The cosine integral of the red cap is 1 - 0.9², encoded to sRGB.
+    assert!(
+        (103..=135).contains(&broad[0]) && broad[2] > 216,
+        "{broad:?}"
+    );
+    assert_eq!(draw(0.)?, [255, 0, 0]);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn transparent_sub_ulp_sort_order_reaches_the_blend_pass() -> Result<()> {
+    let mut rig = Rig::new()?;
+    // Coincident geometry. Opaque coverage with blending and no depth write
+    // makes the final color exactly that of the last item in the sorted list.
+    rig.plane(2, 2., 0., [0., 0., 1.])?;
+    rig.plane(1, 2., 0., [0., 0., 1.])?;
+    let palette = [
+        0., 0., 0., 0., 0., 0., 0., 0., 1., 0., 0., 96., 0., 0., 0., 0., 0., 0., 1., 96., 0., 0.,
+        0., 0.,
+    ];
+    let mut draw = |depth, group, order| -> Result<[u8; 3]> {
+        let mut view = camera();
+        view.extend([16777232., 1., 1., depth, group, order]);
+        view.extend([16777232., 2., 1., 0., 0., 0.]);
+        view.extend([1., 1., 1., 1., 2., 1., 1., 2., -2.]);
+        Ok(rig.draw(&view, &palette, 64)?[32])
+    };
+    let delta = 1.0e-9;
+    assert_eq!(draw(0., 0., 0.)?, [0, 0, 255]); // id
+    assert_eq!(draw(-delta, 0., 0.)?, [255, 0, 0]); // depth
+    assert_eq!(draw(delta, 0., delta)?, [255, 0, 0]); // renderOrder
+    assert_eq!(draw(-delta, -delta, delta)?, [0, 0, 255]); // group
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn node_masks_and_shared_output_execute_on_opposite_faces() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 0.85, 0., [0., 0., 1.])?;
+    rig.plane(1, 0.85, 0., [0., 0., 1.])?;
+    rig.place(0, Mat4::from_translation(-Vec3::X))?;
+    rig.place(
+        1,
+        Mat4::from_translation(Vec3::X) * Mat4::from_scale(Vec3::new(-1., 1., 1.)),
+    )?;
+    let palette = [
+        1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 1., 0., 0.,
+    ];
+    // Left plane faces the camera, right plane is flipped. Mask out the
+    // negative local X half of each plane before the output program runs.
+    let mut view = camera();
+    view.extend([16_777_238., 0., 5., 7., 0., 0.]);
+    view.extend([35., 0., 0., 0., 0., 0.]); // positionLocal
+    view.extend([7., 0., 0., 0., 0., 0.]); // .x
+    view.extend([0.; 6]);
+    view.extend([37., 1., 2., 0., 0., 0.]); // greaterThan
+    view.extend([44., 3., 1., 0., 0., 0.]); // maskNode
+    view.extend([48., 0., 0., 0., 0., 0.]); // output
+    let uniform = view.len() + 1;
+    view.extend([0.; 6]);
+    view.extend([57., 0., 1., 0., 0., 0.]); // saturation
+    view.extend([50., 0., 0., 0., 0., 0.]); // frontFacing
+    view.extend([0., 0., 1., 0., 1., 0.]); // green
+    view.extend([53., 3., 2., 4., 0., 0.]); // select
+    view.extend([49., 5., 3., 0., 0., 0.]); // outputNode
+    view.extend([16_777_238., 1., 0., 0., 0., 1.]); // alias slot 0
+    for mode in [tide3d::RenderMode::Direct, tide3d::RenderMode::GpuDriven] {
+        rig.app.set_render_mode(mode);
+        for amount in [0., 1.] {
+            view[uniform..uniform + 4].fill(amount);
+            let row = rig.draw(&view, &palette, 64)?;
+            assert_eq!(row[8], [0; 3]);
+            assert_eq!(row[56], [0; 3]);
+            assert_eq!(row[40], [0, 255, 0]);
+            if amount == 0. {
+                assert!(
+                    row[24].iter().all(|v| v.abs_diff(127) <= 1),
+                    "{:?}",
+                    row[24]
+                );
+            } else {
+                assert_eq!(row[24], [255, 0, 0]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
+fn node_receiver_offsets_change_only_shadow_lookup() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.plane(0, 2., 0., [0., 0., 1.])?;
+    rig.plane(1, 0.16, 1., [0., 0., 1.])?;
+    let palette = [
+        1., 1., 1., 9., 0., 1., 0., 0., 0., 1., 0., 4., 0., 1., 0., 0.,
+    ];
+    let mut view = camera();
+    view.extend([16711680., 12., -1., 0., 2., 0.]);
+    let lit = rig.draw(&view, &palette, 64)?;
+    view.extend([
+        16777216., 1., 6., 256., -0.001, 0., 1., 2., 0.1, 20., 0., 0.,
+    ]);
+    let shadow = rig.draw(&view, &palette, 64)?;
+    assert_eq!(lit[16], shadow[16]);
+    assert!(shadow[48][0] < 4 && lit[48][0] > 100);
+    // Only the receiver samples a displaced world-space point. The original
+    // light distance, caster silhouette and the geometry are unchanged.
+    view.extend([16_777_238., 0., 4., 0., 0., 0.]);
+    view.extend([2., 0., 0., 0., 0., 0.]);
+    let offset = view.len() + 1;
+    view.extend([0., 2., 0., 0., 0., 0.]);
+    view.extend([9., 0., 1., 0., 0., 0.]);
+    view.extend([47., 2., 3., 0., 0., 0.]);
+    let shifted = rig.draw(&view, &palette, 64)?;
+    assert!(shifted[16][0] < 4);
+    assert_eq!(shifted[48], lit[48]);
+    assert_eq!(shifted[32], [0, 255, 0]);
+    view[offset] = 0.;
+    assert_eq!(rig.draw(&view, &palette, 64)?, shadow);
     Ok(())
 }

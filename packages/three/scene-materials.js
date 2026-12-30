@@ -91,6 +91,9 @@ export function extendedSurface(m) {
     (m.isMeshPhysicalMaterial &&
       !!(
         m.transmission !== 0 ||
+        m.iridescence !== 0 ||
+        m.sheen !== 0 ||
+        m.anisotropy !== 0 ||
         (m.clearcoat > 0 &&
           (m.clearcoatNormalMap ||
             m.clearcoatMap ||
@@ -134,9 +137,9 @@ function strictMaterialIssue(m, scene, backend) {
   let unsupported;
   if (m.transmission && !backend.physical_maps) unsupported = 'transmission';
   else if (m.alphaMap && !backend.physical_maps) unsupported = 'alphaMap';
-  else if (m.sheen) unsupported = 'sheen';
-  else if (m.iridescence) unsupported = 'iridescence';
-  else if (m.anisotropy) unsupported = 'anisotropy';
+  else if (m.sheen && !backend.physical_maps) unsupported = 'sheen';
+  else if (m.iridescence && !backend.physical_maps) unsupported = 'iridescence';
+  else if (m.anisotropy && !backend.physical_maps) unsupported = 'anisotropy';
   else if (m.metalness !== 1 || m.metalnessMap) {
     if (m.ior !== 1.5 && !backend.physical_maps) unsupported = 'ior';
     else if (m.specularIntensity !== 1 && !backend.physical_maps) unsupported = 'specularIntensity';
@@ -185,8 +188,7 @@ export function materialRow(
   if (m.isMeshBasicMaterial || m.isMeshNormalMaterial) kind = 0;
   else if (m.isMeshLambertMaterial) kind = 1;
   else if (m.isMeshToonMaterial) kind = 2;
-  else if (m.isMeshPhongMaterial || (m.isMeshStandardMaterial && !m.iridescence && !m.sheen))
-    kind = 3;
+  else if (m.isMeshPhongMaterial || m.isMeshStandardMaterial) kind = 3;
   else fail('unsupported material ' + m.type);
   const rough = m.roughness ?? (m.isMeshPhongMaterial ? Math.sqrt(2 / (m.shininess + 2)) : 1);
   const base = perBatch && !m.isMeshNormalMaterial ? m.color : white;
@@ -353,7 +355,15 @@ export class SceneMaterials {
       [m.normalMap, m.clearcoat > 0 && m.clearcoatNormalMap].some(
         (map) => map?.anisotropy > 1 && (!backend.pbr_mips || filterBits(map) >> 3 === 0),
       );
-    if (m.isMeshPhysicalMaterial && (m.clearcoat > 0 || m.transmission > 0 || anisotropicNormal))
+    if (
+      m.isMeshPhysicalMaterial &&
+      (m.clearcoat > 0 ||
+        m.transmission > 0 ||
+        m.iridescence > 0 ||
+        m.sheen > 0 ||
+        m.anisotropy > 0 ||
+        anisotropicNormal)
+    )
       counters.physicalApproximations++;
     if (anisotropicNormal && !this.#warnedNormalFilter.has(m)) {
       this.#warnedNormalFilter.add(m);
@@ -374,7 +384,7 @@ export class SceneMaterials {
         objectId: object.id,
         message:
           describeMaterial(object, m, target) +
-          'screen-space transmission uses up to four depth-sorted layers. Distant batches share one input beyond this limit. Instances within a batch, other transparent objects and custom shaders do not refract one another.',
+          'Screen-space transmission uses up to eight sorted layers. Distant batches share one input beyond this limit. Overlapping surfaces sort by object center. Instances within a batch, other transparent objects and custom shaders do not refract one another.',
       });
     }
     if (m.envMap && scene.environment && !sharedProbe(m, scene, backend))

@@ -3,17 +3,34 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual as same } from 'node:util';
 import { launch } from '../../compare/browser.mjs';
 import { frameDiff } from '../reference/capture-run.mjs';
-import { root, revision, cases, secondBatch, actionFor, git, pageSource, sha } from './assets.mjs';
+import {
+  root,
+  revision,
+  cases,
+  secondBatch,
+  thirdBatch,
+  actionFor,
+  git,
+  pageSource,
+  sha,
+} from './assets.mjs';
 import { checkSpriteImage, effectFor, variationsFor } from './checks.mjs';
 // Only compare frozen scene bodies at the same resolution and revision.
 const baseline = JSON.parse(
-  read(new URL('../../../docs/rendering-41/official.json', import.meta.url)),
+  read(new URL('../../../docs/rendering-42/official.json', import.meta.url)),
 );
 assert.equal(baseline.revision, revision);
 assert.deepEqual(baseline.size, [768, 512]);
 const prior = new Map(baseline.rows.map((x) => [x.id, x]));
 // Pixel coordinates of stable inspection windows on the 768x512 main image.
 const focuses = {
+  webgl_loader_gltf_iridescence: { 薄膜: [270, 120, 498, 332] },
+  webgl_loader_gltf_sheen: { 织物: [220, 125, 540, 345] },
+  webgl_loader_gltf_anisotropy: { 拉丝: [282, 98, 483, 356] },
+  webgl_loader_gltf_dispersion: { 折射: [208, 96, 560, 416] },
+  webgpu_tsl_angular_slicing: { 切面: [248, 119, 520, 390] },
+  webgl_postprocessing_dof: { 焦点: [264, 136, 504, 376] },
+  webgpu_postprocessing_ssr_mirror: { 地面反射: [210, 345, 566, 473] },
   webgl_lights_physical: { 木地板: [180, 292, 614, 466] },
   webgl_loader_gltf_transmission: { 玻璃器皿: [216, 146, 560, 381] },
   webgl_tsl_shadowmap: { 投影: [284, 218, 510, 358] },
@@ -93,7 +110,11 @@ const priority = [
     'webgpu_tsl_earth',
     'webgpu_performance_renderbundle',
   ].map((x) => [x]),
-  ...Object.entries(secondBatch).map(([id, [label, goal]]) => [id, label, goal]),
+  ...Object.entries({ ...secondBatch, ...thirdBatch }).map(([id, [label, goal]]) => [
+    id,
+    label,
+    goal,
+  ]),
 ];
 // Cases are a sparse subset of the fixed priority list, not its first N entries.
 const added = {
@@ -166,6 +187,7 @@ const added = {
 const details = {
   ...added,
   ...secondBatch,
+  ...thirdBatch,
   webgl_materials_normalmap: [
     '法线与后处理',
     '核对法线贴图开关前后的明暗变化，保留场景、漂白旁路、颜色校正、输出和 FXAA 五个环节。',
@@ -184,6 +206,24 @@ const details = {
   webgpu_lights_dynamic: ['动态灯光', '从两盏点光增加至 16 盏，检查灯数、位置与相机响应。'],
 };
 const hints = {
+  webgl_loader_gltf_iridescence: '比较灯罩边缘、薄膜色偏和透过的背景。薄膜干涉按 RGB 近似。',
+  webgl_loader_gltf_sheen: '检查布面轮廓和掠射高光。关闭光泽时保留相同环境。',
+  webgl_loader_gltf_anisotropy: '对比拉丝高光方向。缺少可用切线时回退到导数。',
+  webgl_loader_gltf_dispersion:
+    '同一 HDR 背景，比较各棱镜色散。超过八个独立折射层时远处批次共享背景。',
+  webgpu_loader_gltf_transmission: '对照 WebGPU 原版透明物体、透射叠层和半透明轮廓。',
+  webgpu_materials_transmission: '对照透射遮罩与背面。按批次折射，交叉表面无法逐像素排序。',
+  webgpu_shadowmap: '核对接收位置的节点偏移与阴影边缘。',
+  webgpu_tsl_angular_slicing: '比较角度裁切、背面颜色与投影轮廓。',
+  webgpu_postprocessing_direct: '在材质光照后执行输出表达式。单独对照 100 个动态对象的下一姿态。',
+  webgl_tsl_clearcoat: '节点清漆与底层法线独立，检查两层高光。',
+  webgl_shader: '固定时钟推进 time。原始全屏着色器与宿主的颜色空间转换分别执行。',
+  webgl_postprocessing_dof: '1,764 个球体。41 点散景，FP16 深度与原版深度编码不同。',
+  webgpu_postprocessing_ssr_mirror:
+    '当前帧深度追踪与粗糙度过滤，未实现历史重投影。空间边缘滤波近似 SMAA。对比反射强度归零。',
+  webgpu_loader_gltf_sheen: '与 #50 同模型，基准切换到原版 WebGPU。',
+  webgpu_loader_gltf_iridescence: '与 #49 同模型，基准切换到原版 WebGPU。',
+  webgpu_loader_gltf_anisotropy: '与 #51 同模型，基准切换到原版 WebGPU。',
   webgl_buffergeometry_indexed: '对照索引三角形和颜色插值，主图用 4× MSAA。',
   webgl_buffergeometry_lines_indexed: '按索引组装线段，检查旋转后的交点。未覆盖宽线或虚线。',
   webgl_buffergeometry_lines: '按位置形变权重更新折线，对照旋转后的形态。未测法线形变。',
@@ -242,6 +282,12 @@ const checks = {
   DRACO: /DRACOLoader/,
 };
 
+const focusAreas = {
+  '高级 PBR': [9, 10, 12, 49, 50, 51, 58, 62, 63, 64],
+  透明与折射: [12, 38, 48, 49, 51, 52, 53, 54, 63, 64],
+  可编程材质: [25, 31, 41, 42, 47, 55, 56, 57, 58, 59],
+  屏幕空间与后处理: [11, 16, 30, 43, 44, 45, 60, 61],
+};
 const hosts = ['three', 'web', 'macos'];
 const rows = [];
 assert.deepEqual(
@@ -258,7 +304,9 @@ for (const [section, names] of Object.entries(list))
       id,
       section,
       rank,
-      newEntry: !!secondBatch[id],
+      newEntry: !!thirdBatch[id],
+      batch: thirdBatch[id] ? 3 : secondBatch[id] ? 2 : rank ? 1 : undefined,
+      areas: rank ? Object.keys(focusAreas).filter((k) => focusAreas[k].includes(rank)) : undefined,
       addedIn39: !!added[id],
       group: id.startsWith('webgl_') ? 'WebGL' : id.startsWith('webgpu_') ? 'WebGPU' : '其他',
       label: details[id]?.[0] ?? priority[rank - 1]?.[1],
@@ -301,6 +349,7 @@ function record(id, host) {
     assert.ok(existsSync(path + '.png') && evidence, 'Missing image for ' + path);
   return {
     host,
+    primaryPngHash: status === 'partial' ? sha(read(path + '.png')) : undefined,
     sourceHash,
     lines,
     adapters,
@@ -327,6 +376,8 @@ const matched = (a, b, keys) =>
     return same(a[k], b[k]);
   });
 function interactionKeys(id) {
+  if (actionFor(id) === 'time') return ['shaderTime'];
+  if (thirdBatch[id] && id.includes('loader_gltf')) return ['lobes', 'meshes', 'transmissive'];
   if (actionFor(id) === 'motion')
     return id === 'webgl_buffergeometry_lines' ? ['pose', 'morph'] : ['pose'];
   if (actionFor(id) === 'pose') return ['joint', 'skinned'];
@@ -391,8 +442,31 @@ try {
       assert.equal(
         previous.sourceHash,
         pageSource(id, false).sourceHash,
-        'Scene has changed since R41: ' + id,
+        'Scene has changed since R42: ' + id,
       );
+    // A fresh reference can move by a few pixels. Report same-host changes
+    // separately so a delta vs stock cannot be mistaken for an engine change.
+    if (previous && process.env.OFFICIAL_PREVIOUS) {
+      for (const x of results) {
+        if (x.status !== 'partial') continue;
+        const archived = process.env.OFFICIAL_PREVIOUS + '/' + x.host + '/' + id;
+        const old = JSON.parse(read(archived + '.json'));
+        assert.equal(old.host, x.host);
+        assert.equal(old.id, id);
+        assert.equal(old.revision, revision);
+        assert.equal(old.sourceHash, previous.sourceHash);
+        assert.ok(matched(x.evidence, old.evidence, sharedView), 'Archive camera mismatch: ' + id);
+        const before = archived + '.png';
+        const hash = sha(read(before));
+        x.replay = {
+          primaryPngHash: hash,
+          changedPixels:
+            hash === x.primaryPngHash
+              ? 0
+              : (await frameDiff(page, before, file(id, x.host) + '.png', 768, 512)).changedPixels,
+        };
+      }
+    }
     if (names.length && results.every((x) => x.status === 'partial' && x.variants)) {
       row.variantDiff = {};
       for (const name of names) {
@@ -434,7 +508,7 @@ try {
       if (
         x.interaction === 'pass' &&
         x.status === 'partial' &&
-        (row.newEntry || added[id] || id.startsWith('webgpu_'))
+        (row.newEntry || secondBatch[id] || added[id] || id.startsWith('webgpu_'))
       )
         x.actionCaptured = existsSync(file(id, x.host) + '.action.png');
     if (web.status === 'partial' && metal.status === 'partial') {
@@ -542,7 +616,7 @@ const additions = hosts.slice(1).map((host, i) => {
     current: group.length ? +(group.reduce((a, b) => a + b, 0) / group.length).toFixed(4) : null,
   };
 });
-const data = { revision, baseline: 'ffdf1cc', summary, additions, cases, rows };
+const data = { revision, baseline: '5c94aae', summary, additions, cases, rows };
 // Opt in explicitly. An old local fixture must not appear in a fresh run.
 const nodeRoot = process.env.OFFICIAL_NODES;
 if (nodeRoot) {

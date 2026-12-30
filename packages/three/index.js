@@ -416,6 +416,7 @@ export class TideRenderer {
   #draw(scene, camera, revision) {
     if (this.#disposed) throw new Error('Cannot render after dispose()');
     if (!this.#backend) {
+      if (this.tideDirectPipeline) throw Error('Await renderer.ready before direct output');
       this.#pending = this.#multipass ? null : [scene, camera];
       return;
     }
@@ -425,6 +426,8 @@ export class TideRenderer {
     if (this.shaderPolicy !== 'strict' && this.shaderPolicy !== 'legacy')
       throw Error("shaderPolicy must be 'strict' or 'legacy'");
     const sample = this.#multipass && !this.#target && readsTarget(scene);
+    if (this.tideDirectPipeline && (sample || this.#manual))
+      throw Error('Direct output cannot sample an attachment or use a manual screen layer');
     if (sample && this.#manual) {
       if (this.#layers?.count)
         throw Error('Use an explicit render target before a fullscreen pass');
@@ -433,12 +436,20 @@ export class TideRenderer {
     if (this.#scissorTest && (this.#target || !this.#manual))
       throw Error('Scissor requires a manually cleared screen animation frame');
     const linear =
-      this.isWebGPURenderer && !this.#target && !sample && !this.#manual && exposure === null;
+      this.isWebGPURenderer &&
+      !this.tideDirectPipeline &&
+      !this.#target &&
+      !sample &&
+      !this.#manual &&
+      exposure === null;
     const layered = !this.#target && (this.#manual || linear);
     const pass = this.#target || sample;
     const cameraPass =
       pass &&
-      (this.#target?.isLinearDepthPass || this.clippingPlanes?.length || requiresScenePass(scene));
+      (this.#target?.isLinearDepthPass ||
+        this.#target?.isSurfacePass ||
+        this.clippingPlanes?.length ||
+        requiresScenePass(scene));
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {

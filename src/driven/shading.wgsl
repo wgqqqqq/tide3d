@@ -90,7 +90,9 @@ struct SurfaceMaps {
     specular: vec4f, // linear specular rgb and intensity
     attenuation: vec4f, // linear absorption tint and reciprocal distance
     volume: vec4f, // thickness, nearest alpha, two factor-map channel selectors
-
+    film: vec4f, // strength, IOR, minimum and maximum nanometres
+    sheen: vec4f, // weighted linear RGB and roughness
+    brush: vec4f, // anisotropy times (cos, sin) of rotation
 }
 @group(2) @binding(10) var<uniform> maps: SurfaceMaps;
 @group(2) @binding(14) var coat_normal_map: texture_2d<f32>;
@@ -148,6 +150,10 @@ struct SurfaceSamples {
     coat: f32,
     coat_roughness: f32,
     reflectance: vec4f,
+    film: vec2f, // strength, thickness
+    sheen: vec4f,
+    brush: vec2f,
+    frame: mat2x3f,
 }
 
 fn physical_factor(s:ptr<function,SurfaceSamples>, kind:f32, texel:vec4f, thickness:bool) {
@@ -156,7 +162,16 @@ fn physical_factor(s:ptr<function,SurfaceSamples>, kind:f32, texel:vec4f, thickn
         case 2u: { (*s).coat_roughness *= texel.g; }
         case 3u: { (*s).reflectance.w *= texel.a; }
         case 4u, 5u: { (*s).reflectance *= vec4f(texel.rgb,1.); }
-        default: {
+        case 6u: { (*s).film.x *= texel.r; }
+        case 7u: { (*s).film.y = mix(maps.film.z, maps.film.w, texel.g); }
+        case 8u, 9u: { (*s).sheen *= vec4f(texel.rgb,1.); }
+        case 10u: { (*s).sheen.w *= texel.a; }
+        case 11u: {
+            let axis = texel.rg * 2. - 1.;
+            let d = axis * (texel.b * inverseSqrt(max(1.e-12, dot(axis,axis))));
+            (*s).brush = mat2x2f(d,vec2f(-d.y,d.x)) * (*s).brush;
+        }
+        case 0u, default: {
             if (thickness) { (*s).thickness *= texel.g; }
             else { (*s).transmission *= texel.r; }
         }
@@ -168,7 +183,8 @@ fn surface_factors(uv: vec2f, ao_uv: vec2f, n:vec3f) -> SurfaceSamples {
     let geometry = max(slope.x,max(slope.y,slope.z));
     let coat_bits = u32(maps.controls.w);
     var factors = SurfaceSamples(1.,1.,1.,1.,maps.physical.z,maps.volume.x,geometry,
-        f32(coat_bits & 255u)/255., f32((coat_bits >> 8u)&255u)/255.,maps.specular);
+        f32(coat_bits & 255u)/255., f32((coat_bits >> 8u)&255u)/255.,maps.specular,
+        maps.film.xw,vec4f(maps.sheen.rgb,max(0.0001,maps.sheen.w)),maps.brush.xy,mat2x3f());
     if (maps.rough.u.w != 0.) {
         let texel = textureSample(rough_map,rough_sampler,data_uv(uv,maps.rough));
         if (maps.phong.w > 0.) { factors.specular = texel.r; }
@@ -216,7 +232,8 @@ fn height_normal(n:vec3f,world:vec3f,uv:vec2f,front:bool)->vec3f {
     return normalize(n-maps.controls.x*(hx*px+hy*py)/det);
 }
 
-fn mapped_normal(n:vec3f, world:vec3f, uv:vec2f, image:texture_2d<f32>, filtering:sampler, transform:MapTransform, strength:vec2f) -> vec3f {
+fn mapped_normal(n:vec3f, world:vec3f, uv:vec2f, image:texture_2d<f32>, filtering:sampler,
+                 transform:MapTransform, strength:vec2f, tangent:vec4f) -> vec3f {
     if (transform.u.w == 0.) { return n; }
     let st = transform_uv(uv,transform);
     let qx = dpdx(world);
@@ -228,13 +245,18 @@ fn mapped_normal(n:vec3f, world:vec3f, uv:vec2f, image:texture_2d<f32>, filterin
     let t = px*sx.x + py*sy.x;
     let b = px*sx.y + py*sy.y;
     let len2 = max(dot(t,t),dot(b,b));
-    if (len2 <= 1.e-30 || sx.x*sy.y == sx.y*sy.x) { return n; }
-    let scale = sign(dot(qx,px))*inverseSqrt(len2);
     // Image upload orientation affects sampling derivatives, not handedness.
     let flip = vec2f(1.,sign(transform.v.w));
     let value = textureSampleGrad(image,filtering,data_uv(uv,transform),sx*flip,sy*flip).xyz*2.-1.;
-    let xy = value.xy*strength*scale;
-    let perturbed = t*xy.x + b*xy.y + n*value.z;
+    let xy = value.xy*strength;
+    var perturbed = n*value.z;
+    if (abs(tangent.w) > 0.5) {
+        perturbed += authored_frame(n,tangent)*xy;
+    } else {
+        if (len2 <= 1.e-30 || sx.x*sy.y == sx.y*sy.x) { return n; }
+        let scale = sign(dot(qx,px))*inverseSqrt(len2);
+        perturbed += t*(xy.x*scale) + b*(xy.y*scale);
+    }
     let length2 = dot(perturbed,perturbed);
     if (length2 <= 1.e-16) { return n; }
     return perturbed*inverseSqrt(length2);
@@ -258,6 +280,7 @@ struct Surface {
     @interpolate(flat) @location(6) scale: vec3f,
     @location(7) ao_uv: vec2f,
     @location(8) object_pos: vec3f,
+    @location(9) tangent: vec4f,
 }
 fn material_options(slot: u32) -> u32 {
     return view.options[slot / 4u][slot % 4u];
@@ -300,6 +323,7 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     var tint = vec3f(1.);
     var uv = v.uv;
     var ao_uv = v.uv;
+    var tangent = vec4f(0.);
     if ((mask & (1u << (slot % 32u))) != 0u) {
         if (abs(normal.x) >= 2.5) {
             // The sign encodes the normal hemisphere. An offset of eight
@@ -327,6 +351,17 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
             uv = vec2f(0.);
         }
         if ((options & 0x80000000u) != 0u) { tint *= 4.; }
+    } else if (normal.z >= 8388608. && abs(normal.x) >= 2.5) {
+        // An uncoloured vertex can carry an octahedral tangent and its sign.
+        let word = u32(normal.z);
+        let oct = vec2f(vec2u(word & 2047u,(word >> 11u) & 2047u)) * (2. / 2047.) - 1.;
+        let third = 1. - abs(oct.x) - abs(oct.y);
+        let dir = vec3f(oct + sign(oct)*min(0.,third), third);
+        let transformed = mat3x3f(x,y,z)*dir;
+        tangent = vec4f(transformed * inverseSqrt(max(1.e-24,dot(transformed,transformed))),
+            select(1.,-1.,(word & 0x400000u) != 0u));
+        let xy = normal.xy - vec2f(4.*sign(normal.x),0.);
+        normal = vec3f(xy,sign(normal.x)*sqrt(max(0.,1.-dot(xy,xy))));
     }
     // MeshNormalMaterial uses primitive facing, including the winding
     // reversal of mirrored meshes. Its cofactor already carries that sign.
@@ -341,7 +376,7 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
         clip.z = clip.w;
         if ((material_view(slot)&3u)>=2u) { n=normal; }
     }
-    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint, vec3f(length(x),length(y),length(z)), ao_uv, v.position);
+    return Surface(clip, world.xyz, n, unpack4x8unorm(color).rgb, uv, slot, tint, vec3f(length(x),length(y),length(z)), ao_uv, v.position,tangent);
 }
 @vertex
 fn direct(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
@@ -372,9 +407,10 @@ fn cast_cutout(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 }
 
 @fragment
-fn shadow_cutout(s:ShadowSurface) {
+fn shadow_cutout(s:ShadowSurface, @builtin(front_facing) front:bool) {
     let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),s.options));
-    let nodes = node_surface(s.surface_flags,s.object_pos,s.world,normalize(s.normal),s.uv,texel,1.,1.,true);
+    let inputs = node_inputs(s.object_pos,s.world,normalize(s.normal),s.uv,texel,front);
+    let nodes = node_surface(s.surface_flags,inputs,1.,1.,true,false,vec4f(0.));
     let mask = coverage(s.options,nodes.base.a*alpha_sample(s.uv));
     if (!nodes.visible || mask.x < mask.y || clipped(s.world,s.surface_flags,true)) { discard; }
 }
@@ -420,7 +456,7 @@ fn cube_face(d:vec3f) -> u32 {
     return select(4u, 5u, d.z < 0.);
 }
 
-fn light_shadow(s:Surface, n:vec3f, slot:u32, origin:vec3f) -> f32 {
+fn light_shadow(s:Surface, shadow_pos:vec3f, n:vec3f, slot:u32, origin:vec3f) -> f32 {
     let params = view.shadow_params[slot][0];
     if (params.x == 0.) { return 1.; }
     let mask = view.receivers[s.material / 128u][(s.material / 32u) % 4u];
@@ -428,7 +464,7 @@ fn light_shadow(s:Surface, n:vec3f, slot:u32, origin:vec3f) -> f32 {
     let filter_params = view.shadow_params[slot][1];
     let first = u32(params.x)-1u;
     let side = params.y;
-    let world = s.world + n*params.w;
+    let world = shadow_pos + n*params.w;
     let cube = filter_params.z == 6.;
     let direction = world-origin;
     var layer = first;
@@ -555,7 +591,8 @@ fn indirect_radiance(r: vec3f, n: vec3f, rough: f32, half_width: f32) -> vec3f {
 
 // Cook-Torrance BRDF times the projected solid angle. GGX normal
 // distribution, height-correlated Smith visibility and Schlick Fresnel.
-fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32, compensation:vec3f) -> vec3f {
+fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32,
+       compensation:vec3f, layers:PhysicalLayers) -> vec3f {
     let nl = clamp(dot(n,l),0.,1.);
     let nv = clamp(dot(n,v),1.e-4,1.);
     let half_sum = v+l;
@@ -568,9 +605,20 @@ fn ggx(n:vec3f, v:vec3f, l:vec3f, diffuse:vec3f, f0:vec3f, a2:f32, compensation:
     let smith_l = nv*sqrt(nl*nl*(1.-a2)+a2);
     let visibility = 0.5/max(smith_v+smith_l,1.e-6);
     let edge = pow5(1.-vh);
-    let fresnel = f0 + (1.-f0)*edge;
+    var fresnel = f0 + (1.-f0)*edge;
     let dielectric = select(fresnel,vec3f(0.04+0.96*edge),view.sky.w>0.);
-    return nl*((1.-dielectric)*diffuse/PI + distribution*visibility*fresnel*compensation);
+    var dv = distribution*visibility;
+    if (layers.anisotropy > 0.) {
+        dv = brushed_ggx(layers,sqrt(a2),v,l,h,nv,nl,nh);
+    }
+    if (layers.film.w > 0.) { fresnel = mix(fresnel,layers.film.rgb,layers.film.w); }
+    var lit = (1.-dielectric)*diffuse/PI + dv*fresnel*compensation;
+    if (layers.sheen_max > 0.) {
+        let r = layers.sheen.w;
+        let energy = 1. - layers.sheen_max * max(layers.sheen_view, sheen_albedo(nl,r));
+        lit = lit * energy + layers.sheen.rgb * sheen_direct(nv,nl,nh,r);
+    }
+    return nl*lit;
 }
 
 fn blinn_phong(n:vec3f,v:vec3f,l:vec3f,base:vec3f,strength:f32) -> vec3f {
@@ -639,7 +687,7 @@ fn transmission_ray(s:Surface,n:vec3f,v:vec3f,rough:f32,thickness:f32,ior:f32) -
     let blur=rough*clamp(2.*ior-2.,0.,1.);
     var incoming=vec3f(0.);
     if (p.w>0. && all(abs(p.xy)<=vec2f(p.w))) {
-        let uv=p.xy/p.w*vec2f(.5,-.5)+.5;
+        let uv=p.xy/p.w*vec2f(.5,select(-.5,.5,bottom_origin))+.5;
         let last=textureNumLevels(transmission_source)-1u;
         let lod=min(f32(last),log2(f32(textureDimensions(transmission_source).x))*blur);
         let level=u32(lod);
@@ -677,7 +725,7 @@ fn specular_visibility(nv:f32,visibility:f32,rough:f32)->f32 {
     return clamp(pow(max(nv+visibility,0.),exp2(-16.*rough-1.))-1.+visibility,0.,1.);
 }
 
-fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32) -> vec3f {
+fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32) -> vec3f {
     var m = lighting.materials[s.material];
     m.emission *= emissive_texel;
     let base = albedo*m.base;
@@ -704,7 +752,7 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
     let host = view.sky.w>0.;
     let ambient = lighting.ambient + mix(view.ground.rgb,view.sky.rgb,n.y*0.5+0.5) + hemisphere_fill(n);
     var sun = lighting.sun;
-    if (host) { sun *= light_shadow(s,n,0u,vec3f(0.)); }
+    if (host) { sun *= light_shadow(s,shadow_pos,n,0u,vec3f(0.)); }
     else { sun *= sunlight(s.world,-0.00035); }
     let phong=maps.phong.w>0.;
     let toon = m.flags.x==3u;
@@ -729,6 +777,28 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
         dfg = dfg_lookup(rough,nv);
     }
     let compensation = 1.+f0*(1./(dfg.x+dfg.y)-1.);
+    var layers: PhysicalLayers;
+    var indirect_dielectric = dielectric_f0;
+    var indirect_metal = base;
+    if (samples.film.x > 0. && samples.film.y > 0.) {
+        let film_d = film_fresnel(nv,samples.film.y,dielectric_f0);
+        let film_m = film_fresnel(nv,samples.film.y,base);
+        layers.film = vec4f(mix(film_d,film_m,m.metallic),samples.film.x);
+        // Invert Schlick separately for both substrates before integrating
+        // the indirect dielectric and metallic multiple-scattering terms.
+        let edge = min(0.9999, pow5(1.-nv));
+        indirect_dielectric = mix(dielectric_f0,(film_d-edge)/(1.-edge),samples.film.x);
+        indirect_metal = mix(base,(film_m-edge)/(1.-edge),samples.film.x);
+    }
+    layers.sheen = samples.sheen;
+    layers.sheen_max = max(samples.sheen.r,max(samples.sheen.g,samples.sheen.b));
+    if (layers.sheen_max > 0.) {
+        layers.sheen_view = sheen_albedo(nv,samples.sheen.w);
+    }
+    if (any(samples.frame[0] != vec3f(0.)) && any(samples.frame[1] != vec3f(0.))) {
+        layers.anisotropy = saturate(length(samples.brush));
+        layers.frame = samples.frame;
+    }
     let coat = samples.coat;
     let coat_rough = min(1.,max(0.045, samples.coat_roughness) + samples.geometric_roughness);
     let coat_a2 = coat_rough*coat_rough*coat_rough*coat_rough;
@@ -748,8 +818,8 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
             color += base*view.environment.x*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         }
     } else {
-        color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation);
-        if(coat>0.){ top += sun*ggx(coat_n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.)); }
+        color += sun*ggx(n,v,lighting.direction.xyz,diffuse,f0,a2,compensation,layers);
+        if(coat>0.){ top += sun*ggx(coat_n,v,lighting.direction.xyz,vec3f(0.),coat_f0,coat_a2,vec3f(1.),PhysicalLayers()); }
     }
     for (var i=0u; i<lighting.count+view.dynamic_count.x; i++) {
         var point: PointSource;
@@ -801,7 +871,7 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
                 }
             }
         }
-        if (host && i<lighting.count) { attenuation *= light_shadow(s,n,i+1u,point.position_range.xyz); }
+        if (host && i<lighting.count) { attenuation *= light_shadow(s,shadow_pos,n,i+1u,point.position_range.xyz); }
         if (phong) {
             color += point.radiance.rgb*attenuation*blinn_phong(n,v,l,base,samples.specular);
         } else if (toon) {
@@ -810,8 +880,8 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
         } else if (lambert) {
             color += point.radiance.rgb*attenuation*base*(max(0.,dot(n,l))/PI);
         } else {
-            color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2,compensation);
-            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(coat_n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.));}
+            color += point.radiance.rgb*attenuation*ggx(n,v,l,diffuse,f0,a2,compensation,layers);
+            if(coat>0.){top+=point.radiance.rgb*attenuation*ggx(coat_n,v,l,vec3f(0.),coat_f0,coat_a2,vec3f(1.),PhysicalLayers());}
         }
     }
     if (lambert || toon || phong) { return color; }
@@ -821,22 +891,27 @@ fn standard(s:Surface, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, a
         if (view.environment.x>0.) {
             fill += view.environment.x*textureSampleLevel(reflection_map,probe_sampler,rotate_probe(n),view.environment.w).rgb;
         }
-        let dielectric = reflected_energy(dielectric_f0,dfg);
-        let specular = mix(dielectric,reflected_energy(base,dfg),m.metallic);
-        let r = reflect(-v,n);
+        let dielectric = reflected_energy(indirect_dielectric,dfg);
+        let specular = mix(dielectric,reflected_energy(indirect_metal,dfg),m.metallic);
+        let radiance_n = reflection_normal(layers,n,v,rough);
+        let r = reflect(-v,radiance_n);
         // Occlude indirect light only. Geometry, direct lights, emissive and
         // alpha must remain unchanged when aoMapIntensity changes.
         var ao=vec3f(1.);
         var spec_ao=vec3f(1.);
         var coat_ao=1.;
+        var sheen_ao=1.;
         if (maps.ao.u.w!=0.) {
             let visibility=mix(1.,samples.ao,maps.emissive_options.w);
+            sheen_ao=visibility;
             ao=bounce_visibility(visibility,base*(1.-m.metallic));
             spec_ao=bounce_visibility(specular_visibility(nv,visibility,rough),f0);
             coat_ao=specular_visibility(coat_nv,visibility,coat_rough);
         }
-        color += fill*diffuse*(1.-dielectric)*ao;
-        color += indirect_radiance(r,n,rough,half_width)*specular*spec_ao;
+        let energy = 1. - layers.sheen_max * layers.sheen_view;
+        color += fill*diffuse*(1.-dielectric)*ao*energy;
+        color += indirect_radiance(r,radiance_n,rough,half_width)*specular*spec_ao*energy;
+        color += fill*layers.sheen.rgb*layers.sheen_view*sheen_ao;
         if (glass>0.) {
             let transmitted=transmit_scene(s,n,v,rough,samples.thickness);
             let f90=mix(samples.reflectance.w,1.,m.metallic);
@@ -943,10 +1018,10 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     if ((u32(maps.controls.w)&262144u)!=0u) {
         n=height_normal(geometry_normal,s.world,s.uv,front);
     } else {
-        n=mapped_normal(geometry_normal,s.world,s.uv,normal_map,normal_sampler,maps.normal,maps.controls.xy);
+        n=mapped_normal(geometry_normal,s.world,s.uv,normal_map,normal_sampler,maps.normal,maps.controls.xy,s.tangent);
     }
     // A clear finish has its own tangent frame, independent of base flakes.
-    let coat_n=mapped_normal(geometry_normal,s.world,s.uv,coat_normal_map,coat_sampler,maps.coat_normal,maps.physical.xy);
+    let coat_n=mapped_normal(geometry_normal,s.world,s.uv,coat_normal_map,coat_sampler,maps.coat_normal,maps.physical.xy,s.tangent);
     // Evaluate the sharp reflection footprint before alpha discard. The
     // finite-width GGX lobe dominates the footprint on rough surfaces.
     let horizon = reflect(-v,n).y;
@@ -954,6 +1029,9 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
     // Sample before divergent control flow so implicit derivatives stay valid.
     let options = material_options(s.material);
     var samples = surface_factors(s.uv,s.ao_uv,n0);
+    if (any(maps.brush.xy != vec2f(0.))) {
+        samples.frame = brush_frame(s.world,s.uv,geometry_normal,samples.brush,s.tangent);
+    }
     var texel: vec4f;
     if (maps.emissive_options.z == 2.) {
         texel = textureSample(emission_map,emission_sampler,data_uv(s.uv,maps.base));
@@ -961,12 +1039,13 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),options));
     }
     let emissive_texel = surface_emission(s.uv,texel.rgb);
-    let nodes = node_surface(material_view(s.material),s.object_pos,s.world,n0,s.uv,texel,samples.roughness,samples.metalness,false);
+    let inputs = node_inputs(s.object_pos,s.world,n0,s.uv,texel,front);
+    let nodes = node_surface(material_view(s.material),inputs,samples.roughness,samples.metalness,false,false,vec4f(0.));
     texel = nodes.base;
     samples.roughness = nodes.rough;
     samples.metalness = nodes.metal;
     let flags = view.coverage[s.material/32u][(s.material/8u)%4u] >> ((s.material%8u)*4u);
-    let a2c = !capture && (flags & 1u) != 0u;
+    let a2c = (flags & 1u) != 0u;
     // TSL shapeCircle uses the screen-space footprint of the squared
     // radius. Evaluate derivatives before any non-uniform discard.
     let offset = s.uv * 2. - 1.;
@@ -999,11 +1078,36 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         if (opacity <= 0.) { discard; }
     } else if (mask.x < mask.y) { discard; }
     if ((options&0x02000000u)==0u && clipped(s.world,material_view(s.material),false)) { discard; }
-    let alpha = select(1.,opacity,a2c || (options & 32u) != 0u);
+    var alpha = select(1.,opacity,a2c || (options & 32u) != 0u);
     let base = linear(s.color)*s.tint*texel.rgb;
+    // Surface cache for screen-space effects. Keep view normal, linear
+    // metalness and roughness in a single four-channel FP16 attachment.
+    if (view.settings.w>4.5) {
+        // Screen-space radiance uses the same conductor energy as the IBL path.
+        let factors=lighting.materials[s.material];
+        let rough=clamp(factors.roughness*samples.roughness,0.045,1.);
+        let dfg=dfg_lookup(rough,saturate(dot(n,v)));
+        let energy=reflected_energy(saturate(base*factors.base),dfg);
+        return vec4f(energy,clamp(1./s.clip.w,0.,65504.));
+    }
+    if (view.settings.w>3.5) {
+        let rows=transpose(view.clip);
+        let back=normalize(-rows[3].xyz);
+        let right=normalize(rows[0].xyz-dot(rows[0].xyz,back)*back);
+        let vn=vec3f(dot(n,right),dot(n,cross(back,right)),dot(n,back));
+        var oct=vn.xy/max(dot(abs(vn),vec3f(1.)),1.e-6);
+        if(vn.z<0.){oct=(1.-abs(oct.yx))*select(vec2f(-1.),vec2f(1.),oct>=vec2f(0.));}
+        let factors=lighting.materials[s.material];
+        return vec4f(oct*0.5+0.5,saturate(factors.metallic*samples.metalness),saturate(factors.roughness*samples.roughness));
+    }
     var color: vec3f;
     if (view.atmosphere.layer.y==1. && (options&0x02000002u)==0x02000002u) {
         color=sky_radiance(view.atmosphere,-v,sky_pixel);
+    } else if (view.projector.z<=-2. && (options&0x02000002u)==0x02000002u) {
+        // A PMREM already contains the GGX integral. Match r188's
+        // backgroundCube shader without a second Gaussian convolution.
+        let mip=probe_lod(-2.-view.projector.z);
+        color=textureSampleLevel(reflection_map,probe_sampler,s.object_pos,mip).rgb*view.projector.w;
     } else if (view.projector.z>=2. && (options&0x02000002u)==0x02000002u) {
         // Linear prefiltered sky. The sphere's own rotation is independent
         // of the illumination probe, and both passes see the same radiance.
@@ -1016,12 +1120,29 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         let env=textureSampleLevel(source_cube,probe_sampler,ray,lod).rgb;
         // r188's MultiplyOperation modulates the lit Phong surface. Basic
         // materials still take the unlit early return in standard().
-        let outgoing=standard(s,samples,n,coat_n,v,base,emissive_texel,half_width);
+        let outgoing=standard(s,nodes.shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width);
         color=mix(outgoing,outgoing*env,strength);
     } else if (s.material == 255u && lighting.use_studio != 0u && view.environment.x==0.) {
         color = studio_light(n,v,base,sunlight(s.world,-0.00035));
     } else {
-        color = standard(s,samples,n,coat_n,v,base,emissive_texel,half_width);
+        color = standard(s,nodes.shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width);
+    }
+    let depth=select(1./s.clip.w,dot(delta,v),orthographic);
+    var fog_amount=0.;
+    if (view.fog_end.y>0.) {
+        let distance_density=depth*view.fog_end.y;
+        fog_amount=1.-exp(-distance_density*distance_density);
+    } else if(view.fog_end.x>0.) {
+        fog_amount=smoothstep(view.fog.w,view.fog_end.x,depth);
+    }
+    // NodeMaterial.setupFog precedes its tone and output nodes. Built-in
+    // WebGL material chunks do the reverse, even in a mixed-material view.
+    let node_fog=(flags&6u)==4u;
+    if (node_fog && !capture) { color=mix(color,view.fog.xyz,fog_amount); }
+    if (mode==0u && (surface_flags>>31u)!=0u) {
+        let shaded = node_surface(surface_flags,inputs,1.,1.,false,true,vec4f(color,alpha)).base;
+        color=shaded.rgb;
+        alpha=shaded.a;
     }
     if (capture) {
         // Far-depth, back-facing skies have UVs in image row order. The
@@ -1035,18 +1156,6 @@ fn shade_surface(s:Surface,capture:bool,front:bool) -> vec4f {
         }
         return vec4f(min(color, vec3f(65504.)),alpha);
     }
-    let depth=select(1./s.clip.w,dot(delta,v),orthographic);
-    var fog_amount=0.;
-    if (view.fog_end.y>0.) {
-        let distance_density=depth*view.fog_end.y;
-        fog_amount=1.-exp(-distance_density*distance_density);
-    } else if(view.fog_end.x>0.) {
-        fog_amount=smoothstep(view.fog.w,view.fog_end.x,depth);
-    }
-    // NodeMaterial.setupFog precedes its tone and output nodes. Built-in
-    // WebGL material chunks do the reverse, even in a mixed-material view.
-    let node_fog=(flags&6u)==4u;
-    if (node_fog) { color=mix(color,view.fog.xyz,fog_amount); }
     if (view.fog_end.z>0. && (options & 1u)==0u && (material_view(s.material)&3u)!=1u) {
         if (view.fog_end.z>3.5) {
             let exposed = max(color*view.fog_end.w,vec3f(0.));

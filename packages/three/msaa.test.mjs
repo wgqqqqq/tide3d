@@ -240,8 +240,99 @@ test('transparent points retain their source sort center across drawRange change
     const { view } = packet();
     assert.equal(view[56], 16777232);
     assert.equal(view[57], view.at(-5));
-    assert.ok(Math.abs(view[58] - (view[14] - 2 * view[10])) < 1e-6);
+    const source = new T.Vector4(0, 0, -2, 1)
+      .applyMatrix4(camera.matrixWorldInverse)
+      .applyMatrix4(camera.projectionMatrix);
+    assert.ok(Math.abs(view[58] + view[59] - source.z) < 1e-12);
   }
+  renderer.dispose();
+});
+
+test('transparent order retains sub-float keys and the aggregate instance sphere', async () => {
+  const { canvas, camera, packet } = fixture();
+  const renderer = new T.WebGLRenderer({ canvas });
+  await renderer.ready;
+  const geometry = new T.BoxGeometry();
+  const material = new T.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  const mesh = new T.Mesh(geometry, material);
+  const group = new T.Group();
+  const instances = new T.InstancedMesh(geometry, material, 2);
+  instances.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 0, 1));
+  instances.setMatrixAt(1, new T.Matrix4().makeTranslation(0, 0, -1));
+  group.add(mesh, instances);
+  const scene = new T.Scene().add(group);
+  group.renderOrder = 1 + 1e-9;
+  mesh.renderOrder = 1 - 1e-9;
+  instances.renderOrder = 1;
+  const depths = [];
+  for (const z of [-1e-9, 1e-9]) {
+    mesh.position.z = z;
+    renderer.render(scene, camera);
+    const { view } = packet();
+    assert.equal(view.at(-1), -2);
+    assert.equal(view[56], 16777232);
+    assert.equal(view[62], 16777232);
+    assert.equal(view[58], view[64]); // indistinguishable without residuals
+    assert.ok(Math.abs(view[60] - 1e-9) < 1e-15);
+    assert.ok(Math.abs(view[61] + 1e-9) < 1e-15);
+    const center = new T.Vector4()
+      .set(0, 0, 0, 1)
+      .applyMatrix4(camera.matrixWorldInverse)
+      .applyMatrix4(camera.projectionMatrix);
+    assert.ok(Math.abs(view[64] + view[65] - center.z) < 1e-12);
+    depths.push(view[59] - view[65]);
+  }
+  assert.ok(depths[0] > 0 && depths[1] < 0);
+  renderer.dispose();
+});
+
+test('transmission scale, layer budget and PMREM sky track the active view', async () => {
+  const { canvas, camera, packet } = fixture();
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true });
+  await renderer.ready;
+  const backend = canvas.backend;
+  backend.physical_maps = backend.environment_image = backend.environment_light = () => {};
+  backend.pbr_image = backend.pbr_maps = backend.environment_hdr = () => {};
+  const texture = new T.DataTexture(new Uint16Array(8), 2, 1, T.RGBAFormat, T.HalfFloatType);
+  texture.mapping = T.EquirectangularReflectionMapping;
+  const env = new T.PMREMGenerator(renderer).fromEquirectangular(texture);
+  const scene = new T.Scene();
+  scene.background = scene.environment = env.texture;
+  scene.backgroundBlurriness = 0.5;
+  renderer.toneMapping = T.NeutralToneMapping;
+  const geometry = new T.PlaneGeometry();
+  const material = new T.MeshPhysicalMaterial({ transmission: 1 });
+  for (let i = 0; i < 9; i++) {
+    const mesh = new T.Mesh(geometry, material);
+    mesh.position.z = -i;
+    scene.add(mesh);
+  }
+  renderer.transmissionResolutionScale = 0.5;
+  renderer.render(scene, camera);
+  assert.equal(renderer.info.tide.transmissionBatches, 9);
+  assert.equal(renderer.info.tide.transmissionLayers, 8);
+  const { view } = packet();
+  const sky = view.indexOf(16777218);
+  assert.deepEqual(view.slice(sky, sky + 6), [16777218, 1, -1, 0.5, 1, 0]);
+  assert.equal(view[view.indexOf(16777234) + 1], 0.5);
+  assert.ok(view.includes(-3));
+  for (const invalid of [0, -1, NaN, Infinity, 1.01]) {
+    renderer.transmissionResolutionScale = invalid;
+    assert.throws(() => renderer.render(scene, camera), /transmissionResolutionScale/);
+  }
+  renderer.transmissionResolutionScale = 1;
+  scene.backgroundBlurriness = 0;
+  renderer.render(scene, camera);
+  assert.equal(packet().view.includes(16777234), false);
+  assert.deepEqual(packet().view.slice(sky, sky + 6), [16777218, 1, -1, 0, 1, 0]);
+  const faces = Array.from({ length: 6 }, () => new T.DataTexture(new Uint8Array(4), 1, 1));
+  const cube = new T.CubeTexture(faces);
+  scene.background = scene.environment = cube;
+  scene.backgroundBlurriness = 0.5;
+  renderer.render(scene, camera);
+  assert.deepEqual(packet().view.slice(sky, sky + 6), [16777218, 1, -1, 0.5, 0, 0]);
+  scene.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ envMap: cube })));
+  assert.throws(() => renderer.render(scene, camera), /blurred cube background/);
   renderer.dispose();
 });
 

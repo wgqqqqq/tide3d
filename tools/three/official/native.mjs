@@ -9,6 +9,9 @@ import {
   root,
   cases,
   actionFor,
+  onDemandFor,
+  composerFor,
+  waitForModel,
 } from './assets.mjs';
 import { expandDraco } from '../native/prepare-draco.mjs';
 import { bundleGame } from '../native/game-bundle.mjs';
@@ -27,6 +30,18 @@ import { checkPixels, checkMaterial, effectFor, variationsFor } from './checks.m
 const faces = (dir, suffix) =>
   ['px', 'nx', 'py', 'ny', 'pz', 'nz'].map((k) => 'textures/cube/' + dir + '/' + k + '.' + suffix);
 const pisa = faces('pisaHDR', 'hdr');
+const royal = 'textures/equirectangular/royal_esplanade_2k.hdr.jpg';
+const chair = ['models/gltf/SheenChair.glb'];
+const film = ['textures/equirectangular/venice_sunset_1k.hdr', 'models/gltf/IridescenceLamp.glb'];
+const lamp = [royal, 'models/gltf/AnisotropyBarnLamp.glb'];
+const coat = [
+  ...pisa,
+  'textures/carbon/Carbon.png',
+  'textures/carbon/Carbon_Normal.png',
+  'textures/water/Water_1_M_Normal.jpg',
+  'textures/golfball.jpg',
+  'textures/pbr/Scratched_gold/Scratched_gold_01_1K_Normal.png',
+];
 const catalog = {
   geometry_cube: ['textures/crate.gif'],
   instancing_raycast: [],
@@ -42,14 +57,7 @@ const catalog = {
   ],
   rtt: [],
   materials_envmaps_hdr: [...pisa, ...faces('pisa', 'png')],
-  materials_physical_clearcoat: [
-    ...pisa,
-    'textures/carbon/Carbon.png',
-    'textures/carbon/Carbon_Normal.png',
-    'textures/water/Water_1_M_Normal.jpg',
-    'textures/golfball.jpg',
-    'textures/pbr/Scratched_gold/Scratched_gold_01_1K_Normal.png',
-  ],
+  materials_physical_clearcoat: coat,
   postprocessing_unreal_bloom: ['models/gltf/PrimaryIonDrive.glb'],
   materials_physical_transmission: ['textures/equirectangular/royal_esplanade_2k.hdr.jpg'],
   instancing_performance: ['models/json/suzanne_buffergeometry.json'],
@@ -111,6 +119,22 @@ const catalog = {
     'textures/equirectangular/royal_esplanade_2k.hdr.jpg',
     'models/gltf/IridescentDishWithOlives.glb',
   ],
+  loader_gltf_iridescence: film,
+  loader_gltf_sheen: chair,
+  loader_gltf_anisotropy: lamp,
+  loader_gltf_dispersion: ['models/gltf/DispersionTest.glb'],
+  webgpu_loader_gltf_transmission: [royal, 'models/gltf/IridescentDishWithOlives.glb'],
+  webgpu_materials_transmission: [royal],
+  webgpu_shadowmap: [],
+  webgpu_tsl_angular_slicing: [royal, 'models/gltf/gears.glb'],
+  webgpu_postprocessing_direct: [],
+  tsl_clearcoat: coat,
+  shader: [],
+  postprocessing_dof: faces('SwedishRoyalCastle', 'jpg'),
+  webgpu_postprocessing_ssr_mirror: ['models/gltf/steampunk_camera.glb'],
+  webgpu_loader_gltf_sheen: [royal, ...chair],
+  webgpu_loader_gltf_iridescence: film,
+  webgpu_loader_gltf_anisotropy: lamp,
 };
 const exampleId = (k) => (k.startsWith('webgpu_') ? k : 'webgl_' + k);
 const names = process.argv.slice(2);
@@ -148,8 +172,8 @@ for (const [name, paths] of Object.entries(catalog)) {
     stage: 'bundle',
   };
   try {
-    const onDemand = name === 'materials_physical_transmission',
-      bloom = /postprocessing|normalmap/.test(name);
+    const onDemand = onDemandFor(id),
+      bloom = composerFor(id);
     if (/skinning_ik|keyframes/.test(id)) report.adapters += '；打包时用 r188 Draco 解码器展开 GLB';
     if (bloom) report.adapters += '；Tide3D 后处理模块';
     if (id.startsWith('webgpu_')) report.adapters += '；WebGPU 子集与参数控件映射';
@@ -234,6 +258,7 @@ for (const [name, paths] of Object.entries(catalog)) {
             ? { pointer: [485, 185], mouse: true }
             : {};
     }
+    if (name === 'postprocessing_dof') actions[13].canvasParent = true;
     if (name === 'buffergeometry_drawrange') actions[13].element = 'container';
     if (name === 'animation_skinning_blending') {
       actions[13] = { command: 'from walk to idle' };
@@ -276,7 +301,7 @@ for (const [name, paths] of Object.entries(catalog)) {
             ',variations=' +
             JSON.stringify(variationsFor(id)) +
             ',waitForModel=' +
-            (hdr || name === 'loader_gltf_transmission') +
+            waitForModel(id) +
             ',onDemand=' +
             onDemand +
             ',bloom=' +
@@ -311,7 +336,7 @@ for (const [name, paths] of Object.entries(catalog)) {
         api.onResolve(
           {
             filter:
-              /^three\/addons\/(?:lighting\/DynamicLighting|tsl\/(?:WebGLNodesHandler|display\/GaussianBlurNode))\.js$/,
+              /^three\/addons\/(?:lighting\/DynamicLighting|tsl\/(?:WebGLNodesHandler|display\/(?:GaussianBlurNode|SMAANode|SSRNode|ReprojectedBeautyNode)))\.js$/,
           },
           () => ({
             path: join(dir, '../../../packages/three/webgpu.js'),
@@ -392,6 +417,7 @@ for (const [name, paths] of Object.entries(catalog)) {
               action.rotationX !== frame.rotationX
             : action.camera !== frame.camera &&
               (!id.endsWith('spotlight') || action.spotX !== frame.spotX);
+    if (actionFor(id) === 'time') hit = action.shaderTime > frame.shaderTime;
     if (actionFor(id) === 'motion')
       hit = !!frame.pose && JSON.stringify(action.pose) !== JSON.stringify(frame.pose);
     if (actionFor(id) === 'pose')

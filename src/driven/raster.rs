@@ -60,14 +60,16 @@ struct View {
 #[derive(Default)]
 pub(crate) struct HostView {
     // External batch id -> Group.renderOrder, object.renderOrder and object id.
-    pub transparent_order: std::collections::HashMap<u32, [f32; 3]>,
-    pub transparent_depth: std::collections::HashMap<u32, f32>,
+    pub transparent_order: std::collections::HashMap<u32, [f64; 3]>,
+    pub transparent_depth: std::collections::HashMap<u32, f64>,
+    pub transmission_scale: Option<f32>,
     pub less_equal_depth: bool,
     pub exposure: Option<f32>,
     /// 0 disabled, 1 ACES, 2 Neutral, 3 Linear, 4 Reinhard.
     pub tone_curve: u8,
     pub linear_target: bool,
     pub depth_alpha: bool,
+    pub surface_pass: bool,
     pub single_sample: bool,
     pub bottom_origin: bool,
     pub depth_only_layer: bool,
@@ -259,6 +261,9 @@ struct Transmission {
     scene: Targets<super::post::TransmissionMips>,
     scratch: Option<(super::post::TransmissionMips, gpu::BindGroup)>,
     bindings: gpu::BindGroup,
+    // Preserve per-sample HDR and depth while successive passes resolve
+    // to alternate images. Never bind a resolved image for both uses.
+    multisample: Option<gpu::TextureView>,
 }
 
 #[derive(Clone, Copy)]
@@ -416,6 +421,7 @@ impl Raster {
             include_str!("shading.wgsl")
         )
         .to_owned();
+        wgsl.push_str(include_str!("physical.wgsl"));
         wgsl.push_str(include_str!("nodes.wgsl"));
         if capable {
             wgsl.push_str(include_str!("visibility.wgsl"));
@@ -574,7 +580,7 @@ impl Raster {
             white: None,
             plain: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
                 label: Some("No surface maps"),
-                contents: &[0; 108 * 4],
+                contents: &[0; 120 * 4],
                 usage: Usage::UNIFORM,
             }),
             pipeline: None,
@@ -675,7 +681,7 @@ impl Raster {
         device: &gpu::Device,
         base: &gpu::TextureView,
         maps: [Option<&gpu::TextureView>; 9],
-        params: Option<&[f32; 108]>,
+        params: Option<&[f32; 120]>,
         sampler: Option<&gpu::Sampler>,
     ) -> gpu::BindGroup {
         let uniform = params.map(|values| {
@@ -829,7 +835,15 @@ impl Raster {
         let indirect = matches!(mode, Mode::Indirect | Mode::Terrain | Mode::Capture(true));
         let shadow = matches!(mode, Mode::Shadow | Mode::ShadowCutout);
         let cutout = matches!(mode, Mode::ShadowCutout);
-        let flip_y = self.host.bottom_origin && format.is_some() && !capture;
+        let flip_y = self.host.bottom_origin && format.is_some();
+        let options = gpu::PipelineCompilationOptions {
+            constants: if flip_y {
+                &[("bottom_origin", 1.)]
+            } else {
+                &[]
+            },
+            ..Default::default()
+        };
         // The depth attachment cannot also be bound as a sampled texture.
         // Both caster pipelines share the same camera and material table.
         let shadow_layout = shadow.then(|| {
@@ -899,14 +913,7 @@ impl Raster {
                     Mode::Indirect | Mode::Capture(true) if self.masked => "from_masked_id",
                     Mode::Indirect | Mode::Capture(true) => "from_id",
                 }),
-                compilation_options: gpu::PipelineCompilationOptions {
-                    constants: if flip_y {
-                        &[("bottom_origin", 1.)]
-                    } else {
-                        &[]
-                    },
-                    ..Default::default()
-                },
+                compilation_options: options.clone(),
                 buffers: if matches!(mode, Mode::Terrain) {
                     &buffers[..1]
                 } else {
@@ -953,8 +960,8 @@ impl Raster {
                 },
             }),
             multisample: gpu::MultisampleState {
-                count: if shadow || capture { 1 } else { self.samples() },
-                alpha_to_coverage_enabled: !shadow && !capture && state.0 & 256 != 0,
+                count: if shadow { 1 } else { self.samples() },
+                alpha_to_coverage_enabled: !shadow && state.0 & 256 != 0,
                 ..Default::default()
             },
             fragment: (format.is_some() || cutout).then_some(gpu::FragmentState {
@@ -966,7 +973,7 @@ impl Raster {
                 } else {
                     "studio"
                 }),
-                compilation_options: Default::default(),
+                compilation_options: options,
                 targets: if cutout { &[] } else { &targets },
             }),
             multiview_mask: None,
@@ -1146,14 +1153,18 @@ impl Raster {
             self.transmission = None;
             return;
         }
-        let size = self.targets.as_ref().unwrap().size;
+        let scale = self.host.transmission_scale.unwrap_or(1.);
+        let scaled = |dim: u32| ((dim as f32 * scale) as u32).max(1);
+        let (width, height) = self.targets.as_ref().unwrap().size;
+        let size = (scaled(width), scaled(height));
+        let samples = self.samples();
         let scratch = count > 1 || batches.iter().any(|b| b.glass_faces != 0 && b.count() != 0);
         if self
             .transmission
             .as_ref()
             .is_none_or(|t| t.scene.size != size || t.scratch.is_some() != scratch)
         {
-            let attachment = |format, mip_level_count, extra| {
+            let attachment = |format, mip_level_count, sample_count, extra| {
                 device.create_texture(&gpu::TextureDescriptor {
                     label: Some("opaque transmission source"),
                     size: gpu::Extent3d {
@@ -1162,12 +1173,10 @@ impl Raster {
                         depth_or_array_layers: 1,
                     },
                     mip_level_count,
-                    sample_count: 1,
+                    sample_count,
                     dimension: gpu::TextureDimension::D2,
                     format,
-                    usage: gpu::TextureUsages::RENDER_ATTACHMENT
-                        | gpu::TextureUsages::TEXTURE_BINDING
-                        | extra,
+                    usage: gpu::TextureUsages::RENDER_ATTACHMENT | extra,
                     view_formats: &[],
                 })
             };
@@ -1175,11 +1184,14 @@ impl Raster {
             let filter = self
                 .transmission_filter
                 .get_or_insert_with(|| super::post::TransmissionMips::pipeline(device));
-            let copy = gpu::TextureUsages::COPY_SRC | gpu::TextureUsages::COPY_DST;
-            let hdr = attachment(super::post::HDR, levels, copy);
+            let mut usage = gpu::TextureUsages::TEXTURE_BINDING;
+            if samples == 1 && scratch {
+                usage |= gpu::TextureUsages::COPY_SRC | gpu::TextureUsages::COPY_DST;
+            }
+            let hdr = attachment(super::post::HDR, levels, 1, usage);
             let color = super::post::TransmissionMips::new(device, &hdr, &self.sampler, filter);
             let scratch = scratch.then(|| {
-                let target = attachment(super::post::HDR, levels, copy);
+                let target = attachment(super::post::HDR, levels, 1, usage);
                 super::post::TransmissionMips::new(device, &target, &self.sampler, filter)
             });
             let scratch = scratch.map(|color| {
@@ -1188,11 +1200,15 @@ impl Raster {
             });
             self.transmission = Some(Transmission {
                 scratch,
+                multisample: (samples > 1).then(|| {
+                    attachment(super::post::HDR, 1, samples, gpu::TextureUsages::empty())
+                        .create_view(&Default::default())
+                }),
                 bindings: self.bindings(device, &color.all),
                 scene: Targets {
                     size,
                     color,
-                    depth: attachment(DEPTH, 1, gpu::TextureUsages::empty())
+                    depth: attachment(DEPTH, 1, samples, gpu::TextureUsages::empty())
                         .create_view(&Default::default()),
                 },
             });
@@ -1255,17 +1271,19 @@ impl Raster {
         } else {
             (&t.scene.color, alternate)
         };
-        let src = source.first.texture();
-        encoder.copy_texture_to_texture(
-            src.as_image_copy(),
-            color.first.texture().as_image_copy(),
-            src.size(),
-        );
+        if t.multisample.is_none() {
+            let src = source.first.texture();
+            encoder.copy_texture_to_texture(
+                src.as_image_copy(),
+                color.first.texture().as_image_copy(),
+                src.size(),
+            );
+        }
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("Accumulate refractive surface"),
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: &color.first,
-                resolve_target: None,
+                view: t.multisample.as_ref().unwrap_or(&color.first),
+                resolve_target: t.multisample.as_ref().map(|_| &color.first),
                 depth_slice: None,
                 ops: gpu::Operations {
                     load: gpu::LoadOp::Load,
@@ -1307,8 +1325,8 @@ impl Raster {
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("opaque scene for transmission"),
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: &t.color.first,
-                resolve_target: None,
+                view: source.multisample.as_ref().unwrap_or(&t.color.first),
+                resolve_target: source.multisample.as_ref().map(|_| &t.color.first),
                 depth_slice: None,
                 ops: gpu::Operations {
                     load: gpu::LoadOp::Clear(gpu::Color {
@@ -1317,7 +1335,11 @@ impl Raster {
                         b: channel(0),
                         a: 1.,
                     }),
-                    store: gpu::StoreOp::Store,
+                    store: if source.multisample.is_some() && source.scratch.is_none() {
+                        gpu::StoreOp::Discard
+                    } else {
+                        gpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
@@ -1515,10 +1537,12 @@ impl Raster {
         (clip, eye): (Mat4, Vec3),
         lod: f32,
     ) -> usize {
-        if self
+        let changed = self
             .environment
-            .set_background(device, queue, self.host.projector[2] - 2.)
-        {
+            .set_background(device, queue, self.host.projector[2] - 2.);
+        let pmrem =
+            self.host.projector[2] <= -2. && self.environment.ensure_radiance(device, queue);
+        if changed || pmrem {
             self.rebind(device);
         }
         if self.shadows_active() {
@@ -1533,6 +1557,8 @@ impl Raster {
         if self.pipeline.as_ref().is_none_or(|p| {
             p.format != format || p.samples != samples || p.bottom_origin != self.host.bottom_origin
         }) {
+            self.capture_pipelines.clear();
+            self.transmission = None;
             self.pipeline = Some(Pipeline {
                 bottom_origin: self.host.bottom_origin,
                 format,
@@ -1609,7 +1635,11 @@ impl Raster {
                 size.0 as f32,
                 size.1 as f32,
                 lod,
-                if self.host.depth_alpha {
+                if self.host.surface_pass && self.host.depth_alpha {
+                    5.
+                } else if self.host.surface_pass {
+                    4.
+                } else if self.host.depth_alpha {
                     3.
                 } else if format == super::post::HDR || self.host.linear_target {
                     2.
@@ -1643,7 +1673,11 @@ impl Raster {
         len
     }
 
-    pub(super) fn transparent_order(&self, key: super::Key, depth: f32) -> [f32; 4] {
+    pub(super) fn transparent_order(
+        &self,
+        key: super::Key,
+        depth: impl FnOnce() -> f64,
+    ) -> [f64; 4] {
         if let super::Key::External(id) = key
             && let Some(&[group, object, object_id]) = self.host.transparent_order.get(&id)
         {
@@ -1652,10 +1686,10 @@ impl Raster {
                 .transparent_depth
                 .get(&id)
                 .copied()
-                .unwrap_or(depth);
+                .unwrap_or_else(depth);
             return [group, object, -z, object_id];
         }
-        [0., 0., -depth, 0.]
+        [0., 0., -depth(), 0.]
     }
 
     pub(super) fn state(&self, slot: u8) -> DrawState {
