@@ -14,6 +14,10 @@ npm run play -- --platform desktop
 
 在 `main.ts` 写场景和玩法，运行时将 `desktop` 换成 `ios`、`android` 或 `web`。移动端开发需要先启动相应模拟器。也可以在引擎根目录直接运行 `cargo tide play examples/night-watch/main.ts --platform desktop`。参阅[《灯塔值夜人》与跨端开发指南](gameplay-foundations.zh-CN.md)。
 
+## 对比同一场景的画质、帧率和 GPU 功耗
+
+[LUMEN](../examples/lumen/README.md) 的三幕使用同一套程序化场景。按[复跑说明](../tools/compare/lumen/README.md)在 macOS 上生成离线看板，打开 `Compare.html` 切换两个浏览器渲染器，打开 `Frames.html` 拖动分隔线，比较原版、WebGPU 与原生 Metal 的同帧画面。已有[三路结果与瓶颈分析](alpha-2-rendering-46.zh-CN.md)。
+
 ## 用一条生产线搭两种世界
 
 试玩[《夜港 · 暴雨断航》](../examples/nightport-storm/README.md)或[《赤峡 · 沙暴前哨》](../examples/outpost/README.md)。按 H 开通绕行，F 去产地，P 保存。工厂离开画面后仍会接收补给。开发时用 [level.settlement](../packages/engine/SETTLEMENT.md) 声明配方与运力，用 [ProceduralWorld](../packages/engine/PROCEDURAL.md) 布置地形、地物与天气。

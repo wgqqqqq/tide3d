@@ -41,6 +41,8 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 | GPU 调度 | 限定离屏在途帧，避免落后时集中补发，保留逐帧完成计时 | 三路各 480 帧，核对在途上限、长间隔与末帧收尾时间 |
 | 能效 | 以同一路径完成的帧数计算每帧能耗，检查无效着色和带宽 | [三路看板与复跑命令](../tools/compare/lumen/README.md)，记录全机 GPU 功耗、空闲参考、CPU 负载和两轮原始值 |
 
+[第四十六轮验收](alpha-2-rendering-46.zh-CN.md) · [性能看板](rendering-46/LUMEN-comparison.png) · [同帧对照](rendering-46/parity.json) · [分步实测](rendering-46/stages.json)。五个原生构建的固定镜头画面一致。普通材质排除 TSL 解释器贡献最大，其次优化标准材质调用、无直射光路径和透射重复着色。虹彩之结在 60 Hz 档下的 Metal 帧率由 18.12 提升至 60.01 FPS，每帧全机 GPU 能耗从 470.9 降至 19.1 mJ，原版这一轮为 17.2 mJ。两轮队列策略和外部负载不同。日冕之海原生平均 58.91 FPS，后续单独检查定频长帧和全屏着色成本。13 个官方示例作针对性回归，保留上一轮 64 项完整看板。
+
 ### Alpha-2 第四十五轮 · 形变、透明交叠与材质画质
 
 沿用 `5369cd5` 的 64 个固定场景、同一镜头和上游业务源码。全部使用无头 Chromium 与离屏 QuickJS + Metal。按[官方对照](../tools/three/official/README.md)复跑三路，`node tools/three/official/verify.mjs` 核验主图、动作、局部差异和专项结果。分开报告原版漂移、宿主回退与实际画质提升。

@@ -1,0 +1,52 @@
+{
+  "info": {
+    "adapter": "Apple M4",
+    "backend": "Metal",
+    "debug": false
+  },
+  "frames": 480,
+  "width": 1920,
+  "height": 1080,
+  "samples": [
+    {
+      "maxInFlight": 0,
+      "peakTracked": 0,
+      "draws": 1440,
+      "ms": 1753.1539999999998,
+      "fps": 273.7922624025043,
+      "finalDrainMs": 462.0274589999997,
+      "submitMedian": 2.276792,
+      "waitP99": 0
+    },
+    {
+      "maxInFlight": 2,
+      "peakTracked": 2,
+      "draws": 1440,
+      "ms": 1531.7426659999999,
+      "fps": 313.3685642206953,
+      "finalDrainMs": 5.295790999999781,
+      "submitMedian": 0.675875,
+      "waitP99": 4.230334
+    },
+    {
+      "maxInFlight": 2,
+      "peakTracked": 2,
+      "draws": 1440,
+      "ms": 1724.569,
+      "fps": 278.3304118304342,
+      "finalDrainMs": 6.390374999999949,
+      "submitMedian": 0.886625,
+      "waitP99": 3.876834
+    },
+    {
+      "maxInFlight": 0,
+      "peakTracked": 0,
+      "draws": 1440,
+      "ms": 1639.991791,
+      "fps": 292.68439185742244,
+      "finalDrainMs": 543.7431659999997,
+      "submitMedian": 2.569625,
+      "waitP99": 0
+    }
+  ]
+}

@@ -59,3 +59,19 @@ const html = read(join(src, 'viewer.html'), 'utf8').replace(
     `<!--${license}-->\n<script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>`,
 );
 write(join(dest, 'Compare.html'), html);
+
+// A second offline document keeps the uncompressed captures out of live playback.
+// Always use the measured PNGs. No rendering, resizing or color transforms here.
+const images = metrics.meta.stills.map((_, chapter) =>
+  Object.fromEntries(
+    ['three', 'web', 'native'].map((host) => [
+      host,
+      'data:image/png;base64,' + read(join(root, host + chapter + '.png')).toString('base64'),
+    ]),
+  ),
+);
+const captures = JSON.stringify({ stills: metrics.meta.stills, rows: metrics.rows, images });
+write(
+  join(dest, 'Frames.html'),
+  read(join(src, 'frames.html'), 'utf8').replace(/\/\*capture\*\/\s*null/, () => captures),
+);

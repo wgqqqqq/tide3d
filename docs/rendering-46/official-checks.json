@@ -1,0 +1,1242 @@
+{
+  "baseline": "126e4ae",
+  "version": "ee3465a",
+  "size": [
+    768,
+    512
+  ],
+  "window": false,
+  "rows": [
+    {
+      "id": "webgl_lights_spotlight",
+      "sourceHash": "53c9479a0cca34cba5e22d3fb1347c2b7e862292bf709876957c135724f0233a",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_lights_spotlight.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.092718,
+            "peak": 183,
+            "changedPixels": 6744,
+            "over2": 2548
+          },
+          "vsR45": {
+            "webgl_lights_spotlight.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.093717,
+            "peak": 183,
+            "changedPixels": 7706,
+            "over2": 2548
+          },
+          "vsR45": {
+            "webgl_lights_spotlight.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_lights_spotlight.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_loader_gltf_dispersion",
+      "sourceHash": "2daed2bbce66d791cc73ecf9fd65d59f015f47a9fe28873f3f2b529f96e337df",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_loader_gltf_dispersion.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_dispersion.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_dispersion.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 1.171357,
+            "peak": 114,
+            "changedPixels": 247941,
+            "over2": 9557
+          },
+          "vsR45": {
+            "webgl_loader_gltf_dispersion.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_dispersion.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_dispersion.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 1.171353,
+            "peak": 114,
+            "changedPixels": 247940,
+            "over2": 9557
+          },
+          "vsR45": {
+            "webgl_loader_gltf_dispersion.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_dispersion.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_dispersion.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_loader_gltf_iridescence",
+      "sourceHash": "bf429234169eb56702419bfc9ae0c51a8fcace9393f72e0a6e279f77b818d588",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_loader_gltf_iridescence.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_iridescence.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_iridescence.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.093448,
+            "peak": 69,
+            "changedPixels": 47514,
+            "over2": 2564
+          },
+          "vsR45": {
+            "webgl_loader_gltf_iridescence.action.png": {
+              "rgbMAE": 3e-06,
+              "peak": 1,
+              "changedPixels": 3,
+              "over2": 0
+            },
+            "webgl_loader_gltf_iridescence.off.png": {
+              "rgbMAE": 2e-06,
+              "peak": 1,
+              "changedPixels": 2,
+              "over2": 0
+            },
+            "webgl_loader_gltf_iridescence.png": {
+              "rgbMAE": 2e-06,
+              "peak": 1,
+              "changedPixels": 2,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.093448,
+            "peak": 69,
+            "changedPixels": 47514,
+            "over2": 2564
+          },
+          "vsR45": {
+            "webgl_loader_gltf_iridescence.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_iridescence.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_iridescence.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_loader_gltf_transmission",
+      "sourceHash": "715287a7e3e61cca41d2109e365187d300f989ca6a7efcc9ed47fb6ab4afbd59",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_loader_gltf_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.701341,
+            "peak": 109,
+            "changedPixels": 83128,
+            "over2": 37563
+          },
+          "vsR45": {
+            "webgl_loader_gltf_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.738369,
+            "peak": 109,
+            "changedPixels": 121473,
+            "over2": 37427
+          },
+          "vsR45": {
+            "webgl_loader_gltf_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_loader_gltf_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_materials_envmaps_hdr",
+      "sourceHash": "ef233a58c6b24f7f6ae5101eab7527359abd1c86b02abfdb3f90cd9643eb760c",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_materials_envmaps_hdr.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_envmaps_hdr.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.037602,
+            "peak": 132,
+            "changedPixels": 2639,
+            "over2": 255
+          },
+          "vsR45": {
+            "webgl_materials_envmaps_hdr.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_envmaps_hdr.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.037602,
+            "peak": 132,
+            "changedPixels": 2639,
+            "over2": 255
+          },
+          "vsR45": {
+            "webgl_materials_envmaps_hdr.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_envmaps_hdr.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_envmaps_hdr.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_materials_physical_clearcoat",
+      "sourceHash": "06fe3c5a9a763570e573b0999af47cba0b1291c7a00de7cfb7b3225c78772bf6",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_materials_physical_clearcoat.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_clearcoat.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.146141,
+            "peak": 81,
+            "changedPixels": 51124,
+            "over2": 10472
+          },
+          "vsR45": {
+            "webgl_materials_physical_clearcoat.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_clearcoat.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.146506,
+            "peak": 81,
+            "changedPixels": 51034,
+            "over2": 10484
+          },
+          "vsR45": {
+            "webgl_materials_physical_clearcoat.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_clearcoat.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_clearcoat.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_materials_physical_transmission",
+      "sourceHash": "494f3562007e6da414a3a5683ba2f901d285838c186cfeb7288dd801d9142e6b",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_materials_physical_transmission.dispersion.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.rough.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.thick.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.015296,
+            "peak": 5,
+            "changedPixels": 16759,
+            "over2": 33
+          },
+          "vsR45": {
+            "webgl_materials_physical_transmission.dispersion.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.rough.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.thick.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.085798,
+            "peak": 6,
+            "changedPixels": 75327,
+            "over2": 295
+          },
+          "vsR45": {
+            "webgl_materials_physical_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.dispersion.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.rough.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.thick.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_materials_physical_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgl_tsl_clearcoat",
+      "sourceHash": "3118260a8540e8ae0e5cf212802a2a9d4fe965570bd873b86885cb56f2634048",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgl_tsl_clearcoat.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_tsl_clearcoat.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_tsl_clearcoat.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.143135,
+            "peak": 81,
+            "changedPixels": 51102,
+            "over2": 10247
+          },
+          "vsR45": {
+            "webgl_tsl_clearcoat.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_tsl_clearcoat.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_tsl_clearcoat.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.143172,
+            "peak": 81,
+            "changedPixels": 50992,
+            "over2": 10213
+          },
+          "vsR45": {
+            "webgl_tsl_clearcoat.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_tsl_clearcoat.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgl_tsl_clearcoat.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgpu_loader_gltf_iridescence",
+      "sourceHash": "a75e99f901fdb8889e7a1600a9873625858721578a8473c935e9a212a1f067c6",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgpu_loader_gltf_iridescence.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_iridescence.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_iridescence.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.200868,
+            "peak": 120,
+            "changedPixels": 50246,
+            "over2": 4204
+          },
+          "vsR45": {
+            "webgpu_loader_gltf_iridescence.action.png": {
+              "rgbMAE": 1e-06,
+              "peak": 1,
+              "changedPixels": 1,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_iridescence.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_iridescence.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.200868,
+            "peak": 120,
+            "changedPixels": 50245,
+            "over2": 4204
+          },
+          "vsR45": {
+            "webgpu_loader_gltf_iridescence.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_iridescence.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_iridescence.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgpu_loader_gltf_transmission",
+      "sourceHash": "0ab370376c2e9eca0ae97f4ece11aad13d1e1197c0a11cc56cb36ddfc126c628",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgpu_loader_gltf_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.755948,
+            "peak": 119,
+            "changedPixels": 104778,
+            "over2": 38483
+          },
+          "vsR45": {
+            "webgpu_loader_gltf_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.785338,
+            "peak": 119,
+            "changedPixels": 134604,
+            "over2": 38400
+          },
+          "vsR45": {
+            "webgpu_loader_gltf_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_loader_gltf_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgpu_materials_transmission",
+      "sourceHash": "4c141b61386d3e1aeda984d5615928ea0296a22a6efebeea67d1c62095dc1f7e",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgpu_materials_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_materials_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_materials_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.089101,
+            "peak": 58,
+            "changedPixels": 28539,
+            "over2": 4686
+          },
+          "vsR45": {
+            "webgpu_materials_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_materials_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_materials_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.158219,
+            "peak": 57,
+            "changedPixels": 85612,
+            "over2": 4981
+          },
+          "vsR45": {
+            "webgpu_materials_transmission.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_materials_transmission.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_materials_transmission.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgpu_shadowmap",
+      "sourceHash": "2663ef28bf3bb0f6191e6767605edd32acec2221d424a114a8a6c6052827f102",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgpu_shadowmap.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_shadowmap.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_shadowmap.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 1.153501,
+            "peak": 108,
+            "changedPixels": 39199,
+            "over2": 25604
+          },
+          "vsR45": {
+            "webgpu_shadowmap.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_shadowmap.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_shadowmap.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 1.153497,
+            "peak": 108,
+            "changedPixels": 39194,
+            "over2": 25604
+          },
+          "vsR45": {
+            "webgpu_shadowmap.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_shadowmap.off.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_shadowmap.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "webgpu_tsl_angular_slicing",
+      "sourceHash": "4d9f2fd1d4940c9b3cc9f5c9fac8f711a2f458a58c2a5511901708872e80f6e3",
+      "changedLines": 0,
+      "hosts": {
+        "three": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.0,
+            "peak": 0,
+            "changedPixels": 0,
+            "over2": 0
+          },
+          "vsR45": {
+            "webgpu_tsl_angular_slicing.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_tsl_angular_slicing.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "web": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.819977,
+            "peak": 77,
+            "changedPixels": 177137,
+            "over2": 61727
+          },
+          "vsR45": {
+            "webgpu_tsl_angular_slicing.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_tsl_angular_slicing.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        },
+        "macos": {
+          "api": "pass",
+          "interaction": "pass",
+          "vsThree": {
+            "rgbMAE": 0.89287,
+            "peak": 77,
+            "changedPixels": 207390,
+            "over2": 61762
+          },
+          "vsR45": {
+            "webgpu_tsl_angular_slicing.action.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            },
+            "webgpu_tsl_angular_slicing.png": {
+              "rgbMAE": 0.0,
+              "peak": 0,
+              "changedPixels": 0,
+              "over2": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

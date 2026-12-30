@@ -63,7 +63,7 @@ write(
       ]),
     ]
       .map((r) => r.join(','))
-      .join('\r\n'),
+      .join('\n'),
 );
 function rowHTML(r, group) {
   const bar = (key, places) =>

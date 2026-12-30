@@ -1,0 +1,420 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "rows": [
+    {
+      "chapter": 2,
+      "time": 0,
+      "host": "web",
+      "before": {
+        "mae": 0.0872,
+        "changedPixels": 263661,
+        "pixelsOver2": 3393,
+        "pctOver16": 0.045
+      },
+      "after": {
+        "mae": 0.0872,
+        "changedPixels": 263663,
+        "pixelsOver2": 3393,
+        "pctOver16": 0.045
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 11,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 2,
+      "time": 0,
+      "host": "native",
+      "before": {
+        "mae": 0.0872,
+        "changedPixels": 263655,
+        "pixelsOver2": 3393,
+        "pctOver16": 0.045
+      },
+      "after": {
+        "mae": 0.0872,
+        "changedPixels": 263655,
+        "pixelsOver2": 3393,
+        "pctOver16": 0.045
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 5,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 2,
+      "time": 3.12,
+      "host": "web",
+      "before": {
+        "mae": 0.0237,
+        "changedPixels": 92081,
+        "pixelsOver2": 1185,
+        "pctOver16": 0.008
+      },
+      "after": {
+        "mae": 0.0237,
+        "changedPixels": 92080,
+        "pixelsOver2": 1185,
+        "pctOver16": 0.008
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 3,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 2,
+      "time": 3.12,
+      "host": "native",
+      "before": {
+        "mae": 0.0237,
+        "changedPixels": 92082,
+        "pixelsOver2": 1185,
+        "pctOver16": 0.008
+      },
+      "after": {
+        "mae": 0.0237,
+        "changedPixels": 92082,
+        "pixelsOver2": 1185,
+        "pctOver16": 0.008
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 2,
+      "time": 6.7,
+      "host": "web",
+      "before": {
+        "mae": 0.0192,
+        "changedPixels": 65973,
+        "pixelsOver2": 951,
+        "pctOver16": 0.014
+      },
+      "after": {
+        "mae": 0.0192,
+        "changedPixels": 65973,
+        "pixelsOver2": 951,
+        "pctOver16": 0.014
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 2,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 2,
+      "time": 6.7,
+      "host": "native",
+      "before": {
+        "mae": 0.0192,
+        "changedPixels": 65973,
+        "pixelsOver2": 951,
+        "pctOver16": 0.014
+      },
+      "after": {
+        "mae": 0.0192,
+        "changedPixels": 65974,
+        "pixelsOver2": 951,
+        "pctOver16": 0.014
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 1,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 0,
+      "time": 0,
+      "host": "web",
+      "before": {
+        "mae": 0.0808,
+        "changedPixels": 180223,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0808,
+        "changedPixels": 180223,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 0,
+      "time": 0,
+      "host": "native",
+      "before": {
+        "mae": 0.0808,
+        "changedPixels": 180225,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0808,
+        "changedPixels": 180225,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 0,
+      "time": 3.65,
+      "host": "web",
+      "before": {
+        "mae": 0.0806,
+        "changedPixels": 179559,
+        "pixelsOver2": 15359,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0806,
+        "changedPixels": 179559,
+        "pixelsOver2": 15359,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 0,
+      "time": 3.65,
+      "host": "native",
+      "before": {
+        "mae": 0.0806,
+        "changedPixels": 179563,
+        "pixelsOver2": 15359,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0806,
+        "changedPixels": 179563,
+        "pixelsOver2": 15359,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 0,
+      "time": 6.7,
+      "host": "web",
+      "before": {
+        "mae": 0.0805,
+        "changedPixels": 179395,
+        "pixelsOver2": 15343,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0805,
+        "changedPixels": 179395,
+        "pixelsOver2": 15343,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 0,
+      "time": 6.7,
+      "host": "native",
+      "before": {
+        "mae": 0.0805,
+        "changedPixels": 179397,
+        "pixelsOver2": 15343,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0805,
+        "changedPixels": 179397,
+        "pixelsOver2": 15343,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 1,
+      "time": 0,
+      "host": "web",
+      "before": {
+        "mae": 0.0809,
+        "changedPixels": 180387,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0809,
+        "changedPixels": 180387,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 1,
+      "time": 0,
+      "host": "native",
+      "before": {
+        "mae": 0.0809,
+        "changedPixels": 180559,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0809,
+        "changedPixels": 180559,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 1,
+      "time": 0.64,
+      "host": "web",
+      "before": {
+        "mae": 0.0807,
+        "changedPixels": 179690,
+        "pixelsOver2": 15355,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0807,
+        "changedPixels": 179690,
+        "pixelsOver2": 15355,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 1,
+      "time": 0.64,
+      "host": "native",
+      "before": {
+        "mae": 0.0807,
+        "changedPixels": 179892,
+        "pixelsOver2": 15355,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0807,
+        "changedPixels": 179892,
+        "pixelsOver2": 15355,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 1,
+      "time": 6.7,
+      "host": "web",
+      "before": {
+        "mae": 0.0808,
+        "changedPixels": 179854,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0808,
+        "changedPixels": 179854,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    },
+    {
+      "chapter": 1,
+      "time": 6.7,
+      "host": "native",
+      "before": {
+        "mae": 0.0808,
+        "changedPixels": 180021,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "after": {
+        "mae": 0.0808,
+        "changedPixels": 180021,
+        "pixelsOver2": 15350,
+        "pctOver16": 0
+      },
+      "delta": {
+        "mae": 0,
+        "changedPixels": 0,
+        "pixelsOver2": 0,
+        "pctOver16": 0
+      }
+    }
+  ]
+}

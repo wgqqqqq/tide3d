@@ -1,6 +1,6 @@
 # LUMEN 同场景性能对照
 
-[场景源码与创作说明](../../../examples/lumen/README.md) · [原生离屏入口](../../../packages/native-js/examples/offscreen-throughput.rs)
+[R46 三路实测与瓶颈分析](../../../docs/alpha-2-rendering-46.zh-CN.md) · [场景源码与创作说明](../../../examples/lumen/README.md) · [原生离屏入口](../../../packages/native-js/examples/offscreen-throughput.rs)
 
 面向 macOS 的开发工具。三个宿主直接引用同一个 `createReel`，相同帧序列、1920 × 1080、默认单采样。three.js r188 使用 WebGL 2，Tide3D 在 Chrome 使用 Wasm + WebGPU，在 macOS 使用 QuickJS + Metal。前两幕主要测试全屏 GLSL，第三幕测试引擎的几何和材质路径。
 
@@ -20,7 +20,7 @@ node tools/compare/lumen/check.mjs
 node tools/compare/lumen/summary.mjs
 ```
 
-可打开离线文件 `target/lumen-perf/Compare.html`。保存的测量数据在 `results.json`，汇总在 `summary.json`。`summary.mjs` 生成同场景对比海报和 CSV 表格。每个宿主为每幕输出一张同帧图。只有测量脚本需要 IOReport，报告查看器不会读取设备能耗。
+打开离线文件 `target/lumen-perf/Compare.html` 可实时切换两个浏览器渲染器，查看三路实测。`Frames.html` 在一个独立页面中内嵌九张实测 PNG，可在原版与 WebGPU 或 Metal 之间拖动分隔线，双击居中。保存的测量数据在 `results.json`，汇总在 `summary.json`。`summary.mjs` 生成同场景对比海报和 CSV 表格。每个宿主为每幕输出一张同帧图。只有测量脚本需要 IOReport，报告查看器不会读取设备能耗。
 
 ## 衡量内容
 
@@ -44,6 +44,10 @@ node tools/compare/lumen/parity.mjs target/lumen-parity "$OLD_BIN" "$OLD_SDK"
 
 - `stages.mjs` 接受两个或更多 `名称=可执行文件`。固定第三幕 3.12 秒，同一份打包脚本输入每个构建。每条路径预热 12 帧并取图。四轮正反交替，每次切换前预热 4 帧，记录 40 帧串行完成时间以及相对首个构建的 RGB 偏差。独立于正式能耗测试。
 - `parity.mjs` 在每一幕的开头、指定取图时间与第 6.7 秒采图。每张画面同时记录新旧版本对原版的 MAE 以及新旧之间的直接差异。
+
+## 离屏积压诊断
+
+`node tools/compare/lumen/queue.mjs` 在相同 release 宿主循环播放第三幕，按不限制、上限两帧、上限两帧、不限制的顺序各提交 480 帧。全过程不定频，每组结尾等待完成。对比 `queue.json` 中从最后一帧开始到队列排空的时间、总完成时间与等待上限。`peakTracked` 计数的是尚未确认的提交句柄，关闭跟踪时该值为 0，无法由它推断 GPU 执行中的真实帧数。此实验单独进行，避免干扰功耗采样。
 
 ## 原生材质诊断
 

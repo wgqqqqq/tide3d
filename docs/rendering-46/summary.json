@@ -1,0 +1,426 @@
+{
+  "meta": {
+    "width": 1920,
+    "height": 1080,
+    "frames": 480,
+    "maxInFlight": 2,
+    "warm": 48,
+    "stills": [
+      3.65,
+      0.64,
+      3.12
+    ],
+    "adapter": "Apple M4",
+    "os": "27.2.1",
+    "revision": "9f75186752b0f456519e854f49f326e368bfa956",
+    "tide": "fab7ace2292343757858a28a1a8b97e175393def",
+    "chrome": "159.0.8154.113"
+  },
+  "rows": [
+    {
+      "host": "three",
+      "chapter": 0,
+      "serial": 130.509,
+      "median": 7.48,
+      "p95": 8.46,
+      "p99": 12.205,
+      "missed": 2,
+      "paced": 60.124,
+      "jank": 1,
+      "intervalP99": 17.645,
+      "watts": 3.988,
+      "mj": 66.559,
+      "idle": 0.478,
+      "finalDrainMs": [
+        10.08,
+        11.655
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.27,
+      "submitMedian": 0.085,
+      "systemCpuBusy": [
+        0.62,
+        0.352
+      ],
+      "idleSamples": [
+        0.56,
+        0.665,
+        0.32,
+        0.367
+      ],
+      "samples": [
+        4.824,
+        3.149
+      ],
+      "cadence": [
+        60.136,
+        60.111
+      ],
+      "mae": 0,
+      "pctOver16": 0
+    },
+    {
+      "host": "web",
+      "chapter": 0,
+      "serial": 129.298,
+      "median": 7.565,
+      "p95": 8.365,
+      "p99": 11.12,
+      "missed": 1,
+      "paced": 60.066,
+      "jank": 0,
+      "intervalP99": 17.575,
+      "watts": 2.1,
+      "mj": 34.992,
+      "idle": 0.143,
+      "finalDrainMs": [
+        9.215,
+        13.75
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.015,
+      "submitMedian": 0.265,
+      "systemCpuBusy": [
+        0.282,
+        0.487
+      ],
+      "idleSamples": [
+        0.075,
+        0.027,
+        0.286,
+        0.185
+      ],
+      "samples": [
+        1.671,
+        2.527
+      ],
+      "cadence": [
+        60.099,
+        60.033
+      ],
+      "mae": 0.0806,
+      "pctOver16": 0
+    },
+    {
+      "host": "native",
+      "chapter": 0,
+      "serial": 124.142,
+      "median": 7.955,
+      "p95": 8.899,
+      "p99": 9.645,
+      "missed": 1,
+      "paced": 58.91,
+      "jank": 9,
+      "intervalP99": 23.15,
+      "watts": 3.324,
+      "mj": 56.437,
+      "idle": 0.16,
+      "finalDrainMs": [
+        8.426,
+        9.73
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.152,
+      "submitMedian": 0.524,
+      "systemCpuBusy": [
+        0.424,
+        0.449
+      ],
+      "idleSamples": [
+        0.14,
+        0.29,
+        0.094,
+        0.117
+      ],
+      "samples": [
+        3.143,
+        3.509
+      ],
+      "cadence": [
+        58.296,
+        59.536
+      ],
+      "mae": 0.0806,
+      "pctOver16": 0
+    },
+    {
+      "host": "three",
+      "chapter": 1,
+      "serial": 424.63,
+      "median": 2.04,
+      "p95": 3.465,
+      "p99": 6.21,
+      "missed": 0,
+      "paced": 60.121,
+      "jank": 0,
+      "intervalP99": 17.6,
+      "watts": 0.707,
+      "mj": 11.774,
+      "idle": 0.233,
+      "finalDrainMs": [
+        5.94,
+        3.285
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.155,
+      "submitMedian": 0.075,
+      "systemCpuBusy": [
+        0.306,
+        0.343
+      ],
+      "idleSamples": [
+        0.09,
+        0.149,
+        0.451,
+        0.244
+      ],
+      "samples": [
+        0.581,
+        0.834
+      ],
+      "cadence": [
+        60.11,
+        60.132
+      ],
+      "mae": 0,
+      "pctOver16": 0
+    },
+    {
+      "host": "web",
+      "chapter": 1,
+      "serial": 463.198,
+      "median": 2.045,
+      "p95": 2.685,
+      "p99": 4.835,
+      "missed": 0,
+      "paced": 60.135,
+      "jank": 0,
+      "intervalP99": 17.64,
+      "watts": 0.764,
+      "mj": 12.719,
+      "idle": 0.251,
+      "finalDrainMs": [
+        5.625,
+        6.625
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.015,
+      "submitMedian": 0.28,
+      "systemCpuBusy": [
+        0.34,
+        0.249
+      ],
+      "idleSamples": [
+        0.098,
+        0.121,
+        0.3,
+        0.485
+      ],
+      "samples": [
+        0.603,
+        0.925
+      ],
+      "cadence": [
+        60.192,
+        60.079
+      ],
+      "mae": 0.0807,
+      "pctOver16": 0
+    },
+    {
+      "host": "native",
+      "chapter": 1,
+      "serial": 501.742,
+      "median": 1.91,
+      "p95": 2.477,
+      "p99": 3.268,
+      "missed": 0,
+      "paced": 60.083,
+      "jank": 0,
+      "intervalP99": 20.441,
+      "watts": 0.631,
+      "mj": 10.511,
+      "idle": 0.197,
+      "finalDrainMs": [
+        4.553,
+        3.935
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.095,
+      "submitMedian": 0.391,
+      "systemCpuBusy": [
+        0.274,
+        0.258
+      ],
+      "idleSamples": [
+        0.132,
+        0.135,
+        0.258,
+        0.262
+      ],
+      "samples": [
+        0.52,
+        0.743
+      ],
+      "cadence": [
+        60.076,
+        60.089
+      ],
+      "mae": 0.0807,
+      "pctOver16": 0
+    },
+    {
+      "host": "three",
+      "chapter": 2,
+      "serial": 237.482,
+      "median": 4.005,
+      "p95": 6.02,
+      "p99": 8.185,
+      "missed": 1,
+      "paced": 59.694,
+      "jank": 1,
+      "intervalP99": 17.255,
+      "watts": 1.028,
+      "mj": 17.249,
+      "idle": 0.472,
+      "finalDrainMs": [
+        7.145,
+        5.665
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.185,
+      "submitMedian": 0.15,
+      "systemCpuBusy": [
+        0.434,
+        0.412
+      ],
+      "idleSamples": [
+        0.157,
+        0.278,
+        0.498,
+        0.956
+      ],
+      "samples": [
+        1.007,
+        1.051
+      ],
+      "cadence": [
+        59.256,
+        60.139
+      ],
+      "mae": 0,
+      "pctOver16": 0
+    },
+    {
+      "host": "web",
+      "chapter": 2,
+      "serial": 255.099,
+      "median": 3.725,
+      "p95": 4.985,
+      "p99": 6.455,
+      "missed": 1,
+      "paced": 60.083,
+      "jank": 0,
+      "intervalP99": 17.605,
+      "watts": 0.944,
+      "mj": 15.729,
+      "idle": 0.253,
+      "finalDrainMs": [
+        10.23,
+        7.515
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.015,
+      "submitMedian": 0.425,
+      "systemCpuBusy": [
+        0.536,
+        0.292
+      ],
+      "idleSamples": [
+        0.131,
+        0.063,
+        0.417,
+        0.402
+      ],
+      "samples": [
+        0.676,
+        1.213
+      ],
+      "cadence": [
+        60.043,
+        60.124
+      ],
+      "mae": 0.0237,
+      "pctOver16": 0.008
+    },
+    {
+      "host": "native",
+      "chapter": 2,
+      "serial": 236.288,
+      "median": 4.103,
+      "p95": 4.961,
+      "p99": 5.495,
+      "missed": 1,
+      "paced": 60.01,
+      "jank": 0,
+      "intervalP99": 20.36,
+      "watts": 1.146,
+      "mj": 19.099,
+      "idle": 0.33,
+      "finalDrainMs": [
+        9.544,
+        5.26
+      ],
+      "peakTracked": [
+        2,
+        2
+      ],
+      "throttleP99": 0.128,
+      "submitMedian": 0.836,
+      "systemCpuBusy": [
+        0.323,
+        0.353
+      ],
+      "idleSamples": [
+        0.114,
+        0.157,
+        0.73,
+        0.321
+      ],
+      "samples": [
+        0.979,
+        1.312
+      ],
+      "cadence": [
+        60.028,
+        59.991
+      ],
+      "mae": 0.0237,
+      "pctOver16": 0.008
+    }
+  ]
+}

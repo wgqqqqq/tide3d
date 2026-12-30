@@ -56,6 +56,32 @@ try {
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log('Both renderers, three scenes, live counters and mobile layout passed.');
+  await page.goto(pathToFileURL(join(root, 'Frames.html')).href);
+  for (const tab of await page.locator('nav button').all()) {
+    await tab.click();
+    for (const side of await page.locator('aside button').all()) {
+      await side.click();
+      await page.evaluate(async () => {
+        for (const image of document.images) {
+          await image.decode();
+          if (image.naturalWidth !== 1920 || image.naturalHeight !== 1080)
+            throw Error('Invalid frame');
+        }
+      });
+    }
+  }
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const slider = page.locator('input');
+  await slider.press('Home');
+  assert.equal(await slider.inputValue(), '0');
+  await slider.press('End');
+  assert.equal(await slider.inputValue(), '1000');
+  await slider.dblclick();
+  assert.equal(await slider.inputValue(), '500');
+  assert.deepEqual(errors, []);
+  await page.screenshot({ path: join(root, 'frames-preview.jpg'), type: 'jpeg', quality: 93 });
+  console.log('All full-resolution captures and split view passed offline.');
 } finally {
   await browser.close();
 }

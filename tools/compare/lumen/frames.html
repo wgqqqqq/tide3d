@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LUMEN · 同帧画质对照</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #faf8ef;
+      --sub: #a6acb8;
+      --accent: #ffa0ca;
+      --split: 50%;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #090c11;
+      color: var(--ink);
+      font:
+        15px/1.5 'Avenir Next',
+        'PingFang SC',
+        sans-serif;
+      margin: auto;
+      width: min(94vw, max(840px, (100svh - 195px) * 16/9), 1920px);
+      font-variant-numeric: tabular-nums;
+    }
+    header,
+    nav,
+    section,
+    footer,
+    aside {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    header {
+      padding: 22px 0 18px;
+    }
+    h1 {
+      font-size: 24px;
+      margin: 0;
+      letter-spacing: -1px;
+      font-weight: 600;
+    }
+    h1 span {
+      font-size: 12px;
+      letter-spacing: 0.4em;
+      border-left: 1px solid var(--sub);
+      padding-left: 18px;
+      margin-left: 14px;
+    }
+    nav {
+      gap: 26px;
+    }
+    button {
+      position: relative;
+      color: var(--sub);
+      cursor: pointer;
+      font: inherit;
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 5px 0;
+    }
+    button[aria-pressed='true'] {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    button:hover {
+      color: var(--ink);
+    }
+    button:focus-visible,
+    figure:focus-within {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    section {
+      font-size: 14px;
+      margin: 0 0 10px;
+    }
+    aside {
+      gap: 20px;
+    }
+    figure {
+      position: relative;
+      margin: 0;
+      width: 100%;
+      aspect-ratio: 16/9;
+      overflow: hidden;
+      background: #000;
+    }
+    figure img {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+    #left {
+      clip-path: inset(0 calc(100% - var(--split)) 0 0);
+    }
+    #divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      left: var(--split);
+      background: var(--ink);
+      box-shadow: 0 0 6px #000;
+    }
+    #divider svg {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 40px;
+      filter: drop-shadow(0 0 4px #000);
+    }
+    input {
+      margin: 0;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: ew-resize;
+      touch-action: pan-y;
+    }
+    footer {
+      margin: 18px 0 28px;
+      font-size: 13px;
+      color: var(--sub);
+      flex-wrap: wrap;
+    }
+    strong {
+      font:
+        14px Menlo,
+        monospace;
+      color: var(--ink);
+    }
+    #clock {
+      font:
+        12px Menlo,
+        monospace;
+      color: var(--sub);
+    }
+    @media (max-width: 770px) {
+      header,
+      footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+      }
+      nav {
+        gap: 10px;
+      }
+      button {
+        font-size: 13px;
+      }
+      section {
+        font-size: 12px;
+      }
+      aside {
+        gap: 10px;
+      }
+      #clock {
+        display: none;
+      }
+      #divider svg {
+        width: 28px;
+      }
+      strong {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <header>
+    <h1>Tide3D <span>LUMEN</span></h1>
+    <nav aria-label="画面">
+      <button>日冕之海</button><button>霓虹跃迁</button><button>虹彩之结</button>
+    </nav>
+  </header>
+  <section>
+    <span>three.js · WebGL 2</span><span id="clock"></span>
+    <aside aria-label="右侧渲染器">
+      <button>Tide3D · WebGPU</button><button>Tide3D · Metal</button>
+    </aside>
+  </section>
+  <figure>
+    <img id="right" alt="Tide3D 实测帧" />
+    <img id="left" alt="原版 three.js 实测帧" />
+    <div id="divider" aria-hidden="true">
+      <svg viewBox="0 0 40 40">
+        <circle cx="20" cy="20" r="19" fill="#090c11" stroke="#faf8ef" />
+        <path d="M15 15l-5 5 5 5m10-10 5 5-5 5" fill="none" stroke="#faf8ef" stroke-width="1.5" />
+      </svg>
+    </div>
+    <input type="range" min="0" max="1000" value="500" aria-label="左侧原版占比" />
+  </figure>
+  <footer>
+    <span>拖动分隔线查看同一帧 · 双击回到中间</span><span id="note" aria-live="polite"></span
+    ><strong id="error"></strong>
+  </footer>
+  <script type="module">
+    const { stills, rows, images } = /*capture*/ null;
+    const find = (x) => document.querySelector(x);
+    const slider = find('input');
+    let chapter = 2,
+      host = 'native';
+    function select() {
+      const row = rows.find((r) => r.chapter === chapter && r.host === host);
+      document.documentElement.style.setProperty(
+        '--accent',
+        ['#ffaf70', '#77f2fd', '#ffa0ca'][chapter],
+      );
+      for (const [query, active] of [
+        ['nav button', chapter],
+        ['aside button', host === 'native' ? 1 : 0],
+      ]) {
+        document
+          .querySelectorAll(query)
+          .forEach((button, i) => button.setAttribute('aria-pressed', i === active));
+      }
+      find('#left').src = images[chapter].three;
+      find('#right').src = images[chapter][host];
+      find('#clock').textContent = '1920 × 1080　 /　' + stills[chapter].toFixed(2) + ' s';
+      find('#note').textContent =
+        '右侧 · 串行 ' +
+        row.serial.toFixed(1) +
+        ' FPS　/　60 Hz 档 ' +
+        row.mj.toFixed(1) +
+        ' mJ 每帧';
+      find('#error').textContent = 'RGB MAE　' + row.mae.toFixed(4) + ' / 255';
+    }
+    document.querySelectorAll('nav button').forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          chapter = i;
+          select();
+        }),
+    );
+    document.querySelectorAll('aside button').forEach(
+      (b, i) =>
+        (b.onclick = () => {
+          host = i ? 'native' : 'web';
+          select();
+        }),
+    );
+    slider.oninput = () => {
+      const value = slider.value / 10 + '%';
+      slider.setAttribute('aria-valuetext', value);
+      document.documentElement.style.setProperty('--split', value);
+    };
+    slider.ondblclick = () => {
+      slider.value = '500';
+      slider.oninput();
+    };
+    slider.oninput();
+    select();
+  </script>
+</html>
