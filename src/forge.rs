@@ -92,7 +92,14 @@ fn tile_fbm_2d(u: f32, v: f32, base_fx: i32, base_fy: i32, octaves: u32, seed: u
     let mut fx = base_fx.max(1);
     let mut fy = base_fy.max(1);
     for o in 0..octaves {
-        sum += amp * tile_value_noise_2d(u, v, fx, fy, seed.wrapping_add(o.wrapping_mul(1_013_904_223)));
+        sum += amp
+            * tile_value_noise_2d(
+                u,
+                v,
+                fx,
+                fy,
+                seed.wrapping_add(o.wrapping_mul(1_013_904_223)),
+            );
         norm += amp;
         amp *= 0.5;
         fx <<= 1;
@@ -179,7 +186,11 @@ fn height_to_normal(height: &[f32], size: usize, strength: f32, out: &mut [u8]) 
 }
 
 fn param(params: &[f32], index: usize, default: f32) -> f32 {
-    params.get(index).copied().filter(|v| v.is_finite()).unwrap_or(default)
+    params
+        .get(index)
+        .copied()
+        .filter(|v| v.is_finite())
+        .unwrap_or(default)
 }
 
 /// Synthesize a packed 4-plane RGBA8 PBR texture packet (`[baseColor | normal | orm | coat]`).
@@ -249,10 +260,12 @@ pub fn bake_material_packet(
                     } else {
                         0.0
                     };
-                    let structural_edge = clamp01(top_edge.max(bottom_edge).max(u_edge * 0.7) + rib_band);
+                    let structural_edge =
+                        clamp01(top_edge.max(bottom_edge).max(u_edge * 0.7) + rib_band);
 
                     let scratch_h = tile_ridged_2d(u, v, 4, 24, 2, seed.wrapping_add(311));
-                    let scratch_d = tile_ridged_2d(u + v * 0.35, v, 10, 18, 2, seed.wrapping_add(419));
+                    let scratch_d =
+                        tile_ridged_2d(u + v * 0.35, v, 10, 18, 2, seed.wrapping_add(419));
                     let scratch_mask = scratch_amt
                         * clamp01(
                             smooth_range(0.76, 0.94, scratch_h) * 0.85
@@ -265,7 +278,8 @@ pub fn bake_material_packet(
                     let chip_thresh = 0.28 + p_thick * 0.58;
                     let chipped = smooth_range(chip_thresh - 0.07, chip_thresh + 0.06, wear_field);
                     let primer_rim =
-                        smooth_range(chip_thresh - 0.14, chip_thresh - 0.04, wear_field) * (1.0 - chipped);
+                        smooth_range(chip_thresh - 0.14, chip_thresh - 0.04, wear_field)
+                            * (1.0 - chipped);
 
                     let rust_noise = tile_fbm_2d(u, v, 6, 6, 3, seed.wrapping_add(577));
                     let rust_pits = tile_worley_2d(u, v, 14, 14, seed.wrapping_add(641));
@@ -286,12 +300,15 @@ pub fn bake_material_packet(
                     let streak_col = tile_fbm_2d(u, v * 0.25, 22, 3, 2, seed.wrapping_add(733));
                     let top_source = smooth_range(0.35, 0.98, v);
                     let streak_gate = smooth_range(0.56, 0.84, streak_col) * top_source;
-                    let rust_streak = clamp01(streak_gate * streak_amt * (0.35 + 0.65 * rust_amt) * 0.85);
+                    let rust_streak =
+                        clamp01(streak_gate * streak_amt * (0.35 + 0.65 * rust_amt) * 0.85);
                     let rust_final = clamp01(rust_base.max(rust_streak * 0.75));
 
                     let dust_noise = tile_fbm_2d(u, v, 5, 5, 2, seed.wrapping_add(881));
                     let dust_mask = clamp01(
-                        dust_amt * (0.28 + 0.45 * top_edge + 0.55 * bottom_zone) * (0.45 + 0.8 * dust_noise),
+                        dust_amt
+                            * (0.28 + 0.45 * top_edge + 0.55 * bottom_zone)
+                            * (0.45 + 0.8 * dust_noise),
                     );
 
                     let rain_col = tile_fbm_2d(u, v * 0.2, 18, 2, 2, seed.wrapping_add(997));
@@ -374,7 +391,8 @@ pub fn bake_material_packet(
                     let orange_peel = (micro - 0.5) * 0.06 * (1.0 - chipped);
                     let rust_relief = rust_final * ((1.0 - rust_pits) * 0.28 - 0.12);
                     let scratch_groove = -scratch_mask * 0.24;
-                    height[p] = clamp01(0.5 + paint_step + orange_peel + rust_relief + scratch_groove);
+                    height[p] =
+                        clamp01(0.5 + paint_step + orange_peel + rust_relief + scratch_groove);
 
                     base_color[o] = to_byte(r);
                     base_color[o + 1] = to_byte(g);
@@ -422,7 +440,8 @@ pub fn bake_material_packet(
                     let mut r = clamp01(base_r * crystal * (1.0 - wear_amt * 0.14 * smudge));
                     let mut g = clamp01(base_g * crystal * (1.0 - wear_amt * 0.14 * smudge));
                     let mut b = clamp01(base_b * crystal * (1.0 - wear_amt * 0.14 * smudge));
-                    let mut roughness = clamp01(0.28 + 0.22 * wear_amt * smudge + 0.12 * (1.0 - spangle));
+                    let mut roughness =
+                        clamp01(0.28 + 0.22 * wear_amt * smudge + 0.12 * (1.0 - spangle));
                     let mut metalness = clamp01(0.92 - 0.14 * wear_amt * smudge);
                     let mut ao = clamp01(0.96 - 0.1 * smudge);
 
@@ -442,7 +461,8 @@ pub fn bake_material_packet(
                         g *= darken;
                         b *= darken;
                     }
-                    height[p] = clamp01(0.5 + (grain - 0.5) * 0.12 + spangle * 0.08 - rust_mask * 0.14);
+                    height[p] =
+                        clamp01(0.5 + (grain - 0.5) * 0.12 + spangle * 0.08 - rust_mask * 0.14);
 
                     base_color[o] = to_byte(r);
                     base_color[o + 1] = to_byte(g);
@@ -477,7 +497,11 @@ pub fn bake_material_packet(
                     let pores = tile_worley_2d(u, v, 18, 18, seed.wrapping_add(163));
                     let crack_ridge = tile_ridged_2d(u, v, 5, 5, 2, seed.wrapping_add(271));
                     let crack_mask = crack_amt * smooth_range(0.86, 0.96, crack_ridge);
-                    let joint = if joint_v || u < 0.012 || (1.0 - u) < 0.012 { 0.75 } else { 0.0 };
+                    let joint = if joint_v || u < 0.012 || (1.0 - u) < 0.012 {
+                        0.75
+                    } else {
+                        0.0
+                    };
                     let puddle = if wet_amt > 0.001 {
                         clamp01(smooth_range(
                             0.58 - wet_amt * 0.42,
@@ -489,8 +513,8 @@ pub fn bake_material_packet(
                     };
                     let damp = clamp01(puddle.max(wet_amt * 0.45));
 
-                    let shade =
-                        0.85 + 0.24 * macro_n + (aggregate - 0.5) * 0.12 - grime_amt * 0.22 * (1.0 - macro_n);
+                    let shade = 0.85 + 0.24 * macro_n + (aggregate - 0.5) * 0.12
+                        - grime_amt * 0.22 * (1.0 - macro_n);
                     let factor = shade * (1.0 - crack_mask * 0.55) * (1.0 - joint * 0.5);
                     let mut r = clamp01(base_r * factor);
                     let mut g = clamp01(base_g * factor);
@@ -537,18 +561,29 @@ pub fn bake_material_packet(
                 let v = y as f32 * inv_size;
                 let plank_idx = (v * planks_f).floor() as i32;
                 let plank_frac = v * planks_f - plank_idx as f32;
-                let seam = if plank_frac < 0.045 || plank_frac > 0.955 { 1.0 } else { 0.0 };
-                let plank_shift =
-                    tile_value_noise_2d(plank_idx as f32 / planks_f, 0.25, planks, 1, seed.wrapping_add(31));
+                let seam = if plank_frac < 0.045 || plank_frac > 0.955 {
+                    1.0
+                } else {
+                    0.0
+                };
+                let plank_shift = tile_value_noise_2d(
+                    plank_idx as f32 / planks_f,
+                    0.25,
+                    planks,
+                    1,
+                    seed.wrapping_add(31),
+                );
                 for x in 0..size {
                     let u = x as f32 * inv_size;
                     let p = y * size + x;
                     let o = p * 4;
-                    let fiber = tile_fbm_2d(u + plank_shift, v * 3.5, 4, 24, 3, seed.wrapping_add(67));
+                    let fiber =
+                        tile_fbm_2d(u + plank_shift, v * 3.5, 4, 24, 3, seed.wrapping_add(67));
                     let rings = 0.5 + 0.5 * ((v * 22.0 + fiber * 3.2) * PI).sin();
                     let scuff = tile_fbm_2d(u, v, 6, 6, 2, seed.wrapping_add(131));
-                    let tone =
-                        (0.78 + 0.28 * plank_shift) * (0.85 + 0.22 * rings) * (1.0 - wear_amt * 0.18 * scuff);
+                    let tone = (0.78 + 0.28 * plank_shift)
+                        * (0.85 + 0.22 * rings)
+                        * (1.0 - wear_amt * 0.18 * scuff);
                     let factor = tone * (1.0 - seam * 0.65);
                     let mut r = clamp01(base_r * factor);
                     let mut g = clamp01(base_g * factor);
@@ -683,7 +718,9 @@ pub fn bake_material_packet(
                     let fracture = tile_worley_2d(u, v, 8, 8, seed.wrapping_add(89));
                     let micro = tile_fbm_2d(u, v, 24, 24, 2, seed.wrapping_add(173));
                     let crevice = smooth_range(0.28, 0.02, fracture);
-                    let moss = clamp01(moss_amt * smooth_range(0.42, 0.78, strata) * smooth_range(0.35, 0.85, v));
+                    let moss = clamp01(
+                        moss_amt * smooth_range(0.42, 0.78, strata) * smooth_range(0.35, 0.85, v),
+                    );
                     let tide_wet = clamp01(wet_amt * (smooth_range(0.55, 0.0, v) * 0.85 + 0.25));
                     let shade = 0.72 + 0.36 * strata + (micro - 0.5) * 0.18 - crevice * 0.35;
                     let mut r = clamp01(lerp(base_r * shade, 0.18, moss));
@@ -698,7 +735,9 @@ pub fn bake_material_packet(
                         b *= darken;
                         roughness = lerp(roughness, 0.12, tide_wet * 0.78);
                     }
-                    height[p] = clamp01(0.5 + (strata - 0.5) * 0.32 - crevice * 0.32 + (micro - 0.5) * 0.12);
+                    height[p] = clamp01(
+                        0.5 + (strata - 0.5) * 0.32 - crevice * 0.32 + (micro - 0.5) * 0.12,
+                    );
                     base_color[o] = to_byte(r);
                     base_color[o + 1] = to_byte(g);
                     base_color[o + 2] = to_byte(b);
@@ -821,11 +860,13 @@ impl BakedArchive {
             if cursor + 20 > bytes.len() {
                 return Err("Truncated TFORGE1 entry header");
             }
-            let key_len = u32::from_le_bytes(bytes[cursor..cursor + 4].try_into().unwrap()) as usize;
+            let key_len =
+                u32::from_le_bytes(bytes[cursor..cursor + 4].try_into().unwrap()) as usize;
             let preset = u32::from_le_bytes(bytes[cursor + 4..cursor + 8].try_into().unwrap());
             let resolution = u32::from_le_bytes(bytes[cursor + 8..cursor + 12].try_into().unwrap());
             let seed = u32::from_le_bytes(bytes[cursor + 12..cursor + 16].try_into().unwrap());
-            let pkt_len = u32::from_le_bytes(bytes[cursor + 16..cursor + 20].try_into().unwrap()) as usize;
+            let pkt_len =
+                u32::from_le_bytes(bytes[cursor + 16..cursor + 20].try_into().unwrap()) as usize;
             cursor += 20;
             if !(32..=1024).contains(&resolution) {
                 return Err("Invalid TFORGE1 entry resolution");
@@ -876,7 +917,9 @@ mod tests {
             PRESET_PAINTED_STEEL,
             64,
             123,
-            &[0.14, 0.35, 0.51, 0.72, 0.35, 0.55, 0.2, 0.45, 0.18, 0.95, 1.0],
+            &[
+                0.14, 0.35, 0.51, 0.72, 0.35, 0.55, 0.2, 0.45, 0.18, 0.95, 1.0,
+            ],
         )
         .unwrap();
 
@@ -900,10 +943,22 @@ mod tests {
     fn tforge1_binary_archive_round_trips_and_validates() {
         let mut archive = BakedArchive::default();
         archive
-            .push_baked("material:asphalt", PRESET_ASPHALT, 32, 77, &[0.18, 0.19, 0.21, 0.4, 0.3, 0.6])
+            .push_baked(
+                "material:asphalt",
+                PRESET_ASPHALT,
+                32,
+                77,
+                &[0.18, 0.19, 0.21, 0.4, 0.3, 0.6],
+            )
             .unwrap();
         archive
-            .push_baked("material:rock", PRESET_ROCK, 32, 88, &[0.38, 0.36, 0.33, 0.25, 0.5])
+            .push_baked(
+                "material:rock",
+                PRESET_ROCK,
+                32,
+                88,
+                &[0.38, 0.36, 0.33, 0.25, 0.5],
+            )
             .unwrap();
         let bytes = archive.to_bytes();
         let decoded = BakedArchive::from_bytes(&bytes).unwrap();

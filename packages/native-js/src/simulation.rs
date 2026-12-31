@@ -84,7 +84,10 @@ fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
             move |preset: u32, resolution: u32, seed: u32, params: TypedArray<'js, f32>| {
                 let ctx = params.ctx().clone();
                 if params.as_raw().is_none() {
-                    return Err(Exception::throw_message(&ctx, "Detached forge material params"));
+                    return Err(Exception::throw_message(
+                        &ctx,
+                        "Detached forge material params",
+                    ));
                 }
                 let packet =
                     tide3d::forge::bake_material_packet(preset, resolution, seed, params.as_ref())
