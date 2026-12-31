@@ -500,9 +500,10 @@ test('a direct pose survives mixed publication and retires on residual setter fa
   node.position.x = 5;
 });
 
-test('Web publishes one retained local matrix batch per observed revision with no TRS reads', async (t) => {
-  const { updateWebWorld } = await import('./pose-matrices.js');
+test('Web shares retained local matrices from Wasm memory with zero copies and survives memory.grow', async (t) => {
+  const { updateWebWorld, isFreshWebPose } = await import('./pose-matrices.js');
   const write = t.mock.method(BehaviorGraph.prototype, 'writePoseMatrices');
+  const ptr = t.mock.method(BehaviorGraph.prototype, 'poseMatricesPtr');
   const read = t.mock.method(BehaviorGraph.prototype, 'readPose');
   const root = new Group(), branch = new Group(), a = new Mesh(), b = new Group();
   root.add(a, branch);
@@ -524,9 +525,12 @@ test('Web publishes one retained local matrix batch per observed revision with n
   graph.update(0.2);
   graph.update(1.5);
   assert.equal(write.mock.callCount(), 0);
-  assert.deepEqual(draw(), { poseResolved: 2, poseChanged: 2, poseMatrixBytes: 256 });
-  assert.equal(write.mock.callCount(), 1);
+  assert.equal(ptr.mock.callCount(), 0);
+  assert.deepEqual(draw(), { poseResolved: 2, poseChanged: 2, poseMatrixBytes: 0 });
+  assert.equal(write.mock.callCount(), 0);
+  assert.equal(ptr.mock.callCount(), 1);
   assert.equal(read.mock.callCount(), 0);
+  assert.equal(isFreshWebPose(a), true);
   assert.strictEqual(elements, a.matrix.elements);
   assert.equal(elements[12], 1.5);
   assert.equal(b.matrixWorld.elements[12], 8.5);
@@ -536,21 +540,72 @@ test('Web publishes one retained local matrix batch per observed revision with n
   elements[12] = 99;
   assert.equal(draw().poseChanged, 1);
   assert.equal(elements[12], 1.5);
+  // Growing Wasm memory detaches the previous ArrayBuffer; both matrix and
+  // pose-value views must rebind cleanly without throwing or losing values.
+  const sim = new Simulation();
+  const probe = sim.createBehaviorGraph(new Float64Array([1, 0, 1, 0, 0]), new Uint32Array([0]));
+  const memory = probe.poseMemory();
+  probe.free();
+  sim.free();
+  memory.grow(1);
   branch.add(a);
   graph.update(0.25);
   assert.equal(a.getWorldPosition(new Vector3()).x, 7.25);
   assert.equal(draw().poseMatrixBytes, 0);
-  assert.equal(write.mock.callCount(), 2);
+  assert.equal(ptr.mock.callCount(), 2);
   assert.equal(read.mock.callCount(), 0);
   assert.equal(alias.x, 0.25);
   assert.equal(graph.poseReads, 1);
+  memory.grow(1);
+  graph.update(0.75);
+  assert.equal(alias.x, 0.75);
+  assert.equal(graph.poseReads, 2);
+  assert.equal(read.mock.callCount(), 0);
   assert.throws(() => { alias.z = 42; }, /TIDE_TRANSFORM_OWNER/);
   graph.dispose();
   assert.strictEqual(a.updateMatrix, original);
   assert.strictEqual(alias, a.position);
+  assert.equal(isFreshWebPose(a), false);
   alias.x = 1;
   assert.equal(draw().poseResolved, 0);
   assert.equal(a.matrixWorld.elements[12], 8);
+});
+
+test('Web falls back to writePoseMatrices when direct Wasm memory is unavailable', async (t) => {
+  const { updateWebWorld } = await import('./pose-matrices.js');
+  const saved = globalThis.__tideHost;
+  t.after(() => { globalThis.__tideHost = saved; });
+  let writes = 0;
+  let current = 0;
+  globalThis.__tideHost = {
+    createSimulation: () => ({
+      createBehaviorGraph: () => ({
+        configurePoses: () => new Uint32Array([9]),
+        update(time) {
+          current = time;
+          return new Float64Array([2, 1, 1, 1]);
+        },
+        readPose: () => Float64Array.from([current, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1]),
+        writePoseMatrices(out) {
+          writes++;
+          out.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, current, 0, 0, 1]);
+        },
+        free() {},
+      }),
+    }),
+  };
+  const root = new Group(), mesh = new Mesh();
+  root.add(mesh);
+  const graph = new SceneBehavior(({ time, transform }) => {
+    transform(mesh, { position: { x: time } });
+  });
+  graph.update(4.5);
+  const stats = { poseResolved: 0, poseChanged: 0, poseMatrixBytes: 0 };
+  updateWebWorld(root, stats);
+  assert.deepEqual(stats, { poseResolved: 1, poseChanged: 1, poseMatrixBytes: 128 });
+  assert.equal(writes, 1);
+  assert.equal(mesh.matrixWorld.elements[12], 4.5);
+  graph.dispose();
 });
 
 test('Web leaves manual, pivoted and custom local composition under script control', () => {

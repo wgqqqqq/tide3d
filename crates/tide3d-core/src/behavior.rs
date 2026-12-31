@@ -81,7 +81,9 @@ pub struct BehaviorGraph {
     outputs: Vec<usize>,
     input_count: usize,
     sources: Vec<(usize, Option<usize>)>,
-    consumers: Vec<Vec<Consumer>>,
+    // Flat CSR adjacency avoids one heap allocation per expression node.
+    consumer_offsets: Vec<u32>,
+    consumers: Vec<Consumer>,
     values: Vec<[f64; 1]>,
     initialized: bool,
     queue: Pending,
@@ -99,15 +101,36 @@ impl BehaviorGraph {
         if outputs.is_empty() {
             return Err("Expected at least one behavior output");
         }
-        let mut consumers = vec![Vec::new(); ops.len()];
-        let width = TransformOp::validate(&ops, &outputs, |source, target| {
-            consumers[source].push(Consumer::Node(target));
+        let mut counts = vec![0u32; ops.len()];
+        let width = TransformOp::validate(&ops, &outputs, |source, _| {
+            counts[source] += 1;
         })?;
         if width > input_count {
             return Err("Behavior input index out of bounds");
         }
+        for &node in &outputs {
+            counts[node] += 1;
+        }
+        let mut consumer_offsets = Vec::with_capacity(ops.len() + 1);
+        let mut total = 0u32;
+        for &c in &counts {
+            consumer_offsets.push(total);
+            total = total
+                .checked_add(c)
+                .ok_or("Behavior consumer table overflow")?;
+        }
+        consumer_offsets.push(total);
+        let mut write = consumer_offsets[..ops.len()].to_vec();
+        let mut consumers = vec![Consumer::Node(0); total as usize];
+        let _ = TransformOp::validate(&ops, &outputs, |source, target| {
+            let at = write[source] as usize;
+            consumers[at] = Consumer::Node(target);
+            write[source] += 1;
+        });
         for (index, &node) in outputs.iter().enumerate() {
-            consumers[node].push(Consumer::Output(index));
+            let at = write[node] as usize;
+            consumers[at] = Consumer::Output(index);
+            write[node] += 1;
         }
         let sources = ops
             .iter()
@@ -120,11 +143,12 @@ impl BehaviorGraph {
             .collect();
         Ok(Self {
             values: vec![[0.]; ops.len()],
-            queue: Pending::new(ops.len()),
+            queue: Pending::new(if ops.len() <= 64 { 0 } else { ops.len() }),
             ops,
             outputs,
             input_count,
             sources,
+            consumer_offsets,
             consumers,
             initialized: false,
             undo: Vec::new(),
@@ -177,41 +201,85 @@ impl BehaviorGraph {
             });
         }
 
-        // Source nodes have no incoming edges. With strictly backward
-        // references a min-heap visits all changed parents before a child,
-        // even on reconverging paths of different lengths.
-        for &(node, column) in &self.sources {
-            let next = column.map_or(time, |c| inputs[c]);
-            if next.to_bits() != self.values[node][0].to_bits() {
-                self.queue.insert(node);
-            }
-        }
-        let mut evaluated_nodes = 0;
-        while let Some(i) = self.queue.pop() {
-            evaluated_nodes += 1;
-            let [value] = self.ops[i].evaluate(&self.values, time, |c| [inputs[c]]);
-            if !value.is_finite() {
-                for (node, previous) in self.undo.drain(..) {
-                    self.values[node] = [previous];
-                }
-                self.queue.clear();
-                return Err("Non-finite behavior result");
-            }
-            let [old] = self.values[i];
-            if old.to_bits() == value.to_bits() {
-                continue;
-            }
-            self.undo.push((i, old));
-            self.values[i] = [value];
-            for &target in &self.consumers[i] {
-                match target {
-                    Consumer::Node(j) => self.queue.insert(j),
-                    Consumer::Output(index) => self.changes.push((index, value)),
+        let evaluated_nodes = if self.ops.len() <= 64 {
+            // Small graphs fit in one machine word and skip the block heap.
+            let mut pending = 0u64;
+            for &(node, column) in &self.sources {
+                let next = column.map_or(time, |c| inputs[c]);
+                if next.to_bits() != self.values[node][0].to_bits() {
+                    pending |= 1u64 << node;
                 }
             }
-        }
+            let mut evaluated = 0;
+            while pending != 0 {
+                let i = pending.trailing_zeros() as usize;
+                pending &= pending - 1;
+                evaluated += 1;
+                let [value] = self.ops[i].evaluate(&self.values, time, |c| [inputs[c]]);
+                if !value.is_finite() {
+                    for (node, previous) in self.undo.drain(..) {
+                        self.values[node] = [previous];
+                    }
+                    return Err("Non-finite behavior result");
+                }
+                let [old] = self.values[i];
+                if old.to_bits() == value.to_bits() {
+                    continue;
+                }
+                self.undo.push((i, old));
+                self.values[i] = [value];
+                let start = self.consumer_offsets[i] as usize;
+                let end = self.consumer_offsets[i + 1] as usize;
+                for &target in &self.consumers[start..end] {
+                    match target {
+                        Consumer::Node(j) => pending |= 1u64 << j,
+                        Consumer::Output(index) => self.changes.push((index, value)),
+                    }
+                }
+            }
+            evaluated
+        } else {
+            // Source nodes have no incoming edges. With strictly backward
+            // references a min-heap visits all changed parents before a child,
+            // even on reconverging paths of different lengths.
+            for &(node, column) in &self.sources {
+                let next = column.map_or(time, |c| inputs[c]);
+                if next.to_bits() != self.values[node][0].to_bits() {
+                    self.queue.insert(node);
+                }
+            }
+            let mut evaluated = 0;
+            while let Some(i) = self.queue.pop() {
+                evaluated += 1;
+                let [value] = self.ops[i].evaluate(&self.values, time, |c| [inputs[c]]);
+                if !value.is_finite() {
+                    for (node, previous) in self.undo.drain(..) {
+                        self.values[node] = [previous];
+                    }
+                    self.queue.clear();
+                    return Err("Non-finite behavior result");
+                }
+                let [old] = self.values[i];
+                if old.to_bits() == value.to_bits() {
+                    continue;
+                }
+                self.undo.push((i, old));
+                self.values[i] = [value];
+                let start = self.consumer_offsets[i] as usize;
+                let end = self.consumer_offsets[i + 1] as usize;
+                for &target in &self.consumers[start..end] {
+                    match target {
+                        Consumer::Node(j) => self.queue.insert(j),
+                        Consumer::Output(index) => self.changes.push((index, value)),
+                    }
+                }
+            }
+            evaluated
+        };
         self.undo.clear();
-        self.changes.sort_unstable_by_key(|&(i, _)| i);
+        if !self.changes.is_sorted_by_key(|&(i, _)| i) {
+            self.changes.sort_unstable_by_key(|&(i, _)| i);
+        }
         Ok(BehaviorUpdate {
             evaluated_nodes,
             changes: &self.changes,

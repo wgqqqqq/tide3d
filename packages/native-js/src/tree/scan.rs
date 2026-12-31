@@ -9,6 +9,7 @@ use tide3d_three::behavior;
 pub(super) struct Scanner {
     tree: TransformTree,
     ids: Vec<Option<u32>>,
+    immutable_id: Vec<bool>,
     slots: HashMap<u32, usize>,
     topology: u64,
     stamps: Vec<[u64; 2]>,
@@ -20,9 +21,11 @@ pub(super) struct Scanner {
     // Each scanner compares its own last publication, so a second renderer or
     // several simulation steps between draws cannot consume another view's edits.
     links: Vec<(usize, u32)>,
+    link_revisions: Vec<u64>,
     edits: Vec<(usize, Transform)>,
     work: Vec<usize>,
     marks: Vec<u64>,
+    js_touched: Vec<u64>,
 }
 
 // Short edit lists are cheaper to sort directly. At higher occupancy
@@ -116,52 +119,72 @@ impl Scanner {
         self.edits.clear();
         self.work.clear();
         let n = self.previous.len();
-        let atom = |name| Atom::from_str(ctx.clone(), name);
-        let id = atom("id")?;
-        let trs = LocalFields::new(&ctx)?;
+        let words = n.div_ceil(64);
+        self.js_touched.resize(words, 0);
+        self.js_touched.fill(0);
         for index in dirty.iter::<usize>() {
             let i = index?;
             if i >= n {
                 return Ok(None);
             }
+            self.js_touched[i / 64] |= 1u64 << (i % 64);
             self.work.push(i);
         }
         schedule(&mut self.work, &mut self.marks, n);
+        let mut trs = None;
         // Both sources are in slot order. A public matrix update can touch a
         // linked slot too. Publish that matrix but never read its JS local TRS.
         let mut dirty_slots = self.work.iter().copied().peekable();
-        let mut links = self.links.iter().copied().peekable();
         let mut pose_changed = 0;
-        loop {
-            let next = dirty_slots.peek().copied().unwrap_or(n);
-            if let Some((i, handle)) = links.next_if(|&(slot, _)| slot <= next) {
-                dirty_slots.next_if_eq(&i);
-                let Some(mut pose) = behavior::pose(handle) else {
-                    return Ok(None);
-                };
-                pose.parent = self.previous[i].parent;
-                if !same(&pose, &self.previous[i]) {
-                    self.edits.push((i, pose));
-                    pose_changed += 1;
-                }
-            } else if let Some(i) = dirty_slots.next() {
-                let node: Object = nodes.get(i)?;
-                let pose = trs.read(&node, self.previous[i].parent)?;
-                if !same(&pose, &self.previous[i]) {
-                    if !finite(&pose) {
-                        return Ok(None);
+        let mut link_idx = 0;
+        let resolved = behavior::with_poses(|poses| -> Result<bool> {
+            loop {
+                let next = dirty_slots.peek().copied().unwrap_or(n);
+                if let Some(&(i, handle)) =
+                    self.links.get(link_idx).filter(|&&(slot, _)| slot <= next)
+                {
+                    let slot_idx = link_idx;
+                    link_idx += 1;
+                    dirty_slots.next_if_eq(&i);
+                    let Some((mut pose, rev)) = poses.get(handle) else {
+                        return Ok(false);
+                    };
+                    if rev != self.link_revisions[slot_idx] {
+                        self.link_revisions[slot_idx] = rev;
+                        pose.parent = self.previous[i].parent;
+                        if !same(&pose, &self.previous[i]) {
+                            self.edits.push((i, pose));
+                            pose_changed += 1;
+                        }
                     }
-                    self.edits.push((i, pose));
+                } else if let Some(i) = dirty_slots.next() {
+                    let fields = match &trs {
+                        Some(f) => f,
+                        None => trs.insert(LocalFields::new(&ctx)?),
+                    };
+                    let node: Object = nodes.get(i)?;
+                    let pose = fields.read(&node, self.previous[i].parent)?;
+                    if !same(&pose, &self.previous[i]) {
+                        if !finite(&pose) {
+                            return Ok(false);
+                        }
+                        self.edits.push((i, pose));
+                    }
+                } else {
+                    break;
                 }
-            } else {
-                break;
             }
+            Ok(true)
+        })?;
+        if !resolved {
+            return Ok(None);
         }
         for slot in exposed.iter::<usize>() {
             let slot = slot?;
             if slot >= n {
                 return Ok(None);
             }
+            self.js_touched[slot / 64] |= 1u64 << (slot % 64);
             self.work.push(slot);
         }
         self.tree
@@ -172,26 +195,54 @@ impl Scanner {
         }
         self.work.extend_from_slice(self.tree.changed());
         let dense = schedule(&mut self.work, &mut self.marks, n);
-        let matrices = MatrixAccess::new(&ctx)?;
-        let needs = atom("matrixWorldNeedsUpdate")?;
-        let local = atom("matrix")?;
-        let world = atom("matrixWorld")?;
+        let mut js_access: Option<(
+            Atom<'js>,
+            Atom<'js>,
+            Atom<'js>,
+            Atom<'js>,
+            MatrixAccess<'js>,
+        )> = None;
         let mut totals = Totals {
             // The tree compared these elements before replacing its matrices.
             checks: 16 * (self.edits.len() + self.tree.changed().len()),
             ..Default::default()
         };
         for &i in &self.work {
+            let changes = self.tree.matrix_changes(i).unwrap();
+            let pending = &mut self.pending[i];
+            // A node with a non-writable, non-configurable id, no JS-side
+            // dirty/exposed touch, and both matrices already deferred can
+            // coalesce completely in Rust with zero QuickJS API calls.
+            if self.immutable_id[i]
+                && (self.js_touched[i / 64] & (1u64 << (i % 64))) == 0
+                && let [Some(local_cell), Some(world_cell)] = pending
+                && local_cell.is_active()
+                && world_cell.is_active()
+            {
+                local_cell.merge(self.tree.local(i).unwrap(), changes.local);
+                world_cell.merge(self.tree.world(i).unwrap(), changes.world);
+                totals.deferred +=
+                    (changes.local.count_ones() + changes.world.count_ones()) as usize;
+                continue;
+            }
+            let (id, needs, local, world, matrices) = match &js_access {
+                Some(a) => a,
+                None => js_access.insert((
+                    Atom::from_str(ctx.clone(), "id")?,
+                    Atom::from_str(ctx.clone(), "matrixWorldNeedsUpdate")?,
+                    Atom::from_str(ctx.clone(), "matrix")?,
+                    Atom::from_str(ctx.clone(), "matrixWorld")?,
+                    MatrixAccess::new(&ctx)?,
+                )),
+            };
             let node: Object = nodes.get(i)?;
             if self.ids[i].map(f64::from) != node.get::<_, Value>(id.clone())?.as_number() {
                 return Ok(None);
             }
-            let changes = self.tree.matrix_changes(i).unwrap();
             let tags = &mut self.stamps[i];
-            let pending = &mut self.pending[i];
             for (j, (key, expected, mask)) in [
-                (&local, self.tree.local(i).unwrap(), changes.local),
-                (&world, self.tree.world(i).unwrap(), changes.world),
+                (local, self.tree.local(i).unwrap(), changes.local),
+                (world, self.tree.world(i).unwrap(), changes.world),
             ]
             .into_iter()
             .enumerate()
@@ -304,15 +355,21 @@ impl Scanner {
             return Ok(None);
         }
         let id = atom("id")?;
+        let object_ctor: Object = ctx.globals().get("Object")?;
+        let get_descriptor: Function = object_ctor.get("getOwnPropertyDescriptor")?;
+        let writable_atom = atom("writable")?;
+        let configurable_atom = atom("configurable")?;
         let matrices = MatrixAccess::new(&ctx)?;
         let matrix = atom("matrix")?;
         let world = atom("matrixWorld")?;
         let needs = atom("matrixWorldNeedsUpdate")?;
         let get = |obj: &Object<'js>, k: &Atom<'js>| obj.get::<_, Value>(k.clone());
         self.links.clear();
+        self.link_revisions.clear();
         let mut pose_changed = 0;
         let mut pending = vec![(scene, None)];
         let mut ids = Vec::with_capacity(self.ids.len());
+        let mut immutable_id = Vec::with_capacity(self.ids.len());
         let mut nodes = Vec::with_capacity(self.previous.len());
         let deferred = Array::new(ctx.clone())?;
         let mut count = 0;
@@ -321,74 +378,97 @@ impl Scanner {
         let skins = Array::new(ctx.clone())?;
         let mut nskins = 0;
         self.edits.clear();
-        while let Some((node, up)) = pending.pop() {
-            let method = get(&node, &world_update)?;
-            let is_skin = skin
-                .as_ref()
-                .is_some_and(|s| s.is_function() && *s == method);
-            if (method != ordinary && !is_skin)
-                || get(&node, &update)? != compose
-                || get(&node, &auto)?.as_bool() != Some(true)
-                || get(&node, &auto_world)?.as_bool() != Some(true)
-                || !get(&node, &pivot)?.is_null()
-            {
-                if up.is_none() {
-                    return Ok(None);
+        let scanned = behavior::with_poses(|poses| -> Result<bool> {
+            while let Some((node, up)) = pending.pop() {
+                let method = get(&node, &world_update)?;
+                let is_skin = skin
+                    .as_ref()
+                    .is_some_and(|s| s.is_function() && *s == method);
+                if (method != ordinary && !is_skin)
+                    || get(&node, &update)? != compose
+                    || get(&node, &auto)?.as_bool() != Some(true)
+                    || get(&node, &auto_world)?.as_bool() != Some(true)
+                    || !get(&node, &pivot)?.is_null()
+                {
+                    if up.is_none() {
+                        return Ok(false);
+                    }
+                    deferred.set(count, node)?;
+                    count += 1;
+                    continue;
                 }
-                deferred.set(count, node)?;
-                count += 1;
-                continue;
-            }
-            if is_skin {
-                skins.set(nskins, node.clone())?;
-                nskins += 1;
-            }
-            let slot = nodes.len();
-            ids.push(
-                get(&node, &id)?
+                if is_skin {
+                    skins.set(nskins, node.clone())?;
+                    nskins += 1;
+                }
+                let slot = nodes.len();
+                let node_id = get(&node, &id)?
                     .as_number()
                     .filter(|n| *n == *n as u32 as f64)
-                    .map(|n| n as u32),
-            );
-            // Attach/detach invalidates the SDK's owner, so every traversal
-            // (including a reparent with unchanged ids) rebinds by slot.
-            let handle = get(&node, &link)?.as_number();
-            let pose = if let Some(key) = handle {
-                let id = key as u32;
-                if id == 0 || key != id as f64 {
-                    return Ok(None);
-                }
-                let Some(mut pose) = behavior::pose(id) else {
-                    return Ok(None);
+                    .map(|n| n as u32);
+                ids.push(node_id);
+                let locked = if node_id.is_some() {
+                    let desc: Value = get_descriptor.call((node.clone(), "id"))?;
+                    desc.into_object().is_some_and(|d| {
+                        d.get::<_, Value>(writable_atom.clone())
+                            .ok()
+                            .and_then(|v| v.as_bool())
+                            == Some(false)
+                            && d.get::<_, Value>(configurable_atom.clone())
+                                .ok()
+                                .and_then(|v| v.as_bool())
+                                == Some(false)
+                    })
+                } else {
+                    false
                 };
-                self.links.push((slot, id));
-                pose.parent = up;
-                pose
-            } else {
-                trs.read(&node, up)?
-            };
-            if !self.previous.get(slot).is_some_and(|old| same(old, &pose)) {
-                if !finite(&pose) {
-                    return Ok(None);
+                immutable_id.push(locked);
+                // Attach/detach invalidates the SDK's owner, so every traversal
+                // (including a reparent with unchanged ids) rebinds by slot.
+                let handle = get(&node, &link)?.as_number();
+                let pose = if let Some(key) = handle {
+                    let id = key as u32;
+                    if id == 0 || key != id as f64 {
+                        return Ok(false);
+                    }
+                    let Some((mut pose, rev)) = poses.get(id) else {
+                        return Ok(false);
+                    };
+                    self.links.push((slot, id));
+                    self.link_revisions.push(rev);
+                    pose.parent = up;
+                    pose
+                } else {
+                    trs.read(&node, up)?
+                };
+                if !self.previous.get(slot).is_some_and(|old| same(old, &pose)) {
+                    if !finite(&pose) {
+                        return Ok(false);
+                    }
+                    self.edits.push((slot, pose));
+                    pose_changed += usize::from(handle.is_some());
                 }
-                self.edits.push((slot, pose));
-                pose_changed += usize::from(handle.is_some());
-            }
-            let local = node.get::<_, Object>(matrix.clone())?;
-            let global = node.get::<_, Object>(world.clone())?;
-            let (Some(a), Some(b)) = (matrices.storage(&local)?, matrices.storage(&global)?) else {
-                return Ok(None);
-            };
-            let list: Array = node.get(children.clone())?;
-            let len = list.as_object().get::<_, u32>(length.clone())? as usize;
-            for index in (0..len).rev() {
-                let child: Object = list.get(index)?;
-                if get(&child, &parent)?.as_object() != Some(&node) {
-                    return Ok(None);
+                let local = node.get::<_, Object>(matrix.clone())?;
+                let global = node.get::<_, Object>(world.clone())?;
+                let (Some(a), Some(b)) = (matrices.storage(&local)?, matrices.storage(&global)?)
+                else {
+                    return Ok(false);
+                };
+                let list: Array = node.get(children.clone())?;
+                let len = list.as_object().get::<_, u32>(length.clone())? as usize;
+                for index in (0..len).rev() {
+                    let child: Object = list.get(index)?;
+                    if get(&child, &parent)?.as_object() != Some(&node) {
+                        return Ok(false);
+                    }
+                    pending.push((child, Some(slot)));
                 }
-                pending.push((child, Some(slot)));
+                nodes.push((node, a, b));
             }
-            nodes.push((node, a, b));
+            Ok(true)
+        })?;
+        if !scanned {
+            return Ok(None);
         }
         // User overrides can depend on traversal order. Validate all deferred
         // subtrees before writing a single matrix, or rerun the whole JS path.
@@ -405,6 +485,7 @@ impl Scanner {
         for &(slot, pose) in &self.edits {
             self.previous[slot] = pose;
         }
+        self.immutable_id = immutable_id;
         if ids != self.ids {
             self.topology = self.topology.wrapping_add(1);
             self.ids = ids;
@@ -591,6 +672,10 @@ struct Deferred {
 }
 
 impl Deferred {
+    fn is_active(&self) -> bool {
+        self.mask.get() != 0
+    }
+
     fn merge(&self, values: &[f64; 16], mask: u16) -> bool {
         let before = self.mask.get();
         if before == 0 {
@@ -917,6 +1002,85 @@ fn graph_links_drive_retained_render_world_without_public_trs_reads() {
                 true,
                 [1, 0, 1]
             ])
+        );
+    });
+}
+
+#[test]
+fn deferred_pose_nodes_with_immutable_id_coalesce_without_quickjs_property_reads() {
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    context.with(|ctx| {
+        super::bind(&ctx.globals()).unwrap();
+        crate::simulation::bind_renderer(&ctx.globals(), Default::default()).unwrap();
+        let result: String = ctx
+            .eval(
+                r#"
+            const graph = createSimulation().createBehaviorGraph(
+                new Float64Array([1,0, 1,0,0]), new Uint32Array([0]));
+            const [poseId] = graph.configurePoses(new Float64Array([
+                0,0,0, 0,0,0, 1,1,1, 0,0,0,1, 0,-1,-1, -1,-1,-1, -1,-1,-1
+            ]));
+            const ordinary = () => {}, compose = () => {};
+            const privateMatrix = () => {
+                const storage = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+                storage.__tidePull = null;
+                return { __tideMatrixStorage: storage };
+            };
+            let needsReads = 0;
+            function node(id, parent, watchNeeds = false) {
+                const n = {
+                    parent, children: [], pivot: null,
+                    updateMatrixWorld: ordinary, updateMatrix: compose,
+                    matrixAutoUpdate: true, matrixWorldAutoUpdate: true,
+                    position: {x:0,y:0,z:0}, scale: {x:1,y:1,z:1},
+                    quaternion: {_x:0,_y:0,_z:0,_w:1},
+                    matrix: privateMatrix(), matrixWorld: privateMatrix(),
+                };
+                Object.defineProperty(n, 'id', { value: id });
+                if (watchNeeds) {
+                    let v = false;
+                    Object.defineProperty(n, 'matrixWorldNeedsUpdate', {
+                        configurable: true,
+                        get() { needsReads++; return v; },
+                        set(next) { v = next; },
+                    });
+                }
+                if (parent) parent.children.push(n);
+                return n;
+            }
+            const root = node(1, null), driven = node(2, root, true);
+            driven.__tidePose = poseId;
+            const tree = createTransformTree();
+            const first = tree.scan(root, ordinary, compose, () => true, null, true);
+            // Frame 1 installs Deferred callbacks on both private matrices.
+            graph.update(2, new Float64Array());
+            const install = tree.delta(first.slots, [], []);
+            needsReads = 0;
+            // Frame 2 and 3 coalesce purely in Rust without reading matrixWorldNeedsUpdate.
+            graph.update(5, new Float64Array());
+            const second = tree.delta(first.slots, [], []);
+            graph.update(9, new Float64Array());
+            const third = tree.delta(first.slots, [], []);
+            const readsDuringFastPath = needsReads;
+            // Flushing the deferred world matrix yields the latest coalesced value.
+            const worldStorage = driven.matrixWorld.__tideMatrixStorage;
+            worldStorage.__tidePull(worldStorage);
+            const flushedX = worldStorage[12];
+            // A subsequent delta notices the flushed matrix and reconciles normally.
+            worldStorage.__tidePull = false;
+            graph.update(12, new Float64Array());
+            const afterFlush = tree.delta(first.slots, [], []);
+            JSON.stringify([
+                install.deferred, second.deferred, third.deferred,
+                readsDuringFastPath, flushedX, worldStorage[12], afterFlush.writes > 0, needsReads > 0
+            ])
+        "#,
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result).unwrap(),
+            serde_json::json!([2, 2, 2, 0, 9, 12, true, true])
         );
     });
 }

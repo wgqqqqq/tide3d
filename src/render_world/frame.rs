@@ -110,13 +110,17 @@ pub struct FrameChecks {
     pub winding: usize,
 }
 
+const END: usize = usize::MAX;
+
 /// A persistent, slot-bound view of one published transform tree. Pass the
 /// complete planes whenever the layout, slot mapping or either frustum changes.
 /// Empty planes reuse the last successful view and its membership order.
 #[derive(Default)]
 pub struct FrameIndex {
     views: Vec<Planes>,
-    slots: Vec<(u32, usize)>,
+    // Flat intrusive slot-to-member index for O(1) sparse change expansion.
+    heads: Vec<usize>,
+    next: Vec<usize>,
     spheres: Vec<[f64; 4]>,
     checks: FrameChecks,
     dirty: Vec<usize>,
@@ -126,7 +130,8 @@ pub struct FrameIndex {
 impl FrameIndex {
     pub fn reset(&mut self) {
         self.views.clear();
-        self.slots.clear();
+        self.heads.clear();
+        self.next.clear();
         self.spheres.clear();
         self.checks = FrameChecks::default();
         self.publication = None;
@@ -164,7 +169,7 @@ impl FrameIndex {
         views: &[Planes],
         limit: usize,
     ) -> Option<Vec<FrameChange>> {
-        if self.slots.len() != members.len() {
+        if self.next.len() != members.len() {
             self.reset();
         }
         self.checks = FrameChecks::default();
@@ -223,30 +228,45 @@ impl FrameIndex {
             };
             Some((selected, winding))
         };
-        let changes = if reuse && consecutive && tree.changed().len() <= members.len() / 4 {
+        let sparse_limit = members.len() / 2;
+        let mut use_sparse = false;
+        if reuse && consecutive && !self.next.is_empty() {
             self.dirty.clear();
-            for &slot in tree.changed() {
-                let start = self.slots.partition_point(|&(id, _)| (id as usize) < slot);
-                for &(id, index) in &self.slots[start..] {
-                    if id as usize != slot {
-                        break;
+            let mut overflow = false;
+            'slots: for &slot in tree.changed() {
+                let mut cursor = self.heads.get(slot).copied().unwrap_or(END);
+                while cursor != END {
+                    self.dirty.push(cursor);
+                    if self.dirty.len() > sparse_limit {
+                        overflow = true;
+                        break 'slots;
                     }
-                    self.dirty.push(index);
+                    cursor = self.next[cursor];
                 }
             }
-            // Each member belongs to one slot. The tree yields each slot
-            // once, even when several parents and children moved together.
-            if !self.dirty.is_sorted() {
-                self.dirty.sort_unstable();
+            if overflow {
+                self.dirty.clear();
+            } else {
+                if !self.dirty.is_sorted() {
+                    self.dirty.sort_unstable();
+                }
+                use_sparse = true;
             }
+        }
+        let changes = if use_sparse {
             update_indices(members, limit, self.dirty.iter().copied(), classify)?
         } else {
             update_indices(members, limit, 0..members.len(), classify)?
         };
-        if self.slots.is_empty() {
-            self.slots
-                .extend(members.iter().enumerate().map(|(i, m)| (m.id, i)));
-            self.slots.sort_unstable();
+        if self.next.is_empty() && !members.is_empty() {
+            self.next.resize(members.len(), END);
+            for (i, m) in members.iter().enumerate().rev() {
+                let slot = m.id as usize;
+                if slot >= self.heads.len() {
+                    self.heads.resize(slot + 1, END);
+                }
+                self.next[i] = std::mem::replace(&mut self.heads[slot], i);
+            }
         }
         self.publication = Some(world.publication);
         Some(changes)

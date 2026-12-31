@@ -175,6 +175,71 @@ impl Bridge {
         Ok(stats.bytes)
     }
 
+    /// Sync an ordinary mesh batch directly from retained Rust behavior poses
+    /// without packing or transferring 64-byte world matrices from JavaScript.
+    /// Supply an empty `parent` for identity, or 16 f64 column-major elements.
+    /// `colors` may be empty (white), 3 floats (shared tint), or `3 * poses.len()`.
+    pub fn sync_poses(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f64],
+        poses: &[u32],
+        colors: &[f32],
+    ) -> Result<usize, String> {
+        if poses.is_empty()
+            || slot >= tide3d::lighting::MAX_MATERIALS as u32
+            || (!parent.is_empty() && parent.len() != 16)
+            || (!colors.is_empty() && colors.len() != 3 && colors.len() != poses.len() * 3)
+        {
+            return Err("Invalid pose batch layout".into());
+        }
+        let root: Option<[f64; 16]> = if parent.is_empty() {
+            None
+        } else {
+            let m: [f64; 16] = parent.try_into().unwrap();
+            if !m.iter().all(|v| v.is_finite()) {
+                return Err("Invalid pose batch parent".into());
+            }
+            Some(m)
+        };
+        let uniform = if colors.is_empty() {
+            Some([255, 255, 255, slot as u8])
+        } else if colors.len() == 3 {
+            Some([
+                super::srgb(colors[0]),
+                super::srgb(colors[1]),
+                super::srgb(colors[2]),
+                slot as u8,
+            ])
+        } else {
+            None
+        };
+        let scratch = &mut self.scratch;
+        scratch.clear();
+        scratch.reserve(poses.len());
+        crate::behavior::with_poses(|lookup| {
+            let per_row = colors.as_chunks::<3>().0;
+            for (i, &handle) in poses.iter().enumerate() {
+                let local = lookup.local_matrix(handle).ok_or("Missing behavior pose")?;
+                let world = match &root {
+                    Some(p) => tide3d::transform_tree::product(p, &local),
+                    None => local,
+                };
+                let color = uniform.unwrap_or_else(|| {
+                    let [r, g, b] = per_row[i];
+                    [super::srgb(r), super::srgb(g), super::srgb(b), slot as u8]
+                });
+                scratch.push(Instance {
+                    matrix: world.map(|v| v as f32),
+                    color,
+                });
+            }
+            Ok::<_, &'static str>(())
+        })?;
+        self.sync_packed(id)
+    }
+
     /// Replace world transforms in a previously accepted ordinary draw.
     /// The renderer owns the only persistent packed copy. Never read back
     /// GPU buffers or carry tint bytes across layout or material changes.
@@ -638,6 +703,38 @@ mod tests {
         );
         bridge.remove(7);
         assert!(bridge.sync_draw_edits(7, 5, 3, 4, &[], &[]).is_err());
+        // Direct pose batch sync matches full matrix sync for identity and parented batches.
+        bridge.upload(8, vertices.as_flattened(), vec![0, 1, 2], 0, 0, vec![], 0)?;
+        let mut graph =
+            crate::behavior::BehaviorGraph::new(&[1., 0., 1., 0., 0.], &[0, 0]).unwrap();
+        let p0 = [
+            1., 2., 3., 0., 0., 0., 1., 1., 1., 0., 0., 0., 1., 0., -1., -1., -1., -1., -1., -1.,
+            -1., -1.,
+        ];
+        let mut p1 = p0;
+        p1[13] = -1.;
+        p1[17] = 1.;
+        let ids = graph.configure_poses(&[p0, p1].concat()).unwrap();
+        graph.update(4.5, &[]).unwrap();
+        let parent = [
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 10., 0., 0., 1.,
+        ];
+        let expected: Vec<f32> = ids
+            .iter()
+            .flat_map(|&id| {
+                let local = crate::behavior::pose(id).unwrap().local();
+                tide3d::transform_tree::product(&parent, &local).map(|v| v as f32)
+            })
+            .collect();
+        bridge.sync_poses(8, 2, &parent, &ids, &[0.5, 0.25, 0.75])?;
+        assert_eq!(
+            bridge.sync(8, 2, &[], &expected, &[0.5, 0.25, 0.75, 0.5, 0.25, 0.75],)?,
+            0
+        );
+        assert!(bridge.sync_poses(8, 2, &[], &[0], &[]).is_err());
+        assert!(bridge.sync_poses(8, 255, &[], &ids, &[]).is_err());
+        assert!(bridge.sync_poses(8, 2, &[1., 2.], &ids, &[]).is_err());
+        bridge.remove(8);
         Ok(())
     }
 

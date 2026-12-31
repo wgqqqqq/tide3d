@@ -613,6 +613,19 @@ impl Backend {
             .sync(id, slot, parent, transforms, colors)
             .map_err(error)
     }
+    pub fn sync_poses(
+        &mut self,
+        id: u32,
+        slot: u32,
+        parent: &[f64],
+        poses: &[u32],
+        colors: &[f32],
+    ) -> Result<usize, JsValue> {
+        self.commands
+            .edit()
+            .sync_poses(id, slot, parent, poses, colors)
+            .map_err(error)
+    }
     pub fn transform_setup(
         &mut self,
         id: u32,

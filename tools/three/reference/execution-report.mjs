@@ -33,7 +33,11 @@ for (const host of ['macos', 'web']) {
   assert.equal(diag.behavior.updates, frames + 1);
   // Source counters describe different execution paths by design. Require
   // every other pass counter (including matrix and GPU traffic) to match.
-  const traffic = rows => rows.map(({ poseResolved, poseChanged, poseMatrixBytes, ...row }) => row);
+  // On Web, direct pose batches transfer pose IDs instead of packed matrices.
+  const traffic = rows => rows.map(({ poseResolved, poseChanged, poseMatrixBytes, ...row }) => {
+    if (host === 'web') delete row.transferBytes;
+    return row;
+  });
   for (const sample of [diag, release]) {
     assert.equal(sample.behavior.render.adapter, sample.adapter);
     assert.equal(sample.passTotals.length, callsPerFrame);

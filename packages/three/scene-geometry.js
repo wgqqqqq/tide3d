@@ -1,6 +1,7 @@
 // Pack changed vertex data and update instance streams independently.
 import { BufferAttribute, DynamicDrawUsage, Vector2 } from './three.core.js';
 import { instanceSource, submitInstances, groupedSource } from './instances.js';
+import { isFreshWebPose, webPoseRevision } from './pose-matrices.js';
 import { quads } from './primitives.js';
 import { sameMatrix } from './scene-guard.js';
 import { sceneMipFlags } from './texture-sampling.js';
@@ -350,6 +351,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     images.upload(backend, batch, packed.data, packed.indices, map, counters);
     uploadedSize(batch, packed.data, packed.indices, map, mesh);
     batch.state = null;
+    batch.poseState = null;
     batch.palette = null;
     batch.geometry = stamp;
     batch.indexVersion = version(ix);
@@ -452,6 +454,7 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
     return geometry(backend, batch, mesh, material, start, count, images, counters);
   }
   batch.state = null;
+  batch.poseState = null;
   if (gpuSkin) syncPose(mesh, batch, backend, counters, restPose(mesh, data, vertices));
   else batch.palette = null;
   batch.geometry = stamp;
@@ -459,6 +462,93 @@ export function geometry(backend, batch, mesh, material, start, count, images, c
   batch.indexStart = start;
   batch.triangles = count / 3;
   return true;
+}
+
+const emptyParent = new Float64Array(0);
+
+function isIdentityMatrix(m) {
+  return (
+    m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 0 &&
+    m[4] === 0 && m[5] === 1 && m[6] === 0 && m[7] === 0 &&
+    m[8] === 0 && m[9] === 0 && m[10] === 1 && m[11] === 0 &&
+    m[12] === 0 && m[13] === 0 && m[14] === 0 && m[15] === 1
+  );
+}
+
+function trySyncPoses(backend, batch, slot, counters) {
+  const objects = batch.objects;
+  const n = objects.length;
+  const first = objects[0];
+  if (!first.__tidePose || !isFreshWebPose(first)) return -1;
+  const sharedParent = first.parent;
+  for (let i = 1; i < n; i++) {
+    const o = objects[i];
+    if (!o.__tidePose || o.parent !== sharedParent || !isFreshWebPose(o)) return -1;
+  }
+  const parentElements = sharedParent?.matrixWorld?.elements;
+  const useParent = parentElements && !isIdentityMatrix(parentElements);
+  // A 128-byte f64 parent header only saves transfer bytes when at least two
+  // objects share it (128 + 4n + 12 < 76n for n >= 2).
+  if (useParent && n < 2) return -1;
+  let poseIds = batch.poseIds;
+  let changed = batch.poseState?.slot !== slot || poseIds?.length !== n;
+  if (!poseIds || poseIds.length !== n) poseIds = batch.poseIds = new Uint32Array(n);
+  let poseRevs = batch.poseRevs;
+  if (!poseRevs || poseRevs.length !== n) poseRevs = batch.poseRevs = new Float64Array(n);
+  let uniform = true;
+  const c0 = batch.white ? white : (batch.override ?? first.material).color;
+  const r0 = Math.fround(c0.r), g0 = Math.fround(c0.g), b0 = Math.fround(c0.b);
+  if (batch.colors?.length !== n * 3) batch.colors = new Float32Array(n * 3);
+  const colors = batch.colors;
+  for (let i = 0, k = 0; i < n; i++) {
+    const o = objects[i];
+    const id = o.__tidePose;
+    const rev = webPoseRevision(o);
+    if (poseIds[i] !== id || poseRevs[i] !== rev) {
+      poseIds[i] = id;
+      poseRevs[i] = rev;
+      changed = true;
+    }
+    const c = batch.white ? white : (batch.override ?? o.material).color;
+    const r = Math.fround(c.r), g = Math.fround(c.g), b = Math.fround(c.b);
+    if (r !== r0 || g !== g0 || b !== b0) uniform = false;
+    if (colors[k] !== r || colors[k + 1] !== g || colors[k + 2] !== b) {
+      colors[k] = r;
+      colors[k + 1] = g;
+      colors[k + 2] = b;
+      changed = true;
+    }
+    k += 3;
+  }
+  let parent = emptyParent;
+  if (useParent) {
+    parent = batch.poseParent ??= new Float64Array(16);
+    for (let i = 0; i < 16; i++) {
+      if (parent[i] !== parentElements[i]) {
+        parent[i] = parentElements[i];
+        changed = true;
+      }
+    }
+  } else if (batch.poseState?.hasParent) {
+    changed = true;
+  }
+  if (!changed) return 0;
+  batch.state = null;
+  batch.poseState = null;
+  let colorPacket;
+  if (uniform) {
+    colorPacket = batch.poseColor ??= new Float32Array(3);
+    colorPacket[0] = r0;
+    colorPacket[1] = g0;
+    colorPacket[2] = b0;
+  } else {
+    colorPacket = colors;
+  }
+  counters.transferCalls++;
+  counters.transferBytes += parent.byteLength + poseIds.byteLength + colorPacket.byteLength;
+  const bytes = backend.sync_poses(batch.id, slot, parent, poseIds, colorPacket);
+  batch.poseState = { slot, hasParent: !!useParent };
+  return bytes;
 }
 
 export function sync(backend, batch, slot, counters) {
@@ -514,6 +604,11 @@ export function sync(backend, batch, slot, counters) {
     batch.state = { layout, serial, matrixVersion: m.version, colorVersion: c?.version };
     return bytes;
   }
+  if (backend.sync_poses && counters.matrixPath === 'js' && counters.poseResolved > 0) {
+    const direct = trySyncPoses(backend, batch, slot, counters);
+    if (direct >= 0) return direct;
+  }
+  batch.poseState = null;
   const length = batch.objects.length * 16;
   let changed = batch.state !== slot || batch.matrices?.length !== length;
   if (batch.matrices?.length !== length) batch.matrices = new Float32Array(length);

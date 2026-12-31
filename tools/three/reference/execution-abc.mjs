@@ -196,8 +196,7 @@ async function measure(mode, inspect) {
         assert.equal(camera.poseResolved, direct ? frames * poses : 0);
         if (direct) {
           assert(camera.poseChanged > 0);
-          if (host === 'web') assert(camera.poseMatrixBytes > 0);
-          else assert.equal(camera.poseMatrixBytes, 0);
+          assert.equal(camera.poseMatrixBytes, 0);
         }
         else assert.equal(camera.poseChanged, 0);
       }

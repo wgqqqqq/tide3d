@@ -14,7 +14,87 @@ use tide3d::{BehaviorUpdate, transform_tree::Transform};
 // IDs are allocated once in contiguous ranges. Never wrap to a stale handle
 // when a graph is dropped, another runtime starts or a scene is rebuilt.
 static NEXT: AtomicU32 = AtomicU32::new(1);
-type Rows = RefCell<Vec<Pose>>;
+
+struct PoseMeta {
+    revision: u64,
+    dirty_rotation: bool,
+    #[cfg(any(target_arch = "wasm32", test))]
+    dirty_matrix: bool,
+}
+
+struct PoseTable {
+    revision: u64,
+    // Flat [x, y, z, rx, ry, rz, sx, sy, sz, qx, qy, qz, qw] per pose so Wasm
+    // can expose read-only linear memory directly without per-read allocation.
+    values: Vec<[f64; 13]>,
+    meta: Vec<PoseMeta>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    matrices: Vec<f64>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    dirty_matrices: Vec<usize>,
+}
+
+fn transform_values(values: [f64; 13]) -> Transform {
+    let [x, y, z, _, _, _, sx, sy, sz, qx, qy, qz, qw] = values;
+    Transform {
+        parent: None,
+        translation: [x, y, z],
+        quaternion: [qx, qy, qz, qw],
+        scale: [sx, sy, sz],
+    }
+}
+
+impl PoseTable {
+    fn transform(&self, index: usize) -> Transform {
+        transform_values(self.values[index])
+    }
+
+    fn compose_rotation(&mut self, index: usize) {
+        // Match the operation order of Quaternion.setFromEuler (XYZ).
+        let [_, _, _, x, y, z, ..] = self.values[index];
+        let [cx, cy, cz] = [x, y, z].map(|a| (a * 0.5).cos());
+        let [sx, sy, sz] = [x, y, z].map(|a| (a * 0.5).sin());
+        self.values[index][9..].copy_from_slice(&[
+            sx * cy * cz + cx * sy * sz,
+            cx * sy * cz - sx * cy * sz,
+            cx * cy * sz + sx * sy * cz,
+            cx * cy * cz - sx * sy * sz,
+        ]);
+        self.meta[index].dirty_rotation = false;
+    }
+
+    // Incrementally update only rows whose pose changed since the last refresh.
+    // All matrix composition shares the native TransformTree implementation.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn refresh_matrices(&mut self) -> &[f64] {
+        let count = self.values.len();
+        if self.matrices.len() != count * 16 {
+            self.matrices.resize(count * 16, 0.);
+            for ((dst, &values), meta) in self
+                .matrices
+                .as_chunks_mut::<16>()
+                .0
+                .iter_mut()
+                .zip(&self.values)
+                .zip(&mut self.meta)
+            {
+                *dst = transform_values(values).local();
+                meta.dirty_matrix = false;
+            }
+            self.dirty_matrices.clear();
+        } else {
+            let dirty = std::mem::take(&mut self.dirty_matrices);
+            for row in dirty {
+                let local = transform_values(self.values[row]).local();
+                self.matrices[row * 16..][..16].copy_from_slice(&local);
+                self.meta[row].dirty_matrix = false;
+            }
+        }
+        &self.matrices
+    }
+}
+
+type Rows = RefCell<PoseTable>;
 thread_local! {
     static GRAPHS: RefCell<BTreeMap<u32, Weak<Rows>>> =
         const { RefCell::new(BTreeMap::new()) };
@@ -26,42 +106,68 @@ pub fn pose(id: u32) -> Option<Transform> {
     GRAPHS.with_borrow(|graphs| {
         let (&first, graph) = graphs.range(..=id).next_back()?;
         let rows = graph.upgrade()?;
-        let rows = rows.borrow();
-        Some(rows.get((id - first) as usize)?.transform())
+        let table = rows.borrow();
+        let index = (id - first) as usize;
+        (index < table.values.len()).then(|| table.transform(index))
     })
 }
 
-struct Pose {
-    // Position, XYZ Euler radians, scale and the corresponding quaternion.
-    // Preserve the supplied quaternion exactly until a bound Euler edit.
-    values: [f64; 13],
-    dirty_rotation: bool,
+/// Batched pose lookup that resolves one graph entry per contiguous range of
+/// pose handles instead of searching the thread-local map per object.
+pub struct PoseLookup<'a> {
+    graphs: &'a BTreeMap<u32, Weak<Rows>>,
+    cached: Option<(u32, u32, Rc<Rows>)>,
 }
 
-impl Pose {
-    fn transform(&self) -> Transform {
-        let [x, y, z, _, _, _, sx, sy, sz, qx, qy, qz, qw] = self.values;
-        Transform {
-            parent: None,
-            translation: [x, y, z],
-            quaternion: [qx, qy, qz, qw],
-            scale: [sx, sy, sz],
+impl PoseLookup<'_> {
+    fn resolve(&mut self, id: u32) -> Option<(usize, &Rc<Rows>)> {
+        let hit = self
+            .cached
+            .as_ref()
+            .is_some_and(|&(first, end, _)| id >= first && id < end);
+        if !hit {
+            let (&first, graph) = self.graphs.range(..=id).next_back()?;
+            let rows = graph.upgrade()?;
+            let len = rows.borrow().values.len() as u32;
+            let end = first.checked_add(len)?;
+            if id >= end {
+                return None;
+            }
+            self.cached = Some((first, end, rows));
         }
+        let (first, _, rows) = self.cached.as_ref()?;
+        Some(((id - *first) as usize, rows))
     }
 
-    fn compose_rotation(&mut self) {
-        // Match the operation order of Quaternion.setFromEuler (XYZ).
-        let [_, _, _, x, y, z, ..] = self.values;
-        let [cx, cy, cz] = [x, y, z].map(|a| (a * 0.5).cos());
-        let [sx, sy, sz] = [x, y, z].map(|a| (a * 0.5).sin());
-        self.values[9..].copy_from_slice(&[
-            sx * cy * cz + cx * sy * sz,
-            cx * sy * cz - sx * cy * sz,
-            cx * cy * sz + sx * sy * cz,
-            cx * cy * cz - sx * sy * sz,
-        ]);
-        self.dirty_rotation = false;
+    /// Return the local transform and per-pose publication revision.
+    pub fn get(&mut self, id: u32) -> Option<(Transform, u64)> {
+        let (index, rows) = self.resolve(id)?;
+        let table = rows.borrow();
+        Some((table.transform(index), table.meta[index].revision))
     }
+
+    /// Return the pose's local column-major matrix, reusing the cached Wasm
+    /// matrix when already up to date.
+    pub fn local_matrix(&mut self, id: u32) -> Option<[f64; 16]> {
+        let (index, rows) = self.resolve(id)?;
+        let table = rows.borrow();
+        #[cfg(any(target_arch = "wasm32", test))]
+        if !table.meta[index].dirty_matrix && table.matrices.len() == table.values.len() * 16 {
+            return Some(table.matrices[index * 16..][..16].try_into().unwrap());
+        }
+        Some(table.transform(index).local())
+    }
+}
+
+/// Execute a synchronous batch of pose lookups while borrowing the graph map once.
+pub fn with_poses<R>(f: impl FnOnce(&mut PoseLookup<'_>) -> R) -> R {
+    GRAPHS.with_borrow(|graphs| {
+        let mut lookup = PoseLookup {
+            graphs,
+            cached: None,
+        };
+        f(&mut lookup)
+    })
 }
 
 pub(super) struct Bindings {
@@ -70,8 +176,6 @@ pub(super) struct Bindings {
     // For each output, its one pose component or None for ordinary JS setters.
     destinations: Vec<Option<(usize, usize)>>,
     rotations: Vec<usize>,
-    #[cfg(any(target_arch = "wasm32", test))]
-    matrices: Vec<f64>,
 }
 
 impl Bindings {
@@ -82,11 +186,12 @@ impl Bindings {
         if !rest.is_empty() || layout.is_empty() || layout.len() > output_count {
             return Err("Invalid behavior pose layout");
         }
-        let mut rows = Vec::with_capacity(layout.len());
+        let mut values = Vec::with_capacity(layout.len());
+        let mut meta = Vec::with_capacity(layout.len());
         let mut destinations = vec![None; output_count];
         for (i, row) in layout.iter().enumerate() {
-            let (values, channels) = row.split_first_chunk::<13>().unwrap();
-            if !values.iter().all(|n| n.is_finite()) || channels.iter().all(|&c| c == -1.) {
+            let (fields, channels) = row.split_first_chunk::<13>().unwrap();
+            if !fields.iter().all(|n| n.is_finite()) || channels.iter().all(|&c| c == -1.) {
                 return Err("Invalid behavior pose");
             }
             for (field, &channel) in channels.iter().enumerate() {
@@ -97,18 +202,30 @@ impl Bindings {
                     }
                 }
             }
-            rows.push(Pose {
-                values: *values,
+            values.push(*fields);
+            meta.push(PoseMeta {
+                revision: 1,
                 dirty_rotation: false,
+                #[cfg(any(target_arch = "wasm32", test))]
+                dirty_matrix: true,
             });
         }
-        let count = rows.len() as u32; // bounded by the graph's output limit
+        let count = values.len() as u32; // bounded by the graph's output limit
         let first = NEXT
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 n.checked_add(count)
             })
             .map_err(|_| "Behavior pose handles exhausted")?;
-        let rows = Rc::new(RefCell::new(rows));
+        let table = PoseTable {
+            revision: 1,
+            values,
+            meta,
+            #[cfg(any(target_arch = "wasm32", test))]
+            matrices: Vec::new(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            dirty_matrices: Vec::new(),
+        };
+        let rows = Rc::new(RefCell::new(table));
         GRAPHS.with_borrow_mut(|graphs| graphs.insert(first, Rc::downgrade(&rows)));
         let ids = (first..first + count).collect();
         Ok((
@@ -117,34 +234,28 @@ impl Bindings {
                 rows,
                 destinations,
                 rotations: Vec::new(),
-                #[cfg(any(target_arch = "wasm32", test))]
-                matrices: Vec::new(),
             },
             ids,
         ))
     }
 
-    // The Web renderer traverses Object3D parents and consumes local matrices.
-    // All matrix composition shares the native TransformTree implementation.
+    /// Copy or read all local matrices after updating only changed poses.
     #[cfg(any(target_arch = "wasm32", test))]
-    pub fn matrices(&mut self) -> &[f64] {
-        let poses = self.rows.borrow();
-        self.matrices.resize(poses.len() * 16, 0.);
-        for (dst, pose) in self
-            .matrices
-            .as_chunks_mut::<16>()
-            .0
-            .iter_mut()
-            .zip(poses.iter())
-        {
-            *dst = pose.transform().local();
-        }
-        &self.matrices
+    pub fn with_matrices<R>(&mut self, f: impl FnOnce(&[f64]) -> R) -> R {
+        self.rows.borrow_mut().refresh_matrices();
+        let table = self.rows.borrow();
+        f(&table.matrices)
+    }
+
+    /// Byte pointer to the contiguous flat `[f64; 13]` pose table in Wasm memory.
+    #[cfg(target_arch = "wasm32")]
+    pub fn values_ptr(&self) -> usize {
+        self.rows.borrow().values.as_ptr() as usize
     }
 
     pub fn read(&self, id: u32) -> Option<[f64; 13]> {
         let index = id.checked_sub(self.first)? as usize;
-        Some(self.rows.borrow().get(index)?.values)
+        self.rows.borrow().values.get(index).copied()
     }
 
     // All validation happens at binding time and in the scalar graph before
@@ -156,22 +267,34 @@ impl Bindings {
             update.changes.len() as f64,
             0.,
         ];
-        let mut rows = self.rows.borrow_mut();
+        let mut table = self.rows.borrow_mut();
+        let next_revision = table.revision.wrapping_add(1).max(1);
+        let mut changed_any = false;
         for &(output, value) in update.changes {
             if let Some((row, field)) = self.destinations[output] {
-                let pose = &mut rows[row];
-                pose.values[field] = value;
-                if (3..6).contains(&field) && !pose.dirty_rotation {
-                    pose.dirty_rotation = true;
+                table.values[row][field] = value;
+                let meta = &mut table.meta[row];
+                meta.revision = next_revision;
+                if (3..6).contains(&field) && !meta.dirty_rotation {
+                    meta.dirty_rotation = true;
                     self.rotations.push(row);
                 }
+                #[cfg(any(target_arch = "wasm32", test))]
+                if !meta.dirty_matrix {
+                    meta.dirty_matrix = true;
+                    table.dirty_matrices.push(row);
+                }
+                changed_any = true;
                 packet[3] += 1.;
             } else {
                 packet.extend([output as f64, value]);
             }
         }
+        if changed_any {
+            table.revision = next_revision;
+        }
         for row in self.rotations.drain(..) {
-            rows[row].compose_rotation();
+            table.compose_rotation(row);
         }
         packet
     }
@@ -204,11 +327,12 @@ mod tests {
         for t in [2., 3., 0.45] {
             graph.update(t, &[t * 2.]).unwrap();
         }
-        let matrices = graph.poses.as_mut().unwrap().matrices();
-        assert_eq!(matrices.len(), 32);
-        for (i, id) in ids.into_iter().enumerate() {
-            assert_eq!(matrices[i * 16..][..16], pose(id).unwrap().local());
-        }
+        graph.poses.as_mut().unwrap().with_matrices(|matrices| {
+            assert_eq!(matrices.len(), 32);
+            for (i, id) in ids.into_iter().enumerate() {
+                assert_eq!(matrices[i * 16..][..16], pose(id).unwrap().local());
+            }
+        });
     }
 
     #[test]
@@ -294,5 +418,42 @@ mod tests {
         let mut started = BehaviorGraph::new(PROGRAM, &[0]).unwrap();
         started.update(0., &[4.]).unwrap();
         assert!(started.configure_poses(&row).is_err());
+    }
+
+    #[test]
+    fn incremental_matrix_refresh_and_batched_lookup_track_revisions() {
+        let mut g1 = BehaviorGraph::new(PROGRAM, &[0, 1]).unwrap();
+        let mut g2 = BehaviorGraph::new(PROGRAM, &[0]).unwrap();
+        let mut a = BASE;
+        let mut b = BASE;
+        a[13] = 0.;
+        b[17] = 1.;
+        let ids1 = g1.configure_poses(&[a, b].concat()).unwrap();
+        let ids2 = g2.configure_poses(&a).unwrap();
+        g1.update(1., &[0.25]).unwrap();
+        g2.update(5., &[0.]).unwrap();
+        g1.poses.as_mut().unwrap().with_matrices(|m| {
+            assert_eq!(m[..16], pose(ids1[0]).unwrap().local());
+            assert_eq!(m[16..32], pose(ids1[1]).unwrap().local());
+        });
+        // Update only pose 0 (time changes, input stays 0.25 -> pose 1 unchanged).
+        g1.update(4., &[0.25]).unwrap();
+        let (r0_before, r1_before) = super::with_poses(|lookup| {
+            let (t0, r0) = lookup.get(ids1[0]).unwrap();
+            let (t1, r1) = lookup.get(ids1[1]).unwrap();
+            let (t2, _) = lookup.get(ids2[0]).unwrap();
+            assert_eq!(t0.translation[0], 4.);
+            assert_eq!(t1.translation[0], 1.);
+            assert_eq!(t2.translation[0], 5.);
+            assert_eq!(lookup.local_matrix(ids1[0]).unwrap(), t0.local());
+            assert_eq!(lookup.local_matrix(ids1[1]).unwrap(), t1.local());
+            assert!(lookup.get(0).is_none());
+            (r0, r1)
+        });
+        assert!(r0_before > r1_before);
+        g1.poses.as_mut().unwrap().with_matrices(|m| {
+            assert_eq!(m[..16], pose(ids1[0]).unwrap().local());
+            assert_eq!(m[16..32], pose(ids1[1]).unwrap().local());
+        });
     }
 }

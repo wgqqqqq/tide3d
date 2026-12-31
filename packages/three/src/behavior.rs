@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 const LIMIT: usize = 1_000_000;
 
 mod poses;
-pub use poses::pose;
+pub use poses::{PoseLookup, pose, with_poses};
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct BehaviorGraph {
@@ -69,7 +69,7 @@ impl BehaviorGraph {
     }
 
     /// One bulk copy into reusable JS storage per observed graph revision.
-    /// No view into Wasm memory escapes this call or survives memory.grow.
+    /// Kept as fallback when direct Wasm linear memory access is unavailable.
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = writePoseMatrices)]
     pub fn write_pose_matrices(
@@ -80,12 +80,44 @@ impl BehaviorGraph {
             .poses
             .as_mut()
             .ok_or_else(|| JsValue::from_str("Missing behavior poses"))?;
-        let matrices = poses.matrices();
-        if output.length() as usize != matrices.len() {
-            return Err(JsValue::from_str("Invalid behavior matrix storage"));
-        }
-        output.copy_from(matrices);
-        Ok(())
+        poses.with_matrices(|matrices| {
+            if output.length() as usize != matrices.len() {
+                return Err(JsValue::from_str("Invalid behavior matrix storage"));
+            }
+            output.copy_from(matrices);
+            Ok(())
+        })
+    }
+
+    /// Expose the Wasm linear memory once so JS can read retained pose tables
+    /// without copying, re-acquiring the ArrayBuffer whenever memory.grow runs.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = poseMemory)]
+    pub fn pose_memory(&self) -> JsValue {
+        wasm_bindgen::memory()
+    }
+
+    /// Refresh only dirty local pose matrices and return the linear-memory byte
+    /// offset of the contiguous `count * 16` f64 buffer.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = poseMatricesPtr)]
+    pub fn pose_matrices_ptr(&mut self) -> Result<u32, JsValue> {
+        let poses = self
+            .poses
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("Missing behavior poses"))?;
+        Ok(poses.with_matrices(|matrices| matrices.as_ptr() as u32))
+    }
+
+    /// Linear-memory byte offset of the contiguous `count * 13` f64 pose values.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = poseValuesPtr)]
+    pub fn pose_values_ptr(&self) -> Result<u32, JsValue> {
+        let poses = self
+            .poses
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("Missing behavior poses"))?;
+        Ok(poses.values_ptr() as u32)
     }
 
     /// v1 streams all changes. v2 adds a count of changes consumed in

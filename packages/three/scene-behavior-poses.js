@@ -80,17 +80,23 @@ export class DirectPoses {
   active = [];
   reads = 0;
   revision = 0;
+  #memory;
+  #valuesPtr = 0;
+  #valuesLen = 0;
+  #valuesView;
 
   constructor(graph, poses) {
     if (!graph.configurePoses || !graph.readPose) return;
-    const web = typeof graph.writePoseMatrices === 'function';
+    const web =
+      typeof graph.writePoseMatrices === 'function' ||
+      typeof graph.poseMatricesPtr === 'function';
     const selected = [];
     for (const { node, indices } of poses) {
       const fields = poseFields(node, web);
       if (!fields) continue;
       const value = fields.map(({ target, name }) => target[name]);
       if (value.every(Number.isFinite))
-        selected.push({ node, indices, fields, value, revision: 0 });
+        selected.push({ node, indices, fields, value, revision: 0, index: selected.length });
     }
     if (!selected.length) return;
     const rows = new Float64Array(22 * selected.length);
@@ -102,7 +108,15 @@ export class DirectPoses {
     if (ids.length !== selected.length || ids.some((id) => !id))
       throw Error('Invalid SceneBehavior pose handles');
     this.graph = graph;
-    if (web) this.matrices = new WebPoseMatrices(this, selected.length);
+    if (web) {
+      const memory = graph.poseMemory?.();
+      if (memory?.buffer && typeof graph.poseValuesPtr === 'function') {
+        this.#memory = memory;
+        this.#valuesPtr = graph.poseValuesPtr();
+        this.#valuesLen = selected.length * 13;
+      }
+      this.matrices = new WebPoseMatrices(this, selected.length);
+    }
     try {
       selected.forEach((pose, i) => this.attach(pose, ids[i]));
     } catch (error) {
@@ -113,7 +127,16 @@ export class DirectPoses {
 
   read(pose) {
     if (pose.revision !== this.revision) {
-      pose.value = this.graph.readPose(pose.id);
+      if (this.#memory) {
+        if (!this.#valuesView || this.#valuesView.byteLength === 0) {
+          this.#valuesView = new Float64Array(this.#memory.buffer, this.#valuesPtr, this.#valuesLen);
+        }
+        const offset = pose.index * 13;
+        const target = pose.value;
+        for (let i = 0; i < 13; i++) target[i] = this.#valuesView[offset + i];
+      } else {
+        pose.value = this.graph.readPose(pose.id);
+      }
       pose.revision = this.revision;
       this.reads++;
     }
@@ -165,6 +188,7 @@ export class DirectPoses {
       });
     }
     this.active.length = 0;
-    this.matrices = this.graph = undefined;
+    this.matrices?.dispose?.();
+    this.matrices = this.graph = this.#memory = this.#valuesView = undefined;
   }
 }

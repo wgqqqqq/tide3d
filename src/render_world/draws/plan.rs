@@ -197,12 +197,10 @@ impl DrawPlan {
     fn patch(&mut self, world: &RenderWorld, tree: &TransformTree, skipped: bool) -> Option<()> {
         self.dirty.clear();
         // Stop expanding links as soon as a direct ordered walk is cheaper.
-        // Dense motion needs no temporary copy of every destination index.
+        // Dense motion needs no temporary copy of every destination index,
+        // while offscreen or non-drawn tree edits stay on the sparse path.
         let limit = self.destinations.len() / 4;
-        // A dense frame can walk published members in draw order directly.
-        // Avoid first chasing the reverse links, then loading each 32-byte
-        // destination to recover a draw and row already known by the loop.
-        if skipped || tree.changed().len() > limit {
+        if skipped {
             return self.patch_groups(world, tree);
         }
         'slots: for &slot in tree.changed() {
@@ -388,5 +386,31 @@ mod tests {
         world.publish(&tree);
         plan.update(&world, &tree, 0, bind).unwrap();
         assert!(plan.edits(0).is_empty());
+    }
+
+    #[test]
+    fn offscreen_tree_changes_stay_on_sparse_draw_path() {
+        let mut tree = TransformTree::default();
+        let mut world = RenderWorld::default();
+        let mut plan = DrawPlan::default();
+        let initial: Vec<_> = (0..128).map(|i| (i, pose(i, 0))).collect();
+        tree.update(128, &initial).unwrap();
+        world.publish(&tree);
+        plan.resize(1);
+        plan.replace(0, 0..32u32);
+        plan.update(&world, &tree, 0, |id| Some(id as usize))
+            .unwrap();
+        // Mutate 96 non-drawn slots plus only 2 drawn slots (> 32/4 tree changes,
+        // but only 2 affected destinations).
+        let mut changes = vec![(3, pose(3, 5)), (17, pose(17, 5))];
+        changes.extend((32..128).map(|i| (i, pose(i, 5))));
+        tree.update(128, &changes).unwrap();
+        world.publish(&tree);
+        plan.update(&world, &tree, 0, |_| panic!("unexpected rebind"))
+            .unwrap();
+        assert_eq!(plan.changed_draws(), [0]);
+        assert_eq!(plan.edits(0).len(), 2);
+        assert_eq!(plan.edits(0)[0].0, 3);
+        assert_eq!(plan.edits(0)[1].0, 17);
     }
 }
