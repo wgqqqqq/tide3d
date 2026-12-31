@@ -212,7 +212,7 @@ impl Bindings {
         }
         let count = values.len() as u32; // bounded by the graph's output limit
         let first = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 n.checked_add(count)
             })
             .map_err(|_| "Behavior pose handles exhausted")?;

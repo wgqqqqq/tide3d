@@ -128,7 +128,7 @@ impl World {
         }
         Self {
             id: NEXT_WORLD
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .expect("world id space exhausted"),
             slots: Vec::new(),
             free: Vec::new(),

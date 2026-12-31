@@ -41,8 +41,8 @@ impl Revisions {
                 continue;
             }
             let begin = block * BLOCK;
-            for i in begin..(begin + BLOCK).min(self.rows.len()) {
-                if self.rows[i] <= last {
+            for (i, &row) in self.rows.iter().enumerate().skip(begin).take(BLOCK) {
+                if row <= last {
                     continue;
                 }
                 if let Some(span) = &mut pending {
