@@ -145,7 +145,13 @@ export function nodeSurface(material, elapsed, webGLDepth) {
   )
     return null;
   const view =
-    (!material.maskNode &&
+    (!material.positionNode &&
+    !material.worldNormalNode &&
+    !material.emissiveNode &&
+    !material.directGainNode &&
+    !material.indirectGainNode &&
+    !material.planarReflectionNode &&
+    !material.maskNode &&
     !material.maskShadowNode &&
     !material.outputNode &&
     !material.receivedShadowPositionNode

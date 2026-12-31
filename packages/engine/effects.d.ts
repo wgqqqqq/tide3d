@@ -100,6 +100,11 @@ export class SkyDome {
 }
 
 export interface PlanarReflectionOptions {
+  /** The optional red-channel mask and material normals require an EffectComposer. */
+  wetness?: number | null;
+  wetMap?: Texture | null;
+  roughness?: number;
+  distortion?: number;
   width: number;
   depth: number;
   center?: readonly [number, number, number];
@@ -110,6 +115,18 @@ export interface PlanarReflectionOptions {
 }
 export class PlanarReflection {
   constructor(options: PlanarReflectionOptions);
+  capture(
+    renderer: TideRenderer,
+    scene: Scene,
+    camera: PerspectiveCamera,
+    width: number,
+    height: number,
+  ): Texture | null;
+  readonly texture: Texture;
+  wetness: number | null;
+  wetMap: Texture | null;
+  roughness: number;
+  distortion: number;
   strength: number;
   readonly position: Vector3;
   readonly overlayRoot: Scene;

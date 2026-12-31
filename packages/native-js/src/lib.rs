@@ -27,6 +27,8 @@ mod simulation;
 mod skin;
 mod storage;
 mod targets;
+#[cfg(target_os = "android")]
+pub use targets::with_offscreen_stage;
 mod tree;
 mod visibility;
 
@@ -1270,7 +1272,9 @@ mod tests {
                 __pointerButton(15, 21, true);
                 __pointer(20, 19);
                 __pointerCancel(20, 19);
-                __touch(4, 'start', 0, 0);
+                __resize(800, 400);
+                __touch(4, 'start', 0.25, 0);
+                __touch(4, 'cancel', 0.25, 0);
                 __tideHost.touch = (id, phase, x, y) => calls.push([id, phase, x, y].join('/'));
                 __touch(4, 'start', 0, 0.8);
                 __touch(7, 'start', 1, 0.8);
@@ -1286,6 +1290,7 @@ mod tests {
                 concat!(
                     "keydown/ArrowRight keyup/ArrowRight keydown/KeyR blur ",
                     "pointerdown/1/15 pointermove/1/20 pointercancel/1/20 ",
+                    "pointerdown/4/200 pointercancel/4/200 ",
                     "4/start/0/0.8 7/start/1/0.8 4/move/0.2/0.5 7/cancel/1/0.8 4/end/0.3/0.5"
                 )
             );

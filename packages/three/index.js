@@ -1,10 +1,19 @@
 // Preserve Three's object identity for math, controls, picking and loaders.
 // The GPU implementation comes exclusively from Tide3D.
 export * from './three.core.js';
+/** PCSS radius is the maximum filter footprint in shadow texels. */
+export function setShadowFilter(light, filter) {
+  if (!light?.isDirectionalLight || !['pcf', 'pcss'].includes(filter))
+    throw TypeError('Expected a DirectionalLight and pcf or pcss');
+  light.shadow.filter = filter;
+}
 export { PMREMGenerator } from './probes.js';
 export { CubeCamera, WebGLCubeRenderTarget } from './cube-camera.js';
 import {
   Color,
+  WebGLRenderTarget,
+  HalfFloatType,
+  NearestFilter,
   Vector4,
   Scene,
   SRGBColorSpace,
@@ -17,6 +26,7 @@ import {
   PCFSoftShadowMap,
 } from './three.core.js';
 import init, { connect } from './backend.js';
+import { ObjectMotion } from './object-motion.js';
 import { ScreenLayers } from './screen-layers.js';
 import { SceneSync } from './scene.js';
 import { installNativeGeometry, geometryStats } from './geometry.js';
@@ -91,6 +101,7 @@ export class TideRenderer {
       this.render.calls = this.render.triangles = this.render.lines = this.render.points = 0;
     },
   };
+  createMotionTracker() { return new ObjectMotion(); }
   #sync = new SceneSync();
   #overlay;
   // Screen-space meshes change independently of the persistent world. Avoid
@@ -99,6 +110,8 @@ export class TideRenderer {
     return (this.#overlay ??= new Scene());
   }
   #target = null;
+  #depthTargets = new WeakMap();
+  #depthReleases = new Set();
   #passes;
   #multipass = false;
   #backend;
@@ -482,6 +495,38 @@ export class TideRenderer {
       this.#pending = this.#multipass ? null : [scene, camera];
       return;
     }
+    const output = this.#target;
+    if (output?.depthTexture) {
+      // Host depth is not a sampleable view. Render the matching opaque
+      // projection to an FP16 red channel, with the same viewport and clip.
+      let copy = this.#depthTargets.get(output);
+      if (!copy) {
+        copy = new WebGLRenderTarget(output.width, output.height, {
+          type: HalfFloatType,
+          minFilter: NearestFilter,
+          magFilter: NearestFilter,
+        });
+        copy.tideCameraOutput = 'device-depth';
+        copy.opaqueOnly = true;
+        this.#depthTargets.set(output, copy);
+        const dispose = () => {
+          output.removeEventListener('dispose', dispose);
+          this.#depthTargets.delete(output);
+          this.#depthReleases.delete(dispose);
+          copy.dispose();
+        };
+        this.#depthReleases.add(dispose);
+        output.addEventListener('dispose', dispose);
+      }
+      copy.setSize(output.width, output.height);
+      this.#target = copy;
+      try {
+        this.#draw(scene, camera);
+        this.#passes.aliasDepth(output.depthTexture, copy);
+      } finally {
+        this.#target = output;
+      }
+    }
     const exposure = this.#exposure();
     const { render, autoReset } = this.info;
     const { frame, calls, triangles } = render;
@@ -509,6 +554,8 @@ export class TideRenderer {
     const cameraPass =
       pass &&
       (cameraLayout(this.#target) || this.clippingPlanes?.length || requiresScenePass(scene));
+    if (cameraPass && this.#target?.textures.length > 1)
+      throw Error('MRT requires a ShaderMaterial pass');
     if (cameraPass && !this.#backend.target_scene)
       throw Error('Lit camera targets unavailable on this host');
     if (!cameraPass && pass) {
@@ -577,6 +624,9 @@ export class TideRenderer {
         this.#target ? 1 : this.#ratio,
         layered && !this.isWebGPURenderer,
         this,
+        target?.[Symbol.for('tide3d.planarReflection')]
+          ? this.#passes.planarSource(target[Symbol.for('tide3d.planarReflection')], target)
+          : 0,
       );
     }
     if (linear) {
@@ -624,6 +674,7 @@ export class TideRenderer {
     this.#overlay = null;
     this.#layers?.dispose();
     this.#layers = null;
+    for(const release of this.#depthReleases)release();
     this.#passes?.dispose();
     this.#passes = null;
     this.#target = null;

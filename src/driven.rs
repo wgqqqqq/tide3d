@@ -1252,9 +1252,13 @@ impl DrivenRenderer {
         Ok(())
     }
 
-    pub(crate) fn set_projector(&mut self, device: &gpu::Device, view: gpu::TextureView) {
+    pub(crate) fn set_projector(
+        &mut self,
+        device: &gpu::Device,
+        view: gpu::TextureView,
+    ) -> gpu::TextureView {
         self.commands.clear();
-        self.raster.set_projector(device, view);
+        self.raster.set_projector(device, view)
     }
 
     pub(crate) fn warm_host(

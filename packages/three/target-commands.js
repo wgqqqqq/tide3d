@@ -362,7 +362,7 @@ export class TargetCommands {
       for (let i = 0; i < p.samplers.length; i++) {
         const key = p.samplers[i];
         const texture = shader.uniforms[key]?.value;
-        requireValue(!target || texture !== target.texture, 'Render target feedback loop');
+        requireValue(!target || (!target.textures.includes(texture) && (!texture || texture !== target.depthTexture)), 'Render target feedback loop');
         let handle;
         try {
           handle = resources.sample(texture, c, patchable);

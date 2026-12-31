@@ -101,6 +101,7 @@ impl BatchRenderer {
 
 // Above the RGB24 range and exactly representable in f32. A shadow
 // record always starts on a six-word boundary after all local lights.
+const PCSS_TAG: f32 = 16_777_244.;
 const SHADOW_TAG: f32 = 16_777_216.;
 const LINEAR_SKY_TAG: f32 = 16_777_218.;
 const MATERIAL_TAG: f32 = 16_777_220.;
@@ -144,7 +145,7 @@ fn node_instructions(
     for (pc, &[op, a, b, c, d, padding]) in code.as_chunks::<6>().0.iter().enumerate() {
         let arity = match op as u32 {
             0..=6 | 35 | 48 | 50 => 0,
-            7 | 18..=29 | 40..=47 | 49 | 52 | 54 | 62..=63 => 1,
+            7 | 18..=29 | 40..=47 | 49 | 52 | 54 | 62..=63 | 65..=70 => 1,
             9..=17 | 30..=31 | 36..=39 | 51 | 55..=61 => 2,
             8 | 32..=34 | 53 | 64 => 3,
             _ => return Err("Unknown node instruction".into()),
@@ -153,13 +154,13 @@ fn node_instructions(
             0 => true,
             7 => b.fract() == 0. && (0. ..=255.).contains(&b) && c == 0.,
             40 | 49 => matches!(b, 1. | 3. | 4.) && c == 0.,
-            41..=46 => b == 1. && c == 0.,
-            47 => b == 3. && c == 0.,
+            41..=46 | 70 => b == 1. && c == 0.,
+            47 | 65..=69 => b == 3. && c == 0.,
             62 | 63 => matches!(b, 2. | 3. | 4.) && c == 0.,
             _ => [a, b, c][arity..].iter().all(|&x| x == 0.),
         };
         if op < 0.
-            || (output && (40. ..=47.).contains(&op))
+            || (output && ((40. ..=47.).contains(&op) || op >= 65.))
             || (!output && matches!(op, 48. | 49.))
             || (output && (op == 49.) != (pc + 1 == code.len() / 6))
             || !valid_operands
@@ -302,7 +303,12 @@ fn view_projections(
             }
             let (before, after) = code.split_at(*count as usize * 6);
             let masked = node_instructions(&mut host.node_program, before, false)?;
-            if masked {
+            // Row offsets occupy seven bits. Bit 23 selects the vertex prefix.
+            let displacement = before.as_chunks::<6>().0.iter().any(|op| op[0] == 69.);
+            if displacement {
+                *info |= 1 << 23;
+            }
+            if masked || displacement {
                 host.node_masks[i / 32] |= 1 << (i % 32);
             }
             if !after.is_empty() {
@@ -486,7 +492,7 @@ fn view_projections(
             continue;
         }
         let [
-            SHADOW_TAG,
+            tag @ (SHADOW_TAG | PCSS_TAG),
             slot,
             faces,
             side,
@@ -508,6 +514,9 @@ fn view_projections(
             .checked_sub(1)
             .and_then(|i| app.lighting.points.get(i))
             .filter(|p| !p.constant);
+        if *tag == PCSS_TAG && (point.is_some() || (slot > 0 && slot > app.lighting.points.len())) {
+            return Err("PCSS requires a directional light".into());
+        }
         if let Some(light) = point {
             let [near, far, 0., 0., tail @ ..] = rest else {
                 return Err("Truncated point shadow".into());
@@ -533,6 +542,7 @@ fn view_projections(
                 .split_at_checked(16)
                 .ok_or("Truncated light projection")?;
             host.add_shadow(slot, *side, params, &[Mat4::from_cols_slice(matrix)])?;
+            host.shadow_params[slot][1][3] = f32::from(*tag == PCSS_TAG);
             rows = tail;
         }
     }
@@ -547,6 +557,10 @@ enum SampleMode {
 }
 
 fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], SampleMode), String> {
+    let lights = match lights {
+        [rest @ .., _, -12.5] => rest,
+        _ => lights,
+    };
     // The camera/light packet (with or without exposure) has even length.
     // Transparent draws add four words each, then the negative row count.
     let (lights, order) = if !lights.len().is_multiple_of(2) {
@@ -578,6 +592,7 @@ fn view_trailers(lights: &[f32]) -> Result<(&[f32], &[f32], SampleMode), String>
 // color, followed by a second row of target[3], angle, penumbra and decay.
 fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, String> {
     let (h, lights) = view.split_at_checked(56).ok_or("Truncated view")?;
+    let planar = matches!(lights, [.., _, -12.5]);
     let (lights, order, mode) = view_trailers(lights)?;
     // Optional two-word trailer after complete local light records. Previous
     // views remain valid, including those with two-word suffixes inside lights.
@@ -590,6 +605,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
                 1. => CameraOutput::ColorDepth,
                 2. => CameraOutput::NormalMaterial,
                 3. => CameraOutput::ReflectanceDepth,
+                4. => CameraOutput::DeviceDepth,
                 _ => return Err("Unknown camera output layout".into()),
             };
             (points, None, 0, output)
@@ -627,6 +643,7 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         if matches!(
             rgb,
             SHADOW_TAG
+                | PCSS_TAG
                 | LINEAR_SKY_TAG
                 | MATERIAL_TAG
                 | PLANE_TAG
@@ -743,6 +760,12 @@ fn decode(app: &mut App, view: &[f32], palette: &[f32]) -> Result<HostView, Stri
         )?;
     }
     view_projections(app, &mut host, extra, palette.len() / 8)?;
+    if planar {
+        if host.projector[1] != 0. {
+            return Err("Planar reflection and SpotLight.map share a texture slot".into());
+        }
+        host.projector[1] = -1.;
+    }
     materials::sync(app, &mut host, palette)?;
     Ok(host)
 }
@@ -957,6 +980,7 @@ mod tests {
             (1., CameraOutput::ColorDepth, true),
             (2., CameraOutput::NormalMaterial, false),
             (3., CameraOutput::ReflectanceDepth, true),
+            (4., CameraOutput::DeviceDepth, false),
         ] {
             view[57] = tag;
             let target = decode(&mut app, &view, &[]).unwrap();
@@ -968,7 +992,7 @@ mod tests {
                 CameraOutput::Display
             );
         }
-        for invalid in [-1., 2.5, 4., f32::NAN] {
+        for invalid in [-1., 2.5, 5., f32::NAN] {
             view[57] = invalid;
             assert!(decode(&mut app, &view, &[]).is_err());
         }

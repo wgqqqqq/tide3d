@@ -10,7 +10,7 @@ import {
   PerspectiveCamera,
   Vector4,
   SphereGeometry,
-  LinearFilter,
+  LinearFilter, LinearMipmapLinearFilter,
   SRGBColorSpace,
   DataTexture,
   DirectionalLight,
@@ -373,34 +373,40 @@ export class ColorGrade {
         uniform float toScreen;
         ${displayTransform}
         void main(){
-          vec3 rgb = texture2D(imageMap,vUv).rgb;
+          vec4 source = texture2D(imageMap,vUv);
+          vec3 rgb = source.rgb;
           float luma = dot(rgb,vec3(0.2126,0.7152,0.0722));
           vec2 d = 2.0*vUv-1.0;
           float light = 1.0-vignette*smoothstep(0.25,1.7,dot(d,d));
           vec3 color = max(mix(vec3(luma),rgb,saturation),vec3(0.0))*light;
-          gl_FragColor=vec4(toScreen>0.5 ? toDisplay(color) : color,1.0);
+          gl_FragColor=toScreen>0.5 ? vec4(toDisplay(color),1.) : vec4(color,source.a);
         }`,
       }),
     );
     this.#quad.frustumCulled = false;
     this.#scene.add(this.#quad);
   }
-  render(renderer, scene, camera) {
+  render(renderer, scene, camera, input) {
     if (!this.#target) throw Error('ColorGrade disposed');
     const output = renderer.getRenderTarget();
-    if (output) this.#size.set(output.width, output.height);
-    else renderer.getDrawingBufferSize(this.#size);
-    if (!this.#size.x || !this.#size.y) return;
-    this.#target.setSize(this.#size.x, this.#size.y);
+    // A composer already owns the linear image. Only a standalone call
+    // needs to capture the scene and HUD.
+    if (!input) {
+      if (output) this.#size.set(output.width, output.height);
+      else renderer.getDrawingBufferSize(this.#size);
+      if (!this.#size.x || !this.#size.y) return;
+      this.#target.setSize(this.#size.x, this.#size.y);
+      try {
+        renderer.setRenderTarget(this.#target);
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(output);
+      }
+    }
     const uniforms = this.#quad.material.uniforms;
+    uniforms.imageMap.value = (input ?? this.#target).texture;
     uniforms.displayExposure.value = displayExposure(renderer);
     uniforms.toScreen.value = output ? 0 : 1;
-    try {
-      renderer.setRenderTarget(this.#target);
-      renderer.render(scene, camera);
-    } finally {
-      renderer.setRenderTarget(output);
-    }
     renderer.render(this.#scene, this.#camera);
   }
   dispose() {
@@ -500,11 +506,19 @@ export function fullscreen(geometry, uniforms, fragment, clip = false) {
 const reflected = `
 ${displayTransform}
 uniform sampler2D mirrorMap;
+uniform sampler2D materialMap;
+uniform sampler2D wetMap;
+uniform vec4 wetSettings;
+uniform vec4 planeXZ;
+uniform mat4 cameraWorld;
+uniform vec4 focal;
+uniform float mapWeight;
 uniform sampler2D maskMap;
 uniform float strength;
+uniform float toScreen;
 uniform vec2 pixel;
 void main() {
-  vec3 c=texture2D(imageMap,vUv).rgb;
+  vec4 src=texture2D(imageMap,vUv);
   float weight=texture2D(maskMap,vUv).r*strength;
   vec2 p=vec2(1.0-vUv.x,vUv.y);
   vec2 d=pixel*vec2(0.45,1.25);
@@ -512,7 +526,24 @@ void main() {
   reflected+=0.15*(texture2D(mirrorMap,p+d).rgb+texture2D(mirrorMap,p-d).rgb);
   d.x=-d.x;
   reflected+=0.15*(texture2D(mirrorMap,p+d).rgb+texture2D(mirrorMap,p-d).rgb);
-  gl_FragColor=vec4(toDisplay(mix(c,reflected,weight)),1.);
+  if(wetSettings.x>0.){
+    vec4 surface=texture2D(materialMap,vUv);
+    vec2 xy=surface.rg*2.-1.;
+    vec3 vn=vec3(xy,1.-abs(xy.x)-abs(xy.y));
+    vn.xy-=sign(vn.xy)*max(-vn.z,0.);
+    vec3 n=normalize(mat3(cameraWorld)*vn);
+    vec3 ray=normalize(mat3(cameraWorld)*vec3((vUv*2.-1.+focal.zw)/focal.xy,-1.));
+    vec3 pos=cameraWorld[3].xyz+ray*(wetSettings.w-cameraWorld[3].y)/min(-.001,ray.y);
+    vec2 st=(pos.xz-planeXZ.xy)/planeXZ.zw+.5;
+    float wet=wetSettings.x*mix(1.,texture2D(wetMap,st).r,mapWeight);
+    float rough=mix(surface.a,wetSettings.y,wet);
+    float grazing=pow(1.-clamp(dot(n,-ray),0.,1.),5.);
+    vec2 slope=n.xz*wetSettings.z;
+    reflected=textureLod(mirrorMap,clamp(p+slope,.001,.999),rough*7.).rgb;
+    weight*=wet*mix(.25,1.,grazing)*(1.-rough*.6);
+  }
+  vec3 color=mix(src.rgb,reflected,weight);
+  gl_FragColor=toScreen>0.5 ? vec4(toDisplay(color),1.) : vec4(color,src.a);
 }`;
 
 export class PlanarReflection {
@@ -532,7 +563,24 @@ export class PlanarReflection {
   #resolve;
   #scale;
   enabled = true;
-  constructor({ width, depth, center = [0, 0, 0], strength = 0.4, scale = 0.5 }) {
+  get needsSurface() {
+    return this.wetness > 0;
+  }
+  get texture() {
+    return this.#target[1].texture;
+  }
+  constructor({
+    width,
+    depth,
+    center = [0, 0, 0],
+    strength = 0.4,
+    scale = 0.5,
+    wetness = null,
+    wetMap = null,
+    roughness = 0.08,
+    distortion = 0.04,
+  }) {
+    Object.assign(this, { wetness, wetMap, roughness, distortion });
     if (
       !positive(width) ||
       !positive(depth) ||
@@ -557,16 +605,26 @@ export class PlanarReflection {
     const world = hdr(),
       reflection = hdr(),
       mask = new WebGLRenderTarget(1, 1);
+    reflection.texture.generateMipmaps = true;
+    reflection.texture.minFilter = LinearMipmapLinearFilter;
     this.#target = [world, reflection, mask];
     this.#resolve = fullscreen(
       new PlaneGeometry(2, 2),
       {
         imageMap: { value: world.texture },
         mirrorMap: { value: reflection.texture },
+        wetSettings: { value: new Vector4() },
+        materialMap: { value: null },
+        wetMap: { value: null },
+        planeXZ: { value: new Vector4(0, 0, width, depth) },
+        cameraWorld: { value: new Matrix4() },
+        focal: { value: new Vector4() },
+        mapWeight: { value: 0 },
         maskMap: { value: mask.texture },
         strength: { value: strength },
         pixel: { value: new Vector2() },
         displayExposure: { value: -1 },
+        toScreen: { value: 1 },
       },
       reflected,
     );
@@ -601,6 +659,9 @@ export class PlanarReflection {
     eye.far = camera.far;
     eye.layers.mask = camera.layers.mask;
     eye.projectionMatrix.copy(camera.projectionMatrix);
+    // X is reversed in the mirrored image, including a TAA projection offset.
+    eye.projectionMatrix.elements[8] *= -1;
+    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
     // Replace the near plane with the reflecting plane in eye coordinates.
     const plane = this.#plane;
     plane.normal.set(0, 1, 0);
@@ -609,7 +670,7 @@ export class PlanarReflection {
     const v = this.#clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
     const q = this.#corner
       .set(Math.sign(v.x) || 1, Math.sign(v.y) || 1, 1, 1)
-      .applyMatrix4(camera.projectionMatrixInverse);
+      .applyMatrix4(eye.projectionMatrixInverse);
     if (v.dot(q) <= 1e-6) return false;
     v.multiplyScalar(2 / v.dot(q));
     const e = eye.projectionMatrix.elements;
@@ -619,6 +680,24 @@ export class PlanarReflection {
     e[14] = v.w;
     eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
     return true;
+  }
+  capture(renderer, scene, camera, width, height) {
+    if (!this.#target) throw Error('PlanarReflection disposed');
+    if (!camera.isPerspectiveCamera || scene.overrideMaterial)
+      throw Error('PlanarReflection expects a perspective camera and original materials');
+    if (!this.enabled || !this.#reflectedCamera(camera)) return null;
+    if (![width, height].every((v) => Number.isSafeInteger(v) && v > 0))
+      throw RangeError('Invalid planar capture dimensions');
+    const prior = renderer.getRenderTarget(),
+      mirror = this.#target[1];
+    try {
+      mirror.setSize(Math.ceil(width * this.#scale), Math.ceil(height * this.#scale));
+      renderer.setRenderTarget(mirror);
+      renderer.render(scene, this.#eye);
+      return mirror.texture;
+    } finally {
+      renderer.setRenderTarget(prior);
+    }
   }
   #mask(renderer, scene, camera, target) {
     const bg = scene.background,
@@ -646,31 +725,60 @@ export class PlanarReflection {
       scene.fog = fog;
     }
   }
-  render(renderer, scene, camera) {
+  render(renderer, scene, camera, input, frame) {
     if (!this.#target) throw Error('PlanarReflection disposed');
-    if (renderer.getRenderTarget() || !camera.isPerspectiveCamera || scene.overrideMaterial)
-      throw Error(
-        'PlanarReflection expects a perspective camera, game canvas and original materials',
-      );
-    if (!this.enabled || !this.#reflectedCamera(camera)) return renderer.render(scene, camera);
-    renderer.getDrawingBufferSize(this.#size);
+    if (
+      ![this.wetness ?? 0, this.roughness, this.distortion].every((v) => nonnegative(v) && v <= 1)
+    )
+      throw RangeError('Invalid wet reflection parameters');
+    if (this.wetness === 0) {
+      if (input) return false;
+      return renderer.render(scene, camera);
+    }
+    if (this.needsSurface && !frame?.normalMaterial)
+      throw Error('Wet reflection requires EffectComposer camera attachments');
+    const output = renderer.getRenderTarget();
+    if (!camera.isPerspectiveCamera || scene.overrideMaterial)
+      throw Error('PlanarReflection expects a perspective camera and original materials');
+    if (output && output.texture?.type !== HalfFloatType)
+      throw Error('PlanarReflection requires a half-float target');
+    // Keep the current read buffer when there is no visible reflection.
+    if (!this.enabled || !this.#reflectedCamera(camera)) {
+      if (input) return false;
+      return renderer.render(scene, camera);
+    }
+    if (output) this.#size.set(output.width, output.height);
+    else renderer.getDrawingBufferSize(this.#size);
     const { x: w, y: h } = this.#size;
     if (!w || !h) return;
     const [world, reflection, mask] = this.#target;
-    world.setSize(w, h);
+    if (!input) world.setSize(w, h);
     mask.setSize(w, h);
     reflection.setSize(Math.ceil(w * this.#scale), Math.ceil(h * this.#scale));
     const u = this.#resolve.mesh.material.uniforms;
+    u.imageMap.value = (input ?? world).texture;
+    u.toScreen.value = output ? 0 : 1;
     u.displayExposure.value = displayExposure(renderer);
     u.pixel.value.set(1 / reflection.width, 1 / reflection.height);
+    u.materialMap.value = frame?.normalMaterial ?? mask.texture;
+    u.wetMap.value = this.wetMap ?? mask.texture;
+    u.mapWeight.value = this.wetMap ? 1 : 0;
+    u.wetSettings.value.set(this.wetness ?? 0, this.roughness, this.distortion, this.position.y);
+    u.cameraWorld.value.copy(camera.matrixWorld);
+    const proj = camera.projectionMatrix.elements;
+    u.focal.value.set(proj[0], proj[5], proj[8], proj[9]);
+    u.planeXZ.value.x = this.position.x;
+    u.planeXZ.value.y = this.position.z;
     try {
       renderer.setRenderTarget(reflection);
       renderer.render(scene, this.#eye);
-      renderer.setRenderTarget(world);
-      renderer.render(scene, camera);
+      if (!input) {
+        renderer.setRenderTarget(world);
+        renderer.render(scene, camera);
+      }
       this.#mask(renderer, scene, camera, mask);
     } finally {
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(output);
     }
     renderer.render(this.#resolve.scene, camera);
   }

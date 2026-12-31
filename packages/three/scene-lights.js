@@ -284,8 +284,10 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
       radius < 0
     )
       fail('expected finite shadow bias, normalBias, radius >= 0 and intensity in [0, 1]');
+    const pcss = shadow.filter === 'pcss';
+    if (pcss && !light.isDirectionalLight) fail('PCSS requires a directional light');
     const fields = [
-      16777216,
+      pcss ? 16777244 : 16777216,
       slot,
       light.isPointLight ? 6 : 1,
       x,
@@ -307,7 +309,7 @@ function viewData(scene, camera, background, lights, selection, fast, backend, c
     if (active) volumes.push(shadow.getFrustum());
     // Default-radius primary projections keep the compact header. A map
     // can be sampled even while this light's shadow is disabled.
-    const primary = light === projector && radius === 1;
+    const primary = light === projector && radius === 1 && !pcss;
     if (projected || primary) {
       const mode = projected ? (map.flipY ? 1 : 2) : 0;
       const size = primary && active ? x : 0;

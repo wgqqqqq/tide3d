@@ -771,3 +771,32 @@ test('invalid control flow fails before drawing, with no escaped branch or local
   assert.throws(() => m.tideNodeSurface(0), /scalar/);
   m.dispose();
 });
+
+test('standard vertex and lighting outputs share live registers and preserve geometry', () => {
+  const gain = T.uniform(0.5);
+  const m = new T.MeshStandardNodeMaterial({
+    positionNode: T.positionLocal.add(T.vec3(gain,0,0)),
+    worldNormalNode: T.vec3(0,1,0),
+    emissiveNode: T.vec3(1,0,0),
+    directGainNode: T.vec3(1,1,1),
+    indirectGainNode: T.vec3(1,1,1),
+    planarReflectionNode: gain,
+  });
+  const { draw, frame, sync } = fixture(m);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  const initial = frame.view;
+  const ops = initial.slice(initial.indexOf(16777238) + 6).filter((_, i) => i % 6 === 0);
+  assert.deepEqual(ops.filter(op=>op>=65), [69,65,66,67,68,70]);
+  gain.value = 0.2;
+  assert.equal(draw().geometryUploads, 0);
+  assert.notDeepEqual(frame.view, initial);
+  assert.equal(m.clone().planarReflectionNode, gain);
+  m.planarReflectionNode = T.uv();
+  assert.throws(() => draw(), /requires a supported surface/);
+  m.planarReflectionNode = null;
+  m.map = pixel(12,34,56,255);
+  m.positionNode = T.texture(m.map).rgb;
+  assert.throws(() => draw(), /positionNode cannot sample/);
+  assert.throws(() => new T.MeshBasicNodeMaterial({emissiveNode:T.vec3(1)}), /Unsupported/);
+  sync.dispose();
+});

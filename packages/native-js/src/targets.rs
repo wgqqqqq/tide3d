@@ -13,6 +13,32 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use tide3d::{Frame, wgpu};
 use tide3d_three::Targets;
 
+// Only GFXStream needs the extra wait before every submission. Scope the
+// callback to the current draw (including replay) on the JS host thread.
+#[cfg(target_os = "android")]
+thread_local! {
+    static STAGE: RefCell<Option<Rc<dyn Fn()>>> = const {RefCell::new(None)};
+}
+#[cfg(target_os = "android")]
+pub fn with_offscreen_stage<T>(stage: impl Fn() + 'static, draw: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Rc<dyn Fn()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STAGE.set(self.0.take());
+        }
+    }
+    let _restore = Restore(STAGE.replace(Some(Rc::new(stage))));
+    draw()
+}
+fn stage() {
+    #[cfg(target_os = "android")]
+    STAGE.with_borrow(|stage| {
+        if let Some(stage) = stage {
+            stage();
+        }
+    });
+}
+
 struct Program {
     vertex: String,
     fragment: String,
@@ -123,10 +149,9 @@ impl Passes {
             .ok_or("Too many instances")?;
         Ok(())
     }
-    // Mobile stages at most one pre-presentation submission per draw. Do
-    // not interleave per-pass submits with the Android host's timeline wait.
     pub(super) fn flush_offscreen(&mut self) {
         if let Some(encoder) = self.offscreen.take() {
+            stage();
             self.queue.submit([encoder.finish()]);
         }
     }
@@ -309,7 +334,6 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
             },
         ),
     )?;
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         fn camera(
             ctx: Ctx,
@@ -329,8 +353,10 @@ pub(super) fn bind(api: &Object<'_>, host: &Rc<RefCell<Host>>) -> rquickjs::Resu
             }
             let Host { bridge, passes, .. } = &mut *host;
             passes.flush_offscreen();
-            let mut draw =
-                |palette: &[f32]| passes.targets.scene(bridge, id, view.as_ref(), palette);
+            let mut draw = |palette: &[f32]| {
+                stage();
+                passes.targets.scene(bridge, id, view.as_ref(), palette)
+            };
             let revision = match edits {
                 Some((base, count)) => {
                     passes

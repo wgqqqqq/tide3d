@@ -120,10 +120,23 @@ export class ReflectionTargets {
       this.quad.material = this.material;
     }
   }
-  draw(renderer, { effect, beauty, blur, aa, mode, gradient }) {
+  get attachments() {
+    // History may have swapped by now. Borrow exactly what the resolve sampled.
+    const u = this.traceMaterial.uniforms;
+    const result = { depth: this.material.uniforms.depthMap.value, normalMaterial: this.surface.texture };
+    // Object motion is relative to the SSR camera's previous successful frame.
+    Object.defineProperty(result, 'motion', { value: {
+      objectMap: u.motionValid.value ? u.motionMap.value : null,
+      unsupported: this.motion.unsupported,
+    } });
+    return result;
+  }
+  draw(renderer, { effect, beauty, blur, aa, mode, gradient }, destination = null, inputs) {
     const { scene, camera } = beauty;
     const p = this.params;
-    const { x: w, y: h } = renderer.getDrawingBufferSize(this.size);
+    const { x: w, y: h } = destination
+      ? this.size.set(destination.width, destination.height)
+      : renderer.getDrawingBufferSize(this.size);
     if (!w || !h) {
       this.history.reset();
       return null;
@@ -149,7 +162,7 @@ export class ReflectionTargets {
       ![1, 2, 3].includes(effect.blurQuality)
     )
       throw RangeError('Invalid SSR controls');
-    if (![NoToneMapping, ACESFilmicToneMapping].includes(renderer.toneMapping))
+    if (!destination && ![NoToneMapping, ACESFilmicToneMapping].includes(renderer.toneMapping))
       throw Error('SSR supports no tone mapping or ACES');
     p.radial.set(0, 0);
     if (gradient) {
@@ -162,12 +175,17 @@ export class ReflectionTargets {
     p.pixelSize.set(1 / w, 1 / h);
     p.controls.set(q, gain, range, thickness);
     p.composite.set(blur, +effect.binaryRefine, +aa, effect.blurQuality);
+    // The shader translator omits colorspace_fragment for offscreen passes.
+    // Defer ACES there too, including when the edge filter is the last draw.
     p.outputMode.set(
-      renderer.toneMapping === ACESFilmicToneMapping ? renderer.toneMappingExposure : -1,
+      !destination && renderer.toneMapping === ACESFilmicToneMapping
+        ? renderer.toneMappingExposure
+        : -1,
       mode,
     );
     const temporal = effect.temporal && gain > 0 && range > 0;
-    const { current, previous } = this.history.begin(beauty, w, h, temporal);
+    const track = temporal || !!inputs?.velocity;
+    const { current, previous } = this.history.begin(beauty, w, h, track);
     const prior = renderer.getRenderTarget();
     try {
       this.surface.setSize(w, h);
@@ -183,10 +201,16 @@ export class ReflectionTargets {
         camera,
         current.depth,
         previous,
-        temporal,
+        track,
       );
-      renderer.setRenderTarget(current.color);
-      renderer.render(scene, camera);
+      const key = Symbol.for('tide3d.planarReflection');
+      if (inputs?.mirror) current.color[key] = inputs.mirror;
+      try {
+        renderer.setRenderTarget(current.color);
+        renderer.render(scene, camera);
+      } finally {
+        if (inputs?.mirror) delete current.color[key];
+      }
       for (const { uniforms } of [this.traceMaterial, this.material]) {
         uniforms.sceneMap.value = current.color.texture;
         uniforms.depthMap.value = current.depth.texture;
@@ -194,7 +218,7 @@ export class ReflectionTargets {
       // On a cold frame, bind valid current textures even though the shader
       // skips history. Camera matrices are current after the scene renders.
       const u = this.traceMaterial.uniforms;
-      u.historyValid.value = previous && !this.motion.unsupported ? 1 : 0;
+      u.historyValid.value = temporal && previous && !this.motion.unsupported ? 1 : 0;
       u.motionMap.value = velocity ?? current.depth.texture;
       u.motionValid.value = velocity ? 1 : 0;
       u.previousColor.value = (previous ?? current).color.texture;
@@ -217,16 +241,16 @@ export class ReflectionTargets {
         this.composite = undefined;
         this.antialias.uniforms.sceneMap.value = null;
       }
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(destination);
       renderer.render(this.screen, this.camera);
     } finally {
       this.quad.material = this.material;
       renderer.setRenderTarget(prior);
     }
     if (this.motion.unsupported) this.history.reset();
-    else this.history.commit(beauty, temporal);
+    else this.history.commit(beauty, track);
     if (!gain || !range) return null;
-    if (!previous || this.motion.unsupported) return 'current-frame';
+    if (!temporal || !previous || this.motion.unsupported) return 'current-frame';
     return this.motion.count ? 'object-reprojection' : 'camera-reprojection';
   }
   dispose() {

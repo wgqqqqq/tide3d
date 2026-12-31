@@ -1,5 +1,19 @@
 // Shader text shared by the SDK and the independent WebGL control.
+export const acesCurve = `
+vec3 tideAces(vec3 c,float exposure){
+    mat3 toAP1=mat3(0.59719,0.07600,0.02840,
+                    0.35458,0.90834,0.13383,
+                    0.04823,0.01566,0.83777);
+    mat3 toRGB=mat3(1.60475,-0.10208,-0.00327,
+                    -0.53108,1.10813,-0.07276,
+                    -0.07367,-0.00605,1.07602);
+    vec3 v=toAP1*min(c*(exposure/0.6),vec3(65504.0));
+    vec3 a=v*(v+0.0245786)-0.000090537;
+    vec3 b=v*(0.983729*v+0.432951)+0.238081;
+    return clamp(toRGB*(a/b),0.0,1.0);
+}`;
 export const displayTransform = `
+${acesCurve}
 uniform float displayExposure;
 vec3 toDisplay(vec3 c){
   c=clamp(c,0.,65504.);
@@ -13,16 +27,7 @@ vec3 toDisplay(vec3 c){
       c=mix(vec3(value),c*(value/peak),1./(1.+.15*(peak-value)));
     }
   }else if(displayExposure>=0.0){
-    mat3 toAP1=mat3(0.59719,0.07600,0.02840,
-                    0.35458,0.90834,0.13383,
-                    0.04823,0.01566,0.83777);
-    mat3 toRGB=mat3(1.60475,-0.10208,-0.00327,
-                    -0.53108,1.10813,-0.07276,
-                    -0.07367,-0.00605,1.07602);
-    vec3 v=toAP1*min(c*(displayExposure/0.6),vec3(65504.0));
-    vec3 a=v*(v+0.0245786)-0.000090537;
-    vec3 b=v*(0.983729*v+0.432951)+0.238081;
-    c=clamp(toRGB*(a/b),0.0,1.0);
+    c=tideAces(c,displayExposure);
   }
   vec3 high=1.055*pow(c,vec3(1.0/2.4))-0.055;
   return mix(c*12.92,high,step(vec3(0.0031308),c));

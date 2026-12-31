@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import * as T from '../../target/tide3d-three/index.js';
+import { RenderPipeline, pass, ssr } from '../../target/tide3d-three/webgpu.js';
 
 const hook = registerHooks({
   resolve(name, context, next) {
@@ -15,6 +16,7 @@ const hook = registerHooks({
 });
 const {
   BokehPass,
+  GTAOPass,
   AfterimagePass,
   EffectComposer,
   RenderPass,
@@ -23,6 +25,7 @@ const {
   FXAAPass,
   ShaderPass,
 } = await import('./composer.js');
+const { ColorGrade, PlanarReflection } = await import('./effects.js');
 hook.deregister();
 
 test('composer preserves linear targets, reuses buffers, and restores canvas after errors', () => {
@@ -199,6 +202,14 @@ test('temporal pass uses independent histories and invalidates on resize or rese
   pass.reset();
   chain.render();
   assert.equal(draws[4][1], draws[4][2]);
+  pass.enabled = false;
+  chain.render();
+  pass.enabled = true;
+  chain.render();
+  assert.equal(draws[5][1], draws[4][0].texture);
+  chain.resetHistory();
+  chain.render();
+  assert.equal(draws[6][1], draws[6][2]);
   let released = 0;
   for (const [t] of draws.slice(0, 2)) t.addEventListener('dispose', () => released++);
   pass.dispose();
@@ -239,7 +250,7 @@ test('Bokeh uses linear depth for the matching camera and restores target flags'
   bokeh.camera = camera;
   const wrongOrder = new FXAAPass();
   composer.insertPass(wrongOrder, 1);
-  assert.throws(() => composer.render(), /immediately/);
+  assert.throws(() => composer.render(), /FXAA/);
   composer.removePass(wrongOrder);
   renderer.render = () => {
     throw Error('interrupted');
@@ -250,4 +261,190 @@ test('Bokeh uses linear depth for the matching camera and restores target flags'
   composer.dispose();
   wrongOrder.dispose();
   bokeh.dispose();
+});
+
+// Sample bindings during the draw. Camera textures are borrowed and cleared
+// before render() returns, and later passes may reuse the same color target.
+function cameraChain(t) {
+  const world = new RenderPass(new T.Scene(), new T.PerspectiveCamera(55, 1.6, 0.1, 100));
+  const prior = new T.WebGLRenderTarget(81, 53, { type: T.HalfFloatType });
+  let target = prior;
+  const draws = [];
+  const renderer = {
+    shadowMap: { enabled: true },
+    toneMapping: T.ACESFilmicToneMapping,
+    toneMappingExposure: 1.25,
+    getDrawingBufferSize: (size) => size.set(161, 101),
+    getRenderTarget: () => target,
+    setRenderTarget: (next) => (target = next),
+    render(scene, camera) {
+      const uniforms = scene.children[0]?.material.uniforms ?? {};
+      const inputs = Object.fromEntries(Object.entries(uniforms).map(([k, u]) => [k, u.value]));
+      draws.push({ scene, camera, target, inputs, uniforms, shadows: this.shadowMap.enabled });
+      if (this.failAt === scene) throw Error('interrupted draw');
+    },
+  };
+  const chain = new EffectComposer(renderer);
+  chain.addPass(world);
+  t.after(() => {
+    chain.dispose();
+    for (const p of chain.passes) p.dispose();
+    prior.dispose();
+  });
+  function frame() {
+    draws.length = 0;
+    try {
+      chain.render();
+      return draws;
+    } finally {
+      assert.equal(target, prior);
+    }
+  }
+  return { world, chain, renderer, frame };
+}
+
+test('only null camera samplers borrow textures, including on failed draws', (t) => {
+  const { chain, renderer, frame } = cameraChain(t);
+  const uniforms = { tDiffuse: { value: null } };
+  const owned = {
+    tViewDepth: new T.Texture(),
+    tNormalMaterial: new T.Texture(),
+    tVelocity: new T.Texture(),
+  };
+  for (const [name, texture] of Object.entries(owned)) {
+    uniforms[name] = { value: texture };
+    t.after(() => texture.dispose());
+  }
+  for (const sampler of Object.keys(owned)) {
+    assert.throws(() => new ShaderPass({ uniforms }, sampler), /color ShaderPass/);
+  }
+  const shader = new ShaderPass(new T.ShaderMaterial({ uniforms }));
+  chain.addPass(shader);
+  chain.addPass(new OutputPass());
+  const draws = frame();
+  assert.equal(draws.length, 3);
+  for (const [name, texture] of Object.entries(owned)) assert.equal(draws[1].inputs[name], texture);
+  renderer.failAt = shader.scene;
+  assert.throws(frame, /interrupted draw/);
+  for (const [name, texture] of Object.entries(owned)) {
+    assert.equal(uniforms[name].value, texture);
+    uniforms[name].value = null;
+  }
+  assert.throws(frame, /interrupted draw/);
+  const [normal, depth, color, velocity, failed] = draws;
+  assert.equal(failed.inputs.tDiffuse, color.target.texture);
+  assert.equal(failed.inputs.tViewDepth, depth.target.texture);
+  assert.equal(failed.inputs.tNormalMaterial, normal.target.texture);
+  assert.equal(failed.inputs.tVelocity, velocity.target.texture);
+  for (const name of Object.keys(owned)) assert.equal(uniforms[name].value, null);
+});
+
+test('GTAO and later Bokeh share opaque attachments across color swaps and resize', (t) => {
+  const { world, chain, renderer, frame } = cameraChain(t);
+  const ao = new GTAOPass(world.scene, world.camera);
+  const lens = new BokehPass(world.scene, world.camera);
+  const grade = new ColorGrade();
+  const output = new OutputPass();
+  for (const p of [ao, grade, lens, output]) chain.addPass(p);
+  const [normal, depth, color, gather, blur, resolve, graded, focus] = frame();
+  assert.equal(normal.target.tideCameraOutput, 'normal-material');
+  assert.equal(depth.target.tideCameraOutput, 'reflectance-depth');
+  assert.equal(gather.inputs.imageMap, depth.target.texture);
+  assert.equal(gather.inputs.tNormalMaterial, normal.target.texture);
+  assert.equal(resolve.inputs.tColor, color.target.texture);
+  assert.equal(graded.inputs.imageMap, resolve.target.texture);
+  assert.equal(focus.inputs.tColor, graded.target.texture);
+  for (const draw of [blur, resolve, focus])
+    assert.equal(draw.inputs.tViewDepth, depth.target.texture);
+  renderer.failAt = resolve.scene;
+  assert.throws(frame, /interrupted draw/);
+  assert.equal(gather.uniforms.tNormalMaterial.value, null);
+  assert.equal(resolve.uniforms.tColor.value, null);
+  assert.equal(resolve.uniforms.tViewDepth.value, null);
+  renderer.failAt = null;
+  chain.setSize(87, 57);
+  const resized = frame();
+  let releases = 0;
+  for (const draw of [normal, depth, gather, blur]) {
+    assert(resized.some((d) => d.target === draw.target));
+    assert.deepEqual([draw.target.width, draw.target.height], [87, 57]);
+    draw.target.addEventListener('dispose', () => releases++);
+  }
+  ao.enabled = grade.enabled = false;
+  assert.equal(frame()[0].target, depth.target);
+  output.enabled = false;
+  assert.throws(frame, /final display/);
+  t.after(() => assert.equal(releases, 4));
+});
+
+test('SSR lends current camera textures and drops history after a failed submit or disconnection', (t) => {
+  const { world, chain, renderer, frame } = cameraChain(t);
+  const reflection = ssr(pass(world.scene, world.camera));
+  reflection.temporal = true;
+  const pipeline = new RenderPipeline(renderer, reflection);
+  t.after(() => pipeline.dispose());
+  assert.throws(() => (world.pipeline = {}), /RenderPipeline/);
+  world.pipeline = pipeline;
+  chain.addPass(new GTAOPass(world.scene, world.camera));
+  chain.addPass(new OutputPass());
+  function check(history) {
+    const draws = frame();
+    const views = draws.filter((d) => d.scene === world.scene);
+    assert.equal(views.length, 3);
+    const gather = draws.at(-4);
+    assert.equal(gather.inputs.tNormalMaterial, views[0].target.texture);
+    assert.equal(gather.inputs.imageMap, views[1].target.texture);
+    assert.equal(pipeline.info.reflection, history);
+  }
+  check('current-frame');
+  check('camera-reprojection');
+  const group = Symbol.for('tide3d.renderPasses');
+  renderer[group] = (batch) => {
+    batch.render();
+    throw Error('failed submit');
+  };
+  assert.throws(frame, /failed submit/);
+  delete renderer[group];
+  check('current-frame');
+  world.pipeline = null;
+  frame();
+  world.pipeline = pipeline;
+  check('current-frame');
+});
+
+test('planar reflection reuses the main color and feeds linear grading before display', (t) => {
+  const { world, chain, renderer, frame } = cameraChain(t);
+  const { scene, camera } = world;
+  camera.position.set(0, 3, 5);
+  camera.lookAt(0, 0, 0);
+  const mirror = new PlanarReflection({ width: 8, depth: 8 });
+  for (const p of [mirror, new ColorGrade(), new OutputPass()]) chain.addPass(p);
+  const draws = frame();
+  const [color, reflected, mask, mixed, graded, display] = draws;
+  assert.equal(draws.length, 6);
+  assert.equal(color.camera, camera);
+  assert.equal(reflected.camera.position.y, -3);
+  assert.deepEqual([reflected.target.width, reflected.target.height], [81, 51]);
+  assert.equal(mask.shadows, false);
+  assert.equal(mixed.inputs.imageMap, color.target.texture);
+  assert.equal(mixed.inputs.mirrorMap, reflected.target.texture);
+  assert.equal(mixed.inputs.maskMap, mask.target.texture);
+  assert.equal(graded.inputs.imageMap, mixed.target.texture);
+  for (const draw of [color, reflected, mixed, graded])
+    assert.equal(draw.target.texture.type, T.HalfFloatType);
+  for (const draw of [mixed, graded]) assert.equal(draw.inputs.toScreen, 0);
+  assert.equal(display.target, null);
+  assert.equal(display.inputs.tDiffuse, graded.target.texture);
+  assert.equal(display.inputs.displayExposure, 1.25);
+  camera.position.y = -1;
+  assert.equal(frame().length, 3);
+  assert.equal(draws[1].inputs.imageMap, draws[0].target.texture);
+  camera.position.y = 3;
+  const prior = renderer.getRenderTarget();
+  mirror.render(renderer, scene, camera);
+  assert.equal(draws.at(-1).target, prior);
+  assert.equal(draws.at(-1).inputs.toScreen, 0);
+  renderer.setRenderTarget(null);
+  mirror.render(renderer, scene, camera);
+  assert.equal(draws.at(-1).inputs.toScreen, 1);
 });

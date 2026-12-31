@@ -444,6 +444,120 @@ test('SSR owns distinct surface, reflectance-depth and beauty targets across out
   assert.equal(freed, 4);
 });
 
+test('SSR writes linear color at the requested size and lends the current opaque textures', async () => {
+  const { translateProgram } = await import('./target-shaders.js');
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(),
+    saved = {},
+    output = new T.WebGLRenderTarget(91, 53, { type: T.HalfFloatType });
+  let current = saved,
+    fail = false;
+  const draws = [];
+  const renderer = {
+    toneMapping: T.ACESFilmicToneMapping,
+    toneMappingExposure: 1.8,
+    getDrawingBufferSize: (v) => v.set(200, 100),
+    getRenderTarget: () => current,
+    setRenderTarget: (t) => (current = t),
+    render(s) {
+      const mesh = s.children[0];
+      draws.push({ target: current, mesh, material: mesh?.material });
+      if (fail && current === output) throw Error('failed resolve');
+    },
+  };
+  const mirror = T.ssr(T.pass(scene, camera));
+  mirror.temporal = true;
+  const pipeline = new T.RenderPipeline(renderer, mirror);
+  function capture() {
+    draws.length = 0;
+    const textures = pipeline.renderSSRToTarget(output, scene, camera);
+    assert.equal(current, saved);
+    assert.equal(draws.at(-1).target, output);
+    assert.ok(draws.every(({ target }) => target));
+    assert.equal(textures.normalMaterial, draws[0].target.texture);
+    assert.equal(textures.depth, draws[1].target.texture);
+    assert.equal(textures.depth.renderTarget.tideCameraOutput, 'reflectance-depth');
+    assert.equal(textures.normalMaterial.renderTarget.tideCameraOutput, 'normal-material');
+    for (const { target } of draws.slice(0, 4))
+      assert.deepEqual([target.width, target.height], [output.width, output.height]);
+    const { material, mesh } = draws.at(-1);
+    assert.equal(material.uniforms.outputMode.value.x, -1);
+    assert.doesNotMatch(translateProgram(material, mesh, [], false).fragment, /0\.0031308/);
+    return textures;
+  }
+  const first = capture();
+  assert.equal(draws.length, 9);
+  assert.equal(pipeline.info.reflection, 'current-frame');
+  pipeline.outputNode = T.smaa(mirror);
+  const second = capture();
+  assert.equal(draws.length, 10);
+  assert.equal(pipeline.info.antialias, 'spatial-edge');
+  assert.equal(pipeline.info.reflection, 'camera-reprojection');
+  assert.equal(second.normalMaterial, first.normalMaterial);
+  assert.notEqual(second.depth, first.depth);
+  assert.equal(draws[3].material.uniforms.previousDepth.value, first.depth);
+  assert.equal(draws.at(-2).material.uniforms.depthMap.value, second.depth);
+  assert.equal(draws.at(-1).material.uniforms.sceneMap.value, draws.at(-2).target.texture);
+  fail = true;
+  assert.throws(capture, /failed resolve/);
+  assert.equal(current, saved);
+  fail = false;
+  renderer.toneMapping = T.NeutralToneMapping;
+  capture();
+  assert.equal(pipeline.info.reflection, 'current-frame');
+  capture();
+  assert.equal(pipeline.info.reflection, 'camera-reprojection');
+  output.setSize(120, 60);
+  capture();
+  assert.equal(pipeline.info.reflection, 'current-frame');
+  assert.throws(() => pipeline.render(), /no tone mapping or ACES/);
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  pipeline.render();
+  const { target, material, mesh } = draws.at(-1);
+  assert.equal(target, null);
+  assert.equal(current, saved);
+  assert.equal(material.uniforms.outputMode.value.x, 1.8);
+  assert.match(translateProgram(material, mesh, [], true).fragment, /0\.0031308/);
+  let released = 0;
+  output.addEventListener('dispose', () => released++);
+  pipeline.dispose();
+  assert.equal(released, 0);
+  output.dispose();
+});
+
+test('linear SSR rejects mismatched pass inputs, debug outputs and non-color targets before drawing', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(),
+    beauty = T.pass(scene, camera),
+    mirror = T.ssr(beauty),
+    target = new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType }),
+    pipeline = new T.RenderPipeline({}, mirror);
+  const draw = () => pipeline.renderSSRToTarget(target, scene, camera);
+  assert.throws(() => pipeline.renderSSRToTarget(target, new T.Scene(), camera), /same scene/);
+  assert.throws(() => pipeline.renderSSRToTarget(target, scene, camera.clone()), /same scene/);
+  const ldr = new T.WebGLRenderTarget(8, 8);
+  assert.throws(() => pipeline.renderSSRToTarget(ldr, scene, camera), /half-float/);
+  assert.throws(() => pipeline.renderSSRToTarget(null, scene, camera), /render target/);
+  for (const layout of [{ count: 2 }, { depthTexture: new T.DepthTexture(8, 8) }]) {
+    const extra = new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, ...layout });
+    assert.throws(() => pipeline.renderSSRToTarget(extra, scene, camera), /linear half-float/);
+    extra.dispose();
+  }
+  target.tideCameraOutput = 'color-depth';
+  assert.throws(draw, /color target/);
+  target.tideCameraOutput = undefined;
+  target.texture.colorSpace = T.SRGBColorSpace;
+  assert.throws(draw, /linear half-float/);
+  target.texture.colorSpace = T.LinearSRGBColorSpace;
+  pipeline.outputNode = T.vec4(mirror.getTextureNode().aaa, 1);
+  assert.throws(draw, /SSR composite/);
+  pipeline.outputNode = beauty;
+  assert.throws(draw, /SSR composite/);
+  scene.backgroundNode = T.screenUV.distance(0.5).remap(0, 0.5).mix(T.color(0), T.color(1));
+  assert.throws(draw, /SSR composite/);
+  pipeline.dispose();
+});
+
 test('packed reflection inputs preserve channel ownership and reject silent substitutions', () => {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera();

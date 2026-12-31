@@ -12,6 +12,7 @@ import type {
 } from 'three/src/Three.Core.js';
 
 export { CubeCamera, WebGLCubeRenderTarget } from './cube-camera.js';
+export function setShadowFilter(light: import('three/src/Three.Core.js').DirectionalLight, filter: 'pcf' | 'pcss'): void;
 export interface PrefilteredEnvironment {
   texture: import('three/src/Three.Core.js').Texture;
   width: number;

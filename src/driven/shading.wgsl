@@ -319,7 +319,7 @@ override node_material: bool = false;
 // Host views without direct sources retain all indirect BRDF layers.
 override indirect_only: bool = false;
 fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
-    let world = model * vec4f(v.position, 1.);
+    var world = model * vec4f(v.position, 1.);
     let x = model[0].xyz;
     let y = model[1].xyz;
     let z = model[2].xyz;
@@ -379,6 +379,12 @@ fn project(v: Geometry, model: mat4x4f, color: u32) -> Surface {
     // r188 normal_vertex normalizes before interpolation. Otherwise a
     // nonuniform instance scale biases the result toward longer normals.
     n *= inverseSqrt(max(1.e-24,dot(n,n)));
+    let info=material_view(slot);
+    if ((info&0x00800003u)==0x00800000u) {
+        let inputs=NodeInputs(v.position,world.xyz,n,uv,vec4f(0.),vec4f(0.),true);
+        let displaced=node_surface(info,inputs,0.,0.,false,false,vec4f(0.),true);
+        world=model*vec4f(displaced.position,1.);
+    }
     var clip = view.clip * world;
     if (bottom_origin) { clip.y = -clip.y; }
     if ((options & 0x02000000u) != 0u) {
@@ -419,7 +425,7 @@ fn cast_cutout(v: Geometry, @location(2) x:vec4f, @location(3) y:vec4f,
 fn shadow_cutout(s:ShadowSurface, @builtin(front_facing) front:bool) {
     let texel = textureSample(base_map,base_sampler,map_uv(base_uv(s.uv),s.options));
     let inputs = node_inputs(s.object_pos,s.world,normalize(s.normal),s.uv,texel,front);
-    let nodes = node_surface(s.surface_flags,inputs,1.,1.,true,false,vec4f(0.));
+    let nodes = node_surface(s.surface_flags,inputs,1.,1.,true,false,vec4f(0.),false);
     let mask = coverage(s.options,nodes.base.a*alpha_sample(s.uv));
     if (!nodes.visible || mask.x < mask.y || clipped(s.world,s.surface_flags,true)) { discard; }
 }
@@ -492,10 +498,30 @@ fn light_shadow(s:Surface, shadow_pos:vec3f, n:vec3f, slot:u32, origin:vec3f) ->
     // blends four depth tests at each tap, including at sub-texel radii.
     let phase = 6.2831853 * fract(52.982 * fract(dot(s.clip.xy,vec2f(.06711056,.00583715))));
     let extent = f32(textureDimensions(sun_depth).x);
+    var radius = filter_params.y;
+    var taps = 5u;
+    if (filter_params.w > 0.5 && radius > 0.) {
+        // Orthographic sun. Search raw depths before filtering comparisons.
+        let uv = p.xy/p.w*vec2f(.5,-.5)+.5;
+        let z = p.z/p.w+params.z;
+        var blockers = 0.;
+        var sum = 0.;
+        for (var i=0u; i<8u; i++) {
+            let angle = phase+f32(i)*2.39996323;
+            let delta = vec2f(cos(angle),sin(angle))*sqrt(f32(i)/7.)*radius*.55;
+            let tc = vec2i(clamp(uv*side+delta,vec2f(0.),vec2f(side-1.)));
+            let d = textureLoad(sun_depth,tc,i32(layer),0);
+            if (d < z) { sum+=d; blockers+=1.; }
+        }
+        if (blockers == 0.) { return 1.; }
+        let blocker = sum/blockers;
+        radius *= saturate((z-blocker)/max(blocker,.001));
+        taps = 16u;
+    }
     var visibility = 0.;
-    for (var i=0u; i<5u; i++) {
+    for (var i=0u; i<taps; i++) {
         let angle = phase + f32(i)*2.39996323;
-        let offset = vec2f(cos(angle),sin(angle))*sqrt((f32(i)+.5)*.2)*filter_params.y/side;
+        let offset = vec2f(cos(angle),sin(angle))*sqrt((f32(i)+.5)*select(.2,.0625,taps==16u))*radius/side;
         if (cube) {
             let delta = (tangent*offset.x + bitangent*offset.y)*length(direction);
             layer = first + cube_face(direction + delta);
@@ -506,7 +532,7 @@ fn light_shadow(s:Surface, shadow_pos:vec3f, n:vec3f, slot:u32, origin:vec3f) ->
         let coord = clamp(uv*side,vec2f(.5),vec2f(side-.5))/extent;
         visibility += textureSampleCompareLevel(sun_depth,shadow_sampler,coord,i32(layer),p.z/p.w+params.z);
     }
-    return mix(1.,visibility*.2,filter_params.x);
+    return mix(1.,visibility*select(.2,.0625,taps==16u),filter_params.x);
 }
 
 fn rotate_probe(d:vec3f)->vec3f{
@@ -763,7 +789,7 @@ fn specular_visibility(nv:f32,visibility:f32,rough:f32)->f32 {
     return clamp(pow(max(nv+visibility,0.),exp2(-16.*rough-1.))-1.+visibility,0.,1.);
 }
 
-fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32) -> vec3f {
+fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n:vec3f, v:vec3f, albedo:vec3f, emissive_texel:vec3f, half_width:f32, direct_gain:vec3f, indirect_gain:vec3f, planar:f32) -> vec3f {
     var m = lighting.materials[s.material];
     m.emission *= emissive_texel;
     let base = albedo*m.base;
@@ -932,6 +958,8 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         }
     }
     if (lambert || toon || phong) { return color; }
+    color = m.emission + (color-m.emission)*direct_gain;
+    top *= direct_gain;
     if (host) {
         // Our cosine-convolved cube already stores irradiance divided by PI.
         var fill = ambient/PI;
@@ -956,9 +984,17 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
             coat_ao=specular_visibility(coat_nv,visibility,coat_rough);
         }
         let energy = 1. - layers.sheen_max * layers.sheen_view;
-        color += fill*diffuse*(1.-dielectric)*ao*energy;
-        color += indirect_radiance(r,radiance_n,rough,half_width)*specular*spec_ao*energy;
-        color += fill*layers.sheen.rgb*layers.sheen_view*sheen_ao;
+        color += indirect_gain*fill*diffuse*(1.-dielectric)*ao*energy;
+        var indirect = indirect_radiance(r,radiance_n,rough,half_width);
+        if (planar>0. && view.projector.y<0.) {
+            // The mirrored camera reverses X. The sampled texture has a top-left origin.
+            let clip = view.clip*vec4f(s.world,1.);
+            let uv = vec2f(.5)-.5*clip.xy/clip.w;
+            let lod = rough*f32(textureNumLevels(spot_map)-1u);
+            indirect = mix(indirect,textureSampleLevel(spot_map,probe_sampler,uv,lod).rgb,planar);
+        }
+        color += indirect_gain*indirect*specular*spec_ao*energy;
+        color += indirect_gain*fill*layers.sheen.rgb*layers.sheen_view*sheen_ao;
         if (glass>0.) {
             let transmitted=transmit_scene(s,n,v,rough,samples.thickness);
             let reflected=f0*dfg.x+f90*dfg.y;
@@ -966,7 +1002,7 @@ fn standard(s:Surface, shadow_pos:vec3f, samples:SurfaceSamples, n:vec3f, coat_n
         }
         if (coat>0.) {
             let cc = dfg_lookup(coat_rough,coat_nv);
-            top += indirect_radiance(reflect(-v,coat_n),coat_n,coat_rough,half_width)*(0.04*cc.x+cc.y)*coat_ao;
+            top += indirect_gain*indirect_radiance(reflect(-v,coat_n),coat_n,coat_rough,half_width)*(0.04*cc.x+cc.y)*coat_ao;
             color = color*(1.-coat*coat_f)+coat*top;
         }
         return color;
@@ -1099,15 +1135,24 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
     let emissive_texel = surface_emission(s.uv,texel.rgb);
     let surface_flags=material_view(s.material);
     var inputs: NodeInputs;
+    var direct_gain=vec3f(1.);
+    var indirect_gain=vec3f(1.);
+    var planar=0.;
+    var added_emission=vec3f(0.);
     var shadow_position = s.world;
     var visible = true;
     if (node_material) {
         inputs = node_inputs(s.object_pos,s.world,n0,s.uv,texel,front);
-        let nodes = node_surface(surface_flags,inputs,samples.roughness,samples.metalness,false,false,vec4f(0.));
+        let nodes = node_surface(surface_flags,inputs,samples.roughness,samples.metalness,false,false,vec4f(0.),false);
         texel = nodes.base;
         samples.roughness = nodes.rough;
         samples.metalness = nodes.metal;
         shadow_position = nodes.shadow_position;
+        if (dot(nodes.world_normal,nodes.world_normal)>1.e-10) { n=normalize(nodes.world_normal); }
+        direct_gain=nodes.direct_gain;
+        indirect_gain=nodes.indirect_gain;
+        planar=nodes.planar;
+        added_emission=nodes.emission;
         visible = nodes.visible;
     }
     let flags = view.coverage[s.material/32u][(s.material/8u)%4u] >> ((s.material%8u)*4u);
@@ -1147,6 +1192,10 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
     let base = linear(s.color)*s.tint*texel.rgb;
     // Surface cache for screen-space effects. Keep view normal, linear
     // metalness and roughness in a single four-channel FP16 attachment.
+    if (view.settings.w>5.5) {
+        let device_depth=vec4f(s.clip.z,0.,0.,1.);
+        return OpaqueOutput(device_depth,device_depth);
+    }
     if (view.settings.w>4.5) {
         // Screen-space radiance uses the same conductor energy as the IBL path.
         let factors=lighting.materials[s.material];
@@ -1186,7 +1235,7 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
     } else {
         // One BRDF call site even after inlining. Basic and Phong envMaps
         // modulate the outgoing light with r188's MultiplyOperation.
-        color = standard(s,shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width);
+        color = standard(s,shadow_position,samples,n,coat_n,v,base,emissive_texel,half_width,direct_gain,indirect_gain,planar)+added_emission;
         if (mode>=2u) {
             let strength=f32((surface_flags>>16u)&255u)/255.;
             let footprint=max(dot(ray_dx,ray_dx),dot(ray_dy,ray_dy));
@@ -1209,7 +1258,7 @@ fn shade_surface(s:Surface,front:bool,display_output:bool,capture:bool) -> Opaqu
     let node_fog=(flags&6u)==4u;
     if (node_fog && !capture) { color=mix(color,view.fog.xyz,fog_amount); }
     if (node_material && mode==0u && (surface_flags>>31u)!=0u) {
-        let shaded = node_surface(surface_flags,inputs,1.,1.,false,true,vec4f(color,alpha)).base;
+        let shaded = node_surface(surface_flags,inputs,1.,1.,false,true,vec4f(color,alpha),false).base;
         color=shaded.rgb;
         alpha=shaded.a;
     }

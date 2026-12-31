@@ -85,12 +85,14 @@ test('unknown target features cannot silently change the render path', () => {
   for (const samples of [-1, 2, 8]) {
     assert.throws(() => validateTarget(new T.WebGLRenderTarget(16, 16, { samples })), /samples/);
   }
+  validateTarget(new T.WebGLRenderTarget(16,16,{depthTexture:new T.DepthTexture(16,16)}));
   assert.throws(
     () =>
-      validateTarget(new T.WebGLRenderTarget(16, 16, { depthTexture: new T.DepthTexture(16, 16) })),
+      validateTarget(new T.WebGLRenderTarget(16, 16, { samples:4, depthTexture: new T.DepthTexture(16, 16) })),
     /depthTexture/,
   );
-  assert.throws(() => validateTarget(new T.WebGLRenderTarget(16, 16, { count: 2 })), /one 2D RGBA/);
+  for (const count of [2,3,4]) validateTarget(new T.WebGLRenderTarget(16, 16, { count }));
+  assert.throws(() => validateTarget(new T.WebGLRenderTarget(16, 16, { count: 5 })), /RGBA/);
 });
 
 test('multipass uses retained visibility and resets reused uniform padding and counters', () => {
@@ -554,4 +556,35 @@ test('explicit screen layers preserve aligned uniforms, encode output and reset 
   draw();
   assert.equal(submissions.at(-1).append, false);
   assert.equal(submissions.at(-1).commands.length, 9);
+});
+
+test('MRT allocates a contiguous group, rolls back incomplete uploads and retires all aliases', async () => {
+  const { TargetResources } = await import('../../../packages/three/target-resources.js');
+  const released = [], uploaded = [];
+  let fail = true;
+  const resources = new TargetResources({
+    target_image(id, w, h, flags) {
+      if (fail && uploaded.length === 1) throw Error('Injected allocation failure');
+      uploaded.push({id,flags});
+    },
+    target_release(id) { released.push(id); },
+  });
+  const t = new T.WebGLRenderTarget(10, 10, { count: 4, type: T.HalfFloatType });
+  assert.throws(() => resources.attachment(t), /Injected/);
+  assert.throws(() => resources.sample(t.textures[3]), /before rendering/);
+  assert.ok(released.includes(uploaded[0].id));
+  fail = false;
+  const { id } = resources.attachment(t);
+  assert.deepEqual(t.textures.map(v => resources.sample(v)),[id,id+1,id+2,id+3]);
+  assert.equal((uploaded.at(-1).flags>>16)&3,3);
+  resources.attachment(t);
+  assert.equal(uploaded.length,5);
+  t.textures[1].generateMipmaps=true;
+  t.textures[1].minFilter=T.LinearMipmapLinearFilter;
+  resources.attachment(t);
+  assert.ok(uploaded.at(-2).flags & (1<<18));
+  t.setSize(8, 8);
+  for(const texture of t.textures) assert.throws(()=>resources.sample(texture),/before rendering/);
+  assert.deepEqual(released.slice(-4),[id,id+1,id+2,id+3]);
+  resources.dispose();
 });

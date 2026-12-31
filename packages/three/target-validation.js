@@ -1,4 +1,5 @@
 import {
+  DepthFormat,
   AdditiveBlending,
   RGBAFormat,
   HalfFloatType,
@@ -30,6 +31,8 @@ export function cameraLayout(target) {
       return 2;
     case 'reflectance-depth':
       return 3;
+    case 'device-depth':
+      return 4;
     default:
       throw TypeError('Unknown camera output layout');
   }
@@ -44,13 +47,31 @@ export function validateTarget(t) {
       !t.isWebGLCubeRenderTarget &&
       !t.isWebGL3DRenderTarget &&
       !t.isWebGLArrayRenderTarget &&
-      t.textures.length === 1 &&
-      !t.depthTexture &&
+      t.textures.length >= 1 &&
+      t.textures.length <= 4 &&
+      (t.textures.length === 1 ||
+        (!cameraLayout(t) &&
+          t.textures.every(
+            (v) =>
+              v.renderTarget === t &&
+              v.type === t.texture.type &&
+              v.format === t.texture.format &&
+              v.colorSpace === t.texture.colorSpace,
+          ))) &&
+      (!t.depthTexture ||
+        (t.depthBuffer &&
+          t.depthTexture.isDepthTexture &&
+          t.depthTexture.format === DepthFormat &&
+          t.depthTexture.compareFunction == null &&
+          t.depthTexture.renderTarget === t &&
+          t.textures.length === 1 &&
+          !cameraLayout(t) &&
+          t.samples < 2)) &&
       !t.stencilBuffer &&
       t.texture.format === RGBAFormat &&
       [HalfFloatType, UnsignedByteType].includes(t.texture.type) &&
       !t.scissorTest,
-    'expected default render target or one 2D RGBA target without depthTexture, stencil or scissor',
+    'expected default render target or 1–4 matching 2D RGBA targets without stencil or scissor; depthTexture requires a single-sample camera',
   );
   requireValue(
     t.samples === 0 || t.samples === 1 || t.samples === 4,

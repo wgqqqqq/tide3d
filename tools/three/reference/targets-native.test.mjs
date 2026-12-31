@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { bundleGame } from '../native/game-bundle.mjs';
 
-const source = `
+const source = (exposeMatrices) => `
 import * as T from 'three';
 const renderer=new T.WebGLRenderer();
 const scene=new T.Scene(),post=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,10);
@@ -18,13 +18,19 @@ geo.deleteAttribute("normal"); // Exercise the native zero-filled column.
 const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color:0xff0000}));
 scene.add(mesh);
 post.add(new T.Mesh(geo,new T.MeshBasicMaterial({map:target.texture})));
-let frames=0,draws=0,edits=0,bytes=0,expanded=0;
+if (${exposeMatrices}) {
+  void mesh.modelViewMatrix;
+  void post.children[0].modelViewMatrix;
+}
+let frames=0,draws=0,edits=0,bytes=0,expanded=0,transfers=0,matrices=0;
 function accumulate() {
   const stats=renderer.info.tide;
   draws+=stats.passDraws;
   edits+=stats.passEdits;
   bytes+=stats.passBytes;
   expanded+=stats.passExpandedBytes;
+  transfers+=stats.transferCalls;
+  matrices+=stats.passNativeMatrices;
 }
 renderer.setAnimationLoop(()=>{
   if(++frames===18){
@@ -37,20 +43,23 @@ renderer.setAnimationLoop(()=>{
   renderer.setRenderTarget(null);
   renderer.render(post,camera);
   accumulate();
-  globalThis.__tideReplayProbe={frames,submitted:renderer.info.render.frame,draws,edits,bytes,expanded};
+  globalThis.__tideReplayProbe={frames,submitted:renderer.info.render.frame,draws,edits,bytes,expanded,transfers,matrices};
   if(frames===36)target.dispose();
 });
 `;
-test('QuickJS samples a resized, per-frame render target before disposal', async () => {
+test('QuickJS samples a resized target with compact and batched matrices before disposal', async () => {
   const root = await mkdtemp(resolve('target/target-smoke-'));
   try {
-    const input = join(root, 'test.js');
-    await writeFile(input, source);
-    const { bundle } = await bundleGame(input);
-    await writeFile(join(root, 'passes.js'), bundle);
-    await writeFile(join(root, 'manifest.json'), JSON.stringify({ cases: [{ name: 'passes' }] }));
+    const cases = [{ name: 'compact' }, { name: 'batched' }];
+    for (const { name } of cases) {
+      const input = join(root, name + '-input.js');
+      await writeFile(input, source(name === 'compact'));
+      const { bundle } = await bundleGame(input);
+      await writeFile(join(root, name + '.js'), bundle);
+    }
+    await writeFile(join(root, 'manifest.json'), JSON.stringify({ cases }));
     execFileSync(process.env.TIDE_JS_BIN || resolve('target/release/tide-js'), [root]);
-    const path = join(
+    const results = join(
       root,
       'results',
       process.platform === 'darwin'
@@ -58,28 +67,34 @@ test('QuickJS samples a resized, per-frame render target before disposal', async
         : process.platform === 'win32'
           ? 'windows'
           : process.platform,
-      'passes',
     );
-    const result = JSON.parse(await readFile(path + '.json', 'utf8'));
-    assert.deepEqual(result.probe, {
-      frames: 36,
-      submitted: 72,
-      draws: 72,
-      edits: 4,
-      bytes: 25800,
-      expanded: 47664,
-    });
-    assert.equal(result.draws, 2);
-    assert.equal(result.path, 'ShaderPass');
-    const offset =
-      (Math.floor(result.height / 2) * result.width + Math.floor(result.width / 2)) * 4;
-    for (const [suffix, expected] of [
-      ['-5', [255, 0, 0, 255]],
-      ['', [0, 255, 0, 255]],
-    ]) {
-      const pixels = await readFile(path + suffix + '.rgba');
-      assert.deepEqual([...pixels.subarray(offset, offset + 4)], expected);
+    async function check(name, bytes) {
+      const path = join(results, name);
+      const result = JSON.parse(await readFile(path + '.json', 'utf8'));
+      const { transfers, ...probe } = result.probe;
+      assert.deepEqual(
+        probe,
+        { frames: 36, submitted: 72, draws: 72, matrices: 72, edits: 4, bytes, expanded: 47664 },
+        name,
+      );
+      assert.equal(result.draws, 2);
+      assert.equal(result.path, 'ShaderPass');
+      const offset =
+        (Math.floor(result.height / 2) * result.width + Math.floor(result.width / 2)) * 4;
+      for (const [suffix, expected] of [
+        ['-5', [255, 0, 0, 255]],
+        ['', [0, 255, 0, 255]],
+      ]) {
+        const pixels = await readFile(path + suffix + '.rgba');
+        assert.deepEqual([...pixels.subarray(offset, offset + 4)], expected, name);
+      }
+      return transfers;
     }
+    // R63 batches unexposed view/model inputs (32 f64s) with the draw.
+    // Exposed matrices still need one immediate call and 41 f32s per draw.
+    const compact = await check('compact', 25800);
+    const batched = await check('batched', 25800 + 72 * (32 * 8 - 41 * 4));
+    assert.equal(compact - batched, 72);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
