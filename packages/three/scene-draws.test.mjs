@@ -174,7 +174,7 @@ test('sparse tints and palette changes keep the layout until membership changes'
 test('prepared ordinals permit palette-only patches and expire after shrink, abort or reorder', () => {
   const runs = new WorldDraws();
   const make = (id) => ({
-    id, objects: [mesh(id)], slot: id,
+    id, objects: [mesh(id)], slot: id, drawPass: 1,
     geometry: { solid: true },
     frameSpan: { length: 1, ticket: {}, layout: { revision: 0 } },
   });
@@ -221,7 +221,11 @@ test('prepared ordinals permit palette-only patches and expire after shrink, abo
   tree.reject = false;
   assert.deepEqual(draw(b, a), [false, false]);
   runs.begin(tree);
-  assert.equal(runs.retain([b], 0, 1, {}), 1);
+  // A skipped batch still references its previous list until retirement.
+  // Even matching native commands must stop just before that stale draw.
+  a.drawPass = 0;
+  assert.equal(runs.retain([b, a], 0, 1, {}), 1);
+  a.drawPass = 1;
   runs.reset();
   assert.deepEqual(draw(b, a), [false, false]);
 });
@@ -236,7 +240,7 @@ test('a rejected command range restores only the native subset across intervenin
     },
   };
   const make = (id) => ({
-    id, objects: [mesh(id)], slot: id, triangles: id,
+    id, objects: [mesh(id)], slot: id, triangles: id, drawPass: 2,
     geometry: { solid: true },
     frameSpan: { length: 1, ticket: {}, layout: { revision: 0 } },
   });

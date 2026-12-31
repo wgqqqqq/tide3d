@@ -439,6 +439,47 @@ test('private clip filters send live user slots only and fall back for overlays 
   passes.dispose();
 });
 
+test('Web private filters keep aligned live slots without traversing a camera or scene', () => {
+  const { backend, draw, camera, passes } = fixture();
+  delete backend.target_draw_compact;
+  const target = surface();
+  const material = new T.ShaderMaterial({
+    uniforms: { gain: { value: 0.25 } },
+    vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: 'uniform float gain; void main(){gl_FragColor=vec4(gain);}',
+  });
+  const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+  mesh.frustumCulled = false;
+  const scene = new T.Scene().add(mesh);
+  scene[Symbol.for('tide3d.clipFilter')] = {
+    mesh, vertex: material.vertexShader, fragment: material.fragmentShader,
+  };
+  let packet;
+  backend.target_draw = (_id, _width, _height, _words, values) => {
+    packet = values.slice();
+    return true;
+  };
+  camera.position.x = 7;
+  mesh.position.x = 8;
+  draw(scene, target);
+  assert.equal(camera.matrixWorld.elements[12], 0);
+  assert.equal(mesh.matrixWorld.elements[12], 0);
+  assert.deepEqual([...packet.slice(64, 80)], new T.Matrix4().elements);
+  assert.equal(packet[148], 0.25);
+  material.uniforms.gain.value = 0.5;
+  draw(scene, target);
+  assert.equal(packet[148], 0.5);
+  mesh.geometry.setDrawRange(0, 0);
+  draw(scene, target);
+  assert.equal(packet.length, 4);
+  mesh.geometry.setDrawRange(0, 6);
+  material.vertexShader += ' ';
+  draw(scene, target);
+  assert.equal(packet[76], 8);
+  assert.equal(camera.matrixWorld.elements[12], 7);
+  passes.dispose();
+});
+
 test('resident pixel patches require an adjacent source revision and survive a failed submission', () => {
   const { draw, backend, passes } = fixture();
   const map = texture();

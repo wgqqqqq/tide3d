@@ -1,0 +1,982 @@
+[
+  {
+    "queueProbe": "immediate",
+    "queueSubmits": 2525,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.40934,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.55498,
+        "p50": 0.4,
+        "p95": 0.9
+      },
+      "callbackMs": {
+        "mean": 3.0249,
+        "p50": 2.5,
+        "p95": 4.2
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.9
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 333.49999809265137,
+      "drainMs": 2,
+      "elapsedMs": 612.6999998092651,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 2.3
+      },
+      "cpuPerFrameMs": 0.56846,
+      "throttlePerFrameMs": 0.69191,
+      "framesPerSecond": 786.6819
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 483,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.44751,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.49502,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.85124,
+        "p50": 2.3,
+        "p95": 4.1
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 326.09999990463257,
+      "drainMs": 1.9000000953674316,
+      "elapsedMs": 576.3000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.50892,
+      "throttlePerFrameMs": 0.67656,
+      "framesPerSecond": 836.36995
+    }
+  },
+  {
+    "queueProbe": "camera",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.3529,
+        "p50": 0.2,
+        "p95": 0.6
+      },
+      "lastSubmitMs": {
+        "mean": 0.46743,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 3.05705,
+        "p50": 2.5,
+        "p95": 4.4
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 365.19999742507935,
+      "drainMs": 2.5999999046325684,
+      "elapsedMs": 601.8999996185303,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.48029,
+      "throttlePerFrameMs": 0.75768,
+      "framesPerSecond": 800.79748
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.41784,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.47967,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.99689,
+        "p50": 2.5,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 353.19999265670776,
+      "drainMs": 2.8000001907348633,
+      "elapsedMs": 594.2000002861023,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.49025,
+      "throttlePerFrameMs": 0.73278,
+      "framesPerSecond": 811.17469
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.40373,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.46722,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.96701,
+        "p50": 2.5,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 352.6000018119812,
+      "drainMs": 2,
+      "elapsedMs": 588,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.1
+      },
+      "cpuPerFrameMs": 0.4778,
+      "throttlePerFrameMs": 0.73154,
+      "framesPerSecond": 819.72789
+    }
+  },
+  {
+    "queueProbe": "camera",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.37199,
+        "p50": 0.3,
+        "p95": 0.6
+      },
+      "lastSubmitMs": {
+        "mean": 0.48465,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.9639,
+        "p50": 2.4,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 345.0999970436096,
+      "drainMs": 2.4000000953674316,
+      "elapsedMs": 589.8000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.49585,
+      "throttlePerFrameMs": 0.71598,
+      "framesPerSecond": 817.22618
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 483,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.40498,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.44751,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.89647,
+        "p50": 2.3,
+        "p95": 4.4
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 346.60000705718994,
+      "drainMs": 3.200000286102295,
+      "elapsedMs": 573.8000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.45726,
+      "throttlePerFrameMs": 0.71909,
+      "framesPerSecond": 840.01394
+    }
+  },
+  {
+    "queueProbe": "camera",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.41515,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.55228,
+        "p50": 0.4,
+        "p95": 0.9
+      },
+      "callbackMs": {
+        "mean": 3.34523,
+        "p50": 2.9,
+        "p95": 4.6
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.9
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 387.69999408721924,
+      "drainMs": 2.200000286102295,
+      "elapsedMs": 667.3000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 2.4
+      },
+      "cpuPerFrameMs": 0.56743,
+      "throttlePerFrameMs": 0.80436,
+      "framesPerSecond": 722.3138
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.43091,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.50228,
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "callbackMs": {
+        "mean": 2.98465,
+        "p50": 2.4,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 346.5999946594238,
+      "drainMs": 2.0999999046325684,
+      "elapsedMs": 599.6999998092651,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.1
+      },
+      "cpuPerFrameMs": 0.51494,
+      "throttlePerFrameMs": 0.71909,
+      "framesPerSecond": 803.7352
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 483,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.45498,
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "lastSubmitMs": {
+        "mean": 0.49876,
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "callbackMs": {
+        "mean": 3.17344,
+        "p50": 2.6,
+        "p95": 4.5
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 376.59999656677246,
+      "drainMs": 1.5,
+      "elapsedMs": 627.1000003814697,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.4
+      },
+      "cpuPerFrameMs": 0.50996,
+      "throttlePerFrameMs": 0.78133,
+      "framesPerSecond": 768.61744
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 483,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.42905,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.47178,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.86432,
+        "p50": 2.4,
+        "p95": 4.1
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 333.39999628067017,
+      "drainMs": 1.799999713897705,
+      "elapsedMs": 572.6999998092651,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.48734,
+      "throttlePerFrameMs": 0.6917,
+      "framesPerSecond": 841.62738
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.40145,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.46992,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.92656,
+        "p50": 2.4,
+        "p95": 4.2
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 344.5000014305115,
+      "drainMs": 2.0999999046325684,
+      "elapsedMs": 581.8000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.1
+      },
+      "cpuPerFrameMs": 0.48154,
+      "throttlePerFrameMs": 0.71473,
+      "framesPerSecond": 828.46339
+    }
+  },
+  {
+    "queueProbe": "camera",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.35809,
+        "p50": 0.3,
+        "p95": 0.6
+      },
+      "lastSubmitMs": {
+        "mean": 0.47759,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 3.09834,
+        "p50": 2.5,
+        "p95": 4.5
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 369.4999942779541,
+      "drainMs": 3.5,
+      "elapsedMs": 610.8000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.48734,
+      "throttlePerFrameMs": 0.7666,
+      "framesPerSecond": 789.12901
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.45622,
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "lastSubmitMs": {
+        "mean": 0.52759,
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "callbackMs": {
+        "mean": 2.85187,
+        "p50": 2.3,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.4,
+      "p95": 0.9
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 313.0999975204468,
+      "drainMs": 2,
+      "elapsedMs": 578.5999999046326,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.53838,
+      "throttlePerFrameMs": 0.64959,
+      "framesPerSecond": 833.04528
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 483,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.41618,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.45705,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.88672,
+        "p50": 2.4,
+        "p95": 4.1
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 341.80000019073486,
+      "drainMs": 2.1000003814697266,
+      "elapsedMs": 573.5,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.47095,
+      "throttlePerFrameMs": 0.70913,
+      "framesPerSecond": 840.45336
+    }
+  },
+  {
+    "queueProbe": "camera",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.35643,
+        "p50": 0.3,
+        "p95": 0.6
+      },
+      "lastSubmitMs": {
+        "mean": 0.46846,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.87801,
+        "p50": 2.3,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 337.90000581741333,
+      "drainMs": 2.0999999046325684,
+      "elapsedMs": 574.4000000953674,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.48071,
+      "throttlePerFrameMs": 0.70104,
+      "framesPerSecond": 839.13649
+    }
+  },
+  {
+    "queueProbe": "camera",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.34544,
+        "p50": 0.2,
+        "p95": 0.6
+      },
+      "lastSubmitMs": {
+        "mean": 0.45768,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.79398,
+        "p50": 2.3,
+        "p95": 4
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 326.90000200271606,
+      "drainMs": 3,
+      "elapsedMs": 558.3000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.46722,
+      "throttlePerFrameMs": 0.67822,
+      "framesPerSecond": 863.33512
+    }
+  },
+  {
+    "queueProbe": "grouped",
+    "queueSubmits": 483,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.42095,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.46494,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.86452,
+        "p50": 2.3,
+        "p95": 4.4
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.8
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 337.7999978065491,
+      "drainMs": 2.299999713897705,
+      "elapsedMs": 572.1999998092651,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.47656,
+      "throttlePerFrameMs": 0.70083,
+      "framesPerSecond": 842.36281
+    }
+  },
+  {
+    "queueProbe": "split",
+    "queueSubmits": 965,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.39191,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "lastSubmitMs": {
+        "mean": 0.45975,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 3.02697,
+        "p50": 2.5,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 361.80000019073486,
+      "drainMs": 4,
+      "elapsedMs": 596.9000000953674,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 0.9,
+        "p95": 2.2
+      },
+      "cpuPerFrameMs": 0.47303,
+      "throttlePerFrameMs": 0.75062,
+      "framesPerSecond": 807.50544
+    }
+  },
+  {
+    "queueProbe": "immediate",
+    "queueSubmits": 2525,
+    "queueTiming": {
+      "firstSubmitMs": {
+        "mean": 0.34523,
+        "p50": 0.2,
+        "p95": 0.5
+      },
+      "lastSubmitMs": {
+        "mean": 0.46722,
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "callbackMs": {
+        "mean": 2.98817,
+        "p50": 2.6,
+        "p95": 4.3
+      }
+    },
+    "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+    "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+    "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+    "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+    "adapter": "apple",
+    "browser": "159.0.8154.113",
+    "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "ticks": 482,
+    "cpuMs": {
+      "p50": 0.3,
+      "p95": 0.7
+    },
+    "pipeline": {
+      "maxInFlight": 3,
+      "peakTracked": 3,
+      "checks": 479,
+      "throttleMs": 355.7999973297119,
+      "drainMs": 3.6000003814697266,
+      "elapsedMs": 591.8000001907349,
+      "frames": 482,
+      "startIntervalMs": {
+        "p50": 1,
+        "p95": 2
+      },
+      "cpuPerFrameMs": 0.47822,
+      "throttlePerFrameMs": 0.73817,
+      "framesPerSecond": 814.46435
+    }
+  }
+]

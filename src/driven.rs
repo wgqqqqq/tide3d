@@ -10,6 +10,7 @@ mod compute;
 mod graph;
 mod grouped;
 mod occlusion;
+mod patch;
 mod planar;
 pub use graph::{FrameGraph, RenderPath, Stage};
 #[cfg(feature = "models")]
@@ -247,10 +248,11 @@ impl SourceUpdate<'_> {
 // Non-short-circuit within one matrix so LLVM can validate four lanes
 // at once. Still stop at the first invalid record before any GPU writes.
 fn finite_transform(record: &Instance) -> bool {
-    record
-        .matrix
-        .iter()
-        .fold(true, |ok, value| ok & value.is_finite())
+    finite_matrix(&record.matrix)
+}
+
+fn finite_matrix(matrix: &[f32; 16]) -> bool {
+    matrix.iter().fold(true, |ok, value| ok & value.is_finite())
 }
 
 // A compute producer owns every byte of each transform. The renderer
@@ -511,6 +513,7 @@ impl Batch {
 const MAX_WRITES: usize = 8;
 const MIN_GAP: usize = 8;
 
+#[derive(Default)]
 pub(crate) struct UploadPlan {
     spans: [Range<usize>; MAX_WRITES],
     len: usize,
@@ -518,11 +521,8 @@ pub(crate) struct UploadPlan {
 
 impl UploadPlan {
     pub(crate) fn new<T: PartialEq>(old: &[T], new: &[T]) -> Self {
-        let mut plan = Self {
-            spans: [const { 0..0 }; MAX_WRITES],
-            len: 0,
-        };
-        let mut start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let mut plan = Self::default();
+        let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
         let mut end = new.len();
         while end > start && old.get(end - 1) == Some(&new[end - 1]) {
             end -= 1;
@@ -552,17 +552,21 @@ impl UploadPlan {
             }
             probe += MIN_GAP;
         }
+        plan.finish(start, end)
+    }
+
+    fn finish(mut self, mut start: usize, end: usize) -> Self {
         // Reuse the gap slots as write ranges. The last slot is always
         // reserved for the run after the final gap, including appended items.
-        plan.spans[..plan.len].sort_unstable_by_key(|r| r.start);
-        for gap in &mut plan.spans[..plan.len] {
+        self.spans[..self.len].sort_unstable_by_key(|r| r.start);
+        for gap in &mut self.spans[..self.len] {
             let next = gap.end;
             *gap = start..gap.start;
             start = next;
         }
-        plan.spans[plan.len] = start..end;
-        plan.len += 1;
-        plan
+        self.spans[self.len] = start..end;
+        self.len += 1;
+        self
     }
 
     fn keep_gap(&mut self, gap: Range<usize>) {

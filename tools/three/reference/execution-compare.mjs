@@ -133,6 +133,52 @@ export function compareRounds(before, after, repeatBefore, repeatAfter) {
   return output;
 }
 
+// Keep per-run percentiles separate from the mean. The caller supplies the
+// actual run order. The first distinct build is the baseline.
+export function compareCameras(reports) {
+  assert(reports.length > 0);
+  const reference = reports[0];
+  const result = { order: [] };
+  const phases = Object.keys(reference.cameraTimings);
+  assert.equal(reference.host, 'macos');
+  assert(phases.includes('elapsedMs'));
+  for (const r of reports) {
+    equalFields(r, reference, ['host', 'adapter', 'quality', 'input', 'frames', 'warmup',
+      'size', 'sampleFrames', 'samples', 'workload', 'gameplay']);
+    assert.equal(r.samples.at(-1), r.workload.finalPng);
+    assert.equal(r.sampleFrames.at(-1), r.frames);
+    assert.equal(r.sampleFrames.length, r.samples.length);
+    assert.equal(r.runs.length, 0, 'Use --camera captures only');
+    assert(r.engineId && r.buildId);
+    const key = !result.old || (result.old.engineId === r.engineId && result.old.buildId === r.buildId)
+      ? 'old' : 'new';
+    const { engineId, buildId, workload } = r;
+    const group = result[key] ??= { engineId, buildId, workload, samples: [], medianMS: {} };
+    equalFields(r, group, ['engineId', 'buildId']);
+    result.order.push(key + group.samples.push(r.cameraTimings));
+  }
+  assert.equal(result.old.samples.length, result.new?.samples.length, 'Need two balanced builds');
+  for (const group of [result.old, result.new]) {
+    for (const phase of phases) {
+      const values = group.medianMS[phase] = {};
+      for (const metric of ['p50', 'p95', 'mean']) {
+        const sorted = group.samples.map((s) => s[phase]?.[metric]).sort((a, b) => a - b);
+        assert(sorted.every((n) => Number.isFinite(n) && n >= 0), phase);
+        const mid = sorted.length >> 1;
+        values[metric] = (sorted[mid] + sorted[(sorted.length - 1) >> 1]) / 2;
+      }
+    }
+  }
+  return result;
+}
+
+async function loadCamera(dir) {
+  const path = join(dir, 'macos-bloom-camera');
+  const report = JSON.parse(await readFile(path + '.json', 'utf8'));
+  assert.equal(hash(await readFile(path + '.png')), report.workload.finalPng);
+  return report;
+}
+
 async function load(directory) {
   const reports = {};
   for (const host of ['macos', 'web']) {
@@ -146,8 +192,13 @@ async function load(directory) {
 
 if (import.meta.main) {
   const dirs = process.argv.slice(2);
-  assert(dirs.length === 2 || dirs.length === 4,
-    'Use execution-compare.mjs BEFORE AFTER [REPEAT_BEFORE REPEAT_AFTER]');
-  const compare = dirs.length === 4 ? compareRounds : compareExecution;
-  console.log(JSON.stringify(compare(...await Promise.all(dirs.map(load))), null, 2));
+  if (dirs[0] === '--camera') {
+    const reports = await Promise.all(dirs.slice(1).map(loadCamera));
+    console.log(JSON.stringify(compareCameras(reports), null, 2));
+  } else {
+    assert(dirs.length === 2 || dirs.length === 4,
+      'Use execution-compare.mjs BEFORE AFTER [REPEAT_BEFORE REPEAT_AFTER] or --camera DIR...');
+    const compare = dirs.length === 4 ? compareRounds : compareExecution;
+    console.log(JSON.stringify(compare(...await Promise.all(dirs.map(load))), null, 2));
+  }
 }

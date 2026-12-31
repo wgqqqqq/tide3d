@@ -1,0 +1,168 @@
+{
+  "macos": [
+    {
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "fps": [
+        821.72286,
+        845.86786,
+        802.49033,
+        841.30028,
+        844.63764,
+        826.09607
+      ],
+      "medianFps": 833.698175,
+      "cpuP50Ms": 1.0105,
+      "cpuP95Ms": 1.31,
+      "cpuMeanMs": 1.15452,
+      "throttleMs": 0.036295
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+      "fps": [
+        841.11927,
+        805.34732,
+        797.26872,
+        738.26633,
+        834.29994,
+        809.99986
+      ],
+      "medianFps": 807.67359,
+      "cpuP50Ms": 1.025,
+      "cpuP95Ms": 1.3765,
+      "cpuMeanMs": 1.1694,
+      "throttleMs": 0.056429999999999994
+    }
+  ],
+  "web": [
+    {
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "fps": [
+        806.55957,
+        837.67814,
+        872.55612,
+        832.61358,
+        824.21341,
+        869.40837
+      ],
+      "medianFps": 835.14586,
+      "cpuP50Ms": 0.3,
+      "cpuP95Ms": 0.7,
+      "cpuMeanMs": 0.49295,
+      "throttleMs": 0.67552
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+      "fps": [
+        824.21341,
+        836.80556,
+        837.24162,
+        831.89506,
+        844.28096,
+        786.55352
+      ],
+      "medianFps": 834.35031,
+      "cpuP50Ms": 0.3,
+      "cpuP95Ms": 0.7,
+      "cpuMeanMs": 0.46224,
+      "throttleMs": 0.731015
+    }
+  ],
+  "queue": [
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+      "queueProbe": "immediate",
+      "queueSubmits": 2525,
+      "fps": [
+        786.6819,
+        814.46435
+      ],
+      "queueMeanMs": {
+        "firstSubmitMs": 0.377285,
+        "lastSubmitMs": 0.5111,
+        "callbackMs": 3.0065350000000004
+      },
+      "medianFps": 800.573125,
+      "cpuP50Ms": 0.35,
+      "cpuP95Ms": 0.8,
+      "cpuMeanMs": 0.5233399999999999,
+      "throttleMs": 0.71504
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+      "queueProbe": "grouped",
+      "queueSubmits": 483,
+      "fps": [
+        836.36995,
+        840.01394,
+        768.61744,
+        841.62738,
+        840.45336,
+        842.36281
+      ],
+      "queueMeanMs": {
+        "firstSubmitMs": 0.425,
+        "lastSubmitMs": 0.46836,
+        "callbackMs": 2.87562
+      },
+      "medianFps": 840.23365,
+      "cpuP50Ms": 0.3,
+      "cpuP95Ms": 0.75,
+      "cpuMeanMs": 0.48195,
+      "throttleMs": 0.7049799999999999
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+      "queueProbe": "camera",
+      "queueSubmits": 965,
+      "fps": [
+        800.79748,
+        817.22618,
+        722.3138,
+        789.12901,
+        839.13649,
+        863.33512
+      ],
+      "queueMeanMs": {
+        "firstSubmitMs": 0.35726,
+        "lastSubmitMs": 0.47302500000000003,
+        "callbackMs": 3.010475
+      },
+      "medianFps": 809.0118299999999,
+      "cpuP50Ms": 0.3,
+      "cpuP95Ms": 0.7,
+      "cpuMeanMs": 0.48402500000000004,
+      "throttleMs": 0.73683
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+      "queueProbe": "split",
+      "queueSubmits": 965,
+      "fps": [
+        811.17469,
+        819.72789,
+        803.7352,
+        828.46339,
+        833.04528,
+        807.50544
+      ],
+      "queueMeanMs": {
+        "firstSubmitMs": 0.41078499999999996,
+        "lastSubmitMs": 0.47479499999999997,
+        "callbackMs": 2.97583
+      },
+      "medianFps": 815.45129,
+      "cpuP50Ms": 0.3,
+      "cpuP95Ms": 0.8,
+      "cpuMeanMs": 0.485895,
+      "throttleMs": 0.7253149999999999
+    }
+  ]
+}

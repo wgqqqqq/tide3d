@@ -57,7 +57,7 @@ export function readsTarget(scene) {
 }
 
 // Internal filter geometry is authored directly in clip coordinates.
-// Mixed layers, screen overlays, arbitrary ShaderMaterial and Web renderers
+// Mixed layers, screen overlays, and arbitrary ShaderMaterial
 // keep their normal camera, transform and visibility paths.
 const clipFilter = Symbol.for('tide3d.clipFilter');
 function privateQuad(scene, camera) {
@@ -260,8 +260,8 @@ export class TargetPasses {
     const objects = [];
     const clock = renderClock(info);
     const start = clock();
-    const quad = !mixedObjects && !preserve && id && backend.target_draw_clip &&
-      backend.target_draw_compact && privateQuad(scene, camera);
+    const quad = !mixedObjects && !preserve && id &&
+      (!backend.target_draw_compact || backend.target_draw_clip) && privateQuad(scene, camera);
     if (quad) {
       objects.push({ o: quad, m: quad.material });
       c.matrixMs = start == null ? null : 0;

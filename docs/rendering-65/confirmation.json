@@ -1,0 +1,711 @@
+{
+  "old": {
+    "id": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+    "artifacts": {
+      "target/r64/host/release/tide-agent": "1cd13f6b34a21f8a5822d15e7b2fbd754fe474043e0df7fde23f3cf9e6b44213",
+      "target/r64/host/tide3d-three/backend.js": "44499f0c1a5b69a8379373b824379cbd492c14602954e86c592472c25d310346",
+      "target/r64/host/tide3d-three/backend_bg.wasm": "8db2945ac863e69bbe9ef360234791b8010e7486ac75a09961e94142c85d9f42"
+    }
+  },
+  "new": {
+    "id": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+    "artifacts": {
+      "target/r65/host/release/tide-agent": "53d124595ee70e297ea95ad604ff017d11404203243b45c8bccfa750df248fba",
+      "target/r65/host/tide3d-three/backend.js": "4065f1b12ed72bc20ad7615d9067fe8b47b2907184f58634fe29f2ad003ab76d",
+      "target/r65/host/tide3d-three/backend_bg.wasm": "d750de7f11fe3c4dd4ea55a4328d25938e422ecc222a5f78ceaf7f6f14672d99"
+    }
+  },
+  "order": "new1 old1 old2 new2 old3 new3",
+  "samples": {
+    "old": {
+      "macos": [
+        {
+          "backend": "Metal",
+          "adapter": "Apple M4",
+          "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+          "ticks": 482,
+          "pilot": {
+            "age": 470,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "fixed": true,
+            "hits": 1,
+            "lastHit": 3,
+            "phase": "won",
+            "repair": 0,
+            "shield": 0,
+            "sparks": 96,
+            "surges": 0,
+            "ticksLeft": 1150,
+            "x": 1.3877787807814454e-16,
+            "yaw": 1.5707963267948966,
+            "z": -1.915134717478395e-15
+          },
+          "pipeline": {
+            "checks": 479,
+            "drainMs": 0.802334,
+            "elapsedMs": 572.922667,
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "throttleMs": 17.730833000000082,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 1.01575,
+              "p95": 1.82163
+            },
+            "cpuPerFrameMs": 1.14999,
+            "throttlePerFrameMs": 0.03679,
+            "framesPerSecond": 841.30028
+          },
+          "cpuMs": {
+            "p50": 1.013,
+            "p95": 1.303
+          },
+          "crossHost": {
+            "count": 0,
+            "max": 0,
+            "path": null
+          }
+        },
+        {
+          "backend": "Metal",
+          "adapter": "Apple M4",
+          "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+          "ticks": 482,
+          "pilot": {
+            "age": 470,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "fixed": true,
+            "hits": 1,
+            "lastHit": 3,
+            "phase": "won",
+            "repair": 0,
+            "shield": 0,
+            "sparks": 96,
+            "surges": 0,
+            "ticksLeft": 1150,
+            "x": 1.3877787807814454e-16,
+            "yaw": 1.5707963267948966,
+            "z": -1.915134717478395e-15
+          },
+          "pipeline": {
+            "checks": 479,
+            "drainMs": 1.14725,
+            "elapsedMs": 570.6589170000001,
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "throttleMs": 17.256633000000043,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 1.01167,
+              "p95": 1.75658
+            },
+            "cpuPerFrameMs": 1.14553,
+            "throttlePerFrameMs": 0.0358,
+            "framesPerSecond": 844.63764
+          },
+          "cpuMs": {
+            "p50": 1.006,
+            "p95": 1.317
+          },
+          "crossHost": {
+            "count": 0,
+            "max": 0,
+            "path": null
+          }
+        },
+        {
+          "backend": "Metal",
+          "adapter": "Apple M4",
+          "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+          "ticks": 482,
+          "pilot": {
+            "age": 470,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "fixed": true,
+            "hits": 1,
+            "lastHit": 3,
+            "phase": "won",
+            "repair": 0,
+            "shield": 0,
+            "sparks": 96,
+            "surges": 0,
+            "ticksLeft": 1150,
+            "x": 1.3877787807814454e-16,
+            "yaw": 1.5707963267948966,
+            "z": -1.915134717478395e-15
+          },
+          "pipeline": {
+            "checks": 479,
+            "drainMs": 0.972,
+            "elapsedMs": 583.46725,
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "throttleMs": 23.73707300000019,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 1.02471,
+              "p95": 1.96475
+            },
+            "cpuPerFrameMs": 1.15905,
+            "throttlePerFrameMs": 0.04925,
+            "framesPerSecond": 826.09607
+          },
+          "cpuMs": {
+            "p50": 1.017,
+            "p95": 1.262
+          },
+          "crossHost": {
+            "count": 0,
+            "max": 0,
+            "path": null
+          }
+        }
+      ],
+      "web": [
+        {
+          "backend": "WebGPU",
+          "browser": "159.0.8154.113",
+          "adapter": "WebGPU",
+          "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+          "ticks": 482,
+          "pilot": {
+            "phase": "won",
+            "x": 1.3877787807814457e-16,
+            "z": -1.915134717478395e-15,
+            "yaw": 1.5707963267948966,
+            "age": 470,
+            "hits": 1,
+            "shield": 0,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "repair": 0,
+            "fixed": true,
+            "surges": 0,
+            "lastHit": 3,
+            "ticksLeft": 1150,
+            "sparks": 96
+          },
+          "pipeline": {
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "checks": 479,
+            "throttleMs": 314.10000467300415,
+            "drainMs": 1.6999998092651367,
+            "elapsedMs": 578.9000000953674,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 0.9,
+              "p95": 2.1
+            },
+            "cpuPerFrameMs": 0.5388,
+            "throttlePerFrameMs": 0.65166,
+            "framesPerSecond": 832.61358
+          },
+          "cpuMs": {
+            "p50": 0.4,
+            "p95": 0.8
+          },
+          "crossHost": {
+            "count": 1,
+            "max": 2.465190328815662e-32,
+            "path": "checkpoints.x"
+          }
+        },
+        {
+          "backend": "WebGPU",
+          "browser": "159.0.8154.113",
+          "adapter": "WebGPU",
+          "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+          "ticks": 482,
+          "pilot": {
+            "phase": "won",
+            "x": 1.3877787807814457e-16,
+            "z": -1.915134717478395e-15,
+            "yaw": 1.5707963267948966,
+            "age": 470,
+            "hits": 1,
+            "shield": 0,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "repair": 0,
+            "fixed": true,
+            "surges": 0,
+            "lastHit": 3,
+            "ticksLeft": 1150,
+            "sparks": 96
+          },
+          "pipeline": {
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "checks": 479,
+            "throttleMs": 342.7999973297119,
+            "drainMs": 1.9000000953674316,
+            "elapsedMs": 584.8000001907349,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 0.9,
+              "p95": 2.1
+            },
+            "cpuPerFrameMs": 0.49212,
+            "throttlePerFrameMs": 0.7112,
+            "framesPerSecond": 824.21341
+          },
+          "cpuMs": {
+            "p50": 0.3,
+            "p95": 0.7
+          },
+          "crossHost": {
+            "count": 1,
+            "max": 2.465190328815662e-32,
+            "path": "checkpoints.x"
+          }
+        },
+        {
+          "backend": "WebGPU",
+          "browser": "159.0.8154.113",
+          "adapter": "WebGPU",
+          "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+          "ticks": 482,
+          "pilot": {
+            "phase": "won",
+            "x": 1.3877787807814457e-16,
+            "z": -1.915134717478395e-15,
+            "yaw": 1.5707963267948966,
+            "age": 470,
+            "hits": 1,
+            "shield": 0,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "repair": 0,
+            "fixed": true,
+            "surges": 0,
+            "lastHit": 3,
+            "ticksLeft": 1150,
+            "sparks": 96
+          },
+          "pipeline": {
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "checks": 479,
+            "throttleMs": 309.6000051498413,
+            "drainMs": 2,
+            "elapsedMs": 554.4000000953674,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 0.9,
+              "p95": 1.8
+            },
+            "cpuPerFrameMs": 0.49772,
+            "throttlePerFrameMs": 0.64232,
+            "framesPerSecond": 869.40837
+          },
+          "cpuMs": {
+            "p50": 0.3,
+            "p95": 0.7
+          },
+          "crossHost": {
+            "count": 1,
+            "max": 2.465190328815662e-32,
+            "path": "checkpoints.x"
+          }
+        }
+      ]
+    },
+    "new": {
+      "macos": [
+        {
+          "backend": "Metal",
+          "adapter": "Apple M4",
+          "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+          "ticks": 482,
+          "pilot": {
+            "age": 470,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "fixed": true,
+            "hits": 1,
+            "lastHit": 3,
+            "phase": "won",
+            "repair": 0,
+            "shield": 0,
+            "sparks": 96,
+            "surges": 0,
+            "ticksLeft": 1150,
+            "x": 1.3877787807814454e-16,
+            "yaw": 1.5707963267948966,
+            "z": -1.915134717478395e-15
+          },
+          "pipeline": {
+            "checks": 479,
+            "drainMs": 0.9766659999999999,
+            "elapsedMs": 652.880917,
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "throttleMs": 21.356708000000083,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 1.13117,
+              "p95": 2.15408
+            },
+            "cpuPerFrameMs": 1.30789,
+            "throttlePerFrameMs": 0.04431,
+            "framesPerSecond": 738.26633
+          },
+          "cpuMs": {
+            "p50": 1.115,
+            "p95": 1.981
+          },
+          "crossHost": {
+            "count": 0,
+            "max": 0,
+            "path": null
+          }
+        },
+        {
+          "backend": "Metal",
+          "adapter": "Apple M4",
+          "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+          "ticks": 482,
+          "pilot": {
+            "age": 470,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "fixed": true,
+            "hits": 1,
+            "lastHit": 3,
+            "phase": "won",
+            "repair": 0,
+            "shield": 0,
+            "sparks": 96,
+            "surges": 0,
+            "ticksLeft": 1150,
+            "x": 1.3877787807814454e-16,
+            "yaw": 1.5707963267948966,
+            "z": -1.915134717478395e-15
+          },
+          "pipeline": {
+            "checks": 479,
+            "drainMs": 1.028583,
+            "elapsedMs": 577.729875,
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "throttleMs": 23.21362100000016,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 1.00871,
+              "p95": 2.04283
+            },
+            "cpuPerFrameMs": 1.14809,
+            "throttlePerFrameMs": 0.04816,
+            "framesPerSecond": 834.29994
+          },
+          "cpuMs": {
+            "p50": 1.004,
+            "p95": 1.26
+          },
+          "crossHost": {
+            "count": 0,
+            "max": 0,
+            "path": null
+          }
+        },
+        {
+          "backend": "Metal",
+          "adapter": "Apple M4",
+          "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+          "ticks": 482,
+          "pilot": {
+            "age": 470,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "fixed": true,
+            "hits": 1,
+            "lastHit": 3,
+            "phase": "won",
+            "repair": 0,
+            "shield": 0,
+            "sparks": 96,
+            "surges": 0,
+            "ticksLeft": 1150,
+            "x": 1.3877787807814454e-16,
+            "yaw": 1.5707963267948966,
+            "z": -1.915134717478395e-15
+          },
+          "pipeline": {
+            "checks": 479,
+            "drainMs": 0.943833,
+            "elapsedMs": 595.0618330000001,
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "throttleMs": 37.00595999999989,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 1.02658,
+              "p95": 2.19338
+            },
+            "cpuPerFrameMs": 1.15563,
+            "throttlePerFrameMs": 0.07678,
+            "framesPerSecond": 809.99986
+          },
+          "cpuMs": {
+            "p50": 1.02,
+            "p95": 1.324
+          },
+          "crossHost": {
+            "count": 0,
+            "max": 0,
+            "path": null
+          }
+        }
+      ],
+      "web": [
+        {
+          "backend": "WebGPU",
+          "browser": "159.0.8154.113",
+          "adapter": "WebGPU",
+          "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+          "ticks": 482,
+          "pilot": {
+            "phase": "won",
+            "x": 1.3877787807814457e-16,
+            "z": -1.915134717478395e-15,
+            "yaw": 1.5707963267948966,
+            "age": 470,
+            "hits": 1,
+            "shield": 0,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "repair": 0,
+            "fixed": true,
+            "surges": 0,
+            "lastHit": 3,
+            "ticksLeft": 1150,
+            "sparks": 96
+          },
+          "pipeline": {
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "checks": 479,
+            "throttleMs": 354.0000047683716,
+            "drainMs": 2.200000286102295,
+            "elapsedMs": 579.4000000953674,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 0.9,
+              "p95": 2
+            },
+            "cpuPerFrameMs": 0.45996,
+            "throttlePerFrameMs": 0.73444,
+            "framesPerSecond": 831.89506
+          },
+          "cpuMs": {
+            "p50": 0.3,
+            "p95": 0.7
+          },
+          "crossHost": {
+            "count": 1,
+            "max": 2.465190328815662e-32,
+            "path": "checkpoints.x"
+          }
+        },
+        {
+          "backend": "WebGPU",
+          "browser": "159.0.8154.113",
+          "adapter": "WebGPU",
+          "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+          "ticks": 482,
+          "pilot": {
+            "phase": "won",
+            "x": 1.3877787807814457e-16,
+            "z": -1.915134717478395e-15,
+            "yaw": 1.5707963267948966,
+            "age": 470,
+            "hits": 1,
+            "shield": 0,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "repair": 0,
+            "fixed": true,
+            "surges": 0,
+            "lastHit": 3,
+            "ticksLeft": 1150,
+            "sparks": 96
+          },
+          "pipeline": {
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "checks": 479,
+            "throttleMs": 342.5999984741211,
+            "drainMs": 2.200000286102295,
+            "elapsedMs": 570.9000000953674,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 0.9,
+              "p95": 2.1
+            },
+            "cpuPerFrameMs": 0.46452,
+            "throttlePerFrameMs": 0.71079,
+            "framesPerSecond": 844.28096
+          },
+          "cpuMs": {
+            "p50": 0.3,
+            "p95": 0.7
+          },
+          "crossHost": {
+            "count": 1,
+            "max": 2.465190328815662e-32,
+            "path": "checkpoints.x"
+          }
+        },
+        {
+          "backend": "WebGPU",
+          "browser": "159.0.8154.113",
+          "adapter": "WebGPU",
+          "buildId": "58146a4693258de3a8da93f3324047131fc44aba61b6c93592599302eb5861ad",
+          "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+          "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+          "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+          "ticks": 482,
+          "pilot": {
+            "phase": "won",
+            "x": 1.3877787807814457e-16,
+            "z": -1.915134717478395e-15,
+            "yaw": 1.5707963267948966,
+            "age": 470,
+            "hits": 1,
+            "shield": 0,
+            "cargo": -1,
+            "delivered": [
+              0,
+              1,
+              2
+            ],
+            "fault": 0,
+            "repair": 0,
+            "fixed": true,
+            "surges": 0,
+            "lastHit": 3,
+            "ticksLeft": 1150,
+            "sparks": 96
+          },
+          "pipeline": {
+            "maxInFlight": 3,
+            "peakTracked": 3,
+            "checks": 479,
+            "throttleMs": 368.59999990463257,
+            "drainMs": 3.4000000953674316,
+            "elapsedMs": 612.8000001907349,
+            "frames": 482,
+            "startIntervalMs": {
+              "p50": 0.9,
+              "p95": 2.3
+            },
+            "cpuPerFrameMs": 0.49232,
+            "throttlePerFrameMs": 0.76473,
+            "framesPerSecond": 786.55352
+          },
+          "cpuMs": {
+            "p50": 0.3,
+            "p95": 0.7
+          },
+          "crossHost": {
+            "count": 1,
+            "max": 2.465190328815662e-32,
+            "path": "checkpoints.x"
+          }
+        }
+      ]
+    }
+  }
+}

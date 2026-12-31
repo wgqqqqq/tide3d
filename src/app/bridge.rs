@@ -327,6 +327,24 @@ impl BatchRenderer {
             .sync_owned_external(device, queue, id, instances)
     }
 
+    /// Apply sorted, unique matrix and sRGB edits to an ordinary resident draw.
+    /// Each channel is indexed separately. Both may edit the same instance.
+    /// The count and first material slot must still match the accepted draw.
+    /// A planar stream or unordered edits require a full update and return
+    /// `Ok(None)`. Invalid offsets or transforms leave the draw untouched.
+    pub fn patch_instances(
+        &mut self,
+        queue: &wgpu::Queue,
+        id: u32,
+        count: usize,
+        slot: u8,
+        matrices: &[(usize, [f32; 16])],
+        tints: &[(usize, [u8; 3])],
+    ) -> Result<Option<SyncStats>, String> {
+        self.renderer
+            .patch_external(queue, id, count, slot, matrices, tints)
+    }
+
     /// Upload one fully dynamic instance stream and exchange ownership of
     /// its CPU snapshot. On success `instances` contains the previous records
     /// (empty when switching from a compact planar stream).

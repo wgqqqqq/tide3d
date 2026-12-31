@@ -420,7 +420,6 @@ export class SceneSync {
       fragmentAO: 0,
       vertexAO: 0,
     };
-    this.#resources.resetBatches();
     const tree = matrix.matrixNativeScan ? this.#tree.nativeTree(scene) : null;
     const collection = tree && !backend.includeInvisible
       ? this.#tree.collect(scene, camera, counters)
@@ -1146,7 +1145,7 @@ export class SceneSync {
     const drawOrder = this.#resources.drawOrder;
     for (let i = 0; i < drawOrder.length; i++) {
       const b = drawOrder[i];
-      if (!b.objects.length) {
+      if (b.drawPass !== pass || !b.objects.length) {
         if (!this.#resources.hide(b, scene.id, target, pass, counters)) (expired ??= []).push(b);
         continue;
       }

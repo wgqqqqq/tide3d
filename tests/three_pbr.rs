@@ -143,7 +143,7 @@ fn standard_channels_match_scalar_reference_and_normal_scale_reverses_light()
         params[0] = scale;
         params[1] = 1.;
         params[2] = f32::from(maps[0].is_some() && maps[1].is_some());
-        for (map, transform) in maps.iter().zip(params[12..].chunks_exact_mut(8)) {
+        for (map, transform) in maps.iter().zip(params[12..].as_chunks_mut::<8>().0) {
             if map.is_some() {
                 transform.copy_from_slice(&[1., 0., 0., 1., 0., 1., 0., 1.]);
             }

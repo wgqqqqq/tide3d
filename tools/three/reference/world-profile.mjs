@@ -17,7 +17,7 @@ const queueProbe = process.env.TIDE_WEB_QUEUE_PROBE;
 if (queueProbe) {
   assert.equal(host, 'web');
   assert.equal(mode, 'pipeline');
-  assert(['immediate', 'split', 'grouped'].includes(queueProbe));
+  assert(['immediate', 'split', 'grouped', 'camera'].includes(queueProbe));
 }
 const orbit = game === 'orbit-foundry';
 const pipeline = mode === 'pipeline';
@@ -137,6 +137,17 @@ const fields = [
   'instanceBytes',
 ];
 const last = Object.fromEntries(fields.map((k) => [k, p.lastFrame[k] ?? null]));
+// These timestamps bracket queue.submit calls and promise delivery, not
+// GPU execution. Compare only instrumented runs at the same queue depth.
+const queueTiming = {};
+if (queueProbe) {
+  for (const name of ['firstSubmitMs', 'lastSubmitMs', 'callbackMs']) {
+    const values = p.queueTiming[name];
+    assert.equal(values.length, ticks);
+    const mean = values.reduce((sum, ms) => sum + ms, 0) / ticks;
+    queueTiming[name] = { mean: +mean.toFixed(5), ...summary(values) };
+  }
+}
 const result = {
   engineId: engineId(),
   measureTimings: measureTimings || detailed,
@@ -148,7 +159,7 @@ const result = {
   browser: p.browser,
   mode,
   ticks,
-  ...(queueProbe && { queueProbe, queueSubmits: p.queueSubmits }),
+  ...(queueProbe && { queueProbe, queueSubmits: p.queueSubmits, queueTiming }),
   modeOverride: process.env.TIDE_RENDER_BUNDLES ?? null,
   png: hash(png),
   game,

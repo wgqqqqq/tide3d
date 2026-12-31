@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareExecution, compareRounds } from './execution-compare.mjs';
+import { compareCameras, compareExecution, compareRounds } from './execution-compare.mjs';
 
 function reports() {
   const host = (name) => ({
@@ -76,4 +76,18 @@ test('paired diagnostics preserve idle packets, missing counters and initial upl
   assert.deepEqual(observations[1].traffic, metrics);
   after.web.passTotals.pop();
   assert.throws(() => compareExecution(before, after));
+});
+
+test('camera comparisons preserve interleaving, separate means and reject unmatched runs', () => {
+  const capture = (buildId, mean) => ({
+    ...reports().macos, runs: [], buildId,
+    cameraTimings: { elapsedMs: { mean, p50: 0.5, p95: 3 } },
+  });
+  const a = capture('a', 1), b = capture('b', 2);
+  const paired = compareCameras([a, b, b, capture('a', 2)]);
+  assert.deepEqual(paired.order, ['old1', 'new1', 'new2', 'old2']);
+  assert.deepEqual(paired.old.medianMS.elapsedMs, { p50: 0.5, p95: 3, mean: 1.5 });
+  for (const samples of [[a, b, b], [a, a], [a, b, capture('c', 1), a],
+    [a, { ...b, samples: ['changed', 'macos-canvas'] }], [a, capture('b', NaN)]])
+    assert.throws(() => compareCameras(samples));
 });

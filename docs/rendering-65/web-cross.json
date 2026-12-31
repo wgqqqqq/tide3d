@@ -1,0 +1,551 @@
+{
+  "order": "ABDCBCADCDBADACB",
+  "groups": [
+    {
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "fps": [
+        741.08241,
+        732.30021,
+        778.04681,
+        862.25403
+      ],
+      "medianFps": 759.56461,
+      "cpuP50Ms": 0.4,
+      "cpuP95Ms": 0.8,
+      "cpuMeanMs": 0.523755,
+      "throttleMs": 0.7795650000000001,
+      "key": "A"
+    },
+    {
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "fps": [
+        792.76316,
+        744.86169,
+        781.95977,
+        829.31865
+      ],
+      "medianFps": 787.361465,
+      "cpuP50Ms": 0.3,
+      "cpuP95Ms": 0.75,
+      "cpuMeanMs": 0.49575,
+      "throttleMs": 0.7800849999999999,
+      "key": "B"
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "fps": [
+        735.76553,
+        771.81745,
+        774.42159,
+        809.94791
+      ],
+      "medianFps": 773.11952,
+      "cpuP50Ms": 0.35,
+      "cpuP95Ms": 0.8,
+      "cpuMeanMs": 0.5112,
+      "throttleMs": 0.789005,
+      "key": "D"
+    },
+    {
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "fps": [
+        722.63868,
+        747.63456,
+        755.24914,
+        763.62484
+      ],
+      "medianFps": 751.4418499999999,
+      "cpuP50Ms": 0.4,
+      "cpuP95Ms": 0.8500000000000001,
+      "cpuMeanMs": 0.56141,
+      "throttleMs": 0.77334,
+      "key": "C"
+    }
+  ],
+  "runs": [
+    {
+      "key": "A",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 388.1000018119812,
+        "drainMs": 5.300000190734863,
+        "elapsedMs": 650.4000000953674,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.5
+        },
+        "cpuPerFrameMs": 0.52573,
+        "throttlePerFrameMs": 0.80519,
+        "framesPerSecond": 741.08241
+      }
+    },
+    {
+      "key": "B",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 368.3999981880188,
+        "drainMs": 2.0999999046325684,
+        "elapsedMs": 608,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.4
+        },
+        "cpuPerFrameMs": 0.48631,
+        "throttlePerFrameMs": 0.76432,
+        "framesPerSecond": 792.76316
+      }
+    },
+    {
+      "key": "D",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 395.7000021934509,
+        "drainMs": 2.0999999046325684,
+        "elapsedMs": 655.0999999046326,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.4
+        },
+        "cpuPerFrameMs": 0.52718,
+        "throttlePerFrameMs": 0.82095,
+        "framesPerSecond": 735.76553
+      }
+    },
+    {
+      "key": "C",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.9
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 386.9000062942505,
+        "drainMs": 1.8999996185302734,
+        "elapsedMs": 667,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.6
+        },
+        "cpuPerFrameMs": 0.56909,
+        "throttlePerFrameMs": 0.8027,
+        "framesPerSecond": 722.63868
+      }
+    },
+    {
+      "key": "B",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 397.19999742507935,
+        "drainMs": 3,
+        "elapsedMs": 647.0999999046326,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.8
+        },
+        "cpuPerFrameMs": 0.50519,
+        "throttlePerFrameMs": 0.82407,
+        "framesPerSecond": 744.86169
+      }
+    },
+    {
+      "key": "C",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 371.8000068664551,
+        "drainMs": 2.3000001907348633,
+        "elapsedMs": 644.7000002861023,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.5
+        },
+        "cpuPerFrameMs": 0.55373,
+        "throttlePerFrameMs": 0.77137,
+        "framesPerSecond": 747.63456
+      }
+    },
+    {
+      "key": "A",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 391.70000410079956,
+        "drainMs": 1.9000000953674316,
+        "elapsedMs": 658.1999998092651,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.6
+        },
+        "cpuPerFrameMs": 0.5417,
+        "throttlePerFrameMs": 0.81266,
+        "framesPerSecond": 732.30021
+      }
+    },
+    {
+      "key": "D",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 378.8999972343445,
+        "drainMs": 2.4000000953674316,
+        "elapsedMs": 624.5,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.2
+        },
+        "cpuPerFrameMs": 0.49979,
+        "throttlePerFrameMs": 0.7861,
+        "framesPerSecond": 771.81745
+      }
+    },
+    {
+      "key": "C",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.9
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 356.3000011444092,
+        "drainMs": 2.1000003814697266,
+        "elapsedMs": 638.2000002861023,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.4
+        },
+        "cpuPerFrameMs": 0.57407,
+        "throttlePerFrameMs": 0.73921,
+        "framesPerSecond": 755.24914
+      }
+    },
+    {
+      "key": "D",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 381.7000021934509,
+        "drainMs": 3.5999999046325684,
+        "elapsedMs": 622.4000000953674,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.4
+        },
+        "cpuPerFrameMs": 0.48506,
+        "throttlePerFrameMs": 0.79191,
+        "framesPerSecond": 774.42159
+      }
+    },
+    {
+      "key": "B",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 383.5999994277954,
+        "drainMs": 2.0999999046325684,
+        "elapsedMs": 616.4000000953674,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.3
+        },
+        "cpuPerFrameMs": 0.47261,
+        "throttlePerFrameMs": 0.79585,
+        "framesPerSecond": 781.95977
+      }
+    },
+    {
+      "key": "A",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 363.4000029563904,
+        "drainMs": 2.0999999046325684,
+        "elapsedMs": 619.5,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.3
+        },
+        "cpuPerFrameMs": 0.52178,
+        "throttlePerFrameMs": 0.75394,
+        "framesPerSecond": 778.04681
+      }
+    },
+    {
+      "key": "D",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 338.0000009536743,
+        "drainMs": 3,
+        "elapsedMs": 595.0999999046326,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.3
+        },
+        "cpuPerFrameMs": 0.52261,
+        "throttlePerFrameMs": 0.70124,
+        "framesPerSecond": 809.94791
+      }
+    },
+    {
+      "key": "A",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.3,
+        "p95": 0.7
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 319.90000200271606,
+        "drainMs": 2.0999999046325684,
+        "elapsedMs": 559,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2
+        },
+        "cpuPerFrameMs": 0.48651,
+        "throttlePerFrameMs": 0.66369,
+        "framesPerSecond": 862.25403
+      }
+    },
+    {
+      "key": "C",
+      "engineId": "fc8b3b7eb589ce47a974dde247fb38175bc6065e8deb93da545dab77e7316daf",
+      "buildId": "74c2ed800c67222ff8608d5bb682c66bcaa64acca143e5698e7e070749866c51",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 373.6999931335449,
+        "drainMs": 1.6999998092651367,
+        "elapsedMs": 631.1999998092651,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2.3
+        },
+        "cpuPerFrameMs": 0.52469,
+        "throttlePerFrameMs": 0.77531,
+        "framesPerSecond": 763.62484
+      }
+    },
+    {
+      "key": "B",
+      "engineId": "7726148b31a50b2440ee49102f87eb88d26c0f263af2c81d37c7175b62108f98",
+      "buildId": "225fdb0f291edc3aa4416438913195cf6fe657e8d15767f15cb5e1e6b58002d5",
+      "drawHash": "86b4e9384e395cc353a2b87eb714b24544de593372a290ed41429d41fec5e3a0",
+      "triangleHash": "e1454ea642318c63a4ce32c5a0d58546cd8cfb6f3be23b8a795b78a91789f64c",
+      "png": "c293edbc28613f9b109aaad58d40432ca5841547dfb3e3f8ddd7b4a4cc7bbeee",
+      "browser": "159.0.8154.113",
+      "adapter": "WebGPU",
+      "cpuMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "pipeline": {
+        "maxInFlight": 3,
+        "peakTracked": 3,
+        "checks": 479,
+        "throttleMs": 318.099995136261,
+        "drainMs": 2,
+        "elapsedMs": 581.2000002861023,
+        "frames": 482,
+        "startIntervalMs": {
+          "p50": 0.9,
+          "p95": 2
+        },
+        "cpuPerFrameMs": 0.53465,
+        "throttlePerFrameMs": 0.65996,
+        "framesPerSecond": 829.31865
+      }
+    }
+  ]
+}

@@ -35,7 +35,7 @@ export function comparePipelines(samples) {
       'Throughput must include the final drain');
     const key = JSON.stringify([
       sample.engineId, sample.buildId, sample.queueProbe, !!sample.measureTimings,
-      !!sample.immediateMatrices, sample.instrumented,
+      !!sample.immediateMatrices, sample.instrumented, !!sample.queueTiming,
     ]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(sample);
@@ -46,9 +46,21 @@ export function comparePipelines(samples) {
       assert(Number.isSafeInteger(queueSubmits) && queueSubmits > 0);
       assert(rows.every((r) => r.queueSubmits === queueSubmits), 'Unstable submission count');
     }
+    // Match each latency to its own submit boundary. Two strategies may
+    // issue the same number of commands at different points in a frame.
+    let queueMeanMs;
+    if (rows[0].queueTiming) {
+      assert(queueProbe, 'Queue timings need an explicit submission probe');
+      for (const {queueTiming: timing} of rows)
+        assert(timing.firstSubmitMs?.mean <= timing.lastSubmitMs?.mean, 'Invalid submit order');
+      queueMeanMs = Object.fromEntries(['firstSubmitMs', 'lastSubmitMs', 'callbackMs'].map(
+        (key) => [key, median(rows.map((r) => r.queueTiming[key]?.mean))],
+      ));
+    }
     const fps = rows.map((r) => r.pipeline.framesPerSecond);
     return {
       engineId, buildId, queueProbe, queueSubmits, fps,
+      ...(queueMeanMs && { queueMeanMs }),
       ...(rows[0].measureTimings && { measureTimings: true }),
       ...(rows[0].immediateMatrices && { immediateMatrices: true, instrumented: rows[0].instrumented }),
       medianFps: median(fps),

@@ -33,6 +33,12 @@ export async function boot(config) {
   let backend, adapter;
   const probe = config?.queueProbe || config?.details;
   let submissions = 0;
+  // Only the explicit probe records submission and completion boundaries.
+  // Do not add a fence, change the in-flight depth or time ordinary frames.
+  const timing = config?.queueProbe
+    ? { firstSubmitMs: [], lastSubmitMs: [], callbackMs: [] }
+    : null;
+  let firstSubmit, lastSubmit;
   globalThis.__tideHost = {
     init() {},
     decodeSample,
@@ -40,6 +46,7 @@ export async function boot(config) {
       const open = async () => {
         backend = await connect(canvas);
         if (config?.queueProbe === 'immediate') backend.group_passes = undefined;
+        else if (config?.queueProbe) backend.defer_camera(config.queueProbe !== 'camera');
         if (config?.queueProbe === 'split') {
           // Isolate the canvas handoff on the same Wasm build. Keep grouping
           // filters but submit the accepted offscreen prefix before display.
@@ -61,6 +68,10 @@ export async function boot(config) {
           const queue = device.queue;
           const submit = queue.submit.bind(queue);
           queue.submit = (...args) => {
+            if (timing) {
+              lastSubmit = performance.now();
+              firstSubmit ??= lastSubmit;
+            }
             submissions++;
             return submit(...args);
           };
@@ -117,17 +128,28 @@ export async function boot(config) {
       checks++;
     }
     if (config.paced) await new Promise(requestAnimationFrame);
+    if (timing) firstSubmit = lastSubmit = undefined;
     const before = performance.now();
     if (tracing || depth) starts.push(before);
     if (player) replayDraws.push(player.draw(backend));
     else globalThis.__tideDraw();
     cpu.push(performance.now() - before);
+    if (timing && firstSubmit !== undefined) {
+      timing.firstSubmitMs.push(firstSubmit - before);
+      timing.lastSubmitMs.push(lastSubmit - before);
+    }
     if (config.sampleFrames?.includes(i + 1)) {
       const canvas = document.querySelector('canvas');
       samples.push(canvas.toDataURL());
     }
     if (depth) {
-      pending.push(backend.completion());
+      let completed = backend.completion();
+      if (timing) {
+        const submitted = lastSubmit;
+        if (submitted !== undefined)
+          completed = completed.then(() => timing.callbackMs.push(performance.now() - submitted));
+      }
+      pending.push(completed);
       peakTracked = Math.max(peakTracked, pending.length);
     } else {
       await backend.completion();
@@ -166,6 +188,7 @@ export async function boot(config) {
   }
   if (!player && config.details && backend.pass_stats)
     report.profile.passStats = Array.from(backend.pass_stats());
+  if (timing) report.profile.queueTiming = timing;
   if (probe) report.profile.queueSubmits = submissions - startSubmits;
   if (config.sampleFrames) report.samples = samples;
   return report;

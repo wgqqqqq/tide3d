@@ -236,6 +236,12 @@ impl Backend {
         std::mem::replace(&mut self.grouped, enable)
     }
 
+    /// Host scheduling probe. Affects subsequent offscreen cameras only,
+    /// independently of shader grouping, nested scopes and presentation.
+    pub fn defer_camera(&mut self, enabled: bool) {
+        self.commands.defer_camera = enabled;
+    }
+
     pub fn target_release(&mut self, id: u32) {
         self.target_palette.release(id);
         self.targets.release(id)

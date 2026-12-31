@@ -118,6 +118,7 @@ pub(crate) struct Streams {
     #[cfg(not(target_arch = "wasm32"))]
     policies: std::collections::HashMap<u32, adaptive::Policy>,
     poses: Vec<[f32; 4]>,
+    tint_edits: Vec<(usize, [u8; 3])>,
     profile: StreamProfile,
 }
 impl Streams {
@@ -128,6 +129,7 @@ impl Streams {
             #[cfg(not(target_arch = "wasm32"))]
             policies: Default::default(),
             poses: Vec::new(),
+            tint_edits: Vec::new(),
             profile: StreamProfile::default(),
         }
     }
@@ -198,16 +200,66 @@ impl Bridge {
         edits: &[(usize, [f32; 16])],
         tints: &[(Option<usize>, [f32; 3])],
     ) -> Result<usize, String> {
+        if count == 0
+            || (edits.is_empty() && tints.is_empty() && previous == slot)
+            || previous as usize >= tide3d::lighting::MAX_MATERIALS
+            || slot as usize >= tide3d::lighting::MAX_MATERIALS
+        {
+            return Err("Mismatched matrix patch base".into());
+        }
+        // Keep the full diff for palette/layout changes, shared tint and dense
+        // updates. For ordered sparse packets only the RGB conversion needs
+        // staging. Matrices stay borrowed all the way to the resident draw.
+        let patch = if previous == slot
+            && edits.len().max(tints.len()) <= (count / 2).max(1)
+            && tints.iter().all(|(at, _)| at.is_some())
+        {
+            let rgb = &mut self.streams.tint_edits;
+            rgb.clear();
+            rgb.extend(
+                tints
+                    .iter()
+                    .map(|&(at, c)| (at.unwrap(), c.map(super::srgb))),
+            );
+            self.renderer
+                .patch_instances(&self.queue, id, count, slot as u8, edits, rgb)?
+        } else {
+            None
+        };
+        let bytes = if let Some(stats) = patch {
+            self.streams.remove(id);
+            self.streams.profile.record_writes(&stats);
+            stats.bytes
+        } else {
+            self.replace_draw_edits(id, previous, slot, count, edits, tints)?
+        };
+        // Record one packet regardless of how it was applied.
+        #[cfg(feature = "frame-tape")]
+        crate::tape::batch(|| BatchOp::Edits {
+            id,
+            previous,
+            slot,
+            count,
+            matrices: edits.to_vec(),
+            tints: tints.to_vec(),
+        });
+        Ok(bytes)
+    }
+
+    fn replace_draw_edits(
+        &mut self,
+        id: u32,
+        previous: u32,
+        slot: u32,
+        count: usize,
+        edits: &[(usize, [f32; 16])],
+        tints: &[(Option<usize>, [f32; 3])],
+    ) -> Result<usize, String> {
         let resident = self
             .renderer
             .resident_instances(id)
             .ok_or("Missing matrix patch base")?;
-        if resident.len() != count
-            || count == 0
-            || (edits.is_empty() && tints.is_empty() && previous == slot)
-            || slot as usize >= tide3d::lighting::MAX_MATERIALS
-            || resident[0].color[3] as u32 != previous
-        {
+        if resident.len() != count || resident[0].color[3] as u32 != previous {
             return Err("Mismatched matrix patch base".into());
         }
         self.scratch.clear();
@@ -239,19 +291,7 @@ impl Bridge {
                 .ok_or("Invalid matrix patch offset")?
                 .matrix = matrix;
         }
-        // Preserve the ordered edits themselves, without recording a second
-        // full sync for the temporary snapshot assembled above.
-        let bytes = self.commit_packed(id)?;
-        #[cfg(feature = "frame-tape")]
-        crate::tape::batch(|| BatchOp::Edits {
-            id,
-            previous,
-            slot,
-            count,
-            matrices: edits.to_vec(),
-            tints: tints.to_vec(),
-        });
-        Ok(bytes)
+        self.commit_packed(id)
     }
 
     pub fn create_kernel(
@@ -540,6 +580,37 @@ mod tests {
         bridge.sync_draw_edits(7, 5, 5, 4, &[], &[(None, colors[0])])?;
         assert_eq!(
             bridge.sync(7, 5, &[], matrices.as_flattened(), colors.as_flattened())?,
+            0
+        );
+        // The previous implementation staged all 4096 records and swapped
+        // snapshots. A sparse update must leave both allocations untouched.
+        const N: usize = 4096;
+        let mut rows = vec![Mat4::IDENTITY.to_cols_array(); N];
+        let mut colors = vec![[1., 1., 1.]; N];
+        bridge.sync(7, 5, &[], rows.as_flattened(), colors.as_flattened())?;
+        let base = bridge.renderer.resident_instances(7).unwrap().as_ptr();
+        bridge.scratch = Vec::new();
+        bridge.take_stream_profile();
+        rows[0][12] = -7.;
+        rows[N - 1][13] = 8.;
+        colors[N - 1] = [0.1, 0.7, 0.2];
+        let edits = [(0, rows[0]), (N - 1, rows[N - 1])];
+        let tints = [(Some(N - 1), colors[N - 1])];
+        assert_eq!(
+            bridge.sync_draw_edits(7, 5, 5, N, &edits, &tints)?,
+            2 * size_of::<Instance>()
+        );
+        assert_eq!(bridge.sync_draw_edits(7, 5, 5, N, &edits, &tints)?, 0);
+        let profile = bridge.take_stream_profile();
+        assert_eq!(profile.instance_writes, 2);
+        assert_eq!(profile.instance_allocations, 0);
+        assert_eq!(bridge.scratch.capacity(), 0);
+        assert_eq!(
+            bridge.renderer.resident_instances(7).unwrap().as_ptr(),
+            base
+        );
+        assert_eq!(
+            bridge.sync(7, 5, &[], rows.as_flattened(), colors.as_flattened())?,
             0
         );
         bridge.remove(7);

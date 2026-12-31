@@ -241,8 +241,10 @@ export function replaySpan(span, resources, register, pass, counters) {
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i];
     const batch = run.batch, signature = run.signature, objects = run.objects;
-    const first = !batch.objects.length;
+    const first = batch.drawPass !== pass || !batch.objects.length;
     if (first) {
+      batch.drawPass = pass;
+      if (batch.scratch?.length) batch.scratch.length = 0;
       batch.material = objects[0].material;
       batch.slot = register(batch.frameRow);
       batch.frameSpan = signature;
@@ -251,7 +253,7 @@ export function replaySpan(span, resources, register, pass, counters) {
       if (batch.state === batch.worldDraw && batch.worldDraw?.span === signature.ticket)
         batch.retainedOwners = pass;
     }
-    if (batch.retainedOwners !== pass) resources.renewBatch(batch, run.owners, pass);
+    if (batch.retainedOwners !== pass) resources.renewBatch(batch, run.owners, pass, first);
     // A complete draw can span several guarded ranges. Track the prefix
     // actually visited so a live insertion can detach at precisely that row.
     if (first && batch.scratch &&
@@ -259,7 +261,10 @@ export function replaySpan(span, resources, register, pass, counters) {
       batch.objects = signature.list || objects;
       batch.borrowed = objects.length;
     } else if (batch.objects === signature.list) batch.borrowed += objects.length;
-    else batch.objects.push(...objects);
+    else {
+      if (first && batch.scratch) batch.objects = batch.scratch;
+      batch.objects.push(...objects);
+    }
   }
   counters.culled += span.hidden;
   counters.nativeCulled += span.hidden;

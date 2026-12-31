@@ -757,8 +757,9 @@ test('the active command order survives restyling but drops retired and hidden h
   const backend = { remove() {}, sync() {} };
   const a = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
   const b = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+  let pass = 1;
   function add(key, mesh, oldKey) {
-    const batch = resources.batch(key, backend, mesh, null, mesh.material, false, 1, oldKey, 1);
+    const batch = resources.batch(key, backend, mesh, null, mesh.material, false, pass, oldKey, 1);
     batch.objects.push(mesh);
     Object.assign(batch, {
       lastPass: 1, lastScene: 1, lastTarget: 0, material: mesh.material,
@@ -769,12 +770,13 @@ test('the active command order survives restyling but drops retired and hidden h
   }
   const first = add('one', a), second = add('two', b);
   const initial = resources.drawOrder;
-  resources.resetBatches();
+  pass++;
   assert.equal(add('restyled', a, 'one'), first);
   assert.equal(resources.drawOrder, initial);
   assert.deepEqual(initial, [first, second]);
   assert.ok(resources.hide(second, 1, 1, 2, { transferCalls: 0 }));
   assert.deepEqual(resources.drawOrder, [first]);
+  assert.equal(second.objects.length, 0);
   assert.equal(add('two', b), second);
   assert.notEqual(resources.drawOrder, initial);
   assert.deepEqual(resources.drawOrder, [first, second]);

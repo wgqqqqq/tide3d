@@ -44,3 +44,19 @@ test('per-pass timers and matrix fallback probes never enter the ordinary median
   assert.equal(groups[1].measureTimings, true);
   assert.equal(groups[2].instrumented, 'probe');
 });
+
+test('equal submission counts do not combine camera and presentation boundaries', () => {
+  const sample = (queueProbe, first) => ({
+    ...run(), queueProbe, queueSubmits: 101,
+    queueTiming: {
+      firstSubmitMs: { mean: first }, lastSubmitMs: { mean: 1 }, callbackMs: { mean: 2 },
+    },
+  });
+  const camera = sample('camera', 0.25);
+  const groups = comparePipelines([
+    camera, sample('split', 0.875), sample('camera', 0.5), { ...camera, queueTiming: undefined },
+  ]);
+  assert.deepEqual(groups.map((g) => g.queueMeanMs?.firstSubmitMs), [0.375, 0.875, undefined]);
+  assert.throws(() => comparePipelines([sample('camera', 2)]), /submit order/);
+  assert.throws(() => comparePipelines([{ ...camera, queueProbe: undefined }]), /probe/);
+});

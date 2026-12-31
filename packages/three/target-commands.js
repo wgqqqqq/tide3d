@@ -7,6 +7,18 @@ import { instanceSource } from './instances.js';
 
 const noEdits = new Uint32Array(0);
 
+// Web keeps its aligned uniform layout. Match the private filter header
+// expanded by the native host: four mat4s and a padded mat3, all identity.
+let clipHeader;
+function identityHeader() {
+  if (clipHeader) return clipHeader;
+  clipHeader = new Float32Array(84);
+  for (let offset = 0; offset < 64; offset += 16)
+    for (let i = 0; i < 4; i++) clipHeader[offset + i * 5] = 1;
+  for (let i = 0; i < 3; i++) clipHeader[64 + i * 5] = 1;
+  return clipHeader;
+}
+
 // Compare packed bytes, including signed zero and NaN payloads. Bound JS
 // work for uniform arrays: send large blocks directly to the native plan.
 function matchesClip(previous, bits, count) {
@@ -322,7 +334,8 @@ export class TargetCommands {
           data.set(o.normalMatrix.elements, offset + 32);
         }
       }
-      if (!stream) {
+      if (!stream && clip) data.set(identityHeader(), offset);
+      else if (!stream) {
         data.set(camera.matrixWorldInverse.elements, offset + 16);
         data.set(camera.projectionMatrix.elements, offset + 32);
         data.set(o.modelViewMatrix.elements, offset + 48);
@@ -386,7 +399,7 @@ export class TargetCommands {
       calls++;
     }
     // Empty ranges still submit a regular clear with a complete header.
-    if (clip && !calls) {
+    if (stream && clip && !calls) {
       slot = 0;
       cached = slots?.[0];
       data.fill(0, 4, 40);

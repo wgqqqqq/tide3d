@@ -43,7 +43,7 @@ export class WorldDraws {
     for (let i = start; i < order.length; i++) {
       const batch = order[i];
       const span = batch.frameSpan;
-      if (!span || span.length !== batch.objects.length) break;
+      if (batch.drawPass !== pass || !span || span.length !== batch.objects.length) break;
       const row = batch.worldDraw;
       if (!row || batch.state !== row || row.token !== previous[ordinal] ||
           row.span !== span.ticket || !row.prepared || row.prepared !== batch.geometry ||

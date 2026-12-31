@@ -41,10 +41,21 @@ impl DrawGroup {
         mut resolve: impl FnMut(u32) -> Option<usize>,
         output: &mut Vec<MatrixEdit>,
     ) -> bool {
+        self.update_slots(world, tree, |id, _| resolve(id), output)
+    }
+
+    // Only a DrawPlan can vouch for an unchanged slot topology.
+    fn update_slots(
+        &mut self,
+        world: &RenderWorld,
+        tree: &TransformTree,
+        mut resolve: impl FnMut(u32, Option<usize>) -> Option<usize>,
+        output: &mut Vec<MatrixEdit>,
+    ) -> bool {
         let first = output.len();
         for (index, member) in self.members.iter_mut().enumerate() {
-            let Some((slot, matrix)) =
-                resolve(member.id).and_then(|s| tree.world(s).map(|m| (s, m)))
+            let Some((slot, matrix)) = resolve(member.id, member.published.map(|(slot, _)| slot))
+                .and_then(|s| tree.world(s).map(|m| (s, m)))
             else {
                 output.truncate(first);
                 for m in &mut self.members {

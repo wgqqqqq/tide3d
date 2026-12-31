@@ -335,6 +335,37 @@ mod tests {
     }
 
     #[test]
+    fn same_submit_count_can_release_the_camera_or_the_entire_offscreen_chain() {
+        let mut capture = Recorder::start().unwrap();
+        for early_camera in [true, false] {
+            target(1);
+            camera(&[], &[], 5);
+            if early_camera {
+                flush();
+            }
+            record(|| Op::Pass(2, vec![], vec![]));
+            record(|| Op::Patch([3, 0, 0, 1], vec![255; 4]));
+            if !early_camera {
+                flush();
+            }
+            record(|| Op::Pass(0, vec![], vec![]));
+            capture.finish_frame().unwrap();
+        }
+        // Both issue one offscreen submit before presentation. Only the
+        // early camera keeps the ordered filter and patch on the canvas.
+        let early = &capture.frames[0];
+        let late = &capture.frames[1];
+        assert_eq!(early.canvas_start, 2);
+        assert_eq!(late.canvas_start, 4);
+        assert!(matches!(
+            &early.ops[early.canvas_start..],
+            [Op::Pass(2, ..), Op::Patch(..), Op::Pass(0, ..)]
+        ));
+        assert!(matches!(&late.ops[late.canvas_start..], [Op::Pass(0, ..)]));
+        assert_eq!(early.triangles, late.triangles);
+    }
+
+    #[test]
     fn ordered_capture_recovers_from_invalid_and_nested_recording() {
         let mut capture = Recorder::start().unwrap();
         assert!(Recorder::start().is_err());

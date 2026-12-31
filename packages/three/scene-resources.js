@@ -49,24 +49,13 @@ export class SceneResources {
     return (this.#commands ??= [...this.#order]);
   }
 
-  resetBatches() {
-    const order = this.drawOrder;
-    for (let i = 0; i < order.length; i++) {
-      const batch = order[i];
-      const scratch = batch.scratch;
-      if (scratch.length) scratch.length = 0;
-      batch.objects = scratch;
-      batch.frameSpan = null;
-    }
-  }
-
   // A uniform edit can change a style key without changing the mesh. Only
   // move an unclaimed handle owned exclusively by this geometry and material.
   // A shared handle may still be needed by a retained span later in this pass.
-  #restyle(key, previous, backend, original, material, scene) {
+  #restyle(key, previous, backend, original, material, scene, pass) {
     const b = this.batches.get(previous);
     if (
-      !b || b.objects.length || b.lastScene !== scene || b.lastTarget ||
+      !b || b.drawPass === pass || b.lastScene !== scene || b.lastTarget ||
       b.backend !== backend || b.source !== original.geometry || b.material !== material ||
       b.owners.size !== 2 || !b.owners.has(material) || !b.owners.has(b.source) ||
       b.override || b.white || b.surface || b.screen || b.shade || !b.geometry?.solid
@@ -81,7 +70,7 @@ export class SceneResources {
     if (!b) {
       b = this.#hidden.get(key);
       if (b) this.#take(b);
-      else if (previous) b = this.#restyle(key, previous, backend, original, m, scene);
+      else if (previous) b = this.#restyle(key, previous, backend, original, m, scene, pass);
       if (!b) {
         const scratch = [];
         b = { id: ++this.#id, objects: scratch, scratch, key, owners: new Map(), backend };
@@ -92,7 +81,14 @@ export class SceneResources {
         this.#commands = undefined;
       }
     }
-    if (b.objects !== b.scratch) {
+    // First touch starts the draw. Retained draws can instead adopt their
+    // existing list directly in replaySpan, without a global reset walk.
+    if (b.drawPass !== pass) {
+      b.drawPass = pass;
+      if (b.scratch.length) b.scratch.length = 0;
+      b.objects = b.scratch;
+      b.frameSpan = null;
+    } else if (b.objects !== b.scratch) {
       // The borrowed list may include future spans. Copy only its visited
       // prefix, bounded by the actual count rather than the JS argument limit.
       for (let i = 0; i < b.borrowed; i++) b.scratch.push(b.objects[i]);
@@ -122,10 +118,10 @@ export class SceneResources {
   // A guarded span already owns its batch and has no textures or instance
   // sources. Live objects can share it, and culling can remove just one
   // material. Renew only this span's owners and re-enrol newcomers.
-  renewBatch(batch, materials, pass) {
+  renewBatch(batch, materials, pass, first) {
     if (!batch.backend.remove) return;
     const owners = batch.owners;
-    if (!batch.objects.length) {
+    if (first) {
       if (owners.has(batch.source)) owners.set(batch.source, pass);
       else this.#watch(batch, batch.source, pass);
     }
@@ -144,6 +140,9 @@ export class SceneResources {
   // Other targets may see different terrain. Preserve their short grace
   // period even for view-dependent meshes that cannot span scene changes.
   hide(batch, scene, target, pass, counters) {
+    batch.scratch.length = 0;
+    batch.objects = batch.scratch;
+    batch.frameSpan = null;
     if (batch.lastPass === undefined) return false;
     // Keep the explicit per-view lifetime of independent surface images.
     // A cached source mesh must still have live disposal subscriptions.

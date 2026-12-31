@@ -26,7 +26,10 @@ pub struct DrawPlan {
     heads: Vec<usize>,
     destinations: Vec<Destination>,
     dirty: Vec<usize>,
-    previous: Option<(u64, u64)>,
+    // A layout edit invalidates destination offsets, but not the tree slots
+    // of surviving members. Keep that lifetime separate from publication.
+    binding: Option<u64>,
+    publication: Option<u64>,
 }
 
 /// Number of instance rows looked up by identity or reused through the index.
@@ -40,7 +43,7 @@ impl DrawPlan {
     /// Set the number of draws. Supply each new draw's members with replace.
     pub fn resize(&mut self, count: usize) {
         if count != self.groups.len() {
-            self.previous = None;
+            self.publication = None;
             self.changed_draws.clear();
             self.groups.resize_with(count, DrawGroup::default);
             self.ranges.resize(count, 0..0);
@@ -49,7 +52,7 @@ impl DrawPlan {
 
     /// A new member order forces every row of this draw to be submitted.
     pub fn replace(&mut self, draw: usize, ids: impl IntoIterator<Item = u32>) {
-        self.previous = None;
+        self.publication = None;
         self.groups[draw].replace(ids);
     }
 
@@ -69,32 +72,39 @@ impl DrawPlan {
         for draw in self.changed_draws.drain(..) {
             self.ranges[draw] = 0..0;
         }
-        let previous = self.previous.take();
-        let current = (topology, world.publication);
-        let stats = if previous == Some(current) {
-            DrawResolution {
-                indexed: self.destinations.len(),
-                resolved: 0,
+        let bound = self.binding.take() == Some(topology);
+        let previous = self.publication.take();
+        let stats = if let Some(frame) = previous.filter(|_| bound) {
+            if frame != world.publication {
+                // Skipped publications lose the change list, not the destination
+                // index. Compare all stamps without rebuilding any links.
+                let skipped = frame.checked_add(1) != Some(world.publication);
+                if self.patch(world, tree, skipped).is_none() {
+                    self.reject();
+                    return None;
+                }
             }
-        } else if previous.is_some_and(|(generation, frame)| {
-            generation == topology && frame.checked_add(1) == Some(world.publication)
-        }) {
-            self.patch(world, tree)?;
             DrawResolution {
                 indexed: self.destinations.len(),
                 resolved: 0,
             }
         } else {
+            let mut indexed = 0;
             self.heads.clear();
             self.destinations.clear();
             for (draw, group) in self.groups.iter_mut().enumerate() {
                 let first = self.edits.len();
                 let mut row = 0;
-                if !group.update(
+                if !group.update_slots(
                     world,
                     tree,
-                    |id| {
-                        let slot = resolve(id)?;
+                    |id, published| {
+                        let slot = if let Some(slot) = published.filter(|_| bound) {
+                            indexed += 1;
+                            slot
+                        } else {
+                            resolve(id)?
+                        };
                         // Validate before using the slot to grow the index.
                         tree.world(slot)?;
                         if slot >= self.heads.len() {
@@ -113,14 +123,7 @@ impl DrawPlan {
                     },
                     &mut self.edits,
                 ) {
-                    // Earlier groups advanced their stamps without a submit.
-                    // A retry must include their edits again.
-                    for group in &mut self.groups {
-                        for member in &mut group.members {
-                            member.published = None;
-                        }
-                    }
-                    self.edits.clear();
+                    self.reject();
                     return None;
                 }
                 if first != self.edits.len() {
@@ -132,18 +135,19 @@ impl DrawPlan {
                 }
             }
             DrawResolution {
-                indexed: 0,
-                resolved: self.destinations.len(),
+                indexed,
+                resolved: self.destinations.len() - indexed,
             }
         };
-        self.previous = Some(current);
+        self.binding = Some(topology);
+        self.publication = Some(world.publication);
         Some(stats)
     }
 
     /// Draw ordinals with new matrices in the last successful update.
     /// Returned in submission order, with each draw listed at most once.
     pub fn changed_draws(&self) -> &[usize] {
-        if self.previous.is_some() {
+        if self.publication.is_some() {
             &self.changed_draws
         } else {
             &[]
@@ -152,18 +156,30 @@ impl DrawPlan {
 
     /// Sorted edits for a draw in the last successful update.
     pub fn edits(&self, draw: usize) -> &[MatrixEdit] {
-        if self.previous.is_none() {
+        if self.publication.is_none() {
             return &[];
         }
         &self.edits[self.ranges[draw].clone()]
     }
 
-    fn patch(&mut self, world: &RenderWorld, tree: &TransformTree) -> Option<()> {
+    // A failed patch or rebuild might have advanced earlier stamps
+    // without a submit. A retry must include those edits again.
+    fn reject(&mut self) {
+        for group in &mut self.groups {
+            for member in &mut group.members {
+                member.published = None;
+            }
+        }
+        self.edits.clear();
+    }
+
+    fn patch(&mut self, world: &RenderWorld, tree: &TransformTree, skipped: bool) -> Option<()> {
         self.dirty.clear();
         // Stop expanding links as soon as a direct ordered walk is cheaper.
         // Dense motion needs no temporary copy of every destination index.
         let limit = self.destinations.len() / 4;
-        'slots: for &slot in tree.changed() {
+        let changes = if skipped { &[] } else { tree.changed() };
+        'slots: for &slot in changes {
             let mut cursor = self.heads.get(slot).copied().unwrap_or(END);
             while cursor != END {
                 self.dirty.push(cursor);
@@ -190,7 +206,7 @@ impl DrawPlan {
             member.published = Some(stamp);
             Some(())
         };
-        if self.dirty.len() > limit {
+        if skipped || self.dirty.len() > limit {
             self.destinations.iter().try_for_each(write)
         } else {
             // Tree slots are ordered. Only sort if draw membership or a
@@ -258,7 +274,8 @@ mod tests {
                     slot(id)
                 })
                 .unwrap();
-            let rebound = matches!(t, 0 | 10 | 23);
+            // A skipped publication must compare versions, not rebind identities.
+            let rebound = matches!(t, 0 | 23);
             assert_eq!(calls, if rebound { 68 } else { 0 });
             assert_eq!(stats.resolved, calls);
             assert_eq!(stats.indexed, 68 - calls);
@@ -277,6 +294,39 @@ mod tests {
                 .unwrap();
             assert!(plan.edits(0).is_empty() && plan.edits(1).is_empty());
         }
+    }
+
+    #[test]
+    fn layout_edits_rebind_only_replaced_rows_and_reindex_moved_destinations() {
+        let mut tree = TransformTree::default();
+        let mut world = RenderWorld::default();
+        tree.update(3, &[(0, pose(0, 1)), (1, pose(1, 1)), (2, pose(2, 1))])
+            .unwrap();
+        world.publish(&tree);
+        let mut plan = DrawPlan::default();
+        plan.resize(2);
+        plan.replace(0, [0, 1]);
+        plan.replace(1, [2]);
+        plan.update(&world, &tree, 0, |id| Some(id as usize))
+            .unwrap();
+        plan.replace(0, [1]);
+        let stats = plan
+            .update(&world, &tree, 0, |id| (id == 1).then_some(1))
+            .unwrap();
+        assert_eq!(
+            stats,
+            DrawResolution {
+                resolved: 1,
+                indexed: 1
+            }
+        );
+        assert_eq!(plan.changed_draws(), [0]);
+        tree.update(3, &[(2, pose(2, 6))]).unwrap();
+        world.publish(&tree);
+        plan.update(&world, &tree, 0, |_| panic!("unexpected rebind"))
+            .unwrap();
+        assert_eq!(plan.changed_draws(), [1]);
+        assert_eq!(plan.edits(1)[0].1[13], 7.);
     }
 
     #[test]

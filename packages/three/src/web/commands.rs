@@ -8,6 +8,9 @@ use tide3d::wgpu::CommandEncoder;
 
 pub(super) struct Commands {
     scene: Bridge,
+    // When false, publish a completed camera immediately while the CPU
+    // prepares its dependent shader passes. They can still share an encoder.
+    pub(super) defer_camera: bool,
     pub(super) pending: Option<CommandEncoder>,
 }
 
@@ -15,6 +18,7 @@ impl Commands {
     pub(super) fn new(scene: Bridge) -> Self {
         Self {
             scene,
+            defer_camera: true,
             pending: None,
         }
     }
@@ -50,7 +54,9 @@ impl Commands {
         let mut encoder = scene.device.create_command_encoder(&Default::default());
         targets.encode_scene(scene, &mut encoder, id, view, palette)?;
         self.pending = Some(encoder);
-        if !grouped {
+        // No CPU fence: ordered submissions to the same queue preserve the
+        // camera-to-filter dependency. Record the boundary for tape replay.
+        if !grouped || !self.defer_camera {
             self.flush();
         }
         Ok(())
