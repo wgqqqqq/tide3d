@@ -71,6 +71,69 @@ impl Simulation {
         tide3d::forge::bake_material_packet(preset, resolution, seed, params).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = forgeCsgBoolean)]
+    pub fn forge_csg_boolean(
+        &self,
+        op: u32,
+        pos_a: &[f32],
+        idx_a: &[u32],
+        pos_b: &[f32],
+        idx_b: &[u32],
+    ) -> Result<Vec<f32>, JsValue> {
+        tide3d::forge_mesh::csg_boolean(op, pos_a, idx_a, pos_b, idx_b)
+            .map(|m| m.to_packet())
+            .map_err(error)
+    }
+
+    #[wasm_bindgen(js_name = forgeQemSimplify)]
+    pub fn forge_qem_simplify(
+        &self,
+        positions: &[f32],
+        uvs: &[f32],
+        indices: &[u32],
+        target_triangles: u32,
+    ) -> Result<Vec<f32>, JsValue> {
+        tide3d::forge_mesh::qem_simplify(positions, uvs, indices, target_triangles as usize)
+            .map(|m| m.to_packet())
+            .map_err(error)
+    }
+
+    #[wasm_bindgen(js_name = forgeCompressBc7)]
+    pub fn forge_compress_bc7(
+        &self,
+        rgba_packet: &[u8],
+        resolution: u32,
+    ) -> Result<Vec<u8>, JsValue> {
+        tide3d::forge::compress_material_packet_bc7(rgba_packet, resolution).map_err(error)
+    }
+
+    #[wasm_bindgen(js_name = forgeDecompressBc7)]
+    pub fn forge_decompress_bc7(
+        &self,
+        bc7_packet: &[u8],
+        resolution: u32,
+    ) -> Result<Vec<u8>, JsValue> {
+        tide3d::forge::decompress_material_packet_bc7(bc7_packet, resolution).map_err(error)
+    }
+
+    #[wasm_bindgen(js_name = forgeEncodeKtx2Bc7)]
+    pub fn forge_encode_ktx2_bc7(
+        &self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        srgb: bool,
+    ) -> Result<Vec<u8>, JsValue> {
+        tide3d::forge_ktx2::encode_ktx2_bc7(rgba, width, height, srgb).map_err(error)
+    }
+
+    #[wasm_bindgen(js_name = forgeDecodeKtx2Bc7)]
+    pub fn forge_decode_ktx2_bc7(&self, ktx2: &[u8]) -> Result<Vec<u8>, JsValue> {
+        tide3d::forge_ktx2::decode_ktx2_bc7(ktx2)
+            .map(|d| d.rgba)
+            .map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createDelivery)]
     pub fn create_delivery(
         &self,

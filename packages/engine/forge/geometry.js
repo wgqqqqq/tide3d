@@ -494,10 +494,34 @@ export class GeometryBuilder {
     throw TypeError('Expected a GeometryBuilder or BufferGeometry');
   }
 
+  union(other) {
+    this.#ops.push({ op: 'csg', kind: 'union', other });
+    return this;
+  }
+
+  subtract(other) {
+    this.#ops.push({ op: 'csg', kind: 'subtract', other });
+    return this;
+  }
+
+  intersect(other) {
+    this.#ops.push({ op: 'csg', kind: 'intersect', other });
+    return this;
+  }
+
+  simplify({ ratio, targetTriangles } = {}) {
+    this.#ops.push({ op: 'simplify', ratio, targetTriangles });
+    return this;
+  }
+
   recipe() {
     return {
       spec: this.#spec,
-      ops: this.#ops,
+      ops: this.#ops.map((o) =>
+        o.op === 'csg'
+          ? { op: 'csg', kind: o.kind, other: o.other instanceof GeometryBuilder ? o.other.recipe() : 'external-geometry' }
+          : o,
+      ),
       merged: this.#merged.map((m) => (m instanceof GeometryBuilder ? m.recipe() : 'external-geometry')),
     };
   }
@@ -559,6 +583,16 @@ export class GeometryBuilder {
         uv.needsUpdate = true;
       } else if (t.op === 'boxProjectUV') {
         boxProjectGeometryUV(geo, t.tileMeters);
+      } else if (t.op === 'csg') {
+        const otherGeo = t.other instanceof GeometryBuilder ? t.other.#buildRaw() : t.other;
+        const nextGeo = runRustCsg(t.kind, geo, otherGeo);
+        geo.dispose();
+        if (t.other instanceof GeometryBuilder) otherGeo.dispose();
+        geo = nextGeo;
+      } else if (t.op === 'simplify') {
+        const nextGeo = runRustSimplify(geo, t);
+        geo.dispose();
+        geo = nextGeo;
       }
     }
 
@@ -628,6 +662,91 @@ function boxProjectGeometryUV(geo, tileMeters) {
   uv.needsUpdate = true;
 }
 
+function extractIndexedData(geo) {
+  const posAttr = geo.attributes.position;
+  if (!posAttr) throw TypeError('Expected geometry with position attribute');
+  const positions =
+    posAttr.array instanceof Float32Array ? posAttr.array : Float32Array.from(posAttr.array);
+  const uvAttr = geo.attributes.uv;
+  const uvs = uvAttr
+    ? uvAttr.array instanceof Float32Array
+      ? uvAttr.array
+      : Float32Array.from(uvAttr.array)
+    : new Float32Array((positions.length / 3) * 2);
+  let indices;
+  if (geo.index) {
+    indices =
+      geo.index.array instanceof Uint32Array ? geo.index.array : Uint32Array.from(geo.index.array);
+  } else {
+    const n = posAttr.count;
+    indices = new Uint32Array(n);
+    for (let i = 0; i < n; i++) indices[i] = i;
+  }
+  return { positions, uvs, indices };
+}
+
+function unpackForgeMeshPacket(packet) {
+  if (!packet || packet.length < 2) throw Error('Invalid Forge mesh packet');
+  const vCount = Math.round(packet[0]);
+  const iCount = Math.round(packet[1]);
+  const pStart = 2;
+  const nStart = pStart + vCount * 3;
+  const uStart = nStart + vCount * 3;
+  const iStart = uStart + vCount * 2;
+  const pos = packet.slice(pStart, nStart);
+  const norm = packet.slice(nStart, uStart);
+  const uv = packet.slice(uStart, iStart);
+  const idx = new Uint32Array(iCount);
+  for (let i = 0; i < iCount; i++) idx[i] = Math.round(packet[iStart + i]);
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.setIndex(Array.from(idx));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const CSG_OP_IDS = { union: 0, subtract: 1, intersect: 2 };
+
+function runRustCsg(opName, geoA, geoB) {
+  const op = CSG_OP_IDS[opName];
+  if (op === undefined) throw RangeError('Expected CSG op union, subtract, or intersect');
+  const host = globalThis.__tideHost?.createSimulation?.();
+  if (!host?.forgeCsgBoolean)
+    throw Error('TIDE_MISSING_FORGE_CSG: rebuild Tide3D Wasm/native host with forgeCsgBoolean');
+  try {
+    const a = extractIndexedData(geoA);
+    const b = extractIndexedData(geoB);
+    const packet = host.forgeCsgBoolean(op, a.positions, a.indices, b.positions, b.indices);
+    return unpackForgeMeshPacket(packet);
+  } finally {
+    host.free?.();
+  }
+}
+
+function runRustSimplify(geo, { ratio, targetTriangles } = {}) {
+  const currentTris = Geometry.triangleCount(geo);
+  let target = targetTriangles;
+  if (target === undefined) {
+    const r = ratio ?? 0.5;
+    if (!Number.isFinite(r) || r <= 0 || r > 1) throw RangeError('Expected simplify ratio in (0, 1]');
+    target = Math.max(4, Math.round(currentTris * r));
+  }
+  if (!Number.isFinite(target) || target < 1) throw RangeError('Expected positive targetTriangles');
+  const host = globalThis.__tideHost?.createSimulation?.();
+  if (!host?.forgeQemSimplify)
+    throw Error('TIDE_MISSING_FORGE_QEM: rebuild Tide3D Wasm/native host with forgeQemSimplify');
+  try {
+    const data = extractIndexedData(geo);
+    const packet = host.forgeQemSimplify(data.positions, data.uvs, data.indices, Math.round(target));
+    return unpackForgeMeshPacket(packet);
+  } finally {
+    host.free?.();
+  }
+}
+
 export const Geometry = Object.freeze({
   box(width, height, depth) {
     assertPositive(width, 'width');
@@ -692,6 +811,26 @@ export const Geometry = Object.freeze({
   triangleCount(geometry) {
     if (!geometry?.isBufferGeometry) return 0;
     return (geometry.index ? geometry.index.count : geometry.attributes.position?.count ?? 0) / 3;
+  },
+
+  csg(op, a, b) {
+    const ga = a instanceof GeometryBuilder ? a.build() : a;
+    const gb = b instanceof GeometryBuilder ? b.build() : b;
+    try {
+      return runRustCsg(op, ga, gb);
+    } finally {
+      if (a instanceof GeometryBuilder) ga.dispose();
+      if (b instanceof GeometryBuilder) gb.dispose();
+    }
+  },
+
+  simplify(geometry, options = {}) {
+    const src = geometry instanceof GeometryBuilder ? geometry.build() : geometry;
+    try {
+      return runRustSimplify(src, options);
+    } finally {
+      if (geometry instanceof GeometryBuilder) src.dispose();
+    }
   },
 
   release(geometry) {

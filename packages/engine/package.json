@@ -136,6 +136,7 @@
     "forge/urban.js",
     "forge/nature.js",
     "forge/bake.js",
+    "forge/streaming.js",
     "instance-binding.js",
     "network.js",
     "network-regions.js",

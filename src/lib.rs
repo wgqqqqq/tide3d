@@ -31,6 +31,8 @@ pub use terrain::{Terrain, TerrainStats};
 pub mod driven;
 mod environment;
 pub mod forge;
+pub mod forge_ktx2;
+pub mod forge_mesh;
 pub use driven::{PostProcess, SyncStats};
 pub use environment::{Atmosphere, Environment, EnvironmentCacheStats, WeakEnvironment};
 pub mod instance_kernel;

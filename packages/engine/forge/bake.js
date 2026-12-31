@@ -1,78 +1,156 @@
-// P5 Offline Build-Time Bake Archive (`TFORGE1`) encoder & zero-synthesis runtime loader.
-// Binary layout matches Rust `tide3d::forge::BakedArchive` byte-for-byte.
+// P5 Offline Build-Time Bake Archives (`TFORGE1` RGBA8 + `TFORGE2` BC7 4:1 compressed)
+// and Khronos KTX2 v2.0 BC7 container encoder/decoder.
+// Binary layouts match Rust `tide3d::forge::BakedArchive` and `tide3d::forge_ktx2` byte-for-byte.
 import { MATERIAL_PRESET_IDS, Materials, packMaterialPresetParams } from './materials.js';
 
-const MAGIC = new Uint8Array([0x54, 0x46, 0x4f, 0x52, 0x47, 0x45, 0x31, 0x00]); // "TFORGE1\0"
-const VERSION = 1;
+const MAGIC_V1 = new Uint8Array([0x54, 0x46, 0x4f, 0x52, 0x47, 0x45, 0x31, 0x00]); // "TFORGE1\0"
+const MAGIC_V2 = new Uint8Array([0x54, 0x46, 0x4f, 0x52, 0x47, 0x45, 0x32, 0x00]); // "TFORGE2\0"
+const CODEC_RGBA8 = 0;
+const CODEC_BC7 = 1;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export function encodeBakedArchive(entries) {
-  let totalBytes = 16;
+function withHost(fn) {
+  const host = globalThis.__tideHost?.createSimulation?.();
+  if (!host) throw Error('TIDE_MISSING_FORGE_HOST: rebuild Tide3D Wasm/native host');
+  try {
+    return fn(host);
+  } finally {
+    host.free?.();
+  }
+}
+
+export function compressMaterialPacketBc7(rgbaPacket, resolution) {
+  return withHost((host) => {
+    if (typeof host.forgeCompressBc7 !== 'function')
+      throw Error('TIDE_MISSING_FORGE_BC7: rebuild host with forgeCompressBc7');
+    return host.forgeCompressBc7(rgbaPacket, resolution);
+  });
+}
+
+export function decompressMaterialPacketBc7(bc7Packet, resolution) {
+  return withHost((host) => {
+    if (typeof host.forgeDecompressBc7 !== 'function')
+      throw Error('TIDE_MISSING_FORGE_BC7: rebuild host with forgeDecompressBc7');
+    return host.forgeDecompressBc7(bc7Packet, resolution);
+  });
+}
+
+export function encodeKtx2Bc7(rgba, width, height, { srgb = false } = {}) {
+  return withHost((host) => {
+    if (typeof host.forgeEncodeKtx2Bc7 !== 'function')
+      throw Error('TIDE_MISSING_FORGE_KTX2: rebuild host with forgeEncodeKtx2Bc7');
+    return host.forgeEncodeKtx2Bc7(rgba, width, height, Boolean(srgb));
+  });
+}
+
+export function decodeKtx2Bc7(ktx2Bytes) {
+  const buf = ktx2Bytes instanceof Uint8Array ? ktx2Bytes : new Uint8Array(ktx2Bytes);
+  return withHost((host) => {
+    if (typeof host.forgeDecodeKtx2Bc7 !== 'function')
+      throw Error('TIDE_MISSING_FORGE_KTX2: rebuild host with forgeDecodeKtx2Bc7');
+    return host.forgeDecodeKtx2Bc7(buf);
+  });
+}
+
+export function encodeBakedArchive(entries, { codec = 'rgba8' } = {}) {
+  const useBc7 = codec === 'bc7';
+  const useV2 = useBc7;
+  const headerSize = useV2 ? 20 : 16;
+  let totalBytes = headerSize;
   const prepared = entries.map((e) => {
     const keyBytes = encoder.encode(e.key);
-    totalBytes += 20 + keyBytes.length + e.packet.byteLength;
-    return { ...e, keyBytes };
+    const payload = useBc7 ? compressMaterialPacketBc7(e.packet, e.resolution) : e.packet;
+    totalBytes += 20 + keyBytes.length + payload.byteLength;
+    return { ...e, keyBytes, payload };
   });
 
   const out = new Uint8Array(totalBytes);
   const view = new DataView(out.buffer);
-  out.set(MAGIC, 0);
-  view.setUint32(8, VERSION, true);
+  out.set(useV2 ? MAGIC_V2 : MAGIC_V1, 0);
+  view.setUint32(8, useV2 ? 2 : 1, true);
   view.setUint32(12, prepared.length, true);
-  let cursor = 16;
+  if (useV2) view.setUint32(16, useBc7 ? CODEC_BC7 : CODEC_RGBA8, true);
+
+  let cursor = headerSize;
   for (const e of prepared) {
     view.setUint32(cursor, e.keyBytes.length, true);
     view.setUint32(cursor + 4, e.preset, true);
     view.setUint32(cursor + 8, e.resolution, true);
     view.setUint32(cursor + 12, e.seed >>> 0, true);
-    view.setUint32(cursor + 16, e.packet.byteLength, true);
+    view.setUint32(cursor + 16, e.payload.byteLength, true);
     cursor += 20;
     out.set(e.keyBytes, cursor);
     cursor += e.keyBytes.length;
-    out.set(e.packet, cursor);
-    cursor += e.packet.byteLength;
+    out.set(e.payload, cursor);
+    cursor += e.payload.byteLength;
   }
   return out;
 }
 
+function magicEquals(buf, magic) {
+  for (let i = 0; i < 8; i++) if (buf[i] !== magic[i]) return false;
+  return true;
+}
+
 export function decodeBakedArchive(bytes) {
   const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (buf.byteLength < 16) throw RangeError('Truncated TFORGE1 archive');
-  for (let i = 0; i < 8; i++) {
-    if (buf[i] !== MAGIC[i]) throw Error('Invalid TFORGE1 archive magic');
-  }
+  if (buf.byteLength < 16) throw RangeError('Truncated TFORGE archive');
+  const isV1 = magicEquals(buf, MAGIC_V1);
+  const isV2 = magicEquals(buf, MAGIC_V2);
+  if (!isV1 && !isV2) throw Error('Invalid TFORGE1/TFORGE2 archive magic');
+
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const version = view.getUint32(8, true);
-  if (version !== VERSION) throw Error('Unsupported TFORGE1 archive version: ' + version);
+  if ((isV1 && version !== 1) || (isV2 && version !== 2))
+    throw Error('Unsupported TFORGE archive version: ' + version);
   const count = view.getUint32(12, true);
+  let codec = CODEC_RGBA8;
   let cursor = 16;
+  if (isV2) {
+    if (buf.byteLength < 20) throw RangeError('Truncated TFORGE2 header');
+    codec = view.getUint32(16, true);
+    cursor = 20;
+  }
+  if (codec !== CODEC_RGBA8 && codec !== CODEC_BC7)
+    throw Error('Unsupported TFORGE2 codec: ' + codec);
+
   const entries = [];
   for (let i = 0; i < count; i++) {
-    if (cursor + 20 > buf.byteLength) throw RangeError('Truncated TFORGE1 entry header');
+    if (cursor + 20 > buf.byteLength) throw RangeError('Truncated TFORGE entry header');
     const keyLen = view.getUint32(cursor, true);
     const preset = view.getUint32(cursor + 4, true);
     const resolution = view.getUint32(cursor + 8, true);
     const seed = view.getUint32(cursor + 12, true);
     const pktLen = view.getUint32(cursor + 16, true);
     cursor += 20;
-    if (resolution < 32 || resolution > 1024 || pktLen !== resolution * resolution * 16)
-      throw RangeError('Invalid TFORGE1 entry dimensions');
-    if (cursor + keyLen + pktLen > buf.byteLength) throw RangeError('Truncated TFORGE1 payload');
+    const expectedPkt = codec === CODEC_BC7 ? resolution * resolution * 4 : resolution * resolution * 16;
+    if (resolution < 32 || resolution > 1024 || pktLen !== expectedPkt)
+      throw RangeError('Invalid TFORGE entry dimensions');
+    if (cursor + keyLen + pktLen > buf.byteLength) throw RangeError('Truncated TFORGE payload');
     const key = decoder.decode(buf.subarray(cursor, cursor + keyLen));
     cursor += keyLen;
-    const packet = buf.slice(cursor, cursor + pktLen);
+    const rawPayload = buf.subarray(cursor, cursor + pktLen);
     cursor += pktLen;
+    const packet =
+      codec === CODEC_BC7
+        ? decompressMaterialPacketBc7(rawPayload, resolution)
+        : rawPayload.slice();
     entries.push({ key, preset, resolution, seed, packet });
   }
-  return { format: 'TFORGE1', version, entries };
+  return {
+    format: isV2 ? 'TFORGE2' : 'TFORGE1',
+    version,
+    codec: codec === CODEC_BC7 ? 'bc7' : 'rgba8',
+    entries,
+  };
 }
 
 /**
- * Bake every material entry from a `ForgeCache.exportBakeManifest()` into a compact
- * deterministic `TFORGE1` binary archive (`Uint8Array`).
+ * Bake every material entry from a `ForgeCache.exportBakeManifest()` into a deterministic
+ * `TFORGE1` (rgba8) or `TFORGE2` (bc7, 4:1 compressed) binary archive.
  */
-export function bakeManifestToArchive(manifest, { backend = 'auto' } = {}) {
+export function bakeManifestToArchive(manifest, { backend = 'auto', codec = 'rgba8' } = {}) {
   if (manifest?.format !== 'tide3d-forge-bake-manifest' || manifest.version !== 1)
     throw TypeError('Expected a version 1 tide3d-forge-bake-manifest');
   const bakedEntries = [];
@@ -92,11 +170,11 @@ export function bakeManifestToArchive(manifest, { backend = 'auto' } = {}) {
     packet.set(maps.coat, plane * 3);
     bakedEntries.push({ key: entry.id, preset: presetId, resolution, seed, packet });
   }
-  return encodeBakedArchive(bakedEntries);
+  return encodeBakedArchive(bakedEntries, { codec });
 }
 
 /**
- * Hydrate a `ForgeCache` with pre-baked `TFORGE1` material packets so subsequent
+ * Hydrate a `ForgeCache` with pre-baked `TFORGE1`/`TFORGE2` material packets so subsequent
  * `Materials.*` and `Assets.*` calls instantiate textures immediately with zero synthesis.
  */
 export function loadBakedArchive(cache, bytes) {
@@ -105,6 +183,7 @@ export function loadBakedArchive(cache, bytes) {
   return {
     format: archive.format,
     version: archive.version,
+    codec: archive.codec,
     count: archive.entries.length,
     bytes: bytes.byteLength,
   };
