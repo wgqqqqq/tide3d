@@ -21,7 +21,7 @@ pub struct Resident<T> {
 
 impl<T> Resident<T> {
     fn new((value, bytes): (T, usize), live: &Arc<AtomicUsize>) -> Result<Self, String> {
-        live.fetch_update(Relaxed, Relaxed, |n| n.checked_add(bytes))
+        live.try_update(Relaxed, Relaxed, |n| n.checked_add(bytes))
             .map_err(|_| "total live payload exceeds addressable memory")?;
         Ok(Self {
             value,

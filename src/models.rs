@@ -252,7 +252,7 @@ impl App {
             // A fresh ID retires full-detail batches built before this opt-in
             // on every view, including views with unchanged scene revisions.
             let id = NEXT_ASSET
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                 .map_err(|_| "model IDs exhausted")?;
             asset.proxies = Some(
                 asset
@@ -307,7 +307,7 @@ impl App {
             materials.push(MaterialId((self.materials.len() + local) as u8));
         }
         let id = NEXT_ASSET
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .map_err(|_| "model IDs exhausted")?;
         self.materials.extend(palette);
         let index = self.models.assets.len();

@@ -113,7 +113,7 @@ impl Scene {
     pub fn new() -> Self {
         Self {
             id: NEXT_SCENE
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
                 .expect("scene IDs exhausted"),
             revision: 0,
             nodes: vec![],
