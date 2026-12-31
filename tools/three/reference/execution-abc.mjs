@@ -15,8 +15,10 @@ const [out = 'target/r59/abc', host = 'macos', quality = 'bloom'] = process.argv
 assert(['macos', 'web'].includes(host) && ['bloom', 'direct'].includes(quality));
 await mkdir(out, { recursive: true });
 const option = process.argv[5];
-assert([undefined, '--camera', '--abcd', '--ad'].includes(option));
-const cameraOnly = option === '--camera', release = option === '--ad';
+assert([undefined, '--camera', '--abcd', '--ad', '--poses'].includes(option));
+const comparePoses = option === '--poses';
+if (comparePoses) assert.equal(host, 'macos');
+const cameraOnly = option === '--camera', release = option === '--ad' || comparePoses;
 const withBehavior = option === '--abcd' || release;
 const entry = withBehavior ? 'tools/three/reference/orbit-execution.js' : 'examples/orbit-foundry/main.ts';
 const { bundle, buildId } = await bundleGame(entry, {
@@ -101,6 +103,7 @@ if (!cameraOnly) {
     };
     assert.equal(report.behavior.presentation.frames, frames);
     modes.D = { behavior: true };
+    if (comparePoses) modes.P = { behavior: true, publishPoses: true };
   }
   assert.equal(recording.gameplay.components.orbit.phase, 'won');
   report.gameplay = digest(recording.gameplay);
@@ -115,7 +118,7 @@ async function measure(mode, inspect) {
   } = await run({
     ...cfg,
     ...modes[mode],
-    ...(inspect && { sampleFrames, details: mode === 'A' || mode === 'D' }),
+    ...(inspect && { sampleFrames, details: 'ADP'.includes(mode) }),
   });
   assert.deepEqual(diagnostics, []);
   assert.equal(p.backend, host === 'macos' ? 'Metal' : 'WebGPU');
@@ -146,8 +149,23 @@ async function measure(mode, inspect) {
     assert(new Set(hashes).size > 5);
     report.samples ??= hashes;
     assert.deepEqual(hashes, report.samples, mode + ' sample drift');
-    if (mode === 'A' || mode === 'D') {
-      const output = mode === 'A' ? report : (report.behavior.render = {});
+    if ('ADP'.includes(mode)) {
+      const output = mode === 'A' ? report :
+        mode === 'P' ? (report.published = {}) : (report.behavior.render = {});
+      if (mode !== 'A') {
+        // Unlike the untimed state-tape check, this draw has no scripted
+        // observer of every property. Report actual on-demand reads here.
+        output.motion = p.behavior;
+        const direct = mode === 'D' && host === 'macos';
+        assert.equal(p.behavior.directPoses, direct ? 8 : 0);
+        assert.equal(p.behavior.writes, report.behavior.writes);
+        assert.equal(p.behavior.evaluated, report.behavior.evaluated);
+        assert.equal(p.behavior.directChanges + p.behavior.published, p.behavior.writes);
+        if (direct) {
+          assert(p.behavior.directChanges > 0 && p.behavior.published <= frames + 1);
+          assert(p.behavior.poseReads <= frames + 1, 'unexpected eager pose reads');
+        } else assert.equal(p.behavior.directChanges, 0);
+      }
       output.adapter = p.adapter;
       output.browser = p.browser;
       output.passStats = p.passStats;
@@ -169,6 +187,13 @@ async function measure(mode, inspect) {
         output.passTotals.push(totals);
         return means;
       });
+      if (withBehavior) {
+        const direct = mode === 'D' && host === 'macos';
+        const camera = output.passTotals[0];
+        assert.equal(camera.poseResolved, direct ? frames * 8 : 0);
+        if (direct) assert(camera.poseChanged > 0);
+        else assert.equal(camera.poseChanged, 0);
+      }
       output.cameraMeans = {};
       for (const key of Object.keys(p.camera[0])) {
         const column = p.camera.map((x) => x[key]);
@@ -187,7 +212,7 @@ async function measure(mode, inspect) {
         for (const key of ['collectMs', 'viewMs', 'classifyMs'])
           record(key, p.camera.map((row) => row[key]));
       }
-      await writeFile(join(out, stem + (mode === 'A' ? '' : '-D') + '.png'), png);
+      await writeFile(join(out, stem + (mode === 'A' ? '' : '-' + mode) + '.png'), png);
       console.log(host, quality, mode, output.cameraMeans);
     }
     return;
@@ -211,8 +236,8 @@ async function measure(mode, inspect) {
 }
 if (cameraOnly) await measure('A', true);
 else {
-  const inspect = release ? 'AD' : withBehavior ? 'ABCD' : 'ABC';
-  const order = release ? 'ADDAADDA' : withBehavior ? fourWay.join('') : direct ? 'ABC' : 'ABCBCACAB';
+  const inspect = comparePoses ? 'PD' : release ? 'AD' : withBehavior ? 'ABCD' : 'ABC';
+  const order = comparePoses ? 'PDDPPDDP' : release ? 'ADDAADDA' : withBehavior ? fourWay.join('') : direct ? 'ABC' : 'ABCBCACAB';
   for (const mode of inspect) await measure(mode, true);
   for (const mode of order) await measure(mode, false);
 }

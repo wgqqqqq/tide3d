@@ -6,8 +6,19 @@ use wasm_bindgen::prelude::*;
 
 const LIMIT: usize = 1_000_000;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod poses;
+#[cfg(not(target_arch = "wasm32"))]
+pub use poses::pose;
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-pub struct BehaviorGraph(tide3d::BehaviorGraph);
+pub struct BehaviorGraph {
+    graph: tide3d::BehaviorGraph,
+    #[cfg(not(target_arch = "wasm32"))]
+    output_count: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    poses: Option<poses::Bindings>,
+}
 
 impl BehaviorGraph {
     pub fn new(program: &[f64], outputs: &[u32]) -> Result<Self, &'static str> {
@@ -20,16 +31,45 @@ impl BehaviorGraph {
         let input_count =
             scalar::index(*count, LIMIT + 1).map_err(|_| "Invalid behavior input count")?;
         let ops = scalar::decode(code, LIMIT)?;
-        let outputs = outputs.iter().map(|&i| i as usize).collect();
-        tide3d::BehaviorGraph::new(ops, outputs, input_count).map(Self)
+        let nodes = outputs.iter().map(|&i| i as usize).collect();
+        Ok(Self {
+            graph: tide3d::BehaviorGraph::new(ops, nodes, input_count)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            output_count: outputs.len(),
+            #[cfg(not(target_arch = "wasm32"))]
+            poses: None,
+        })
+    }
+
+    /// Register native destinations before the first publication. No output
+    /// can change destination while the graph is live.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn configure_poses(&mut self, rows: &[f64]) -> Result<Vec<u32>, &'static str> {
+        if self.poses.is_some() || self.graph.output(0).is_some() {
+            return Err("Cannot reconfigure a live behavior graph");
+        }
+        let (bindings, ids) = poses::Bindings::new(rows, self.output_count)?;
+        self.poses = Some(bindings);
+        Ok(ids)
+    }
+
+    /// A snapshot for an explicit script read. Only this graph's handles are valid.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read_pose(&self, id: u32) -> Option<[f64; 13]> {
+        self.poses.as_ref()?.read(id)
     }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl BehaviorGraph {
-    /// [version, evaluated nodes, changed outputs, (output index, value)*].
+    /// v1 streams all changes. v2 adds a count of changes consumed in
+    /// Rust and streams only residual (output index, value) pairs.
     pub fn update(&mut self, time: f64, inputs: &[f64]) -> Result<Vec<f64>, String> {
-        let result = self.0.update(time, inputs)?;
+        let result = self.graph.update(time, inputs)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(poses) = &mut self.poses {
+            return Ok(poses.publish(result));
+        }
         let mut packet = Vec::with_capacity(3 + 2 * result.changes.len());
         packet.extend([
             1.,

@@ -1,0 +1,23 @@
+{
+  "engineId": "61fa17d3ca2f4fa7ea2c21825cbb105b013cb1ccbbd36ec00e58d1dee43baea7",
+  "buildId": "b8c2e832f6cbeb4e4b35926a9930904435250be273ef37ac8cdf33f65ea30e43",
+  "input": "cdcc747c7805686f922598606fa8e9074f054c0832eaf283d5e956d56dc82223",
+  "finalPng": "3f32a8ca7d5988a8ae41e2c7b0f7d1f4c40551a610107944c713114878e6b912",
+  "frames": 482,
+  "directPoses": 8,
+  "poseReads": 478,
+  "byPhase": {
+    "render": {
+      "calls": 482,
+      "reads": 0
+    },
+    "snapshot": {
+      "calls": 1,
+      "reads": 8
+    },
+    "step": {
+      "calls": 482,
+      "reads": 470
+    }
+  }
+}

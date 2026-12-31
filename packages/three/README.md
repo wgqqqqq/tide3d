@@ -344,19 +344,21 @@ The WebGPU entry point supports `MeshToonNodeMaterial` with the built-in two-ban
 
 ### Animate scene properties in Rust
 
-Use `SceneBehavior` in a Tide3D game to drive numeric properties on existing Three.js objects. The constructor runs the callback once. Rust records the dependencies between scalar expressions and evaluates them on each explicit `update`. The SDK publishes the changed values through ordinary property assignments before returning. No renderer or draw call is required.
+Use `SceneBehavior` in a Tide3D game to drive numeric properties on existing Three.js objects. The constructor runs the callback once. Rust records the dependencies between scalar expressions and evaluates them on each explicit `update`. Changed properties are readable as soon as the call returns. No renderer or draw call is required.
 
 ```ts
 import { Mesh, PointLight, SceneBehavior } from '@tide3d/three';
 
 const mesh = new Mesh();
 const light = new PointLight();
-const motion = new SceneBehavior(({ time, input, bind }) => {
+const motion = new SceneBehavior(({ time, input, transform, bind }) => {
   const pulse = time.mul(5).sin();
-  bind(mesh.position, 'x', pulse.add(input('x')));
-  bind(mesh.rotation, 'y', time.mul(0.5));
   const size = pulse.mul(0.1).add(1);
-  for (const axis of ['x', 'y', 'z'] as const) bind(mesh.scale, axis, size);
+  transform(mesh, {
+    position: { x: pulse.add(input('x')) },
+    rotation: { y: time.mul(0.5) },
+    scale: { x: size, y: size, z: size },
+  });
   bind(light, 'intensity', pulse.add(2));
 });
 
@@ -368,7 +370,10 @@ motion.dispose();
 
 - Pass absolute time and a finite number for every named input on each call. Rewinding is supported. Use `add/sub/mul/div/min/max` and `sin/cos/neg/abs/sqrt` in the synchronous callback. Bind constants or expressions built in that callback. A program can contain up to 1,000,000 scalar instructions and 1,000,000 bindings.
 - `update` returns the number of published properties. The first update writes every binding. Subsequent calls propagate changes only while values differ, distinguishing signed zeros. `motion.evaluatedNodes` counts evaluated scalar nodes including changed inputs in the last successful update. `motion.backend` is `'rust'` on native and Web (Wasm). A missing Tide3D game host or unsupported version throws `TIDE_MISSING_SCENE_BEHAVIOR`.
-- A behavior owns each bound object and property pair until `dispose()`. Duplicate bindings throw. Physics and animation that claim an object's position conflict with bindings on its position axes. Keep manual edits and writes through aliases such as a rotation's quaternion off bound fields. Direct writes are not intercepted and unchanged graph outputs skip assignment. Euler setters still synchronize the quaternion. Update world matrices as usual before picking.
+- Use `transform(node, channels)` once per object. It owns the entire local position, rotation, quaternion and scale until disposal, even when you drive only one axis. Omitted axes keep their initial values. Rotation is in radians. Use `bind(mesh.position, 'x', time)` for a single field when another writer needs the other axes. Duplicate claims and conflicts with engine position writers throw.
+- The native QuickJS host keeps ordinary automatically updated XYZ poses in Rust. Public reads through the original vectors, Euler or quaternion fetch one snapshot per object on demand. The snapshot stays valid until a retained channel changes. Disposing the behavior leaves the last pose in those same objects. Update world matrices as usual before picking.
+- Web, custom layouts and other Euler orders use ordinary three.js property assignments. Leave manual writes and alias edits off all owned fields. Direct poses reject these writes while ordinary assignments rely on the author's discipline. Use the standard Object3D callbacks that synchronize Euler angles and the quaternion. The native pose updates both representations together and skips custom change callbacks. Avoid redefining, freezing or replacing transform fields during ownership.
+- Inspect `motion.directPoses` for the active native pose count, `motion.directChanges` for the most recent update's retained channel count and `motion.poseReads` for the lifetime number of pose snapshots fetched by JS (including disposal). Web reports zero for all three.
 - A non-finite input or intermediate result throws before any property changes. Correct the inputs and retry. Use writable fields with nonthrowing setters. A setter exception disposes the behavior and earlier assignments may remain. Explicit disposal releases the graph and its bindings, leaves the last values in place and rejects further updates.
 
 After building the Web SDK, run `node --test packages/three/scene-behavior.test.mjs` to verify the Rust/Wasm graph and Three.js reads without a GPU.

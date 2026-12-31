@@ -310,3 +310,192 @@ test('releasing a replaced position cannot unlock a different vector', async () 
   move(first).dispose();
   animation.dispose();
 });
+
+test('transform uses Wasm and ordinary setters on Web, driving just the requested channels', () => {
+  const node = new Group();
+  node.position.set(3, 2, 1);
+  node.rotation.set(0.3, -0.2, 0.15, 'ZYX');
+  const motion = new SceneBehavior(({ time, transform }) => {
+    transform(node, { position: { z: time }, rotation: { y: time.neg() }, scale: { x: -0 } });
+  });
+  assert.equal(motion.update(0.5), 3);
+  assert.deepEqual(node.position.toArray(), [3, 2, 0.5]);
+  assert.deepEqual(node.rotation.toArray(), [0.3, -0.5, 0.15, 'ZYX']);
+  assert.deepEqual(node.quaternion.toArray(), new Quaternion().setFromEuler(node.rotation).toArray());
+  assert.deepEqual(node.scale.toArray(), [-0, 1, 1]);
+  assert.equal(motion.update(0.5), 0);
+  assert.equal(motion.directPoses, 0);
+  assert.equal(motion.directChanges, 0);
+  assert.equal(motion.poseReads, 0);
+  assert.ok(!('__tidePose' in node));
+  motion.dispose();
+});
+
+test('a partial pose claims the whole transform, including aliases and engine writers', async () => {
+  const { claimPosition, releasePosition } = await import('../engine/position-owner.js');
+  const node = new Group(), other = new Group(), writer = {};
+  const create = () => new SceneBehavior(({ transform }) => transform(node, { scale: { z: 0.5 } }));
+  claimPosition(node, writer);
+  assert.throws(create, /already bound/);
+  releasePosition(node, writer);
+  const alias = new SceneBehavior(({ bind }) => bind(node.quaternion, 'w', 1));
+  assert.throws(create, /already bound/);
+  const fallback = new SceneBehavior(({ transform, bind, time }) => {
+    assert.throws(() => transform(node, { position: { x: time } }), /already bound/);
+    assert.throws(() => bind(node.quaternion, 'w', 0), /already bound/);
+    transform(other, { scale: { z: time } });
+  });
+  assert.equal(fallback.update(2), 1);
+  assert.equal(node.position.x, 0);
+  fallback.dispose();
+  alias.dispose();
+  const motion = create();
+  assert.throws(() => claimPosition(node, writer), { code: 'TIDE_POSITION_OWNER' });
+  for (const [field, axis] of [['rotation', '_y'], ['position', 'x'], ['quaternion', 'z'], ['scale', 'x']])
+    assert.throws(() => new SceneBehavior(({ bind }) => bind(node[field], axis, 1)), /already bound/);
+  motion.dispose();
+  claimPosition(node, writer);
+  releasePosition(node, writer);
+});
+
+test('transform rejects malformed requests and releases the reservation on failure', () => {
+  const node = new Group();
+  let late;
+  for (const axes of [{}, { scale: { w: 1 } }, { color: { x: 1 } }, { rotation: null }, { scale: { x: NaN } }]) {
+    assert.throws(() => new SceneBehavior(({ transform }) => transform(node, axes)), TypeError);
+  }
+  assert.throws(() => new SceneBehavior(({ transform }) => {
+    transform(node, { position: { x: 1 } });
+    transform(node, { rotation: { y: 2 } });
+  }), /already bound/);
+  const motion = new SceneBehavior(({ transform }) => {
+    late = transform;
+    transform(node, { scale: { z: 1 } });
+  });
+  assert.throws(() => late(node, { position: { x: 3 } }), /during construction/);
+  motion.dispose();
+});
+
+// Simulate the narrow host protocol to count exactly when the SDK requests
+// snapshots. Rust tests exercise the packet producer and retained scene tree.
+function poseHost(t, graph) {
+  const saved = globalThis.__tideHost;
+  t.after(() => { globalThis.__tideHost = saved; });
+  globalThis.__tideHost = { createSimulation: () => ({ createBehaviorGraph: () => graph }) };
+  class Tracked extends Group {}
+  Object.defineProperty(Tracked, Symbol.for('tide3d.objectLayout'), {
+    value: { poseFields: () => true },
+  });
+  const node = new Tracked();
+  Object.defineProperty(node.matrix, '__tideMatrixStorage', { value: node.matrix.elements });
+  return node;
+}
+
+test('direct pose snapshots are lazy, coherent, read-only and handed back before release', (t) => {
+  const initial = [3, 0, -0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1];
+  let reads = 0, resets = 0, frees = 0, current = 0;
+  const node = poseHost(t, {
+    configurePoses(rows) {
+      assert.deepEqual([...rows], [...initial, -1, 1, -1, -1, 2, -1, -1, -1, -1]);
+      return new Uint32Array([17]);
+    },
+    update(time) {
+      if (current === time) return new Float64Array([2, 0, 0, 0]);
+      current = time;
+      return new Float64Array([2, 2, 3, 2, 0, time + 2]);
+    },
+    readPose(id) {
+      assert.equal(frees, 0);
+      assert.equal(id, 17);
+      reads++;
+      const value = Float64Array.from(initial);
+      value[1] = value[4] = current;
+      value[10] = Math.sin(current / 2);
+      value[12] = Math.cos(current / 2);
+      return value;
+    },
+    free() { frees++; },
+  });
+  const { position, rotation, scale, quaternion } = node;
+  const target = { intensity: 0 };
+  node.__tideHandle = { reset() { resets++; } };
+  position.set(3, 0, -0);
+  // Mimic the native SDK's accessor-backed storage.
+  let y = 0;
+  const get = () => y;
+  Object.defineProperty(position, 'y', { configurable: true, get, set(v) { y = v; } });
+  const motion = new SceneBehavior(({ transform, time, bind }) => {
+    bind(target, 'intensity', time.add(2));
+    transform(node, { position: { y: time }, rotation: { y: time } });
+  });
+  assert.equal(node.__tidePose, 17);
+  assert.ok(!Object.keys(node).includes('__tidePose'));
+  assert.equal(resets, 1);
+  assert.equal(motion.directPoses, 1);
+  assert.equal(position.y, 0);
+  assert.equal(motion.update(4), 3);
+  assert.equal(motion.update(2), 3);
+  assert.equal(motion.directChanges, 2);
+  assert.equal(target.intensity, 4);
+  assert.equal(reads, 0);
+  assert.deepEqual(position.toArray(), [3, 2, -0]);
+  assert.equal(rotation.y, 2);
+  assert.deepEqual(quaternion.toArray(), [0, Math.sin(1), 0, Math.cos(1)]);
+  assert.equal(node.getWorldPosition(new Vector3()).y, 2);
+  assert.equal(reads, 1);
+  assert.equal(motion.poseReads, 1);
+  assert.equal(motion.update(2), 0);
+  assert.equal(motion.directChanges, 0);
+  assert.equal(position.y, 2);
+  assert.equal(reads, 1);
+  for (const [target, key, value] of [
+    [position, 'x', 4], [rotation, 'z', 0], [rotation, 'order', 'ZYX'],
+    [scale, 'y', 2], [quaternion, 'x', 1],
+  ]) assert.throws(() => { target[key] = value; }, /TIDE_TRANSFORM_OWNER/);
+  motion.update(1);
+  assert.equal(reads, 1);
+  motion.dispose();
+  motion.dispose();
+  assert.equal(resets, 2);
+  assert.equal(frees, 1);
+  assert.equal(motion.poseReads, 2);
+  assert.equal(motion.directPoses, 0);
+  assert.ok(!('__tidePose' in node));
+  assert.equal(Object.getOwnPropertyDescriptor(position, 'y').get, get);
+  assert.equal(position.y, 1);
+  assert.equal(rotation.y, 1);
+  assert.equal(quaternion.y, Math.sin(0.5));
+  rotation.y = 0.4;
+  assert.equal(quaternion.y, Math.sin(0.2));
+  quaternion.identity();
+  assert.equal(rotation.y, 0);
+  position.y = 0;
+  assert.equal(y, 0);
+});
+
+test('a direct pose survives mixed publication and retires on residual setter failure', (t) => {
+  let freed = false;
+  const node = poseHost(t, {
+    configurePoses: () => new Uint32Array([2]),
+    update: () => new Float64Array([2, 1, 2, 1, 1, 9]),
+    readPose: () => Float64Array.from([4, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1]),
+    free() { freed = true; },
+  });
+  const trigger = {
+    get x() { return 0; },
+    set x(_) {
+      assert.equal(node.position.x, 4);
+      throw Error('stop publishing');
+    },
+  };
+  const motion = new SceneBehavior(({ transform, bind }) => {
+    transform(node, { position: { x: 4 } });
+    bind(trigger, 'x', 9);
+  });
+  assert.throws(() => motion.update(0), /stop publishing/);
+  assert.ok(freed);
+  assert.equal(motion.directPoses, 0);
+  assert.equal(node.position.x, 4);
+  assert.ok(!('__tidePose' in node));
+  node.position.x = 5;
+});

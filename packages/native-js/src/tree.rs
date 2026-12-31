@@ -1,5 +1,5 @@
-//! One scanner per scene root. JS owns the graph and local TRS. The scanner
-//! reads them in place. Older SDKs can still submit sparse numeric packets.
+//! One scanner per scene root. JS owns topology and ordinary local transforms.
+//! Bound transforms come from their Rust behavior graph before world propagation.
 #[path = "tree/extraction.rs"]
 mod extraction;
 #[path = "tree/frame.rs"]
@@ -245,6 +245,7 @@ fn tree_sdk() {
     let result: serde_json::Value = context.with(|ctx| {
         let api = Object::new(ctx.clone()).unwrap();
         bind(&api).unwrap();
+        crate::simulation::bind_renderer(&api, HostRef::default()).unwrap();
         let start = std::time::Instant::now();
         api.set(
             "clock",

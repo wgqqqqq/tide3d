@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comparePresentation, fourWay } from './execution-parity.mjs';
+import { behaviorPayload, comparePresentation, fourWay } from './execution-parity.mjs';
 
 test('presentation checks cover intermediate ticks, channel IDs, HUD and attributes', () => {
   function tape({ id = 0, x = 1, flag = true, attr = 1, panels = [] } = {}) {
@@ -20,4 +20,14 @@ test('ABCD balances position and predecessor for each mode', () => {
     assert.equal(fourWay.map(row => row[i]).sort().join(''), 'ABCD');
   const pairs = fourWay.flatMap(row => [0, 1, 2].map(i => row.slice(i, i+2)));
   assert.equal(new Set(pairs).size, 12);
+});
+
+test('pose traffic counts requested snapshots and all residual values, even on mixed graphs', () => {
+  const ordinary = { updates: 2, writes: 5, published: 5, directPoses: 0, directChanges: 0, poseReads: 0 };
+  assert.deepEqual(behaviorPayload(ordinary), { updateBytes: 128, snapshotBytes: 0, totalBytes: 128 });
+  const mixed = { ...ordinary, directPoses: 1, directChanges: 4, published: 1, poseReads: 1 };
+  assert.deepEqual(behaviorPayload(mixed), { updateBytes: 80, snapshotBytes: 104, totalBytes: 184 });
+  assert.throws(() => behaviorPayload({ ...mixed, published: 2 }));
+  assert.throws(() => behaviorPayload({ ...ordinary, poseReads: 1 }));
+  assert.throws(() => behaviorPayload({ ...mixed, poseReads: -1 }));
 });

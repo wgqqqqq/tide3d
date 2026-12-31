@@ -1263,6 +1263,9 @@ export class SceneSync {
     // count stream has no batch, so rebuilding on a count change is vital.
     if (
       key &&
+      // The static replay skips transform evaluation entirely. A bound
+      // pose can advance without publishing any JS dirty notification.
+      !matrix.poseResolved &&
       !shaders &&
       !counters.pendingSurfaceMaps &&
       counters.environmentMap !== 'pending' &&

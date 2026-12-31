@@ -520,6 +520,87 @@ function probeCollect(T, TransformSync) {
   return { initial: first.counters, idle: idle.counters, shared: shared.counters };
 }
 
+// This probe exercises the actual QuickJS SDK and native tree. A script
+// holding a Vector3 alias must not trigger eager reads on future draws.
+function probeBehavior(T, TransformSync, SceneBehavior) {
+  globalThis.__tideHost = __native;
+  const scene = new T.Scene(), first = new TransformSync(), other = new TransformSync();
+  const root = new T.Group(), alternate = new T.Group(), lamp = { strength: 0 };
+  scene.add(root, alternate);
+  const nodes = Array.from({ length: 128 }, () => new T.Object3D());
+  root.add(...nodes);
+  alternate.position.x = 11;
+  const child = nodes[15], vector = child.position, orientation = child.quaternion;
+  const before = first.update(__native, scene);
+  const guard = first.retainedTransforms(scene);
+  const graph = new SceneBehavior(({ time, input, transform, bind }) => {
+    const x = input('x');
+    for (const [i, node] of nodes.entries()) transform(node, {
+      position: { x: x.add(i) },
+      rotation: { y: time },
+      scale: { z: -2 },
+    });
+    bind(lamp, 'strength', x);
+  });
+  function check(ok, label) {
+    if (!ok) throw Error('Pose integration failed at ' + label);
+  }
+  check(before.poseResolved === 0 && guard && !guard.valid(), 'attachment');
+  check(graph.directPoses === nodes.length, 'selection ' + graph.directPoses);
+  check(graph.update(0, { x: 3 }) === 385 && graph.directChanges === 384, 'first write');
+  const initial = first.update(__native, scene);
+  check(initial.poseResolved === 128 && child.matrixWorld.elements[12] === 18, 'capture');
+  graph.update(2, { x: 5 });
+  graph.update(3, { x: 6 });
+  const delta = first.update(__native, scene);
+  check(delta.poseResolved === 128 && delta.poseChanged === 128, 'coalesced update');
+  check(child.matrixWorld.elements[12] === 21 && lamp.strength === 6, 'mixed');
+  const idle = first.update(__native, scene);
+  check(idle.poseChanged === 0 && !idle.matrixUpdates, 'idle');
+  check(graph.poseReads === 0, 'zero public readback');
+  check(vector.x === 21 && orientation.y === Math.sin(1.5) && child.rotation.y === 3, 'alias');
+  check(graph.poseReads === 1, 'single lazy read');
+  alternate.add(child);
+  graph.update(4, { x: 2 });
+  for (const owner of [first, other, first]) {
+    check(owner.update(__native, scene).poseResolved === 128, 'renderer switch');
+    check(child.matrixWorld.elements[12] === 28, 'reparent');
+  }
+  const reads = graph.poseReads;
+  check(reads === 1 && child.getWorldPosition(new T.Vector3()).x === 28, 'explicit query');
+  check(graph.poseReads === 2, 'query snapshot');
+  graph.update(0, { x: 0 });
+  graph.dispose();
+  check(child.position === vector && vector.x === 15 && orientation === child.quaternion, 'handback');
+  vector.x = 10;
+  const after = first.update(__native, scene);
+  check(after.poseResolved === 0 && child.matrixWorld.elements[12] === 21, 'ordinary update');
+  vector.x++;
+  check(first.update(__native, scene).matrixScanned === 1 && child.matrixWorld.elements[12] === 22,
+    'restored subscription');
+  // Attach from a matrix setter during initial publication, after Rust
+  // has captured slots but before any native subscription exists.
+  const root2 = new T.Scene(), late = new T.Object3D();
+  root2.add(late);
+  late.position.x = 2;
+  let stored = 0, bound;
+  Object.defineProperty(late.matrixWorld.elements, '12', {
+    configurable: true,
+    get() { return stored; },
+    set(x) {
+      stored = x;
+      bound ??= new SceneBehavior(({ transform, time }) => {
+        transform(late, { position: { x: time } });
+      });
+    },
+  });
+  first.update(__native, root2);
+  bound.update(17);
+  check(first.update(__native, root2).poseResolved === 1 && stored === 17, 'late attachment');
+  bound.dispose();
+  return { initial, delta, idle, readsBeforeQuery: reads };
+}
+
 const core = process.env.THREE_DIR
   ? resolve(process.env.THREE_DIR, 'build/three.core.js')
   : resolve('target/tide3d-three/three.core.js');
@@ -530,8 +611,10 @@ const result = await build({
   import * as T from './three.core.js';
   import { TransformSync } from './tree.js';
   import { Visibility } from './visibility.js';
+  import { SceneBehavior } from './scene-behavior.js';
   try {
     (${probe})(T,TransformSync,Visibility);
+    globalThis.__tideReplayProbe.poses = (${probeBehavior})(T,TransformSync,SceneBehavior);
     globalThis.__tideReplayProbe.layered = (${probeCollect})(T,TransformSync);
   } catch (err) {
     globalThis.__tideReplayProbe = { same: false, error: String(err), stack: err.stack };

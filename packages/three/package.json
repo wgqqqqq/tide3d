@@ -49,6 +49,7 @@
     "cube-camera.d.ts",
     "instances.js",
     "scene-behavior.js",
+    "scene-behavior-poses.js",
     "scalar-program.js",
     "transform-batch.js",
     "transform-queries.js",

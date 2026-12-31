@@ -3,6 +3,7 @@
 use rquickjs::{Array, Atom, Exception, Function, Object, Result, Value};
 use std::{cell::Cell, collections::HashMap};
 use tide3d::transform_tree::{Transform, TransformTree};
+use tide3d_three::behavior;
 
 #[derive(Default)]
 pub(super) struct Scanner {
@@ -13,6 +14,10 @@ pub(super) struct Scanner {
     stamps: Vec<[u64; 2]>,
     ready: bool,
     previous: Vec<Transform>,
+    // Traversal-ordered (slot, pose handle). A link never keeps its graph alive.
+    // Each scanner compares its own last publication, so a second renderer or
+    // several simulation steps between draws cannot consume another view's edits.
+    links: Vec<(usize, u32)>,
     edits: Vec<(usize, Transform)>,
     work: Vec<usize>,
     marks: Vec<u64>,
@@ -111,21 +116,7 @@ impl Scanner {
         let n = self.previous.len();
         let atom = |name| Atom::from_str(ctx.clone(), name);
         let id = atom("id")?;
-        let pos = atom("position")?;
-        let quat = atom("quaternion")?;
-        let scale = atom("scale")?;
-        let (x, y, z) = (atom("x")?, atom("y")?, atom("z")?);
-        let (qx, qy, qz, qw) = (atom("_x")?, atom("_y")?, atom("_z")?, atom("_w")?);
-        let number = |obj: &Object<'js>, k: &Atom<'js>| {
-            Ok::<_, rquickjs::Error>(
-                obj.get::<_, Value>(k.clone())?
-                    .as_number()
-                    .unwrap_or(f64::NAN),
-            )
-        };
-        let xyz = |v: &Object<'js>| {
-            Ok::<_, rquickjs::Error>([number(v, &x)?, number(v, &y)?, number(v, &z)?])
-        };
+        let trs = LocalFields::new(&ctx)?;
         for index in dirty.iter::<usize>() {
             let i = index?;
             if i >= n {
@@ -134,31 +125,34 @@ impl Scanner {
             self.work.push(i);
         }
         schedule(&mut self.work, &mut self.marks, n);
-        for &i in &self.work {
-            let node: Object = nodes.get(i)?;
-            let q: Object = node.get(quat.clone())?;
-            let pose = Transform {
-                parent: self.previous[i].parent,
-                translation: xyz(&node.get(pos.clone())?)?,
-                scale: xyz(&node.get(scale.clone())?)?,
-                quaternion: [
-                    number(&q, &qx)?,
-                    number(&q, &qy)?,
-                    number(&q, &qz)?,
-                    number(&q, &qw)?,
-                ],
-            };
-            if !same(&pose, &self.previous[i]) {
-                if !pose
-                    .translation
-                    .iter()
-                    .chain(&pose.scale)
-                    .chain(&pose.quaternion)
-                    .all(|n| n.is_finite())
-                {
+        // Both sources are in slot order. A public matrix update can touch a
+        // linked slot too. Publish that matrix but never read its JS local TRS.
+        let mut dirty_slots = self.work.iter().copied().peekable();
+        let mut links = self.links.iter().copied().peekable();
+        let mut pose_changed = 0;
+        loop {
+            let next = dirty_slots.peek().copied().unwrap_or(n);
+            if let Some((i, handle)) = links.next_if(|&(slot, _)| slot <= next) {
+                dirty_slots.next_if_eq(&i);
+                let Some(mut pose) = behavior::pose(handle) else {
                     return Ok(None);
+                };
+                pose.parent = self.previous[i].parent;
+                if !same(&pose, &self.previous[i]) {
+                    self.edits.push((i, pose));
+                    pose_changed += 1;
                 }
-                self.edits.push((i, pose));
+            } else if let Some(i) = dirty_slots.next() {
+                let node: Object = nodes.get(i)?;
+                let pose = trs.read(&node, self.previous[i].parent)?;
+                if !same(&pose, &self.previous[i]) {
+                    if !finite(&pose) {
+                        return Ok(None);
+                    }
+                    self.edits.push((i, pose));
+                }
+            } else {
+                break;
             }
         }
         for slot in exposed.iter::<usize>() {
@@ -219,7 +213,7 @@ impl Scanner {
             }
         }
         let out = Object::new(ctx)?;
-        self.summarize(&out, totals, self.work.len())?;
+        self.summarize(&out, totals, self.work.len(), pose_changed)?;
         out.set(
             "schedule",
             if self.work.is_empty() {
@@ -234,7 +228,17 @@ impl Scanner {
         Ok(Some(out))
     }
 
-    fn summarize(&self, out: &Object<'_>, totals: Totals, scanned: usize) -> Result<()> {
+    fn summarize(
+        &self,
+        out: &Object<'_>,
+        totals: Totals,
+        scanned: usize,
+        pose_changed: usize,
+    ) -> Result<()> {
+        if !self.links.is_empty() {
+            out.set("poseResolved", self.links.len())?;
+            out.set("poseChanged", pose_changed)?;
+        }
         out.set("nodes", self.previous.len())?;
         out.set("scanned", scanned)?;
         out.set("updates", self.tree.changed().len())?;
@@ -268,9 +272,8 @@ impl Scanner {
         let auto = atom("matrixAutoUpdate")?;
         let auto_world = atom("matrixWorldAutoUpdate")?;
         let pivot = atom("pivot")?;
-        let pos = atom("position")?;
-        let quat = atom("quaternion")?;
-        let scale = atom("scale")?;
+        let trs = LocalFields::new(&ctx)?;
+        let link = atom("__tidePose")?;
         let children = atom("children")?;
         let parent = atom("parent")?;
         let length = atom("length")?;
@@ -282,15 +285,9 @@ impl Scanner {
         let matrix = atom("matrix")?;
         let world = atom("matrixWorld")?;
         let needs = atom("matrixWorldNeedsUpdate")?;
-        let (x, y, z) = (atom("x")?, atom("y")?, atom("z")?);
-        let (qx, qy, qz, qw) = (atom("_x")?, atom("_y")?, atom("_z")?, atom("_w")?);
         let get = |obj: &Object<'js>, k: &Atom<'js>| obj.get::<_, Value>(k.clone());
-        let number = |obj: &Object<'js>, k: &Atom<'js>| {
-            Ok::<_, rquickjs::Error>(get(obj, k)?.as_number().unwrap_or(f64::NAN))
-        };
-        let xyz = |obj: &Object<'js>| {
-            Ok::<_, rquickjs::Error>([number(obj, &x)?, number(obj, &y)?, number(obj, &z)?])
-        };
+        self.links.clear();
+        let mut pose_changed = 0;
         let mut pending = vec![(scene, None)];
         let mut ids = Vec::with_capacity(self.ids.len());
         let mut nodes = Vec::with_capacity(self.previous.len());
@@ -330,31 +327,29 @@ impl Scanner {
                     .filter(|n| *n == *n as u32 as f64)
                     .map(|n| n as u32),
             );
-            let p: Object = node.get(pos.clone())?;
-            let q: Object = node.get(quat.clone())?;
-            let s: Object = node.get(scale.clone())?;
-            let pose = Transform {
-                parent: up,
-                translation: xyz(&p)?,
-                quaternion: [
-                    number(&q, &qx)?,
-                    number(&q, &qy)?,
-                    number(&q, &qz)?,
-                    number(&q, &qw)?,
-                ],
-                scale: xyz(&s)?,
+            // Attach/detach invalidates the SDK's owner, so every traversal
+            // (including a reparent with unchanged ids) rebinds by slot.
+            let handle = get(&node, &link)?.as_number();
+            let pose = if let Some(key) = handle {
+                let id = key as u32;
+                if id == 0 || key != id as f64 {
+                    return Ok(None);
+                }
+                let Some(mut pose) = behavior::pose(id) else {
+                    return Ok(None);
+                };
+                self.links.push((slot, id));
+                pose.parent = up;
+                pose
+            } else {
+                trs.read(&node, up)?
             };
             if !self.previous.get(slot).is_some_and(|old| same(old, &pose)) {
-                if !pose
-                    .translation
-                    .iter()
-                    .chain(&pose.quaternion)
-                    .chain(&pose.scale)
-                    .all(|n| n.is_finite())
-                {
+                if !finite(&pose) {
                     return Ok(None);
                 }
                 self.edits.push((slot, pose));
+                pose_changed += usize::from(handle.is_some());
             }
             let local = node.get::<_, Object>(matrix.clone())?;
             let global = node.get::<_, Object>(world.clone())?;
@@ -448,7 +443,7 @@ impl Scanner {
             }
         }
         let out = Object::new(ctx)?;
-        self.summarize(&out, totals, n)?;
+        self.summarize(&out, totals, n, pose_changed)?;
         out.set("skins", skins)?;
         if let Some(slots) = slots {
             out.set("slots", slots)?;
@@ -456,6 +451,64 @@ impl Scanner {
         out.set("branches", deferred)?;
         self.ready = true;
         Ok(Some(out))
+    }
+}
+
+fn finite(pose: &Transform) -> bool {
+    pose.translation
+        .iter()
+        .chain(&pose.quaternion)
+        .chain(&pose.scale)
+        .all(|n| n.is_finite())
+}
+
+// A graph-owned pose bypasses every public component accessor, even on the
+// first draw. Ordinary objects retain the same numeric validation in both paths.
+struct LocalFields<'js> {
+    position: Atom<'js>,
+    rotation: Atom<'js>,
+    scale: Atom<'js>,
+    xyz: [Atom<'js>; 3],
+    xyzw: [Atom<'js>; 4],
+}
+
+impl<'js> LocalFields<'js> {
+    fn new(ctx: &rquickjs::Ctx<'js>) -> Result<Self> {
+        let atom = |name| Atom::from_str(ctx.clone(), name);
+        Ok(Self {
+            position: atom("position")?,
+            rotation: atom("quaternion")?,
+            scale: atom("scale")?,
+            xyz: [atom("x")?, atom("y")?, atom("z")?],
+            xyzw: [atom("_x")?, atom("_y")?, atom("_z")?, atom("_w")?],
+        })
+    }
+
+    fn read(&self, node: &Object<'js>, parent: Option<usize>) -> Result<Transform> {
+        let number = |obj: &Object<'js>, key: &Atom<'js>| {
+            Ok::<_, rquickjs::Error>(
+                obj.get::<_, Value>(key.clone())?
+                    .as_number()
+                    .unwrap_or(f64::NAN),
+            )
+        };
+        let [x, y, z] = &self.xyz;
+        let vector = |v: &Object<'js>| {
+            Ok::<_, rquickjs::Error>([number(v, x)?, number(v, y)?, number(v, z)?])
+        };
+        let [qx, qy, qz, qw] = &self.xyzw;
+        let q: Object = node.get(self.rotation.clone())?;
+        Ok(Transform {
+            parent,
+            translation: vector(&node.get(self.position.clone())?)?,
+            scale: vector(&node.get(self.scale.clone())?)?,
+            quaternion: [
+                number(&q, qx)?,
+                number(&q, qy)?,
+                number(&q, qz)?,
+                number(&q, qw)?,
+            ],
+        })
     }
 }
 
@@ -671,4 +724,105 @@ fn adaptive_worklists_are_ordered_unique_and_reusable() {
             assert!(marks.iter().all(|&v| v == 0));
         }
     }
+}
+
+#[test]
+fn graph_links_drive_retained_render_world_without_public_trs_reads() {
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    context.with(|ctx| {
+        super::bind(&ctx.globals()).unwrap();
+        crate::simulation::bind_renderer(&ctx.globals(), Default::default()).unwrap();
+        let result: String = ctx
+            .eval(
+                r#"
+            const graph = createSimulation().createBehaviorGraph(
+                new Float64Array([1,0, 1,0,0]), new Uint32Array([0]));
+            const [id] = graph.configurePoses(new Float64Array([
+                0,0,0, 0,0,0, 1,1,1, 0,0,0,1, 0,-1,-1, -1,-1,-1, -1,-1,-1
+            ]));
+            const step = time => graph.update(time, new Float64Array());
+            const ordinary = () => {}, compose = () => {};
+            function node(id, parent) {
+                const n = {
+                    id, parent, children: [], pivot: null,
+                    updateMatrixWorld: ordinary, updateMatrix: compose,
+                    matrixAutoUpdate: true, matrixWorldAutoUpdate: true,
+                    position: {x:0,y:0,z:0}, scale: {x:1,y:1,z:1},
+                    quaternion: {_x:0,_y:0,_z:0,_w:1},
+                    matrix: {elements: []}, matrixWorld: {elements: []},
+                };
+                if (parent) parent.children.push(n);
+                return n;
+            }
+            const root = node(1, null), driven = node(2, root), child = node(3, driven);
+            driven.__tidePose = id;
+            const fields = ['position', 'quaternion', 'scale'];
+            const original = fields.map(key => driven[key]);
+            for (const key of fields) Object.defineProperty(driven, key, {
+                configurable:true, get() { throw Error('Unexpected JS TRS read'); }
+            });
+            const tree = createTransformTree(), second = createTransformTree();
+            const scan = tree => tree.scan(root, ordinary, compose, () => true, null, true);
+            const first = scan(tree), other = scan(second);
+            const out = [[first.poseResolved, first.poseChanged]];
+            const delta = (dirty = [], exposed = []) => tree.delta(first.slots, dirty, exposed);
+            const planes = new Float64Array(24);
+            planes.set([-1,0,0,1]);
+            const cull = (rows = []) => tree.cull(planes, 1, new Float64Array(rows)).mask[0];
+            out.push(cull([0,3,0,0,0,0.5,0]));
+            // Two steps before a render. No JS dirties, including on a second scanner.
+            step(2); step(4);
+            const moved = delta();
+            const mirror = second.delta(other.slots, [], []);
+            out.push([moved.poseChanged, moved.edits, moved.updates,
+                      mirror.poseChanged, child.matrixWorld.elements[12], cull()]);
+            const idle = delta();
+            out.push([idle.poseResolved, idle.poseChanged, idle.scanned, idle.writes]);
+            // Dirty JS slots straddle the driven node. It can itself be touched
+            // by a matrix query. A retained public local array also needs repair.
+            root.position.x = -3;
+            child.position.x = 1;
+            step(1);
+            const mixed = delta([2,0,1,1]);
+            const local = driven.matrix.elements;
+            local[12] = 91;
+            const fixed = delta([], [1]);
+            out.push([mixed.edits, mixed.poseChanged, child.matrixWorld.elements[12],
+                      cull(), local[12], fixed.writes, fixed.poseChanged]);
+            // Swap the parent and child, then drive the new leaf slot.
+            root.children = [child]; child.parent = root;
+            child.children = [driven]; driven.parent = child; driven.children = [];
+            const swapped = scan(tree);
+            step(9);
+            const leaf = tree.delta(swapped.slots, [], []);
+            out.push([leaf.poseChanged, leaf.updates, driven.matrixWorld.elements[12]]);
+            // A dead graph can never be used by an old scanner. Releasing JS
+            // ownership and rescanning the same topology restores normal edits.
+            graph.free();
+            out.push(!tree.delta(swapped.slots, [], []) && !scan(tree));
+            delete driven.__tidePose;
+            fields.forEach((key, i) => Object.defineProperty(driven, key, {value:original[i]}));
+            const normal = scan(tree);
+            driven.position.x = 3;
+            const changed = tree.delta(normal.slots, [2], []);
+            out.push([changed.edits, changed.poseResolved ?? 0, driven.matrixWorld.elements[12]]);
+            JSON.stringify(out)
+        "#,
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result).unwrap(),
+            serde_json::json!([
+                [1, 1],
+                1,
+                [1, 1, 2, 1, 4, 2],
+                [1, 0, 0, 0],
+                [3, 1, -1, 1, 1, 1, 0],
+                [1, 1, 7],
+                true,
+                [1, 0, 1]
+            ])
+        );
+    });
 }

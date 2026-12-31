@@ -40,3 +40,16 @@ export function comparePresentation(reference, actual, initialA = [], initialD =
 }
 
 export const fourWay = ['ABDC', 'BCAD', 'CDBA', 'DACB'];
+
+// Payload only. Count calls to readPose separately from the scalar graph
+// update. Neither the initial binding nor readback at disposal is a frame.
+export function behaviorPayload({ updates, writes, directPoses, directChanges, published, poseReads }) {
+  for (const n of [updates, writes, directPoses, directChanges, published, poseReads])
+    assert(Number.isSafeInteger(n) && n >= 0, 'Invalid behavior counter');
+  assert.equal(writes, directChanges + published);
+  if (!directPoses) assert.equal(directChanges + poseReads, 0);
+  // v1 sends three header words, v2 adds one retained change count.
+  const updateBytes = (updates * (directPoses ? 4 : 3) + published * 2) * 8;
+  const snapshotBytes = poseReads * 13 * 8;
+  return { updateBytes, snapshotBytes, totalBytes: updateBytes + snapshotBytes };
+}

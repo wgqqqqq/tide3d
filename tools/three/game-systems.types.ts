@@ -75,6 +75,13 @@ orbit.unbind(mesh);
 new TransformBatch(({ time }) => ({ position: [time, 0] }));
 
 const light = new PointLight();
+const nativeMotion = new SceneBehavior(({ transform, time }) => {
+  transform(node, { position: { x: time.sin() }, rotation: { y: time }, scale: { z: 1 } });
+  // @ts-expect-error Only x, y and z are transform channels.
+  transform(node, { position: { w: time } });
+});
+const poseReads: number = nativeMotion.poseReads;
+nativeMotion.dispose();
 const behavior = new SceneBehavior(({ time, input, bind }) => {
   bind(node.position, 'x', time.mul(5).sin().add(input('x')));
   bind(node.rotation, 'y', time);

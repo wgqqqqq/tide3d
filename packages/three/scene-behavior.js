@@ -1,9 +1,8 @@
+import { DirectPoses, recordPose } from './scene-behavior-poses.js';
 import { recordScalars } from './scalar-program.js';
 
-// Reserve only the fields being driven. Keep the original data properties and
-// accessors (including Euler's quaternion synchronization) intact.
 // Shared with @tide3d/engine position writers. A realm-local weak map lets
-// both SDKs reserve fields without patching vectors or importing each other.
+// both SDKs reserve fields without importing each other.
 const claims = Symbol.for('tide3d.numericBindings.v1');
 
 function writable(target, key) {
@@ -15,25 +14,54 @@ function writable(target, key) {
   return false;
 }
 
-function compile(build, bindings) {
+function unclaim(reservations, start = 0) {
+  const owners = globalThis[claims];
+  while (reservations.length > start) {
+    const { target, key } = reservations.pop();
+    const fields = owners.get(target);
+    fields.delete(key);
+    if (!fields.size) owners.delete(target);
+  }
+}
+
+function compile(build, bindings, reservations) {
   const { code, columns, time, input, operand } = recordScalars('SceneBehavior', 1_000_000);
-  const outputs = [];
+  const outputs = [], poses = [];
   let recording = true;
-  function bind(target, key, expression) {
-    if (!recording) throw Error('SceneBehavior.bind is only available during construction');
-    if (!writable(target, key) || !Number.isFinite(target[key]))
-      throw TypeError('Expected a writable numeric SceneBehavior property');
-    const slot = operand(expression);
+  function claim(target, key) {
     const owners = globalThis[claims] ??= new WeakMap();
     let fields = owners.get(target);
     if (!fields) owners.set(target, (fields = new Set()));
     if (fields.has(key)) throw Error('SceneBehavior already bound to ' + key);
     fields.add(key);
+    reservations.push({ target, key });
+  }
+  function output(target, key, expression, single = false) {
+    if (!writable(target, key) || !Number.isFinite(target[key]))
+      throw TypeError('Expected a writable numeric SceneBehavior property');
+    const slot = operand(expression);
+    if (single) claim(target, key);
     bindings.push({ target, key });
-    outputs.push(slot);
+    return outputs.push(slot) - 1;
+  }
+  function bind(target, key, expression) {
+    if (!recording) throw Error('SceneBehavior.bind is only available during construction');
+    output(target, key, expression, true);
+  }
+  function transform(node, channels) {
+    if (!recording) throw Error('SceneBehavior.transform is only available during construction');
+    // A builder may catch a conflict and choose another object.
+    const first = outputs.length, start = reservations.length;
+    try {
+      poses.push(recordPose(node, channels, claim, output));
+    } catch (error) {
+      unclaim(reservations, start);
+      outputs.length = bindings.length = first;
+      throw error;
+    }
   }
   try {
-    if (build({ time, input, bind })?.then)
+    if (build({ time, input, bind, transform })?.then)
       throw TypeError('SceneBehavior requires a synchronous callback');
   } finally {
     recording = false;
@@ -43,11 +71,14 @@ function compile(build, bindings) {
   program[0] = 1;
   program[1] = columns.size;
   program.set(code, 2);
-  return { program, outputs: Uint32Array.from(outputs), names: [...columns.keys()] };
+  return { program, outputs: Uint32Array.from(outputs), names: [...columns.keys()], poses };
 }
 
 export class SceneBehavior {
   #bindings = [];
+  #reservations = [];
+  #poses;
+  #directChanges = 0;
   #graph;
   #names;
   #inputs;
@@ -56,7 +87,7 @@ export class SceneBehavior {
 
   constructor(build) {
     try {
-      const { program, outputs, names } = compile(build, this.#bindings);
+      const { program, outputs, names, poses } = compile(build, this.#bindings, this.#reservations);
       this.#names = names;
       this.#inputs = new Float64Array(names.length);
       const host = globalThis.__tideHost?.createSimulation?.();
@@ -64,6 +95,7 @@ export class SceneBehavior {
         if (!host?.createBehaviorGraph)
           throw Error('TIDE_MISSING_SCENE_BEHAVIOR: rebuild the Tide3D host');
         this.#graph = host.createBehaviorGraph(program, outputs);
+        if (poses.length) this.#poses = new DirectPoses(this.#graph, poses);
       } finally {
         host?.free?.();
       }
@@ -81,6 +113,18 @@ export class SceneBehavior {
     return this.#evaluated;
   }
 
+  get directPoses() {
+    return this.#poses?.active.length ?? 0;
+  }
+
+  get poseReads() {
+    return this.#poses?.reads ?? 0;
+  }
+
+  get directChanges() {
+    return this.#directChanges;
+  }
+
   update(time, inputs) {
     if (!this.#graph) throw Error('SceneBehavior disposed');
     if (this.#updating) throw Error('SceneBehavior update in progress');
@@ -96,9 +140,14 @@ export class SceneBehavior {
       // evaluation leaves the last successful publication available for retry.
       const changes = this.#graph.update(time, this.#inputs);
       try {
-        if (changes[0] !== 1 || changes.length !== 3 + 2 * changes[2])
+        const direct = this.directPoses > 0;
+        const header = direct ? 4 : 3;
+        const retained = direct ? changes[3] : 0;
+        if (changes[0] !== (direct ? 2 : 1) || changes.length !== header + 2 * (changes[2] - retained))
           throw Error('Invalid SceneBehavior packet');
-        for (let i = 3; i < changes.length; i += 2) {
+        if (retained) this.#poses.revision++;
+        this.#directChanges = retained;
+        for (let i = header; i < changes.length; i += 2) {
           const { target, key } = this.#bindings[changes[i]];
           target[key] = changes[i + 1];
         }
@@ -116,12 +165,8 @@ export class SceneBehavior {
   }
 
   #release() {
-    const owners = globalThis[claims];
-    for (const { target, key } of this.#bindings) {
-      const fields = owners.get(target);
-      fields.delete(key);
-      if (!fields.size) owners.delete(target);
-    }
+    this.#poses?.release();
+    unclaim(this.#reservations);
     this.#bindings.length = 0;
     this.#names = this.#inputs = undefined;
     const graph = this.#graph;

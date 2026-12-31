@@ -204,11 +204,31 @@ function field(object, fields, key, initial) {
   Object.defineProperty(object, key, descriptor);
 }
 
+// A public Matrix4 array setter can attach a behavior during a full
+// scan, before any subscription exists. Never retain links from that scan.
+let poseLayoutRevision = 0;
 const layout = Symbol.for('tide3d.objectLayout');
 if (globalThis.__native?.createTransformTree && !Object.hasOwn(Object3D, layout)) {
   Object.defineProperty(Object3D, layout, {
     value: {
       mask: installMask,
+      poseChanged() {
+        poseLayoutRevision++;
+      },
+      // A behavior may replace only our own subscribed TRS descriptors.
+      // Leave custom setters and foreign vector layouts on ordinary publication.
+      poseFields(node) {
+        const matches = (object, fields) => {
+          for (const key in fields) {
+            const actual = Object.getOwnPropertyDescriptor(object, key);
+            const { get, set } = fields[key].descriptor;
+            if (actual?.get !== get || actual.set !== set) return false;
+          }
+          return true;
+        };
+        return matches(node.position, vectorFields) && matches(node.scale, vectorFields) &&
+          matches(node.quaternion, rotationFields);
+      },
       node(object, key, initial) {
         field(object, nodeFields, key, initial);
       },
@@ -314,9 +334,13 @@ class SceneOwner {
       const token = new Subscription(this, i);
       if (
         !subscribe(node, token, nodeFields) ||
-        !subscribe(node.position, token, vectorFields) ||
-        !subscribe(node.scale, token, vectorFields) ||
-        !subscribe(node.quaternion, token, rotationFields) ||
+        // Rust reads bound poses directly. Public component accessors are
+        // lazy views and never drive the JS dirty list for these nodes.
+        (!node.__tidePose && (
+          !subscribe(node.position, token, vectorFields) ||
+          !subscribe(node.scale, token, vectorFields) ||
+          !subscribe(node.quaternion, token, rotationFields)
+        )) ||
         !subscribe(node.matrix, token) ||
         !subscribe(node.matrixWorld, token)
       ) {
@@ -567,6 +591,8 @@ class SceneTransforms {
       matrixSkins: 0,
       matrixWrites: 0,
       matrixReads: 0,
+      poseResolved: 0,
+      poseChanged: 0,
       matrixChecks: 0,
       matrixEdits: 0,
       matrixVisited: 0,
@@ -597,8 +623,9 @@ class SceneTransforms {
               !!this.#tree.delta &&
               !this.#unsupported &&
               Object.hasOwn(scene.matrix, '__tideMatrixStorage');
+            const revision = poseLayoutRevision;
             result = this.#tree.scan(scene, ordinary, compose, builtInBranches, skin, retain);
-            if (result?.slots) {
+            if (result?.slots && revision === poseLayoutRevision) {
               this.#owner = new SceneOwner();
               if (!this.#owner.bind(result)) this.#unsupported = true;
             }
@@ -622,6 +649,8 @@ class SceneTransforms {
           stats.matrixWrites = result.writes;
           stats.matrixChecks = result.checks ?? result.nodes * 32;
           stats.matrixReads = result.reads ?? stats.matrixChecks;
+          stats.poseResolved = result.poseResolved ?? 0;
+          stats.poseChanged = result.poseChanged ?? 0;
           stats.matrixEdits = result.edits ?? result.updates;
           stats.matrixVisited = result.visited ?? result.nodes;
           for (const node of result.branches) node.updateMatrixWorld(true);

@@ -48,17 +48,29 @@ export interface TransformScalar {
   abs(): TransformScalar;
   sqrt(): TransformScalar;
 }
+type TransformAxes = Partial<Record<'x' | 'y' | 'z', TransformValue>>;
 export class SceneBehavior {
   constructor(
     build: (scope: {
       time: TransformScalar;
       input(name: string): TransformScalar;
+      /** Own the full local pose until disposal. Omitted axes keep their initial values. */
+      transform(
+        node: Object3D,
+        channels: { position?: TransformAxes; rotation?: TransformAxes; scale?: TransformAxes },
+      ): void;
       bind<K extends string>(target: Record<K, number>, key: K, expression: TransformValue): void;
     }) => void,
   );
   readonly backend: 'rust';
   /** Scalar nodes evaluated by the last successful update. */
   readonly evaluatedNodes: number;
+  /** Number of poses currently linked directly to the native transform tree. */
+  readonly directPoses: number;
+  /** Changed channels retained in Rust by the last successful update. */
+  readonly directChanges: number;
+  /** Lifetime number of native snapshots requested by JS, including disposal. */
+  readonly poseReads: number;
   /** Publish changed properties synchronously and return their count. */
   update(time: number, inputs?: Readonly<Record<string, number>>): number;
   dispose(): void;
@@ -253,6 +265,10 @@ export interface TideFrameInfo {
   readonly matrixChecks: number;
   /** JS matrix elements read back by native transform synchronization. */
   readonly matrixReads: number;
+  /** Local transforms consumed from Rust behavior poses by the native tree. */
+  readonly poseResolved: number;
+  /** Consumed poses that changed a local transform or its parent. */
+  readonly poseChanged: number;
   readonly matrixVisited: number;
   readonly worldBatches: number;
   /** Persistent native draw groups retained this frame. */

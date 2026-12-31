@@ -1,9 +1,9 @@
-// Summarize one pair of --abcd and --ad runs per host. Validate comparability
+// Summarize --abcd, --ad and the native --poses control. Validate comparability
 // before aggregating. The reported rate includes the first frame and GPU queue drain.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fourWay } from './execution-parity.mjs';
+import { behaviorPayload, fourWay } from './execution-parity.mjs';
 
 const [directory, quality = 'bloom'] = process.argv.slice(2);
 const results = {};
@@ -13,6 +13,10 @@ for (const host of ['macos', 'web']) {
     join(directory, host + '-' + quality + '-' + suffix + '.json'), 'utf8',
   ));
   const diag = await read('abcd'), release = await read('ad');
+  const poses = host === 'macos' ? await read('poses') : null;
+  const observation = poses && quality === 'bloom'
+    ? JSON.parse(await readFile(join(directory, 'pose-reads.json'), 'utf8'))
+    : null;
   const { engineId, buildId, input, frames, warmup, size, sampleFrames } = diag;
   const { draws, triangles, callsPerFrame } = diag.workload;
   const shared = {
@@ -26,15 +30,40 @@ for (const host of ['macos', 'web']) {
   assert.equal(diag.samples.length, sampleFrames.length);
   assert.equal(diag.behavior.presentation.frames, frames);
   assert.equal(diag.behavior.updates, frames + 1);
+  // Source counters describe different execution paths by design. Require
+  // every other pass counter (including matrix and GPU traffic) to match.
+  const traffic = rows => rows.map(({ poseResolved, poseChanged, ...row }) => row);
   for (const sample of [diag, release]) {
     assert.equal(sample.behavior.render.adapter, sample.adapter);
     assert.equal(sample.passTotals.length, callsPerFrame);
-    assert.deepEqual(sample.behavior.render.passTotals, sample.passTotals, host + ' pass traffic drift');
+    assert.deepEqual(traffic(sample.behavior.render.passTotals), traffic(sample.passTotals), host + ' pass traffic drift');
+    assert.deepEqual(sample.behavior.render.motion, diag.behavior.render.motion);
   }
   for (const k of ['engineId', 'buildId', 'input', 'host', 'quality', 'frames', 'warmup', 'size',
     'adapter', 'browser', 'sampleFrames', 'samples', 'gameplay', 'workload'])
     assert.deepEqual(diag[k], release[k], host + ' mismatch in ' + k);
-  for (const k of ['updates', 'evaluated', 'writes', 'states', 'presentation'])
+  if (observation) {
+    // The extra observer has its own bundle. Require the same engine,
+    // inputs, final image and read count as the ordinary diagnostic run.
+    for (const k of ['engineId', 'input', 'frames']) assert.equal(observation[k], diag[k]);
+    assert.equal(observation.finalPng, diag.workload.finalPng);
+    const live = diag.behavior.render.motion;
+    assert.equal(observation.poseReads, live.poseReads);
+    assert.equal(observation.directPoses, live.directPoses);
+    assert.deepEqual(observation.byPhase.render, { calls: frames, reads: 0 });
+  }
+  if (poses) {
+    for (const k of ['engineId', 'buildId', 'input', 'host', 'quality', 'frames', 'warmup', 'size',
+      'sampleFrames', 'samples', 'gameplay', 'workload'])
+      assert.deepEqual(poses[k], release[k], 'Pose control mismatch in ' + k);
+    assert.equal(poses.published.adapter, release.adapter);
+    assert.equal(poses.behavior.render.adapter, release.adapter);
+    assert.deepEqual(poses.published.passTotals, release.passTotals);
+    assert.deepEqual(poses.behavior.render.passTotals, release.behavior.render.passTotals);
+    assert.deepEqual(poses.behavior.render.motion, release.behavior.render.motion);
+    assert.equal(poses.published.motion.published, poses.behavior.writes);
+  }
+  for (const k of ['updates', 'evaluated', 'writes', 'states', 'presentation', 'directChanges', 'published'])
     assert.deepEqual(diag.behavior[k], release.behavior[k], host + ' behavior mismatch in ' + k);
   function summarize({ runs }, order) {
     assert.equal(runs.map(row => row.mode).join(''), order);
@@ -58,7 +87,13 @@ for (const host of ['macos', 'web']) {
   }
   const { render, ...behavior } = diag.behavior;
   results[host] = {
-    adapter: diag.adapter, browser: diag.browser, behavior,
+    adapter: diag.adapter, browser: diag.browser, behavior, live: render.motion,
+    payload: behaviorPayload(render.motion),
+    ...(observation && { reads: observation.byPhase }),
+    ...(poses && {
+      published: poses.published.motion, publishedPayload: behaviorPayload(poses.published.motion),
+      poseControl: summarize(poses, 'PDDPPDDP'),
+    }),
     camera: { A: diag.passTotals[0], D: render.passTotals[0] },
     diagnostic: summarize(diag, fourWay.join('')),
     release: summarize(release, 'ADDAADDA'),

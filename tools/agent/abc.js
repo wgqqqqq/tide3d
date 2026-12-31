@@ -85,6 +85,8 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
           matrixMs: s.matrixMs,
           matrixChecks: s.matrixChecks,
           matrixReads: s.matrixReads,
+          poseResolved: s.poseResolved,
+          poseChanged: s.poseChanged,
           matrixWrites: s.matrixWrites,
           batchMs: s.batchMs,
           syncMs: s.syncMs,
@@ -124,7 +126,10 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
   globalThis.__tideFinish = () => {
     if (tick !== config.frames) throw Error('Incomplete input');
     if (tape) profile.stateTape = tape.finish();
-    if (config.verifySteps) profile.behavior = globalThis.__tideBehaviorTotals;
+    if (globalThis.__tideBehaviorTotals) {
+      profile.behavior = globalThis.__tideBehaviorTotals;
+      profile.behavior.poseReads = globalThis.__tideMeasuredBehavior.poseReads;
+    }
     if (!tape?.playing) profile.gameplay = game.levels.gameplay();
     globalThis.__tideReplayProbe = { profile, diagnostics: game.diagnostics };
   };
