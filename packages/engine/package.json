@@ -19,6 +19,10 @@
       "types": "./composer.d.ts",
       "import": "./composer.js"
     },
+    "./forge": {
+      "types": "./forge.d.ts",
+      "import": "./forge.js"
+    },
     ".": {
       "types": "./index.d.ts",
       "import": "./index.js"
@@ -114,10 +118,24 @@
     "logistics.d.ts",
     "SETTLEMENT.md",
     "PROCEDURAL.md",
+    "FORGE.md",
     "settlement.js",
     "settlement.d.ts",
     "procedural.js",
     "procedural.d.ts",
+    "forge.js",
+    "forge.d.ts",
+    "forge/seed.js",
+    "forge/cache.js",
+    "forge/geometry.js",
+    "forge/materials.js",
+    "forge/decals.js",
+    "forge/parts.js",
+    "forge/assets.js",
+    "forge/harbor.js",
+    "forge/urban.js",
+    "forge/nature.js",
+    "forge/bake.js",
     "instance-binding.js",
     "network.js",
     "network-regions.js",

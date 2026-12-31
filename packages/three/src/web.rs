@@ -60,6 +60,17 @@ impl Simulation {
         tide3d::geometry::cluster_proxy(rows, size).map_err(error)
     }
 
+    #[wasm_bindgen(js_name = bakeForgeMaterial)]
+    pub fn bake_forge_material(
+        &self,
+        preset: u32,
+        resolution: u32,
+        seed: u32,
+        params: &[f32],
+    ) -> Result<Vec<u8>, JsValue> {
+        tide3d::forge::bake_material_packet(preset, resolution, seed, params).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createDelivery)]
     pub fn create_delivery(
         &self,
