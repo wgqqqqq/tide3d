@@ -1,5 +1,6 @@
 import {
   HalfFloatType,
+  NearestFilter,
   UniformsUtils,
   OrthographicCamera,
   PlaneGeometry,
@@ -7,8 +8,12 @@ import {
   Vector2,
   Vector3,
 } from '@tide3d/three';
-import { fullscreen, displayExposure } from './effects.js';
+import { ColorGrade, PlanarReflection, fullscreen, displayExposure } from './effects.js';
 import { displayTransform } from './bloom-glsl.js';
+export { GTAOPass } from './gtao.js';
+import { CameraEffect, CameraVelocity, FilmPass, TemporalAAPass } from './cinematic.js';
+export { AutoExposurePass, CameraLayerPass, DirectionalDepth, DynamicResolution, FilmPass,
+  FrameHistory, HDRPyramid, LocalProbePass, ReflectionProbe, MotionBlurPass, TemporalAAPass, VolumetricFog } from './cinematic.js';
 
 // Retain the linear scene through all five scales and transform to display once.
 // The lightweight engine Bloom option remains a separate single-scale filter.
@@ -154,7 +159,20 @@ class BloomPyramid {
 }
 
 export class RenderPass {
+  planarReflection = null;
   enabled = true;
+  #pipeline = null;
+  get pipeline() {
+    return this.#pipeline;
+  }
+  set pipeline(value) {
+    if (value === this.#pipeline) return;
+    if (value !== null && (typeof value?.renderSSRToTarget !== 'function' ||
+        typeof value.resetHistory !== 'function'))
+      throw TypeError('Expected an SSR RenderPipeline or null');
+    this.#pipeline?.resetHistory();
+    this.#pipeline = value;
+  }
   constructor(scene, camera, overrideMaterial = null, clearColor = null, clearAlpha = null) {
     if (overrideMaterial || clearColor != null || clearAlpha != null)
       throw Error('RenderPass overrides are unsupported');
@@ -181,7 +199,8 @@ export class UnrealBloomPass {
 export class ShaderPass {
   enabled = true;
   constructor(shader, textureID = 'tDiffuse') {
-    if (!shader?.uniforms?.[textureID] || shader.uniforms.tDepth)
+    if (!shader?.uniforms?.[textureID] || shader.uniforms.tDepth ||
+        textureID === 'tViewDepth' || textureID === 'tNormalMaterial' || textureID === 'tVelocity')
       throw Error('Expected a color ShaderPass with an input sampler and no depth input');
     this.textureID = textureID;
     this.uniforms = shader.isShaderMaterial
@@ -268,7 +287,6 @@ void main(){vec4 c=texture2D(tDiffuse,vUv);gl_FragColor=vec4(toDisplay(c.rgb),c.
 }
 
 // Four concentric rings, with the inner ones using alternate taps.
-// The opaque HDR target carries positive view distance in its alpha channel.
 const bokehTaps = () => {
   const taps = [];
   for (const [radius, start, stride] of [
@@ -297,6 +315,7 @@ export class BokehPass extends ShaderPass {
       {
         uniforms: {
           tColor: { value: null },
+          tViewDepth: { value: null },
           focus: { value: focus },
           aperture: { value: aperture },
           maxblur: { value: maxblur },
@@ -304,13 +323,15 @@ export class BokehPass extends ShaderPass {
         },
         fragmentShader: `varying vec2 vUv;
       uniform sampler2D tColor;
+      uniform sampler2D tViewDepth;
       uniform float focus;
       uniform float aperture;
       uniform float maxblur;
       uniform float aspect;
       void main(){
         vec4 src=texture2D(tColor,vUv);
-        vec2 stepUV=vec2(1.,aspect)*clamp((focus-src.a)*aperture,-maxblur,maxblur);
+        float z=texture2D(tViewDepth,vUv).a;
+        vec2 stepUV=vec2(1.,aspect)*clamp((focus-z)*aperture,-maxblur,maxblur);
         vec3 sum=src.rgb;
         ${bokehTaps()}
         gl_FragColor=vec4(sum/41.,1.);
@@ -428,6 +449,19 @@ export class AfterimagePass extends ShaderPass {
   }
 }
 
+// These attachments outlive ping-pong color writes, but are valid for
+// just one camera frame. SSR supplies both from its own surface passes.
+function cameraTarget(layout) {
+  const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+  target.texture.minFilter = target.texture.magFilter = NearestFilter;
+  target.tideCameraOutput = layout;
+  target.opaqueOnly = true;
+  return target;
+}
+
+const renderPasses = Symbol.for('tide3d.renderPasses');
+const linearEffect = (p) => p instanceof PlanarReflection || p instanceof ColorGrade;
+
 export class EffectComposer {
   passes = [];
   renderToScreen = true;
@@ -437,6 +471,26 @@ export class EffectComposer {
   #size = new Vector2();
   #camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   #buffers;
+  #depth;
+  #surface;
+  #velocity;
+  #last;
+  #delta = 1 / 60;
+  dynamicResolution = null;
+  motionFallback = false;
+  resetHistory() {
+    this.#resetCameraHistory();
+    for (const p of this.passes) if (p instanceof AfterimagePass) p.reset();
+  }
+  #resetCameraHistory() {
+    this.#last = undefined;
+    this.#velocity?.reset();
+    for (const p of this.passes) {
+      if (p instanceof RenderPass) p.pipeline?.resetHistory();
+      if (p instanceof CameraEffect) p.reset();
+    }
+  }
+  #group = { render: () => this.#compose() };
   constructor(renderer, target) {
     this.renderer = renderer;
     this.#auto = !target;
@@ -450,7 +504,7 @@ export class EffectComposer {
         type: target?.texture.type ?? HalfFloatType,
         samples: target?.samples ?? 0,
       });
-    // The renderer owns transient depth. Only color is accessible to subsequent passes.
+    // Sampled camera data uses explicit FP16 layouts, never a DepthTexture.
     this.#buffers = [target && !target.depthTexture ? target : buffer(), buffer()];
     this.readBuffer = this.#buffers[0];
     this.writeBuffer = this.#buffers[1];
@@ -461,7 +515,14 @@ export class EffectComposer {
   }
   insertPass(pass, index) {
     if (
-      !(pass instanceof RenderPass || pass instanceof UnrealBloomPass || pass instanceof ShaderPass)
+      !(
+        pass instanceof RenderPass ||
+        pass instanceof UnrealBloomPass ||
+        pass instanceof ShaderPass ||
+        pass.isGTAOPass ||
+        pass instanceof CameraEffect ||
+        linearEffect(pass)
+      )
     )
       throw Error('Unsupported composer pass');
     this.passes.splice(index, 0, pass);
@@ -483,7 +544,72 @@ export class EffectComposer {
     for (const target of this.#buffers) target.setSize(w, h);
     for (const p of this.passes) p.setSize?.(w, h);
   }
-  render() {
+  render(delta) {
+    if (delta !== undefined && (!Number.isFinite(delta) || delta < 0))
+      throw RangeError('Invalid frame delta');
+    this.#delta = delta ?? 1 / 60;
+    if (this.#auto && this.dynamicResolution && delta !== undefined)
+      this.dynamicResolution.sample(delta * 1000);
+    try {
+      if (this.renderer[renderPasses]) return this.renderer[renderPasses](this.#group);
+      return this.#compose();
+    } catch (error) {
+      // A failed downstream draw or submit must not become the next SSR history.
+      this.resetHistory();
+      throw error;
+    }
+  }
+  #capture(target, world, depth, surface, packed, velocity) {
+    const { renderer } = this;
+    const { scene, camera, pipeline } = world;
+    if (pipeline) {
+      if (pipeline.renderer !== renderer)
+        throw Error('SSR and EffectComposer must use the same renderer');
+      const mirror = world.planarReflection?.capture(
+        renderer,
+        scene,
+        camera,
+        target.width,
+        target.height,
+      );
+      const attachments = pipeline.renderSSRToTarget(target, scene, camera, { mirror, velocity });
+      if (!velocity) return attachments;
+      return { ...attachments, ...attachments.motion };
+    }
+    const draw = (buffer) => {
+      if (buffer !== target) buffer.setSize(target.width, target.height);
+      renderer.setRenderTarget(buffer);
+      renderer.render(scene, camera);
+      return buffer.texture;
+    };
+    const data = {};
+    if (surface) data.normalMaterial = draw((this.#surface ??= cameraTarget('normal-material')));
+    if (depth && !packed) {
+      const t = (this.#depth ??= cameraTarget('reflectance-depth'));
+      if (velocity && renderer.createMotionTracker) {
+        t.setSize(target.width, target.height);
+        Object.assign(data, this.#velocity.capture(renderer, world, t));
+        data.depth = t.texture;
+      } else data.depth = draw(t);
+    }
+    const mirror = world.planarReflection?.capture(
+      renderer,
+      scene,
+      camera,
+      target.width,
+      target.height,
+    );
+    const key = Symbol.for('tide3d.planarReflection');
+    if (mirror) target[key] = mirror;
+    try {
+      draw(target);
+    } finally {
+      if (mirror) delete target[key];
+    }
+    if (packed) data.depth = target.texture;
+    return data;
+  }
+  #compose() {
     const renderer = this.renderer;
     const [world, ...passes] = this.passes.filter((p) => p.enabled);
     const outputs = passes.filter((p) => p instanceof OutputPass).length;
@@ -491,39 +617,131 @@ export class EffectComposer {
       !(world instanceof RenderPass) ||
       passes.some((p) => p instanceof RenderPass) ||
       outputs > 1 ||
-      (this.renderToScreen && !outputs && !(passes.at(-1) instanceof ShaderPass))
+      (this.renderToScreen &&
+        !outputs &&
+        (!(passes.at(-1) instanceof ShaderPass) || passes.at(-1) instanceof BokehPass))
     )
       throw Error('Expected a leading RenderPass and a final display shader or OutputPass');
+    const display = passes.findIndex((p) => p instanceof OutputPass || p instanceof FXAAPass);
     if (
-      outputs &&
+      display >= 0 &&
       passes
-        .slice(passes.findIndex((p) => p instanceof OutputPass) + 1)
-        .some((p) => p instanceof UnrealBloomPass)
+        .slice(display + 1)
+        .some(
+          (p) =>
+            p instanceof UnrealBloomPass ||
+            linearEffect(p) ||
+            p instanceof BokehPass ||
+            p.isGTAOPass ||
+            p instanceof CameraEffect,
+        )
     )
-      throw Error('Bloom requires linear color before OutputPass');
+      throw Error(
+        'Bloom, reflection, grading, GTAO and Bokeh require linear color before OutputPass or FXAA',
+      );
+    const film = passes.findIndex((p) => p instanceof FilmPass);
+    if (film >= 0 && passes[film + 1] && !(passes[film + 1] instanceof OutputPass))
+      throw Error('FilmPass must directly precede OutputPass');
     if (this.#auto) {
-      const { x, y } = renderer.getDrawingBufferSize(this.#size);
-      if (!x || !y) return;
+      let { x, y } = renderer.getDrawingBufferSize(this.#size);
+      if (x && y && this.dynamicResolution) {
+        x = Math.max(1, Math.round(x * this.dynamicResolution.scale));
+        y = Math.max(1, Math.round(y * this.dynamicResolution.scale));
+      }
+      if (!x || !y) {
+        this.resetHistory();
+        return;
+      }
       if (x !== this.#dims.x || y !== this.#dims.y) this.#resize(x, y);
     }
-    if (passes.slice(1).some((p) => p instanceof BokehPass))
-      throw Error('BokehPass must immediately follow RenderPass');
     const prior = renderer.getRenderTarget();
     const target = this.#buffers[0];
     const savedOutput = target.tideCameraOutput;
-    const bokeh = passes[0] instanceof BokehPass;
-    if (bokeh) passes[0].prepare(world, target);
+    // Only null uniforms opt in. Caller-owned textures remain bound even on failure.
+    const identity = [
+      renderer,
+      world.scene,
+      world.camera,
+      world.pipeline,
+      world.planarReflection,
+      world.planarReflection?.enabled,
+      target.width,
+      target.height,
+      ...passes,
+    ];
+    if (
+      !this.#last ||
+      identity.length !== this.#last.length ||
+      identity.some((x, i) => x !== this.#last[i])
+    ) {
+      if (this.#last) this.#resetCameraHistory();
+      else for (const p of passes) if (p instanceof CameraEffect) p.reset();
+      this.#last = identity;
+    }
+    const wantsVelocity = (p) => p.needsVelocity || p.uniforms?.tVelocity?.value === null;
+    const velocity = passes.some(wantsVelocity);
+    if (velocity) this.#velocity ??= new CameraVelocity();
+    const needsDepth = (p) =>
+      p.isGTAOPass || p.needsDepth || wantsVelocity(p) || p.uniforms?.tViewDepth?.value === null;
+    const depth = passes.some(needsDepth);
+    const surface = passes.some(
+      (p) => p.isGTAOPass || p.needsSurface || p.uniforms?.tNormalMaterial?.value === null,
+    );
+    // A lone Bokeh can borrow alpha for one draw. With other depth consumers,
+    // keep the independent layout even if a consumer is temporarily disabled.
+    const packed =
+      !world.pipeline &&
+      passes[0] instanceof BokehPass &&
+      this.passes.filter(needsDepth).length === 1;
+    if (surface || depth) {
+      const { camera } = world;
+      if (
+        !camera.isPerspectiveCamera ||
+        !(camera.near > 0 && camera.far > camera.near) ||
+        camera.far > 65504 ||
+        target.texture.type !== HalfFloatType
+      )
+        throw Error(
+          'Camera inputs require a perspective camera with finite FP16 range and a half-float target',
+        );
+      if (renderer.isWebGLRenderer && !renderer.isTideRenderer)
+        throw Error('Camera inputs require a Tide3D renderer');
+      for (const p of passes) if (p instanceof BokehPass || p.isGTAOPass) p.prepare(world, target);
+    }
+    const aa = passes.filter((p) => p instanceof TemporalAAPass);
+    if (aa.length > 1) throw Error('Expected at most one TemporalAAPass');
+    const restore = aa[0]?.jitter(world.camera, target.width, target.height);
     try {
       [this.readBuffer, this.writeBuffer] = this.#buffers;
-      target.tideCameraOutput = bokeh ? 'color-depth' : undefined;
-      renderer.setRenderTarget(this.readBuffer);
-      renderer.render(world.scene, world.camera);
+      target.tideCameraOutput = packed ? 'color-depth' : undefined;
+      const data = this.#capture(target, world, depth, surface, packed, velocity);
+      const frame = {
+        renderer,
+        screen: this.#camera,
+        scene: world.scene,
+        camera: world.camera,
+        width: target.width,
+        height: target.height,
+        delta: this.#delta,
+        ...data,
+      };
+      this.motionFallback = velocity && !!data.unsupported;
+      if (velocity) frame.velocity = this.#velocity.render(frame, data);
+      target.tideCameraOutput = undefined;
       for (let i = 0; i < passes.length; i++) {
         const pass = passes[i];
         const fused = pass instanceof UnrealBloomPass && passes[i + 1] instanceof OutputPass;
         if (fused) i++;
         const dest = this.renderToScreen && i === passes.length - 1 ? null : this.writeBuffer;
-        if (pass instanceof AfterimagePass) {
+        if (pass instanceof CameraEffect) {
+          pass.render(frame, this.readBuffer, dest);
+        } else if (pass.isGTAOPass) {
+          pass.render(renderer, dest, this.readBuffer, this.#camera, data);
+        } else if (linearEffect(pass)) {
+          renderer.setRenderTarget(dest);
+          if (pass.render(renderer, world.scene, world.camera, this.readBuffer, frame) === false)
+            continue;
+        } else if (pass instanceof AfterimagePass) {
           pass.render(renderer, dest, this.readBuffer, this.#camera);
         } else if (pass instanceof UnrealBloomPass) {
           if (!Number.isFinite(pass.radius) || pass.radius < 0 || pass.radius > 1)
@@ -534,14 +752,28 @@ export class EffectComposer {
           this.#bloom.render(renderer, this.readBuffer, world.camera, pass, dest, fused);
         } else {
           if (pass instanceof OutputPass)
-            pass.uniforms.displayExposure.value = displayExposure(renderer);
+            pass.uniforms.displayExposure.value = film >= 0 ? -1 : displayExposure(renderer);
           pass.uniforms[pass.textureID].value = this.readBuffer.texture;
-          renderer.setRenderTarget(dest);
-          renderer.render(pass.scene, this.#camera);
+          const { tViewDepth, tNormalMaterial } = pass.uniforms;
+          const bindVelocity = pass.uniforms.tVelocity?.value === null;
+          const bindDepth = tViewDepth?.value === null;
+          const bindNormal = tNormalMaterial?.value === null;
+          try {
+            if (bindVelocity) pass.uniforms.tVelocity.value = frame.velocity;
+            if (bindDepth) tViewDepth.value = data.depth;
+            if (bindNormal) tNormalMaterial.value = data.normalMaterial;
+            renderer.setRenderTarget(dest);
+            renderer.render(pass.scene, this.#camera);
+          } finally {
+            if (bindVelocity) pass.uniforms.tVelocity.value = null;
+            if (bindDepth) tViewDepth.value = null;
+            if (bindNormal) tNormalMaterial.value = null;
+          }
         }
         if (dest) [this.readBuffer, this.writeBuffer] = [this.writeBuffer, this.readBuffer];
       }
     } finally {
+      restore?.();
       target.tideCameraOutput = savedOutput;
       renderer.setRenderTarget(prior);
     }
@@ -549,6 +781,12 @@ export class EffectComposer {
   dispose() {
     this.#bloom?.dispose();
     this.#bloom = undefined;
+    this.resetHistory();
+    this.#velocity?.dispose();
+    this.#velocity = undefined;
+    this.#depth?.dispose();
+    this.#surface?.dispose();
+    this.#depth = this.#surface = undefined;
     for (const t of this.#buffers) t.dispose();
   }
 }

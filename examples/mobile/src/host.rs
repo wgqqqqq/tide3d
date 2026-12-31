@@ -41,7 +41,7 @@ fn emulator_build() -> bool {
 
 struct View {
     #[cfg(target_os = "android")]
-    emulator: Option<crate::emulator::Timeline>,
+    emulator: Option<std::rc::Rc<crate::emulator::Timeline>>,
     surface: gpu::Surface<'static>,
     config: gpu::SurfaceConfiguration,
     device: gpu::Device,
@@ -127,7 +127,9 @@ impl View {
         Ok(Self {
             #[cfg(target_os = "android")]
             emulator: if emulator_build() && info.name.contains("GFXStream") {
-                Some(crate::emulator::Timeline::new(&device, &queue)?)
+                Some(std::rc::Rc::new(crate::emulator::Timeline::new(
+                    &device, &queue,
+                )?))
             } else {
                 None
             },
@@ -143,6 +145,22 @@ impl View {
     }
 
     fn draw(
+        &mut self,
+        window: &Window,
+        size: PhysicalSize<u32>,
+        session: &mut Session,
+    ) -> Result<Draw> {
+        #[cfg(all(target_os = "android", feature = "js"))]
+        if let Some(timeline) = self.emulator.clone() {
+            return tide3d_js::with_offscreen_stage(
+                move || timeline.stage(),
+                || self.draw_frame(window, size, session),
+            );
+        }
+        self.draw_frame(window, size, session)
+    }
+
+    fn draw_frame(
         &mut self,
         window: &Window,
         size: PhysicalSize<u32>,

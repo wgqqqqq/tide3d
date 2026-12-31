@@ -9,3 +9,4 @@ export const engineTypes = Object.fromEntries(
     [resolve('packages/engine', entry.types)],
   ]),
 );
+engineTypes['@tide3d/three/webgpu'] = [resolve('target/tide3d-three/webgpu.d.ts')];

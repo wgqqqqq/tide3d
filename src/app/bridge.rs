@@ -26,6 +26,15 @@ impl BatchRenderer {
         self.renderer.set_projector(device, view);
     }
 
+    /// Temporarily borrow the projected image slot for a mirrored HDR camera.
+    pub fn replace_projector(
+        &mut self,
+        device: &wgpu::Device,
+        view: wgpu::TextureView,
+    ) -> wgpu::TextureView {
+        self.renderer.set_projector(device, view)
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let mut renderer = DrivenRenderer::new(device);
         renderer.set_visibility_cache(true);

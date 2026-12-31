@@ -80,7 +80,7 @@ async function run(browser, id, host) {
       else if (
         web &&
         u.origin === origin &&
-        /^\/engine\/(composer|effects|bloom-glsl)\.js$/.test(u.pathname)
+        /^\/engine\/(composer|effects|bloom-glsl|gtao|cinematic)\.js$/.test(u.pathname)
       )
         body = read('packages' + u.pathname);
       else if (u.origin === origin && u.pathname === '/examples/official-panel.js')

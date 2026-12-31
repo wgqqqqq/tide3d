@@ -94,7 +94,7 @@ function guardedInputs(source, defines, builtins) {
   return result.join('\n');
 }
 
-function translate(m, instanced, colored, screen) {
+function translate(m, instanced, colored, screen, count) {
   const clean = (s) =>
     s
       .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
@@ -313,19 +313,27 @@ function translate(m, instanced, colored, screen) {
     '\n#define instanceMatrix mat4(tideI0,tideI1,tideI2,tideI3)\n' +
     vs.replace(/\bvoid\s+main\s*\(/, 'void tideMain(') +
     '\nvoid main(){ tideMain(); gl_Position.z=(gl_Position.z+gl_Position.w)*0.5; }';
+  const outputs = new Set();
+  fs = fs.replace(/\bgl_FragData\s*\[\s*(\d+)\s*\]/g, (_, index) => {
+    requireValue(+index < count, 'MRT output index exceeds target count');
+    outputs.add(+index);
+    return +index ? 'tideColor' + Number(index) : 'tideColor';
+  });
+  if (count > 1) requireValue(outputs.size === count, 'Write every MRT attachment with gl_FragData[i]');
   const fragment =
     header +
     (m.premultipliedAlpha && !m.defines?.PREMULTIPLIED_ALPHA
       ? '#define PREMULTIPLIED_ALPHA 1\n'
       : '') +
-    'layout(location=0) out vec4 tideColor;\n' +
+    Array.from({length:count}, (_,i) =>
+      'layout(location=' + i + ') out vec4 tideColor' + (i || '') + ';\n').join('') +
     fs.replace(/\bgl_FragColor\b/g, 'tideColor');
   return { attrs, uniforms, samplers, slots, vertex, fragment };
 }
 
-export function translateProgram(shader, mesh, columns, screen) {
+export function translateProgram(shader, mesh, columns, screen, count = 1) {
   const instanced = !!mesh.isInstancedMesh;
-  const p = translate(shader, instanced, instanced && !!mesh.instanceColor, screen);
+  const p = translate(shader, instanced, instanced && !!mesh.instanceColor, screen, count);
   const vertices = [],
     instances = [],
     layout = [];

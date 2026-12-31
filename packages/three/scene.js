@@ -211,6 +211,7 @@ export class SceneSync {
     pixelRatio = 1,
     displayLayer = false,
     renderer = null,
+    planarSource = 0,
   ) {
     const custom = [];
     // Older direct SceneSync clients do not supply a renderer and use the 4x packet.
@@ -518,6 +519,8 @@ export class SceneSync {
         fail('backgroundNode requires a color uniform and no background texture');
       view[19] = node.value.getHex();
     }
+    if (planarSource && view[33] <= -4096)
+      fail('Planar reflection and SpotLight.map share a texture slot');
     const beforeOutput = view.length;
     // A WebGL screen layer is an RGBA8 canvas substitute. It uses the
     // canvas transfer, fog and blend space before the final layer resolve.
@@ -704,7 +707,10 @@ export class SceneSync {
       if (object.isBatchedMesh || (object.isInstancedMesh && object.morphTexture))
         fail('batched meshes and instanced morph targets are unsupported');
       let m = override ?? object.material;
-      if (outputTarget?.opaqueOnly && m.transparent) continue;
+      // Sampled opaque attachments exclude overlays and non-writing skies.
+      // An ordinary color-depth pass still requires a fully opaque scene.
+      if (outputTarget?.castersOnly && !object.castShadow) continue;
+      if (outputTarget?.opaqueOnly && (m.transparent || (layout && m.depthWrite === false))) continue;
       let g = object.geometry,
         baked;
       if (
@@ -823,7 +829,9 @@ export class SceneSync {
           nodeTint = !!m.colorNode;
           m = surface;
         } else {
-          if (direct || m.receivedShadowPositionNode || m.isMeshPhysicalMaterial)
+          if (direct || m.positionNode || m.worldNormalNode || m.emissiveNode ||
+              m.directGainNode || m.indirectGainNode || m.planarReflectionNode ||
+              m.receivedShadowPositionNode || m.isMeshPhysicalMaterial)
             fail('This node graph requires a supported surface program');
           const needsShadows =
             shadows && (object.castShadow || (object.receiveShadow && !m.isMeshBasicMaterial));
@@ -1123,6 +1131,7 @@ export class SceneSync {
     // A dense transparent scene may exceed the host's argument count limit.
     if (materialRows.length)
       view = view.slice(0, beforeOutput).concat(materialRows, view.slice(beforeOutput));
+    if (planarSource) view.push(planarSource, -12.5);
     const walked = clock();
     // Diagnostic subintervals partition batchMs; never add them to it.
     if (collected != null) {

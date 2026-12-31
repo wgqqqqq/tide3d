@@ -192,8 +192,9 @@ export function shaderMipFlags(t) {
   return mipFlags(t, true);
 }
 export function shaderSampling(t) {
+  if(t?.isRenderTargetTexture && generatedMips(t)) return 1 | automatic;
   return (
-    Number(!!(t?.isRenderTargetTexture || t?.flipY)) |
+    Number(!!(t?.isRenderTargetTexture || t?.isDepthTexture || t?.flipY)) |
     (shaderMipFlags(t) & (128 | 2048 | automatic))
   );
 }

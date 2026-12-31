@@ -7,6 +7,12 @@ struct NodeSurface {
     metal: f32,
     visible: bool,
     shadow_position: vec3f,
+    position: vec3f,
+    world_normal: vec3f,
+    emission: vec3f,
+    direct_gain: vec3f,
+    indirect_gain: vec3f,
+    planar: f32,
 }
 
 // 3D MaterialX gradient noise. Lattice, gradient selection and scale follow
@@ -70,22 +76,20 @@ struct NodeInputs {
     normal: vec3f,
     uv: vec2f,
     base: vec4f,
-    st: vec2f,
-    dx: vec2f,
-    dy: vec2f,
+    rough_texel: vec4f,
     front: bool,
 }
 
 fn node_inputs(local:vec3f,world:vec3f,normal:vec3f,uv:vec2f,base:vec4f,front:bool) -> NodeInputs {
     let st = data_uv(uv,maps.rough);
-    return NodeInputs(local,world,normal,uv,base,st,dpdx(st),dpdy(st),front);
+    return NodeInputs(local,world,normal,uv,base,textureSampleGrad(rough_map,rough_sampler,st,dpdx(st),dpdy(st)),front);
 }
 
-fn node_surface(info:u32, input:NodeInputs, rough:f32, metal:f32, shadow:bool, after_light:bool, lit:vec4f) -> NodeSurface {
-    var result = NodeSurface(input.base,rough,metal,true,input.world);
+fn node_surface(info:u32, input:NodeInputs, rough:f32, metal:f32, shadow:bool, after_light:bool, lit:vec4f, vertex_stage:bool) -> NodeSurface {
+    var result = NodeSurface(input.base,rough,metal,true,input.world,input.local,vec3f(0.),vec3f(0.),vec3f(1.),vec3f(1.),0.);
     var count = (info>>24u)&127u;
     if ((info&3u)!=0u || (!after_light && count==0u)) { return result; }
-    var row = (info>>16u)&255u;
+    var row = (info>>16u)&127u;
     if ((info>>31u)!=0u) {
         let stages = vec2u(view.node_program[row].xy);
         row += select(1u,stages.x,after_light);
@@ -106,7 +110,7 @@ fn node_surface(info:u32, input:NodeInputs, rough:f32, metal:f32, shadow:bool, a
             case 3u: { r=vec4f(input.normal,1.); }
             case 4u: { r=view.eye; }
             case 5u: { r=input.base; }
-            case 6u: { r=textureSampleGrad(rough_map,rough_sampler,input.st,input.dx,input.dy); }
+            case 6u: { r=input.rough_texel; }
             case 7u: {
                 let i=cmd.z;
                 r=vec4f(a[i&3u],a[(i>>2u)&3u],a[(i>>4u)&3u],a[i>>6u]);
@@ -181,6 +185,12 @@ fn node_surface(info:u32, input:NodeInputs, rough:f32, metal:f32, shadow:bool, a
                 let ok=select(all(test|(!lanes)),any(test&lanes),cmd.x==63u);
                 r=vec4f(select(0.,1.,ok));
             }
+            case 69u: { if(vertex_stage){result.position=a.xyz;return result;} }
+            case 65u: { result.world_normal=a.xyz; }
+            case 66u: { result.emission=max(a.xyz,vec3f(0.)); }
+            case 67u: { result.direct_gain=max(a.xyz,vec3f(0.)); }
+            case 70u: { result.planar=clamp(a.x,0.,1.); }
+            case 68u: { result.indirect_gain=max(a.xyz,vec3f(0.)); }
             case 64u: { r=select(c,b,a!=vec4f(0.)); }
             default: {}
         }

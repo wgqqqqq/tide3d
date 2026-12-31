@@ -5,6 +5,7 @@ mod cache;
 mod cache_gpu;
 #[cfg(any(target_arch = "wasm32", feature = "live-targets"))]
 mod patch;
+mod pyramid;
 use std::{collections::HashMap, sync::Mutex};
 use tide3d::{
     Frame,
@@ -36,6 +37,7 @@ fn depth_state(flags: u32) -> (bool, gpu::CompareFunction) {
 }
 
 struct Program {
+    outputs: usize,
     blended: bool,
     pipeline: gpu::RenderPipeline,
     layout: gpu::BindGroupLayout,
@@ -47,6 +49,8 @@ struct Program {
     instance_stride: u64,
 }
 struct Image {
+    pyramid: Option<pyramid::Pyramid>,
+    outputs: usize,
     // Sampling always reads the resolved, single-sample view.
     view: gpu::TextureView,
     msaa: Option<gpu::TextureView>,
@@ -189,6 +193,8 @@ impl Targets {
             self.install_image(
                 id,
                 Image {
+                    pyramid: None,
+                    outputs: 1,
                     view,
                     msaa: None,
                     sampler,
@@ -200,11 +206,16 @@ impl Targets {
             );
             return Ok(());
         }
-        let make = |format, usage, sample_count| {
+        let levels = if target && flags & (1 << 18) != 0 {
+            w.max(h).ilog2() + 1
+        } else {
+            1
+        };
+        let make = |format, usage, sample_count, mip_level_count| {
             device.create_texture(&gpu::TextureDescriptor {
                 label: Some("three texture"),
                 size,
-                mip_level_count: 1,
+                mip_level_count,
                 sample_count,
                 dimension: gpu::TextureDimension::D2,
                 format,
@@ -222,6 +233,7 @@ impl Targets {
                     gpu::TextureUsages::COPY_DST
                 },
             1,
+            levels,
         );
         if !target {
             if data.len() != w as usize * h as usize * 4 || flags & 2 != 0 {
@@ -238,7 +250,8 @@ impl Targets {
                 size,
             );
         }
-        let scratch = |format| make(format, attachment, samples).create_view(&Default::default());
+        let scratch =
+            |format| make(format, attachment, samples, 1).create_view(&Default::default());
         let msaa = (samples != 1).then(|| scratch(format));
         let depth = (flags & 4 != 0).then(|| scratch(Format::Depth32Float));
         let mode = if flags & 8 != 0 {
@@ -254,6 +267,7 @@ impl Targets {
         let sampler = device.create_sampler(&gpu::SamplerDescriptor {
             mag_filter: mode,
             min_filter: mode,
+            mipmap_filter: gpu::MipmapFilterMode::Linear,
             address_mode_u: wrap,
             address_mode_v: wrap,
             ..Default::default()
@@ -261,7 +275,13 @@ impl Targets {
         self.install_image(
             id,
             Image {
-                view: texture.create_view(&Default::default()),
+                outputs: 1 + ((flags >> 16) & 3) as usize,
+                pyramid: (levels > 1)
+                    .then(|| pyramid::Pyramid::new(device, &texture, format, &sampler)),
+                view: texture.create_view(&gpu::TextureViewDescriptor {
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                }),
                 msaa,
                 sampler,
                 depth,
@@ -297,6 +317,10 @@ impl Targets {
         // Old mixed passes always used four samples. Bit 14 opts into
         // sharing a single-sampled camera, independent of shader targets.
         let mixed = flags & 128 != 0;
+        let outputs = image.map_or(1, |i| i.outputs);
+        if mixed && outputs > 1 {
+            return Err("MRT requires a standalone shader pass".into());
+        }
         let msaa = if mixed {
             flags & (1 << 14) == 0
         } else {
@@ -459,15 +483,18 @@ impl Targets {
                 module: &fragment,
                 entry_point: None,
                 compilation_options: Default::default(),
-                targets: &[Some(gpu::ColorTargetState {
-                    format,
-                    blend,
-                    write_mask: if flags & 512 == 0 {
-                        gpu::ColorWrites::ALL
-                    } else {
-                        gpu::ColorWrites::empty()
-                    },
-                })],
+                targets: &vec![
+                    Some(gpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: if flags & 512 == 0 {
+                            gpu::ColorWrites::ALL
+                        } else {
+                            gpu::ColorWrites::empty()
+                        },
+                    });
+                    outputs
+                ],
             }),
             multiview_mask: None,
             cache: None,
@@ -478,6 +505,7 @@ impl Targets {
         self.programs.insert(
             id,
             Program {
+                outputs,
                 blended: flags & (32 | 256) != 0,
                 pipeline,
                 layout,
@@ -542,7 +570,25 @@ impl Targets {
         let queue = bridge.queue.clone();
         #[cfg(feature = "frame-tape")]
         super::tape::target(id);
-        bridge.draw(
+        // A fractional suffix cannot occur in the integral transparent-order trailer.
+        let planar = if let [.., key, -12.5] = view {
+            let src = self
+                .images
+                .get(&(*key as u32))
+                .filter(|src| {
+                    src.target
+                        && src.format == Format::Rgba16Float
+                        && *key != id as f32
+                        && key.fract() == 0.
+                        && *key > 0.
+                })
+                .ok_or("Invalid planar reflection source")?;
+            let sampled = src.pyramid.as_ref().map_or(&src.view, |p| &p.sampled);
+            Some(bridge.renderer.replace_projector(&device, sampled.clone()))
+        } else {
+            None
+        };
+        let result = bridge.draw(
             Frame {
                 device: &device,
                 queue: &queue,
@@ -553,7 +599,15 @@ impl Targets {
             },
             view,
             palette,
-        )
+        );
+        if let Some(prior) = planar {
+            bridge.renderer.set_projector(&device, prior);
+        }
+        result?;
+        if let Some(pyramid) = &image.pyramid {
+            pyramid.encode(encoder);
+        }
+        Ok(())
     }
 
     /// Record into the host encoder. Each pass owns its uniform snapshot.
@@ -663,10 +717,27 @@ impl Targets {
                 data,
             )?)
         };
-        let mut pass = frame.encoder.begin_render_pass(&gpu::RenderPassDescriptor {
-            color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                view: msaa.unwrap_or(frame.target),
-                resolve_target: msaa.map(|_| frame.target),
+        let outputs = image.map_or(1, |i| i.outputs);
+        let mut colors = [const { None }; 4];
+        for (index, color) in colors.iter_mut().take(outputs).enumerate() {
+            let (view, multi) = if index == 0 {
+                (frame.target, msaa)
+            } else {
+                let sibling = id
+                    .checked_add(index as u32)
+                    .and_then(|key| self.images.get(&key))
+                    .filter(|s| {
+                        s.target
+                            && s.size == frame.size
+                            && s.format == frame.format
+                            && s.msaa.is_some() == msaa.is_some()
+                    })
+                    .ok_or("Mismatched MRT attachment")?;
+                (&sibling.view, sibling.msaa.as_ref())
+            };
+            *color = Some(gpu::RenderPassColorAttachment {
+                view: multi.unwrap_or(view),
+                resolve_target: multi.map(|_| view),
                 depth_slice: None,
                 ops: gpu::Operations {
                     load: gpu::LoadOp::Clear(gpu::Color {
@@ -681,7 +752,10 @@ impl Targets {
                         gpu::StoreOp::Store
                     },
                 },
-            })],
+            });
+        }
+        let mut pass = frame.encoder.begin_render_pass(&gpu::RenderPassDescriptor {
+            color_attachments: &colors[..outputs],
             depth_stencil_attachment: depth.map(|view| gpu::RenderPassDepthStencilAttachment {
                 view,
                 depth_ops: Some(gpu::Operations {
@@ -696,6 +770,15 @@ impl Targets {
             draw.encode(&mut pass);
         }
         drop(pass);
+        for index in 0..outputs {
+            if let Some(pyramid) = self
+                .images
+                .get(&(id + index as u32))
+                .and_then(|i| i.pyramid.as_ref())
+            {
+                pyramid.encode(frame.encoder);
+            }
+        }
         if let Some(layer) = prepared {
             cache.insert(target, commands, bytes, layer);
         }
@@ -780,7 +863,8 @@ impl Targets {
                 return Err("Truncated draw".into());
             };
             let p = self.programs.get(&program).ok_or("Missing shader")?;
-            if p.format != format
+            if p.outputs != self.images.get(&id).map_or(1, |image| image.outputs)
+                || p.format != format
                 || p.samples != samples
                 || p.depth != depth
                 || rest.len() < p.textures
@@ -800,13 +884,15 @@ impl Targets {
                 }),
             }];
             for (i, &key) in rest[..p.textures].iter().enumerate() {
-                if key == id {
+                if key >= id && key - id < p.outputs as u32 {
                     return Err("Render target feedback loop".into());
                 }
                 let src = self.images.get(&key).ok_or("Missing texture")?;
                 entries.push(gpu::BindGroupEntry {
                     binding: i as u32 * 2 + 1,
-                    resource: gpu::BindingResource::TextureView(&src.view),
+                    resource: gpu::BindingResource::TextureView(
+                        src.pyramid.as_ref().map_or(&src.view, |p| &p.sampled),
+                    ),
                 });
                 entries.push(gpu::BindGroupEntry {
                     binding: i as u32 * 2 + 2,

@@ -46,7 +46,7 @@ function sceneMaterial(o, m) {
 
 function samplesAttachment(_o, m) {
   return m?.map?.isRenderTargetTexture ||
-    (m?.uniforms && Object.values(m.uniforms).some((u) => u?.value?.isRenderTargetTexture));
+    (m?.uniforms && Object.values(m.uniforms).some((u) => u?.value?.isRenderTargetTexture || u?.value?.isDepthTexture));
 }
 
 export function requiresScenePass(scene) {
@@ -231,6 +231,16 @@ export class TargetPasses {
   }
   resetScreen() {
     this.#commands.resetScreen();
+  }
+  planarSource(texture, target) {
+    requireValue(texture?.isRenderTargetTexture && texture.renderTarget !== target,
+      'Invalid planar reflection source');
+    const id = this.#resources.sample(texture);
+    requireValue(id < 2 ** 24, 'Planar reflection handle exceeds exact integer range');
+    return id;
+  }
+  aliasDepth(texture,target) {
+    this.#resources.aliasDepth(texture,target);
   }
   attachment(target) {
     return this.#resources.attachment(target).id;

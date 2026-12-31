@@ -72,6 +72,7 @@ pub(crate) enum CameraOutput {
     ColorDepth,
     NormalMaterial,
     ReflectanceDepth,
+    DeviceDepth,
 }
 
 impl CameraOutput {
@@ -81,6 +82,7 @@ impl CameraOutput {
 
     fn shader_mode(self, format: gpu::TextureFormat) -> f32 {
         match self {
+            Self::DeviceDepth => 6.,
             Self::ReflectanceDepth => 5.,
             Self::NormalMaterial => 4.,
             Self::ColorDepth => 3.,
@@ -1229,9 +1231,14 @@ impl Raster {
         self.clear_projector(device);
     }
 
-    pub(super) fn set_projector(&mut self, device: &gpu::Device, image: gpu::TextureView) {
-        self.projected = image;
+    pub(super) fn set_projector(
+        &mut self,
+        device: &gpu::Device,
+        image: gpu::TextureView,
+    ) -> gpu::TextureView {
+        let prior = std::mem::replace(&mut self.projected, image);
         self.rebind(device);
+        prior
     }
     pub(super) fn set_host_view(&mut self, mut host: HostView) {
         if host.casters != [0; 8] && host.receivers != [0; 8] {
@@ -1899,7 +1906,11 @@ impl Raster {
             }
         };
         let clear = gpu::Color {
-            r: channel(16),
+            r: if self.host.output == CameraOutput::DeviceDepth {
+                1.
+            } else {
+                channel(16)
+            },
             g: channel(8),
             b: channel(0),
             // The RGB24 bridge reserves one exact f32 value for a depth-only camera layer.

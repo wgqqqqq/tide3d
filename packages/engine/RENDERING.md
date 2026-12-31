@@ -126,7 +126,7 @@ renderer.setAnimationLoop(() => floor.render(renderer, scene, camera));
 
 使用 Game 时也可设置 `game.postProcess = floor` 并沿用游戏循环。`position` 可以直接移动，`strength` 取 0 到 1，`enabled = false` 会绕过效果。`scale` 控制倒影的宽高相对画布的比例，默认 0.5，可设为大于 0 且不超过 1 的数。离场时调用 `floor.dispose()`。示例见[弧光试车道](../../examples/apex-drive/main.ts)。
 
-每帧镜像相机按水平面裁剪，主相机与镜像相机分别渲染到线性半精度目标。额外绘制全分辨率深度遮挡遮罩，最后用五次采样柔化倒影，在颜色合成后执行输出变换。相机低于镜面或没有有效反射视域时走普通渲染。仅支持单个水平矩形、透视相机、原始材质和默认画布输出。遮罩临时替换可见网格的材质，按写深度的实体遮挡，未实现透明多层、镂空贴图或材质分组的精确遮挡。该通道需要重复遍历和绘制场景。车辆曲面高光仍来自 [PBR 环境反射](../three/PBR.md)。
+每帧镜像相机按水平面裁剪，主相机与镜像相机分别渲染到线性半精度目标。额外绘制全分辨率深度遮挡遮罩，最后用五次采样柔化倒影，在颜色合成后执行输出变换。相机低于镜面或没有有效反射视域时走普通渲染。支持单个水平矩形、透视相机、原始材质和画布或半浮点颜色目标。直接加入合成器时复用当前颜色，输出到下一个线性目标。遮罩临时替换可见网格的材质，按写深度的实体遮挡，未实现透明多层、镂空贴图或材质分组的精确遮挡。该通道需要重复遍历和绘制场景。车辆曲面高光仍来自 [PBR 环境反射](../three/PBR.md)。
 
 ## three.js 多 Pass 后处理
 
@@ -179,7 +179,7 @@ composer.insertPass(trail, 1);
 
 `enabled = false` 会跳过该步骤。`removePass(pass)` 解除挂载，独立的 Pass 由作者 `dispose()`。合成器复用两张颜色附件，`renderToScreen = false` 时从 `composer.readBuffer.texture` 获取最后的结果。未指定尺寸时跟随画布，`setSize` 接收逻辑像素。绘制失败也会恢复调用前的渲染目标。
 
-当前只支持单一场景和颜色链。自定义单色目标交给合成器管理。参数含 `depthTexture` 时只使用尺寸、类型和采样数创建内部颜色附件，不输出或采样深度。FXAA 用短距离方向采样近似，尚未实现遮罩、覆盖材质和任意外部 Pass。使用 Game 和 HUD 的项目仍可选上面的单尺度 `Bloom`。两种方式的半径和强度不能直接换算。参见[官方示例对照](../../tools/three/official/README.md)。
+每条颜色链以一个主场景开始。用 `CameraLayerPass(scene, camera)` 叠加独立相机的不透明前景，前景按自身的深度判断覆盖，不与主场景互相遮挡。自定义单色目标交给合成器管理。参数含 `depthTexture` 时只使用尺寸、类型和采样数创建内部颜色附件，不输出或采样深度。FXAA 用短距离方向采样近似，尚未实现遮罩、覆盖材质和任意外部 Pass。使用 Game 和 HUD 的项目仍可选上面的单尺度 `Bloom`。两种方式的半径和强度不能直接换算。参见[官方示例对照](../../tools/three/official/README.md)。
 
 ### 按焦距虚化
 
@@ -194,6 +194,41 @@ composer.addPass(new OutputPass());
 renderer.setAnimationLoop(() => composer.render());
 ```
 
-`lens.uniforms.focus.value` 是沿相机视线的距离，`aperture` 控制离焦程度，`maxblur` 限制采样范围。零光圈保留输入颜色。散景使用 41 点采样。将它放在第一个 `RenderPass` 后面，使用同一透视相机、线性半浮点目标和不透明且写入深度的材质。远裁面须在 65504 以内。深度写入颜色目标的 A 通道，MSAA 会同时解析颜色与距离，前景轮廓可能出现串色。离场时停止渲染循环，释放自建 Pass 和合成器。
+`lens.uniforms.focus.value` 是沿相机视线的距离，`aperture` 控制离焦程度，`maxblur` 限制采样范围。零光圈保留输入颜色。散景使用 41 点采样。散景可放在其它线性颜色步骤后面，使用同一透视相机和线性半浮点目标。远裁面须在 65504 以内。只有散景需要深度且它紧跟主场景时，合成器把距离写入主颜色的 A 通道。此路径要求不透明且写入深度的材质，MSAA 解析时前景轮廓可能串色。与反射、环境遮蔽组合时单独读取不透明表面的距离，颜色步骤写入的透明度不会改变焦距。退出时释放自建 Pass 和合成器。
 
-屏幕空间反射使用 [WebGPU 入口](../three/README.md#screen-space-reflections)的 `ssr(pass(scene, camera))`。它与这里的合成器是独立的图形接口，暂未支持任意混排。
+### 共用反射、环境遮蔽和景深的相机数据
+
+```ts
+import * as T from '@tide3d/three/webgpu';
+import { ColorGrade } from '@tide3d/engine';
+import {
+  EffectComposer, RenderPass, GTAOPass, BokehPass, UnrealBloomPass, OutputPass,
+} from '@tide3d/engine/composer';
+
+const composer = new EffectComposer(renderer);
+const world = new RenderPass(scene, camera);
+const reflection = T.ssr(T.pass(scene, camera));
+reflection.maxDistance.value = 12;
+world.pipeline = new T.RenderPipeline(renderer, reflection);
+composer.addPass(world);
+composer.addPass(new GTAOPass(scene, camera, { radius: 1.2, thickness: 1, scale: 1 }));
+composer.addPass(new BokehPass(scene, camera, { focus: 8, aperture: 0.001 }));
+composer.addPass(new UnrealBloomPass(undefined, 0.18, 0.45, 1.1));
+composer.addPass(new ColorGrade({ saturation: 0.91, vignette: 0.3 }));
+composer.addPass(new OutputPass());
+renderer.setAnimationLoop(() => composer.render());
+```
+
+`GTAOPass` 需要居中的透视相机。半径和厚度用场景单位，默认分别为 0.25 和 1，`scale` 默认 1，设置为 0 时保留原亮度。三组切面各向两边取六步，随后按深度水平和垂直降噪，遮蔽乘在线性场景颜色上，也会减弱直射光和自发光。当前使用固定采样抖动。用 `enabled = false` 跳过整个步骤。
+
+自定义 `ShaderPass` 可通过 `{ value: null }` 申请 `tViewDepth` 或 `tNormalMaterial`。前者 A 通道是正观察距离，背景为 65504。后者 RG 是八面体编码的视空间法线，B 是金属度，A 是粗糙度。先排除背景再解码。绘制结束或抛错后自动解除绑定。调用方预先绑定的纹理保留原值。附件只在本帧有效。
+
+屏幕空间反射使用 [WebGPU 入口](../three/README.md#screen-space-reflections)的 `ssr(pass(scene, camera))`。把 `new T.RenderPipeline(renderer, T.ssr(T.pass(scene, camera)))` 赋给首个 `RenderPass` 的 `pipeline`。使用相同渲染器、场景和相机。合成器可以复用反射的深度、法线材质和运动输入。由调用方释放管线。
+
+### 高画质相机效果
+
+从 `@tide3d/engine/composer` 导入 `VolumetricFog`、`LocalProbePass`、`TemporalAAPass`、`MotionBlurPass`、`AutoExposurePass` 和 `FilmPass`，按需加入。`FilmPass` 紧邻 `OutputPass` 之前，负责 AgX 和 ACES 混合色调映射（`acesMix` 默认为 0，使用 AgX），后续只执行显示编码。相机输入要求线性半浮点目标和透视相机，远裁面不超过 65504。
+
+`ShaderPass` 中值为 `null` 的 `tViewDepth`、`tNormalMaterial` 和 `tVelocity` 按需绑定，绘制后恢复。`tViewDepth.a` 保存观察距离。`tVelocity.xy` 是当前 UV 减上一帧 UV，Z 为前一帧距离，负数表示无效，W 为当前距离。检查 `composer.motionFallback` 判断物体运动是否回退到相机运动。
+
+切镜时调用 `composer.resetHistory()`。更换相机、场景、活动步骤或分辨率时自动丢弃相机历史。`composer.render(dt)` 以秒接收时间，`composer.dynamicResolution` 仅对跟随画布尺寸的合成器生效。参见[能力与边界](../../docs/alpha-2-cinematic.zh-CN.md)和[子午仪示例](../../examples/cinematic-lab/README.md)。

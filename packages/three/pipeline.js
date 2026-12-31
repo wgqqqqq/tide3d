@@ -2,7 +2,9 @@
 // the currently selected output, so sharing a node cannot alias two renderers.
 import {
   HalfFloatType,
+  LinearSRGBColorSpace,
   Mesh,
+  NoColorSpace,
   NoToneMapping,
   OrthographicCamera,
   PlaneGeometry,
@@ -27,6 +29,7 @@ class LinearDepth {
 import { NodeExpression } from './node-expressions.js';
 import { reflectionGraph } from './screen-space.js';
 import { ReflectionTargets } from './reflection-pass.js';
+import { validateTarget } from './target-validation.js';
 
 class TextureSample extends NodeExpression {
   get rg() {
@@ -193,34 +196,57 @@ export class RenderPipeline {
     this.#reflection?.history.reset();
   }
   render() {
+    return this.#render(null);
+  }
+  renderSSRToTarget(target, scene, camera, inputs) {
+    return this.#render({ target, scene, camera, inputs });
+  }
+  #render(output) {
     if (this.#owner !== this.renderer) {
       this.dispose();
       this.#owner = this.renderer;
     }
     try {
-      return this.#draw();
+      return this.#draw(output);
     } catch (error) {
       this.resetHistory();
       throw error;
     }
   }
-  #draw() {
+  #draw(output) {
     const { renderer, outputNode: node } = this;
     this.info.reflection = null;
     this.info.antialias = null;
     this.info.motionDraws = 0;
     this.info.motionFallback = false;
     const reflection = reflectionGraph(node);
+    if (output) {
+      const { target, scene, camera } = output;
+      if (!reflection || reflection.backgroundOnly || reflection.mode)
+        throw Error('Expected an SSR composite for linear output');
+      if (reflection.beauty.scene !== scene || reflection.beauty.camera !== camera)
+        throw Error('SSR requires the same scene and camera as the destination pass');
+      validateTarget(target);
+      if (
+        target.textures.length !== 1 ||
+        target.depthTexture ||
+        target.tideCameraOutput !== undefined ||
+        target.texture.type !== HalfFloatType ||
+        ![NoColorSpace, LinearSRGBColorSpace].includes(target.texture.colorSpace)
+      )
+        throw Error('SSR requires a linear half-float color target');
+    }
     if (reflection) {
       this.#buffers?.dispose();
       this.#buffers = undefined;
       this.#reflection ??= new ReflectionTargets();
-      this.info.reflection = this.#reflection.draw(renderer, reflection);
+      this.info.reflection = this.#reflection.draw(renderer, reflection, output?.target, output?.inputs);
       if (this.info.reflection === 'object-reprojection')
         this.info.motionDraws = this.#reflection.motion.count;
       this.info.motionFallback =
         this.info.reflection === 'current-frame' && this.#reflection.motion.unsupported;
       this.info.antialias = reflection.aa ? 'spatial-edge' : null;
+      if (output) return this.#reflection.attachments;
       return;
     }
     this.#reflection?.dispose();

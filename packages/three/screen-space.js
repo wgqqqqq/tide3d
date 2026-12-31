@@ -153,6 +153,7 @@ export function reflectionGraph(output) {
       const disabled = ssr(pass);
       disabled.intensity.value = 0;
       return {
+        backgroundOnly: true,
         effect: disabled,
         beauty: pass,
         blur: 0,

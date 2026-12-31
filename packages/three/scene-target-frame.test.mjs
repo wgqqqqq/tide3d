@@ -249,6 +249,30 @@ test('observer callbacks and special camera outputs always see full classificati
   assert.equal(draw().frameReused, 20);
 });
 
+test('opaque camera data skips a non-writing sky without relaxing color-depth validation', async (t) => {
+  const { draw, scene, target, meshes } = await fixture(t);
+  const sky = new T.Mesh(
+    new T.SphereGeometry(50, 8, 4),
+    new T.ShaderMaterial({ side: T.BackSide, depthWrite: false }),
+  );
+  scene.add(sky);
+  const seen = [];
+  target[observeDraw] = (object) => seen.push(object);
+  target.opaqueOnly = true;
+  for (const layout of ['normal-material', 'reflectance-depth']) {
+    target.tideCameraOutput = layout;
+    draw();
+    assert.deepEqual(seen.splice(0), meshes);
+  }
+  // A shader writing depth must supply valid camera data or be rejected.
+  sky.material.depthWrite = true;
+  assert.throws(draw, /depth-writing/);
+  sky.material.depthWrite = false;
+  delete target.opaqueOnly;
+  target.tideCameraOutput = 'color-depth';
+  assert.throws(draw, /depth-writing/);
+});
+
 test('resource disposal, direct edits and rejected passes invalidate retained targets', async (t) => {
   const { draw, host, target, geometry, material, camera, meshes } = await fixture(t);
   const screen = new T.Scene().add(

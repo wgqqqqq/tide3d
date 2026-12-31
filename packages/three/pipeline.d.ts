@@ -1,4 +1,4 @@
-import type { Scene, Camera, TideRenderer, Vector2 } from './index.js';
+import type { Scene, Camera, Texture, TideRenderer, Vector2, WebGLRenderTarget } from './index.js';
 import type { NodeExpression, UniformNode } from './webgpu.js';
 interface TextureSample extends NodeExpression {
   readonly rg: NodeExpression;
@@ -56,7 +56,7 @@ export function mrt(channels: Record<string, NodeExpression>): {
 };
 export function reprojectedBeauty(beauty: ScenePass, pre: ScenePass): NodeExpression;
 export function builtinIndirectSpecularContext(reflection: NodeExpression): NodeExpression;
-export function smaa(input: PassColor): NodeExpression;
+export function smaa(input: PassColor | Reflection | ReflectionTexture): NodeExpression;
 export function ssr(input: ScenePass): Reflection;
 export function ssr(
   input: NodeExpression,
@@ -94,5 +94,11 @@ export class RenderPipeline {
   };
   resetHistory(): void;
   render(): void;
+  /** Writes linear HDR. Borrow these opaque camera textures only for the current frame. */
+  renderSSRToTarget(
+    target: WebGLRenderTarget,
+    scene: Scene,
+    camera: Camera,
+  ): { depth: Texture; normalMaterial: Texture };
   dispose(): void;
 }

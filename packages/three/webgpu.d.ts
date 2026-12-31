@@ -202,6 +202,12 @@ interface NormalSlots extends ColorSlots {
   normalNode: NodeExpression | null;
 }
 interface SurfaceSlots extends NormalSlots {
+  positionNode: NodeExpression | null;
+  worldNormalNode: NodeExpression | null;
+  emissiveNode: NodeExpression | null;
+  directGainNode: NodeExpression | null;
+  planarReflectionNode: NodeExpression | null;
+  indirectGainNode: NodeExpression | null;
   roughnessNode: NodeExpression | null;
   metalnessNode: NodeExpression | null;
 }

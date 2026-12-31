@@ -49,6 +49,12 @@ export function instancePalette(object, m, entry, time, register) {
     m.outputNode ||
     m.maskNode ||
     m.maskShadowNode ||
+    m.positionNode ||
+    m.worldNormalNode ||
+    m.emissiveNode ||
+    m.directGainNode ||
+    m.indirectGainNode ||
+    m.planarReflectionNode ||
     m.receivedShadowPositionNode ||
     m.opacityNode ||
     m.normalNode ||

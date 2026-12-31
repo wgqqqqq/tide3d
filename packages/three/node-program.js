@@ -74,6 +74,12 @@ function compile(m, sample, webGLDepth) {
     return result;
   };
   let requiresProgram = !!(
+    m.positionNode ||
+    m.worldNormalNode ||
+    m.emissiveNode ||
+    m.directGainNode ||
+    m.indirectGainNode ||
+    m.planarReflectionNode ||
     m.maskNode ||
     m.maskShadowNode ||
     m.outputNode ||
@@ -236,6 +242,7 @@ function compile(m, sample, webGLDepth) {
     return Object.hasOwn(codes, op) ? emit(codes[op], width, ...indices) : null;
   };
   for (const [slot, id] of [
+    ['positionNode', 69],
     ['colorNode', 40],
     ['opacityNode', 41],
     ['roughnessNode', 42],
@@ -243,12 +250,20 @@ function compile(m, sample, webGLDepth) {
     ['maskNode', webGLDepth ? 46 : 44],
     ['maskShadowNode', 45],
     ['receivedShadowPositionNode', 47],
+    ['worldNormalNode', 65],
+    ['emissiveNode', 66],
+    ['directGainNode', 67],
+    ['indirectGainNode', 68],
+    ['planarReflectionNode', 70],
   ]) {
     if (!m[slot]) continue;
     const item = visit(m[slot]);
+    if (id === 69 && code.some((op,i)=>i%6===0 && [5,6,50].includes(op)))
+      throw TypeError('positionNode cannot sample fragment textures or frontFacing');
     if (item && id >= 44 && id <= 46 && item.width !== 1)
       throw TypeError(slot + ' requires a scalar condition');
-    if (!item || (id === 40 ? item.width === 2 : item.width !== (id === 47 ? 3 : 1))) return null;
+    const width = id === 47 || (id >= 65 && id <= 69) ? 3 : 1;
+    if (!item || (id === 40 ? item.width === 2 : item.width !== width)) return null;
     emit(id, 0, item.index, item.width);
   }
   if (code.length > 48 * 6) return null;

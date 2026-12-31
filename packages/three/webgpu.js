@@ -89,6 +89,12 @@ function instanceGraph(n, seen = new Set()) {
   return n.op === 'range' || n.args.some((child) => instanceGraph(child, seen));
 }
 const slots = [
+  'positionNode',
+  'worldNormalNode',
+  'emissiveNode',
+  'directGainNode',
+  'indirectGainNode',
+  'planarReflectionNode',
   'maskNode',
   'maskShadowNode',
   'receivedShadowPositionNode',
@@ -112,6 +118,12 @@ function nodeMaterial(base) {
       if (this.isInstanceNodeMaterial) return false;
       const { colorNode, normalNode, roughnessNode, metalnessNode, outputNode } = this;
       return !!(
+        this.positionNode ||
+        this.worldNormalNode ||
+        this.emissiveNode ||
+        this.directGainNode ||
+        this.indirectGainNode ||
+        this.planarReflectionNode ||
         this.maskNode ||
         this.maskShadowNode ||
         this.receivedShadowPositionNode ||
@@ -129,7 +141,17 @@ function nodeMaterial(base) {
       if (
         node != null &&
         ((['normalNode', 'receivedShadowPositionNode'].includes(key) && this.isMeshBasicMaterial) ||
-          ((key === 'metalnessNode' || key === 'roughnessNode') && !this.isMeshStandardMaterial))
+          ([
+            'positionNode',
+            'worldNormalNode',
+            'emissiveNode',
+            'directGainNode',
+            'indirectGainNode',
+            'planarReflectionNode',
+            'metalnessNode',
+            'roughnessNode',
+          ].includes(key) &&
+            !this.isMeshStandardMaterial))
       )
         throw TypeError('Unsupported ' + key + ' for ' + this.type);
       if (this.nodeFields[key] === node) return;

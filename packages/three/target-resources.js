@@ -8,7 +8,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
 } from './three.core.js';
-import { shaderMipFlags, packMips, shaderSampling } from './texture-sampling.js';
+import { generatedMips, shaderMipFlags, packMips, shaderSampling } from './texture-sampling.js';
 import { translateProgram } from './target-shaders.js';
 import { programFlags, requireValue, validateTarget } from './target-validation.js';
 
@@ -32,6 +32,7 @@ function imageFlags(t, target) {
   return (
     (!target && shaderMipFlags(t)) ||
     (target ? 1 : 0) |
+      (target && generatedMips(t) ? 1 << 18 : 0) |
       (t.type === HalfFloatType ? 2 : 0) |
       (target?.depthBuffer ? 4 : 0) |
       (t.magFilter === NearestFilter ? 8 : 0) |
@@ -44,6 +45,7 @@ function imageFlags(t, target) {
 export class TargetResources {
   #next = 0;
   #identity = 0;
+  #depth = new WeakMap();
   #cache = new WeakMap();
   #sources = new WeakMap();
   #dispose = new Set();
@@ -85,22 +87,48 @@ export class TargetResources {
   attachment(target, counters) {
     validateTarget(target);
     const t = target.texture;
-    const flags = imageFlags(t, target);
+    const count = target.textures.length;
+    const flags = imageFlags(t, target) | ((count - 1) << 16);
     const { width, height } = t.image;
     const record = this.#record(target);
     if (
       record.texture === t &&
+      record.outputs?.length === count &&
+      (count === 1 ||
+        target.textures.every(
+          (v, i) =>
+            record.outputs[i] === v &&
+            record.versions[i] === v.version &&
+            record.sampling[i] === imageFlags(v, target),
+        )) &&
       record.version === t.version &&
       record.flags === flags &&
       record.width === width &&
       record.height === height
     )
       return record;
-    const id = record.id ?? ++this.#next;
-    this.backend.target_image(id, width, height, flags, empty);
-    if (!record.id) record.handles.push(id);
+    if (record.id && record.handles.length !== count)
+      throw Error('Dispose a render target before changing attachment count');
+    const id = record.id ?? this.#next + 1;
+    if (!record.id) {
+      for (let i = 0; i < count; ++i) record.handles.push(++this.#next);
+    }
+    // Only expose a complete attachment set. A failed resize invalidates
+    // previous contents too, since a sibling may already have been replaced.
+    const sampling = target.textures.map((v) => imageFlags(v, target));
+    try {
+      for (let i = count - 1; i >= 0; --i)
+        this.backend.target_image(id + i, width, height, i ? sampling[i] & ~4 : flags, empty);
+    } catch (error) {
+      record.outputs = record.id = undefined;
+      for (const handle of record.handles.splice(0)) this.backend.target_release(handle);
+      throw error;
+    }
+    record.sampling = sampling;
+    record.versions = target.textures.map((v) => v.version);
+    record.outputs = target.textures.slice();
     Object.assign(record, { id, version: t.version, texture: t, flags, width, height });
-    if (counters) counters.transferCalls++;
+    if (counters) counters.transferCalls += count;
     return record;
   }
   #releaseImage(image) {
@@ -108,12 +136,30 @@ export class TargetResources {
     image.variants.delete(image.flags);
     this.backend.target_release(image.id);
   }
+  aliasDepth(texture, target) {
+    texture.image.width = target.width;
+    texture.image.height = target.height;
+    this.#depth.set(texture, { target, owner: texture.renderTarget });
+  }
   sample(texture, counters, patchable) {
+    if (texture?.isDepthTexture) {
+      const { target, owner } = this.#depth.get(texture) ?? {};
+      requireValue(
+        target &&
+          owner &&
+          texture.renderTarget === owner &&
+          owner.depthTexture === texture &&
+          this.#cache.has(target),
+        'depthTexture sampled before rendering',
+      );
+      return this.sample(target.texture, counters, patchable);
+    }
     const t = texture ?? noMap;
     if (t.isRenderTargetTexture) {
       const record = this.#cache.get(t.renderTarget);
-      requireValue(record?.texture === t, 'render target texture sampled before rendering');
-      return record.id;
+      const index = record?.outputs?.indexOf(t) ?? -1;
+      requireValue(index >= 0, 'render target texture sampled before rendering');
+      return record.id + index;
     }
     // TextureLoader publishes a texture before its asynchronous decode.
     // Use the shared empty texel until the real image is ready.
@@ -138,10 +184,16 @@ export class TargetResources {
       // view. In particular a hidden panel can advance more than one revision.
       const patch = patchable && t[rgbaPatch];
       if (
-        patch && this.backend.target_image_patch && (flags & 2048) &&
-        image && image.version + 1 === patch.version && source.version === patch.version &&
-        image.pixels === patch.image && patch.image === t.image &&
-        image.width === width && image.height === height
+        patch &&
+        this.backend.target_image_patch &&
+        flags & 2048 &&
+        image &&
+        image.version + 1 === patch.version &&
+        source.version === patch.version &&
+        image.pixels === patch.image &&
+        patch.image === t.image &&
+        image.width === width &&
+        image.height === height
       ) {
         this.backend.target_image_patch(id, patch.x, patch.y, patch.width, patch.pixels);
         counters.texturePatchUploads++;
@@ -366,12 +418,19 @@ export class TargetResources {
     if (colored) columns.push('instanceColor');
     // The ordinary layout has no per-instance columns. Avoid serializing
     // an empty schema on every draw, still checking for new columns above.
-    const layout = instanced || columns.length
-      ? JSON.stringify([instanced, colored, columns.sort()])
-      : '';
-    const variant = !layout && !target
-      ? flags
-      : [flags, layout, target?.texture.type, target?.texture.colorSpace, target?.samples].join('/');
+    const layout =
+      instanced || columns.length ? JSON.stringify([instanced, colored, columns.sort()]) : '';
+    const variant =
+      !layout && !target
+        ? flags
+        : [
+            flags,
+            layout,
+            target?.texture.type,
+            target?.texture.colorSpace,
+            target?.samples,
+            target?.textures.length,
+          ].join('/');
     const cached = programs.get(variant);
     if (
       cached &&
@@ -401,7 +460,7 @@ export class TargetResources {
     ]);
     let p = this.#programs.get(key);
     if (!p) {
-      p = translateProgram(shader, mesh, columns, !target);
+      p = translateProgram(shader, mesh, columns, !target, target?.textures.length);
       // Reflect once. A flat list avoids allocating Map iterator pairs on
       // every draw. Only the layout is immutable, values are always live.
       p.fields = Array.from(p.uniforms, ([key, field]) => ({ key, ...field }));
