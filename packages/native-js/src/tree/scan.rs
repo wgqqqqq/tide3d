@@ -1,7 +1,7 @@
 //! The native host can visit the actual QuickJS object graph synchronously.
 //! JS references live only for this call. All persistent state is Rust data.
 use rquickjs::{Array, Atom, Exception, Function, Object, Result, Value};
-use std::{cell::Cell, collections::HashMap};
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 use tide3d::transform_tree::{Transform, TransformTree};
 use tide3d_three::behavior;
 
@@ -12,6 +12,8 @@ pub(super) struct Scanner {
     slots: HashMap<u32, usize>,
     topology: u64,
     stamps: Vec<[u64; 2]>,
+    pending: Vec<[Option<Rc<Deferred>>; 2]>,
+    flushed: Rc<Cell<usize>>,
     ready: bool,
     previous: Vec<Transform>,
     // Traversal-ordered (slot, pose handle). A link never keeps its graph alive.
@@ -184,30 +186,49 @@ impl Scanner {
             if self.ids[i].map(f64::from) != node.get::<_, Value>(id.clone())?.as_number() {
                 return Ok(None);
             }
-            let Some(a) = matrices.storage(&node.get(local.clone())?)? else {
-                return Ok(None);
-            };
             let changes = self.tree.matrix_changes(i).unwrap();
             let tags = &mut self.stamps[i];
-            totals.reconcile(
-                self.tree.local(i).unwrap(),
-                changes.local,
-                &mut tags[0],
-                a,
-                &matrices.stamp,
-            )?;
-            // A public local array can run a setter which overwrites or
-            // exposes matrixWorld. Read its storage and serial only now.
-            let Some(b) = matrices.storage(&node.get(world.clone())?)? else {
-                return Ok(None);
-            };
-            totals.reconcile(
-                self.tree.world(i).unwrap(),
-                changes.world,
-                &mut tags[1],
-                b,
-                &matrices.stamp,
-            )?;
+            let pending = &mut self.pending[i];
+            for (j, (key, expected, mask)) in [
+                (&local, self.tree.local(i).unwrap(), changes.local),
+                (&world, self.tree.world(i).unwrap(), changes.world),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                // A pending cell belongs to this private Array until any
+                // consumer reads or replaces it. Coalesce unobserved frames
+                // entirely in Rust, even if the dirty element set changes.
+                if let Some(cell) = &pending[j]
+                    && cell.merge(expected, mask)
+                {
+                    totals.deferred += mask.count_ones() as usize;
+                    continue;
+                }
+                pending[j] = None;
+                // Public writes can run arbitrary setters. Reacquire the
+                // world storage after reconciling the local matrix.
+                let Some(storage) = matrices.storage(&node.get(key.clone())?)? else {
+                    return Ok(None);
+                };
+                if mask != 0
+                    && tags[j] != 0
+                    && storage.1 == Some(tags[j])
+                    && let Some(cell) = Deferred::install(
+                        &storage.0,
+                        &matrices.pull,
+                        &self.flushed,
+                        expected,
+                        mask,
+                    )?
+                {
+                    pending[j] = Some(cell);
+                    totals.deferred += mask.count_ones() as usize;
+                    tags[j] = next_serial(&storage.0, &matrices.stamp)?;
+                } else {
+                    totals.reconcile(expected, mask, &mut tags[j], storage, &matrices.stamp)?;
+                }
+            }
             if node.get::<_, Value>(needs.clone())?.as_bool() != Some(false) {
                 node.set(needs.clone(), false)?;
             }
@@ -245,6 +266,8 @@ impl Scanner {
         out.set("visited", self.tree.visited())?;
         out.set("edits", self.edits.len())?;
         out.set("writes", totals.written)?;
+        out.set("deferred", totals.deferred)?;
+        out.set("flushed", self.flushed.take())?;
         out.set("reads", totals.reads)?;
         out.set("checks", totals.checks)
     }
@@ -395,6 +418,10 @@ impl Scanner {
                 }
             }
         }
+        // A full capture has read every surviving matrix. Removed matrices
+        // retain their own last snapshot through the host callback alone.
+        self.pending.clear();
+        self.pending.resize_with(n, Default::default);
         self.stamps.resize(n, [0; 2]);
         for &slot in self.tree.changed() {
             self.stamps[slot] = [0; 2];
@@ -515,6 +542,7 @@ impl<'js> LocalFields<'js> {
 struct MatrixAccess<'js> {
     private: Atom<'js>,
     stamp: Atom<'js>,
+    pull: Atom<'js>,
     elements: Atom<'js>,
 }
 
@@ -525,6 +553,7 @@ impl<'js> MatrixAccess<'js> {
         Ok(Self {
             private: Atom::from_str(ctx.clone(), "__tideMatrixStorage")?,
             stamp: Atom::from_str(ctx.clone(), "__tideMatrixStamp")?,
+            pull: Atom::from_str(ctx.clone(), "__tidePull")?,
             elements: Atom::from_str(ctx.clone(), "elements")?,
         })
     }
@@ -543,9 +572,80 @@ impl<'js> MatrixAccess<'js> {
     }
 }
 
+fn next_serial<'js>(array: &Array<'js>, stamp: &Atom<'js>) -> Result<u64> {
+    let next = SERIAL.with(|s| {
+        let n = s.get() + 1;
+        s.set(n);
+        n
+    });
+    array.as_object().set(stamp.clone(), next as f64)?;
+    Ok(next)
+}
+
+// The Array owns its pending values, never a JS object, scanner or tree index.
+// A held Matrix4 therefore remains readable after detachment and slot reuse.
+// Reading from a matrix setter must also work while the scanner is borrowed.
+struct Deferred {
+    values: Cell<[f64; 16]>,
+    mask: Cell<u16>,
+}
+
+impl Deferred {
+    fn merge(&self, values: &[f64; 16], mask: u16) -> bool {
+        let before = self.mask.get();
+        if before == 0 {
+            return false;
+        }
+        if mask != 0 {
+            self.values.set(*values);
+            self.mask.set(before | mask);
+        }
+        true
+    }
+
+    fn install<'js>(
+        array: &Array<'js>,
+        pull: &Atom<'js>,
+        flushed: &Rc<Cell<usize>>,
+        values: &[f64; 16],
+        mask: u16,
+    ) -> Result<Option<Rc<Self>>> {
+        // null opts into a first deferral. Ordinary arrays have no such
+        // field, and a consumed array uses false to stay on the eager path.
+        if !array.as_object().get::<_, Value>(pull.clone())?.is_null() {
+            return Ok(None);
+        }
+        let cell = Rc::new(Self {
+            values: Cell::new(*values),
+            mask: Cell::new(mask),
+        });
+        let copy = cell.clone();
+        let flushed = flushed.clone();
+        let callback = crate::bridge_profile::Tree::function(
+            array.ctx().clone(),
+            move |target: Array<'js>| -> Result<()> {
+                let values = copy.values.get();
+                let mut mask = copy.mask.get();
+                let count = mask.count_ones() as usize;
+                while mask != 0 {
+                    let i = mask.trailing_zeros() as usize;
+                    target.set(i, values[i])?;
+                    mask &= mask - 1;
+                }
+                copy.mask.set(0);
+                flushed.set(flushed.get() + count);
+                Ok(())
+            },
+        )?;
+        array.as_object().set(pull.clone(), callback)?;
+        Ok(Some(cell))
+    }
+}
+
 #[derive(Default)]
 struct Totals {
     written: usize,
+    deferred: usize,
     reads: usize,
     checks: usize,
 }
@@ -580,13 +680,7 @@ impl Totals {
             self.written += restore(&a, expected)?;
         }
         if serial.is_some() {
-            let next = SERIAL.with(|s| {
-                let n = s.get() + 1;
-                s.set(n);
-                n
-            });
-            a.as_object().set(stamp.clone(), next as f64)?;
-            *tag = next;
+            *tag = next_serial(&a, stamp)?;
         }
         Ok(())
     }

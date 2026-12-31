@@ -181,6 +181,10 @@ impl FrameIndex {
         let shadow = self.views.get(1);
         let consecutive = previous.and_then(|n| n.checked_add(1)) == Some(world.publication);
         let same = previous == Some(world.publication);
+        if reuse && same {
+            self.publication = previous;
+            return Some(Vec::new());
+        }
         self.spheres.resize(members.len(), [0.; 4]);
         let classify = |index: usize, member: &FrameMember| {
             let slot = member.id as usize;
@@ -230,8 +234,11 @@ impl FrameIndex {
                     self.dirty.push(index);
                 }
             }
-            self.dirty.sort_unstable();
-            self.dirty.dedup();
+            // Each member belongs to one slot. The tree yields each slot
+            // once, even when several parents and children moved together.
+            if !self.dirty.is_sorted() {
+                self.dirty.sort_unstable();
+            }
             update_indices(members, limit, self.dirty.iter().copied(), classify)?
         } else {
             update_indices(members, limit, 0..members.len(), classify)?

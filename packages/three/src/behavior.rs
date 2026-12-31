@@ -6,17 +6,13 @@ use wasm_bindgen::prelude::*;
 
 const LIMIT: usize = 1_000_000;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod poses;
-#[cfg(not(target_arch = "wasm32"))]
 pub use poses::pose;
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct BehaviorGraph {
     graph: tide3d::BehaviorGraph,
-    #[cfg(not(target_arch = "wasm32"))]
     output_count: usize,
-    #[cfg(not(target_arch = "wasm32"))]
     poses: Option<poses::Bindings>,
 }
 
@@ -34,16 +30,13 @@ impl BehaviorGraph {
         let nodes = outputs.iter().map(|&i| i as usize).collect();
         Ok(Self {
             graph: tide3d::BehaviorGraph::new(ops, nodes, input_count)?,
-            #[cfg(not(target_arch = "wasm32"))]
             output_count: outputs.len(),
-            #[cfg(not(target_arch = "wasm32"))]
             poses: None,
         })
     }
 
     /// Register native destinations before the first publication. No output
     /// can change destination while the graph is live.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn configure_poses(&mut self, rows: &[f64]) -> Result<Vec<u32>, &'static str> {
         if self.poses.is_some() || self.graph.output(0).is_some() {
             return Err("Cannot reconfigure a live behavior graph");
@@ -54,7 +47,6 @@ impl BehaviorGraph {
     }
 
     /// A snapshot for an explicit script read. Only this graph's handles are valid.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn read_pose(&self, id: u32) -> Option<[f64; 13]> {
         self.poses.as_ref()?.read(id)
     }
@@ -62,11 +54,44 @@ impl BehaviorGraph {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl BehaviorGraph {
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = configurePoses)]
+    pub fn web_configure_poses(&mut self, rows: &[f64]) -> Result<Vec<u32>, JsValue> {
+        self.configure_poses(rows).map_err(JsValue::from_str)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = readPose)]
+    pub fn web_read_pose(&self, id: u32) -> Result<Vec<f64>, JsValue> {
+        self.read_pose(id)
+            .map(|values| values.to_vec())
+            .ok_or_else(|| JsValue::from_str("Invalid behavior pose handle"))
+    }
+
+    /// One bulk copy into reusable JS storage per observed graph revision.
+    /// No view into Wasm memory escapes this call or survives memory.grow.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = writePoseMatrices)]
+    pub fn write_pose_matrices(
+        &mut self,
+        output: &web_sys::js_sys::Float64Array,
+    ) -> Result<(), JsValue> {
+        let poses = self
+            .poses
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str("Missing behavior poses"))?;
+        let matrices = poses.matrices();
+        if output.length() as usize != matrices.len() {
+            return Err(JsValue::from_str("Invalid behavior matrix storage"));
+        }
+        output.copy_from(matrices);
+        Ok(())
+    }
+
     /// v1 streams all changes. v2 adds a count of changes consumed in
     /// Rust and streams only residual (output index, value) pairs.
     pub fn update(&mut self, time: f64, inputs: &[f64]) -> Result<Vec<f64>, String> {
         let result = self.graph.update(time, inputs)?;
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(poses) = &mut self.poses {
             return Ok(poses.publish(result));
         }

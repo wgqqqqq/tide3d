@@ -311,7 +311,7 @@ test('releasing a replaced position cannot unlock a different vector', async () 
   animation.dispose();
 });
 
-test('transform uses Wasm and ordinary setters on Web, driving just the requested channels', () => {
+test('non-XYZ transform uses ordinary Web setters, driving just the requested channels', () => {
   const node = new Group();
   node.position.set(3, 2, 1);
   node.rotation.set(0.3, -0.2, 0.15, 'ZYX');
@@ -498,4 +498,79 @@ test('a direct pose survives mixed publication and retires on residual setter fa
   assert.equal(node.position.x, 4);
   assert.ok(!('__tidePose' in node));
   node.position.x = 5;
+});
+
+test('Web publishes one retained local matrix batch per observed revision with no TRS reads', async (t) => {
+  const { updateWebWorld } = await import('./pose-matrices.js');
+  const write = t.mock.method(BehaviorGraph.prototype, 'writePoseMatrices');
+  const read = t.mock.method(BehaviorGraph.prototype, 'readPose');
+  const root = new Group(), branch = new Group(), a = new Mesh(), b = new Group();
+  root.add(a, branch);
+  branch.add(b);
+  branch.position.x = 7;
+  const original = a.updateMatrix;
+  const alias = a.position;
+  const elements = a.matrix.elements;
+  const graph = new SceneBehavior(({ time, transform }) => {
+    transform(a, { position: { x: time } });
+    transform(b, { rotation: { y: time }, position: { x: time }, scale: { z: -2 } });
+  });
+  assert.equal(graph.directPoses, 2);
+  const draw = () => {
+    const stats = { poseResolved: 0, poseChanged: 0, poseMatrixBytes: 0 };
+    updateWebWorld(root, stats);
+    return stats;
+  };
+  graph.update(0.2);
+  graph.update(1.5);
+  assert.equal(write.mock.callCount(), 0);
+  assert.deepEqual(draw(), { poseResolved: 2, poseChanged: 2, poseMatrixBytes: 256 });
+  assert.equal(write.mock.callCount(), 1);
+  assert.equal(read.mock.callCount(), 0);
+  assert.strictEqual(elements, a.matrix.elements);
+  assert.equal(elements[12], 1.5);
+  assert.equal(b.matrixWorld.elements[12], 8.5);
+  assert.equal(b.matrix.elements[6], 0);
+  assert(Math.abs(b.matrix.elements[10] + 2 * Math.cos(1.5)) < 1e-13);
+  assert.deepEqual(draw(), { poseResolved: 2, poseChanged: 0, poseMatrixBytes: 0 });
+  elements[12] = 99;
+  assert.equal(draw().poseChanged, 1);
+  assert.equal(elements[12], 1.5);
+  branch.add(a);
+  graph.update(0.25);
+  assert.equal(a.getWorldPosition(new Vector3()).x, 7.25);
+  assert.equal(draw().poseMatrixBytes, 0);
+  assert.equal(write.mock.callCount(), 2);
+  assert.equal(read.mock.callCount(), 0);
+  assert.equal(alias.x, 0.25);
+  assert.equal(graph.poseReads, 1);
+  assert.throws(() => { alias.z = 42; }, /TIDE_TRANSFORM_OWNER/);
+  graph.dispose();
+  assert.strictEqual(a.updateMatrix, original);
+  assert.strictEqual(alias, a.position);
+  alias.x = 1;
+  assert.equal(draw().poseResolved, 0);
+  assert.equal(a.matrixWorld.elements[12], 8);
+});
+
+test('Web leaves manual, pivoted and custom local composition under script control', () => {
+  const manual = new Group(), pivot = new Group(), custom = new Group(), ordinary = new Group();
+  manual.matrixAutoUpdate = false;
+  pivot.pivot = new Vector3(2, 1, 0);
+  let calls = 0;
+  custom.updateMatrix = function () { calls++; Group.prototype.updateMatrix.call(this); };
+  const graph = new SceneBehavior(({ time, transform }) => {
+    for (const node of [manual, pivot, custom, ordinary]) transform(node, { position: { x: time } });
+  });
+  graph.update(3);
+  assert.equal(graph.directPoses, 1);
+  assert.equal(graph.directChanges, 1);
+  custom.updateMatrixWorld();
+  assert.equal(calls, 1);
+  assert.equal(custom.matrixWorld.elements[12], 3);
+  assert.equal(manual.matrix.elements[12], 0);
+  assert.equal(manual.position.x, 3);
+  assert.equal(pivot.position.x, 3);
+  assert.equal(graph.poseReads, 0);
+  graph.dispose();
 });

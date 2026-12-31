@@ -18,6 +18,50 @@ enum Consumer {
     Output(usize),
 }
 
+/// Nodes are already in topological order. Keep one heap entry per nonempty
+/// block and consume the lowest set bit first. A newly scheduled successor
+/// can share the current block, but cannot precede the node that scheduled it.
+/// Sparse graphs never walk the gaps between blocks.
+struct Pending {
+    blocks: BinaryHeap<Reverse<usize>>,
+    bits: Vec<u64>,
+}
+
+impl Pending {
+    fn new(len: usize) -> Self {
+        Self {
+            blocks: BinaryHeap::new(),
+            bits: vec![0; len.div_ceil(64)],
+        }
+    }
+
+    fn insert(&mut self, node: usize) {
+        let block = node / 64;
+        let word = &mut self.bits[block];
+        if *word == 0 {
+            self.blocks.push(Reverse(block));
+        }
+        *word |= 1 << (node % 64);
+    }
+
+    fn pop(&mut self) -> Option<usize> {
+        let &Reverse(block) = self.blocks.peek()?;
+        let word = &mut self.bits[block];
+        let bit = word.trailing_zeros() as usize;
+        *word &= *word - 1;
+        if *word == 0 {
+            self.blocks.pop();
+        }
+        Some(block * 64 + bit)
+    }
+
+    fn clear(&mut self) {
+        for Reverse(block) in self.blocks.drain() {
+            self.bits[block] = 0;
+        }
+    }
+}
+
 /// An immutable scalar program with cached results and reverse dependencies.
 /// Each update reads all inputs, evaluates only invalidated expressions and
 /// reports changed outputs. Drop this graph to release all associated state.
@@ -40,8 +84,7 @@ pub struct BehaviorGraph {
     consumers: Vec<Vec<Consumer>>,
     values: Vec<[f64; 1]>,
     initialized: bool,
-    queue: BinaryHeap<Reverse<usize>>,
-    queued: Vec<bool>,
+    queue: Pending,
     undo: Vec<(usize, f64)>,
     changes: Vec<(usize, f64)>,
 }
@@ -77,14 +120,13 @@ impl BehaviorGraph {
             .collect();
         Ok(Self {
             values: vec![[0.]; ops.len()],
-            queued: vec![false; ops.len()],
+            queue: Pending::new(ops.len()),
             ops,
             outputs,
             input_count,
             sources,
             consumers,
             initialized: false,
-            queue: BinaryHeap::new(),
             undo: Vec::new(),
             changes: Vec::new(),
         })
@@ -141,21 +183,18 @@ impl BehaviorGraph {
         for &(node, column) in &self.sources {
             let next = column.map_or(time, |c| inputs[c]);
             if next.to_bits() != self.values[node][0].to_bits() {
-                self.queue.push(Reverse(node));
+                self.queue.insert(node);
             }
         }
         let mut evaluated_nodes = 0;
-        while let Some(Reverse(i)) = self.queue.pop() {
-            self.queued[i] = false;
+        while let Some(i) = self.queue.pop() {
             evaluated_nodes += 1;
             let [value] = self.ops[i].evaluate(&self.values, time, |c| [inputs[c]]);
             if !value.is_finite() {
                 for (node, previous) in self.undo.drain(..) {
                     self.values[node] = [previous];
                 }
-                for Reverse(node) in self.queue.drain() {
-                    self.queued[node] = false;
-                }
+                self.queue.clear();
                 return Err("Non-finite behavior result");
             }
             let [old] = self.values[i];
@@ -166,11 +205,7 @@ impl BehaviorGraph {
             self.values[i] = [value];
             for &target in &self.consumers[i] {
                 match target {
-                    Consumer::Node(j) if !self.queued[j] => {
-                        self.queued[j] = true;
-                        self.queue.push(Reverse(j));
-                    }
-                    Consumer::Node(_) => {}
+                    Consumer::Node(j) => self.queue.insert(j),
                     Consumer::Output(index) => self.changes.push((index, value)),
                 }
             }
@@ -188,6 +223,30 @@ impl BehaviorGraph {
 mod tests {
     use super::*;
     use crate::{TransformOp::*, TransformProgram};
+
+    #[test]
+    fn dirty_blocks_merge_fanout_and_clear_all_work_after_failure() {
+        // Branches converge across 64-node boundaries. An early error must
+        // leave neither pending bits nor partially evaluated values behind.
+        let mut ops = vec![Time, Input(0), Sqrt(1)];
+        let mut outputs = Vec::new();
+        for _ in 0..256 {
+            let k = ops.len();
+            ops.extend([Add(0, 1), Add(k, 2)]);
+            outputs.push(k + 1);
+        }
+        outputs.reverse();
+        let mut graph = BehaviorGraph::new(ops, outputs, 1).unwrap();
+        graph.update(0., &[1.]).unwrap();
+        assert!(graph.update(1., &[-1.]).is_err());
+        assert_eq!(graph.output(255), Some(2.));
+        assert_eq!(graph.update(0., &[1.]).unwrap().evaluated_nodes, 0);
+        let result = graph.update(1., &[4.]).unwrap();
+        assert_eq!(result.evaluated_nodes, 515);
+        assert_eq!(result.changes.len(), 256);
+        assert!(result.changes.iter().copied().eq((0..256).map(|i| (i, 7.))));
+        assert_eq!(graph.update(2., &[4.]).unwrap().evaluated_nodes, 513);
+    }
 
     #[test]
     fn sparse_inputs_skip_idle_chains_and_unchanged_intermediates() {

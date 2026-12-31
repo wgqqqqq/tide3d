@@ -3,7 +3,9 @@
 // object and permanently switch back to a normal property on read or write.
 function exposeElements(data) {
   this.__tideHandle?.expose();
-  this.__tideMatrixStorage = null;
+  // A direct elements replacement also retires the scanner's pending cell.
+  if (this.__tideMatrixRaw?.__tidePull) matrixStorage.call(this);
+  this.__tideMatrixRaw = null;
   Object.defineProperty(this, 'elements', {
     enumerable: true,
     configurable: true,
@@ -16,10 +18,29 @@ function readElements() {
   exposeElements.call(this, data);
   return data;
 }
+// Internal readers (lighting, skinning, copies) and public .elements observe
+// the same Array. An isolated internal read (for example, inspecting winding
+// while capturing a draw layout) need not force eager writes for the entire
+// animation. A second pull makes the private reader eager. Public .elements
+// exposure always bypasses this policy immediately.
+function matrixStorage() {
+  const data = this.__tideMatrixRaw;
+  if (data?.__tidePull) {
+    data.__tidePull(data);
+    if (data.__tidePulled) data.__tidePull = false;
+    else {
+      Object.defineProperty(data, '__tidePulled', { value: true });
+      data.__tidePull = null;
+    }
+  }
+  return data;
+}
 function watchElements(matrix) {
   const elements = matrix.elements;
   Object.defineProperty(elements, '__tideMatrixStamp', { writable: true, value: 0 });
-  Object.defineProperty(matrix, '__tideMatrixStorage', { writable: true, value: elements });
+  Object.defineProperty(elements, '__tidePull', { writable: true, value: null });
+  Object.defineProperty(matrix, '__tideMatrixRaw', { writable: true, value: elements });
+  Object.defineProperty(matrix, '__tideMatrixStorage', { get: matrixStorage });
   Object.defineProperty(matrix, 'elements', {
     enumerable: true,
     configurable: true,
@@ -162,7 +183,7 @@ export function nativeTreeCore(source, { sharedFields = true, lazyMatrices = tru
   const end = at + target.length;
   return (
     trackInternalWrites(source.slice(0, begin)) +
-    [exposeElements, readElements, watchElements].join('\n') +
+    [exposeElements, readElements, matrixStorage, watchElements].join('\n') +
     '\n' +
     source.slice(begin, end) +
     '\nif (globalThis.__native?.createTransformTree) { watchElements(this.matrix); watchElements(this.matrixWorld); }\n' +

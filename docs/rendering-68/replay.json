@@ -1,0 +1,576 @@
+{
+  "engineId": "87a6e1d435550df6b0be95c442b0693d32e5defc7fb43915c8ea2a2ca7ba1a0e",
+  "buildId": "73f8b302e8ebb5f3823208a27769ac3e9cecfb79f592837c63e4474a4a2810b4",
+  "routes": {
+    "replay": {
+      "ticks": 392,
+      "hosts": {
+        "macos": {
+          "backend": "Metal",
+          "frames": 392,
+          "passesPerFrame": 5,
+          "cameraSamples": 4,
+          "cpu": {
+            "p50": 1.2,
+            "p95": 3.731
+          },
+          "completion": {
+            "p50": 2.462,
+            "p95": 7.095
+          },
+          "draws": 39,
+          "triangles": 26792
+        },
+        "web": {
+          "backend": "WebGPU",
+          "frames": 392,
+          "passesPerFrame": 5,
+          "cameraSamples": 4,
+          "cpu": {
+            "p50": 0.6,
+            "p95": 1
+          },
+          "completion": {
+            "p50": 3,
+            "p95": 5.3
+          },
+          "draws": 39,
+          "triangles": 26792
+        }
+      },
+      "state": {
+        "100": {
+          "age": 100,
+          "cargo": 0,
+          "delivered": [],
+          "fault": 0,
+          "fixed": false,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 45,
+          "sparks": 50,
+          "surges": 0,
+          "ticksLeft": 1520,
+          "x": -5.999999999999995,
+          "yaw": 1.5707963267948966,
+          "z": -2.414735078559716e-15
+        },
+        "160": {
+          "age": 160,
+          "cargo": -1,
+          "delivered": [
+            0
+          ],
+          "fault": 180,
+          "fixed": false,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 48,
+          "surges": 0,
+          "ticksLeft": 1460,
+          "x": 6.38378239159465e-16,
+          "yaw": -1.5707963267948966,
+          "z": -2.414735078559716e-15
+        },
+        "210": {
+          "age": 210,
+          "cargo": 1,
+          "delivered": [
+            0
+          ],
+          "fault": 130,
+          "fixed": false,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 32,
+          "surges": 0,
+          "ticksLeft": 1410,
+          "x": 6.38378239159465e-16,
+          "yaw": 0,
+          "z": -5.000000000000001
+        },
+        "217": {
+          "age": 217,
+          "cargo": 1,
+          "delivered": [
+            0
+          ],
+          "fault": 123,
+          "fixed": false,
+          "hits": 2,
+          "lastHit": 6,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 75,
+          "sparks": 50,
+          "surges": 1,
+          "ticksLeft": 1043,
+          "x": 6.38378239159465e-16,
+          "yaw": -3.141592653589793,
+          "z": -4.300000000000003
+        },
+        "260": {
+          "age": 260,
+          "cargo": -1,
+          "delivered": [
+            0,
+            1
+          ],
+          "fault": 80,
+          "fixed": false,
+          "hits": 2,
+          "lastHit": 6,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 32,
+          "sparks": 66,
+          "surges": 1,
+          "ticksLeft": 1000,
+          "x": 6.38378239159465e-16,
+          "yaw": -3.141592653589793,
+          "z": -1.915134717478395e-15
+        },
+        "320": {
+          "age": 320,
+          "cargo": 2,
+          "delivered": [
+            0,
+            1
+          ],
+          "fault": 20,
+          "fixed": false,
+          "hits": 2,
+          "lastHit": 6,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 32,
+          "surges": 1,
+          "ticksLeft": 940,
+          "x": 5.999999999999996,
+          "yaw": -1.5707963267948966,
+          "z": -1.915134717478395e-15
+        },
+        "339": {
+          "age": 339,
+          "cargo": 2,
+          "delivered": [
+            0,
+            1
+          ],
+          "fault": 1,
+          "fixed": false,
+          "hits": 3,
+          "lastHit": 6,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 75,
+          "sparks": 50,
+          "surges": 2,
+          "ticksLeft": 561,
+          "x": 4.100000000000002,
+          "yaw": 1.5707963267948966,
+          "z": -1.915134717478395e-15
+        },
+        "340": {
+          "age": 340,
+          "cargo": 2,
+          "delivered": [
+            0,
+            1
+          ],
+          "fault": 0,
+          "fixed": false,
+          "hits": 3,
+          "lastHit": 6,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 74,
+          "sparks": 50,
+          "surges": 2,
+          "ticksLeft": 560,
+          "x": 4.000000000000003,
+          "yaw": 1.5707963267948966,
+          "z": -1.915134717478395e-15
+        },
+        "380": {
+          "age": 380,
+          "cargo": -1,
+          "delivered": [
+            0,
+            1,
+            2
+          ],
+          "fault": 0,
+          "fixed": false,
+          "hits": 3,
+          "lastHit": 6,
+          "phase": "won",
+          "repair": 0,
+          "shield": 34,
+          "sparks": 114,
+          "surges": 2,
+          "ticksLeft": 520,
+          "x": 1.3877787807814454e-16,
+          "yaw": 1.5707963267948966,
+          "z": -1.915134717478395e-15
+        }
+      },
+      "drift": {
+        "count": 3,
+        "max": 3.944304526105059e-31,
+        "path": "checkpoints.100.z"
+      },
+      "image": {
+        "mae": 0,
+        "changed": 0,
+        "peak": 0,
+        "over16": 0
+      }
+    },
+    "repair": {
+      "ticks": 482,
+      "hosts": {
+        "macos": {
+          "backend": "Metal",
+          "frames": 482,
+          "passesPerFrame": 5,
+          "cameraSamples": 4,
+          "cpu": {
+            "p50": 1.846,
+            "p95": 3.977
+          },
+          "completion": {
+            "p50": 3.688,
+            "p95": 8.026
+          },
+          "draws": 39,
+          "triangles": 26792
+        },
+        "web": {
+          "backend": "WebGPU",
+          "frames": 482,
+          "passesPerFrame": 5,
+          "cameraSamples": 4,
+          "cpu": {
+            "p50": 0.6,
+            "p95": 1
+          },
+          "completion": {
+            "p50": 3.1,
+            "p95": 5.5
+          },
+          "draws": 39,
+          "triangles": 26792
+        }
+      },
+      "state": {
+        "161": {
+          "age": 161,
+          "cargo": -1,
+          "delivered": [
+            0
+          ],
+          "fault": 180,
+          "fixed": false,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 89,
+          "shield": 0,
+          "sparks": 48,
+          "surges": 0,
+          "ticksLeft": 1459,
+          "x": 6.38378239159465e-16,
+          "yaw": -1.5707963267948966,
+          "z": -2.414735078559716e-15
+        },
+        "201": {
+          "age": 201,
+          "cargo": -1,
+          "delivered": [
+            0
+          ],
+          "fault": 180,
+          "fixed": false,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 49,
+          "shield": 0,
+          "sparks": 48,
+          "surges": 0,
+          "ticksLeft": 1419,
+          "x": 6.38378239159465e-16,
+          "yaw": -1.5707963267948966,
+          "z": -2.414735078559716e-15
+        },
+        "250": {
+          "age": 250,
+          "cargo": -1,
+          "delivered": [
+            0
+          ],
+          "fault": 0,
+          "fixed": true,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 64,
+          "surges": 0,
+          "ticksLeft": 1370,
+          "x": 6.38378239159465e-16,
+          "yaw": -1.5707963267948966,
+          "z": -2.414735078559716e-15
+        },
+        "251": {
+          "age": 251,
+          "cargo": -1,
+          "delivered": [
+            0
+          ],
+          "fault": 0,
+          "fixed": true,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 64,
+          "surges": 0,
+          "ticksLeft": 1369,
+          "x": 6.38378239159465e-16,
+          "yaw": 0,
+          "z": -0.10000000000000242
+        },
+        "300": {
+          "age": 300,
+          "cargo": 1,
+          "delivered": [
+            0
+          ],
+          "fault": 0,
+          "fixed": true,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 32,
+          "surges": 0,
+          "ticksLeft": 1320,
+          "x": 6.38378239159465e-16,
+          "yaw": 0,
+          "z": -5.000000000000001
+        },
+        "350": {
+          "age": 350,
+          "cargo": -1,
+          "delivered": [
+            0,
+            1
+          ],
+          "fault": 0,
+          "fixed": true,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 48,
+          "surges": 0,
+          "ticksLeft": 1270,
+          "x": 6.38378239159465e-16,
+          "yaw": -3.141592653589793,
+          "z": -1.915134717478395e-15
+        },
+        "410": {
+          "age": 410,
+          "cargo": 2,
+          "delivered": [
+            0,
+            1
+          ],
+          "fault": 0,
+          "fixed": true,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 32,
+          "surges": 0,
+          "ticksLeft": 1210,
+          "x": 5.999999999999996,
+          "yaw": -1.5707963267948966,
+          "z": -1.915134717478395e-15
+        },
+        "470": {
+          "age": 470,
+          "cargo": -1,
+          "delivered": [
+            0,
+            1,
+            2
+          ],
+          "fault": 0,
+          "fixed": true,
+          "hits": 1,
+          "lastHit": 3,
+          "phase": "won",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 96,
+          "surges": 0,
+          "ticksLeft": 1150,
+          "x": 1.3877787807814454e-16,
+          "yaw": 1.5707963267948966,
+          "z": -1.915134717478395e-15
+        }
+      },
+      "drift": {
+        "count": 4,
+        "max": 3.944304526105059e-31,
+        "path": "checkpoints.161.z"
+      },
+      "image": {
+        "mae": 0.0000013,
+        "changed": 1,
+        "peak": 1,
+        "over16": 0
+      }
+    },
+    "timeout": {
+      "ticks": 1811,
+      "hosts": {
+        "macos": {
+          "backend": "Metal",
+          "frames": 1811,
+          "passesPerFrame": 5,
+          "cameraSamples": 4,
+          "cpu": {
+            "p50": 1.58,
+            "p95": 3.515
+          },
+          "completion": {
+            "p50": 4.353,
+            "p95": 6.848
+          },
+          "draws": 39,
+          "triangles": 26032
+        },
+        "web": {
+          "backend": "WebGPU",
+          "frames": 1811,
+          "passesPerFrame": 5,
+          "cameraSamples": 4,
+          "cpu": {
+            "p50": 0.5,
+            "p95": 0.8
+          },
+          "completion": {
+            "p50": 3,
+            "p95": 4.8
+          },
+          "draws": 39,
+          "triangles": 26032
+        }
+      },
+      "state": {
+        "42": {
+          "age": 42,
+          "cargo": -1,
+          "delivered": [],
+          "fault": 0,
+          "fixed": false,
+          "hits": 0,
+          "lastHit": 0,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 0,
+          "surges": 0,
+          "ticksLeft": 1758,
+          "x": 0,
+          "yaw": 0,
+          "z": -2.414735078559716e-15
+        },
+        "1799": {
+          "age": 1799,
+          "cargo": -1,
+          "delivered": [],
+          "fault": 0,
+          "fixed": false,
+          "hits": 0,
+          "lastHit": 0,
+          "phase": "flight",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 0,
+          "surges": 0,
+          "ticksLeft": 1,
+          "x": 0,
+          "yaw": 0,
+          "z": -2.414735078559716e-15
+        },
+        "1800": {
+          "age": 1800,
+          "cargo": -1,
+          "delivered": [],
+          "fault": 0,
+          "fixed": false,
+          "hits": 0,
+          "lastHit": 0,
+          "phase": "lost",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 0,
+          "surges": 0,
+          "ticksLeft": 0,
+          "x": 0,
+          "yaw": 0,
+          "z": -2.414735078559716e-15
+        },
+        "1810": {
+          "age": 0,
+          "cargo": -1,
+          "delivered": [],
+          "fault": 0,
+          "fixed": false,
+          "hits": 0,
+          "lastHit": 0,
+          "phase": "ready",
+          "repair": 0,
+          "shield": 0,
+          "sparks": 0,
+          "surges": 0,
+          "ticksLeft": 1800,
+          "x": 0,
+          "yaw": 0,
+          "z": 4
+        }
+      },
+      "drift": {
+        "count": 3,
+        "max": 3.944304526105059e-31,
+        "path": "checkpoints.42.z"
+      },
+      "image": {
+        "mae": 0,
+        "changed": 0,
+        "peak": 0,
+        "over16": 0
+      }
+    }
+  }
+}

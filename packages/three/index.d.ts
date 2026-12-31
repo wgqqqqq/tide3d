@@ -65,7 +65,7 @@ export class SceneBehavior {
   readonly backend: 'rust';
   /** Scalar nodes evaluated by the last successful update. */
   readonly evaluatedNodes: number;
-  /** Number of poses currently linked directly to the native transform tree. */
+  /** Number of local transforms currently owned by Rust on this host. */
   readonly directPoses: number;
   /** Changed channels retained in Rust by the last successful update. */
   readonly directChanges: number;
@@ -265,9 +265,15 @@ export interface TideFrameInfo {
   readonly matrixChecks: number;
   /** JS matrix elements read back by native transform synchronization. */
   readonly matrixReads: number;
-  /** Local transforms consumed from Rust behavior poses by the native tree. */
+  /** Private matrix elements deferred on this scene tree update. */
+  readonly matrixDeferred: number;
+  /** Elements published on demand since the last tree report. */
+  readonly matrixFlushed: number;
+  /** Local matrix bytes copied in bulk from the Wasm behavior graph in this pass. */
+  readonly poseMatrixBytes: number;
+  /** Local transforms consumed from retained Rust behavior poses. */
   readonly poseResolved: number;
-  /** Consumed poses that changed a local transform or its parent. */
+  /** Changed pose slots on native, or local matrices restored during Web traversal. */
   readonly poseChanged: number;
   readonly matrixVisited: number;
   readonly worldBatches: number;

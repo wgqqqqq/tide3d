@@ -116,8 +116,11 @@ export class WorldDraws {
     if (!reuse)
       for (let i = 0, j = 0; i < n; i++, j += 4) {
         const o = list[i];
-        if (!o.matrixWorld.__tideMatrixStorage?.__tideMatrixStamp || o.id !== o.id >>> 0)
-          return false;
+        // Native draws consume the tree's world matrix. Check ownership
+        // only, without pulling pending elements into a JS array.
+        const world = o.matrixWorld;
+        const storage = world.__tideMatrixRaw ?? world.__tideMatrixStorage;
+        if (!storage?.__tideMatrixStamp || o.id !== o.id >>> 0) return false;
         const c = batch.white ? null : (batch.override ?? o.material).color;
         const r = c ? c.r : 1,
           g = c ? c.g : 1,

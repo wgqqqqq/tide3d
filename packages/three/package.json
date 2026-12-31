@@ -50,6 +50,7 @@
     "instances.js",
     "scene-behavior.js",
     "scene-behavior-poses.js",
+    "pose-matrices.js",
     "scalar-program.js",
     "transform-batch.js",
     "transform-queries.js",

@@ -27,14 +27,7 @@ pub fn pose(id: u32) -> Option<Transform> {
         let (&first, graph) = graphs.range(..=id).next_back()?;
         let rows = graph.upgrade()?;
         let rows = rows.borrow();
-        let [x, y, z, _, _, _, sx, sy, sz, qx, qy, qz, qw] =
-            rows.get((id - first) as usize)?.values;
-        Some(Transform {
-            parent: None,
-            translation: [x, y, z],
-            quaternion: [qx, qy, qz, qw],
-            scale: [sx, sy, sz],
-        })
+        Some(rows.get((id - first) as usize)?.transform())
     })
 }
 
@@ -46,6 +39,16 @@ struct Pose {
 }
 
 impl Pose {
+    fn transform(&self) -> Transform {
+        let [x, y, z, _, _, _, sx, sy, sz, qx, qy, qz, qw] = self.values;
+        Transform {
+            parent: None,
+            translation: [x, y, z],
+            quaternion: [qx, qy, qz, qw],
+            scale: [sx, sy, sz],
+        }
+    }
+
     fn compose_rotation(&mut self) {
         // Match the operation order of Quaternion.setFromEuler (XYZ).
         let [_, _, _, x, y, z, ..] = self.values;
@@ -67,6 +70,8 @@ pub(super) struct Bindings {
     // For each output, its one pose component or None for ordinary JS setters.
     destinations: Vec<Option<(usize, usize)>>,
     rotations: Vec<usize>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    matrices: Vec<f64>,
 }
 
 impl Bindings {
@@ -112,9 +117,29 @@ impl Bindings {
                 rows,
                 destinations,
                 rotations: Vec::new(),
+                #[cfg(any(target_arch = "wasm32", test))]
+                matrices: Vec::new(),
             },
             ids,
         ))
+    }
+
+    // The Web renderer traverses Object3D parents and consumes local matrices.
+    // All matrix composition shares the native TransformTree implementation.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub fn matrices(&mut self) -> &[f64] {
+        let poses = self.rows.borrow();
+        self.matrices.resize(poses.len() * 16, 0.);
+        for (dst, pose) in self
+            .matrices
+            .as_chunks_mut::<16>()
+            .0
+            .iter_mut()
+            .zip(poses.iter())
+        {
+            *dst = pose.transform().local();
+        }
+        &self.matrices
     }
 
     pub fn read(&self, id: u32) -> Option<[f64; 13]> {
@@ -167,6 +192,24 @@ mod tests {
         1., 2., 3., 0.1, 0.2, 0.3, 4., 5., 6., 0., 1., 0., 0., -1., -1., -1., -1., -1., -1., -1.,
         -1., -1.,
     ];
+
+    #[test]
+    fn matrix_batch_uses_same_local_values_after_skipped_updates() {
+        let mut graph = BehaviorGraph::new(PROGRAM, &[0, 1]).unwrap();
+        let mut a = BASE;
+        let mut b = BASE;
+        a[13] = 0.;
+        b[17] = 1.;
+        let ids = graph.configure_poses(&[a, b].concat()).unwrap();
+        for t in [2., 3., 0.45] {
+            graph.update(t, &[t * 2.]).unwrap();
+        }
+        let matrices = graph.poses.as_mut().unwrap().matrices();
+        assert_eq!(matrices.len(), 32);
+        for (i, id) in ids.into_iter().enumerate() {
+            assert_eq!(matrices[i * 16..][..16], pose(id).unwrap().local());
+        }
+    }
 
     #[test]
     fn direct_pose_uses_only_committed_outputs_and_preserves_unbound_fields() {

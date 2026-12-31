@@ -9,6 +9,7 @@ import { run, engineId } from '../../agent/host.mjs';
 import { hash } from '../../agent/archive.mjs';
 import { pipelineCosts } from '../../agent/frame-costs.mjs';
 import { comparePresentation, fourWay } from './execution-parity.mjs';
+import { scenes } from './execution-scenes.mjs';
 import { summary } from '../../compare/frame-metrics.mjs';
 
 const [out = 'target/r59/abc', host = 'macos', quality = 'bloom'] = process.argv.slice(2);
@@ -20,15 +21,17 @@ const comparePoses = option === '--poses';
 if (comparePoses) assert.equal(host, 'macos');
 const cameraOnly = option === '--camera', release = option === '--ad' || comparePoses;
 const withBehavior = option === '--abcd' || release;
-const entry = withBehavior ? 'tools/three/reference/orbit-execution.js' : 'examples/orbit-foundry/main.ts';
+const scene = process.argv[6] ?? 'orbit';
+const workloadScene = scenes[scene];
+assert(workloadScene && (withBehavior || scene === 'orbit'));
+const entry = withBehavior ? workloadScene.entry : 'examples/orbit-foundry/main.ts';
 const { bundle, buildId } = await bundleGame(entry, {
   before: ['tools/agent/seed.js', 'tools/agent/state-tape.js'],
   after: ['tools/agent/abc.js'],
 });
-const input = await readFile('examples/orbit-foundry/repair.json');
+const input = await readFile(workloadScene.input);
 const direct = quality === 'direct';
-const frames = 482,
-  warmup = 30;
+const { frames, warmup, poses, channels, samples: sampleFrames } = workloadScene;
 const cfg = {
   bundle,
   host,
@@ -43,10 +46,9 @@ const cfg = {
   frameCosts: true,
   direct,
 };
-const sampleFrames = [1, 100, 161, 201, 250, 300, 410, 470, 482];
 const modes = { A: {}, C: { frameTape: true } };
 const report = {
-  engineId: engineId(),
+  scene, engineId: engineId(),
   buildId,
   input: hash(input),
   host,
@@ -90,8 +92,8 @@ if (!cameraOnly) {
     const native = await record(true);
     assert.equal(recording.behavior, undefined);
     assert.equal(native.behavior.updates, frames + 1); // initial pose plus one update per tick
-    assert.equal(native.behavior.initialWrites, 23);
-    assert(native.behavior.evaluated > 0 && native.behavior.writes > 23);
+    assert.equal(native.behavior.initialWrites, channels);
+    assert(native.behavior.evaluated > 0 && native.behavior.writes > channels);
     assert(snapshot.length > 0);
     assert.equal(recording.states.length, frames);
     for (let i = 0; i < frames; ++i)
@@ -105,7 +107,7 @@ if (!cameraOnly) {
     modes.D = { behavior: true };
     if (comparePoses) modes.P = { behavior: true, publishPoses: true };
   }
-  assert.equal(recording.gameplay.components.orbit.phase, 'won');
+  workloadScene.verify(recording.gameplay);
   report.gameplay = digest(recording.gameplay);
 }
 
@@ -156,14 +158,15 @@ async function measure(mode, inspect) {
         // Unlike the untimed state-tape check, this draw has no scripted
         // observer of every property. Report actual on-demand reads here.
         output.motion = p.behavior;
-        const direct = mode === 'D' && host === 'macos';
-        assert.equal(p.behavior.directPoses, direct ? 8 : 0);
+        const direct = mode === 'D';
+        assert.equal(p.behavior.directPoses, direct ? poses : 0);
         assert.equal(p.behavior.writes, report.behavior.writes);
         assert.equal(p.behavior.evaluated, report.behavior.evaluated);
         assert.equal(p.behavior.directChanges + p.behavior.published, p.behavior.writes);
         if (direct) {
           assert(p.behavior.directChanges > 0 && p.behavior.published <= frames + 1);
-          assert(p.behavior.poseReads <= frames + 1, 'unexpected eager pose reads');
+          assert(p.behavior.poseReads <= poses + workloadScene.maxStepReads * frames,
+            'unexpected eager pose reads');
         } else assert.equal(p.behavior.directChanges, 0);
       }
       output.adapter = p.adapter;
@@ -188,10 +191,14 @@ async function measure(mode, inspect) {
         return means;
       });
       if (withBehavior) {
-        const direct = mode === 'D' && host === 'macos';
+        const direct = mode === 'D';
         const camera = output.passTotals[0];
-        assert.equal(camera.poseResolved, direct ? frames * 8 : 0);
-        if (direct) assert(camera.poseChanged > 0);
+        assert.equal(camera.poseResolved, direct ? frames * poses : 0);
+        if (direct) {
+          assert(camera.poseChanged > 0);
+          if (host === 'web') assert(camera.poseMatrixBytes > 0);
+          else assert.equal(camera.poseMatrixBytes, 0);
+        }
         else assert.equal(camera.poseChanged, 0);
       }
       output.cameraMeans = {};

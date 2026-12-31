@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "events": [
+    { "action": "reverse", "tick": 65, "pressed": true },
+    { "action": "reverse", "tick": 66, "pressed": false }
+  ]
+}

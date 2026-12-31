@@ -207,11 +207,12 @@ impl Bridge {
         {
             return Err("Mismatched matrix patch base".into());
         }
-        // Keep the full diff for palette/layout changes, shared tint and dense
-        // updates. For ordered sparse packets only the RGB conversion needs
-        // staging. Matrices stay borrowed all the way to the resident draw.
+        // Matrix-only edits already carry the complete set of changed rows.
+        // Keep them borrowed even on dense motion. A full copy into scratch
+        // would duplicate the entire resident buffer before diffing it again.
+        // Large tint updates still use the complete RGB conversion path.
         let patch = if previous == slot
-            && edits.len().max(tints.len()) <= (count / 2).max(1)
+            && (tints.is_empty() || edits.len().max(tints.len()) <= (count / 2).max(1))
             && tints.iter().all(|(at, _)| at.is_some())
         {
             let rgb = &mut self.streams.tint_edits;
@@ -604,6 +605,28 @@ mod tests {
         let profile = bridge.take_stream_profile();
         assert_eq!(profile.instance_writes, 2);
         assert_eq!(profile.instance_allocations, 0);
+        assert_eq!(bridge.scratch.capacity(), 0);
+        assert_eq!(
+            bridge.renderer.resident_instances(7).unwrap().as_ptr(),
+            base
+        );
+        assert_eq!(
+            bridge.sync(7, 5, &[], rows.as_flattened(), colors.as_flattened())?,
+            0
+        );
+        // Full-transform updates preserve the accepted allocation as well.
+        let base = bridge.renderer.resident_instances(7).unwrap().as_ptr();
+        bridge.scratch = Vec::new();
+        let mut dense = Vec::with_capacity(N);
+        for (i, row) in rows.iter_mut().enumerate() {
+            row[14] += 1.;
+            dense.push((i, *row));
+        }
+        assert_eq!(
+            bridge.sync_matrix_edits(7, 5, N, &dense)?,
+            N * size_of::<Instance>()
+        );
+        assert_eq!(bridge.sync_matrix_edits(7, 5, N, &dense)?, 0);
         assert_eq!(bridge.scratch.capacity(), 0);
         assert_eq!(
             bridge.renderer.resident_instances(7).unwrap().as_ptr(),

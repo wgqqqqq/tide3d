@@ -8,6 +8,7 @@ import {
   AttachedBindMode,
   DetachedBindMode,
 } from './three.core.js';
+import { updateWebWorld } from './pose-matrices.js';
 import {
   installMask,
   replaceLayers,
@@ -591,6 +592,9 @@ class SceneTransforms {
       matrixSkins: 0,
       matrixWrites: 0,
       matrixReads: 0,
+      matrixDeferred: 0,
+      matrixFlushed: 0,
+      poseMatrixBytes: 0,
       poseResolved: 0,
       poseChanged: 0,
       matrixChecks: 0,
@@ -649,6 +653,8 @@ class SceneTransforms {
           stats.matrixWrites = result.writes;
           stats.matrixChecks = result.checks ?? result.nodes * 32;
           stats.matrixReads = result.reads ?? stats.matrixChecks;
+          stats.matrixDeferred = result.deferred ?? 0;
+          stats.matrixFlushed = result.flushed ?? 0;
           stats.poseResolved = result.poseResolved ?? 0;
           stats.poseChanged = result.poseChanged ?? 0;
           stats.matrixEdits = result.edits ?? result.updates;
@@ -674,7 +680,7 @@ class SceneTransforms {
     if (!backend.createTransformTree || scene.parent !== null || !this.#collect(scene, -1)) {
       this.#count = 0;
       this.#nodes.length = this.#fallback.length = this.#written = 0;
-      scene.updateMatrixWorld();
+      updateWebWorld(scene, stats);
       stats.matrixPath = 'js';
       stats.matrixFallbacks = 1;
       return stats;

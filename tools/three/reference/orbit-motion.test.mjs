@@ -89,7 +89,7 @@ test('Orbit Foundry Rust motion matches script on every field, including rewind 
   }
   assert.equal(rust.mock.callCount(), ages.length);
   assert.equal(rust.mock.calls[0].result[2], 23);
-  assert.deepEqual([...rust.mock.calls.at(-1).result], [1, 0, 0]);
+  assert.deepEqual([...rust.mock.calls.at(-1).result], [2, 0, 0, 0]);
   t.diagnostic(ages.length * 23 + ' comparisons, max absolute error ' + maxError);
   d.game.dispose();
   assert.throws(() => d.update(state), /disposed/);

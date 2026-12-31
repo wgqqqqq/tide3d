@@ -173,13 +173,39 @@ impl DrawPlan {
         self.edits.clear();
     }
 
+    fn patch_groups(&mut self, world: &RenderWorld, tree: &TransformTree) -> Option<()> {
+        for (draw, group) in self.groups.iter_mut().enumerate() {
+            let first = self.edits.len();
+            for (row, member) in group.members.iter_mut().enumerate() {
+                // A complete binding is guaranteed by update. A missing
+                // version must still reject the entire submission.
+                let (slot, published) = member.published.as_mut()?;
+                let version = *world.versions.get(*slot)?;
+                if *published != version {
+                    self.edits.push((row, tree.world(*slot)?.map(|v| v as f32)));
+                    *published = version;
+                }
+            }
+            if first != self.edits.len() {
+                self.changed_draws.push(draw);
+                self.ranges[draw] = first..self.edits.len();
+            }
+        }
+        Some(())
+    }
+
     fn patch(&mut self, world: &RenderWorld, tree: &TransformTree, skipped: bool) -> Option<()> {
         self.dirty.clear();
         // Stop expanding links as soon as a direct ordered walk is cheaper.
         // Dense motion needs no temporary copy of every destination index.
         let limit = self.destinations.len() / 4;
-        let changes = if skipped { &[] } else { tree.changed() };
-        'slots: for &slot in changes {
+        // A dense frame can walk published members in draw order directly.
+        // Avoid first chasing the reverse links, then loading each 32-byte
+        // destination to recover a draw and row already known by the loop.
+        if skipped || tree.changed().len() > limit {
+            return self.patch_groups(world, tree);
+        }
+        'slots: for &slot in tree.changed() {
             let mut cursor = self.heads.get(slot).copied().unwrap_or(END);
             while cursor != END {
                 self.dirty.push(cursor);
@@ -206,8 +232,8 @@ impl DrawPlan {
             member.published = Some(stamp);
             Some(())
         };
-        if skipped || self.dirty.len() > limit {
-            self.destinations.iter().try_for_each(write)
+        if self.dirty.len() > limit {
+            self.patch_groups(world, tree)
         } else {
             // Tree slots are ordered. Only sort if draw membership or a
             // repeated transform actually changed that order.

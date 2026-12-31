@@ -49,7 +49,9 @@ function probe(T, TransformSync, Visibility) {
     sparse.matrixRetained === 6362 &&
     sparse.matrixChecks === 148 * 32 &&
     sparse.matrixReads === 0 &&
-    sparse.matrixWrites === 148 * 4 &&
+    sparse.matrixWrites === 0 &&
+    sparse.matrixDeferred === 148 * 4 &&
+    sparse.matrixFlushed === 0 &&
     sparse.matrixVisited === 148 &&
     elements === items[1].matrixWorld.elements &&
     expected.every((m, i) => m.equals(items[i].matrixWorld));
@@ -601,6 +603,57 @@ function probeBehavior(T, TransformSync, SceneBehavior) {
   return { initial, delta, idle, readsBeforeQuery: reads };
 }
 
+// The first read belongs to the reader, not the frame producer. Check union
+// masks across untouched frames, hot-reader fallback, real Matrix4 aliasing,
+// explicitly replaced arrays, owner replacement and retired traversal slots.
+function probeDeferred(T, TransformSync) {
+  const scene = new T.Scene(), sync = new TransformSync();
+  const group = new T.Group(), child = new T.Object3D();
+  scene.add(group);
+  group.add(child);
+  sync.update(__native, scene);
+  const world = child.matrixWorld, local = group.matrix;
+  function check(ok, label) {
+    if (!ok) throw Error('Deferred matrix failure: ' + label);
+  }
+  group.position.x = 4;
+  const first = sync.update(__native, scene);
+  group.position.y = 5;
+  const second = sync.update(__native, scene);
+  check(first.matrixDeferred === 3 && second.matrixDeferred === 3, 'claim');
+  check(!(first.matrixWrites || second.matrixWrites || second.matrixFlushed), 'no eager writes');
+  const copy = new T.Matrix4().copy(world);
+  check(copy.elements[12] === 4 && copy.elements[13] === 5, 'coalesced offsets');
+  group.position.z = 7;
+  const warm = sync.update(__native, scene);
+  check(warm.matrixFlushed === 2 && warm.matrixWrites === 0 && warm.matrixDeferred === 3, 'warmup');
+  check(copy.copy(world).elements[14] === 7, 'second pull');
+  group.position.z = 8;
+  const mixed = sync.update(__native, scene);
+  check(mixed.matrixFlushed === 1 && mixed.matrixWrites === 1 && mixed.matrixDeferred === 2, 'mixed');
+  check(world.elements[14] === 8 && world.elements[12] === 4, 'hot final');
+  const before = new T.Matrix4().copy(local);
+  check(before.elements[12] === 4 && before.elements[13] === 5 && before.elements[14] === 8, 'local');
+  const replacement = new T.Matrix4().elements;
+  group.matrixWorld.elements = replacement;
+  sync.update(__native, scene);
+  check(replacement === group.matrixWorld.elements && replacement[13] === 5, 'replace');
+  const newcomer = new T.Object3D();
+  scene.add(newcomer);
+  sync.update(__native, scene);
+  newcomer.position.set(5, 6, 9);
+  sync.update(__native, scene);
+  const held = newcomer.matrixWorld;
+  scene.remove(newcomer);
+  const swapped = new T.Object3D();
+  swapped.position.x = 99;
+  scene.add(swapped);
+  sync.update(__native, scene);
+  check(held.elements[12] === 5 && held.elements[14] === 9, 'retired');
+  check(swapped.matrixWorld.elements[12] === 99, 'reused slot');
+  return { first, second, warm, mixed };
+}
+
 const core = process.env.THREE_DIR
   ? resolve(process.env.THREE_DIR, 'build/three.core.js')
   : resolve('target/tide3d-three/three.core.js');
@@ -614,6 +667,7 @@ const result = await build({
   import { SceneBehavior } from './scene-behavior.js';
   try {
     (${probe})(T,TransformSync,Visibility);
+    globalThis.__tideReplayProbe.deferred = (${probeDeferred})(T,TransformSync);
     globalThis.__tideReplayProbe.poses = (${probeBehavior})(T,TransformSync,SceneBehavior);
     globalThis.__tideReplayProbe.layered = (${probeCollect})(T,TransformSync);
   } catch (err) {

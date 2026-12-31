@@ -1,3 +1,5 @@
+import { ordinaryWebPose, WebPoseMatrices } from './pose-matrices.js';
+
 // One local pose is a single writer unit. Rotation and quaternion are two
 // public views of the same orientation, including on hosts using setters.
 const groups = ['position', 'rotation', 'scale'];
@@ -46,21 +48,26 @@ function fields(node) {
   return result;
 }
 
-function nativeFields(node) {
+function poseFields(node, web) {
   if (
     !node.matrix ||
-    !Object.hasOwn(node.matrix, '__tideMatrixStorage') ||
     !node.matrixAutoUpdate ||
     !node.matrixWorldAutoUpdate ||
     node.pivot != null ||
     node.rotation.order !== 'XYZ' ||
     !Object.isExtensible(node) ||
-    '__tidePose' in node ||
-    !node.constructor?.[layout]?.poseFields?.(node)
+    '__tidePose' in node
   ) return;
+  if (web) {
+    if (!ordinaryWebPose(node)) return;
+  } else if (!Object.hasOwn(node.matrix, '__tideMatrixStorage') ||
+             !node.constructor?.[layout]?.poseFields?.(node)) return;
   const order = Object.getOwnPropertyDescriptor(node.rotation, '_order');
   if (!order?.configurable || !order.writable) return;
-  return fields(node);
+  const descriptors = fields(node);
+  // Custom setters must still run through ordinary property publication.
+  if (web && descriptors?.some(({ descriptor }) => !descriptor.writable)) return;
+  return descriptors;
 }
 
 function rejectWrite() {
@@ -76,9 +83,10 @@ export class DirectPoses {
 
   constructor(graph, poses) {
     if (!graph.configurePoses || !graph.readPose) return;
+    const web = typeof graph.writePoseMatrices === 'function';
     const selected = [];
     for (const { node, indices } of poses) {
-      const fields = nativeFields(node);
+      const fields = poseFields(node, web);
       if (!fields) continue;
       const value = fields.map(({ target, name }) => target[name]);
       if (value.every(Number.isFinite))
@@ -94,6 +102,7 @@ export class DirectPoses {
     if (ids.length !== selected.length || ids.some((id) => !id))
       throw Error('Invalid SceneBehavior pose handles');
     this.graph = graph;
+    if (web) this.matrices = new WebPoseMatrices(this, selected.length);
     try {
       selected.forEach((pose, i) => this.attach(pose, ids[i]));
     } catch (error) {
@@ -114,13 +123,14 @@ export class DirectPoses {
   attach(pose, id) {
     const { node, fields } = pose;
     node.__tideHandle?.reset();
-    node.constructor[layout].poseChanged?.();
+    node.constructor?.[layout]?.poseChanged?.();
     pose.id = id;
     Object.defineProperty(node, '__tidePose', { configurable: true, value: id });
     // Order changes would reinterpret all three angles without going through
     // any of the axis setters.
     pose.order = Object.getOwnPropertyDescriptor(node.rotation, '_order');
     this.active.push(pose);
+    this.matrices?.attach(node, this.active.length - 1);
     Object.defineProperty(node.rotation, '_order', {
       get: () => 'XYZ',
       set: rejectWrite,
@@ -143,6 +153,7 @@ export class DirectPoses {
       const value = this.read(pose);
       node.__tideHandle?.reset();
       node.constructor?.[layout]?.poseChanged?.();
+      this.matrices?.detach(node);
       delete node.__tidePose;
       Object.defineProperty(node.rotation, '_order', order);
       // Restore backing values without recomposing Euler angles, which would
@@ -154,6 +165,6 @@ export class DirectPoses {
       });
     }
     this.active.length = 0;
-    this.graph = undefined;
+    this.matrices = this.graph = undefined;
   }
 }

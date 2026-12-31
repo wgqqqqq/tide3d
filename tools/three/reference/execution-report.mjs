@@ -5,22 +5,23 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { behaviorPayload, fourWay } from './execution-parity.mjs';
 
-const [directory, quality = 'bloom'] = process.argv.slice(2);
+const [directory, quality = 'bloom', baseline] = process.argv.slice(2);
 const results = {};
 let common;
 for (const host of ['macos', 'web']) {
-  const read = async (suffix) => JSON.parse(await readFile(
-    join(directory, host + '-' + quality + '-' + suffix + '.json'), 'utf8',
+  const read = async (suffix, root = directory) => JSON.parse(await readFile(
+    join(root, host + '-' + quality + '-' + suffix + '.json'), 'utf8',
   ));
   const diag = await read('abcd'), release = await read('ad');
   const poses = host === 'macos' ? await read('poses') : null;
-  const observation = poses && quality === 'bloom'
+  const prior = baseline && await read('ad', baseline);
+  const observation = poses && (diag.scene ?? 'orbit') === 'orbit' && quality === 'bloom'
     ? JSON.parse(await readFile(join(directory, 'pose-reads.json'), 'utf8'))
     : null;
   const { engineId, buildId, input, frames, warmup, size, sampleFrames } = diag;
   const { draws, triangles, callsPerFrame } = diag.workload;
   const shared = {
-    engineId, buildId, input, quality, frames, warmup, size, sampleFrames, draws, triangles,
+    scene: diag.scene, engineId, buildId, input, quality, frames, warmup, size, sampleFrames, draws, triangles,
     callsPerFrame, states: diag.behavior.states,
   };
   common ??= shared;
@@ -32,14 +33,14 @@ for (const host of ['macos', 'web']) {
   assert.equal(diag.behavior.updates, frames + 1);
   // Source counters describe different execution paths by design. Require
   // every other pass counter (including matrix and GPU traffic) to match.
-  const traffic = rows => rows.map(({ poseResolved, poseChanged, ...row }) => row);
+  const traffic = rows => rows.map(({ poseResolved, poseChanged, poseMatrixBytes, ...row }) => row);
   for (const sample of [diag, release]) {
     assert.equal(sample.behavior.render.adapter, sample.adapter);
     assert.equal(sample.passTotals.length, callsPerFrame);
     assert.deepEqual(traffic(sample.behavior.render.passTotals), traffic(sample.passTotals), host + ' pass traffic drift');
     assert.deepEqual(sample.behavior.render.motion, diag.behavior.render.motion);
   }
-  for (const k of ['engineId', 'buildId', 'input', 'host', 'quality', 'frames', 'warmup', 'size',
+  for (const k of ['scene', 'engineId', 'buildId', 'input', 'host', 'quality', 'frames', 'warmup', 'size',
     'adapter', 'browser', 'sampleFrames', 'samples', 'gameplay', 'workload'])
     assert.deepEqual(diag[k], release[k], host + ' mismatch in ' + k);
   if (observation) {
@@ -53,7 +54,7 @@ for (const host of ['macos', 'web']) {
     assert.deepEqual(observation.byPhase.render, { calls: frames, reads: 0 });
   }
   if (poses) {
-    for (const k of ['engineId', 'buildId', 'input', 'host', 'quality', 'frames', 'warmup', 'size',
+    for (const k of ['scene', 'engineId', 'buildId', 'input', 'host', 'quality', 'frames', 'warmup', 'size',
       'sampleFrames', 'samples', 'gameplay', 'workload'])
       assert.deepEqual(poses[k], release[k], 'Pose control mismatch in ' + k);
     assert.equal(poses.published.adapter, release.adapter);
@@ -86,9 +87,30 @@ for (const host of ['macos', 'web']) {
     }));
   }
   const { render, ...behavior } = diag.behavior;
+  if (prior) {
+    // The executable hashes may change. Require the same hardware,
+    // workload, inputs, simulation and reference images before comparing.
+    for (const k of ['input', 'host', 'quality', 'frames', 'warmup', 'size', 'adapter', 'browser',
+      'sampleFrames', 'samples', 'gameplay', 'workload'])
+      assert.deepEqual(prior[k], release[k], host + ' baseline mismatch in ' + k);
+    assert.equal(prior.behavior.states, behavior.states);
+    assert.equal(prior.behavior.writes, behavior.writes);
+  }
+  const payload = behaviorPayload(render.motion);
+  // Matrix publication is a separate path from the graph result and JS
+  // pose snapshots. Count all views, including an offscreen first consumer.
+  const matrixBytes = render.passTotals.reduce((n, p) => n + (p.poseMatrixBytes ?? 0), 0);
+
   results[host] = {
     adapter: diag.adapter, browser: diag.browser, behavior, live: render.motion,
-    payload: behaviorPayload(render.motion),
+    payload,
+    poseTransfers: { matrixBytes, totalBytes: payload.totalBytes + matrixBytes },
+    ...(prior && {
+      baseline: {
+        engineId: prior.engineId, buildId: prior.buildId, release: summarize(prior, 'ADDAADDA'),
+        camera: prior.behavior.render.passTotals[0],
+      },
+    }),
     ...(observation && { reads: observation.byPhase }),
     ...(poses && {
       published: poses.published.motion, publishedPayload: behaviorPayload(poses.published.motion),
