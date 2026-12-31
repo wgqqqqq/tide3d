@@ -96,6 +96,109 @@ fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
             },
         ),
     )?;
+    instance.set(
+        "forgeCsgBoolean",
+        Func::from(
+            move |op: u32,
+                  pos_a: TypedArray<'js, f32>,
+                  idx_a: TypedArray<'js, u32>,
+                  pos_b: TypedArray<'js, f32>,
+                  idx_b: TypedArray<'js, u32>| {
+                let ctx = pos_a.ctx().clone();
+                if pos_a.as_raw().is_none()
+                    || idx_a.as_raw().is_none()
+                    || pos_b.as_raw().is_none()
+                    || idx_b.as_raw().is_none()
+                {
+                    return Err(Exception::throw_message(&ctx, "Detached CSG mesh buffer"));
+                }
+                let mesh = tide3d::forge_mesh::csg_boolean(
+                    op,
+                    pos_a.as_ref(),
+                    idx_a.as_ref(),
+                    pos_b.as_ref(),
+                    idx_b.as_ref(),
+                )
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, mesh.to_packet())
+            },
+        ),
+    )?;
+    instance.set(
+        "forgeQemSimplify",
+        Func::from(
+            move |positions: TypedArray<'js, f32>,
+                  uvs: TypedArray<'js, f32>,
+                  indices: TypedArray<'js, u32>,
+                  target_triangles: u32| {
+                let ctx = positions.ctx().clone();
+                if positions.as_raw().is_none()
+                    || uvs.as_raw().is_none()
+                    || indices.as_raw().is_none()
+                {
+                    return Err(Exception::throw_message(&ctx, "Detached QEM mesh buffer"));
+                }
+                let mesh = tide3d::forge_mesh::qem_simplify(
+                    positions.as_ref(),
+                    uvs.as_ref(),
+                    indices.as_ref(),
+                    target_triangles as usize,
+                )
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, mesh.to_packet())
+            },
+        ),
+    )?;
+    instance.set(
+        "forgeCompressBc7",
+        Func::from(move |rgba: TypedArray<'js, u8>, resolution: u32| {
+            let ctx = rgba.ctx().clone();
+            if rgba.as_raw().is_none() {
+                return Err(Exception::throw_message(&ctx, "Detached BC7 input buffer"));
+            }
+            let out = tide3d::forge::compress_material_packet_bc7(rgba.as_ref(), resolution)
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, out)
+        }),
+    )?;
+    instance.set(
+        "forgeDecompressBc7",
+        Func::from(move |bc7: TypedArray<'js, u8>, resolution: u32| {
+            let ctx = bc7.ctx().clone();
+            if bc7.as_raw().is_none() {
+                return Err(Exception::throw_message(&ctx, "Detached BC7 input buffer"));
+            }
+            let out = tide3d::forge::decompress_material_packet_bc7(bc7.as_ref(), resolution)
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, out)
+        }),
+    )?;
+    instance.set(
+        "forgeEncodeKtx2Bc7",
+        Func::from(
+            move |rgba: TypedArray<'js, u8>, width: u32, height: u32, srgb: bool| {
+                let ctx = rgba.ctx().clone();
+                if rgba.as_raw().is_none() {
+                    return Err(Exception::throw_message(&ctx, "Detached KTX2 input buffer"));
+                }
+                let out = tide3d::forge_ktx2::encode_ktx2_bc7(rgba.as_ref(), width, height, srgb)
+                    .map_err(|e| Exception::throw_message(&ctx, e))?;
+                TypedArray::new(ctx, out)
+            },
+        ),
+    )?;
+    instance.set(
+        "forgeDecodeKtx2Bc7",
+        Func::from(move |ktx2: TypedArray<'js, u8>| {
+            let ctx = ktx2.ctx().clone();
+            if ktx2.as_raw().is_none() {
+                return Err(Exception::throw_message(&ctx, "Detached KTX2 input buffer"));
+            }
+            let out = tide3d::forge_ktx2::decode_ktx2_bc7(ktx2.as_ref())
+                .map_err(|e| Exception::throw_message(&ctx, e))?;
+            TypedArray::new(ctx, out.rgba)
+        }),
+    )?;
     instance.set("createCombat", Func::from(combat))?;
     instance.set("createEncounter", Func::from(encounter))?;
     instance.set("createSquad", Func::from(squad))?;

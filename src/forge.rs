@@ -779,10 +779,51 @@ pub fn bake_material(
     })
 }
 
-/// Binary archive format (`TFORGE1\0`) storing pre-baked procedural PBR materials
-/// for zero-synthesis runtime loading across pure Rust, Wasm, and QuickJS hosts.
+/// Binary archive formats:
+/// - `TFORGE1\0` (version 1): uncompressed 4-plane RGBA8 packets
+/// - `TFORGE2\0` (version 2): supports `ARCHIVE_CODEC_RGBA8 (0)` and `ARCHIVE_CODEC_BC7 (1)` (4:1 GPU block compression)
 pub const BAKE_ARCHIVE_MAGIC: &[u8; 8] = b"TFORGE1\0";
+pub const BAKE_ARCHIVE_MAGIC_V2: &[u8; 8] = b"TFORGE2\0";
 pub const BAKE_ARCHIVE_VERSION: u32 = 1;
+pub const BAKE_ARCHIVE_VERSION_V2: u32 = 2;
+pub const ARCHIVE_CODEC_RGBA8: u32 = 0;
+pub const ARCHIVE_CODEC_BC7: u32 = 1;
+
+/// Compress a 4-plane RGBA8 Forge material packet into 4 contiguous BC7 Mode 6 planes (4x smaller).
+pub fn compress_material_packet_bc7(
+    rgba_packet: &[u8],
+    resolution: u32,
+) -> Result<Vec<u8>, &'static str> {
+    let plane = (resolution as usize) * (resolution as usize) * 4;
+    if rgba_packet.len() != plane * 4 {
+        return Err("Expected 4-plane RGBA8 Forge material packet");
+    }
+    let mut out = Vec::with_capacity(plane);
+    for p in 0..4 {
+        let slice = &rgba_packet[p * plane..(p + 1) * plane];
+        let bc7 = crate::forge_ktx2::encode_bc7_mode6(slice, resolution, resolution)?;
+        out.extend_from_slice(&bc7);
+    }
+    Ok(out)
+}
+
+/// Decompress a 4-plane BC7 Mode 6 Forge material packet back to 4 RGBA8 planes.
+pub fn decompress_material_packet_bc7(
+    bc7_packet: &[u8],
+    resolution: u32,
+) -> Result<Vec<u8>, &'static str> {
+    let bc7_plane = (resolution as usize) * (resolution as usize);
+    if bc7_packet.len() != bc7_plane * 4 {
+        return Err("Expected 4-plane BC7 Forge material packet");
+    }
+    let mut out = Vec::with_capacity(bc7_plane * 16);
+    for p in 0..4 {
+        let slice = &bc7_packet[p * bc7_plane..(p + 1) * bc7_plane];
+        let rgba = crate::forge_ktx2::decode_bc7_mode6(slice, resolution, resolution)?;
+        out.extend_from_slice(&rgba);
+    }
+    Ok(out)
+}
 
 /// One entry stored inside a [`BakedArchive`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -844,21 +885,62 @@ impl BakedArchive {
         out
     }
 
-    /// Decode and validate a `TFORGE1` binary archive without JS or DOM dependencies.
+    /// Encode this archive into the deterministic `TFORGE2` BC7 compressed binary format (4x smaller).
+    pub fn to_bytes_bc7(&self) -> Result<Vec<u8>, &'static str> {
+        let mut out = Vec::new();
+        out.extend_from_slice(BAKE_ARCHIVE_MAGIC_V2);
+        out.extend_from_slice(&BAKE_ARCHIVE_VERSION_V2.to_le_bytes());
+        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        out.extend_from_slice(&ARCHIVE_CODEC_BC7.to_le_bytes());
+        for entry in &self.entries {
+            let compressed = compress_material_packet_bc7(&entry.packet, entry.resolution)?;
+            let key_bytes = entry.key.as_bytes();
+            out.extend_from_slice(&(key_bytes.len() as u32).to_le_bytes());
+            out.extend_from_slice(&entry.preset.to_le_bytes());
+            out.extend_from_slice(&entry.resolution.to_le_bytes());
+            out.extend_from_slice(&entry.seed.to_le_bytes());
+            out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+            out.extend_from_slice(key_bytes);
+            out.extend_from_slice(&compressed);
+        }
+        Ok(out)
+    }
+
+    /// Decode and validate a `TFORGE1` (RGBA8) or `TFORGE2` (RGBA8 or BC7) binary archive.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() < 16 || &bytes[0..8] != BAKE_ARCHIVE_MAGIC {
-            return Err("Invalid TFORGE1 archive magic");
+        if bytes.len() < 16 {
+            return Err("Invalid TFORGE archive header");
+        }
+        let is_v1 = &bytes[0..8] == BAKE_ARCHIVE_MAGIC;
+        let is_v2 = &bytes[0..8] == BAKE_ARCHIVE_MAGIC_V2;
+        if !is_v1 && !is_v2 {
+            return Err("Invalid TFORGE1/TFORGE2 archive magic");
         }
         let version = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
-        if version != BAKE_ARCHIVE_VERSION {
-            return Err("Unsupported TFORGE1 archive version");
+        if (is_v1 && version != BAKE_ARCHIVE_VERSION)
+            || (is_v2 && version != BAKE_ARCHIVE_VERSION_V2)
+        {
+            return Err("Unsupported TFORGE archive version");
         }
         let count = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
-        let mut cursor = 16usize;
+        let (codec, mut cursor) = if is_v2 {
+            if bytes.len() < 20 {
+                return Err("Truncated TFORGE2 header");
+            }
+            (
+                u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]),
+                20usize,
+            )
+        } else {
+            (ARCHIVE_CODEC_RGBA8, 16usize)
+        };
+        if codec != ARCHIVE_CODEC_RGBA8 && codec != ARCHIVE_CODEC_BC7 {
+            return Err("Unsupported TFORGE2 codec");
+        }
         let mut entries = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
             if cursor + 20 > bytes.len() {
-                return Err("Truncated TFORGE1 entry header");
+                return Err("Truncated TFORGE entry header");
             }
             let key_len =
                 u32::from_le_bytes(bytes[cursor..cursor + 4].try_into().unwrap()) as usize;
@@ -869,18 +951,27 @@ impl BakedArchive {
                 u32::from_le_bytes(bytes[cursor + 16..cursor + 20].try_into().unwrap()) as usize;
             cursor += 20;
             if !(32..=1024).contains(&resolution) {
-                return Err("Invalid TFORGE1 entry resolution");
+                return Err("Invalid TFORGE entry resolution");
             }
-            let expected_pkt = (resolution as usize) * (resolution as usize) * 16;
+            let expected_pkt = if codec == ARCHIVE_CODEC_BC7 {
+                (resolution as usize) * (resolution as usize) * 4
+            } else {
+                (resolution as usize) * (resolution as usize) * 16
+            };
             if pkt_len != expected_pkt || cursor + key_len + pkt_len > bytes.len() {
-                return Err("Truncated or mismatched TFORGE1 entry payload");
+                return Err("Truncated or mismatched TFORGE entry payload");
             }
             let key = std::str::from_utf8(&bytes[cursor..cursor + key_len])
-                .map_err(|_| "Invalid UTF-8 key in TFORGE1 archive")?
+                .map_err(|_| "Invalid UTF-8 key in TFORGE archive")?
                 .to_owned();
             cursor += key_len;
-            let packet = bytes[cursor..cursor + pkt_len].to_vec();
+            let payload = &bytes[cursor..cursor + pkt_len];
             cursor += pkt_len;
+            let packet = if codec == ARCHIVE_CODEC_BC7 {
+                decompress_material_packet_bc7(payload, resolution)?
+            } else {
+                payload.to_vec()
+            };
             entries.push(BakedArchiveEntry {
                 key,
                 preset,
@@ -964,6 +1055,15 @@ mod tests {
         let decoded = BakedArchive::from_bytes(&bytes).unwrap();
         assert_eq!(decoded, archive);
         assert!(decoded.get("material:asphalt").is_some());
+        let bc7_bytes = archive.to_bytes_bc7().unwrap();
+        assert!(
+            bc7_bytes.len() < bytes.len() / 3,
+            "Expected ~4x BC7 compression: {} vs {}",
+            bc7_bytes.len(),
+            bytes.len()
+        );
+        let decoded_bc7 = BakedArchive::from_bytes(&bc7_bytes).unwrap();
+        assert_eq!(decoded_bc7.entries.len(), archive.entries.len());
         assert!(BakedArchive::from_bytes(b"BADMAGIC").is_err());
     }
 }

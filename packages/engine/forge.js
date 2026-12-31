@@ -33,10 +33,15 @@ export {
 } from './forge/materials.js';
 export {
   bakeManifestToArchive,
+  compressMaterialPacketBc7,
   decodeBakedArchive,
+  decodeKtx2Bc7,
+  decompressMaterialPacketBc7,
   encodeBakedArchive,
+  encodeKtx2Bc7,
   loadBakedArchive,
 } from './forge/bake.js';
+export { bakeCellArchives, streamForgeCells } from './forge/streaming.js';
 export {
   DecalAtlas,
   Decals,

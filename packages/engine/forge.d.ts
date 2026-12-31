@@ -123,21 +123,79 @@ export interface BakedArchiveEntry {
 }
 
 export interface DecodedBakedArchive {
-  readonly format: 'TFORGE1';
+  readonly format: 'TFORGE1' | 'TFORGE2';
   readonly version: number;
+  readonly codec: 'rgba8' | 'bc7';
   readonly entries: readonly BakedArchiveEntry[];
 }
 
-export function encodeBakedArchive(entries: ReadonlyArray<BakedArchiveEntry>): Uint8Array;
+export function compressMaterialPacketBc7(rgbaPacket: Uint8Array, resolution: number): Uint8Array;
+export function decompressMaterialPacketBc7(bc7Packet: Uint8Array, resolution: number): Uint8Array;
+export function encodeKtx2Bc7(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  options?: { srgb?: boolean },
+): Uint8Array;
+export function decodeKtx2Bc7(ktx2Bytes: Uint8Array | ArrayBuffer): Uint8Array;
+export function encodeBakedArchive(
+  entries: ReadonlyArray<BakedArchiveEntry>,
+  options?: { codec?: 'rgba8' | 'bc7' },
+): Uint8Array;
 export function decodeBakedArchive(bytes: Uint8Array | ArrayBuffer): DecodedBakedArchive;
 export function bakeManifestToArchive(
   manifest: ForgeBakeManifest,
-  options?: { backend?: 'auto' | 'rust' | 'js' },
+  options?: { backend?: 'auto' | 'rust' | 'js'; codec?: 'rgba8' | 'bc7' },
 ): Uint8Array;
 export function loadBakedArchive(
   cache: ForgeCache,
   bytes: Uint8Array | ArrayBuffer,
-): { format: 'TFORGE1'; version: number; count: number; bytes: number };
+): {
+  format: 'TFORGE1' | 'TFORGE2';
+  version: number;
+  codec: 'rgba8' | 'bc7';
+  count: number;
+  bytes: number;
+};
+
+export interface ForgeCellStream {
+  update(x: number, z: number): unknown;
+  whenIdle(): Promise<void>;
+  snapshot(): Record<string, unknown> & {
+    activeCells: number;
+    activeLeases: number;
+    loadedChunks: number;
+    loadedBytes: number;
+    retiredCells: number;
+  };
+  dispose(): void;
+}
+
+export function bakeCellArchives<T extends { key: string }>(
+  cells: readonly T[],
+  buildCell: (cell: T, cache: ForgeCache) => { dispose?: () => void } | void,
+  options?: { codec?: 'rgba8' | 'bc7'; backend?: 'auto' | 'rust' | 'js' },
+): Map<string, Uint8Array>;
+
+export function streamForgeCells<T>(options: {
+  cellSize: number;
+  nearRadius: number;
+  farRadius?: number;
+  budgetBytes?: number;
+  concurrency?: number;
+  items: readonly T[];
+  fetchArchive: (
+    cell: import('./partition.js').PartitionCell<T>,
+    ctx: { signal?: AbortSignal },
+  ) => Promise<Uint8Array | null | undefined> | Uint8Array | null | undefined;
+  mountCell: (
+    cell: import('./partition.js').PartitionCell<T>,
+    cache: ForgeCache,
+    archiveInfo: ReturnType<typeof loadBakedArchive> | null,
+  ) => { dispose?: () => void } | void;
+  bytesPerCell?: number | ((cell: import('./partition.js').PartitionCell<T>) => number);
+  onError?: (error: unknown) => void;
+}): ForgeCellStream;
 
 export function createForgeCache(options?: ForgeCacheOptions): ForgeCache;
 export const defaultForgeCache: ForgeCache;
@@ -170,6 +228,10 @@ export class GeometryBuilder {
   uvOffset(u: number, v: number): this;
   boxProjectUV(tileMeters?: number): this;
   merge(other: GeometryBuilder | BufferGeometry): this;
+  union(other: GeometryBuilder | BufferGeometry): this;
+  subtract(other: GeometryBuilder | BufferGeometry): this;
+  intersect(other: GeometryBuilder | BufferGeometry): this;
+  simplify(options?: { ratio?: number; targetTriangles?: number }): this;
   recipe(): Record<string, unknown>;
   build(options?: GeometryBuildOptions): BufferGeometry;
 }
@@ -191,6 +253,15 @@ export interface GeometryApi {
   ): GeometryBuilder;
   empty(): GeometryBuilder;
   merge(geometries: ReadonlyArray<BufferGeometry | GeometryBuilder | null | undefined>): BufferGeometry;
+  csg(
+    op: 'union' | 'subtract' | 'intersect',
+    a: GeometryBuilder | BufferGeometry,
+    b: GeometryBuilder | BufferGeometry,
+  ): BufferGeometry;
+  simplify(
+    geometry: GeometryBuilder | BufferGeometry,
+    options?: { ratio?: number; targetTriangles?: number },
+  ): BufferGeometry;
   boundingSize(geometry: BufferGeometry): [number, number, number];
   triangleCount(geometry: BufferGeometry): number;
   release(geometry: BufferGeometry | null | undefined): void;

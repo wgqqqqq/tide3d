@@ -32,13 +32,17 @@ const {
   Geometry,
   Materials,
   Parts,
+  bakeCellArchives,
   bakeManifestToArchive,
   bakePaintedSteelMaps,
   createForgeCache,
   createRng,
   decodeBakedArchive,
+  decodeKtx2Bc7,
+  encodeKtx2Bc7,
   hashParams,
   loadBakedArchive,
+  streamForgeCells,
   tileFbm2D,
 } = forge;
 
@@ -505,4 +509,135 @@ test('P5 TFORGE1 offline bake archive round-trips with zero runtime synthesis', 
   Materials.release(roadBaked);
   sourceCache.dispose();
   runtimeCache.dispose();
+});
+
+test('Rust CSG booleans (union/subtract/intersect) and QEM decimation work through Geometry API', () => {
+  // Carve a cylindrical bolt hole through a structural steel block
+  const drilled = Geometry.box(2, 1, 0.4)
+    .subtract(Geometry.cylinder(0.22, 0.22, 0.6, 12).rotateX(Math.PI / 2))
+    .build();
+  assert.ok(Geometry.triangleCount(drilled) > 24, 'CSG subtract should carve cylindrical bore');
+  const [dw, dh, dd] = Geometry.boundingSize(drilled);
+  assert.ok(Math.abs(dw - 2) < 1e-3 && Math.abs(dh - 1) < 1e-3 && Math.abs(dd - 0.4) < 1e-3);
+
+  const unioned = Geometry.csg(
+    'union',
+    Geometry.box(2, 2, 2),
+    Geometry.box(2, 2, 2).translate(1, 0, 0),
+  );
+  const [uw] = Geometry.boundingSize(unioned);
+  assert.ok(Math.abs(uw - 3) < 1e-3);
+
+  // QEM automatic mesh decimation on a corrugated steel panel
+  const highPoly = Geometry.panel(6, 2.4, 0.03)
+    .corrugate({ spacing: 0.24, depth: 0.036, bothSides: true })
+    .build();
+  const hiTris = Geometry.triangleCount(highPoly);
+  const simplified = Geometry.simplify(highPoly, { ratio: 0.3 });
+  const loTris = Geometry.triangleCount(simplified);
+  assert.ok(loTris < hiTris * 0.45 && loTris >= 20, `Expected QEM reduction from ${hiTris} to ${loTris}`);
+  const [sw, sh] = Geometry.boundingSize(simplified);
+  assert.ok(Math.abs(sw - 6) < 0.05 && Math.abs(sh - 2.4) < 0.05);
+
+  drilled.dispose();
+  unioned.dispose();
+  highPoly.dispose();
+  simplified.dispose();
+});
+
+test('TFORGE2 BC7 4:1 compressed archive and KTX2 v2.0 export/decode round-trip cleanly', () => {
+  const sourceCache = createForgeCache();
+  const steel = Materials.paintedSteel({ color: '#245680', rust: 0.4, wetness: 0.7, resolution: 64, seed: 55, cache: sourceCache });
+  const manifest = sourceCache.exportBakeManifest();
+
+  const v1Bytes = bakeManifestToArchive(manifest, { backend: 'rust', codec: 'rgba8' });
+  const v2Bytes = bakeManifestToArchive(manifest, { backend: 'rust', codec: 'bc7' });
+  assert.ok(v2Bytes.byteLength < v1Bytes.byteLength / 3, `BC7 ${v2Bytes.byteLength} vs RGBA8 ${v1Bytes.byteLength}`);
+
+  const decoded = decodeBakedArchive(v2Bytes);
+  assert.equal(decoded.format, 'TFORGE2');
+  assert.equal(decoded.codec, 'bc7');
+
+  const rtCache = createForgeCache();
+  const loaded = loadBakedArchive(rtCache, v2Bytes);
+  assert.equal(loaded.codec, 'bc7');
+  const bakedMat = Materials.paintedSteel({ color: '#245680', rust: 0.4, wetness: 0.7, resolution: 64, seed: 55, cache: rtCache });
+  assert.equal(bakedMat.userData.forge.backend, 'baked');
+
+  // Standalone Khronos KTX2 v2.0 BC7 container round-trip
+  const ktx2 = encodeKtx2Bc7(steel.map.image.data, 64, 64, { srgb: true });
+  assert.equal(ktx2[0], 0xab);
+  assert.equal(ktx2[1], 0x4b);
+  assert.equal(ktx2.byteLength, 160 + 64 * 64);
+  const decodedRgba = decodeKtx2Bc7(ktx2);
+  assert.equal(decodedRgba.byteLength, 64 * 64 * 4);
+
+  Materials.release(steel);
+  Materials.release(bakedMat);
+  sourceCache.dispose();
+  rtCache.dispose();
+});
+
+test('WorldPartition streamForgeCells streams TFORGE2 BC7 cell chunks with zero leak across round-trips', async () => {
+  const cells = [
+    { key: '0,0', x: 5, z: 5, color: '#245680', seed: 101 },
+    { key: '1,0', x: 25, z: 5, color: '#7d2c22', seed: 202 },
+    { key: '2,0', x: 45, z: 5, color: '#1f5c4d', seed: 303 },
+    { key: '3,0', x: 65, z: 5, color: '#b57422', seed: 404 },
+  ];
+
+  // Offline bake each cell into a TFORGE2 BC7 .tfb chunk
+  const chunks = bakeCellArchives(
+    cells,
+    (cell, cache) => Assets.container({ length: 6, color: cell.color, resolution: 64, seed: cell.seed, cache }),
+    { codec: 'bc7', backend: 'rust' },
+  );
+  assert.equal(chunks.size, 4);
+
+  const scene = new T.Scene();
+  const mountedBackends = [];
+  const stream = streamForgeCells({
+    cellSize: 20,
+    nearRadius: 1,
+    farRadius: 1,
+    budgetBytes: 12 * 1024 * 1024,
+    concurrency: 2,
+    items: cells,
+    async fetchArchive(cell) {
+      return chunks.get(cell.key) ?? null;
+    },
+    mountCell(cell, cellCache) {
+      const item = cell.items[0];
+      const box = Assets.container({
+        length: 6,
+        color: item.color,
+        resolution: 64,
+        seed: item.seed,
+        cache: cellCache,
+      });
+      mountedBackends.push(box.materials.paint.userData.forge.backend);
+      scene.add(box.root);
+      return box;
+    },
+  });
+
+  // Walk camera back and forth across all 4 cells (10 round trips)
+  for (let trip = 0; trip < 5; trip++) {
+    for (const cx of [5, 25, 45, 65, 45, 25]) {
+      stream.update(cx, 5);
+      await stream.whenIdle();
+    }
+  }
+  const snap = stream.snapshot();
+  assert.ok(snap.loadedChunks >= 4, `Expected streamed chunks, got ${snap.loadedChunks}`);
+  assert.ok(snap.retiredCells >= 4, `Expected evicted cells on travel, got ${snap.retiredCells}`);
+  assert.ok(
+    mountedBackends.every((b) => b === 'baked'),
+    `All streamed cells must load from TFORGE2 with zero runtime synthesis: ${mountedBackends.slice(0, 6)}`,
+  );
+
+  stream.dispose();
+  assert.equal(stream.snapshot().activeCells, 0);
+  assert.equal(stream.snapshot().activeLeases, 0);
+  assert.equal(scene.children.length, 0);
 });

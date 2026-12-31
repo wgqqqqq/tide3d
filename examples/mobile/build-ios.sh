@@ -20,8 +20,14 @@ fi
 app=$out/TideIsland.app
 sdk=$(xcrun --sdk "$platform" --show-sdk-path)
 cargo_bin=${CARGO:-cargo}
-if [ -z "${CARGO:-}" ] && command -v rustup >/dev/null; then
-    cargo_bin=$(rustup which cargo)
+if command -v rustup >/dev/null && active_cargo=$(rustup which cargo); then
+    cargo_bin=${CARGO:-$active_cargo}
+    # Direct Cargo can run the rustup proxy inside a dependency whose
+    # rust-toolchain.toml pins an older toolchain. Keep one compiler.
+    if [ "$cargo_bin" = "$active_cargo" ] && [ -z "${RUSTC:-}" ]; then
+        RUSTC=$(rustup which rustc)
+        export RUSTC
+    fi
 fi
 case "${TIDE_SCENE:-island}" in
     island) set -- ;;
