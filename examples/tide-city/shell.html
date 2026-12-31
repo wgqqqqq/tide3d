@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+  />
+  <title>潮汐之城 · 港湾疾驰 | TIDE CITY</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      --cyan: #78ffea;
+      --milk: #fff9ed;
+      --warn: #ffb56c;
+      --ink: #081421;
+      --mono: 'SF Mono', Consolas, monospace;
+      --pad: max(5vw, env(safe-area-inset-left));
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: var(--ink);
+      color: var(--milk);
+      font:
+        500 16px/1.5 'PingFang SC',
+        'Microsoft YaHei',
+        sans-serif;
+      user-select: none;
+      touch-action: none;
+      -webkit-user-select: none;
+    }
+    canvas,
+    #ui,
+    #boot {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    canvas {
+      z-index: 0;
+    }
+    #boot {
+      z-index: 9;
+      background: linear-gradient(125deg, #05131e, #162e3a);
+      display: grid;
+      place-content: center;
+      letter-spacing: 0.22em;
+      font-size: 14px;
+      color: var(--cyan);
+    }
+    #ui {
+      z-index: 2;
+      pointer-events: none;
+      isolation: isolate;
+    }
+    #ui::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background:
+        linear-gradient(90deg, #03121ef0, #06132277 33%, #04142203 63%),
+        linear-gradient(0deg, #040e19b0, transparent 27%, transparent 78%, #020f1d60);
+    }
+    #ui[data-mode='run']::before {
+      background: linear-gradient(#000f1e99, transparent 22%, transparent 77%, #03101d99);
+    }
+    #ui:not([data-mode='title']) #title,
+    #ui:not([data-mode='run']) #hud,
+    #ui:is([data-mode='title'], [data-mode='run']) #result,
+    #ui:not([data-mode='run']) #pause,
+    #ui[data-mode='run'] .brand,
+    #ui[data-mode='run'] #paint {
+      display: none;
+    }
+    button {
+      cursor: pointer;
+      pointer-events: auto;
+      color: inherit;
+      border: none;
+      background: none;
+      font: inherit;
+      touch-action: none;
+      -webkit-tap-highlight-color: transparent;
+      transition:
+        color 0.16s,
+        background 0.16s,
+        transform 0.18s;
+    }
+    button:focus-visible {
+      outline: 2px solid white;
+      outline-offset: 4px;
+    }
+    button:hover {
+      color: var(--cyan);
+    }
+    button:active {
+      transform: translateY(2px);
+    }
+    button svg {
+      vertical-align: middle;
+    }
+    .brand,
+    .tools,
+    .bar,
+    #pad {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .brand {
+      top: 6%;
+      left: var(--pad);
+      font: 900 italic clamp(16px, 1.48vw, 25px) / 1 Arial;
+      letter-spacing: 0.04em;
+      gap: 10px;
+    }
+    .brand span {
+      font: 500 11px var(--mono);
+      opacity: 0.78;
+      border-left: 1px solid #ffffff66;
+      padding: 2px 0 2px 18px;
+      margin-left: 8px;
+      letter-spacing: 0.21em;
+    }
+    .tools {
+      top: 5%;
+      right: 4%;
+      gap: 5px;
+    }
+    .tools button {
+      padding: 9px 12px;
+      background: #06152886;
+      border: 1px solid #ffeede38;
+      backdrop-filter: blur(8px);
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 3px;
+    }
+    .tools button:hover {
+      background: #0b1f30;
+    }
+    #title,
+    #result {
+      position: absolute;
+      top: 49%;
+      transform: translateY(-50%);
+      left: var(--pad);
+      max-width: 90%;
+    }
+    .tag {
+      font: 700 clamp(10px, 1vw, 16px) var(--mono);
+      letter-spacing: 0.18em;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+    .tag::before {
+      content: '';
+      width: 40px;
+      height: 3px;
+      background: repeating-linear-gradient(112deg, var(--cyan) 0 8px, transparent 8px 11px);
+    }
+    h1,
+    h2 {
+      font:
+        1000 clamp(45px, min(7.55vw, 14vh), 140px) / 1.14 'PingFang SC',
+        'Microsoft YaHei',
+        sans-serif;
+      letter-spacing: -0.058em;
+      transform: skewX(-11deg);
+      margin: 0.16em 0 0.17em -0.035em;
+      -webkit-text-stroke: 0.026em;
+      filter: drop-shadow(0 6px 16px #08112244);
+    }
+    h2 {
+      font-size: clamp(35px, min(6.5vw, 12vh), 96px);
+    }
+    #latin {
+      font: 900 italic clamp(12px, min(1.72vw, 3.26vh), 28px) / 1 Arial;
+      letter-spacing: 0.48em;
+      margin-left: 2px;
+      display: flex;
+      align-items: center;
+    }
+    #latin::after {
+      content: '';
+      width: clamp(56px, 11vw, 200px);
+      height: 3px;
+      margin-left: 1em;
+      background: linear-gradient(
+        90deg,
+        var(--cyan) 65%,
+        transparent 65% 68%,
+        var(--cyan) 68% 78%,
+        transparent 78% 81%,
+        var(--cyan) 81% 85%,
+        transparent 85%
+      );
+      transform: skewX(-26deg);
+    }
+    p {
+      font-size: clamp(13px, 1.21vw, 21px);
+      margin: 4.7vh 0 3.2vh;
+      line-height: 1.8;
+      letter-spacing: 0.04em;
+      text-shadow: 0 1px 7px #001425;
+    }
+    p b {
+      color: var(--cyan);
+      font-weight: 600;
+    }
+    .actions {
+      display: flex;
+      gap: 1.05vw;
+    }
+    .actions button {
+      height: clamp(42px, 7.1vh, 69px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 0 clamp(17px, 2.2vw, 45px);
+      font-size: clamp(15px, 1.33vw, 23px);
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      border: 1px solid #e8fcff88;
+      background: #06142399;
+      backdrop-filter: blur(7px);
+      border-radius: 2px;
+    }
+    .actions .main {
+      background: var(--cyan);
+      border: 0;
+      color: #002626;
+      min-width: min(16vw, 270px);
+      clip-path: polygon(0 0, 100% 0, 100% 74%, 92% 100%, 0 100%);
+    }
+    .main:hover {
+      background: white;
+      transform: translateX(4px);
+    }
+    .main i {
+      font: bold 1.26em/1 Arial;
+      letter-spacing: -0.12em;
+      margin-left: 1em;
+    }
+    .bar {
+      left: var(--pad);
+      bottom: 6%;
+      gap: 1.4vw;
+      font-size: clamp(11px, 1vw, 16px);
+      color: #fbfbf1eb;
+      white-space: nowrap;
+    }
+    .bar span {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    kbd {
+      font: 600 12px var(--mono);
+      border: 1px solid #ffffff70;
+      box-shadow: 0 2px #ffffff55;
+      border-radius: 3px;
+      padding: 3px 6px;
+      min-width: 23px;
+      text-align: center;
+      background: #09172572;
+    }
+    #hint {
+      position: fixed;
+      bottom: 6.3%;
+      right: 4%;
+      font: 600 11px var(--mono);
+      color: var(--milk);
+      letter-spacing: 0.13em;
+    }
+    #hud {
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 2px 5px #041322d4;
+    }
+    #route {
+      position: absolute;
+      left: 4%;
+      top: 5%;
+      font-weight: 700;
+      font-size: clamp(16px, 1.85vw, 32px);
+      letter-spacing: 0.035em;
+    }
+    #route small {
+      display: block;
+      margin-top: 2px;
+      font-weight: 500;
+      font-size: clamp(11px, 1vw, 16px);
+    }
+    #time {
+      position: absolute;
+      left: 50%;
+      top: 4.2%;
+      transform: translateX(-50%);
+      font: bold italic clamp(27px, 3vw, 54px) Arial;
+    }
+    #time small {
+      font-size: 0.52em;
+      color: var(--cyan);
+    }
+    #speed {
+      position: absolute;
+      right: 4%;
+      bottom: 6%;
+      text-align: right;
+      font: 1000 italic clamp(42px, 6.8vw, 110px) / 1 Arial;
+      letter-spacing: -0.05em;
+    }
+    #speed small {
+      font: 700 italic 0.2em Arial;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      margin-left: 9px;
+    }
+    #distance {
+      position: absolute;
+      left: 4%;
+      bottom: 6%;
+      font: 800 italic clamp(20px, 2.6vw, 46px) / 1 Arial;
+    }
+    #distance small {
+      font: 500 14px sans-serif;
+      margin-right: 0.5em;
+    }
+    #msg {
+      position: absolute;
+      top: 17%;
+      left: 50%;
+      transform: translateX(-50%) skewX(-6deg);
+      color: var(--milk);
+      background: #051623d6;
+      border-left: 4px solid var(--cyan);
+      font-size: clamp(13px, 1.28vw, 22px);
+      font-weight: 700;
+      white-space: nowrap;
+      padding: 0.55em 1.25em;
+      letter-spacing: 0.08em;
+    }
+    #msg:empty {
+      display: none;
+    }
+    #msg.warn {
+      color: var(--warn);
+      border-color: var(--warn);
+    }
+    #track {
+      position: absolute;
+      bottom: 3%;
+      left: 4%;
+      width: 92%;
+      height: 4px;
+      background: #edfaff47;
+    }
+    #track div {
+      height: 100%;
+      background: var(--cyan);
+    }
+    #track i {
+      position: absolute;
+      top: -4px;
+      width: 11px;
+      height: 11px;
+      transform: rotate(45deg);
+      border: 2px solid var(--cyan);
+      background: #092233;
+    }
+    #pad {
+      display: none;
+    }
+    #ui:not([data-mode='title']) #hint,
+    #ui:not([data-mode='title']) .bar {
+      display: none;
+    }
+    #ui:not([data-mode='title']) #paint {
+      display: none;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (pointer: coarse), (max-width: 760px) {
+      .bar,
+      #hint {
+        display: none;
+      }
+      .tools {
+        right: 3%;
+        gap: 3px;
+      }
+      .tools button {
+        padding: 7px;
+        font-size: 11px;
+      }
+      #pad {
+        display: flex;
+        left: 4%;
+        right: 4%;
+        bottom: 6%;
+        justify-content: space-between;
+      }
+      #pad button {
+        font-size: 20px;
+        width: 14vw;
+        height: clamp(54px, 14vh, 90px);
+        background: #07182f8a;
+        border: 1px solid #fff9;
+        border-radius: 8px;
+      }
+      #pad button:active {
+        background: #3f9786;
+      }
+      #speed,
+      #distance {
+        bottom: calc(9% + clamp(54px, 14vh, 90px));
+      }
+      .brand span {
+        display: none;
+      }
+      #ui[data-mode='run'] #quality {
+        display: none;
+      }
+    }
+    @media (max-aspect-ratio: 1/1) {
+      #title,
+      #result {
+        top: 32%;
+      }
+      .brand,
+      .tools {
+        top: 3%;
+      }
+      h1 {
+        font-size: 14vw;
+      }
+      #ui::before {
+        background: linear-gradient(#03101ee6, #04152466 45%, transparent 65%);
+      }
+      .tools button {
+        font-size: 10px;
+        padding: 6px;
+      }
+      #paint {
+        display: none;
+      }
+      #time {
+        top: 11%;
+      }
+      #msg {
+        top: 18%;
+      }
+      #route {
+        font-size: 15px;
+        top: 3%;
+      }
+      p {
+        margin: 3vh 0 2vh;
+      }
+    }
+  </style>
+  <body>
+    <div id="boot">潮汐之城　 /　 正在驶入南港 …</div>
+    <div id="ui" data-mode="title" hidden>
+      <div class="brand">
+        <svg
+          width="39"
+          height="26"
+          viewBox="0 0 42 28"
+          fill="none"
+          stroke="#78ffea"
+          stroke-width="4"
+        >
+          <path
+            d="M1 11Q10 11 15 5T26 3L40 6M1 20Q10 20 15 14T26 12L40 15M9 26Q12 26 18 21T30 22L38 24"
+          /></svg
+        >TIDE3D<span>港湾疾驰</span>
+      </div>
+      <nav class="tools">
+        <button id="paint" data-key="KeyV">换车色</button
+        ><button id="quality" data-key="KeyQ">画质 · 高</button><button id="audio">声音 · 开</button
+        ><button id="pause" data-key="KeyP">暂停</button>
+      </nav>
+      <section id="title">
+        <div class="tag">南港线　/　18:42</div>
+        <h1>潮汐之城</h1>
+        <div id="latin">TIDE CITY</div>
+        <p>赶在封港前，穿过跨海大桥。<br />沿途每穿过一道<b>青色信标</b>，加时 3 秒。</p>
+        <div class="actions">
+          <button class="main" data-key="Enter">开始驾驶<i>❯❯</i></button
+          ><button data-key="KeyB">▷　看演示</button>
+        </div>
+      </section>
+      <div class="bar">
+        <span><kbd>A</kbd><kbd>D</kbd>转向</span><span><kbd>W</kbd>加速</span
+        ><span><kbd>S</kbd>刹车</span><span><kbd>C</kbd>视角</span><span><kbd>R</kbd>重来</span
+        ><span><kbd>Esc</kbd>暂停</span>
+      </div>
+      <div id="hint">620 M　 /　南港码头 → 东岸</div>
+      <div id="hud">
+        <div id="route"><span id="place"></span><small id="hits"></small></div>
+        <div id="time"></div>
+        <div id="msg"></div>
+        <div id="distance"></div>
+        <div id="speed"></div>
+        <div id="track"><div id="progress"></div></div>
+        <div id="pad">
+          <div><button data-hold="KeyA">◀</button> <button data-hold="KeyD">▶</button></div>
+          <div><button data-hold="KeyS">刹车</button> <button data-hold="KeyW">加速</button></div>
+        </div>
+      </div>
+      <section id="result">
+        <div class="tag">TIDE CITY　 /　南港线</div>
+        <h2 id="end"></h2>
+        <p id="report"></p>
+        <div class="actions">
+          <button id="retry" class="main">再跑一次</button><button data-key="KeyM">回到首页</button>
+        </div>
+      </section>
+    </div>
+    <!--SHELL-->
+    <!--TIDE-->
+  </body>
+</html>

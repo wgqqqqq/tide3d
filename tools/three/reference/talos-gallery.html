@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tide3D × three.js · 塔卫二协议锚点三端对照台</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0f14;
+        --panel: #121821;
+        --panel-2: #17202b;
+        --ink: #eef3f7;
+        --sub: #95a4b5;
+        --line: #253140;
+        --yellow: #f2c122;
+        --cyan: #28dcff;
+        --amber: #ff8a24;
+        --mono: 'SFMono-Regular', Menlo, Monaco, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.6 -apple-system, 'PingFang SC', 'Segoe UI', sans-serif;
+      }
+      header,
+      main {
+        width: min(96%, 1540px);
+        margin: auto;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .badge {
+        background: var(--yellow);
+        color: #0b0f14;
+        font: 700 12px/1 var(--mono);
+        letter-spacing: 0.14em;
+        padding: 6px 10px;
+        border-radius: 2px;
+      }
+      .title h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .title p {
+        margin: 2px 0 0;
+        color: var(--sub);
+        font: 12px var(--mono);
+      }
+      .launch {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px;
+        border-radius: 3px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+        text-decoration: none;
+        cursor: pointer;
+        font: 500 13px/1 -apple-system, 'PingFang SC', sans-serif;
+      }
+      .btn:hover {
+        border-color: var(--yellow);
+        color: var(--yellow);
+      }
+      .btn.primary {
+        background: var(--yellow);
+        border-color: var(--yellow);
+        color: #0b0f14;
+        font-weight: 700;
+      }
+      .btn.primary:hover {
+        filter: brightness(1.08);
+        color: #0b0f14;
+      }
+      .tabs {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 18px 0 14px;
+      }
+      .tab {
+        padding: 7px 14px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--sub);
+        border-radius: 3px;
+        cursor: pointer;
+        font: 500 13px/1.2 -apple-system, 'PingFang SC', sans-serif;
+      }
+      .tab[aria-pressed='true'] {
+        border-color: var(--cyan);
+        color: var(--ink);
+        background: #132533;
+      }
+      .tab.effect[aria-pressed='true'] {
+        border-color: var(--amber);
+        background: #2b1d12;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 24px;
+        align-items: start;
+        padding-bottom: 42px;
+      }
+      @media (max-width: 1080px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .stage-wrap {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .stage-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px;
+        background: var(--panel-2);
+        border-bottom: 1px solid var(--line);
+        font: 12px var(--mono);
+      }
+      .pickers {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      select {
+        background: var(--bg);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        padding: 5px 8px;
+        font: 12px var(--mono);
+      }
+      #view {
+        position: relative;
+        aspect-ratio: 16 / 10;
+        background: #06090d;
+        --x: 50%;
+        user-select: none;
+        overflow: hidden;
+      }
+      #view img,
+      #slider {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #leftImg {
+        clip-path: inset(0 calc(100% - var(--x)) 0 0);
+      }
+      #slider {
+        margin: 0;
+        opacity: 0;
+        cursor: ew-resize;
+        z-index: 4;
+      }
+      #divider {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: var(--x);
+        width: 2px;
+        background: var(--yellow);
+        transform: translateX(-50%);
+        z-index: 2;
+        pointer-events: none;
+      }
+      #knob {
+        position: absolute;
+        top: 50%;
+        left: var(--x);
+        transform: translate(-50%, -50%);
+        padding: 4px 8px;
+        border-radius: 3px;
+        background: var(--yellow);
+        color: #0b0f14;
+        font: 700 11px/1 var(--mono);
+        z-index: 3;
+        pointer-events: none;
+      }
+      .corner {
+        position: absolute;
+        top: 12px;
+        padding: 5px 10px;
+        background: rgba(11, 15, 20, 0.78);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        font: 600 12px var(--mono);
+        z-index: 2;
+        pointer-events: none;
+      }
+      .corner.l {
+        left: 12px;
+        border-left: 3px solid var(--yellow);
+      }
+      .corner.r {
+        right: 12px;
+        border-right: 3px solid var(--cyan);
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 14px 16px;
+      }
+      .card h2 {
+        margin: 0 0 10px;
+        font: 700 12px/1 var(--mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--yellow);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font: 12px/1.6 var(--mono);
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 5px 4px;
+        border-bottom: 1px solid rgba(37, 49, 64, 0.7);
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+        color: var(--sub);
+      }
+      .kpi {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .metric {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        padding: 9px 10px;
+      }
+      .metric span {
+        display: block;
+        font: 11px var(--mono);
+        color: var(--sub);
+      }
+      .metric strong {
+        font: 700 18px/1.3 var(--mono);
+        color: var(--ink);
+      }
+      .note {
+        margin: 8px 0 0;
+        color: var(--sub);
+        font-size: 12px;
+      }
+      code {
+        font: 11.5px var(--mono);
+        color: var(--cyan);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="badge">TALOS-II</span>
+        <div class="title">
+          <h1>塔卫二 · 共享后处理对照（截图与吞吐关闭 GTAO、体积雾和湿面法线）</h1>
+          <p id="meta">Loading report.json…</p>
+        </div>
+      </div>
+      <div class="launch">
+        <a class="btn primary" href="./tide/index.html" target="_blank">启动 Tide3D WebGPU 实时版</a>
+        <a class="btn" href="./three/index.html" target="_blank">启动 three.js WebGL2 实时版</a>
+      </div>
+    </header>
+
+    <main>
+      <div class="tabs" id="shotTabs"></div>
+
+      <section class="layout">
+        <div class="stage-wrap">
+          <div class="stage-bar">
+            <div class="pickers">
+              <label>左侧
+                <select id="leftHost">
+                  <option value="three">three.js r188 WebGL2</option>
+                  <option value="web">Tide3D WebGPU</option>
+                  <option value="macos">Tide3D macOS Metal</option>
+                </select>
+              </label>
+              <button class="btn" id="swapBtn" type="button">交换左右</button>
+              <label>右侧
+                <select id="rightHost">
+                  <option value="three">three.js r188 WebGL2</option>
+                  <option value="web" selected>Tide3D WebGPU</option>
+                  <option value="macos">Tide3D macOS Metal</option>
+                </select>
+              </label>
+            </div>
+            <span id="parityBadge">拖动分界线对比同帧像素（双击居中）</span>
+          </div>
+          <div id="view">
+            <img id="rightImg" alt="右侧渲染" />
+            <img id="leftImg" alt="左侧渲染" />
+            <div class="corner l" id="leftLabel"></div>
+            <div class="corner r" id="rightLabel"></div>
+            <div id="divider"></div>
+            <div id="knob">◀ ▶</div>
+            <input id="slider" type="range" min="0" max="100" value="50" aria-label="对比分界线" />
+          </div>
+        </div>
+
+        <aside>
+          <div class="card">
+            <h2>当前机位视觉一致度</h2>
+            <div class="kpi" id="viewKpi"></div>
+            <p class="note">MAE 为 8-bit RGB 逐通道平均绝对误差（0–255）；0.00 表示逐像素一致。</p>
+          </div>
+
+          <div class="card">
+            <h2>1280×800 动态环绕吞吐（120 帧）</h2>
+            <table>
+              <thead>
+                <tr><th>后端</th><th>FPS</th><th>CPU ms</th><th>P95 ms</th></tr>
+              </thead>
+              <tbody id="benchRows"></tbody>
+            </table>
+            <p class="note">预热 24 帧，2 帧在途离屏排队至完成，含驱动/等待开销，不等同显示器刷新率。</p>
+          </div>
+
+          <div class="card">
+            <h2>渲染通道响应校验（像素差 &gt; 2）</h2>
+            <table>
+              <thead>
+                <tr><th>关闭通道</th><th>three.js</th><th>WebGPU</th><th>Metal</th></tr>
+              </thead>
+              <tbody id="effectRows"></tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <h2>同源工程与交互按键</h2>
+            <p class="note" id="sourceInfo"></p>
+            <p class="note">
+              实时版支持 <code>1-4</code> 切机位、<code>WASD/QE/←→</code> 漫游、<code>Space</code> 开关运镜、<code>M/I/H</code> 开关反射/HDR/阴影。<code>B/G</code> 开关辉光和调色，Tide 实时版另支持 <code>O/F</code> 开关 GTAO 和体积雾。原生窗口运行 <code>cargo tide play examples/talos-anchor/main.ts --platform macos</code>
+            </p>
+          </div>
+        </aside>
+      </section>
+    </main>
+
+    <script type="module">
+      const HOST_NAMES = {
+        three: 'three.js r188 WebGL2',
+        web: 'Tide3D WebGPU',
+        macos: 'Tide3D macOS Metal',
+      };
+      const report = await (await fetch('./report.json')).json();
+      const view = document.getElementById('view');
+      const slider = document.getElementById('slider');
+      const leftHost = document.getElementById('leftHost');
+      const rightHost = document.getElementById('rightHost');
+      const leftImg = document.getElementById('leftImg');
+      const rightImg = document.getElementById('rightImg');
+      const leftLabel = document.getElementById('leftLabel');
+      const rightLabel = document.getElementById('rightLabel');
+      let currentShot = 'hero';
+
+      document.getElementById('meta').textContent =
+        `${report.size[0]}×${report.size[1]} · 0 行平台分支 · ${report.source.files} 个 TS 模块 (${report.source.lines} 行)`;
+      document.getElementById('sourceInfo').textContent =
+        `源码总计 ${report.source.lines} 行（非空 ${report.source.nonblank} 行）；Tide3D WebGPU 与 macOS Metal 运行完全相同的字节包（${(report.bundleBytes.tide / 1024).toFixed(1)} KiB）。`;
+
+      const tabs = document.getElementById('shotTabs');
+      for (const shot of report.shots) {
+        const btn = document.createElement('button');
+        btn.className = 'tab' + (shot.effect !== 'none' ? ' effect' : '');
+        btn.textContent = shot.label;
+        btn.dataset.tag = shot.tag;
+        btn.addEventListener('click', () => {
+          currentShot = shot.tag;
+          render();
+        });
+        tabs.appendChild(btn);
+      }
+
+      document.getElementById('benchRows').innerHTML = ['three', 'web', 'macos']
+        .map((h) => {
+          const b = report.hosts[h].bench;
+          return `<tr><td>${HOST_NAMES[h]}</td><td>${b.fps.toFixed(1)}</td><td>${b.cpuMeanMs.toFixed(2)}</td><td>${b.cpuP95Ms.toFixed(2)}</td></tr>`;
+        })
+        .join('');
+
+      document.getElementById('effectRows').innerHTML = [
+        ['nomirror', '平面反射'],
+        ['nohdr', 'HDR 环境光'],
+        ['noshadow', '方向光阴影'],
+      ]
+        .map(
+          ([k, name]) =>
+            `<tr><td>${name}</td><td>${report.hosts.three.effects[k].pixelsOver2.toLocaleString()}</td><td>${report.hosts.web.effects[k].pixelsOver2.toLocaleString()}</td><td>${report.hosts.macos.effects[k].pixelsOver2.toLocaleString()}</td></tr>`,
+        )
+        .join('');
+
+      function setSplit(v) {
+        slider.value = v;
+        view.style.setProperty('--x', v + '%');
+      }
+      slider.addEventListener('input', () => setSplit(slider.value));
+      view.addEventListener('dblclick', () => setSplit(50));
+      document.getElementById('swapBtn').addEventListener('click', () => {
+        [leftHost.value, rightHost.value] = [rightHost.value, leftHost.value];
+        render();
+      });
+      leftHost.addEventListener('change', render);
+      rightHost.addEventListener('change', render);
+
+      function render() {
+        for (const btn of tabs.children) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.tag === currentShot));
+        }
+        const l = leftHost.value;
+        const r = rightHost.value;
+        leftImg.src = `./frames/${l}/${currentShot}.png`;
+        rightImg.src = `./frames/${r}/${currentShot}.png`;
+        leftLabel.textContent = HOST_NAMES[l];
+        rightLabel.textContent = HOST_NAMES[r];
+
+        const webView = report.hosts.web.views[currentShot];
+        const macView = report.hosts.macos.views[currentShot];
+        const kpi = document.getElementById('viewKpi');
+        if (webView && macView) {
+          kpi.innerHTML = `
+            <div class="metric"><span>WebGPU vs three.js MAE</span><strong>${webView.vsThree.mae.toFixed(2)}</strong></div>
+            <div class="metric"><span>Metal vs three.js MAE</span><strong>${macView.vsThree.mae.toFixed(2)}</strong></div>
+            <div class="metric"><span>Metal vs WebGPU MAE</span><strong>${macView.vsWeb.mae.toFixed(2)}</strong></div>
+            <div class="metric"><span>Metal↔WebGPU &gt;16 占比</span><strong>${macView.vsWeb.pctOver16.toFixed(3)}%</strong></div>
+          `;
+        } else {
+          const eff = currentShot;
+          kpi.innerHTML = `
+            <div class="metric"><span>three.js 影响像素</span><strong>${report.hosts.three.effects[eff].pixelsOver2.toLocaleString()}</strong></div>
+            <div class="metric"><span>WebGPU 影响像素</span><strong>${report.hosts.web.effects[eff].pixelsOver2.toLocaleString()}</strong></div>
+            <div class="metric"><span>Metal 影响像素</span><strong>${report.hosts.macos.effects[eff].pixelsOver2.toLocaleString()}</strong></div>
+            <div class="metric"><span>通道关闭 MAE (Metal)</span><strong>${report.hosts.macos.effects[eff].mae.toFixed(2)}</strong></div>
+          `;
+        }
+      }
+      render();
+    </script>
+  </body>
+</html>

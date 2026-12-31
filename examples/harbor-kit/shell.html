@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>港城资产展厅 · Tide3D</title>
+  <style>
+    :root {
+      --a: #89f7df;
+      --soft: #b8ceda;
+      --ink: #091421;
+      color: #f5f7f3;
+      font:
+        14px/1.5 'PingFang SC',
+        sans-serif;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--ink);
+      user-select: none;
+      overflow: hidden;
+    }
+    canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      cursor: grab;
+      touch-action: none;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    main {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(#071321b3, transparent 24%, transparent 73%, #061323de);
+    }
+    #boot {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: var(--ink);
+      color: var(--a);
+      z-index: 5;
+      letter-spacing: 0.15em;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    header,
+    footer,
+    .tools,
+    nav,
+    #swatches,
+    .brand {
+      display: flex;
+      align-items: center;
+    }
+    header,
+    footer {
+      position: absolute;
+      left: 4%;
+      right: 4%;
+      justify-content: space-between;
+    }
+    header {
+      top: 5%;
+    }
+    .brand {
+      gap: 15px;
+      font-size: 13px;
+      letter-spacing: 0.15em;
+    }
+    .brand b {
+      font: 900 italic 21px Arial;
+      letter-spacing: 0.03em;
+    }
+    svg {
+      width: 36px;
+    }
+    .tools,
+    nav,
+    #swatches {
+      gap: 8px;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+      pointer-events: auto;
+      border: 1px solid #c1eeff36;
+      background: #0a1d2b92;
+      border-radius: 5px;
+      padding: 8px 14px;
+    }
+    button:hover {
+      border-color: var(--a);
+    }
+    button[aria-pressed='true'] {
+      background: var(--a);
+      color: var(--ink);
+    }
+    aside {
+      position: absolute;
+      left: 4%;
+      top: 17%;
+    }
+    #num,
+    #dim,
+    #help,
+    #count {
+      font:
+        12px/1.55 ui-monospace,
+        'SF Mono',
+        monospace;
+      color: var(--soft);
+      letter-spacing: 0.045em;
+    }
+    #num {
+      color: var(--a);
+      font-weight: 600;
+      letter-spacing: 0.17em;
+    }
+    #num:before {
+      content: '';
+      display: inline-block;
+      background: var(--a);
+      height: 2px;
+      width: 32px;
+      vertical-align: middle;
+      margin-right: 12px;
+    }
+    h1 {
+      font-size: clamp(26px, 3.4vw, 64px);
+      margin: 0.14em 0;
+      letter-spacing: -0.03em;
+    }
+    p {
+      margin: 0 0 14px;
+      color: var(--soft);
+      font-size: 13px;
+    }
+    #swatches {
+      margin-top: 20px;
+    }
+    #swatches button {
+      height: 23px;
+      width: 23px;
+      padding: 0;
+      border-radius: 100%;
+      border: 2px solid #081623;
+    }
+    #swatches button[aria-pressed='true'] {
+      outline: 1px solid white;
+    }
+    footer {
+      bottom: 4%;
+      flex-wrap: wrap;
+      gap: 15px;
+    }
+    nav {
+      width: 100%;
+      overflow-x: auto;
+      pointer-events: auto;
+      scrollbar-width: none;
+      padding: 2px;
+    }
+    nav button {
+      white-space: nowrap;
+      flex: auto;
+      font-size: 13px;
+      padding: 11px 10px;
+      background: #0d213099;
+    }
+    #count {
+      color: var(--a);
+    }
+    @media (max-width: 800px) {
+      .brand span {
+        display: none;
+      }
+      header {
+        top: 3%;
+      }
+      button {
+        padding: 7px 9px;
+        font-size: 12px;
+      }
+      aside {
+        top: 12%;
+      }
+      #dim,
+      #help,
+      #count {
+        font-size: 10px;
+      }
+      footer {
+        gap: 7px;
+      }
+      #swatches {
+        margin-top: 9px;
+      }
+    }
+    @media (max-height: 540px) {
+      p,
+      #help,
+      #dim {
+        display: none;
+      }
+      footer {
+        bottom: 2%;
+        gap: 2px;
+      }
+      nav button {
+        padding: 6px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+    }
+  </style>
+  <body>
+    <div id="boot">正在打开港城资产展厅…</div>
+    <main>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 42 28" fill="none" stroke="#89f7df" stroke-width="4">
+            <path
+              d="M1 11Q10 11 15 5T26 3L40 6M1 20Q10 20 15 14T26 12L40 15M9 26Q12 26 18 21T30 22L38 24"
+            /></svg
+          ><b>TIDE3D</b><span>港城资产展厅</span>
+        </div>
+        <div class="tools">
+          <button id="spin">自动旋转</button><button id="reset">复位</button
+          ><button id="prev" aria-label="上一件">←</button
+          ><button id="next" aria-label="下一件">→</button>
+        </div>
+      </header>
+      <aside>
+        <div id="num"></div>
+        <h1></h1>
+        <p></p>
+        <div id="dim"></div>
+        <div id="swatches" aria-label="车漆"></div>
+      </aside>
+      <footer>
+        <span id="count"></span><span id="help">拖动旋转　·　滚轮缩放　·　左右键切换</span>
+        <nav></nav>
+      </footer>
+    </main>
+    <!--SHELL-->
+    <!--TIDE-->
+  </body>
+</html>

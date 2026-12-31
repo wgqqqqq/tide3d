@@ -77,7 +77,6 @@ export async function bundleGame(
           // Resolve the same public entry points that a packaged app imports.
           api.onResolve({ filter: /^@tide3d\/engine(\/|$)/ }, ({ path }) => {
             const key = path.replace(engine.name, '.');
-            if (reference && key === './composer') return;
             const entry = engine.exports[key];
             if (entry) return { path: resolve('packages/engine', entry.import) };
           });

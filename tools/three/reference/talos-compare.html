@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tide3D 与 three.js ｜ 工业场景实拍对照</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #edf1f2;
+      --ink: #152f41;
+      --blue: #11658a;
+      --mist: #526b7b;
+      --rule: #c9d6da;
+      --amber: #fcce66;
+      --at: 50%;
+      font:
+        15px/1.55 'PingFang SC',
+        'Microsoft YaHei',
+        sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 0 clamp(16px, 3vw, 52px) 36px;
+      max-width: 1620px;
+    }
+    a {
+      color: var(--blue);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 4px;
+    }
+    header,
+    .bar,
+    footer,
+    .modes,
+    nav,
+    .status,
+    .slider {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    header,
+    footer,
+    .bar,
+    .status {
+      justify-content: space-between;
+    }
+    header {
+      padding: 22px 0 17px;
+      border-bottom: 1px solid var(--rule);
+    }
+    h1 {
+      font:
+        650 clamp(23px, 2.35vw, 36px) / 1.2 'Avenir Next',
+        sans-serif;
+      letter-spacing: -0.035em;
+      margin: 0;
+    }
+    h1 span {
+      font-weight: 400;
+      color: var(--mist);
+    }
+    header a {
+      font-size: 14px;
+    }
+    button,
+    select {
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      border: 0;
+      background: transparent;
+      padding: 0;
+    }
+    :focus-visible {
+      outline: 3px solid var(--blue);
+      outline-offset: 3px;
+    }
+    .bar {
+      padding: 15px 0;
+      flex-wrap: wrap;
+    }
+    select {
+      background: white;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 8px 12px;
+      max-width: 100%;
+    }
+    small,
+    .status,
+    footer,
+    .caption {
+      color: var(--mist);
+      font-size: 13px;
+    }
+    output,
+    small,
+    .status b {
+      font:
+        500 13px/1.6 'SF Mono',
+        Menlo,
+        monospace;
+      letter-spacing: 0.02em;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(190px, 19vw, 286px);
+      gap: clamp(16px, 2.4vw, 36px);
+    }
+    figure {
+      margin: 0;
+    }
+    #frame {
+      position: relative;
+      aspect-ratio: 1.6;
+      overflow: hidden;
+      background: var(--ink);
+      cursor: ew-resize;
+      touch-action: pan-y;
+      user-select: none;
+      border-radius: 6px;
+    }
+    #frame img {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    #left {
+      clip-path: inset(0 calc(100% - var(--at)) 0 0);
+    }
+    #split {
+      position: absolute;
+      background: white;
+      left: var(--at);
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      transform: translateX(-50%);
+      box-shadow: 0 0 0 1px #10253040;
+    }
+    #split:after {
+      content: '‹  ›';
+      white-space: pre;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: var(--amber);
+      color: #183248;
+      box-shadow: 0 2px 12px #0e243f50;
+      font: bold 20px/34px Arial;
+      text-align: center;
+      width: 42px;
+      border-radius: 6px;
+    }
+    #frame a {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      color: white;
+      text-decoration: none;
+      font-size: 13px;
+      background: #0f293ee6;
+      padding: 6px 10px;
+      border-radius: 4px;
+    }
+    #frame a:hover {
+      text-decoration: underline;
+    }
+    #frame #b {
+      right: 14px;
+      left: auto;
+    }
+    .slider {
+      padding: 12px 0 5px;
+    }
+    input {
+      flex: 1;
+      min-width: 30px;
+      margin: 0;
+      accent-color: var(--blue);
+    }
+    .slider button {
+      font-size: 13px;
+      color: var(--blue);
+      font-weight: 600;
+    }
+    .status {
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 4px;
+    }
+    .status b {
+      color: var(--ink);
+    }
+    nav {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    nav img {
+      width: 100%;
+      aspect-ratio: 1.6;
+      object-fit: cover;
+      display: block;
+      border-radius: 4px;
+    }
+    nav button {
+      font-size: 13px;
+      text-align: left;
+      color: var(--mist);
+    }
+    nav button[aria-pressed='true'] img {
+      outline: 3px solid var(--blue);
+      outline-offset: 2px;
+    }
+    nav button[aria-pressed='true'] {
+      color: var(--blue);
+      font-weight: 600;
+    }
+    nav span {
+      display: block;
+      margin-top: 6px;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 23px 0 7px;
+    }
+    p {
+      margin: 5px 0 13px;
+    }
+    aside p {
+      font-size: 14px;
+    }
+    #note {
+      border-top: 1px solid var(--rule);
+      padding-top: 14px;
+      margin-top: 20px;
+    }
+    footer {
+      gap: 24px;
+      align-items: flex-start;
+      border-top: 1px solid var(--rule);
+      padding-top: 15px;
+      margin-top: 22px;
+    }
+    footer > * {
+      max-width: 64%;
+    }
+    #throughput {
+      margin-top: 20px;
+      border-top: 1px solid var(--rule);
+      padding-top: 16px;
+    }
+    #throughput h2 {
+      margin: 0 0 5px;
+    }
+    #samples {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    #samples span {
+      display: inline-block;
+      min-width: 165px;
+    }
+    #samples b {
+      font:
+        600 21px 'Avenir Next',
+        sans-serif;
+      color: var(--blue);
+    }
+    #throughput p {
+      font-size: 13px;
+      color: var(--mist);
+    }
+    @media (max-width: 650px) {
+      #samples {
+        display: grid;
+        gap: 6px;
+      }
+    }
+    footer a {
+      white-space: nowrap;
+    }
+    #sheet {
+      display: none;
+    }
+    @media (max-width: 950px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      nav {
+        grid-template-columns: repeat(6, 1fr);
+      }
+      .bar {
+        gap: 8px;
+      }
+    }
+    @media (max-width: 660px) {
+      header {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      header a {
+        font-size: 13px;
+      }
+      .modes {
+        width: 100%;
+        gap: 6px;
+      }
+      select {
+        font-size: 14px;
+        min-width: 0;
+        padding: 7px;
+      }
+      nav {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      #frame a {
+        top: 6px;
+        left: 6px;
+        font-size: 11px;
+        padding: 3px 5px;
+      }
+      #frame #b {
+        right: 6px;
+      }
+      #split:after {
+        font-size: 15px;
+        width: 29px;
+        line-height: 28px;
+      }
+      footer {
+        display: block;
+      }
+      footer > * {
+        max-width: none;
+      }
+    }
+    body.contact {
+      max-width: none;
+      padding: 0;
+    }
+    .contact > * {
+      display: none;
+    }
+    .contact #sheet {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 3px;
+      background: var(--paper);
+    }
+    #sheet figure {
+      position: relative;
+    }
+    #sheet .credit {
+      grid-column: 1/-1;
+      background: var(--ink);
+      color: var(--paper);
+      padding: 8px 16px;
+      font-size: 14px;
+    }
+    #sheet img {
+      width: 100%;
+      display: block;
+    }
+    #sheet strong {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      border-left: 4px solid var(--amber);
+      color: white;
+      padding: 5px 12px;
+      background: #102739e8;
+      font-size: 18px;
+    }
+  </style>
+  <header>
+    <h1>Tide3D <span>×</span> three.js <span> / </span> 工业场景对照</h1>
+    <a
+      href="https://live.staticflickr.com/65535/55032534901_9f3627b737_h.jpg"
+      target="_blank"
+      rel="noopener"
+      >查看《终末地》官方工业配图 ↗</a
+    >
+  </header>
+  <div class="bar">
+    <div class="modes">
+      <select id="pair" aria-label="对照方案"></select>
+      <select id="resolution" aria-label="原图分辨率">
+        <option value="high">2560 × 1600</option>
+        <option value="base">1280 × 800</option>
+      </select>
+    </div>
+    <small id="meta"></small>
+  </div>
+  <main>
+    <figure>
+      <div id="frame">
+        <img id="right" alt="" /><img id="left" alt="" />
+        <div id="split"></div>
+        <a id="a" target="_blank" rel="noopener" title="打开左侧原图"></a>
+        <a id="b" target="_blank" rel="noopener" title="打开右侧原图"></a>
+      </div>
+      <div class="slider">
+        <button id="onlyA">只看左图</button>
+        <input id="slider" type="range" min="0" max="100" value="50" aria-label="左图所占百分比" />
+        <button id="onlyB">只看右图</button>
+        <button id="reset">居中</button>
+      </div>
+      <figcaption class="status">
+        <span>拖动画面比较，点击图中标签打开原图。</span><b id="metrics"></b>
+      </figcaption>
+    </figure>
+    <aside>
+      <nav aria-label="选择镜头"></nav>
+      <h2 id="title"></h2>
+      <p id="tip"></p>
+      <p id="note"></p>
+      <p class="caption">
+        RGB 平均绝对误差（MAE）按 0–255 计算。Δ &gt; 2 统计任一通道相差超过 2
+        的像素数。两项都不表示美术评分。
+      </p>
+    </aside>
+  </main>
+  <section id="throughput" hidden>
+    <h2>工业舱廊 · 动态机位吞吐</h2>
+    <div id="samples"></div>
+    <p><span id="method"></span>　<a href="hall/bench.json">计时、内存与采样记录 ↗</a></p>
+  </section>
+  <footer>
+    <div>
+      <a id="video" href="compare.mp4" hidden>同步运镜 · 6 秒</a>　<a href="report.json"
+        >工业基地实测</a
+      >　<a href="high/comparison.json">高分辨率实测</a>　<a href="hall/report.json">舱廊实测</a>
+      <p>
+        原版 r188 使用 WebGPU 和官方 TSL 节点，基地的 GLSL 天空由 WebGL 2
+        预绘到半浮点背景。两端都按线性合成增益匹配辉光，BloomNode 取 0.54，UnrealBloomPass 取
+        0.18。基地定格在 2.4 秒。误差仅取静帧。
+      </p>
+      <a href="https://skfb.ly/6SqUF">Space Ship Hallway · yeeyeeman</a> 采用
+      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a
+      >，在此居中并重新打光。环境来自
+      <a href="https://polyhaven.com/a/ferndale_studio_04">Poly Haven · CC0</a>。
+    </div>
+    <div>
+      <a
+        target="_blank"
+        rel="noopener"
+        href="https://blog.playstation.com/2026/01/16/arknights-endfield-hits-ps5-on-january-22-new-action-rpg-gameplay-details-revealed/"
+        >《终末地》官方参考出处 ↗</a
+      >
+      <p>
+        建议看机组密度、管线连接、草地和远山。官方图与本例的资产、光照和机位均不同，只用作美术参考。
+      </p>
+    </div>
+  </footer>
+  <div id="sheet"></div>
+  <script type="application/json" id="data">
+    __CAPTURE_DATA__
+  </script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const data = JSON.parse($('data').textContent);
+    $('video').hidden = !data.motion;
+    if (data.bench) {
+      const { hardware, protocol, summary } = data.bench;
+      $('throughput').hidden = false;
+      for (const [id, name] of Object.entries({
+        three: 'three.js · WebGPU',
+        web: 'Tide3D · WebGPU',
+        metal: 'Tide3D · Metal 离屏',
+      })) {
+        const row = document.createElement('div');
+        row.innerHTML =
+          '<span>' +
+          name +
+          '</span><b>' +
+          summary[id].completedFramesPerSecond.toFixed(1) +
+          '</b> 帧/秒';
+        $('samples').append(row);
+      }
+      $('method').textContent =
+        hardware.model +
+        '，1280 × 800。同一组 ' +
+        protocol.frames +
+        ' 个机位，预热 ' +
+        protocol.warmup +
+        ' 帧，最多两帧在途，等 GPU 队列完成。三轮中位数，不代表显示帧率或性能上限。';
+    }
+    const names = {
+      hero: '基地全景',
+      crystal: '晶簇近景',
+      core: '反应塔',
+      aerial: '高处俯瞰',
+      full: '工业舱廊',
+      oblique: '舱廊侧视',
+    };
+    const tips = {
+      hero: '从画面下方的黄线向右看，检查水泥接缝、倒影和高光的连续性。',
+      crystal: '看晶面边缘的高光、碎石的接触阴影和台阶附近的倒影。',
+      core: '看铭牌、塔身散热格和蓝色光环交叠的位置，留意高光是否遮住细节。',
+      aerial: '看右侧传送带和塔身在地面上的倒影，再看平台外缘与草地的交接。',
+      full: '看两侧线灯在地面的延伸，以及门框边缘的辉光。模型含 8 种原始 PBR 材质。',
+      oblique: '看斜视角下窗框和灯带的边缘。屏幕外的信息会从屏幕空间反射中消失。',
+    };
+    const presets = {
+      match: '同条件 · 屏幕空间反射',
+      show: 'Tide3D 展示档与原版',
+      reflection: 'Tide3D 两种配置',
+      hosts: 'Tide3D 双端一致性',
+      number: '同数值 · 辉光强度 0.18',
+      before: '原始样例与本轮展示',
+    };
+    const effects = {
+      ao: '环境光遮蔽',
+      ssr: '屏幕空间反射',
+      bloom: '辉光',
+      shadow: '方向光阴影',
+      planar: '平面反射',
+      wet: '表面湿润度',
+      mist: '体积雾',
+      grade: '调色',
+      aa: 'FXAA',
+    };
+    const nav = document.querySelector('nav');
+    const pair = $('pair'),
+      res = $('resolution');
+    let view = 'hero';
+    const hall = () => view === 'full' || view === 'oblique';
+    for (const [id, title] of Object.entries(names)) {
+      const button = document.createElement('button');
+      button.dataset.view = id;
+      const src = ['full', 'oblique'].includes(id)
+        ? 'hall/' + id + '-metal.png'
+        : 'metal/planar-' + id + '.png';
+      button.innerHTML = '<img alt="" src="' + src + '"><span>' + title + '</span>';
+      button.onclick = () => {
+        view = id;
+        refresh();
+      };
+      nav.append(button);
+    }
+    function refresh() {
+      const available = { ...presets };
+      if (hall()) {
+        delete available.show;
+        delete available.reflection;
+      }
+      if (!data.before || hall()) delete available.before;
+      if (!['hero', 'full'].includes(view)) delete available.number;
+      if (['hero', 'full'].includes(view)) {
+        for (const [key, label] of Object.entries(effects)) {
+          if (hall() && !['ao', 'ssr', 'bloom'].includes(key)) continue;
+          available[key] = '开关对照 · ' + label;
+        }
+      }
+      const key = available[pair.value] ? pair.value : 'match';
+      pair.replaceChildren(
+        ...Object.entries(available).map(([id, title]) => new Option(title, id)),
+      );
+      pair.value = key;
+      const canHigh = !hall() && ['match', 'show', 'reflection'].includes(key);
+      res.options[0].disabled = !canHigh;
+      if (!canHigh) res.value = 'base';
+      const high = res.value === 'high';
+      const upstream = hall() ? 'hall/' + view + '-three' : (high ? 'high/' : 'three/') + view;
+      const tide = hall() ? 'hall/' + view + '-metal' : (high ? 'high/' : 'metal/') + 'ssr-' + view;
+      const planar = (high ? 'high/' : 'metal/') + 'planar-' + view;
+      let a = upstream,
+        b = tide,
+        left = 'three.js · WebGPU',
+        right = 'Tide3D · Metal';
+      let metric = hall()
+        ? data.hall.views[view].threeToMetal
+        : high
+          ? data.high.views[view]
+          : data.base.views['ssr-' + view].vsUpstream;
+      let note =
+        '两边启用 SSR、GTAO、五级辉光和 ACES。原版在材质着色时加入反射，Tide3D 在着色后合成。';
+      if (key === 'hosts') {
+        a = hall() ? 'hall/' + view + '-web' : 'web/ssr-' + view;
+        left = 'Tide3D · WebGPU';
+        metric = hall()
+          ? data.hall.views[view].webToMetal
+          : data.base.views['ssr-' + view].crossHost;
+        note =
+          '同一个 JS 包分别在浏览器 WebGPU 和原生 Metal 离屏执行。图像极为接近时可参考下方误差。';
+      } else if (key === 'show' || key === 'reflection') {
+        if (key === 'reflection') {
+          a = tide;
+          left = 'Tide3D · SSR';
+        }
+        b = planar;
+        right = 'Tide3D · 展示档';
+        metric = null;
+        note = '右图改用平面反射，并启用湿面法线、体积雾、调色和 FXAA。两边的画质配置不同。';
+      } else if (key === 'before') {
+        a = 'before/' + view;
+        b = planar;
+        left = '原始样例';
+        right = '本轮展示';
+        metric = null;
+        note = '原图是本轮工作前保存的 macOS 截图。构图、光照、模型和后处理都有变化。';
+      } else if (key === 'number') {
+        a = hall() ? 'hall/same-number-three' : 'three/same-number';
+        metric = hall()
+          ? data.hall.bloomComparison.sameNumberToMetal
+          : data.base.views['ssr-hero'].sameNumber;
+        note = '两个强度参数都填 0.18。UnrealBloomPass 内部还要乘 3，所以右图辉光更强。';
+      } else if (effects[key]) {
+        const mode = ['ssr', 'ao', 'bloom', 'shadow'].includes(key) ? 'ssr' : 'planar';
+        a = hall() ? 'hall/no-' + key + '-metal' : 'metal/' + mode + '-no-' + key;
+        b = mode === 'ssr' ? tide : planar;
+        left = '关闭 · ' + effects[key];
+        right = '开启 · ' + effects[key];
+        metric = hall()
+          ? data.hall.effects.metal['no-' + key]
+          : data.base.effects[mode + '-no-' + key].metal;
+        note =
+          '同一机位的 Tide3D Metal 截图。仅切换' +
+          effects[key] +
+          '，其余设置固定。' +
+          (mode === 'ssr' ? '使用 SSR 对照配置。' : '使用展示档。');
+      }
+      for (const button of nav.children)
+        button.setAttribute('aria-pressed', String(button.dataset.view === view));
+      $('left').src = $('a').href = a + '.png';
+      $('right').src = $('b').href = b + '.png';
+      $('left').alt = $('a').textContent = left;
+      $('right').alt = $('b').textContent = right;
+      $('meta').textContent = hall() ? 'GLTF   /   53,400 TRIANGLES' : 'TALOS   /   144 × 1/60 S';
+      $('title').textContent = names[view];
+      $('tip').textContent = tips[view];
+      $('note').textContent = note;
+      $('metrics').textContent = metric
+        ? 'MAE  ' +
+          metric.mae.toFixed(4) +
+          '    ·    Δ > 2   ' +
+          metric.pixelsOver2.toLocaleString('en-US') +
+          ' px'
+        : '不同配置，仅供目视比较';
+    }
+    function split(n) {
+      $('slider').value = n;
+      $('frame').style.setProperty('--at', $('slider').value + '%');
+    }
+    const frame = $('frame');
+    function drag(e) {
+      const rect = frame.getBoundingClientRect();
+      split((100 * (e.clientX - rect.left)) / rect.width);
+    }
+    frame.onpointerdown = (e) => {
+      if (!e.target.closest('a')) {
+        frame.setPointerCapture(e.pointerId);
+        drag(e);
+      }
+    };
+    frame.onpointermove = (e) => {
+      if (frame.hasPointerCapture(e.pointerId)) drag(e);
+    };
+    $('slider').oninput = (e) => split(e.target.value);
+    $('onlyA').onclick = () => split(100);
+    $('onlyB').onclick = () => split(0);
+    $('reset').onclick = () => split(50);
+    pair.onchange = refresh;
+    res.onchange = refresh;
+    refresh();
+    if (location.hash === '#sheet') {
+      document.body.className = 'contact';
+      for (const [src, title] of [
+        ['high/hero', 'three.js r188   ·   WebGPU'],
+        ['high/ssr-hero', 'Tide3D   ·   Metal'],
+        ['hall/full-three', 'three.js r188   ·   WebGPU'],
+        ['hall/full-metal', 'Tide3D   ·   Metal'],
+      ]) {
+        $('sheet').innerHTML +=
+          '<figure><img src="' + src + '.png"><strong>' + title + '</strong></figure>';
+      }
+      $('sheet').innerHTML +=
+        '<div class="credit">同机位 · SSR / GTAO / Bloom / ACES　　　 下图模型 Space Ship Hallway · yeeyeeman · skfb.ly/6SqUF · CC BY 4.0 · 居中、重新打光 · creativecommons.org/licenses/by/4.0/</div>';
+    }
+  </script>
+</html>

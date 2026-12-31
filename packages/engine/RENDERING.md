@@ -221,7 +221,7 @@ renderer.setAnimationLoop(() => composer.render());
 
 `GTAOPass` 需要居中的透视相机。半径和厚度用场景单位，默认分别为 0.25 和 1，`scale` 默认 1，设置为 0 时保留原亮度。三组切面各向两边取六步，随后按深度水平和垂直降噪，遮蔽乘在线性场景颜色上，也会减弱直射光和自发光。当前使用固定采样抖动。用 `enabled = false` 跳过整个步骤。
 
-自定义 `ShaderPass` 可通过 `{ value: null }` 申请 `tViewDepth` 或 `tNormalMaterial`。前者 A 通道是正观察距离，背景为 65504。后者 RG 是八面体编码的视空间法线，B 是金属度，A 是粗糙度。先排除背景再解码。绘制结束或抛错后自动解除绑定。调用方预先绑定的纹理保留原值。附件只在本帧有效。
+自定义 `ShaderPass` 可通过 `{ value: null }` 申请 `tViewDepth` 或 `tNormalMaterial`。前者 A 通道是正观察距离，背景为 65504。后者 RG 是八面体编码的视空间法线，B 是金属度，A 是粗糙度。先排除背景再解码。绘制结束或抛错后自动解除绑定。调用方预先绑定的纹理保留原值。附件只在本帧有效。详见[工业场景对照](../../docs/alpha-2-industrial.zh-CN.md)。
 
 屏幕空间反射使用 [WebGPU 入口](../three/README.md#screen-space-reflections)的 `ssr(pass(scene, camera))`。把 `new T.RenderPipeline(renderer, T.ssr(T.pass(scene, camera)))` 赋给首个 `RenderPass` 的 `pipeline`。使用相同渲染器、场景和相机。合成器可以复用反射的深度、法线材质和运动输入。由调用方释放管线。
 
