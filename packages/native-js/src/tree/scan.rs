@@ -169,36 +169,51 @@ impl Scanner {
             self.work.push(slot);
         }
         self.tree
-            .update(n, &self.edits)
+            .update_with_changes(n, &self.edits)
             .map_err(|e| Exception::throw_message(&ctx, e))?;
         for &(i, pose) in &self.edits {
             self.previous[i] = pose;
-            self.stamps[i][0] = 0;
         }
-        // An ancestor edit leaves the descendant's local pose intact.
-        // Reconcile still checks exposed arrays and invalidated JS stamps.
-        for &i in self.tree.changed() {
-            self.stamps[i][1] = 0;
-            self.work.push(i);
-        }
+        self.work.extend_from_slice(self.tree.changed());
         let dense = schedule(&mut self.work, &mut self.marks, n);
         let matrices = MatrixAccess::new(&ctx)?;
         let needs = atom("matrixWorldNeedsUpdate")?;
         let local = atom("matrix")?;
         let world = atom("matrixWorld")?;
-        let mut totals = Totals::default();
+        let mut totals = Totals {
+            // The tree compared these elements before replacing its matrices.
+            checks: 16 * (self.edits.len() + self.tree.changed().len()),
+            ..Default::default()
+        };
         for &i in &self.work {
             let node: Object = nodes.get(i)?;
             if self.ids[i].map(f64::from) != node.get::<_, Value>(id.clone())?.as_number() {
                 return Ok(None);
             }
-            let (Some(a), Some(b)) = (
-                matrices.storage(&node.get(local.clone())?)?,
-                matrices.storage(&node.get(world.clone())?)?,
-            ) else {
+            let Some(a) = matrices.storage(&node.get(local.clone())?)? else {
                 return Ok(None);
             };
-            totals.reconcile(&self.tree, i, &mut self.stamps[i], [a, b], &matrices.stamp)?;
+            let changes = self.tree.matrix_changes(i).unwrap();
+            let tags = &mut self.stamps[i];
+            totals.reconcile(
+                self.tree.local(i).unwrap(),
+                changes.local,
+                &mut tags[0],
+                a,
+                &matrices.stamp,
+            )?;
+            // A public local array can run a setter which overwrites or
+            // exposes matrixWorld. Read its storage and serial only now.
+            let Some(b) = matrices.storage(&node.get(world.clone())?)? else {
+                return Ok(None);
+            };
+            totals.reconcile(
+                self.tree.world(i).unwrap(),
+                changes.world,
+                &mut tags[1],
+                b,
+                &matrices.stamp,
+            )?;
             if node.get::<_, Value>(needs.clone())?.as_bool() != Some(false) {
                 node.set(needs.clone(), false)?;
             }
@@ -226,6 +241,7 @@ impl Scanner {
         out.set("visited", self.tree.visited())?;
         out.set("edits", self.edits.len())?;
         out.set("writes", totals.written)?;
+        out.set("reads", totals.reads)?;
         out.set("checks", totals.checks)
     }
 
@@ -238,6 +254,12 @@ impl Scanner {
         skin: Option<Value<'js>>,
         retain: bool,
     ) -> Result<Option<Object<'js>>> {
+        // A rejected delta or throwing setter may leave the tree ahead of
+        // *any* JS array, including rows not yet visited at the point of
+        // failure. No element mask can bridge that missed publication.
+        if !self.ready {
+            self.stamps.clear();
+        }
         self.ready = false;
         let ctx = scene.ctx().clone();
         let atom = |name| Atom::from_str(ctx.clone(), name);
@@ -384,12 +406,38 @@ impl Scanner {
         }
         let mut totals = Totals::default();
         let slots = retain.then(|| Array::new(ctx.clone())).transpose()?;
-        for (i, (node, local, world)) in nodes.into_iter().enumerate() {
+        // Public array callbacks can change the storage or serial of any
+        // later matrix after preflight. Reacquire from that point onward.
+        let mut refresh = false;
+        for (i, (node, mut local, mut global)) in nodes.into_iter().enumerate() {
+            if refresh {
+                let Some(current) = matrices.storage(&node.get(matrix.clone())?)? else {
+                    return Ok(None);
+                };
+                local = current;
+            }
+            refresh |= local.1.is_none();
+            let tags = &mut self.stamps[i];
+            // A full scan already revoked both tags for recomputed nodes.
             totals.reconcile(
-                &self.tree,
-                i,
-                &mut self.stamps[i],
-                [local, world],
+                self.tree.local(i).unwrap(),
+                0,
+                &mut tags[0],
+                local,
+                &matrices.stamp,
+            )?;
+            if refresh {
+                let Some(current) = matrices.storage(&node.get(world.clone())?)? else {
+                    return Ok(None);
+                };
+                global = current;
+            }
+            refresh |= global.1.is_none();
+            totals.reconcile(
+                self.tree.world(i).unwrap(),
+                0,
+                &mut tags[1],
+                global,
                 &matrices.stamp,
             )?;
             if let Some(list) = &slots {
@@ -445,40 +493,167 @@ impl<'js> MatrixAccess<'js> {
 #[derive(Default)]
 struct Totals {
     written: usize,
+    reads: usize,
     checks: usize,
 }
 
 impl Totals {
     fn reconcile<'js>(
         &mut self,
-        tree: &TransformTree,
-        i: usize,
-        stamps: &mut [u64; 2],
-        arrays: [Storage<'js>; 2],
+        expected: &[f64; 16],
+        mut mask: u16,
+        tag: &mut u64,
+        (a, serial): Storage<'js>,
         stamp: &Atom<'js>,
     ) -> Result<()> {
-        for (j, (a, serial)) in arrays.into_iter().enumerate() {
-            let tag = &mut stamps[j];
-            if *tag != 0 && serial == Some(*tag) {
-                continue;
-            }
-            let expected = if j == 0 { tree.local(i) } else { tree.world(i) };
-            *tag = 0;
-            self.checks += 16usize;
-            self.written += restore(&a, expected.unwrap())?;
-            if serial.is_some() {
-                let next = SERIAL.with(|s| {
-                    let n = s.get() + 1;
-                    s.set(n);
-                    n
-                });
-                a.as_object().set(stamp.clone(), next as f64)?;
-                *tag = next;
-            }
+        let retained = *tag != 0 && serial == Some(*tag);
+        if retained && mask == 0 {
+            return Ok(());
         }
-
+        *tag = 0;
+        if retained {
+            // Only private storage with this exact serial is a known
+            // copy of the previous matrix. Public reads permanently
+            // revoke that guarantee, as do explicit writes and rebinds.
+            while mask != 0 {
+                let index = mask.trailing_zeros() as usize;
+                a.set(index, expected[index])?;
+                self.written += 1;
+                mask &= mask - 1;
+            }
+        } else {
+            self.checks += 16;
+            self.reads += 16;
+            self.written += restore(&a, expected)?;
+        }
+        if serial.is_some() {
+            let next = SERIAL.with(|s| {
+                let n = s.get() + 1;
+                s.set(n);
+                n
+            });
+            a.as_object().set(stamp.clone(), next as f64)?;
+            *tag = next;
+        }
         Ok(())
     }
+}
+
+#[test]
+fn private_masks_skip_element_reads_and_recover_after_a_partial_publication() {
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    context.with(|ctx| {
+        super::bind(&ctx.globals()).unwrap();
+        let result: String = ctx
+            .eval(
+                r#"
+            const tree = createTransformTree(), ordinary = () => {}, compose = () => {};
+            let reads = 0;
+            const matrix = () => ({ __tideMatrixStorage: new Proxy([], {
+                get(a, key) {
+                    if (/^\d+$/.test(key)) reads++;
+                    return a[key];
+                }
+            }) });
+            const node = (id, parent) => ({
+                id, parent, children: [], pivot: null,
+                updateMatrixWorld: ordinary, updateMatrix: compose,
+                matrixAutoUpdate: true, matrixWorldAutoUpdate: true,
+                position: {x:0,y:0,z:0}, scale: {x:1,y:1,z:1},
+                quaternion: {_x:0,_y:0,_z:0,_w:1},
+                matrix: matrix(), matrixWorld: matrix()
+            });
+            const a = node(1, null), b = node(2, a), c = node(3, b);
+            a.children.push(b);
+            b.children.push(c);
+            const scan = () => tree.scan(a, ordinary, compose, () => true, null, true);
+            const { slots } = scan();
+            const out = [];
+            const delta = (dirty, exposed = []) => {
+                reads = 0;
+                const s = tree.delta(slots, dirty, exposed);
+                out.push([s.checks, s.reads, reads, s.writes]);
+            };
+            a.position.x = 2;
+            delta([0]);
+            const child = c.matrixWorld.__tideMatrixStorage;
+            const serial = child.__tideMatrixStamp;
+            a.position.x = 4;
+            b.position.x = -2;
+            delta([1, 0]);
+            out.push(child.__tideMatrixStamp === serial && child[12] === 2);
+            // Explicit Matrix4 writes revoke the private serial. A second
+            // renderer can also publish a different serial in the meantime.
+            child.__tideMatrixStamp = 0;
+            child[1] = 42;
+            c.position.x = 1;
+            delta([2]);
+            child.__tideMatrixStamp = serial;
+            child[2] = 42;
+            delta([], [2]);
+            out.push(child[1] === 0 && child[2] === 0 && child[12] === 3);
+            // An exposed array must keep its identity, even when an earlier
+            // write throws and the last row never reaches reconciliation.
+            const exposed = b.matrixWorld.elements = b.matrixWorld.__tideMatrixStorage;
+            b.matrixWorld.__tideMatrixStorage = null;
+            b.position.y = 2;
+            exposed[0] = 4;
+            delta([1], [1]);
+            Object.defineProperty(exposed, 12, {
+                configurable: true, get(){ return 2 }, set(){ throw Error('fail'); }
+            });
+            a.position.x = 9;
+            let caught = false;
+            try { tree.delta(slots, [0], [1]); } catch (e) { caught = e.message === 'fail'; }
+            delete exposed[12];
+            const repaired = scan();
+            out.push(caught, repaired.reads, exposed === b.matrixWorld.elements,
+                exposed[0] === 1 && exposed[12] === 7 && child[12] === 8);
+            // The public local setter mimics a Matrix4.copy into a still
+            // private world matrix during publication of a translation.
+            const local = c.matrix.elements = c.matrix.__tideMatrixStorage;
+            c.matrix.__tideMatrixStorage = null;
+            let x = local[12];
+            Object.defineProperty(local, 12, {
+                get(){ return x },
+                set(v){ x = v; child.__tideMatrixStamp = 0; child[0] = 2; }
+            });
+            c.position.x = 4;
+            delta([2], [2]);
+            out.push(child[0] === 1 && child[12] === 11);
+            // A setter on an earlier node can invalidate a later
+            // preflighted matrix with no transform edits of its own.
+            Object.defineProperty(exposed, 0, {
+                get(){ return 42 },
+                set(v){ child.__tideMatrixStamp = 0; child[0] = 3; }
+            });
+            scan();
+            out.push(child[0] === 1);
+            JSON.stringify(out)
+        "#,
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result).unwrap(),
+            serde_json::json!([
+                [64, 0, 0, 4],
+                [80, 0, 0, 3],
+                true,
+                [48, 16, 16, 3],
+                [16, 16, 16, 1],
+                true,
+                [64, 16, 16, 4],
+                true,
+                96,
+                true,
+                true,
+                [64, 32, 32, 3],
+                true,
+                true
+            ])
+        );
+    });
 }
 
 #[test]

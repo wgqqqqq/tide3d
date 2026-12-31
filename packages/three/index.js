@@ -21,6 +21,7 @@ import { ScreenLayers } from './screen-layers.js';
 import { SceneSync } from './scene.js';
 import { installNativeGeometry, geometryStats } from './geometry.js';
 export { geometryStats };
+export { SceneBehavior } from './scene-behavior.js';
 export { TransformBatch } from './transform-batch.js';
 export { heightfieldGeometry, PointIndex2D } from './geometry.js';
 

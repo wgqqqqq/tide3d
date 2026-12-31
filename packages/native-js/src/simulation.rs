@@ -4,6 +4,7 @@ use rquickjs::{Ctx, Exception, Object, TypedArray};
 use std::{cell::RefCell, rc::Rc};
 use tide3d::{scene_state::SceneState, simulation::Simulation};
 
+mod behavior;
 mod delivery;
 mod particles;
 mod partition;
@@ -24,6 +25,7 @@ pub(super) fn bind_renderer<'js>(api: &Object<'js>, host: Renderer) -> rquickjs:
 
 fn create<'js>(ctx: Ctx<'js>, host: Renderer) -> rquickjs::Result<Object<'js>> {
     let instance = Object::new(ctx)?;
+    instance.set("createBehaviorGraph", Func::from(behavior::create))?;
     instance.set("createPartition", Func::from(partition::create))?;
     instance.set("createDelivery", Func::from(delivery::create))?;
     instance.set("createTrade", Func::from(trade))?;

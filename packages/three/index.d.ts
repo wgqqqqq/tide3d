@@ -48,6 +48,22 @@ export interface TransformScalar {
   abs(): TransformScalar;
   sqrt(): TransformScalar;
 }
+export class SceneBehavior {
+  constructor(
+    build: (scope: {
+      time: TransformScalar;
+      input(name: string): TransformScalar;
+      bind<K extends string>(target: Record<K, number>, key: K, expression: TransformValue): void;
+    }) => void,
+  );
+  readonly backend: 'rust';
+  /** Scalar nodes evaluated by the last successful update. */
+  readonly evaluatedNodes: number;
+  /** Publish changed properties synchronously and return their count. */
+  update(time: number, inputs?: Readonly<Record<string, number>>): number;
+  dispose(): void;
+}
+
 type TransformTriple = readonly [TransformValue, TransformValue, TransformValue];
 export class TransformBatch {
   constructor(
@@ -233,7 +249,10 @@ export interface TideFrameInfo {
   readonly matrixNativeScan: boolean;
   readonly matrixSkins: number;
   readonly matrixEdits: number;
+  /** Matrix elements compared in the native tree and during publication. */
   readonly matrixChecks: number;
+  /** JS matrix elements read back by native transform synchronization. */
+  readonly matrixReads: number;
   readonly matrixVisited: number;
   readonly worldBatches: number;
   /** Persistent native draw groups retained this frame. */

@@ -28,6 +28,8 @@ for (const [pkg, version] of Object.entries(deps)) {
 const program = ts.createProgram(
   [
     ...names.map((n) => resolve('examples', n, 'main.ts')),
+    // The alternate motion driver stays out of the upstream Three build.
+    ...(names.includes('orbit-foundry') ? [resolve('examples/orbit-foundry/graph-motion.ts')] : []),
     resolve('packages/engine/composer.d.ts'),
     resolve('tools/three/game-systems.types.ts'),
   ],

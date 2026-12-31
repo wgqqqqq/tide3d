@@ -4,7 +4,7 @@
 use super::RenderWorld;
 use crate::{
     transform_tree::TransformTree,
-    visibility::{Planes, visible},
+    visibility::{Planes, intersects, visible, world_sphere},
 };
 
 #[derive(Clone, Copy)]
@@ -16,6 +16,12 @@ pub struct FrameMember {
     /// None for double-sided geometry. Keep the side test enabled even
     /// when culled so the winding is current on re-entry.
     pub mirrored: Option<bool>,
+}
+
+fn mirrored(a: &[f64; 16]) -> bool {
+    let determinant = a[0] * (a[5] * a[10] - a[6] * a[9]) - a[4] * (a[1] * a[10] - a[2] * a[9])
+        + a[8] * (a[1] * a[6] - a[2] * a[5]);
+    determinant < 0.
 }
 
 impl FrameMember {
@@ -30,11 +36,7 @@ impl FrameMember {
             visible(camera, caster, sphere, matrix)
         });
         let mirrored = if selected && self.mirrored.is_some() {
-            let a = matrix;
-            let determinant = a[0] * (a[5] * a[10] - a[6] * a[9])
-                - a[4] * (a[1] * a[10] - a[2] * a[9])
-                + a[8] * (a[1] * a[6] - a[2] * a[5]);
-            Some(determinant < 0.)
+            Some(mirrored(matrix))
         } else {
             self.mirrored
         };
@@ -60,37 +62,27 @@ pub struct FrameChange {
 pub fn update_frame(
     members: &mut [FrameMember],
     tree: &TransformTree,
-    resolve: impl FnMut(u32) -> Option<usize>,
+    mut resolve: impl FnMut(u32) -> Option<usize>,
     camera: &Planes,
     shadow: Option<&Planes>,
     limit: usize,
 ) -> Option<Vec<FrameChange>> {
-    update_indices(
-        members,
-        tree,
-        resolve,
-        camera,
-        shadow,
-        limit,
-        0..members.len(),
-    )
+    update_indices(members, limit, 0..members.len(), |_, m| {
+        Some(m.selection(tree.world(resolve(m.id)?)?, camera, shadow))
+    })
 }
 
 // Only commit changes after every candidate passed identity and budget checks.
 fn update_indices(
     members: &mut [FrameMember],
-    tree: &TransformTree,
-    mut resolve: impl FnMut(u32) -> Option<usize>,
-    camera: &Planes,
-    shadow: Option<&Planes>,
     limit: usize,
     indices: impl Iterator<Item = usize>,
+    mut classify: impl FnMut(usize, &FrameMember) -> Option<(bool, Option<bool>)>,
 ) -> Option<Vec<FrameChange>> {
     let mut changes = Vec::new();
     for index in indices {
         let m = members.get(index)?;
-        let matrix = tree.world(resolve(m.id)?)?;
-        let (selected, mirrored) = m.selection(matrix, camera, shadow);
+        let (selected, mirrored) = classify(index, m)?;
         if (selected, mirrored) != (m.selected, m.mirrored) {
             if changes.len() == limit {
                 return None;
@@ -110,6 +102,14 @@ fn update_indices(
     Some(changes)
 }
 
+/// Work performed by the latest view update, including a rejected attempt.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameChecks {
+    pub transformed: usize,
+    pub tested: usize,
+    pub winding: usize,
+}
+
 /// A persistent, slot-bound view of one published transform tree. Pass the
 /// complete planes whenever the layout, slot mapping or either frustum changes.
 /// Empty planes reuse the last successful view and its membership order.
@@ -117,6 +117,8 @@ fn update_indices(
 pub struct FrameIndex {
     views: Vec<Planes>,
     slots: Vec<(u32, usize)>,
+    spheres: Vec<[f64; 4]>,
+    checks: FrameChecks,
     dirty: Vec<usize>,
     publication: Option<u64>,
 }
@@ -125,13 +127,36 @@ impl FrameIndex {
     pub fn reset(&mut self) {
         self.views.clear();
         self.slots.clear();
+        self.spheres.clear();
+        self.checks = FrameChecks::default();
         self.publication = None;
     }
 
+    pub fn checks(&self) -> FrameChecks {
+        self.checks
+    }
+
     /// Members must already be resolved to local slots, including duplicate
-    /// uses of a slot. Reset on a rebind. A missed publication loses the
-    /// one-frame change list, so recheck all members in that case.
+    /// uses of a slot. Full planes can accompany new local bounds or face
+    /// rules, so replace the previous classification on such calls.
     pub fn update(
+        &mut self,
+        members: &mut [FrameMember],
+        world: &RenderWorld,
+        tree: &TransformTree,
+        views: &[Planes],
+        limit: usize,
+    ) -> Option<Vec<FrameChange>> {
+        if !views.is_empty() {
+            self.reset();
+        }
+        self.update_bound(members, world, tree, views, limit)
+    }
+
+    /// Update a stable layout. Reset before replacing any member, including
+    /// its local bounds or face rule. Only the frusta may change without a
+    /// reset. A missed publication or failed attempt forces a full rebuild.
+    pub fn update_bound(
         &mut self,
         members: &mut [FrameMember],
         world: &RenderWorld,
@@ -142,6 +167,7 @@ impl FrameIndex {
         if self.slots.len() != members.len() {
             self.reset();
         }
+        self.checks = FrameChecks::default();
         let previous = self.publication.take();
         if views.len() > 2 || (views.is_empty() && previous.is_none()) {
             return None;
@@ -153,8 +179,46 @@ impl FrameIndex {
         }
         let camera = self.views.first()?;
         let shadow = self.views.get(1);
-        let resolve = |slot: u32| Some(slot as usize);
         let consecutive = previous.and_then(|n| n.checked_add(1)) == Some(world.publication);
+        let same = previous == Some(world.publication);
+        self.spheres.resize(members.len(), [0.; 4]);
+        let classify = |index: usize, member: &FrameMember| {
+            let slot = member.id as usize;
+            let mask = if same {
+                0
+            } else if consecutive {
+                tree.matrix_changes(slot)?.world
+            } else {
+                u16::MAX
+            };
+            if reuse && mask == 0 {
+                return Some((member.selected, member.mirrored));
+            }
+            let matrix = tree.world(slot)?;
+            let selected = member.bounds.is_none_or(|local| {
+                // The camera and shadow frusta may move independently of
+                // the object. Only the latter invalidates its world bound.
+                if mask != 0 {
+                    self.spheres[index] = world_sphere(local, matrix);
+                    self.checks.transformed += 1;
+                }
+                let caster = if member.casts_shadow { shadow } else { None };
+                self.checks.tested += 1;
+                intersects(camera, caster, self.spheres[index])
+            });
+            // A translation cannot change the determinant. A hidden mesh
+            // could have flipped since it was last drawn, so check on entry.
+            let winding = if selected
+                && member.mirrored.is_some()
+                && (!member.selected || mask & 0x0777 != 0)
+            {
+                self.checks.winding += 1;
+                Some(mirrored(matrix))
+            } else {
+                member.mirrored
+            };
+            Some((selected, winding))
+        };
         let changes = if reuse && consecutive && tree.changed().len() <= members.len() / 4 {
             self.dirty.clear();
             for &slot in tree.changed() {
@@ -168,17 +232,9 @@ impl FrameIndex {
             }
             self.dirty.sort_unstable();
             self.dirty.dedup();
-            update_indices(
-                members,
-                tree,
-                resolve,
-                camera,
-                shadow,
-                limit,
-                self.dirty.iter().copied(),
-            )?
+            update_indices(members, limit, self.dirty.iter().copied(), classify)?
         } else {
-            update_frame(members, tree, resolve, camera, shadow, limit)?
+            update_indices(members, limit, 0..members.len(), classify)?
         };
         if self.slots.is_empty() {
             self.slots
@@ -209,7 +265,167 @@ pub fn matches_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render_world::DrawPlan;
     use crate::transform_tree::Transform;
+
+    #[test]
+    fn full_view_refreshes_changed_local_bounds_even_in_the_same_publication() {
+        let mut tree = TransformTree::default();
+        tree.update(1, &[(0, Transform::default())]).unwrap();
+        let mut world = RenderWorld::default();
+        world.publish(&tree);
+        let mut index = FrameIndex::default();
+        let mut members = [FrameMember {
+            id: 0,
+            bounds: Some([0., 0., 0., 0.1]),
+            casts_shadow: false,
+            selected: true,
+            mirrored: None,
+        }];
+        let mut camera = [[0.; 4]; 6];
+        camera[0] = [-1., 0., 0., 1.];
+        index
+            .update(&mut members, &world, &tree, &[camera], 1)
+            .unwrap();
+        members[0].bounds = Some([10., 0., 0., 0.1]);
+        index
+            .update(&mut members, &world, &tree, &[camera], 1)
+            .unwrap();
+        assert!(!members[0].selected);
+        tree.update_with_changes(1, &[]).unwrap();
+        world.publish(&tree);
+        members[0].bounds = None;
+        index
+            .update(&mut members, &world, &tree, &[camera], 1)
+            .unwrap();
+        assert!(members[0].selected);
+    }
+
+    #[test]
+    fn retained_bounds_winding_and_draws_follow_world_space_changes() {
+        let mut tree = TransformTree::default();
+        let mut world = RenderWorld::default();
+        let mut index = FrameIndex::default();
+        let mut draws = DrawPlan::default();
+        let mut members: [_; 64] = std::array::from_fn(|i| FrameMember {
+            id: i as u32 + 1,
+            bounds: Some([0., 0., 0., 0.1]),
+            casts_shadow: i == 0,
+            selected: true,
+            mirrored: Some(false),
+        });
+        let mut reference = members;
+        let resolve = |id| Some(id as usize);
+        let pose = |x, sx| Transform {
+            parent: Some(0),
+            translation: [x, 0., 0.],
+            scale: [sx, 1., 1.],
+            ..Default::default()
+        };
+        let mut poses = vec![(0, Transform::default())];
+        poses.extend((1..=64).map(|i| (i, pose(i as f64, 1.))));
+        tree.update(65, &poses).unwrap();
+        world.publish(&tree);
+        draws.resize(1);
+        draws.replace(0, 1..=64);
+        draws.update(&world, &tree, 0, resolve).unwrap();
+        assert_eq!(draws.edits(0).len(), 64);
+        let mut camera = [[0.; 4]; 6];
+        camera[0] = [1., 0., 0., 0.];
+        let shadow = [[0.; 4]; 6];
+        let mut check =
+            |tree: &TransformTree, world: &RenderWorld, camera, send, shadow: Option<Planes>| {
+                let expected =
+                    update_frame(&mut reference, tree, resolve, &camera, shadow.as_ref(), 64);
+                let views = [camera, shadow.unwrap_or(camera)];
+                let count = if send {
+                    1 + usize::from(shadow.is_some())
+                } else {
+                    0
+                };
+                assert_eq!(
+                    index.update_bound(&mut members, world, tree, &views[..count], 64),
+                    expected
+                );
+                index.checks()
+            };
+        assert_eq!(
+            check(&tree, &world, camera, true, None),
+            FrameChecks {
+                transformed: 64,
+                tested: 64,
+                winding: 64
+            }
+        );
+        // Moving the camera still tests every sphere. A caster outside the
+        // camera stays visible through the independent shadow frustum.
+        camera[0][3] = -2.5;
+        assert_eq!(
+            check(&tree, &world, camera, true, Some(shadow)),
+            FrameChecks {
+                transformed: 0,
+                tested: 64,
+                winding: 0
+            }
+        );
+        tree.update_with_changes(65, &[(2, pose(2., -1.)), (3, pose(3.5, 1.))])
+            .unwrap();
+        world.publish(&tree);
+        assert_eq!(
+            check(&tree, &world, camera, false, Some(shadow)),
+            FrameChecks {
+                transformed: 2,
+                tested: 2,
+                winding: 0
+            }
+        );
+        draws.update(&world, &tree, 0, resolve).unwrap();
+        assert_eq!(draws.edits(0).len(), 2);
+        // The reflected member was hidden at the time of the edit.
+        camera[0][3] = 0.;
+        assert_eq!(
+            check(&tree, &world, camera, true, None),
+            FrameChecks {
+                transformed: 0,
+                tested: 64,
+                winding: 1
+            }
+        );
+        // Rebase all 64 children against a translated parent, leaving the
+        // world matrices and the original instance buffer exactly intact.
+        poses[0].1.translation[0] = 1.;
+        poses[2].1.scale[0] = -1.;
+        poses[3].1.translation[0] = 3.5;
+        for (_, child) in &mut poses[1..] {
+            child.translation[0] -= 1.;
+        }
+        tree.update_with_changes(65, &poses).unwrap();
+        world.publish(&tree);
+        assert_eq!(tree.changed().len(), 65);
+        assert_eq!(
+            check(&tree, &world, camera, false, None),
+            FrameChecks::default()
+        );
+        draws.update(&world, &tree, 0, resolve).unwrap();
+        assert!(draws.changed_draws().is_empty());
+        // A missed publication cannot use the later empty mask.
+        tree.update_with_changes(65, &[(3, pose(-8., -1.))])
+            .unwrap();
+        world.publish(&tree);
+        tree.update_with_changes(65, &[]).unwrap();
+        world.publish(&tree);
+        assert_eq!(
+            check(&tree, &world, camera, false, None),
+            FrameChecks {
+                transformed: 64,
+                tested: 64,
+                winding: 63
+            }
+        );
+        draws.update(&world, &tree, 0, resolve).unwrap();
+        assert_eq!(draws.edits(0).len(), 1);
+        assert_eq!(draws.edits(0)[0].1[12], -7.);
+    }
 
     #[test]
     fn indexed_view_recovers_skipped_publications_and_orders_duplicate_slots() {

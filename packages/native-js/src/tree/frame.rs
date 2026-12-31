@@ -119,7 +119,9 @@ pub(super) fn bind<'js>(api: &Object<'js>, tree: Rc<RefCell<State>>) -> rquickjs
                 } else {
                     0
                 };
-                let Some(changes) = index.update(members, &state.world, s.world(), views, budget)
+                // Layout replacement and topology edits reset the index above.
+                let Some(changes) =
+                    index.update_bound(members, &state.world, s.world(), views, budget)
                 else {
                     return false.into_js(ctx);
                 };

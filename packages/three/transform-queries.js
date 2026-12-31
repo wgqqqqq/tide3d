@@ -1,20 +1,6 @@
 import { instanceSource, validateInstanceSource } from './instances.js';
+import { scalarOps } from './scalar-program.js';
 
-// Match the Rust packet decoder. The recorder and the single-row interpreter
-// share these operation numbers. Constants, time and input columns use 0..2.
-export const scalarOps = [
-  ['add', 3, (x, y) => x + y],
-  ['sub', 4, (x, y) => x - y],
-  ['mul', 5, (x, y) => x * y],
-  ['div', 6, (x, y) => x / y],
-  ['sin', 7, Math.sin],
-  ['cos', 8, Math.cos],
-  ['neg', 9, (x) => -x],
-  ['min', 10, Math.min],
-  ['max', 11, Math.max],
-  ['sqrt', 12, Math.sqrt],
-  ['abs', 13, Math.abs],
-];
 const operations = [];
 for (const [, opcode, fn] of scalarOps) operations[opcode] = fn;
 

@@ -5,7 +5,7 @@ pub use draws::{DrawGroup, DrawPlan, DrawResolution, MatrixEdit};
 mod extraction;
 pub use extraction::{SceneEntry, SceneIndex};
 mod frame;
-pub use frame::{FrameChange, FrameIndex, FrameMember, matches_frame, update_frame};
+pub use frame::{FrameChange, FrameChecks, FrameIndex, FrameMember, matches_frame, update_frame};
 mod points;
 pub use points::PointView;
 
@@ -79,6 +79,11 @@ impl RenderWorld {
             }
         }
         for &slot in tree.changed() {
+            // Local and ancestor edits can cancel in world space. Keep the
+            // batch revision and all its instance destinations in that case.
+            if slot < self.versions.len() && tree.matrix_changes(slot).unwrap().world == 0 {
+                continue;
+            }
             if slot >= self.versions.len() {
                 self.versions.resize(slot + 1, 0);
             }

@@ -1,45 +1,11 @@
 import { instanceSource } from './instances.js';
-import { bindQueries, scalarOps } from './transform-queries.js';
+import { recordScalars } from './scalar-program.js';
+import { bindQueries } from './transform-queries.js';
 import { mergeTransforms } from './transform-stream.js';
 
-// Record scalar expressions once. Slots are local to this program and only
-// point backwards. The Rust evaluator consumes rows without calling into JS.
 function compile(build) {
-  const code = [],
-    slots = new Map(),
-    columns = new Map(),
-    refs = new WeakMap();
-  function operand(x) {
-    return refs.get(scalar(x));
-  }
-  function emit(op, a = 0, b = 0) {
-    const key = [op, Object.is(a, -0) ? '-0' : a, b].join(',');
-    if (slots.has(key)) return slots.get(key);
-    if (slots.size >= 1024) throw RangeError('TransformBatch exceeds 1024 expressions');
-    const i = slots.size;
-    const scalar = {
-      valueOf() {
-        throw TypeError('Use TransformBatch scalar methods such as time.mul(2)');
-      },
-    };
-    for (const [name, opcode, fn] of scalarOps)
-      scalar[name] =
-        fn.length === 1 ? () => emit(opcode, i) : (x) => emit(opcode, i, operand(x));
-    Object.freeze(scalar);
-    slots.set(key, scalar);
-    refs.set(scalar, i);
-    code.push(op, a, b);
-    return scalar;
-  }
-  const pose = build({
-    time: emit(1),
-    attribute(name) {
-      if (typeof name !== 'string' || !name.length)
-        throw TypeError('Expected a named attribute');
-      if (!columns.has(name)) columns.set(name, columns.size);
-      return emit(2, columns.get(name));
-    },
-  });
+  const { code, columns, time, input, scalar, operand } = recordScalars('TransformBatch', 1024);
+  const pose = build({ time, attribute: input });
   if (
     !pose ||
     !Object.keys(pose).length ||
@@ -53,12 +19,6 @@ function compile(build) {
   if ([position, rotation, sizes].some((v) => !Array.isArray(v) || v.length !== 3))
     throw TypeError('Expected three components for position, rotation or scale');
   // Post-multiply basis columns in Three's Euler order, then apply local scale.
-  function scalar(v) {
-    if (refs.has(v)) return v;
-    if (!Number.isFinite(v))
-      throw TypeError('Expected a finite number or a scalar from this TransformBatch');
-    return emit(0, v);
-  }
   const rows = [
     [1, 0, 0],
     [0, 1, 0],

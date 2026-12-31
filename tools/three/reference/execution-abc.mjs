@@ -1,5 +1,6 @@
-// Keep the quality checks separate from the timing runs. Only A advances
-// gameplay. B replays appearance changes and C starts below scene extraction.
+// A and D both play the game. D uses a retained Rust behavior graph for
+// continuous properties. Only B consumes appearance changes and only C
+// replays draw commands. Keep every recording outside the timed workload.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,12 +8,18 @@ import { bundleGame } from '../native/game-bundle.mjs';
 import { run, engineId } from '../../agent/host.mjs';
 import { hash } from '../../agent/archive.mjs';
 import { pipelineCosts } from '../../agent/frame-costs.mjs';
+import { comparePresentation, fourWay } from './execution-parity.mjs';
 import { summary } from '../../compare/frame-metrics.mjs';
 
 const [out = 'target/r59/abc', host = 'macos', quality = 'bloom'] = process.argv.slice(2);
 assert(['macos', 'web'].includes(host) && ['bloom', 'direct'].includes(quality));
 await mkdir(out, { recursive: true });
-const { bundle, buildId } = await bundleGame('examples/orbit-foundry/main.ts', {
+const option = process.argv[5];
+assert([undefined, '--camera', '--abcd', '--ad'].includes(option));
+const cameraOnly = option === '--camera', release = option === '--ad';
+const withBehavior = option === '--abcd' || release;
+const entry = withBehavior ? 'tools/three/reference/orbit-execution.js' : 'examples/orbit-foundry/main.ts';
+const { bundle, buildId } = await bundleGame(entry, {
   before: ['tools/agent/seed.js', 'tools/agent/state-tape.js'],
   after: ['tools/agent/abc.js'],
 });
@@ -30,7 +37,7 @@ const cfg = {
   headless: false,
   capture: true,
   maxInFlight: 3,
-  frameTapeBuild: true,
+  frameTapeBuild: !release,
   frameCosts: true,
   direct,
 };
@@ -64,13 +71,37 @@ const average = (data) =>
 
 // Repeat the instrumented A workload independently of normal A/B/C timings.
 // Use a distinct output name so partial measurements cannot replace a group.
-const cameraOnly = process.argv[5] === '--camera';
-const stem = host + '-' + quality + (cameraOnly ? '-camera' : '');
+const stem = host + '-' + quality + (option ? option.slice(1) : '');
 if (!cameraOnly) {
-  const { profile: recording } = await run({ ...cfg, stateTape: 'record' });
-  const { data, decodeMs: unused, ...tape } = recording.stateTape;
+  const record = async (behavior) => {
+    const { profile, diagnostics } = await run({
+      ...cfg, behavior, stateTape: 'record', verifySteps: withBehavior,
+    });
+    assert.deepEqual(diagnostics, []);
+    return profile;
+  };
+  const recording = await record(false);
+  const { data, decodeMs: unused, snapshot, ...tape } = recording.stateTape;
   report.tape = { ...tape, bytes: Buffer.byteLength(data), sha256: hash(data) };
-  modes.B = { stateTape: data };
+  if (!release) modes.B = { stateTape: data };
+  if (withBehavior) {
+    const native = await record(true);
+    assert.equal(recording.behavior, undefined);
+    assert.equal(native.behavior.updates, frames + 1); // initial pose plus one update per tick
+    assert.equal(native.behavior.initialWrites, 23);
+    assert(native.behavior.evaluated > 0 && native.behavior.writes > 23);
+    assert(snapshot.length > 0);
+    assert.equal(recording.states.length, frames);
+    for (let i = 0; i < frames; ++i)
+      assert.deepEqual(JSON.parse(native.states[i]), JSON.parse(recording.states[i]), 'State drift at tick ' + (i + 1));
+    report.behavior = {
+      ...native.behavior,
+      states: digest(recording.states.map(s => JSON.parse(s))),
+      presentation: comparePresentation(data, native.stateTape.data, snapshot, native.stateTape.snapshot),
+    };
+    assert.equal(report.behavior.presentation.frames, frames);
+    modes.D = { behavior: true };
+  }
   assert.equal(recording.gameplay.components.orbit.phase, 'won');
   report.gameplay = digest(recording.gameplay);
 }
@@ -84,7 +115,7 @@ async function measure(mode, inspect) {
   } = await run({
     ...cfg,
     ...modes[mode],
-    ...(inspect && { sampleFrames, details: mode === 'A' }),
+    ...(inspect && { sampleFrames, details: mode === 'A' || mode === 'D' }),
   });
   assert.deepEqual(diagnostics, []);
   assert.equal(p.backend, host === 'macos' ? 'Metal' : 'WebGPU');
@@ -115,17 +146,18 @@ async function measure(mode, inspect) {
     assert(new Set(hashes).size > 5);
     report.samples ??= hashes;
     assert.deepEqual(hashes, report.samples, mode + ' sample drift');
-    if (mode === 'A') {
-      report.adapter = p.adapter;
-      report.browser = p.browser;
-      report.passStats = p.passStats;
-      report.queueSubmits = p.queueSubmits;
+    if (mode === 'A' || mode === 'D') {
+      const output = mode === 'A' ? report : (report.behavior.render = {});
+      output.adapter = p.adapter;
+      output.browser = p.browser;
+      output.passStats = p.passStats;
+      output.queueSubmits = p.queueSubmits;
       // Count work from the first upload. Warm-up is excluded only from
       // the per-frame means. Missing counters stay absent on older drivers.
       assert.equal(p.byPass.length, frames);
       assert(p.byPass.every((passes) => passes.length === workload.callsPerFrame));
-      report.passTotals = [];
-      report.passMeans = p.byPass[0].map((first, i) => {
+      output.passTotals = [];
+      output.passMeans = p.byPass[0].map((first, i) => {
         const means = {};
         const totals = {};
         for (const key of Object.keys(first)) {
@@ -134,17 +166,17 @@ async function measure(mode, inspect) {
           means[key] = average(column);
           if (!key.endsWith('Ms')) totals[key] = column.reduce((sum, n) => sum + n, 0);
         }
-        report.passTotals.push(totals);
+        output.passTotals.push(totals);
         return means;
       });
-      report.cameraMeans = {};
+      output.cameraMeans = {};
       for (const key of Object.keys(p.camera[0])) {
         const column = p.camera.map((x) => x[key]);
-        if (column.every(Number.isFinite)) report.cameraMeans[key] = average(column);
+        if (column.every(Number.isFinite)) output.cameraMeans[key] = average(column);
       }
       if (cameraOnly) {
         assert.equal(p.camera.length, frames);
-        const phases = report.cameraTimings = {};
+        const phases = output.cameraTimings = {};
         const record = (key, column) => {
           const ms = column.slice(warmup);
           phases[key] = { ...summary(ms), mean: average(column) };
@@ -155,8 +187,8 @@ async function measure(mode, inspect) {
         for (const key of ['collectMs', 'viewMs', 'classifyMs'])
           record(key, p.camera.map((row) => row[key]));
       }
-      await writeFile(join(out, stem + '.png'), png);
-      console.log(host, quality, report.cameraMeans);
+      await writeFile(join(out, stem + (mode === 'A' ? '' : '-D') + '.png'), png);
+      console.log(host, quality, mode, output.cameraMeans);
     }
     return;
   }
@@ -179,8 +211,10 @@ async function measure(mode, inspect) {
 }
 if (cameraOnly) await measure('A', true);
 else {
-  for (const mode of 'ABC') await measure(mode, true);
-  for (const mode of direct ? 'ABC' : 'ABCBCACAB') await measure(mode, false);
+  const inspect = release ? 'AD' : withBehavior ? 'ABCD' : 'ABC';
+  const order = release ? 'ADDAADDA' : withBehavior ? fourWay.join('') : direct ? 'ABC' : 'ABCBCACAB';
+  for (const mode of inspect) await measure(mode, true);
+  for (const mode of order) await measure(mode, false);
 }
 assert.equal(engineId(), report.engineId);
 await writeFile(join(out, stem + '.json'), JSON.stringify(report, null, 2) + '\n');

@@ -1,6 +1,15 @@
 // Compile-only examples. An unused @ts-expect-error makes SDK checks fail.
 import { Game, levels, physics, ui, type GameOptions } from '@tide3d/engine';
-import { Group, Scene, PerspectiveCamera, InstancedMesh, TransformBatch } from '@tide3d/three';
+import {
+  Group,
+  Scene,
+  PerspectiveCamera,
+  InstancedMesh,
+  PointLight,
+  SceneBehavior,
+  TransformBatch,
+  type TideFrameInfo,
+} from '@tide3d/three';
 
 // Presets live behind the public kits entry. They inherit their host's systems.
 import { addSettlement, addThirdPerson, type SettlementStats } from '@tide3d/engine/kits';
@@ -64,3 +73,22 @@ orbit.time = 2;
 orbit.unbind(mesh);
 // @ts-expect-error A pose always has three components per position.
 new TransformBatch(({ time }) => ({ position: [time, 0] }));
+
+const light = new PointLight();
+const behavior = new SceneBehavior(({ time, input, bind }) => {
+  bind(node.position, 'x', time.mul(5).sin().add(input('x')));
+  bind(node.rotation, 'y', time);
+  bind(node.scale, 'z', 2);
+  bind(light, 'intensity', input('power'));
+  // @ts-expect-error Euler order is not numeric.
+  bind(node.rotation, 'order', time);
+  // @ts-expect-error Vector3 has no w component.
+  bind(node.position, 'w', time);
+});
+const changes: number = behavior.update(1, { x: 0, power: 2 });
+// @ts-expect-error Behavior inputs must be numeric.
+behavior.update(1, { x: true });
+behavior.dispose();
+
+declare const frame: TideFrameInfo;
+const reads: number = frame.matrixReads;

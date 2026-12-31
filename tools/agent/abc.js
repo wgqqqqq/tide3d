@@ -13,6 +13,7 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
   game.snapshot();
   const tape = globalThis.__tideStateTape?.(game);
   const profile = { draws: [], triangles: [], stepMs: [], renderMs: [], frames: config.frames };
+  if (config.verifySteps) profile.states = [];
   const durations = [];
   if (config.details) {
     profile.byPass = [];
@@ -42,6 +43,7 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
       while (config.events[cursor]?.tick === tick) ++cursor;
       game.step(config.events.slice(first, cursor));
       tape?.capture(tick);
+      if (profile.states) profile.states.push(JSON.stringify(game.levels.gameplay()));
     }
     const stepped = now();
     const before = renderer.info.render.frame;
@@ -81,6 +83,9 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
         stats.map((s, i) => ({
           elapsedMs: durations[i],
           matrixMs: s.matrixMs,
+          matrixChecks: s.matrixChecks,
+          matrixReads: s.matrixReads,
+          matrixWrites: s.matrixWrites,
           batchMs: s.batchMs,
           syncMs: s.syncMs,
           submitMs: s.submitMs,
@@ -119,6 +124,7 @@ globalThis.__tideReady = Promise.allSettled(loads).then(async () => {
   globalThis.__tideFinish = () => {
     if (tick !== config.frames) throw Error('Incomplete input');
     if (tape) profile.stateTape = tape.finish();
+    if (config.verifySteps) profile.behavior = globalThis.__tideBehaviorTotals;
     if (!tape?.playing) profile.gameplay = game.levels.gameplay();
     globalThis.__tideReplayProbe = { profile, diagnostics: game.diagnostics };
   };

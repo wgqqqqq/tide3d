@@ -48,6 +48,8 @@ function probe(T, TransformSync, Visibility) {
     sparse.matrixScanned === 148 &&
     sparse.matrixRetained === 6362 &&
     sparse.matrixChecks === 148 * 32 &&
+    sparse.matrixReads === 0 &&
+    sparse.matrixWrites === 148 * 4 &&
     sparse.matrixVisited === 148 &&
     elements === items[1].matrixWorld.elements &&
     expected.every((m, i) => m.equals(items[i].matrixWorld));
@@ -155,6 +157,7 @@ function probe(T, TransformSync, Visibility) {
     changed.matrixVisited === 2 &&
     repaired.matrixEdits === 0 &&
     exposed.matrixChecks === 16 &&
+    exposed.matrixReads === 16 &&
     exposed.matrixWrites === 1 &&
     retained === child.matrixWorld.elements &&
     retained[12] === 5;

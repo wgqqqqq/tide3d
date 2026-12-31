@@ -5,6 +5,24 @@
 /// Column-major, matching Object3D.matrix and Matrix4.elements.
 pub type Matrix = [f64; 16];
 
+/// One bit per column-major element. Applies only to the preceding
+/// publication of the same slot, never to a newly bound consumer.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MatrixChanges {
+    pub local: u16,
+    pub world: u16,
+}
+
+fn changed_elements(old: &Matrix, new: &Matrix) -> u16 {
+    let mut mask = 0;
+    for i in 0..16 {
+        if old[i].to_bits() != new[i].to_bits() {
+            mask |= 1 << i;
+        }
+    }
+    mask
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
     pub parent: Option<usize>,
@@ -88,6 +106,7 @@ struct Node {
     local: Matrix,
     world: Matrix,
     dirty: bool,
+    changes: MatrixChanges,
     child: Option<usize>,
     sibling: Option<usize>,
 }
@@ -106,6 +125,25 @@ impl TransformTree {
     /// Apply edits in strictly ascending slot order. New slots require an edit.
     /// A rejected input does not change the previous tree or dirty list.
     pub fn update(
+        &mut self,
+        count: usize,
+        edits: &[(usize, Transform)],
+    ) -> Result<(), &'static str> {
+        self.apply::<false>(count, edits)
+    }
+
+    /// Like `update`, but compare the previous matrices in place before
+    /// overwriting them. Useful when publishing to a retained external array.
+    /// New slots report all bits set, even for zero-valued elements.
+    pub fn update_with_changes(
+        &mut self,
+        count: usize,
+        edits: &[(usize, Transform)],
+    ) -> Result<(), &'static str> {
+        self.apply::<true>(count, edits)
+    }
+
+    fn apply<const TRACK: bool>(
         &mut self,
         count: usize,
         edits: &[(usize, Transform)],
@@ -138,12 +176,20 @@ impl TransformTree {
         }
         for i in self.changed.drain(..) {
             self.nodes[i].dirty = false;
+            self.nodes[i].changes = MatrixChanges::default();
         }
-        let mut rebuild = count != self.nodes.len();
+        let old_count = self.nodes.len();
+        let mut rebuild = count != old_count;
         self.nodes.resize_with(count, Node::default);
         for &(i, pose) in edits {
             let node = &mut self.nodes[i];
-            node.local = pose.local();
+            let local = pose.local();
+            node.changes.local = if TRACK && i < old_count {
+                changed_elements(&node.local, &local)
+            } else {
+                u16::MAX
+            };
+            node.local = local;
             rebuild |= node.parent != pose.parent;
             node.parent = pose.parent;
         }
@@ -168,9 +214,15 @@ impl TransformTree {
                 let (ancestors, rest) = self.nodes.split_at_mut(i);
                 let node = &mut rest[0];
                 node.dirty = true;
-                node.world = node
+                let world = node
                     .parent
                     .map_or(node.local, |p| product(&ancestors[p].world, &node.local));
+                node.changes.world = if TRACK && i < old_count {
+                    changed_elements(&node.world, &world)
+                } else {
+                    u16::MAX
+                };
+                node.world = world;
                 self.changed.push(i);
                 let mut cursor = node.child;
                 let base = self.pending.len();
@@ -200,6 +252,12 @@ impl TransformTree {
         &self.changed
     }
 
+    /// Changes from the last successful update. Untracked updates mark
+    /// every element of a recomputed matrix as potentially changed.
+    pub fn matrix_changes(&self, index: usize) -> Option<MatrixChanges> {
+        self.nodes.get(index).map(|n| n.changes)
+    }
+
     pub fn local(&self, index: usize) -> Option<&Matrix> {
         self.nodes.get(index).map(|n| &n.local)
     }
@@ -212,6 +270,55 @@ impl TransformTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scalar_masks_follow_publication_order_and_propagated_world_changes() {
+        let mut tree = TransformTree::default();
+        let mut parent = Transform::default();
+        let mut child = Transform {
+            parent: Some(0),
+            translation: [4., 0., 0.],
+            ..Default::default()
+        };
+        tree.update_with_changes(2, &[(0, parent), (1, child)])
+            .unwrap();
+        let all = MatrixChanges {
+            local: u16::MAX,
+            world: u16::MAX,
+        };
+        assert_eq!(tree.matrix_changes(1), Some(all));
+        parent.translation[0] = 2.;
+        tree.update_with_changes(2, &[(0, parent)]).unwrap();
+        let x = 1 << 12;
+        assert_eq!(
+            tree.matrix_changes(0),
+            Some(MatrixChanges { local: x, world: x })
+        );
+        assert_eq!(
+            tree.matrix_changes(1),
+            Some(MatrixChanges { local: 0, world: x })
+        );
+        // An opposite local edit cancels parent motion in the child world.
+        parent.translation[0] = 3.;
+        child.translation[0] = 3.;
+        tree.update_with_changes(2, &[(0, parent), (1, child)])
+            .unwrap();
+        assert_eq!(
+            tree.matrix_changes(1),
+            Some(MatrixChanges { local: x, world: 0 })
+        );
+        assert!(tree.update_with_changes(3, &[]).is_err());
+        assert_eq!(tree.matrix_changes(1).unwrap().local, x);
+        parent.translation[2] = -0.;
+        tree.update_with_changes(2, &[(0, parent)]).unwrap();
+        assert_eq!(tree.matrix_changes(0).unwrap().local, 1 << 14);
+        tree.update(1, &[(0, parent)]).unwrap();
+        assert_eq!(tree.matrix_changes(0), Some(all));
+        assert_eq!(tree.matrix_changes(1), None);
+        tree.update_with_changes(2, &[(1, child)]).unwrap();
+        assert_eq!(tree.matrix_changes(0), Some(MatrixChanges::default()));
+        assert_eq!(tree.matrix_changes(1), Some(all));
+    }
 
     #[test]
     fn sparse_parent_change_preserves_unrelated_roots() {

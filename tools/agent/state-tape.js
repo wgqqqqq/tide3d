@@ -17,7 +17,10 @@ if (config?.stateTape) {
 function stateTape(game, ui, playing) {
   const now = globalThis.__native?.clock ?? (() => performance.now());
   const start = now();
-  const scene = channelsFor(game);
+  // Channel deltas alone cannot detect a constant that is wrong from tick 0.
+  // Keep these values out of B's payload and off all timed paths.
+  const snapshot = config.verifySteps && !playing ? [] : undefined;
+  const scene = channelsFor(game, snapshot);
   const initial = [1, game.seed, scene.layout, ui.initial()];
   const tape = playing ? JSON.parse(config.stateTape) : { initial, frames: [] };
   const { frames } = tape;
@@ -68,6 +71,7 @@ function stateTape(game, ui, playing) {
         stats.changes += changes.length;
         for (const [name] of panels) stats[name + 's']++;
       }
+      if (snapshot) stats.snapshot = snapshot;
       if (!playing) stats.data = JSON.stringify(tape);
       return stats;
     },
@@ -77,7 +81,7 @@ function stateTape(game, ui, playing) {
 // Channel IDs follow traversal order, including invisible nodes, then the
 // external camera. Shared materials have a single set of channels. Reading
 // local TRS avoids exposing tracked Matrix4.elements or baking world matrices.
-function channelsFor(game) {
+function channelsFor(game, snapshot) {
   const channels = [],
     nodes = [],
     layout = [];
@@ -86,6 +90,7 @@ function channelsFor(game) {
     const id = channels.length;
     let old = target[key];
     if (typeof old !== 'number' && typeof old !== 'boolean') return;
+    snapshot?.push([id, old]);
     channels.push({
       capture(changes) {
         const value = target[key];
@@ -100,6 +105,7 @@ function channelsFor(game) {
     if (!target) return;
     const id = channels.length;
     let old = target.toArray();
+    snapshot?.push([id, old]);
     const scratch = [];
     channels.push({
       capture(changes) {
@@ -121,6 +127,7 @@ function channelsFor(game) {
     const id = channels.length;
     let old = attribute.version;
     let previousCount = mesh.count;
+    snapshot?.push([id, [old, Array.from(attribute.array.subarray(0, mesh.count * attribute.itemSize))]]);
     channels.push({
       capture(changes) {
         // Inactive slots may have been populated on an earlier version.

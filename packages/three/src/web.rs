@@ -32,6 +32,15 @@ impl Simulation {
         Self::default()
     }
 
+    #[wasm_bindgen(js_name = createBehaviorGraph)]
+    pub fn create_behavior_graph(
+        &self,
+        program: &[f64],
+        outputs: &[u32],
+    ) -> Result<super::behavior::BehaviorGraph, JsValue> {
+        super::behavior::BehaviorGraph::new(program, outputs).map_err(error)
+    }
+
     #[wasm_bindgen(js_name = createPartition)]
     pub fn create_partition(
         &self,

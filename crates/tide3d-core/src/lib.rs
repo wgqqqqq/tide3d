@@ -1,6 +1,7 @@
 //! Parent-first scene graph. No GPU, browser, event loop or JS runtime.
 #![forbid(unsafe_code)]
 mod batch;
+mod behavior;
 mod geometry;
 mod instanced;
 mod mesh;
@@ -10,6 +11,7 @@ mod pick;
 mod three;
 mod transform_program;
 pub use batch::Batch;
+pub use behavior::{BehaviorGraph, BehaviorUpdate};
 pub use geometry::{Geometry, GeometryCache};
 pub use glam::{Mat4, Quat, Vec3};
 pub use instanced::InstancesMut;

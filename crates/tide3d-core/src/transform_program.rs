@@ -22,6 +22,70 @@ pub enum TransformOp {
     Abs(usize),
 }
 
+impl TransformOp {
+    /// Verify the topological order and optionally index reverse edges.
+    /// Returns the minimum input width.
+    pub(crate) fn validate(
+        ops: &[Self],
+        outputs: &[usize],
+        mut link: impl FnMut(usize, usize),
+    ) -> Result<usize, &'static str> {
+        use TransformOp::*;
+        let mut width = 0;
+        for (i, &op) in ops.iter().enumerate() {
+            match op {
+                Constant(x) if x.is_finite() => {}
+                Time => {}
+                Input(column) => {
+                    width = width.max(column.checked_add(1).ok_or("Invalid transform column")?);
+                }
+                Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Min(a, b) | Max(a, b)
+                    if a < i && b < i =>
+                {
+                    link(a, i);
+                    if b != a {
+                        link(b, i);
+                    }
+                }
+                Sin(a) | Cos(a) | Neg(a) | Sqrt(a) | Abs(a) if a < i => link(a, i),
+                _ => return Err("Expected finite constants and backward transform references"),
+            }
+        }
+        if outputs.iter().any(|&i| i >= ops.len()) {
+            return Err("Invalid transform output");
+        }
+        Ok(width)
+    }
+
+    // A retained behavior graph evaluates one lane at a time. Matrix batches
+    // evaluate a block of rows with the same f64 operations and signed zeros.
+    #[inline]
+    pub(crate) fn evaluate<const N: usize>(
+        self,
+        r: &[[f64; N]],
+        time: f64,
+        input: impl FnOnce(usize) -> [f64; N],
+    ) -> [f64; N] {
+        use TransformOp::*;
+        match self {
+            Constant(x) => [x; N],
+            Time => [time; N],
+            Input(c) => input(c),
+            Add(a, b) => from_fn(|k| r[a][k] + r[b][k]),
+            Sub(a, b) => from_fn(|k| r[a][k] - r[b][k]),
+            Mul(a, b) => from_fn(|k| r[a][k] * r[b][k]),
+            Div(a, b) => from_fn(|k| r[a][k] / r[b][k]),
+            Sin(a) => r[a].map(f64::sin),
+            Cos(a) => r[a].map(f64::cos),
+            Neg(a) => r[a].map(|v| -v),
+            Min(a, b) => from_fn(|k| minimum(r[a][k], r[b][k])),
+            Max(a, b) => from_fn(|k| -minimum(-r[a][k], -r[b][k])),
+            Sqrt(a) => r[a].map(f64::sqrt),
+            Abs(a) => r[a].map(f64::abs),
+        }
+    }
+}
+
 // Amortize opcode dispatch over several instances while keeping registers
 // local to a small block. The last block repeats its final row in unused lanes.
 const LANES: usize = 8;
@@ -62,28 +126,7 @@ impl TransformProgram {
         count: usize,
         attributes: Vec<f64>,
     ) -> Result<Self, &'static str> {
-        use TransformOp::*;
-        let mut width = 0;
-        for (i, &op) in ops.iter().enumerate() {
-            let valid = match op {
-                Constant(x) => x.is_finite(),
-                Time => true,
-                Input(column) => {
-                    width = width.max(column.checked_add(1).ok_or("Invalid transform column")?);
-                    true
-                }
-                Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Min(a, b) | Max(a, b) => {
-                    a < i && b < i
-                }
-                Sin(a) | Cos(a) | Neg(a) | Sqrt(a) | Abs(a) => a < i,
-            };
-            if !valid {
-                return Err("Expected finite constants and backward transform references");
-            }
-        }
-        if outputs.iter().any(|&i| i >= ops.len()) {
-            return Err("Invalid transform output");
-        }
+        let width = TransformOp::validate(&ops, &outputs, |_, _| {})?;
         if width.checked_mul(count) != Some(attributes.len())
             || !attributes.iter().all(|x| x.is_finite())
         {
@@ -110,7 +153,6 @@ impl TransformProgram {
         color: [u8; 4],
         parent: Option<Mat4>,
     ) -> Result<(), &'static str> {
-        use TransformOp::*;
         output.clear();
         if !time.is_finite() || parent.is_some_and(|p| !p.is_finite()) {
             return Err("Expected finite transform time and parent");
@@ -122,24 +164,9 @@ impl TransformProgram {
         for start in (0..self.count).step_by(LANES) {
             let len = (self.count - start).min(LANES);
             for (i, &op) in self.ops.iter().enumerate() {
-                r[i] = match op {
-                    Constant(x) => [x; LANES],
-                    Time => [time; LANES],
-                    Input(c) => {
-                        from_fn(|k| self.attributes[(start + k.min(len - 1)) * self.width + c])
-                    }
-                    Add(a, b) => from_fn(|k| r[a][k] + r[b][k]),
-                    Sub(a, b) => from_fn(|k| r[a][k] - r[b][k]),
-                    Mul(a, b) => from_fn(|k| r[a][k] * r[b][k]),
-                    Div(a, b) => from_fn(|k| r[a][k] / r[b][k]),
-                    Sin(a) => r[a].map(f64::sin),
-                    Cos(a) => r[a].map(f64::cos),
-                    Neg(a) => r[a].map(|v| -v),
-                    Min(a, b) => from_fn(|k| minimum(r[a][k], r[b][k])),
-                    Max(a, b) => from_fn(|k| -minimum(-r[a][k], -r[b][k])),
-                    Sqrt(a) => r[a].map(f64::sqrt),
-                    Abs(a) => r[a].map(f64::abs),
-                };
+                r[i] = op.evaluate(r, time, |c| {
+                    from_fn(|k| self.attributes[(start + k.min(len - 1)) * self.width + c])
+                });
             }
             let components = self.outputs.map(|i| &r[i]);
             for k in 0..len {

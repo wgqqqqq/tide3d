@@ -566,6 +566,7 @@ class SceneTransforms {
       matrixNativeScan: false,
       matrixSkins: 0,
       matrixWrites: 0,
+      matrixReads: 0,
       matrixChecks: 0,
       matrixEdits: 0,
       matrixVisited: 0,
@@ -620,6 +621,7 @@ class SceneTransforms {
           stats.matrixFallbacks = result.branches.length;
           stats.matrixWrites = result.writes;
           stats.matrixChecks = result.checks ?? result.nodes * 32;
+          stats.matrixReads = result.reads ?? stats.matrixChecks;
           stats.matrixEdits = result.edits ?? result.updates;
           stats.matrixVisited = result.visited ?? result.nodes;
           for (const node of result.branches) node.updateMatrixWorld(true);

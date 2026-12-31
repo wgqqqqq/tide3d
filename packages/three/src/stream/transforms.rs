@@ -1,59 +1,28 @@
 //! Decode a JS transform packet once per binding. Subsequent draws supply
 //! only the absolute time, parent and material slot.
 use super::{Bridge, Mat4, layout};
-use tide3d::{TransformOp, TransformProgram};
+use crate::scalar;
+use tide3d::TransformProgram;
 
 pub(super) struct Binding {
     program: TransformProgram,
     published: Option<(u64, u32, Option<Mat4>)>,
 }
 
-fn index(n: f64) -> Result<usize, &'static str> {
-    if (0.0..1024.).contains(&n) && n.fract() == 0. {
-        Ok(n as usize)
-    } else {
-        Err("Invalid transform index")
-    }
-}
-
 fn decode(packet: &[f64], data: &[f64]) -> Result<TransformProgram, &'static str> {
-    use TransformOp::*;
     let Some((stream, output)) = packet.split_last_chunk::<12>() else {
         return Err("Missing affine transform outputs");
     };
-    let (instructions, rest) = stream.as_chunks::<3>();
-    if !rest.is_empty() || instructions.is_empty() || instructions.len() > 1024 {
-        return Err("Expected 1 to 1024 transform instructions");
-    }
     let Some((&count, rows)) = data.split_first() else {
         return Err("Missing transform count");
     };
     if !(1.0..=1_000_000.).contains(&count) || count.fract() != 0. {
         return Err("Invalid transform count");
     }
-    let mut ops = Vec::with_capacity(instructions.len());
-    for &[code, a, b] in instructions {
-        ops.push(match (code, a, b) {
-            (0., _, 0.) => Constant(a),
-            (1., 0., 0.) => Time,
-            (2., _, 0.) => Input(index(a)?),
-            (3., _, _) => Add(index(a)?, index(b)?),
-            (4., _, _) => Sub(index(a)?, index(b)?),
-            (5., _, _) => Mul(index(a)?, index(b)?),
-            (6., _, _) => Div(index(a)?, index(b)?),
-            (7., _, 0.) => Sin(index(a)?),
-            (8., _, 0.) => Cos(index(a)?),
-            (9., _, 0.) => Neg(index(a)?),
-            (10., _, _) => Min(index(a)?, index(b)?),
-            (11., _, _) => Max(index(a)?, index(b)?),
-            (12., _, 0.) => Sqrt(index(a)?),
-            (13., _, 0.) => Abs(index(a)?),
-            _ => return Err("Invalid transform instruction"),
-        });
-    }
+    let ops = scalar::decode(stream, 1024)?;
     let mut outputs = [0; 12];
     for (dst, &src) in outputs.iter_mut().zip(output) {
-        *dst = index(src)?;
+        *dst = scalar::index(src, 1024)?;
     }
     TransformProgram::new(ops, outputs, count as usize, rows.to_vec())
 }

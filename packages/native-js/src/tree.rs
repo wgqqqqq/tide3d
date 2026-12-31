@@ -82,13 +82,11 @@ fn create<'js>(ctx: Ctx<'js>, host: HostRef) -> rquickjs::Result<Object<'js>> {
                     skin.0,
                     retain.0.unwrap_or(false),
                 );
-                // A JS setter can throw after the tree commits its matrices.
-                // Publish even on error so the next scan with no new edits
-                // cannot reuse a stale bound. A failure before the commit
-                // can only invalidate the previous changed slots again.
-                if !matches!(result, Ok(None)) {
-                    state.world.publish(state.scanner.world());
-                }
+                // Like delta, a public setter can throw or replace another
+                // matrix with unsupported storage after the tree commits.
+                // Publish on both failures. A rejection before commit can
+                // only invalidate the previous changed slots again.
+                state.world.publish(state.scanner.world());
                 result
             },
         ),

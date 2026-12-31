@@ -1,5 +1,6 @@
 //! Shared typed-array renderer for the browser and embedded JavaScript.
 #![forbid(unsafe_code)]
+pub mod behavior;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
 pub mod combat;
@@ -15,6 +16,7 @@ pub mod packet;
 pub mod partition;
 #[cfg(feature = "frame-tape")]
 mod recording;
+mod scalar;
 pub mod settlement;
 pub mod squad;
 mod stream;

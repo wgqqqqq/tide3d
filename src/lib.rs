@@ -6,8 +6,8 @@ pub use tide3d_assets as assets;
 #[cfg(feature = "combat")]
 pub use tide3d_combat::{combat, encounter, squad};
 pub use tide3d_core::{
-    Batch, Geometry, GeometryCache, InstanceHit, InstancesMut, MaterialId, Object, ObjectMut,
-    Raycaster, TransformOp, TransformProgram,
+    Batch, BehaviorGraph, BehaviorUpdate, Geometry, GeometryCache, InstanceHit, InstancesMut,
+    MaterialId, Object, ObjectMut, Raycaster, TransformOp, TransformProgram,
 };
 pub use tide3d_core::{Instance, Mat4, Material, Mesh, NodeId, Quat, Scene, Texture, Vec3, Vertex};
 #[cfg(feature = "models")]

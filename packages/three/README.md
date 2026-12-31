@@ -342,6 +342,37 @@ A world-space plane removes fragments at negative signed distance. `renderer.cli
 
 The WebGPU entry point supports `MeshToonNodeMaterial` with the built-in two-band shading and ordinary color parameters. `BundleGroup` retains group visibility and transforms. Its meshes use normal draw submission without a cached GPU command bundle.
 
+### Animate scene properties in Rust
+
+Use `SceneBehavior` in a Tide3D game to drive numeric properties on existing Three.js objects. The constructor runs the callback once. Rust records the dependencies between scalar expressions and evaluates them on each explicit `update`. The SDK publishes the changed values through ordinary property assignments before returning. No renderer or draw call is required.
+
+```ts
+import { Mesh, PointLight, SceneBehavior } from '@tide3d/three';
+
+const mesh = new Mesh();
+const light = new PointLight();
+const motion = new SceneBehavior(({ time, input, bind }) => {
+  const pulse = time.mul(5).sin();
+  bind(mesh.position, 'x', pulse.add(input('x')));
+  bind(mesh.rotation, 'y', time.mul(0.5));
+  const size = pulse.mul(0.1).add(1);
+  for (const axis of ['x', 'y', 'z'] as const) bind(mesh.scale, axis, size);
+  bind(light, 'intensity', pulse.add(2));
+});
+
+motion.update(0, { x: 1 });
+console.log(mesh.position.x, light.intensity); // 1, 2
+motion.update(0, { x: 1 }); // 0 changed properties
+motion.dispose();
+```
+
+- Pass absolute time and a finite number for every named input on each call. Rewinding is supported. Use `add/sub/mul/div/min/max` and `sin/cos/neg/abs/sqrt` in the synchronous callback. Bind constants or expressions built in that callback. A program can contain up to 1,000,000 scalar instructions and 1,000,000 bindings.
+- `update` returns the number of published properties. The first update writes every binding. Subsequent calls propagate changes only while values differ, distinguishing signed zeros. `motion.evaluatedNodes` counts evaluated scalar nodes including changed inputs in the last successful update. `motion.backend` is `'rust'` on native and Web (Wasm). A missing Tide3D game host or unsupported version throws `TIDE_MISSING_SCENE_BEHAVIOR`.
+- A behavior owns each bound object and property pair until `dispose()`. Duplicate bindings throw. Physics and animation that claim an object's position conflict with bindings on its position axes. Keep manual edits and writes through aliases such as a rotation's quaternion off bound fields. Direct writes are not intercepted and unchanged graph outputs skip assignment. Euler setters still synchronize the quaternion. Update world matrices as usual before picking.
+- A non-finite input or intermediate result throws before any property changes. Correct the inputs and retry. Use writable fields with nonthrowing setters. A setter exception disposes the behavior and earlier assignments may remain. Explicit disposal releases the graph and its bindings, leaves the last values in place and rejects further updates.
+
+After building the Web SDK, run `node --test packages/three/scene-behavior.test.mjs` to verify the Rust/Wasm graph and Three.js reads without a GPU.
+
 ### Animate instances in Rust
 
 Use `TransformBatch` when many instances share a formula. The callback records an expression once. The renderer evaluates the local transforms in Rust (Wasm on Web) and composes the mesh parent before upload. The same batch can drive several meshes with different inputs.
