@@ -92,7 +92,7 @@ export class RoadNetwork {
           edges = this.outgoing[a];
         for (let j = 0; j < edges.length; j++) {
           const edge = edges[j];
-          if (edge.edge === closed) continue;
+          if (closed instanceof Set ? closed.has(edge.edge) : edge.edge === closed) continue;
           const b = edge.to;
           if (depth[b] === -1) {
             depth[b] = d;
@@ -122,7 +122,7 @@ export class RoadNetwork {
       next[i * n + i] = i;
     }
     this.links.forEach((link, i) => {
-      if (link.edge !== closed) {
+      if (closed instanceof Set ? !closed.has(link.edge) : link.edge !== closed) {
         cost[i] = link.length;
         next[i] = link.to;
       }
@@ -399,7 +399,7 @@ function target(a) {
   return a.goal === a.home ? a.away : a.home;
 }
 
-function project(agent, gap, offset) {
+export function project(agent, gap, offset) {
   const { link, prev, p } = agent;
   const { u, v } = link;
   const bx = link.x - v * offset,
@@ -422,8 +422,8 @@ function project(agent, gap, offset) {
     z3 = bz + v * gap;
   const x = s * s * s * x0 + 3 * s * s * t * ax + 3 * s * t * t * bx + t * t * t * x3;
   const z = s * s * s * z0 + 3 * s * s * t * az + 3 * s * t * t * bz + t * t * t * z3;
-  const dx = 3 * s * s * (ax - x0) + 6 * t * s * (bx - ax) + 3 * t * t * (x3 - bx);
-  const dz = 3 * s * s * (az - z0) + 6 * t * s * (bz - az) + 3 * t * t * (z3 - bz);
+  const dx = 3 * s * s * (ax - x0) + 6 * s * t * (bx - ax) + 3 * t * t * (x3 - bx);
+  const dz = 3 * s * s * (az - z0) + 6 * s * t * (bz - az) + 3 * t * t * (z3 - bz);
   const len = Math.sqrt(dx * dx + dz * dz);
   agent.x = x;
   agent.z = z;

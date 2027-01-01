@@ -27,6 +27,7 @@ node tools/three/reference/beta2-flagship-harbor.mjs
 node tools/three/reference/beta2-traffic.mjs
 node tools/three/reference/beta3-harbor-visual.mjs
 node tools/three/reference/beta3-harbor-touch.mjs web
+node tools/three/reference/beta4-harbor-abcd.mjs --sweep
 ```
 
-See the [acceptance report](../../docs/beta-2.zh-CN.md), [touch checks](../../docs/beta-3.zh-CN.md) and [traffic limits](../../docs/beta-2-traffic.zh-CN.md).
+See the [acceptance report](../../docs/beta-2.zh-CN.md), [touch checks](../../docs/beta-3.zh-CN.md), [traffic limits](../../docs/beta-2-traffic.zh-CN.md) and [four-way benchmark and mobile measurement guide](../../docs/beta-4.zh-CN.md).
