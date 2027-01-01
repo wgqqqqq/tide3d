@@ -53,3 +53,28 @@
 ### 核心结论与后续方向
 1. **万人模拟扩展性**：纯 JS 路网模拟（A）在 2k → 10k 间 CPU 耗时膨胀 **25×**（`0.40 → 10.00 ms`），而 Tide3D Rust `NetworkFlow`（B/C/D）在 10k 档仍仅占 **1.5–3.6 ms**（D 原生 Metal 从 2k 到 10k 仅增加 **`+0.33 ms`**，近乎平缓扩展）。
 2. **真机两倍容量声明边界**：本表证明桌面 M4 离屏下的 CPU 吞吐优势（C 相对 A 为 5.9×、D 相对 A 为 2.8×）；按 [1.0 条件](engine-plan.zh-CN.md#10-目标与里程碑--万人港城)，两台物理手机真机的 20 分钟交替长测与 2× 最终容量边界仍保留待真机接入后实测判定。
+
+---
+
+## 三、Beta-1 第二轮：距离自适应 LOD0、SDK 稳定契约门禁与四端端到端实测
+
+### 1. `megacity-100m` 逐建筑距离自适应 LOD0 晋升（`examples/megacity-100m/city.ts`）
+- **背景与方案**：上一轮定位出 Retina 屏（`2250×1146`）上 `megacity-100m` 的主要 GPU 瓶颈在于整个前景格 25 栋建筑无差别提交 11,000 面微波纹高模（`276.7k` 主 Pass 三角形）。引入每建筑 `38 m` 距离自适应 LOD0 晋升（保底最近 6 栋满面高模）+ 独立 `heroDemotedPools`（格内移动仅更新 ≤19 个矩阵，不重刷 600 栋中景池），在**110,679,380 源三角形与前景近景画质视觉无差异**的前提下，将 HLOD 压缩比推高至 **`504.7×`**（实际 GPU 绘制 **`50` draws / `201,312` tris**）。
+- **前后全帧对照（Apple M4 离屏 `640×400` + iOS Simulator `2250×1146`）**：
+  - **macOS Metal**：Queue P50 `23.51 → 19.63 → ` **`16.46 ms`**（跨入 60 FPS 全帧队列预算），Queue P95 `32.69 → ` **`25.95 ms`**，CPU P50 `8.54 ms`。
+  - **Chrome WebGPU**：Queue P50 `18.10 → 17.20 → ` **`11.30 ms`**（**-37.6%**），Queue P95 `23.80 → ` **`16.80 ms`**，CPU Max **`3.00 ms`**。
+  - **iOS Simulator（`2250×1146` Metal，120 帧）**：**`22.60 → 31.97 FPS`（+41.5%）**，P50 `42.82 → ` **`27.47 ms`**，P95 `95.48 → ` **`67.29 ms`**，P99 `97.99 → ` **`84.28 ms`**。
+
+### 2. Beta-1 公开 SDK 稳定契约门禁（`tools/three/sdk-contract.mjs` + `packages/engine/SDK-CONTRACT.md`）
+- 自动校验 `@tide3d/engine`（43 项运行时导出 / 145 项 TS 声明 / 22 项冻结核心符号）、`@tide3d/engine/forge`（56 项运行时导出 / 115 项 TS 声明 / 13 项冻结核心符号）的运行时 ↔ `.d.ts` 一致性，并扫描全部 58 个样例确保零平台胶水代码（禁止 `node:*`、`require()`、`navigator.userAgent`、`process.platform` 与私有宿主逃逸）。
+- 首跑即发现并修复两处真实契约缺口：收口 `packages/engine/index.js` 中 `export * from './effects.js'` 泄漏的内部辅助函数（`displayExposure`、`fullscreen`），并在 `packages/engine/forge.d.ts` 补齐 `MATERIAL_PRESET_IDS` 声明。
+
+### 3. 四端端到端实测矩阵（同一份 TS 入口，零平台分支）
+
+| 样例 | macOS Metal（`640×400` 离屏） | Chrome WebGPU（`640×400` 离屏） | iOS Simulator（Metal `2250×1146`，120 帧） | Android Emulator（Vulkan `2400×1080`，120 帧，Goldfish GFXStream） |
+| --- | --- | --- | --- | --- |
+| **`canyon-rail`**（非港口 + 外部 GLB + 1,000 人车） | `12` draws / `12,832` tris；读档 & 缺失恢复通过 | `12` draws / `12,832` tris；读档 & 缺失恢复通过 | **`60.00 FPS`**（P50 `16.67` / P95 `16.79 ms`） | **`48.19 FPS`**（P50 `20.67` / P95 `29.45 ms`；Android `AssetManager` 加载 `west-tipple.glb`） |
+| **`harbor-10k`**（576 BC7 建筑 + 10,000 活跃人车） | `56` draws；CPU P50 `3.59` / Queue P50 `8.28 ms` | `56` draws；CPU P50 `1.70` / Queue P50 `7.10 ms` | **`60.00 FPS`**（P50 `16.66` / P95 `16.78 ms`） | **`35.76 FPS`**（P50 `27.87` / P95 `36.04 ms`；10k 活跃人车正常渲染） |
+| **`megacity-100m`**（10,000 建筑 / 1.1 亿源三角） | `50` draws / `201k` tris；Queue P50 **`16.46 ms`** | `50` draws / `201k` tris；Queue P50 **`11.30 ms`** | **`31.97 FPS`**（P50 `27.47` / P95 `67.29 ms`） | **`13.05 FPS`**（P50 `77.53` / P95 `97.23 ms`；零崩溃、零 OOM） |
+
+> 注：以上移动端结果为本机 Apple M4 宿主机上的 iOS Simulator 与 Android Emulator 实测，用于验证四端构建、打包、资产流送、Vulkan/Metal 渲染与零崩溃；两台**物理真机**上的 20 分钟触控、温升与功耗验收仍单独保留。

@@ -11,7 +11,14 @@ export { Inventory } from './inventory.js';
 export * from './stream.js';
 export * from './asset-pack.js';
 export * from './texture-loader.js';
-export * from './effects.js';
+export {
+  StudioLighting,
+  ParticleEmitter,
+  ColorGrade,
+  SkyDome,
+  PlanarReflection,
+  Bloom,
+} from './effects.js';
 export * from './gpu-flow.js';
 export * from './gpu-kernel.js';
 export * from './procedural.js';
