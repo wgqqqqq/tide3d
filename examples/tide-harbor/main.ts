@@ -2,7 +2,6 @@ import * as T from '@tide3d/three';
 import {
   type AssetPackModelHandle,
   Game,
-  GamePanel,
   Models,
   levels,
   openAssetPack,
@@ -35,6 +34,7 @@ import {
   mountHarborWaterfront,
 } from './world';
 
+import { mountConsole } from './panel';
 import { cooldown, defend, initialWatch, raidAt, result, validWatch } from './watch';
 
 const idPass = Boolean((globalThis as unknown as { __tideIdPass?: boolean }).__tideIdPass);
@@ -366,7 +366,7 @@ game.levels.add('harbor', (level) => {
 
   // Keyboard scan (`KeyP`) casts a real 3D ray through the most central visible vehicle on screen
   // (preferring a different vehicle from the currently selected one so repeated presses cycle real picks!)
-  function pickNearestVisibleVehicleByRay(): string | null {
+  function pickNearestVisibleVehicleByRay(x = 0, y = 0, touchRadius?: number): string | null {
     camera.updateMatrixWorld(true);
     const list = syncPickProxy();
     const [fx, fz] = focusPos();
@@ -374,18 +374,27 @@ game.levels.add('harbor', (level) => {
     for (const a of list) {
       if (!a.key || Math.hypot(a.x - fx, a.z - fz) > 64) continue;
       pickPos.set(a.x, 1.0, a.z).project(camera);
-      if (Math.abs(pickPos.x) > 0.9 || Math.abs(pickPos.y) > 0.9 || pickPos.z < -1 || pickPos.z > 1)
+      const screenDist = Math.hypot(
+        (pickPos.x - x) * (touchRadius ? camera.aspect : 1),
+        pickPos.y - y,
+      );
+      if (pickPos.z < -1 || pickPos.z > 1) continue;
+      if (
+        touchRadius
+          ? screenDist > touchRadius
+          : Math.max(Math.abs(pickPos.x), Math.abs(pickPos.y)) > 0.9
+      )
         continue;
       candidates.push({
         key: a.key,
-        screenDist: Math.hypot(pickPos.x, pickPos.y),
+        screenDist,
         x: pickPos.x,
         y: pickPos.y,
       });
     }
     candidates.sort((a, b) => a.screenDist - b.screenDist);
     // Try picking a non-selected candidate first via actual 3D raycast
-    for (const pass of [0, 1]) {
+    for (const pass of touchRadius ? [1] : [0, 1]) {
       for (const c of candidates) {
         if (pass === 0 && c.key === s.selectedKey) continue;
         const hitKey = pickVehicleByRay(c.x, c.y, list);
@@ -395,6 +404,7 @@ game.levels.add('harbor', (level) => {
     return null;
   }
 
+  const hud = idPass ? null : mountConsole(level, game.ui);
   // Pointer click picking on Web / desktop / mobile touch
   let pendingPick: string | null = null;
   const onPointer = (e: PointerEvent) => {
@@ -403,17 +413,21 @@ game.levels.add('harbor', (level) => {
     if (!rect?.width || !rect.height || e.button > 0) return;
     const u = (e.clientX - rect.left) / rect.width;
     const v = (e.clientY - rect.top) / rect.height;
-    if (game.ui.hit(u, v)) return;
-    pendingPick = pickVehicleByRay(u * 2 - 1, 1 - v * 2);
+    if (u < 0 || v < 0 || u > 1 || v > 1 || game.ui.hit(u, v) || hud?.covers(u, v)) return;
+    // A full-surface presentation expands the shorter projection axis. Convert
+    // to the authored camera's clip space before casting, even on wide screens.
+    const fit = rect.width / rect.height / camera.aspect;
+    const x = (2 * u - 1) * Math.max(1, fit);
+    const y = (1 - 2 * v) * Math.max(1, 1 / fit);
+    pendingPick = pickVehicleByRay(x, y);
+    if (!pendingPick && e.pointerType === 'touch') {
+      // A fingertip may cover a small truck. Require a second real hit on a
+      // truck center within 4% of the view height, never a remote scan.
+      pendingPick = pickNearestVisibleVehicleByRay(x, y, 0.08);
+    }
   };
   globalThis.addEventListener?.('pointerdown', onPointer);
   level.onLeave(() => globalThis.removeEventListener?.('pointerdown', onPointer));
-
-  const hud = new GamePanel(320, 90);
-  if (!idPass) {
-    level.mount(hud, { anchor: 'top-left', width: hud.width / 640, margin: 0.025 });
-  }
-  let hudKey = '';
 
   function focusPos(): [number, number] {
     if (s.tracking) {
@@ -468,49 +482,23 @@ game.levels.add('harbor', (level) => {
       walkers.sync(walkerMesh);
       return;
     }
-    const { manifest: m, liveRoute: route, orderStatus: order } = selection();
-    const outcome = result(s);
-    const lit = cargo.stock(LIGHTHOUSE.id) > 0;
-    const status =
-      outcome === 'won' ? 'WON' : outcome === 'lost' ? 'LOST' : lit ? 'OIL IN' : 'GUARD';
-    const warning =
-      outcome !== 'guard'
-        ? 'R RESTART'
-        : raid
-          ? `RAID ${raid.wave}  ${raid.direction} ${Math.ceil(raid.distance)}M  ${Math.ceil(raid.remaining / 60)}S  ${cooldown(s, tick) ? 'COOLING' : raid.inRange ? 'F STRIKE' : 'MOVE CLOSER'}`
-          : tick - savedAt < 120
-            ? 'SAVED'
-            : lit
-              ? distanceToLight() <= 22
-                ? 'E LIGHT THE BEACON'
-                : `GO EAST  LIGHTHOUSE ${Math.ceil(distanceToLight())}M`
-              : 'GUARD OIL  F STRIKE  E LIGHT AT EAST PIER';
-    const eta = route.blocked
-      ? 'BLOCKED'
-      : `${Math.ceil(route.remainingMeters!)}M  ETA ${Math.ceil(route.etaSec!)}S`;
-    const receipt = order.arrivedTick === null ? 'IN TRANSIT' : `SIGNED T${order.arrivedTick}`;
-    const routeLabel = tracked?.trips && tracked.trips % 2 ? 'RETURN' : 'VIA';
-    const action = s.diversionEdge >= 0 ? 'B OPEN' : route.nextClosure !== null ? 'B CLOSE' : '';
-    const lines = [
-      `HARBOR  HP${s.hp}  ${status}`,
-      `${m.key.toUpperCase()}  ${m.driver}  ${m.cargo}  ${m.orderId}`,
-      `${m.origin} ${m.originNode} > ${m.destination} ${m.destinationNode}`,
-      `${receipt}  STOCK ${order.destinationStock}  ${s.tracking ? 'TRACK' : 'FREE'}`,
-      `${eta}  ${routeLabel} ${route.routeNodes.join('-')}  ${action}`,
-      warning,
-    ];
-    const nextKey = lines.join('|');
-    if (hudKey !== nextKey) {
-      hudKey = nextKey;
-      hud.clear().rect(0, 0, hud.width, hud.height, 0x101929).rect(0, 0, 4, hud.height, 0xf28d35);
-      hud.text(lines[0], 10, 6, { color: 0xfff5e0, scale: 2 });
-      lines.slice(1).forEach((line, i) =>
-        hud.text(line, 10, 26 + i * 12, {
-          color: i === 4 ? (raid ? 0xff7763 : 0x83eed8) : i === 0 ? 0xffc864 : 0xa9d9ed,
-          scale: 1,
-        }),
-      );
-    }
+    hud?.update({
+      ...selection(),
+      returning: !!(tracked && tracked.trips % 2),
+      tracking: s.tracking,
+      diverted: s.diversionEdge >= 0,
+      bridgeClosed: s.bridgeClosed,
+      allBlocked: s.allBlocked,
+      raid,
+      cooldown: cooldown(s, tick),
+      hp: s.hp,
+      repelled: s.repelled,
+      outcome: result(s),
+      oil: cargo.stock(LIGHTHOUSE.id) > 0,
+      distance: distanceToLight(),
+      saved: tick - savedAt < 120,
+      direction: input.axis(),
+    });
   }
 
   level.inspect('harbor', () => {
@@ -567,6 +555,7 @@ game.levels.add('harbor', (level) => {
     if (input.pressed('bridge')) s.bridgeClosed = !s.bridgeClosed;
     if (input.pressed('blockAll')) s.allBlocked = !s.allBlocked;
     if (input.pressed('track')) s.tracking = !s.tracking;
+    if (input.pressed('oil')) s.selectedKey = HERO_TANKER_KEY;
 
     const [ax, az] = input.axis();
     if (ax !== 0 || az !== 0) {

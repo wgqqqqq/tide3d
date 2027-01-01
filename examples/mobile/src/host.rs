@@ -25,6 +25,20 @@ const BACKEND: gpu::Backends = gpu::Backends::METAL;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+// winit 0.30 reports the safe area as inner_size on iOS, but emits
+// locationInView(None) for touches. The Metal layer fills the entire UIWindow.
+// Use the same physical rectangle for the drawable and normalized input.
+fn surface_size(window: &Window) -> PhysicalSize<u32> {
+    #[cfg(target_os = "ios")]
+    {
+        window.outer_size()
+    }
+    #[cfg(target_os = "android")]
+    {
+        window.inner_size()
+    }
+}
+
 enum Draw {
     #[cfg(any(feature = "compare", feature = "js", feature = "packet"))]
     Measuring,
@@ -290,7 +304,7 @@ impl App {
             return Ok(());
         }
         // Use one physical size for the session, swapchain and final frame.
-        let size = window.inner_size();
+        let size = surface_size(window);
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
@@ -349,7 +363,7 @@ impl ApplicationHandler for App {
                 self.occluded = false;
                 self.focused = true;
                 self.session.resume();
-                let size = window.inner_size();
+                let size = surface_size(&window);
                 self.session.resize(size.width, size.height);
                 self.failures = 0;
                 window.request_redraw();
@@ -398,7 +412,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                let size = window.inner_size();
+                let size = surface_size(&window);
                 self.session.resize(size.width, size.height);
                 if let Some(view) = &mut self.view {
                     view.configured = false;
@@ -406,7 +420,7 @@ impl ApplicationHandler for App {
                 window.request_redraw();
             }
             WindowEvent::Touch(touch) if self.focused && !self.occluded => {
-                let size = window.inner_size();
+                let size = surface_size(&window);
                 self.session.resize(size.width, size.height);
                 self.session.touch(touch);
                 window.request_redraw();

@@ -209,6 +209,7 @@ const phases = {
 // either side when look is enabled, leaving the keyboard free for movement.
 function gestures(input, ui, { touch, panelInput, look }) {
   const contacts = new Map();
+  const scene = Symbol('unclaimed pointer');
   let stick, view;
   let retired = false;
   function move(source, dx, dy, cancelled = false) {
@@ -219,7 +220,7 @@ function gestures(input, ui, { touch, panelInput, look }) {
       input.edge(source, action, pressed, cancelled);
     }
   }
-  function send(id, phase, x, y, mouse = false) {
+  function send(id, phase, x, y, mouse = false, forward = false) {
     if (retired) return;
     const point = contacts.get(id);
     if (phase === 'start') {
@@ -238,10 +239,19 @@ function gestures(input, ui, { touch, panelInput, look }) {
         const button = { action: 'interact' };
         contacts.set(id, button);
         input.edge(button, button.action, true);
+      } else if (forward) {
+        // A panel-only game can still pick objects in the scene. Keep that
+        // finger on the pointer path even if it later crosses a button.
+        contacts.set(id, scene);
+        return false;
       }
       return;
     }
     if (!point) return;
+    if (point === scene) {
+      if (phase === 'end' || phase === 'cancel') contacts.delete(id);
+      return false;
+    }
     if ((phase === 'move' || phase === 'end') && Number.isFinite(x) && Number.isFinite(y)) {
       if (point === view) {
         input.drag(x - point.x, y - point.y);
@@ -262,7 +272,10 @@ function gestures(input, ui, { touch, panelInput, look }) {
     contacts.clear();
     stick = view = undefined;
   }
-  return { send, reset, active: (id) => contacts.has(id) };
+  // Window listeners already receive unclaimed events. Only the direct
+  // adapter needs to request dispatch and retain the contact for that path.
+  const routeTouch = (id, phase, x, y) => send(id, phase, x, y, false, true);
+  return { send, routeTouch, reset, active: (id) => contacts.has(id) };
 }
 
 export function attachControls(game, options, input) {
@@ -318,13 +331,16 @@ export function attachControls(game, options, input) {
     pad.send(id, phase, (event.clientX - left) / width, (event.clientY - top) / height, mouse);
   };
   if (pad) {
-    if (host) host.touch = pad.send;
+    if (host) host.touch = pad.routeTouch;
     if (canvas?.style) canvas.style.touchAction = 'none';
     for (const type of Object.keys(phases)) {
       canvas?.addEventListener(type, pointer);
       // Native mouse input arrives at the window. On the Web a canvas event
       // bubbles here too, so skip it even for one-shot buttons.
       bindings[type] = (event) => {
+        // Native touch has already been routed by host.touch before the
+        // window receives an unclaimed pointer. Mouse input still starts here.
+        if (host?.native && event.pointerType === 'touch' && host.touch === pad.routeTouch) return;
         if (canvas && event.target === canvas) return;
         if (type === 'pointerdown' && canvas && event.target !== globalThis) return;
         pointer(event, type);
@@ -342,7 +358,7 @@ export function attachControls(game, options, input) {
       for (const type of Object.keys(phases)) canvas.removeEventListener(type, pointer);
       if (canvas.style) canvas.style.touchAction = previous;
     }
-    if (host && pad && host.touch === pad.send) delete host.touch;
+    if (host && pad && host.touch === pad.routeTouch) delete host.touch;
     pad?.reset(true);
     input.reset(true);
   };

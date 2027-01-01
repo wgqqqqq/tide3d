@@ -53,7 +53,7 @@ TypeScript 通过 `@tide3d/three` 构造场景，`@tide3d/engine` 在相同对�
 | Beta-1 / 1.1 | [视锥剔除、SDK 契约门禁、四端模拟器验证与 CI 全绿整改](beta-1.zh-CN.md)，校准基准口径并打通完整 `--all-features` CI |
 | Beta-2.1 | [万人港城的 480 份真实订单](beta-2.zh-CN.md)、380 栋建筑与地标流送、任意选车干预、跨进程签收、十帧遮挡 ID 图和[交通密度边界](beta-2-traffic.zh-CN.md) |
 | Beta-2.2 | [近场防御、漏防与终局、东岸点灯](beta-2.zh-CN.md)，纯逻辑和双端渲染分别验收 |
-| Beta-3.1 | 同一入口通过 Web、iOS Simulator、Android Emulator 纯触控胜负局 |
+| Beta-3.1 | 同一入口通过 [Web、iOS Simulator、Android Emulator 纯触控胜负局](beta-3.zh-CN.md) |
 | Beta-3.2 | 黄昏光照、海面、雾、建筑立面、人车动画、运镜和事件音效 |
 | Beta-4 | 同构 A/B/C/D 对照，A 用空间分桶的 Three.js，双物理真机各 20 分钟长测 |
 | RC → 1.0 | 脱离源码仓库的独立 SDK 分发（`npm create tide3d` / CLI）、外部创作者配对任务与 10 人盲评 |
