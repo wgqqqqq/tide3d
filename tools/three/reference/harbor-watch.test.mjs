@@ -56,3 +56,28 @@ test('reject impossible saved health, wave credit, cooldown or ignition', () => 
   assert.equal(result(s), 'lost');
   assert.equal(validWatch(s, 2699, 1286), true);
 });
+
+test('four distinct harbor cues have a clean attack, decay and usable headroom', async () => {
+  const { effect } = await import('../../../examples/tide-harbor/sounds.ts');
+  const lengths = new Set();
+  for (const name of ['barrier', 'repel', 'bell', 'ignition']) {
+    const bytes = effect(name);
+    const clip = new DataView(bytes.buffer);
+    assert.equal(clip.getUint32(0), 0x52494646);
+    assert.equal(clip.getUint32(24, true), 16000);
+    assert.equal(clip.getUint32(40, true), bytes.length - 44);
+    assert.equal(clip.getInt16(44, true), 0);
+    assert.equal(clip.getInt16(bytes.length - 2, true), 0);
+    let peak = 0,
+      energy = 0;
+    for (let i = 44; i < bytes.length; i += 2) {
+      const s = clip.getInt16(i, true) / 32768;
+      peak = Math.max(peak, Math.abs(s));
+      energy += s * s;
+    }
+    assert.ok(peak > 0.35 && peak < 0.96);
+    assert.ok(Math.sqrt((energy * 2) / (bytes.length - 44)) > 0.03);
+    lengths.add(bytes.length);
+  }
+  assert.equal(lengths.size, 4);
+});

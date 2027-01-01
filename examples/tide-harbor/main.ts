@@ -1,9 +1,11 @@
 import * as T from '@tide3d/three';
+import * as N from '@tide3d/three/webgpu';
 import {
   type AssetPackModelHandle,
   Game,
   Models,
   levels,
+  audio,
   openAssetPack,
   streamPartition,
   ui,
@@ -16,36 +18,36 @@ import {
   LIGHTHOUSE,
   MAIN_BRIDGE_EDGE,
   TOTAL_AGENTS,
-  VEHICLE_COUNT,
-  WALKER_COUNT,
   buildHarborCityBuildings,
   buildHarborRoads,
-  buildTruckGeometry,
-  buildWalkerGeometry,
+  buildFootpaths,
   buildVehiclePlans,
   createHarborDelivery,
   createHarborVehicles,
   createHarborWalkers,
-  encodeIdColor,
   liveRoute,
   manifestForVehicle,
   maskMeshes,
   mountHarborCity,
-  mountHarborWaterfront,
 } from './world';
 
+import { drone, mountTraffic, stride, worker } from './actors';
+import { harborCamera } from './camera';
+import { loadSounds, watchSounds } from './sounds';
+import { mountHarborWaterfront } from './quays';
+import { dusk } from './dusk';
 import { mountConsole } from './panel';
 import { cooldown, defend, initialWatch, raidAt, result, validWatch } from './watch';
 
 const idPass = Boolean((globalThis as unknown as { __tideIdPass?: boolean }).__tideIdPass);
-const camera = new T.PerspectiveCamera(48, 1.6, 0.3, 420);
+const camera = new T.PerspectiveCamera(48, 1.6, 0.3, 780);
 
 const game = new Game({
   scene: new T.Scene(),
   camera,
-  systems: [levels, ui],
+  systems: [levels, ui, audio],
   panelInput: true,
-  saveKey: 'tide-harbor.v3',
+  saveKey: 'tide-harbor.v4',
   keys: {
     KeyW: 'up',
     ArrowUp: 'up',
@@ -60,6 +62,7 @@ const game = new Game({
     KeyX: 'blockAll',
     KeyP: 'pick',
     KeyV: 'track',
+    KeyC: 'view',
     KeyF: 'strike',
     KeyE: 'ignite',
     KeyK: 'save',
@@ -68,11 +71,14 @@ const game = new Game({
 });
 
 const { input } = game;
+loadSounds(game.audio);
 const cityBuildings = buildHarborCityBuildings();
 
 function walkable(x: number, z: number) {
   const block = BLOCK_SIZE * 10;
   const alongRoad = (v: number) => Math.abs(v - Math.round(v / block) * block) <= 64;
+  if (Math.abs(x + 320) < 74) return Math.abs(z - Math.round(z / block) * block) <= 56;
+  if (Math.abs(x) > 1340 && z < -80 && z > -240) return false;
   return Math.max(Math.abs(x), Math.abs(z)) >= 2 * block || alongRoad(x) || alongRoad(z);
 }
 
@@ -91,21 +97,23 @@ const LANDMARKS: LandmarkDef[] = [
     assetId: 'west-refinery',
     privateTexPath: 'refinery',
     privateTexId: 'refinery-steel',
-    x: -128,
-    z: -12,
+    x: -144,
+    z: -16,
   },
   {
     id: 'east-pier-lighthouse',
     assetId: 'east-lighthouse',
     privateTexPath: 'lighthouse',
     privateTexId: 'lighthouse-plaster',
-    x: 128,
-    z: -12,
+    x: 144,
+    z: -16,
   },
 ];
 
 game.levels.add('harbor', (level) => {
+  const sounds = watchSounds(game.audio);
   const roads = level.own(buildHarborRoads());
+  const paths = level.own(buildFootpaths());
   const plans = buildVehiclePlans(roads);
   const byKey = new Map(plans.map((plan) => [plan.key, plan]));
   const oilOrder = plans[0].orderId;
@@ -113,7 +121,7 @@ game.levels.add('harbor', (level) => {
     state: s,
     systems: { vehicles, walkers, cargo },
   } = level.world('tideHarbor', {
-    version: 3,
+    version: 4,
     state: {
       x: -1280, // world X * 10 (starts at West Refinery Pier x = -128)
       z: 0, // world Z * 10
@@ -127,7 +135,7 @@ game.levels.add('harbor', (level) => {
     },
     systems: {
       vehicles: (saved) => createHarborVehicles(roads, plans, saved),
-      walkers: (saved) => createHarborWalkers(roads, saved),
+      walkers: (saved) => createHarborWalkers(paths, saved),
       cargo: (saved) => createHarborDelivery(roads, plans, saved),
     },
     validate({ state, systems }) {
@@ -154,28 +162,9 @@ game.levels.add('harbor', (level) => {
     },
   });
 
-  // Dusk Harbor Sky, Lighting & Fog (pure black unlit background in occlusion ID-map inspection mode)
-  if (idPass) {
-    game.scene.background = new T.Color(0x000000);
-    game.scene.fog = null;
-  } else {
-    game.scene.background = new T.Color(0x1b2438);
-    game.scene.fog = new T.Fog(0x1e283d, 95, 290);
-    const duskHemi = new T.HemisphereLight(0xf6b98b, 0x1d2c42, 1.15);
-    const sunset = new T.DirectionalLight(0xffbe7d, 2.65);
-    sunset.position.set(-85, 68, 52);
-    sunset.castShadow = true;
-    sunset.shadow.mapSize.set(1024, 1024);
-    Object.assign(sunset.shadow.camera, {
-      left: -110,
-      right: 110,
-      top: 110,
-      bottom: -110,
-      near: 10,
-      far: 290,
-    });
-    level.add(duskHemi, sunset, sunset.target);
-  }
+  game.scene.background = new T.Color(idPass ? 0x000000 : 0x6b89a5);
+  const light = idPass ? undefined : dusk(level, game.scene, camera);
+  game.postProcess = light;
 
   const black = level.own(new T.MeshBasicMaterial({ color: 0x000000 }));
   const waterfront = mountHarborWaterfront(level, roads, idPass);
@@ -245,9 +234,13 @@ game.levels.add('harbor', (level) => {
           handle.scene.position.set(item.x, 0, item.z);
           level.root.add(handle.scene);
           mountedLandmarks.set(item.id, handle);
+          syncBeacon();
           return {
             dispose() {
-              mountedLandmarks.delete(item.id);
+              if (mountedLandmarks.get(item.id) === handle) {
+                mountedLandmarks.delete(item.id);
+                syncBeacon();
+              }
               level.root.remove(handle.scene);
             },
           };
@@ -256,52 +249,24 @@ game.levels.add('harbor', (level) => {
     );
   }
 
-  // Instance IDs follow the stable network slots in the full draw window.
-  const truckGeo = level.own(buildTruckGeometry());
-  const walkerGeo = level.own(buildWalkerGeometry());
-  const truckMat = level.own(
-    idPass
-      ? new T.MeshBasicMaterial({ color: 0xffffff })
-      : new T.MeshStandardMaterial({ color: 0xe68a35, roughness: 0.44, metalness: 0.36 }),
-  );
-  const walkerMat = level.own(
-    idPass
-      ? new T.MeshBasicMaterial({ color: 0xffffff })
-      : new T.MeshStandardMaterial({ color: 0x56c5e5, roughness: 0.72, metalness: 0.08 }),
-  );
-
-  const vehicleMesh = level.own(new T.InstancedMesh(truckGeo, truckMat, VEHICLE_COUNT));
-  const walkerMesh = level.own(new T.InstancedMesh(walkerGeo, walkerMat, WALKER_COUNT));
-  vehicleMesh.castShadow = !idPass;
-  vehicleMesh.receiveShadow = !idPass;
+  const rig = harborCamera(camera);
+  const traffic = mountTraffic(level, vehicles, walkers, idPass);
   const idDummy = new T.Object3D();
-
-  if (idPass) {
-    // Dedicated occlusion ID-buffer pass: encode exact 1-based 24-bit RGB IDs (1..10,000)
-    const colorTmp = new T.Color();
-    for (let i = 0; i < VEHICLE_COUNT; i++) {
-      vehicleMesh.setColorAt(i, encodeIdColor(i + 1, colorTmp));
-    }
-    for (let i = 0; i < WALKER_COUNT; i++) {
-      walkerMesh.setColorAt(i, encodeIdColor(VEHICLE_COUNT + i + 1, colorTmp));
-    }
-    if (vehicleMesh.instanceColor) vehicleMesh.instanceColor.needsUpdate = true;
-    if (walkerMesh.instanceColor) walkerMesh.instanceColor.needsUpdate = true;
-    vehicleMesh.frustumCulled = false;
-    walkerMesh.frustumCulled = false;
-  } else {
-    // Production mode: zero-copy Rust NetworkFlow pose binding
-    vehicles.bind(vehicleMesh);
-    walkers.bind(walkerMesh);
-  }
-  level.add(vehicleMesh, walkerMesh);
+  const { pickProxy } = traffic;
 
   // Player Keeper & Selection Tracking Beacon + Raider Threat
-  const keeperGeo = level.own(buildWalkerGeometry());
+  const keeperGeo = level.own(worker(true));
   const keeperMat = level.own(
-    new T.MeshStandardMaterial({ color: 0xffe48c, emissive: 0x704810, roughness: 0.4 }),
+    idPass
+      ? new N.MeshBasicNodeMaterial({ color: 0, positionNode: stride() })
+      : new N.MeshStandardNodeMaterial({
+          vertexColors: true,
+          positionNode: stride(),
+          emissive: 0x704810,
+          roughness: 0.4,
+        }),
   );
-  const keeper = new T.Mesh(keeperGeo, idPass ? black : keeperMat);
+  const keeper = new T.Mesh(keeperGeo, keeperMat);
   keeper.scale.setScalar(1.35);
   const markerMat = level.own(new T.MeshBasicMaterial({ color: 0x75ffe5 }));
   const marker = new T.Mesh(
@@ -318,18 +283,10 @@ game.levels.add('harbor', (level) => {
   const beacon = new T.Mesh(beaconGeo, idPass ? black : beaconMat);
   beacon.rotation.x = Math.PI;
 
-  const raiderGeo = level.own(new T.OctahedronGeometry(1.8));
-  const raiderMat = level.own(
-    new T.MeshStandardMaterial({ color: 0xd9253b, emissive: 0x991224, emissiveIntensity: 1.5 }),
-  );
-  const raider = new T.Mesh(raiderGeo, idPass ? black : raiderMat);
-  raider.visible = false;
+  const raider = drone(level, idPass ? black : undefined);
+  level.add(keeper, marker, swing, beacon);
 
-  level.add(keeper, marker, swing, beacon, raider);
-
-  // Unmounted raycast proxy for real 3D Three.js Raycaster picking against live Rust poses
-  // while keeping zero-copy Rust `vehicles.bind(vehicleMesh)` active for rendering!
-  const pickProxy = level.own(new T.InstancedMesh(truckGeo, truckMat, VEHICLE_COUNT));
+  // Raycast the latest poses on demand without disturbing the instance binding.
   const raycaster = new T.Raycaster();
   const ndc = new T.Vector2();
   const pickPos = new T.Vector3();
@@ -429,7 +386,11 @@ game.levels.add('harbor', (level) => {
   globalThis.addEventListener?.('pointerdown', onPointer);
   level.onLeave(() => globalThis.removeEventListener?.('pointerdown', onPointer));
 
+  const lighthouse = roads.nodes[LIGHTHOUSE.node];
   function focusPos(): [number, number] {
+    // The victory shot owns the streaming focus even when the keeper
+    // lit the beacon while tracking a truck across the harbor.
+    if (s.ignited) return [lighthouse.x, lighthouse.z];
     if (s.tracking) {
       const target = vehicles.get(s.selectedKey) ?? vehicles.get(HERO_TANKER_KEY);
       if (target) return [target.x, target.z];
@@ -437,7 +398,14 @@ game.levels.add('harbor', (level) => {
     return [s.x / 10, s.z / 10];
   }
 
-  const lighthouse = roads.nodes[LIGHTHOUSE.node];
+  // Async mounts can complete after the final simulation tick.
+  function syncBeacon() {
+    const ready = mountedLandmarks.has('east-pier-lighthouse');
+    const lit = ready && s.ignited > 0;
+    waterfront.setLamp(ready, lit);
+    light?.setBeam(lit);
+  }
+
   const distanceToLight = () => Math.hypot(s.x / 10 - lighthouse.x, s.z / 10 - lighthouse.z);
   let savedAt = -120;
   function currentRaid(tick: number) {
@@ -452,10 +420,9 @@ game.levels.add('harbor', (level) => {
     city.grid.update([fx, fz]);
     landmarkStream?.update([fx, fz]);
     waterfront.setClosures(closed);
-    waterfront.setLighthouseLit(s.ignited > 0 && s.hp > 0, tick / 60);
-
-    camera.position.set(fx, 55, fz + 16);
-    camera.lookAt(fx, 1, fz - 10);
+    waterfront.update(tick / 60);
+    light?.update(fx, fz);
+    syncBeacon();
 
     keeper.position.set(s.x / 10, 0, s.z / 10);
     marker.position.set(keeper.position.x, 2.25, keeper.position.z);
@@ -470,18 +437,9 @@ game.levels.add('harbor', (level) => {
     }
 
     const raid = currentRaid(tick);
-    raider.visible = raid !== null;
-    if (raid) {
-      raider.position.set(raid.x, 3.6 - raid.progress * 1.8, raid.z);
-      raider.rotation.y = tick * 0.05;
-    }
-
-    if (idPass) {
-      // The unbound color pass consumes the same full Rust transforms as bind().
-      vehicles.sync(vehicleMesh);
-      walkers.sync(walkerMesh);
-      return;
-    }
+    raider(tick, raid);
+    traffic.update();
+    if (idPass) return;
     hud?.update({
       ...selection(),
       returning: !!(tracked && tracked.trips % 2),
@@ -498,6 +456,7 @@ game.levels.add('harbor', (level) => {
       distance: distanceToLight(),
       saved: tick - savedAt < 120,
       direction: input.axis(),
+      view: rig.view,
     });
   }
 
@@ -508,6 +467,13 @@ game.levels.add('harbor', (level) => {
     return {
       tick: vehicles.stats.tick,
       totalAgents: TOTAL_AGENTS,
+      sounds: sounds.inspect(),
+      camera: { view: rig.view, position: camera.position.toArray() },
+      pedestrians: {
+        drawn: walkers.stats.visible,
+        moving: walkers.stats.moving ?? null,
+        trips: walkers.stats.delivered,
+      },
       focus: [fx, fz],
       state: { ...s },
       result: result(s),
@@ -537,6 +503,7 @@ game.levels.add('harbor', (level) => {
       landmarks: pack
         ? {
             resident: [...mountedLandmarks.keys()].sort(),
+            lantern: waterfront.lampVisible(),
             error: lastLandmarkError,
             pack: pack.stats(),
             stream: landmarkStream?.stats ?? null,
@@ -555,10 +522,12 @@ game.levels.add('harbor', (level) => {
     if (input.pressed('bridge')) s.bridgeClosed = !s.bridgeClosed;
     if (input.pressed('blockAll')) s.allBlocked = !s.allBlocked;
     if (input.pressed('track')) s.tracking = !s.tracking;
+    if (input.pressed('view')) rig.cycle();
     if (input.pressed('oil')) s.selectedKey = HERO_TANKER_KEY;
 
     const [ax, az] = input.axis();
     if (ax !== 0 || az !== 0) {
+      keeper.rotation.y = Math.atan2(-ax, -az);
       // Slide along the quays and avenues instead of walking through warehouses.
       const x = T.MathUtils.clamp(s.x + Math.round(ax * 14), -1400, 1400);
       const z = T.MathUtils.clamp(s.z + Math.round(az * 14), -1400, 1400);
@@ -567,11 +536,13 @@ game.levels.add('harbor', (level) => {
     }
 
     const [fx, fz] = focusPos();
+    const previous = closed;
     closed = closures();
     if (input.pressed('divert')) {
       s.diversionEdge = s.diversionEdge >= 0 ? -1 : (selection().liveRoute.nextClosure ?? -1);
       closed = closures();
     }
+    if (closed.some((edge) => !previous.includes(edge))) sounds.emit('barrier');
     const obsSpanV = 64;
     const obsSpanW = 54;
     const { tick } = vehicles.step(
@@ -579,13 +550,8 @@ game.levels.add('harbor', (level) => {
       { minX: fx - obsSpanV, maxX: fx + obsSpanV, minZ: fz - obsSpanV, maxZ: fz + obsSpanV },
       null,
     );
-    walkers.step(
-      -1,
-      { minX: fx - obsSpanW, maxX: fx + obsSpanW, minZ: fz - obsSpanW, maxZ: fz + obsSpanW },
-      null,
-    );
-
     cargo.observeNetwork(vehicles);
+    if (cargo.arrival(oilOrder) === tick) sounds.emit('bell');
 
     const hit = pendingPick ?? (input.pressed('pick') ? pickNearestVisibleVehicleByRay() : null);
     pendingPick = null;
@@ -594,7 +560,9 @@ game.levels.add('harbor', (level) => {
       s.pickCount++;
     }
 
+    const defended = s.repelled;
     defend(s, tick, input.pressed('strike'));
+    if (s.repelled > defended) sounds.emit('repel');
     if (s.lastStrikeTick === tick) {
       swingStart = tick;
       swing.position.set(s.x / 10, 1.85, s.z / 10);
@@ -607,7 +575,16 @@ game.levels.add('harbor', (level) => {
       cargo.arrival(oilOrder) !== undefined
     ) {
       s.ignited = tick;
+      sounds.emit('ignition');
     }
+    rig.follow(...focusPos(), tick, result(s));
+    const screen = game.renderer?.domElement;
+    const aspect = screen?.width && screen.height ? screen.width / screen.height : camera.aspect;
+    walkers.step(
+      -1,
+      { minX: fx - obsSpanW, maxX: fx + obsSpanW, minZ: fz - obsSpanW, maxZ: fz + obsSpanW },
+      rig.drawWindow(aspect),
+    );
     if (input.pressed('save') && result(s) === 'guard') {
       game.save();
       savedAt = tick;
@@ -615,6 +592,7 @@ game.levels.add('harbor', (level) => {
     present();
   });
 
+  rig.follow(...focusPos(), vehicles.stats.tick, result(s));
   present();
 });
 

@@ -12,7 +12,7 @@ import { launch } from '../../../compare/browser.mjs';
 import { serve } from '../../serve.mjs';
 
 const pkg = 'dev.tide3d.game';
-const key = 'tide-harbor.v3';
+const key = 'tide-harbor.v4';
 const filename = 'tide-saves/slot-' + Buffer.from(key).toString('hex') + '.json';
 const run = (command, ...args) =>
   execFileSync(command, args, { maxBuffer: 32 << 20, timeout: 90000 });
@@ -135,6 +135,14 @@ async function browser(root) {
   try {
     const page = await chrome.newPage({ viewport: { width: 960, height: 600 }, hasTouch: true });
     const cdp = await page.context().newCDPSession(page);
+    const audio = { buffers: 0, running: false };
+    await cdp.send('WebAudio.enable');
+    cdp.on('WebAudio.audioNodeCreated', ({ node }) => {
+      if (node.nodeType === 'AudioBufferSource') audio.buffers++;
+    });
+    cdp.on('WebAudio.contextChanged', ({ context }) => {
+      if (context.contextState === 'running') audio.running = true;
+    });
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (msg) => {
       if (msg.type() === 'error' || /validation error|device lost/i.test(msg.text()))
@@ -162,7 +170,7 @@ async function browser(root) {
       },
       capture: () => page.screenshot({ clip: rect }),
       save: () => page.evaluate((name) => localStorage.getItem(name), key),
-      sample: () => page.evaluate(() => globalThis.contacts),
+      sample: async () => ({ ...(await page.evaluate(() => globalThis.contacts)), audio }),
       async close() {
         await chrome.close();
         server.close();

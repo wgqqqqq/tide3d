@@ -1,4 +1,5 @@
 import { GamePanel, type GameUI, type Level, type PanelPlacement } from '@tide3d/engine';
+import type { View } from './camera';
 import type { raidAt, result } from './watch';
 import type { liveRoute, manifestForVehicle } from './world';
 
@@ -29,6 +30,7 @@ interface Readout {
   distance: number;
   saved: boolean;
   direction: [number, number];
+  view: View;
 }
 
 function button(
@@ -47,7 +49,7 @@ function button(
     .button(action, x, y, width, height, { label, color, scale: 3, gap: 2 });
 }
 
-function drawPad(p: GamePanel, [ax, az]: Readout['direction']) {
+function drawPad(p: GamePanel, [ax, az]: Readout['direction'], view: View) {
   p.clear();
   const keys = [
     ['up', 0, -1],
@@ -80,7 +82,10 @@ function drawPad(p: GamePanel, [ax, az]: Readout['direction']) {
     }
   }
   const c = size * 1.5;
-  p.rect(c - 28, c - 28, 56, 56, ink).rect(c - 6, c - 6, 12, 12, mint);
+  p.rect(c - 35, c - 35, 70, 70, ink)
+    .button('view', c - 37, c - 37, 74, 74)
+    .text('VIEW', c, c - 20, { scale: 2, align: 'center', color: mint })
+    .text(view === 'STREET' ? 'ROAD' : view, c, c + 5, { scale: 2, align: 'center', color: pale });
 }
 
 // All positions are panel pixels. The same anchored bounds control painting and
@@ -201,10 +206,10 @@ export function mountConsole(level: Level<'levels' | 'ui'>, ui: GameUI) {
           .text(objective, 16, 79, { scale: 3, gap: 2, color: r.oil ? mint : paper })
           .text(warning, 16, 114, { scale: 2, color: raid ? red : pale });
       }
-      const nextPad = r.direction.join('/');
+      const nextPad = r.direction.join('/') + r.view;
       if (nextPad !== padKey) {
         padKey = nextPad;
-        drawPad(pad, r.direction);
+        drawPad(pad, r.direction, r.view);
       }
       const ready = near && r.oil;
       const close = !!raid?.inRange && !r.cooldown;

@@ -1,14 +1,43 @@
 // The same coordinate script operates the published app on all three hosts.
 // It uses actual HUD saves as observations and both terminal cards as pixel oracles.
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openSurface } from './harbor/surface.mjs';
 import { decodePngRgb } from './harbor/pixels.mjs';
+import { bundleGame } from '../native/game-bundle.mjs';
 
 const host = process.argv[2] ?? 'web';
-const out = resolve(process.argv[3] ?? 'target/beta-3/touch', host);
+const root = resolve(process.argv[3] ?? 'target/beta-3/touch');
+if (host === 'check') {
+  const { buildId } = await bundleGame('examples/tide-harbor/main.ts');
+  const rows = [];
+  for (const platform of ['ios', 'android', 'web']) {
+    const data = JSON.parse(await readFile(join(root, platform, 'report.json'), 'utf8'));
+    assert.equal(data.host, platform);
+    assert.equal(data.sha256, buildId, 'stale touch report for ' + platform);
+    assert.equal(data.passed, true);
+    assert.deepEqual([data.cards.win.result, data.cards.loss.result], ['won', 'lost']);
+    const picked = Object.values(data.saves).find(
+      (s) => s.pickCount && s.selectedKey !== 'oil-001',
+    );
+    assert.ok(picked);
+    rows.push({
+      platform,
+      width: data.width,
+      height: data.height,
+      touches: data.events.length,
+      truck: picked.selectedKey,
+      strike: data.saves.defended.lastStrikeTick,
+      ready: data.saves.ready.tick,
+    });
+  }
+  console.table(rows);
+  console.log('Verified all three touch reports for', buildId);
+  process.exit(0);
+}
+const out = resolve(root, host);
 await mkdir(out, { recursive: true });
 const surface = await openSurface(host, out);
 const report = { host, sha256: surface.sha, events: [], saves: {}, cards: {} };
@@ -127,9 +156,26 @@ async function exercise() {
   assert.equal(initial.hp, 3);
   assert.equal(initial.pickCount, 0);
   let picked;
-  for (const [i, dx] of [0.075, 0.13, 0.03, 0.17, 0.09].entries()) {
-    await tap('truck', 0, [0.5 + dx / aspect, 0.66]);
+  const targets = [
+    [0.16, 0.704],
+    [0.02, 0.48],
+    [0.22, 0.66],
+    [-0.02, 0.54],
+    [0.12, 0.66],
+    [0.28, 0.66],
+    [0.37, 0.66],
+    [0.02, 0.38],
+    [-0.02, 0.44],
+    [0.13, 0.704],
+  ];
+  const actionsX = right - 426 / 1280;
+  const actionsY = bottom - (162 * aspect) / 1280;
+  for (const [i, [dx, y]] of targets.entries()) {
+    const x = 0.5 + dx / aspect;
+    if (x >= actionsX - 0.01 && y >= actionsY - 0.01) continue;
+    await tap('truck', 0, [x, y]);
     picked = await observe('truck' + i);
+    assert.equal(picked.closed, null, 'truck tap hit a barrier action');
     if (picked.pickCount && picked.selectedKey !== 'oil-001') break;
   }
   assert.ok(
@@ -151,11 +197,20 @@ async function exercise() {
   await tap('track');
   await tap('scan');
   await tap('oil');
+  const unlocked = await observe('unlocked');
+  assert.ok(unlocked.pickCount > gates.pickCount);
+  assert.equal(unlocked.selectedKey, 'oil-001');
+  assert.ok(!unlocked.tracking && !unlocked.bridgeClosed && !unlocked.allBlocked);
+  assert.equal(unlocked.closed, null);
+  // A long series of real gestures can take longer than the outward
+  // journey. Start a new shift while the tanker has future lanes to close.
+  await tap('reset');
+  await delay(1150);
   await tap('detour');
   const detour = await observe('detour');
-  assert.ok(detour.pickCount > gates.pickCount);
   assert.equal(detour.selectedKey, 'oil-001');
-  assert.ok(!detour.tracking && !detour.bridgeClosed && !detour.allBlocked);
+  assert.equal(detour.pickCount, 0);
+  assert.equal(detour.oil, 0);
   assert.ok(detour.diversionEdge >= 0);
   assert.equal(detour.closed, detour.diversionEdge);
   await capture('detour');
@@ -170,7 +225,7 @@ async function exercise() {
   assert.ok(Math.abs(center.x) <= 160, 'Keeper did not reach the crossing');
   assert.equal(center.pickCount, 0);
   assert.equal(center.closed, null);
-  await delay(Math.max(0, ((625 - center.tick) * 1000) / 60));
+  await delay(Math.max(0, ((574 - center.tick) * 1000) / 60));
   await capture('raid');
   await tap('strike');
   const defended = await observe('defended');
@@ -214,6 +269,10 @@ async function exercise() {
   report.session = await surface.sample();
   if (host === 'web') {
     assert.equal(report.session.keys, 0);
+    assert.ok(
+      report.session.audio.running && report.session.audio.buffers >= 7,
+      'expected three alarms, one repel, two arrivals and one ignition',
+    );
     assert.equal(report.session.touches, report.events.length);
   } else {
     assert.equal(report.session.gameSha256, surface.sha);

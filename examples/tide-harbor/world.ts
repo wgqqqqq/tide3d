@@ -1,15 +1,20 @@
 import * as T from '@tide3d/three';
+import { detailKit, finishBuilding } from './details';
 import { type Level, StaticCluster, type PartitionCell, streamPartition } from '@tide3d/engine';
 import {
-  Assets,
   ForgeCache,
-  Geometry,
   MATERIAL_PRESET_IDS,
   Materials,
   encodeBakedArchive,
   loadBakedArchive,
 } from '@tide3d/engine/forge';
-import { Delivery, type NetworkAgent, NetworkFlow, RoadNetwork } from '@tide3d/engine/kits';
+import {
+  Delivery,
+  type NetworkAgent,
+  type NetworkAgentOptions,
+  NetworkFlow,
+  RoadNetwork,
+} from '@tide3d/engine/kits';
 
 export const GRID_SIDE = 5;
 export const BLOCK_SIZE = 64;
@@ -207,87 +212,67 @@ export function liveRoute(roads: RoadNetwork, pose: NetworkAgent, speed: number,
   };
 }
 
-export function createHarborWalkers(roads: RoadNetwork, saved?: unknown): NetworkFlow {
-  const lanes = directedLanes(roads); // 80 directed lanes
-  const gap = 0.36;
-  const offset = 0.26;
-  const perLane = Math.ceil(WALKER_COUNT / lanes.length);
-  const usable = BLOCK_SIZE - gap * 2;
-  const stepSpace = usable / perLane;
+export const FOOTPATH = 4.4;
+export const WALKER_GAP = 0.44;
+export const WALKER_OFFSET = 0.31;
 
-  const agents: {
-    id: string;
-    from: number;
-    to: number;
-    progress: number;
-    speed: number;
-    goal: number;
-  }[] = [];
-
-  for (let i = 0; i < WALKER_COUNT; i++) {
-    const laneIdx = i % lanes.length;
-    const slot = (i / lanes.length) | 0;
-    const [from, to] = lanes[laneIdx];
-    const rawGoal = (from + 1 + ((i * 11 + 5) % (roads.nodes.length - 1))) % roads.nodes.length;
-    const goal = rawGoal === from ? to : rawGoal;
-    agents.push({
-      id: `wk-${i}`,
-      from,
-      to,
-      progress: gap + slot * stepSpace,
-      speed: 2.1 + (i % 5) * 0.25,
-      goal,
-    });
+// Both sides of every avenue are linked by pedestrian crossings.
+export function buildFootpaths() {
+  const positions = COORDS.flatMap((v) => [v - FOOTPATH, v + FOOTPATH]);
+  const nodes = positions.flatMap((z) => positions.map((x) => ({ x, z })));
+  const edges: [number, number][] = [];
+  const n = positions.length;
+  for (let i = 0; i < nodes.length; i++) {
+    if ((i + 1) % n !== 0) edges.push([i, i + 1]);
+    if (i + n < nodes.length) edges.push([i, i + n]);
   }
-
-  return new NetworkFlow(roads, { offset, gap, agents }, saved as never);
+  return new RoadNetwork({ nodes, edges });
 }
 
-// Multi-part articulated port oil tanker / cargo truck geometry (NOT a single cube!)
-export function buildTruckGeometry(): T.BufferGeometry {
-  const parts: T.BufferGeometry[] = [
-    // Lower chassis
-    Geometry.box(1.65, 0.36, 3.6).translate(0, 0.42, 0).build(),
-    // Forward cab + windshield visor
-    Geometry.box(1.56, 1.02, 1.15).bevel(0.08).translate(0, 1.05, 1.12).build(),
-    // Cylindrical pressurized oil tank / cargo drum
-    Geometry.cylinder(0.68, 0.68, 2.25, 12)
-      .rotateX(Math.PI / 2)
-      .translate(0, 1.12, -0.58)
-      .build(),
-    // Four wheel housings
-    Geometry.box(0.32, 0.56, 0.64).translate(-0.78, 0.28, 1.05).build(),
-    Geometry.box(0.32, 0.56, 0.64).translate(0.78, 0.28, 1.05).build(),
-    Geometry.box(0.32, 0.56, 0.64).translate(-0.78, 0.28, -1.05).build(),
-    Geometry.box(0.32, 0.56, 0.64).translate(0.78, 0.28, -1.05).build(),
-  ];
-  const merged = Geometry.merge(parts);
-  for (const p of parts) p.dispose();
-  return merged;
+export function buildWorkerPlans(paths: RoadNetwork) {
+  // Distribute by pavement length, including the short crossings. Three
+  // quarters choose a city destination and the rest shuttle locally.
+  const gap = WALKER_GAP;
+  let seed = 488;
+  const lanes = directedLanes(paths);
+  const lengths = lanes.map(([a, b]) =>
+    Math.hypot(paths.nodes[a].x - paths.nodes[b].x, paths.nodes[a].z - paths.nodes[b].z),
+  );
+  const total = lengths.reduce((a, b) => a + b);
+  let distance = 0;
+  const agents: NetworkAgentOptions[] = [];
+  function rand() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  for (const [i, [from, to]] of lanes.entries()) {
+    const length = lengths[i];
+    distance += length;
+    const count = Math.round((WALKER_COUNT * distance) / total) - agents.length;
+    for (let j = 0; j < count; j++) {
+      const goal =
+        rand() < 0.75
+          ? (from + 1 + Math.floor(rand() * (paths.nodes.length - 1))) % paths.nodes.length
+          : to;
+      agents.push({
+        id: 'wk-' + agents.length,
+        from,
+        to,
+        goal,
+        progress: gap + ((j + 0.5) * (length - 2 * gap)) / count,
+        speed: 1.1 + rand() * 1.1,
+      });
+    }
+  }
+  return agents;
 }
 
-// Multi-part humanoid harbor worker silhouette geometry (NOT a single cube!)
-export function buildWalkerGeometry(): T.BufferGeometry {
-  const parts: T.BufferGeometry[] = [
-    // Legs
-    Geometry.box(0.18, 0.68, 0.2).translate(-0.12, 0.34, 0).build(),
-    Geometry.box(0.18, 0.68, 0.2).translate(0.12, 0.34, 0).build(),
-    // Safety jacket torso
-    Geometry.box(0.46, 0.62, 0.28).translate(0, 0.98, 0).build(),
-    // Hardhat head
-    Geometry.box(0.28, 0.28, 0.28).translate(0, 1.44, 0).build(),
-  ];
-  const merged = Geometry.merge(parts);
-  for (const p of parts) p.dispose();
-  return merged;
-}
-
-// Encode a 1-based agent ID (1..10,000) into exact 24-bit sRGB color for occlusion ID-map inspection
-export function encodeIdColor(id: number, target: T.Color): T.Color {
-  const r = ((id >> 16) & 0xff) / 255;
-  const g = ((id >> 8) & 0xff) / 255;
-  const b = (id & 0xff) / 255;
-  return target.setRGB(r, g, b, T.SRGBColorSpace);
+export function createHarborWalkers(paths: RoadNetwork, saved?: unknown) {
+  return new NetworkFlow(
+    paths,
+    { offset: WALKER_OFFSET, gap: WALKER_GAP, agents: buildWorkerPlans(paths) },
+    saved as string | undefined,
+  );
 }
 
 export interface CityBlockBuilding {
@@ -310,15 +295,15 @@ export function buildHarborCityBuildings(): CityBlockBuilding[] {
         const gx = i % 6;
         const gz = (i / 6) | 0;
         // Leave clear avenue corridor margins along the block perimeter
-        const x = cx - 22 + gx * 8.8;
+        const x = bx === 1 ? [-54, -48, -42, -22, -16, -10][gx] : cx - 22 + gx * 8.8;
         const z = cz - 19 + gz * 12.6;
         // Keep space around central drawbridge plaza clear so traffic is richly visible
-        if (Math.abs(x) < 18 && Math.abs(z) < 22) continue;
+        if (Math.abs(x) < 13 && Math.abs(z) < 22) continue;
         const h = 9 + ((bx * 17 + bz * 31 + i * 13) & 15) * 1.4;
         out.push({
           x,
           z,
-          w: 6.2,
+          w: bx === 1 ? 4.8 : 6.2,
           d: 6.2,
           h,
           style: ((bx + bz + i) % 3) as 0 | 1 | 2,
@@ -414,20 +399,7 @@ export function mountHarborCity(
           ? Materials.weatheredConcrete({ ...p.params, cache })
           : Materials.paintedSteel({ ...p.params, cache }),
       );
-  const roofMat = idPass
-    ? occluderMat
-    : level.own(new T.MeshStandardMaterial({ color: 0x262e3c, roughness: 0.85, metalness: 0.15 }));
-  const windowMat = idPass
-    ? occluderMat
-    : level.own(
-        new T.MeshStandardMaterial({
-          color: 0xffd27a,
-          emissive: 0xd98a26,
-          emissiveIntensity: 1.4,
-          roughness: 0.25,
-          metalness: 0.1,
-        }),
-      );
+  const kit = detailKit(level, idPass ? occluderMat : undefined);
   const proxyMats = (idPass ? [0x000000, 0x000000, 0x000000] : [0x274d6e, 0x8f97a3, 0x8e3f32]).map(
     (c) =>
       level.own(
@@ -483,26 +455,9 @@ export function mountHarborCity(
           group.add(inst);
           owned.push(inst);
         }
-        const roofs = new T.InstancedMesh(box, roofMat, cell.items.length);
-        const windows = new T.InstancedMesh(box, windowMat, cell.items.length);
-        for (let i = 0; i < cell.items.length; i++) {
-          const b = cell.items[i];
-          dummy.position.set(b.x, b.h + 0.35, b.z);
-          dummy.scale.set(b.w + 0.35, 0.7, b.d + 0.35);
-          dummy.updateMatrix();
-          roofs.setMatrixAt(i, dummy.matrix);
-
-          dummy.position.set(b.x, b.h * 0.62, b.z);
-          dummy.scale.set(b.w + 0.14, 1.05, b.d * 0.55);
-          dummy.updateMatrix();
-          windows.setMatrixAt(i, dummy.matrix);
-        }
-        roofs.instanceMatrix.needsUpdate = true;
-        windows.instanceMatrix.needsUpdate = true;
-        roofs.computeBoundingSphere();
-        windows.computeBoundingSphere();
-        group.add(roofs, windows);
-        owned.push(roofs, windows);
+        const details = kit(group);
+        for (const b of cell.items) finishBuilding(details, b);
+        owned.push(details.build());
 
         return {
           tier: 'near',
@@ -555,191 +510,4 @@ export function maskMeshes(root: T.Object3D, black: T.MeshBasicMaterial) {
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(() => black) : black;
     }
   });
-}
-
-export function mountHarborWaterfront(level: Level, roads: RoadNetwork, idPass: boolean) {
-  const occluderMat = level.own(new T.MeshBasicMaterial({ color: 0x000000 }));
-
-  // City concrete deck + avenues (bounded right at West/East Pier seawalls)
-  const deckGeo = level.own(new T.PlaneGeometry(294, 306));
-  deckGeo.rotateX(-Math.PI / 2);
-  const deckMat = idPass
-    ? occluderMat
-    : level.own(new T.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.92, metalness: 0.08 }));
-  const deck = new T.Mesh(deckGeo, deckMat);
-  deck.position.set(0, 0, 0);
-  deck.receiveShadow = !idPass;
-  level.add(deck);
-
-  // Surrounding Dusk Harbor Sea (extends east past Lighthouse Pier, south past Quay, west past Refinery)
-  const seaGeo = level.own(new T.PlaneGeometry(920, 760));
-  seaGeo.rotateX(-Math.PI / 2);
-  const seaMat = idPass
-    ? occluderMat
-    : level.own(
-        new T.MeshStandardMaterial({
-          color: 0x0e2a44,
-          roughness: 0.16,
-          metalness: 0.72,
-        }),
-      );
-  const sea = new T.Mesh(seaGeo, seaMat);
-  sea.position.set(0, -1.2, 40);
-  level.add(sea);
-
-  // Seawall embankments along South Quay, East Lighthouse Pier, and West Refinery Pier
-  const quayGeo = level.own(new T.BoxGeometry(300, 2.4, 5));
-  const quayMat = idPass
-    ? occluderMat
-    : level.own(new T.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.9 }));
-  const quay = new T.Mesh(quayGeo, quayMat);
-  quay.position.set(0, -0.5, 155);
-  const sideQuayGeo = level.own(new T.BoxGeometry(5, 2.4, 312));
-  const eastQuay = new T.Mesh(sideQuayGeo, quayMat);
-  eastQuay.position.set(149, -0.5, 0);
-  const westQuay = new T.Mesh(sideQuayGeo, quayMat);
-  westQuay.position.set(-149, -0.5, 0);
-  level.add(eastQuay, westQuay);
-  level.add(quay);
-
-  // Forge freighter, cranes and streetlamps are occluders in both passes.
-  {
-    const cache = level.own(new ForgeCache());
-    const freighter = level.own(
-      Assets.freighter({ length: 48, beam: 11, seed: 2026, cache, resolution: 64 }),
-    );
-    freighter.root.position.set(-48, -0.8, 174);
-    freighter.root.rotation.y = Math.PI / 2;
-    if (idPass) maskMeshes(freighter.root, occluderMat);
-    level.add(freighter.root);
-
-    for (const cx of [-74, 48]) {
-      const crane = level.own(
-        Assets.crane({ boomLength: 16, height: 18, seed: cx + 500, cache, resolution: 64 }),
-      );
-      crane.root.position.set(cx, 0, 146);
-      if (idPass) maskMeshes(crane.root, occluderMat);
-      level.add(crane.root);
-    }
-
-    // Glowing warm amber streetlamps along Main Harbor Boulevard (z = -6 and z = +6)
-    const poleGeo = level.own(new T.BoxGeometry(0.28, 6.2, 0.28));
-    const poleMat = level.own(
-      new T.MeshStandardMaterial({ color: 0x384352, metalness: 0.6, roughness: 0.5 }),
-    );
-    const bulbGeo = level.own(new T.BoxGeometry(0.65, 0.35, 0.65));
-    const bulbMat = level.own(
-      new T.MeshStandardMaterial({
-        color: 0xffe4a0,
-        emissive: 0xffb340,
-        emissiveIntensity: 2.0,
-        roughness: 0.2,
-      }),
-    );
-    const lampXs = [-112, -80, -48, -16, 16, 48, 80, 112];
-    const poles = level.own(
-      new T.InstancedMesh(poleGeo, idPass ? occluderMat : poleMat, lampXs.length * 2),
-    );
-    const bulbs = level.own(
-      new T.InstancedMesh(bulbGeo, idPass ? occluderMat : bulbMat, lampXs.length * 2),
-    );
-    const dummy = new T.Object3D();
-    let idx = 0;
-    for (const lx of lampXs) {
-      for (const lz of [-7.5, 7.5]) {
-        dummy.position.set(lx, 3.1, lz);
-        dummy.updateMatrix();
-        poles.setMatrixAt(idx, dummy.matrix);
-        dummy.position.set(lx, 6.3, lz);
-        dummy.updateMatrix();
-        bulbs.setMatrixAt(idx, dummy.matrix);
-        idx++;
-      }
-    }
-    poles.instanceMatrix.needsUpdate = true;
-    bulbs.instanceMatrix.needsUpdate = true;
-    poles.computeBoundingSphere();
-    bulbs.computeBoundingSphere();
-    level.add(poles, bulbs);
-  }
-
-  // One mesh per undirected edge, perpendicular to traffic at its midpoint.
-  const gateGeo = level.own(new T.BoxGeometry(1.4, 2.2, 11.5));
-  const gateMat = idPass
-    ? occluderMat
-    : level.own(
-        new T.MeshStandardMaterial({
-          color: 0xe64532,
-          emissive: 0x7c150c,
-          emissiveIntensity: 1.1,
-          roughness: 0.4,
-        }),
-      );
-  const gates = roads.edges.map(([from, to]) => {
-    const a = roads.nodes[from],
-      b = roads.nodes[to];
-    const gate = new T.Mesh(gateGeo, gateMat);
-    gate.position.set((a.x + b.x) / 2, 1.1, (a.z + b.z) / 2);
-    gate.rotation.y = Math.atan2(a.z - b.z, b.x - a.x);
-    gate.visible = false;
-    level.add(gate);
-    return gate;
-  });
-
-  // East Pier Lighthouse Lantern Core & Rotating Dusk Beam (ONLY ignites after real lamp-oil delivery!)
-  const lanternGeo = level.own(new T.SphereGeometry(2.1, 14, 10));
-  const lanternMat = level.own(
-    new T.MeshStandardMaterial({
-      color: 0x454f5e,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-      roughness: 0.25,
-    }),
-  );
-  const lantern = new T.Mesh(lanternGeo, idPass ? occluderMat : lanternMat);
-  lantern.position.set(130.2, 23.8, -13.0);
-  level.add(lantern);
-
-  const beamGeo = level.own(new T.ConeGeometry(7.5, 42, 14, 1, true));
-  beamGeo.rotateZ(Math.PI / 2);
-  beamGeo.translate(21, 0, 0);
-  const beamMat = level.own(
-    new T.MeshBasicMaterial({
-      color: 0xffdf7a,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-      side: T.DoubleSide,
-    }),
-  );
-  const beam = new T.Mesh(beamGeo, beamMat);
-  beam.position.set(130.2, 23.8, -13.0);
-  beam.visible = false;
-  level.add(beam);
-
-  return {
-    setLighthouseLit(lit: boolean, timeSec: number) {
-      if (idPass) return;
-      if (lit) {
-        lanternMat.color.setHex(0xfff1b0);
-        lanternMat.emissive.setHex(0xffb830);
-        lanternMat.emissiveIntensity = 2.8;
-        beam.visible = true;
-        beam.rotation.y = timeSec * 0.9;
-      } else {
-        lanternMat.color.setHex(0x454f5e);
-        lanternMat.emissive.setHex(0x000000);
-        lanternMat.emissiveIntensity = 0;
-        beam.visible = false;
-      }
-    },
-    setClosures(closed: readonly number[]) {
-      gates.forEach((gate, edge) => {
-        gate.visible = closed.includes(edge);
-      });
-    },
-    visibleGates() {
-      return gates.flatMap((gate, edge) => (gate.visible ? [edge] : []));
-    },
-  };
 }

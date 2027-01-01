@@ -58,7 +58,7 @@ const tap = (action, tick, until = tick + 1) => [
   { tick, action, pressed: true },
   { tick: until, action, pressed: false },
 ];
-const saveSlot = 'tide-harbor.v3';
+const saveSlot = 'tide-harbor.v4';
 const east = 'east-lighthouse';
 const bridges = [1, 5, 9, 13, 17];
 const nodes = {
@@ -135,6 +135,7 @@ function compareResumed(reference, resumed) {
     'state',
     'result',
     'raid',
+    'pedestrians',
     'strikeCooldown',
     'distanceToLight',
     'selectedPose',
@@ -198,6 +199,7 @@ for (const host of ['macos', 'web']) {
       assert.equal(c.stocks[c.manifest.destinationId], c.orderStatus.destinationStock);
       if (render) {
         assert.equal(c.landmarks.error, null);
+        assert.equal(c.landmarks.lantern, c.landmarks.resident.includes('east-pier-lighthouse'));
         assert.deepEqual(c.landmarks.stream.failures, []);
         assert.equal(c.landmarks.stream.cleanupErrors, 0);
       }
@@ -296,9 +298,19 @@ for (const host of ['macos', 'web']) {
   compareResumed(delivered, returned);
 
   const terminalInput = (tick) =>
-    ['pick', 'track', 'bridge', 'blockAll', 'divert', 'ignite', 'strike', 'save', 'right'].flatMap(
-      (action) => tap(action, tick),
-    );
+    [
+      'pick',
+      'track',
+      'view',
+      'oil',
+      'bridge',
+      'blockAll',
+      'divert',
+      'ignite',
+      'strike',
+      'save',
+      'right',
+    ].flatMap((action) => tap(action, tick));
   const mission = [
     ...tap('bridge', 40),
     ...tap('right', 120, 304),
@@ -335,6 +347,10 @@ for (const host of ['macos', 'web']) {
     victory,
     end,
   ] = full.checkpoints;
+  assert.deepEqual(open.sounds.counts, { barrier: 0, repel: 0, bell: 0, ignition: 0 });
+  assert.deepEqual(cooling.sounds.counts, { barrier: 1, repel: 0, bell: 0, ignition: 0 });
+  assert.deepEqual(middle.sounds.counts, { barrier: 1, repel: 1, bell: 0, ignition: 0 });
+  assert.deepEqual(end.sounds.counts, { barrier: 1, repel: 1, bell: 1, ignition: 1 });
   assert.equal(quiet.raid, null);
   assert.equal(warning.raid.remaining, 360);
   assert.equal(warning.raid.wave, 1);
@@ -354,6 +370,7 @@ for (const host of ['macos', 'web']) {
   assert.equal(end.tick, 2740);
   assert.ok(end.distanceToLight <= 22);
   compareResumed(victory, end);
+  assert.deepEqual(end.camera, victory.camera);
   assert.equal(checkpoint(full.profile.saveText).state.ignited, 0, 'no saves after game over');
   assert.deepEqual(open.closed, []);
   assert.deepEqual(closed.closed, [9]);
@@ -374,6 +391,12 @@ for (const host of ['macos', 'web']) {
     { saveText: full.profile.saveText, stride: 20 },
   );
   compareResumed(end, resumed.checkpoints[0]);
+  assert.deepEqual(resumed.checkpoints[0].sounds.counts, {
+    barrier: 0,
+    repel: 0,
+    bell: 1,
+    ignition: 1,
+  });
 
   const blocked = await play(
     'blockade',
@@ -385,6 +408,7 @@ for (const host of ['macos', 'web']) {
   assert.equal(blocked.checkpoints[1].result, 'guard');
   assert.ok(blocked.checkpoints[1].distanceToLight <= 22);
   for (const c of blocked.checkpoints) {
+    assert.deepEqual(c.sounds.counts, { barrier: 1, repel: 0, bell: 0, ignition: 0 });
     assert.equal(c.state.bridgeClosed, false);
     assert.deepEqual(c.visibleGates, bridges);
     assert.equal(c.liveRoute.blocked, true);
@@ -430,6 +454,7 @@ for (const host of ['macos', 'web']) {
   assert.equal(lost.stock, 1);
   assert.equal(lost.state.ignited, 0);
   compareResumed(lost, frozen);
+  assert.deepEqual(frozen.camera, lost.camera);
   assert.equal(fresh.result, 'guard');
   assert.equal(fresh.state.hp, 3);
   assert.ok(fresh.tick > 0 && fresh.tick <= 50);
@@ -437,27 +462,41 @@ for (const host of ['macos', 'web']) {
   assert.equal(fresh.arrival, null);
 
   // Isolate the position check: the same oil is already available for all
-  // three attempts. Stop just outside the radius, then take two more steps.
+  // three attempts. Track a west bank truck while walking east. On victory
+  // the east model must be mounted even though the simulation is frozen.
   const approach = await play(
     'east-approach',
     [
       ...tap('ignite', 1400),
+      ...tap('pick', 1410),
+      ...tap('track', 1412),
       ...tap('right', 1500, 1669),
       ...tap('ignite', 1666),
       ...tap('ignite', 1668),
     ],
-    1700,
-    [1400, 1666, 1668],
+    1780,
+    [1400, 1666, 1668, 1780],
     { stride: 10, shots: [1400] },
   );
-  const [remote, outside, inside] = approach.checkpoints;
+  const [remote, outside, inside, litTower] = approach.checkpoints;
   assert.deepEqual([remote.stock, remote.state.x, remote.result], [1, -1280, 'guard']);
   assert.equal(remote.state.ignited, 0);
+  assert.deepEqual(outside.sounds.counts, { barrier: 0, repel: 0, bell: 1, ignition: 0 });
   assert.ok(outside.distanceToLight > 22 && outside.distanceToLight < 23);
   assert.equal(outside.state.ignited, 0);
+  assert.ok(outside.state.tracking && outside.focus[0] < -100);
+  assert.notEqual(outside.manifest.key, 'oil-001');
   assert.ok(inside.distanceToLight <= 22);
   assert.equal(inside.state.ignited, 1668);
   assert.equal(inside.result, 'won');
+  assert.deepEqual(inside.focus, [128, 0]);
+  assert.equal(litTower.tick, inside.tick);
+  assert.equal(litTower.manifest.key, outside.manifest.key);
+  if (!logic) {
+    assert.deepEqual(outside.landmarks.resident, ['west-pier-refinery']);
+    assert.deepEqual(litTower.landmarks.resident, ['east-pier-lighthouse']);
+    assert.equal(litTower.landmarks.lantern, true);
+  }
 
   const lethal = await play(
     'lost',
@@ -515,6 +554,9 @@ for (const host of ['macos', 'web']) {
     bundle: idBundle,
     shots,
   });
+  const walkers = ids.checkpoints.at(-1).pedestrians;
+  assert.ok(walkers.moving > 6000 && walkers.trips > 500);
+  assert.ok(walkers.drawn > 500 && walkers.drawn < walkers.moving);
   const frames = ids.samples.map((png, i) => {
     const c = ids.checkpoints[i];
     assert.equal(c.tick, shots[i]);
@@ -538,6 +580,7 @@ for (const host of ['macos', 'web']) {
     resolution: [640, 400],
     bc7ArchiveBytes: west.bc7ArchiveBytes,
     sharedGraniteRequests: away.landmarks.pack.host['harbor-granite'].requests,
+    pedestrians: walkers,
     visibility: { frames, ...stats(frames.map((r) => r.totalVisibleMinPx)) },
     timing: {
       frames: [106, 160],
