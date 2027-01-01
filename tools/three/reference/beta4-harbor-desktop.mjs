@@ -79,6 +79,10 @@ const images = {};
 if (headless) assert.equal(profile.backend, null);
 else {
   assert.ok(profile.adapter);
+  if (process.env.TIDE_CI_WARP_PATH) {
+    assert.equal(profile.adapter, 'Microsoft Basic Render Driver');
+    assert.match(profile.driver, /^1\.0\.23\./);
+  }
   assert.ok(
     host === 'windows' ? ['Dx12', 'Vulkan'].includes(profile.backend) : profile.backend === 'Metal',
   );
@@ -107,6 +111,7 @@ const report = {
   instanceStream: headless ? null : (process.env.TIDE_INSTANCE_STREAM ?? 'auto'),
   buildId,
   adapter: profile.adapter,
+  driver: profile.driver,
   backend: profile.backend,
   ticks: mission.ticks,
   frames,

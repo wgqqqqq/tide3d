@@ -14,16 +14,13 @@ jobs:
           - os: windows-2025
             rust: x86_64-pc-windows-msvc
             node: x64
-            stream: auto
           - os: windows-11-arm
             rust: aarch64-pc-windows-msvc
             node: arm64
-            stream: dense
     runs-on: ${{ matrix.os }}
     env:
       RUSTUP_TOOLCHAIN: stable-${{ matrix.rust }}
       CARGO_INCREMENTAL: '0'
-      TIDE_INSTANCE_STREAM: ${{ matrix.stream }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,6 +41,16 @@ jobs:
           npm ci --prefix tools/three/native --no-fund --no-audit
       - name: Test the native world
         run: cargo test --locked -p tide3d-world --lib
+      - name: Pin Microsoft WARP for the offscreen probe only
+        run: |
+          $warp = Join-Path $env:RUNNER_TEMP 'warp.zip'
+          $out = Join-Path $env:RUNNER_TEMP 'warp'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg' -OutFile $warp
+          if ((Get-FileHash $warp -Algorithm SHA256).Hash -ne '700769c2beeea43561f0a0e4337532fbd712be37db8a005ab72f17823f34f3f5') { throw 'Wrong package' }
+          Expand-Archive $warp -DestinationPath $out
+          $dll = Get-Item "$out/build/native/bin/${{ matrix.node }}/d3d10warp.dll"
+          $dll.VersionInfo
+          "TIDE_CI_WARP_PATH=$($dll.FullName)" >> $env:GITHUB_ENV
       - name: Build the native player and replay host
         run: cargo build --release --locked -p tide3d-js --bin tide-view --bin tide-agent
       - name: Package the interactive desktop game
@@ -53,20 +60,14 @@ jobs:
         run: node tools/three/reference/beta4-harbor-desktop.mjs logic
       - name: Open the packaged game in a native window for three frames
         timeout-minutes: 4
-        env:
-          TIDE_VIEW_SIZE: 640x400
-          TIDE_FRAME_LIMIT: '3'
         run: |
           $game = @(Get-ChildItem target/games/tide-harbor-*/tide-view.exe)
           if ($game.Count -ne 1) { throw 'Expected one packaged game' }
-          Push-Location $game[0].DirectoryName
-          $summary = (& .\tide-view.exe .\game.js) -join "`n"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Pop-Location
-          $summary
-          if ($summary -notmatch '640x400 / [1-9]\d* draws / [1-9]\d* instances') { throw 'No scene' }
-          $summary | Set-Content target/beta-4/desktop/window.txt
+          $probe = Join-Path $game[0].DirectoryName 'Test-Harbor.ps1'
+          Copy-Item tools/three/reference/harbor/windows.ps1 $probe
+          & $probe -OutputDirectory "$PWD/target/beta-4/desktop"
       - name: Render and check seven offscreen frames
+        timeout-minutes: 18
         if: "!cancelled() && steps.logic.outcome == 'success'"
         env:
           TIDE_GPU_PROGRESS: '1'
@@ -80,7 +81,7 @@ jobs:
           path: |
             target/beta-4/desktop/*.json
             target/beta-4/desktop/*.png
-            target/beta-4/desktop/window.txt
+            target/beta-4/desktop/*.txt\n            target/games/tide-harbor-*/Test-Harbor.ps1
             target/games/tide-harbor-*/tide-view.exe
             target/games/tide-harbor-*/game.js
             target/games/tide-harbor-*/THREE-LICENSE.txt

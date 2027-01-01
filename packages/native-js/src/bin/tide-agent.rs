@@ -51,6 +51,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let storage = (request["checkSave"] == true).then(|| dir.join("saves"));
         agent::simulate_with_host(&source, storage, asset_pack)?
     } else {
+        // Only the CI replay build opts into Microsoft's versioned WARP
+        // package. The ordinary player and its driver search are unchanged.
+        #[cfg(windows)]
+        let _warp = if let Some(path) = option_env!("TIDE_CI_WARP_PATH") {
+            let file = std::path::Path::new(path);
+            assert!(file.is_absolute() && file.ends_with("d3d10warp.dll"));
+            // SAFETY: the trusted build pins the official package digest
+            // and machine architecture. Keep it loaded past device teardown.
+            Some(unsafe { libloading::Library::new(file)? })
+        } else {
+            None
+        };
         let instance = gpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default()))?;
         let gpu_enabled = cfg!(feature = "diagnostic-timestamps")
@@ -65,10 +77,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         }))?;
         let progress = env::var_os("TIDE_GPU_PROGRESS").is_some();
+        let lost = std::sync::Arc::new(std::sync::OnceLock::new());
         if progress {
             eprintln!("Graphics adapter: {:?}", device.adapter_info());
-            device.set_device_lost_callback(|reason, message| {
-                eprintln!("Graphics device lost ({reason:?}): {message}");
+            let fault = lost.clone();
+            device.set_device_lost_callback(move |reason, message| {
+                let _ = fault.set(format!("Graphics device lost ({reason:?}): {message}"));
             });
         }
         let target = device.create_texture(&gpu::TextureDescriptor {
@@ -219,6 +233,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cpu.push(submitted.duration_since(before).as_secs_f64() * 1000.);
             if depth == 0 {
                 device.poll(gpu::PollType::wait_indefinitely())?;
+                if progress && let Some(error) = lost.get() {
+                    return Err(error.clone().into());
+                }
                 completion.push(ms(before));
             } else {
                 pending.submitted(fence);
@@ -292,6 +309,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             profile["passStats"] = json!(scene.pass_stats());
         }
         profile["adapter"] = json!(device.adapter_info().name);
+        profile["driver"] = json!(device.adapter_info().driver);
         profile["backend"] = json!(format!("{:?}", device.adapter_info().backend));
         profile["deviceSetupMs"] = json!(device_ms);
         profile["renderBundles"] = json!({
