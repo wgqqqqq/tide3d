@@ -36,7 +36,7 @@ import { skyMesh } from './sky.js';
 import { FrameSchedule, replaySpan } from './scene-frame.js';
 import { WorldDraws } from './scene-draws.js';
 import { MeshMembership } from './scene-membership.js';
-import { Visibility } from './visibility.js';
+import { Visibility, canCullObject } from './visibility.js';
 import { expandPrimitive, lineList, quads, spriteMesh, wireframeGeometry } from './primitives.js';
 
 import { order, sortDepth, groupOrder, doublePass, reversesWinding } from './transparent-order.js';
@@ -723,13 +723,13 @@ export class SceneSync {
       if (object.isInstancedMesh && object.count === 0) continue;
       if (!g.attributes.position && !object[quads]) continue;
       // Coarse CPU rejection precedes costly material work and uploads.
-      // Preserve off-camera shadow casters and deformed meshes. Instanced
-      // draws are handled by the GPU visibility path.
+      // Preserve off-camera shadow casters and deformed meshes. Bound GPU
+      // instance streams keep their GPU visibility path; unbound InstancedMesh
+      // (including StaticCluster HLOD proxies) culls when boundingSphere is set.
       if (
         !state &&
         !backend.includeInvisible &&
-        object.frustumCulled &&
-        !object.isInstancedMesh &&
+        canCullObject(object) &&
         !hasPose(object) &&
         !intersects(frustum, object, fast) &&
         !(object.castShadow && shadowVolume?.intersectsObject(object))

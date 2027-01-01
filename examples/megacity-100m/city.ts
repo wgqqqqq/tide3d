@@ -528,8 +528,12 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
     clusterRoot.traverse((child: T.Object3D) => {
       const m = child as T.Mesh;
       if (m.isMesh && m.geometry) {
-        m.geometry.computeBoundingSphere();
-        tris += Geometry.triangleCount(m.geometry);
+        if ((m as T.InstancedMesh).isInstancedMesh) {
+          tris += (m as T.InstancedMesh).count * Geometry.triangleCount(m.geometry);
+        } else {
+          m.geometry.computeBoundingSphere();
+          tris += Geometry.triangleCount(m.geometry);
+        }
       }
     });
 

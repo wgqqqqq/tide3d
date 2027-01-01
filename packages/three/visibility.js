@@ -1,10 +1,21 @@
 import { Frustum, BufferGeometry } from './three.core.js';
+import { instanceSource } from './instances.js';
 import { hasPose } from './skin.js';
 
 // Keep tiny scenes on the existing path. One native call tests ordinary mesh
 // bounds against both camera and shadow planes. Keep a separate cache for each tree. Compare scalar values
 // on every pass because users can mutate bounds in place.
 const minCullBatch = 16;
+
+// Unbound InstancedMesh (including StaticCluster HLOD proxies) opts into frustum
+// culling once an explicit boundingSphere is assigned or computed. Leaving
+// boundingSphere === null preserves compatibility for callers that mutate instance
+// matrices without updating bounds and avoids side-effecting bounds during traversal.
+export function canCullObject(o) {
+  if (!o.frustumCulled) return false;
+  if (!o.isInstancedMesh) return true;
+  return !o[instanceSource] && o.boundingSphere != null && o.count > 0;
+}
 
 export function writePlanes(dst, at, frustum, compare = false) {
   let changed = !compare;
@@ -50,8 +61,7 @@ export class Visibility {
       const o = objects[i];
       if (
         o.isMesh &&
-        o.frustumCulled &&
-        !o.isInstancedMesh &&
+        canCullObject(o) &&
         !o.isBatchedMesh &&
         !hasPose(o) &&
         o.geometry.attributes.position
