@@ -399,8 +399,11 @@ mod tests {
     #[test]
     fn external_high_poly_mesh_builds_gpu_meshlet_clusters_and_invalidates_on_replace()
     -> Result<(), Box<dyn std::error::Error>> {
-        let adapter =
-            pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
+        let Ok(adapter) =
+            pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))
+        else {
+            return Ok(());
+        };
         let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
         if !crate::driven::indirect(&device) {
             return Ok(());
