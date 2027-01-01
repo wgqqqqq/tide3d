@@ -6,6 +6,7 @@ import { mkdir, writeFile, copyFile, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { bundleGame } from './game-bundle.mjs';
+import { stageAssetPack } from './asset-pack.mjs';
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -46,6 +47,7 @@ const js = join(out, 'game.js');
 const { bundle, buildId, license } = await bundleGame(entry);
 await mkdir(out, { recursive: true });
 await writeFile(js, bundle);
+const assetPack = await stageAssetPack(entry, out);
 // Keep author-supplied asset notices with the license on all four hosts.
 const credits = await readFile(join(dirname(entry), 'CREDITS.md'), 'utf8').catch((error) => {
   if (error.code !== 'ENOENT') throw error;
@@ -77,6 +79,19 @@ if (platform === 'ios' || platform === 'android') {
       ['/game.js', 'text/javascript'],
       ['/THREE-LICENSE.txt', 'text/plain'],
     ]);
+    if (assetPack) {
+      types.set('/asset-manifest.json', 'application/json');
+      for (const item of assetPack.manifest.entries) {
+        const mime = item.path.endsWith('.png')
+          ? 'image/png'
+          : item.path.endsWith('.glb')
+            ? 'model/gltf-binary'
+            : item.path.endsWith('.json')
+              ? 'application/json'
+              : 'application/octet-stream';
+        types.set('/' + item.path, mime);
+      }
+    }
     const server = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       const type = types.get(req.url);

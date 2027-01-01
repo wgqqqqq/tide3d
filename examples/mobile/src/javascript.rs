@@ -1,7 +1,12 @@
 //! Bundled JS only. The app's writable directory selects a scene by name
 //! for a replay, but cannot inject code. No browser or networking required.
-use std::{fs, path::PathBuf};
-use tide3d::{AppResult, Frame, platform::TouchPhase as Phase, wgpu as gpu};
+use std::{fs, path::PathBuf, sync::Arc};
+use tide3d::{
+    AppResult, Frame,
+    asset_pack::{AssetManifest, AssetPackReader, FnAssetSource, SourceError},
+    platform::TouchPhase as Phase,
+    wgpu as gpu,
+};
 use tide3d_js::{NativeScene, replay};
 use winit::event::{Touch, TouchPhase};
 
@@ -40,8 +45,10 @@ use game_sample::GameSample;
 
 pub type Renderer = Option<NativeScene>;
 type Load = Box<dyn Fn(&str) -> Result<String, String>>;
+type LoadBytes = Arc<dyn Fn(&str) -> Result<Vec<u8>, SourceError> + Send + Sync>;
 pub struct Session {
     load: Load,
+    asset_pack: Option<Arc<AssetPackReader>>,
     names: Vec<String>,
     current: usize,
     reload: bool,
@@ -64,6 +71,7 @@ impl Session {
     pub fn new(app: &winit::platform::android::activity::AndroidApp) -> Result<Self, String> {
         use std::{ffi::CString, io::Read};
         let manager = app.asset_manager();
+        let manager_bytes = app.asset_manager();
         let load = move |name: &str| {
             let mut asset = manager
                 .open(&CString::new(name).map_err(|e| e.to_string())?)
@@ -72,18 +80,50 @@ impl Session {
             asset.read_to_string(&mut text).map_err(|e| e.to_string())?;
             Ok(text)
         };
-        Self::open(Box::new(load), app.internal_data_path())
+        let load_bytes: LoadBytes = Arc::new(move |name: &str| {
+            let cname = CString::new(name).map_err(|e| SourceError::Io(e.to_string()))?;
+            let mut asset = manager_bytes
+                .open(&cname)
+                .ok_or_else(|| SourceError::NotFound(name.to_owned()))?;
+            let mut bytes = Vec::with_capacity(asset.length());
+            asset
+                .read_to_end(&mut bytes)
+                .map_err(|e| SourceError::Io(e.to_string()))?;
+            Ok(bytes)
+        });
+        Self::open(Box::new(load), load_bytes, app.internal_data_path())
     }
     #[cfg(target_os = "ios")]
     pub fn new() -> Result<Self, String> {
         let _ = tide3d_js::install_panel_rasterizer(panel_mask);
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let root = exe.parent().ok_or("Missing application bundle")?.to_owned();
+        let bytes_root = root.clone();
         let load = move |name: &str| fs::read_to_string(root.join(name)).map_err(|e| e.to_string());
+        let load_bytes: LoadBytes = Arc::new(move |name: &str| {
+            fs::read(bytes_root.join(name)).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    SourceError::NotFound(name.to_owned())
+                } else {
+                    SourceError::Io(e.to_string())
+                }
+            })
+        });
         let files = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Documents"));
-        Self::open(Box::new(load), files)
+        Self::open(Box::new(load), load_bytes, files)
     }
-    fn open(load: Load, files: Option<PathBuf>) -> Result<Self, String> {
+    fn open(load: Load, load_bytes: LoadBytes, files: Option<PathBuf>) -> Result<Self, String> {
+        let asset_pack = match load("asset-manifest.json") {
+            Ok(text) => {
+                let manifest = AssetManifest::parse_json(&text).map_err(|e| e.to_string())?;
+                let reader = move |rel: &str| load_bytes(rel);
+                Some(Arc::new(AssetPackReader::new(
+                    manifest,
+                    Box::new(FnAssetSource::new(reader)),
+                )))
+            }
+            Err(_) => None,
+        };
         let manifest: serde_json::Value =
             serde_json::from_str(&load("manifest.json")?).map_err(|e| e.to_string())?;
         let names: Vec<_> = manifest["cases"]
@@ -132,6 +172,7 @@ impl Session {
         }
         Ok(Self {
             load,
+            asset_pack,
             names,
             current,
             reload: true,
@@ -193,13 +234,14 @@ impl Session {
             let name = &self.names[self.current];
             let source = (self.load)(&format!("{name}.js"))?;
             *renderer = None;
-            let mut scene = NativeScene::new_with_storage(
+            let mut scene = NativeScene::new_with_host(
                 frame.device,
                 frame.queue,
                 &source,
-                frame.size.0,
-                frame.size.1,
+                frame.size,
                 self.storage_dir.clone(),
+                self.asset_pack.clone(),
+                false,
             )?;
             self.game |= self.names.len() == 1 && scene.is_game();
             if self.sample.is_some() {

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { launch } from '../compare/browser.mjs';
 
 // No external requests or arbitrary paths. The same modules are used for
@@ -86,6 +87,47 @@ export async function boot(config) {
     },
     createSimulation: () => new Simulation(),
   };
+  if (config?.assetDir) {
+    const manifestRes = await fetch('/asset-manifest.json', { cache: 'no-store' });
+    if (!manifestRes.ok) throw Error('Missing /asset-manifest.json: HTTP ' + manifestRes.status);
+    const manifestText = await manifestRes.text();
+    const manifest = JSON.parse(manifestText);
+    const byId = new Map(manifest.entries.map((e) => [e.id, e]));
+    const stats = Object.create(null);
+    const rec = (id) => (stats[id] ??= { requests: 0, bytesRead: 0, failures: 0, lastError: null });
+    globalThis.__tideAssetPack = {
+      manifestJson: () => manifestText,
+      statsJson: () => JSON.stringify(stats),
+      async read(id) {
+        const entry = byId.get(id);
+        const r = rec(id);
+        r.requests++;
+        if (!entry) {
+          const msg = 'TIDE_ASSET_UNKNOWN ' + id;
+          r.failures++;
+          r.lastError = msg;
+          throw Error(msg);
+        }
+        const resp = await fetch('/' + entry.path, { cache: 'no-store' });
+        if (!resp.ok) {
+          const msg = `TIDE_ASSET_MISSING ${id}: HTTP ${resp.status}`;
+          r.failures++;
+          r.lastError = msg;
+          throw Error(msg);
+        }
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        if (bytes.byteLength !== entry.bytes) {
+          const msg = `TIDE_ASSET_CORRUPT ${id}: size mismatch (${bytes.byteLength} !== ${entry.bytes})`;
+          r.failures++;
+          r.lastError = msg;
+          throw Error(msg);
+        }
+        r.bytesRead += bytes.byteLength;
+        r.lastError = null;
+        return bytes;
+      },
+    };
+  }
   if (config) globalThis.__tideConfig = config;
   await import('/bundle.js');
   if (!config) return;
@@ -196,6 +238,14 @@ export async function boot(config) {
 
 export async function web(bundle, config) {
   const assets = await files(bundle, config.frameTapeBuild);
+  let assetAllowlist = null;
+  if (config.assetDir) {
+    const manifest = JSON.parse(await readFile(join(config.assetDir, 'asset-manifest.json'), 'utf8'));
+    assetAllowlist = new Map([['/asset-manifest.json', 'asset-manifest.json']]);
+    for (const entry of manifest.entries ?? []) {
+      assetAllowlist.set('/' + entry.path, entry.path);
+    }
+  }
   const browser = await launch();
   try {
     const page = await browser.newPage({
@@ -203,10 +253,31 @@ export async function web(bundle, config) {
       deviceScaleFactor: 1,
     });
     const origin = 'http://localhost';
-    await page.route('**/*', (route) => {
+    await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
-      const file = url.origin === origin && assets.get(url.pathname);
-      return file ? route.fulfill({ contentType: file[0], body: file[1] }) : route.abort();
+      if (url.origin !== origin) return route.abort();
+      const file = assets.get(url.pathname);
+      if (file) return route.fulfill({ contentType: file[0], body: file[1] });
+      const rel = assetAllowlist?.get(url.pathname);
+      if (rel) {
+        try {
+          const body = await readFile(join(config.assetDir, rel));
+          const contentType = rel.endsWith('.json')
+            ? 'application/json'
+            : rel.endsWith('.png')
+              ? 'image/png'
+              : rel.endsWith('.glb')
+                ? 'model/gltf-binary'
+                : 'application/octet-stream';
+          return route.fulfill({ status: 200, contentType, body });
+        } catch (error) {
+          if (error.code === 'ENOENT') {
+            return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' });
+          }
+          return route.fulfill({ status: 500, contentType: 'text/plain', body: String(error) });
+        }
+      }
+      return route.abort();
     });
     await page.goto(origin + '/');
     const result = await page.evaluate(boot, config);

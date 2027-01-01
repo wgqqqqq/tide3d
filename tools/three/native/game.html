@@ -13,6 +13,48 @@
     await init();
     globalThis.__tideHost = { init() {}, connect, decodeSample, createSimulation: () => new Simulation() };
     try { globalThis.__tideStorage = localStorage; } catch { /* Some origins disallow persistence. */ }
+    try {
+      const res = await fetch('./asset-manifest.json', { cache: 'no-store' });
+      if (res.ok) {
+        const manifestText = await res.text();
+        const manifest = JSON.parse(manifestText);
+        const byId = new Map(manifest.entries.map((e) => [e.id, e]));
+        const stats = Object.create(null);
+        const rec = (id) => (stats[id] ??= { requests: 0, bytesRead: 0, failures: 0, lastError: null });
+        globalThis.__tideAssetPack = {
+          manifestJson: () => manifestText,
+          statsJson: () => JSON.stringify(stats),
+          async read(id) {
+            const entry = byId.get(id);
+            const r = rec(id);
+            r.requests++;
+            if (!entry) {
+              const msg = 'TIDE_ASSET_UNKNOWN ' + id;
+              r.failures++;
+              r.lastError = msg;
+              throw Error(msg);
+            }
+            const resp = await fetch('./' + entry.path, { cache: 'no-store' });
+            if (!resp.ok) {
+              const msg = `TIDE_ASSET_MISSING ${id}: HTTP ${resp.status}`;
+              r.failures++;
+              r.lastError = msg;
+              throw Error(msg);
+            }
+            const bytes = new Uint8Array(await resp.arrayBuffer());
+            if (bytes.byteLength !== entry.bytes) {
+              const msg = `TIDE_ASSET_CORRUPT ${id}: size mismatch (${bytes.byteLength} !== ${entry.bytes})`;
+              r.failures++;
+              r.lastError = msg;
+              throw Error(msg);
+            }
+            r.bytesRead += bytes.byteLength;
+            r.lastError = null;
+            return bytes;
+          },
+        };
+      }
+    } catch { /* Games without an external asset manifest stay inline-only. */ }
     await import('./game.js');
   } catch (error) {
     document.body.textContent = String(error);

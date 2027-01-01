@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "harbor-masonry",
+      "path": "assets/harbor-masonry.png",
+      "kind": "texture",
+      "deps": []
+    },
+    {
+      "id": "west-facade",
+      "path": "assets/west-facade.png",
+      "kind": "texture",
+      "deps": []
+    },
+    {
+      "id": "west-warehouse",
+      "path": "assets/west-warehouse.glb",
+      "kind": "model",
+      "deps": ["harbor-masonry", "west-facade"]
+    },
+    {
+      "id": "east-facade",
+      "path": "assets/east-facade.png",
+      "kind": "texture",
+      "deps": []
+    },
+    {
+      "id": "east-depot",
+      "path": "assets/east-depot.glb",
+      "kind": "model",
+      "deps": ["harbor-masonry", "east-facade"]
+    }
+  ]
+}

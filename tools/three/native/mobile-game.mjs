@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { copyStagedAssetPack } from './asset-pack.mjs';
 
 const [platform, entry, ...flags] = process.argv.slice(2);
 if (
@@ -105,6 +106,7 @@ try {
   await writeFile(join(env.TIDE_JS_OUT, 'game.js'), bundle);
   await writeFile(join(env.TIDE_JS_OUT, 'manifest.json'), JSON.stringify(manifest));
   await writeFile(join(env.TIDE_JS_OUT, 'THREE-LICENSE.txt'), license);
+  await copyStagedAssetPack(dirname(resolve(entry)), env.TIDE_JS_OUT);
   execFileSync('sh', ['examples/mobile/build-' + platform + '.sh'], {
     cwd: root,
     env,

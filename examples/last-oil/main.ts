@@ -6,6 +6,7 @@ import { footpath, promenade, walkerFlow } from '../lantern-harbor/promenade';
 import { shipment, streets, traffic, trucks } from '../lantern-harbor/streets';
 
 import { market, workers, district } from './district';
+import { bankBuildings } from './buildings';
 import { bind, bakeColors } from './render';
 
 const camera = new T.PerspectiveCamera(45, 1.6, 0.1, 240);
@@ -24,6 +25,7 @@ const game = new Game({
     KeyV: 'track',
     KeyK: 'save',
     KeyR: 'restart',
+    KeyY: 'retry',
   },
 });
 const { input } = game;
@@ -80,7 +82,8 @@ game.levels.add('watch', (level) => {
   const focus = () => (s.tracking ? cars.get(trucks[0])!.x : s.x / 100);
   const initial = focus();
   people.observe({ minX: initial - 14, maxX: initial + 14, minZ: 1, maxZ: 3 });
-  const view = harbor(level, roads, true, bakeColors),
+  const banks = bankBuildings(level),
+    view = harbor(level, roads, true, bakeColors, banks.replacedCells),
     depots = district(level, porters, bind),
     crowd = promenade(level, people);
   const hero = traveller();
@@ -145,6 +148,7 @@ game.levels.add('watch', (level) => {
     // Refresh poses without advancing the clock. Teardown cancels the callback.
     if (view.grid.update([center, 0]) && 'settled' in view.grid)
       void level.whenReady(view.grid.settled(), syncFleet);
+    banks.update(center);
     camera.position.set(center, 6.3, 15.6);
     camera.lookAt(center - Math.max(0, center - 3) * 0.6, 2.14, -0.1);
     hero.node.position.set(x, 0, 4.72);
@@ -194,6 +198,7 @@ game.levels.add('watch', (level) => {
     carrierVisible: fleet[0].visible,
     market: depots.inspect(),
     stream: view.inspect(),
+    assets: banks.inspect(),
   }));
   level.onTick(() => {
     if (input.pressed('restart')) {
@@ -201,6 +206,7 @@ game.levels.add('watch', (level) => {
       game.levels.go('watch');
       return;
     }
+    if (input.pressed('retry')) banks.retryFailed();
     if (result() === 'guard') {
       if (input.pressed('bridge')) s.closed = !s.closed;
       if (input.pressed('north')) s.blocked = !s.blocked;
