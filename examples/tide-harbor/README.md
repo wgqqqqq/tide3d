@@ -14,7 +14,9 @@ The keeper starts at the west refinery. Protect the lamp oil bound for the east 
 | F / E | Repel a raid / light the east lighthouse |
 | K / R | Save the whole shift for the next launch / restart |
 
-ETA uses cruise speed and excludes time in queues. Trucks finish their current segment before rerouting. An equally short diversion may have the same ETA. The signed order stays attached to its truck on the return journey. Only `oil-001` supplies the lighthouse. The new six-site ledger uses a new save slot and leaves the old single-order save untouched.
+The mint ring marks your keeper. Get within 18 m of the red raider before the countdown expires. Each swing has a 0.4 s cooldown, including a miss. Each missed raid costs one of three lives. Once the oil arrives, move within 22 m of the east lighthouse at (128, 0) and light it. Following a truck moves only the camera. After a win or loss, restart to play again.
+
+ETA uses cruise speed and excludes time in queues. Trucks finish their current segment before rerouting. An equally short diversion may have the same ETA. The signed order stays attached to its truck on the return journey. Only `oil-001` supplies the lighthouse. The ledger and defense state use `tide-harbor.v3`. Earlier slots are left intact.
 
 ```sh
 node tools/three/reference/beta2-flagship-harbor.mjs --logic

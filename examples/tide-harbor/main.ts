@@ -11,6 +11,7 @@ import {
 } from '@tide3d/engine';
 import {
   ALL_EASTBOUND_BRIDGES,
+  BLOCK_SIZE,
   HARBOR_SITES,
   HERO_TANKER_KEY,
   LIGHTHOUSE,
@@ -34,6 +35,8 @@ import {
   mountHarborWaterfront,
 } from './world';
 
+import { cooldown, defend, initialWatch, raidAt, result, validWatch } from './watch';
+
 const idPass = Boolean((globalThis as unknown as { __tideIdPass?: boolean }).__tideIdPass);
 const camera = new T.PerspectiveCamera(48, 1.6, 0.3, 420);
 
@@ -42,7 +45,7 @@ const game = new Game({
   camera,
   systems: [levels, ui],
   panelInput: true,
-  saveKey: 'tide-harbor.v2',
+  saveKey: 'tide-harbor.v3',
   keys: {
     KeyW: 'up',
     ArrowUp: 'up',
@@ -66,6 +69,12 @@ const game = new Game({
 
 const { input } = game;
 const cityBuildings = buildHarborCityBuildings();
+
+function walkable(x: number, z: number) {
+  const block = BLOCK_SIZE * 10;
+  const alongRoad = (v: number) => Math.abs(v - Math.round(v / block) * block) <= 64;
+  return Math.max(Math.abs(x), Math.abs(z)) >= 2 * block || alongRoad(x) || alongRoad(z);
+}
 
 interface LandmarkDef {
   id: string;
@@ -104,7 +113,7 @@ game.levels.add('harbor', (level) => {
     state: s,
     systems: { vehicles, walkers, cargo },
   } = level.world('tideHarbor', {
-    version: 2,
+    version: 3,
     state: {
       x: -1280, // world X * 10 (starts at West Refinery Pier x = -128)
       z: 0, // world Z * 10
@@ -114,9 +123,7 @@ game.levels.add('harbor', (level) => {
       tracking: false,
       selectedKey: HERO_TANKER_KEY,
       pickCount: 0,
-      repelled: 0,
-      hp: 3,
-      ignited: 0,
+      ...initialWatch,
     },
     systems: {
       vehicles: (saved) => createHarborVehicles(roads, plans, saved),
@@ -137,15 +144,12 @@ game.levels.add('harbor', (level) => {
         Number.isInteger(state.diversionEdge) &&
         state.diversionEdge >= -1 &&
         state.diversionEdge < roads.edges.length &&
-        [state.x, state.z, state.pickCount, state.repelled, state.hp, state.ignited].every(
-          Number.isSafeInteger,
-        ) &&
-        Math.abs(state.x) <= 1500 &&
-        Math.abs(state.z) <= 1500 &&
-        state.hp >= 0 &&
-        state.hp <= 3 &&
-        (!state.ignited ||
-          (arrival !== undefined && state.ignited >= arrival && state.ignited <= tick))
+        [state.x, state.z, state.pickCount].every(Number.isSafeInteger) &&
+        state.pickCount >= 0 &&
+        Math.abs(state.x) <= 1400 &&
+        Math.abs(state.z) <= 1400 &&
+        walkable(state.x, state.z) &&
+        validWatch(state, tick, arrival)
       );
     },
   });
@@ -299,6 +303,15 @@ game.levels.add('harbor', (level) => {
   );
   const keeper = new T.Mesh(keeperGeo, idPass ? black : keeperMat);
   keeper.scale.setScalar(1.35);
+  const markerMat = level.own(new T.MeshBasicMaterial({ color: 0x75ffe5 }));
+  const marker = new T.Mesh(
+    level.own(new T.RingGeometry(1.4, 1.85, 40)),
+    idPass ? black : markerMat,
+  );
+  const swing = new T.Mesh(level.own(new T.RingGeometry(0.96, 1, 64)), idPass ? black : markerMat);
+  marker.rotation.x = swing.rotation.x = -Math.PI / 2;
+  swing.visible = false;
+  let swingStart = -24;
 
   const beaconGeo = level.own(new T.ConeGeometry(0.95, 2.2, 6));
   const beaconMat = level.own(new T.MeshBasicMaterial({ color: 0xffe970 }));
@@ -312,7 +325,7 @@ game.levels.add('harbor', (level) => {
   const raider = new T.Mesh(raiderGeo, idPass ? black : raiderMat);
   raider.visible = false;
 
-  level.add(keeper, beacon, raider);
+  level.add(keeper, marker, swing, beacon, raider);
 
   // Unmounted raycast proxy for real 3D Three.js Raycaster picking against live Rust poses
   // while keeping zero-copy Rust `vehicles.bind(vehicleMesh)` active for rendering!
@@ -383,22 +396,20 @@ game.levels.add('harbor', (level) => {
   }
 
   // Pointer click picking on Web / desktop / mobile touch
+  let pendingPick: string | null = null;
   const onPointer = (e: PointerEvent) => {
+    if (result(s) !== 'guard') return;
     const rect = game.renderer?.domElement.getBoundingClientRect();
     if (!rect?.width || !rect.height || e.button > 0) return;
     const u = (e.clientX - rect.left) / rect.width;
     const v = (e.clientY - rect.top) / rect.height;
     if (game.ui.hit(u, v)) return;
-    const hitKey = pickVehicleByRay(u * 2 - 1, 1 - v * 2);
-    if (hitKey) {
-      s.selectedKey = hitKey;
-      s.pickCount++;
-    }
+    pendingPick = pickVehicleByRay(u * 2 - 1, 1 - v * 2);
   };
   globalThis.addEventListener?.('pointerdown', onPointer);
   level.onLeave(() => globalThis.removeEventListener?.('pointerdown', onPointer));
 
-  const hud = new GamePanel(310, 76);
+  const hud = new GamePanel(320, 90);
   if (!idPass) {
     level.mount(hud, { anchor: 'top-left', width: hud.width / 640, margin: 0.025 });
   }
@@ -412,11 +423,13 @@ game.levels.add('harbor', (level) => {
     return [s.x / 10, s.z / 10];
   }
 
-  // Periodic harbor raider every 600 ticks (10s) along central boulevard
-  function activeRaiderX(tick: number): number | null {
-    const wave = Math.floor(tick / 600);
-    if (wave === 0 || s.repelled >= wave) return null;
-    return -48 + ((wave * 32) % 96);
+  const lighthouse = roads.nodes[LIGHTHOUSE.node];
+  const distanceToLight = () => Math.hypot(s.x / 10 - lighthouse.x, s.z / 10 - lighthouse.z);
+  let savedAt = -120;
+  function currentRaid(tick: number) {
+    // The final tick has already resolved its attack in defend().
+    const raid = raidAt(s, tick);
+    return raid?.remaining === 1 ? null : raid;
   }
 
   function present() {
@@ -427,10 +440,13 @@ game.levels.add('harbor', (level) => {
     waterfront.setClosures(closed);
     waterfront.setLighthouseLit(s.ignited > 0 && s.hp > 0, tick / 60);
 
-    camera.position.set(fx, 26, fz + 42);
-    camera.lookAt(fx, 2.5, fz - 10);
+    camera.position.set(fx, 55, fz + 16);
+    camera.lookAt(fx, 1, fz - 10);
 
-    keeper.position.set(s.x / 10, 0, s.z / 10 + 6);
+    keeper.position.set(s.x / 10, 0, s.z / 10);
+    marker.position.set(keeper.position.x, 2.25, keeper.position.z);
+    swing.visible = tick - swingStart < 24 && result(s) === 'guard';
+    if (swing.visible) swing.scale.setScalar(2 + 16 * ((tick - swingStart) / 23));
     const tracked = vehicles.get(s.selectedKey);
     if (tracked) {
       beacon.visible = true;
@@ -439,10 +455,10 @@ game.levels.add('harbor', (level) => {
       beacon.visible = false;
     }
 
-    const rx = activeRaiderX(tick);
-    raider.visible = rx !== null && s.hp > 0;
-    if (raider.visible && rx !== null) {
-      raider.position.set(rx, 2.6 + 0.5 * Math.sin(tick / 8), 8);
+    const raid = currentRaid(tick);
+    raider.visible = raid !== null;
+    if (raid) {
+      raider.position.set(raid.x, 3.6 - raid.progress * 1.8, raid.z);
       raider.rotation.y = tick * 0.05;
     }
 
@@ -453,7 +469,22 @@ game.levels.add('harbor', (level) => {
       return;
     }
     const { manifest: m, liveRoute: route, orderStatus: order } = selection();
-    const status = s.ignited ? 'LIT' : cargo.stock(LIGHTHOUSE.id) ? 'OIL IN' : 'GUARD';
+    const outcome = result(s);
+    const lit = cargo.stock(LIGHTHOUSE.id) > 0;
+    const status =
+      outcome === 'won' ? 'WON' : outcome === 'lost' ? 'LOST' : lit ? 'OIL IN' : 'GUARD';
+    const warning =
+      outcome !== 'guard'
+        ? 'R RESTART'
+        : raid
+          ? `RAID ${raid.wave}  ${raid.direction} ${Math.ceil(raid.distance)}M  ${Math.ceil(raid.remaining / 60)}S  ${cooldown(s, tick) ? 'COOLING' : raid.inRange ? 'F STRIKE' : 'MOVE CLOSER'}`
+          : tick - savedAt < 120
+            ? 'SAVED'
+            : lit
+              ? distanceToLight() <= 22
+                ? 'E LIGHT THE BEACON'
+                : `GO EAST  LIGHTHOUSE ${Math.ceil(distanceToLight())}M`
+              : 'GUARD OIL  F STRIKE  E LIGHT AT EAST PIER';
     const eta = route.blocked
       ? 'BLOCKED'
       : `${Math.ceil(route.remainingMeters!)}M  ETA ${Math.ceil(route.etaSec!)}S`;
@@ -466,6 +497,7 @@ game.levels.add('harbor', (level) => {
       `${m.origin} ${m.originNode} > ${m.destination} ${m.destinationNode}`,
       `${receipt}  STOCK ${order.destinationStock}  ${s.tracking ? 'TRACK' : 'FREE'}`,
       `${eta}  ${routeLabel} ${route.routeNodes.join('-')}  ${action}`,
+      warning,
     ];
     const nextKey = lines.join('|');
     if (hudKey !== nextKey) {
@@ -474,7 +506,7 @@ game.levels.add('harbor', (level) => {
       hud.text(lines[0], 10, 6, { color: 0xfff5e0, scale: 2 });
       lines.slice(1).forEach((line, i) =>
         hud.text(line, 10, 26 + i * 12, {
-          color: i === 0 ? 0xffc864 : 0xa9d9ed,
+          color: i === 4 ? (raid ? 0xff7763 : 0x83eed8) : i === 0 ? 0xffc864 : 0xa9d9ed,
           scale: 1,
         }),
       );
@@ -490,6 +522,10 @@ game.levels.add('harbor', (level) => {
       totalAgents: TOTAL_AGENTS,
       focus: [fx, fz],
       state: { ...s },
+      result: result(s),
+      raid: currentRaid(vehicles.stats.tick),
+      strikeCooldown: cooldown(s, vehicles.stats.tick),
+      distanceToLight: distanceToLight(),
       ...selected,
       selectedManifest: selected.manifest,
       closed,
@@ -527,14 +563,18 @@ game.levels.add('harbor', (level) => {
       game.levels.go('harbor');
       return;
     }
+    if (result(s) !== 'guard') return;
     if (input.pressed('bridge')) s.bridgeClosed = !s.bridgeClosed;
     if (input.pressed('blockAll')) s.allBlocked = !s.allBlocked;
     if (input.pressed('track')) s.tracking = !s.tracking;
 
     const [ax, az] = input.axis();
     if (ax !== 0 || az !== 0) {
-      s.x = T.MathUtils.clamp(s.x + Math.round(ax * 14), -1400, 1400);
-      s.z = T.MathUtils.clamp(s.z + Math.round(az * 14), -1400, 1400);
+      // Slide along the quays and avenues instead of walking through warehouses.
+      const x = T.MathUtils.clamp(s.x + Math.round(ax * 14), -1400, 1400);
+      const z = T.MathUtils.clamp(s.z + Math.round(az * 14), -1400, 1400);
+      if (walkable(x, s.z)) s.x = x;
+      if (walkable(s.x, z)) s.z = z;
     }
 
     const [fx, fz] = focusPos();
@@ -558,26 +598,31 @@ game.levels.add('harbor', (level) => {
 
     cargo.observeNetwork(vehicles);
 
-    // Real 3D Raycaster vehicle selection
-    if (input.pressed('pick')) {
-      const hit = pickNearestVisibleVehicleByRay();
-      if (hit) {
-        s.selectedKey = hit;
-        s.pickCount++;
-      }
+    const hit = pendingPick ?? (input.pressed('pick') ? pickNearestVisibleVehicleByRay() : null);
+    pendingPick = null;
+    if (hit) {
+      s.selectedKey = hit;
+      s.pickCount++;
     }
 
-    // Raider defense
-    if (input.pressed('strike') && activeRaiderX(tick) !== null) {
-      s.repelled = Math.floor(tick / 600);
+    defend(s, tick, input.pressed('strike'));
+    if (s.lastStrikeTick === tick) {
+      swingStart = tick;
+      swing.position.set(s.x / 10, 1.85, s.z / 10);
     }
-
-    // East Lighthouse ignition — STRICTLY gated on real lamp-oil delivery arrival!
-    if (input.pressed('ignite') && cargo.stock(LIGHTHOUSE.id) > 0 && s.ignited === 0 && s.hp > 0) {
+    if (
+      input.pressed('ignite') &&
+      result(s) === 'guard' &&
+      distanceToLight() <= 22 &&
+      cargo.stock(LIGHTHOUSE.id) > 0 &&
+      cargo.arrival(oilOrder) !== undefined
+    ) {
       s.ignited = tick;
     }
-
-    if (input.pressed('save')) game.save();
+    if (input.pressed('save') && result(s) === 'guard') {
+      game.save();
+      savedAt = tick;
+    }
     present();
   });
 

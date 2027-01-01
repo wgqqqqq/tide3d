@@ -113,7 +113,7 @@ const tap = (action, tick, until = tick + 1) => [
   { tick, action, pressed: true },
   { tick: until, action, pressed: false },
 ];
-const saveSlot = 'tide-harbor.v2';
+const saveSlot = 'tide-harbor.v3';
 const east = 'east-lighthouse';
 const bridges = [1, 5, 9, 13, 17];
 const nodes = {
@@ -188,6 +188,10 @@ function compareResumed(reference, resumed) {
   for (const key of [
     'tick',
     'state',
+    'result',
+    'raid',
+    'strikeCooldown',
+    'distanceToLight',
     'selectedPose',
     'manifest',
     'liveRoute',
@@ -346,16 +350,66 @@ for (const host of ['macos', 'web']) {
   assert.ok(returned.selectedPose.trips >= 1);
   compareResumed(delivered, returned);
 
+  const terminalInput = (tick) =>
+    ['pick', 'track', 'bridge', 'blockAll', 'divert', 'ignite', 'strike', 'save', 'right'].flatMap(
+      (action) => tap(action, tick),
+    );
   const mission = [
     ...tap('bridge', 40),
     ...tap('right', 120, 304),
     ...tap('ignite', 560),
-    ...tap('strike', 620),
+    ...tap('left', 580, 672),
+    ...tap('strike', 655), // miss, still too far
+    ...tap('strike', 678), // near, one tick before ready
+    ...tap('strike', 679),
+    ...tap('strike', 710), // a second swing cannot farm the same wave
+    ...tap('right', 720, 812),
     ...tap('save', 1000),
     ...tap('ignite', 2740),
+    ...terminalInput(2750),
   ];
-  const full = await play('harbor-lit', mission, 2800, [39, 40, 560, 1000, 2800], { stride: 20 });
-  const [open, closed, early, middle, end] = full.checkpoints;
+  const full = await play(
+    'harbor-lit',
+    mission,
+    2800,
+    [39, 40, 539, 540, 560, 655, 678, 679, 710, 899, 1000, 2740, 2800],
+    { stride: 20, shots: [540, 660, 700, 1800] },
+  );
+  const [
+    open,
+    closed,
+    quiet,
+    warning,
+    early,
+    far,
+    cooling,
+    hit,
+    repeat,
+    safe,
+    middle,
+    victory,
+    end,
+  ] = full.checkpoints;
+  assert.equal(quiet.raid, null);
+  assert.equal(warning.raid.remaining, 360);
+  assert.equal(warning.raid.wave, 1);
+  assert.ok(far.raid.distance > 18 && far.raid.remaining > 0);
+  assert.equal(far.state.repelled, 0);
+  assert.equal(far.strikeCooldown, 24);
+  assert.ok(cooling.raid.distance <= 18);
+  assert.equal(cooling.strikeCooldown, 1);
+  assert.equal(cooling.state.repelled, 0);
+  assert.equal(hit.state.repelled, 1);
+  assert.equal(hit.raid, null);
+  assert.equal(hit.state.lastStrikeTick, 679);
+  assert.equal(repeat.state.repelled, 1);
+  assert.equal(safe.state.hp, 3);
+  assert.equal(victory.result, 'won');
+  assert.equal(end.state.hp, 1);
+  assert.equal(end.tick, 2740);
+  assert.ok(end.distanceToLight <= 22);
+  compareResumed(victory, end);
+  assert.equal(checkpoint(full.profile.saveText).state.ignited, 0, 'no saves after game over');
   assert.deepEqual(open.closed, []);
   assert.deepEqual(closed.closed, [9]);
   assert.ok(closed.rerouted > open.rerouted);
@@ -378,11 +432,13 @@ for (const host of ['macos', 'web']) {
 
   const blocked = await play(
     'blockade',
-    [...tap('blockAll', 10), ...tap('right', 120, 304), ...tap('ignite', 2740)],
+    [...tap('blockAll', 10), ...tap('right', 120, 304), ...tap('ignite', 1800)],
     2800,
-    [10, 2800],
+    [10, 1800, 2800],
     { stride: 20 },
   );
+  assert.equal(blocked.checkpoints[1].result, 'guard');
+  assert.ok(blocked.checkpoints[1].distanceToLight <= 22);
   for (const c of blocked.checkpoints) {
     assert.equal(c.state.bridgeClosed, false);
     assert.deepEqual(c.visibleGates, bridges);
@@ -405,10 +461,87 @@ for (const host of ['macos', 'web']) {
   assert.ok(direct.arrival > 140 && direct.arrival < end.arrival);
   assert.equal(direct.stock, 1);
 
+  // No inputs at all until the third missed attack. Orders continue off screen.
+  const idle = await play(
+    'idle',
+    [...terminalInput(2701), ...tap('restart', 2850)],
+    2900,
+    [898, 899, 900, 1799, 2698, 2699, 2800, 2900],
+    { stride: 20, shots: [880, 2700] },
+  );
+  const [lastChance, missed, next, second, danger, lost, frozen, fresh] = idle.checkpoints;
+  assert.deepEqual(
+    idle.checkpoints.slice(0, 6).map((c) => c.state.hp),
+    [3, 2, 2, 1, 1, 0],
+  );
+  assert.equal(lastChance.raid.remaining, 2);
+  assert.equal(missed.raid, null);
+  assert.equal(next.raid, null);
+  assert.equal(second.state.repelled, 0);
+  assert.equal(danger.result, 'guard');
+  assert.equal(lost.result, 'lost');
+  assert.equal(lost.tick, 2699);
+  assert.equal(lost.state.x, -1280);
+  assert.equal(lost.stock, 1);
+  assert.equal(lost.state.ignited, 0);
+  compareResumed(lost, frozen);
+  assert.equal(fresh.result, 'guard');
+  assert.equal(fresh.state.hp, 3);
+  assert.ok(fresh.tick > 0 && fresh.tick <= 50);
+  assert.equal(fresh.stock, 0);
+  assert.equal(fresh.arrival, null);
+
+  // Isolate the position check: the same oil is already available for all
+  // three attempts. Stop just outside the radius, then take two more steps.
+  const approach = await play(
+    'east-approach',
+    [
+      ...tap('ignite', 1400),
+      ...tap('right', 1500, 1669),
+      ...tap('ignite', 1666),
+      ...tap('ignite', 1668),
+    ],
+    1700,
+    [1400, 1666, 1668],
+    { stride: 10, shots: [1400] },
+  );
+  const [remote, outside, inside] = approach.checkpoints;
+  assert.deepEqual([remote.stock, remote.state.x, remote.result], [1, -1280, 'guard']);
+  assert.equal(remote.state.ignited, 0);
+  assert.ok(outside.distanceToLight > 22 && outside.distanceToLight < 23);
+  assert.equal(outside.state.ignited, 0);
+  assert.ok(inside.distanceToLight <= 22);
+  assert.equal(inside.state.ignited, 1668);
+  assert.equal(inside.result, 'won');
+
+  const lethal = await play(
+    'lost',
+    [...tap('right', 120, 304), ...tap('ignite', 2699), ...tap('ignite', 2720)],
+    2740,
+    [2698, 2699, 2740],
+    { stride: 20 },
+  );
+  const [atLight, killed, tooLate] = lethal.checkpoints;
+  assert.ok(atLight.distanceToLight <= 22 && atLight.stock === 1 && atLight.state.hp === 1);
+  assert.deepEqual([killed.result, killed.state.hp, killed.state.ignited], ['lost', 0, 0]);
+  compareResumed(killed, tooLate);
+
   const results = (report.hosts[host] = {
     backend: full.profile.backend,
     totalAgents: init.totalAgents,
     buildings: init.city.totalBuildings,
+    defense: {
+      missedHealth: [lastChance, missed, second, lost].map((c) => c.state.hp),
+      farHitCount: far.state.repelled,
+      cooldownHitCount: cooling.state.repelled,
+      repelled: hit.state.repelled,
+      westIgnition: remote.state.ignited,
+      nearIgnition: inside.state.ignited,
+      victory: end.result,
+      defeat: lost.result,
+      lostTick: lost.tick,
+      restart: fresh.result,
+    },
     orders: init.fleet.length,
     rerouted: end.rerouted,
     arrivalTick: end.arrival,
@@ -480,6 +613,8 @@ for (const key of [
   'rerouted',
   'stock',
   'pickedVehicle',
+  'defense',
+  'blockedGates',
 ])
   assert.deepEqual(macos[key], web[key], key);
 for (const key of ['arrival', 'stockBefore', 'stockAfter', 'finalStock', 'restoredStock'])
