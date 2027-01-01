@@ -31,7 +31,9 @@ jobs:
       - run: RUSTUP_TOOLCHAIN=stable sh tools/check-mobile.sh
       - run: cargo +stable fmt --manifest-path bench/Cargo.toml -- --check
       - run: cargo +stable check --locked --manifest-path bench/Cargo.toml
-      - run: |
-          for file in examples/web/*.js tools/*.mjs bench/*.mjs; do
+      - name: Verify Beta-1 SDK contract and JS syntax
+        run: |
+          node tools/three/sdk-contract.mjs
+          for file in examples/web/*.js tools/*.mjs tools/three/*.mjs tools/three/reference/*.mjs bench/*.mjs; do
             node --check "$file"
           done
