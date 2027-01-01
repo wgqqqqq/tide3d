@@ -1,0 +1,65 @@
+name: Harbor Windows
+on:
+  push:
+    branches: [wgq/harbor-device-lab]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            rust: x86_64-pc-windows-msvc
+            node: x64
+          - os: windows-11-arm
+            rust: aarch64-pc-windows-msvc
+            node: arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: stable-${{ matrix.rust }}
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.x'
+          architecture: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Verify host and install the locked build inputs
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc -vV
+          if ((rustc -vV) -notcontains "host: ${{ matrix.rust }}") { throw 'Wrong Rust host' }
+          node -e "require('node:assert/strict').equal(process.arch, '${{ matrix.node }}')"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci --prefix tools/three/native --no-fund --no-audit
+      - name: Test the native world
+        run: cargo test --locked -p tide3d-world --lib
+      - name: Build the native player and replay host
+        run: cargo build --release --locked -p tide3d-js --bin tide-view --bin tide-agent
+      - name: Package the interactive desktop game
+        run: node tools/three/native/game.mjs build examples/tide-harbor/main.ts --platform desktop
+      - name: Verify the 1600-step mission and saved orders
+        run: node tools/three/reference/beta4-harbor-desktop.mjs logic
+      - name: Render and check seven offscreen frames
+        run: node tools/three/reference/beta4-harbor-desktop.mjs render
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harbor-${{ matrix.node }}
+          retention-days: 3
+          if-no-files-found: warn
+          path: |
+            target/beta-4/desktop/*.json
+            target/beta-4/desktop/*.png
+            target/games/tide-harbor-*/tide-view.exe
+            target/games/tide-harbor-*/game.js
+            target/games/tide-harbor-*/THREE-LICENSE.txt
+            target/games/tide-harbor-*/asset-manifest.json
+            target/games/tide-harbor-*/assets/

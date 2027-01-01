@@ -43,8 +43,10 @@ export function build(entry) {
   });
 }
 
-async function native(bundle, config) {
-  if (process.platform !== 'darwin') throw Error('The macos host requires macOS');
+async function native(bundle, config, host) {
+  const windows = host === 'windows';
+  if (windows ? process.platform !== 'win32' : host !== 'macos' || process.platform !== 'darwin')
+    throw Error('Cannot run ' + host + ' on ' + process.platform);
   const target = resolve(process.env.CARGO_TARGET_DIR || 'target');
   execFileSync(
     process.env.CARGO || 'cargo',
@@ -68,7 +70,8 @@ async function native(bundle, config) {
   try {
     await writeFile(join(dir, 'bundle.js'), bundle);
     await writeFile(join(dir, 'request.json'), JSON.stringify(config));
-    execFileSync(join(target, 'release/tide-agent'), [dir], {
+    const agent = windows ? 'tide-agent.exe' : 'tide-agent';
+    execFileSync(join(target, 'release', agent), [dir], {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     const result = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));
@@ -120,7 +123,7 @@ export async function run({ bundle, host, ...config }) {
   if (host === 'web') {
     const { web } = await import('./web.mjs');
     result = await web(bundle, config);
-  } else result = await native(bundle, config);
+  } else result = await native(bundle, config, host);
   const p = result.profile;
   if (config.frameTape) {
     // These belong to the untimed JS capture. Never attribute them to the player.
