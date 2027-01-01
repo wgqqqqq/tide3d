@@ -72,7 +72,7 @@ async function native(bundle, config, host) {
     await writeFile(join(dir, 'request.json'), JSON.stringify(config));
     const agent = windows ? 'tide-agent.exe' : 'tide-agent';
     execFileSync(join(target, 'release', agent), [dir], {
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'ignore', process.env.TIDE_GPU_PROGRESS ? 'inherit' : 'pipe'],
     });
     const result = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));
     if (config.sampleFrames) {

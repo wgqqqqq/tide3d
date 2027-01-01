@@ -14,13 +14,16 @@ jobs:
           - os: windows-2025
             rust: x86_64-pc-windows-msvc
             node: x64
+            stream: auto
           - os: windows-11-arm
             rust: aarch64-pc-windows-msvc
             node: arm64
+            stream: dense
     runs-on: ${{ matrix.os }}
     env:
       RUSTUP_TOOLCHAIN: stable-${{ matrix.rust }}
       CARGO_INCREMENTAL: '0'
+      TIDE_INSTANCE_STREAM: ${{ matrix.stream }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -46,10 +49,29 @@ jobs:
       - name: Package the interactive desktop game
         run: node tools/three/native/game.mjs build examples/tide-harbor/main.ts --platform desktop
       - name: Verify the 1600-step mission and saved orders
+        id: logic
         run: node tools/three/reference/beta4-harbor-desktop.mjs logic
+      - name: Open the packaged game in a native window for three frames
+        timeout-minutes: 4
+        env:
+          TIDE_VIEW_SIZE: 640x400
+          TIDE_FRAME_LIMIT: '3'
+        run: |
+          $game = @(Get-ChildItem target/games/tide-harbor-*/tide-view.exe)
+          if ($game.Count -ne 1) { throw 'Expected one packaged game' }
+          Push-Location $game[0].DirectoryName
+          $summary = (& .\tide-view.exe .\game.js) -join "`n"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          $summary
+          if ($summary -notmatch '640x400 / [1-9]\d* draws / [1-9]\d* instances') { throw 'No scene' }
+          $summary | Set-Content target/beta-4/desktop/window.txt
       - name: Render and check seven offscreen frames
+        if: "!cancelled() && steps.logic.outcome == 'success'"
+        env:
+          TIDE_GPU_PROGRESS: '1'
         run: node tools/three/reference/beta4-harbor-desktop.mjs render
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: harbor-${{ matrix.node }}
@@ -58,6 +80,7 @@ jobs:
           path: |
             target/beta-4/desktop/*.json
             target/beta-4/desktop/*.png
+            target/beta-4/desktop/window.txt
             target/games/tide-harbor-*/tide-view.exe
             target/games/tide-harbor-*/game.js
             target/games/tide-harbor-*/THREE-LICENSE.txt

@@ -104,6 +104,7 @@ const report = {
   host,
   arch: process.arch,
   mode,
+  instanceStream: headless ? null : (process.env.TIDE_INSTANCE_STREAM ?? 'auto'),
   buildId,
   adapter: profile.adapter,
   backend: profile.backend,

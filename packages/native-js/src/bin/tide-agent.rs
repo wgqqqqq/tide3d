@@ -64,6 +64,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             required_features,
             ..Default::default()
         }))?;
+        let progress = env::var_os("TIDE_GPU_PROGRESS").is_some();
+        if progress {
+            eprintln!("Graphics adapter: {:?}", device.adapter_info());
+            device.set_device_lost_callback(|reason, message| {
+                eprintln!("Graphics device lost ({reason:?}): {message}");
+            });
+        }
         let target = device.create_texture(&gpu::TextureDescriptor {
             label: Some("Agent capture"),
             size: SIZE,
@@ -151,6 +158,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let origin = Instant::now();
         let mut deadline = origin;
         for index in 0..count {
+            if progress {
+                eprintln!("Drawing frame {} of {count}", index + 1);
+            }
             if paced && index > 0 {
                 thread::sleep(deadline.saturating_duration_since(Instant::now()));
             }
