@@ -3,8 +3,32 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { analyze } from './soak-report.mjs';
 import { presentation, displayFailure } from './display.mjs';
+
+// Arm the read-only collector before the user starts the packaged game.
+// A session file persists after exit. Its contents may also be updated
+// frequently by a previous process, so only a new launch can start a run.
+export async function waitForLaunch(read, since, ready, now = Date.now, pause = delay) {
+  function readIfPresent() {
+    try {
+      return read();
+    } catch {
+      // devicectl reports a missing session file as a failed copy on first boot.
+      return null;
+    }
+  }
+  const previous = readIfPresent()?.launchUnixMs;
+  const deadline = now() + 120000;
+  ready();
+  while (now() < deadline) {
+    await pause(350);
+    const session = readIfPresent();
+    if (session?.launchUnixMs >= since && session.launchUnixMs !== previous) return session;
+  }
+  throw Error('No new readable game session. Check app access, launch time and device clock.');
+}
 
 export async function checkRecording(platform, virtual, digest, read) {
   const { displayError, ...recorded } = await read('report');

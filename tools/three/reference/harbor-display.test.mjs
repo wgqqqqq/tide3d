@@ -6,6 +6,7 @@ import {
   latency,
   mergeHistory,
   metalReport,
+  trackLayer,
 } from './harbor/display.mjs';
 
 const layer = 'VRI-dev.tide3d.soak/android.app.NativeActivity#424';
@@ -47,6 +48,35 @@ test('SurfaceFlinger uses actual presentation, discards pending entries and requ
   assert.throws(() => latency(dump(7, 6)), /Unordered/);
   assert.throws(() => latency(dump(0, pending)));
   assert.throws(() => latency('15\ninvalid'));
+});
+
+test('early layer registration can lag the first submission, lost history cannot be retried', () => {
+  let registered = false;
+  let frames = dump(0);
+  const screen = trackLayer(launch, (arg) =>
+    arg === '--list' ? (registered ? layer : '') : frames,
+  );
+  screen.poll();
+  registered = true;
+  screen.poll();
+  assert.equal(screen.trace.polls, 0);
+  assert.equal(screen.trace.error, undefined);
+  frames = dump(1, 2);
+  screen.poll();
+  frames = dump(2, 3);
+  screen.poll();
+  assert.deepEqual(screen.trace.stampsNs, ['1', '2', '3']);
+  frames = dump(4, 5);
+  screen.poll();
+  assert.match(screen.trace.error, /Lost SurfaceFlinger history/);
+  frames = dump(3, 4, 5);
+  screen.poll();
+  assert.equal(screen.trace.polls, 2);
+  assert.equal(screen.complete(), false);
+  const missing = trackLayer(launch, () => 'unrelated activity');
+  for (let i = 0; i < 10; i++) missing.poll();
+  assert.match(missing.trace.error, /unique SurfaceFlinger layer/);
+  assert.equal(missing.trace.polls, 0);
 });
 
 test('separate twenty-minute presentation windows preserve time gaps and long uptimes', () => {

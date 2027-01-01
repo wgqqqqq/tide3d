@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyze, checkProgress, checkSession, intervals } from './harbor/soak-report.mjs';
-import { checkRecording } from './harbor/soak-check.mjs';
+import { checkRecording, waitForLaunch } from './harbor/soak-check.mjs';
 import { metalReport } from './harbor/display.mjs';
 
 const since = 1798831400000;
@@ -82,6 +82,36 @@ function capture() {
     minutes: Array.from({ length: 20 }, (_, i) => minute(i + 1)),
   };
 }
+
+test('pre-armed collection ignores missing, stale and still-running previous sessions', async () => {
+  const first = minute(1);
+  const previous = { ...first, launchUnixMs: since + 1 };
+  const stale = { ...first, launchUnixMs: since - 1 };
+  async function collect(rows) {
+    let ready = false;
+    let now = since;
+    return waitForLaunch(
+      () => {
+        const row = rows.shift();
+        if (!row) throw Error('Not yet readable');
+        return row;
+      },
+      since,
+      () => {
+        ready = true;
+      },
+      () => now,
+      async (ms) => {
+        assert.ok(ready && ms > 0);
+        now += rows.length ? ms : 120000;
+      },
+    );
+  }
+  assert.equal(await collect([null, null, stale, first]), first);
+  assert.equal(await collect([previous, { ...previous, presentCalls: 10 }, first]), first);
+  await assert.rejects(collect([null, stale]), /No new readable game session/);
+  await assert.rejects(collect([previous, previous]), /No new readable game session/);
+});
 
 test('the offline check rebuilds the measurements and rejects relabelled or edited reports', async () => {
   const data = capture();

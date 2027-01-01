@@ -10,7 +10,7 @@ import { batterySample, discover, select, readAppFile } from '../../compare/devi
 import { prepare, buildMobile } from './harbor/soak-build.mjs';
 import { analyze, checkProgress, checkSession, intervals } from './harbor/soak-report.mjs';
 import { androidScreen, presentation, displayFailure } from './harbor/display.mjs';
-import { checkPair } from './harbor/soak-check.mjs';
+import { checkPair, waitForLaunch } from './harbor/soak-check.mjs';
 import { progressKey } from './harbor/soak.js';
 
 const {
@@ -22,9 +22,15 @@ const {
     simulator: { type: 'boolean' },
     device: { type: 'string' },
     since: { type: 'string' },
+    wait: { type: 'boolean' },
   },
 });
 const virtual = !!values.simulator;
+if (values.wait)
+  assert.ok(
+    command === 'collect' && values.since === undefined,
+    'Use collect with --wait or --since',
+  );
 if (command === 'check') {
   assert.ok(
     platform && extra.length === 1 && !values.since && !values.device,
@@ -37,7 +43,7 @@ assert.ok(
   !extra.length &&
     ['build', 'run', 'collect'].includes(command) &&
     ['ios', 'android'].includes(platform),
-  'Expected build|run|collect ios|android [--simulator] [--device ID] [--since Unix-ms]',
+  'Expected build|run|collect ios|android [--simulator] [--device ID] [--wait|--since Unix-ms]',
 );
 if (process.platform === 'darwin')
   process.env.DEVELOPER_DIR ||= '/Applications/Xcode.app/Contents/Developer';
@@ -60,10 +66,10 @@ if (command === 'build') {
   if (command === 'run') {
     assert.ok(virtual && !values.since, 'Use build and collect for signed physical packages');
     process.env[platform === 'ios' ? 'SIM' : 'ANDROID_SERIAL'] = id;
-  } else
+  } else if (!values.wait)
     assert.ok(
       Number.isSafeInteger(+values.since) && +values.since > 0,
-      'Provide --since from before the launch in Unix ms',
+      'Use --wait before launch or --since with the pre-launch time in Unix ms',
     );
   const { js, buildId } = await prepare();
   const since = values.since ? +values.since : Date.now();
@@ -78,10 +84,15 @@ async function collect(target, digest, since) {
     assert.ok(bytes?.length, 'Missing file ' + file);
     return JSON.parse(bytes);
   };
-  const initial = read('game-session.json');
+  const readSession = () => read('game-session.json');
+  const initial = values.wait
+    ? await waitForLaunch(readSession, since, () =>
+        console.log(`Ready. Launch ${app} on the selected ${platform} device within two minutes.`),
+      )
+    : readSession();
   const launch = initial.launchUnixMs;
   assert.ok(
-    launch >= since && initial.gameSha256 === digest,
+    Number.isSafeInteger(launch) && launch >= since && initial.gameSha256 === digest,
     'Old session, wrong bundle or device clock',
   );
   const dir = resolve('target/beta-4/mobile', platform + '-' + target.kind, String(launch));
@@ -131,7 +142,7 @@ async function collect(target, digest, since) {
   sampleAndroid();
   console.log('Watching', platform, target.kind, device.model, launch, 'in', dir);
   for (;;) {
-    const session = read('game-session.json');
+    const session = readSession();
     assert.equal(session.launchUnixMs, launch, 'Relaunched during capture');
     assert.equal(session.gameSha256, digest);
     assert.ok(session.timeline && session.timeline.minutes >= minutes.length, 'Missing timeline');
@@ -208,7 +219,7 @@ async function collect(target, digest, since) {
       );
     }
   }
-  assert.equal(read('game-session.json').launchUnixMs, launch);
+  assert.equal(readSession().launchUnixMs, launch);
   const report = analyze({ device, minutes, progress, digest, since, virtual, external });
   if (screen || metal) {
     const trace = screen?.trace ??

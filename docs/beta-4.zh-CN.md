@@ -127,7 +127,11 @@ TIDE_GAME_SAMPLE=1 node tools/three/native/game.mjs build examples/tide-harbor/m
 SIM="$SIM" node tools/three/reference/beta4-harbor-mobile.mjs run ios --simulator
 ANDROID_SERIAL="$ANDROID_SERIAL" node tools/three/reference/beta4-harbor-mobile.mjs run android --simulator
 
-# 读取已签名、安装并启动的物理设备专包。SINCE 是启动前的 Unix 毫秒值
+# 真机专包签名安装后，先开采集器，看到 Ready 再启动对应应用
+node tools/three/reference/beta4-harbor-mobile.mjs collect ios --device "$IOS_ID" --wait
+node tools/three/reference/beta4-harbor-mobile.mjs collect android --device "$ANDROID_ID" --wait
+
+# 若应用已运行，SINCE 为该次启动前的 Unix 毫秒值
 node tools/three/reference/beta4-harbor-mobile.mjs collect ios --device "$IOS_ID" --since "$SINCE"
 node tools/three/reference/beta4-harbor-mobile.mjs collect android --device "$ANDROID_ID" --since "$SINCE"
 
@@ -135,7 +139,9 @@ node tools/three/reference/beta4-harbor-mobile.mjs collect android --device "$AN
 node tools/three/reference/beta4-harbor-mobile.mjs check "$IOS_DIR" "$ANDROID_DIR"
 ```
 
-`--device` 采集只能读取匹配设备上的专包，不能触发安装。iOS 需开发签名、设备配对与可读取应用容器的开发环境。Android 需授权 ADB，APK 使用开发签名，内含 release Rust 库。每台设备启动前用 `node -p 'Date.now()'` 分别取得 `SINCE`，并在启动后尽快开始收集，以便同步记录 Android 外部样本。报告目录为 `target/beta-4/mobile/<平台>-<类别>/<启动毫秒>/`。保留 `game-minute-1.json` 到 `game-minute-20.json`、`progress.json`、`external.json` 和 `report.json`。两种物理设备及 Android 模拟器另存 `display.json` 或 `display-partial.json`。iOS 设备端的 `game-display-probe.json` 仅含启动诊断，采集器只接受本次启动生成的 `game-display.json`。
+`--device` 采集只读取匹配设备上的专包。iOS 需开发签名、设备配对与可读取应用容器的开发环境。Android 需授权 ADB，APK 使用开发签名，内含 release Rust 库。先校准设备和采集电脑的系统时间。`--wait` 读取上一次启动编号，最多等待两分钟，只接受采集开始后的新进程。Android 图层注册可能晚于第一次宿主提交，首次拿到有效历史前最多尝试 8 次。一旦采样开始，断档就判显示记录不完整。若用 `--since`，在每台设备启动前分别用 `node -p 'Date.now()'` 取得 `SINCE`。Android 环形缓冲保留的时间很短，过晚启动采集器无法恢复完整的显示记录。
+
+报告目录为 `target/beta-4/mobile/<平台>-<类别>/<启动毫秒>/`。保留 `game-minute-1.json` 到 `game-minute-20.json`、`progress.json`、`external.json` 和 `report.json`。两种物理设备及 Android 模拟器另存 `display.json` 或 `display-partial.json`。iOS 设备端的 `game-display-probe.json` 仅含启动诊断，采集器只接受本次启动生成的 `game-display.json`。
 
 [双端复核](../tools/three/reference/harbor/soak-check.mjs)使用本地入口重新计算包摘要，从原始文件重算提交、游戏时钟和可用的显示统计，核对报告及设备类别。默认模式要求两台真机各有 20 分钟完整呈现数据。使用 `--simulator` 时只复核虚拟设备，允许没有呈现记录的宿主保留空值。命令退出成功只说明记录完整且相符。按[工程计划](engine-plan.zh-CN.md)单列 `mediumDisplay`，短边 720 的实际显示均值须至少 29.5 次/秒，P95 不超过 35 ms，超过 50 ms 的比例不超过 1%，无超过 100 ms 的停顿。任一项不达标则为 `false`，缺少完整的呈现记录则为空。该命令不验收高档画质、扬声器、外部试玩或功耗。
 

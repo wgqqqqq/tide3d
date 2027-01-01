@@ -80,13 +80,18 @@ export function mergeHistory(trace, dump) {
 }
 
 export function androidScreen(id, launchUnixMs) {
-  const trace = { source: 'SurfaceFlinger', launchUnixMs, stampsNs: [], periods: [], polls: 0 };
-  const dump = (...args) =>
+  return trackLayer(launchUnixMs, (...args) =>
     execFileSync('adb', ['-s', id, 'shell', 'dumpsys', 'SurfaceFlinger', ...args], {
       encoding: 'utf8',
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    }),
+  );
+}
+
+export function trackLayer(launchUnixMs, dump) {
+  const trace = { source: 'SurfaceFlinger', launchUnixMs, stampsNs: [], periods: [], polls: 0 };
+  let attempts = 0;
   function poll() {
     if (trace.error || complete()) return;
     try {
@@ -95,6 +100,12 @@ export function androidScreen(id, launchUnixMs) {
       // is allowlisted above, but valid SurfaceView names can contain (BLAST).
       mergeHistory(trace, dump('--latency', "'" + trace.layer + "'"));
     } catch (cause) {
+      // The first queue.present can precede both layer registration and
+      // the first completed presentation. Retry only before any sample.
+      if (!trace.polls && ++attempts < 8) {
+        delete trace.layer;
+        return;
+      }
       // Don't log serials or unrelated layer names on a failed command.
       trace.error =
         cause.code === 'ERR_ASSERTION'
