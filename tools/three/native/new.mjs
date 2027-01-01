@@ -32,7 +32,17 @@ await json(lang === 'ts' ? 'tsconfig.json' : 'jsconfig.json', {
     module: 'ESNext',
     moduleResolution: 'Bundler',
     strict: true,
+    skipLibCheck: true,
     noEmit: true,
+    paths: {
+      '@tide3d/three': [sdk + '/target/tide3d-three/index.d.ts'],
+      '@tide3d/three/webgpu': [sdk + '/target/tide3d-three/webgpu.d.ts'],
+      '@tide3d/engine': [sdk + '/packages/engine/index.d.ts'],
+      '@tide3d/engine/forge': [sdk + '/packages/engine/forge.d.ts'],
+      '@tide3d/engine/kits': [sdk + '/packages/engine/kits.d.ts'],
+      'three/*': [sdk + '/target/tide3d-three/node_modules/@types/three/*'],
+    },
+    types: [],
   },
   include: lang === 'ts' ? [entry, 'assets.d.ts'] : [entry],
 });

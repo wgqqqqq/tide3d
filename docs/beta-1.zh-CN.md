@@ -78,3 +78,18 @@
 | **`megacity-100m`**（10,000 建筑 / 1.1 亿源三角） | `50` draws / `201k` tris；Queue P50 **`16.46 ms`** | `50` draws / `201k` tris；Queue P50 **`11.30 ms`** | **`31.97 FPS`**（P50 `27.47` / P95 `67.29 ms`） | **`13.05 FPS`**（P50 `77.53` / P95 `97.23 ms`；零崩溃、零 OOM） |
 
 > 注：以上移动端结果为本机 Apple M4 宿主机上的 iOS Simulator 与 Android Emulator 实测，用于验证四端构建、打包、资产流送、Vulkan/Metal 渲染与零崩溃；两台**物理真机**上的 20 分钟触控、温升与功耗验收仍单独保留。
+
+---
+
+## 四、Beta-1 第三轮：`Key::External` GPU Meshlet 簇剔除与空目录零安装冷启验真
+
+### 1. 纯 Rust `Key::External` GPU Meshlet 簇剔除（`src/driven.rs`、`src/driven/clusters.rs`）
+- 此前 `clusters.rs` 仅支持内置 `Key::Shape` 与 `Key::Model`，遇到来自 `@tide3d/three` / Forge / GLB 的外部网格（`Key::External`）直接回退。
+- 本轮在 `upload_key_with_base` 中仅为高面外部网格（`≥ 256` 三角形且单级网格）预计算紧凑局部 `Meshlet::ordered` 簇表（小盒子/Quad 零内存开销），并为每个 `Batch` 维护递增 `revision`，在 `clusters::Cache::layout` 中以 `(Key, revision)` 作为失效键——替换同 ID 外部几何时自动重建 GPU Meshlet 缓冲，`remove_external` 立即释放。
+- **Apple M4 Metal 硬件实测**（`cargo test --locked --lib external_high_poly_mesh`）：上传 800 + 1,152 三角形外部网格后构建 26 个 GPU Meshlet 簇，未变帧零重建，替换高模后簇数正确递增，移除后残留批次数归落为 1；`cargo clippy --locked --lib -- -D warnings` 零告警，零 `unsafe`，零新增 Cargo 依赖。
+
+### 2. 空目录零 `npm install` 外部创作者冷启验真（`tools/three/native/new.mjs`、`tools/three/reference/beta1-clean-starter.mjs`）
+- 增强官方脚手架 `tools/three/native/new.mjs` 生成的 `tsconfig.json`，自动写入 `@tide3d/three`、`@tide3d/engine`、`@tide3d/engine/forge` 与 `@tide3d/engine/kits` 的类型路径映射，使外部创作者创建新项目后**无需 `npm install`** 即可直接获得严格 TypeScript 校验与编辑器补全。
+- 端到端门禁 `node tools/three/reference/beta1-clean-starter.mjs target/beta-1/clean-starter` 在全新空目录中脚手架生成并编写一个完整程序化 BC7 + `WorldPartition` + 存档关卡：
+  - **脚手架生成 + 严格 `tsc --noEmit` 耗时**：**`731.3 ms`**（0 引擎改动、0 平台分支）。
+  - **双端实测完全一致**：macOS Metal 与 Chrome WebGPU 均为 `11` draws / `3,640` tris（404 面波纹倒角筒仓 + `65,601 B` BC7 涂装钢归档），跨进程存档恢复严格一致。

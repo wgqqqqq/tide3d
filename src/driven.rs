@@ -263,9 +263,17 @@ struct Output {
     slot: u8,
 }
 
+pub(super) struct ExternalMeshletSource {
+    pub clusters: Vec<crate::meshlets::Meshlet>,
+    pub indices: Vec<u32>,
+}
+
+const EXTERNAL_MESHLET_MIN_TRIS: usize = 256;
+
 struct Batch {
     visible_for: Option<CullView>,
     key: Key,
+    revision: u64,
     texture: raster::BaseMap,
     surface: Option<gpu::BindGroup>,
     transmission: bool,
@@ -279,6 +287,7 @@ struct Batch {
     planar: Option<Box<planar::Stream>>,
     output: Option<Output>,
     data: Option<Allocation>,
+    meshlet_source: Option<ExternalMeshletSource>,
 }
 
 /// Submitted instance bytes and the amount of CPU input considered this frame.
@@ -597,6 +606,7 @@ pub type ColorLayer<'a> = dyn Fn(&mut gpu::RenderPass<'_>, bool) + 'a;
 /// One renderer per device and view. Reuse it across frames.
 pub struct DrivenRenderer {
     batches: Vec<Batch>,
+    next_revision: u64,
     released_batches: u64,
     released_geometry_bytes: u64,
     workload: OnceLock<Workload>,
@@ -630,6 +640,7 @@ impl DrivenRenderer {
         let compute = capable.then(|| Compute::new(device, &raster));
         Self {
             batches: Vec::new(),
+            next_revision: 1,
             released_batches: 0,
             released_geometry_bytes: 0,
             workload: OnceLock::new(),
@@ -1058,9 +1069,26 @@ impl DrivenRenderer {
                 &mut self.uploads.geometry,
             ));
         }
+        let meshlet_source = if matches!(key, Key::External(_))
+            && meshes.len() == 1
+            && high.indices.len() >= EXTERNAL_MESHLET_MIN_TRIS * 3
+        {
+            crate::meshlets::Meshlet::ordered(high)
+                .ok()
+                .filter(|parts| !parts.is_empty())
+                .map(|clusters| ExternalMeshletSource {
+                    clusters,
+                    indices: high.indices.clone(),
+                })
+        } else {
+            None
+        };
+        let revision = self.next_revision;
+        self.next_revision = self.next_revision.wrapping_add(1);
         let batch = Batch {
             visible_for: None,
             key,
+            revision,
             texture,
             surface: None,
             transmission: false,
@@ -1073,6 +1101,7 @@ impl DrivenRenderer {
             planar: None,
             output: None,
             data: None,
+            meshlet_source,
         };
         if let Some(slot) = self.batches.iter_mut().find(|b| b.key == key) {
             self.commands.clear();
