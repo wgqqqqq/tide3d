@@ -283,6 +283,7 @@ function compile(m, sample, webGLDepth) {
   if (!code.length || code.length - stageStart > 48 * 6) return null;
   const view = Object.create(m, { isNodeEffect: { value: false } });
   view.tideProgram = code;
+  view.tideReadsUV = code.some((op, i) => i % 6 === 0 && op === 1);
   view.tideOutputCount = (code.length - stageStart) / 6;
   view.requiresProgram = requiresProgram;
   if (m.colorNode) {

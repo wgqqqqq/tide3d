@@ -39,6 +39,7 @@ function fixture(m) {
   const backend = {
     upload(id, data, indices, w, h, image) {
       frame.base.push([...image]);
+      frame.vertices = [...data];
     },
     remove() {},
     sync(id, slot, parent, matrices, colors) {
@@ -798,5 +799,42 @@ test('standard vertex and lighting outputs share live registers and preserve geo
   m.positionNode = T.texture(m.map).rgb;
   assert.throws(() => draw(), /positionNode cannot sample/);
   assert.throws(() => new T.MeshBasicNodeMaterial({emissiveNode:T.vec3(1)}), /Unsupported/);
+  sync.dispose();
+});
+
+test('unlit vertex displacement shares the surface path and rejects fragment sampling', () => {
+  const step = T.uniform(0.25);
+  const material = new T.MeshBasicNodeMaterial({
+    positionNode: T.positionLocal.add(T.vec3(0, step, 0)),
+  });
+  const { draw, frame, sync } = fixture(material);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  const first = frame.view;
+  step.value = 0.5;
+  assert.equal(draw().geometryUploads, 0);
+  assert.notDeepEqual(frame.view, first);
+  assert.equal(material.clone().positionNode, material.positionNode);
+  material.map = pixel(90, 18, 28, 255);
+  material.positionNode = T.texture(material.map).rgb;
+  assert.throws(() => draw(), /positionNode cannot sample/);
+  sync.dispose();
+});
+
+test('procedural UV0 survives vertex color packing without a texture', () => {
+  const material = new T.MeshStandardNodeMaterial({
+    vertexColors: true,
+    positionNode: T.positionLocal.add(T.vec3(0, T.uv().x, 0)),
+  });
+  const { mesh, frame, draw, sync } = fixture(material);
+  mesh.geometry.setAttribute('color', new T.Float32BufferAttribute(Array(12).fill(0.5), 3));
+  const uv = mesh.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, -0.25, 0.75);
+  assert.equal(draw().nodeProgramMeshes, 1);
+  assert.deepEqual(frame.vertices.slice(6, 8), [-0.25, 0.75]);
+  assert.ok(Math.abs(frame.vertices[3]) >= 2.5);
+  assert.equal(draw().geometryUploads, 0);
+  material.positionNode = T.positionLocal;
+  assert.equal(draw().geometryUploads, 1);
+  assert.ok(Math.abs(frame.vertices[3]) < 2.5);
   sync.dispose();
 });

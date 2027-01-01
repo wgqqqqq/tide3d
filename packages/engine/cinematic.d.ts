@@ -77,6 +77,8 @@ export class DirectionalDepth {
   dispose(): void;
 }
 export interface VolumeSettings {
+  /** Allow a leading fog pass to borrow alpha for linear depth. Requires an opaque depth-writing scene. */
+  packDepth?: boolean;
   density: number;
   heightFalloff: number;
   anisotropy: number;
@@ -91,6 +93,7 @@ export interface VolumeSettings {
 export interface VolumetricFog extends VolumeSettings {}
 export class VolumetricFog extends CameraEffect {
   constructor(light: DirectionalLight, options?: Partial<VolumeSettings> & { shadowSize?: number });
+  packDepth: boolean;
   readonly depth: DirectionalDepth;
 }
 
