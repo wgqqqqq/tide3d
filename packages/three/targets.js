@@ -1,7 +1,7 @@
 // Choose the render path and collect visible meshes for an offscreen or
 // presentation pass. Resource ownership and command tables are renderer-local.
 import { instanceSource } from './instances.js';
-import { Visibility } from './visibility.js';
+import { Visibility, canCullObject } from './visibility.js';
 import { TransformSync } from './tree.js';
 import { renderClock } from './render-stats.js';
 import { Camera, Frustum, Matrix4, Object3D, Vector4 } from './three.core.js';
@@ -301,7 +301,7 @@ export class TargetPasses {
           'unsupported target material ' + m?.type,
         );
         if (!m.visible) return;
-        const cull = o.frustumCulled;
+        const cull = canCullObject(o);
         if (cull && !planes) {
           this.#frustum.setFromProjectionMatrix(this.#clip);
           planes = true;
@@ -323,7 +323,7 @@ export class TargetPasses {
           if (state === 2) {
             c.nativeCulled++;
             c.culled++;
-          } else if (!state && o.frustumCulled && !this.#frustum.intersectsObject(o)) {
+          } else if (!state && canCullObject(o) && !this.#frustum.intersectsObject(o)) {
             c.culled++;
           } else objects[kept++] = objects[i];
         }

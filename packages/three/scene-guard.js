@@ -649,11 +649,11 @@ export function sceneGuard(scene, transforms, shadows) {
             o.morphTargetInfluences === morphTargetInfluences &&
             o[instanceSource] === source,
         );
-      if (o.frustumCulled && !o.isInstancedMesh) {
+      if (o.frustumCulled && (!o.isInstancedMesh || (!source && o.boundingSphere != null))) {
         const sphere =
           o.boundingSphere === undefined ? o.geometry.boundingSphere : o.boundingSphere;
         watch(o, ['boundingSphere']);
-        watch(o.geometry, ['boundingSphere']);
+        if (!o.isInstancedMesh) watch(o.geometry, ['boundingSphere']);
         watch(sphere, ['center', 'radius']);
         watch(sphere?.center, xyz);
       }
