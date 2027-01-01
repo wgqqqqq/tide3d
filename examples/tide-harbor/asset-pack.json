@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "harbor-granite",
+      "kind": "texture",
+      "path": "assets/harbor-granite.png"
+    },
+    {
+      "id": "refinery-steel",
+      "kind": "texture",
+      "path": "assets/refinery-steel.png"
+    },
+    {
+      "id": "lighthouse-plaster",
+      "kind": "texture",
+      "path": "assets/lighthouse-plaster.png"
+    },
+    {
+      "id": "west-refinery",
+      "kind": "glb",
+      "path": "assets/west-refinery.glb",
+      "dependencies": ["harbor-granite", "refinery-steel"]
+    },
+    {
+      "id": "east-lighthouse",
+      "kind": "glb",
+      "path": "assets/east-lighthouse.glb",
+      "dependencies": ["harbor-granite", "lighthouse-plaster"]
+    }
+  ]
+}
