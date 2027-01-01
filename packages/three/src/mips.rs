@@ -163,6 +163,137 @@ pub fn uploaded(
     Ok((texture.create_view(&Default::default()), sampler))
 }
 
+pub const COMPRESSED_BC7: u32 = 1;
+pub const COMPRESSED_ASTC_4X4: u32 = 2;
+
+/// Upload a 4x4 block-compressed texture (BC7 or ASTC 4x4) directly to GPU VRAM,
+/// falling back transparently to CPU BC7 decode on adapters without BC support.
+#[allow(clippy::too_many_arguments)]
+pub fn uploaded_compressed(
+    device: &gpu::Device,
+    queue: &gpu::Queue,
+    width: u32,
+    height: u32,
+    format_code: u32,
+    srgb: bool,
+    flags: u32,
+    blocks: &[u8],
+) -> Result<(gpu::TextureView, gpu::Sampler, usize), String> {
+    if width == 0
+        || height == 0
+        || !width.is_multiple_of(4)
+        || !height.is_multiple_of(4)
+        || width.max(height) > device.limits().max_texture_dimension_2d
+    {
+        return Err("Compressed texture dimensions must be positive multiples of 4".into());
+    }
+    let expected = ((width / 4) as usize)
+        .checked_mul((height / 4) as usize)
+        .and_then(|n| n.checked_mul(16));
+    if expected != Some(blocks.len()) {
+        return Err("Compressed block buffer size mismatch".into());
+    }
+
+    let features = device.features();
+    let (format, payload): (gpu::TextureFormat, std::borrow::Cow<'_, [u8]>) = match format_code {
+        COMPRESSED_BC7 => {
+            if features.contains(gpu::Features::TEXTURE_COMPRESSION_BC) {
+                (
+                    if srgb {
+                        gpu::TextureFormat::Bc7RgbaUnormSrgb
+                    } else {
+                        gpu::TextureFormat::Bc7RgbaUnorm
+                    },
+                    std::borrow::Cow::Borrowed(blocks),
+                )
+            } else {
+                let decoded = tide3d::forge_ktx2::decode_bc7_mode6(blocks, width, height)
+                    .map_err(|e| e.to_owned())?;
+                (
+                    if srgb {
+                        gpu::TextureFormat::Rgba8UnormSrgb
+                    } else {
+                        gpu::TextureFormat::Rgba8Unorm
+                    },
+                    std::borrow::Cow::Owned(decoded),
+                )
+            }
+        }
+        COMPRESSED_ASTC_4X4 => {
+            if !features.contains(gpu::Features::TEXTURE_COMPRESSION_ASTC) {
+                return Err("Device does not support ASTC 4x4 textures".into());
+            }
+            (
+                gpu::TextureFormat::Astc {
+                    block: gpu::AstcBlock::B4x4,
+                    channel: if srgb {
+                        gpu::AstcChannel::UnormSrgb
+                    } else {
+                        gpu::AstcChannel::Unorm
+                    },
+                },
+                std::borrow::Cow::Borrowed(blocks),
+            )
+        }
+        _ => return Err(format!("Unsupported compressed format code {format_code}")),
+    };
+
+    let texture = device.create_texture_with_data(
+        queue,
+        &gpu::TextureDescriptor {
+            label: Some("Tide3D compressed texture"),
+            size: gpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: gpu::TextureDimension::D2,
+            format,
+            usage: gpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        gpu::util::TextureDataOrder::LayerMajor,
+        &payload,
+    );
+    let filter = |bit| {
+        if flags & bit != 0 {
+            gpu::FilterMode::Nearest
+        } else {
+            gpu::FilterMode::Linear
+        }
+    };
+    let address = |bit, mirror| {
+        if flags & mirror != 0 {
+            gpu::AddressMode::MirrorRepeat
+        } else if flags & bit != 0 {
+            gpu::AddressMode::Repeat
+        } else {
+            gpu::AddressMode::ClampToEdge
+        }
+    };
+    let anisotropy_clamp = 1 + ((flags >> 15) & 15) as u16;
+    let sampler = device.create_sampler(&gpu::SamplerDescriptor {
+        mag_filter: filter(8u32),
+        min_filter: filter(256u32),
+        mipmap_filter: if flags & 512 != 0 {
+            gpu::MipmapFilterMode::Nearest
+        } else {
+            gpu::MipmapFilterMode::Linear
+        },
+        address_mode_u: address(16u32, 8192u32),
+        address_mode_v: address(1024u32, 16384u32),
+        anisotropy_clamp,
+        ..Default::default()
+    });
+    Ok((
+        texture.create_view(&Default::default()),
+        sampler,
+        payload.len(),
+    ))
+}
+
 // A live revision already owns the source pixels in the renderer. Keep only
 // GPU handles for small single-level images; never retain a second pixel copy.
 #[derive(Clone)]

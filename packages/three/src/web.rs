@@ -505,6 +505,42 @@ impl Backend {
             .mip_base(id, width, height, flags, bytes)
             .map_err(error)
     }
+    pub fn compressed_formats(&self) -> u32 {
+        self.commands.read().compressed_formats()
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn compressed_base(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        format_code: u32,
+        srgb: bool,
+        flags: u32,
+        blocks: &[u8],
+    ) -> Result<(), JsValue> {
+        self.commands
+            .edit()
+            .compressed_base(id, width, height, format_code, srgb, flags, blocks)
+            .map_err(error)
+    }
+    pub fn compressed_pbr_image(
+        &mut self,
+        id: u32,
+        width: u32,
+        height: u32,
+        format_code: u32,
+        srgb: bool,
+        blocks: &[u8],
+    ) -> Result<(), JsValue> {
+        self.commands
+            .edit()
+            .compressed_pbr_image(id, width, height, format_code, srgb, blocks)
+            .map_err(error)
+    }
+    pub fn compressed_residency(&self) -> Vec<f64> {
+        self.commands.read().compressed_residency().to_vec()
+    }
     pub fn environment_retain(&mut self) -> Result<u32, JsValue> {
         self.commands.edit().environment_retain().map_err(error)
     }

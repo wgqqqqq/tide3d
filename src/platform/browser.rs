@@ -62,8 +62,12 @@ pub async fn open(canvas: HtmlCanvasElement) -> Result<Surface, JsValue> {
     } else {
         format!("WebGPU · {}", info.name)
     };
+    let required_features = crate::driven::optional_features(&adapter);
     let (device, queue) = adapter
-        .request_device(&Default::default())
+        .request_device(&gpu::DeviceDescriptor {
+            required_features,
+            ..Default::default()
+        })
         .await
         .map_err(|e| error(format!("Could not open the WebGPU device: {e}")))?;
 

@@ -946,6 +946,51 @@ function buildMaterialFromPreset(preset, options = {}) {
       ? makeTexture(maps.coat, maps.size, { srgb: false, repeat })
       : null;
 
+    if (bakedHit?.bc7Planes) {
+      mapTex.userData = {
+        ...mapTex.userData,
+        tideCompressed: {
+          codec: 'bc7',
+          blocks: bakedHit.bc7Planes[0],
+          width: maps.size,
+          height: maps.size,
+          srgb: true,
+        },
+      };
+      normalTex.userData = {
+        ...normalTex.userData,
+        tideCompressed: {
+          codec: 'bc7',
+          blocks: bakedHit.bc7Planes[1],
+          width: maps.size,
+          height: maps.size,
+          srgb: false,
+        },
+      };
+      ormTex.userData = {
+        ...ormTex.userData,
+        tideCompressed: {
+          codec: 'bc7',
+          blocks: bakedHit.bc7Planes[2],
+          width: maps.size,
+          height: maps.size,
+          srgb: false,
+        },
+      };
+      if (coatTex) {
+        coatTex.userData = {
+          ...coatTex.userData,
+          tideCompressed: {
+            codec: 'bc7',
+            blocks: bakedHit.bc7Planes[3],
+            width: maps.size,
+            height: maps.size,
+            srgb: false,
+          },
+        };
+      }
+    }
+
     const matParams = {
       color: 0xffffff,
       map: mapTex,
