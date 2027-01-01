@@ -14,6 +14,16 @@ import type { Body, BodyOptions, Game, GamePhysics, Level } from './index.js';
 
 export type ForgeSeed = number | string;
 
+export const MATERIAL_PRESET_IDS: Readonly<{
+  paintedSteel: 0;
+  galvanizedSteel: 1;
+  weatheredConcrete: 2;
+  woodPlank: 3;
+  rubber: 4;
+  asphalt: 5;
+  rock: 6;
+}>;
+
 export interface ForgeRng {
   (): number;
   readonly seed: number;

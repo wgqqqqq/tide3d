@@ -64,7 +64,10 @@ for (const host of ['macos', 'web']) {
     `${host}: expected >= 100,000,000 source triangles, got ${cpStart.sourceTriangles}`,
   );
   assert.equal(cpStart.lod0Cells, 1, `${host}: expected 1 LOD0 cell`);
-  assert.equal(cpStart.lod0Buildings, 25, `${host}: expected 25 LOD0 buildings`);
+  assert.ok(
+    cpStart.lod0Buildings >= 6 && cpStart.lod0Buildings <= 25,
+    `${host}: expected 6..25 distance-promoted LOD0 buildings, got ${cpStart.lod0Buildings}`,
+  );
   assert.ok(cpStart.lod1Cells >= 16 && cpStart.lod2Cells >= 60, `${host}: expected active LOD1 & LOD2 rings`);
   assert.ok(cpStart.unloadedCells >= 200, `${host}: expected >= 200 unloaded cells`);
   assert.ok(

@@ -362,11 +362,114 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
     root.add(mesh);
     return mesh;
   });
+  // Per-building distance-adaptive LOD0 promotion: inside the active near cell(s), promote
+  // buildings within LOD0_PROMOTE_RADIUS of the focus point to full >=10k-tri LOD0 while
+  // seamlessly keeping peripheral buildings in the LOD1 BC7 pool (real AAA hybrid HLOD + actor LOD).
+  const LOD0_PROMOTE_RADIUS = 38;
+  let currentHeroItems: CityBuilding[] = [];
+  let heroLod0BuildingsCount = 0;
+  let heroLod0TrisCount = 0;
+  let heroLod1DemotedItems: CityBuilding[] = [];
+  let lastPromoteKey = '';
+
+  function syncHeroLod0(fx: number, fz: number) {
+    // Quantize promotion updates to an 8 m grid so steady frames do zero matrix rewrites
+    const qx = Math.round(fx / 8);
+    const qz = Math.round(fz / 8);
+    const key = `${qx},${qz}:${currentHeroItems.length}`;
+    if (key === lastPromoteKey) return;
+    lastPromoteKey = key;
+
+    const r2 = LOD0_PROMOTE_RADIUS * LOD0_PROMOTE_RADIUS;
+    const promoted: CityBuilding[][] = [[], [], [], []];
+    const demoted: CityBuilding[] = [];
+    let pCount = 0;
+    let pTris = 0;
+
+    for (const b of currentHeroItems) {
+      const dx = b.x - fx;
+      const dz = b.z - fz;
+      if (dx * dx + dz * dz <= r2) {
+        promoted[b.archetype].push(b);
+        pCount++;
+        pTris += archetypes[b.archetype].lod0Tris;
+      } else {
+        demoted.push(b);
+      }
+    }
+    // Guarantee at least the 6 closest buildings are always full LOD0 even at cell corners
+    if (pCount < Math.min(6, currentHeroItems.length)) {
+      demoted.sort(
+        (a, b) =>
+          (a.x - fx) * (a.x - fx) +
+          (a.z - fz) * (a.z - fz) -
+          ((b.x - fx) * (b.x - fx) + (b.z - fz) * (b.z - fz)),
+      );
+      while (pCount < Math.min(6, currentHeroItems.length) && demoted.length > 0) {
+        const b = demoted.shift()!;
+        promoted[b.archetype].push(b);
+        pCount++;
+        pTris += archetypes[b.archetype].lod0Tris;
+      }
+    }
+
+    for (let a = 0; a < 4; a++) {
+      const list = promoted[a];
+      const mesh = lod0Pools[a];
+      mesh.count = list.length;
+      mesh.visible = list.length > 0;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        dummy.position.set(b.x, 0, b.z);
+        dummy.rotation.set(0, b.rotY, 0);
+        dummy.scale.set(b.w, b.h, b.d);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (list.length > 0) mesh.computeBoundingSphere();
+    }
+
+    residentTrianglesLive -= heroLod0TrisCount;
+    heroLod0BuildingsCount = pCount;
+    heroLod0TrisCount = pTris;
+    residentTrianglesLive += heroLod0TrisCount;
+    heroLod1DemotedItems = demoted;
+    const dCounts = [0, 0, 0, 0];
+    for (const b of demoted) {
+      const a = b.archetype;
+      const mesh = heroDemotedPools[a];
+      const idx = dCounts[a]++;
+      dummy.position.set(b.x, 0, b.z);
+      dummy.rotation.set(0, b.rotY, 0);
+      dummy.scale.set(b.w, b.h, b.d);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx, dummy.matrix);
+    }
+    for (let a = 0; a < 4; a++) {
+      const mesh = heroDemotedPools[a];
+      mesh.count = dCounts[a];
+      mesh.visible = dCounts[a] > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (dCounts[a] > 0) mesh.computeBoundingSphere();
+    }
+  }
 
   // Persistent GPU-resident LOD1 InstancedMesh pools (one per archetype across all 24 mid-range cells).
   // Collapses 24 cells x 4 archetypes = 96 draw calls into just 4 persistent draw calls!
   const lod1Pools = archetypes.map((spec) => {
     const mesh = new T.InstancedMesh(spec.lod1, spec.material, 25 * BUILDINGS_PER_CELL);
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    return mesh;
+  });
+  // Dedicated tiny pool (<=25 instances) for peripheral buildings inside the hero cell so
+  // intra-cell distance promotion updates <=19 matrices without rewriting the 600-building LOD1 pools.
+  const heroDemotedPools = archetypes.map((spec) => {
+    const mesh = new T.InstancedMesh(spec.lod1, spec.material, BUILDINGS_PER_CELL);
     mesh.count = 0;
     mesh.visible = false;
     mesh.castShadow = false;
@@ -381,7 +484,7 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
     if (!lod1Dirty) return;
     lod1Dirty = false;
     const counts = [0, 0, 0, 0];
-    for (const items of lod1CellsMap.values()) {
+    const emit = (items: CityBuilding[]) => {
       for (const b of items) {
         const a = b.archetype;
         const mesh = lod1Pools[a];
@@ -392,7 +495,8 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
         dummy.updateMatrix();
         mesh.setMatrixAt(idx, dummy.matrix);
       }
-    }
+    };
+    for (const items of lod1CellsMap.values()) emit(items);
     for (let a = 0; a < 4; a++) {
       const mesh = lod1Pools[a];
       mesh.count = counts[a];
@@ -423,52 +527,26 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
   }
 
   function mountLod0Cell(items: CityBuilding[]) {
-    const byArch: CityBuilding[][] = [[], [], [], []];
-    for (const item of items) byArch[item.archetype].push(item);
-
-    const cellEntries: MeshEntry[] = [];
-    for (let a = 0; a < 4; a++) {
-      const list = byArch[a];
-      const mesh = lod0Pools[a];
-      const spec = archetypes[a];
-      mesh.count = list.length;
-      mesh.visible = list.length > 0;
-      for (let i = 0; i < list.length; i++) {
-        const b = list[i];
-        dummy.position.set(b.x, 0, b.z);
-        dummy.rotation.set(0, b.rotY, 0);
-        dummy.scale.set(b.w, b.h, b.d);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (list.length > 0) {
-        mesh.computeBoundingSphere();
-        const entry: MeshEntry = {
-          mesh,
-          boundsSphere: mesh.boundingSphere ? mesh.boundingSphere.clone() : computeCellSphere(list),
-          triangles: list.length * spec.lod0Tris,
-          tier: 0,
-          buildings: list.length,
-          sourceTriangles: list.length * spec.lod0Tris,
-        };
-        activeEntries.add(entry);
-        residentTrianglesLive += entry.triangles;
-        cellEntries.push(entry);
-      }
-    }
+    currentHeroItems = items;
+    lastPromoteKey = '';
     lod0Cells++;
 
     return {
       dispose() {
         lod0Cells--;
-        for (const entry of cellEntries) {
-          residentTrianglesLive -= entry.triangles;
-          activeEntries.delete(entry);
-        }
-        // Only hide pools if no newer LOD0 cell replaced them
         if (lod0Cells === 0) {
+          currentHeroItems = [];
+          heroLod1DemotedItems = [];
+          residentTrianglesLive -= heroLod0TrisCount;
+          heroLod0BuildingsCount = 0;
+          heroLod0TrisCount = 0;
+          lastPromoteKey = '';
+          lod1Dirty = true;
           for (const mesh of lod0Pools) {
+            mesh.count = 0;
+            mesh.visible = false;
+          }
+          for (const mesh of heroDemotedPools) {
             mesh.count = 0;
             mesh.visible = false;
           }
@@ -615,6 +693,7 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
     totalSourceTriangles,
     update(focus) {
       innerGrid.update(focus);
+      syncHeroLod0(focus[0], focus[1]);
       syncLod1Pools();
       outerGrid.update(focus);
       warmedUp = true;
@@ -639,15 +718,38 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
       projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(projScreen);
 
-      let lod0Buildings = 0;
-      let lod1Buildings = 0;
+      let lod0Buildings = heroLod0BuildingsCount;
+      let lod1Buildings = heroLod1DemotedItems.length;
       let lod2Buildings = 0;
       let residentSourceTriangles = 0;
-      let residentTriangles = 0;
+      let residentTriangles = heroLod0TrisCount;
       let submittedMeshes = 0;
       let submittedTriangles = 0;
       let frustumCulledMeshes = 0;
       let frustumCulledTriangles = 0;
+
+      for (const b of currentHeroItems) residentSourceTriangles += archetypes[b.archetype].lod0Tris;
+      for (const b of heroLod1DemotedItems) residentTriangles += archetypes[b.archetype].lod1Tris;
+      for (let a = 0; a < 4; a++) {
+        const mesh = lod0Pools[a];
+        if (!mesh.visible || mesh.count === 0) continue;
+        const tris = mesh.count * archetypes[a].lod0Tris;
+        if (!mesh.boundingSphere || frustum.intersectsSphere(mesh.boundingSphere)) {
+          submittedMeshes++;
+          submittedTriangles += tris;
+        } else {
+          frustumCulledMeshes++;
+          frustumCulledTriangles += tris;
+        }
+      }
+      if (heroLod1DemotedItems.length > 0) {
+        const demotedTris = heroLod1DemotedItems.reduce(
+          (acc, b) => acc + archetypes[b.archetype].lod1Tris,
+          0,
+        );
+        submittedMeshes++;
+        submittedTriangles += demotedTris;
+      }
 
       for (const entry of activeEntries) {
         if (entry.tier === 0) lod0Buildings += entry.buildings;
@@ -702,6 +804,10 @@ export function createMegacity(buildings: CityBuilding[]): MegacityController {
         pool.dispose();
       }
       for (const pool of lod1Pools) {
+        root.remove(pool);
+        pool.dispose();
+      }
+      for (const pool of heroDemotedPools) {
         root.remove(pool);
         pool.dispose();
       }
