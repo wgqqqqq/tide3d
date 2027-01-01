@@ -113,13 +113,13 @@ pub(super) struct Streams {
 
 #[derive(Default)]
 pub(super) struct Cache {
-    layout: Vec<Key>,
+    layout: Vec<(Key, u64)>,
     pub streams: Option<Streams>,
 }
 
 impl Cache {
     // Scene keys refer to immutable source geometry. A transform edit updates
-    // the grouped table only. A layout edit changes global index offsets.
+    // the grouped table only. A layout or external geometry revision edit changes global index offsets.
     pub fn prepare(
         &mut self,
         device: &gpu::Device,
@@ -134,13 +134,18 @@ impl Cache {
             *self = Self::default();
             return changed;
         }
-        if self.layout.iter().copied().eq(active().map(|b| b.key)) {
+        if self
+            .layout
+            .iter()
+            .copied()
+            .eq(active().map(|b| (b.key, b.revision)))
+        {
             return false;
         }
-        self.layout = active().map(|b| b.key).collect();
+        self.layout = active().map(|b| (b.key, b.revision)).collect();
         self.streams = None;
         if !self.layout.is_empty() {
-            self.streams = Streams::build(device, &self.layout, app, geometry);
+            self.streams = Streams::build(device, batches, &self.layout, app, geometry);
         }
         true
     }
@@ -149,7 +154,8 @@ impl Cache {
 impl Streams {
     fn build(
         device: &gpu::Device,
-        layout: &[Key],
+        batches: &[Batch],
+        layout: &[(Key, u64)],
         _app: &App,
         geometry: &mut GeometryCache,
     ) -> Option<Self> {
@@ -168,21 +174,29 @@ impl Streams {
         let mut parents = Vec::new();
         let mut spans = Vec::new();
         let mut indices = Vec::new();
-        for (row, &key) in layout.iter().enumerate() {
-            let mesh = match key {
-                Key::Shape(shape) => geometry.get(shape).0,
-                // Imported vertex streams need not retain a CPU mesh.
-                Key::External(_) => return None,
+        for (row, &(key, _)) in layout.iter().enumerate() {
+            let (parts, src_indices): (Vec<Meshlet>, &[u32]) = match key {
+                Key::Shape(shape) => {
+                    let mesh = geometry.get(shape).0;
+                    (Meshlet::ordered(mesh).ok()?, mesh.indices.as_slice())
+                }
+                Key::External(_) => {
+                    let batch = batches.iter().find(|b| b.key == key)?;
+                    let ext = batch.meshlet_source.as_ref()?;
+                    (ext.clusters.clone(), ext.indices.as_slice())
+                }
                 #[cfg(feature = "models")]
-                Key::Model { asset, primitive } => _app.models.mesh(asset, primitive),
+                Key::Model { asset, primitive } => {
+                    let mesh = _app.models.mesh(asset, primitive);
+                    (Meshlet::ordered(mesh).ok()?, mesh.indices.as_slice())
+                }
             };
-            let len = indices.len().checked_add(mesh.indices.len())?;
+            let len = indices.len().checked_add(src_indices.len())?;
             if len as u64 > bytes / 4 || len > u32::MAX as usize {
                 return None;
             }
             let offset = indices.len() as u32;
             let begin = clusters.len() as u32;
-            let parts = Meshlet::ordered(mesh).ok()?;
             let total = clusters.len().checked_add(parts.len())?;
             if total as u64 > bytes / size_of::<Cluster>() as u64 || total > u32::MAX as usize {
                 return None;
@@ -220,9 +234,9 @@ impl Streams {
                 begin,
                 end: clusters.len() as u32,
                 offset,
-                capacity: mesh.indices.len() as u32,
+                capacity: src_indices.len() as u32,
             });
-            indices.extend_from_slice(&mesh.indices);
+            indices.extend_from_slice(src_indices);
         }
         let count = clusters.len() as u32;
         let y = count.div_ceil(max);
@@ -344,5 +358,104 @@ impl Streams {
                 .slice(start..start + u64::from(span.capacity) * 4),
             gpu::IndexFormat::Uint32,
         );
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::{Instance, Mat4, Material, Mesh, RenderMode, Vertex, driven::DrivenRenderer};
+
+    fn make_grid_mesh(cols: u32, rows: u32) -> Mesh {
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for z in 0..=rows {
+            for x in 0..=cols {
+                vertices.push(Vertex {
+                    position: [x as f32 * 0.1, 0.0, z as f32 * 0.1],
+                    normal: [0.0, 1.0, 0.0],
+                    uv: [x as f32 / cols as f32, z as f32 / rows as f32],
+                });
+            }
+        }
+        let stride = cols + 1;
+        for z in 0..rows {
+            for x in 0..cols {
+                let a = z * stride + x;
+                let b = a + 1;
+                let c = a + stride;
+                let d = c + 1;
+                indices.extend_from_slice(&[a, c, b, b, c, d]);
+            }
+        }
+        Mesh {
+            vertices,
+            indices,
+            material: Material::default(),
+            transform: Mat4::IDENTITY,
+        }
+    }
+
+    #[test]
+    fn external_high_poly_mesh_builds_gpu_meshlet_clusters_and_invalidates_on_replace()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let adapter =
+            pollster::block_on(gpu::Instance::default().request_adapter(&Default::default()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+        if !crate::driven::indirect(&device) {
+            return Ok(());
+        }
+
+        let mut renderer = DrivenRenderer::new(&device);
+        let mesh_a = make_grid_mesh(20, 20); // 800 triangles -> >= 13 meshlets
+        let mesh_b = make_grid_mesh(24, 24); // 1,152 triangles -> >= 18 meshlets
+        let mesh_c = make_grid_mesh(30, 30); // 1,800 triangles -> >= 29 meshlets
+
+        renderer.upload_key(&device, &queue, Key::External(1), &mesh_a, &mesh_a)?;
+        renderer.upload_key(&device, &queue, Key::External(2), &mesh_b, &mesh_b)?;
+        let inst = [Instance::new(0xffffff)];
+        renderer.sync_key(&device, &queue, Key::External(1), &inst, None)?;
+        renderer.sync_key(&device, &queue, Key::External(2), &inst, None)?;
+
+        let mut app = App::new();
+        app.set_render_mode(RenderMode::GpuDriven);
+        app.meshlets = true;
+        let mut geom_cache = GeometryCache::default();
+        let mut cache = Cache::default();
+
+        assert!(cache.prepare(&device, &renderer.batches, &app, &mut geom_cache, true));
+        let count_initial = cache
+            .streams
+            .as_ref()
+            .expect("external meshlets stream")
+            .count();
+        assert!(
+            count_initial >= 20,
+            "expected >= 20 meshlets for 800+1152 external tris, got {count_initial}"
+        );
+        // Unchanged layout reuses the stream with zero rebuild.
+        assert!(!cache.prepare(&device, &renderer.batches, &app, &mut geom_cache, true));
+
+        // Replacing Key::External(1) with a higher-detail mesh bumps revision and rebuilds.
+        renderer.upload_key(&device, &queue, Key::External(1), &mesh_c, &mesh_c)?;
+        renderer.sync_key(&device, &queue, Key::External(1), &inst, None)?;
+        assert!(cache.prepare(&device, &renderer.batches, &app, &mut geom_cache, true));
+        let count_replaced = cache
+            .streams
+            .as_ref()
+            .expect("rebuilt external meshlets")
+            .count();
+        assert!(
+            count_replaced > count_initial,
+            "expected rebuilt cluster count ({count_replaced}) > initial ({count_initial})"
+        );
+
+        // Removing Key::External(1) drops its batch cleanly.
+        renderer.remove_external(1);
+        assert_eq!(renderer.external_residency().batches, 1);
+        assert!(cache.prepare(&device, &renderer.batches, &app, &mut geom_cache, true));
+        let count_after_remove = cache.streams.as_ref().expect("remaining meshlets").count();
+        assert!(count_after_remove < count_initial);
+        Ok(())
     }
 }
